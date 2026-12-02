@@ -16,7 +16,7 @@ import { isStamp } from '../../shared/stamp.ts';
 /** The two modes, as the About card and the Security page name them, with the About card's sentence. */
 export const MODE_ROWS: ReadonlyArray<{ id: SecurityMode; title: string; text: string }> = [
   { id: 'trust', title: 'Trust AI', text: 'Your team works everywhere on its own and follows the agreements you can read and change in Settings › Security.' },
-  { id: 'secure', title: 'Secure', text: 'Your team works freely in its own folders, and the app asks you before anything else – files elsewhere, commands, apps, your phone, messages, posts. Spending money stays closed.' },
+  { id: 'secure', title: 'Secure', text: 'Your team works freely in its own folders and searches the web; the app asks you before other files, commands, apps, your phone, stored sign-ins, connected messaging or a new website. On a website you have allowed, agents can click and send without asking again, and spending tools stay closed.' },
 ];
 
 export const modeTitle = (mode: SecurityMode): string => MODE_ROWS.find((row) => row.id === mode)?.title ?? mode;
@@ -57,7 +57,7 @@ export function switchHint(mode: SecurityMode, key: SecuritySwitch, value: strin
 
 /** Spending money in Secure mode: one fixed note instead of a choice. */
 export const MONEY_CLOSED = 'Closed in Secure mode';
-export const MONEY_CLOSED_HINT = 'No payment and no stored card, whatever a chat says';
+export const MONEY_CLOSED_HINT = 'The app blocks your stored cards and spending tools. A card saved in a shop is held back only by the agent\'s rules.';
 
 export interface Choice { value: string; label: string }
 

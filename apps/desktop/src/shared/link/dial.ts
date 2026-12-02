@@ -3,7 +3,9 @@
 // paired PC's key); answer() is the side that is dialed and maps the other device's key to a known device (`trust`).
 // Text frames carry the handshake (≤ 4 KiB each); binary frames the other side sends right behind its auth – common
 // through a relay – wait for the channel instead of being lost. The caller gives the time limit as an AbortSignal (shared
-// code starts no timer).
+// code starts no timer). Fest 02.12.2026 (main a9996d85): the dialing side may send its hello again, identical, until the
+// welcome comes (`again`: the caller's pace – Chromium can drop what the side that did not create a WebRTC data channel
+// sends right at open); the answering side passes over a text identical to the hello while it waits for the auth.
 // Owns: the order of the handshake messages on a wire, the refusals and their close codes. Never: who is trusted (the
 // caller's `expect`/`trust`) or what runs on the channel.
 
@@ -25,6 +27,8 @@ export interface DialOptions {
   /** Ends the wait for the other side (a timeout). */
   signal?: Deadline;
   fresh?: Fresh;
+  /** Sends the identical hello again at the caller's pace until the welcome comes; returns the stop (shared code starts no timer). */
+  again?(send: () => void): () => void;
 }
 
 export interface AnswerOptions {
@@ -37,8 +41,11 @@ export interface AnswerOptions {
   fresh?: Fresh;
 }
 
-/** The next handshake text of `wire` as JSON (a binary frame, more than 4 KiB, bad JSON, a close or the signal fail it). */
-function nextText(wire: Wire, signal: Deadline | undefined): Promise<unknown> {
+/**
+ * The next handshake text of `wire` as JSON (a binary frame, more than 4 KiB, bad JSON, a close or the signal fail it); a
+ * text exactly `skip` (the hello once more) is passed over, `raw` hears the text taken.
+ */
+function nextText(wire: Wire, signal: Deadline | undefined, skip?: string, raw?: (text: string) => void): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let done = false;
     const finish = (error?: Error, value?: unknown) => {
@@ -53,7 +60,10 @@ function nextText(wire: Wire, signal: Deadline | undefined): Promise<unknown> {
     wire.onMessage((data, isText) => {
       if (done) return;
       if (!isText || data.length > 4096) return finish(new Error('Handshake: unexpected frame'));
-      try { finish(undefined, JSON.parse(fromUtf8(data))); } catch { finish(new Error('Handshake: invalid JSON')); }
+      const text = fromUtf8(data);
+      if (skip !== undefined && text === skip) return;
+      raw?.(text);
+      try { finish(undefined, JSON.parse(text)); } catch { finish(new Error('Handshake: invalid JSON')); }
     });
     wire.onClose(() => finish(new Error('Handshake: the other side closed the connection')));
   });
@@ -64,10 +74,13 @@ export async function dial(wire: Wire, self: Signer, options: DialOptions): Prom
   const reply = nextText(wire, options.signal);
   reply.catch(() => undefined); // awaited below; a close while the hello is made is not unhandled meanwhile
   const hello = await clientHello(self, options.fresh ?? FRESH);
-  wire.send(JSON.stringify(hello.message));
+  const text = JSON.stringify(hello.message);
+  wire.send(text);
+  const stop = options.again?.(() => { try { wire.send(text); } catch { /* the wire went: its close ends the wait */ } });
   let done: Awaited<ReturnType<typeof clientFinish>>;
   try {
-    done = await clientFinish(self, hello.state, (await reply) as WelcomeMessage);
+    const welcome = await reply.finally(() => stop?.());
+    done = await clientFinish(self, hello.state, welcome as WelcomeMessage);
   } catch (error) {
     wire.close(); // no answer, a bad welcome or signature: not a refusal of the other side
     throw error;
@@ -83,14 +96,16 @@ export async function dial(wire: Wire, self: Signer, options: DialOptions): Prom
 
 /** The dialed side: answers a hello from a trusted device; resolves with the open channel. */
 export async function answer(wire: Wire, self: Signer, options: AnswerOptions): Promise<SecureChannel> {
-  const hello = (await nextText(wire, options.signal)) as HelloMessage;
+  let helloText: string | undefined;
+  const hello = (await nextText(wire, options.signal, undefined, (text) => { helloText = text; })) as HelloMessage;
   const server = await serverWelcome(self, hello, options.fresh ?? FRESH);
   if (same(server.peerPub, self.publicKey)) {
     wire.close(SELF_CLOSE, 'self'); // B-087: my own dial came back (an address of another device that leads here)
     throw new Error('A dial of this device reached this device itself');
   }
-  // The auth and early frames may come while a row is checked (P5): listen before the trust decision.
-  const auth = nextText(wire, options.signal);
+  // The auth and early frames may come while a row is checked (P5): listen before the trust decision. A copy of the
+  // hello (the dialing side's `again`) that crossed the welcome is passed over; anything else is still the auth.
+  const auth = nextText(wire, options.signal, helloText);
   auth.catch(() => undefined);
   const early: Uint8Array[] = [];
   let ready = false;

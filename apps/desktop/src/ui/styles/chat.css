@@ -150,6 +150,10 @@
 }
 .chat-live { grid-column: 1; justify-self: start; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(16px, calc(16px * var(--ui-text, 1))); text-align: left; }
 .chat-resting { grid-column: 1; justify-self: start; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* the connection away in the sub line (connection-line.ts connectionAway): the whole sentence where it fits; in a narrow
+   header (a phone at high density shows ~10 characters: "teydra-ser…", Mika's rc4 run 29.11.) the short word, never cut */
+.chat-away .away-short { display: none; }
+@container chat-sub (max-width: 240px) { .chat-away .away-long { display: none; } .chat-away .away-short { display: inline; } }
 .chat-sub > button { height: 16px; padding: 0 4px; border-radius: var(--r-xs); }
 .chat-sub > button.chat-live { margin-left: -4px; max-width: calc(100% + 4px); } /* its text starts where the title's does */
 .chat-sub > button:hover, .chat-sub > button[aria-expanded=true] { background: var(--hover); color: var(--text); }
@@ -233,6 +237,8 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .receipt { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--muted); }
 .receipt svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .receipt.pending svg { stroke-width: 1.4; opacity: .8; }
+.receipt.seen { color: var(--text); }
+.receipt.seen svg { stroke-width: 2.8; } /* two bold ticks: the agent had the line in a model call */
 /* the person's unsent line (PendingMessages.tsx): the own bubble as it will stand, its words plain until stored */
 .pending-line .pending-text { white-space: pre-wrap; }
 .pending-line.state-transcribing .pending-text { opacity: .7; }

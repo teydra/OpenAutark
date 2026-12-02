@@ -46,8 +46,8 @@ export interface MeshDeps {
   clock: Clock;
   log: Logger;
   bus: Bus;
-  /** Opens a WebSocket to a peer runtime at its base URL (compose/peer-dial.ts maps it to ws(s)://…/peer). */
-  dial(address: string): Promise<SocketLike>;
+  /** Opens a WebSocket to a peer runtime at its base URL (compose/peer-dial.ts: ws(s)://…/peer?to=<fingerprint of the PC meant>). */
+  dial(address: string, to?: string): Promise<SocketLike>;
   timers?: Timers;
   load?(): DeviceLoad; // this PC's load, answered with every ping (load.ts; devices.list shows it)
   userName?(n: number): string | undefined; // P4: user n as the numbers island names them (the legend's) – whose a device is (Device.userName)
@@ -311,7 +311,7 @@ export class DeviceMesh implements DeviceService {
     const own = new Set((this.repo.get(this.deps.identity.deviceId)?.addresses ?? []).filter(validAddress).map(originOf));
     const direct = [...new Set([...record.addresses, ...(this.meeting?.addresses(record) ?? [])])].filter((address) => validAddress(address) && !own.has(originOf(address)));
     const routes: Array<() => Promise<SocketLike>> = [];
-    if (direct.length) routes.push(() => firstOpen(direct.map((address) => () => this.deps.dial(address))));
+    if (direct.length) routes.push(() => firstOpen(direct.map((address) => () => this.deps.dial(address, record.fingerprint))));
     routes.push(() => this.meeting?.rtc?.(record) ?? Promise.reject(new Error('no direct path')), () => this.meeting?.tunnel(record) ?? Promise.reject(new Error('not at the meeting server')));
     const live = () => { const link = this.links.get(deviceId); return link && !link.peer.channel.closed ? link.peer : undefined; };
     const result = await openChannel(routes, this.signer(), record.fingerprint, () => Boolean(live()));

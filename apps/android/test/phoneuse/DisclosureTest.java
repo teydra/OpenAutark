@@ -50,6 +50,13 @@ public final class DisclosureTest {
             check(open.contains("new ComponentName(this, UseService.class).flattenToString()") && open.contains("args.putString(\":settings:fragment_args_key\", row)")
                     && open.contains(".putExtra(\":settings:fragment_args_key\", row)") && open.contains(".putExtra(\":settings:show_fragment_args\", args)"));
             check(pull.contains("if (service == null || !UseConsent.agreed(activity)) { enable(activity); return; }") && pull.contains("new Intent(activity, UseDisclosure.class)"));
+            // task_244tjyzf (S9): buttons fixed below the scrolling text, the scroll bar always shown, the dot steps aside,
+            // and agreeing with the service already on opens no settings
+            check(disclosure.contains("screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));") && disclosure.contains("screen.addView(buttons,")
+                    && disclosure.contains("buttons.addView(agree,") && disclosure.contains("buttons.addView(decline,") && !disclosure.contains("column.addView(agree"));
+            check(disclosure.contains("scroll.setScrollbarFadingEnabled(false);"));
+            check(disclosure.contains("UseService.appFront(true);") && disclosure.contains("UseService.appFront(false);"));
+            check(disclosure.contains("UseConsent.agree(this); UseService.notifyChanged(); if (UseService.current() == null) openSettings(); finish();"));
         } catch (java.io.IOException error) { throw new AssertionError(error); }
         System.out.println(assertions + " Play install-rule and disclosure assertions passed.");
     }

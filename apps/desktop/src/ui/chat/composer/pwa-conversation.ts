@@ -14,12 +14,13 @@
 
 import { newId } from '../../../shared/ids.ts';
 import type { Topic } from '../../../shared/api/protocol.ts';
-import { VoiceSessions } from '../../../shared/voice/conversation.ts';
+import { CALL_LOST, VoiceSessions } from '../../../shared/voice/conversation.ts';
 import type { ConversationRpc, VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
 import { recordingProblem } from '../../lib/dictation.ts';
 import { platform } from '../../lib/platform.ts';
 import { hasNativePort } from '../../pwa/native-port.ts';
 import { rpc } from '../../lib/rpc.ts';
+import { connectionFailure } from '../../lib/rpc-error.ts';
 import { agentMap, settings } from '../../lib/store.ts';
 import { TurnMeter } from '../call/turn-meter.ts';
 import { browserCapture, ConversationCapture } from './conversation-audio.ts';
@@ -30,7 +31,10 @@ import type { Attachment } from '../../../shared/model/chat.ts';
 
 /** What the page conversation needs (browser defaults: createBrowserConversation). */
 export interface PageConversationDeps {
-  rpc: Pick<ConversationRpc, 'call' | 'on'>;
+  rpc: Pick<ConversationRpc, 'call' | 'on'> & {
+    /** Calls `listener` after every (re)connect to the PC. */
+    onOpen?(listener: () => void): () => void;
+  };
   /** Keeps the chat's topic subscribed until the release is called. */
   holdTopic(topic: Topic): () => void;
   capture: CaptureDeps;
@@ -92,6 +96,7 @@ export class PageConversation {
       nameOf: (agentId) => deps.nameOf?.(agentId),
       shown: (conversationId) => deps.shown?.(conversationId) ?? Promise.resolve([]),
     });
+    deps.rpc.onOpen?.(() => { void this.sessions.resync(); }); // a call the PC ended while the connection was away
   }
 
   get active(): boolean { return this.capture !== null || this.sessions.active; }
@@ -153,7 +158,9 @@ export class PageConversation {
   private published(mic: VoiceSessionView | null, error: string | undefined, chats: VoiceSessionEntry[]): void {
     if (mic) this.capture?.follow(mic);
     else if (!this.sessions.active) this.teardown();
-    this.deps.publish(mic, error, chats);
+    // A line that broke with the connection ends its call: the toast layer keeps quiet about the connection's own
+    // errors (rpc-error.ts), so the call says it in its own words.
+    this.deps.publish(mic, error !== undefined && connectionFailure(error) ? CALL_LOST : error, chats);
   }
 
   private keepAwake(capture: ConversationCapture): void {

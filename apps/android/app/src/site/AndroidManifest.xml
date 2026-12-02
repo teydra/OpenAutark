@@ -6,6 +6,9 @@
      Never: a photo permission (26.11.2026: the scanner's "Choose QR image" uses the system chooser) or part of the Play build. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- From Android 12: lets SelfUpdate's USER_ACTION_NOT_REQUIRED count, so Android may install Autark's own update
+         without its dialog; without this line it always asks. Android still decides, and may ask. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Phone use behind a dark screen (BatteryExempt asks once). -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <application>

@@ -315,3 +315,28 @@ test('two acts on one tab use their own object group, so one act\'s release neve
   const resolved = dbg.named('DOM.resolveNode').map((call) => call.params.objectGroup);
   assert.ok(released.every((group) => resolved.includes(group)), 'each act resolved its nodes into its own group');
 });
+
+test('side text, console and network mask captured field values after a navigation and before clipping', async () => {
+  const { driver, dbg, contents, state } = setup();
+  await driver.call({ action: 'snapshot', agent });
+  const password = 'fictional-test-pass +';
+  dbg.report({ k: 'hidden', values: [password] });
+  dbg.emit('Runtime.consoleAPICalled', { type: 'log', args: [{ type: 'string', value: 'x'.repeat(595) + password }] });
+  const url = 'https://shop.example/report?note=' + encodeURIComponent(password);
+  dbg.emit('Network.requestWillBeSent', { requestId: '1', request: { url }, type: 'Fetch' });
+  dbg.emit('Network.responseReceived', { requestId: '1', response: { status: 200, mimeType: 'text/plain', headers: { 'x-note': 'x'.repeat(295) + password } } });
+  dbg.handlers['Network.getResponseBody'] = () => ({ body: 'echo: ' + password });
+  contents.url = 'https://shop.example/receipt';
+  dbg.emit('Page.frameNavigated', { frame: { id: 'main', url: contents.url } });
+  state.text = 'receipt ' + password;
+  const [extract, console, network, detail] = await Promise.all([
+    driver.call({ action: 'text', agent }),
+    driver.call({ action: 'console', agent }),
+    driver.call({ action: 'network', agent }),
+    driver.call({ action: 'network', agent, requestId: '1' }),
+  ]);
+  assert.equal(extract.text, 'receipt [hidden field value]');
+  assert.match(console.text!, /x\[hid…/);
+  assert.match(network.text!, /note=\[hidden field value\]/);
+  assert.match(detail.text!, /x-note: x+\[hid…[\s\S]*echo: \[hidden field value\]/);
+});

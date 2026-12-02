@@ -75,6 +75,8 @@ export const SENT_LINE = 'Feedback sent · No. 4F7K2Q9M';
 
 const PACE = 1.3; // a little slower than a quick hand: people follow it
 const PAINT_PACE = 1.7;
+/** How long a held stroke takes in the scene before its pace (ms): longer for a longer way, as before the hand model. */
+const strokeMs = (from: Point, to: Point, size: number) => Math.min(1400, 180 + 140 * Math.log2(Math.hypot(to.x - from.x, to.y - from.y) / size + 1));
 
 interface Move { start: number; end: number; from: Point; steps: MotionStep[] }
 
@@ -109,7 +111,13 @@ function compile(layout: Layout, bubble: boolean): Script {
   const caption = (text: string) => { s.captions.push({ at: now, text }); };
   const chapter = (title: string) => { s.chapters.push({ at: now, title }); };
   const move = (to: Point, seed: number, options: { pace?: number; drag?: boolean; size?: number } = {}) => {
-    const steps = planMotion(at, to, { style: 'human', seed, pace: options.pace ?? PACE, targetSize: options.size ?? 28, correct: !options.drag });
+    // The scene is a recording made of code: a pen stroke or a pull is a steady line (the private lines must lie under it)
+    // drawn at a pace the eye follows, and the pointer never leaves the frame (a hand's overshoot would), whatever hand
+    // model the app moves by (owner 21.11.2026).
+    const pace = options.pace ?? PACE, size = options.size ?? 28;
+    const raw = planMotion(at, to, { style: options.drag ? 'glide' : 'human', seed, pace, targetSize: size, correct: !options.drag });
+    const stretch = options.drag ? strokeMs(at, to, size) * pace / (raw.at(-1)?.t || 1) : 1;
+    const steps = raw.map((step) => ({ t: Math.round(step.t * stretch), x: Math.min(layout.w, Math.max(0, step.x)), y: Math.min(layout.h, Math.max(0, step.y)) }));
     const end = now + (steps.at(-1)?.t ?? 0);
     s.moves.push({ start: now, end, from: at, steps });
     now = end;
@@ -200,7 +208,7 @@ function compile(layout: Layout, bubble: boolean): Script {
     caption('Your bubble waits top left, beside the title.');
     wait(1500);
     const icon = center(layout.handle);
-    move(icon, 81, { size: layout.handle.w });
+    move(icon, 81, { size: layout.handle.w, pace: PACE * 1.6 }); // the long way across the scene, slow enough to follow
     wait(dwellMs('human', 82) + 120);
     press();
     move({ x: icon.x + 4, y: layout.header + 18 }, 83, { drag: true, size: 20 }); // a little away: the pull starts

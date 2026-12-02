@@ -1,8 +1,9 @@
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import type { Engine } from '../../../src/runtime/engines/types.ts';
 import { compareGroups, groupWakes } from '../../../src/runtime/agents/dispatch-groups.ts';
+import { TAKEN_GRACE_MS } from '../../../src/runtime/tasks/owners.ts';
 import { flush, openWakes, setup } from './fakes.ts';
 
 function withAgents() {
@@ -371,7 +372,14 @@ test('every abort names its kind: Stop and runs.cancel are the human, an importa
   assert.equal(lea.request.control.stopKind, 'shutdown');
 });
 
-test('the human cancelling a task interrupts the turn running on it (human stop); an agent cancelling does not', async () => {
+/** The texts steered into a running fake turn (an engine that steers, like Claude Code's). */
+function steering(call: { request: { control: { engine?: unknown } } }): string[] {
+  const steered: string[] = [];
+  call.request.control.engine = { steer: async (_runId: string, text: string) => { steered.push(text); return true; } } as unknown as Engine;
+  return steered;
+}
+
+test('the human cancelling a task interrupts the turn running on it (human stop); an agent cancelling does not cut it but tells it at once', async () => {
   const h = withAgents();
   const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_lea'], createdBy: 'human' });
   h.dispatcher.start();
@@ -383,8 +391,16 @@ test('the human cancelling a task interrupts the turn running on it (human stop)
   const other = h.tasks.create({ conversationId: chat.id, title: 'Write the post', assigneeId: 'ag_lea', createdBy: 'human' });
   await flush();
   const leaCall = h.executor.last();
-  h.tasks.finish(other.id, { status: 'dropped' as const, summary: 'Dropped' }, 'ag_tom');
+  const told = steering(leaCall);
+  const tomTold = steering(call);
+  h.tasks.finish(other.id, { status: 'dropped' as const, summary: 'Proof-only to-do' }, 'ag_tom');
   assert.equal(leaCall.request.signal.aborted, false, 'an agent cancelling never aborts another turn');
+  await flush();
+  // task_52zcqqxn: Lea's running turn hears it at once – who, why, and that no outside step may follow
+  assert.equal(told.length, 1, 'one note into the running turn');
+  assert.match(told[0], new RegExp(`${other.id} "Write the post" was dropped by Tom: Proof-only to-do\\.`));
+  assert.match(told[0], /make no further outside step for it \(browser, computer, phone, account, secret, shell, message, spend\)/);
+  assert.equal(tomTold.length, 0, 'the one who dropped it hears nothing of its own drop');
 
   h.tasks.finish(task.id, { status: 'dropped' as const, summary: 'Dropped' }, 'human');
   assert.equal(call.request.signal.aborted, true);
@@ -393,4 +409,114 @@ test('the human cancelling a task interrupts the turn running on it (human stop)
   assert.equal(h.dispatcher.activity().some((item) => item.taskId === task.id), false);
   leaCall.finish();
   await flush();
+});
+
+test('task_52zcqqxn: done or given away by a colleague – the running turn hears it at once, uncut; its owner\'s own end tells nobody', async () => {
+  const h = withAgents();
+  const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_lea', 'ag_max'], createdBy: 'human' });
+  h.dispatcher.start();
+  const start = async (title: string) => {
+    const task = h.tasks.create({ conversationId: chat.id, title, assigneeId: 'ag_lea', createdBy: 'human' });
+    await flush();
+    const call = h.executor.calls.find((item) => item.request.taskId === task.id && !item.done)!;
+    assert.ok(call, `a turn runs on "${title}"`);
+    return { task, call, told: steering(call) };
+  };
+
+  const done = await start('Render the cut');
+  h.tasks.finish(done.task.id, { status: 'done' as const, summary: 'Already rendered on the other PC' }, 'ag_tom');
+  await flush();
+  assert.equal(done.call.request.signal.aborted, false);
+  assert.equal(done.told.length, 1);
+  assert.match(done.told[0], /"Render the cut" was finished by Tom: Already rendered on the other PC\. .*make no further outside step/);
+  done.call.finish();
+  await flush();
+
+  const given = await start('Post the trailer');
+  await h.tasks.give(given.task.id, 'ag_max', 'ag_tom');
+  await flush();
+  assert.equal(given.call.request.signal.aborted, false);
+  assert.equal(given.told.length, 1);
+  assert.match(given.told[0], /"Post the trailer" was given to Max by Tom\. .*make no further outside step/);
+  given.call.finish();
+  for (const call of h.executor.calls) call.finish(); // Max's turn on what he was given
+  await flush();
+
+  const own = await start('Write the caption');
+  h.tasks.finish(own.task.id, { status: 'done' as const, summary: 'Written' }, 'ag_lea');
+  await flush();
+  assert.deepEqual(own.told, [], 'the owner ending its own task in its own turn hears nothing');
+  own.call.finish();
+  await flush();
+});
+
+test('task_52zcqqxn (Konrad 02.12.2026): a turn still running 2 minutes after the note that its task was taken is interrupted hard; not before', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const h = withAgents();
+    const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_lea'], createdBy: 'human' });
+    h.dispatcher.start();
+    const task = h.tasks.create({ conversationId: chat.id, title: 'Cut the trailer', assigneeId: 'ag_lea', createdBy: 'human' });
+    await flush();
+    const call = h.executor.calls.find((item) => item.request.taskId === task.id && !item.done)!;
+    assert.ok(call, 'a turn runs on the task');
+    const told = steering(call);
+    h.tasks.finish(task.id, { status: 'dropped' as const, summary: 'Not needed' }, 'ag_tom');
+    await flush();
+    assert.equal(told.length, 1, 'the turn hears it first');
+    mock.timers.tick(TAKEN_GRACE_MS - 1000); // 1:59
+    await flush();
+    assert.equal(call.request.signal.aborted, false, 'not cut before the 2 minutes are over');
+    mock.timers.tick(1000);
+    await flush();
+    assert.equal(call.request.signal.aborted, true, 'cut 2 minutes after the note');
+    assert.equal(call.request.control.stopKind, 'human', 'the same hard stop as a person\'s drop');
+    for (const item of h.executor.calls) item.finish();
+    await flush();
+    await h.dispatcher.stop();
+  } finally { mock.timers.reset(); }
+});
+
+test('task_52zcqqxn (Konrad 02.12.2026): a turn that ended within the 2 minutes is left alone', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const h = withAgents();
+    const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_lea'], createdBy: 'human' });
+    h.dispatcher.start();
+    const task = h.tasks.create({ conversationId: chat.id, title: 'Write the post', assigneeId: 'ag_lea', createdBy: 'human' });
+    await flush();
+    const call = h.executor.calls.find((item) => item.request.taskId === task.id && !item.done)!;
+    assert.ok(call, 'a turn runs on the task');
+    steering(call);
+    h.tasks.finish(task.id, { status: 'done' as const, summary: 'Done elsewhere' }, 'ag_tom');
+    await flush();
+    mock.timers.tick(60_000);
+    call.finish(); // the turn ends on its own after one minute
+    await flush();
+    assert.equal(h.dispatcher.activity().some((item) => item.taskId === task.id), false);
+    mock.timers.tick(TAKEN_GRACE_MS);
+    await flush();
+    assert.equal(call.request.signal.aborted, false, 'no interrupt for a turn that is over');
+    assert.equal(call.request.control.stopKind, undefined);
+    await h.dispatcher.stop();
+  } finally { mock.timers.reset(); }
+});
+
+test('task_52zcqqxn (Konrad 02.12.2026): the person dropping a to-do inside a quest stops its turn; a colleague person (per_…) too', async () => {
+  for (const by of ['human', 'per_anna0001']) {
+    const h = withAgents();
+    const chat = h.chats.create({ agentIds: ['ag_lea', 'ag_max'], createdBy: 'human' });
+    h.dispatcher.start();
+    const quest = h.tasks.create({ conversationId: chat.id, kind: 'quest', title: 'Launch', assigneeKind: 'agent', assigneeId: 'ag_max', createdBy: 'human' });
+    const todo = h.tasks.create({ conversationId: chat.id, title: 'Link the organisation', parentId: quest.id, assigneeKind: 'agent', assigneeId: 'ag_lea', createdBy: 'human' });
+    await flush();
+    const call = h.executor.calls.find((item) => item.request.taskId === todo.id && !item.done);
+    assert.ok(call, 'a turn runs on the to-do');
+    h.tasks.finish(todo.id, { status: 'dropped' as const, summary: 'Not now' }, by);
+    assert.equal(call.request.signal.aborted, true, `${by}: the to-do's turn stops`);
+    assert.equal(call.request.control.stopKind, 'human');
+    for (const item of h.executor.calls) item.finish();
+    await flush();
+    await h.dispatcher.stop();
+  }
 });

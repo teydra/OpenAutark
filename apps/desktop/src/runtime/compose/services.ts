@@ -22,7 +22,7 @@ import { SettingsStore } from '../settings/service.ts';
 import { watchRemovedChats } from '../root/side-tabs.ts';
 import { watchTheme } from '../root/theme.ts';
 import { watchPages } from '../root/pages.ts';
-import { SecretVault } from '../secrets/service.ts';
+import { fixedKeyCipher, SecretVault } from '../secrets/service.ts';
 import { createSecurity } from '../security/service.ts';
 import { securityTopics } from '../security/topics.ts';
 import { vaultRefusal } from '../security/policy.ts';
@@ -92,6 +92,7 @@ import { createApps } from '../apps/index.ts'; // connectors: MCP servers and ma
 import { DeviceIdentity } from '../devices/identity.ts';
 import { DeviceMesh } from '../devices/mesh.ts';
 import { deviceLoad } from '../devices/load.ts';
+import { readWakePrivateKey } from '../devices/wake.ts';
 import { MediaService } from '../media/service.ts';
 import { withMediaHook } from '../media/hook.ts';
 import { createDecisionHub } from './decisions.ts';
@@ -175,10 +176,14 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   watchTheme({ dataDir: paths.data, root: s.rootWatcher, bus, log });
   watchPages({ dataDir: paths.data, root: s.rootWatcher, bus }); // <data>/pages: custom tabs of the side pane (root/pages.ts)
   watchRemovedChats({ dataDir: paths.data, bus, log }); // a deleted chat's space leaves <data>/side-tabs.json (root/side-tabs.ts)
-  const secrets = new SecretVault({ db, host, clock, log, refuse: (entry, agentId) => vaultRefusal(s.security.current(), entry, agentId, settings.get().profile.name?.trim() || undefined) }); // Secure mode: no card data for agents
+  const secrets = new SecretVault({
+    db, host, clock, log, refuse: (entry, agentId) => vaultRefusal(s.security.current(), entry, agentId, settings.get().profile.name?.trim() || undefined), // Secure mode: no card data for agents
+    // task_e0x770nd: Linux secrets stored with Chromium's fixed key (no keyring) are encrypted anew once the keyring gives a key
+    ...(host.kind === 'electron' && process.platform === 'linux' ? { staleCipher: fixedKeyCipher } : {}),
+  });
   await secrets.init();
   // 28.11.2026: this runtime's owner token, every company's runtime.json token and wake key on this PC are masked like stored values (secrets/runtime-values.ts)
-  secrets.maskRuntimeValues({ dataDir: paths.data, companies: host.app.companies, launchToken: options.launchToken });
+  secrets.maskRuntimeValues({ dataDir: paths.data, companies: host.app.companies, launchToken: options.launchToken, readWakePrivateKey: () => readWakePrivateKey(db) });
   s.secrets = secrets;
   // B-044: the vault's metadata files (secrets/files.ts): missing ones written, disk edits of name/purpose taken over. Stop step 'secret files'.
   s.secretFiles = new SecretFiles({ dataDir: paths.data, vault: secrets, clock, log, bus, root: s.rootWatcher });
@@ -326,7 +331,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // A ping answers this PC's load: free memory and the turns at work (devices/load.ts; the dispatcher exists by then), and its security mode (Umzug 21.11.2026).
   // identity-sync P4: each device row names its user as the legend does (Settings › Devices)
   const userName = (n: number): string | undefined => { try { return s.numbers?.user(n)?.name; } catch { return undefined; } };
-  const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: dialPeer, load: () => deviceLoad(dispatcher.activity().length, s.security.current()), userName });
+  const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: (address, to) => dialPeer(address, undefined, to), load: () => deviceLoad(dispatcher.activity().length, s.security.current()), userName });
   s.devices = mesh;
 
   const dispatcher = new DispatcherImpl({ services, executor: new TurnExecutor(services), memoryGate: new TurnMemoryGate(supervisorMemory(supervisor)) });

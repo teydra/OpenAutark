@@ -11,6 +11,7 @@ import { planLabel } from '../../../src/ui/settings/providers.ts';
 import { apiCreditsView, creditsKeyLabel, creditsKeyOf } from '../../../src/ui/settings/api-credits.ts';
 import { CREDITS_SUFFIX as RUNTIME_SUFFIX, setupCredits } from '../../../src/runtime/accounts/credits-setup.ts';
 import { CREDITS_SUFFIX } from '../../../src/ui/settings/api-credits.ts';
+import { setupConfirm } from '../../../src/ui/settings/credits-confirm.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { harness } from './harness.ts';
@@ -72,7 +73,7 @@ test('a pasted key: stored in the catalog only, the row names its handle; the pl
 
 test('"Let the AI set it up": one to-do for the personal manager, as the person\'s request, with the safe way; once per plan', () => {
   const h = chatHarness();
-  const store = new Map<string, Account>([['acc_c', plan({ plan: 'ultra', label: 'Claude Code 2' })], ['acc_x', plan({ id: 'acc_x', provider: 'codex', plan: 'pro' })]]);
+  const store = new Map<string, Account>([['acc_c', plan({ plan: 'ultra', label: 'Claude Code 2', email: 'plan@example.invalid' })], ['acc_x', plan({ id: 'acc_x', provider: 'codex', plan: 'pro' })]]);
   Object.assign(h.services, { accounts: { get: (id: string) => store.get(id), list: () => [...store.values()] } });
   h.org.add(agent('ag_lukas', 'Lukas', { mode: 'manager' }));
   const first = setupCredits(h.services, 'acc_c');
@@ -86,6 +87,22 @@ test('"Let the AI set it up": one to-do for the personal manager, as the person\
   assert.match(first.task.notes, /"Claude Code 2 · API credits"/);
   assert.match(first.task.notes, /credits: true/);
   assert.match(first.task.notes, /Only a step only I can do/);
+  // task_52zcqqxn: before every step that cannot be undone – still open? the plan's own account signed in? else stop and ask
+  assert.match(first.task.notes, /Before every step that cannot be undone \("Link organization", creating the key\), check that this to-do is still open \(tasks\.list\) and that claude\.ai and the Console are signed in as plan@example\.invalid\. If the to-do is no longer open or another account is signed in, stop and ask me instead of going on\./);
+  assert.match(first.task.notes, /stored login of plan@example\.invalid .* if no such login is stored, ask me rather than using another account\./);
   assert.equal(setupCredits(h.services, 'acc_c').task.id, first.task.id, 'a second click finds the open one');
   assert.throws(() => setupCredits(h.services, 'acc_x'), /Only a Claude Code plan/);
+});
+
+test('task_52zcqqxn (Mika): "Let the AI set it up" asks first – what happens, that Anthropic cannot undo the link, with which account; a careful dialog', () => {
+  const monthly = setupConfirm({ email: 'plan@example.invalid' }, true);
+  assert.equal(monthly.title, 'Link your Anthropic Console organisation?');
+  assert.equal(monthly.body, "The AI will sign in to Anthropic in your browser, link your Console organisation to this plan and create an API key called 'Autark'. Autark stores the key encrypted. Anthropic can't undo the link.");
+  assert.equal(monthly.note, 'Account: plan@example.invalid');
+  assert.equal(monthly.confirmLabel, 'Link and create key');
+  assert.equal(monthly.careful, true, 'Cancel has the focus, no primary colour, stacked when narrow (lib/dialog.tsx)');
+  assert.equal(setupConfirm({}, true).note, undefined, 'no account named when the plan knows none');
+  const reserve = setupConfirm({ email: 'plan@example.invalid' }, false);
+  assert.doesNotMatch(reserve.body, /link/i, 'a plan without monthly credits links no organisation');
+  assert.equal(reserve.careful, true);
 });

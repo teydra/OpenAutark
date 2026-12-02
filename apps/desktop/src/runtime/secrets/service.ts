@@ -17,6 +17,9 @@
 // Owner 04.11.2026: a text field's hint is the text itself (groups.ts textHint); init() brings older hints up to that.
 // Sicher-Runde 19.11.2026: the one exception to "zero restrictions" – in Secure mode an agent's use() of card data is refused
 // (options.refuse, security/policy.ts vaultRefusal); the person's and the app's own uses are never refused.
+// task_e0x770nd (Konrad 29.11.2026): a value Linux stored with Chromium's fixed key (no keyring, prefix 'v10') stays readable and
+// is written anew with the keyring's key at the next start that has one (init(), options.staleCipher); the old bytes stay
+// unless the new ones decrypt to the same value – nothing is deleted.
 // Never: returns values to prompts, logs or the UI (a text field – a username – is no secret: its hint shows it); stores
 // plaintext; returns a 2FA key at all. Tools call `use()` at the last possible moment.
 
@@ -144,6 +147,13 @@ export interface SecretServiceOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Sicher-Runde 19.11.2026: why `agentId` may not use this entry now (Secure mode: card data – security/policy.ts vaultRefusal). */
   refuse?: (entry: { kind: string; groupKind?: string; route?: string | null }, agentId: string) => string | undefined;
+  /** task_e0x770nd: true for a value written with a key this PC no longer encrypts with (Linux desktop: fixedKeyCipher); init() writes it anew. */
+  staleCipher?: (cipher: Uint8Array) => boolean;
+}
+
+/** Chromium on Linux: 'v10' = the fixed built-in key (no keyring), 'v11' = the keyring's key. */
+export function fixedKeyCipher(cipher: Uint8Array): boolean {
+  return cipher.byteLength > 3 && cipher[0] === 0x76 && cipher[1] === 0x31 && cipher[2] === 0x30;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => { const timer = setTimeout(resolve, ms); (timer as { unref?: () => void }).unref?.(); });
@@ -181,6 +191,7 @@ export class SecretVault implements SecretService {
 
   /** Decrypts every stored value once into the in-memory redaction matcher (call at startup); a text field's older hint becomes the text. */
   async init(): Promise<void> {
+    let rewrapped = 0;
     for (const row of this.options.db.all<SecretRow>('SELECT * FROM secrets WHERE cipher IS NOT NULL')) {
       let value: string;
       try { value = await this.options.host.decrypt(row.cipher!); }
@@ -188,6 +199,20 @@ export class SecretVault implements SecretService {
       this.teach(row.id, row.kind, value);
       const hint = row.kind === 'text' ? textHint(value) ?? null : row.hint;
       if (hint !== row.hint) this.options.db.run('UPDATE secrets SET hint = ? WHERE id = ?', [hint, row.id]);
+      if (this.options.staleCipher?.(row.cipher!) && await this.rewrap(row.id, row.cipher!, value)) rewrapped++;
+    }
+    if (rewrapped) this.options.log?.info('secrets re-encrypted with the system keyring', { count: rewrapped }); // never a value
+  }
+
+  /** task_e0x770nd: one stale value encrypted anew; kept as it is unless the new bytes are current and decrypt to the same value. */
+  private async rewrap(id: string, old: Uint8Array, value: string): Promise<boolean> {
+    try {
+      const cipher = await this.options.host.encrypt(value);
+      if (this.options.staleCipher!(cipher) || await this.options.host.decrypt(cipher) !== value) return false;
+      return this.options.db.run('UPDATE secrets SET cipher = ? WHERE id = ? AND cipher = ?', [cipher, id, old]).changes === 1;
+    } catch (error) {
+      this.options.log?.warn('secret not re-encrypted', { id, error: error instanceof Error ? error.name : 'error' });
+      return false;
     }
   }
 
@@ -322,7 +347,7 @@ export class SecretVault implements SecretService {
 
   /**
    * 28.11.2026: from now on the owner tokens of this PC's companies (runtime.json), this runtime's launch token and the wake
-   * keys (wake.json) are masked by redact() like a stored value – with their own mark, never a handle. Call once at start.
+   * keys (this DB and wake.json) are masked by redact() like a stored value – with their own mark, never a handle. Call once at start.
    */
   maskRuntimeValues(options: Omit<RuntimeValuesOptions, 'now'> & { launchToken?: string }): void {
     const { launchToken, ...rest } = options;

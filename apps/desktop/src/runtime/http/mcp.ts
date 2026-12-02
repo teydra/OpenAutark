@@ -1,7 +1,12 @@
 // `POST /mcp/<token>` and `POST /mcp` (Authorization: Bearer) → the MCP hub (Streamable HTTP,
 // JSON response mode). Engines (Codex, Claude Code, ACP agents) run on this PC, so the route is
 // loopback-only; GET/DELETE answer 405 (no SSE stream, sessions end with the lease).
-// Owns: transport details – body limit, JSON-RPC parse errors, header pass-through.
+// One connection per request (01.12.2026): a kept-alive connection that idles is cut by node's keep-alive
+// timer (5 s plus 1 s). While the runtime's event loop is held up past that moment, the engine's next call
+// arrives on that connection, and the expired timer runs before the call is read: the engine gets
+// ECONNRESET and the call never runs (Claude Code does not send it again). On loopback a new connection
+// costs next to nothing, so none is left to cut.
+// Owns: transport details – body limit, JSON-RPC parse errors, header pass-through, connection reuse.
 // Never: interprets MCP messages (the hub does) or forwards cookies/authorization headers.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -36,6 +41,7 @@ function safeReplyHeaders(headers: Record<string, string> | undefined): Record<s
 }
 
 export async function handleMcp(req: IncomingMessage, res: ServerResponse, info: RequestInfo, deps: { mcp: McpHttp; log: () => Logger }, pathToken: string | undefined): Promise<void> {
+  res.shouldKeepAlive = false; // every reply says `Connection: close` (see the header)
   if (!info.loopback) {
     sendJson(res, 403, jsonRpcError(-32001, 'MCP is only available on this computer.'));
     return;

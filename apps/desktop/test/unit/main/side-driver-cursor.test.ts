@@ -46,7 +46,7 @@ test('no motion named: the pointer travels like a hand; glide and instant only w
   const hand = dbg.named('Input.dispatchMouseEvent');
   assert.deepEqual(hand.slice(-2).map((call) => call.params.type), ['mousePressed', 'mouseReleased']);
   const held = hand.at(-1)!.at - hand.at(-2)!.at;
-  assert.ok(held >= 55 && held <= 120, `the default is a hand: its own hold (${held} ms)`);
+  assert.ok(held >= 60 && held <= 220, `the default is a hand: its own hold, as recorded (${held} ms)`);
   const handMoves = hand.filter((call) => call.params.type === 'mouseMoved');
   assert.ok(handMoves.at(-1)!.at - handMoves[0]!.at > 300, 'a hand takes longer than a glide');
 

@@ -12,6 +12,7 @@
 
 import type { Db } from '../../db/database.ts';
 import { TRACE_CALL_PREFIX } from '../../../shared/model/subconscious.ts';
+import { CODE_EXEC, CODE_WAIT } from '../../engines/code-mode.ts';
 import { KIND_PREFIX, NESTED_CALL_PREFIX, type LedgerItem, type LedgerKind, type LedgerState, type MarkBy } from '../../../shared/model/context-ledger.ts';
 
 export interface LedgerRow {
@@ -40,6 +41,8 @@ export interface LedgerRow {
   nested?: number;
 }
 
+export type ReplayChange = Pick<LedgerRow, 'order' | 'tokens' | 'state' | 'applied' | 'condensed'>;
+
 export type NewRow = Pick<LedgerRow, 'agent_id' | 'conversation_id' | 'kind' | 'run_id' | 'created_at' | 'tokens' | 'title' | 'origin_engine' | 'origin_model' | 'ref' | 'bytes'>;
 
 /** B-049 F9: a tool/skill/file row whose journal result names an "exec-" call id (the prefix has no LIKE wildcard). */
@@ -47,6 +50,19 @@ const NESTED = `COALESCE(kind IN ('tool', 'skill', 'file') AND ref LIKE 'item:%'
   AND (CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.callId') END) LIKE '${NESTED_CALL_PREFIX}%'), 0)`;
 const COLUMNS = `agent_id, conversation_id, item_id, kind, run_id, "order", created_at, tokens, title, state, condensed, pinned_until, origin_engine, origin_model, ref, applied, marked_by, mark_reason, marked_at, bytes, pruned_at, ${NESTED} AS nested`;
 const KEY = 'agent_id = ? AND conversation_id = ?';
+
+export const REPLAY_SQL = {
+  changed: `SELECT "order", tokens, state, applied, condensed FROM context_items WHERE ${KEY} AND state <> applied AND NOT ${NESTED} AND "order" >= ? ORDER BY "order"`,
+  view: `SELECT ${COLUMNS} FROM context_items WHERE ${KEY}
+        AND (state <> 'hidden' OR CASE WHEN kind = 'tool' AND COALESCE(origin_engine, '') IN ('', 'codex') AND ref GLOB 'item:*'
+          THEN EXISTS (SELECT 1 FROM run_items WHERE id = substr(context_items.ref, 6) AND (name IN (?, ?) OR name IS NULL)) ELSE 0 END)
+        ORDER BY "order"`,
+  lines: `SELECT ${COLUMNS} FROM context_items WHERE ${KEY} AND state <> 'hidden'
+        AND (kind = 'message' OR (kind = 'assistant' AND ref LIKE 'item:%'
+          AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6)
+            AND (json_extract(ri.data, '$.messageId') IS NOT NULL OR json_extract(ri.data, '$.visibility') = 'notify' OR json_extract(ri.data, '$.messageIds') IS NOT NULL))))
+        ORDER BY "order"`,
+};
 
 /** The row as callers see it; a pin shows only while it holds (`turns`: the agent's turn count in the chat now). */
 export function toItem(row: LedgerRow, turns: number): LedgerItem {
@@ -87,6 +103,40 @@ export class LedgerStore {
       `SELECT ${COLUMNS} FROM context_items WHERE ${KEY} AND "order" >= ?${kindFilter} ORDER BY "order"`,
       [agentId, conversationId, since ?? 0, ...(kinds?.length ? kinds : [])],
     );
+  }
+
+  /** Hidden rows cannot enter the view. Keep only the hidden Codex tool rows that could be the next script for a nested output. */
+  viewRows(agentId: string, conversationId: string): LedgerRow[] {
+    return this.db.all<LedgerRow>(
+      REPLAY_SQL.view, [agentId, conversationId, CODE_EXEC, CODE_WAIT],
+    );
+  }
+
+  /** For the rebuild notice: only id/state, plus the provenance needed to exclude an unrestorable hidden tool. */
+  noticeRows(agentId: string, conversationId: string): Array<Pick<LedgerRow, 'item_id' | 'state' | 'kind' | 'ref' | 'run_id' | 'origin_engine'> & { result_name: string | null }> {
+    return this.db.all(
+      `SELECT item_id, state, kind, ref, run_id, origin_engine,
+         CASE WHEN state = 'hidden' AND kind IN ('tool', 'skill', 'file') AND ref GLOB 'item:*' THEN
+           (SELECT name FROM run_items WHERE id = substr(context_items.ref, 6) AND kind = 'tool_result' AND run_id = context_items.run_id)
+         END AS result_name
+       FROM context_items WHERE ${KEY} AND state <> 'keep' AND mark_reason IS NOT 'deleted by its author'
+         AND NOT (state = 'hidden' AND pruned_at IS NOT NULL) AND NOT ${NESTED}
+       ORDER BY "order" DESC`, [agentId, conversationId],
+    );
+  }
+
+  /** Only the lines relevant to chat reach; hidden history cannot spend this budget. */
+  visibleLineRows(agentId: string, conversationId: string): LedgerRow[] {
+    return this.db.all<LedgerRow>(
+      REPLAY_SQL.lines, [agentId, conversationId],
+    );
+  }
+
+  pinnedIds(agentId: string, conversationId: string, since: number, turns: number): string[] {
+    return this.db.all<{ item_id: string }>(
+      `SELECT item_id FROM context_items WHERE ${KEY} AND "order" >= ? AND pinned_until >= ?`,
+      [agentId, conversationId, since, turns],
+    ).map(({ item_id }) => item_id);
   }
 
   /** The agent's turns in the chat so far (distinct runs that captured items) – pins count in these. */
@@ -186,8 +236,8 @@ export class LedgerStore {
   }
 
   /** Items whose state differs from what the native session holds. */
-  changed(agentId: string, conversationId: string): LedgerRow[] {
-    return this.db.all<LedgerRow>(`SELECT ${COLUMNS} FROM context_items WHERE ${KEY} AND state <> applied ORDER BY "order"`, [agentId, conversationId]);
+  changed(agentId: string, conversationId: string, from = 0): ReplayChange[] {
+    return this.db.all<ReplayChange>(REPLAY_SQL.changed, [agentId, conversationId, from]);
   }
 
   /** A mark the agent set itself (context.fold) that the native session does not hold yet. */

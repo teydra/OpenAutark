@@ -9,6 +9,8 @@
 
 import type { Account } from './providers.ts';
 
+export const PROVIDER_EXTRA_USAGE_GUIDE = 'To avoid all paid extra usage, turn off Usage credits at claude.ai → Settings → Usage (web only). For ChatGPT/Codex, turn off auto-reload and buy no credits in Settings → Usage (Usage & Billing in Codex); existing credits are used automatically after the plan allowance. Business/Enterprise admins can set the overage limit to 0 in Admin Console → Billing.';
+
 export type AccountCharge = 'paid' | 'plan' | 'free';
 
 /** Local runtimes (runtime engines/http/common.ts LOCAL_PROVIDERS). */

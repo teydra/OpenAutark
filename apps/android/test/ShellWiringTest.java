@@ -49,6 +49,7 @@ public final class ShellWiringTest {
         check(capture.contains("name.matches(\"capture-\\\\d+\\\\.(jpg|mp4)\")"), "only capture names, never a path");
         String port = source("NativePort.java");
         check(port.contains("case \"refused\": listener.refused(); break;") && port.contains("case \"shot\": shot(); break;"), "the page's refused and shot");
+        check(port.contains(".put(\"save\", true)") && port.contains("case \"save\": if (!PhoneDownloads.save(activity,") && port.contains("PhoneDownloads.notSaved(activity);"), "the page's save reaches the app's own fetch, and a refused one says so");
         check(port.contains("PixelCopy.request(window, full,") && port.contains("compress(Bitmap.CompressFormat.JPEG, 85,") && port.contains("SHOT_SIDE = 1600"), "the window picture as agreed");
         check(port.contains("message(\"crash\", \"text\", crash)") && port.contains("CrashReport.clear(activity)"), "a reported crash goes to the page once, then its file");
         String main = source("MainActivity.java");
@@ -80,6 +81,35 @@ public final class ShellWiringTest {
         check(!intro.contains("SEEN") && !intro.contains("static boolean due("), "the video keeps no seen mark: it never starts by itself");
         String pair = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/pair/PairScreens.java")), StandardCharsets.UTF_8);
         check(pair.contains("look.quiet(\"How feedback works\", look.link, play)"), "the first level's link");
+        // 29.11.2026 (S9 1080x2220, display size large): the usage-count sentence pushed "Scan QR code" and "Enter the code instead"
+        // off the first level, which did not scroll. It scrolls now: one ScrollView that fills the viewport (the spacers keep
+        // the roomy look on a tall screen), and the two buttons stay inside the scrolled column.
+        int startAt = pair.indexOf("private static void start()");
+        String start = pair.substring(startAt, pair.indexOf("private static void scan()", startAt));
+        check(pair.contains("import android.widget.ScrollView;") && start.contains("put(scrolling(page), look.bg, look.bg);") && !start.contains("put(page,"), "the first level is put on a scroll view, not as a bare column");
+        int scrollAt = pair.indexOf("private static ScrollView scrolling(");
+        check(scrollAt > 0 && pair.substring(scrollAt, pair.indexOf("\n    }", scrollAt)).contains("setFillViewport(true)") && pair.substring(scrollAt, pair.indexOf("\n    }", scrollAt)).contains("scroll.addView(page"), "the scroll view fills the viewport and holds the page");
+        check(start.indexOf("look.primary(\"Scan QR code\"") > 0 && start.indexOf("look.quiet(\"Enter a code instead\"") > start.indexOf("look.primary(\"Scan QR code\""), "both ways to pair stay on the scrolled first level");
+        // 29.11.2026 (S9 density 640, rc1): the refusal under the code field was cut after "accepting" by a fixed 64 dp row,
+        // and the keyboard covered it. The status line grows with its text and a refusal puts the keyboard away.
+        int codeAt = pair.indexOf("private static void code()");
+        String codeLevel = codeAt < 0 ? "" : pair.substring(codeAt, pair.indexOf("\n    }", codeAt));
+        check(codeLevel.contains("status.setMinHeight(look.dp(64))") && codeLevel.contains("PairLook.row(-2)") && !codeLevel.contains("page.addView(slot(), PairLook.row(look.dp(64)))"), "the code level's status line grows with the refusal");
+        check(!pair.contains("message.setMaxLines(3)"), "a refusal is not cut at three lines");
+        check(pair.contains("if (level == CODE && !value.isEmpty() && host != null) keyboard().hideSoftInputFromWindow("), "a refusal on the code level puts the keyboard away");
+        // rc2 on the S9: failed() rebuilt the code level, whose posted showSoftInput ran after the hide and opened it again.
+        check(pair.contains("else if (from == CODE) code(false);") && codeLevel.contains("if (keyboardUp) field[0].post("), "a refusal rebuilds the code level without opening the keyboard");
+        // 30.11.2026 (emulator, font 2.0): Home and return brought the keyboard back over the refusal, the field kept the focus.
+        check(codeLevel.contains("View holder = keyboardUp ? field[0] : page;") && codeLevel.contains("holder.requestFocus();") && !codeLevel.contains("field[0].requestFocus()"), "after a refusal the code field takes no focus");
+        // 30.11.2026 (S9 density 640): "is sent." was cut inside the usage-count card – aligned by baseline, the sentence sat
+        // lower than the row was measured for.
+        String look = source("pair/PairLook.java");
+        int checkAt = look.indexOf("View check(String title");
+        String checkRow = checkAt < 0 ? "" : look.substring(checkAt, look.indexOf("\n    }", checkAt));
+        check(checkRow.contains("row.setBaselineAligned(false);") && checkRow.contains("new LinearLayout.LayoutParams(0, -2, 1)"), "the ticked row is as tall as its whole sentence");
+        // The update line on the same phone: two lines in a fixed row cut "Confirm the update in Android's dialog".
+        String bar = source("UpdateBar.java");
+        check(!bar.contains("setMaxLines(") && !bar.contains("LayoutParams(-1, px(density, 52))") && bar.contains("row.setMinimumHeight(px(density, 52));") && bar.contains("row.setBaselineAligned(false);"), "the update line shows its whole sentence and keeps 52 dp for short ones");
         String gradle = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/build.gradle")), StandardCharsets.UTF_8);
         String build = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "build.ps1")), StandardCharsets.UTF_8);
         check(gradle.contains("assets.srcDir('build/generated/tour')") && build.contains("'app/build/generated/tour/tour.html'") && build.contains("apps/desktop/scripts/tour-page.mjs") && build.contains("'assets/tour.html'"), "build.ps1 bundles the page into the assets and a release checks it");

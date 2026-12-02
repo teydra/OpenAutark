@@ -214,6 +214,16 @@ export function flushDraft(conversationId: string): void {
   persist(conversationId);
 }
 
+/** Android's silent restart must also preserve drafts in chats that are not on screen (including local ones). */
+export function hasRestartDraft(): boolean {
+  for (const entry of map.values()) {
+    const draft = entry.peek();
+    if (draft.text || draft.attachments.length || draft.secrets?.length || draft.replyTo || draft.level !== 'normal') return true;
+  }
+  return false;
+}
+
+/** Flushes queued saves across chats, including chats no longer open. */
 export function flushAllDrafts(): void {
   for (const id of [...timers.keys()]) flushDraft(id);
 }

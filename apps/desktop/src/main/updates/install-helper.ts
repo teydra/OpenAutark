@@ -30,6 +30,15 @@
 // the folder is gone (at most LOCK_STALE_MS) and then starts its company. The installer ends every company that still
 // runs, so none asks after an install. Linux needs no lock: a second helper's mv finds nothing to move and starts the
 // AppImage the first one replaced.
+// 02.12.2026 (task_gvdwtm49): on 01.12.2026 the setup ended with exit code 2 twice (files held) while this helper wrote
+// "new version started". Now, Windows, before the installer: (1) every process from the install folder that is not an app
+// (the wake helper, the broker's shell jobs, a sleeper Autark.exe on sleeper.mjs) is stopped and named in the log, chosen
+// by full path only (install-stop.ts) – the companies' own Autark.exe the installer closes itself; (2) the installer runs
+// through a hard link named autark-update-setup.exe beside it: the desktop broker's waker starts no wake helper while a process named *setup* runs
+// (Waker.cs LooksLikeInstaller – also the broker already installed, no new broker image needed); (3) the install lock is
+// the launcher's hold-off (launcher.ts installHoldOff). After it: an exit code other than 0 is logged as INSTALL FAILED, the
+// installed (old) version starts again and the helper ends with 2 – never "new version started". Whether the new version
+// runs is checked at its start (runtime/tasks/recover-notes.ts: the install record's `to` against the running version).
 // Owns: the two scripts, their launch values, the install lock, the detached spawn, the quitAndInstall override. Never: imports electron
 // (updates-wiring.ts injects quit), drains the app or decides when to restart (update-service.ts), downloads or verifies
 // the update (electron-updater did both before 'update-downloaded').
@@ -40,7 +49,9 @@ import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isCompanyId } from '../../shared/model/companies.ts';
+import { INSTALL_LOCK, INSTALL_LOCK_STALE_MS } from '../../shared/model/launch.ts';
 import { COMPANY_FLAG } from '../companies.ts';
+import { WINDOWS_STOP } from './install-stop.ts';
 import type { Updater } from './update-service.ts';
 
 export const HELPER_LOG = 'update-helper.log';
@@ -74,14 +85,16 @@ const WINDOWS_WAIT = [
   'if (!$old.WaitForExit(' + FORCE_EXIT_WAIT_MS + ')) { exit 3 }',
   'exit 4',
 ].join('; ');
-/** The install lock's folder name in the temp folder: one for every company of this PC's user. */
-export const LOCK_NAME = 'autark-install.lock';
+/** The install lock's folder name in the temp folder: one for every company of this PC's user (also the launcher's hold-off). */
+export const LOCK_NAME = INSTALL_LOCK;
 /**
  * A lock this old was left by a helper that never ended (a shutdown during the install); the next install takes it over.
  * It lies far past a helper's wait for its app plus a slow install, and it is how long a waiting helper waits at most.
  */
-export const LOCK_STALE_MS = 10 * 60_000;
+export const LOCK_STALE_MS = INSTALL_LOCK_STALE_MS;
 const LOCK_WAIT_ROUNDS = LOCK_STALE_MS / 1000; // one ping pause of about 1 s per round
+/** The installer's second name (a hard link beside it): the broker's waker holds off while a process named *setup* runs. */
+export const SETUP_LINK_NAME = 'autark-update-setup.exe';
 
 /** The cmd helper (LF here; windowsHelper() hands it out with CRLF, which cmd's label search needs). */
 export const WINDOWS_HELPER_SCRIPT = `@echo off
@@ -98,22 +111,42 @@ call :note "the drained app did not exit; its process tree was stopped"
 :gone
 if defined AUTARK_UPDATE_AFTER goto after
 call :note "app ended; installer starts"
+"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -NonInteractive -Command "${WINDOWS_STOP}"
+if "%AUTARK_UPDATE_SETUP%"=="%AUTARK_UPDATE_INSTALLER%" goto setup
+del "%AUTARK_UPDATE_SETUP%" 2>nul
+mklink /H "%AUTARK_UPDATE_SETUP%" "%AUTARK_UPDATE_INSTALLER%" >nul 2>nul
+if not errorlevel 1 goto linked
+set "AUTARK_UPDATE_SETUP=%AUTARK_UPDATE_INSTALLER%"
+call :note "no setup-named link; the installer runs under its own name"
+goto setup
+:linked
+call :note "the installer runs as ${SETUP_LINK_NAME}"
+:setup
 if defined AUTARK_UPDATE_PACKAGE goto package
-start "" /wait "%AUTARK_UPDATE_INSTALLER%" --updated /S
+start "" /wait "%AUTARK_UPDATE_SETUP%" --updated /S
 goto installed
 :package
-start "" /wait "%AUTARK_UPDATE_INSTALLER%" --updated /S "--package-file=%AUTARK_UPDATE_PACKAGE%"
+start "" /wait "%AUTARK_UPDATE_SETUP%" --updated /S "--package-file=%AUTARK_UPDATE_PACKAGE%"
 :installed
-call :note "installer ended (exit code %errorlevel%)"
+set "code=%errorlevel%"
+call :note "installer ended (exit code %code%)"
+if not "%AUTARK_UPDATE_SETUP%"=="%AUTARK_UPDATE_INSTALLER%" del "%AUTARK_UPDATE_SETUP%" 2>nul
 rmdir "%AUTARK_UPDATE_LOCK%" 2>nul
+if "%code%"=="0" goto launch
+set "failed=%code%"
+call :note "INSTALL FAILED: the setup ended with exit code %code%; the installed version starts again"
 :launch
 if exist "%AUTARK_UPDATE_EXE%" goto run
 call :note "the app file is missing after the install; nothing to start"
 exit /b 1
 :run
 start "" /D "%AUTARK_UPDATE_DIR%" "%AUTARK_UPDATE_EXE%" --updated %AUTARK_UPDATE_ARGS%
+if defined failed goto notlanded
 call :note "new version started"
 exit /b 0
+:notlanded
+call :note "the installed version started again; the update did not land"
+exit /b 2
 :after
 call :note "app ended; another company installs this update, this one starts after it"
 set /a tries=0
@@ -180,10 +213,24 @@ export function companyArg(args: readonly string[] | undefined): string {
   return (args ?? []).find((arg) => arg.startsWith(COMPANY_FLAG) && isCompanyId(arg.slice(COMPANY_FLAG.length))) ?? '';
 }
 
+/**
+ * 02.12.2026 (task_gvdwtm49): the name the installer runs under – the broker's waker (Waker.cs LooksLikeInstaller) holds
+ * off while a process whose name holds "setup" runs. An installer already named so runs as it is; any other gets the hard
+ * link SETUP_LINK_NAME beside it (the script falls back to the installer's own name when no link can be made).
+ */
+export function setupName(installer: string): string {
+  return /setup/i.test(path.win32.basename(installer)) ? installer : path.win32.join(path.win32.dirname(installer), SETUP_LINK_NAME);
+}
+
 export interface WindowsHelperInput {
   pid: number; installer: string; packageFile?: string | null; exe: string; logFile: string; args?: readonly string[];
   /** The install lock folder; default LOCK_NAME in the temp folder (tests pass their own). */
   lock?: string;
+  /**
+   * Tests only: `list` a CSV process list (ProcessId, Name, ExecutablePath, CommandLine) read instead of the PC's
+   * processes, `kills` a file that gets the ids instead of ending them. Unset in the product.
+   */
+  processes?: { list: string; kills: string };
 }
 
 /**
@@ -200,6 +247,7 @@ export function windowsHelper(input: WindowsHelperInput): HelperLaunch {
     AUTARK_UPDATE_MAIN_LOG: path.win32.join(path.win32.dirname(input.logFile), 'main.log'),
     AUTARK_UPDATE_PID: String(input.pid),
     AUTARK_UPDATE_INSTALLER: input.installer,
+    AUTARK_UPDATE_SETUP: setupName(input.installer),
     AUTARK_UPDATE_EXE: input.exe,
     AUTARK_UPDATE_DIR: path.win32.dirname(input.exe),
     AUTARK_UPDATE_LOG: input.logFile,
@@ -207,6 +255,10 @@ export function windowsHelper(input: WindowsHelperInput): HelperLaunch {
     AUTARK_UPDATE_LOCK: input.lock ?? path.win32.join(os.tmpdir(), LOCK_NAME),
   };
   if (input.packageFile) env.AUTARK_UPDATE_PACKAGE = input.packageFile;
+  if (input.processes) {
+    env.AUTARK_UPDATE_PROCESS_LIST = input.processes.list;
+    env.AUTARK_UPDATE_KILLS = input.processes.kills;
+  }
   return {
     command: 'cmd.exe',
     args: ['/d', '/c', `start "" /b cmd.exe /d /c .\\${WINDOWS_SCRIPT_NAME}`],
@@ -314,14 +366,15 @@ export function installWithHelper(updater: Updater, deps: InstallHelperDeps): vo
 
 /**
  * Takes the install lock folder (mkdir is atomic); false while another company's helper holds it. A folder older than
- * LOCK_STALE_MS is taken over. Where no folder can be made at all, this helper installs as before.
+ * `staleMs` (default LOCK_STALE_MS) is taken over. Where no folder can be made at all, this helper installs as before.
+ * 02.12.2026: main/broker-setup.ts keeps its one-setup-at-a-time folder the same way.
  */
-export function takeInstallLock(lock: string, now = Date.now()): boolean {
+export function takeInstallLock(lock: string, now = Date.now(), staleMs = LOCK_STALE_MS): boolean {
   try { mkdirSync(lock); return true; } catch (error) {
     if ((error as { code?: unknown } | null)?.code !== 'EEXIST') return true;
   }
   try {
-    if (now - statSync(lock).mtimeMs < LOCK_STALE_MS) return false;
+    if (now - statSync(lock).mtimeMs < staleMs) return false;
     rmSync(lock, { recursive: true, force: true });
     mkdirSync(lock);
     return true;

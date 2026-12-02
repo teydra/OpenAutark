@@ -193,6 +193,7 @@ async function run(screens: Screens, store: HostedStore, saved: Saved): Promise<
     },
     forget,
     wake: (key, name) => connection.wake(key, name), // W 19.11.2026: this phone's own wake, also with no PC online
+    limit: () => connection.limitUntil, // Konrad #1425: the connection line names the meeting server's daily limit and its end
   };
   window.autarkHosted = hosted;
   startEdgeBack(document);

@@ -31,6 +31,7 @@ import type { AccountService, Clock, NotificationService } from '../contracts.ts
 import type { ReloginService } from '../contracts/relogin.ts';
 import type { EngineTurnResult } from '../engines/types.ts';
 import { blockedUntil, engineFor, isHealthy, modelOnlyLimit } from './candidates.ts';
+import { isPaidLock } from './paid-lock.ts';
 
 export const LIMIT_COOLDOWN_MS = 15 * 60_000;
 export const OVERLOAD_COOLDOWN_MS = 5 * 60_000;
@@ -53,6 +54,7 @@ export function attachRelogin(accounts: object, relogin: ReloginService): () => 
 export function accountFailure(result: EngineTurnResult): AccountFailure | undefined {
   if (result.stop === 'limit' || (result.stop === 'error' && result.error?.code === 'rate_limited')) return 'limit';
   if (result.stop !== 'error' || result.error?.code !== 'unavailable') return undefined;
+  if (isPaidLock(result.error)) return 'overload'; // 30.11.2026: the cost lock's refusal (its words may name an API key): another account may go on
   if (SIGNED_OUT.test(result.error.message)) return 'signed_out';
   return NOT_INSTALLED.test(result.error.message) ? 'missing' : 'overload';
 }
@@ -73,6 +75,7 @@ export interface FailureDeps {
 export function recordAccountFailure(deps: FailureDeps, account: Account, model: string, result: EngineTurnResult): AccountFailure | undefined {
   const failure = accountFailure(result);
   if (!failure) return undefined;
+  if (isPaidLock(result.error)) return failure; // 30.11.2026 (feedback 3EF84743): the person's setting refused – nothing about the account changed
   // Only Codex/Claude Code plans have a sign-in to repeat (Settings › Sign in), so only they get needs_login.
   const signIn = failure === 'signed_out' && account.auth === 'cli' && isPlanProvider(account.provider);
   if (signIn || failure === 'missing') {
@@ -122,11 +125,13 @@ function runsModel(account: Account, model: Pick<ModelInfo, 'provider' | 'accoun
  * alike) with an account that is healthy for that very model (a model's own used-up window such as weekly-opus counts, as
  * in accounts/candidates.ts selectCandidates). A start model the agent pins does not narrow it: a pin that cannot run gets a
  * stand-in (routing/router.ts). Without models (no catalog read): any healthy account counts.
+ * `allowed` is the cost lock (accounts/paid-lock.ts, 30.11.2026): an account it refuses for that model is no way, as in the
+ * pool (routing/pool.ts) – a plan past its included quota or a pay-per-use key while paid use is off.
  */
-export function turnAccountUsable(accounts: readonly Account[], now: number, models?: readonly ModelInfo[]): boolean {
+export function turnAccountUsable(accounts: readonly Account[], now: number, models?: readonly ModelInfo[], allowed: (account: Account, model?: string) => boolean = () => true): boolean {
   const turn = turnAccounts(accounts);
-  if (!models) return turn.some((account) => isHealthy(account, now));
-  return models.some((model) => model.available && turn.some((account) => runsModel(account, model) && isHealthy(account, now, model.model)));
+  if (!models) return turn.some((account) => isHealthy(account, now) && allowed(account));
+  return models.some((model) => model.available && turn.some((account) => runsModel(account, model) && isHealthy(account, now, model.model) && allowed(account, model.model)));
 }
 
 /**

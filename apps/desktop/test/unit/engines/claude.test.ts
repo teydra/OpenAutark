@@ -8,6 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { paidOffError } from '../../../src/runtime/accounts/paid-lock.ts';
 import path from 'node:path';
 import { CLAUDE_MODELS } from '../../../src/runtime/engines/claude/engine.ts';
 import { HUB_CALL_MS } from '../../../src/runtime/engines/claude/lean.ts';
@@ -334,4 +335,11 @@ test('claude models: the context window modelUsage reported in a turn feeds this
   assert.equal(other.get('claude-sonnet-5-5'), 1_000_000, 'windows stay with the account that reported them');
   const fallback = claudeModels(undefined, new Map([['claude-opus-5-5-20261001', 500_000]]));
   assert.equal(fallback.find((m) => m.model === 'claude-opus-5-5')!.contextTokens, 500_000, 'also on the static list');
+});
+
+test('paid lock at Claude dispatch refuses before spawning a turn', async () => {
+  const h = claudeSetup();
+  const beforeDispatch = () => { throw paidOffError('The test settings changed'); };
+  await assert.rejects(h.engine.run(input({ beforeDispatch }).input), /paid_fallback_off/);
+  assert.equal(h.cli.of('turn').length, 0);
 });

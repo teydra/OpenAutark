@@ -24,6 +24,7 @@ import { PAIR_INFO, TUNNEL_INFO, Tunnel, boxSigned, boxText, fromSender, helloTe
 import { againIn, PACE } from '../../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
 import { localGone } from '../net-change.ts';
+import { FINGERPRINT, SOURCE_TAG, addressesOf, socketError, today } from './relay-wire.ts';
 
 export type { RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
 
@@ -43,16 +44,7 @@ const MAX_INCOMING_PER_PEER = 2;
 const MAX_INCOMING = 32;
 /** A relay that does not take tunnel data this fast loses the tunnel (memory stays bounded). */
 const MAX_SEND_BUFFER = 16 * 1024 * 1024;
-const FINGERPRINT = /^[0-9a-f]{64}$/;
-const DIRECT = /^https?:\/\/[^/?#@\s]{1,120}$/;
-
-/** At most 4 http(s) addresses from a presence entry. */
-function addressesOf(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && DIRECT.test(item)).slice(0, 4) : [];
-}
-const SOURCE_TAG = /^[0-9a-f]{16}$/;
-
-const openSocket = (url: string) => new WebSocket(url, { maxPayload: 70 * 1024, handshakeTimeout: 10_000, perMessageDeflate: false });
+const openSocket = (url: string) => new WebSocket(url, { maxPayload: 70 * 1024, handshakeTimeout: 10_000, perMessageDeflate: false, followRedirects: false });
 const unavailable = (message: string) => new WorkforceError('unavailable', message);
 
 interface Pending { expect: string; resolve(frame: Record<string, unknown>): void; reject(error: Error): void; handle: unknown }
@@ -253,10 +245,15 @@ export class RelayClient {
         else if (typeof frame.fp === 'string') this.gone(frame.fp);
         return;
       case 'incoming': return this.incoming(frame);
-      case 'closed':
+      case 'closed': {
         if (frame.code === 'quota') this.hold('quota');
-        if (Number.isInteger(frame.tid)) this.tunnels.get(frame.tid as number)?.ended();
+        const tunnel = Number.isInteger(frame.tid) ? this.tunnels.get(frame.tid as number) : undefined;
+        // F25 p13 (29.11.2026): who ended a tunnel – the other end ('closed') or the server ('slow', 'quota', 'off', 'forbidden') –
+        // and how long it had lived: the line that tells a reconnect storm's cause from its look.
+        if (tunnel) this.deps.log.info('relay tunnel ended by the server side', { code: typeof frame.code === 'string' ? frame.code.slice(0, 20) : undefined, ms: Date.now() - tunnel.born });
+        tunnel?.ended();
         return;
+      }
       case 'pair': return this.pairIn(frame);
       case RELAY_BEAT: return this.sendJson({ t: RELAY_BEAT }); // the echo: inbound data for the server's host
       default: {
@@ -337,7 +334,12 @@ export class RelayClient {
         const ws = this.ws;
         if (!ws || !this.ready) return;
         // The relay paces this PC (it stops reading); past this, give the tunnel up instead of buffering on.
-        if (ws.bufferedAmount > MAX_SEND_BUFFER) { this.tunnels.get(tid)?.close(); return; }
+        if (ws.bufferedAmount > MAX_SEND_BUFFER) {
+          const tunnel = this.tunnels.get(tid);
+          if (tunnel) this.deps.log.warn('relay send buffer full; tunnel closed', { buffered: ws.bufferedAmount, ms: Date.now() - tunnel.born });
+          tunnel?.close();
+          return;
+        }
         ws.send(frame);
       },
       close: () => this.sendJson({ t: 'close', tid }),
@@ -434,12 +436,4 @@ export class RelayClient {
   private cancelRetry(): void { if (this.retry !== undefined) this.timers.clear(this.retry); this.retry = undefined; }
 
   private setStatus(status: RelayStatus): void { if (this.status !== status) { this.status = status; this.deps.events.changed(); } }
-}
-
-/** The server's UTC day (its budgets start at 0 each day). */
-const today = (at: number) => new Date(at).toISOString().slice(0, 10);
-
-function socketError(error: unknown): string {
-  const code = (error as { code?: unknown })?.code;
-  return typeof code === 'string' && /^E[A-Z]+$/.test(code) ? `The meeting server is not reachable (${code})` : 'The meeting server is not reachable';
 }

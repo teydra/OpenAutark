@@ -78,9 +78,9 @@ test('bubble handle accepts a gesture only from the main app, and reports the cu
   const steps: string[] = [];
   const state = { available: true, out: false };
   const { ipc, e } = setup({ bubbleHandle: step => steps.push(step), bubbleState: () => state });
-  for (const step of ['pull', 'move', 'drop', 'press', null, { x: 10, y: 20 }]) ipc.send(e.app, IPC.bubbleHandle, step);
+  for (const step of ['pull', 'move', 'drop', 'park', 'press', null, { x: 10, y: 20 }]) ipc.send(e.app, IPC.bubbleHandle, step);
   ipc.send(e.subFrame, IPC.bubbleHandle, 'pull');
-  assert.deepEqual(steps, ['pull', 'move', 'drop', 'press']);
+  assert.deepEqual(steps, ['pull', 'move', 'drop', 'park', 'press']);
   assert.deepEqual(await ipc.invoke(e.app, IPC.bubbleStateGet), { ok: true, value: state });
   assert.deepEqual(await setup().ipc.invoke(e.app, IPC.bubbleStateGet), { ok: true, value: { available: false, out: false } });
 });

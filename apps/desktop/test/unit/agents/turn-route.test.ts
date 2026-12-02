@@ -62,7 +62,7 @@ test('route time: the model is reported before the engine runs', async () => {
 
 test('a failover reports the new account\'s model and effort before the second attempt runs', async () => {
   const h = rig();
-  const backup = account('acc_backup', 'claude', { label: 'Claude Code 2' });
+  const backup = account('acc_backup', 'claude', { label: 'Claude Code 2', limits: h.account.limits });
   const accounts = new Map([[h.account.id, h.account], [backup.id, backup]]);
   Object.assign(h.services.accounts, { get: (id: string) => accounts.get(id), markLimited: () => {} });
   const sonnet: RouteDecision = { ...h.route, modelId: 'claude:claude-sonnet-5', accountId: backup.id, effort: 'high' };

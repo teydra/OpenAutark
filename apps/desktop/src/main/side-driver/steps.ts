@@ -8,7 +8,9 @@
 // Owns: the step mechanics. Never: decides whether a step may run (driver.ts keeps the person-first rule).
 
 import type { SideActStep } from '../../shared/model/side-browser.ts';
-import { dwellMs, planMotion, pressMs, type MotionStep, type MotionStyle, type Point } from '../../shared/model/pointer-motion.ts';
+import { dwellMs, freshSeed, planMotion, pressMs, type MotionStep, type MotionStyle, type Point } from '../../shared/model/pointer-motion.ts';
+import { resolvePace } from '../../shared/model/pointer-pace.ts';
+import { planDrag } from '../../shared/model/hold-human.ts';
 import type { PointerAction } from '../../shared/model/pointers.ts';
 import { SideError } from './cdp.ts';
 import { dialogAnswer, keyEvents, parseKey } from './keys.ts';
@@ -18,6 +20,8 @@ export interface StepContext {
   tab: SideTab;
   agentId: string;
   style: MotionStyle;
+  /** The person's pace setting for the human style (undefined: the side browser's default, 1 = the recorded hand's speed). */
+  pace?: number;
   /** The object group this act resolves its nodes into (its own, so a parallel act's release frees only its own). */
   group: string;
   now(): number;
@@ -85,7 +89,7 @@ async function mouse(ctx: StepContext, params: Record<string, unknown>): Promise
 async function moveTo(ctx: StepContext, to: Point, size: number, action: PointerAction, ref?: string): Promise<void> {
   let from: Point | undefined = ctx.tab.cursors.get(ctx.agentId);
   if (!from) { const view = await viewport(ctx); from = { x: view.width * 0.62, y: view.height * 0.58 }; } // a first move comes from inside the page
-  const path = planMotion(from, to, { style: ctx.style, targetSize: Math.max(4, size) });
+  const path = planMotion(from, to, { style: ctx.style, targetSize: Math.max(4, size), ...(ctx.style === 'human' ? { pace: resolvePace('side-browser', ctx.pace) } : {}) });
   ctx.moved(path, action, ref);
   const start = ctx.now();
   // The moves go out without waiting for each answer: Chromium answers a mouseMoved only after the page handles it on
@@ -141,6 +145,54 @@ async function click(ctx: StepContext, point: Point, button: 'left' | 'right', c
     if (hold) await ctx.sleep(hold);
     await mouse(ctx, { type: 'mouseReleased', x: point.x, y: point.y, button, buttons: 0, clickCount: n });
     if (n < count && ctx.style !== 'instant') await ctx.sleep(60);
+  }
+}
+
+/**
+ * drag: travel to the start unpressed, press, move along the held path at its times with the button's bit set, let go at
+ * the end (hold-human.ts planDrag: its clock starts at the press and holds the pause before it moves). The button is let
+ * go on every way out – a page that vanishes or a step that fails never leaves it down.
+ */
+async function drag(ctx: StepContext, step: SideActStep): Promise<void> {
+  const view = await viewport(ctx);
+  const place = async (ref: string | undefined, x: number | undefined, y: number | undefined, what: string): Promise<{ point: Point; size: number }> => {
+    if (ref) {
+      const node = await resolve(ctx, ref);
+      const box = await center(ctx, node);
+      if (!box) throw new SideError(`The element ${ref} is not visible on the page (it has no size there).`);
+      return { point: { x: box.x, y: box.y }, size: box.size };
+    }
+    if (x! > view.width || y! > view.height) throw new SideError(`The ${what} point ${Math.round(x!)},${Math.round(y!)} is outside the visible page (${Math.round(view.width)}×${Math.round(view.height)}).`);
+    return { point: { x: x!, y: y! }, size: 24 };
+  };
+  const from = await place(step.ref, step.x, step.y, 'start');
+  const to = await place(step.toRef, step.toX, step.toY, 'end');
+  await moveTo(ctx, from.point, from.size, 'drag', step.ref);
+  const pace = resolvePace('side-browser', ctx.pace);
+  const held = ctx.style === 'human'
+    ? planDrag(from.point, to.point, { seed: freshSeed(from.point, to.point), pace, targetSize: Math.max(4, to.size) })
+    : planMotion(from.point, to.point, { style: 'glide', correct: false });
+  const dwell = dwellMs(ctx.style, Math.round(from.point.x + from.point.y));
+  if (dwell) await ctx.sleep(dwell);
+  let at: Point = from.point;
+  let down = false;
+  try {
+    await mouse(ctx, { type: 'mousePressed', x: from.point.x, y: from.point.y, button: 'left', buttons: 1, clickCount: 1 });
+    down = true;
+    ctx.moved(held, 'drag', step.ref);
+    const start = ctx.now();
+    for (const move of held) {
+      const wait = start + move.t - ctx.now();
+      if (wait > 0) await ctx.sleep(wait);
+      at = { x: move.x, y: move.y };
+      void mouse(ctx, { type: 'mouseMoved', x: at.x, y: at.y, button: 'left', buttons: 1 }).catch(() => {}); // in order, like moveTo: the release below is processed after them
+    }
+    at = to.point;
+    await mouse(ctx, { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', buttons: 0, clickCount: 1 });
+    down = false;
+  } finally {
+    if (down) await mouse(ctx, { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', buttons: 0, clickCount: 1 }).catch(() => {});
+    ctx.tab.cursors.set(ctx.agentId, { x: at.x, y: at.y });
   }
 }
 
@@ -259,6 +311,7 @@ export async function runStep(ctx: StepContext, step: SideActStep): Promise<void
       return;
     }
     case 'hover': await target(ctx, step, 'move'); return;
+    case 'drag': await drag(ctx, step); return;
     case 'fill': {
       const { node, direct } = await focus(ctx, step.ref!);
       if (direct) {

@@ -13,6 +13,8 @@
 // makes the rest of the window inert, so every open dialog draws the part a host registered (setDialogSlot – the shell's
 // feedback cell) at that part's own spot, in the dialog's top layer (DialogSlot) – never over the dialog's own box. The
 // first dialog installs the caption controls' dimming (backdrop-dim.ts).
+// 02.12.2026 (task_52zcqqxn, Mika): confirm `careful` for a step that cannot be undone – Cancel takes the focus, the yes has no
+// primary colour, and at a narrow width (overlays.css .careful) both buttons stack full-width, 44 px tall; `note` is a second line.
 // Owns: modal chrome, the actions row with its message slot, the dialog slot and the confirm/askText queue. Never:
 // business logic, what the slot shows.
 
@@ -142,6 +144,10 @@ interface ConfirmRequest {
   body?: string;
   confirmLabel: string;
   danger?: boolean;
+  /** task_52zcqqxn: a step that cannot be undone – Cancel has the focus, the yes has no primary colour, narrow: stacked. */
+  careful?: boolean;
+  /** A second line under the body (e.g. the account a step uses). */
+  note?: string;
   /** askText: the field's label and starting value (no text field without it). */
   field?: { label: string; value: string };
   /** choose: the options (radio buttons) and the one picked at the start. */
@@ -163,7 +169,7 @@ function ask(request: Omit<ConfirmRequest, 'resolve'>): Promise<string | null> {
 addBackLayer({ open: () => pending.peek() !== null, close: () => { pending.peek()?.resolve(null); pending.value = null; } });
 
 /** Asks once; resolves true when confirmed. */
-export async function confirm(options: { title: string; body?: string; confirmLabel?: string; danger?: boolean }): Promise<boolean> {
+export async function confirm(options: { title: string; body?: string; note?: string; confirmLabel?: string; danger?: boolean; careful?: boolean }): Promise<boolean> {
   return (await ask({ confirmLabel: 'Confirm', ...options })) !== null;
 }
 
@@ -189,6 +195,7 @@ export function ConfirmHost() {
     <Dialog open={!!request} onClose={() => done(null)} title={request?.title} width={400}>
       <form onSubmit={(event) => { event.preventDefault(); done(request?.choices ? picked : text); }}>
         {request?.body && <p class="dialog-text">{request.body}</p>}
+        {request?.note && <p class="dialog-text">{request.note}</p>}
         {request?.choices && (
           <div class="dialog-choices" role="radiogroup" aria-label={request.title}>
             {request.choices.map((choice) => (
@@ -203,9 +210,9 @@ export function ConfirmHost() {
           <input class="input dialog-field" value={text} aria-label={request.field.label} maxLength={120} autoFocus
             onInput={(event) => setText((event.currentTarget as HTMLInputElement).value)} />
         )}
-        <div class="dialog-actions">
-          <button type="button" class="button secondary" onClick={() => done(null)}>Cancel</button>
-          <button type="submit" class={`button ${request?.danger ? 'danger-fill' : 'primary'}`} disabled={!!request?.field && !text.trim()}>{request?.confirmLabel}</button>
+        <div class={`dialog-actions${request?.careful ? ' careful' : ''}`}>
+          <button type="button" class="button secondary" onClick={() => done(null)} {...(request?.careful ? { autoFocus: true } : {})}>Cancel</button>
+          <button type="submit" class={`button ${request?.careful ? 'secondary' : request?.danger ? 'danger-fill' : 'primary'}`} disabled={!!request?.field && !text.trim()}>{request?.confirmLabel}</button>
         </div>
       </form>
     </Dialog>

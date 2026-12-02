@@ -11,8 +11,8 @@
 // again; a linked own PC on a newer version asks for a check, a start whose install did not land keeps that version from
 // installing by itself again: siblingUpdates); the emergency stop reaches them all; a company taken off this PC goes to
 // the recycle bin once it has ended (company-remove.ts, 16.11.2026).
-// B-080: the host op app.install reaches the updater wiring (installFile), and a start with a window sets up the desktop
-// broker where it is missing (broker-setup.ts). B-081: the side tabs' Pin picker and the AI cursor over the screen (screen-cursor.ts).
+// B-080: the host op app.install reaches the updater wiring (installFile), and every start sets up the desktop
+// broker where it is missing or old (broker-setup.ts; 02.12.2026, task_gvdwtm49: also --background, with Try again). B-081: the side tabs' Pin picker and the AI cursor over the screen (screen-cursor.ts).
 // 18.11.2026: the floating to-do button (float-bar*.ts; 19.11.: tray Show/Hide, its call in the hidden page; 26.11.: the company holding bubble-owner.ts's lock).
 // Owns: constructing and connecting the main-side modules. Never: business logic (runtime),
 // UI decisions (renderer), long work on the main thread.
@@ -37,7 +37,7 @@ import { HostServices } from './host-services.ts';
 import { registerIpc } from './ipc.ts';
 import { applyLauncher, launcherDeps } from './launcher-tasks.ts';
 import { reportPowerSource } from './power-source.ts';
-import { setupBroker } from './broker-setup.ts'; // B-080
+import { superviseBroker, windowHandle } from './broker-setup.ts'; // B-080; 02.12.2026: also --background, Try again
 import { armDueStart } from './launcher-windows.ts';
 import { RunStateMarks } from './launcher.ts';
 import { guardMainErrors } from './crash-guard.ts'; // 17.11.2026: an uncaught error is a main.log line, never Electron's dialog
@@ -310,8 +310,6 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
 
   // ---------------------------------------------------------------- settings reactions
   const launcher = launcherDeps(app, { platform, testMode, name: productName, company, dataDir: paths.data, log: line => log.line(line) });
-  // B-080: where the desktop broker is still missing, a start with a window asks Windows once for it (broker-setup.ts)
-  setupBroker({ platform, packaged: app.isPackaged, testMode, background: options.background, root: paths.root, exe: process.execPath, log: line => log.line(line), report: setup => link.event('broker.setup', setup) }); // F03: how it ended, for the computer tools
   const waker = { platform, packaged: app.isPackaged, testMode, localAppData: process.env.LOCALAPPDATA, exe: process.execPath, script: sleeperScript(path.dirname(paths.runtime)), helper: wakeHelperExe(paths.root, platform), dataDir: paths.data, args: companyArgs(company), log: (line: string) => log.line(line) };
   const stopPowerSource = reportPowerSource(powerMonitor, source => link.power(source)); // mains or battery for the runtime's one keep-awake rule (runtime/day/keep-awake.ts)
   settings.onChange((next, previous) => {
@@ -422,11 +420,11 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   nativeUpdater.on('before-quit-for-update', () => { desktopUpdates.markUpdateQuit(); mainWindow.letGo(); }); // an update closes windows first
 
   let floatBar: ReturnType<typeof startFloatBar> | null = null; let bubbleLock: BubbleLock | null = null; // one per person on this PC: the first ready company that gets the lock (bubble-owner.ts; never a test profile: its global shortcut, one window); after the main page (background: at once); a later owner's page hears it through IPC.bubbleState
-  function startFloat(): void { // macOS and others: no lock address, the first company alone as before (bubble-owner.ts)
+  function startFloat(): void { // no lock address (not Windows, Linux or macOS) or a macOS file system without locks: the first company alone as before (bubble-owner.ts)
     if (testMode || bubbleLock) return;
     const address = bubbleLockAddress({ platform, home: os.homedir(), product: productName, packaged: app.isPackaged });
     if (!address) { if (!company) openFloat(); return; }
-    bubbleLock = holdBubbleLock({ address, onOwn: openFloat, log: line => log.line(line) });
+    bubbleLock = holdBubbleLock({ address, onOwn: openFloat, onUnsupported: () => { if (!company) openFloat(); }, log: line => log.line(line) });
   }
   function openFloat(): void { if (!floatBar) floatBar = startFloatBar({ BrowserWindow, session, screen, globalShortcut, nativeImage, Menu }, { rpc: link.rpc, capture, file: path.join(paths.data, 'float-bar.json'), window: mainWindow, renderer, tray, log: line => log.line(line) }); } if (options.background) startFloat();
   // ---------------------------------------------------------------- go
@@ -436,5 +434,11 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   desktopUpdates.start();
   if (!company) settleAfterStart({ dataDir: paths.data, version: app.getVersion(), launcher, log: line => log.line(line) }); // a Mac self-update's leftovers
   if (!options.background) mainWindow.show();
+  // B-080, 02.12.2026 (task_gvdwtm49): every start reconciles the broker, also --background; Windows' prompt comes to the shown window's front; no Yes → a message with Try again.
+  const windowHwnd = () => windowHandle(mainWindow.browserWindow?.getNativeWindowHandle());
+  superviseBroker({ platform, packaged: app.isPackaged, testMode, root: paths.root, exe: process.execPath, ownerWindow: options.background ? undefined : windowHwnd(),
+    log: line => log.line(line), report: setup => link.event('broker.setup', setup) }, { // F03: how it ended, for the computer tools
+    ask: notice => dialog.showMessageBox({ type: 'warning', title: productName, message: notice.message, detail: notice.detail, buttons: ['Try again', 'Later'], defaultId: 0, cancelId: 1, noLink: true }).then(({ response }) => response === 0),
+    owner: () => { mainWindow.show(); return windowHwnd(); } });
   return { show: () => mainWindow.show() };
 }

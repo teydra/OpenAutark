@@ -39,6 +39,8 @@ export interface PointerInputDeps {
   now: () => number;
   canControl: () => boolean;
   requireControl: (feature: string) => void;
+  /** The person's `pointer.pace` setting (undefined: computer use's default, pointer-pace.ts). */
+  pace?: () => number | undefined;
 }
 
 export interface StepOptions { caller?: ComputerCaller; motion?: MotionStyle; signal?: AbortSignal }
@@ -63,6 +65,9 @@ export class PointerInput {
     this.deps = deps;
   }
 
+  /** The person's speed factor for this PC's pointer (a failing settings read counts as unset). */
+  pace(): number | undefined { try { return this.deps.pace?.(); } catch { return undefined; } }
+
   /** The helper every computer-use request goes through (ComputerService.helper), counting the requests it has in flight. */
   counted(inner: HelperClient): HelperClient {
     return {
@@ -80,20 +85,20 @@ export class PointerInput {
     const button = options.button ?? 'left';
     const count = Math.min(3, Math.max(1, Math.round(options.count ?? 1)));
     if (style === 'instant') return this.oneShot('click', { ...point, button, count }, point, 'click', options);
-    return this.travel((from) => clickPath(from, point, style, { button, count, targetSize: options.targetSize }), point, 'click', options);
+    return this.travel((from) => clickPath(from, point, style, { button, count, targetSize: options.targetSize, pace: this.pace() }), point, 'click', options);
   }
 
   async move(point: Point, options: StepOptions): Promise<PointerResult> {
     const style = motionStyle(options.motion);
     if (style === 'instant') return this.oneShot('move', { ...point }, point, 'move', options);
-    return this.travel((from) => movePath(from, point, style), point, 'move', options);
+    return this.travel((from) => movePath(from, point, style, this.pace()), point, 'move', options);
   }
 
   async drag(from: Point, to: Point, options: StepOptions & { button?: Button; durationMs?: number }): Promise<PointerResult> {
     const style = motionStyle(options.motion);
     await this.gate(options);
     const pointer = style === 'instant' ? undefined : await this.cursor();
-    const planned = dragPath(pointer, from, to, style, { button: options.button, durationMs: options.durationMs });
+    const planned = dragPath(pointer, from, to, style, { button: options.button, durationMs: options.durationMs, pace: this.pace() });
     return this.finish(planned, to, 'drag', options);
   }
 
@@ -104,7 +109,7 @@ export class PointerInput {
       const result = await this.oneShot('scroll', { ...(point ?? {}), dx, dy }, point, 'scroll', options);
       return point ? result : undefined;
     }
-    return this.travel((from) => wheelPath(from, point, style, dx, dy), point, 'scroll', options);
+    return this.travel((from) => wheelPath(from, point, style, dx, dy, this.pace()), point, 'scroll', options);
   }
 
   async type(text: string, options: StepOptions): Promise<void> {

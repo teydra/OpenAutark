@@ -63,7 +63,7 @@ export const IPC = {
 } as const;
 
 /** The rail icon's gesture steps (coordinates are never sent: main takes the pointer's place from the screen). */
-export type BubbleHandleStep = 'pull' | 'move' | 'drop' | 'press';
+export type BubbleHandleStep = 'pull' | 'move' | 'drop' | 'park' | 'press';
 /** What the rail icon needs: this PC has the floating bubble (first company only), and whether it is out on the screen. */
 export interface BubbleHandleState { available: boolean; out: boolean }
 

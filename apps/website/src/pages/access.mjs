@@ -32,10 +32,10 @@ const h2 = (id) => `<h2 id="${id}">${sections.find((s) => s[0] === id)[2]}</h2>`
 // Rules inside .prose: keep the .rule heading size (the prose h3 rule would override it).
 const ruleH = 'style="margin-top:0;font-size:17.5px;line-height:1.3"';
 const short = [
-  ['bolt', 'You choose one of two modes', 'Trust AI, preselected: agents may do everything your user account can. Secure: the app asks you before commands and before anything outside its own folders, and spending stays closed. You can switch later in Settings › Security.'],
-  ['chat', 'In Trust AI mode, text steers', 'Agents follow the agreements you can read and change, their rules and skills, and what you say. That is guidance, not a technical barrier. Three switches can make the app ask first: spending, messages and publishing.'],
+  ['bolt', 'You choose one of two modes', 'Trust AI, preselected: agents may do everything your user account can. Secure: the app asks you before every command and refuses stored cards and its spending tools. A purchase or post clicked on a website is not stopped by code. You can switch later in Settings › Security.'],
+  ['chat', 'In Trust AI mode, text steers', 'Agents follow the agreements you can read and change, their rules and skills, and what you say. That is guidance, not a technical barrier. Three switches can make the app ask before its own tools spend, send messages or publish. They do not catch clicks on a website.'],
   ['key', 'Secret values stay out of prompts', 'Agents refer to a secret by its ID and the app fills the value in at the last moment. That protects against leaks, not against an agent set on getting a value.'],
-  ['pc', 'Your data lives on your PC', `No ${site.name} server holds your data, and there is no account with us. Prompts go to the AI providers you connect.`],
+  ['pc', 'Your data is stored on your PC', `No ${site.name} server holds your data, and there is no account with us. What your agents read for a task goes to the AI providers you connect.`],
   ['hash', 'Windows is signed, macOS is not notarized', 'The Windows installer is code-signed, though SmartScreen may warn once. macOS warns you, and you confirm by hand. The steps are below.'],
 ];
 
@@ -64,7 +64,7 @@ ${pageHero({
   root,
   crumb: 'Access and data',
   title: 'It can do <em>a lot.</em> You choose how much.',
-  lead: `${site.name}’s agents work with your rights. In Trust AI mode text steers them; in Secure mode the app asks you before commands and before anything outside its own folders. This page says plainly what the app does and does not do on your PC, where your data lives, what you will see when you install it, and what is not proven yet.`,
+  lead: `${site.name}’s agents work with your rights. In Trust AI mode text steers them; in Secure mode the app asks you before every command. This page says plainly what the app does and does not do on your PC, where your data lives, what you will see when you install it, and what is not proven yet.`,
 })}
 
 <section class="section section--tight">
@@ -88,7 +88,7 @@ ${pageHero({
         <ul>
           <li>read, change and delete any file your user account can, private ones included;</li>
           <li>run any command and install programs;</li>
-          <li>use a browser, and on Windows or Linux with X11 your mouse and keyboard;</li>
+          <li>use a browser, and your mouse and keyboard (on Linux with X11 only);</li>
           <li>on Windows, with ${site.name}’s desktop service, unlock the screen and answer Windows prompts with a password from the catalog;</li>
           <li>use every secret in the catalog on any site, including a saved card, so it can spend money;</li>
           <li>send mail and messages through what you connected, and publish;</li>
@@ -97,22 +97,21 @@ ${pageHero({
         <p>What you write in Settings › Security, one text per topic, tells the team when to check with you. Three switches can be set to Ask: spending money, messages to other people and publishing. Then the app asks you before its own tools take such a step, for example a stored card, a message through a connected app or a post. They do not catch a step an agent clicks through on a website. There is no guardian model and no money limit.</p>
 
         <h3>Secure mode</h3>
-        <p>Agents work freely in the company’s own folders: the workspace, each agent’s own folder, memory and the temp folders. Everything else goes through a gate in the app, for ${site.name}’s own tools and for the engines’ own tools alike: Claude Code runs in its default permission mode and Codex in its write sandbox, and both hand their permission requests to that gate. As set up for a new Secure company, the app asks you before an agent:</p>
+        <p>The steps of agents go through a gate in the app, for ${site.name}’s own tools and for the engines’ own tools alike: Claude Code runs in its default permission mode and Codex in its write sandbox, and both hand their permission requests to that gate. As set up for a new Secure company, the app asks you before an agent:</p>
         <ul>
-          <li>reads or changes files outside those folders (folders you add are open from then on);</li>
           <li>runs a command;</li>
           <li>operates an app on this PC, or your phone;</li>
           <li>writes to people outside the company or publishes;</li>
           <li>signs in or uses a stored password;</li>
           <li>changes ${site.name}’s own setup.</li>
         </ul>
-        <p>You answer once, always for this setting, always for this place, or decline. The request also lands in My day and on your phone. A declined step does not run: the agent reads “BLOCKED – not executed”, and the chat shows a short “Blocked: …” line.</p>
+        <p>You answer once, always for this setting, always for this place, or decline. The request also reaches your phone. A declined step does not run: the agent reads “BLOCKED – not executed”, and the chat shows a short “Blocked: …” line.</p>
         <p>Closed whatever a switch says: spending money (the app refuses stored cards and its spending tools), ${site.name}’s own window, its security settings, and the Windows lock screen and Windows prompts. Linking another PC is left to you in Settings › Devices.</p>
         <p><strong>What Secure mode does not cover:</strong></p>
         <ul>
           <li><strong>The web is open by default.</strong> Agents browse and search without asking, also on sites where their browser is already signed in. A purchase or a post clicked through such a site is not stopped by code. You can set the web to Ask.</li>
           <li><strong>An allowed command is not checked for what it does.</strong> The app decides whether a command may run, not which files it touches. “Always” for commands opens every command.</li>
-          <li><strong>Codex reads through commands.</strong> Commands Codex counts as harmless, such as listing a folder or printing a file, run without a question, and its sandbox limits writing, not reading.</li>
+          <li><strong>Codex reads through commands.</strong> In Secure, with commands on Ask (the default), every command asks first, including read-only ones like listing a folder or printing a file. Its sandbox limits writing, not reading.</li>
           <li><strong>Hiring and changing agents</strong> is open by default.</li>
           <li><strong>Programs outside the app</strong>, such as a script an agent started earlier, are not checked (see <a href="#others">who else can reach it</a>).</li>
         </ul>
@@ -128,7 +127,7 @@ ${pageHero({
           <li><strong>The rules every agent gets</strong> (<code>rules.md</code>), for example: before something you cannot undo, such as deleting, paying or sending to outsiders, check target, amount and recipient once.</li>
           <li><strong>Each agent’s instructions</strong> (<code>SYSTEM.md</code>), which you or the manager can edit.</li>
           <li><strong>Skills.</strong> The ones that matter most have their description in every prompt, so a model reads them before that kind of work.</li>
-          <li><strong>Spending is a skill too</strong>${st('money-skill')}. It gives reference points to think with: roughly under 20 euros, buy when it is recognisably sensible; above that, it helps when the one above you was clear what is bought and why; for hundreds of euros, have a stronger model think it over once more. You can rewrite it. <strong>In Trust AI mode it is guidance: no code stops a purchase</strong> unless you set spending to Ask. In Secure mode spending is closed.</li>
+          <li><strong>Spending is a skill too</strong>${st('money-skill')}. It gives reference points to think with: roughly under 20 euros, buy when it is recognisably sensible; above that, it helps when the one above you was clear what is bought and why; for hundreds of euros, have a stronger model think it over once more. You can rewrite it. <strong>In Trust AI mode it is guidance: no code stops a purchase</strong> unless you set spending to Ask. In Secure mode the app refuses stored cards and its spending tools; a purchase clicked on a website is not stopped by code.</li>
           <li><strong>Your own words.</strong> A message at any time steers running work, and one marked important reaches it at once.</li>
         </ul>
         <p>Text can be wrong, and so can a model. A web page, a mail or a file can also contain instructions aimed at your agent. The app marks such content as untrusted when it hands it over, and that is a hint to the model, not a filter. Treat what an agent reads from outside as something that can influence it.</p>
@@ -153,7 +152,7 @@ ${pageHero({
           <dt>Database</dt><dd><code>workforce.db</code>: chats, tasks, runs and accounts, with secret values encrypted. Stored files are in <code>blobs/</code>.</dd>
           <dt>Plain files</dt><dd><code>settings.json</code>, <code>agents/</code>, <code>memory/</code>, <code>secrets/</code> (no values), <code>connectors/</code>, <code>prompts/</code> and <code>theme.css</code>. What you and your agents change here, the app takes over.</dd>
           <dt>Workspace</dt><dd><code>${app.workspace}</code>: projects, downloads and shared skills.</dd>
-          <dt>Uninstalling</dt><dd>Removes the app, not this data. Delete the folders yourself if you want it gone.</dd>
+          <dt>Uninstalling</dt><dd>Removes the app, not this data. Delete the folders yourself if you want it gone. From an upcoming release, the Windows uninstaller does remove connected calendars: their sign-ins and entries (<a href="/privacy/#calendars">Privacy</a>).</dd>
         </dl>
         ${release.renamed ? '' : `<p>The data folder still carries the working name. The rename release is built to move it once, in place, so there is no second app and no second folder ${statusPill('next')}. That move has been tested in code, not yet through a real update.</p>`}
 
@@ -211,7 +210,7 @@ ${pageHero({
         <h3>Linux</h3>
         ${installSteps.linux()}
         <h3>Checking a file</h3>
-        <p>Every release lists SHA-256 hashes in <a href="${release.asset('SHA256SUMS.txt')}" rel="nofollow">SHA256SUMS.txt</a>. On Windows: <code>Get-FileHash .\\${files.windows}</code> in PowerShell. On macOS or Linux: <code>shasum -a 256 &lt;file&gt;</code>. A match shows the file arrived as published. It does not replace a signature, because the list comes from the same release as the file; the Windows installer also carries its own signature.</p>
+        <p>Every release lists SHA-256 hashes in <a href="${site.url}/get/checksums" rel="nofollow">SHA256SUMS.txt</a>. On Windows: <code>Get-FileHash "$HOME\\<wbr>Downloads\\<wbr>${files.windows}"</code> in PowerShell. On macOS or Linux: <code>shasum -a 256 &lt;file&gt;</code>. A match shows the file arrived as published. It does not replace a signature, because the list comes from the same release as the file; the Windows installer also carries its own signature.</p>
 
         ${h2('updates')}
         <p>While the window is open the app asks GitHub Releases every minute, and every 15 minutes from the tray${st('updates')}. A small icon appears only when an update exists. On Windows and Linux one click downloads it, checks it against the SHA-512 in the release manifest, installs it and restarts.</p>
@@ -227,7 +226,7 @@ ${pageHero({
           <li><strong>Browser per chat</strong>${st('browser-spaces')}: tested in real windows with a scripted test engine, not with a real model, and not on macOS.</li>
           <li><strong>Providers through a file</strong>${st('providers-file')}: tested with fakes, not against a real provider. API keys and local models have no recorded live run; Gemini CLI, Copilot CLI and Kimi Code have never been seen live.</li>
           <li><strong>Devices and accounts.</strong> Google Calendar has not been tested against a real Google account, email not against a real mailbox, voice not with a real microphone or phone, phone access and linked PCs not on physical devices.</li>
-          <li><strong>macOS.</strong> Agents cannot control the computer there; they get screenshots. The install steps above are written from what macOS shows for apps that are not notarized, and have not been re-checked on every version.</li>
+          <li><strong>macOS.</strong> Mouse and keyboard control has not been seen running on a real Mac. macOS would let ${site.name} do it only after you allow it under System Settings › Privacy &amp; Security › Accessibility, and until ${site.name} has an Apple Developer ID it asks for this permission again after every update. The install steps above are written from what macOS shows for apps that are not notarized, and have not been re-checked on every version.</li>
           ${release.renamed ? '' : `<li><strong>The rename</strong> ${statusPill('next')}: moving the data folder and replacing the old app is tested in code, and has not yet run through a real update.</li>`}
           <li><strong>Source code.</strong> It is public under Apache-2.0 on <a href="${release.repoUrl}" rel="noopener">GitHub</a>, so you can audit it yourself; nobody outside Teydra Lab has audited it yet.</li>
         </ul>

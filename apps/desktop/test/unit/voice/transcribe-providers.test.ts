@@ -42,7 +42,7 @@ async function server(answer: (fields: Record<string, string[]>) => { status: nu
 function services(account: Account, model: string): RuntimeServices {
   const info: ModelInfo = { id: `${account.provider}:${model}`, provider: account.provider, model, name: model, engine: 'compatible', efforts: [], caps: {}, tier: 'strong', strengths: {}, available: true, accounts: [account.id], functions: ['stt'] };
   return {
-    settings: { get: () => ({ voice: { vocabulary: [] }, routing: { functions: {} } }) },
+    settings: { get: () => ({ voice: { vocabulary: [] }, routing: { functions: {}, allowPaidFallback: true /* fake paid transcription service */ } }) },
     catalog: { list: () => [info] },
     accounts: { get: (id: string) => (id === account.id ? account : undefined), candidates: () => [account], apiKey: async () => 'gsk_test' },
     files: { get: (id: string) => (id === FILE_ID ? { id, mime: 'audio/webm;codecs=opus', name: 'take.webm', size: 4, createdAt: 1 } : undefined), read: async () => new Uint8Array([1, 2, 3, 4]) },

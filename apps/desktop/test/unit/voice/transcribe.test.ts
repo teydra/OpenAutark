@@ -29,7 +29,7 @@ function sttModel(acc: Account, model: string): ModelInfo {
 function fakeServices(input: { acc?: Account; model: string; functions: Record<string, string>; voice: Record<string, unknown>; key?: string; files: unknown }): RuntimeServices {
   const { acc } = input;
   return {
-    settings: { get: () => ({ voice: input.voice, routing: { ...input.functions } }) },
+    settings: { get: () => ({ voice: input.voice, routing: { ...input.functions, allowPaidFallback: true /* fake paid transcription service */ } }) },
     catalog: { list: () => (acc ? [sttModel(acc, input.model)] : []) },
     accounts: { get: (id: string) => (acc && id === acc.id ? acc : undefined), candidates: () => (acc?.enabled ? [acc] : []), apiKey: async () => input.key ?? 'sk-test-key-123' },
     files: input.files,
@@ -221,10 +221,10 @@ test('other errors are not retried: a rate limit and a refused take keep their c
 });
 
 test('25.11.2026: no account address or name reaches a recognizer as its hint – learned words, the chat\'s last message, the text heard before', async () => {
-  const found = [{ id: 'acc_9', label: 'Claude Code · Salzburg Lernstudio', email: 'jane.example@example.org' }];
+  const found = [{ id: 'acc_9', label: 'Claude Code · Muster Lernstudio', email: 'jane.example@example.org' }];
   const { transcriber, requests, services } = setup({
     functions: { stt: 'compatible:whisper-large-v3' },
-    voice: { vocabulary: ['Teydra', 'jane.example@example.org', 'jane.example', 'Claude Code · Salzburg Lernstudio', 'Workforce'] },
+    voice: { vocabulary: ['Teydra', 'jane.example@example.org', 'jane.example', 'Claude Code · Muster Lernstudio', 'Workforce'] },
   });
   (services.accounts as unknown as { list: () => unknown[] }).list = () => found;
   await transcriber.transcribe({ fileId: FILE_ID, language: 'de' });
@@ -233,7 +233,7 @@ test('25.11.2026: no account address or name reaches a recognizer as its hint �
   assert.equal(/example|@|Lernstudio/.test(hint), false);
 
   // the listener's context: the last agent message talks about the found login – the hint must not
-  (services as unknown as { db: unknown }).db = { get: () => ({ body: 'Ich habe ein Login gefunden: jane.example@example.org (Claude Code · Salzburg Lernstudio). Soll ich es nutzen?' }) };
+  (services as unknown as { db: unknown }).db = { get: () => ({ body: 'Ich habe ein Login gefunden: jane.example@example.org (Claude Code · Muster Lernstudio). Soll ich es nutzen?' }) };
   (services as unknown as { secrets: unknown }).secrets = { redact: (text: string) => text };
   const context = (transcriber as unknown as { dictationContext: (s: RuntimeServices, chat: string, before: string) => { lastReply?: string; vocabulary?: string; before?: string } })
     .dictationContext(services, 'chat_1', 'Schreib an jane.example@example.org dass es passt');
@@ -250,13 +250,13 @@ test('24.11.2026: a WAV dictation piece without voice reaches no recognizer – 
       acc: account(), model: 'whisper-large-v3', functions: { stt: 'compatible:whisper-large-v3' }, voice: { vocabulary: [] },
       files: { get: (id: string) => (id === FILE_ID ? { id, createdAt: 1, mime: 'audio/wav', name: 'dictation-3.wav', size: bytes.byteLength } : undefined), read: async () => bytes },
     });
-    const fetch: FetchFn = async () => { heardBy.push('service'); return new Response(JSON.stringify({ text: 'Colearning Salzburg.' }), { status: 200 }); };
-    const plan = async () => { heardBy.push('plan'); return { text: 'Colearning Salzburg.' }; };
+    const fetch: FetchFn = async () => { heardBy.push('service'); return new Response(JSON.stringify({ text: 'Muster Werkstatt.' }), { status: 200 }); };
+    const plan = async () => { heardBy.push('plan'); return { text: 'Muster Werkstatt.' }; };
     return new Transcriber({ services: () => services, fetch, plan }).transcribe({ fileId: FILE_ID, language: 'de' });
   };
   assert.deepEqual(await hear(encodeWav(join(rumble(2000, 0.0056), tap()), RATE)), { text: '' }, 'the pause before Stop');
   assert.deepEqual(await hear(encodeWav(silence(8000), RATE)), { text: '' }, 'digital silence');
   assert.deepEqual(heardBy, []);
-  assert.deepEqual(await hear(encodeWav(join(speech(2000, 0.1), silence(1000)), RATE)), { text: 'Colearning Salzburg.', by: 'service' }, 'a piece with voice is heard as before');
+  assert.deepEqual(await hear(encodeWav(join(speech(2000, 0.1), silence(1000)), RATE)), { text: 'Muster Werkstatt.', by: 'service' }, 'a piece with voice is heard as before');
   assert.deepEqual(heardBy, ['service']);
 });

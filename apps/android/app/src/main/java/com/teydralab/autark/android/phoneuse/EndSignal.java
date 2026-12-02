@@ -12,15 +12,35 @@ final class EndSignal {
     /** What an end does to the bubble. */
     enum Outcome { IGNORE, DONE, GONE }
 
-    private EndSignal() {}
+    private boolean deferred;
 
-    /** The PC's end of run `forJob` (or the quiet HIDE_AFTER_MS end, forJob null) against what the bubble shows:
-     *  IGNORE – another job's run, or a question still waits; GONE – nothing on screen (closed by ✕ or never shown),
-     *  so nothing to say; DONE – the short "done" line, then gone. */
-    static Outcome on(String forJob, String job, boolean asking, boolean visible) {
-        if (forJob != null && job != null && !forJob.equals(job)) return Outcome.IGNORE;
+    /** A validated completion behind a question must not be lost when it closes. Main thread only. */
+    Outcome ending(boolean asking, boolean visible, boolean confirmed) {
+        if (asking && confirmed) deferred = true;
+        return on(asking, visible, confirmed);
+    }
+
+    boolean questionClosed() {
+        boolean done = deferred;
+        deferred = false;
+        return done;
+    }
+
+    /** A newly admitted step supersedes the earlier confirmed completion, even if a question is still open. */
+    void stepStarted() { deferred = false; }
+
+    /** Idle expiry only hides; without the PC's end event we cannot tell completion from a silent partition. */
+    static Outcome on(boolean asking, boolean visible, boolean confirmed) {
         if (asking) return Outcome.IGNORE;
-        return visible ? Outcome.DONE : Outcome.GONE;
+        return visible && confirmed ? Outcome.DONE : Outcome.GONE;
+    }
+
+    /** task_fcse84jh (S9: the app said "Offline" while the bubble still said "is using this phone"): the line while the link
+     *  to the PC that sent the steps is gone – honest that nothing comes now, the person's Pause and ✕ stay. */
+    static String lost(boolean german, String by) {
+        String name = by == null || by.trim().isEmpty() ? null : by.trim();
+        if (german) return "Keine Verbindung zu Autark – " + (name == null ? "die KI" : name) + " kann gerade nichts tun";
+        return "No connection to Autark – " + (name == null ? "the AI" : name) + " can't do anything right now";
     }
 
     /** "✓ Mika ist fertig mit dem Handy" / "✓ Mika is done with your phone"; without a name the AI. */

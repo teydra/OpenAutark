@@ -1,4 +1,4 @@
-// 24.11.2026 ("Colearning Salzburg" at the end of a dictation): the voice rule (shared/voice/voiced.ts) – what a
+// 24.11.2026 ("Muster Werkstatt" at the end of a dictation): the voice rule (shared/voice/voiced.ts) – what a
 // dictation piece without voice is (silence, steady noise, rumble, hum, a tap, the pause before Stop) and that every
 // kind of speech, quiet speech over room noise and a single short word too, holds voice; the WAV form and its limits.
 // Owns: these assertions. Never: a recognizer, a microphone or files.

@@ -190,8 +190,7 @@ is not JSON at all (copied to
 written again from the current values (write `{}` to reset). A valid edit applies within a second. Consequences:
 a default changed in a later version does not reach existing installs for keys already in the file; a script reading
 the file must strip the comments (`parseText(text).data`, never plain `JSON.parse`); editors need `allowComments`
-(the schema sets it; a strict ajv needs `strict: false`). There is no spending, monthly or budget key anywhere (a test
-asserts it). The skill `app-settings` is one short paragraph (open the file, every key has its options above it, change
+(the schema sets it; a strict ajv needs `strict: false`). The cost journal has `spend` settings including monthly reporting keys; there is no enforced monthly budget. The skill `app-settings` is one short paragraph (open the file, every key has its options above it, change
 the value, save) plus pointers to what is not in the file. The old `settings` table is no longer read (its move into
 the file ran up to 0.3.3; Quests-Runde 20.11.2026). Without a data folder (tests) settings live in memory.
 
@@ -1293,8 +1292,8 @@ switch line, that is the state before 17.11.
   model switch costs right now (`switchLine`: cold after `CACHE_COLD_MS`; within 5 min warm on the last turn's model with its
   per-call size; from 5 min to the hour "may still be cached" – a provider keeps a cache from about 5 minutes to an hour), the
   models the turn can run on now (`offeredModels`: the router's own pool for this turn – `routing/pool.ts buildPool` with the
-  effective policy, the mode's tier, the turn's needs (an image), healthy accounts and a paying key only where the router spills
-  over –, one model per name with a plan's before a paying key's, per tier the 4 smartest, and always the models the person or the
+  effective policy, the mode's tier, the turn's needs (an image), healthy accounts and a paying account only while paid use is
+  on –, one model per name with a plan's before a paying key's, per tier the 4 smartest, and always the models the person or the
   work stand on: the start model the router runs with no request – the agent's own, unbanded as router step 1 runs it, else the
   Work model of Settings – the chat's suggestion and the last turn's model; `modelLines`: tier, price, smarts, how a turn is paid on
   the account the router runs it on and the priors' `strengthOverview` per model; reviews 14.11.: from a wider list a cooling key's
@@ -1575,7 +1574,7 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   (Claude Max/Ultra, ChatGPT Pro/Business) carries `Account.credits` (migration 095; the account row's "Plan credits"
   toggle, `accounts.update credits`): it counts as a plan (`shared/model/charge.ts`), candidates put paying accounts
   behind it (`accounts/candidates.ts`), and "credit balance is too low" / `insufficient_quota` cool it for 24 h
-  (`engines/http/common.ts`) – a new billing month refills it. No balance call exists.
+  (`engines/http/common.ts`) – the next billing month may refill it. No balance call exists; the paid lock treats these keys as potentially spending beyond credits.
 * **Model catalog** (`models/catalog.ts`): every model the accounts can run, merged with the curated priors
   (`resources/model-priors.json`, `models/priors.ts`) – the one score source. Media-only providers (ElevenLabs, fal.ai)
   come from a curated table. Each model names its `source` (16.11., `catalog-merge.ts` `sourceLabel`: "Codex",
@@ -1671,8 +1670,17 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   `embeddings` can be `off`. `embeddings` `auto` (nothing chosen) embeds nothing, like `off` – finding goes by words (14.11.,
   §5.2); `local` names the PC's own model, `<provider>:<model>` a local server's or an API key's; a chosen model that is unreachable says so
   instead of falling to another (vectors of two models do not compare, `models/embeddings.ts`). They live in `settings.json` section `routing` (shown as "Models", one comment line
-  per use) next to `costMode` and `allowPaidFallback` (no row in Settings; true lets API keys compete with plans on
-  every turn, false – the default – uses a key only when no plan or local model can; the AI sets it). **A stored `auto`
+  per use) next to `costMode` and `allowPaidFallback` (no row in Settings; the AI sets it). Since 30.11.2026 (feedback
+  3EF84743) false – the default – is a hard lock (`accounts/paid-lock.ts`): nothing billed beyond a plan runs – no
+  pay-per-use key, no CLI signed in with an API key (`accountCharge` 'paid'), no plan's paid extra usage (Claude Code,
+  Codex past a used-up or unverified window), no account of unknown billing; API keys marked as plan credits can still spend paid credit and are blocked. The accounts are
+  filtered where they are chosen (router pool and pins, function models, media, speech, listening, realtime, embeddings,
+  decisions, helpers) and checked again with the current setting right before every external request or job start; a
+  supported local running turns are cancelled when the setting is switched off or the provider reports extra usage; a provider may already have billed a dispatched call. Helper runOnce does not subscribe to setting changes. With no allowed account the
+  work waits with `paid_fallback_off` on the existing retries (chat redelivery, task retry wake, split hold of at most a
+  day) and goes on at the reset or when the setting turns true; one paid account test needs the person's `allowPaid`
+  (`accounts.try`). Not covered: billing behind a proxy or by a provider that Autark cannot see. True lets paid accounts
+  compete with plans on every turn. **A stored `auto`
   is never shown as "auto"**: `runtime/models/uses.ts` (`models.uses`) names what runs per use – Work on a plan
   "<model> · each turn", search by meaning "off" while nothing is chosen, with `local` "MiniLM-L12 multilingual" on this PC (`vectors/local-model.ts`), Voice on
   this PC its hearing + speaking models, the ChatGPT plan's images "GPT Image"; `routing/helper-default.ts` `helperModel`
@@ -3389,7 +3397,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | wf terminal client | `runtime/wf-cli/*`, the agents' shim `runtime/engines/wf-shim.ts` |
 | Feedback mailbox and team inbox | `runtime/feedback/*` (`inbox.ts` the fetch and tombstones, `letter.ts` checks an opened letter), `runtime/wf-cli/feedback.ts` (`wf feedback list/show/mark`), `ui/feedback/FeedbackInbox.tsx`, `resources/feedback/{receiver.json,firestore.rules,firebase.json}` |
 | Release environment | `code/scripts/desktop-release/` (tools and preflight only), `apps/desktop/scripts/package-desktop.mjs`, `scripts/nsis-build.mjs` |
-| Native release CI | Public binary repository workflows `release-from-compiled.yml` and `verify-mac-intel.yml`; inputs are a draft tag, compiled ZIP asset and SHA-256, never private TypeScript product sources; native evidence stays in the draft until publication |
+| Native release CI | `release-from-compiled.yml` packages Linux and macOS from the release-tag checkout; the runner archives the tracked desktop tree as `compiled-vX.Y.Z.zip` and uploads it and the tested binaries into an unpublished draft. No local ZIP or digest input. Windows uses `windows-release-unpacked.yml` and stays locally signed and packaged. |
 
 ## 15. Build, run, test
 

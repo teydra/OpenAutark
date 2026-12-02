@@ -46,8 +46,10 @@ import { personActivity } from '../../people/events.ts';
 import { viewAgent } from '../../people/perspective.ts';
 
 const SPACE_KINDS = ['company', 'brand', 'private', 'custom'] as const;
-/** Fields the human may change through agents.update (identity, org place, model policy). */
-const AGENT_PATCH = ['name', 'role', 'avatar', 'instructions', 'mode', 'skills', 'modelPolicy', 'managerId', 'spaceId', 'team', 'deviceId', 'voice'] as const;
+/** Fields the human may change through agents.update (identity, org place, model policy, the pause switch). */
+const AGENT_PATCH = ['name', 'role', 'avatar', 'instructions', 'mode', 'skills', 'modelPolicy', 'managerId', 'spaceId', 'team', 'deviceId', 'voice', 'status'] as const;
+/** The only statuses from outside: Pause and Resume. 'working', 'waiting' and 'error' are the runtime's own. */
+const STATUS_FROM_OUTSIDE = ['paused', 'idle'] as const;
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- spaces
@@ -257,6 +259,7 @@ export function updateAgent(params: unknown, ctx: HandlerContext, by: string): A
     throw new WorkforceError('conflict', 'The instructions changed while you were editing (in SYSTEM.md or another edit). Load the new text and save again.');
   }
   checkPlacement(ctx, patch, agentId);
+  checkPause(ctx, patch, agentId);
   // Values are validated by the org service (names, avatars, policies, cycles).
   return ctx.services.org.update(agentId, patch as AgentPatch, { by });
 }
@@ -275,6 +278,20 @@ function ceoPatch(ctx: HandlerContext, who: Actor, o: Obj): Obj {
   }
   if (patch && typeof patch === 'object' && typeof (patch as Obj).managerId === 'string') (patch as Obj).managerId = who.real((patch as Obj).managerId as string);
   return { ...o, patch };
+}
+
+/**
+ * Pause / Resume (0.3.24): patch.status may only be 'paused' or 'idle'. The dispatcher already holds a paused agent's wakes and
+ * picks them up on the agent.upserted of the Resume (dispatcher.onAgentChanged), and redelivery schedules its retries again.
+ * A Resume while a turn of the agent still runs keeps it 'working' – 'idle' would show a busy agent as free until its next step.
+ */
+function checkPause(ctx: HandlerContext, patch: Record<string, unknown>, agentId: string): void {
+  if (!Object.hasOwn(patch, 'status')) return;
+  const status = patch.status;
+  if (!STATUS_FROM_OUTSIDE.some((allowed) => allowed === status)) {
+    throw new WorkforceError('bad_request', "Only 'paused' (Pause) or 'idle' (Resume) can be set here.", { details: { param: 'patch.status' } });
+  }
+  if (status === 'idle' && ctx.services.dispatcher?.activity().some((turn) => turn.agentId === agentId && !turn.deviceId)) patch.status = 'working';
 }
 
 /** agents.archive by `by`, with an optional successor. */

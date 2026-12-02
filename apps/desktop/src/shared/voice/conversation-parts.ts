@@ -86,6 +86,23 @@ export interface Reading { chat: TalkingChat; text: string; name?: string }
 export const MAX_VOICE_SESSIONS = 3;
 export const SESSIONS_FULL = `At most ${MAX_VOICE_SESSIONS} voice conversations run at once. End one to start another.`;
 export const REPEAT_HINT = 'I did not catch that. Please say it again.';
+/** Why a call ended that this device did not end: its connection dropped, and with it the call at the PC. */
+export const CALL_LOST = 'The connection dropped and the call ended. Tap Talk to call again.';
+/** No words of this chat are waiting or on their way to the PC. */
+export const noLineOut = (chat: TalkingChat): boolean => !chat.out && !chat.pending;
+/**
+ * The chats whose call no longer runs at the PC, asked after a reconnect: a call that ended while the connection was
+ * away never told this page (the row's update went by), which kept showing it with its timer (S9 finding 1.12.2026).
+ * Only chats that are quiet before and after the question; none when the answer is not known.
+ */
+export async function lostCalls(rpc: ConversationRpc, chats: () => readonly TalkingChat[], quiet: (chat: TalkingChat) => boolean): Promise<TalkingChat[]> {
+  const asked = chats().filter((chat) => chat.callId !== undefined && quiet(chat)).map((chat) => ({ chat, callId: chat.callId }));
+  if (!asked.length) return [];
+  const live = await rpc.call('calls.live').catch(() => undefined);
+  if (!live) return []; // not known: nothing ends on a guess
+  return asked.filter(({ chat, callId }) => chats().includes(chat) && chat.callId === callId && quiet(chat)
+    && !live.calls.some((call) => call.callId === callId)).map(({ chat }) => chat);
+}
 export const REPLY_TIMEOUT_MS = 120_000;
 export const TRANSCRIBE_TIMEOUT_MS = 130_000;
 /** What voice.transcribe accepts as `language`. */

@@ -1,6 +1,8 @@
 // Owns: the one native line above the PC's UI that says an update is there and carries it out: text, one button, a
 // close mark and a thin progress line with the real download percent. A fixed cell: it appears once when an update is
-// found; while it shows, a step only changes its text, the button's label and the progress – nothing moves.
+// found; while it shows, a step only changes its text, the button's label and the progress – nothing moves, except that
+// a sentence too long for the 52 dp row makes it taller: the sentence is never cut (S9 at density 640, 30.11.2026:
+// "Confirm the update in" without "Android's dialog").
 // Never: decides about updates (UpdateCheck), downloads (SelfUpdate) or covers the web UI.
 package com.teydralab.autark.android;
 
@@ -41,17 +43,19 @@ final class UpdateBar {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBaselineAligned(false); // by baseline a three-line sentence would make the row taller than the sentence
+        row.setMinimumHeight(px(density, 52));
         row.setPadding(px(density, 16), 0, px(density, 4), 0);
         line = new TextView(activity);
         line.setTextColor(foreground);
         line.setTextSize(14);
-        line.setMaxLines(2);
         row.addView(line, new LinearLayout.LayoutParams(0, -2, 1));
         button = new Button(activity, null, android.R.attr.borderlessButtonStyle);
         button.setAllCaps(false);
         button.setTypeface(Typeface.DEFAULT_BOLD);
         button.setTextColor(dark ? Color.rgb(0x8F, 0xD3, 0xC2) : Color.rgb(0x2C, 0x66, 0x5A));
-        button.setMinWidth(px(density, 96));
+        button.setMinWidth(px(density, 72)); // the sentence gets the room: 134 dp of a 270 dp screen beside "Install"
+        button.setMinimumWidth(px(density, 72));
         button.setOnClickListener((clicked) -> { if (onAction != null) onAction.run(); });
         row.addView(button, new LinearLayout.LayoutParams(-2, -2));
         TextView close = new TextView(activity);
@@ -62,7 +66,7 @@ final class UpdateBar {
         close.setContentDescription("Hide until the next start");
         close.setOnClickListener((clicked) -> { closed = true; view.setVisibility(View.GONE); });
         row.addView(close, new LinearLayout.LayoutParams(px(density, 44), px(density, 48)));
-        view.addView(row, new LinearLayout.LayoutParams(-1, px(density, 52)));
+        view.addView(row, new LinearLayout.LayoutParams(-1, -2));
         progress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
         progress.setVisibility(View.INVISIBLE);

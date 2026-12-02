@@ -131,7 +131,7 @@ export async function elementAct(deps: ElementActDeps, input: ActInput): Promise
 async function clickPlan(input: PointerInput, action: ElementAction, rect: [number, number, number, number], style: MotionStyle): Promise<PlannedPath> {
   const centre = { x: Math.round(rect[0] + rect[2] / 2), y: Math.round(rect[1] + rect[3] / 2) };
   const from = await input.cursor();
-  return clickPath(from, centre, style, { button: action === 'right_click' ? 'right' : 'left', count: action === 'double_click' ? 2 : 1, targetSize: Math.max(4, Math.min(rect[2], rect[3])) });
+  return clickPath(from, centre, style, { button: action === 'right_click' ? 'right' : 'left', count: action === 'double_click' ? 2 : 1, targetSize: Math.max(4, Math.min(rect[2], rect[3])), pace: input.pace() });
 }
 
 /** The postconditions of `expect` against the element's state after the step; `expect.window` is looked for within `leftMs`. */

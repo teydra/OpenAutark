@@ -6,6 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { paidOffError } from '../../../src/runtime/accounts/paid-lock.ts';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { McpProxy } from '../../../src/runtime/engines/acp/mcp-proxy.ts';
@@ -239,4 +240,12 @@ test('acp: McpProxy against a real loopback hub – forwards bound keys, refuses
     proxy.close();
     hub.close();
   }
+});
+
+test('paid lock at ACP dispatch opens no session/prompt', async (t) => {
+  const { engine, requests } = setup({});
+  t.after(() => engine.dispose());
+  const beforeDispatch = () => { throw paidOffError('The test settings changed'); };
+  await assert.rejects(engine.run(turnInput({ beforeDispatch }).input), /paid_fallback_off/);
+  assert.equal(requests('session/prompt').length, 0);
 });

@@ -69,6 +69,16 @@ public final class CallNotice extends BroadcastReceiver {
         try { manager.notify(callId, ID, notice); } catch (RuntimeException error) { /* notifications not allowed: the page rings when opened */ }
     }
 
+    /** A pending incoming ring must not be interrupted by a silent update. */
+    static boolean ringing(Context context) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null) return true;
+        for (android.service.notification.StatusBarNotification shown : manager.getActiveNotifications()) {
+            if (shown.getId() == ID) return true;
+        }
+        return false;
+    }
+
     /** The app came on screen: the page shows the ringing call itself. */
     static void clear(Context context) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
@@ -78,7 +88,10 @@ public final class CallNotice extends BroadcastReceiver {
         }
     }
 
-    /** Decline: calls.decline for this call, and the notice goes once the decline is on its way. */
+    /**
+     * Decline: calls.decline for this call, and the notice goes once the decline is handed to a link with a socket (p22: not
+     * proof it arrived – a socket that ends before the line goes out, or a step still running ahead of it, can drop or delay it).
+     */
     @Override public void onReceive(Context context, Intent intent) {
         String callId = intent.getStringExtra(CALL_ID);
         if (callId == null) return;

@@ -75,6 +75,8 @@ export interface CdpSessionLike {
 export interface StorageStateLike { cookies: Array<Record<string, unknown>>; origins: Array<Record<string, unknown>> }
 
 export interface ContextLike {
+  exposeBinding?(name: string, callback: (source: unknown, values: unknown) => void): Promise<void>;
+  addInitScript?(script: string): Promise<void>;
   pages(): PageLike[];
   newPage(): Promise<PageLike>;
   close(): Promise<void>;
@@ -102,7 +104,7 @@ export interface BrowserTarget {
 
 export type BrowserAction =
   | 'click' | 'double_click' | 'right_click' | 'fill' | 'type' | 'press' | 'select' | 'check' | 'uncheck' | 'hover'
-  | 'scroll_into_view' | 'upload' | 'scroll' | 'back' | 'forward' | 'reload';
+  | 'scroll_into_view' | 'upload' | 'scroll' | 'back' | 'forward' | 'reload' | 'drag';
 
 /** Actions that need an element target (the rest work on the page). */
 export const ELEMENT_ACTIONS: ReadonlySet<BrowserAction> = new Set<BrowserAction>([
@@ -199,6 +201,8 @@ export interface PerformInput {
   timeoutMs: number;
   /** How the mouse travels to the element of a pointer action first (motion.ts); undefined: no move of ours. */
   motion?: MotionStyle;
+  /** The pace of that move (pointer-pace.ts). */
+  pace?: number;
 }
 
 /** Runs one action with Playwright's waiting and actionability checks; returns the pointer's move (pointer actions with a motion). */
@@ -207,7 +211,7 @@ export async function perform(page: PageLike, input: PerformInput): Promise<Poin
   const nav = { waitUntil: 'domcontentloaded' as const, timeout: Math.max(timeout, 15_000) };
   if (ELEMENT_ACTIONS.has(input.action) && !input.target) throw new WorkforceError('bad_request', `${input.action} needs a target element.`);
   const element = () => locate(page, input.target!);
-  const moved = input.motion && input.target && POINTER_ACTIONS.has(input.action) ? await moveTo(page, element(), input.motion, Math.min(timeout, 3000)) : undefined;
+  const moved = input.motion && input.target && POINTER_ACTIONS.has(input.action) ? await moveTo(page, element(), input.motion, Math.min(timeout, 3000), input.pace) : undefined;
   await act(page, input, element, timeout, nav, moved?.pressMs ?? 0);
   return moved;
 }
@@ -249,6 +253,7 @@ async function act(page: PageLike, input: PerformInput, element: () => LocatorLi
       if (input.target) await element().scrollIntoViewIfNeeded({ timeout });
       return page.mouse.wheel(0, amount);
     }
+    case 'drag': throw new WorkforceError('bad_request', "drag works in the person's browser (where: chat or global), not in my own.");
     case 'back': await page.goBack(nav); return;
     case 'forward': await page.goForward(nav); return;
     case 'reload': await page.reload(nav); return;
@@ -326,10 +331,13 @@ export async function passwordValues(page: PageLike): Promise<string[]> {
   }
 }
 
-const FIELD_LINE = /^\s*[-+−]\s+(textbox|combobox|spinbutton|searchbox)\b/;
+/** A field's line; Playwright single-quotes the whole key when the name holds ": " (`- 'textbox "Card: CVC" [ref=e3]': "123"`). */
+const FIELD_LINE = /^\s*[-+−]\s+'?(textbox|combobox|spinbutton|searchbox)\b/;
 const TEXT_LINE = /^(\s*[-+−]\s+text:\s*)(.+)$/;
+/** A field's property between its line and its value (`- /placeholder: MM / JJ`, then `- text: …`). */
+const PROP_LINE = /^\s*[-+−]\s+\/[\w-]+:/;
 /** A field's value after its name and marks: `textbox "CVC" [ref=e3] [active]: 123`. */
-const FIELD_VALUE = /^(.*\]:\s*)(\S.*)$/;
+const FIELD_VALUE = /^(.*\]'?:\s*)(\S.*)$/;
 /** Hidden values this long are masked on every line (22.11.: a Stripe frame showed the number as a `text:` line under a button). */
 const ANYWHERE_CHARS = 8;
 
@@ -338,6 +346,8 @@ const ANYWHERE_CHARS = 8;
  * a `text:` line below it): long ones on every line, short ones (a CVC, an expiry) on field lines and the line below.
  * 22.11.2026: a text box named like a card, code or password field (shared/secrets/secret-places.ts) shows no value
  * even when the page could not say which values are hidden (a frame that did not answer in time).
+ * 01.12.2026 (feedback BFBC9813, expiry and CVC in clear text): a field with a placeholder writes `/placeholder:`
+ * between its line and its value – the value below still belongs to the field; a quoted key is a field line too.
  */
 export function maskPasswords(text: string, values: readonly string[]): string {
   const sorted = [...values].sort((a, b) => b.length - a.length);
@@ -354,6 +364,10 @@ export function maskPasswords(text: string, values: readonly string[]): string {
       after = { secret, indent: indent(line) };
       const out = mask(line, true);
       return secret ? out.replace(FIELD_VALUE, (_all, head: string, value: string) => `${head}${value === PASSWORD_MASK ? value : PASSWORD_MASK}`) : out;
+    }
+    if (below && PROP_LINE.test(line)) {
+      after = below;
+      return mask(line, false);
     }
     const shown = TEXT_LINE.exec(line);
     // the field's own value line: deeper in the snapshot, or in a diff (no indent kept) a value without letters
@@ -390,7 +404,7 @@ const hiddenExpression = (all: boolean) => `Array.from(document.querySelectorAll
   return String(field.value || '');
 }).filter(Boolean).slice(0, 20)`;
 
-/** The values of the page's hidden fields in all its frames (see above; at most 40, read within 1.5 s; [] when the page cannot say). Never logged. */
+/** The values of the page's hidden fields in all its frames (see above; at most 40; a frame that does not answer within 1.5 s gives none, the others still count). Never logged. */
 export async function hiddenValues(page: PageLike): Promise<string[]> {
   const frames = page.frames?.() ?? [];
   const reads = frames.length
@@ -400,7 +414,7 @@ export async function hiddenValues(page: PageLike): Promise<string[]> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<unknown[]>((resolve) => { timer = setTimeout(() => resolve([]), 1500); timer.unref?.(); });
   try {
-    const found = await Promise.race([Promise.all(reads), late]);
+    const found = await Promise.all(reads.map((read) => Promise.race([read, late]))); // each frame for itself: one slow frame must not unmask the rest
     const values = found.flatMap((list) => (Array.isArray(list) ? list : [])).filter((value): value is string => typeof value === 'string' && value.trim().length >= 3 && value.length <= 500); // a 1–2 character value would mask every field line it is in
     // a grouped card number shows grouped or not, depending on the field
     return [...new Set(values.flatMap((value) => (/^[\d  -]{12,23}$/.test(value) && /\D/.test(value) ? [value, value.replace(/\D/g, '')] : [value])))].slice(0, 40);

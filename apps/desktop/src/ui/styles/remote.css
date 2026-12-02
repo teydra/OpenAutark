@@ -3,7 +3,7 @@
    "Enter a code" with its one status line, this device's own request with the 4-digit code big, a device asking here and
    its Accept form. Rows reuse settings.css (.set-row, .dot), the form fields team.css (.agent-field); light and dark come
    through the tokens; everything wraps at phone width.
-   Owns: `remote-*` and `scan-actions`. Never: literal colors (tokens only). */
+   Owns: `remote-*`, `scan-actions` and `recover-company`. Never: literal colors (tokens only). */
 #settings-devices .set-row-hint, #settings-add-device .set-row-hint { text-wrap: pretty; }
 
 /* the codes: digits in groups of three, Copy, QR – the QR opens in its box as the row's last cell */
@@ -36,3 +36,8 @@
 
 /* the phone or browser screen without access (boot-note screens, app.css) */
 .scan-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+
+/* The removed phone may have many other pairings; nothing scrolls out of reach on a short screen. */
+.boot.boot-note.recover-company { justify-content: safe center; overflow-y: auto; }
+.recover-company > * { flex-shrink: 0; }
+.recover-company .scan-actions .button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }

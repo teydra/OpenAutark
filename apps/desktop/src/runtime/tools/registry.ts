@@ -18,6 +18,8 @@
 // it needs here is its own worksWhen (phone.*: a linked phone or adb, phone/linked.ts; feedback.report: Trust AI mode),
 // read once per offer; a mode that names such a tool keeps it where it says so (setting adb up). Every fact the registry
 // reads – needs, hidden and vault arguments, worksWhen – stands on the tool (Einfach-Runde 2, point 12), never in a name list.
+// 02.12.2026 (task_52zcqqxn): a turn whose task someone else ended or gave away runs only wrap-up calls – reading, thinking,
+// task and chat tools, closing what it opened (tools/task-taken.ts); every other call is refused and journaled as refused.
 // Sicher-Runde 19.11.2026: before a call runs here or goes to another company of this PC, the security gate
 // (security/tool-gate.ts) – open, my refusal, or an approval request the call waits for (≤ 2 min); a refused call is
 // journaled like any refusal. The receiving PC or company gates the call again with its own settings (identity-sync P2: a
@@ -44,6 +46,7 @@ import { callRefusal, callTarget, cannotWork } from './builtin/tools-meta.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
 import { missed } from '../devices/back-wake.ts'; // B-080
 import { gateToolCall } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
+import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
 import '../contracts/vectors.ts';
 
 export { resolveDevice, withDeviceArg, type DeviceTarget } from './placement.ts';
@@ -204,6 +207,8 @@ export class Registry implements ToolRegistry {
         if (!placedIn.target) return refuse(`Invalid arguments for ${name}: ${toErrorData(error).message}`, true); // in another company its describe read this one's data
       }
     }
+    const taken = takenRefusal(tool, input, ctx); // task_52zcqqxn: the turn's task was ended or given away by someone else
+    if (taken) return refuse(taken);
     const asked = action; // what the gate sees: the step itself (its app, its file), before it is named for another PC or company
     if (target) action = onPc(action, target);
     if (placedIn.target) action = inCompany(action, placedIn.target); // judged external there: its effect is that company's

@@ -296,14 +296,18 @@ export function register(table: HandlerTable): void {
   table.add('accounts.try', { agent: 'accounts', secure: true, params: {
     type: 'object',
     description: 'one tiny real tool-less turn on this account (first run\'s "Works – answered in 2 s").',
-    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, allowPaid: { type: ['boolean', 'null'] } },
     additionalProperties: false,
   } }, (params, ctx) => {
+    // 30.11.2026 (feedback 3EF84743): a test that costs money needs the person's yes for exactly this
+    // one (allowPaid – their click, never an agent's); without it the account is only checked for free. Nothing is kept.
     const o = input(params);
+    const consent = { allowPaid: optBool(o, 'allowPaid') === true };
+    if (consent.allowPaid) personOnly(ctx, 'A test that costs money');
     const s = ctx.services;
     const decision = s.accounts.get(id(o));
-    if (decision?.provider === DECISION_PROVIDER) return tryDecisionConnection(s, decision); // no engine: one question of its own protocol
-    return tryAccount({ engines: s.engines, catalog: s.catalog, accounts: s.accounts, paths: s.paths, clock: s.clock, notifications: s.notifications }, id(o));
+    if (decision?.provider === DECISION_PROVIDER) return tryDecisionConnection(s, decision, undefined, consent); // no engine: one question of its own protocol
+    return tryAccount({ engines: s.engines, catalog: s.catalog, accounts: s.accounts, paths: s.paths, clock: s.clock, notifications: s.notifications }, id(o), consent);
   });
   // B-044: redeem a banked Codex reset after the person confirmed (accounts/resets.ts).
   table.add('accounts.useReset', { agent: 'accounts', secure: true, params: {

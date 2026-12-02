@@ -96,6 +96,9 @@ final class Outbox {
 
     Outbox(File folder) { this.folder = folder; }
 
+    /** The folder under the app's files the bubble's outbox lives in (TodoButton; a Forget with no bubble running, UseService). */
+    static final String FOLDER = "bubble-outbox";
+
     /** Puts an entry for the company at `place`: its files first, entry.json last (an entry never names a file that is not there yet). */
     synchronized Entry put(String place, String text, List<Part> parts, long now) throws IOException {
         String id = "e" + now + "-" + UUID.randomUUID().toString().substring(0, 8);
@@ -152,6 +155,13 @@ final class Outbox {
 
     /** Autark took the entry (or refused it for good): its folder goes. */
     synchronized void remove(Entry entry) { delete(new File(folder, entry.id)); }
+
+    /** task_7h78g0xj: the phone forgot the company at `place` – its entries go unsent, so none reaches a company paired later
+     *  on the same local origin (Forget's words say so before). */
+    synchronized void forget(String place) {
+        if (place == null) return;
+        for (Entry entry : entries()) if (entry.place.equals(place)) remove(entry);
+    }
 
     /** One round (a worker thread) over the link of the company at `place`: its entries oldest first, one at a time, until the
      *  first that waits; another company's entries wait for its link. */

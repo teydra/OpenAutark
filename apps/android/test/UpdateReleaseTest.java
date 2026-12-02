@@ -122,12 +122,18 @@ public final class UpdateReleaseTest {
         // A failed download forgets the remembered release; "Try again" reads the feed anew instead of the stale SHA-256.
         String download = body(site, "private static void download(");
         check(download.indexOf("UpdateCheck.forget(context)") > 0 && download.indexOf("UpdateCheck.forget(context)") < download.lastIndexOf("failed("));
+        check(download.indexOf("UpdateRelease.verified(") < download.indexOf("stage(update)"));
+        check(download.contains("USER_ACTION_REQUIRED") && download.contains("else commit(update, false)"));
+        String silent = body(site, "static void pageIdle(");
+        check(silent.indexOf("idle.allow(") < silent.indexOf("beginInstall()"));
+        check(silent.lastIndexOf("idleNow(") > silent.indexOf("beginInstall()"));
+        check(silent.lastIndexOf("idleNow(") < silent.indexOf("commit(update, true)"));
         check(!site.contains("Map<String, Object> current") && body(site, "static void failed(").contains("again"));
         // Owner 10.11.2026: a newer release goes through present(), which downloads by itself when automatic() allows it,
         // remembers the try per version, and otherwise shows the line; Play installs never get there.
         String present = body(updateCheck, "private static void present(");
         check(present.contains("UpdateRelease.automatic(") && present.contains("canInstall(activity)") && present.contains("offer(activity, bar, release)"));
-        check(present.indexOf("putLong(\"autoCode\"") > 0 && present.indexOf("putLong(\"autoCode\"") < present.indexOf("SelfUpdate.start("));
+        check(present.indexOf("putLong(\"autoCode\"") > 0 && present.indexOf("putLong(\"autoCode\"") < present.indexOf("SelfUpdate.startAutomatically("));
         check(start.contains("present(activity, bar, known)") && deliver.contains("present(shown, shown.updates(), release)"));
         check(!playBranch.contains("present("));
         check(body(updateCheck, "static boolean canInstall(").contains("canRequestPackageInstalls()"));
@@ -150,6 +156,14 @@ public final class UpdateReleaseTest {
         check(card.contains("new Intent(activity, UseDisclosure.class)") && !card.contains("ACTION_ACCESSIBILITY_SETTINGS") && card.contains("PhoneUseUpgrade.begin(activity"));
         String again = body(updateCheck, "static void again(");
         check(again.contains("forget(") && again.contains("look("));
+        // Android 12+ honours SelfUpdate's USER_ACTION_NOT_REQUIRED only with this permission declared: the website build
+        // (full and lite share src/site) has it, the main manifest and so the Play build do not.
+        String own = "<uses-permission android:name=\"android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION\" />";
+        check(download.contains("setRequireUserAction(silent") && download.contains("PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED"));
+        check(read(root, "app/src/site/AndroidManifest.xml").contains(own));
+        check(!read(root, "app/src/main/AndroidManifest.xml").contains("UPDATE_PACKAGES_WITHOUT_USER_ACTION"));
+        check(!Files.exists(Paths.get(root, "app/src/play/AndroidManifest.xml")));
+        check(read(root, "build.ps1").contains("-match 'UPDATE_PACKAGES_WITHOUT_USER_ACTION'"));
     }
 
     private static String liteAt(String path, int code) {

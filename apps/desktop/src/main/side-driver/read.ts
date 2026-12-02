@@ -8,6 +8,7 @@ import type { NativeImage } from 'electron';
 import { SIDE_TEXT_MAX, type SideBrowserCall, type SideBrowserResult } from '../../shared/model/side-browser.ts';
 import { SideError } from './cdp.ts';
 import { isChallengeUrl } from './page-script.ts';
+import { coveredPicture, electronBitmap, paintOver, type FromBitmap } from './redact.ts';
 import { snapshotLines, type AXNode, type Look, type Snapshot } from './snapshot.ts';
 import type { SideTab } from './tab.ts';
 
@@ -16,14 +17,14 @@ const SCREENSHOT_EDGE = 1280;
 const EVAL_MS = 5_000;
 
 export function dialogError(tab: SideTab): SideError | undefined {
-  return tab.dialog ? new SideError(`A ${tab.dialog.type} dialog is open (${JSON.stringify(tab.dialog.message).slice(0, 160)}) – press Enter to accept or Escape to dismiss it (act with a press step).`) : undefined;
+  return tab.dialog ? new SideError(`A ${tab.dialog.type} dialog is open (${JSON.stringify(tab.hidden?.redact(tab.dialog.message) ?? tab.dialog.message).slice(0, 160)}) – press Enter to accept or Escape to dismiss it (act with a press step).`) : undefined;
 }
 
 function origin(url: string): string | undefined {
   try { return new URL(url).origin; } catch { return undefined; }
 }
 
-/** Backend node ids of the page's password fields (their values never show). */
+/** Backend node ids of the page's secret fields – password, one-time code, card (page-script.ts SECRET_FIELDS); their values never show. */
 async function passwordNodes(tab: SideTab): Promise<Set<number>> {
   const ids = new Set<number>();
   const group = 'wf-side-pw';
@@ -67,37 +68,51 @@ async function cdpPicture(tab: SideTab, clip?: { x: number; y: number; width: nu
   }
 }
 
-/** The visible page (or a region of it, viewport CSS px) as JPEG; 1 image px = 1 CSS px unless scaled down to maxEdge. */
-export async function screenshot(tab: SideTab, call: SideBrowserCall): Promise<Pick<SideBrowserResult, 'image' | 'text'>> {
+/**
+ * The visible page (or a region of it, viewport CSS px) as JPEG; 1 image px = 1 CSS px unless scaled down to maxEdge.
+ * Password, card and code fields are black in it, or there is no picture (redact.ts).
+ */
+export async function screenshot(tab: SideTab, call: SideBrowserCall, fromBitmap: FromBitmap = electronBitmap): Promise<Pick<SideBrowserResult, 'image' | 'text'>> {
   const contents = tab.contents;
   const zoom = contents.getZoomFactor?.() ?? 1;
-  const metrics = await tab.cdp.send('Page.getLayoutMetrics') as { cssVisualViewport?: { clientWidth: number; clientHeight: number } };
+  const metrics = await tab.cdp.send('Page.getLayoutMetrics') as { cssVisualViewport?: { clientWidth: number; clientHeight: number; scale?: number } };
   const view = { width: Math.round(metrics.cssVisualViewport?.clientWidth ?? 0), height: Math.round(metrics.cssVisualViewport?.clientHeight ?? 0) };
   const r = call.region;
   if (r && (r.x >= view.width || r.y >= view.height)) throw new SideError(`The region starts outside the visible page (${view.width}×${view.height} CSS px).`);
   const css = r ? { x: r.x, y: r.y, width: Math.min(r.width, view.width - r.x), height: Math.min(r.height, view.height - r.y) } : { x: 0, y: 0, ...view };
   // capturePage (not Page.captureScreenshot): it also draws a tab the person is not looking at. B-076 (live 05.11.: a global
   // pane tab answered "UnknownVizError"): when the compositor refuses, the page's own CDP picture is the second way.
-  const rect = r ? { x: Math.round(css.x * zoom), y: Math.round(css.y * zoom), width: Math.max(1, Math.round(css.width * zoom)), height: Math.max(1, Math.round(css.height * zoom)) } : undefined;
-  let image = await contents.capturePage(rect, { stayHidden: true }).catch(() => undefined);
-  if (!image || image.isEmpty()) image = await cdpPicture(tab, r ? css : undefined);
-  if (!image || image.isEmpty()) throw new SideError('This tab cannot be captured right now – it has not been shown yet; ask the person to open it once.');
+  // With something to paint over, the picture must show exactly `css`: the rect is always named (the whole view would
+  // include the scrollbars), and the CDP picture, whose frame may differ, is not taken.
+  const { picture, boxes } = await coveredPicture(tab, { ...css, view: { ...view, scale: metrics.cssVisualViewport?.scale ?? 1 } }, async (cover) => {
+    const rect = r || cover ? { x: Math.round(css.x * zoom), y: Math.round(css.y * zoom), width: Math.max(1, Math.round(css.width * zoom)), height: Math.max(1, Math.round(css.height * zoom)) } : undefined;
+    let shot = await contents.capturePage(rect, { stayHidden: true }).catch(() => undefined);
+    if (!cover && (!shot || shot.isEmpty())) shot = await cdpPicture(tab, r ? css : undefined);
+    if (!shot || shot.isEmpty()) throw new SideError('This tab cannot be captured right now – it has not been shown yet; ask the person to open it once.');
+    return shot;
+  });
+  let image = picture;
   const edge = call.maxEdge ?? SCREENSHOT_EDGE;
   const cssW = css.width || image.getSize().width, cssH = css.height || image.getSize().height;
   const scale = Math.min(1, edge / Math.max(cssW, cssH));
   const width = Math.max(1, Math.round(cssW * scale)), height = Math.max(1, Math.round(cssH * scale));
   const size = image.getSize();
   if (size.width !== width || size.height !== height) image = image.resize({ width, height, quality: 'good' });
+  if (boxes.length) image = await paintOver(image, css, boxes, fromBitmap); // after resize: nothing bleeds out of a box
   const out = image.getSize();
   const note = scale < 1 ? `Scaled to ${Math.round(scale * 100)} %: a point in the image × ${(1 / scale).toFixed(3)} is the page's CSS px${r ? ` (from ${r.x},${r.y})` : ''}.` : `1 image px = 1 CSS px of the page${r ? ` (from ${r.x},${r.y})` : ''}.`;
-  return { image: { data: image.toJPEG(72).toString('base64'), mime: 'image/jpeg', width: out.width, height: out.height }, text: note };
+  const covered = boxes.length ? ' Black areas cover password, card and code fields, and frames that hold one or cannot be checked.' : '';
+  return { image: { data: image.toJPEG(72).toString('base64'), mime: 'image/jpeg', width: out.width, height: out.height }, text: `${note}${covered}` };
 }
 
 /** The page's visible text (innerText, read in the driver's world). */
 export async function pageText(tab: SideTab): Promise<string> {
   const dialog = dialogError(tab);
   if (dialog) throw dialog;
-  const text = await tab.cdp.inWorld<string>(`__wfSide.text(${SIDE_TEXT_MAX + 1})`);
+  let raw: string;
+  try { raw = await tab.cdp.inWorld<string>('__wfSide.text()'); }
+  catch { throw new SideError('The page text could not be read. Wait for the page to finish loading.'); }
+  const text = tab.hidden.redact(raw ?? '');
   if (!text?.trim()) return '(The page shows no text.)';
   return text.length > SIDE_TEXT_MAX ? `${text.slice(0, SIDE_TEXT_MAX - 80)}\n… (the text is longer – cut at ${SIDE_TEXT_MAX} characters)` : text;
 }

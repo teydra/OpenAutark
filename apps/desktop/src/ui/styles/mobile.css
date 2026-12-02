@@ -44,12 +44,33 @@
   :root[data-platform=desktop] .mobile-shell .frame-header-cell > .icon-button:not(.small),
   :root[data-platform=desktop] .mobile-shell .frame-header-cell.slot > .profile-button { width: 32px; height: 32px; }
 }
+/* Very narrow phones with large display size (task_244tjyzf: S9 at 270 px showed only "T.." and no search field):
+   the top row's cells close up to 36 px with no gap, and while the search field is open only search and the profile
+   stay beside it, so the field gets the row's width. */
+@media (max-width: 339px) {
+  .mobile-shell > .mobile-top { padding-right: 8px; padding-left: calc(8px + var(--caption-start-space, 0px)); }
+  .mobile-shell > .mobile-top.has-lead { grid-template-columns: 36px minmax(0, 1fr) auto var(--caption-space, 0px); }
+  .mobile-shell > .mobile-top .frame-header-cells { grid-auto-columns: 36px; column-gap: 0; }
+  .mobile-shell > .mobile-top .frame-header-cell { width: 36px; }
+  .mobile-shell > .mobile-top .frame-header-cell.slot > .profile-button { width: 36px; height: 36px; padding: 3px; }
+  .mobile-shell > .mobile-top:has(.frame-header-search) .frame-header-end > .frame-header-cell:not([data-cell=search], [data-cell=profile]) { display: none; }
+}
 /* the status line: in the flow between the top row (a pushed screen's own row too) and the body – it takes its own
    height, pushes the body down and covers nothing; its text wraps instead of being cut (owner 28.11.2026, Juri's run) */
-.mobile-shell > .status-host { position: static; flex: none; width: auto; align-items: stretch; gap: 6px; padding: 6px 12px 0; }
-.mobile-shell > .status-host:empty { display: none; }
-.mobile-shell > .status-host > .status-note { box-shadow: none; padding-block: 6px; }
-.mobile-shell > .status-host .status-text { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+.mobile-shell > .status-host, .mobile-shell > .phone-pane > .status-host { position: static; flex: none; width: auto; align-items: stretch; gap: 6px; padding: 6px 12px 0; }
+.mobile-shell > .status-host:empty, .mobile-shell > .phone-pane > .status-host:empty { display: none; }
+.mobile-shell:has(> .phone-pane) > .status-host { display: none; } /* the pushed browser sheet carries its own line (MobileShell.tsx PhonePane) */
+.mobile-shell > .status-host > .status-note, .mobile-shell > .phone-pane > .status-host > .status-note { box-shadow: none; padding-block: 6px; }
+.mobile-shell > .status-host .status-text, .mobile-shell > .phone-pane > .status-host .status-text { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+/* task_3dasz6cc (S9 at 270 px, 01.12.2026: one long notice took most of the screen – the chat column shrank below the call
+   card, which then lay over the chat's header with End voice while the notice covered its Hang up): a note's text still
+   wraps whole, but past about a fifth of the screen it scrolls inside the note (its Open and ✕ stay in view), and the
+   lines together never take more than a third, so the chat, its header and the call card keep their room */
+.mobile-shell > .status-host .status-text, .mobile-shell > .phone-pane > .status-host .status-text { max-height: 20vh; max-height: 20dvh; overflow-y: auto; overscroll-behavior: contain; }
+.mobile-shell > .status-host, .mobile-shell > .phone-pane > .status-host { max-height: 33vh; max-height: 33dvh; overflow-y: auto; overscroll-behavior: contain; }
+.mobile-shell > .status-host > .status-note, .mobile-shell > .phone-pane > .status-host > .status-note { flex: none; } /* whole notes scroll, none is squeezed */
+/* during a call the card (132 px, at the foot of the messages) needs the column most: the lines take at most a fifth then */
+.mobile-shell:has(.call-card) > .status-host { max-height: 20vh; max-height: 20dvh; }
 /* A bottom sheet and its scrim start at the top row's lower edge. */
 .mobile-shell { --band-end: calc(env(safe-area-inset-top) + var(--header-h)); }
 .mobile-main { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }

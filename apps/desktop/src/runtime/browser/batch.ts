@@ -41,6 +41,8 @@ export interface StepRun {
 export interface StepOptions {
   tab: string;
   motion: MotionStyle;
+  /** The person's `pointer.pace` (undefined: the way's default, pointer-pace.ts). */
+  pace?: number;
   timeoutMs: number;
   /** An upload path checked to be inside the workspace. */
   file(path: string): string;
@@ -71,7 +73,7 @@ export async function runSteps(page: PageLike, steps: readonly BatchStep[], opti
         continue;
       }
       const files = step.files?.map((file) => options.file(file));
-      const point = await perform(page, { ...step, value, files, timeoutMs: options.timeoutMs, motion: options.motion });
+      const point = await perform(page, { ...step, value, files, timeoutMs: options.timeoutMs, motion: options.motion, pace: options.pace });
       if (point) points.push({ ...point, tab: options.tab });
       done++;
       await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => undefined);

@@ -32,7 +32,7 @@ async function runnerWith(lists: { claude?: EngineModel[]; codex?: EngineModel[]
   const engines = {
     get: () => ({ run: async (input: EngineTurnInput) => { runs.push(input); return { text: '{"ok":true}', stop: 'done', structured: { ok: true } }; } }),
   } as unknown as EngineRegistry;
-  const runner = createEngineRunner({ engines, router: h.router, accounts: h.accounts, catalog: h.catalog, paths: { temp: TEMP.dir }, clock: h.clock });
+  const runner = createEngineRunner({ engines, router: h.router, accounts: h.accounts, settings: h.settings, catalog: h.catalog, paths: { temp: TEMP.dir }, clock: h.clock });
   return { h, runner, runs };
 }
 
@@ -95,7 +95,7 @@ test('audit 23.10.: a helper call on a used-up or unreachable account goes once 
       return { text: 'ok', stop: 'done' };
     } }),
   } as unknown as EngineRegistry;
-  const runner = createEngineRunner({ engines, router: h.router, accounts: h.accounts, catalog: h.catalog, paths: { temp: TEMP.dir }, clock: h.clock });
+  const runner = createEngineRunner({ engines, router: h.router, accounts: h.accounts, settings: h.settings, catalog: h.catalog, paths: { temp: TEMP.dir }, clock: h.clock });
   const out = await runner({ purpose: 'compact', system: 'Summarize.', prompt: 'Old lines …' });
   assert.equal(runs.length, 2, 'one retry');
   assert.notEqual(runs[1].account.id, runs[0].account.id, 'on the other account');

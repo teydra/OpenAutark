@@ -3,13 +3,17 @@
 // drawn over browsers and the feedback tour's big cursor, so every visible cursor moves the same way.
 //   instant – jumps (fastest; when a caller passes it).
 //   glide   – a short eased glide (Fitts' law, ≤ 300 ms, almost straight): visible, quick and cheap; when a caller passes it.
-//   human   – how a hand moves a mouse: bell-shaped speed that peaks early, a slight arc, an overshoot
-//             or undershoot with one corrective sub-movement on long moves, a little tremor: the default
+//   human   – how the person's own hand moves a mouse, assembled from recorded moves (pointer-human.ts): a fast
+//             opening and a slow homing tail, pauses between sub-movements, arcs and overshoots as the hand
+//             makes them. pace 1 = the recorded speed. The default
 //             (owner 21.11.2026: an agent that names no motion moves like a hand; it can pass glide or instant).
 // Owns: the styles, the duration rule, the path shape and its seeded noise. Never: timers, input, DOM
 // or I/O (callers replay the steps), and nothing tuned to pass bot checks (B-055 Q12: those go to a person).
 // Robust inputs (track D, 29.10.): a non-finite size, pace or sample interval falls back to its default,
 // an unknown start (non-finite) jumps, and a non-finite target throws – a path never carries NaN.
+
+import { POINTING } from './pointer-human-data.ts';
+import { humanDuration, humanPath, humanPressMs } from './pointer-human.ts';
 
 export type MotionStyle = 'instant' | 'glide' | 'human';
 export const MOTION_STYLES: readonly MotionStyle[] = ['instant', 'glide', 'human'];
@@ -28,14 +32,23 @@ export interface MotionOptions {
   seed?: number;
   /** Sample interval in ms (default 8 for human, 12 for glide). */
   stepMs?: number;
-  /** Multiplies the duration (0.5 = twice as fast); clamped to 0.25–4. */
+  /** Multiplies the duration (0.5 = twice as fast); clamped to 0.25–4. For human, 1 is the recorded hand's speed. */
   pace?: number;
-  /** Long moves overshoot or undershoot and correct (human only); false for drags. Default true. */
+  /** Moves may overshoot and correct (human only); false for drags: a drop target must not be passed. Default true. */
   correct?: boolean;
 }
 
 export function isMotionStyle(value: unknown): value is MotionStyle {
   return typeof value === 'string' && (MOTION_STYLES as readonly string[]).includes(value);
+}
+
+/**
+ * The seed of one move: the same start and target never give the same path twice (owner 21.11.2026: "from exactly the same
+ * coordinate to the same target every run takes another way"). The coordinates only stir the number; the rest is chance.
+ */
+export function freshSeed(from: Point | undefined, to: Point): number {
+  const mix = Math.round((from?.x ?? 0) * 31 + (from?.y ?? 0) * 17 + to.x * 7 + to.y);
+  return (mix + Math.floor(Math.random() * 0x7fffffff)) >>> 0;
 }
 
 /** Seeded PRNG (mulberry32): deterministic, fast, good enough for motion noise. */
@@ -57,9 +70,10 @@ const finiteOr = (value: number | undefined, fallback: number) => (typeof value 
 /** Duration of a move in ms by Fitts' law (a + b·log2(D/W + 1)), per style, after `pace`. */
 export function motionDuration(distance: number, style: MotionStyle, targetSize = 24, pace = 1): number {
   if (style === 'instant' || !(distance >= 1) || !Number.isFinite(distance)) return 0;
+  if (style === 'human') return Math.round(clamp(humanDuration(POINTING, distance, finiteOr(targetSize, 24)), 60, 8000) * clamp(finiteOr(pace, 1), 0.25, 4));
   const index = Math.log2(distance / Math.max(4, finiteOr(targetSize, 24)) + 1);
   // glide (B-081): 100 px about 180 ms, 300 px about 250 ms, 600 px about 295 ms, from about 650 px 300 ms (24 px targets)
-  const ms = style === 'glide' ? Math.min(300, 60 + 50 * index) : Math.min(1400, 180 + 140 * index);
+  const ms = style === 'glide' ? Math.min(300, 60 + 50 * index) : 0;
   return Math.round(ms * clamp(finiteOr(pace, 1), 0.25, 4));
 }
 
@@ -112,48 +126,16 @@ export function planMotion(from: Point, to: Point, options: MotionOptions): Moti
     return steps;
   }
   const stepMs = Math.max(4, finiteOr(options.stepMs, 8));
-  const jitter = () => Math.round((random() - 0.5) * 4); // ±2 ms, like a real input sampling rate
-  const bend = (0.04 + random() * 0.08) * (random() < 0.5 ? -1 : 1);
-  const correct = options.correct !== false && distance > 240;
-  let steps: MotionStep[];
-  if (correct) {
-    // Aim a little past (or short of) the target, then one small corrective movement.
-    const over = random() < 0.65 ? 1 : -1;
-    const miss = Math.min(18, distance * (0.015 + random() * 0.025)) * over;
-    const ux = (to.x - from.x) / distance, uy = (to.y - from.y) / distance;
-    const side = (random() - 0.5) * Math.min(8, distance * 0.01);
-    const aim = { x: to.x + ux * miss - uy * side, y: to.y + uy * miss + ux * side };
-    const first = Math.round(total * 0.82);
-    steps = segment(from, aim, 0, first, bend, 0.85, stepMs, jitter);
-    steps.push(...segment(aim, to, first, total - first, 0, 0.9, stepMs, jitter));
-  } else {
-    steps = segment(from, to, 0, total, bend * 0.6, 0.85, stepMs, jitter);
-  }
-  // Tremor: two small 8–12 Hz waves, faded in and out so start and end stay exact.
-  const f1 = 8 + random() * 4, f2 = 8 + random() * 4, p1 = random() * 6.28, p2 = random() * 6.28;
-  const amp = 0.25 + random() * 0.35;
-  let last = 0;
-  const out: MotionStep[] = [];
-  for (const step of steps) {
-    const t = Math.max(last + 1, Math.round(step.t));
-    last = t;
-    const fade = Math.sin(Math.PI * clamp(t / total, 0, 1));
-    const s = t / 1000;
-    out.push({
-      x: step.x + amp * fade * Math.sin(2 * Math.PI * f1 * s + p1),
-      y: step.y + amp * fade * Math.sin(2 * Math.PI * f2 * s + p2),
-      t,
-    });
-  }
-  out[out.length - 1] = { x: to.x, y: to.y, t: out[out.length - 1]!.t };
-  return out;
+  return humanPath(POINTING, from, to, {
+    targetSize: Math.max(4, finiteOr(options.targetSize, 24)), stepMs, pace: finiteOr(options.pace, 1), correct: options.correct !== false,
+  }, random);
 }
 
-/** How long a click holds the button down, in ms (human: 55–120, glide: 25, instant: 0). */
+/** How long a click holds the button down, in ms (human: the recorded hold, glide: 25, instant: 0). */
 export function pressMs(style: MotionStyle, seed = 1): number {
   if (style === 'instant') return 0;
   if (style === 'glide') return 25;
-  return Math.round(55 + seededRandom(seed)() * 65);
+  return humanPressMs(POINTING, seededRandom(seed));
 }
 
 /** The pause between arriving and pressing, in ms (human: 40–110, otherwise 0). */

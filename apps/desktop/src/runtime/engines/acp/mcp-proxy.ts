@@ -7,7 +7,9 @@
 // only when the tool returns, which may wait for a person's approval for longer than fetch's
 // (undici's) 300 s headers/body timeouts. The forward ends when the agent hangs up or the lease
 // is released (the hub aborts its calls then).
-// Owns: the loopback listener, key → current lease, body limit, MCP header pass-through.
+// Like the hub it answers every request with `Connection: close` (http/mcp.ts says why): an agent's call
+// that arrives while the runtime is held up must not meet an idle timer of a reused connection.
+// Owns: the loopback listener, key → current lease, body limit, MCP header pass-through, connection reuse.
 // Never: interprets MCP messages, logs keys, tokens or bodies, serves browser requests (an Origin
 // header is refused), follows redirects or forwards anywhere but the bound lease URL.
 
@@ -76,6 +78,7 @@ export class McpProxy {
   }
 
   private async serve(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    res.shouldKeepAlive = false; // one connection per request (see the header)
     const send = (status: number, body?: string, headers: Record<string, string> = {}) => {
       if (res.headersSent) return;
       res.writeHead(status, { 'Cache-Control': 'no-store', ...(body === undefined ? { 'Content-Length': '0' } : { 'Content-Type': 'application/json' }), ...headers });

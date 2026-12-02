@@ -64,7 +64,7 @@ function ChatTitle(props: { chat: ConversationSummary }) {
           <Icon name={open ? 'caret-up' : 'caret-down'} size={12} class="chat-title-caret" />
         </button>
         <div class="chat-sub" data-clock={clock12 ? '12' : undefined}>
-          {away ? <span class="chat-resting chat-away">{away}</span> : status
+          {away ? <span class="chat-resting chat-away" title={away}><span class="away-long">{away}</span><span class="away-short" aria-hidden="true">Offline</span></span> : status
             ? <LiveLine text={status} short={liveShort(solo, runs, nameOf)} names={liveNames(solo, runs, nameOf)} open={linesOpen(runIds)} onToggle={() => toggleLines(runIds)} />
             : resting && <span class="chat-resting">{resting}</span>}
         </div>

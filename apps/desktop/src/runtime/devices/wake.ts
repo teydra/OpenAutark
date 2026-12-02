@@ -20,6 +20,7 @@ import { KvRepo } from '../store/kv.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { remoteIdOf } from '../remote/id.ts';
 import { b64url, exportPrivate, generateEd25519, rawPublic } from './keys.ts';
+import type { DeviceCaps } from '../../shared/model/devices.ts';
 import type { DeviceRecord } from './repo.ts';
 import { MAX_PINS, WAKE_FILE, signWake, wakeFpOf, type WakeFile } from './wake-sign.ts';
 
@@ -27,6 +28,18 @@ const NS = 'device';
 const KEY = 'wake';
 /** How long a wake waits for the helper's answer through the meeting server. */
 export const WAKE_REPLY_MS = 10_000;
+
+/** Device capabilities for an output that must not identify the wake helper. */
+export function wakeSafeCaps(caps: DeviceCaps): Omit<DeviceCaps, 'wakeKey'> & { wakeable?: true } {
+  const { wakeKey, ...rest } = caps;
+  return { ...rest, ...(wakeKey ? { wakeable: true as const } : {}) };
+}
+
+/** Read just the private half for output redaction, without creating or changing any key. */
+export function readWakePrivateKey(db: Db): string | undefined {
+  const value = new KvRepo(db).get<{ pkcs8?: unknown }>(NS, KEY)?.pkcs8;
+  return typeof value === 'string' ? value : undefined;
+}
 
 /** This PC's wake helper key (made on first use). The private half goes only into wake.json for the helper. */
 export function wakeKey(db: Db, now = Date.now()): { pub: string; pkcs8: string } {

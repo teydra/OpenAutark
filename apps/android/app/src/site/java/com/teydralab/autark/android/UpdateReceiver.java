@@ -28,7 +28,9 @@ public final class UpdateReceiver extends BroadcastReceiver {
             else SelfUpdate.failed("Android did not show its install dialog.");
         } else if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
             SelfUpdate.failed("Update cancelled.");
-        } else if (status != PackageInstaller.STATUS_SUCCESS) {
+        } else if (status == PackageInstaller.STATUS_SUCCESS) {
+            UpdatePhoneGate.finishInstall();
+        } else {
             String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
             SelfUpdate.failed("Android did not install the update" + (message == null || message.isEmpty() ? " (status " + status + ")." : ": " + message));
         }

@@ -26,7 +26,7 @@ import { sendError, sendJson } from './body.ts';
 import { serveFile } from './files.ts';
 import { listenWithFallback, relisten } from './listen.ts';
 import { handleMcp } from './mcp.ts';
-import { acceptPeer, MAX_PEERS, PEER_MAX_PAYLOAD, PEER_PATHS, servePair, serveWellKnown } from './peer.ts';
+import { acceptPeer, MAX_PEERS, MISDIRECTED_STATUS, misdirected, PEER_MAX_PAYLOAD, PEER_PATHS, servePair, serveWellKnown } from './peer.ts';
 import { closedSocket, header, rejectUpgrade, requestInfo, safePath } from './request.ts';
 import { withMessageViews } from './message-view.ts';
 import { handleBearerRpc } from './rpc.ts';
@@ -319,6 +319,7 @@ export class HttpServer {
       return;
     }
     if (path === '/peer') {
+      if (misdirected(info.url, this.deps.pairing)) return rejectUpgrade(socket, MISDIRECTED_STATUS); // another company on this PC (http/peer.ts)
       if (this.peers.size >= MAX_PEERS) return rejectUpgrade(socket, 503);
       this.peerWss.handleUpgrade(req, socket, head, (ws) => {
         this.peers.add(ws);

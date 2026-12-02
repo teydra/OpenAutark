@@ -66,7 +66,7 @@ async function world(picks: RoutePick[]) {
   const chat = h.chats.create({ agentIds: [AGENT], createdBy: 'human' });
   const defaults = defaultSettings({ locale: 'en-US', timezone: 'UTC' });
   // No Claude Code work plan default here.
-  const settings = { ...defaults, routing: { ...defaults.routing, work: 'gemini-cli' } };
+  const settings = { ...defaults, routing: { ...defaults.routing, work: 'gemini-cli', allowPaidFallback: true /* scripted routing accounts */ } };
   const engines = new Map<EngineId, FakeEngine>([['codex', new FakeEngine('codex')], ['claude', new FakeEngine('claude')]]);
   engines.get('codex')!.lists.set('codex', [{ model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ALL }]);
   engines.get('claude')!.lists.set('claude', [{ model: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts: ALL }]);

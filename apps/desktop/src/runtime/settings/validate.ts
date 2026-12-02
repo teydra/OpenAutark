@@ -16,6 +16,7 @@ import { endpointFor } from '../engines/http/common.ts';
 import { validateRouting } from '../routing/uses-settings.ts';
 import { validateLifecycle } from '../knowledge/lifecycle-settings.ts';
 import { clockMinutes } from '../../shared/model/day-settings.ts';
+import { PACE_MAX, PACE_MIN } from '../../shared/model/pointer-pace.ts';
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
 import { DECLINED_LOGINS_MAX, DECLINED_LOGIN_CHARS, NAV_ORDER_MAX, NOTES_MAX, PATTERNS, SECTIONS, optionsOf, rangeOf } from './schema.ts';
 
@@ -178,6 +179,11 @@ export function validateSettings(s: Settings): void {
   if (s.devices.wakeHelper !== undefined) boolean(s.devices.wakeHelper, 'devices.wakeHelper'); // 0.3.19 (absent = on)
   const stun = s.devices.stun;
   if (stun !== undefined && (!Array.isArray(stun) || stun.length > 4 || stun.some((url) => typeof url !== 'string' || !STUN_URL.test(url)))) bad('devices.stun', 'up to 4 "stun:host:port" addresses, or [] (none)');
+  if (s.pointer !== undefined) { // owner 21.11.2026: the pointer's speed factor (absent = each way's default)
+    if (!isPlain(s.pointer)) bad('pointer', 'an object');
+    const pace = s.pointer.pace;
+    if (pace !== undefined && (typeof pace !== 'number' || !Number.isFinite(pace) || pace < PACE_MIN || pace > PACE_MAX)) bad('pointer.pace', `a number ${PACE_MIN}..${PACE_MAX}`);
+  }
   if (s.lifecycle !== undefined) validateLifecycle(s.lifecycle); // LIFECYCLE: retention days
   if (s.day !== undefined) validateDay(s.day);
   if (s.calendar !== undefined) {

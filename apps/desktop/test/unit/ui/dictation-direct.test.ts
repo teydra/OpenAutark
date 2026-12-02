@@ -147,7 +147,7 @@ function spokenThenPause(): () => Cutter {
 }
 
 test('24.11.2026: the pause before Stop holds no voice – it goes to neither the phone nor the PC, so no name is written for it', async () => {
-  const heard = ['Das hast du bei der neuen Handy-App nicht umgesetzt.', 'Colearning Salzburg.'];
+  const heard = ['Das hast du bei der neuen Handy-App nicht umgesetzt.', 'Muster Werkstatt.'];
   const pieces: number[] = [];
   const t = rig({ ready: () => true, hear: async (blob) => { pieces.push(blob.size); return heard[pieces.length - 1]; } }, spokenThenPause());
   await t.dictation.start(undefined, { language: 'de-DE' });

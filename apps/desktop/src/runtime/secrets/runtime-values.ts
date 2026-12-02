@@ -2,7 +2,7 @@
 // went to the model provider, the run journal and the engine transcript): Autark's own access values are masked like stored
 // secrets, by the one redactor every tool output, journal preview and chat line already passes (SecretVault.redact → Redactor):
 //  - the launch token of this runtime (known at start) and the owner token in every company's <data>/runtime.json on this PC,
-//  - the wake helper's private key (wake.json `key.pkcs8`) of every company on this PC.
+//  - the wake helper's private key in this runtime's DB and in each company's wake.json (`key.pkcs8`).
 // The mark is "‹secret:runtime-token›" / "‹secret:wake-key›" – in the style of the key-shape marks (redact.ts keyMark), no
 // `secret://` handle (nothing can resolve it). runtime.json and wake.json stay as they are: the wf CLI, the app and the wake
 // helper read them as before; only what leaves through a tool, a journal row or a chat is masked.
@@ -33,13 +33,16 @@ export interface RuntimeValuesOptions {
   dataDir: string;
   /** The first company's folder and the parent of the others ("<first> Companies"), when this PC has several (AppInfo.companies). */
   companies?: { first: string; dir: string };
+  /** Reads this runtime's current private wake key without creating it. */
+  readWakePrivateKey?: () => string | undefined;
   now: () => number;
   intervalMs?: number;
 }
 
 type Kind = 'runtime' | 'wake';
 
-interface Watched { stamp?: string; ids: Array<{ id: string; value: string }> } // newest first
+interface Learned { id: string; refs: number }
+interface Watched { stamp?: string; values: string[] } // newest first
 
 /** The value a file holds that must not be printed; undefined: the file has none; null: not readable JSON (maybe half written). */
 function valueOf(kind: Kind, text: string): string | undefined | null {
@@ -54,6 +57,8 @@ function valueOf(kind: Kind, text: string): string | undefined | null {
 
 export class RuntimeValues {
   private readonly watched = new Map<string, Watched>(); // file → what was seen
+  private readonly dbWake: Watched = { values: [] };
+  private readonly learned = { runtime: new Map<string, Learned>(), wake: new Map<string, Learned>() };
   private checkedAt = Number.NEGATIVE_INFINITY;
   private serial = 0;
 
@@ -74,12 +79,17 @@ export class RuntimeValues {
   refresh(force = false): void {
     try {
       const now = this.options.now();
-      if (!force && now >= this.checkedAt && now - this.checkedAt < (this.options.intervalMs ?? INTERVAL_MS)) return;
+      if (!force && now >= this.checkedAt && now - this.checkedAt < (this.options.intervalMs ?? INTERVAL_MS)) {
+        // Mesh startup can create the first key immediately after the vault starts; do not cache its absence.
+        if (!this.dbWake.values.length) this.learn(this.dbWake, 'wake', this.options.readWakePrivateKey?.());
+        return;
+      }
       this.checkedAt = now;
       for (const dir of this.folders()) {
         this.look(path.join(dir, RUNTIME_FILE), 'runtime');
         this.look(path.join(dir, WAKE_FILE), 'wake');
       }
+      this.learn(this.dbWake, 'wake', this.options.readWakePrivateKey?.());
     } catch { /* masking what it can; the next call looks again */ }
   }
 
@@ -106,17 +116,38 @@ export class RuntimeValues {
     } catch {
       return; // no such file (the company does not run, wake is off): what was learnt stays masked
     }
-    const entry = this.watched.get(file) ?? { ids: [] };
+    const entry = this.watched.get(file) ?? { values: [] };
     if (entry.stamp === stamp) return;
     let value: string | undefined | null;
     try { value = valueOf(kind, readFileSync(file, 'utf8')); } catch { return; }
     if (value === null) return; // half written: no stamp, so the next refresh reads it again
     entry.stamp = stamp;
     this.watched.set(file, entry);
-    if (!value || entry.ids.some((known) => known.value === value)) return;
-    const id = `runtime:${++this.serial}`;
-    entry.ids.unshift({ id, value });
-    for (const old of entry.ids.splice(KEPT)) this.redactor.remove(old.id);
-    this.redactor.setMarked(id, value, kind === 'runtime' ? RUNTIME_TOKEN_MARK : WAKE_KEY_MARK);
+    this.learn(entry, kind, value);
+  }
+
+  /** A wake key also seen in wake.json stays registered until all sources have forgotten it. */
+  private learn(entry: Watched, kind: Kind, value: string | undefined): void {
+    if (!value || entry.values[0] === value) return;
+    const existing = entry.values.indexOf(value);
+    if (existing >= 0) entry.values.splice(existing, 1);
+    entry.values.unshift(value);
+    const learned = this.learned[kind];
+    if (existing < 0) {
+      const known = learned.get(value);
+      if (known) known.refs++;
+      else {
+        const id = `runtime:${++this.serial}`;
+        this.redactor.setMarked(id, value, kind === 'runtime' ? RUNTIME_TOKEN_MARK : WAKE_KEY_MARK);
+        learned.set(value, { id, refs: 1 });
+      }
+    }
+    for (const old of entry.values.splice(KEPT)) {
+      const known = learned.get(old)!;
+      if (--known.refs === 0) {
+        this.redactor.remove(known.id);
+        learned.delete(old);
+      }
+    }
   }
 }

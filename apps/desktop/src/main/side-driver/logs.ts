@@ -5,6 +5,7 @@
 // and secret-looking fields in a response body are hidden – which names are secret is shared/secrets/secret-names.ts.
 // Owns: the buffers, applying the redaction and the text. Never: talks to a page (pure), or keeps a secret-name list.
 
+import { boundedLogRecord, identity, type Scrub } from '../../shared/secrets/hidden-fields.ts';
 import { SIDE_TEXT_MAX } from '../../shared/model/side-browser.ts';
 import { maskFields, maskJsonText } from '../../shared/secrets/secret-names.ts';
 import { maskUrl } from './snapshot.ts';
@@ -14,7 +15,7 @@ const NETWORK_MAX = 300;
 const ENTRY_TEXT = 600;
 
 type Level = 'error' | 'warning' | 'info' | 'log' | 'debug' | 'page';
-interface ConsoleEntry { at: number; level: Level; text: string; where?: string }
+interface ConsoleEntry { at: number; level: Level; text: string; where?: string; stack?: boolean }
 
 export interface LogFilter { pattern?: string; errorsOnly?: boolean; limit?: number }
 
@@ -40,7 +41,7 @@ function argText(arg: RemoteObject): string {
 }
 
 interface Frame { url?: string; lineNumber?: number }
-const place = (frame: Frame | undefined) => (frame?.url ? `${maskUrl(frame.url)}:${(frame.lineNumber ?? 0) + 1}` : undefined);
+const place = (frame: Frame | undefined) => (frame?.url ? `${boundedLogRecord(maskUrl(frame.url, undefined, Infinity))}:${(frame.lineNumber ?? 0) + 1}` : undefined);
 
 export class ConsoleLog {
   private items: ConsoleEntry[] = [];
@@ -48,7 +49,7 @@ export class ConsoleLog {
   count = 0;
 
   private add(entry: ConsoleEntry): void {
-    this.items.push({ ...entry, text: clip(entry.text.replace(/\s+$/, ''), ENTRY_TEXT) });
+    this.items.push({ ...entry, text: boundedLogRecord(entry.text) });
     if (this.items.length > CONSOLE_MAX) this.items.splice(0, this.items.length - CONSOLE_MAX);
   }
 
@@ -62,24 +63,28 @@ export class ConsoleLog {
   exception(params: { timestamp?: number; exceptionDetails?: { text?: string; url?: string; lineNumber?: number; exception?: RemoteObject } }): void {
     const details = params.exceptionDetails ?? {};
     const text = details.exception?.description ?? details.text ?? 'Uncaught exception';
-    this.add({ at: params.timestamp ?? Date.now(), level: 'error', text: text.split('\n').slice(0, 4).join('\n'), where: place(details) });
+    this.add({ at: params.timestamp ?? Date.now(), level: 'error', text, where: place(details), stack: true });
   }
 
   entry(params: { entry?: { level?: string; text?: string; url?: string; source?: string; timestamp?: number } }): void {
     const entry = params.entry;
     if (!entry || entry.level === 'verbose') return;
     const level: Level = entry.level === 'error' ? 'error' : entry.level === 'warning' ? 'warning' : 'info';
-    this.add({ at: entry.timestamp ?? Date.now(), level, text: `${entry.source ? `${entry.source}: ` : ''}${entry.text ?? ''}`, where: entry.url ? maskUrl(entry.url) : undefined });
+    this.add({ at: entry.timestamp ?? Date.now(), level, text: `${entry.source ? `${entry.source}: ` : ''}${entry.text ?? ''}`, where: entry.url ? boundedLogRecord(maskUrl(entry.url, undefined, Infinity)) : undefined });
   }
 
   /** The main frame went to another document. */
   navigated(url: string, at = Date.now()): void {
-    this.add({ at, level: 'page', text: `navigated to ${maskUrl(url)}` });
+    this.add({ at, level: 'page', text: `navigated to ${maskUrl(url, undefined, Infinity)}` });
   }
 
-  text(filter: LogFilter = {}): string {
+  text(filter: LogFilter = {}, scrub: Scrub = identity): string {
     const match = matcher(filter.pattern);
-    const hits = this.items.filter((item) => (!filter.errorsOnly || item.level === 'error' || (item.level === 'page')) && (item.level === 'page' || match(item.text)));
+    const hits = this.items.map((item) => {
+      const safe = scrub(item.text);
+      const text = clip((item.stack ? safe.split('\n').slice(0, 4).join('\n') : safe).trimEnd(), ENTRY_TEXT);
+      return { ...item, text, where: item.where ? clip(scrub(item.where), 200) : undefined };
+    }).filter((item) => (!filter.errorsOnly || item.level === 'error' || (item.level === 'page')) && (item.level === 'page' || match(item.text)));
     const real = hits.filter((item) => item.level !== 'page');
     if (!real.length) return filter.pattern || filter.errorsOnly ? 'No console messages match.' : 'No console messages since the driver started watching this tab.';
     const limit = Math.max(1, Math.min(CONSOLE_MAX, filter.limit ?? 50));
@@ -93,9 +98,9 @@ export class ConsoleLog {
 const HIDDEN = '[hidden]';
 
 /** Header lines: a secret header's value is never handed out (shared/secrets/secret-names.ts, the agents' own browser too). */
-export function redactHeaders(headers: Record<string, unknown> | undefined): string[] {
+export function redactHeaders(headers: Record<string, unknown> | undefined, scrub: Scrub = identity): string[] {
   const masked = maskFields(headers ?? {}, 'web', HIDDEN);
-  return Object.entries(masked).map(([name, value]) => `${name}: ${value === HIDDEN ? HIDDEN : clip(String(value), 300)}`);
+  return Object.entries(masked).map(([name, value]) => `${scrub(name)}: ${value === HIDDEN ? HIDDEN : clip(scrub(String(value)), 300)}`);
 }
 
 /** A body with the values of its secret JSON fields hidden (shared/secrets/secret-names.ts). */
@@ -170,40 +175,40 @@ export class NetworkLog {
   has(id: string): boolean { return this.items.has(id); }
   mime(id: string): string | undefined { return this.items.get(id)?.mime; }
 
-  private line(item: Request): string {
+  private line(item: Request, scrub: Scrub): string {
     const ms = item.end !== undefined ? ` ${Math.max(0, Math.round((item.end - item.start) * 1000))} ms` : '';
     const state = item.failed ? (item.canceled ? 'canceled' : `failed (${item.failed})`) : item.status !== undefined ? String(item.status) : item.end !== undefined ? 'done' : 'pending';
-    return `${item.method} ${state} ${item.type}${item.size !== undefined ? ` ${size(item.size)}` : ''}${ms} ${maskUrl(item.url, undefined, 300)} [id=${item.id}]`;
+    return `${scrub(item.method)} ${scrub(state)} ${scrub(item.type)}${item.size !== undefined ? ` ${size(item.size)}` : ''}${ms} ${clip(scrub(maskUrl(item.url, undefined, Infinity)), 300)} [id=${item.id}]`;
   }
 
-  text(filter: LogFilter = {}): string {
+  text(filter: LogFilter = {}, scrub: Scrub = identity): string {
     const match = matcher(filter.pattern);
-    const hits = [...this.items.values()].filter((item) => match(item.url) && (!filter.errorsOnly || (item.failed && !item.canceled) || (item.status ?? 0) >= 400));
+    const hits = [...this.items.values()].filter((item) => match(scrub(maskUrl(item.url, undefined, Infinity))) && (!filter.errorsOnly || (item.failed && !item.canceled) || (item.status ?? 0) >= 400));
     if (!hits.length) return filter.pattern || filter.errorsOnly ? 'No requests match.' : 'No requests since the driver started watching this tab.';
     const limit = Math.max(1, Math.min(NETWORK_MAX, filter.limit ?? 50));
     const shown = hits.slice(-limit);
-    const lines = shown.map((item) => this.line(item));
+    const lines = shown.map((item) => this.line(item, scrub));
     if (hits.length > shown.length) lines.unshift(`… ${hits.length - shown.length} earlier requests`);
     return clip(lines.join('\n'), SIDE_TEXT_MAX);
   }
 
   /** One request with its (redacted) headers; `body` as the page received it (decoded when textual). */
-  detail(id: string, body?: { body: string; base64Encoded?: boolean }): string | undefined {
+  detail(id: string, body?: { body: string; base64Encoded?: boolean }, scrub: Scrub = identity): string | undefined {
     const item = this.items.get(id);
     if (!item) return undefined;
-    const lines = [this.line(item)];
-    if (item.statusText) lines.push(`Status: ${item.status} ${item.statusText}`);
-    if (item.mime) lines.push(`Type: ${item.mime}`);
-    const req = redactHeaders(item.reqHeaders);
+    const lines = [this.line(item, scrub)];
+    if (item.statusText) lines.push(`Status: ${item.status} ${scrub(item.statusText)}`);
+    if (item.mime) lines.push(`Type: ${scrub(item.mime)}`);
+    const req = redactHeaders(item.reqHeaders, scrub);
     if (req.length) lines.push('Request headers:', ...req.map((line) => `  ${line}`));
-    const res = redactHeaders(item.resHeaders);
+    const res = redactHeaders(item.resHeaders, scrub);
     if (res.length) lines.push('Response headers:', ...res.map((line) => `  ${line}`));
     if (body) {
       const textual = !body.base64Encoded || TEXTUAL.test(item.mime ?? '');
       if (!textual) lines.push(`Body: binary, ${size(Math.floor((body.body.length * 3) / 4))}`);
       else {
         const text = body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body;
-        lines.push('Body:', redactBody(text));
+        lines.push('Body:', redactBody(scrub(text)));
       }
     }
     return clip(lines.join('\n'), SIDE_TEXT_MAX);

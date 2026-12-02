@@ -4,6 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { paidOffError } from '../../../src/runtime/accounts/paid-lock.ts';
 import { OpenAiEngine } from '../../../src/runtime/engines/http/openai.ts';
 import { account, turnInput } from './fakes.ts';
 import { sendJson, sendSse, serve, type Route } from './http-fixture.ts';
@@ -147,4 +148,13 @@ test('openai (Fest 22.11.2026): a later gpt generation lists with reasoning effo
     'gpt-7': 'none low medium high xhigh', 'gpt-7.1-luna': 'none low medium high xhigh', 'gpt-10-sol': 'none low medium high xhigh',
     'gpt-7-codex': 'low medium high xhigh', 'o5-mini': 'low medium high xhigh', 'gpt-4o': 'none',
   }, 'before: gpt-7 listed with effort none only, so its effort could not be chosen');
+});
+
+test('paid lock at HTTP dispatch: a late refusal sends no inference request', async (t) => {
+  const { server, engine, acc } = await setup(() => assert.fail('no paid request may arrive'));
+  t.after(() => server.close());
+  const beforeDispatch = () => { throw paidOffError('The test settings changed'); };
+  const result = await engine.run(turnInput({ account: acc, model: 'gpt-6.1', beforeDispatch }).input);
+  assert.equal(result.error?.details?.reason, 'paid_fallback_off');
+  assert.equal(server.hits('/v1/responses').length, 0);
 });

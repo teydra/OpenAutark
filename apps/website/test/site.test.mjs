@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -14,6 +14,7 @@ const { site, release, platforms, platformKinds, downloads, legacyFileLinks, mak
 const { BASE } = await import('../src/layout.mjs');
 const APP_BASE = new URL(`${appUrl}/`).pathname;
 const { platformPages } = await import('../src/platform.mjs');
+const { installSteps } = await import('../src/data/install.mjs');
 const home = (await import('../src/pages/home.mjs')).default;
 const download = (await import('../src/pages/download.mjs')).default;
 
@@ -47,7 +48,7 @@ test('file links live on OpenAutark under /get/, the old checksums link keeps an
   assert.equal(release.repo, 'teydra/OpenAutark');
   const byId = Object.fromEntries(downloads.map((d) => [d.id, d]));
   for (const id of ['windows', 'mac', 'mac-zip', 'linux', 'android', 'checksums']) assert.equal(byId[id].path, `get/${id}`);
-  assert.equal(release.asset(byId.android.file), 'https://github.com/teydra/OpenAutark/releases/latest/download/autark-android-lite.apk');
+  assert.equal(byId.android.file, 'autark-android-lite.apk');
   assert.deepEqual(legacyFileLinks, [{ path: 'download/checksums', id: 'checksums' }]);
   assert.deepEqual(release.historyApis, ['https://api.github.com/repos/teydra/OpenAutark/releases'], 'the changelog reads only the public repo; the old one is private');
 });
@@ -67,11 +68,18 @@ test('one page per platform with a canonical address, one h1, a big button and v
   }
 });
 
-test('home: downloads right after the hero, no status chips or board, no umbrella links', () => {
+// The start page is short – the promise with one download button that
+// finds the visitor's platform, the three steps, the footer. Choosing a platform happens on /download/ only.
+test('home: hero with one auto download button, three steps, footer – no platform list, no status chips, no umbrella links', () => {
   const html = home(rel);
-  const hero = html.indexOf('id="top"'); const get = html.indexOf('id="get"'); const org = html.indexOf('aria-label="Your company at work"');
-  assert.ok(hero < get && get < org, 'downloads block sits between hero and the first story section');
-  for (const p of platforms) assert.ok(html.includes(`download/${p.id}/`), p.id);
+  const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+  assert.equal((main.match(/<section[\s>]/g) || []).length, 2, 'hero and the steps; the footer is the third block');
+  assert.ok(main.indexOf('id="top"') < main.indexOf('id="how"'));
+  assert.equal((main.match(/data-dl-auto/g) || []).length, 1, 'exactly one download button');
+  assert.match(main, new RegExp(`<a class="link" href="${BASE}download/">Other devices`), 'a small link to every device');
+  for (const p of platforms.filter((x) => x.id !== 'windows')) assert.ok(!html.includes(`download/${p.id}/`), `no ${p.id} link on the home page (header, main or footer)`);
+  assert.ok(!html.includes('data-plat=') && !html.includes('class="plats'), 'no platform tiles');
+  assert.ok(!ldOf(html).flatMap((g) => g['@graph']).some((n) => n['@type'] === 'FAQPage'), 'the FAQ structured data lives on /faq/');
   assert.ok(!html.includes('pill--available') && !html.includes('id="status"') && !html.includes('· working'));
   assert.ok(!html.includes(`href="${maker.umbrellaUrl}"`) && !html.includes(`href="${maker.telecodingUrl}"`) && !html.includes(maker.umbrella));
 });
@@ -80,6 +88,29 @@ test('/pair/ stays out of search, keeps the typed ID and offers the Android app 
   const html = (await import('../src/pages/pair.mjs')).default(rel);
   assert.ok(html.includes('noindex') && html.includes('data-pair-id') && html.includes('data-pair-copy'));
   assert.ok(html.includes('data-package="com.teydralab.autark.android"') && html.includes(`data-fallback="${site.url}/download/android/"`));
+});
+
+test('Android main button is Lite; Full is separate; Chrome and Android prompts are named', () => {
+  const html = platformPages(rel).find((p) => p.slug === 'download/android').html;
+  assert.ok(html.includes(`href="${site.url}/get/android" data-dl="android"`));
+  assert.ok(html.includes(`href="${site.url}/get/android-full" data-dl="android-full"`));
+  assert.match(html, /The app you download here is the Lite version/);
+  assert.match(html, /installing it over a full installation removes phone control/);
+  assert.match(html, /tap <em>Download anyway<\/em>/);
+  assert.match(html, /tap <em>Scan app<\/em>/);
+  const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
+  assert.ok(js.includes(`os === 'android' ? '?start' : ''`) && !js.includes('Get the Android app'));
+  assert.ok(js.includes("a[data-dl=\"android\"]") && js.includes('history.replaceState'));
+});
+
+test('Windows, Mac and Linux pages: on a phone a hidden hint offers the link to open the page on the computer', () => {
+  for (const id of ['windows', 'mac', 'linux']) {
+    const html = platformPages(rel).find((p) => p.slug === `download/${id}`).html;
+    assert.ok(/data-phone-hint hidden/.test(html) && html.includes(`data-copy="${site.url}/download/${id}/"`), id);
+  }
+  assert.ok(!platformPages(rel).find((p) => p.slug === 'download/android').html.includes('data-phone-hint'));
+  const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
+  assert.ok(js.includes(`if (os === 'android' || os === 'iphone') $$('[data-phone-hint]')`));
 });
 
 test('iPhone page: the web app at /app/, Add to Home Screen, My ID and code, iOS 17, and the honest phone-use note', () => {
@@ -137,25 +168,15 @@ test('/pair/ on an iPhone points to the Home Screen app (Safari keeps separate s
   assert.ok(html.includes('data-pair-ios') && html.includes('open Autark from your Home Screen'.replace('Autark', site.name)) && html.includes(`href="${appUrl}/"`));
 });
 
-test('the PC version comes from GitHub\'s releases/latest, not a newer phone-only tag at the top of the list', () => {
-  // A mocked fetch drives the real build: the list starts with android-v0.3.7 (binary only), releases/latest is v0.3.4.
-  const asset = (name, size) => ({ name, size, browser_download_url: `https://example.invalid/${name}` });
-  const android = { tag_name: 'android-v0.3.7', name: 'Android 0.3.7', published_at: '2026-11-08T18:00:00Z', html_url: 'https://example.invalid/android-v0.3.7', body: '', assets: [asset(release.files.android, 5e6)] };
-  const desktop = { tag_name: 'v0.3.4', name: '0.3.4', published_at: '2026-11-08T10:00:00Z', html_url: 'https://example.invalid/v0.3.4', body: '', assets: [asset(release.files.windows, 140e6), asset(release.files.android, 4e6)] };
-  const answers = {
-    [`${release.api}?per_page=30`]: [android, desktop],
-    [`${release.api}/latest`]: desktop,
-    [release.asset('latest-android-lite.json')]: { versionName: '0.3.7' },
-  };
-  const mock = `const answers = ${JSON.stringify(answers)}; globalThis.fetch = async (url) => (String(url) in answers ? new Response(JSON.stringify(answers[String(url)])) : new Response('', { status: 404 }));`;
-  const env = { ...process.env }; delete env.OFFLINE;
-  execFileSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(mock)}`, join(root, 'build.mjs')], { cwd: root, env, stdio: 'pipe' });
+test('build uses the reviewed website snapshot and never fetches GitHub latest', () => {
+  const mock = "globalThis.fetch = () => { throw new Error('unexpected network request'); };";
+  execFileSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(mock)}`, join(root, 'build.mjs')], { cwd: root, stdio: 'pipe' });
   const siteDir = join(root, 'dist', ...BASE.split('/').filter(Boolean));
   const facts = JSON.parse(readFileSync(join(siteDir, 'facts.json'), 'utf8'));
-  assert.equal(facts.platforms.windows.version, '0.3.4');
-  assert.equal(facts.platforms.windows.sizeMb, 140);
-  assert.equal(facts.platforms.android.version, '0.3.7', 'the phone app keeps its own version from latest-android-lite.json');
-  assert.ok(readFileSync(join(siteDir, 'llms-full.txt'), 'utf8').includes('- android-v0.3.7 (2026-11-08)'), 'the changelog still lists the Android tag');
+  assert.equal(facts.platforms.windows.version, release.fallback.windows.version);
+  assert.equal(facts.platforms.windows.sizeMb, release.fallback.windows.sizeMb);
+  assert.equal(facts.platforms.android.version, release.fallback.android.version);
+  assert.match(readFileSync(join(siteDir, 'changelog/feed.xml'), 'utf8'), /<item>/);
 });
 
 test('the build ships the app with its shell, worker and icons; the app path allows camera and microphone, the rest of the site does not', () => {
@@ -188,6 +209,34 @@ test('the build ships the app with its shell, worker and icons; the app path all
   assert.ok(!readFileSync(join(root, 'dist', ...BASE.split('/').filter(Boolean), 'sitemap.xml'), 'utf8').includes('/app/'));
 });
 
+// A version switch once left the version beside the home button and on /compare/ behind: every built text names the
+// current version only; older ones live in the changelog and in the release list of llms-full.txt.
+test('after a version switch the built site names the previous release only in its history, and links only the newest files', () => {
+  execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, stdio: 'pipe' });
+  const history = JSON.parse(readFileSync(join(root, 'src/data/release-history.json'), 'utf8'));
+  const [current, previous] = history;
+  for (const os of ['windows', 'mac', 'linux', 'android']) assert.equal(release.fallback[os].version, current.version, os);
+  assert.ok(current.assets.every((a) => a.href?.startsWith('/get/')), 'the newest entry links the stable download addresses');
+  assert.ok(history.slice(1).every((r) => (r.assets || []).every((a) => !a.href?.startsWith('/get/'))), 'older entries are plain labels');
+  const siteDir = join(root, 'dist', ...BASE.split('/').filter(Boolean));
+  const texts = readdirSync(join(root, 'dist'), { recursive: true }).map(String).filter((f) => /\.(html|txt|json|webmanifest)$/.test(f));
+  assert.ok(texts.length > 20);
+  for (const f of texts) {
+    let t = readFileSync(join(root, 'dist', f), 'utf8');
+    assert.ok(!/next[ _-]release/i.test(t), `${f}: nothing is announced as "next release"`);
+    if (f.replaceAll('\\', '/').includes('changelog/')) continue;
+    t = t.replaceAll(`- v${previous.version} (${previous.llms?.date}): ${previous.llms?.url}`, '');
+    assert.ok(!t.includes(previous.version), `${f}: still names ${previous.version}`);
+  }
+  const page = (p) => readFileSync(join(siteDir, p, 'index.html'), 'utf8');
+  assert.ok(page('').includes(`>v${current.version} · `), 'version beside the home button');
+  assert.ok(page('compare').includes(`data-rel="windows-v">${current.version}<`), 'version on /compare/');
+  const facts = JSON.parse(readFileSync(join(siteDir, 'facts.json'), 'utf8'));
+  assert.ok(!('computerControl' in facts.platforms.macos), 'no macOS computer use claim until it has run on a real Mac');
+  assert.deepEqual(Object.keys(facts.statusLabels), ['available', 'planned']);
+  assert.ok(facts.capabilities.every((c) => facts.statusLabels[c.status]), 'every status in use is explained');
+});
+
 test('download overview lists every platform page', () => {
   const html = download(rel);
   for (const p of platforms) assert.ok(html.includes(`download/${p.id}/`), p.id);
@@ -202,23 +251,105 @@ const FILE_LINK = /(?:https?:)?\/\/[^"'\s<>)]*\.(?:exe|apk|dmg|AppImage|zip|msi)
 test('no page links to an installer file; the buttons lead to a page here or to the release page', async () => {
   const pages = [home(rel), await download(rel), ...platformPages(rel).map((p) => p.html)];
   for (const [i, html] of pages.entries()) assert.doesNotMatch(html, FILE_LINK, `page ${i}`);
-  assert.ok(home(rel).includes(`href="/download/windows/" data-dl="windows"`) || home(rel).includes('/download/windows/" data-dl="windows"'), 'the home button opens the Windows page');
+  assert.ok(home(rel).includes(`href="${site.url}/get/windows" data-dl="windows"`), 'the home button starts the Windows download in one click (/get/windows)');
+  assert.ok(!home(rel).includes('/download/windows/" data-dl="windows"'), 'the home button no longer goes through the Windows page first');
   for (const d of downloads) {
     const target = d.id === 'checksums' ? release.asset(d.file) : `${site.url}/download/${d.id === 'mac-zip' ? 'mac' : d.id}/`;
     assert.doesNotMatch(target, /\.(?:exe|apk|dmg|AppImage|zip|msi)$/i, d.id);
   }
 });
 
-test('Android page: big button is Lite, small link to the full version; no page tells anyone to switch Play Protect off; Windows is described as signed', async () => {
+test('Android never asks to disable Play Protect and Windows explains how to verify the signer', () => {
   const pages = platformPages(rel);
-  const android = pages.find((p) => p.slug === 'download/android').html;
-  assert.ok(android.includes(`href="${site.url}/get/android"`) && android.includes(`href="${site.url}/get/android-full"`));
-  assert.ok(android.includes('Full version with phone control'));
-  assert.ok(!/Play Protect/i.test(pages.map((p) => p.html).join('')), 'Lite installs with Play Protect on (25.11.2026): no page warns about it');
+  assert.ok(!/Play Protect/i.test(pages.map((p) => p.html).join('')));
   const win = pages.find((p) => p.slug === 'download/windows').html;
-  assert.ok(/code-signed \(publisher: Open Source Developer Meral Anna Hees\)/.test(win));
+  assert.match(win, /Get-AuthenticodeSignature/);
+  assert.match(win, /Status must be <strong>Valid<\/strong>/);
+  assert.match(win, /Do not disable Windows protection/);
   const all = pages.map((p) => p.html).join('') + home(rel) + download(rel);
   assert.ok(!/not code-signed|no Windows certificate|build is not signed|builds are not signed/i.test(all));
-  const worker = readFileSync(join(root, 'worker/worker.mjs'), 'utf8');
-  assert.ok(worker.includes("'android-lite': 'autark-android-lite.apk'") && worker.includes("android: 'autark-android-lite.apk'") && worker.includes("'android-full': 'autark-android.apk'"));
+});
+
+// 02.12.2026 (Mika's Windows customer test): the install needs no admin rights, but Windows asks for one optional permission
+// (the desktop helper for screen control) at the end of the install or at the first start. No page may promise "no admin
+// rights" without naming that prompt.
+test('Windows pages do not promise "no admin rights" without the optional screen-control prompt', async () => {
+  const pages = [home(rel), await download(rel), ...platformPages(rel).map((p) => p.html)];
+  for (const [i, html] of pages.entries()) {
+    const text = html.replace(/<[^>]+>/g, ' ');
+    for (const m of text.matchAll(/no admin rights|without admin rights/gi)) {
+      const around = text.slice(Math.max(0, m.index - 80), m.index + 240);
+      assert.match(around, /install(?:er| itself)? needs no admin rights|Installs? without admin rights/i, `page ${i}: "${around.trim()}"`);
+      assert.match(text, /optional (?:Windows )?(?:permission|prompt)/i, `page ${i} names the optional prompt`);
+    }
+  }
+  const win = platformPages(rel).find((p) => p.slug === 'download/windows').html.replace(/<[^>]+>/g, ' ');
+  assert.match(win, /optional permission[^.]*operate the screen/i);
+  assert.match(win, /You can say\s+No/i);
+});
+
+test('the homepage download facts follow the website release snapshot', () => {
+  assert.ok(home(rel).includes(`v${release.fallback.windows.version} · ${release.fallback.windows.sizeMb} MB`));
+});
+
+test('no text names "My day" or the old Work section, and Secure is described only as asking before every command', async () => {
+  const { readdirSync } = await import('node:fs');
+  const files = [join(root, 'build.mjs')];
+  for (const d of ['src', 'src/data', 'src/pages']) for (const f of readdirSync(join(root, d))) if (f.endsWith('.mjs')) files.push(join(root, d, f));
+  for (const f of files) {
+    const t = readFileSync(f, 'utf8');
+    assert.ok(!/My day|my-day/i.test(t), `${f}: My day is gone from the app`);
+    assert.ok(!/own folders|outside its|files elsewhere|files outside/i.test(t), `${f}: Secure asks before every command; the folder claim is not proven for every engine`);
+    assert.ok(!/counts as harmless|without a question/i.test(t), `${f}: in Secure every command asks, also read-only ones`);
+    assert.ok(!/\(Work\)|tasks into Work|01 — Work|Work: one inbox/.test(t), `${f}: the Work section is gone from the app`);
+  }
+});
+
+test('Mac page: the version reads "<version> (macOS preview)" with the not-notarized line below it; the label follows the version from the release, other platforms have none', async () => {
+  for (const version of [rel.mac.version, '0.3.21']) {
+    const macFile = platforms.find((p) => p.id === 'mac').file;
+    const r = { ...rel, mac: { ...rel.mac, version }, sums: { ...rel.sums, [macFile]: 'a'.repeat(64) } }; // the overview table lists only files with a published SHA-256
+    const pages = Object.fromEntries(platformPages(r).map((p) => [p.slug, p.html]));
+    assert.ok(pages['download/mac'].includes(`<dd>${version} (macOS preview)</dd>`), `Mac version row for ${version}`);
+    assert.match(pages['download/mac'], /<\/dl>\s*<p[^>]*><strong>Not notarized: on the first start, open System Settings › Privacy &amp; Security › Open Anyway\.<\/strong><\/p>/);
+    const dl = await download(r);
+    assert.ok(dl.includes(`<td>${version} (macOS preview)</td>`), 'download overview table');
+  }
+  for (const id of ['windows', 'linux', 'android']) {
+    const html = platformPages(rel).find((p) => p.slug === `download/${id}`).html;
+    assert.ok(!html.includes('macOS preview') && !html.includes('Not notarized'), id);
+  }
+});
+
+test('platform download buttons point to the site worker, not a GitHub file', () => {
+  const pages = Object.fromEntries(platformPages(rel).map((p) => [p.slug, p.html]));
+  for (const id of ['windows', 'mac', 'linux', 'android']) {
+    assert.ok(pages['download/' + id].includes(`href="${site.url}/get/${id}" data-dl="${id}"`), id);
+  }
+  const mac = pages['download/mac'];
+  const { file, label } = release.macDownload;
+  assert.ok(mac.includes(`The button downloads <code>${file}</code>`));
+  assert.ok(mac.includes(`shasum -a 256 ${file}`) && installSteps.mac().includes(`the ${label} and open it`), 'hash command and steps name the file /get/mac serves');
+  assert.equal(downloads.find((d) => d.id === 'mac').file, file);
+  assert.equal(downloads.find((d) => d.id === 'mac-zip').file, release.files.macZip, '/get/mac-zip is always the ZIP');
+  assert.equal(mac.includes('A DMG of the same app comes back later'), label === 'ZIP');
+  assert.equal(installSteps.mac().includes('Eject the DMG'), label === 'DMG');
+});
+
+test('macOS: no computer use claim until it has run on a real Mac; /access keeps its warning', async () => {
+  const { readdirSync } = await import('node:fs');
+  const files = [join(root, 'build.mjs'), join(root, 'src/platform.mjs'), join(root, 'src/layout.mjs')];
+  for (const d of ['src/data', 'src/pages']) for (const f of readdirSync(join(root, d))) if (f.endsWith('.mjs') && f !== 'access.mjs') files.push(join(root, d, f));
+  const claim = /computer use on Windows, macOS|[Oo]n macOS agents|Agents can also use mouse and keyboard|cannot control the computer|not available on macOS/;
+  for (const f of files) assert.ok(!claim.test(readFileSync(f, 'utf8')), `${f}: macOS computer use has not been seen on a real Mac`);
+  const access = readFileSync(join(root, 'src/pages/access.mjs'), 'utf8');
+  assert.ok(!claim.test(access) && !/on macOS after the Accessibility permission/.test(access));
+  assert.match(access, /Mouse and keyboard control has not been seen running on a real Mac\..{0,300}Accessibility/);
+});
+
+test('macOS page names the local-network prompt and its Allow button; /access (install.mjs) does not', () => {
+  const mac = platformPages(rel).find((p) => p.slug === 'download/mac').html;
+  assert.ok(mac.includes('Allow “Autark” to find devices on local networks?'));
+  assert.ok(mac.includes('<em>Allow</em>') && mac.includes('<em>Don’t Allow</em>'));
+  assert.ok(!installSteps.mac().includes('local networks'));
 });

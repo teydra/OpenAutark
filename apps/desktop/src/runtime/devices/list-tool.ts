@@ -36,6 +36,7 @@ import { linkQuality, pingLink } from './link-quality.ts';
 import { outdatedText } from './floor.ts';
 import { agentPlaces, type AgentPlace } from './agent-homes.ts';
 import { isCeoPc } from './sync/home.ts';
+import { wakeSafeCaps } from './wake.ts';
 
 /** A connection as the list says it: round trip, slow, a PC's clock offset (its clock minus mine) – the time of the sample left out. */
 function linkOf(link: LinkQuality | undefined): { link?: Omit<LinkQuality, 'at'> } {
@@ -45,8 +46,8 @@ function linkOf(link: LinkQuality | undefined): { link?: Omit<LinkQuality, 'at'>
 }
 
 /** What a PC can do as the list says it: its app phones are listed apart by number, its wake key is no fact for the AI. */
-function shownCaps(caps: DeviceCaps): Omit<DeviceCaps, 'appPhones' | 'wakeKey'> {
-  const { appPhones: _phones, wakeKey: _key, ...rest } = caps;
+function shownCaps(caps: DeviceCaps): Omit<DeviceCaps, 'appPhones' | 'wakeKey'> & { wakeable?: true } {
+  const { appPhones: _phones, ...rest } = wakeSafeCaps(caps); // main 63d926cd: no wake helper key, only that it can be woken
   return rest;
 }
 

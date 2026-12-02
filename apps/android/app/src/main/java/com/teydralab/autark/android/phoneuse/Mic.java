@@ -11,9 +11,9 @@ import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
 
-final class Mic {
+public final class Mic implements MicSource { // 28.11.2026: MicSource – or MixedMic, with the phone's sound
     /** Gets every block the microphone heard (the Mic's own thread). */
-    interface Sink { void heard(short[] block, int count); }
+    public interface Sink { void heard(short[] block, int count); }
 
     private static final int BLOCK = 1_024;
     private final Context context;
@@ -29,7 +29,7 @@ final class Mic {
 
     /** Starts recording into `sink`; false when the microphone cannot be opened (no right, taken by another app).
      *  `lost` runs once on the Mic's thread when the microphone stops answering while it records. */
-    synchronized boolean start(Sink sink, Runnable lost) {
+    @Override public synchronized boolean start(Sink sink, Runnable lost) {
         if (running) return true;
         // The check stands here (not only in allowed()) so lint sees it before AudioRecord is built.
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false;
@@ -66,7 +66,7 @@ final class Mic {
     }
 
     /** Stops recording; returns once the last block was handed on (at most a moment). */
-    void stop() {
+    @Override public void stop() {
         Thread thread;
         synchronized (this) {
             running = false;

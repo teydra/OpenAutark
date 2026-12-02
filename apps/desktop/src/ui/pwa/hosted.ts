@@ -41,6 +41,17 @@ export interface AutarkHosted {
    * phone's own meeting-server link – also when none of my PCs is online. Absent in a shell from before that day.
    */
   wake?(key: string, name: string): Promise<void>;
+  /**
+   * Konrad #1425 (02.12.2026): while the meeting server's daily tunnel limit holds for this phone, when it is whole again
+   * at the latest (ms, the next 00:00 UTC; a server restart can end it sooner); undefined otherwise. Absent in an older shell.
+   */
+  limit?(): number | undefined;
+}
+
+/** The hosted shell's daily-limit end (AutarkHosted.limit), or null outside it, in an older shell or while none holds. */
+export function hostedLimit(now: number): number | null {
+  const until = hostedShell()?.limit?.();
+  return typeof until === 'number' && Number.isFinite(until) && until > now ? until : null;
 }
 
 declare global {

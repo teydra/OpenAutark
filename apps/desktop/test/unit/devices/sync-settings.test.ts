@@ -110,7 +110,7 @@ test('the patch: a later copy makes the section equal; at the first sync the joi
   const notes = { profile: { name: 'Stan', notes: 'du' } } as unknown as Settings;
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': '' }, true), {}, 'at the first sync an empty notes text never replaces one');
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': 'Sie' }), { profile: { notes: 'Sie' } });
-  assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.notes': 'du' }, 'B-078: the notes are a unit of their own, the profile looks as before');
+  assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.notes': 'du', 'pointer.pace': null }, 'B-078: the notes are a unit of their own, the profile looks as before (main 266c38ee: a section added after BASE travels as null while unset)');
 });
 
 test('the security section stays on each PC; units of an older PC for it change nothing here and travel on as they came', async () => {
@@ -169,6 +169,34 @@ test('22.11.2026: a kept unit this PC knows now (a later version) moves into set
   const before = a.sync.engine.units.get('settings', 'profile.notes');
   a.h.services.settings.update({ voice: { realtime: 'auto' } } as never);
   assert.deepEqual(a.sync.engine.units.get('settings', 'profile.notes'), before, 'the same version: no change of its own');
+});
+
+/** The pointer speed of a device (main 266c38ee: an optional section added after BASE, it travels as the unit pointer.pace). */
+const paceOn = (pc: SettingsPc) => (pc.store.current as unknown as { pointer?: { pace?: number } }).pointer?.pace;
+
+test('the pointer speed follows to the other PC, and "Default" (the speed cleared) clears it there too', async () => {
+  const net = new Net();
+  const a = withStore(net, 'dev_a', { profile: { name: 'Alex' } });
+  const b = withStore(net, 'dev_b', { profile: { name: 'Alex' } });
+  link(a, b);
+  await settled();
+  edit(a, { pointer: { pace: 0.5 } });
+  await settled();
+  assert.equal(paceOn(b), 0.5);
+  edit(a, { pointer: { pace: null } }, 10);
+  await settled();
+  assert.equal(paceOn(b), undefined, 'cleared there');
+  assert.equal(paceOn(a), undefined, 'and the old speed does not come back');
+});
+
+test('a joining PC keeps a pointer speed only it had', async () => {
+  const net = new Net();
+  const a = withStore(net, 'dev_a', { profile: { name: 'Alex' } });
+  const b = withStore(net, 'dev_b', { profile: { name: 'Alex' }, pointer: { pace: 0.7 } });
+  link(a, b);
+  await settled();
+  assert.equal(paceOn(b), 0.7, 'the joiner keeps it');
+  assert.equal(paceOn(a), 0.7, 'and it travels back');
 });
 /**
  * 22.11.2026: the form of each section as PCs since 0.3.13 send it (frozen: devices/sync/settings.ts BASE). Every other

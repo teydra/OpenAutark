@@ -197,6 +197,8 @@ test('the router asks per model: a used-up weekly-opus moves opus work to anothe
     return selectCandidates(h.accounts.accounts, engine, h.clock.now(), model);
   };
   const now = h.clock.now();
+  // The hard lock requires a current included-quota reading for both plans.
+  for (const id of ['acc_claude', 'acc_codex']) h.accounts.upsert({ ...h.accounts.get(id)!, limits: limits(win('5h', 10, now + HOUR)) }, false);
   const video = { agent: agent('ag_1'), mode: mode('chat'), text: 'Bitte schneide das Musikvideo und baue eine Intro-Animation in Remotion.' };
   assert.equal((await h.router.route(video)).modelId, 'claude:claude-opus-5-5');
   assert.ok(asked.some(([engine, model]) => engine === 'claude' && model === 'claude-opus-5-5'), 'the model reaches accounts.candidates');

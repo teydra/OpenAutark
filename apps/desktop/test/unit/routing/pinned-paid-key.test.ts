@@ -1,6 +1,6 @@
 // Feedback 96AFD12B / D032C4C3 (24.11.2026): a start model that only a pay-per-use key could run (allowPaidFallback off, a plan
 // connected) is replaced by a stand-in – as before (B-080/D3) – but the reason now says why, and the same key marked as a
-// plan's credits (a compatible subscription such as Qwen Token Plan) runs the pin itself.
+// plan's credits remain blocked until paid use is explicitly allowed.
 // Owns: these assertions only. Never: real engines, accounts or network.
 
 import { test } from 'node:test';
@@ -23,7 +23,8 @@ const PRIORS = Priors.parse({
 
 async function world(credits: boolean) {
   const h = setup({ priors: PRIORS });
-  h.accounts.upsert(account('acc_codex', 'codex'), false);
+  h.settings.update({ routing: { allowPaidFallback: false } });
+  h.accounts.upsert(account('acc_codex', 'codex', { limits: { readAt: T0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 10 }] } }), false);
   h.accounts.upsert(account('acc_qwen', 'compatible', { baseUrl: 'https://token-plan.example/v1', ...(credits ? { credits: true } : {}) }), false);
   h.accounts.candidates = (engine: EngineId, model?: string) => selectCandidates(h.accounts.accounts, engine, h.clock.now(), model);
   h.engine('codex').lists.set('codex', [{ model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'medium', 'high'] }]);
@@ -42,13 +43,14 @@ test("a start model on a pay-per-use key waits behind the plan – and the reaso
   assert.match(route.reason, /^pinned model unavailable \(Qwen 3\.8 Max: only a pay-per-use key runs it\)/, route.reason);
 });
 
-test('the same key marked as a plan\'s credits runs the pin itself, no stand-in', async () => {
+test('a key with credits still waits without paid consent, and runs the pin after consent', async () => {
   const h = await world(true);
-  const route = await h.route();
-  assert.deepEqual([route.modelId, route.by, route.accountId], [QWEN, 'pin', 'acc_qwen'], route.reason);
-  assert.doesNotMatch(route.reason, /unavailable/);
+  const blocked = await h.route();
+  assert.deepEqual([blocked.modelId, blocked.by], ['codex:gpt-6.1-sol', 'fallback']);
+  h.settings.update({ routing: { allowPaidFallback: true } });
+  const allowed = await h.route();
+  assert.deepEqual([allowed.modelId, allowed.by, allowed.accountId], [QWEN, 'pin', 'acc_qwen'], allowed.reason);
 });
-
 test('an OpenAI-compatible key can hold plan credits; a keyless endpoint and a pure gateway stay as they were', () => {
   assert.equal(creditsPossible(account('a', 'compatible')), true);
   assert.equal(creditsPossible(account('a', 'compatible', { auth: 'none' })), false, 'free already');

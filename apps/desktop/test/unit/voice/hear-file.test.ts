@@ -34,7 +34,7 @@ function rig(choice: string | undefined, answers: Partial<Record<HearingWay, str
   const hearer = { id: 'acc_l', provider: 'ollama', label: 'Ollama', auth: 'none', baseUrl: 'http://127.0.0.1:11434/v1', state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 1 };
   const sttModel = { id: 'compatible:whisper-1', provider: 'compatible', model: 'whisper-1', name: 'whisper-1', engine: 'compatible', efforts: [], caps: {}, tier: 'strong', strengths: {}, available: true, accounts: ['acc_1'], functions: ['stt'] };
   const listening = { id: 'ollama:gemini-3-flash', provider: 'ollama', model: 'gemini-3-flash', name: 'Gemini', engine: 'compatible', efforts: [], caps: { audioIn: true }, tier: 'strong', strengths: {}, available: true, accounts: ['acc_l'] };
-  const settings = { profile: { language: 'de-DE' }, voice: { vocabulary: [] }, routing: { functions: {}, allowPaidFallback: false, ...(choice ? { stt: choice } : {}) } };
+  const settings = { profile: { language: 'de-DE' }, voice: { vocabulary: [] }, routing: { functions: {}, allowPaidFallback: true /* the fake service is a paid key: these tests consent (cost lock, accounts/paid-lock.ts) */, ...(choice ? { stt: choice } : {}) } };
   const db = {
     get: (sql: string, params: unknown[]) => (sql.includes('text_preview') && stored.has(String(params[0])) ? { text_preview: stored.get(String(params[0])) } : undefined),
     run: (sql: string, params: unknown[]) => { if (sql.startsWith('UPDATE files SET text_preview')) stored.set(String(params[1]), String(params[0])); return { changes: 1 }; },
@@ -172,7 +172,7 @@ test('when no way hears it the error says what is missing in plain words – and
 });
 
 function rigServicesWithoutWays(choice?: string): RuntimeServices {
-  const settings = { profile: {}, voice: { vocabulary: [] }, routing: { functions: {}, allowPaidFallback: false, ...(choice ? { stt: choice } : {}) } };
+  const settings = { profile: {}, voice: { vocabulary: [] }, routing: { functions: {}, allowPaidFallback: true /* the fake service is a paid key: these tests consent (cost lock, accounts/paid-lock.ts) */, ...(choice ? { stt: choice } : {}) } };
   return {
     log: quietLog, clock: { now: () => 10 }, settings: { get: () => settings }, catalog: { list: () => [] },
     accounts: { get: () => undefined, candidates: () => [], list: () => [] },

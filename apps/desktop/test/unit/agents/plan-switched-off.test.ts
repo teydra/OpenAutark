@@ -30,8 +30,9 @@ function world() {
   });
   const now = h.clock.now();
   const repo = new AccountRepo(h.db);
-  repo.save(account('acc_codex', 'codex', { label: 'Codex', priority: 0, createdAt: now }));
-  repo.save(account('acc_claude', 'claude', { label: 'Claude Code', priority: 1, createdAt: now + 1 }));
+  const limits = { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 10 }], readAt: now };
+  repo.save(account('acc_codex', 'codex', { label: 'Codex', priority: 0, createdAt: now, limits }));
+  repo.save(account('acc_claude', 'claude', { label: 'Claude Code', priority: 1, createdAt: now + 1, limits }));
   const calls: string[] = [];
   const scripts: Record<string, Script> = {};
   h.state.script = (input) => { calls.push(input.account.id); return (scripts[input.account.id] ?? (async () => ({ text: 'Done.', stop: 'done' })))(input); };

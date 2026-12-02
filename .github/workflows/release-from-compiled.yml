@@ -1,45 +1,66 @@
-# Owns: building and natively checking the Windows, Linux and universal Mac packages of Autark from a compiled,
-# integrity-checked payload in an unpublished draft of this repository, and saving them into that draft.
-# Never: publishes a release, builds from raw product sources or touches a published release. The Android APK is built
-# and signed on the release PC (its key stays there) and uploaded into the same draft by the release scripts.
-# Taken unchanged from the former feed repo teydra/proactive-agent-workforce-releases; it reads only its own repository.
-name: Desktop release from a compiled snapshot
+# Builds and natively checks Linux or universal macOS from the exact release-tag checkout.
+# Archives the tracked desktop tree on a runner; the draft asset is evidence, not executable build input.
+# Windows stays hybrid: windows-release-unpacked.yml + local Certum signing/packing.
+# Never creates or publishes a release.
+name: Desktop release from tag
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        description: Existing unpublished draft tag (vX.Y.Z)
-        type: string
-        required: true
-      payload:
-        description: Compiled ZIP asset in that draft; no raw product sources
-        type: string
-        required: true
-      sha256:
-        description: SHA256 of that exact compiled ZIP
-        type: string
-        required: true
       platform:
-        description: Platform to build; the publisher retains other platform files
+        description: Platform to build (dispatch Linux and Mac separately)
         type: choice
-        options: [windows, linux, mac, all]
-        default: windows
-permissions:
-  contents: write
+        options: [linux, mac]
+        required: true
+permissions: {}
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
 env:
-  RELEASE_TAG: ${{ inputs.tag }}
-  RELEASE_PAYLOAD: ${{ inputs.payload }}
-  RELEASE_PAYLOAD_SHA256: ${{ inputs.sha256 }}
+  RELEASE_TAG: ${{ github.ref_name }}
 jobs:
+  snapshot:
+    if: github.repository == 'teydra/OpenAutark' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      draft_id: ${{ steps.snapshot.outputs.draft_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Archive the exact desktop tag tree
+        id: snapshot
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          draft=$(bash .github/release-ci/check-desktop-draft.sh)
+          test "$(jq -r .version apps/desktop/package.json)" = "${RELEASE_TAG#v}"
+          asset="compiled-$RELEASE_TAG.zip"
+          python3 .github/release-ci/desktop-snapshot.py "$RUNNER_TEMP/$asset"
+          EXPECTED_DRAFT_ID="$draft" bash .github/release-ci/check-desktop-draft.sh
+          assets=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          if grep -Fqx "$asset" <<< "$assets"; then
+            mkdir -p "$RUNNER_TEMP/existing"
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$RUNNER_TEMP/existing"
+            cmp "$RUNNER_TEMP/$asset" "$RUNNER_TEMP/existing/$asset"
+          else
+            gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/$asset" --repo "$GITHUB_REPOSITORY"
+          fi
+          sha256sum "$RUNNER_TEMP/$asset"
+          printf 'draft_id=%s\n' "$draft" >> "$GITHUB_OUTPUT"
   package:
-    # B-085: forks of OpenAutark do not run our release (it signs and uploads under teydra/OpenAutark).
-    if: github.repository == 'teydra/OpenAutark'
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(inputs.platform == 'windows' && '[{"os":"windows-2025","arguments":"--win --x64"}]' || inputs.platform == 'linux' && '[{"os":"ubuntu-24.04","arguments":"--linux --x64"}]' || inputs.platform == 'mac' && '[{"os":"macos-15","arguments":"--mac --universal"}]' || '[{"os":"windows-2025","arguments":"--win --x64"},{"os":"ubuntu-24.04","arguments":"--linux --x64"},{"os":"macos-15","arguments":"--mac --universal"}]') }}
-    runs-on: ${{ matrix.os }}
+    needs: snapshot
+    runs-on: ${{ inputs.platform == 'mac' && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 25
+    permissions:
+      contents: write
+    env:
+      EXPECTED_DRAFT_ID: ${{ needs.snapshot.outputs.draft_id }}
     defaults:
       run:
         working-directory: apps/desktop
@@ -49,43 +70,18 @@ jobs:
           node-version: '24.22.2'
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Check the draft, the tag and the payload digest
-        shell: pwsh
-        working-directory: .
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # 23.11.2026 (Felix): since 0.3.15 the desktop build bundles services/remote-relay from outside apps/desktop, so
-          # the compiled ZIP alone no longer builds. This run builds from the full checkout of the tag; the payload in the
-          # draft stays the integrity anchor: it must equal the tag's apps/desktop tree.
-          if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Use a vX.Y.Z draft tag' }
-          if ($env:RELEASE_PAYLOAD -notmatch '^compiled-[a-zA-Z0-9._-]+\.zip$') { throw 'Use a compiled payload filename' }
-          if ($env:RELEASE_PAYLOAD_SHA256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Use a SHA256 digest' }
-          $draft = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json isDraft,targetCommitish | ConvertFrom-Json
-          if ($LASTEXITCODE -or -not $draft.isDraft) { throw 'Only unpublished drafts may be built or changed' }
-          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $env:RELEASE_PAYLOAD --dir $env:RUNNER_TEMP
-          if ($LASTEXITCODE) { throw 'Draft download failed' }
-          $payload = Join-Path $env:RUNNER_TEMP $env:RELEASE_PAYLOAD
-          if ((Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:RELEASE_PAYLOAD_SHA256) { throw 'Payload integrity mismatch' }
-          $x = Join-Path $env:RUNNER_TEMP 'payload'; Expand-Archive -LiteralPath $payload -DestinationPath $x
-          /usr/bin/diff -rq $x apps/desktop
-          if ($LASTEXITCODE) { throw 'Payload differs from the tag tree apps/desktop' }
-          if ((Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version -ne $env:RELEASE_TAG.Substring(1)) { throw 'Package and draft versions differ' }
-      - name: Add the release CI check script (release tooling, not product source)
+      - name: Use the native check from the same commit
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/contents/.github/release-ci/native-release-check.cjs?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw' > scripts/native-release-check.cjs && test -s scripts/native-release-check.cjs
+        run: cp ../../.github/release-ci/native-release-check.cjs scripts/native-release-check.cjs
       - name: Install the pinned package dependencies
         run: npm ci --no-fund --no-audit
       - name: Prepare both macOS native architectures
         if: runner.os == 'macOS'
         run: node scripts/prepare-macos-addons.mjs
       - name: Package the compiled application
-        run: npm run package -- ${{ matrix.arguments }}
+        run: npm run package -- ${{ runner.os == 'macOS' && '--mac --universal' || '--linux --x64' }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           # 24.11.2026 (Felix): the Mac package is signed ad hoc with hardened runtime and entitlements
@@ -119,23 +115,18 @@ jobs:
             printf "%s" test-only-keyring-check | timeout 20 secret-tool store --label=Workforce-CI-Check app workforce-release-ci
             node scripts/native-release-check.cjs
           '
-      - name: Verify packaged runtime and desktop on Windows and macOS
-        if: runner.os != 'Linux'
+      - name: Verify packaged runtime and desktop on macOS
+        if: runner.os == 'macOS'
         run: node scripts/native-release-check.cjs
-      - name: Record Windows publisher signature status
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $signature = Get-AuthenticodeSignature -LiteralPath dist/autark-windows-x64.exe
-          @{ status = $signature.Status.ToString(); publisher = $signature.SignerCertificate.Subject } | ConvertTo-Json | Set-Content -LiteralPath test-results/native-windows-trust.json
       - name: Save tested packages in the unpublished draft
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $draft = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json isDraft | ConvertFrom-Json
-          if ($LASTEXITCODE -or -not $draft.isDraft) { throw 'Refusing to overwrite a published release' }
-          $assets = @(Get-ChildItem -LiteralPath dist -File | Where-Object { $_.Name -match '\.(exe|AppImage|dmg|zip)(\.blockmap)?$|^latest(-linux|-mac)?\.yml$' })
+          bash ../../.github/release-ci/check-desktop-draft.sh
+          if ($LASTEXITCODE) { throw 'Refusing to upload: tag or draft changed' }
+          $assets = @(Get-ChildItem -LiteralPath dist -File | Where-Object { $_.Name -match '\.(AppImage|dmg|zip)(\.blockmap)?$|^latest-(linux|mac)\.yml$' })
+          if (-not $assets.Count) { throw 'No packages produced' }
           $assets += @(Get-ChildItem -Path test-results/native-* -File)
           $uploadArgs = @('release', 'upload', $env:RELEASE_TAG, '--repo', $env:GITHUB_REPOSITORY, '--clobber') + @($assets.FullName)
           & gh @uploadArgs
@@ -148,6 +139,8 @@ jobs:
         run: |
           $files = @(Get-ChildItem -Path test-results/native-*-failure.* -File -ErrorAction SilentlyContinue)
           if ($files.Count) {
+            bash ../../.github/release-ci/check-desktop-draft.sh
+            if ($LASTEXITCODE) { throw 'Refusing to upload diagnostics: tag or draft changed' }
             $uploadArgs = @('release', 'upload', $env:RELEASE_TAG, '--repo', $env:GITHUB_REPOSITORY, '--clobber') + @($files.FullName)
             & gh @uploadArgs
             if ($LASTEXITCODE) { throw 'Diagnostic upload failed' }

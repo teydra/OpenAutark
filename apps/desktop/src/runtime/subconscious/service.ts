@@ -342,6 +342,7 @@ export class SubconsciousImpl implements Subconscious {
       get accounts() { return services().accounts; },
       get catalog() { return services().catalog; },
       get paths() { return services().paths; },
+      get settings() { return services().settings; }, // 30.11.2026: whether a call may cost money (accounts/paid-lock.ts)
       get clock() { return services().clock; },
       get notifications() { return services().notifications; },
       get log() { return services().log; }, // 24.11.2026: "helper call answered by another way" reaches the log for these calls too

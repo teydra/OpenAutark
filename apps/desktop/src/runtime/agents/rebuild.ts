@@ -361,7 +361,7 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
 /** The view's chat lines past their reach (window.ts oldChatLines over ledger.lines – the others' lines and my own posted words), sized as the rebuilt history counts them. */
 function chatReach(ledger: NonNullable<RuntimeServices['ledger']>, agentId: string, thread: string, entries: readonly LedgerViewItem[], pinned: ReadonlySet<string>): LeanMark[] {
   let rows: LedgerItem[] = [];
-  try { rows = ledger.lines?.(agentId, thread) ?? ledger.items(agentId, thread, { kinds: ['message'] }); } catch { return []; }
+  try { rows = ledger.lines?.(agentId, thread, { visibleOnly: true }) ?? ledger.items(agentId, thread, { kinds: ['message'] }); } catch { return []; }
   const shown = new Map(entries.map((entry) => [entry.itemId, entry]));
   return oldChatLines(rows, pinned).filter((mark) => shown.has(mark.itemId)).map((mark) => ({ ...mark, saves: tokensOf(shown.get(mark.itemId)!.text.length) }));
 }
@@ -383,7 +383,11 @@ function keptByFit(
   const own = [...entries].reverse().filter((entry) => entry.kind !== 'message');
   const newestRun = own.find((entry) => entry.runId && entry.runId !== runId)?.runId;
   let pinned = new Set<string>();
-  try { pinned = new Set(ledger.items(agentId, conversationId, { since: entries[0]?.order ?? 0 }).filter((item) => item.pinnedUntil !== undefined).map((item) => item.itemId)); } catch { /* none known */ }
+  const since = entries[0]?.order ?? 0;
+  try {
+    pinned = new Set(ledger.pinnedIds?.(agentId, conversationId, since)
+      ?? ledger.items(agentId, conversationId, { since }).filter((item) => item.pinnedUntil !== undefined).map((item) => item.itemId));
+  } catch { /* none known */ }
   if (own[0]) pinned.add(own[0].itemId);
   return { ...(newestRun ? { newestRun } : {}), pinned };
 }

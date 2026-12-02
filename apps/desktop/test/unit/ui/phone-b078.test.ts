@@ -5,7 +5,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nextBack } from '../../../src/ui/pwa/back.ts';
+import { autarkBack, nextBack } from '../../../src/ui/pwa/back.ts';
+import { addBackLayer, backLayerOpen } from '../../../src/ui/lib/back-layers.ts';
+import { route } from '../../../src/ui/lib/store.ts';
 import { isAndroidApp } from '../../../src/ui/pwa/native.ts';
 import { EDGE_PX, OWNS_SIDEWAYS, SWIPED_MESSAGE, chatSwipe, swipeTurn } from '../../../src/ui/workspace/phone-swipe.ts';
 import { readFileSync } from 'node:fs';
@@ -27,6 +29,35 @@ test('Back closes layers first, then goes up, and is done on Tasks', () => {
   assert.deepEqual(nextBack({ view: 'chats' }, none), { view: 'tasks' });
   assert.deepEqual(nextBack({ view: 'team' }, none), { view: 'tasks' });
   assert.equal(nextBack({ view: 'tasks' }, none), false, 'the Tasks page is the tab root');
+});
+
+// 30.11.2026 (S9, 0.3.24): Back with the profile menu open on Tasks put the app in the background – popovers and menus
+// were no layer of Back.
+test('an open popover or menu is a layer of Back: one Back closes it, and gone it is no layer', () => {
+  let closed = 0;
+  let open = true;
+  const remove = addBackLayer({ open: () => open, close: () => { closed += 1; open = false; remove(); } });
+  let other = 0;
+  const removeOther = addBackLayer({ open: () => true, close: () => { other += 1; } });
+  assert.equal(autarkBack(), true, 'Back took it: the app stays in front');
+  assert.deepEqual([closed, other], [1, 1], 'every open one closes, also when closing takes one away');
+  removeOther();
+  assert.equal(backLayerOpen(), false);
+  const popover = readFileSync(new URL('../../../src/ui/lib/popover.tsx', import.meta.url), 'utf8');
+  assert.match(popover, /useEffect\(\(\) => \(props\.open \? addBackLayer\(\{ open: \(\) => !covered\(ref\.current\), close: \(\) => close\.current\(\) \}\) : undefined\), \[props\.open\]\);/, 'the shared popover – the profile menu\'s base – registers while open; one with a popover over it waits (profile-sheet.test.ts)');
+});
+
+// task_saz6j2ds (S9, 0.3.25 – before the fix above shipped): on the Chats tab with the profile sheet open, one Back closed
+// the sheet and also went to Tasks. One Back closes only the sheet; the tab stays.
+test('on Chats with the profile sheet open one Back closes the sheet and the tab stays; the next Back goes up', () => {
+  route.value = { view: 'chats' };
+  let open = true;
+  const remove = addBackLayer({ open: () => open, close: () => { open = false; remove(); } });
+  assert.equal(autarkBack(), true);
+  assert.equal(open, false, 'the sheet closed');
+  assert.deepEqual(route.value, { view: 'chats' }, 'still on Chats');
+  assert.equal(backLayerOpen(), false);
+  assert.deepEqual(nextBack(route.value, none), { view: 'tasks' }, 'only the next Back leaves Chats (for the Tasks page, the tab root)');
 });
 
 test('a swipe counts only away from the edges, clearly sideways and long enough', () => {

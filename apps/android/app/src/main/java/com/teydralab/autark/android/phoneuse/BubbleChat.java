@@ -5,9 +5,9 @@
 // assistantId?, failed}. Rebuild tasks P7 (30.11.2026): `from` makes the phone the task's origin; a PC from before it
 // refuses the key, and the send goes once more without it (olderPc); the toast names the task and who got it (sentLine:
 // its agent owner, else the assistant that sorts it – receiverId; the door's own default, none is picked here). What stays
-// of the chat is only what the call in the bubble (BubbleCall, TodoButton.route) needs: the chat the person used last
-// (ui.state's lastConversationId, which only the person moves) and its agent, and one silent line with the draft's shots
-// before a call (shotsLine). Each shot is named for the agent, which reads "[Image: <name>]" with the
+// of the chat is only what the call in the bubble (BubbleCall, TodoButton.route) needs: the call's chat is the phone's own
+// target (BubbleTarget, task_244tjyzf – ui.state's lastConversationId only seeds it once) and its agent, and one silent
+// line with the draft's shots before a call (shotsLine). The head and the hold say where a send goes (destination). Each shot is named for the agent, which reads "[Image: <name>]" with the
 // picture: SHOT. The plus menu's files (task_r0y9wcex) go with the same task after the shots, named for the agent too: a
 // photo as PHOTO, a recording as "Audio recording, <length>.m4a" (sound, not words), a picked file by its own name.
 // Pure, so a host test pins it.
@@ -84,6 +84,11 @@ final class BubbleChat {
 
     /** Where the bubble's line comes from (tasks.addLine `from`): the phone – the task's origin. */
     static final String FROM = "phone";
+
+    /** What the bubble's head and the dot's hold say a send goes to (main 94892f5b): the person's Tasks, never a chat. */
+    static String destination(boolean german) {
+        return german ? "An: Deine Aufgaben" : "To: Your tasks";
+    }
 
     /** tasks.addLine's params: the person's words (at most TEXT_MAX), the post's client id, the uploaded files {fileId, name} on the first to-do, from the phone. */
     static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments) {
@@ -180,7 +185,7 @@ final class BubbleChat {
 
     // ------------------------------------------------------------------ the call (BubbleCall, TodoButton.route)
 
-    /** ui.state's lastConversationId, or null. */
+    /** ui.state's lastConversationId, or null – since task_244tjyzf only the first seed of the phone's own target (BubbleTarget). */
     static String lastChatId(Object uiState) {
         if (!(uiState instanceof Map)) return null;
         Object id = ((Map<?, ?>) uiState).get("lastConversationId");

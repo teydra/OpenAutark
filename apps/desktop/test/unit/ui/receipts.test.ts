@@ -1,17 +1,18 @@
 // Honest send receipts from existing data: an agent here, or a device whose version vector holds the line (identity-sync P6,
-// line-receipts.ts). No live-run or cursor guess for remote delivery/read.
+// line-receipts.ts), and – by the cursor of an agent that runs here – in its model call (bold ticks). No live-run or cursor
+// guess for remote delivery/read.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Member, Message } from '../../../src/shared/model/chat.ts';
 import { receiptFor } from '../../../src/ui/chat/receipts.ts';
 
 const member = (memberId: string, extras: Partial<Member> = {}): Member =>
-  ({ conversationId: 'ch_1', memberId, kind: 'agent', role: 'member', readSeq: 100, joinedAt: 0, ...extras });
+  ({ conversationId: 'ch_1', memberId, kind: 'agent', role: 'member', readSeq: 0, joinedAt: 0, ...extras });
 const message: Message = {
   id: 'msg_1', conversationId: 'ch_1', authorId: 'human', authorKind: 'human', body: 'hello', kind: 'text',
   state: 'final', priority: 'normal', silent: false, meta: {}, createdAt: 1, seq: 5, mentions: [], attachments: [],
 };
-const here = (id: string) => id === 'ag_here';
+const here = (id: string) => id === 'ag_here' || id === 'ag_here2';
 
 test('one tick until we know the message is on an addressed agent’s PC', () => {
   assert.equal(receiptFor(message, [member('ag_far'), member('person', { kind: 'human' })], here), 'sent');
@@ -35,4 +36,19 @@ test('identity-sync P6: two ticks once every addressed member\'s device holds th
   assert.equal(receiptFor(message, group, reached), 'sent', 'the person\'s devices do not yet');
   held.add('person');
   assert.equal(receiptFor(message, group, reached), 'delivered', 'now everyone it is for has it');
+});
+
+test('bold ticks only when the agent\'s cursor reached the line', () => {
+  assert.equal(receiptFor(message, [member('ag_here', { readSeq: 4 })], here, here), 'delivered', 'the cursor is before the line');
+  assert.equal(receiptFor(message, [member('ag_here', { readSeq: 5 })], here, here), 'seen');
+  assert.equal(receiptFor(message, [member('ag_here', { readSeq: 9 })], here, here), 'seen', 'later lines moved it on');
+  assert.equal(receiptFor(message, [member('ag_far', { readSeq: 9 })], here, here), 'sent', 'a far PC\'s cursor counts for nothing (seqs are per PC)');
+});
+
+test('bold ticks in a group: every named agent, or one pick for an open line', () => {
+  const group = [member('ag_here', { readSeq: 5 }), member('ag_here2', { readSeq: 2 })];
+  assert.equal(receiptFor({ ...message, mentions: ['ag_here', 'ag_here2'] }, group, here, here), 'delivered', 'one of two named agents has not had it');
+  assert.equal(receiptFor({ ...message, mentions: ['ag_here'] }, group, here, here), 'seen');
+  assert.equal(receiptFor(message, group, here, here), 'seen', 'an open line is answered by one pick – its call is enough');
+  assert.equal(receiptFor(message, [member('ag_here', { readSeq: 1 }), member('ag_here2', { readSeq: 2 })], here, here), 'delivered');
 });

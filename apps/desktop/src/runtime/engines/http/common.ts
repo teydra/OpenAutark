@@ -5,7 +5,7 @@
 // from the first bytes of a refused 400/429 body – read only to classify – and cools the account for a day.
 // Never: puts provider response bodies or keys into errors, logs or events.
 
-import type { WorkforceErrorData } from '../../../shared/errors.ts';
+import { WorkforceError, type WorkforceErrorData } from '../../../shared/errors.ts';
 import type { Account } from '../../../shared/model/providers.ts';
 import { ERR } from '../shared.ts';
 
@@ -216,7 +216,7 @@ export function redact(text: string, key: string | undefined): string {
 /** Converts thrown errors from a turn into safe error data. */
 export function turnError(error: unknown, signal: AbortSignal): { stop: 'error' | 'interrupted' | 'limit'; error: WorkforceErrorData } {
   if (signal.aborted) return { stop: 'interrupted', error: ERR.cancelled() };
-  const data = error instanceof HttpEngineError ? error.data : ERR.failed();
+  const data = error instanceof HttpEngineError ? error.data : error instanceof WorkforceError ? error.toData() : ERR.failed();
   return { stop: data.code === 'rate_limited' ? 'limit' : data.code === 'cancelled' ? 'interrupted' : 'error', error: data };
 }
 

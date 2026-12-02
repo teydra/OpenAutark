@@ -72,6 +72,7 @@ test('a runner\'s temperature reaches the engine turn, clamped; without one the 
   const seen: Array<Record<string, unknown>> = [];
   const account = { id: 'acc', provider: 'openai' };
   const runner = createEngineRunner({
+    settings: { get: () => ({ routing: { allowPaidFallback: true } }) } as never, // scripted fake engine
     engines: { get: () => ({ run: async (input: Record<string, unknown>) => { seen.push(input); return { stop: 'done', text: 'ok' }; } }) },
     router: { route: async () => ({ modelId: 'm', engine: 'compatible', accountId: 'acc', effort: 'low', category: 'chat', reason: '', by: 'rules', alternatives: [] }) },
     accounts: { get: () => account, markLimited() {}, markUnavailable() {}, updateLimits() {} },

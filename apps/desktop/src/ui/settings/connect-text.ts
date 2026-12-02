@@ -11,8 +11,8 @@
 
 import { LINK_STALE_MS, type Device } from '../../shared/model/devices.ts';
 import { validRemoteId, type RemoteIncoming, type RemoteOutgoing } from '../../shared/model/remote.ts';
-import type { PhoneLink, RelayState } from '../../shared/model/relay.ts';
-import { fileSize } from '../lib/format.ts';
+import { relayLimitEnds, type PhoneLink, type RelayState } from '../../shared/model/relay.ts';
+import { fileSize, time } from '../lib/format.ts';
 import type { PushStatus } from '../pwa/install.ts';
 
 /** How long after its last request a paired phone still counts as in use (its dot is green). */
@@ -222,8 +222,9 @@ export function connectionLine(relay: Pick<RelayState, 'relayed' | 'phones'> | u
 export const PRIVACY_URL = 'https://openautark.com/privacy/#meeting-server';
 
 /** The meeting server's fallback today: its daily limit is used up, or its operator paused it (RelayState.held). */
-export function heldLine(held: RelayState['held']): string {
-  if (held === 'quota') return ' · fallback at today’s limit, direct only';
+export function heldLine(held: RelayState['held'], now = Date.now(), clock: (at: number) => string = time): string {
+  // held is today's (UTC) only (relay-client.ts state): it ends at the next 00:00 UTC, or sooner after a server restart
+  if (held === 'quota') return ` · fallback at today’s limit, direct only until ${clock(relayLimitEnds(now))} at the latest`;
   if (held === 'off') return ' · fallback paused, direct only';
   return '';
 }

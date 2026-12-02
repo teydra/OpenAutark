@@ -16,6 +16,7 @@ import { DEFAULT_TTS_STEPS, TTS_STEPS, localSpeechIds } from '../../shared/model
 import { MODEL_USES, OFFABLE_USES, USE_ABOUT, USE_AUTO, USE_LABELS, type ModelUse } from '../../shared/model/models-uses.ts';
 import { KEY_HANDLE, PROVIDER_ID, PROVIDER_PROTOCOLS, providerNotes } from '../../shared/model/provider-entries.ts';
 import { DEFAULT_RELAY, DEFAULT_STUN } from '../../shared/model/relay.ts';
+import { PACE_MAX, PACE_MIN } from '../../shared/model/pointer-pace.ts';
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
 import { SECURITY_SECTION } from './security-keys.ts';
 
@@ -46,7 +47,7 @@ export interface KeyDef {
   key: string;
   /** What it does, one line without a final period. */
   about: string;
-  type: 'string' | 'integer' | 'boolean' | 'array' | 'object';
+  type: 'string' | 'integer' | 'number' | 'boolean' | 'array' | 'object';
   /** The fixed choices (of an array: its items). */
   options?: readonly Literal[];
   /** The allowed values in words (an integer: a note after its range). */
@@ -91,6 +92,7 @@ export const PATTERNS = {
 const flag = (key: string, about: string, value: boolean): KeyDef => ({ key, about, type: 'boolean', options: [true, false], default: value });
 const choice = (key: string, about: string, options: readonly string[], value: string): KeyDef => ({ key, about, type: 'string', options, default: value });
 const int = (key: string, about: string, min: number, max: number, value: number, allowed?: string): KeyDef => ({ key, about, type: 'integer', min, max, default: value, ...(allowed ? { allowed } : {}) });
+const num = (key: string, about: string, min: number, max: number, allowed?: string): KeyDef => ({ key, about, type: 'number', min, max, ...(allowed ? { allowed } : {}) });
 const text = (key: string, about: string, allowed: string, more: Partial<KeyDef> = {}): KeyDef => ({ key, about, type: 'string', allowed, ...more });
 const clock = (key: string, about: string, value: string): KeyDef => text(key, about, '"HH:MM"', { pattern: PATTERNS.clock, default: value });
 const fromPc = (name: keyof PcDefaults) => (pc: PcDefaults) => pc[name];
@@ -164,7 +166,8 @@ export const SECTIONS: readonly SectionDef[] = [
   { key: 'routing', title: 'Models', keys: [
     ...MODEL_USES.map((use) => useKey(use)),
     choice('costMode', 'How models are chosen: economy saves, best takes the strongest', ['economy', 'balanced', 'best'], 'balanced'),
-    flag('allowPaidFallback', 'Pay-per-use API keys: true = they compete with plans on every turn, false = an API key runs only when no plan or local model can', false),
+    // 30.11.2026 (feedback 3EF84743): a hard lock, until then "an API key runs only when no plan or local model can" (runtime/accounts/paid-lock.ts)
+    flag('allowPaidFallback', 'Paid fallback: false blocks pay-per-use keys (including mixed credits) and starts plans only when reported quota is left. For absolute protection, turn off extra usage at the provider. True lets paid accounts compete with plans.', false),
   ] },
   { key: 'providers', title: 'Providers – the API connections', optional: true, free: true, keys: [], notes: providerNotes() },
   { key: 'day', title: 'Your day – working hours and the Tasks line', keys: [
@@ -204,6 +207,9 @@ export const SECTIONS: readonly SectionDef[] = [
   SECURITY_SECTION, // owner 19.11.2026: Trust AI mode or Secure mode (security-keys.ts)
   { key: 'library', title: 'Public skill library (library.openautark.com)', keys: [
     flag('publish', 'Skills and notes worth sharing go to the public library (free for everyone, no sign-in), after the checks find nothing internal or secret', true),
+  ] },
+  { key: 'pointer', title: 'Pointer – how fast the agents move the mouse in your style', optional: true, keys: [
+    num('pace', "Speed of the agents' pointer: 1 = as fast as the recorded hand, 0.5 = twice as fast; every way has its own default (side browser and own browser 1, computer use 0.5)", PACE_MIN, PACE_MAX, "null = each way's default"),
   ] },
   // 25.11.2026: the anonymous usage count (runtime/usage/service.ts; README › What Autark counts). Every PC its own switch.
   { key: 'usage', title: 'Anonymous usage count', keys: [
@@ -277,6 +283,7 @@ const capital = (words: string): string => words.charAt(0).toUpperCase() + words
 
 /** The allowed values of `def` in words. */
 function allowedText(def: KeyDef): string | undefined {
+  if (def.type === 'number') return `From ${def.min} to ${def.max}${def.allowed ? ` (${def.allowed})` : ''}`;
   if (def.type === 'integer') return `From ${def.min} to ${def.max}${def.allowed ? ` (${def.allowed})` : ''}`;
   if (def.options && def.type === 'array') return `Any of: ${def.options.join(', ')}`;
   if (def.options) return `Options: ${def.options.map(shown).join(' | ')}`;

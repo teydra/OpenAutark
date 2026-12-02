@@ -296,13 +296,13 @@ iOS erlaubt einer App nicht, andere Apps zu bedienen – auf dem iPhone tippt de
 Diktat vom Sperrbildschirm ohne Entsperren (`AudioRecordingIntent`, siehe Welle 2), Downloads aufs Handy, Handy-Stimme,
 To-do-Blase, Feedback-Tour/-Bildschirmfoto/-Absturzbericht, Fotoleiste im Scanner (Android liest QR-Codes auch aus Bildern), Update-Zeile.
 
-## Signieren und TestFlight (vorbereitet, aus)
+## Signieren und TestFlight (vorbereitet, noch nie gelaufen)
 
-Eigener Workflow `.github/workflows/testflight.yml`, startet nur von Hand (`workflow_dispatch`): ein Linux-Vorlauf prüft Schlüssel, App-Eintrag,
-registriertes Gerät und die nächste Build-Nummer (`Tools/asc_preflight.py`, nur lesend), dann archiviert der macOS-Job einmal mit **automatischer
-Signatur über einen App-Store-Connect-API-Schlüssel** (Rolle Admin, `-allowProvisioningUpdates`), exportiert mit Apples cloud-verwaltetem
-Verteilungszertifikat und lädt per `altool` hoch. Keine Zertifikate oder Profile als Secrets, nur `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`,
-`ASC_KEY_P8_BASE64`. Die Schritte nach der Zahlung (Vereinbarungen, Team-ID, Schlüssel, Gerät, App-ID und App-Gruppe, App-Eintrag, Secrets, Start,
-Ausfuhrkonformität, interne Tester) stehen in **[SIGNING.md](SIGNING.md)**, mit Quellen. Noch offen für den App Store: Associated Domains
-(`applinks:openautark.com`), App-Store-Datenschutzangaben (Kamera, Mikrofon).
+Eigener Workflow `.github/workflows/testflight.yml`, startet nur von Hand (`workflow_dispatch`). Er signiert **manuell mit vorhandenem
+Material** und ändert bei Apple nichts: Ein Linux-Vorlauf prüft alle neun Secrets offline (Zertifikat mit privatem Schlüssel, Apple-Signatur
+und Inhalt der drei App-Store-Profile) und liest App-Eintrag und nächste Build-Nummer; der macOS-Job prüft erneut, legt eine temporäre
+Keychain und die Profile an, archiviert, exportiert, räumt beides wieder weg und lädt dann per `altool` hoch (Schlüssel mit Rolle
+Developer). Keine Artefakte. Die einmalige Einrichtung durch Menschen (Vereinbarungen, App-IDs und App-Gruppe, App-Eintrag, Zertifikat,
+Profile, Schlüssel, Secrets) steht in **[SIGNING.md](SIGNING.md)**, mit Quellen und den Punkten, die erst der erste echte Lauf belegt.
+Noch offen für den App Store: Associated Domains (`applinks:openautark.com`), App-Store-Datenschutzangaben (Kamera, Mikrofon).
 Das App-Symbol ist das Autark-Zeichen (`apps/website/public/img/brand/autark-app-icon-1024.png`, die Ecken mit der Kachelfarbe gefüllt: App-Store-Symbole haben keinen Alphakanal).

@@ -43,6 +43,7 @@ import { seedSplitSession, type SeedResult } from '../splits/fork.ts';
 import { SHUTDOWN_CUT } from '../splits/reconcile.ts';
 import { resultOf } from '../splits/results.ts';
 import { SPLIT_NEED, needsOfModel } from '../routing/split-route.ts';
+import { isPaidLock } from '../accounts/paid-lock.ts';
 import { boundaryOf } from './boundary.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
 import { recordStart, startOf, type SessionStart, type ToolOffer } from './session-key.ts';
@@ -242,7 +243,8 @@ function splitEnd(services: RuntimeServices, request: TurnRequest, attempt: Atte
     : result.error?.message ?? (result.stop === 'limit' ? 'A usage limit was reached.' : 'The turn failed.');
   const retryable = known && result.error?.details?.setup !== true;
   // A usage limit (or the provider refusing for one): it waits for an account instead of using its retry at once (splits/holds.ts).
-  const wait = status !== 'interrupted' && retryable && (result.stop === 'limit' || result.error?.code === 'rate_limited');
+  // 30.11.2026: so does a turn the cost lock cut or refused (accounts/paid-lock.ts).
+  const wait = status !== 'interrupted' && retryable && (result.stop === 'limit' || result.error?.code === 'rate_limited' || isPaidLock(result.error));
   return { runId, status: 'failed', retryable, error, ...(wait ? { wait: true } : {}) };
 }
 

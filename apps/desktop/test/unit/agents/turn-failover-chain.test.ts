@@ -28,7 +28,7 @@ function chain() {
   });
   const now = h.clock.now();
   const repo = new AccountRepo(h.db);
-  for (const [index, id] of ['acc_1', 'acc_2', 'acc_3'].entries()) repo.save(account(id, 'claude', { label: `Claude Code ${index + 1}`, priority: index, createdAt: now + index }));
+  for (const [index, id] of ['acc_1', 'acc_2', 'acc_3'].entries()) repo.save(account(id, 'claude', { label: `Claude Code ${index + 1}`, priority: index, createdAt: now + index, limits: { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 10 }], readAt: now } }));
   const calls: string[] = [];
   const excluded: string[][] = [];
   const scripts: Record<string, Script> = {};

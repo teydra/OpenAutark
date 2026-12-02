@@ -74,22 +74,22 @@ test('instant is one step at t = 0; so is a move that goes nowhere', () => {
   assert.equal(dwellMs('glide'), 0);
 });
 
-test('durations follow Fitts and stay bounded: glide ≤ 300 ms, human ≤ 1400 ms, pace scales within 0.25–4', () => {
+test('durations follow Fitts and stay bounded: glide ≤ 300 ms, human ≤ 4.3 s at any distance, pace scales within 0.25–4', () => {
   assert.ok(motionDuration(50, 'glide') < motionDuration(600, 'glide'), 'farther takes longer');
   assert.ok(motionDuration(400, 'glide', 8) > motionDuration(400, 'glide', 80), 'a smaller target takes longer');
   assert.ok(motionDuration(400, 'human') > motionDuration(400, 'glide'), 'a hand is slower than a glide');
   for (const distance of [1, 10, 100, 1000, 10_000, 1e7]) {
     assert.ok(motionDuration(distance, 'glide') <= 300, `glide ${distance}`);
-    assert.ok(motionDuration(distance, 'human') <= 1400, `human ${distance}`);
+    assert.ok(motionDuration(distance, 'human') <= 4300, `human ${distance}`); // the recorded hand: ~1.6 s at 1000 px, longer with distance
   }
   // B-081: quick enough to click fast – 100 px about 180 ms, 300 px about 250 ms, 600 px about 295 ms
   assert.deepEqual([100, 300, 600, 1000].map((distance) => motionDuration(distance, 'glide')), [178, 248, 295, 300]);
   assert.equal(motionDuration(1e7, 'glide', 24, 100), 300 * 4, 'pace is clamped to 4');
   assert.equal(motionDuration(1e7, 'glide', 24, 0), Math.round(300 * 0.25), 'and to 0.25');
   const steps = planMotion(A, { x: 1500, y: 900 }, { style: 'human', seed: 3 });
-  assert.ok(steps.at(-1)!.t <= 1400 + 20, 'the path itself keeps the duration (± sampling)');
+  assert.ok(Math.abs(steps.at(-1)!.t - motionDuration(Math.hypot(1500 - A.x, 900 - A.y), 'human')) < 700, 'the path takes about the model duration (the correction adds a little)');
   const quick = pressMs('human', 1);
-  assert.ok(quick >= 55 && quick <= 120, 'a click holds 55–120 ms');
+  assert.ok(quick >= 60 && quick <= 220, 'a click holds as the hand was recorded: 70–212 ms');
   assert.equal(pressMs('glide'), 25);
   const dwell = dwellMs('human', 1);
   assert.ok(dwell >= 40 && dwell <= 110);
@@ -109,13 +109,14 @@ test('overshoot and correction only on long human moves, never with correct:fals
   const near = { x: 280, y: 300 }; // ~206 px
   const far = { x: 1100, y: 700 }; // ~1118 px
   for (let seed = 1; seed <= 30; seed += 1) {
-    assert.ok(overshoot(planMotion(A, near, { style: 'human', seed }), A, near) < 1.5, `short move ${seed}: no overshoot beyond tremor`);
     assert.ok(overshoot(planMotion(A, far, { style: 'human', seed, correct: false }), A, far) < 1.5, `correct:false ${seed} (drags)`);
     assert.ok(overshoot(planMotion(A, far, { style: 'glide', seed }), A, far) < 0.5, `glide ${seed}`);
   }
+  const shortOver = Array.from({ length: 30 }, (_v, i) => overshoot(planMotion(A, near, { style: 'human', seed: i + 1 }), A, near)).filter((value) => value > 5).length;
+  assert.ok(shortOver <= 10, `a short human move seldom overshoots (${shortOver}/30)`);
   const corrected = Array.from({ length: 30 }, (_v, i) => overshoot(planMotion(A, far, { style: 'human', seed: i + 1 }), A, far));
   const over = corrected.filter((value) => value > 5).length;
-  assert.ok(over >= 10 && over < 30, `long human moves mostly overshoot, some fall short (${over}/30 overshoot)`);
+  assert.ok(over >= 3 && over < 30, `long human moves sometimes overshoot, many land short or on it (${over}/30 overshoot)`);
   // A corrective sub-movement: around 82 % of the time the pointer is still off target by several pixels.
   const steps = planMotion(A, far, { style: 'human', seed: 4 });
   const total = steps.at(-1)!.t;

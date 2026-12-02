@@ -1,44 +1,51 @@
-// Owns: the one thing the static site cannot do: /get/<id> answers with a redirect to the newest release file, so one click
-// on openautark.com downloads the installer (no GitHub page in between). Everything else is the static site (ASSETS).
-// Never: page copy, versions in text (the build writes those). Deploy: worker/README.md.
-const REPO = 'teydra/OpenAutark';
-// Same ids and files as src/config.mjs (downloads). Android is the Lite APK, like the platform page.
-const FILES = {
-  windows: 'autark-windows-x64.exe',
-  mac: 'autark-mac-universal.dmg',
-  'mac-zip': 'autark-mac-universal.zip',
-  linux: 'autark-linux-x64.AppImage',
-  android: 'autark-android-lite.apk',
-  'android-lite': 'autark-android-lite.apk',
-  'android-full': 'autark-android.apk',
-  checksums: 'SHA256SUMS.txt',
-};
+// Owns: /get/<id> serves exactly the R2 object that release-map.mjs names for that id; everything else is the static site.
+// A release changes only release-map.mjs: uploading an object never changes what visitors get (no "newest file" and no
+// fallback by existence, as the 29.11. worker does for the Mac DMG). Never: page copy, versions in text, GitHub.
+import MAP from './release-map.mjs';
 
-// The newest public release that really carries the file (an android-only tag at the top of the list has no installer).
-async function newestTag(file) {
-  try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=15`, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'openautark-site-worker' },
-      cf: { cacheTtl: 300, cacheEverything: true },
-    });
-    if (!r.ok) return null;
-    const list = await r.json();
-    const hit = list.find((x) => !x.draft && !x.prerelease && (x.assets || []).some((a) => a.name === file));
-    return hit ? hit.tag_name : null;
-  } catch { return null; }
+const TYPES = { exe: 'application/vnd.microsoft.portable-executable', apk: 'application/vnd.android.package-archive', zip: 'application/zip', dmg: 'application/x-apple-diskimage', AppImage: 'application/octet-stream', txt: 'text/plain; charset=utf-8' };
+
+const unavailable = () => new Response('This download is temporarily not available. Please try again later: https://openautark.com/download/\n', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '3600', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
+
+export function handler(map) {
+  return {
+    async fetch(request, env) {
+      const url = new URL(request.url);
+      const m = /^\/get\/([a-z-]+)\/?$/.exec(url.pathname);
+      if (!m || !Object.hasOwn(map, m[1]) || (request.method !== 'GET' && request.method !== 'HEAD')) return env.ASSETS.fetch(request);
+      const { key, name, bytes } = map[m[1]];
+      const head = await env.DOWNLOADS.head(key);
+      // A missing object, or one that no longer has the reviewed size (overwritten), is never served.
+      if (!head || head.size !== bytes) return unavailable();
+      const headers = new Headers({
+        'Content-Type': TYPES[name.split('.').pop()] || 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${name}"`,
+        'Content-Length': String(head.size),
+        'Accept-Ranges': 'bytes',
+        ETag: head.httpEtag,
+        'Cache-Control': 'no-store',
+        'X-Robots-Tag': 'noindex',
+        'Referrer-Policy': 'no-referrer',
+      });
+      if (request.method === 'HEAD') return new Response(null, { status: 200, headers });
+      // If-Range: a download resumed across a release switch must restart, not splice two versions together.
+      const ifRange = request.headers.get('If-Range');
+      const range = !ifRange || ifRange === head.httpEtag ? /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('Range') || '') : null;
+      if (range && (range[1] || range[2])) {
+        const start = range[1] ? Number(range[1]) : Math.max(0, head.size - Number(range[2]));
+        const end = range[1] && range[2] ? Math.min(Number(range[2]), head.size - 1) : head.size - 1;
+        if (start > end || start >= head.size) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${head.size}` } });
+        const part = await env.DOWNLOADS.get(key, { range: { offset: start, length: end - start + 1 } });
+        if (!part) return unavailable();
+        headers.set('Content-Length', String(end - start + 1));
+        headers.set('Content-Range', `bytes ${start}-${end}/${head.size}`);
+        return new Response(part.body, { status: 206, headers });
+      }
+      const obj = await env.DOWNLOADS.get(key);
+      if (!obj) return unavailable();
+      return new Response(obj.body, { status: 200, headers });
+    },
+  };
 }
 
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-    const m = /^\/get\/([a-z-]+)\/?$/.exec(url.pathname);
-    const file = m && FILES[m[1]];
-    if (!file || (request.method !== 'GET' && request.method !== 'HEAD')) return env.ASSETS.fetch(request);
-    const tag = await newestTag(file);
-    // GitHub's own "latest" is the fallback when the API does not answer.
-    const target = tag
-      ? `https://github.com/${REPO}/releases/download/${encodeURIComponent(tag)}/${file}`
-      : `https://github.com/${REPO}/releases/latest/download/${file}`;
-    return new Response(null, { status: 302, headers: { Location: target, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' } });
-  },
-};
+export default handler(MAP);

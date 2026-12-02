@@ -11,6 +11,9 @@
 // that fails rests by the work pace (a minute, doubling up to 30 minutes) while the next backend answers; the caller ending
 // a call does not count. Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts); the own 10 minute cap is gone.
 // Protocol as the TypeSafe docs and OpenRouter's reference gave it on 28.10.2026; no live call has been made with a key.
+// 30.11.2026 (feedback 3EF84743): while paid use is off a connection whose key bills per use answers nothing (accounts/
+// paid-lock.ts) – chosen in routing.decision or not, the next backend answers; accounts.try asks it only with the
+// person's yes for that one test (allowPaid).
 // Owns: the backend, its request and answer mapping, and accounts.try for such a connection. Never: sends the key to
 // another address or follows a redirect with it, or stores anything.
 
@@ -22,6 +25,8 @@ import { DECISION_PROVIDER, type Account } from '../../shared/model/providers.ts
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import type { DecisionBackend } from './types.ts';
 import { levelsOf, num, optionLabels, optionOf, stateText, unitScore } from './wire.ts';
+import { assertChargeAllowed, isPaidLock, paidCause, paidOffText, withinPlan } from '../accounts/paid-lock.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 
 const CALL_MS = 8_000;
 const LOCAL_CALL_MS = 20_000;
@@ -69,7 +74,7 @@ const usable = (account: Account): boolean => account.provider === DECISION_PROV
 export function decisionConnection(s: Services): { account: Account; model: string } | undefined {
   const settings = s.settings.get();
   const value = useValue(settings.routing, 'decision');
-  const accounts = s.accounts.list().filter(usable);
+  const accounts = withinPlan(s.settings, s.accounts.list().filter(usable), Date.now());
   if (value !== USE_AUTO) {
     const at = value.indexOf(':');
     const account = at > 0 ? accounts.find((entry) => entry.id === value.slice(0, at)) : undefined;
@@ -125,11 +130,13 @@ export class SystemOneBackend implements DecisionBackend {
     if (!chosen) throw new Error('no decision connection');
     const { account, model } = chosen;
     try {
-      const result = await askConnection(account, model, await s.accounts.apiKey(account.id), request, signal, this.fetchFn);
+      const key = await s.accounts.apiKey(account.id);
+      assertChargeAllowed(s.settings, account, 'decision call', { now: this.now() }); // right before the request, with the setting that holds now
+      const result = await askConnection(account, model, key, request, signal, this.fetchFn);
       this.rest.delete(account.id);
       return result;
     } catch (error) {
-      if (failedItself(signal)) {
+      if (!(error instanceof WorkforceError && isPaidLock(error)) && failedItself(signal)) {
         const failures = (this.rest.get(account.id)?.failures ?? 0) + 1;
         this.rest.set(account.id, { failures, until: this.now() + againIn(failures, PACE.work) });
       }
@@ -138,8 +145,12 @@ export class SystemOneBackend implements DecisionBackend {
   }
 }
 
-/** accounts.try on a decision connection: one tiny real question. */
-export async function tryDecisionConnection(s: Services, account: Account, fetchFn?: FetchFn): Promise<AccountTry> {
+/** accounts.try on a decision connection: one tiny real question. One that costs money requires
+ *  the person's yes for this one test (`allowPaid`, kept nowhere). */
+export async function tryDecisionConnection(s: Services, account: Account, fetchFn?: FetchFn, consent: { allowPaid?: boolean } = {}): Promise<AccountTry> {
+  if (consent.allowPaid !== true && paidCause(account, Date.now())) {
+    return { ok: false, reason: 'paid', message: `${paidOffText(`a question to ${account.label} costs money, so none was asked`)}. For this one test call accounts.try with allowPaid: true.` };
+  }
   const settings = s.settings.get();
   const value = useValue(settings.routing, 'decision');
   const model = value.startsWith(`${account.id}:`) ? value.slice(account.id.length + 1) : entryModels(settings.providers?.[account.id])[0]?.id;
@@ -147,7 +158,13 @@ export async function tryDecisionConnection(s: Services, account: Account, fetch
   const started = Date.now();
   const question: DecisionRequest = { purpose: 'other', type: 'predicate', question: 'Is one plus one two?' };
   try {
-    const answer = await askConnection(account, model, await s.accounts.apiKey(account.id), question, AbortSignal.timeout(CALL_MS), fetchFn);
+    const key = await s.accounts.apiKey(account.id);
+    const live = s.accounts.get(account.id);
+    if (!live) return { ok: false, reason: 'error', message: `${account.label} is no longer available.` };
+    if (consent.allowPaid !== true && paidCause(live, Date.now())) {
+      return { ok: false, reason: 'paid', message: `${paidOffText(`a question to ${account.label} costs money, so none was asked`)}. For this one test call accounts.try with allowPaid: true.` };
+    }
+    const answer = await askConnection(account, model, key, question, AbortSignal.timeout(CALL_MS), fetchFn);
     if (typeof answer.value !== 'boolean') return { ok: false, reason: 'error', message: `${account.label} answered, but not with what the decision protocol describes.` };
     return { ok: true, ms: Date.now() - started, model: `${account.id}:${model}` };
   } catch (error) {

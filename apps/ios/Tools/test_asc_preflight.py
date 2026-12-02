@@ -11,27 +11,22 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import asc_preflight as p  # noqa: E402
 
 
-def fake_api(apps=True, builds=(), devices=0):
+def fake_api(apps=True, builds=()):
     def get(path, params):
         if path == "/v1/apps":
             data = [{"id": "6000000001", "attributes": {"bundleId": "com.teydralab.autark", "name": "Autark", "sku": "autark-ios"}}] if apps else []
             return {"data": data}
-        if path == "/v1/devices":
-            return {"data": [{"id": str(i)} for i in range(devices)]}
-        if path == "/v1/bundleIds":
-            return {"data": []}
         if path == "/v1/builds":
             return {"data": [{"attributes": {"version": str(v)}} for v in builds]}
-        raise AssertionError(path)
+        raise AssertionError(path)  # a Developer key reads apps and builds, nothing about signing or devices
     return get
 
 
 class Preflight(unittest.TestCase):
-    def test_no_device_is_not_an_error(self):
-        outputs, errors, notes = p.preflight(fake_api(devices=0), "com.teydralab.autark", "")
+    def test_first_build(self):
+        outputs, errors, _ = p.preflight(fake_api(), "com.teydralab.autark", "")
         self.assertEqual(errors, [])
         self.assertEqual(outputs, {"app_id": "6000000001", "build_number": "1"})
-        self.assertTrue(any("registered iOS devices: 0" in n for n in notes))
 
     def test_next_build_number(self):
         outputs, errors, _ = p.preflight(fake_api(builds=[3, 7, 5]), "com.teydralab.autark", "")

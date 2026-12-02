@@ -41,6 +41,9 @@ const LOCAL_SECTIONS: ReadonlySet<string> = new Set(['devices', 'pwa', 'security
 const LAYOUT: ReadonlySet<string> = new Set(['sidebarOpen', 'sidebarWidth', 'workspaceOpen', 'workspaceWidth']);
 export const FREE: ReadonlySet<string> = new Set(SECTIONS.filter((section) => section.free).map((section) => section.key));
 const KEYS: ReadonlyMap<string, readonly string[]> = new Map(SECTIONS.map((section) => [section.key, section.keys.map((key) => key.key)]));
+/** Optional sections added after BASE (pointer, 21.11.2026): absent while nothing in them is set, so their keys travel as
+ * null then – else the first value set would only be a baseline here, and a cleared one would never arrive there. */
+const LATER: readonly string[] = SECTIONS.filter((section) => section.optional && !section.free && !BASE[section.key] && !LOCAL_SECTIONS.has(section.key)).map((section) => section.key);
 /** A unit's name: 'section' or 'section.key'. */
 const NAME = /^[a-z][A-Za-z0-9]{0,40}(\.[A-Za-z][A-Za-z0-9_]{0,60})?$/;
 
@@ -65,7 +68,9 @@ export function unitOf(name: string): { section: string; key?: string } | undefi
 /** The part of the settings the CEO's PCs share, in units (with what is `kept` for a newer version, as it came). */
 export function syncedSettings(settings: Settings, kept: ReadonlyMap<string, Kept> = new Map()): Plain {
   const out: Plain = {};
-  for (const [section, value] of Object.entries(settings)) {
+  const all: Plain = { ...(settings as unknown as Plain) };
+  for (const section of LATER) all[section] ??= {};
+  for (const [section, value] of Object.entries(all)) {
     if (LOCAL_SECTIONS.has(section) || value === undefined) continue;
     if (FREE.has(section) || !plain(value)) { out[section] = value; continue; }
     const base = BASE[section];
@@ -115,7 +120,8 @@ export function settingsPatch(local: Settings, incoming: Plain, merge = false): 
     const unit = unitOf(name);
     if (!unit) continue;
     if (unit.key) {
-      if (merge && (theirs === null || theirs === undefined || theirs === '') && setText(mine[name])) continue;
+      const own = setText(mine[name]) || (LATER.includes(unit.section) && mine[name] != null); // a joiner keeps what only it had
+      if (merge && (theirs === null || theirs === undefined || theirs === '') && own) continue;
       if (JSON.stringify(mine[name]) !== JSON.stringify(theirs)) addPart(patch, unit.section, { [unit.key]: theirs ?? null });
       continue;
     }

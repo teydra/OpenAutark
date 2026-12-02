@@ -1,7 +1,8 @@
 // 23.11.2026 (task_pkzytj9m): the Claude plan row's block under the extra-usage switch – the plan's monthly API credits (or an API
 // key as reserve, settings/api-credits.ts): a password field whose key goes straight into the encrypted catalog as an Anthropic key
 // account (accounts.add; the field empties at once, the key is never shown again – only "Key stored ✓", Replace and Remove), and
-// "Let the AI set it up", which gives the personal manager a to-do (accounts.setupCredits).
+// "Let the AI set it up", which gives the personal manager a to-do (accounts.setupCredits) – 02.12.2026 (task_52zcqqxn): only
+// after the person's yes to what it does and with which account (credits-confirm.ts).
 // Owns: this block. Never: shows, logs or keeps a key after it was handed over.
 
 import { useState } from 'preact/hooks';
@@ -13,6 +14,7 @@ import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { useBusy } from './controls.tsx';
 import { apiCreditsView, creditsKeyLabel, creditsKeyOf, SETUP_LABEL } from './api-credits.ts';
+import { setupConfirm } from './credits-confirm.ts';
 
 export function ApiCredits(props: { account: Account }) {
   const { account } = props;
@@ -41,6 +43,7 @@ export function ApiCredits(props: { account: Account }) {
     }
   };
   const setup = () => void run(async () => {
+    if (!(await confirm(setupConfirm(account, view.monthly)))) return; // task_52zcqqxn: the person's yes before steps that cannot be undone
     const handed = await rpc.call('accounts.setupCredits', { id: account.id });
     pushToast({ title: 'Handed to your manager', body: `${handed.assignee} sets it up and asks you only for a step only you can do.` });
   });

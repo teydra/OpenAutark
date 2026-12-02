@@ -83,7 +83,9 @@ export function setup() {
     modelId: engine === 'claude' ? 'claude:opus' : 'codex:sol', engine, accountId: `acc_${engine}`, effort: 'medium', category: 'chat', reason: 'test', by: 'rules', alternatives: [],
   });
   const current = { engine: 'claude' as 'claude' | 'codex' };
-  const accounts = new Map([['acc_claude', account('acc_claude', 'claude')], ['acc_codex', account('acc_codex', 'codex')]]);
+  // Rebuild tests use included plan quota; they do not exercise billing.
+  const quota = { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 10 }], readAt: 0 };
+  const accounts = new Map([['acc_claude', account('acc_claude', 'claude', { limits: quota })], ['acc_codex', account('acc_codex', 'codex', { limits: quota })]]);
   const { ledger, state: ledgerState } = fakeLedger();
   const notices: unknown[] = [];
   Object.assign(s, {

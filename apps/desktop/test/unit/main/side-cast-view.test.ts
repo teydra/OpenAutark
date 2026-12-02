@@ -15,7 +15,7 @@ import { castView } from '../../../src/main/side-driver/cast-params.ts';
 import { screenshot } from '../../../src/main/side-driver/read.ts';
 import { SideTab, WATCHER_ECHO_MS } from '../../../src/main/side-driver/tab.ts';
 import type { SideBrowserCall } from '../../../src/shared/model/side-browser.ts';
-import { FakeContents } from './side-driver-fakes.ts';
+import { emptyDocument, FakeContents } from './side-driver-fakes.ts';
 
 const TAB = 'web-1234';
 const VIEW = { width: 420, height: 860 };
@@ -161,6 +161,7 @@ test('an agent\'s screenshot is capturePage, also while the watcher\'s box is on
   r.contents.capturePage = async () => { captured++; return capture(); };
   r.dbg.handlers['Page.getLayoutMetrics'] = () => ({ cssVisualViewport: { clientWidth: 420, clientHeight: 860 } });
   r.dbg.handlers['Page.captureScreenshot'] = () => ({}); // no picture: the call says so (no Electron in a unit test)
+  r.dbg.handlers['DOM.getDocument'] = () => ({ root: emptyDocument() });
   const call = { action: 'screenshot', agent: { id: 'ag_1', name: 'Ada' } } as unknown as SideBrowserCall;
   const shot = await screenshot(r.tab, call);
   assert.equal(captured, 1);

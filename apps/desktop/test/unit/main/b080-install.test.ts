@@ -192,7 +192,7 @@ function broker(patch: Partial<BrokerSetupDeps> = {}) {
   const started: Array<{ command: string; args: string[] }> = [];
   const files = new Set(['C:\\Users\\me\\AppData\\Local\\Programs\\Autark\\resources\\app.asar.unpacked\\resources\\broker\\install.ps1']);
   const deps: BrokerSetupDeps = {
-    platform: 'win32', packaged: true, testMode: false, background: false, root: 'C:\\Users\\me\\AppData\\Local\\Programs\\Autark\\resources\\app.asar', exe: EXE,
+    platform: 'win32', packaged: true, testMode: false, root: 'C:\\Users\\me\\AppData\\Local\\Programs\\Autark\\resources\\app.asar', exe: EXE, lock: { take: () => true, release: () => {} },
     env: { ProgramData: 'C:\\ProgramData', SystemRoot: 'C:\\Windows' }, exists: (file) => files.has(file), start: (command, args) => { started.push({ command, args }); return undefined; }, ...patch,
   };
   return { deps, started, files };
@@ -208,7 +208,7 @@ test('the broker setup starts once where its key is missing – hidden, not wait
   const installed = broker();
   installed.files.add('C:\\ProgramData\\AutarkDesktopBroker\\broker.key');
   assert.equal(setupBroker(installed.deps), true, 'a key alone does not prove image integrity');
-  for (const deps of [broker({ background: true }).deps, broker({ packaged: false }).deps, broker({ testMode: true }).deps, broker({ platform: 'linux' }).deps]) {
+  for (const deps of [broker({ packaged: false }).deps, broker({ testMode: true }).deps, broker({ platform: 'linux' }).deps]) {
     assert.equal(setupBroker(deps), false);
   }
   assert.equal(installed.started.length, 1);

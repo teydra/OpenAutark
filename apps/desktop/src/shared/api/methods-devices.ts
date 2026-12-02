@@ -60,10 +60,10 @@ export interface SessionInfo {
   /** Loopback, local https proxy or tailnet. */
   secure: boolean;
   allowedMethods: MethodName[];
-  /** The methods this connection would be allowed over a secure transport only ("Open the HTTPS address"); absent from PCs before 0.3.24. */
+  /** The methods this connection would be allowed over a secure transport only ("Open the HTTPS address"); absent from PCs before 0.3.28. */
   insecure?: MethodName[];
   /**
-   * The old capability list, fixed per kind – sent for interfaces before 0.3.24, which still check it (a phone app carries
+   * The old capability list, fixed per kind – sent for interfaces before 0.3.28, which still check it (a phone app carries
    * its own interface); this interface never reads it. It goes once no supported interface reads it.
    */
   capabilities?: readonly string[];

@@ -68,6 +68,20 @@
 /* a chapter starts: a gap in the track (the player's surface shows through) */
 .tour-tick { position: absolute; top: 14px; width: 3px; height: 8px; margin-left: -1.5px; background: var(--surface); }
 .tour-knob { position: absolute; top: 11px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--text); box-shadow: var(--shadow-raised); }
+/* a narrow phone (270 px: 1080 at density 640): one row has no room for the buttons, the time and the scrubber, which ran
+   off the right edge – the scrubber takes its own row above them (inset by half its knob) */
+@media (max-width: 339px) {
+  .tour-controls { flex-wrap: wrap; justify-content: center; height: auto; }
+  .tour-scrubber { order: -1; flex-basis: calc(100% - 14px); }
+}
+/* the end card there: the phone's screen in the stage is only ~135 px wide, so the sentence's start and both buttons were
+   cut off – the card takes the stage's whole room, and what still does not fit (a larger text size) scrolls */
+@media (max-width: 339px) {
+  .tour-stage-box:has(.tour-end) { width: 100cqw; height: 100cqh; }
+  .tour-end { justify-content: flex-start; gap: 12px; padding: 12px; overflow-y: auto; }
+  .tour-end > :first-child { margin-top: auto; }
+  .tour-end > :last-child { margin-bottom: auto; }
+}
 
 /* the replay dialog: one size, centred; on the phone a bottom sheet as tall as its content */
 dialog.dialog.tour-dialog { width: min(1040px, calc(100vw - 32px)); height: min(740px, calc(100vh - 32px)); max-height: none; margin: auto; }

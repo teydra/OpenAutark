@@ -10,6 +10,8 @@
 # scripts/ui-list.mjs, carried as assets/ui/); a release APK without either fails. A newer interface is published apart,
 # file by file into the versioned release, with apps/desktop's `node scripts/ui-publish.mjs --tag vX.Y.Z --key-env AUTARK_UI_KEY` (README). Never: installs,
 # publishes or restarts Autark, or prints or stores the key's password.
+# With -Release -Unsigned the same release build and checks run without any key and leave autark-android-unsigned.apk (and
+# the lite one): GitHub's runner builds so (.github/workflows/android-release.yml, whose separate protected job signs).
 param(
     [switch]$Release,
     # With -Release: also the Play bundles (AAB) – autark-android-play.aab (full, with the in-app disclosure) and
@@ -19,6 +21,8 @@ param(
     # autark-android-lite.json; the build fails if its manifest still names an AccessibilityService. Play Protect blocks
     # sideloaded apps that ask for accessibility (08.11.2026, Samsung: "App blocked to protect your device").
     [switch]$Lite,
+    # With -Release (not -Bundle): no key is read or passed to Gradle; no signed APK, record or bundle is written.
+    [switch]$Unsigned,
     # Where new-release-key.ps1 put the key; the default is the same folder.
     [string]$KeyFolder = (Join-Path $env:USERPROFILE '.autark-release/android')
 )
@@ -36,6 +40,8 @@ function Invoke-Native([string]$file, [string[]]$arguments) {
     $ErrorActionPreference = 'Stop'
     return @{ code = $code; output = @($output) }
 }
+
+if ($Unsigned -and (-not $Release -or $Bundle)) { throw '-Unsigned goes with -Release (and -Lite), not alone and not with -Bundle.' }
 
 [IO.Directory]::CreateDirectory((Split-Path $lock)) | Out-Null
 try { New-Item -ItemType Directory -Path $lock -ErrorAction Stop | Out-Null }
@@ -70,17 +76,22 @@ try {
     if (-not (Test-Path -LiteralPath $signer -PathType Leaf)) { throw 'Android Build Tools 36.0.0 apksigner is missing.' }
 
     if ($Release) {
-        $keystore = Join-Path $KeyFolder 'autark-release.jks'
-        $secret = Join-Path $KeyFolder 'autark-release.password'
-        if (-not (Test-Path -LiteralPath $keystore -PathType Leaf) -or -not (Test-Path -LiteralPath $secret -PathType Leaf)) {
-            throw "No release key in $KeyFolder. Make it once with new-release-key.ps1 (and keep a backup: without it no later APK updates the installed app)."
+        if ($Unsigned) {
+            # app/build.gradle signs exactly when this is set: an inherited one must not sign.
+            Remove-Item Env:AUTARK_ANDROID_KEYSTORE -ErrorAction SilentlyContinue
+        } else {
+            $keystore = Join-Path $KeyFolder 'autark-release.jks'
+            $secret = Join-Path $KeyFolder 'autark-release.password'
+            if (-not (Test-Path -LiteralPath $keystore -PathType Leaf) -or -not (Test-Path -LiteralPath $secret -PathType Leaf)) {
+                throw "No release key in $KeyFolder. Make it once with new-release-key.ps1 (and keep a backup: without it no later APK updates the installed app)."
+            }
+            if ($KeyFolder.StartsWith($repository, [StringComparison]::OrdinalIgnoreCase)) { throw 'The release key belongs outside the repository.' }
+            # The password is stored DPAPI-protected for this Windows user (new-release-key.ps1).
+            $secure = Get-Content -LiteralPath $secret | ConvertTo-SecureString
+            $env:AUTARK_ANDROID_KEYSTORE = $keystore
+            $env:AUTARK_ANDROID_KEYSTORE_PASSWORD = [Net.NetworkCredential]::new('', $secure).Password
+            $env:AUTARK_ANDROID_KEY_ALIAS = 'autark'
         }
-        if ($KeyFolder.StartsWith($repository, [StringComparison]::OrdinalIgnoreCase)) { throw 'The release key belongs outside the repository.' }
-        # The password is stored DPAPI-protected for this Windows user (new-release-key.ps1).
-        $secure = Get-Content -LiteralPath $secret | ConvertTo-SecureString
-        $env:AUTARK_ANDROID_KEYSTORE = $keystore
-        $env:AUTARK_ANDROID_KEYSTORE_PASSWORD = [Net.NetworkCredential]::new('', $secure).Password
-        $env:AUTARK_ANDROID_KEY_ALIAS = 'autark'
         try {
             $tasks = @(':app:assembleSiteRelease', ':app:lintSiteRelease')
             if ($Bundle) { $tasks += ':app:bundlePlayRelease', ':app:bundlePlayPlayLite' }
@@ -93,14 +104,21 @@ try {
         if ($run.code -ne 0) { throw "Android release build failed (exit $($run.code))." }
         $outputs = Join-Path $root 'app/build/outputs/apk/release'
         [IO.Directory]::CreateDirectory($outputs) | Out-Null
-        $built = Join-Path $root 'app/build/outputs/apk/site/release/app-site-release.apk'
-        if (-not (Test-Path -LiteralPath $built -PathType Leaf)) { throw 'No signed app-site-release.apk (an unsigned build means the key was not passed in).' }
+        # Gradle names an APK it did not sign "…-unsigned.apk", so each mode finds only its own kind.
+        $suffix = if ($Unsigned) { '-unsigned' } else { '' }
+        $built = Join-Path $root "app/build/outputs/apk/site/release/app-site-release$suffix.apk"
+        $liteBuilt = Join-Path $root "app/build/outputs/apk/site/playLite/app-site-playLite$suffix.apk"
+        foreach ($apkFile in @($built) + $(if ($Lite) { @($liteBuilt) } else { @() })) {
+            if (-not (Test-Path -LiteralPath $apkFile -PathType Leaf)) { throw "Missing $apkFile (a signed build that finds only an -unsigned one means the key was not passed in)." }
+        }
         $aapt = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0/aapt2.exe'
         # A website APK carries its own updater; without it, the installed app could never update in place again.
-        foreach ($apkFile in @($built) + $(if ($Lite) { @(Join-Path $root 'app/build/outputs/apk/site/playLite/app-site-playLite.apk') } else { @() })) {
+        foreach ($apkFile in @($built) + $(if ($Lite) { @($liteBuilt) } else { @() })) {
             $siteTree = Invoke-Native $aapt @('dump', 'xmltree', '--file', 'AndroidManifest.xml', $apkFile)
             if ($siteTree.code -ne 0) { throw "aapt2 could not read the manifest of $apkFile." }
             if (-not ($siteTree.output -match 'REQUEST_INSTALL_PACKAGES') -or -not ($siteTree.output -match 'UpdateReceiver')) { throw "$apkFile lacks its own updater (REQUEST_INSTALL_PACKAGES, UpdateReceiver)." }
+            # Without it Android 12+ asks the person at every update, whatever SelfUpdate requests.
+            if (-not ($siteTree.output -match 'UPDATE_PACKAGES_WITHOUT_USER_ACTION')) { throw "$apkFile lacks UPDATE_PACKAGES_WITHOUT_USER_ACTION: Android would ask at every update." }
             # The feedback video before pairing travels in the APK (IntroTour shows none without it).
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             $zip = [IO.Compression.ZipFile]::OpenRead($apkFile)
@@ -110,6 +128,21 @@ try {
             } finally { $zip.Dispose() }
             if (-not $hasTour) { throw "$apkFile lacks assets/tour.html (the feedback video)." }
             if (-not $hasUi) { throw "$apkFile lacks assets/ui/index.html or its list ui.json (the app's own interface)." }
+            # The two website APKs differ in phone use: only the full one declares the AccessibilityService.
+            if ($apkFile -eq $liteBuilt) {
+                if ($siteTree.output -match 'BIND_ACCESSIBILITY_SERVICE|accessibilityservice|UseService|UseDisclosure') { throw 'The lite APK still declares phone use (AccessibilityService).' }
+            } elseif (-not ($siteTree.output -match 'BIND_ACCESSIBILITY_SERVICE')) { throw 'The full APK lacks phone use (AccessibilityService).' }
+        }
+        if ($Unsigned) {
+            $unsignedApks = [ordered]@{ 'autark-android-unsigned.apk' = $built }
+            if ($Lite) { $unsignedApks['autark-android-lite-unsigned.apk'] = $liteBuilt }
+            foreach ($name in $unsignedApks.Keys) {
+                if ((Invoke-Native $signer @('verify', $unsignedApks[$name])).code -eq 0) { throw "$name already carries a signature." }
+                $target = Join-Path $outputs $name
+                Copy-Item -LiteralPath $unsignedApks[$name] -Destination $target -Force
+                Write-Output "$name sha256 $((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()) (unsigned)"
+            }
+            return
         }
         $check = Invoke-Native $signer @('verify', '--verbose', '--print-certs', $built)
         $check.output | ForEach-Object { $_ }
@@ -134,14 +167,9 @@ try {
         [IO.File]::WriteAllText((Join-Path $outputs 'autark-android.json'), (($record | ConvertTo-Json) -replace "`r`n", "`n") + "`n", [Text.UTF8Encoding]::new($false))
         Write-Output "autark-android.apk $versionName (versionCode $versionCode) sha256 $sha signer $certificate"
         if ($Lite) {
-            $liteBuilt = Join-Path $root 'app/build/outputs/apk/site/playLite/app-site-playLite.apk'
-            if (-not (Test-Path -LiteralPath $liteBuilt -PathType Leaf)) { throw 'No signed app-site-playLite.apk.' }
             $liteCheck = Invoke-Native $signer @('verify', '--verbose', '--print-certs', $liteBuilt)
             if ($liteCheck.code -ne 0) { throw 'Lite APK signature verification failed.' }
             if (-not ($liteCheck.output -match "certificate SHA-256 digest: $certificate")) { throw 'The lite APK carries another certificate than the full APK.' }
-            $tree = Invoke-Native $aapt @('dump', 'xmltree', '--file', 'AndroidManifest.xml', $liteBuilt)
-            if ($tree.code -ne 0) { throw 'aapt2 could not read the lite manifest.' }
-            if ($tree.output -match 'BIND_ACCESSIBILITY_SERVICE|accessibilityservice|UseService|UseDisclosure') { throw 'The lite APK still declares phone use (AccessibilityService).' }
             $liteApk = Join-Path $outputs 'autark-android-lite.apk'
             Copy-Item -LiteralPath $liteBuilt -Destination $liteApk -Force
             $liteSha = (Get-FileHash -LiteralPath $liteApk -Algorithm SHA256).Hash.ToLowerInvariant()

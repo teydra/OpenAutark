@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PULL_SLOP, bubbleStateOf, startPull } from '../../../src/ui/pwa/bubble-pull.ts';
+import { ICON_SIZE, PULL_SLOP, SNAP_RADIUS, bubbleStateOf, startPull } from '../../../src/ui/pwa/bubble-pull.ts';
 
 const source = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
 
@@ -38,6 +38,34 @@ test('the app\'s state message: only true booleans count', () => {
   assert.deepEqual(bubbleStateOf({ t: 'bubble.state' }), { available: false, out: false }, 'an older app: no icon');
 });
 
+test('pushed back onto the icon it clicks in: it sits exactly on the icon\'s middle and the lift parks it; elsewhere it drops', () => {
+  const home = () => ({ x: 24, y: 24 });
+  const pull = startPull(24, 24, home);
+  assert.deepEqual(pull.move(24 + PULL_SLOP + 2, 24), { t: 'bubble.pull', x: 24 + PULL_SLOP + 2, y: 24 });
+  assert.deepEqual(pull.move(200, 300), { t: 'bubble.move', x: 200, y: 300 }, 'far away it follows the finger');
+  assert.deepEqual(pull.move(24 + SNAP_RADIUS, 24), { t: 'bubble.move', x: 24, y: 24 }, 'within the radius it sits on the icon, not under the finger');
+  assert.deepEqual(pull.move(24 + SNAP_RADIUS + 1, 24), { t: 'bubble.move', x: 24 + SNAP_RADIUS + 1, y: 24 }, 'just outside it lets go again');
+  assert.deepEqual(pull.up(30, 20), { t: 'bubble.park', x: 24, y: 24 }, 'a lift on the icon parks the bubble');
+  const away = startPull(24, 24, home);
+  away.move(60, 60);
+  assert.deepEqual(away.up(120, 200), { t: 'bubble.drop', x: 120, y: 200 }, 'a lift elsewhere drops it there');
+  const cancelled = startPull(24, 24, home);
+  cancelled.move(60, 60);
+  cancelled.move(26, 26);
+  assert.deepEqual(cancelled.cancel(), { t: 'bubble.drop', x: 26, y: 26 }, 'a cancel never parks');
+  const hairOff = startPull(300, 300, () => ({ x: 24, y: 24 }));
+  hairOff.move(310, 310); hairOff.move(30, 20);
+  assert.deepEqual(hairOff.up(80, 80), { t: 'bubble.park', x: 24, y: 24 }, 'the bubble sat on the icon at the last move: the lift parks it');
+  const nowhere = startPull(24, 24, () => undefined);
+  nowhere.move(60, 60);
+  assert.deepEqual(nowhere.up(24, 24), { t: 'bubble.drop', x: 24, y: 24 }, 'without a known icon place nothing snaps');
+});
+
+test('the icon is as big as the bubble (TodoButton DOT_DP) so it does not grow when pulled out', () => {
+  const dot = Number(/DOT_DP = (\d+);/.exec(readFileSync(new URL('../../../../android/app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java', import.meta.url), 'utf8'))?.[1]);
+  assert.equal(ICON_SIZE, dot);
+  assert.match(source('src/ui/pwa/bubble-handle.tsx'), /width: `\$\{ICON_SIZE\}px`/);
+});
 test('wiring: the phone row without a lead gets the icon; the port replays the state; the app hands the steps on', () => {
   const header = source('src/ui/lib/header.tsx');
   assert.match(header, /const lead = props\.lead \?\? \(zone === 'phone' \? bubbleLead\(\) : undefined\);/);
@@ -47,5 +75,5 @@ test('wiring: the phone row without a lead gets the icon; the port replays the s
   assert.match(handle, /onNative\('bubble\.state'/);
   assert.match(handle, /touchAction: 'none'/, 'the page does not scroll while the icon is pulled');
   const port = readFileSync(new URL('../../../../android/app/src/main/java/com/teydralab/autark/android/NativePort.java', import.meta.url), 'utf8');
-  for (const type of ['bubble.pull', 'bubble.move', 'bubble.drop', 'bubble.state']) assert.ok(port.includes(`"${type}"`), `the app knows ${type}`);
+  for (const type of ['bubble.pull', 'bubble.move', 'bubble.drop', 'bubble.park', 'bubble.home', 'bubble.state']) assert.ok(port.includes(`"${type}"`), `the app knows ${type}`);
 });

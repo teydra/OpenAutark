@@ -220,5 +220,7 @@ final class PhoneChrome extends WebChromeClient {
         resources = new String[0];
     }
 
+    boolean updateBusy() { return files != null || media != null; }
+
     void dispose() { cancelMedia(); cancelFiles(); }
 }

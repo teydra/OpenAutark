@@ -6,7 +6,7 @@
 // grows with phoneUse.attach, phoneuse/UseLink), reconnects at once after the
 // server or a PC went away and, when a try fails, with backoff per PC – the one waiting rule (phoneuse/Again): the FRONT
 // pace while the app is in front (0.5 s … 2 s, front(); owner 27.11.2026: it reconnects fast by itself), the LINK pace
-// behind (1 s … 30 s); a PC that comes online is tried at once –, and hands the page's frames (PageLink, identity-sync P8:
+// behind (1 s … 30 s); a PC that comes online is tried at once unless its channels keep dying – PcLinks.cameOnline –, and hands the page's frames (PageLink, identity-sync P8:
 // the one frame set, no streams) the channel the page uses (PcLinks: the first one up – owner 27.11.2026, no PC picker; the
 // page takes it as soon as it is up, not after the round's other PCs); when that PC drops, the page moves to another
 // channel at once. A PC below FRAMES_PROTOCOL (an older Autark) gives no channel: "Update Autark on <PC>". check() (resume,
@@ -83,7 +83,11 @@ public final class PhoneConnection {
         public Paired withPcs(List<Pc> next) { return new Paired(relay, seed, deviceId, next, company); }
     }
 
-    public interface Status { void changed(String text, boolean connected); }
+    public interface Status {
+        void changed(String text, boolean connected);
+        /** F25 p14 (1.12.2026): one line for the phone's log when its server link or a channel ends – how long it lived and why. */
+        default void log(String line) {}
+    }
 
     /** Shows the code while a person compares it on a device of the company; `joining`: "Joining Teydra Lab as Ana's device". */
     public interface Codes { void code(String code, String pcName, String joining); }
@@ -361,12 +365,20 @@ public final class PhoneConnection {
         Map<String, byte[]> pins = new LinkedHashMap<>();
         for (Pc pc : paired.pcs) pins.put(pc.fingerprint, Crypto.fromB64url(pc.publicKey));
         unwilling.clear();
+        long[] upAt = { 0 };
         RelayLink next = new RelayLink(seed, pins, paired.company, new RelayLink.Events() { // P5: with its certificate, protocol 2 where the server offers it
-            @Override public void presence(boolean online) { if (online) links.retryNow(); nudge(); } // a PC came online: tried now, not after its backoff
-            @Override public void down(String reason) { nudge(); }
+            // a PC came online: a failed one is tried now, not after its backoff – a flapping one keeps its pause (PcLinks.cameOnline)
+            @Override public void presence(boolean online) { if (online) links.cameOnline(); nudge(); }
+            @Override public void down(String reason) {
+                long at = upAt[0];
+                status.log("meeting-server link ended " + (at > 0 ? (System.currentTimeMillis() - at) + " ms after it registered" : "before it registered") + ": " + reason);
+                nudge();
+            }
+            @Override public void limit(long at) { sawLimit(at); }
         });
         say("Reaching the meeting server…", false);
         next.connect(paired.relay);
+        upAt[0] = System.currentTimeMillis();
         synchronized (lock) { link = next; }
     }
 
@@ -377,6 +389,7 @@ public final class PhoneConnection {
         RelayLink relay = link;
         Route.Opener tunnel = directOnly ? null : () -> relay.open(fp);
         PeerChannel[] holder = new PeerChannel[1];
+        long[] openedAt = { 0 };
         PeerChannel.Listener listener = new PeerChannel.Listener() {
             @Override public void message(Map<String, Object> message) {
                 PeerChannel current = holder[0];
@@ -385,13 +398,16 @@ public final class PhoneConnection {
             }
             @Override public void closed() {
                 PeerChannel current = holder[0];
+                if (current != null) status.log("channel to " + nameOf(fp) + " ended " + (System.currentTimeMillis() - openedAt[0]) + " ms after its handshake, " + (current.direct() ? "direct" : "tunnel"));
+                if (current != null) links.ended(fp, current, System.currentTimeMillis()); // one that dies within 5 s of opening waits (PcLinks)
                 if (current != null) pageLink.channelClosed(current);
                 nudge();
             }
         };
         Membership company = paired.company; // P5: its signed row goes in the hello, so a PC that has not heard of this phone takes it
-        PeerChannel next = Route.open(DirectPipe.openers(addressesOf(fp)), Route.DIRECT_MS, tunnel,
+        PeerChannel next = Route.open(DirectPipe.openers(addressesOf(fp), fp), Route.DIRECT_MS, tunnel,
                 (pipe) -> PeerChannel.connect(pipe, seed, paired.deviceId, pcPub, listener, company == null ? null : company.row));
+        openedAt[0] = System.currentTimeMillis();
         holder[0] = next;
         if (next.isClosed()) throw new IOException(nameOf(fp) + " closed the connection."); // waits its backoff, never a tight loop
         if (next.peerProtocol() < PeerChannel.PROTOCOL) { next.close(); throw new IOException("Update Autark on " + nameOf(fp) + " – it is older than this app."); } // P8: no frames there
@@ -407,11 +423,35 @@ public final class PhoneConnection {
         }
     }
 
-    private String lastStatus = "";
+    private volatile String lastStatus = "";
+    private volatile boolean lastConnected;
     private void say(String text, boolean connected) {
         if (stopped || text.equals(lastStatus)) return; // a stopped link (company switch, forget) never speaks over the next one
         lastStatus = text;
+        lastConnected = connected;
         status.changed(text, connected);
+    }
+
+    /** When the meeting server's daily limit was seen (0: not, or a full tunnel since) – kept across its links. */
+    private volatile long limitSeen;
+
+    /**
+     * Konrad #1425: while the meeting server's daily limit holds for this phone, when it ends at the latest (the next 00:00
+     * UTC after it was seen, RelayLink.limitEnds; a server restart ends it sooner); 0 otherwise. The page's 'status' carries it.
+     */
+    public long limitUntil() { return limitUntil(limitSeen, System.currentTimeMillis()); }
+
+    static long limitUntil(long seenAt, long now) {
+        if (seenAt <= 0) return 0;
+        long until = RelayLink.limitEnds(seenAt);
+        return until > now ? until : 0;
+    }
+
+    /** The limit seen or ended: the last line goes out once more, so the page's status learns the new end. */
+    private void sawLimit(long at) {
+        long before = limitUntil();
+        limitSeen = at;
+        if (limitUntil() != before && !stopped && !lastStatus.isEmpty()) status.changed(lastStatus, lastConnected);
     }
 
     /** This phone's own fingerprint. */

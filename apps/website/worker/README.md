@@ -1,16 +1,52 @@
-# Cloudflare worker for openautark.com
+# openautark.com · Cloudflare Workers
 
-`worker.mjs` answers `/get/<id>` (windows, android, android-full, mac, mac-zip, linux, checksums) with a 302 to the newest
-public GitHub release that carries the file. The browser downloads it directly (GitHub sets `attachment` and the file name).
-Every other path is the static site. Nothing in the worker names a version: **a release needs no change here.**
+Run from the repository root, on a reviewed checkout of `main`:
 
-Deploy (live folder `C:\Users\Heess\Workforce\openautark-site`, wrangler is signed in there):
+```sh
+cd apps/website
+npm ci
+npm test
+npm run deploy:check
+# After review and with the intended Cloudflare account (openautark):
+npm run deploy
+```
 
-1. Back up `dist` as `dist-backup-<time>` next to it.
-2. Build: `node apps/website/build.mjs` (online, reads versions from GitHub) and copy the new `dist` over the live one.
-3. Copy `worker.mjs` and `wrangler.jsonc` from this folder into the live folder, then
-   `node node_modules/wrangler/bin/wrangler.js deploy`.
-4. Check: `curl.exe -sSIL https://openautark.com/get/windows` (302 to github.com/teydra/OpenAutark/releases/download/<tag>/autark-windows-x64.exe, then 200 with `content-disposition: attachment`).
+`deploy` rebuilds from source before it publishes. Do not copy or patch a deployed
+`dist/`. The config includes both custom domains, the static Assets binding,
+the R2 `DOWNLOADS` binding and worker-first routing for `/get/*`. Other requests,
+including `/download/checksums/`, fall through to Assets; the legacy checksums
+page forwards to the Worker. The generated `vercel.json` is for other hosting,
+not used by Cloudflare. Do not deploy `dist-app/` with this command: it is a
+separate iPhone web-app site and origin.
 
-Limits: the GitHub API answer is cached 5 minutes (unauthenticated: 60 requests/hour per address); when it fails the worker
-redirects to `releases/latest/download/<file>`. Pre-releases and drafts are never offered.
+## Changing the public download version
+
+The GitHub repository/tag may be ahead of the website. Do not switch on a tag or
+change the website version until the reviewed files are in the live R2 bucket.
+
+1. Upload each approved file under a **new immutable prefix**, and verify the
+   objects, their filenames, byte lengths and their SHA-256 values. Keep the
+   prior prefix for rollback. Never use a GitHub latest lookup in the build.
+2. Update `worker/release-map.mjs`, `src/config.mjs` (platform versions, dates,
+   sizes and names), and `src/data/release-sums.json` together. Keep the Lite
+   Android alias unless intentionally changing that route.
+   Store the Mac ZIP and DMG together, both with their line in the checksums
+   (`MAC_DMG` in the release map; `null` when the DMG is missing or does not
+   match its published SHA-256). Stored keys are never overwritten, so a DMG
+   left out here waits for the next version.
+   `MAC_DOWNLOAD` in `src/config.mjs` says what `/get/mac` serves. Set `dmg`,
+   with `mac` in the release map equal to `MAC_DMG`, only after the published
+   DMG passed its check on macOS; that needs a deploy but no upload.
+   `/get/mac-zip` always stays the ZIP.
+3. Add the reviewed release entry to `src/data/release-history.json` (changelog,
+   RSS, and optionally `llms-full.txt`). Only the current release should use
+   the stable download links; make older release entries plain labels.
+4. Update reviewed `Next release` copy in source and the affected sitemap dates
+   if needed. Do not claim features that did not ship.
+5. Run checks, dry-run, deploy once, and verify pages and `HEAD /get/<id>/`
+   against the reviewed R2 map. Never run a live `GET /get/*` as a smoke test.
+
+The Worker fails closed on a missing or wrong-size object, supports HEAD and
+ranged downloads, and does not discover newer R2 objects. To roll downloads
+back, restore the reviewed source snapshot (including map, facts and copy) to a
+new candidate; do not overwrite old R2 keys.

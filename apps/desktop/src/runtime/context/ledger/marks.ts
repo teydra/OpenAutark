@@ -36,8 +36,9 @@ export function marksCall(marks: readonly Mark[]): TraceCall | undefined {
 }
 
 /** The agent's marks in this thread, newest first (a long list keeps the recent ones). */
-export function marksOf(services: RuntimeServices, agentId: string, thread: string): LedgerItem[] {
+export function marksOf(services: RuntimeServices, agentId: string, thread: string): Mark[] {
   try {
+    if (services.ledger?.noticeMarks) return services.ledger.noticeMarks(agentId, thread);
     return (services.ledger?.items(agentId, thread) ?? [])
       .filter((item) => item.state !== 'keep' && !item.nested && item.markReason !== 'deleted by its author' && !(item.state === 'hidden' && item.pruned))
       .sort((a, b) => b.order - a.order);

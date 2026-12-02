@@ -343,6 +343,7 @@ test('a failover after tool calls books both attempts: tools, plan, tokens and c
     ownership: { afterTurn: (input: { progressed?: boolean; approach?: string; plan?: string[] }) => { afterTurn.push(input); } },
     // API-key accounts: both attempts are real charges (a plan login books nothing, PR9 pricing.test.ts).
     accounts: { get: (id: string) => ({ ...h.account, id, auth: 'api_key' }), updateLimits: () => {}, markLimited: () => {}, candidates: () => [] },
+    settings: { get: () => ({ profile: { timezone: 'UTC' }, routing: { allowPaidFallback: true } }) }, // 30.11.2026: real charges only with paid use on
     router: { route: async (request: RouteRequest) => ({ ...h.route, accountId: request.exclude?.includes('acc_1') ? 'acc_2' : 'acc_1' }) },
   });
   const task = h.tasks.create({ conversationId: h.chat.id, title: 'Write the notes', assigneeKind: 'agent', assigneeId: h.tom.id, createdBy: 'human' });

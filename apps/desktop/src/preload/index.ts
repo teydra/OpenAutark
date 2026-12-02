@@ -158,7 +158,7 @@ const api: WorkforceDesktopApi = {
   voiceLive: on => { ipcRenderer.send(IPC.voiceLive, on === true); },
   bubbleCall: call => { ipcRenderer.send(IPC.bubbleCall, call ? { conversationId: String(call.conversationId), title: String(call.title) } : null); },
   onEndCall: listener => listen<[unknown]>(IPC.bubbleEnd, id => { if (typeof id === 'string') listener(id); }),
-  bubbleHandle: step => { if (step === 'pull' || step === 'move' || step === 'drop' || step === 'press') ipcRenderer.send(IPC.bubbleHandle, step); },
+  bubbleHandle: step => { if (step === 'pull' || step === 'move' || step === 'drop' || step === 'park' || step === 'press') ipcRenderer.send(IPC.bubbleHandle, step); },
   bubbleState: () => invoke<BubbleHandleState>(IPC.bubbleStateGet),
   onBubbleState: listener => listen<[BubbleHandleState]>(IPC.bubbleState, listener),
 };

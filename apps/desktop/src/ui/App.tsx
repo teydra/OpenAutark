@@ -19,7 +19,8 @@ import { rpc } from './lib/rpc.ts';
 import { loaded } from './lib/store.ts';
 import { ContextMenuHost } from './lib/context-menu.tsx';
 import { Button } from './lib/ui.tsx';
-import { isPhoneApp, reportRefusals } from './pwa/native.ts';
+import { forgetThisPhone, isAndroidApp, isPhoneApp, reportRefusals } from './pwa/native.ts';
+import { phoneCompanies, switchCompany } from './pwa/phone-companies.ts';
 import { hostedShell } from './pwa/hosted.ts';
 import { hasDeviceToken } from './pwa/install.ts';
 import { readPersonMark, removedPersonText } from './pwa/person-access.ts';
@@ -34,16 +35,30 @@ function hashToken(): boolean {
 /** How a phone joins now: the apps, with a code from a device of the company. */
 const JOIN_WAY = 'Phones join in the Autark app on Android, or in the iPhone web app from openautark.com added to the Home Screen: enter the Company ID or your My ID from Settings › Devices on a device of the company, then accept there.';
 
-/** A page without access: removed (4403) or never paired; a removed person reads their own words. */
+/**
+ * A page without access: removed (4403) or never paired; a removed person reads their own words. Inside the Android app a
+ * removed phone switches to another company it is paired with, or forgets this one (main e03a0eb7, the native port).
+ */
 function NoAccess(props: { removed: boolean }) {
   const hosted = hostedShell();
   const person = props.removed && !hosted ? readPersonMark() : null;
   const text = person ? removedPersonText(person)
     : hosted ? { title: 'This phone was removed.', detail: 'The company no longer knows this iPhone. Connect it again with a code from Settings › Devices on a device of the company.' }
       : { title: props.removed ? 'This phone was removed.' : 'This browser is not connected.', detail: JOIN_WAY };
+  const recover = props.removed && !person && isAndroidApp();
+  const others = recover ? phoneCompanies.value.filter((company) => !company.current) : [];
   return (
-    <div class="boot boot-note access-request" role="alert">
+    <div class={`boot boot-note access-request${recover ? ' recover-company' : ''}`} role="alert">
       <p>{text.title}</p>
+      {others.length > 0 && (
+        <>
+          <p class="muted" id="switch-company-label">Switch to another company</p>
+          <div class="scan-actions" role="group" aria-labelledby="switch-company-label">
+            {others.map((company) => <Button key={company.id} onClick={() => switchCompany(company.id)}>{company.name}</Button>)}
+          </div>
+        </>
+      )}
+      {recover && <Button variant="ghost" onClick={forgetThisPhone}>Forget this company</Button>}
       <p class="muted">{text.detail}</p>
       {hosted && (
         <div class="scan-actions">

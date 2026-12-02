@@ -36,6 +36,31 @@ def steps_of(a, key):
     return out
 
 
+MAX_WHEEL_PULSES = 200
+
+
+def pulses_of(a):
+    """Optional wheel impulses: flat t, dx, dy (ms after the dwell, whole notches), at most 200, 50 notches each, within 30 s."""
+    raw = a.get('wheel')
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or not raw or len(raw) % 3 or len(raw) > MAX_WHEEL_PULSES * 3:
+        raise Fail('bad_request', 'wheel must be 1 to %d impulses of t, dx, dy.' % MAX_WHEEL_PULSES)
+    out, last = [], 0
+    for i in range(0, len(raw), 3):
+        for v in raw[i:i + 3]:
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or abs(v) > 1e6:
+                raise Fail('bad_request', 'wheel must be finite numbers.')
+        t, dx, dy = (int(round(v)) for v in raw[i:i + 3])
+        if t < last or t > 30000:
+            raise Fail('bad_request', 'wheel: t must never fall and stay within 30 s.')
+        if abs(dx) > 50 or abs(dy) > 50:
+            raise Fail('bad_request', 'wheel: at most 50 notches per impulse.')
+        last = t
+        out.append((t, dx, dy))
+    return out
+
+
 def _check(io, last, held):
     now = io.pointer() if last is not None else None
     if now is None or (abs(now[0] - last[0]) <= TOLERANCE and abs(now[1] - last[1]) <= TOLERANCE):
@@ -131,11 +156,22 @@ def run(a, io):
         return {'done': True, 'at': [tx, ty]}
     if end not in ('none', 'wheel'):
         raise Fail('bad_request', 'end must be none, click, drag or wheel.')
+    pulses = pulses_of(a) if end == 'wheel' else None
     last = _replay(steps, io, _start(a, io))
     if end == 'wheel':
         time.sleep(_ms(a, 'dwellMs', 20, 1000))
         _check(io, last, False)
-        io.wheel(fx, fy, max(-50, min(50, int(a.get('dx') or 0))), max(-50, min(50, int(a.get('dy') or 0))))
+        if pulses is None:
+            io.wheel(fx, fy, max(-50, min(50, int(a.get('dx') or 0))), max(-50, min(50, int(a.get('dy') or 0))))
+        else:
+            # The person moving the mouse stops the series at once; what was turned stays turned, nothing is retried.
+            begin = time.monotonic()
+            for t, dx, dy in pulses:
+                wait = t / 1000.0 - (time.monotonic() - begin)
+                if wait > 0:
+                    time.sleep(wait)
+                _check(io, last, False)
+                io.wheel(fx, fy, dx, dy)
     return {'done': True, 'at': [fx, fy]}
 
 

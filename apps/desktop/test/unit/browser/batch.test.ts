@@ -65,7 +65,7 @@ test('batch: my mouse moves like a hand to a pointed step by default (21.11.2026
   assert.deepEqual(page.moves.at(-1), { x: 110, y: 210 }, "it ends on the element's centre");
   const batch = tool(tools, 'browser.batch');
   const motion = (batch.inputSchema.properties as Record<string, { description: string }>).motion!.description;
-  assert.equal(motion, 'human (default, a hand-like move), glide (at most 300 ms) or instant.');
+  assert.match(motion, /^human \(default/); // owner 21.11.2026: the person's hand is the default
   assert.doesNotMatch(`${batch.description} ${motion}`, /default for batch|jumps unless/);
   await browser.close();
 });
