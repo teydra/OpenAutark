@@ -250,7 +250,8 @@ const FILE_LINK = /(?:https?:)?\/\/[^"'\s<>)]*\.(?:exe|apk|dmg|AppImage|zip|msi)
 test('no page links to an installer file; the buttons lead to a page here or to the release page', async () => {
   const pages = [home(rel), await download(rel), ...platformPages(rel).map((p) => p.html)];
   for (const [i, html] of pages.entries()) assert.doesNotMatch(html, FILE_LINK, `page ${i}`);
-  assert.ok(home(rel).includes(`href="/download/windows/" data-dl="windows"`) || home(rel).includes('/download/windows/" data-dl="windows"'), 'the home button opens the Windows page');
+  assert.ok(home(rel).includes(`href="${site.url}/get/windows" data-dl="windows"`), 'the home button starts the Windows download in one click (/get/windows)');
+  assert.ok(!home(rel).includes('/download/windows/" data-dl="windows"'), 'the home button no longer goes through the Windows page first');
   for (const d of downloads) {
     const target = d.id === 'checksums' ? release.asset(d.file) : `${site.url}/download/${d.id === 'mac-zip' ? 'mac' : d.id}/`;
     assert.doesNotMatch(target, /\.(?:exe|apk|dmg|AppImage|zip|msi)$/i, d.id);
@@ -266,6 +267,24 @@ test('Android never asks to disable Play Protect and Windows explains how to ver
   assert.match(win, /Do not disable Windows protection/);
   const all = pages.map((p) => p.html).join('') + home(rel) + download(rel);
   assert.ok(!/not code-signed|no Windows certificate|build is not signed|builds are not signed/i.test(all));
+});
+
+// 02.12.2026 (Mika's Windows customer test): the install needs no admin rights, but Windows asks for one optional permission
+// (the desktop helper for screen control) at the end of the install or at the first start. No page may promise "no admin
+// rights" without naming that prompt.
+test('Windows pages do not promise "no admin rights" without the optional screen-control prompt', async () => {
+  const pages = [home(rel), await download(rel), ...platformPages(rel).map((p) => p.html)];
+  for (const [i, html] of pages.entries()) {
+    const text = html.replace(/<[^>]+>/g, ' ');
+    for (const m of text.matchAll(/no admin rights|without admin rights/gi)) {
+      const around = text.slice(Math.max(0, m.index - 80), m.index + 240);
+      assert.match(around, /install(?:er| itself)? needs no admin rights|Installs? without admin rights/i, `page ${i}: "${around.trim()}"`);
+      assert.match(text, /optional (?:Windows )?(?:permission|prompt)/i, `page ${i} names the optional prompt`);
+    }
+  }
+  const win = platformPages(rel).find((p) => p.slug === 'download/windows').html.replace(/<[^>]+>/g, ' ');
+  assert.match(win, /optional permission[^.]*operate the screen/i);
+  assert.match(win, /You can say\s+No/i);
 });
 
 test('the homepage download facts follow the website release snapshot', () => {

@@ -15,7 +15,7 @@ const facts = {
   windows: {
     title: `Download ${site.name} for Windows`,
     h1: `${site.name} for <em>Windows.</em>`,
-    lead: 'The installer for Windows 10 and 11, 64-bit. Free, no account, no admin rights.',
+    lead: 'The installer for Windows 10 and 11, 64-bit. Free, no account. The install needs no admin rights; Windows then asks for one optional permission so agents can operate the screen, and you can say No.',
     needs: ['Windows 10 or 11, 64-bit (x64). Developed and tested most on Windows 11.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.'],
     check: `Get-FileHash "$HOME\\Downloads\\${files.windows}" -Algorithm SHA256`,
     update: 'One click on the small update icon installs the new version; the app closes and opens again by itself.',
@@ -108,7 +108,7 @@ ${p.id === 'windows' ? `<aside class="wrap" aria-labelledby="next-h" style="marg
       <pre style="margin:.7em 0 .6em;padding:12px 14px;background:var(--paper-3);border-radius:10px;white-space:pre-wrap;font-size:13px;line-height:1.6"><code>Get-AuthenticodeSignature "$HOME\\<wbr>Downloads\\<wbr>${files.windows}" | Format-List Status, @{n='Publisher';<wbr>e={<wbr>$_.<wbr>SignerCertificate.<wbr>Subject}}</code></pre>
       <button class="btn btn--sm btn--ghost" type="button" data-copy="Get-AuthenticodeSignature &quot;$HOME\\Downloads\\${files.windows}&quot; | Format-List Status, @{n='Publisher';e={$_.SignerCertificate.Subject}}" style="--bh:44px;min-height:44px;margin:0 0 .6em">Copy</button><br>If you saved it elsewhere, change the path. Status must be <strong>Valid</strong> and the publisher must begin with <strong>CN=Open Source Developer Meral Anna Hees</strong>. If the name differs or the status is anything else, do not continue and <a href="https://teydralab.com/kontakt">contact us</a>.</li>
     <li><strong>Start it.</strong> Windows may show a blue box, “Windows protected your PC”. Choose <em>“More info”</em>. Choose <em>“Run anyway”</em> only if the publisher line contains <strong>Open Source Developer Meral Anna Hees</strong>. Otherwise choose <em>“Don’t run”</em> and <a href="https://teydralab.com/kontakt">contact us</a>.</li>
-    <li><strong>Install.</strong> Keep “only for me”: no admin rights are needed.</li>
+    <li><strong>Install.</strong> Keep “only for me”: the install itself needs no admin rights. Near the end, or when Autark first starts, Windows asks for one optional permission (the prompt may say “Windows PowerShell”) so agents can operate the screen. You can say <em>No</em>.</li>
     <li><strong>Set up.</strong> Autark opens and guides you through setup, where you connect an AI you already use: a ChatGPT plan, a paid Claude plan, an API key or a local model.</li>
   </ol>
 </div></aside>

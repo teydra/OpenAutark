@@ -216,9 +216,9 @@ export function pageHero({ root, crumb, trail = [], title, lead, actions = '', d
 }
 
 // The main button. `auto`: site.js points it at the visitor's own platform page (Mac, Linux, Android, iPhone);
-// without JS, and on Windows, it stays the Windows installer.
+// without JS, and on Windows, it is the Windows installer itself (/get/windows): one click starts the download.
 export function downloadButton(root, { size = 'lg', cls = 'btn--ink', label = 'Download for Windows', auto = false } = {}) {
-  return `<a class="btn ${cls} btn--${size}" href="${root}download/windows/" data-dl="windows"${auto ? ' data-dl-auto' : ''}>${icon('windows')}<span data-dl-label>${label}</span><span class="btn__meta" data-rel="windows-meta">v${release.fallback.windows.version} · ${release.fallback.windows.sizeMb} MB</span></a>`;
+  return `<a class="btn ${cls} btn--${size}" href="${site.url}/get/windows" data-dl="windows"${auto ? ' data-dl-auto' : ''}>${icon('windows')}<span data-dl-label>${label}</span><span class="btn__meta" data-rel="windows-meta">v${release.fallback.windows.version} · ${release.fallback.windows.sizeMb} MB</span></a>`;
 }
 
 // PC first, then phone: one row per kind, one tile per platform, each opening its own page.

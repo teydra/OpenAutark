@@ -13,7 +13,8 @@ export const installSteps = {
     <ol>
       <li><strong>Download</strong> <code>${files.windows}</code>. The installer is code-signed (publisher: Open Source Developer Meral Anna Hees). Because the certificate is new, your browser may still warn that the file is not commonly downloaded. Verify the file before deciding whether to continue.</li>
       <li><strong>Start it.</strong> SmartScreen may show a blue box, “Windows protected your PC”, once, while the new certificate builds a reputation. Choose <em>“More info”</em>. Choose <em>“Run anyway”</em> only if the publisher line contains <strong>Open Source Developer Meral Anna Hees</strong>. Otherwise choose <em>“Don’t run”</em> and <a href="https://teydralab.com/kontakt">contact us</a>.</li>
-      <li><strong>Install.</strong> Keep “only for me”: no admin rights are needed. Pick a folder or keep the suggested one. A desktop shortcut is created.</li>
+      <li><strong>Install.</strong> Keep “only for me”: the install itself needs no admin rights. Pick a folder or keep the suggested one. A desktop shortcut is created.</li>
+      <li><strong>One optional Windows prompt.</strong> At the end of the install or when ${app.name} first starts, Windows asks for administrator permission for ${app.name}’s desktop helper; the prompt may say “Windows PowerShell”. The helper lets agents operate the screen. You can say <em>No</em>; without it, agents cannot operate the screen.</li>
     </ol>
     <p><strong>If Windows blocks installation:</strong> stop and contact us. Smart App Control usually lets signed files through, but that is no promise. Do not turn off Smart App Control or other Windows protection to install this build. Organisation-managed PCs may require your IT administrator.</p>`,
   mac: () => `
