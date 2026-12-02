@@ -92,7 +92,7 @@ jobs:
       - name: Set up a real emulator GUI in Xvfb
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xvfb xdotool scrot python3-opencv x11-utils libpulse0 libasound2t64 libnss3 libxkbcommon-x11-0 libxcb-cursor0
+          sudo apt-get install -y --no-install-recommends xvfb xdotool scrot python3-opencv x11-utils libpulse0 pulseaudio pulseaudio-utils libasound2t64 libnss3 libxkbcommon-x11-0 libxcb-cursor0
           nohup Xvfb "$DISPLAY" -screen 0 1700x2450x24 -nolisten tcp -ac > "$RUNNER_TEMP/xvfb.log" 2>&1 &
           for i in $(seq 1 25); do xdpyinfo >/dev/null 2>&1 && break; sleep 1; done
           xdpyinfo >/dev/null
@@ -104,11 +104,17 @@ jobs:
           (yes || true) | "$sdk/sdkmanager" --licenses > /dev/null
           "$sdk/sdkmanager" platform-tools emulator 'system-images;android-34;google_apis;x86_64' > /dev/null
           echo no | "$sdk/avdmanager" create avd --force -n evidence -k 'system-images;android-34;google_apis;x86_64' -d pixel_5 > /dev/null
-          # -no-audio disables playback, but the GUI QEMU still links libpulse.
+          # The app opens the emulated mic during a hold. Use a silent virtual source only.
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=evidence >/dev/null
+          pactl set-default-sink evidence
+          pactl set-default-source evidence.monitor
+          export QEMU_AUDIO_DRV=pa PULSE_SINK=evidence PULSE_SOURCE=evidence.monitor
+          # Fail with missing dependencies rather than wait for a non-started emulator.
           qemu="$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64"
           LD_LIBRARY_PATH="$ANDROID_HOME/emulator/lib64/qt/lib:$ANDROID_HOME/emulator/lib64" ldd "$qemu" > "$RUNNER_TEMP/emulator-ldd.txt"
           if grep 'not found' "$RUNNER_TEMP/emulator-ldd.txt"; then exit 1; fi
-          nohup "$ANDROID_HOME/emulator/emulator" -avd evidence -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > out/emulator.log 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd evidence -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           adb="$ANDROID_HOME/platform-tools/adb"
           timeout 240 "$adb" wait-for-device
           for i in $(seq 1 120); do [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
@@ -123,6 +129,12 @@ jobs:
         run: bash .github/beleg-runner/build-window-probe.sh
       - name: Pair release app and run selected device proof
         run: PATH="$ANDROID_HOME/platform-tools:$PATH" node .github/beleg-runner/floor.mjs before after "$RUNNER_TEMP/apk/autark-android.apk" out "$STAGE"
+      - name: Record non-sensitive emulator startup diagnostics
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/emulator.log" ]; then
+            grep -Ei 'Android emulator version|error while loading shared libraries|could not load the Qt platform plugin|boot.*completed|^ERROR.*audio' "$RUNNER_TEMP/emulator.log" > out/emulator.log || true
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

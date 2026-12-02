@@ -15,7 +15,10 @@ const sentence = 'Synthetic runner bubble task lighthouse';
 export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, waitFor, log, out }, stage) {
   const sh = (...args) => adb('shell', ...args).toString().replace(/\r/g, '');
   const save = name => writeFileSync(join(out, name + '.png'), shot());
-  const power = () => sh('dumpsys', 'power').match(/mWakefulness=(\w+)/)?.[1];
+  const powerReport = () => sh('dumpsys', 'power');
+  const wakefulness = report => report.match(/mWakefulness=(\w+)/)?.[1] ?? null;
+  const displayState = report => report.match(/Display Power: state=(\w+)/)?.[1] ?? null;
+  const power = () => wakefulness(powerReport());
   const locked = () => {
     const p = sh('dumpsys', 'window', 'policy');
     const m = p.match(/(?:isKeyguardShowing|mKeyguardShowing)=(true|false)/) ?? p.match(/KeyguardServiceDelegate[\s\S]*?showing=(true|false)/);
@@ -117,7 +120,7 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
     assert(rec.wrongPattern && rec.rightPattern && rec.reachedSamePairedDevice, 'unlock criteria not all met');
   }
   if (stage === 'bubble') {
-    // Real virtual finger via SDK console: Android's Autark tool gestures intentionally pass through this overlay.
+    // Real virtual finger via the X11 emulator window. Autark tool gestures intentionally pass through this overlay.
     // Only the app creates and sends the image. ADB is used to configure the fixture and read state.
     sh('settings', 'put', 'global', 'stay_on_while_plugged_in', '0');
     sh('settings', 'put', 'system', 'screen_off_timeout', '5000');
@@ -126,6 +129,8 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
     const asleep = () => /^(Asleep|Dozing)$/.test(power() ?? '');
     await waitFor(asleep, 'idle fixture never turned off the unheld display', 28000);
     rec.idleOffMs = Math.round(performance.now() - controlStart);
+    rec.idleControl = { wakefulness: power(), display: displayState(powerReport()) };
+    save('bubble-idle-control');
     log('[adb observation] control: idle display went off after ' + rec.idleOffMs + ' ms');
     // Locate the non-focusable overlay before reapplying the short sleep setting.
     sh('settings', 'put', 'system', 'screen_off_timeout', '60000');
@@ -147,15 +152,43 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
       return shown ?? windowBlocks().map(b => b.match(/\bframe=\[(\d+),(\d+)\]\[(\d+),(\d+)\]/i)?.slice(1).map(Number))
         .find(b => b && b[2] - b[0] > 28 && b[2] - b[0] < w * .28 && b[3] - b[1] > 28 && b[3] - b[1] < h * .16);
     }, 'bubble dot missing', 16000);
-    const overlay = (match, why) => waitFor(() => bounds(overlayDoc(), match), why, 16000);
+    const overlay = (match, why, ms=16000) => waitFor(() => bounds(overlayDoc(), match), why, ms);
+    const isField = tag => tag.includes('class="android.widget.EditText"');
+    const onTouchTarget = () => {
+      const report = sh('dumpsys', 'input');
+      const touched = report.split('TouchStatesByDisplay:')[1]?.split(/\n {2}\w/)[0];
+      return touched?.includes(pkg) ?? false;
+    };
     const keepScreenOn = () => windowBlocks().some(b => b.includes('KEEP_SCREEN_ON'));
     const point = center(await dot());
     assert(point.x > w*.87 && point.x < w*.98 && point.y > h*.26 && point.y < h*.44, 'reported dot does not match the observed launcher position');
-    const finger = x11Finger(shot(), point, log);
+    save('bubble-00-ready-on-launcher');
+    const x11 = x11Finger(shot(), point, log);
+    let touchPoint;
+    const touch = (action,p) => sh('input','touchscreen','motionevent',action,String(p.x),String(p.y));
+    const android = {
+      async down(p) { touchPoint = p; touch('DOWN',p); },
+      async up() { if (touchPoint) { touch('UP',touchPoint); touchPoint = null; } },
+      async text(value) { await x11.text(value); },
+    };
+    let finger = x11;
     try {
-      save('bubble-00-ready-on-launcher');
-      const p = point;
+      await virtualClick(x11,point);
+      try {
+        await overlay(isField,'bubble X11 tap did not open the panel',3500);
+      } catch {
+        finger = android;
+        await virtualClick(android,point);
+        await overlay(isField,'bubble neither X11 nor Android tap opened the panel',6000);
+      }
+      rec.touch = finger === x11 ? 'X11 GUI' : 'Android touchscreen DOWN and UP only';
+      log('[fixture] confirmed short tap opened Autark panel: ' + rec.touch);
+      const collapse = await overlay(t => /content-desc="Collapse"/i.test(t),'bubble Collapse control missing',5000);
+      await virtualClick(finger,center(collapse));
+      const p = center(await dot());
+      sh('input','keyevent','KEYCODE_HOME'); // last setup input, same as the idle control
       sh('settings', 'put', 'system', 'screen_off_timeout', '5000');
+      assert.equal(displayState(powerReport()), 'ON', 'bubble display not ON at start of measured hold');
       const measureFor = Math.max(13000, rec.idleOffMs + 3000);
       assert(measureFor < 29000, 'idle setup too variable for the timed hold fixture');
       await finger.down(p);
@@ -163,28 +196,38 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
       let flagWhileHeld = false;
       try {
         rec.displayOnWhileHeld = true;
+        rec.holdSamples = [];
         while (performance.now() - began < measureFor) {
           await sleep(900);
-          rec.displayOnWhileHeld &&= power() === 'Awake';
-          flagWhileHeld ||= keepScreenOn();
+          const state = powerReport();
+          const sample = { atMs: Math.round(performance.now() - began),
+            wakefulness: wakefulness(state), display: displayState(state), bubbleFlag: keepScreenOn(), touchOnAutark: onTouchTarget() };
+          rec.holdSamples.push(sample);
+          rec.displayOnWhileHeld &&= sample.wakefulness === 'Awake' && sample.display === 'ON';
+          flagWhileHeld ||= sample.bubbleFlag;
           if (!rec.earlyHoldFrame && performance.now() - began > 1700) { save('bubble-hold-gesture-early'); rec.earlyHoldFrame = true; }
         }
         rec.heldMs = Math.round(performance.now() - began);
         rec.bubbleWindowKeepScreenOn = flagWhileHeld;
         save('bubble-01-display-during-hold');
         writeFileSync(join(out, 'bubble.json'), JSON.stringify(rec,null,2));
-        log('[X11 + adb observation] GUI virtual finger held past measured idle timeout: ' + JSON.stringify(rec));
+        log('[touch + adb observation] stationary finger held past measured idle timeout: ' + JSON.stringify(rec));
       } finally {
         await finger.up();
       }
+      const release = powerReport();
+      rec.afterRelease = { wakefulness: wakefulness(release), display: displayState(release),
+        atMs: Math.round(performance.now() - began), bubbleFlag: keepScreenOn() };
+      save('bubble-01b-after-release-before-recovery');
+      writeFileSync(join(out, 'bubble.json'), JSON.stringify(rec,null,2));
       sh('settings', 'put', 'system', 'screen_off_timeout', '60000');
       if (asleep()) {
         sh('input', 'keyevent', 'KEYCODE_WAKEUP'); // fixture recovery only, cannot make the measured hold pass
         sh('wm', 'dismiss-keyguard');
       }
-      if (!overlayDoc().includes('Ask or write something')) await virtualClick(finger,center(await dot()));
-      const field = await overlay(tag => tag.includes('class="android.widget.EditText"'), 'bubble text field missing');
-      log('[X11 + Android] finger confirmed: Autark bubble opened its input panel');
+      if (!bounds(overlayDoc(),isField)) await virtualClick(finger,center(await dot()));
+      const field = await overlay(isField, 'bubble text field missing');
+      log('[Android UI] touch confirmed: Autark bubble opened its input panel');
       await virtualClick(finger,center(field));
       await sleep(450);
       await finger.text(sentence);
@@ -202,7 +245,7 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
       rec.taskOrigin = confirmed.origin?.source ?? null;
       rec.imageAttached = false;
       if (attachment && /^[0-9a-f]{64}$/.test(attachment.fileId)) {
-        const image = await pc.call('files.read', {id: attachment.fileId, maxBytes: 512000});
+        const image = await pc.call('files.read', {id: attachment.fileId, maxBytes: 2000000});
         const bytes = Buffer.from(image?.dataBase64 ?? '', 'base64');
         rec.imageSha256 = createHash('sha256').update(bytes).digest('hex');
         rec.imageAttached = image?.mime === 'image/jpeg' && bytes[0] === 255 && bytes[1] === 216 &&
@@ -212,7 +255,8 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
       save('bubble-03-after-send');
       writeFileSync(join(out, 'bubble.json'), JSON.stringify(rec,null,2));
       log('[PC] fictional bubble text stored with task ID and screenshot bytes: ' + JSON.stringify(rec));
-      assert(rec.displayOnWhileHeld && flagWhileHeld && rec.imageAttached && rec.taskOrigin === 'phone', 'bubble hold/image criteria not all met');
-    } finally { finger.close(); }
+      assert(rec.displayOnWhileHeld && flagWhileHeld && rec.imageAttached && rec.taskOrigin === 'phone',
+        'bubble hold/image criteria not all met');
+    } finally { try { await finger.up(); } finally { x11.close(); } }
   }
 }
