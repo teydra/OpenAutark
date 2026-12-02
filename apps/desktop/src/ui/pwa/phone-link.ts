@@ -1,6 +1,7 @@
 // The page's RPC socket inside a phone app (identity-sync P8, 30.11.2026): the link's frames (shared/link/frames.ts), no
 // HTTP, no /ws Hello, no token. In the iPhone web app the shell holds the channel (ui/hosted/link.ts, window.autarkHosted);
-// in the Android app the app holds it and the page talks to the app over its port (native-port.ts): page → app
+// in the Android app and the native iPhone app (apps/ios, 02.12.2026: "AutarkIOS/", native.ts inNativeApp) the app holds it and
+// the page talks to the app over its port (native-port.ts): page → app
 // {t:'link', f: frame}, app → page {t:'link', f: frame} and the replayed state {t:'link.state', up, pc?} – up while the
 // app has a channel to a device of the company for the page. The socket opens once the state says up (at most
 // OPEN_LIMIT_MS, as lib/rpc.ts waits for any socket) and closes when it says down or the app's port goes; lib/rpc.ts then
@@ -9,13 +10,13 @@
 
 import { OPEN_LIMIT_MS } from '../../shared/api/protocol.ts';
 import { hostedShell, type HostedSocket } from './hosted.ts';
-import { isAndroidApp } from './native.ts';
+import { inNativeApp } from './native.ts';
 import { onNative, sendNative } from './native-port.ts';
 
 /** The app's link state as its replayed 'link.state' says. */
 const up = (msg: Record<string, unknown> | undefined): boolean => msg?.up === true;
 
-/** A WebSocket-like over the Android app's port: objects in, objects out (`frames`). */
+/** A WebSocket-like over the phone app's port (Android or the native iPhone app): objects in, objects out (`frames`). */
 export class NativeLinkSocket implements HostedSocket {
   readonly frames = true as const;
   readyState = 0;
@@ -55,21 +56,21 @@ export class NativeLinkSocket implements HostedSocket {
 export function phoneSocket(): HostedSocket | undefined {
   const hosted = hostedShell();
   if (hosted) return hosted.socket('/ws');
-  return isAndroidApp() ? new NativeLinkSocket() : undefined;
+  return inNativeApp() ? new NativeLinkSocket() : undefined;
 }
 
 /** True inside a phone app: the page reaches a device over the link (no HTTP route of its own – media-stream.ts, files.ts). */
 export function onPhoneLink(): boolean {
-  return hostedShell() !== undefined || isAndroidApp();
+  return hostedShell() !== undefined || inNativeApp();
 }
 
-/** How long the Android app gets to keep an ```app frame before the page gives up on it. */
+/** How long the phone app gets to keep an ```app frame before the page gives up on it. */
 const FRAME_WAIT_MS = 3_000;
 
 /**
  * identity-sync P8: an ```app frame inside a phone app – the sandbox document came over the link (blocks.sandboxDoc) and the
  * phone's own shell serves it from this page's origin with its policy: the iPhone web app's worker (autarkHosted.frame),
- * the Android app's local entrance ({t:'frame'} → {t:'frame', key, ok}). Resolves with the frame's URL.
+ * the Android or native iPhone app's local entrance ({t:'frame'} → {t:'frame', key, ok}). Resolves with the frame's URL.
  */
 export function phoneFrame(key: string, html: string, policy: string): Promise<string> {
   const hosted = hostedShell();

@@ -7,7 +7,7 @@
 // folder ("first", "company-2") under the name. 21.11.2026 (owner): under each company a small line names the person's
 // role there – "CEO" in their own, how the firm names them in another ("Designer · Kim"). In the phone layout, where
 // the rail with its quota badges is hidden, the menu shows the same badges (QuotaRail). B-084 (decision 7): inside the
-// Android app (once its port is here) the menu is the phone sheet – the photo, the name and one status line
+// Android app or the native iPhone app (02.12.2026; once its port is here) the menu is the phone sheet – the photo, the name and one status line
 // "<company> · 2 of 3 PCs online" (only words: every online PC is linked, there is no picker), the companies this phone is paired with (their pictures, the
 // current one ticked; a pick lets the app switch), "Add a company" (the app's scanner screens) and Settings. "Forget
 // this phone" lives in Settings › Devices now. 20.11.2026 (owner: "ein Drei-Punkte-Menü ... neben der Firma ... dass man da
@@ -35,7 +35,7 @@ import { DeleteDialog, exportCompany, importCompany, leaveCompany } from '../set
 import { companyLine, companyMenu } from '../settings/company-actions.ts';
 import { companyList } from '../settings/settings-lists.ts';
 import type { CompanyAction } from '../settings/company-actions.ts';
-import { isAndroidApp } from '../pwa/native.ts';
+import { inNativeApp } from '../pwa/native.ts';
 import { addCompany, phoneCompanies, phoneStatus, statusLine, switchCompany } from '../pwa/phone-companies.ts';
 import type { PhoneCompany } from '../pwa/phone-companies.ts';
 import { QuotaRail } from './QuotaRail.tsx';
@@ -123,7 +123,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const profile = settings.value?.profile;
   const name = profile?.name || 'Profile';
   const canAdd = companies.value.length > 0;
-  const phone = isAndroidApp(); // the page is the app's own (owner 27.11.2026): it always has the companies
+  const phone = inNativeApp(); // the page is the app's own (owner 27.11.2026; Android or the native iPhone app): it always has the companies
   const current = phoneCompanies.value.find((company) => company.current);
   companyList.use(platform === 'desktop'); // a phone or browser belongs to the company it is paired with
   const head = phone ? (
