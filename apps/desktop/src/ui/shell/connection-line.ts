@@ -10,7 +10,9 @@
 // (4404 – its row has not reached that PC yet) or no longer accepts it (4401) is a line with Pair again in the
 // phone apps (it pairs over this company, pwa/native.ts); the pairing screen comes only for a removed phone (4403,
 // App.tsx). A PC older than this interface works with (lib/pc-floor.ts) is the quiet state "Update Autark on <PC>" at
-// once, with no button and nothing else tried against it (lib/rpc.ts). On the desktop the line names Autark's engine. "Connection to the runtime was lost." (rpc LOST_TEXT) is never
+// once, with no button and nothing else tried against it (lib/rpc.ts); the same at once for the Android app's floor hint
+// (0.3.29, its 'status' floor): "This app is older than <PC> – update it" or "Update Autark on <PC> – it is older than this
+// app" (the app looks for its update itself). On the desktop the line names Autark's engine. "Connection to the runtime was lost." (rpc LOST_TEXT) is never
 // a line of its own. Konrad 24.11.2026: the state stands for every action that failed meanwhile – none of them is a toast
 // of its own (lib/toasts.ts toastError); what did not go out at all is said once in one quiet toast when the connection
 // is back (unsentToast).
@@ -29,7 +31,7 @@ import { platform } from '../lib/platform.ts';
 import { activeConversationId, cachedAt, loadError, loaded, systemInfo } from '../lib/store.ts';
 import { pushToast, unsent } from '../lib/toasts.ts';
 import { isPhoneApp, pairAgain } from '../pwa/native.ts';
-import { phoneCompanies, phoneStatus } from '../pwa/phone-companies.ts';
+import { phoneCompanies, phoneStatus, type PhoneFloor } from '../pwa/phone-companies.ts';
 import type { Notice, NoticeAction } from './notices.ts';
 
 /** How long the connection is down before the state shows (Konrad 24.11.2026: a drop under 5 s shows nothing at all). */
@@ -72,6 +74,13 @@ export interface ConnectionFacts {
    * "reconnecting by itself". Absent or null: none.
    */
   limit?: number | null;
+  /** Floor hint 0.3.29: why a PC gave the Android app no channel (its 'status' floor), or absent/null. */
+  floor?: PhoneFloor | null;
+}
+
+/** The floor hint's words: this app or that PC is too old for the other. */
+export function floorText(floor: PhoneFloor): string {
+  return floor.side === 'app' ? `This app is older than ${floor.pc}${floor.app ? ` (Autark ${floor.app})` : ''} – update it` : `Update Autark on ${floor.pc} – it is older than this app`;
 }
 
 export interface ConnectionActions { pairAgain(): unknown }
@@ -80,6 +89,7 @@ export interface ConnectionActions { pairAgain(): unknown }
 export function awayText(facts: ConnectionFacts): string | null {
   // a PC too old for this interface (lib/pc-floor.ts) is a fact, not a blip: said at once, and nothing else
   if (!facts.desktop && facts.outdated && facts.status !== 'open') return `Update Autark on ${facts.outdated}`;
+  if (!facts.desktop && facts.floor && facts.status !== 'open') return floorText(facts.floor);
   if (facts.status === 'open' || !facts.down) return null;
   if (!facts.desktop && (facts.refused === 4401 || facts.refused === 4404)) return null; // it needs the person: connectionLine says it
   if (facts.desktop) return facts.loaded ? 'Autark’s engine is not answering · reconnecting by itself' : 'Autark’s engine is starting…';
@@ -120,6 +130,7 @@ export function connectionFacts(state: Pick<ConnectionFacts, 'status' | 'loaded'
   const now = Date.now();
   return {
     limit: desktop ? null : phoneStatus.value?.limit ?? hostedLimit(now),
+    floor: desktop ? null : phoneStatus.value?.floor ?? null,
     ...state, refused: desktop ? null : rpc.refused.value, down: down.value, downSince: downSince.value, cachedAt: cachedAt.value,
     pc: desktop ? '' : pcName(), outdated: desktop ? null : rpc.outdated.value, desktop, phoneApp: isPhoneApp(), chatOpen: activeConversationId.value !== null, lostText: LOST_TEXT, now,
   };

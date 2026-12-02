@@ -9,7 +9,9 @@
 // behind (1 s … 30 s); a PC that comes online is tried at once unless its channels keep dying – PcLinks.cameOnline –, and hands the page's frames (PageLink, identity-sync P8:
 // the one frame set, no streams) the channel the page uses (PcLinks: the first one up – owner 27.11.2026, no PC picker; the
 // page takes it as soon as it is up, not after the round's other PCs); when that PC drops, the page moves to another
-// channel at once. A PC below FRAMES_PROTOCOL (an older Autark) gives no channel: "Update Autark on <PC>". check() (resume,
+// channel at once. A PC below FRAMES_PROTOCOL (an older Autark) gives no channel: "Update Autark on <PC>"; a PC newer than
+// this app links with says so in a {t:'floor'} frame before it closes: "This app is older than <PC> – update it" (floor(),
+// PhoneFloor – the page's connection line shows either until a channel to another PC carries the page). check() (resume,
 // network change) resets the backoff and probes the link at once; onLinked hears the page reach another PC, or its PC
 // again after its channel ended (the page then hears 'resume'); refused() (the PC refused the page, 4401) moves the
 // page to a PC of the company that has not refused while this connection lives.
@@ -136,6 +138,8 @@ public final class PhoneConnection {
     private volatile boolean probeNow;
     /** F29: after check(), the page's PC reached through the tunnel is tried directly once. */
     private volatile boolean directNow;
+    /** Why a PC gave this app no channel (floor hint 0.3.29), or null. */
+    private volatile PhoneFloor floor;
     private volatile Runnable linked;
     /** P5: a phone paired before asks a PC for its certificate once (Enrol); onEnrolled hears the pairing that gives. */
     private final Enrol enrol;
@@ -303,6 +307,8 @@ public final class PhoneConnection {
         synchronized (lock) { next = links.pick(order); pc = links.usedPc(); lock.notifyAll(); }
         if (next != null && pc != null) {
             attempt = 0;
+            PhoneFloor said = floor;
+            if (said != null && !pc.equals(said.fingerprint)) floor = null; // another PC carries the page now
             boolean otherPc = !pc.equals(shownPc);
             boolean back = next != shown && (shown == null || shown.isClosed());
             boolean moved = next != shown;
@@ -394,6 +400,8 @@ public final class PhoneConnection {
             @Override public void message(Map<String, Object> message) {
                 PeerChannel current = holder[0];
                 if (enrol.heard(current, message)) { nudge(); return; } // P5: the PC's answer to {t:'enrol'}, applied on the loop thread
+                PhoneFloor heard = PhoneFloor.heard(message, fp, nameOf(fp));
+                if (heard != null) { floor = heard; say(heard.text(), false); return; } // the PC closes next: this app is older than it links with
                 if (current != null) pageLink.fromPc(current, message); // P8: the one frame set
             }
             @Override public void closed() {
@@ -410,7 +418,7 @@ public final class PhoneConnection {
         openedAt[0] = System.currentTimeMillis();
         holder[0] = next;
         if (next.isClosed()) throw new IOException(nameOf(fp) + " closed the connection."); // waits its backoff, never a tight loop
-        if (next.peerProtocol() < PeerChannel.PROTOCOL) { next.close(); throw new IOException("Update Autark on " + nameOf(fp) + " – it is older than this app."); } // P8: no frames there
+        if (next.peerProtocol() < PeerChannel.PROTOCOL) { next.close(); floor = PhoneFloor.pcOld(fp, nameOf(fp)); throw new IOException(floor.text()); } // P8: no frames there
         synchronized (lock) { links.put(fp, next); }
         if (next.isClosed()) pageLink.channelClosed(next);
         else enrol.opened(next, paired.company != null);
@@ -431,6 +439,9 @@ public final class PhoneConnection {
         lastConnected = connected;
         status.changed(text, connected);
     }
+
+    /** Floor hint 0.3.29: why a PC of the company gave this app no channel (this app or that PC is too old), or null. */
+    public PhoneFloor floor() { return floor; }
 
     /** When the meeting server's daily limit was seen (0: not, or a full tunnel since) – kept across its links. */
     private volatile long limitSeen;

@@ -225,7 +225,7 @@ export function createDevices(input: DevicesInput): Devices {
     if (next && !next.revokedAt) mesh.emit(deviceId); // as every row goes out: with its user's name (mesh view)
   });
   const bridge = new PhoneBridge({
-    identity, log: s.log, links, phone: (fingerprint) => devicesRepo.byFingerprint(fingerprint),
+    identity, log: s.log, links, phone: (fingerprint) => devicesRepo.byFingerprint(fingerprint), version: () => devicesRepo.get(identity.deviceId)?.caps.version,
     // P5: a phone unknown here, by its signed row; a phone paired before asks for its certificate at its first link
     admit: async (rows, key, claimedId) => (s.numbers ? admitByRow({ db: s.db, numbers: s.numbers, log: s.log }, rows, key, claimedId, 'phone') : false),
     enrol: async (deviceId) => {

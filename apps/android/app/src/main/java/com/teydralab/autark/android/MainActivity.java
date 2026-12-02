@@ -52,6 +52,7 @@ import com.teydralab.autark.android.pair.PairRun;
 import com.teydralab.autark.android.pair.PairScreens;
 import com.teydralab.autark.android.usage.UsageCount;
 import com.teydralab.autark.android.relay.PhoneConnection;
+import com.teydralab.autark.android.relay.PhoneFloor;
 import com.teydralab.autark.android.relay.Entrance;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -64,8 +65,10 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private static CompanyLink link;
     /** The activity on screen: the process-wide link reports there. */
     private static volatile MainActivity current;
+    /** Floor hint 0.3.29: the "app too old" hint whose update check already started (once per hint). */
+    private static PhoneFloor floorChecked;
     private static final CompanyLink.Events EVENTS = new CompanyLink.Events() {
-        @Override public void status(String text, boolean connected) { on(shown -> shown.linkStatus(connected)); }
+        @Override public void status(String text, boolean connected) { on(shown -> { shown.linkStatus(connected); shown.floorUpdate(); }); }
         @Override public void linked() { on(shown -> shown.port.resume()); }
         @Override public void pcs(String company, List<PhoneConnection.Pc> pcs) { on(shown -> { shown.companies.setPcs(company, pcs); shown.sendCompanies(); }); }
         @Override public void enrolled(String company, PhoneConnection.Paired paired) { on(shown -> { shown.companies.setCompany(company, paired); shown.sendCompanies(); }); }
@@ -460,8 +463,16 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The link's state: the page's 'status' and 'companies'. */
     private void linkStatus(boolean connected) {
-        port.status(connected && link != null ? link.pcName() : null, connected, link == null ? 0 : link.online(), link == null ? 0 : link.total(), link == null ? 0 : link.limitUntil());
+        port.status(connected && link != null ? link.pcName() : null, connected, link == null ? 0 : link.online(), link == null ? 0 : link.total(), link == null ? 0 : link.limitUntil(), link == null ? null : link.floor());
         sendCompanies();
+    }
+
+    /** Floor hint 0.3.29: a PC newer than this app links with said so – the update check runs now, not after its minute. */
+    private void floorUpdate() {
+        PhoneFloor floor = link == null ? null : link.floor();
+        if (floor == null || !floor.appOld || floor == floorChecked) return;
+        floorChecked = floor;
+        optional(() -> UpdateCheck.now(this, updates));
     }
 
     private void sendCompanies() { port.companies(companies.listJson(link == null ? null : link.pcName())); }

@@ -12,7 +12,9 @@
 // `may` – 02.12.2026: a phone of a revoked person too) gets a channel; any other key is refused in the handshake (4003),
 // never closed after it. A removed phone's channels end after the drain (prune); the key is checked again
 // when the auth arrives, so a phone removed between its hello and its auth gets no channel. A phone app below
-// FRAMES_PROTOCOL (it spoke streams) is ended at once and told nothing more: its own updater brings the new app.
+// FRAMES_PROTOCOL hears why first ({t:'floor', need, app} – an app from 0.3.29 on says "This app is older than <PC> –
+// update it"); one that spoke streams (Android 0.3.27 and older) keeps its channel for the update hint only
+// (legacy-phone.ts: its page reads "Update Autark on this phone (app too old for this PC)"), any newer one is ended.
 // The bytes per phone and path are counted (phone-traffic.ts) for Settings › Devices, the daily log line and – a phone over
 // its daily share of the meeting server's tunnel budget – one STATUS.md line.
 // 02.12.2026 (identity-sync §6 answer 4): a phone has two ways only – direct or the tunnel; the WebRTC way on phones is
@@ -21,7 +23,7 @@
 // identity-sync P5: {t:'enrol'} – a phone paired before asks for its company certificate and rows; the answer is
 // {t:'enrolled', …} or {t:'enrolled', error}.
 // Owns: accepting a phone's channel on a tunnel or direct socket and the enrol answer. Never: gives a phone the owner
-// token, a PC's sync, or serves anything but frames.
+// token, a PC's sync, or serves anything but frames (and, to an app from before them, the update hint of legacy-phone.ts).
 
 import type { Logger } from '../../contracts.ts';
 import { REFUSED_CLOSE, acceptSecure, type SecureChannel, type SocketLike } from '../channel.ts';
@@ -30,6 +32,10 @@ import { fingerprintOf, fromB64url } from '../keys.ts';
 import type { DeviceRecord } from '../repo.ts';
 import type { PhoneLinks } from '../phones/link.ts';
 import { PhoneTraffic, type PhoneCount, type PhonePath } from './phone-traffic.ts';
+import { serveLegacyPhone } from './legacy-phone.ts';
+
+/** Link protocols below this spoke byte streams (Android 0.3.27 and older): their channel gets the update hint only. */
+const STREAMS_BELOW = 3;
 
 export interface PhoneBridgeDeps {
   identity: Signer;
@@ -43,6 +49,8 @@ export interface PhoneBridgeDeps {
   admit?(rows: unknown[], key: string, claimedId: string): Promise<boolean>;
   /** P5: a phone of the company app asks for its certificate and rows over its channel ({t:'enrol'}, enrol.ts). */
   enrol?(deviceId: string): Promise<unknown>;
+  /** This PC's Autark version, named to a phone app below the floor. */
+  version?(): string | undefined;
 }
 
 /** A relay phone: a phone record carrying the key it pairs with. */
@@ -69,6 +77,8 @@ function counted(socket: SocketLike, add: (bytes: number) => void): SocketLike {
 export class PhoneBridge {
   private readonly deps: PhoneBridgeDeps;
   private readonly channels = new Set<SecureChannel>();
+  /** Channels of phone apps from before the frames, open for the update hint only (legacy-phone.ts). */
+  private readonly legacy = new Set<SecureChannel>();
   private readonly changes = new Set<() => void>();
   private readonly traffic: PhoneTraffic;
 
@@ -110,12 +120,12 @@ export class PhoneBridge {
   /** Channels of phones no longer accepted (removed, revoked, their person revoked) end – after the drain, so their sockets heard why. */
   prune(): void {
     if (!this.deps.phone) return;
-    for (const channel of [...this.channels]) if (this.accepted(channel.peerPub) !== channel.peerId) channel.close();
+    for (const channel of [...this.channels, ...this.legacy]) if (this.accepted(channel.peerPub) !== channel.peerId) channel.close();
   }
 
   /** The bridge stops: every phone channel ends, and the day's traffic line is written. */
   closeAll(): void {
-    for (const channel of [...this.channels]) channel.close();
+    for (const channel of [...this.channels, ...this.legacy]) channel.close();
     this.traffic.flush();
   }
 
@@ -137,10 +147,18 @@ export class PhoneBridge {
       measured.close(REFUSED_CLOSE, 'unknown device');
       throw new Error('The phone was removed during the handshake');
     }
-    if (channel.peerVersion.p < FRAMES_PROTOCOL) { // a phone app from before the frames: its own updater brings the new one
-      channel.close();
+    if (channel.peerVersion.p < FRAMES_PROTOCOL) { // a phone app older than this PC links with: it hears why, then updates
       this.deps.log.info('phone app too old for this PC: it has to update', { deviceId: channel.peerId, protocol: channel.peerVersion.p, ...(channel.peerVersion.app ? { app: channel.peerVersion.app } : {}) });
-      throw new Error('The phone app is older than this PC links with');
+      const app = this.deps.version?.();
+      if (!channel.closed) void channel.send({ t: 'floor', need: FRAMES_PROTOCOL, ...(app ? { app } : {}) }); // sent before the close
+      if (channel.peerVersion.p >= STREAMS_BELOW || channel.closed) {
+        channel.close();
+        throw new Error('The phone app is older than this PC links with');
+      }
+      this.legacy.add(channel); // no links, no traffic count, nothing of the runtime: the hint only
+      channel.onClose(() => { this.legacy.delete(channel); });
+      serveLegacyPhone(channel, app ? { app } : {});
+      return channel;
     }
     meter.id = channel.peerId;
     this.traffic.add(channel.peerId, path, meter.early);

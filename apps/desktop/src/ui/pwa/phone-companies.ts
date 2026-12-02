@@ -20,7 +20,9 @@ import { startKeyboardPaste } from './keyboard-paste.ts';
 export interface PhoneCompany { id: string; name: string; avatar?: string; current: boolean; pc?: string }
 /** `online` of `total` PCs of the company have a channel now (absent while the app knows no PC of it: the PC's name is shown). */
 /** `limit` (Konrad #1425): the meeting server's daily limit holds for this phone until then at the latest (ms; absent: none). */
-export interface PhoneStatus { pc?: string; connected: boolean; online?: number; total?: number; limit?: number }
+/** `floor` (floor hint 0.3.29): why a PC gave this app no channel – 'app': this app is older than `pc` (Autark `app`), 'pc': `pc` is older. */
+export interface PhoneFloor { side: 'app' | 'pc'; pc: string; app?: string }
+export interface PhoneStatus { pc?: string; connected: boolean; online?: number; total?: number; limit?: number; floor?: PhoneFloor }
 
 /** The companies this phone is paired with (empty outside the Android app). */
 export const phoneCompanies = signal<PhoneCompany[]>([]);
@@ -53,7 +55,11 @@ export function parseStatus(msg: Record<string, unknown>): PhoneStatus {
   const online = count(msg.online);
   const total = count(msg.total);
   const limit = typeof msg.limit === 'number' && Number.isSafeInteger(msg.limit) && msg.limit > 0 ? msg.limit : undefined;
-  return { connected: msg.connected === true, ...(pc ? { pc } : {}), ...(online !== undefined && total !== undefined && total > 0 && online <= total ? { online, total } : {}), ...(limit ? { limit } : {}) };
+  const floorPc = text(msg.floorPc, 40);
+  const floorApp = text(msg.floorApp, 40);
+  const side = msg.floor === 'app' ? 'app' : msg.floor === 'pc' ? 'pc' : undefined;
+  const floor: PhoneFloor | undefined = side && floorPc ? { side, pc: floorPc, ...(floorApp && side === 'app' ? { app: floorApp } : {}) } : undefined;
+  return { connected: msg.connected === true, ...(pc ? { pc } : {}), ...(online !== undefined && total !== undefined && total > 0 && online <= total ? { online, total } : {}), ...(limit ? { limit } : {}), ...(floor ? { floor } : {}) };
 }
 
 /**

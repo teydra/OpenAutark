@@ -144,4 +144,7 @@ final class CompanyLink {
 
     /** Konrad #1425: when the meeting server's daily limit ends at the latest while it holds, else 0. */
     long limitUntil() { return connection.limitUntil(); }
+
+    /** Floor hint 0.3.29: why a PC gave this app no channel, or null. */
+    com.teydralab.autark.android.relay.PhoneFloor floor() { return connection.floor(); }
 }
