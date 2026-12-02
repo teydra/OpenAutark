@@ -7,6 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CRITICAL_TOPICS, securityDefaults } from '../../../src/shared/model/security-settings.ts';
+import { decide } from '../../../src/runtime/security/policy.ts';
+import { needsOf, webNeed } from '../../../src/runtime/security/tool-gate.ts';
 import {
   addTo, answerOptions, changeOrigin, changeValues, choiceLabel, cleanApp, cleanFolder, cleanSite, COMMANDS_OPEN_HINT, confirmText, fieldName, firstRunSecurity, listInForce, listKey,
   lockedState, LOCK_WORD, MODE_ROWS, MONEY_CLOSED_HINT, MODE_TEXT, modeTitle, needsDoubleConfirm, nextLock, opensToTexts, placeName, plainNote,
@@ -15,11 +17,14 @@ import {
 
 test('the two modes: Trust AI and Secure, one or two plain sentences each, and the page\'s two-line text', () => {
   assert.deepEqual(MODE_ROWS.map((row) => [row.id, row.title]), [['trust', 'Trust AI'], ['secure', 'Secure']]);
-  assert.match(MODE_ROWS[0].text, /everywhere on its own .* Settings › Security\.$/);
-  assert.match(MODE_ROWS[1].text, /own folders.*asks you before.*On a website you have allowed, agents can click and send without asking again, and spending tools stay closed\.$/);
-  assert.doesNotMatch(MODE_ROWS[1].text, /messages, posts|anything else/);
+  // 30.11.2026 (Felix): the rows name what each mode does without asking – Trust AI: money too; Secure: money closed.
+  // Round 2 (Mika): both start with "Without asking"; Secure says what the gate does not hold (a click on an allowed site)
+  assert.match(MODE_ROWS[0].text, /^Without asking, agents change files anywhere your account can, run commands.*spend money in your name\. .*Settings › Security\.$/);
+  assert.match(MODE_ROWS[1].text, /^Without asking, agents work in their own folders, search the web and hire, change or archive agents\. The app asks before .*a new website\. On a website you have allowed, they can click and send without being asked again\. The app blocks stored cards and its spending tools\.$/);
+  assert.doesNotMatch(MODE_ROWS[1].text, /Spending money stays closed|for anything else|sign-ins/, 'Secure promises no more than the gate holds');
+  assert.ok(MODE_ROWS[0].text.split(/(?<=\.) /).length <= 2, 'Trust AI: one or two sentences');
+  assert.ok(MODE_ROWS[1].text.split(/(?<=\.) /).length <= 4, 'Secure: at most four short sentences');
   assert.match(MONEY_CLOSED_HINT, /card saved in a shop/, 'names the limit at cards saved in a shop (Konrad #1223)');
-  for (const row of MODE_ROWS) assert.ok(row.text.split(/(?<=\.) /).length <= 2, `${row.title}: one or two sentences`);
   for (const text of Object.values(MODE_TEXT)) assert.ok(text.length <= 120, 'fits the reserved two lines at phone width');
   assert.equal(modeTitle('secure'), 'Secure');
 });
@@ -30,10 +35,27 @@ test('30.11.2026 (Felix): what the mode rows claim is what a first run writes', 
   for (const key of ['commands', 'computer', 'web', 'phone', 'accounts', 'message', 'publish', 'money'] as const) assert.equal(trust[key], 'yes', `Trust AI: ${key} without asking`);
   const secure = securityDefaults('secure');
   for (const key of ['read', 'write', 'web'] as const) assert.equal(secure[key], 'chosen', `Secure: ${key} only in its own or listed places`);
-  assert.equal(secure.team, 'yes', 'Secure: adding agents stays open ("add agents")');
+  assert.equal(secure.team, 'yes', 'Secure: hiring, changing and archiving agents stays open ("hire, change or archive agents")');
   for (const key of ['commands', 'computer', 'phone', 'message', 'publish', 'accounts', 'setup'] as const) assert.equal(secure[key], 'ask', `Secure: ${key} asks first`);
   assert.equal(firstRunSecurity(undefined, 'trust')?.money, 'yes');
   assert.equal(firstRunSecurity(undefined, 'secure')?.mode, 'secure');
+});
+
+test('round 2 (Mika, 30.11.2026): what the Secure row says about sites, messages and money is what the gate does', () => {
+  const secure = securityDefaults('secure');
+  const places = { data: '/autark-data', workspace: '/autark-data/workspace', resources: '/autark-resources', temp: ['/autark-data/tmp'] };
+  const verdict = (need: { capability: 'web' | 'message' | 'money' | 'team'; web?: 'search' | 'tab'; site?: string }) => decide(secure, places, { agentId: 'ag_test', ...need }).verdict;
+  // "On a website you have allowed, they can click and send without being asked again": a step in an open tab is web 'tab', open
+  for (const name of ['browser.act', 'browser.batch']) {
+    const needs = needsOf({ name, category: 'device' }, { action: 'click', submit: true }, { summary: name, external: true }, { agentId: 'ag_test' });
+    assert.deepEqual(needs, [{ capability: 'web', web: 'tab' }], `${name}: only the tab's web need, no message or publish`);
+    assert.equal(verdict(needs[0] as { capability: 'web'; web: 'tab' }), 'open');
+  }
+  assert.equal(verdict(webNeed('web.search', {}) as { capability: 'web'; web: 'search' }), 'open', '"search the web"');
+  assert.equal(verdict({ capability: 'web', site: 'example.com' }), 'ask', '"a new website"');
+  assert.equal(verdict({ capability: 'message' }), 'ask', '"messages through connected apps"');
+  assert.equal(verdict({ capability: 'money' }), 'closed', '"blocks … its spending tools"');
+  assert.equal(verdict({ capability: 'team' }), 'open', '"hire, change or archive agents"');
 });
 
 test('the double confirm: the mode always, the critical texts of the shown mode, nothing else', () => {

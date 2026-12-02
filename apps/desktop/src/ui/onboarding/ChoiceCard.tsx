@@ -7,6 +7,10 @@
 // what Autark does and what access it needs for that, and points to step 2 (About you, AboutCard.tsx), where the mode is
 // chosen; the first choice is "Set up my team" – "company" read like founding a firm. English on every Windows language
 // (Konrad: no German out of the box).
+// Round 2 (Mika's wording check): no "needs access" – it read as if there were no restricted way; the sentence names what
+// the team works with and that step 2 limits it, still one sentence (Konrad). The first choice names every way to connect
+// an AI the AI card offers (ModelSetup.tsx: Claude plan, Codex plan, API key, Local server); "paid" Claude plan because a
+// Free-plan login runs no agents (settings/providers.ts claudeFreePlan).
 // Owns: this card's sentence, its two choices and the video link. Never: the step rules (first-run-model.ts), the Connect card or the tour.
 
 import { useState } from 'preact/hooks';
@@ -25,10 +29,10 @@ function Choice(props: { title: string; text: string; primary?: boolean; disable
   );
 }
 
-/** The card's one sentence: what Autark does and the access it needs (both modes start from the user account's rights). */
-export const WELCOME_TEXT = 'Autark is a team of AI agents that does tasks for you on this PC, so it needs access to your files, apps and browser – in step 2 you choose how much it may do without asking.';
+/** The card's one sentence: what Autark does, what it works with, and that step 2 sets how far it goes on its own. */
+export const WELCOME_TEXT = 'Autark is a team of AI agents that works for you on this computer with your files, apps and browser – in step 2 you choose how much they may do without asking.';
 export const SET_UP_TITLE = 'Set up my team';
-export const SET_UP_TEXT = 'Connect an AI you already use (ChatGPT, Claude or a local model), then say who you are.';
+export const SET_UP_TEXT = 'Connect an AI you already have – a ChatGPT or paid Claude plan, an API key or a local model – then say who you are.';
 
 /** `onConnect`: opens the Connect card; absent where this window cannot connect (the row is not drawn). */
 export function ChoiceCard(props: { onConnect?: () => void }) {

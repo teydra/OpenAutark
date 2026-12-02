@@ -19,10 +19,17 @@ import type { SecurityActor } from '../../shared/model/security-log.ts';
  * firstRunSecurity below): Trust AI opens every switch, money included, and only the agreement texts
  * (resources/security/trust/) steer; Secure keeps the own folders, a web search (web 'chosen') and the team switch open,
  * asks for the rest and holds money closed (runtime/security/policy.ts decide()). Change a default there, change these words.
+ * Round 2 (Mika's wording check, 30.11.2026): both rows start with what happens without asking. Secure says only what the
+ * gate holds today: `team` is hiring, changing and archiving (tool-gate.ts TEAM_TOOLS, agents.update of another agent);
+ * a step in a tab already open – a click, a form, its Send or Post – needs only web 'tab', open under 'chosen'
+ * (tool-gate.ts webNeed IN_TAB, policy.ts decide() case 'web'), and browser.act is category 'device', so neither
+ * `message` nor `publish` asks for it (those come only from communicate/publish tools and a connected app's writing
+ * tool); money is closed for the app's spending tools and stored cards (policy.ts decide(), vaultRefusal), not for a
+ * shop's own Buy button. Messages that ask: chat bridges (bridges/tools.ts), connected apps (apps/tools.ts app://).
  */
 export const MODE_ROWS: ReadonlyArray<{ id: SecurityMode; title: string; text: string }> = [
-  { id: 'trust', title: 'Trust AI', text: 'Your team works everywhere on its own and follows the agreements you can read and change in Settings › Security.' },
-  { id: 'secure', title: 'Secure', text: 'Your team works freely in its own folders and searches the web; the app asks you before other files, commands, apps, your phone, stored sign-ins, connected messaging or a new website. On a website you have allowed, agents can click and send without asking again, and spending tools stay closed.' },
+  { id: 'trust', title: 'Trust AI', text: 'Without asking, agents change files anywhere your account can, run commands, use your apps, browser, phone and stored passwords, and message, post and spend money in your name. Written agreements guide them; you can change them in Settings › Security.' },
+  { id: 'secure', title: 'Secure', text: 'Without asking, agents work in their own folders, search the web and hire, change or archive agents. The app asks before they use your other files, commands, apps, your phone, stored passwords, messages through connected apps or a new website. On a website you have allowed, they can click and send without being asked again. The app blocks stored cards and its spending tools.' },
 ];
 
 export const modeTitle = (mode: SecurityMode): string => MODE_ROWS.find((row) => row.id === mode)?.title ?? mode;
