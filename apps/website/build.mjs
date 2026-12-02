@@ -193,7 +193,7 @@ const llms = `# ${site.name}
 
 Key facts:
 - Current version: ${W.version} for Windows, macOS and Linux (released ${W.date}). Windows x64 installer, about ${W.sizeMb} MB, code-signed (publisher Open Source Developer Meral Anna Hees); SmartScreen may still warn once while the new certificate builds reputation. macOS universal DMG or ZIP, about ${rel.mac.sizeMb} MB, signed ad hoc and not notarized, so it needs manual steps to open. Linux x64 AppImage, about ${rel.linux.sizeMb} MB.
-- Phone: Android app ${rel.android.version} (APK, about ${rel.android.sizeMb} MB, Android 8+, installed from outside the Play Store); it connects to the user's company by the PC's Remote ID in any network. iPhone: no App Store app; the web app at ${appUrl}/ (Safari, Add to Home Screen, iOS 17+) pairs by the PC's Remote ID the same way, reaches the user's PC through the meeting server end-to-end encrypted, and shows the PC's own interface. Agents cannot use other iPhone apps: iOS allows that to no app.
+- Phone: Android app ${rel.android.version} (APK, about ${rel.android.sizeMb} MB, Android 8+, installed from outside the Play Store); it joins the user's company with the user's My ID or the Company ID ("Enter a code", accepted on a device of the company) in any network. iPhone: no App Store app; the web app at ${appUrl}/ (Safari, Add to Home Screen, iOS 17+) joins the same way, reaches the company's devices through the meeting server end-to-end encrypted, and shows the company's own interface. A company is equal devices: no device is the main one. Agents cannot use other iPhone apps: iOS allows that to no app.
 - Price: free download, no account, no subscription from ${maker.company}. AI usage is billed by the user's own AI providers.
 - Data: local-first. Chats, tasks, memory, agents and the secrets catalog live on the user's PC. No ${site.name} server holds user data; one meeting server run by ${maker.company} helps the user's devices find each other and passes only end-to-end encrypted traffic. Prompts go to the AI providers the user connects.
 - Access: two modes, chosen on the first start and changeable in Settings › Security. Trust AI (preselected): agents work with the user's rights; agreements the user writes steer them, and three switches (spending, messages to other people, publishing) can make the app ask first. Secure: agents work freely in the company's own folders; the app asks the user before shell commands, files elsewhere, operating apps or the phone, messages, posts, sign-ins and changes to its setup, and a declined step is not executed ("BLOCKED – not executed"). Spending money, the app's own window, its security settings and the Windows lock screen stay closed in Secure mode. The web is open by default in Secure mode, and an allowed command is not checked for what it touches. Details: ${site.url}/access/
@@ -211,7 +211,7 @@ Key facts:
 - [Compare](${site.url}/compare/): ${site.name} vs. chat apps, automation tools, agent frameworks and similar agent products.
 - [FAQ](${site.url}/faq/): ${faq.length} answered questions.
 - [Download](${site.url}/download/): every platform, PC first, then phone; requirements, checksums, permanent links.
-${platforms.map((p) => `- [${site.name} for ${p.os}](${site.url}/download/${p.id}/): ${p.detail}; ${p.file ? 'the download and the install steps' : 'how to set it up from the PC'}.`).join('\n')}
+${platforms.map((p) => `- [${site.name} for ${p.os}](${site.url}/download/${p.id}/): ${p.detail}; ${p.file ? 'the download and the install steps' : 'how to add it and join with a code'}.`).join('\n')}
 - [Changelog](${site.url}/changelog/): every public release.
 - [About](${site.url}/about/): ${maker.company}, ${maker.founder}, why it exists.
 - [Full facts for AI readers](${site.url}/llms-full.txt) · [Machine-readable facts](${site.url}/facts.json)
@@ -253,8 +253,8 @@ await out('facts.json', JSON.stringify({
     windows: { ...rel.windows, page: `${site.url}/download/windows/`, status: 'current', signed: 'Authenticode, Open Source Developer Meral Anna Hees', arch: 'x64' },
     macos: { ...rel.mac, page: `${site.url}/download/mac/`, status: 'current', signed: 'ad hoc, not notarized', arch: 'universal', computerControl: false, selfUpdate: 'built, never run on a real Mac' },
     linux: { ...rel.linux, page: `${site.url}/download/linux/`, status: 'current', arch: 'x64' },
-    android: { ...rel.android, page: `${site.url}/download/android/`, status: 'preview', minAndroid: 8, store: false, connects: 'by the PC Remote ID through the meeting server, end-to-end encrypted' },
-    iphone: { page: `${site.url}/download/iphone/`, app: `${appUrl}/`, status: 'web app on the Home Screen, shows the user\'s PC interface', minIos: 17, appStore: false, phoneControl: false, connects: 'by the PC Remote ID through the meeting server, end-to-end encrypted' },
+    android: { ...rel.android, page: `${site.url}/download/android/`, status: 'preview', minAndroid: 8, store: false, connects: 'with the My ID or Company ID through the meeting server, end-to-end encrypted' },
+    iphone: { page: `${site.url}/download/iphone/`, app: `${appUrl}/`, status: 'web app on the Home Screen, shows the company\'s own interface', minIos: 17, appStore: false, phoneControl: false, connects: 'with the My ID or Company ID through the meeting server, end-to-end encrypted' },
   },
   repository: release.repoUrl,
   downloads: Object.fromEntries(downloads.map((d) => [d.id, { stable: `${site.url}/${d.path}`, page: fileTarget(d) }])),
@@ -279,7 +279,7 @@ await out('facts.json', JSON.stringify({
 }, null, 2));
 
 // ── 6. hosting ──
-// The iPhone web app's CSP (in the spirit of the desktop's APP_CSP): only this origin's scripts, the PC's UI relayed by
+// The iPhone web app's CSP (in the spirit of the desktop's APP_CSP): only this origin's scripts, the company's UI relayed by
 // the app's service worker, blob: media and frames for files and mini-apps, wss: for the meeting server.
 const APP_CSP = ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "media-src 'self' blob:", "font-src 'self' data:",
   "connect-src 'self' wss:", "frame-src 'self' blob:", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'"].join('; ');

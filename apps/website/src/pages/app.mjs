@@ -1,10 +1,10 @@
 // Owns: the iPhone web app's own document (B-078 follow-up), served at config.mjs appUrl – an origin of its own, never
 // the site's (build.mjs writes it there and refuses a shared origin) – with no site frame: the standalone metas, the
-// manifest (id, start_url and scope = the app's folder), `<div id="app">` for the PC's UI, the shell's frame styles
+// manifest (id, start_url and scope = the app's folder), `<div id="app">` for the company's UI, the shell's frame styles
 // (light and dark, safe-area insets, one centred card that scrolls when the screen is short) and shell.js with its SRI
-// hash. Every shell style sits on `.hs` and its own `--hs-*` tokens, so once the PC's UI mounted, its theme alone colours
-// the page (html/body, overscroll). The shell (generated into src/app/ from apps/desktop/src/ui/hosted) pairs with the
-// person's PC by Remote ID and then shows that PC's own interface.
+// hash. Every shell style sits on `.hs` and its own `--hs-*` tokens, so once the company's UI mounted, its theme alone
+// colours the page (html/body, overscroll). The shell (generated into src/app/ from apps/desktop/src/ui/hosted) joins the
+// person's company with a code (their My ID or the Company ID) and then shows the company's own interface over the link.
 // Never: content of its own beyond the shell screens, analytics or third-party scripts. Not in the sitemap.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

@@ -28,7 +28,7 @@ export const groups = [
       { id: 'import', icon: 'import', title: 'Bring agents you already have', status: 'available',
         text: 'Hand your manager Claude Code subagents, a Codex AGENTS.md, a CrewAI YAML file or a list of roles. A skill shows it how to bring them into the team.' },
       { id: 'people', icon: 'people', title: 'Humans and agents on one team', status: 'available',
-        text: 'Invite colleagues by link or QR code. People are round, AI is square, and everyone works in the same chats and tasks. The data stays on your PC.' },
+        text: 'Colleagues join with your Company ID and you accept them. People are round, AI is square, and everyone works in the same chats and tasks. The data stays on your company’s devices.' },
     ],
   },
   {
@@ -175,9 +175,9 @@ export const groups = [
       { id: 'local-voice', icon: 'wave', title: 'Local speech', status: 'available',
         text: 'Speech-to-text and reading aloud with models that run on your own computer, downloaded when you pick them.' },
       { id: 'phone', icon: 'phone', title: 'Your phone', status: 'available',
-        text: 'The Android app joins your whole company by your PC’s Remote ID: compare a code, accept on the PC, done, in any network. Chats, tasks and notifications are the same on every device. On an iPhone your PC serves the same app to Safari.' },
+        text: 'The Android app joins your whole company with your My ID: enter the code, compare 4 digits, accept on any of your devices, done, in any network. Chats, tasks and notifications are the same on every device. On an iPhone the same app runs as a web app from the Home Screen.' },
       { id: 'remote', icon: 'devices', title: 'Several PCs', status: 'available',
-        text: 'Connect your own computers by Remote ID and they mirror each other as one. Colleagues join your company as employees. Agents work on the machine that has the files.' },
+        text: 'Connect your own computers with your My ID and they work as one: equal devices, each with every change. Colleagues join with the Company ID. Agents work on the machine that has the files.' },
     ],
   },
   {

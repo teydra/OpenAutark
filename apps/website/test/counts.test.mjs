@@ -65,7 +65,7 @@ test('the stats page is noindex, outside the sitemap, and loads Google only on d
 });
 
 test('the download count carries a counter name and +1, nothing that identifies a visitor, and never delays the link', () => {
-  const block = siteJs.slice(siteJs.indexOf('const COUNT = window.__COUNT;'), siteJs.indexOf('/pair/: show the Remote ID')).replace(/\/\*[\s\S]*?\*\//g, '');
+  const block = siteJs.slice(siteJs.indexOf('const COUNT = window.__COUNT;'), siteJs.indexOf('/pair/: show the code')).replace(/\/\*[\s\S]*?\*\//g, '');
   assert.ok(block.includes("fieldPath: 'n', increment: { integerValue: '1' }"));
   assert.ok(block.includes('keepalive: true') && block.includes("credentials: 'omit'") && block.includes("referrerPolicy: 'no-referrer'"));
   assert.ok(!/preventDefault|location\.assign|await /.test(block), 'the click is only observed');

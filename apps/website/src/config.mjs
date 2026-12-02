@@ -77,7 +77,7 @@ export const release = {
     windows: { version: '0.3.19', date: '2026-11-24', sizeMb: 145 },
     mac: { version: '0.3.14', date: '2026-11-19', sizeMb: 278 },
     linux: { version: '0.3.19', date: '2026-11-24', sizeMb: 164 },
-    // The phone app is a small shell that shows the PC's own interface; its version runs on its own.
+    // The phone app is a small shell that shows the company's own interface; its version runs on its own.
     android: { version: '0.3.19', date: '2026-11-24', sizeMb: 12 },
   },
 };
