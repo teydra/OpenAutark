@@ -20,17 +20,15 @@ import { ManualClock, fakeHost, memoryDb } from '../devices/fakes.ts';
 /** A fake safeStorage: `tag` is the key it seals with ('v10' fixed key, 'v11' keyring); both tags open, as Chromium's do. */
 function safeStorage(tag: 'v10' | 'v11') {
   const calls = { encrypt: 0, decrypt: 0 };
-  const host = Object.assign(fakeHost(), {
-    calls,
-    encrypt: async (plain: string) => { calls.encrypt++; return Uint8Array.from([...Buffer.from(tag), ...Buffer.from(plain, 'utf8').map((byte) => byte ^ 0x5a)]); },
-    decrypt: async (cipher: Uint8Array) => {
-      calls.decrypt++;
-      const prefix = Buffer.from(cipher.subarray(0, 3)).toString();
-      if (prefix !== 'v10' && prefix !== 'v11') throw new Error('unknown key');
-      return Buffer.from(Uint8Array.from(cipher.subarray(3), (byte) => byte ^ 0x5a)).toString('utf8');
-    },
-  });
-  return host;
+  const host = fakeHost();
+  host.encrypt = async (plain) => { calls.encrypt++; return Uint8Array.from([...Buffer.from(tag), ...Buffer.from(plain, 'utf8').map((byte) => byte ^ 0x5a)]); };
+  host.decrypt = async (cipher) => {
+    calls.decrypt++;
+    const prefix = Buffer.from(cipher.subarray(0, 3)).toString();
+    if (prefix !== 'v10' && prefix !== 'v11') throw new Error('unknown key');
+    return Buffer.from(Uint8Array.from(cipher.subarray(3), (byte) => byte ^ 0x5a)).toString('utf8');
+  };
+  return Object.assign(host, { calls });
 }
 const prefix = (bytes: Uint8Array) => Buffer.from(bytes.subarray(0, 3)).toString();
 const prefixOf64 = (base64: string) => prefix(Buffer.from(base64, 'base64'));
