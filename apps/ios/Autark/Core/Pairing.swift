@@ -1,8 +1,13 @@
-// Owns: the data of a pairing (one PC as the phone keeps it, what pairing gives the phone) and the static half of
-// PhoneConnection – pairing a new phone key with a PC under its Remote ID (the PC's own connect request with role "phone",
-// RemotePair), reading the pinned PCs back from storage, putting one PC first, and whether two lists pin the same PCs.
-// Ported from relay/PhonePairing.java and the data classes of PhoneConnection.java.
-// Never: keeps state, stores anything, or reaches a PC outside the pairing request.
+// Owns: the data of a pairing (one PC as the phone keeps it, what pairing gives the phone) and the static half of PhoneConnection –
+// pairing a new phone key with the company a code names (identity-sync P5: a Company ID or My ID; RelayLink.find checks each
+// device's certificate, RemotePair runs the request – the devices found are asked in order until one answers, a stale entry does not
+// end the search), the pairing it keeps (its id, the company's PCs from the grant as pins, the certificate, row and company),
+// reading the pinned PCs back from storage or phoneUse.attach (with their direct addresses), whether two lists pin the same PCs, and
+// the order the phone dials in (its pins, then the company's unpinned devices as the fallback). Ported from relay/PhonePairing.java
+// and PhoneConnection.java's data classes. iPhone (as the iPhone web app's pair.ts): the phone locks while the person walks to the
+// other device and iOS ends its socket – the wait for Accept registers the same key again and asks remote3 for the same session
+// (at most waitReconnects times), and says honestly when the other device no longer knows the request.
+// Never: keeps state, stores anything, or reaches a device outside the pairing request.
 import Foundation
 
 /// One PC of the company as the phone keeps it.
@@ -11,7 +16,7 @@ public struct Pc: Equatable {
     public let publicKey: String
     public let name: String
     public let deviceId: String
-    /// The PC's peer listener addresses (http(s) base URLs, at most 8): the direct route dials `<address>/peer/phone`, the tunnel is the way back.
+    /// The PC's peer listener addresses (http(s) base URLs, at most 8): the direct way dials `<address>/peer/phone`, the tunnel is the way back.
     public let addresses: [String]
 
     public init(fingerprint: String, publicKey: String, name: String?, deviceId: String?, addresses: [String] = []) {
@@ -23,16 +28,17 @@ public struct Pc: Equatable {
     }
 }
 
-/// What pairing gives the phone (kept in the keychain by the caller).
+/// What pairing gives the phone (kept in the keychain by the caller). identity-sync P8: no token – the link names the phone.
 public struct Paired: Equatable {
     public let relay: String
     public let seed: String
     public let deviceId: String
-    public let token: String
     public let pcs: [Pc]
+    /// P5: the certificate, row and company (Membership); nil for a phone paired before until it re-enrolled (Enrol).
+    public let company: Membership?
 
-    public init(relay: String, seed: String, deviceId: String, token: String, pcs: [Pc]) {
-        self.relay = relay; self.seed = seed; self.deviceId = deviceId; self.token = token; self.pcs = pcs
+    public init(relay: String, seed: String, deviceId: String, pcs: [Pc], company: Membership? = nil) {
+        self.relay = relay; self.seed = seed; self.deviceId = deviceId; self.pcs = pcs; self.company = company
     }
 
     /// The PCs as JSON (app storage).
@@ -45,13 +51,13 @@ public struct Paired: Equatable {
         return Json.write(rows)
     }
 
-    /// PCs from storage JSON (keys fingerprint, publicKey, name, deviceId); bad rows are skipped.
+    /// PCs from storage JSON or from phoneUse.attach's `pcs` (keys fingerprint, publicKey, name, deviceId); bad rows are skipped.
     public static func pcsOf(_ value: Any?) -> [Pc] { PhonePairing.pcsOf(value) }
 
-    public func withPcs(_ next: [Pc]) -> Paired { Paired(relay: relay, seed: seed, deviceId: deviceId, token: token, pcs: next) }
+    public func withPcs(_ next: [Pc]) -> Paired { Paired(relay: relay, seed: seed, deviceId: deviceId, pcs: next, company: company) }
 }
 
-/// A pairing in progress; cancel() ends it (the PC hears it).
+/// A pairing in progress; cancel() ends it (the other device hears it).
 public final class Pairing {
     private let lock = NSLock()
     private var cancelledFlag = false
@@ -66,36 +72,78 @@ public final class Pairing {
 
     public var cancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelledFlag }
 
+    /// The app came back to the front while the code is shown: a dead meeting-server socket ends now (one ping, 2 s), so the wait
+    /// registers again at once instead of after its own timeout.
+    public func resumed() { lock.lock(); let current = link; lock.unlock(); current?.probe() }
+
     fileprivate func attach(_ link: RelayLink) { lock.lock(); self.link = link; lock.unlock() }
 }
 
-/// Shows the code while the person compares it on the PC.
-public typealias CodeHandler = (_ code: String, _ pcName: String) -> Void
+/// Shows the code while a person compares it on a device of the company; `joining`: "Joining Teydra Lab as Ana's device".
+public typealias CodeHandler = (_ code: String, _ pcName: String, _ joining: String) -> Void
 
 public enum PhonePairing {
-    /// Pairs a new phone key with the PC under `remoteId`: the code shows through `codes`, then the person accepts on the PC.
-    public static func pair(relay: String, remoteId: String, name: String, pairing: Pairing, connector: WebSocketConnector, codes: CodeHandler) throws -> Paired {
-        let id = remoteId.filter { !$0.isWhitespace && $0 != "-" }
-        if id.count != 9 || !id.allSatisfy({ $0.isASCII && $0.isNumber }) { throw AutarkError("The Remote ID has nine digits.") }
+    /// How often the wait for Accept registers again in a row before it gives up (iOS ends the socket of a locked phone).
+    public static let waitReconnects = 4
+    public static let lostText = "The connection broke while you were accepting. If you accepted, the company may now list an unused iPhone: remove it in Settings › Devices, then enter the code again."
+    public static let notFound = "No device with this code is online. Open Autark on a device of that company – its Devices page shows the Company ID and My ID."
+
+    /// Pairs a new phone key with the company `typed` names (a Company ID or My ID): the code shows through `codes`, then a person accepts on a device of the company.
+    public static func pair(relay: String, code typed: String, name: String, pairing: Pairing, connector: WebSocketConnector, codes: CodeHandler) throws -> Paired {
+        let code = typed.filter { !$0.isWhitespace && $0 != "-" }
+        if !Crypto.codeOk(code) { throw AutarkError("Enter the 9-digit Company ID or My ID.") }
         let seed = Crypto.newSeed()
-        let link = RelayLink(seed: seed, pins: [], connector: connector, events: nil)
+        var link = RelayLink(seed: seed, pins: [], connector: connector, events: nil)
         pairing.attach(link)
         defer { link.close() }
         try link.connect(url: relay)
-        let found = try link.find(remoteId: id)
-        guard let pc = found.first else {
-            throw AutarkError("No PC with this Remote ID is online at the meeting server. Is Autark running there and accepting connection requests?")
+        let found = try link.find(code: code)
+        if found.isEmpty { throw AutarkError(notFound) }
+        let deviceId = RemotePair.newDeviceId()
+        var first: Error?
+        for device in found { // that person's own devices first (RelayLink.find); a person accepts on any device of the company
+            if pairing.cancelled { break }
+            var target = device
+            var reconnected = false
+            let send: RemotePair.Transport = { body, timeoutMs in
+                var tries = 0
+                while true {
+                    do { return try link.request(target, body: ["op": "pair", "body": body] as JSONObject, timeoutMs: timeoutMs) } catch {
+                        if body["kind"] as? String != "remote3" || pairing.cancelled || tries >= waitReconnects { throw tries > 0 ? AutarkError(lostText) : error }
+                        tries += 1
+                        link.close()
+                        if tries > 1 { Thread.sleep(forTimeInterval: Double(tries - 1)) } // the network may need a moment after unlock
+                        let next = RelayLink(seed: seed, pins: [], connector: connector, events: nil)
+                        link = next
+                        pairing.attach(next)
+                        do {
+                            try next.connect(url: relay)
+                            target = try next.find(code: code).first(where: { $0.fingerprint == target.fingerprint }) ?? target
+                            reconnected = true
+                        } catch { if tries >= waitReconnects { throw AutarkError(lostText) } }
+                    }
+                }
+            }
+            let exchange = RemotePair(transport: send, seed: seed, deviceId: deviceId, name: name)
+            let asked: RemotePair.Asked
+            do { asked = try exchange.ask(code: code, found: device) } catch { if first == nil { first = error }; continue }
+            if pairing.cancelled { break }
+            codes(asked.code, asked.pcName, asked.joining)
+            let accepted: RemotePair.Accepted
+            do { accepted = try exchange.awaitAccept(asked, cancelled: { pairing.cancelled }) } catch let error as AutarkError {
+                if reconnected && error.message == "Nobody accepted it in time." { throw AutarkError(lostText) }
+                throw error
+            }
+            var pcs = accepted.pcs
+            if !pcs.contains(where: { $0.fingerprint == device.fingerprint }) {
+                pcs.insert(Pc(fingerprint: device.fingerprint, publicKey: Crypto.b64url(device.publicKey), name: asked.pcName, deviceId: asked.pcDeviceId), at: 0)
+            }
+            return Paired(relay: relay, seed: Crypto.b64url(seed), deviceId: accepted.deviceId, pcs: pcs, company: accepted.company)
         }
-        let exchange = RemotePair(transport: { body, timeoutMs in try link.request(pc, body: ["op": "pair", "body": body] as JSONObject, timeoutMs: timeoutMs) },
-                                  seed: seed, deviceId: RemotePair.newDeviceId(), name: name)
-        let asked = try exchange.ask(remoteId: id, pcFingerprint: pc.fingerprint)
-        codes(asked.code, asked.pcName)
-        let accepted = try exchange.awaitAccept(asked, cancelled: { pairing.cancelled })
-        let pcs = [Pc(fingerprint: pc.fingerprint, publicKey: Crypto.b64url(pc.publicKey), name: asked.pcName, deviceId: asked.pcDeviceId)]
-        return Paired(relay: relay, seed: Crypto.b64url(seed), deviceId: accepted.deviceId, token: accepted.token, pcs: pcs)
+        throw first ?? AutarkError("Cancelled.")
     }
 
-    /// PCs from storage JSON; bad rows are skipped.
+    /// PCs from storage JSON or phoneUse.attach's `pcs`; bad rows are skipped.
     public static func pcsOf(_ value: Any?) -> [Pc] {
         var out = [Pc]()
         guard let list = value as? [Any] else { return out }
@@ -114,8 +162,18 @@ public enum PhonePairing {
         guard let list = value as? [Any] else { return out }
         for item in list {
             guard let text = item as? String, out.count < DirectPipe.maxAddresses, !out.contains(text) else { continue }
-            if DirectPipe.url(text) != nil { out.append(text) } // only what the direct route can dial
+            if DirectPipe.url(text) != nil { out.append(text) } // only what the direct way can dial
         }
+        return out
+    }
+
+    /// The fingerprints the phone dials, in its order of preference: its pinned PCs; then (P5) the unpinned devices of its company the
+    /// meeting server shows – while none of the pinned is online there, minus those whose channel failed on this server connection
+    /// (`failed`: another phone of the company never answers one) – and always one whose channel stands.
+    static func order(pins: [Pc], online: (String) -> Bool, mates: [String], live: (String) -> Bool, failed: Set<String>) -> [String] {
+        var out = pins.map { $0.fingerprint }
+        let pinnedOnline = out.contains(where: online)
+        for fp in mates where !out.contains(fp) && (live(fp) || (!pinnedOnline && !failed.contains(fp))) { out.append(fp) }
         return out
     }
 

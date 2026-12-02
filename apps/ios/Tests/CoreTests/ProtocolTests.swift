@@ -1,6 +1,7 @@
-// Owns: the protocol pieces against stand-ins for the PC: Tunnel framing, the peer handshake and channel (PeerChannel vs the
-// PC's side written from handshake.ts/channel.ts), the connect request (RemotePair vs the PC's side from sas.ts), and the
-// local entrance (StreamProxy with real TCP clients and the PC's stream server). In-process; a real PC and device are not involved.
+// Owns: the protocol pieces against stand-ins for the other device: Tunnel framing, the peer handshake and channel (PeerChannel vs the
+// PC's side written from handshake.ts/channel.ts: link protocol 3, the hello's row) and the pairing request by code (RemotePair vs the
+// PC's side from runtime/remote/requests.ts and shared/link/sas.ts: the certificate that proves the code, the sealed grant). In-process;
+// a real PC and device are not involved.
 import XCTest
 @testable import AutarkCore
 
@@ -103,7 +104,7 @@ final class PeerChannelTests: XCTestCase {
     let phoneSeed = Bytes(repeating: 0x11, count: 32)
     let pcSeed = Bytes(repeating: 0x22, count: 32)
 
-    func testHandshakeAndEncryptedMessagesBothWays() throws {
+    func testHandshakeAndEncryptedFramesBothWays() throws {
         let (phonePipe, pcPipe) = MemoryPipe.pair()
         let pc = FakePcPeer(pipe: pcPipe, seed: pcSeed, trustedPhone: Crypto.ed25519Public(seed: phoneSeed))
         let atPc = Locked([JSONObject]())
@@ -112,18 +113,37 @@ final class PeerChannelTests: XCTestCase {
         let channel = try PeerChannel.connect(tunnel: phonePipe, seed: phoneSeed, deviceId: "dev_phone0000000000001", pcPublicKey: pc.publicKey, listener: collector)
         XCTAssertEqual(try pc.authenticated.get(timeout: 5), true)
         XCTAssertEqual(pc.helloPhone, "dev_phone0000000000001")
-        channel.send(["t": "o", "s": 1])
-        channel.send(["t": "d", "s": 1, "b": "aGk="])
-        eventually(3, "PC messages") { atPc.value.count == 2 }
-        XCTAssertEqual(atPc.value.map { Json.str($0, "t") }, ["o", "d"])
-        pc.send(["t": "d", "s": 1, "b": "aGVsbG8="])
-        pc.send(["t": "e", "s": 1])
-        eventually(3, "phone messages") { collector.count == 2 }
-        XCTAssertEqual(collector.messages.map { Json.str($0, "t") }, ["d", "e"])
+        XCTAssertEqual(Json.num(pc.hello ?? [:], "p", 0), 3, "the hello names link protocol 3: the one frame set")
+        XCTAssertNil(pc.hello?["rows"], "no row: no rows field at all")
+        XCTAssertEqual(channel.peerProtocol, 3)
+        channel.send(["id": 1, "method": "ping"])
+        channel.send(["id": -1, "method": "phoneUse.attach", "params": [:] as JSONObject])
+        eventually(3, "PC frames") { atPc.value.count == 2 }
+        XCTAssertEqual(atPc.value.map { Json.str($0, "method") }, ["ping", "phoneUse.attach"])
+        pc.send(["id": 1, "result": ["pong": true] as JSONObject])
+        pc.send(["t": "beat"])
+        eventually(3, "phone frames") { collector.count == 2 }
+        XCTAssertEqual(Json.num(collector.messages[0], "id", 0), 1)
         XCTAssertFalse(channel.direct)
         channel.close()
         XCTAssertTrue(channel.isClosed)
         XCTAssertEqual(collector.closes, 1)
+    }
+
+    func testTheHelloCarriesThePhonesRow() throws {
+        let (phonePipe, pcPipe) = MemoryPipe.pair()
+        let pc = FakePcPeer(pipe: pcPipe, seed: pcSeed, trustedPhone: nil)
+        let row: JSONObject = ["device": ["key": Crypto.b64url(Crypto.ed25519Public(seed: phoneSeed))] as JSONObject, "by": "k", "sig": "s"]
+        _ = try PeerChannel.connect(tunnel: phonePipe, seed: phoneSeed, deviceId: "dev_x", pcPublicKey: pc.publicKey, listener: nil, row: row)
+        XCTAssertEqual(try pc.authenticated.get(timeout: 5), true)
+        XCTAssertEqual((pc.hello?["rows"] as? [Any]).map { Json.write($0) }, Json.write([row] as [Any]), "rows: [row] – not in the transcript, a device from before ignores it")
+    }
+
+    func testAnOlderDeviceSaysItsProtocol() throws {
+        let (phonePipe, pcPipe) = MemoryPipe.pair()
+        let pc = FakePcPeer(pipe: pcPipe, seed: pcSeed, trustedPhone: nil, linkProtocol: 2)
+        let channel = try PeerChannel.connect(tunnel: phonePipe, seed: phoneSeed, deviceId: "dev_x", pcPublicKey: pc.publicKey, listener: nil)
+        XCTAssertEqual(channel.peerProtocol, 2, "the welcome's p is kept: below 3 the device speaks no frames (PhoneConnection tells the person)")
     }
 
     func testAnotherPcKeyIsRefused() {
@@ -131,7 +151,7 @@ final class PeerChannelTests: XCTestCase {
         let pc = FakePcPeer(pipe: pcPipe, seed: pcSeed, trustedPhone: nil)
         _ = pc
         XCTAssertThrowsError(try PeerChannel.connect(tunnel: phonePipe, seed: phoneSeed, deviceId: "dev_x", pcPublicKey: Crypto.ed25519Public(seed: Bytes(repeating: 0x77, count: 32)), listener: nil)) { error in
-            XCTAssertEqual((error as? AutarkError)?.message, "This is not the paired PC.")
+            XCTAssertEqual((error as? AutarkError)?.message, "This is not the paired device.")
         }
         XCTAssertTrue(phonePipe.isClosed)
     }
@@ -141,7 +161,7 @@ final class PeerChannelTests: XCTestCase {
         let pc = FakePcPeer(pipe: pcPipe, seed: pcSeed, trustedPhone: Crypto.ed25519Public(seed: Bytes(repeating: 0x55, count: 32)))
         _ = pc
         XCTAssertThrowsError(try PeerChannel.connect(tunnel: phonePipe, seed: phoneSeed, deviceId: "dev_x", pcPublicKey: Crypto.ed25519Public(seed: pcSeed), listener: nil)) { error in
-            XCTAssertEqual((error as? AutarkError)?.message, "Your PC did not answer the handshake.")
+            XCTAssertEqual((error as? AutarkError)?.message, "The device did not answer the handshake.")
         }
     }
 
@@ -151,7 +171,7 @@ final class PeerChannelTests: XCTestCase {
         let collector = Collector()
         let channel = try PeerChannel.connect(tunnel: phonePipe, seed: phoneSeed, deviceId: "dev_x", pcPublicKey: pc.publicKey, listener: collector)
         XCTAssertEqual(try pc.authenticated.get(timeout: 5), true)
-        pc.send(["t": "d", "s": 3, "b": "eA=="])
+        pc.send(["t": "beat"])
         eventually(3, "first message") { collector.count == 1 }
         let frame = pc.lastFrame
         XCTAssertEqual(frame.count > 24, true)
@@ -166,7 +186,7 @@ final class PeerChannelTests: XCTestCase {
         let pc = FakePcPeer(pipe: pcPipe, seed: pcSeed, trustedPhone: nil)
         let channel = try PeerChannel.connect(tunnel: phonePipe, seed: phoneSeed, deviceId: "dev_x", pcPublicKey: pc.publicKey, listener: nil)
         XCTAssertEqual(try pc.authenticated.get(timeout: 5), true)
-        pc.send(["t": "e", "s": 3])
+        pc.send(["t": "beat"])
         eventually(3, "frame sent") { !pc.lastFrame.isEmpty }
         var frame = pc.lastFrame
         frame[frame.count - 1] ^= 1
@@ -186,276 +206,154 @@ final class PeerChannelTests: XCTestCase {
 }
 
 final class RemotePairTests: XCTestCase {
-    private func make(_ remote: FakePcRemote, name: String? = "Test iPhone") -> RemotePair {
-        RemotePair(transport: { body, _ in remote.handle(body) }, seed: Bytes(repeating: 0x11, count: 32), deviceId: "dev_phone00000000000001", name: name)
+    private let company = FakeCompany()
+    private let phoneSeed = Bytes(repeating: 0x11, count: 32)
+
+    private func remote(user: Int = 1) -> FakePcRemote { FakePcRemote(seed: Bytes(repeating: 0x22, count: 32), company: company, user: user) }
+
+    /// The device as the meeting server's find shows it (its key, its certificate).
+    private func found(_ remote: FakePcRemote) -> RelayLink.Found {
+        RelayLink.Found(fingerprint: Crypto.fingerprint(remote.publicKey), publicKey: remote.publicKey, box: "", cert: Proofs.cert(remote.cert, key: remote.pubText))
     }
 
-    func testBothScreensShowTheSameCodeAndAcceptGivesTheToken() throws {
-        let remote = FakePcRemote(seed: Bytes(repeating: 0x22, count: 32))
-        let pair = make(remote)
-        let asked = try pair.ask(remoteId: Crypto.remoteId(Crypto.fingerprint(remote.publicKey)), pcFingerprint: Crypto.fingerprint(remote.publicKey))
+    private func make(_ remote: FakePcRemote, name: String? = "Test iPhone") -> RemotePair {
+        RemotePair(transport: { body, _ in remote.handle(body) }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: name)
+    }
+
+    func testBothScreensShowTheSameCodeAndAcceptGivesTheCompany() throws {
+        let other = remote()
+        let pair = make(other)
+        let asked = try pair.ask(code: company.companyId, found: found(other))
         XCTAssertEqual(asked.code.count, 4)
-        XCTAssertEqual(asked.code, remote.code, "the code on the phone is the code on the PC")
+        XCTAssertEqual(asked.code, other.code, "the code on the phone is the code on the other device")
         XCTAssertEqual(asked.pcName, "Studio PC")
-        XCTAssertEqual(asked.pcDeviceId, "dev_fakepc0000000001")
-        remote.decision.complete(true)
+        XCTAssertEqual(asked.kind, "company")
+        XCTAssertEqual(asked.joining, "Joining Teydra Lab")
+        other.decision.complete(true)
         let accepted = try pair.awaitAccept(asked, cancelled: { false })
-        XCTAssertEqual(accepted.token, remote.token)
         XCTAssertEqual(accepted.deviceId, "dev_phoneaccepted0001")
+        XCTAssertEqual(accepted.company.companyPub, company.pub)
+        XCTAssertEqual(accepted.company.companyId, company.companyId)
+        XCTAssertEqual(accepted.company.cert.key, Crypto.b64url(Crypto.ed25519Public(seed: phoneSeed)), "the certificate is this phone's")
+        XCTAssertEqual(accepted.pcs.map { $0.fingerprint }, [Crypto.fingerprint(other.publicKey)], "the company's PCs from the grant are the pins")
+        XCTAssertEqual(Json.num(pair.info, "v", -1), -1, "the device info carries no protocol")
+        XCTAssertEqual(Json.str(pair.info, "kind"), "phone")
+    }
+
+    func testAMyIdJoinsAsThatPersonsDevice() throws {
+        let other = remote(user: 2)
+        let pair = make(other)
+        let asked = try pair.ask(code: company.personalId(2), found: found(other))
+        XCTAssertEqual(asked.kind, "personal")
+        XCTAssertEqual(asked.user, 2)
+        XCTAssertEqual(asked.joining, "Joining Teydra Lab as Ana's device")
+        other.personName = ""
+        XCTAssertEqual(try make(other).ask(code: company.personalId(2), found: found(other)).joining, "Joining Teydra Lab as a device of person 2")
     }
 
     func testWaitsThroughPendingAnswers() throws {
-        let remote = FakePcRemote(seed: Bytes(repeating: 0x22, count: 32))
-        let pair = make(remote)
-        let asked = try pair.ask(remoteId: "000000000", pcFingerprint: Crypto.fingerprint(remote.publicKey))
-        spawn("accept-later") { Thread.sleep(forTimeInterval: 1.0); remote.decision.complete(true) }
-        let accepted = try pair.awaitAccept(asked, cancelled: { false })
-        XCTAssertEqual(accepted.token, remote.token)
+        let other = remote()
+        let pair = make(other)
+        let asked = try pair.ask(code: company.companyId, found: found(other))
+        spawn("accept-later") { Thread.sleep(forTimeInterval: 1.0); other.decision.complete(true) }
+        _ = try pair.awaitAccept(asked, cancelled: { false })
+        XCTAssertGreaterThan(other.waits, 1)
     }
 
     func testDeclined() throws {
-        let remote = FakePcRemote(seed: Bytes(repeating: 0x22, count: 32))
-        let pair = make(remote)
-        let asked = try pair.ask(remoteId: "000000000", pcFingerprint: Crypto.fingerprint(remote.publicKey))
-        remote.decision.complete(false)
-        XCTAssertThrowsError(try pair.awaitAccept(asked, cancelled: { false })) { XCTAssertEqual(($0 as? AutarkError)?.message, "The person declined on the PC.") }
+        let other = remote()
+        let pair = make(other)
+        let asked = try pair.ask(code: company.companyId, found: found(other))
+        other.decision.complete(false)
+        XCTAssertThrowsError(try pair.awaitAccept(asked, cancelled: { false })) { XCTAssertEqual(($0 as? AutarkError)?.message, "The person declined on the other device.") }
     }
 
-    func testCancelTellsThePc() throws {
-        let remote = FakePcRemote(seed: Bytes(repeating: 0x22, count: 32))
-        let pair = make(remote)
-        let asked = try pair.ask(remoteId: "000000000", pcFingerprint: Crypto.fingerprint(remote.publicKey))
+    func testCancelTellsTheOtherDevice() throws {
+        let other = remote()
+        let pair = make(other)
+        let asked = try pair.ask(code: company.companyId, found: found(other))
         XCTAssertThrowsError(try pair.awaitAccept(asked, cancelled: { true })) { XCTAssertEqual(($0 as? AutarkError)?.message, "Cancelled.") }
-        XCTAssertTrue(remote.wasCancelled)
+        XCTAssertTrue(other.wasCancelled)
     }
 
-    func testAnotherPcAnsweringIsRefused() {
-        let remote = FakePcRemote(seed: Bytes(repeating: 0x22, count: 32))
-        let pair = make(remote)
-        XCTAssertThrowsError(try pair.ask(remoteId: "000000000", pcFingerprint: String(repeating: "a", count: 64))) {
-            XCTAssertEqual(($0 as? AutarkError)?.message, "A different PC answered than the one with this Remote ID.")
+    func testADifferentDeviceThanTheOneFoundIsRefused() {
+        let other = remote()
+        let stranger = FakePcRemote(seed: Bytes(repeating: 0x33, count: 32), company: company)
+        XCTAssertThrowsError(try make(other).ask(code: company.companyId, found: found(stranger))) {
+            XCTAssertEqual(($0 as? AutarkError)?.message, "A different device answered than the one found under this code.")
+        }
+        let forged = remote()
+        forged.forgeCert = true
+        XCTAssertThrowsError(try make(forged).ask(code: company.companyId, found: found(forged)), "a certificate of another company key proves nothing") {
+            XCTAssertEqual(($0 as? AutarkError)?.message, "A different device answered than the one found under this code.")
+        }
+    }
+
+    func testACertificateThatDoesNotProveTheCodeIsRefused() {
+        let other = remote(user: 2)
+        let pair = RemotePair(transport: { body, _ in
+            var reply = other.handle(body)
+            if Json.str(body, "kind") == "remote1" { reply["user"] = 3 } // says another person than the code's
+            return reply
+        }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x")
+        XCTAssertThrowsError(try pair.ask(code: company.personalId(2), found: found(other))) {
+            XCTAssertEqual(($0 as? AutarkError)?.message, "A different device answered than the one found under this code.")
         }
     }
 
     func testAForgedAcceptanceIsRefused() throws {
-        let remote = FakePcRemote(seed: Bytes(repeating: 0x22, count: 32))
-        remote.decision.complete(true)
-        // a man in the middle that does not know the session key answers remote3 with a wrong MAC
+        let other = remote()
+        other.decision.complete(true)
         let pair = RemotePair(transport: { body, _ in
-            var reply = remote.handle(body)
+            var reply = other.handle(body)
             if Json.str(body, "kind") == "remote3" { reply["mac"] = "AAAA" }
             return reply
-        }, seed: Bytes(repeating: 0x11, count: 32), deviceId: "dev_phone00000000000001", name: "x")
-        let asked = try pair.ask(remoteId: "000000000", pcFingerprint: Crypto.fingerprint(remote.publicKey))
-        XCTAssertThrowsError(try pair.awaitAccept(asked, cancelled: { false })) { XCTAssertEqual(($0 as? AutarkError)?.message, "The PC could not prove its identity.") }
+        }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x")
+        let asked = try pair.ask(code: company.companyId, found: found(other))
+        XCTAssertThrowsError(try pair.awaitAccept(asked, cancelled: { false })) { XCTAssertEqual(($0 as? AutarkError)?.message, "The other device could not prove its identity.") }
     }
 
-    func testAPcThatCannotSignTheTranscriptIsRefused() {
-        let remote = FakePcRemote(seed: Bytes(repeating: 0x22, count: 32))
-        let pair = RemotePair(transport: { body, _ in
-            var reply = remote.handle(body)
-            if Json.str(body, "kind") == "remote2" { reply["sig"] = Crypto.b64url(Bytes(repeating: 1, count: 64)) }
+    func testAGrantThatDoesNotOpenOrIsNotForThisPhoneIsRefused() throws {
+        let other = remote()
+        other.decision.complete(true)
+        let sealedElsewhere = RemotePair(transport: { body, _ in
+            var reply = other.handle(body)
+            if Json.str(body, "kind") == "remote3" { reply["grant"] = Proofs.sealGrant(sessionKey: Bytes(repeating: 1, count: 32), transcript: [], json: "{}") }
             return reply
-        }, seed: Bytes(repeating: 0x11, count: 32), deviceId: "dev_phone00000000000001", name: "x")
-        XCTAssertThrowsError(try pair.ask(remoteId: "000000000", pcFingerprint: Crypto.fingerprint(remote.publicKey))) {
-            XCTAssertEqual(($0 as? AutarkError)?.message, "The PC could not prove its identity.")
+        }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x")
+        let asked = try sealedElsewhere.ask(code: company.companyId, found: found(other))
+        XCTAssertThrowsError(try sealedElsewhere.awaitAccept(asked, cancelled: { false })) {
+            XCTAssertEqual(($0 as? AutarkError)?.message, "The answer did not open with this request's key – update Autark on both devices.")
         }
     }
 
-    func testThePcsRefusalTextReachesThePerson() {
+    func testAnOtherDeviceThatCannotSignTheTranscriptIsRefused() {
+        let other = remote()
+        let pair = RemotePair(transport: { body, _ in
+            var reply = other.handle(body)
+            if Json.str(body, "kind") == "remote2" { reply["sig"] = Crypto.b64url(Bytes(repeating: 1, count: 64)) }
+            return reply
+        }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x")
+        XCTAssertThrowsError(try pair.ask(code: company.companyId, found: found(other))) {
+            XCTAssertEqual(($0 as? AutarkError)?.message, "The other device could not prove its identity – or one of the two runs an older Autark: update both.")
+        }
+    }
+
+    func testTheOtherDevicesRefusalTextReachesThePerson() {
+        let other = remote()
         let pair = RemotePair(transport: { _, _ in ["ok": false, "error": ["code": "x", "message": "Not accepting connection requests."] as JSONObject] },
-                              seed: Bytes(repeating: 0x11, count: 32), deviceId: "dev_phone00000000000001", name: "x")
-        XCTAssertThrowsError(try pair.ask(remoteId: "000000000", pcFingerprint: "")) { XCTAssertEqual(($0 as? AutarkError)?.message, "Not accepting connection requests.") }
+                              seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x")
+        XCTAssertThrowsError(try pair.ask(code: company.companyId, found: found(other))) { XCTAssertEqual(($0 as? AutarkError)?.message, "Not accepting connection requests.") }
     }
 
     func testDeviceNameIsCleanedAndCut() {
-        let remote = FakePcRemote(seed: Bytes(repeating: 0x22, count: 32))
+        let other = remote()
         let long = "Stanislaus' iPhone\n" + String(repeating: "é", count: 80)
-        let pair = make(remote, name: long)
+        let pair = make(other, name: long)
         let name = Json.str(pair.info, "name")!
         XCTAssertLessThanOrEqual(name.utf16.count, 60)
         XCTAssertFalse(name.contains("\n"))
         XCTAssertTrue(name.hasPrefix("Stanislaus' iPhone "))
-        XCTAssertEqual(Json.str(make(remote, name: "  ").info, "name"), "iPhone")
-        XCTAssertEqual(Json.str(pair.info, "role"), "client")
-    }
-}
-
-final class StreamProxyTests: XCTestCase {
-    typealias Rig = ProxyRig
-
-    func rig(gate: String = "gate-secret") throws -> Rig { try makeProxyRig(gate: gate) }
-
-    /// One HTTP exchange through the proxy over a real TCP connection; the whole answer (until the proxy ends the stream).
-    func fetch(port: Int, head: String, body: Bytes = []) -> String? {
-        guard let client = TcpConnection.connect(port: port) else { XCTFail("could not connect"); return nil }
-        client.write(Crypto.utf8(head) + body)
-        var all = Bytes()
-        while let part = client.read(max: 64 * 1024, timeoutSeconds: 10) { all.append(contentsOf: part) }
-        client.shutdown()
-        return String(decoding: all, as: UTF8.self)
-    }
-
-    func fetchBytes(port: Int, head: String) -> Bytes {
-        guard let client = TcpConnection.connect(port: port) else { return [] }
-        client.write(Crypto.utf8(head))
-        var all = Bytes()
-        while let part = client.read(max: 64 * 1024, timeoutSeconds: 10) { all.append(contentsOf: part) }
-        return all
-    }
-
-    func testPageLoadsThroughTheTunnelWithTheGateCookie() throws {
-        let r = try rig()
-        defer { r.proxy.close() }
-        let answer = fetch(port: r.proxy.port, head: "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: other=1; autark_gate=gate-secret\r\nConnection: close\r\n\r\n")
-        XCTAssertNotNil(answer)
-        XCTAssertTrue(answer!.hasPrefix("HTTP/1.1 200 OK"), answer ?? "")
-        XCTAssertTrue(answer!.hasSuffix("<html><body>Autark phone UI</body></html>"))
-        XCTAssertEqual(r.proxy.origin, "http://127.0.0.1:\(r.proxy.port)")
-        eventually(3, "stream closed") { r.proxy.openStreams == 0 }
-    }
-
-    /// A better way to the same PC cuts nothing: the old channel's open streams run to their end, then it closes.
-    func testDrainLetsAnOpenStreamEndAndClosesTheChannelAfterTheLastOne() throws {
-        let r = try rig()
-        defer { r.proxy.close() }
-        r.streams.holdPaths = ["/slow"]
-        let done = Future<String?>()
-        let port = r.proxy.port
-        DispatchQueue.global().async { done.complete(self.fetch(port: port, head: "GET /slow HTTP/1.1\r\nHost: x\r\nCookie: autark_gate=gate-secret\r\n\r\n")) }
-        eventually(3, "request at the PC") { r.streams.requestHeads.count == 1 }
-        r.proxy.drain(r.channel)
-        Thread.sleep(forTimeInterval: 0.4)
-        XCTAssertFalse(r.channel.isClosed, "a stream is still open on it")
-        XCTAssertEqual(r.proxy.openStreams, 1)
-        r.streams.finishHeld()
-        let answer = try done.get(timeout: 10)
-        XCTAssertTrue(answer?.hasPrefix("HTTP/1.1 200 OK") == true && answer?.hasSuffix("done") == true, answer ?? "nil")
-        eventually(5, "closed after its last stream") { r.channel.isClosed }
-    }
-
-    func testDrainWithNoOpenStreamClosesTheChannelAtOnce() throws {
-        let r = try rig()
-        defer { r.proxy.close() }
-        r.proxy.drain(r.channel)
-        eventually(3, "closed") { r.channel.isClosed }
-    }
-
-    func testAStreamThatRacedAMoveToAnotherPcEndsWithA503() throws {
-        let r = try rig()
-        let other = try rig()
-        defer { r.proxy.close(); other.proxy.close() }
-        r.channels.pageChannel = other.channel // the page is on the other PC by the time the stream has its channel
-        r.channels.onWait = { r.proxy.retire(keep: other.channel) } // the move happens while the stream waits
-        let answer = fetch(port: r.proxy.port, head: "GET / HTTP/1.1\r\nHost: x\r\nCookie: autark_gate=gate-secret\r\n\r\n")
-        XCTAssertTrue(answer?.hasPrefix("HTTP/1.1 503 Service Unavailable") == true, answer ?? "nil")
-        XCTAssertEqual(r.streams.requestHeads.count, 0, "one PC answers the page: nothing reached the old one")
-    }
-
-    func testAStreamIsServedWhenOnlyTheWayToTheSamePcChangedMeanwhile() throws {
-        let r = try rig()
-        let better = try rig()
-        defer { r.proxy.close(); better.proxy.close() }
-        r.channels.pageChannel = better.channel // the page's channel is another one now, but no move to another PC happened
-        let answer = fetch(port: r.proxy.port, head: "GET / HTTP/1.1\r\nHost: x\r\nCookie: autark_gate=gate-secret\r\n\r\n")
-        XCTAssertTrue(answer?.hasPrefix("HTTP/1.1 200 OK") == true && answer?.hasSuffix("</html>") == true, answer ?? "nil")
-    }
-
-    func testWithoutOrWithAWrongGateCookieNothingPasses() throws {
-        let r = try rig()
-        defer { r.proxy.close() }
-        for cookie in ["", "Cookie: autark_gate=wrong\r\n", "Cookie: autark_gate=\r\n", "Cookie: xautark_gate=gate-secret\r\n", "X-Cookie: autark_gate=gate-secret\r\n"] {
-            let answer = fetch(port: r.proxy.port, head: "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\(cookie)\r\n")
-            XCTAssertTrue(answer?.hasPrefix("HTTP/1.1 403 Forbidden") == true, "cookie '\(cookie)': \(answer ?? "nil")")
-        }
-        XCTAssertEqual(r.streams.requestHeads.count, 0, "nothing reached the PC")
-    }
-
-    func testBigAnswerArrivesWholeAndIsAcknowledged() throws {
-        let r = try rig()
-        defer { r.proxy.close() }
-        let all = fetchBytes(port: r.proxy.port, head: "GET /big HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: autark_gate=gate-secret\r\n\r\n")
-        let text = String(decoding: all.prefix(200), as: UTF8.self)
-        XCTAssertTrue(text.hasPrefix("HTTP/1.1 200 OK"))
-        var split = 0
-        for i in 0..<(all.count - 3) where all[i] == 13 && all[i + 1] == 10 && all[i + 2] == 13 && all[i + 3] == 10 { split = i + 4; break }
-        XCTAssertGreaterThan(split, 0)
-        let body = Bytes(all[split...])
-        XCTAssertEqual(body.count, 600_000)
-        XCTAssertEqual(body, Bytes((0..<600_000).map { UInt8(truncatingIfNeeded: $0 % 251) }))
-    }
-
-    func testBigUploadStaysWithinTheWindowAndArrivesWhole() throws {
-        let r = try rig()
-        defer { r.proxy.close() }
-        let body = Bytes((0..<700_000).map { UInt8(truncatingIfNeeded: $0) })
-        let answer = fetch(port: r.proxy.port, head: "POST /upload HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: autark_gate=gate-secret\r\nContent-Length: \(body.count)\r\n\r\n", body: body)
-        XCTAssertTrue(answer?.hasSuffix("got 700000 bytes") == true, answer ?? "nil")
-        XCTAssertGreaterThanOrEqual(r.streams.bytesUploaded, 700_000)
-    }
-
-    func testSeveralRequestsAtOnce() throws {
-        let r = try rig()
-        defer { r.proxy.close() }
-        let results = Locked([String]())
-        let group = DispatchGroup()
-        for _ in 0..<8 {
-            group.enter()
-            DispatchQueue.global().async {
-                if let a = self.fetch(port: r.proxy.port, head: "GET / HTTP/1.1\r\nHost: x\r\nCookie: autark_gate=gate-secret\r\n\r\n") { results.with { $0.append(a) } }
-                group.leave()
-            }
-        }
-        XCTAssertEqual(group.wait(timeout: .now() + 20), .success)
-        XCTAssertEqual(results.value.count, 8)
-        XCTAssertTrue(results.value.allSatisfy { $0.hasSuffix("</html>") })
-    }
-
-    func testDeadChannelBeforeAnAnswerGivesA503() throws {
-        let r = try rig()
-        defer { r.proxy.close() }
-        r.streams.holdPaths = ["/hang"]
-        let done = Future<String?>()
-        DispatchQueue.global().async { done.complete(self.fetch(port: r.proxy.port, head: "GET /hang HTTP/1.1\r\nHost: x\r\nCookie: autark_gate=gate-secret\r\n\r\n")) }
-        eventually(3, "request at the PC") { r.streams.requestHeads.count == 1 }
-        r.pc.close() // the link dies while the PC has not answered
-        let answer = try done.get(timeout: 10)
-        XCTAssertTrue(answer?.hasPrefix("HTTP/1.1 503 Service Unavailable") == true, answer ?? "nil")
-        XCTAssertTrue(answer?.contains("not reachable") == true)
-    }
-
-    func testNoChannelGivesA503() throws {
-        let r = try rig()
-        defer { r.proxy.close() }
-        r.channels.channel = nil
-        let answer = fetch(port: r.proxy.port, head: "GET / HTTP/1.1\r\nHost: x\r\nCookie: autark_gate=gate-secret\r\n\r\n")
-        XCTAssertTrue(answer?.hasPrefix("HTTP/1.1 503 Service Unavailable") == true, answer ?? "nil")
-    }
-
-    func testSilentStreamAsksForAProbe() throws {
-        let r = try rig()
-        defer { r.proxy.close() }
-        r.streams.holdPaths = ["/quiet"]
-        let client = TcpConnection.connect(port: r.proxy.port)!
-        client.write(Crypto.utf8("GET /quiet HTTP/1.1\r\nHost: x\r\nCookie: autark_gate=gate-secret\r\n\r\n"))
-        eventually(8, "probe after 4 s of silence") { r.channels.probes == 1 }
-        client.shutdown()
-        eventually(3, "stream ended by the client") { r.proxy.openStreams == 0 }
-    }
-
-    func testOnlyLoopbackIsListenedOn() throws {
-        let r = try rig()
-        defer { r.proxy.close() }
-        XCTAssertNotNil(TcpConnection.connect(port: r.proxy.port))
-        XCTAssertTrue((r.proxy.port > 0) && (r.proxy.port < 65536))
-    }
-
-    func testRequestedPortIsUsedAndATakenPortFallsBack() throws {
-        let channels = FixedChannels()
-        let first = try StreamProxy(port: 0, gate: "g", channels: channels)
-        defer { first.close() }
-        let second = try StreamProxy(port: first.port, gate: "g", channels: channels) // taken: any free port
-        defer { second.close() }
-        XCTAssertNotEqual(first.port, second.port)
+        XCTAssertEqual(Json.str(make(other, name: "  ").info, "name"), "iPhone")
     }
 }

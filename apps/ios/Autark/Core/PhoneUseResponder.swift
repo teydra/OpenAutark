@@ -1,5 +1,5 @@
-// Owns: the iPhone's side of phone use as a state machine – a phoneUse.request in (from UseLink, only this phone's), its
-// phoneUse.reply out, and the Live Activity's content (LiveState) after every change. The iPhone answers only two steps (contract,
+// Owns: the iPhone's side of phone use as a state machine – a phoneUse.request in (the device's call, UseLink), its answer out
+// (UseLink.reply: back on the call that asked), and the Live Activity's content (LiveState) after every change. The iPhone answers only two steps (contract,
 // IPHONE-WELLE2.md): `say` (the AI's line, or its question with ✓ / ✕ / its own labels, answered "yes" / "no" / the label, "none"
 // after 60 s without a tap – Android's UseService.say) and `done` (the PC's run is over: state ended, the activity closes); every
 // other step is refused with bad_request "Unknown step <op>." like an older Android app, because on iOS WebDriverAgent acts from the
@@ -35,7 +35,7 @@ public final class PhoneUseResponder {
         }
     }
 
-    /// phoneUse.reply's params: {id, result} or {id, error: {code, message}}.
+    /// The answer to the request id: {id, result} or {id, error: {code, message}} (UseLink.reply).
     public var onReply: (JSONObject) -> Void = { _ in }
     /// phoneUse.control's params {job, action}.
     public var onControl: (JSONObject) -> Void = { _ in }
@@ -75,7 +75,7 @@ public final class PhoneUseResponder {
 
     // MARK: in
 
-    /// A step for this phone (UseLink filtered the device); its answer goes to onReply now or once its question is answered.
+    /// A step for this phone (the device's call on this phone's link); its answer goes to onReply now or once its question is answered.
     public func handle(_ request: Request) {
         lock.lock()
         if question?.request.id == request.id || running == request.id || queue.contains(where: { $0.id == request.id }) {

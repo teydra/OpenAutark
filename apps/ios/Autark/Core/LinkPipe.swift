@@ -57,10 +57,8 @@ public protocol WebSocketLink: AnyObject {
 public struct WebSocketOptions: Equatable {
     public var connectTimeoutMs: Int
     public var maxMessage: Int
-    /// Extra request headers of the upgrade (UseLink: the local entrance's gate cookie); none for the meeting server and the PCs.
-    public var headers: [String: String]
-    public init(connectTimeoutMs: Int, maxMessage: Int, headers: [String: String] = [:]) {
-        self.connectTimeoutMs = connectTimeoutMs; self.maxMessage = maxMessage; self.headers = headers
+    public init(connectTimeoutMs: Int, maxMessage: Int) {
+        self.connectTimeoutMs = connectTimeoutMs; self.maxMessage = maxMessage
     }
     /// The meeting server: 15 s, 2 MiB.
     public static let relay = WebSocketOptions(connectTimeoutMs: 15_000, maxMessage: 2 * 1024 * 1024)

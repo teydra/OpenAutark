@@ -1,5 +1,5 @@
 // Test stand-ins for the direct way: a PC's peer listener (`/peer/phone`) in this process – each connect to a hosted address
-// makes a WebSocketLink over an in-memory pipe to the PC's side of the peer handshake and its stream server (TestSupport) – a
+// makes a WebSocketLink over an in-memory pipe to the PC's side of the peer handshake and the one frame set (TestSupport) – a
 // connector that sends wss:// to the in-process meeting server and ws:// to those listeners, and a plain LinkPipe for Route.
 // Written from the desktop sources (http/peer.ts, rendezvous/phone.ts), not from the Swift code under test.
 import Foundation
@@ -67,12 +67,10 @@ final class FakeDirect: WebSocketConnector {
     private(set) var attempts = [String]()
     private(set) var options = [WebSocketOptions]()
     private(set) var peers = [FakePcPeer]()
-    private(set) var streams = [FakePcStreams]()
+    private(set) var frameSides = [FakePcFrames]()
     private(set) var sockets = [PipeSocket]()
     /// How long a refused connect takes before it fails (a silent address).
     var failDelay: TimeInterval = 0
-    var version = "0.9.9"
-    var phonePcs: [JSONObject]?
 
     /// A PC listening on `address` ("192.168.1.20:47812"); `impostorSeed`: another device with another key answers there.
     func host(_ address: String, pc: FakeRelay.Pc, impostorSeed: Bytes? = nil) {
@@ -97,11 +95,9 @@ final class FakeDirect: WebSocketConnector {
         }
         let (phoneEnd, pcEnd) = MemoryPipe.pair()
         let peer = FakePcPeer(pipe: pcEnd, seed: host.seed ?? host.pc.seed, trustedPhone: nil)
-        let served = FakePcStreams(peer: peer)
-        served.version = version
-        served.phonePcs = phonePcs
+        let served = FakePcFrames(peer: peer, name: host.pc.remote.name)
         let socket = PipeSocket(pipe: phoneEnd, listener: listener)
-        lock.lock(); peers.append(peer); streams.append(served); sockets.append(socket); lock.unlock()
+        lock.lock(); peers.append(peer); frameSides.append(served); sockets.append(socket); lock.unlock()
         return socket
     }
 }

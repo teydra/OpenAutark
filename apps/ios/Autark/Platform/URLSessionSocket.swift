@@ -57,11 +57,8 @@ final class URLSessionSocket: NSObject, WebSocketLink, URLSessionWebSocketDelega
         let seconds = Double(options.connectTimeoutMs) / 1000
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = seconds
-        if options.headers["Cookie"] != nil { config.httpShouldSetCookies = false } // our own cookie goes as written (UseLink's gate)
         let session = URLSession(configuration: config, delegate: self, delegateQueue: queue)
-        var request = URLRequest(url: url)
-        for (name, value) in options.headers { request.setValue(value, forHTTPHeaderField: name) }
-        let task = session.webSocketTask(with: request)
+        let task = session.webSocketTask(with: URLRequest(url: url))
         task.maximumMessageSize = options.maxMessage
         lock.lock(); self.session = session; self.task = task; lock.unlock()
         task.resume()

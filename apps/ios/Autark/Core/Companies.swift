@@ -1,9 +1,12 @@
-// Owns: the companies this phone is paired with – one record per company {id, name, avatar, port, relay, seed, deviceId,
-// token, pcs} plus the current one; one fixed local port per company (47920, 47921, …, never reused) so each company has
-// its own origin (and its own web storage); a new pairing that shares a PC fingerprint replaces that company's record; the
-// list the page shows ({id, name, avatar?, current, pc?} – never a key or token). Ported from Companies.java (without the
-// 0.3.x migration, which has no iOS counterpart). The records live in a string store: the keychain in the app, a dictionary
-// in the host tests.
+// Owns: the companies this phone is paired with – one record per company {id, name, avatar, port, relay, seed, deviceId, pcs, company?,
+// companyKey?} plus the current one; identity-sync P5: `company` is what the grant or a re-enrolment gave (Membership: certificate,
+// row, company key's public half, name, Company ID) and `companyKey` the company's private key, kept next to the device seed and
+// exactly like it (the keychain); one fixed local port per company (47920, 47921, …, never reused) so each company has its own origin
+// (and its own web storage); a new pairing of the same company (same company key, or a shared PC fingerprint) replaces that company's
+// record; the list the page shows ({id, name, avatar?, current, pc?} – the company's own name when the page gave none; never a key).
+// identity-sync P8: a phone has no token – the link names it; an old record's token goes at the next save. Ported from Companies.java
+// (without the 0.3.x migration, which has no iOS counterpart). The records live in a string store: the keychain in the app, a
+// dictionary in the host tests.
 // Never: depends on a platform framework, connects, or deletes web storage.
 import Foundation
 
@@ -32,7 +35,7 @@ public final class Companies {
     public init(store: StringStore) {
         self.store = store
         if let saved = store.get("list"), let rows = (try? Json.parse(saved)) as? [Any] {
-            for row in rows { if let map = row as? JSONObject, Json.str(map, "id") != nil { list.append(map) } }
+            for row in rows { if var map = row as? JSONObject, Json.str(map, "id") != nil { map["token"] = nil; list.append(map) } }
         }
         current = store.get("current")
         next = Int(store.get("next") ?? "") ?? (list.count + 1)
@@ -47,15 +50,21 @@ public final class Companies {
     /// The current company's local port (its own origin).
     public var port: Int { byId(current).map { Json.num($0, "port", Companies.firstPort) } ?? Companies.firstPort }
 
+    /// The local ports of every company still paired (their origins' storage is never wiped).
+    public var ports: [Int] { list.map { Json.num($0, "port", Companies.firstPort) } }
+
     public var count: Int { list.count }
 
-    /// A finished pairing: the company that shares a PC fingerprint gets the new keys (same id, port, card), else a new one.
-    /// Becomes current; returns its id.
+    /// A finished pairing: the same company (its key, or a shared PC fingerprint) gets the new keys (same id, port, card), else a new
+    /// one. Becomes current; returns its id.
     @discardableResult
     public func add(_ paired: Paired) -> String {
         var same: Int? = nil
         for (index, row) in list.enumerated() {
             for pc in pcs(row) where paired.pcs.contains(where: { $0.fingerprint == pc.fingerprint }) { same = index }
+        }
+        if same == nil, let company = paired.company {
+            same = list.firstIndex { self.paired($0)?.company?.companyPub == company.companyPub }
         }
         if let index = same {
             let old = list[index]
@@ -82,10 +91,19 @@ public final class Companies {
         return true
     }
 
-    /// The PC list grew or changed; `id` is the company whose connection reported it.
+    /// The PC list grew or changed (phoneUse.attach); `id` is the company whose connection reported it.
     public func setPcs(company id: String, _ pcs: [Pc]) {
         guard let index = list.firstIndex(where: { Json.str($0, "id") == id }), !pcs.isEmpty, let row = paired(list[index]) else { return }
         list[index]["pcs"] = try? Json.parse(row.withPcs(pcs).pcsJson)
+        save()
+    }
+
+    /// A re-enrolment gave the company `id` its certificate, row and company, and its PCs as pins (Enrol).
+    public func setCompany(company id: String, _ paired: Paired) {
+        guard let index = list.firstIndex(where: { Json.str($0, "id") == id }), let company = paired.company,
+              Json.str(list[index], "seed") == paired.seed else { return }
+        Companies.put(&list[index], company)
+        if !paired.pcs.isEmpty { list[index]["pcs"] = try? Json.parse(paired.pcsJson) }
         save()
     }
 
@@ -107,14 +125,16 @@ public final class Companies {
         return current
     }
 
-    /// What the page shows: [{id, name, avatar?, current, pc?}] – pc (the PC tunnelled to) only on the current one.
+    /// What the page shows: [{id, name, avatar?, current, pc?}] – pc (the device the page is on) only on the current one.
     public func listJson(pcName: String?) -> String {
         var out = [Any]()
         for row in list {
             guard let id = Json.str(row, "id") else { continue }
-            let name = Json.str(row, "name") ?? ""
+            var name = Json.str(row, "name") ?? ""
+            let own = (row["company"] as? JSONObject).flatMap { Json.str($0, "name") } ?? ""
             let rowPcs = pcs(row)
-            var item: JSONObject = ["id": id, "name": name.isEmpty ? (rowPcs.isEmpty ? "Company" : rowPcs[0].name) : name]
+            if name.isEmpty { name = !own.isEmpty ? own : (rowPcs.isEmpty ? "Company" : rowPcs[0].name) }
+            var item: JSONObject = ["id": id, "name": name]
             if let avatar = row["avatar"] as? String { item["avatar"] = avatar }
             item["current"] = id == current
             if id == current, let pcName = pcName, !pcName.isEmpty { item["pc"] = pcName }
@@ -124,8 +144,16 @@ public final class Companies {
     }
 
     private func record(id: String, port: Int, paired: Paired) -> JSONObject {
-        ["id": id, "name": "", "port": port, "relay": paired.relay, "seed": paired.seed, "deviceId": paired.deviceId,
-         "token": paired.token, "pcs": (try? Json.parse(paired.pcsJson)) ?? [Any]()]
+        var row: JSONObject = ["id": id, "name": "", "port": port, "relay": paired.relay, "seed": paired.seed, "deviceId": paired.deviceId,
+                               "pcs": (try? Json.parse(paired.pcsJson)) ?? [Any]()]
+        if let company = paired.company { Companies.put(&row, company) }
+        return row
+    }
+
+    /// P5: what the phone keeps of its company – the private key next to the seed, the rest (no key) under "company".
+    private static func put(_ row: inout JSONObject, _ company: Membership) {
+        row["company"] = try? Json.parse(Json.write(company.json))
+        row["companyKey"] = company.privateKey ?? NSNull()
     }
 
     private func byId(_ id: String?) -> JSONObject? {
@@ -137,8 +165,10 @@ public final class Companies {
 
     private func paired(_ row: JSONObject?) -> Paired? {
         guard let row = row, let seed = Json.str(row, "seed"), !seed.isEmpty else { return nil }
+        let pinned = pcs(row)
+        if pinned.isEmpty { return nil }
         return Paired(relay: Json.str(row, "relay") ?? ConnectionAddress.defaultRelay, seed: seed, deviceId: Json.str(row, "deviceId") ?? "",
-                      token: Json.str(row, "token") ?? "", pcs: pcs(row))
+                      pcs: pinned, company: Membership.read(row["company"], privateKey: Json.str(row, "companyKey")))
     }
 
     private func save() {

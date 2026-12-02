@@ -1,0 +1,261 @@
+// Owns: the one frame set on this phone's link (identity-sync P8; the desktop's shared/link/frames.ts) between the page, the app and
+// the company's device the page is on. The page talks to the app over its port (PageBridge: {t:'link', f}), the app to the device over
+// the encrypted channel – no HTTP, no stream, no second socket. The page's calls keep their ids (positive), the app's own calls
+// (phoneUse.attach, the quick ways in, phone.liveToken, phone.forget) take negative ones; an answer goes back by its id. Live frames go
+// to the page and to the app's listeners (notices), beats to the page. A call from the device is served by the app when it
+// registered the method (phoneUse.request), else by the page (the sync's window, ui/pwa/units.ts) – its answer goes back on the
+// channel the call came on; with no page it is answered 'unavailable'. The device keeps one subscription set per phone, so the topics
+// are the union of the page's and the app's: an unsubscribe of one never drops a topic the other holds. linked() says which channel
+// the page's frames take now; a move to another device of the company tells the page its link went down and up again (it reconnects
+// and reloads), a better way to the same device only moves the frames. Every write leaves on one serial queue of its own, never on
+// the main thread. Ported from relay/PageLink.java.
+// Never: reads, keeps or logs a frame's content, or answers a call for the device.
+import Foundation
+
+/// The page's end (PageBridge): frames to it, and whether its link is up (which device).
+public protocol PageSink: AnyObject {
+    func frame(_ frame: JSONObject)
+    func state(up: Bool, pc: String?)
+}
+
+/// A refusal of one of the app's calls: the device's message and code (nil: none given).
+public struct LinkRefusal: Error, Equatable {
+    public let message: String
+    public let code: String?
+    public init(_ message: String, code: String? = nil) { self.message = message; self.code = code }
+}
+
+public final class PageLink {
+    /// How the app answers a call of the device (once, any thread).
+    public final class Reply {
+        private let lock = NSLock()
+        private var done = false
+        private let send: (JSONObject) -> Void
+        private let id: Int64
+        init(id: Int64, send: @escaping (JSONObject) -> Void) { self.id = id; self.send = send }
+
+        private func take() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
+
+        public func result(_ value: Any?) { if take() { send(["id": id, "result": value ?? NSNull()]) } }
+
+        public func error(code: String, message: String) { if take() { send(["id": id, "error": ["code": code, "message": message] as JSONObject]) } }
+    }
+
+    /// What a call hears when no device of the company is reachable right now.
+    public static let unlinked = "Autark is not reachable right now."
+
+    private let channels: () -> PeerChannel?
+    private let out = DispatchQueue(label: "autark-page-link")
+    private let lock = NSLock()
+    private weak var page: PageSink?
+    private var appCalls = [Int64: (Result<Any?, LinkRefusal>) -> Void]()
+    private var callChannel = [Int64: PeerChannel]()
+    private var pcCalls = [Int64: PeerChannel]()
+    private var served = [String: (JSONObject, Reply) -> Void]()
+    private var lives = [(String, JSONObject) -> Void]()
+    private var linkedListeners = [() -> Void]()
+    private var unlinkedListeners = [() -> Void]()
+    private var pageTopics = Set<String>()
+    private var appTopics = Set<String>()
+    private var nextApp: Int64 = 0
+    private var shown: PeerChannel?
+    private var shownPc: String?
+
+    /// `channels`: the channel the page's frames take now (PhoneConnection: its PC's), or nil.
+    public init(channels: @escaping () -> PeerChannel?) { self.channels = channels }
+
+    // MARK: the page
+
+    /// A page got its port: it hears the link's state at once.
+    public func attach(_ next: PageSink) {
+        lock.lock(); page = next; let now = shown; let pc = shownPc; lock.unlock()
+        next.state(up: now.map { !$0.isClosed } ?? false, pc: pc)
+    }
+
+    /// The page went (a reload, another document): the topics only it held go at the device too.
+    public func detach(_ gone: PageSink) {
+        lock.lock()
+        guard page === gone else { lock.unlock(); return }
+        page = nil
+        let only = pageTopics.subtracting(appTopics)
+        pageTopics.removeAll()
+        lock.unlock()
+        if !only.isEmpty { appCall("events.unsubscribe", ["topics": Array(only).sorted() as [Any]], nil) }
+    }
+
+    /// One frame of the page: a call goes to the device (topics as the union), an answer to the device's call back.
+    public func fromPage(_ frame: JSONObject) {
+        guard let n = PageLink.id(frame["id"]) else { return }
+        guard let method = Json.str(frame, "method") else { // the page's answer to a call of the device
+            lock.lock(); let back = pcCalls.removeValue(forKey: n); lock.unlock()
+            send(back ?? channels(), frame)
+            return
+        }
+        guard let outgoing = topics(frame, method: method, mine: \.pageTopics, others: \.appTopics) else {
+            deliver(["id": n, "result": ["ok": true] as JSONObject]) // every topic stays for the app
+            return
+        }
+        guard let channel = channels(), !channel.isClosed else {
+            deliver(["id": n, "error": ["code": "unavailable", "message": PageLink.unlinked] as JSONObject])
+            return
+        }
+        send(channel, outgoing)
+    }
+
+    // MARK: the app
+
+    /// One call of the app over the page's channel; `answer` (nil: none awaited) hears its result or refusal once.
+    public func appCall(_ method: String, _ params: JSONObject, _ answer: ((Result<Any?, LinkRefusal>) -> Void)?) {
+        lock.lock(); nextApp -= 1; let id = nextApp; lock.unlock()
+        guard let call = topics(["id": id, "method": method, "params": params], method: method, mine: \.appTopics, others: \.pageTopics) else {
+            answer?(.success(["ok": true] as JSONObject))
+            return
+        }
+        guard let channel = channels(), !channel.isClosed else { answer?(.failure(LinkRefusal(PageLink.unlinked, code: "unavailable"))); return }
+        if let answer = answer { lock.lock(); appCalls[id] = answer; callChannel[id] = channel; lock.unlock() }
+        send(channel, call)
+    }
+
+    /// The app serves calls of `method` from the device (phoneUse.request).
+    public func serve(_ method: String, _ server: @escaping (JSONObject, Reply) -> Void) { lock.lock(); served[method] = server; lock.unlock() }
+
+    /// `live` hears every live frame from now on (event, data).
+    public func onLive(_ live: @escaping (String, JSONObject) -> Void) { lock.lock(); lives.append(live); lock.unlock() }
+
+    /// `listener` runs whenever the page's frames move to another device or come back after none (the app attaches again).
+    public func onLinked(_ listener: @escaping () -> Void) { lock.lock(); linkedListeners.append(listener); lock.unlock() }
+
+    /// `listener` runs when the page's frames have no channel any more.
+    public func onUnlinked(_ listener: @escaping () -> Void) { lock.lock(); unlinkedListeners.append(listener); lock.unlock() }
+
+    /// True while the page's frames have a channel.
+    public var linked: Bool { channels().map { !$0.isClosed } ?? false }
+
+    // MARK: the device
+
+    /// One frame from the device on `from`.
+    public func fromPc(_ from: PeerChannel, _ message: JSONObject) {
+        let id = PageLink.id(message["id"])
+        let method = message["method"] as? String
+        if let n = id, message["method"] == nil { // an answer or an error
+            if n < 0 {
+                lock.lock(); callChannel[n] = nil; let answer = appCalls.removeValue(forKey: n); lock.unlock()
+                if let answer = answer { PageLink.answered(answer, message) }
+                return
+            }
+            deliver(message)
+            return
+        }
+        if message["id"] == nil, let event = message["event"] as? String {
+            lock.lock(); let ears = lives; lock.unlock()
+            let data = message["data"] as? JSONObject ?? [:]
+            for live in ears { live(event, data) }
+            deliver(message)
+            return
+        }
+        if message["t"] as? String == "beat" { deliver(message); return }
+        if let n = id, let method = method { serveCall(from, n, method, message["params"] as? JSONObject ?? [:]) }
+    }
+
+    /// A channel ended: the app's calls that went on it end (their answers cannot come).
+    public func channelClosed(_ channel: PeerChannel) {
+        lock.lock()
+        var ended = [(Result<Any?, LinkRefusal>) -> Void]()
+        for (id, each) in callChannel where each === channel {
+            callChannel[id] = nil
+            if let answer = appCalls.removeValue(forKey: id) { ended.append(answer) }
+        }
+        pcCalls = pcCalls.filter { $0.value !== channel }
+        lock.unlock()
+        for answer in ended { answer(.failure(LinkRefusal(PageLink.unlinked, code: "unavailable"))) }
+    }
+
+    /// The page's frames take `channel` to the device named `pc` now; `otherPc`: it moved to another device (the page reloads).
+    public func linked(_ channel: PeerChannel, pc: String, otherPc: Bool) {
+        lock.lock()
+        let back = shown.map { $0.isClosed } ?? true
+        shown = channel
+        shownPc = pc
+        let now = page
+        let mine = Array(appTopics).sorted()
+        let listeners = linkedListeners
+        if otherPc || back { nextApp -= 1 }
+        let subscribeId = nextApp
+        lock.unlock()
+        if otherPc && !back { now?.state(up: false, pc: nil) } // another device: a new session there
+        if otherPc || back { now?.state(up: true, pc: pc) }
+        if !otherPc && !back { return }
+        if !mine.isEmpty { send(channel, ["id": subscribeId, "method": "events.subscribe", "params": ["topics": mine as [Any]] as JSONObject]) }
+        for listener in listeners { listener() }
+    }
+
+    /// No channel for the page now.
+    public func unlinked() {
+        lock.lock()
+        if shown == nil { lock.unlock(); return }
+        shown = nil
+        let now = page
+        let listeners = unlinkedListeners
+        lock.unlock()
+        now?.state(up: false, pc: nil)
+        for listener in listeners { listener() }
+    }
+
+    // MARK: internals
+
+    private func serveCall(_ from: PeerChannel, _ id: Int64, _ method: String, _ params: JSONObject) {
+        lock.lock(); let server = served[method]; let now = page; lock.unlock()
+        if let server = server {
+            server(params, Reply(id: id, send: { [weak self] frame in self?.send(from, frame) }))
+            return
+        }
+        guard let target = now else {
+            send(from, ["id": id, "error": ["code": "unavailable", "message": "The page on this phone is not open."] as JSONObject])
+            return
+        }
+        lock.lock(); pcCalls[id] = from; lock.unlock()
+        target.frame(["id": id, "method": method, "params": params])
+    }
+
+    /// `call` with its topics as the union needs (nil: nothing for the device – every topic stays for the other side).
+    private func topics(_ call: JSONObject, method: String, mine: ReferenceWritableKeyPath<PageLink, Set<String>>, others: KeyPath<PageLink, Set<String>>) -> JSONObject? {
+        let subscribe = method == "events.subscribe"
+        guard subscribe || method == "events.unsubscribe", let params = call["params"] as? JSONObject, let list = params["topics"] as? [Any] else { return call }
+        var keep = [Any]()
+        lock.lock()
+        for case let topic as String in list {
+            if subscribe { self[keyPath: mine].insert(topic); keep.append(topic) }
+            else { self[keyPath: mine].remove(topic); if !self[keyPath: others].contains(topic) { keep.append(topic) } }
+        }
+        lock.unlock()
+        if !subscribe && keep.isEmpty && !list.isEmpty { return nil }
+        var copy = call
+        copy["params"] = ["topics": keep] as JSONObject
+        return copy
+    }
+
+    private static func answered(_ answer: (Result<Any?, LinkRefusal>) -> Void, _ message: JSONObject) {
+        guard let error = message["error"] else { answer(.success(message["result"])); return }
+        let failure = error as? JSONObject ?? [:]
+        let text = Json.str(failure, "message") ?? ""
+        answer(.failure(LinkRefusal(text.isEmpty ? "Autark refused it." : text, code: Json.str(failure, "code"))))
+    }
+
+    private func deliver(_ frame: JSONObject) {
+        lock.lock(); let now = page; lock.unlock()
+        now?.frame(frame)
+    }
+
+    private func send(_ channel: PeerChannel?, _ frame: JSONObject) {
+        guard let channel = channel else { return }
+        out.async { if !channel.isClosed { channel.send(frame) } }
+    }
+
+    /// A frame's numeric id (JSON numbers parse as Double), or nil.
+    static func id(_ value: Any?) -> Int64? {
+        if let int = value as? Int { return Int64(int) }
+        if let int = value as? Int64 { return int }
+        guard let number = value as? Double, number == number.rounded(), abs(number) < 9e15 else { return nil }
+        return Int64(number)
+    }
+}

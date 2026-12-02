@@ -1,5 +1,5 @@
-// The app's own interface (owner 27.11.2026): UiFiles answers it from the app's copy, the entrance sends only the PC's data
-// paths over the channel, UiUpdate takes a newer interface file by file – signature, n, shell, paths, sizes, .part, ready.
+// The app's own interface (owner 27.11.2026): UiFiles answers it from the app's copy, the entrance serves only it and the page's app
+// frames (identity-sync P8: nothing goes to a device), UiUpdate takes a newer interface file by file – signature, n, shell, paths, sizes, .part, ready.
 // Written from docs/ARCHITECTURE.md §8 and relay/UiFiles.java, relay/UiUpdate.java, not from the Swift code under test.
 import Foundation
 import XCTest
@@ -173,16 +173,12 @@ final class UiFilesTests: XCTestCase {
         XCTAssertTrue(reply.contains("caches.delete") && reply.contains("registration.unregister()") && reply.contains("Cache-Control: no-cache"))
     }
 
-    func testClosingReplacesTheConnectionLines() {
-        let head = "GET /rpc HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\nKeep-Alive: timeout=5\r\nCookie: a=b\r\n\r\n"
-        let closed = UiFiles.closing(head)
-        XCTAssertEqual(closed, "GET /rpc HTTP/1.1\r\nHost: x\r\nCookie: a=b\r\nConnection: close\r\n\r\n")
-        XCTAssertEqual(UiFiles.closing("GET / HTTP/1.1\r\nHost: x\r\n\r\n"), "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
-    }
 }
 
-final class OwnUiEntranceTests: XCTestCase {
-    private func fetch(_ port: Int, _ head: String, body: Bytes = []) -> String {
+/// The local entrance (identity-sync P8, Android's OwnUiTest and Entrance): only the app's own interface and the ```app frames the page
+/// fetched over the link are served – with the gate cookie only, on loopback only, on the company's fixed port; nothing goes to a device.
+final class EntranceTests: XCTestCase {
+    static func fetch(_ port: Int, _ head: String, body: Bytes = []) -> String {
         guard let client = TcpConnection.connect(port: port) else { XCTFail("could not connect"); return "" }
         client.write(Crypto.utf8(head) + body)
         var all = Bytes()
@@ -191,66 +187,66 @@ final class OwnUiEntranceTests: XCTestCase {
         return String(decoding: all, as: UTF8.self)
     }
 
-    private func rig() throws -> (ProxyRig, MemoryUi) {
+    private func entrance() throws -> (Entrance, MemoryUi) {
         let source = MemoryUi(["index.html": Crypto.utf8("<html>own shell</html>"), "chunks/app-ABCDEFGH.js": Crypto.utf8("x")])
-        return (try makeProxyRig(ui: UiFiles(source: source)), source)
+        return (try Entrance(port: 0, gate: "gate-secret", ui: UiFiles(source: source)), source)
     }
 
-    func testTheInterfaceComesFromTheAppAndNoRequestReachesThePc() throws {
-        let (r, source) = try rig()
-        defer { r.proxy.close() }
-        let page = fetch(r.proxy.port, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: autark_gate=gate-secret\r\nSec-Fetch-Dest: document\r\n\r\n")
-        XCTAssertTrue(page.hasSuffix("<html>own shell</html>"), page)
-        XCTAssertTrue(fetch(r.proxy.port, "GET /chunks/app-ABCDEFGH.js HTTP/1.1\r\nHost: x\r\nCookie: autark_gate=gate-secret\r\n\r\n").contains("immutable"))
-        XCTAssertEqual(r.streams.requestHeads.count, 0, "the PC was asked for no interface file")
-        XCTAssertEqual(r.proxy.openStreams, 0)
-        XCTAssertEqual(source.pages, 1)
-    }
-
-    func testTheInterfaceShowsWithNoPcAtAll() throws {
-        let (r, _) = try rig()
-        defer { r.proxy.close() }
-        r.channels.channel = nil
-        let page = fetch(r.proxy.port, "GET / HTTP/1.1\r\nHost: x\r\nCookie: autark_gate=gate-secret\r\n\r\n")
+    func testTheInterfaceComesFromTheApp() throws {
+        let (door, source) = try entrance()
+        defer { door.close() }
+        let page = EntranceTests.fetch(door.port, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: autark_gate=gate-secret\r\nSec-Fetch-Dest: document\r\n\r\n")
         XCTAssertTrue(page.hasPrefix("HTTP/1.1 200 OK") && page.hasSuffix("<html>own shell</html>"), page)
-        let data = fetch(r.proxy.port, "GET /files/a.png HTTP/1.1\r\nHost: x\r\nCookie: autark_gate=gate-secret\r\n\r\n")
-        XCTAssertTrue(data.hasPrefix("HTTP/1.1 503 Service Unavailable"), "a data path with no PC is the PC's 503, the page shows its own quiet state: \(data)")
+        XCTAssertTrue(EntranceTests.fetch(door.port, "GET /chunks/app-ABCDEFGH.js HTTP/1.1\r\nHost: x\r\nCookie: autark_gate=gate-secret\r\n\r\n").contains("immutable"))
+        XCTAssertEqual(source.pages, 1)
+        XCTAssertEqual(door.origin, "http://127.0.0.1:\(door.port)")
+        XCTAssertEqual(Entrance.originOf(47921), "http://127.0.0.1:47921")
     }
 
-    func testDataPathsGoOverTheChannelWithConnectionClose() throws {
-        let (r, _) = try rig()
-        defer { r.proxy.close() }
-        let answer = fetch(r.proxy.port, "GET /files/a.png HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\nKeep-Alive: timeout=5\r\nCookie: autark_gate=gate-secret\r\n\r\n")
-        XCTAssertTrue(answer.hasPrefix("HTTP/1.1 404 Not Found"), "the PC answered: \(answer)")
-        let rpc = fetch(r.proxy.port, "POST /upload HTTP/1.1\r\nHost: x\r\nCookie: autark_gate=gate-secret\r\nContent-Length: 5\r\n\r\n", body: Crypto.utf8("hello"))
-        XCTAssertTrue(rpc.hasSuffix("got 5 bytes"), rpc)
-        let heads = r.streams.requestHeads
-        XCTAssertEqual(heads.count, 2)
-        for head in heads {
-            XCTAssertTrue(head.hasSuffix("Connection: close"), head)
-            XCTAssertEqual(head.lowercased().components(separatedBy: "connection:").count, 2, "one Connection line: \(head)")
-            XCTAssertFalse(head.lowercased().contains("keep-alive"))
+    func testWithoutOrWithAWrongGateCookieNothingPasses() throws {
+        let (door, _) = try entrance()
+        defer { door.close() }
+        for head in ["GET / HTTP/1.1\r\nHost: x\r\n\r\n", "GET / HTTP/1.1\r\nHost: x\r\nCookie: autark_gate=wrong\r\n\r\n", "GET / HTTP/1.1\r\nCookie: other=gate-secret\r\n\r\n"] {
+            XCTAssertTrue(EntranceTests.fetch(door.port, head).hasPrefix("HTTP/1.1 403 Forbidden"), head)
+        }
+        XCTAssertTrue(EntranceTests.fetch(door.port, "GET / HTTP/1.1\r\nCookie: a=b; autark_gate=gate-secret\r\n\r\n").hasPrefix("HTTP/1.1 200"), "the gate among other cookies")
+    }
+
+    func testNoDataPathIsServedAndNothingIsProxied() throws {
+        let (door, _) = try entrance()
+        defer { door.close() }
+        for head in ["GET /files/a.png HTTP/1.1\r\nCookie: autark_gate=gate-secret\r\n\r\n", "POST /rpc HTTP/1.1\r\nCookie: autark_gate=gate-secret\r\nContent-Length: 2\r\n\r\n{}",
+                     "GET /ws HTTP/1.1\r\nCookie: autark_gate=gate-secret\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n", "GET /sandbox/frame/unknown HTTP/1.1\r\nCookie: autark_gate=gate-secret\r\n\r\n"] {
+            XCTAssertTrue(EntranceTests.fetch(door.port, head).hasPrefix("HTTP/1.1 404 Not Found"), head)
         }
     }
 
-    func testAnUploadBodyThatArrivedWithTheHeadIsNotLost() throws {
-        let (r, _) = try rig()
-        defer { r.proxy.close() }
-        let body = Bytes(repeating: 7, count: 1000)
-        let answer = fetch(r.proxy.port, "POST /upload HTTP/1.1\r\nHost: x\r\nCookie: autark_gate=gate-secret\r\nContent-Length: 1000\r\n\r\n", body: body)
-        XCTAssertTrue(answer.hasSuffix("got 1000 bytes"), answer)
+    func testAnAppFrameThePageFetchedIsServedWithItsPolicyAndTheNewestSixteenStay() throws {
+        let (door, _) = try entrance()
+        defer { door.close() }
+        XCTAssertEqual(door.frame(key: "f-1", html: "<p>app</p>", policy: "default-src 'none';\r\nscript-src 'unsafe-inline'"), "/sandbox/frame/f-1")
+        let reply = EntranceTests.fetch(door.port, "GET /sandbox/frame/f-1?x=1 HTTP/1.1\r\nCookie: autark_gate=gate-secret\r\n\r\n")
+        XCTAssertTrue(reply.hasPrefix("HTTP/1.1 200 OK") && reply.hasSuffix("<p>app</p>"), reply)
+        XCTAssertTrue(reply.contains("Content-Security-Policy: default-src 'none';  script-src 'unsafe-inline'\r\n"), "the policy on one line")
+        XCTAssertTrue(reply.contains("Cache-Control: no-store"))
+        XCTAssertNil(door.frame(key: "../x", html: "a", policy: "b"), "a key of other characters is refused")
+        XCTAssertNil(door.frame(key: "", html: "a", policy: "b"))
+        XCTAssertNil(door.frame(key: "k", html: nil, policy: "b"))
+        for n in 0..<Entrance.frames { _ = door.frame(key: "k\(n)", html: "<p>\(n)</p>", policy: "p") }
+        XCTAssertTrue(EntranceTests.fetch(door.port, "GET /sandbox/frame/f-1 HTTP/1.1\r\nCookie: autark_gate=gate-secret\r\n\r\n").hasPrefix("HTTP/1.1 404"), "the oldest went")
+        XCTAssertTrue(EntranceTests.fetch(door.port, "GET /sandbox/frame/k0 HTTP/1.1\r\nCookie: autark_gate=gate-secret\r\n\r\n").hasSuffix("<p>0</p>"))
     }
 
-    func testTheCompanysPortNeverChanges() throws {
-        let channels = FixedChannels()
-        let first = try StreamProxy(port: 0, gate: "g", channels: channels)
+    func testTheCompanysPortNeverChangesAndOnlyLoopbackListens() throws {
+        let (first, _) = try entrance()
         defer { first.close() }
-        XCTAssertThrowsError(try StreamProxy(port: first.port, gate: "g", channels: channels, ui: nil, fixedPort: true), "a taken company port is an error, not another port")
-        let free = try StreamProxy(port: 0, gate: "g", channels: channels, ui: nil, fixedPort: true)
-        free.close()
+        XCTAssertThrowsError(try Entrance(port: first.port, gate: "g", ui: UiFiles(source: MemoryUi([:])))) { error in
+            XCTAssertEqual((error as? AutarkError)?.message, "Port \(first.port) on this phone is taken by another app.")
+        }
+        XCTAssertGreaterThan(first.port, 0)
+        XCTAssertNotNil(TcpConnection.connect(port: first.port), "127.0.0.1 answers (the listener binds loopback only: Loopback.swift)")
     }
 }
-
 final class UiUpdateTests: XCTestCase {
     let seed = Bytes(repeating: 0x42, count: 32)
     let spare = Bytes(repeating: 0x43, count: 32)
@@ -287,7 +283,7 @@ final class UiUpdateTests: XCTestCase {
         XCTAssertNotEqual(UiUpdate.publicKeys[0], UiUpdate.publicKeys[1])
         XCTAssertEqual(UiUpdate.decodedKeys(["short", "", "!!!!"]).count, 0, "a key that does not decode to 32 bytes counts for nothing")
         XCTAssertEqual(UiUpdate.base, "https://github.com/teydra/OpenAutark/releases/latest/download/", "the latest versioned release's assets, as Android's UiUpdate.BASE")
-        XCTAssertEqual(UiUpdate.shell, 1)
+        XCTAssertEqual(UiUpdate.shell, 2, "identity-sync P8: the page's RPC over the app's link")
         XCTAssertTrue(UiUpdate.updatesEnabled)
     }
     #endif
@@ -456,10 +452,10 @@ final class UiUpdateTests: XCTestCase {
         XCTAssertFalse(store(tempDir("same")).check(net: net, now: 5_000), "n must be above the app's own")
         net.publish(n: 99, files: newer, seed: seed)
         XCTAssertFalse(store(tempDir("older")).check(net: net, now: 5_000))
-        net.publish(n: 300, shell: 2, files: newer, seed: seed)
+        net.publish(n: 300, shell: 3, files: newer, seed: seed)
         XCTAssertFalse(store(tempDir("shell")).check(net: net, now: 5_000), "shell above the app's number needs a newer app")
         XCTAssertFalse(net.opens.contains(sha(newer["chunks/c-CCCCCCCC.js"]!)))
-        net.publish(n: 300, shell: 1, files: newer, seed: seed)
+        net.publish(n: 300, shell: 2, files: newer, seed: seed)
         XCTAssertTrue(store(tempDir("shellok")).check(net: net, now: 5_000), "shell equal to the app's number is fine")
     }
 

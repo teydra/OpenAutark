@@ -34,7 +34,7 @@ public enum Crypto {
             .replacingOccurrences(of: "=", with: "")
     }
 
-    /// Standard base64 with padding (the PC's stream bytes).
+    /// Standard base64 with padding (file pieces of the quick sends, files.upload).
     public static func b64Std(_ data: Bytes) -> String { Data(data).base64EncodedString() }
 
     public static func fromB64Std(_ text: String) -> Bytes? { Data(base64Encoded: text).map { Bytes($0) } }

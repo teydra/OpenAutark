@@ -1,45 +1,67 @@
-// Owns: this phone's side of the PC's connect request (the phone pairs like a PC, role "phone"), byte for byte as
-// apps/desktop/src/runtime/remote/{sas,join}.ts and devices/pair-proof.ts: remote1 with the phone's own key and an X25519
-// key, the PC's commitment, remote2 with the phone's nonce and signature, the PC's nonce and signature, the 4-digit code
-// both screens show, then remote3 waits until the person accepts on the PC – the accepted answer carries the phone's
-// device token (sealed by the meeting server request). Ported from relay/RemotePair.java.
-// Never: trusts a PC whose key is not the one found under the Remote ID, or an acceptance without the session key's MAC.
+// Owns: this phone's side of a pairing request (identity-sync P5: "Enter a code" – a Company ID or My ID), byte for byte as
+// apps/desktop/src/runtime/remote/join.ts and shared/link/sas.ts: remote1 (v 2) with the phone's own key, an X25519 key and the
+// code; the device that answers must be the one found under the code and its certificate must prove the code with the meaning it
+// names (Proofs: 'company' – its company key's Company ID – or 'personal' – that user's Personal ID); the transcript covers that role
+// ('company' or 'personal:<user>'); remote2 with the phone's nonce and signature, the other device's nonce and signature, the 4-digit
+// code both screens show; then remote3 waits until a person accepts on a device of the company – the accepted answer carries the
+// grant sealed under the session key (Membership: certificate, row, company, its PCs). identity-sync P8: no token – the link names
+// the phone. Ported from relay/RemotePair.java.
+// Never: trusts a device whose certificate does not prove the code, an acceptance without the session key's MAC, or a grant that does
+// not open with that key or is not for this phone.
 import Foundation
 
 public final class RemotePair {
-    /// One sealed request step to the PC and its opened reply.
+    /// One sealed request step to the device found and its opened reply.
     public typealias Transport = (_ body: JSONObject, _ timeoutMs: Int) throws -> JSONObject
 
-    public static let role = "phone"
+    /// The pairing protocol (remote1 `v`): 2 since P5 (apps/desktop/src/runtime/remote/requests.ts PAIR_PROTOCOL).
+    public static let protocolVersion = 2
     private static let stepMs = 20_000
     private static let waitMs = 70_000
 
-    /// What the phone shows while the person compares the code on the PC.
+    /// What the phone shows while a person compares the code on a device of the company.
     public final class Asked {
         public let code: String
         public let pcName: String
         public let pcDeviceId: String?
+        /// 'company' (a Company ID) or 'personal' (a My ID: `user`'s); `company` and `person` as the other device named them ("" if none).
+        public let kind: String
+        public let user: Int
+        public let company: String
+        public let person: String
         let session: String
         let key: Bytes
         let transcript: Bytes
-        let pcInfo: JSONObject
-        init(code: String, pcName: String, pcDeviceId: String?, session: String, key: Bytes, transcript: Bytes, pcInfo: JSONObject) {
-            self.code = code; self.pcName = pcName; self.pcDeviceId = pcDeviceId; self.session = session
-            self.key = key; self.transcript = transcript; self.pcInfo = pcInfo
+
+        init(code: String, pc: JSONObject, kind: String, user: Int, company: String, person: String, session: String, key: Bytes, transcript: Bytes) {
+            self.code = code
+            let name = Membership.label(Json.str(pc, "name"))
+            self.pcName = name.isEmpty ? "Device" : name
+            self.pcDeviceId = Json.str(pc, "id")
+            self.kind = kind; self.user = user; self.company = company; self.person = person
+            self.session = session; self.key = key; self.transcript = transcript
+        }
+
+        /// "Joining Teydra Lab as Ana's device" (a My ID) or "Joining Teydra Lab" (a Company ID).
+        public var joining: String {
+            let into = "Joining " + (company.isEmpty ? "the company" : company)
+            if kind != "personal" { return into }
+            return into + (person.isEmpty ? " as a device of person \(user)" : " as \(person)'s device")
         }
     }
 
-    /// The accepted answer: the device token and id this PC gave the phone.
+    /// The accepted answer: the phone's id at the company, what it keeps of its company and the company's PCs.
     public struct Accepted {
-        public let token: String
         public let deviceId: String
+        public let company: Membership
+        public let pcs: [Pc]
     }
 
     private let transport: Transport
     private let seed: Bytes
     let info: JSONObject
 
-    /// `deviceId` "dev_…" and `name` (≤ 60 UTF-16 units) as the PC will store them; `seed` the phone's Ed25519 key.
+    /// `deviceId` "dev_…" and `name` (≤ 60 UTF-16 units) as the company will store them; `seed` the phone's Ed25519 key.
     public init(transport: @escaping Transport, seed: Bytes, deviceId: String, name: String?) {
         self.transport = transport
         self.seed = seed
@@ -53,11 +75,11 @@ public final class RemotePair {
             units += width
         }
         label = label.trimmingCharacters(in: .whitespaces)
-        self.info = ["id": deviceId, "name": label.isEmpty ? "iPhone" : label, "role": "client",
+        self.info = ["id": deviceId, "name": label.isEmpty ? "iPhone" : label, "kind": "phone",
                      "pub": Crypto.b64url(Crypto.ed25519Public(seed: seed)), "addresses": [Any]()]
     }
 
-    /// A new device id the PC accepts (dev_ + 20 base-36 characters).
+    /// A new device id a device of the company accepts (dev_ + 20 base-36 characters).
     public static func newDeviceId() -> String {
         let digits = Array("0123456789abcdefghijklmnopqrstuvwxyz")
         var out = "dev_"
@@ -65,50 +87,61 @@ public final class RemotePair {
         return out
     }
 
-    /// remote1 and remote2: the code both screens show. `pcFingerprint`: the key found under the Remote ID.
-    public func ask(remoteId: String, pcFingerprint: String) throws -> Asked {
+    /// remote1 and remote2: the code both screens show. `found`: the device found under `code` (its key, its certificate's company key).
+    public func ask(code: String, found: RelayLink.Found) throws -> Asked {
         let eph = Crypto.x25519Pair()
-        let first = try step(["kind": "remote1", "v": 1, "role": RemotePair.role, "device": info, "eph": Crypto.b64url(eph.pub),
-                              "target": ["remoteId": remoteId] as JSONObject] as JSONObject, RemotePair.stepMs)
+        let first = try step(["kind": "remote1", "v": RemotePair.protocolVersion, "device": info, "eph": Crypto.b64url(eph.pub), "code": code] as JSONObject, RemotePair.stepMs)
+        let kind = Json.str(first, "kind") ?? ""
+        let user = Proofs.n(first["user"])
         guard let pc = first["device"] as? JSONObject, let session = Json.str(first, "session"), let commit = Json.str(first, "commit"),
-              let ephA = RemotePair.bytes(Json.str(first, "eph"), 32) else { throw AutarkError("Update Autark on the PC.") }
-        guard let pcPub = RemotePair.bytes(Json.str(pc, "pub"), 32), Crypto.fingerprint(pcPub) == pcFingerprint else {
-            throw AutarkError("A different PC answered than the one with this Remote ID.")
+              let ephA = RemotePair.bytes(Json.str(first, "eph"), 32), kind == "company" || (kind == "personal" && user > 0) else {
+            throw AutarkError("Update Autark on the other device.")
         }
-        let t = RemotePair.transcript(a: pc, b: info, ephA: ephA, ephB: eph.pub, commit: commit, role: RemotePair.role)
+        let pcPubText = Json.str(pc, "pub") ?? ""
+        guard let pcPub = RemotePair.bytes(pcPubText, 32), let cert = Proofs.cert(first["cert"], key: pcPubText),
+              pcPub == found.publicKey, cert.company == found.cert?.company, Proofs.means(cert, code: code, kind: kind, user: user) else {
+            throw AutarkError("A different device answered than the one found under this code.")
+        }
+        let t = RemotePair.transcript(a: pc, b: info, ephA: ephA, ephB: eph.pub, commit: commit, role: Proofs.role(kind: kind, user: user))
         let nb = Crypto.random(16)
         let second = try step(["kind": "remote2", "session": session, "nb": Crypto.b64url(nb),
                                "sig": Crypto.b64url(Crypto.sign(seed: seed, message: RemotePair.signed("B", t)))] as JSONObject, RemotePair.stepMs)
         guard let na = RemotePair.bytes(Json.str(second, "na"), 16), let sig = Json.str(second, "sig"),
               RemotePair.commitment(ephA: ephA, ephB: eph.pub, na: na) == commit,
               Crypto.verify(publicKey: pcPub, message: RemotePair.signed("A", t), signature: Crypto.fromB64url(sig)) else {
-            throw AutarkError("The PC could not prove its identity.")
+            throw AutarkError("The other device could not prove its identity – or one of the two runs an older Autark: update both.")
         }
         let key = Crypto.hkdf(ikm: try Crypto.x25519(secret: eph.secret, peerPublic: ephA), salt: t, info: "wf-remote-v1 key", length: 32)
-        let name = Json.str(pc, "name")
-        return Asked(code: RemotePair.code(t: t, na: na, nb: nb), pcName: name ?? "PC", pcDeviceId: Json.str(pc, "id"), session: session, key: key, transcript: t, pcInfo: pc)
+        return Asked(code: RemotePair.code(t: t, na: na, nb: nb), pc: pc, kind: kind, user: user, company: Membership.label(Json.str(first, "company")),
+                     person: kind == "personal" ? Membership.label(Json.str(first, "person")) : "", session: session, key: key, transcript: t)
     }
 
-    /// remote3 until the person decides on the PC (each wait ≤ 55 s there).
+    /// remote3 until a person decides on a device of the company (each wait ≤ 55 s there); accepted: the grant, opened and checked.
     public func awaitAccept(_ asked: Asked, cancelled: () -> Bool) throws -> Accepted {
         while !cancelled() {
             let reply = try step(["kind": "remote3", "session": asked.session, "mac": RemotePair.mac(key: asked.key, label: "remote-wait", parts: [asked.session])] as JSONObject, RemotePair.waitMs)
             let status = Json.str(reply, "status")
             if status == "pending" { continue }
-            if status == "declined" { throw AutarkError(Json.str(reply, "reason") ?? "The PC declined.") }
-            if status != "accepted" { throw AutarkError("Nobody accepted on the PC in time.") }
-            guard let device = reply["device"], let given = Json.str(reply, "mac"),
+            if status == "declined" { throw AutarkError(Json.str(reply, "reason") ?? "The other device declined.") }
+            if status != "accepted" { throw AutarkError("Nobody accepted it in time.") }
+            guard let device = reply["device"] as? JSONObject, let given = Json.str(reply, "mac"),
                   Crypto.constantEquals(Crypto.utf8(RemotePair.mac(key: asked.key, label: "remote-accept", parts: [device, Crypto.b64url(asked.transcript)])), Crypto.utf8(given)) else {
-                throw AutarkError("The PC could not prove its identity.")
+                throw AutarkError("The other device could not prove its identity.")
             }
-            guard let token = Json.str(reply, "token"), let deviceId = Json.str(reply, "deviceId") else { throw AutarkError("Update Autark on the PC.") }
-            return Accepted(token: token, deviceId: deviceId)
+            guard let grant = Proofs.openGrant(sessionKey: asked.key, transcript: asked.transcript, sealed: reply["grant"]) else {
+                throw AutarkError("The answer did not open with this request's key – update Autark on both devices.")
+            }
+            guard let company = Membership.of(grant, myPub: Crypto.b64url(Crypto.ed25519Public(seed: seed))) else {
+                throw AutarkError("The company's answer is not for this phone – update Autark on both devices.")
+            }
+            guard let deviceId = (grant["phone"] as? JSONObject).flatMap({ Json.str($0, "deviceId") }) else { throw AutarkError("Update Autark on the other device.") }
+            return Accepted(deviceId: deviceId, company: company, pcs: Membership.pcs(grant))
         }
         cancel(asked)
         throw AutarkError("Cancelled.")
     }
 
-    /// Tells the PC this request ends (≤ 3 s, errors ignored).
+    /// Tells the other device this request ends (≤ 3 s, errors ignored).
     public func cancel(_ asked: Asked) {
         _ = try? transport(["kind": "remoteCancel", "session": asked.session, "mac": RemotePair.mac(key: asked.key, label: "remote-cancel", parts: [asked.session])] as JSONObject, 3_000)
     }
@@ -116,8 +149,8 @@ public final class RemotePair {
     private func step(_ body: JSONObject, _ timeoutMs: Int) throws -> JSONObject {
         let reply = try transport(body, timeoutMs)
         if reply["ok"] as? Bool == true { return reply }
-        if let error = reply["error"] as? JSONObject, let message = Json.str(error, "message") { throw AutarkError(message) }
-        throw AutarkError("The PC refused the request.")
+        if let error = reply["error"] as? JSONObject, let message = Json.str(error, "message") { throw AutarkError(String(message.prefix(300))) }
+        throw AutarkError("The other device refused the request.")
     }
 
     static func bytes(_ b64: String?, _ length: Int) -> Bytes? {

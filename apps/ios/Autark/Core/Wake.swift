@@ -1,5 +1,5 @@
 // Owns: waking a PC of mine whose Autark app is closed, from this phone (W, 19.11.2026): the PC's wake helper waits at the meeting
-// server under its own key (desktop runtime/devices/sleeper.ts); this phone finds it under that key's Remote ID and sends one sealed
+// server under its own key (desktop runtime/devices/sleeper.ts); this phone finds it under that key's Remote ID (RelayLink.findKey: exactly that key, no certificate) and sends one sealed
 // request {op:'wake', at, nonce, sig} – the signature by this phone's device key over "wf-wake-v1|<helper fp>|<helper box>|<at>|<nonce>",
 // byte for byte the desktop's shared/model/wake.ts wakeText (vector in Tests/CoreTests/WakeTests.swift, the same one as Android's
 // WakeTest.java and the desktop's phone-wake.test.ts). The helper takes it because the PC pinned my phones in its wake file.
@@ -29,8 +29,7 @@ public enum Wake {
             throw AutarkError("\(name) runs an Autark that cannot be woken yet – start it there once.")
         }
         let wakeFp = Crypto.fingerprint(key)
-        let found = try link.find(remoteId: Crypto.remoteId(wakeFp))
-        guard let helper = found.first(where: { $0.fingerprint == wakeFp }) else {
+        guard let helper = try link.findKey(key) else {
             throw AutarkError("\(name) is not waiting at the meeting server – the PC is off or asleep, has no internet, or its app was not closed from the app.")
         }
         let reply = try link.request(helper, body: body(seed: seed, wakeFp: wakeFp, box: helper.box, at: now, nonce: nonce), timeoutMs: replyMs)
