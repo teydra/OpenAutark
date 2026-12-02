@@ -104,7 +104,7 @@ enum QuickCenter {
     static func send(chat: ChatRef, text: String, files: [OutFile]) async throws {
         let link = try await caller()
         let id = QuickSend.clientId()
-        try await Task.detached { try QuickSend.send(link, chat: chat.id, text: text, files: files, clientId: id) }.value
+        try await Task.detached { _ = try QuickSend.send(link, chat: chat.id, text: text, files: files, clientId: id) }.value
         lastChat = chat
     }
 

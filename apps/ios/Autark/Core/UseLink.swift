@@ -129,14 +129,15 @@ public final class UseLink: RpcCaller {
         let params: JSONObject = ["model": model, "ready": false, "screen": ["width": screen.width, "height": screen.height] as JSONObject]
         link.appCall("phoneUse.attach", params) { [weak self] result in
             guard let self = self, case .success(let value) = result else { return } // the next link attaches again
+            if self.condition.guarded({ self.stopped }) { return }
+            // the company's PCs first: whoever waits for the link (waitLinked) finds them pinned already
+            let pcs = Paired.pcsOf((value as? JSONObject)?["pcs"])
+            if !pcs.isEmpty { self.onPcs(pcs) }
             self.condition.lock()
             let live = !self.stopped
             if live { self.answered = true; self.condition.broadcast() }
             self.condition.unlock()
-            if !live { return }
-            let pcs = Paired.pcsOf((value as? JSONObject)?["pcs"])
-            if !pcs.isEmpty { self.onPcs(pcs) }
-            self.onLinked(true)
+            if live { self.onLinked(true) }
         }
     }
 

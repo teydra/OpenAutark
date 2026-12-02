@@ -65,7 +65,7 @@ final class PageBridgeTests: XCTestCase {
     }
 
     /// What the page got from the app, parsed.
-    private func got(_ bridge: PageBridge) async -> [JSONObject] {
+    private func pageGot(_ bridge: PageBridge) async -> [JSONObject] {
         let all = await js(bridge, "JSON.stringify(window.__got)") as? String ?? "[]"
         return ((try? Json.parse(all)) as? [Any] ?? []).compactMap { ($0 as? String).flatMap { try? Json.object($0) } }
     }
@@ -95,12 +95,12 @@ final class PageBridgeTests: XCTestCase {
         XCTAssertEqual(rig.frames.calls.first?.id, 7, "the page's own id")
         var answered = false
         for _ in 0..<100 {
-            answered = await got(bridge).contains { Json.str($0, "t") == "link" && PageLink.id(($0["f"] as? JSONObject)?["id"]) == 7 }
+            answered = await pageGot(bridge).contains { Json.str($0, "t") == "link" && PageLink.id(($0["f"] as? JSONObject)?["id"]) == 7 }
             if answered { break }
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertTrue(answered, "the device's answer reached the page")
-        let heard = await got(bridge)
+        let heard = await pageGot(bridge)
         XCTAssertTrue(heard.contains { Json.str($0, "t") == "link.state" && $0["up"] as? Bool == true && Json.str($0, "pc") == "Studio PC" })
         XCTAssertEqual(bridge.lastLinkStateText.flatMap { try? Json.object($0) }?["up"] as? Bool, true, "kept for every new page")
         XCTAssertFalse(got.contains { $0.0 == "link" }, "link frames never reach the model")
@@ -109,7 +109,7 @@ final class PageBridgeTests: XCTestCase {
         bridge.send(["t": "status", "connected": true, "pc": "Studio PC"])
         var status = false
         for _ in 0..<100 {
-            status = await got(bridge).contains { Json.str($0, "t") == "status" && Json.str($0, "pc") == "Studio PC" }
+            status = await pageGot(bridge).contains { Json.str($0, "t") == "status" && Json.str($0, "pc") == "Studio PC" }
             if status { break }
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
@@ -157,7 +157,7 @@ final class PageBridgeTests: XCTestCase {
         bridge.load(origin: door.origin, gate: "gate-secret")
         var types = [String]()
         for _ in 0..<200 {
-            types = await got(bridge).compactMap { Json.str($0, "t") }
+            types = await pageGot(bridge).compactMap { Json.str($0, "t") }
             if types.contains("link.state") && types.contains("companies") && types.contains("status") { break }
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
