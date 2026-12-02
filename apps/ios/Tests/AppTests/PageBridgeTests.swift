@@ -10,14 +10,23 @@ import UIKit
 @testable import Autark
 @testable import AutarkCore
 
-/// The listener of apps/desktop ui/pwa/native-port.ts, reduced: it adopts the port from a top-window 'autark-port' message, answers
-/// {t:'colors'}, keeps what the app sends, and – once the link is up – sends one RPC frame as ui/pwa/phone-link.ts does.
+/// The page as the entrance serves the real one: with the app's policy (UiFiles.appCsp – script-src 'self', no inline script), so its
+/// code comes as files like the real interface's; an iframe of the same origin runs its own file and tries to reach the app.
 private let nativePortPage = """
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Autark</title><style>body{font:17px -apple-system;margin:0;padding:env(safe-area-inset-top) 16px;background:#202020;color:#eee}</style></head>
 <body><h1>Autark phone UI</h1><p id="out">waiting for the app</p>
-<iframe srcdoc="<script>try{window.webkit.messageHandlers.autark.postMessage('{&quot;t&quot;:&quot;evil&quot;}')}catch(e){}</script>" style="display:none"></iframe>
-<script>
+<iframe src="/evil.html" style="display:none"></iframe>
+<script src="/page.js"></script></body></html>
+"""
+
+/// A sub-frame's attempt to talk to the app (the handler answers only the main frame).
+private let evilPage = "<!doctype html><html><head><meta charset=\"utf-8\"><script src=\"/evil.js\"></script></head><body>frame</body></html>"
+private let evilScript = "try { window.webkit.messageHandlers.autark.postMessage('{\"t\":\"evil\"}'); } catch (e) {}"
+
+/// The listener of apps/desktop ui/pwa/native-port.ts, reduced: it adopts the port from a top-window 'autark-port' message, answers
+/// {t:'colors'}, keeps what the app sends, and – once the link is up – sends one RPC frame as ui/pwa/phone-link.ts does.
+private let nativePortScript = """
 window.__got = [];
 window.__sent = false;
 window.addEventListener('message', function (event) {
@@ -33,7 +42,6 @@ window.addEventListener('message', function (event) {
   };
   port.postMessage(JSON.stringify({ t: 'colors', top: 'rgb(32, 32, 32)', bottom: '#232323' }));
 });
-</script></body></html>
 """
 
 @MainActor
@@ -71,7 +79,10 @@ final class PageBridgeTests: XCTestCase {
     }
 
     private func entrance(gate: String = "gate-secret") throws -> Entrance {
-        try Entrance(port: 0, gate: gate, ui: UiFiles(source: MemoryUi(["index.html": Crypto.utf8(nativePortPage)])))
+        try Entrance(port: 0, gate: gate, ui: UiFiles(source: MemoryUi([
+            "index.html": Crypto.utf8(nativePortPage), "page.js": Crypto.utf8(nativePortScript),
+            "evil.html": Crypto.utf8(evilPage), "evil.js": Crypto.utf8(evilScript),
+        ])))
     }
 
     func testTheOwnPageLoadsThroughTheEntranceTalksThroughThePortAndItsFramesReachTheLink() async throws {
