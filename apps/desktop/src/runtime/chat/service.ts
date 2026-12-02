@@ -38,6 +38,7 @@ import { HUMAN_ID, SYSTEM_ID, newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { findMentions } from '../../shared/text/chat-names.ts';
 import { deriveTitle } from '../../shared/text/chat-title.ts';
+import { titleFromModel, type TitleFallbackDeps } from './title-fallback.ts';
 import { matchesQuery, snippet } from '../../shared/text/normalize.ts';
 import type { ChatService, RuntimeServices } from '../contracts.ts';
 import type {
@@ -65,7 +66,7 @@ import { isPersonId } from '../../shared/model/people.ts';
 import '../contracts/people.ts';
 
 /** The lifecycle's deps plus settings (the human's profile name as an @mention alias, chat/mentions.ts). */
-export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage'>>;
+export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage'>> & TitleFallbackDeps; // + the title's helper model (all optional)
 
 type SendInput = Parameters<ChatService['send']>[0];
 
@@ -210,6 +211,7 @@ export class ChatServiceImpl implements ChatService {
     if (input.taskId) message.taskId = input.taskId;
     if (input.runId) message.runId = input.runId;
     let resetChip = false;
+    let askModel = false;
     this.s.db.tx(() => {
       // Human posting into a room without them joins it (owner override, never hidden from the owner);
       // F-52: a person of the organisation never joins a chat by posting (people/rpc-chats.ts checks membership).
@@ -241,8 +243,10 @@ export class ChatServiceImpl implements ChatService {
         // task_k9mr7ep1: a short topic without a model (shared/text/chat-title.ts); '' leaves the chat untitled. A renamed chat (titleNamed) is never touched.
         const title = deriveTitle(message.body);
         if (title) { conversation.title = title; conversation.updatedAt = now; this.convs.update(conversation); }
+        else askModel = true; // p2: nothing usable – the small model may name it once, after the commit (chat/title-fallback.ts)
       }
     });
+    if (askModel) void titleFromModel(this.s, conversation.id, message.body, { get: (id) => this.convs.get(id), write: (named, title) => this.titled(named, title) });
     publish(this.core(), message, 'message.created', { deliver: input.deliver !== false });
     if (resetChip) this.emitConversation(conversation.id); // the composer's chip reads the chat's settings: it shows Auto again
     if (authorKind === 'human' && message.meta.via !== 'schedule') this.s.usage?.touch(); // 25.11.2026: a line of the person is "in use" for the hourly count (runtime/usage)
@@ -375,6 +379,14 @@ export class ChatServiceImpl implements ChatService {
     } catch (error) {
       this.s.log?.error('delivery failed', { messageId: message.id, error: String(error) });
     }
+  }
+
+  /** p2: the model's title for a chat that may still take one (title-fallback.ts checked it right before). */
+  private titled(conversation: Conversation, title: string): void {
+    conversation.title = title;
+    conversation.updatedAt = this.s.clock.now();
+    this.convs.update(conversation);
+    this.emitConversation(conversation.id);
   }
 
   private emitConversation(id: string): void {
