@@ -50,7 +50,7 @@ jobs:
       - run: npm ci --no-fund --no-audit
       - run: npm run check # typecheck, boundaries and the unit tests
 
-      - name: Real RTC (Node: PC to PC and the guards; no WebRTC on phones since 02.12.2026)
+      - name: 'Real RTC (Node: PC to PC and the guards; no WebRTC on phones since 02.12.2026)'
         run: npm run test:real-rtc
 
   native-tcp-windows:
