@@ -12,6 +12,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { externalAgentName, isAutomaticSender } from '../../shared/model/external-agents.ts';
+import { isStamp } from '../../shared/stamp.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { flag, text, type Parsed } from './args.ts';
 import type { Command, Ctx } from './commands.ts';
@@ -19,8 +20,10 @@ import { CliError } from './errors.ts';
 import { resolveChat } from './resolve.ts';
 
 const FILE_KIND = 'autark-sender';
-/** A chat's id as wf send --sender needs it (a sender cannot list chats to find one by name). */
-const CHAT_ID = /^[a-z]{2,8}_[A-Za-z0-9_-]{4,64}$/;
+/** A chat's old id (`ch_…`) as wf send --sender needs it (a sender cannot list chats to find one by name); a new chat's
+ * id is a stamp `u.d.c` (identity-sync, shared/stamp.ts) – both are ids (Mika's gate 8b, 02.12.2026). */
+const OLD_CHAT_ID = /^[a-z]{2,8}_[A-Za-z0-9_-]{4,64}$/;
+const isChatId = (value: string): boolean => OLD_CHAT_ID.test(value) || isStamp(value);
 
 export interface SenderFile { memberId: string; conversationId: string; token: string }
 
@@ -45,7 +48,7 @@ export function checkSenderSend(parsed: Parsed): void {
   for (const option of ['file', 'wait', 'as-me']) {
     if (parsed.options.has(option)) throw new CliError('bad_request', `wf send --sender sends text only (--silent, or --important when the sender was made with --important); it does not take --${option}.`);
   }
-  if (!CHAT_ID.test(parsed.args[0] ?? '')) throw new CliError('bad_request', `wf send --sender needs the chat's id (ch_…), not "${parsed.args[0]}".`);
+  if (!isChatId(parsed.args[0] ?? '')) throw new CliError('bad_request', `wf send --sender needs the chat's id (like 1.1.9 or ch_…), not "${parsed.args[0]}".`);
 }
 
 /**

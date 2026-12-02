@@ -79,6 +79,28 @@ test('wf send --sender: the Hello carries the sender token, never the owner toke
   assert.equal((runtime.calls.at(-1)?.params as Record<string, unknown>).priority, 'important', 'the runtime decides by the token whether it may');
 });
 
+test('wf send --sender: a new chat\'s stamp id (1.1.9) is an id like an old ch_… id; a name or another shape is not (Mika 8b, 02.12.2026)', async (t) => {
+  const dir = await tempDir(t);
+  const stampChat = '1.1.9';
+  const file = await senderFile(dir, { conversationId: stampChat });
+  const runtime = await fakeRuntime({
+    'messages.send': (params) => message({ id: 'msg_auto', seq: 3, conversationId: (params as { conversationId: string }).conversationId, authorId: MEMBER, authorKind: 'external' }),
+  });
+  t.after(() => runtime.stop());
+  const stamped = await wf(['send', stampChat, '--sender', file, '--silent', '-'], { runtime, stdin: 'backup done', interactive: false });
+  assert.equal(stamped.code, 0, stamped.err);
+  assert.equal((runtime.calls.at(-1)?.params as Record<string, unknown>).conversationId, stampChat);
+  const old = await wf(['send', launch.id, 'x', '--sender', await senderFile(dir)], { runtime, interactive: false });
+  assert.equal(old.code, 0, old.err);
+  assert.equal((runtime.calls.at(-1)?.params as Record<string, unknown>).conversationId, launch.id, 'an old ch_… id still goes out');
+  for (const bad of ['Launch', '1.1', '01.1.9', '1.1.0', 'ch_x']) {
+    const refused = await wf(['send', bad, 'x', '--sender', file], { runtime, interactive: false });
+    assert.equal(refused.code, 2, bad);
+    assert.match(refused.err, /needs the chat's id \(like 1\.1\.9 or ch_…\)/);
+  }
+  assert.equal(runtime.calls.length, 2, 'the refused ones never connected');
+});
+
 test('wf send --sender: another chat and a revoked sender are refused (3); a broken file or the person\'s options before connecting', async (t) => {
   const dir = await tempDir(t);
   const file = await senderFile(dir);
