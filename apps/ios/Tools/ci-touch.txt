@@ -1,1 +1,2 @@
 ﻿native iPhone on the one link, e2e against a real PC (02.12.2026)
+native iPhone on the one link, e2e again: no macOS runner took run 6 (02.12.2026)
