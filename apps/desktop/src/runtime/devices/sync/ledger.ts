@@ -4,9 +4,9 @@
 // blobs.ts needBlob) or a restore of a hidden item there – and op 'forget' (ledger-forget.ts) – the person's "Forget
 // permanently" on every PC, owed to an offline one until its link-up (service.ts afterLinkUp). flushLedger is the leave: what
 // changed in the record this moment goes now.
-// Before, this file pushed the records itself – cursors per PC, owed rows, branches of two PCs' work (ledger-branch.ts),
-// the busy/settled announcements a takeover waited for (ledger-settled.ts, settled-state.ts); the units and their vectors
-// replace all of it, and two devices' work merges by id.
+// Before identity-sync P6c this file pushed the records itself – cursors per PC, owed rows, branches of two PCs' work, the
+// busy/settled announcements a takeover waited for; the units and their vectors replace all of it, and two devices' work
+// merges by id.
 // Owns: the 'sync.ledger' ops, flushLedger and fetchOriginals. Never: logs item text or sends a hidden row's original.
 
 import type { RuntimeServices } from '../../contracts.ts';

@@ -56,7 +56,7 @@ const OPENED: Record<string, true> = {
   // a sign-in page in the PC's pane (Calendar's Google, an app's OAuth)
   'side.open': MANAGE,
 };
-/** People of the organisation keep their own variants of these (their own calendars, people/rpc-calendar.ts). */
+/** People of the organisation keep their own variants of these (their own calendars). */
 const PERSON_VARIANTS = new Set(['calendar.addIcs', 'calendar.removeSource']);
 /** What acts on the PC's own screen: the owner's phone too since Einfach-Runde 2, over a secure transport. */
 const PC_SCREEN = ['files.open', 'files.openPath', 'system.install', 'computer.preview', 'companies.list', 'companies.export', 'companies.import', 'companies.remove'];

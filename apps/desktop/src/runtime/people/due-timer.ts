@@ -7,7 +7,7 @@ import { realTimers, type Timers } from '../flow/timers.ts';
 
 const MAX_DELAY_MS = 2_147_483_647;
 
-/** The real timers (runtime/flow/timers.ts) under their old name, for agents/redelivery.ts and tasks/watch.ts (other owners this round). */
+/** The real timers (runtime/flow/timers.ts) under their old name, for agents/dispatch-gate.ts and tasks/watch.ts. */
 export const REAL_DUE_TIMERS: Timers = realTimers;
 
 export class DueTimer {

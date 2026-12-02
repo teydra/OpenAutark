@@ -290,7 +290,7 @@ export class Meeting {
   }
 
   /**
-   * A sealed message from a PC that found this one by Remote ID: who this PC is (id, name,
+   * A sealed message from a device that found this one by a code (Company ID, My ID) or its key: who this PC is (id, name,
    * fingerprint), or a connect request step. It counts under the server's source tag, and a
    * request's device key must be the key that sent it through the server.
    */

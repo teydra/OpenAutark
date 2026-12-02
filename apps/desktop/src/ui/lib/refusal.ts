@@ -1,5 +1,5 @@
 // What a phone socket's close means (DEV4): 4401 = token refused, this device is no longer paired (19.11.2026: 4404 =
-// this PC does not know the token at all – a PC the company's roster has not reached yet; never the pairing screen),
+// this PC does not know the token at all – one another PC issued; never the pairing screen),
 // 4403 = this phone was removed (App.tsx: its own screen; 4401 and 4404 are a line in the status line,
 // shell/connection-line.ts). The runtime closes the live socket
 // of a removed phone with 4403 but refuses every later Hello of that token with 4401, so on its

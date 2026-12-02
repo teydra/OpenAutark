@@ -73,7 +73,7 @@ test('a socket sent off (refused 4401/4404, or its PC too old) tells the phone a
     assert.deepEqual(port.sent, ['{"t":"refused"}']);
     s.turnedAway.value += 1; // the next PC refused as well
     assert.equal(port.sent.length, 2);
-    s.refused.value = 4404; // a PC the company's roster has not reached yet: on to the next PC too
+    s.refused.value = 4404; // a PC that does not know this phone yet: on to the next PC too
     s.turnedAway.value += 1;
     assert.equal(port.sent.length, 3);
     s.refused.value = null;

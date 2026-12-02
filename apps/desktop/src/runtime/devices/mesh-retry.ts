@@ -1,5 +1,5 @@
 // The retry timers of the device mesh (devices/mesh.ts): the backoff after a close or a failed dial, and B-084's one
-// retry after an early refusal. The link-up race: a PC linked moments ago (connect flow or roster, mesh.add) may dial
+// retry after an early refusal. The link-up race: a PC linked moments ago (the pairing flow or the devices list, mesh.add) may dial
 // the other PC before that PC has stored this one; its 4003 then means "not yet", not "unlinked". So a refusal within
 // EARLY_REFUSAL_MS of the row's pairedAt gets exactly one more dial after RACE_RETRY_MS, and in its first FRESH_MS a new
 // row is retried by both sides (the mesh's keeps()), not only by the smaller deviceId. B-087: the close a trigger leads
@@ -22,7 +22,7 @@ export const realTimers: Timers = {
 export const FRESH_MS = 60_000;
 /** A refusal this soon after the row was stored is the race, not an unlink. */
 export const EARLY_REFUSAL_MS = 10_000;
-/** The pause before the one dial after an early refusal (the other PC merges the roster within 500 ms). */
+/** The pause before the one dial after an early refusal (the other PC takes the devices list within 500 ms). */
 export const RACE_RETRY_MS = 2_000;
 /**
  * A close this soon after a trigger (resume, unlock, online) found the link live is the one that trigger leads to: a link

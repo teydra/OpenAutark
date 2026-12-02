@@ -147,7 +147,7 @@ export interface DeviceSettings {
   /** Port of the peer listener (another free port when it is taken). */
   peerPort: number;
   /**
-   * Remote: other PCs find this PC by its Remote ID or name and may ask to connect (the person
+   * Remote: other devices find this one by the company's codes (Company ID, My ID) and may ask to join (the person
    * accepts each request); keeps the peer listener open. Absent = on (older settings files).
    */
   findable?: boolean;

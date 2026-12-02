@@ -4,7 +4,6 @@
 // beside the field. The picked files show as removable chips in the field's one chip row ("Uploading…" while one goes up).
 // Owns: the file pick and the file chips. Never: sends the line (TaskInput.tsx) or routes it.
 
-import { useRef } from 'preact/hooks';
 import type { Attachment } from '../../shared/model/chat.ts';
 import { PlusCancel } from '../chat/composer/PlusCancel.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';

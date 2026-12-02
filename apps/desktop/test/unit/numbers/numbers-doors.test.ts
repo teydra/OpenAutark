@@ -1,5 +1,5 @@
 // identity-sync P4: numbers come in where a user or a device comes in today. A device row stored through the one repo door
-// (pairing, accepting a phone, a browser, the roster) takes the next free number and keeps it when it is removed and paired
+// (pairing, accepting a phone, a browser, the devices list) takes the next free number and keeps it when it is removed and paired
 // again – an employer's PC (another company) none; a hire is a user with the next free number; with stamps on (P6: the sync
 // takes the lists first) its id and a new space's are this device's next stamp; stamps off or a database without a numbered
 // device keep the old shape (the fallback).

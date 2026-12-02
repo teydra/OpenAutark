@@ -255,7 +255,7 @@ export function visibleAgents(db: Db, person: Pick<Person, 'id' | 'scopes' | 'st
 /**
  * F13: an agent of the owner's own – one in his private space, or one reporting to him (his personal manager, his secretary)
  * that this CEO did not hire. Its setup and place stay as the owner set them and its SYSTEM.md stays his
- * (people/rpc-ceo.ts agents.update, perspective.ts viewAgent).
+ * (agents.update – the one handler in rpc/handlers/org.ts with the caller as data –, perspective.ts viewAgent).
  */
 export function ownersOwnAgent(org: Pick<OrgService, 'spaces'>, ceoId: string, agent: Pick<Agent, 'spaceId' | 'managerId' | 'createdBy'>): boolean {
   if ((agent.managerId === undefined || agent.managerId === HUMAN_ID) && agent.createdBy !== ceoId) return true;

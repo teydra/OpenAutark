@@ -1,4 +1,4 @@
-// The one intake of a person's line (Quests round 20.11.2026, tasks.quickCreate – the function tasks.addLine runs per line:
+// The one intake of a person's line (Quests round 20.11.2026, quickCreate – the function tasks.addLine runs per line:
 // the Tasks page's field, a clicked calendar slot, the phone's bubble and to-do button, the float bar, a colleague's
 // device). Rebuild tasks P5 (30.11.2026, owner's answer Q1): a typed job goes to the person's assistant
 // (day/assistant.ts) – it stands at once as the assistant's own task (title = first line, notes = the rest –
@@ -56,7 +56,7 @@ export function defaultReceiver(s: Pick<RuntimeServices, 'org'>, by: string): Qu
   return assistant ? { kind: 'agent', id: assistant.id } : undefined;
 }
 
-/** tasks.quickCreate: the person's line as a task now – their assistant's, whom they sent it to, or their own (see the header). */
+/** One line of tasks.addLine as a task now – their assistant's, whom they sent it to, or their own (see the header). */
 export async function quickCreate(s: Deps, input: QuickInput, by: string): Promise<QuickTaskResult> {
   const text = input.text.trim();
   const attachments = input.attachments ?? [];
@@ -82,7 +82,7 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
     ...(input.quest ? { parentId: input.quest } : {}), ...(onlyMe ? { private: true } : {}), ...(attachments.length ? { files: attachments } : {}),
   }, clientId ? { clientId } : {});
   firstLine(s, task.id, text, attachments, by);
-  const assistantId = wakeAssistant(s, isPersonId(by) ? by : HUMAN_ID, [{ taskId: task.id, text, timed: input.at !== undefined }], 'tasks.quickCreate');
+  const assistantId = wakeAssistant(s, isPersonId(by) ? by : HUMAN_ID, [{ taskId: task.id, text, timed: input.at !== undefined }], 'tasks.addLine');
   return { task: s.tasks.get(task.id) ?? task, ...(assistantId ? { assistantId } : {}) };
 }
 

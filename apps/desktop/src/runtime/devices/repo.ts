@@ -4,7 +4,7 @@
 // this one as an employee, `joinedAs` on the PC that joined the other one (devices/sync reads both; B-081: the UI too);
 // 19.11.2026 `away` – what a linked PC said with device.bye before it went (away.ts), until its link is back.
 // identity-sync P4 (30.11.2026): a row stored here without a number gets the next free one (runtime/numbers giveDevice) –
-// the one door every device comes in by (pairing, accepting a phone, a browser, the roster, this device's own row); the
+// the one door every device comes in by (pairing, accepting a phone, a browser, the devices list, this device's own row); the
 // numbers themselves (n, user_n, added_by, added_at, comm_only) are written only by runtime/numbers.
 // Never: crypto, networking, pairing decisions, or the key in what goes to clients.
 

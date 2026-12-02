@@ -7,6 +7,7 @@
 import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { WorkforceError } from '../../shared/errors.ts';
+import { isStamp } from '../../shared/stamp.ts';
 
 export type BrowserChannel = 'chrome' | 'msedge';
 
@@ -46,8 +47,11 @@ export function detectChannel(env: ChannelEnv = defaultChannelEnv()): BrowserCha
   throw new WorkforceError('unavailable', 'No Google Chrome or Microsoft Edge installation was found. Install one of them so agents can use their own browser.');
 }
 
-/** <data>/browser-profiles/<agentId>: one persistent profile (cookies, logins) per agent. */
+/**
+ * <data>/browser-profiles/<agentId>: one persistent profile (cookies, logins) per agent. identity-sync P4: an agent made
+ * since has a stamp as its id (`1.1.5`, shared/stamp.ts) – a plain folder name too; an old id is `ag_…`.
+ */
 export function profileDir(dataDir: string, agentId: string): string {
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(agentId)) throw new WorkforceError('bad_request', 'Invalid agent id for a browser profile.');
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(agentId) && !isStamp(agentId)) throw new WorkforceError('bad_request', 'Invalid agent id for a browser profile.');
   return path.join(dataDir, 'browser-profiles', agentId);
 }

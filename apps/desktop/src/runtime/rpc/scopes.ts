@@ -17,8 +17,7 @@
 // The same rules serve every transport: /ws, POST /rpc and GET /events (http/rpc.ts, http/sse.ts).
 // Bus-only events reach no client at all, whatever the scope (BUS_ONLY): 'task.changed' (ids, states and who
 // changed it – runtime listeners only; task.upserted carries every change to the lists), phone use's own
-// 'phoneUse.request' / 'phoneUse.reply' / 'phoneUse.attached' (identity-sync P6: the catch-up rhythm and its 'sync.round'
-// went). identity-sync P8: 'phoneUse.request' is a call on the phone's own link (devices/phones), never an event – not even
+// 'phoneUse.request' / 'phoneUse.reply' / 'phoneUse.attached'. identity-sync P8: 'phoneUse.request' is a call on the phone's own link (devices/phones), never an event – not even
 // the owner's window hears it (it can carry text to type).
 // Owns: topic syntax, the per-scope topic/event filter and per-scope event payloads (also the
 // external agent's chat view, `externalChat`).

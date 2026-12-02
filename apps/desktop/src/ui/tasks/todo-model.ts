@@ -1,32 +1,20 @@
-// Pure helpers behind the person's to-dos (split out of tasks/model.ts, which re-exports them): a person's join
-// request said as one sentence (the notice band's words too), where a widget's answer goes, widget icons (a mini-app
-// to-do, F01: own icon) and the "Show as…" choices (none for mini-apps or host-bound cards).
+// Pure helpers behind the person's to-dos (split out of tasks/model.ts): a to-do's label (the notice band's words too),
+// where a widget's answer goes, widget icons (a mini-app to-do, F01: own icon) and the "Show as…" choices (none for
+// mini-apps or host-bound cards).
 // Owns: these rules (unit-tested in test/unit/ui/tasks-model.test.ts and todo-model.test.ts).
 // Never: imports the store, rpc or the DOM – callers pass data in, so tests run in Node.
 
 import { appWidgetOf } from '../../shared/blocks/app-todo.ts';
-import { SYSTEM_ID } from '../../shared/ids.ts';
 import { isHostBoundTodo } from '../../shared/blocks/catalog.ts';
 import type { Task, TodoWidget } from '../../shared/model/tasks.ts';
 import type { IconName } from '../lib/icons.tsx';
 
-// ------------------------------------------------------------------ join requests, icons, "Show as…"
+// ------------------------------------------------------------------ labels, icons, "Show as…"
 
-/** people/join.ts's title of a person's join request ("Let <device> join as <name> · <role>?"). */
-const JOIN_TITLE = /^Let (.+?) join as (.+)\?$/;
-
-/** A person's join request said as one sentence like the other requests ("Anna Berg wants to join from
- *  Laptop · Chrome", as "Pixel 8 wants to open Workforce"; the role stays in its question) – the host's own
- *  decision to-do only (system-written, its access binding 'person_…'); null for any other to-do. */
-export function joinRequestLabel(task: Pick<Task, 'title' | 'widget' | 'createdBy'>): string | null {
-  const binding = task.widget?.accessRequestId;
-  const match = task.createdBy === SYSTEM_ID && typeof binding === 'string' && binding.startsWith('person_') ? JOIN_TITLE.exec(task.title) : null;
-  return match ? `${match[2].split(' · ')[0]} wants to join from ${match[1]}` : null;
-}
-
-/** Row label of a to-do: its title; a person's join request reads as one sentence (the same words on the Tasks page and the notice band). */
+/** Row label of a to-do: its title (the same words on the Tasks page, a chip and the notice band). identity-sync P5: a
+ *  person joins with the Company ID and Accept, so there is no join-request to-do to say as a sentence any more. */
 export function todoLabel(task: Pick<Task, 'title' | 'widget' | 'createdBy'>): string {
-  return joinRequestLabel(task) ?? task.title;
+  return task.title;
 }
 
 /** Where an answer from the list goes (structurally an AskTarget of blocks/ask.ts). */

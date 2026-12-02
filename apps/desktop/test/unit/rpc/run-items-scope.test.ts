@@ -1,7 +1,7 @@
 // runs.items for phones (C5; Einfach-Runde 2, owner 30.11.2026: "the rules simply apply to everyone"): every paired phone
 // reads the items of every run, like the owner – in a chat, a hidden team room, an archived or removed chat, or without a
 // chat (B-054 P10) – and holds the run stream runs:<agentId>; an unknown run is not found. A person of the organisation
-// reads run details only through their own variant (people/rpc-work.ts).
+// reads run details only through their own variant.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

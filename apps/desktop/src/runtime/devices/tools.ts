@@ -39,7 +39,7 @@ export interface DeviceToolDeps {
   browser: BrowserService;
   /** ADB and the Android app's phone use behind one driver (phone/drivers.ts mergedPhones; PhonesHere for the caps). */
   phone: PhoneDriver & PhoneWireless & Partial<PhonesHere>;
-  /** Connecting PCs (remote/service.ts, the meeting server): devices.connect, and devices.list's Remote ID and server state. */
+  /** Connecting devices (remote/service.ts, the meeting server): devices.connect, and devices.list's Company ID, My ID and server state. */
   link?: DeviceLink;
 }
 

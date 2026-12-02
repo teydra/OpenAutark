@@ -1,5 +1,5 @@
 // The meeting server (settings.devices.relay; services/remote-relay, also bundled as app/meet.mjs):
-// PCs in different networks find each other there by Remote ID for "Connect", exchange their
+// devices in different networks find each other there by a code (Company ID, My ID) or a key, exchange their
 // addresses and then talk directly; a tunnel through it carries the (end-to-end encrypted) link
 // only when no direct path answers.
 // F29 (16.11.2026): the state also counts each phone's bytes direct and through the server (PhoneLink).
@@ -22,7 +22,7 @@ export const RELAY_WATCHDOG_MS = 60_000;
 
 /** What Settings › Devices shows about the meeting server (remote.relay; `relay.updated` carries changes). */
 export interface RelayState {
-  /** Off: no address set (devices.relay empty); a Remote ID then reaches only PCs on this network. */
+  /** Off: no address set (devices.relay empty); a code then reaches only devices on this network. */
   status: 'off' | 'connecting' | 'connected' | 'error';
   /** The configured server origin (wss://… or ws://… on this network). */
   url?: string;

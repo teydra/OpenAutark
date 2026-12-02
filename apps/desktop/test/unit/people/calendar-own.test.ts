@@ -1,4 +1,4 @@
-// B-078 D20 (people/rpc-calendar.ts): a colleague who joined by phone or browser connects their own calendar – the
+// B-078 D20 (the calendar handlers with the caller as data, rpc/actor.ts): a colleague who joined by phone or browser connects their own calendar – the
 // sources they list, add and remove are theirs (owner = their person id); a room or the owner's calendar is out of
 // their reach.
 // Owns: these assertions only. Never: a network.

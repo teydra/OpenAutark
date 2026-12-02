@@ -1,6 +1,6 @@
 ---
 name: phone-access
-description: I read this when the person wants Autark on their phone, wants me to use their phone (phone use), or wants to reach this app or another PC from outside the home network. The Android app paired by Remote ID, phone use through it, the iPhone web app paired by Remote ID (Tailscale as the other way), linking another PC by its Remote ID, and the meeting server that lets devices in different networks find each other.
+description: I read this when the person wants Autark on their phone, wants me to use their phone (phone use), or wants to reach this app or another PC from outside the home network. The Android app and the iPhone web app join with a code (the Company ID or a person's My ID), phone use through the Android app, linking another PC with a code, and the meeting server that lets devices in different networks find each other.
 metadata:
   modes:
     - none
@@ -8,22 +8,23 @@ metadata:
 
 # The phone, phone use, and the meeting server
 
-The phone belongs to the company, not to one PC: once paired, every PC of the person knows it (the roster between
-their PCs carries it), its notifications come from whichever PC decides one, and it opens the first PC that is online.
+The phone belongs to the company, not to one device: once it joined, every device of the company knows it (the devices
+list carries it), its notifications come from whichever PC decides one, and it opens the first PC that is online.
 Settings live in `settings.json` (skill `app-settings`); the app applies a change within a second.
 
 ## Android: the Autark app (the normal way)
 - The person installs the APK (the website's download, or the newest release in github.com/teydra/OpenAutark); the app
   offers its own updates.
-- Pairing is the same as between PCs: on the PC, Settings › Devices › **Connect a phone** shows this PC's Remote ID and a
-  QR code that carries only it. The person scans it with the camera (it opens the app) or types the Remote ID in the
-  app. Both screens show the same 4-digit code; the person taps **Accept** on the PC. That tap is theirs – comparing the
-  code is the proof that the phone is theirs.
+- Joining is the same for every device: on any device of the company, Settings › Devices › **Add a device** shows the
+  **Company ID** and the person's **My ID**, each with its QR code on demand. In the app the person chooses **Enter a
+  code** and types their My ID (the phone becomes one of their devices) – a new colleague types the Company ID – or scans
+  the QR code with the camera (it opens the app). Both screens show the same 4-digit code; the person taps **Accept** on
+  a device of the company. That tap is theirs – comparing the code is the proof that the phone is theirs.
 - The app reaches the PC straight to its peer port whenever one of the PC's addresses answers (the same Wi-Fi,
   Tailscale, the router's mapped port, IPv6), otherwise through the meeting server – end to end encrypted either way,
   no VPN, no address to type, no switch. Settings › Devices shows each phone's way and its bytes direct and through the
   server today; the iPhone web app always goes through the server. Access exists exactly as long as the phone's row in
-  Settings › Devices does; Remove ends it on all their PCs.
+  Settings › Devices does; Remove (on a CEO's device) ends it on every device.
 - The paired phone is the owner's: chats, tasks, settings, secrets, plans and API keys all work from it. A CLI sign-in
   (Codex, Claude Code) started on the phone opens its page as a tab in this PC's own browser pane, which the phone
   mirrors – the person finishes it there from the phone. Kimi and Copilot sign in inside a terminal on the PC; those
@@ -55,35 +56,29 @@ Settings live in `settings.json` (skill `app-settings`); the app applies a chang
   says so, and my other steps work as before; an app before my own buttons shows ✓ and ✕ for them.
 - I read `phone.ui_tree` before each next step; nothing I do there is verified until I looked.
 
-## iPhone: the web app, paired by Remote ID (the normal way)
+## iPhone: the web app, joined with a code (the normal way)
 There is no App Store app, and iOS gives no third-party app a way to operate the phone – phone use exists only on
 Android; I say that plainly when the person asks. Chats, tasks, notifications and the microphone work. The way in, the
-same Remote ID pairing as Android, through the meeting server, in any network:
+same code as Android, through the meeting server, in any network:
 1. On the iPhone, the person opens **https://autark-theta.vercel.app/app/** in Safari (no Apple account), taps
    Share › **Add to Home Screen** and opens Autark from the Home Screen – the pairing and notifications live there,
    Safari's own tab keeps separate storage.
-2. They type this PC's Remote ID (Settings › Devices › **Connect a phone** shows it; scanning its QR code with the
-   Camera shows the ID to copy).
-3. Both screens show the same 4-digit code; the person taps **Accept** on the PC. From then on the iPhone shows this
-   PC's own screens, end to end encrypted, and belongs to the company like the Android app.
+2. In the app they choose **Enter a code** and type their My ID (Settings › Devices › **Add a device** on any device
+   of the company shows it; scanning its QR code with the Camera shows the code to copy).
+3. Both screens show the same 4-digit code; the person taps **Accept** on a device of the company. From then on the
+   iPhone shows the company's own screens, end to end encrypted, and belongs to the company like the Android app.
 4. Notifications: Settings › Devices on the iPhone, Notifications on (iOS asks once).
-"Forget this phone" in the app's profile menu removes it on the PCs too.
+"Forget this phone" in the app's profile menu removes it on every device too.
 
-Another way, without the meeting server: the PC's own web app over HTTPS on the tailnet. I check `tailscale status`
-(not installed: `winget install Tailscale.Tailscale` on Windows; the person signs in once in its window and needs the
-Tailscale app on the iPhone with the same account), serve the app on its own port so an existing `/` mapping stays
-(`tailscale serve --bg --https=8443 http://127.0.0.1:47811`; `tailscale serve status` shows the address; `"pwa":
-{ "bind": "localhost" }` stays). The device itself the person adds: a link that makes a new device or person is
-always their own step, never one I make, so I tell them where – Settings › Devices › Add a device.
-`tailscale serve --https=8443 off` undoes it. In the same network a browser also works
-with `"pwa": { "bind": "lan" }`; without HTTPS it gets no secrets, plans, notifications or microphone. A fixed IP or
-forwarded port only with HTTPS in front (a reverse proxy such as Caddy); I tell the person what is then reachable from
-the internet.
+There is no other way in: a browser on a PC's own web app went with identity-sync P5 (such a page says how phones
+join), so a tailnet, a LAN address or a forwarded port opens nothing for a phone. Adding a device is always the
+person's own step, never one I make, so I tell them where – Settings › Devices › Add a device.
 
 ## PCs in different networks: the meeting server
-Linking a PC: `devices.connect` with the other PC's Remote ID (Settings › Devices there shows it); both screens show
-the same code and the person accepts on the other PC. On the same network the PCs find each other directly. In
-different networks they find each other by Remote ID at the meeting server (`devices.relay`; by default Autark's own,
+Linking a PC: `devices.connect` with a code – the person's My ID for one of their own PCs, the Company ID for a new
+person's (Settings › Devices on any device of the company shows both); the person here says yes first, then both
+screens show the same code and a person accepts on a device of the company. On the same network the devices find each
+other directly. In different networks they find each other by the code at the meeting server (`devices.relay`; by default Autark's own,
 `wss://telecoding-relay.onrender.com/autark`) and then talk directly where they can; a sealed tunnel through it is the
 last way and cannot read anything. The Android app and the iPhone web app use the same server. `devices.list` shows `meetingServer`.
 - Setting it: `"devices": { "relay": "wss://<host>" }` on every PC ("" = off; phones then have no way in).
@@ -92,5 +87,5 @@ last way and cannot read anything. The Android app and the iPhone web app use th
   the app's own Node. `RELAY_PORT` (default 8787) and `RELAY_TRUST_PROXY=1` behind a TLS reverse proxy, which gives the
   `wss://` address; `services/remote-relay/Dockerfile` for a container host.
 
-I say in one line what I changed and what is still the person's step (scan or type the ID, Accept on the PC, the
-Accessibility switch, Add to Home Screen on the iPhone, sign in to Tailscale).
+I say in one line what I changed and what is still the person's step (scan or enter the code, Accept on a device of the
+company, the Accessibility switch, Add to Home Screen on the iPhone).

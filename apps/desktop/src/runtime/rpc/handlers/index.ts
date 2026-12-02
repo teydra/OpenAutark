@@ -22,7 +22,7 @@ import { register as browser } from './browser.ts'; // MP8: agent browser live v
 import { register as sideView } from './side-view.ts'; // B-076: a side-browser tab watched from another PC or the phone
 import { register as pane } from './pane.ts'; // 21.11.2026: the pane between people (Open on, Share with)
 import { register as work } from './work.ts'; // 21.10. 17:09: the person's emergency stop of all agent work
-import { register as remote } from './remote.ts'; // connect PCs by Remote ID or address (CEO or employee)
+import { register as remote } from './remote.ts'; // a device joins with the Company ID or a My ID (identity-sync P5)
 import { register as relay } from './relay.ts'; // the meeting server's state (devices/rendezvous)
 import { register as taskCenter } from './task-center.ts'; // quick tasks and "Send to…"
 import { register as references } from './references.ts'; // "Remember why…" (references.remember)

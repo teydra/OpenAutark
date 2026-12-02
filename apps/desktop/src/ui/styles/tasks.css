@@ -13,12 +13,6 @@
 .task-glyph[data-status=dropped] { border-color: var(--line); color: var(--muted); }
 .task-glyph.running { border: 0; color: var(--secondary); }
 
-
-.owner-badge { display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 0; max-width: 160px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
-.owner-badge.team { height: 22px; padding: 0 8px; border-radius: 11px; background: var(--hover); }
-.owner-badge.team .icon { opacity: .7; }
-.owner-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 .task-bar { position: relative; display: block; flex: 1 1 auto; min-width: 48px; height: 4px; overflow: hidden; border-radius: 2px; background: var(--field); } /* --field: the empty track stays visible on the dark surface too (--line nearly vanished there) */
 .task-bar-value { display: block; height: 100%; border-radius: inherit; background: var(--text); transition: width .3s ease; }
 
