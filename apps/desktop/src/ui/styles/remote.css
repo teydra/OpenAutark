@@ -40,4 +40,4 @@
 .boot.boot-note.recover-company { justify-content: safe center; overflow-y: auto; }
 .recover-company > * { flex-shrink: 0; }
 .recover-company .scan-actions .button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
- .remote-replace { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim, var(--text)); font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; }
+ .remote-replace { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; }
