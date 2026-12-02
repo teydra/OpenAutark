@@ -7,7 +7,8 @@
 // vectors (their device and their sources). One company (02.12.2026): every link exchanges them – a member's device too;
 // what a member's device says of users it may not decide is taken as a member (§3.2: roles come from a CEO user). An
 // employee's PC from before is placed in the company's lists here instead (switch.ts): the answer carries its numbers,
-// and it joins them (numbers.join). After every exchange each device row's relation follows the lists (engine.onLists).
+// and it joins them (numbers.join). After every exchange each device row's relation follows the lists (engine.onLists),
+// and a device whose own link to the caller is down links back at once (linkBack).
 // Owns: the lists exchange, carrying out a switch and renaming the sync's tables after a move. Never: merges lists
 // (runtime/numbers) or decides who may place whom (switch.ts).
 
@@ -47,7 +48,21 @@ export function receiveLists(engine: SyncEngine, params: unknown, id: string): L
   if (join) { engine.s.log.info('a PC from before is placed in the company', { peer: id, user: join.me.user, device: join.me.device }); return join; }
   renumber(engine, engine.numbers.take(theirs));
   engine.onLists?.();
+  linkBack(engine, id);
   return listsOf(engine);
+}
+
+/**
+ * The other device's link-up reached this one (its lists, once per link-up): when this device's own link to it is down –
+ * refused (a PC from before had not switched yet) or broken – it links up now, after this answer, not when its pause ends
+ * (PACE.link, up to 30 s): the way is proven, and what changes here would wait for that pause while theirs arrive at once.
+ * A link-up of mine still on its way is marked: its refusal may cross this call, and if it breaks it goes again at once
+ * (engine.ts broke) – once; a second refusal waits its pause.
+ */
+function linkBack(engine: SyncEngine, id: string): void {
+  const mine = engine.links.get(id);
+  if (mine?.alive) { if (!mine.steady) mine.back = true; return; }
+  engine.later(id, true, 0);
 }
 
 /**

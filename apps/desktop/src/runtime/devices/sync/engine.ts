@@ -237,11 +237,11 @@ export class SyncEngine {
     });
   }
 
-  /** `id` links up again after a growing pause, while it is online and not linked (a broken link, a switch not done yet). */
-  private later(id: string, look = true): void {
-    const tries = (this.tries.get(id) ?? 0) + 1;
+  /** `id` links up again after a growing pause (a broken link, a switch not done yet) – or after `ms` (0: its link-up reached me, lists.ts linkBack) – while online and not linked. */
+  later(id: string, look = true, ms?: number): void {
+    const tries = (this.tries.get(id) ?? 0) + (ms === undefined ? 1 : 0);
     this.tries.set(id, tries);
-    const timer = setTimeout(() => { if (!this.links.has(id) && this.s.devices.online(id)) this.online(id, look); }, againIn(tries, PACE.link));
+    const timer = setTimeout(() => { if (!this.links.get(id)?.alive && this.s.devices.online(id)) this.online(id, look); }, ms ?? againIn(tries, PACE.link));
     (timer as { unref?: () => void }).unref?.();
   }
 
@@ -432,7 +432,7 @@ export class SyncEngine {
     this.s.log.info('sync link broke', { peer: id, error: errorText(error) });
     if (this.links.get(id) !== link) return;
     this.links.delete(id);
-    this.later(id);
+    this.later(id, true, link.back ? 0 : undefined); // its link-up reached me meanwhile (back): the way is proven, again at once
   }
 
   /** A call to `link`'s device after what is queued for it (vectors passed on, gossip.ts). */

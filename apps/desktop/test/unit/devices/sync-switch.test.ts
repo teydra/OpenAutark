@@ -113,11 +113,11 @@ test('an employee\'s PC from before switches at its first link: the company\'s l
   }
 
   // Each link is one company's: by the numbers list, access by user. The CEO PC's own link-up, refused while the employee's
-  // PC had not switched, comes again by itself (PACE.link) and goes to its end.
+  // PC had not switched, starts again as soon as the switched PC's link-up reaches it (lists.ts linkBack) – not after its
+  // pause (PACE.link, a second and more), which a line the CEO writes meanwhile would wait for.
   assert.deepEqual([e.engine.peer('dev_orenda')?.user.role, c.engine.peer('dev_stan')?.user.ref], ['ceo', STAN]);
   assert.ok(e.engine.steady('dev_orenda'), 'the employee\'s PC\'s link-up went to its end');
-  for (let i = 0; i < 100 && !c.engine.steady('dev_stan'); i++) await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.ok(c.engine.steady('dev_stan'), 'and the CEO PC\'s');
+  assert.ok(c.engine.steady('dev_stan'), 'and the CEO PC\'s, at once');
   assert.equal(linkOf(c.repo.get('dev_note'))?.kind, 'employee', 'the person\'s notebook came with the lists: the person\'s PC on the CEO\'s, never one of the CEO\'s own');
   assert.equal(c.repo.get('dev_note')?.personId, STAN);
   assert.equal(linkOf(e.repo.get('dev_note'))?.kind, 'ceo', 'on the person\'s PC: one of their own');

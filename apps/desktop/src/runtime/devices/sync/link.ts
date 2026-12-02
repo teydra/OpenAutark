@@ -28,6 +28,8 @@ export interface Link {
   again: Set<string>;
   tries: number;
   retrying?: boolean;
+  /** The other device's link-up reached this one while this link-up ran (lists.ts linkBack): if it breaks, it goes again at once. */
+  back?: boolean;
 }
 
 /** A link to `peer` whose link-up is about to run. */
