@@ -268,7 +268,7 @@ export function onPersonLine(t: TaskServiceImpl, message: Message): void {
 export function stopRuns(t: TaskServiceImpl, task: Task, by: string): void {
   const dispatcher = t.s.dispatcher;
   if (typeof dispatcher?.activity !== 'function') return;
-  if (!isHumanActor(by)) { tellRuns(t, task, by); return; }
+  if (!isHumanActor(by)) { tellRuns(t, dispatcher, task, by); return; }
   let running: Array<{ agentId: string; conversationId?: string }>;
   try { (t.s as Partial<Pick<RuntimeServices, 'splits'>>).splits?.stop({ taskId: task.id }, by); } catch (error) { t.s.log?.warn('stopping the task\'s splits failed', { taskId: task.id, error: String(error) }); }
   try { running = dispatcher.activity().filter(run => run.taskId === task.id); } catch { return; }
@@ -280,8 +280,7 @@ export function stopRuns(t: TaskServiceImpl, task: Task, by: string): void {
 }
 
 /** task_52zcqqxn: a colleague or Autark ended or moved the task – each turn of its former owner on it hears it now. */
-function tellRuns(t: TaskServiceImpl, task: Task, by: string): void {
-  const dispatcher = t.s.dispatcher;
+function tellRuns(t: TaskServiceImpl, dispatcher: NonNullable<RuntimeServices['dispatcher']>, task: Task, by: string): void {
   if (typeof dispatcher.tell !== 'function') return;
   let running: Array<{ agentId: string; runId: string }>;
   try { running = dispatcher.activity().filter(run => run.taskId === task.id && run.agentId !== by); } catch { return; }
