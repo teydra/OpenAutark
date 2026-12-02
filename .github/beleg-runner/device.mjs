@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { makeHumanFinger, virtualClick } from './finger.mjs';
+import { virtualClick } from './finger.mjs';
+import { x11Finger } from './finger-x11.mjs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -42,6 +43,7 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
   assert(wm, 'screen size unavailable');
   const [w,h] = wm.slice(1).map(Number);
   const rec = {};
+  if (stage === 'bubble') sh('pm', 'grant', pkg, 'android.permission.RECORD_AUDIO');
   // Test setup: enable Android accessibility only on this otherwise empty emulator.
   // The actual app disclosure still requires the test user's affirmative button.
   sh('settings', 'put', 'secure', 'enabled_accessibility_services', service);
@@ -147,10 +149,12 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
     }, 'bubble dot missing', 16000);
     const overlay = (match, why) => waitFor(() => bounds(overlayDoc(), match), why, 16000);
     const keepScreenOn = () => windowBlocks().some(b => b.includes('KEEP_SCREEN_ON'));
-    const finger = await makeHumanFinger();
+    const point = center(await dot());
+    assert(point.x > w*.87 && point.x < w*.98 && point.y > h*.26 && point.y < h*.44, 'reported dot does not match the observed launcher position');
+    const finger = x11Finger(shot(), point, log);
     try {
       save('bubble-00-ready-on-launcher');
-      const p = center(await dot());
+      const p = point;
       sh('settings', 'put', 'system', 'screen_off_timeout', '5000');
       const measureFor = Math.max(13000, rec.idleOffMs + 3000);
       assert(measureFor < 29000, 'idle setup too variable for the timed hold fixture');
@@ -163,12 +167,13 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
           await sleep(900);
           rec.displayOnWhileHeld &&= power() === 'Awake';
           flagWhileHeld ||= keepScreenOn();
+          if (!rec.earlyHoldFrame && performance.now() - began > 1700) { save('bubble-hold-gesture-early'); rec.earlyHoldFrame = true; }
         }
         rec.heldMs = Math.round(performance.now() - began);
         rec.bubbleWindowKeepScreenOn = flagWhileHeld;
         save('bubble-01-display-during-hold');
         writeFileSync(join(out, 'bubble.json'), JSON.stringify(rec,null,2));
-        log('[console + adb observation] virtual finger held past measured idle timeout: ' + JSON.stringify(rec));
+        log('[X11 + adb observation] GUI virtual finger held past measured idle timeout: ' + JSON.stringify(rec));
       } finally {
         await finger.up();
       }
@@ -179,6 +184,7 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
       }
       if (!overlayDoc().includes('Ask or write something')) await virtualClick(finger,center(await dot()));
       const field = await overlay(tag => tag.includes('class="android.widget.EditText"'), 'bubble text field missing');
+      log('[X11 + Android] finger confirmed: Autark bubble opened its input panel');
       await virtualClick(finger,center(field));
       await sleep(450);
       await finger.text(sentence);
