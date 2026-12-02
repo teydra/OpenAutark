@@ -1,6 +1,6 @@
-# Owns: the Android host tests (apps/android/test.ps1) of one exact commit. This branch is never merged.
+# Owns: the Android host tests (apps/android/test.ps1) of exact commits, one job each. This branch is never merged.
 # Never: signs, uploads, reads a secret or writes anything.
-name: Host tests of one commit
+name: Host tests of exact commits
 
 on:
   push:
@@ -9,18 +9,24 @@ on:
 permissions:
   contents: read
 
-env:
-  TESTED_SHA: 1019afa94193273fec82fd4f22fbf84bdbd612cb
-
 jobs:
   host-tests:
-    name: Android host tests
+    name: Android host tests ${{ matrix.sha }}
     runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        sha:
+          - 626ba8adcf405451350675d0661b280388b8228a
+          - c485380b12dd979bb4cec789d8aeb6aed68f3d3f
+          - d785a696150590b4c1ff8394e76667722363eaa7
+    env:
+      TESTED_SHA: ${{ matrix.sha }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ env.TESTED_SHA }}
+          ref: ${{ matrix.sha }}
           persist-credentials: false
       - name: The commit under test
         shell: pwsh
