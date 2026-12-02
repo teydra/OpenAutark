@@ -2,6 +2,8 @@
 // The sole device is an explicitly paired, disposable release-app emulator.
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { makeHumanFinger, virtualClick } from './finger.mjs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -47,13 +49,11 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
   // The actual app disclosure still requires the test user's affirmative button.
   sh('settings', 'put', 'secure', 'enabled_accessibility_services', service);
   sh('settings', 'put', 'secure', 'accessibility_enabled', '1');
-  let ready = false;
   await waitFor(async () => {
     const raw = doc();
     if (clickButton(raw, 'Agree and continue')) log('[adb setup] acknowledged actual app disclosure');
     const text = await tool('phone.devices', {});
-    ready = text.includes(phone.id + ' · device · Autark app');
-    return ready;
+    return text.includes(phone.id + ' · device · Autark app');
   }, 'phone use not attached and ready through the Autark app', 40000);
   log('[PC] phone.devices confirms serial + device + Autark app (no ADB transport for any measured command)');
 
@@ -116,42 +116,82 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
     assert(rec.wrongPattern && rec.rightPattern && rec.reachedSamePairedDevice, 'unlock criteria not all met');
   }
   if (stage === 'bubble') {
-    // The scenario and pointer are synthetic. The bubble's own send captures image data; adb never supplies an image.
-    sh('input', 'keyevent', 'KEYCODE_HOME');
+    // Real virtual finger via SDK console: Android's Autark tool gestures intentionally pass through this overlay.
+    // Only the app creates and sends the image. ADB is used to configure the fixture and read state.
     sh('settings', 'put', 'global', 'stay_on_while_plugged_in', '0');
     sh('settings', 'put', 'system', 'screen_off_timeout', '5000');
+    sh('input', 'keyevent', 'KEYCODE_HOME');
+    const controlStart = performance.now();
+    const asleep = () => /^(Asleep|Dozing)$/.test(power() ?? '');
+    await waitFor(asleep, 'idle fixture never turned off the unheld display', 28000);
+    rec.idleOffMs = Math.round(performance.now() - controlStart);
+    log('[adb observation] control: idle display went off after ' + rec.idleOffMs + ' ms');
+    sh('input', 'keyevent', 'KEYCODE_WAKEUP');
+    sh('wm', 'dismiss-keyguard');
+    sh('input', 'keyevent', 'KEYCODE_HOME');
     const dot = () => waitView(tag => /content-desc="Autark to-do"/i.test(tag), 'bubble dot missing');
-    const p = center(await dot());
-    // Touch moves solely via the app's phone.swipe. Observe during the press, beyond normal fixture timeout.
-    const until = performance.now() + 7000;
-    const holding = tool('phone.swipe',{x1:p.x,y1:p.y,x2:p.x,y2:p.y,durationMs:9200});
-    holding.catch(() => {});
-    await sleep(Math.max(0, until - performance.now()));
-    rec.displayOnWhileHeld = power() === 'Awake';
-    save('bubble-01-display-during-hold');
-    await holding;
-    log('[adb observation] display on after >7s of hold with configured 5s timeout: ' + rec.displayOnWhileHeld);
-    sh('settings', 'put', 'system', 'screen_off_timeout', '60000');
-    if (power() !== 'Awake') await tool('phone.key',{key:'wakeup'});
-    let raw = doc();
-    if (!raw.includes('class="android.widget.EditText"')) await tool('phone.tap',center(await dot()));
-    const field = await waitView(tag => tag.includes('class="android.widget.EditText"'), 'bubble text field missing');
-    await tool('phone.tap',center(field));
-    await tool('phone.type',{text:sentence});
-    save('bubble-02-text-before-send');
-    const send = await waitView(tag => /(?:text|content-desc)="Send as a task"/i.test(tag), 'bubble Send control missing');
-    await tool('phone.tap',center(send));
-    const task = await waitFor(async () => {
-      const r = await pc.call('tasks.list', {search:sentence});
-      return (Array.isArray(r) ? r : (r?.tasks ?? [])).find(t => t.title?.includes(sentence));
-    }, 'bubble text did not become a PC task', 45000);
-    const confirmed = await pc.call('tasks.get',{id:task.id});
-    const attachments = confirmed.attachments ?? confirmed.files ?? [];
-    rec.taskId = task.id;
-    rec.imageAttached = attachments.some(a => /\.(?:png|jpe?g|webp)$/i.test(a.name ?? '') || /^image\//.test(a.mime ?? a.mimeType ?? ''));
-    save('bubble-03-after-send');
-    writeFileSync(join(out, 'bubble.json'), JSON.stringify(rec,null,2));
-    log('[PC] fictional bubble text stored with task ID and attachment status: ' + JSON.stringify(rec));
-    assert(rec.displayOnWhileHeld && rec.imageAttached, 'bubble hold/image criteria not all met');
+    const keepScreenOn = () => sh('dumpsys','window','windows')
+      .split(/\n\s*Window #\d+/).slice(1).some(w => w.includes(pkg) && w.includes('ACCESSIBILITY_OVERLAY') && w.includes('KEEP_SCREEN_ON'));
+    const finger = await makeHumanFinger();
+    try {
+      const p = center(await dot());
+      const measureFor = Math.max(13000, rec.idleOffMs + 3000);
+      assert(measureFor < 29000, 'idle setup too variable for the timed hold fixture');
+      await finger.down(p);
+      const began = performance.now();
+      let flagWhileHeld = false;
+      try {
+        rec.displayOnWhileHeld = true;
+        while (performance.now() - began < measureFor) {
+          await sleep(900);
+          rec.displayOnWhileHeld &&= power() === 'Awake';
+          flagWhileHeld ||= keepScreenOn();
+        }
+        rec.heldMs = Math.round(performance.now() - began);
+        rec.bubbleWindowKeepScreenOn = flagWhileHeld;
+        save('bubble-01-display-during-hold');
+        writeFileSync(join(out, 'bubble.json'), JSON.stringify(rec,null,2));
+        log('[console + adb observation] virtual finger held past measured idle timeout: ' + JSON.stringify(rec));
+      } finally {
+        await finger.up();
+      }
+      sh('settings', 'put', 'system', 'screen_off_timeout', '60000');
+      if (asleep()) {
+        sh('input', 'keyevent', 'KEYCODE_WAKEUP'); // fixture recovery only, cannot make the measured hold pass
+        sh('wm', 'dismiss-keyguard');
+      }
+      let raw = doc();
+      if (!raw.includes('Ask or write something')) await virtualClick(finger,center(await dot()));
+      const field = await waitView(tag => tag.includes('class="android.widget.EditText"') && tag.includes('Ask or write something'),
+        'bubble text field missing');
+      await virtualClick(finger,center(field));
+      await sleep(450);
+      await finger.text(sentence);
+      await waitFor(() => doc().includes(sentence), 'bubble field did not receive virtual keyboard text', 10000);
+      save('bubble-02-text-before-send');
+      const send = await waitView(tag => /(?:text|content-desc)="Send as a task"/i.test(tag), 'bubble Send control missing');
+      await virtualClick(finger,center(send));
+      const task = await waitFor(async () => {
+        const r = await pc.call('tasks.list', {search:sentence});
+        return (Array.isArray(r) ? r : (r?.tasks ?? [])).find(t => t.title?.includes(sentence));
+      }, 'bubble text did not become a PC task', 45000);
+      const confirmed = await pc.call('tasks.get',{id:task.id});
+      const attachment = confirmed.files?.find(a => a.mime?.startsWith('image/'));
+      rec.taskId = task.id;
+      rec.taskOrigin = confirmed.origin?.source ?? null;
+      rec.imageAttached = false;
+      if (attachment && /^[0-9a-f]{64}$/.test(attachment.fileId)) {
+        const image = await pc.call('files.read', {id: attachment.fileId, maxBytes: 512000});
+        const bytes = Buffer.from(image?.dataBase64 ?? '', 'base64');
+        rec.imageSha256 = createHash('sha256').update(bytes).digest('hex');
+        rec.imageAttached = image?.mime === 'image/jpeg' && bytes[0] === 255 && bytes[1] === 216 &&
+          bytes.length === attachment.size && rec.imageSha256 === attachment.fileId;
+        if (rec.imageAttached) writeFileSync(join(out,'bubble-04-image-stored-on-pc.jpg'),bytes);
+      }
+      save('bubble-03-after-send');
+      writeFileSync(join(out, 'bubble.json'), JSON.stringify(rec,null,2));
+      log('[PC] fictional bubble text stored with task ID and screenshot bytes: ' + JSON.stringify(rec));
+      assert(rec.displayOnWhileHeld && flagWhileHeld && rec.imageAttached && rec.taskOrigin === 'phone', 'bubble hold/image criteria not all met');
+    } finally { finger.close(); }
   }
 }

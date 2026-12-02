@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: beleg-runner-0328
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   SIGNER_SHA256: 2132acbbdef9e40be07647b82c2d2282f3ae04ef51e99633bb9c8d3fe2001c95
@@ -23,11 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - stage: floor
-            pc: 9a8b1e34e1ab1999f08e8cac940008b8783f5443
-            asset: v0.3.27/autark-android-lite.apk
-            sha: 5b35df52b86b9743d08a8890b8a293e95038809d2adffa626f2d6e9cb42e78c0
-          - stage: unlock
+          - stage: bubble
             pc: c5089cf60bb60d6984540e11748d5a366d8637d2
             asset: v0.3.28/autark-android.apk
             sha: f330df31d4f3fda6ad083426d29630b50859729d45e98c2c5a7005c8fa5296b1
