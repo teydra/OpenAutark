@@ -179,8 +179,11 @@ public final class UpdateReleaseTest {
         check(body(receiver, "void onReceive(").contains("Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())"));
         String installed = body(receiver, "private static void installed(");
         check(installed.contains("checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)"));
-        check(body(installed, "if (manager.getNotificationChannel(CHANNEL) == null)").contains("NotificationManager.IMPORTANCE_HIGH"));
-        check(!installed.contains("deleteNotificationChannel(") && !installed.contains("startActivity("));
+        // The banner channel replaces the quiet one of installs up to 0.3.28, never one the person turned down or off.
+        check(installed.contains("old != null && old.getImportance() < NotificationManager.IMPORTANCE_DEFAULT ? OLD_CHANNEL : CHANNEL"));
+        String replace = body(installed, "if (channel.equals(CHANNEL))");
+        check(replace.contains("NotificationManager.IMPORTANCE_HIGH") && replace.contains("deleteNotificationChannel(OLD_CHANNEL)"));
+        check(count(installed, "deleteNotificationChannel(") == 1 && !installed.contains("startActivity("));
         check(installed.contains("PendingIntent.getActivity(") && installed.contains("setContentIntent(tap)"));
         String ask = read(root, "app/src/main/java/com/teydralab/autark/android/PhoneUseAsk.java");
         check(ask.contains("\"phone-use-ask\"") && ask.contains("IMPORTANCE_HIGH") && ask.contains(".setOngoing(true)") && ask.contains(".setOnlyAlertOnce(true)") && !ask.contains("CATEGORY_CALL"));
