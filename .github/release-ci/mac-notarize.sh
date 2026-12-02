@@ -189,9 +189,16 @@ case "${1:?step}" in
     ;;
 
   app)
-    ditto -c -k --keepParent "$APP" "$WORK/submit-app.zip"
-    notarize "$WORK/submit-app.zip" app
-    xcrun stapler staple "$APP" 2>&1 | tee "$LOG/stapler-staple-app.txt"
+    # A slow first review can outlast a run. Signing the same bytes again gives the same code directory hash, so a ticket
+    # Apple issued meanwhile for an earlier submission staples at once; only without one the app is submitted.
+    if xcrun stapler staple "$APP" > "$LOG/stapler-staple-app.txt" 2>&1; then
+      cat "$LOG/stapler-staple-app.txt"
+      echo "NOTARY app: ticket of an earlier submission for this exact code stapled, nothing submitted" | tee -a "$LOG/summary.txt"
+    else
+      ditto -c -k --keepParent "$APP" "$WORK/submit-app.zip"
+      notarize "$WORK/submit-app.zip" app
+      xcrun stapler staple "$APP" 2>&1 | tee "$LOG/stapler-staple-app.txt"
+    fi
     staple_check app "$APP"
     codesign --verify --deep --strict --verbose=2 "$APP"
     gatekeeper app -a -vv "$APP"
