@@ -15,7 +15,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Conversation, ConversationSummary, Member, Message } from '../../shared/model/chat.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { liveToken } from '../bridges/external-agents.ts';
+import { liveToken, tokenSendOnly } from '../bridges/external-agents.ts';
 import { chatAccess, personUnreadCounts } from '../people/access.ts';
 import { personMaySubscribe } from '../people/events.ts';
 import { realId, viewId, viewMember, viewMessage, viewSummary } from '../people/perspective.ts';
@@ -39,12 +39,17 @@ export function pageRule(ctx: Pick<HandlerContext, 'scope'>): { max: number; siz
   return ctx.scope.kind === 'external' ? PAGES.external : PAGES.other;
 }
 
-/** Throws (forbidden) when a person's token or access, or a connector's token or membership, no longer holds. */
+/**
+ * Throws (forbidden) when a person's token or access, or a connector's token or membership, no longer holds – and for an
+ * automatic sender's send-only token (wf sender, 01.12.2026): it reaches messages.send only, which checks it its own way
+ * (bridges/external-rpc.ts), so every shared handler that asks here refuses it (reason 'send_only').
+ */
 export function stillHere(ctx: Pick<HandlerContext, 'scope' | 'services'>): void {
   const scope = ctx.scope;
   if (scope.kind === 'person') personOf(ctx);
-  else if (scope.kind === 'external' && !liveToken(ctx.services, scope)) {
-    throw new WorkforceError('forbidden', 'This external agent is no longer in the chat.', { details: { reason: 'removed' } });
+  else if (scope.kind === 'external') {
+    if (!liveToken(ctx.services, scope)) throw new WorkforceError('forbidden', 'This external agent is no longer in the chat.', { details: { reason: 'removed' } });
+    if (tokenSendOnly(ctx.services, scope)) throw new WorkforceError('forbidden', 'This automatic sender may only send messages into its chat.', { details: { reason: 'send_only' } });
   }
 }
 

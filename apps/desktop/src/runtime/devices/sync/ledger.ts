@@ -20,8 +20,11 @@ import { lookAtRecord } from './kinds/record.ts';
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 
-/** Per database: the engine's push of what gathered (service.ts sets it). */
-export const flushers = new WeakMap<object, () => void>();
+/** Per database: the engine's push of what gathered, resolved once answered or failed (service.ts sets it). */
+export const flushers = new WeakMap<object, () => Promise<void>>();
+
+/** How long a leave waits for its record's push to be answered (a slow link: the new PC's hand-over wait, move.ts HANDOVER_MS, is longer). */
+export const FLUSH_WAIT_MS = 20_000;
 
 /** 'sync.ledger' from one of my PCs: originals of named run items, or a print to forget. */
 export async function receiveLedger(s: RuntimeServices, params: unknown, from: string): Promise<unknown> {
@@ -32,11 +35,18 @@ export async function receiveLedger(s: RuntimeServices, params: unknown, from: s
   throw new WorkforceError('bad_request', 'Unknown record sync request.');
 }
 
-/** The leave of an agent (agents/move.ts): what changed in the record this moment is stamped and goes now. Never throws. */
+/**
+ * The leave of an agent (agents/move.ts): what changed in the record this moment is stamped and goes now; resolves once that
+ * push was answered (so the hand-over's answer never overtakes the record), failed, or after FLUSH_WAIT_MS. Never throws.
+ */
 export async function flushLedger(s: RuntimeServices, _agentId: string): Promise<void> {
   try {
     lookAtRecord(s.db);
-    flushers.get(s.db)?.();
+    const pushed = flushers.get(s.db)?.();
+    if (!pushed) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([pushed, new Promise<void>((resolve) => { timer = setTimeout(resolve, FLUSH_WAIT_MS); (timer as { unref?: () => void }).unref?.(); })]);
+    clearTimeout(timer);
   } catch (error) {
     s.log.info('record not flushed', { error: errorText(error) });
   }

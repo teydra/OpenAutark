@@ -180,22 +180,22 @@ export class SyncEngine {
       link.pending.set(`${wire.k}/${wire.id}`, wire);
     }
     if (this.flushing) return;
-    this.flushing = setTimeout(() => { this.flushing = undefined; this.flush(); }, this.flushMs);
+    this.flushing = setTimeout(() => { this.flushing = undefined; void this.flush(); }, this.flushMs);
     (this.flushing as { unref?: () => void }).unref?.();
   }
 
-  /** Every gathered change goes now: one push per device, with the claim of this moment once that link is steady. */
-  flush(): void {
-    const self = this.self();
-    if (!self) return;
-    for (const link of this.links.values()) {
-      if (!link.alive || (!link.pending.size && !link.steady)) continue;
+  /** Every gathered change goes now (one push per device, with the claim of this moment once that link is steady); resolves once each live link's queue up to here – a push already on its way too – was answered or failed, never rejects (a leave waits for it: ledger.ts flushLedger). */
+  flush(): Promise<void> {
+    const self = this.self(), queued: Promise<unknown>[] = [];
+    for (const link of self ? this.links.values() : []) {
+      if (!link.alive) continue;
       const wires = this.sorted([...link.pending.values()]);
       link.pending.clear();
-      const claim = link.steady ? this.claimFor(link, self) : undefined;
-      if (!wires.length && (!claim || JSON.stringify(claim) === link.claimed)) continue;
-      void this.enqueue(link, () => this.post(link, self, wires, claim)).catch(() => undefined);
+      const claim = link.steady ? this.claimFor(link, self!) : undefined;
+      if (wires.length || (claim && JSON.stringify(claim) !== link.claimed)) void this.enqueue(link, () => this.post(link, self!, wires, claim)).catch(() => undefined);
+      queued.push(link.chain);
     }
+    return Promise.all(queued).then(() => undefined);
   }
 
   /** In the fixed kind order (what a unit names first); one kind keeps its order. */
@@ -300,7 +300,7 @@ export class SyncEngine {
       this.s.log.info('linked device caught up', { peer: link.peer.id, device: link.peer.device.n });
       new KvRepo(this.s.db).set(LINKED_NS, String(link.peer.device.n), this.s.clock.now(), this.s.clock.now()); // STATUS.md: its last complete link-up (health.ts)
       this.onSteady?.(link.peer.id);
-      this.flush(); // what gathered meanwhile goes now, with a claim
+      void this.flush(); // what gathered meanwhile goes now, with a claim
       backfill(this, link, undefined, fresh); // a member's chats it may lack from before it was in them (a fresh device just got them all)
       backfillRecords(this, link); backfillHomes(this, link); // the records of agents the company moved there; a new home's project and sign-ins
     } catch (error) {
@@ -410,7 +410,7 @@ export class SyncEngine {
     if (!this.links.get(id)?.alive && this.s.devices.online(id)) this.online(id); // online but not linked (its last call failed): its link-up first
     const link = this.links.get(id);
     if (!link?.alive || !(await link.ready)) return false;
-    this.flush(); // what gathered goes before it
+    void this.flush(); // what gathered goes before it (queued ahead of the call on the same link)
     try { await this.enqueue(link, () => this.s.devices.call(id, method, params)); return true; } catch { return false; }
   }
 
