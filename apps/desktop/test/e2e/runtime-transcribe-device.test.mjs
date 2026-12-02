@@ -1,9 +1,8 @@
 // End-to-end (SM9): a paired phone dictates to editable text over the real headless runtime
-// (built app/runtime-cli.mjs, deterministic fake engine, real WebSocket RPC) with a device token
-// from the real pairing exchange and a localhost fake OpenAI-compatible speech-to-text server,
+// (built app/runtime-cli.mjs, deterministic fake engine, real WebSocket RPC) on the phone page's own socket and a
+// localhost fake OpenAI-compatible speech-to-text server,
 // registered by the owner as a local 'vllm' account (like runtime-audio.test.mjs).
-// Covers: the phone's session allows voice.transcribe, files.upload and models.list, and what it
-// reads (models.list, settings.get) carries what the page needs to offer dictation (an available
+// Covers: what the phone's socket reads (models.list, settings.get) carries what the page needs to offer dictation (an available
 // 'stt' model, the recognizer not on "Windows speech"); a take uploaded the way the page does
 // (lib/endpoint-dictation.ts: "Dictation <time>.webm", the recorder's mime with codecs) is
 // transcribed by the phone's voice.transcribe through exactly one multipart
@@ -11,13 +10,16 @@
 // key) and the phone gets the text (unsure segments went – Umbau Einfachheit); the edited text goes out as speech
 // (meta.via 'voice'); an invalid language hint is refused before anything reaches the server; a take without words comes back
 // as empty text, not an error (SM9: the page adds nothing and attaches nothing).
-// Owns: this flow. Never: prints the pairing secret or the device token; no real account or key.
+// identity-sync P5/P8: the browser pairing (pwa.link, pwa.exchange) and phone tokens are gone – a phone joins with a code
+// and talks over its link (hosted-iphone.test.mjs); the phone page's own socket here is the profile's token on loopback
+// (lib/runtime-client.mjs phoneClient – one tier: the owner's phone has the owner's scope).
+// Owns: this flow. Never: prints a token; no real account or key.
 // Run: npm run build && node --test test/e2e/runtime-transcribe-device.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { connect, startRuntime } from './lib/runtime-client.mjs';
+import { phoneClient, startRuntime } from './lib/runtime-client.mjs';
 
 const SPOKEN = 'Send the offer to Teydra by Friday.';
 
@@ -69,18 +71,6 @@ async function fakeSpeechServer() {
   return { port: server.address().port, requests, state, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-/** Pairs a phone over the real HTTP pairing route; returns its token. */
-async function pair(runtime, name, access) {
-  const link = await runtime.client.call('pwa.link', access ? { name, access } : { name });
-  const secret = decodeURIComponent(new URL(link.url).hash.match(/pair=([^&]+)/)?.[1] ?? '');
-  const exchange = await fetch(`http://127.0.0.1:${runtime.port}/rpc`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ id: 1, method: 'pwa.exchange', params: { secret, name } }),
-  }).then((response) => response.json());
-  assert.ok(exchange.result?.token, `${name}: the secret is exchanged for a device token`);
-  return exchange.result.token;
-}
-
 test('a phone dictates: its take goes through the runtime to the transcription server and comes back as editable text', { timeout: 240_000 }, async (t) => {
   const speech = await fakeSpeechServer();
   t.after(() => speech.close());
@@ -93,15 +83,11 @@ test('a phone dictates: its take goes through the runtime to the transcription s
   const manager = (await owner.call('agents.list')).find((agent) => agent.template === 'manager');
   assert.ok(manager, 'the first run seeds a manager');
   const chat = await owner.call('chats.create', { title: 'Offer', agentIds: [manager.id] });
-  await owner.call('pwa.enable', { enabled: true, bind: 'lan' }); // B-075: no link while only this PC's loopback answers
 
-  const phone = await connect(runtime.port, await pair(runtime, 'Dictation phone'), 'pwa');
+  const phone = await phoneClient(runtime);
   t.after(() => phone.close());
 
-  await t.test('the phone may dictate and learns that it can (session, models, settings)', async () => {
-    const info = await phone.call('session.info');
-    assert.equal(info.kind, 'device');
-    for (const method of ['voice.transcribe', 'files.upload', 'models.list']) assert.ok(info.allowedMethods.includes(method), `${method} is allowed`);
+  await t.test('the phone may dictate and learns that it can (models, settings)', async () => {
     const whisper = (await phone.call('models.list')).find((model) => model.provider === 'vllm' && model.model === 'whisper-1');
     assert.ok(whisper?.available && whisper.functions?.includes('stt'), 'an available speech-to-text model (the page offers dictation to text)');
     const settings = await phone.call('settings.get');

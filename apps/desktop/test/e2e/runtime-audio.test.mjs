@@ -7,7 +7,8 @@
 // Covers: a WAV uploaded with files.upload and sent in a chat reaches the Manager's turn input
 // (echoed by the fake engine) as "[Audio: …]" with the transcript, after exactly one multipart
 // POST /v1/audio/transcriptions (model whisper-1, no key); media.transcribe then returns the
-// cached transcript without a second request.
+// cached transcript without a second request. The WAV holds a tone, not silence (24.11.2026 / Einfach-Runde
+// 29.11.2026: hearFile's silence check sends a WAV without voice to no recognizer).
 // Run: npm run build && node --test test/e2e/runtime-audio.test.mjs
 
 import { test } from 'node:test';
@@ -17,9 +18,10 @@ import { MESSAGE_EVENTS, startRuntime } from './lib/runtime-client.mjs';
 
 const SPOKEN = 'Please book the venue for Friday at ten.';
 
-/** 8 kHz mono 16-bit PCM silence. */
+/** 8 kHz mono 16-bit PCM: a loud 440 Hz tone (voice by shared/voice/voiced.ts – silence reaches no recognizer). */
 function wav(durationMs) {
   const data = Buffer.alloc(16 * durationMs);
+  for (let index = 0; index < data.length / 2; index++) data.writeInt16LE(Math.round(0.3 * 32767 * Math.sin(2 * Math.PI * 440 * index / 8000)), index * 2);
   const header = Buffer.alloc(44);
   header.write('RIFF', 0, 'ascii'); header.writeUInt32LE(36 + data.length, 4); header.write('WAVE', 8, 'ascii');
   header.write('fmt ', 12, 'ascii'); header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22);

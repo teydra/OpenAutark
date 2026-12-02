@@ -1,6 +1,6 @@
 // Electron window check of the voice-over recorder (record block with `video` + `cues`; task_2xr88cmc, 17.11.2026) with the
 // demo engine and Chromium's fake microphone in an isolated profile:
-//   * a to-do from an agent's ui block opens from the Tasks page (For you → its detail's tool) with the video on its first
+//   * a to-do from an agent's ui block opens from the Tasks page (its row → its view's tool) with the video on its first
 //     frame, the lines listed and Start microphone;
 //   * Record counts 3-2-1, then the video plays SILENT while the current line changes with the video's time (the bar and the
 //     pace stand beside it), and the take ends with the video;
@@ -104,7 +104,7 @@ test('voice-over: video silent, lines follow its time, the take is a WAV from th
   assert.equal(todo.widget.mode, 'audio', 'a voice-over records the voice only');
   assert.equal(todo.widget.cues.length, 3);
 
-  /** Opens a to-do from Tasks › For you and returns its detail's tool (beside the list, or in its place at phone width). */
+  /** Opens a to-do from the Tasks page's lists and returns its view's tool (beside the list, or in its place at phone width). */
   const tasksPage = page.locator('.tasks-page:not(.in-pane)');
   const openOnTasks = async (id) => {
     await go('#/tasks');

@@ -4,7 +4,8 @@
 // ([[hang:bash …]]) that never returns, and the runtime is killed (SIGKILL) mid-turn. After a
 // restart on the same data: the run is 'interrupted' and the command's effect 'unknown' (the chat's quiet
 // "Cut off by a restart" line went with the recovery notes); the agent is told to verify before
-// repeating, so the command is not started again, and the task completes (its tasks.update
+// repeating – in the one restart wording (agents/restart-note.ts, Einfach-Runde 29.11.2026: the recovery's wake
+// line names no time) –, so the command is not started again, and the task completes (its tasks.update
 // call). The start notice says "Restarted after an interruption · 1 task continued".
 // Run: npm run build && node --test test/e2e/runtime-crash-resume.test.mjs
 
@@ -64,7 +65,7 @@ test('SIGKILL mid-turn: after the restart the unknown effect is named, not repea
   // agents/interruption-context.ts: one note first – when and why my last turn was cut off –, then what arrived since.
   const continued = messages.find((message) => message.authorId === manager.id && /My last turn was cut off/.test(message.body));
   assert.ok(continued, 'the resumed engine received app-authored interruption context');
-  assert.match(continued.body, /cut off at .*\(the app restarted\)/);
+  assert.match(continued.body, /My last turn (on "[^"]*" )?was cut off( at [^(]*)? \(the app restarted\)\. I check what it already did, then continue\./);
   assert.match(continued.body, /When you continue, preview the exported report first/);
   assert.ok(continued.body.indexOf('the app restarted') < continued.body.indexOf('When you continue, preview'));
 

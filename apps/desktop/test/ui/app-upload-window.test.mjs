@@ -1,6 +1,6 @@
 // Electron window check of mini-app to-dos handing files back (X03, wf.upload) with the demo
 // engine and Chromium's fake capture devices in an isolated profile:
-//   * a mini-app opened from the Tasks page (For you → its detail, the tool beside the list or in
+//   * a mini-app opened from the Tasks page (its row → its view, the tool beside the list or in
 //     its place at phone width) builds a WAV in the frame and hands it back: the to-do leaves For
 //     you, the chat's "Done in mini-app" receipt plays take.wav inline, and the frame's
 //     Activity list says "Stored a file for the agent" (wf_upload);
@@ -80,7 +80,7 @@ test('mini-app to-dos hand a generated WAV and a fake-microphone take back to th
   };
   const tasksPage = page.locator('.tasks-page:not(.in-pane)');
   const forYouRow = (todo) => tasksPage.locator(`.tasks-list .todo-row[data-task-id="${todo.id}"]`);
-  /** Opens the to-do from Tasks › For you and returns its detail's tool (the frame is inside). */
+  /** Opens the to-do from the Tasks page's lists and returns its view's tool (the frame is inside). */
   const openOnTasks = async (todo) => {
     await go('#/tasks');
     const row = forYouRow(todo);

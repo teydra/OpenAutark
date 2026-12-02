@@ -1,8 +1,9 @@
 // Electron window check of "Team activity" (C1) with the demo engine in an isolated test profile:
 //   * the Manager opens a room without the human (chat.create) and adds a to-do of its own (tasks.add), finished; the human
-//     leaves another chat; a to-do creates the hidden To-do chat;
+//     leaves another chat; a to-do of the person's own (tasks rebuild P2: a task never enters a chat – there is no To-do
+//     chat to make; the checks below hold that nothing called To-do shows);
 //   * after a window reload the collapsed "Team activity" section still lists both rooms (they are
-//     not in the main list) and the To-do chat appears in no list;
+//     not in the main list) and no To-do chat appears in any list;
 //   * the command palette finds the room (hint "Team activity") but never the To-do chat;
 //   * screenshots light, dark and 640×480; no renderer errors.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
@@ -68,7 +69,7 @@ test('Team activity: agent rooms stay listed after a reload; the To-do chat is i
   const left = await rpc.call('chats.create', { title: 'Old project', agentIds: [manager.id] });
   await rpc.call('messages.send', { conversationId: left.id, body: 'Notes about the quarterly offsite' });
   await rpc.call('chats.members', { id: left.id, remove: ['human'] });
-  await rpc.call('tasks.addLine', { text: 'Sign the delivery note', clientId: 'ui-note' });
+  await rpc.call('tasks.addLine', { text: 'Sign the delivery note', private: true, clientId: 'ui-note' }); // tasks rebuild P2: a to-do opens no chat
 
   // A reload loads the chat snapshot afresh (no conversation.upserted from this connection).
   await page.reload();

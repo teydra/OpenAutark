@@ -4,9 +4,11 @@
 // home points into the temp profile, so the user's real folders are never touched.
 // Covers: the fake engine answers with a media block naming a workspace file → the final
 // message carries the stored fileId (path kept, no absolute path added); a second WebSocket
-// client with device scope ('todo' + 'chat', like the PWA) reads that file by id and finds it
-// under the chat in media.list; a <chat to> block's `files` arrive as an attachment the phone can read;
+// client – the phone page's own socket – reads that file by id and finds it under the chat in media.list; a <chat to> block's `files` arrive as an attachment the phone can read;
 // a path outside the workspace is not stored.
+// identity-sync P5/P8: the browser pairing (pwa.link, pwa.exchange) and phone tokens are gone – a phone joins with a code
+// and talks over its link (hosted-iphone.test.mjs); the phone page's own socket here is the profile's token on loopback
+// (lib/runtime-client.mjs phoneClient – one tier: the owner's phone has the owner's scope).
 // Run: npm run build && node --test test/e2e/runtime-agent-files.test.mjs
 
 import { test } from 'node:test';
@@ -15,7 +17,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { MESSAGE_EVENTS, connect, startRuntime } from './lib/runtime-client.mjs';
+import { MESSAGE_EVENTS, phoneClient, startRuntime } from './lib/runtime-client.mjs';
 
 /** A tiny valid PNG header (IHDR 4×3) – enough for type sniffing and the image size. */
 function png() {
@@ -32,19 +34,6 @@ function png() {
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const fromManager = (chatId, managerId, check) => (message) =>
   message.conversationId === chatId && message.authorId === managerId && message.state === 'final' && check(message);
-
-/** Pairs a phone over the real HTTP pairing route; returns its token and device id. */
-async function pair(runtime, name) {
-  await runtime.client.call('pwa.enable', { enabled: true, bind: 'lan' }); // pairing needs phone access on and an address a phone reaches (B-075)
-  const link = await runtime.client.call('pwa.link', { name });
-  const secret = decodeURIComponent(new URL(link.url).hash.match(/pair=([^&]+)/)?.[1] ?? '');
-  const exchange = await fetch(`http://127.0.0.1:${runtime.port}/rpc`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ id: 1, method: 'pwa.exchange', params: { secret, name } }),
-  }).then((response) => response.json());
-  assert.ok(exchange.result?.token, 'the secret is exchanged for a device token');
-  return exchange.result;
-}
 
 test('agent outputs: stored with a fileId, readable by a phone, listed under the chat', { timeout: 240_000 }, async (t) => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'workforce-e2e-'));
@@ -73,12 +62,9 @@ test('agent outputs: stored with a fileId, readable by a phone, listed under the
   // The blocks are JSON in the body, so on Windows the path would show up with doubled backslashes.
   assert.ok(!reply.body.includes(workspace) && !reply.body.includes(workspace.replaceAll('\\', '\\\\')), 'no absolute path is added to a media block');
 
-  // 2. A paired phone (one tier: the owner's phone has full access) reads the file by id and sees it under the chat.
-  const pairing = await pair(runtime, 'Phone');
-  const phone = await connect(runtime.port, pairing.token, 'pwa');
+  // 2. The phone page's socket (one tier: the owner's phone has full access) reads the file by id and sees it under the chat.
+  const phone = await phoneClient(runtime);
   t.after(() => phone.close());
-  const info = await phone.call('session.info');
-  assert.ok(info.capabilities.includes('todo') && info.capabilities.includes('chat'), info.capabilities.join(', '));
   const read = await phone.call('files.read', { id: fileId });
   assert.equal(read.mime, 'image/png');
   assert.ok(Buffer.from(read.dataBase64, 'base64').equals(image), 'the phone gets the same bytes');

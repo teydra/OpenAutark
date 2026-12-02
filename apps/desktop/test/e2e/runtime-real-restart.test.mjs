@@ -6,7 +6,7 @@
 // renewal note), gets only the new message, and a workforce tool still works in the resumed session
 // (Codex: dynamic tools registered at thread/start must persist with the thread; Claude Code: the MCP
 // hub config is written per turn). Login detection uses the official status commands only.
-// Skipped unless WORKFORCE_E2E_REAL is set.
+// Skipped unless WORKFORCE_E2E_REAL is set. The task is found by its origin (tasks rebuild P2: a task never enters a chat).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -65,7 +65,7 @@ test(`real ${provider ?? 'provider'} session resumes after a runtime restart, to
   await client.call('events.subscribe', { topics: ['chats', 'tasks', `chat:${chat.id}`] });
   await client.call('accounts.detect', { force: false });
   await client.call('messages.send', { conversationId: chat.id, body: 'Use your task tool to create a task titled "Restart tool check" in this chat, then reply with: created' });
-  const task = await client.waitFor('task.upserted', (item) => item.conversationId === chat.id && /restart tool check/i.test(item.title), 240_000);
+  const task = await client.waitFor('task.upserted', (item) => item.origin?.source === `chat:${chat.id}` && /restart tool check/i.test(item.title), 240_000);
   const reply = await client.waitFor(MESSAGE_EVENTS, (m) => m.conversationId === chat.id && m.authorId === manager.id && m.state === 'final' && m.id !== first.id, 240_000);
   t.diagnostic(`after the restart: task ${task.id}; reply ${reply.body.slice(0, 120)}`);
   const runs = (await client.call('agents.runs', { id: manager.id })).filter((run) => run.conversationId === chat.id);

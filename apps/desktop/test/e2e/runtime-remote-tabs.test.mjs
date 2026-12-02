@@ -1,5 +1,5 @@
 // End-to-end (B-076, the side pane on the other PC): two headless runtimes on this machine, B linked to A as one of the
-// CEO's PCs (Remote ID over loopback discovery, A accepts). A website tab written into A's <data>/side-tabs.json – as
+// CEO's PCs (identity-sync P5: the CEO's My ID over loopback discovery, A accepts). A website tab written into A's <data>/side-tabs.json – as
 // A's main writes it – shows in B's file as a 'remote' panel of A within seconds, with A's file tab naming A; the phone
 // of B reads it the same way (tabs.get). B closes that panel (its file without it, as B's main writes it) and A's
 // website tab leaves A's file. No Electron here: main's part (following the file) is unit-tested in

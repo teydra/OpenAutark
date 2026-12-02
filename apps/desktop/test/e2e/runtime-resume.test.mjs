@@ -2,8 +2,9 @@
 // (built app/runtime-cli.mjs) with the deterministic fake engine and real WebSocket RPC.
 // Covers: a task whose owner waits on the person (tasks.update waiting on: who) runs no turns; the
 // person finishing the step it waits on (a piece given to them) opens it again ('Open again: …' line)
-// and its owner runs a turn on it; a message of the person in that chat while it waits is a turn on
-// that task; the person reopening finished work wakes the owner and the ledger keeps the reopen.
+// and its owner runs a turn on it; a message of the person in the task's room while it waits is a turn on
+// that task (tasks rebuild P2: the chat it was started from is only its origin, no task lives there); the
+// person reopening finished work wakes the owner and the ledger keeps the reopen.
 // Run: npm run build && node --test test/e2e/runtime-resume.test.mjs
 
 import { test } from 'node:test';
@@ -66,7 +67,7 @@ test('tasks waiting on the person continue as soon as the person acts', { timeou
 
   await t.test('a message of the person while it waits is a turn on that task', async () => {
     const at = await waitOnPerson(task.id);
-    await client.call('messages.send', { conversationId: chat.id, body: 'I finished the login' });
+    await client.call('messages.send', { conversationId: task.id, body: 'I finished the login' }); // in its room (tasks/transitions.ts waitIn)
     const run = await nextTurn(task.id, at);
     assert.equal(run.taskId, task.id);
   });
