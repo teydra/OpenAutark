@@ -68,7 +68,7 @@ test('adopts the newest unnamed chat of exactly the two and marks it', () => {
   assert.equal(findDirect(h.services, 'human', 'ag_tom'), undefined);
   assert.equal(findOrCreateDirect(h.services, 'human', 'ag_tom'), newer.id);
   assert.equal(isDirect(h.chats.get(newer.id)!), true);
-  assert.equal(h.chats.get(newer.id)!.title, 'Can you check the invoice?', 'adopting never renames');
+  assert.equal(h.chats.get(newer.id)!.title, 'Check invoice', 'adopting never renames');
   assert.equal(isDirect(h.chats.get(older.id)!), false);
   h.clock.advance(1000);
   h.chats.send({ conversationId: older.id, body: 'later', authorId: 'human', authorKind: 'human' });

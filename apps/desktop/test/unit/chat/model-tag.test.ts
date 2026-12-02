@@ -110,7 +110,7 @@ test('K2: the default 1:1 keeps its empty title after the first message; another
   assert.equal(h.chats.get(direct)!.titleNamed, false);
   const group = h.chats.create({ agentIds: ['ag_tom', 'ag_mara'], createdBy: 'human' });
   h.chats.send({ conversationId: group.id, body: 'Plan the launch video', authorId: 'human' });
-  assert.equal(h.chats.get(group.id)!.title, 'Plan the launch video');
+  assert.equal(h.chats.get(group.id)!.title, 'Plan launch video');
 });
 
 test('K4: an answer finished or posted with priority important is stored and announced so; default normal', () => {

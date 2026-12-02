@@ -36,7 +36,8 @@
 
 import { HUMAN_ID, SYSTEM_ID, newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { deriveTitle, findMentions } from '../../shared/text/chat-names.ts';
+import { findMentions } from '../../shared/text/chat-names.ts';
+import { deriveTitle } from '../../shared/text/chat-title.ts';
 import { matchesQuery, snippet } from '../../shared/text/normalize.ts';
 import type { ChatService, RuntimeServices } from '../contracts.ts';
 import type {
@@ -237,6 +238,7 @@ export class ChatServiceImpl implements ChatService {
       else this.convs.advanceReadIfCaughtUp(conversation.id, input.authorId, message.seq);
       if (chose) this.convs.update(conversation);
       if (!conversation.titleNamed && !conversation.settings.direct && authorKind === 'human' && message.kind === 'text' && input.deliver !== false && !this.hadHumanText(conversation.id, message.seq)) {
+        // task_k9mr7ep1: a short topic without a model (shared/text/chat-title.ts); '' leaves the chat untitled. A renamed chat (titleNamed) is never touched.
         const title = deriveTitle(message.body);
         if (title) { conversation.title = title; conversation.updatedAt = now; this.convs.update(conversation); }
       }

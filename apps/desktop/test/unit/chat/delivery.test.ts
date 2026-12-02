@@ -247,7 +247,7 @@ test('B-050 K3: a message that @mentions only people wakes no agent; one that al
 
 test('the person is notified for agent replies; important as important, the @mention of them by an agent as a reply; never for own or system lines; a group names its chat', () => {
   const t = team();
-  t.say('Hello @Tom');
+  t.say('Hello @Tom, the release notes');
   t.chats.status(t.chat.id, { type: 'note', text: 'Renamed' });
   assert.equal(t.notified.length, 0);
   t.chats.send({ conversationId: t.chat.id, authorId: 'ag_tom', body: 'On it.' });
@@ -255,7 +255,7 @@ test('the person is notified for agent replies; important as important, the @men
   t.chats.send({ conversationId: t.chat.id, authorId: 'ag_lin', body: 'Server is down', priority: 'important' });
   // B-050 K2: in a room of more than two the title is "Author · chat" (the chat as the owner sees it – here derived from the first line).
   assert.deepEqual(t.notified.map((note) => [note.kind, note.title, note.conversationId]), [
-    ['reply', 'Tom · Hello @Tom', t.chat.id], ['reply', 'Mara · Hello @Tom', t.chat.id], ['important', 'Lin · Hello @Tom', t.chat.id],
+    ['reply', 'Tom · Release notes', t.chat.id], ['reply', 'Mara · Release notes', t.chat.id], ['important', 'Lin · Release notes', t.chat.id],
   ]);
 });
 

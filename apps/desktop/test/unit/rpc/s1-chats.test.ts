@@ -26,7 +26,7 @@ test('chats.create with a first message sends it as the human and remembers the 
   assert.equal(list.length, 1);
   assert.equal(list[0].authorId, 'human');
   assert.equal(list[0].authorKind, 'human');
-  assert.equal(chat.title, 'Plan the launch video', 'title derived from the first message');
+  assert.equal(chat.title, 'Plan launch video', 'title derived from the first message');
   const state = await f.owner.call<{ lastConversationId?: string }>('ui.state');
   assert.equal(state.lastConversationId, chat.id);
   assert.ok(f.wakeRows().some((wake) => wake.agent_id === 'ag_ava' && wake.reason === 'message'));

@@ -99,7 +99,7 @@ test('K2: a chat started without a title stays untitled (each viewer sees the ot
   assert.equal(chatTitleFor(h.services, group.id, HUMAN_ID), 'Mara, Tom');
   assert.equal(chatTitleFor(h.services, group.id, 'ag_tom'), 'Mara', 'never the viewer\'s own name');
   h.chats.send({ conversationId: group.id, authorId: HUMAN_ID, body: 'Plan the launch event' });
-  assert.equal(h.chats.get(group.id)!.title, 'Plan the launch event', 'the first line still names it');
+  assert.equal(h.chats.get(group.id)!.title, 'Plan launch event', 'the first line still names it (task_k9mr7ep1: without filler)');
 
   const direct = findOrCreateDirect(h.services, HUMAN_ID, 'ag_tom', { createdBy: HUMAN_ID });
   h.chats.setMembers(direct, { remove: ['ag_tom'] }, HUMAN_ID);

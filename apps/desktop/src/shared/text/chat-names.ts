@@ -36,11 +36,6 @@ export function previewText(body: string, attachments: Array<{ name: string }> =
   return excerpt(attachments.map(file => file.name).join(', '), max);
 }
 
-/** Title for an unnamed chat derived from its first human message. */
-export function deriveTitle(body: string, max = 60): string {
-  return previewText(body, [], max);
-}
-
 /**
  * Name shown for a chat: an explicit title wins; otherwise the agent members' names
  * (1:1 → that agent's name). Returns '' when nothing is known (the UI shows its own label).

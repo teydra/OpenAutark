@@ -91,13 +91,30 @@ test('title: unnamed chat takes the first human message as title once; mentions 
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_lea'], createdBy: 'human' });
   const m = h.chats.send({ conversationId: chat.id, body: '## Plan the launch video\n@Lea Sophie please help', authorId: 'human' });
-  assert.equal(h.chats.get(chat.id)!.title, 'Plan the launch video');
+  assert.equal(h.chats.get(chat.id)!.title, 'Plan launch video', 'task_k9mr7ep1: filler words left out');
   assert.deepEqual(m.mentions, ['ag_lea']);
   h.chats.send({ conversationId: chat.id, body: 'Something else', authorId: 'human' });
-  assert.equal(h.chats.get(chat.id)!.title, 'Plan the launch video');
+  assert.equal(h.chats.get(chat.id)!.title, 'Plan launch video');
   h.chats.update(chat.id, { title: 'Launch' }, 'human');
   assert.equal(h.chats.get(chat.id)!.titleNamed, true);
   assert.equal(h.chats.messages(chat.id).at(-1)!.kind, 'status');
+});
+
+test('title (task_k9mr7ep1): a link names the chat by its domain; a chat the person renamed keeps its name', () => {
+  const h = setup();
+  const link = h.chats.create({ agentIds: ['ag_tom', 'ag_lea'], createdBy: 'human' });
+  h.chats.send({ conversationId: link.id, body: 'https://www.spiegel.de/wirtschaft/artikel-123?utm=x', authorId: 'human' });
+  assert.equal(h.chats.get(link.id)!.title, 'spiegel.de');
+  const renamed = h.chats.create({ agentIds: ['ag_tom', 'ag_lea'], createdBy: 'human' });
+  h.chats.update(renamed.id, { title: 'Mein Projekt' }, 'human');
+  h.chats.send({ conversationId: renamed.id, body: 'Kannst du bitte die Rechnungen für November prüfen?', authorId: 'human' });
+  assert.equal(h.chats.get(renamed.id)!.title, 'Mein Projekt');
+  assert.equal(h.chats.get(renamed.id)!.titleNamed, true);
+  const empty = h.chats.create({ agentIds: ['ag_tom', 'ag_lea'], createdBy: 'human' });
+  h.chats.send({ conversationId: empty.id, body: 'Bitte! 👍 …', authorId: 'human' });
+  assert.equal(h.chats.get(empty.id)!.title, '', 'only filler and symbols: untitled, the members name it');
+  h.chats.send({ conversationId: empty.id, body: 'Angebot für Firma Weber schreiben', authorId: 'human' });
+  assert.equal(h.chats.get(empty.id)!.title, '', 'only the first human line names a chat');
 });
 
 test('members: add/remove posts quiet status lines; lead is reassigned when removed', () => {
