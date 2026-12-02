@@ -43,7 +43,7 @@ import { isRecording, type AttachmentTexts } from './attachments.ts';
 import { secretLines } from '../secrets/metadata.ts';
 import { quote, speechNotes } from './speech-notes.ts';
 import { fromBridgeOwner } from '../../shared/model/bridges.ts';
-import { isExternalAgent } from '../../shared/model/external-agents.ts';
+import { externalMemberLabel } from '../../shared/model/external-agents.ts';
 import { tombstoneOf } from '../../shared/model/message-changes.ts';
 import { MediaRepo } from '../media/repo.ts';
 import { HELD, OWN_LABEL, quoteHeaders } from './projection.ts';
@@ -123,11 +123,8 @@ function authorLabel(ctx: RenderContext, message: Pick<Message, 'authorId' | 'au
   if (message.authorId === HUMAN_ID || message.authorKind === 'human') return ctx.humanName;
   if (message.authorId === SYSTEM_ID || message.authorKind === 'system') return 'System';
   // Always marked: a contact called like the CEO must not read as the CEO.
-  if (message.authorKind === 'external') {
-    const name = message.authorId.split(':').pop()?.trim();
-    if (isExternalAgent(message.authorId)) return `${name || 'External agent'} (external agent)`; // C8
-    return name ? `${name} (external contact)` : 'External contact';
-  }
+  // C8; wf sender 01.12.2026: an automatic sender reads "(automatic sender, not a person)".
+  if (message.authorKind === 'external') return externalMemberLabel(message.authorId) ?? 'External contact';
   let name: string | undefined;
   try { name = ctx.services.org.get(message.authorId)?.name; } catch { /* org not wired */ }
   let label = name ?? message.authorId;

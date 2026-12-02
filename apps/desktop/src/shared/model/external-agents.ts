@@ -19,6 +19,17 @@ export function isExternalAgent(memberId: string | undefined): boolean {
   return typeof memberId === 'string' && memberId.startsWith(EXTERNAL_AGENT_PREFIX) && segments(memberId) === 4;
 }
 
+/**
+ * wf sender (01.12.2026): the key segment of an automatic sender – a scheduled script's own send-only member
+ * ('ext:api:auto-<hex>:<label>', chats.connectExternal with `sendOnly`). Every renderer tags it as automatic, never a person.
+ */
+export const AUTOMATIC_KEY_PREFIX = 'auto-';
+
+/** True for an automatic sender's member id (an external agent whose key starts with AUTOMATIC_KEY_PREFIX). */
+export function isAutomaticSender(memberId: string | undefined): boolean {
+  return isExternalAgent(memberId) && (memberId as string).split(':')[2].startsWith(AUTOMATIC_KEY_PREFIX);
+}
+
 /** The label of an external agent's member id – its last segment. */
 export function externalAgentName(memberId: string): string {
   return memberId.split(':').pop()?.trim() || 'External-agent';
@@ -31,6 +42,7 @@ export function externalAgentName(memberId: string): string {
 export function externalMemberLabel(memberId: string): string | undefined {
   if (!memberId.startsWith('ext:')) return undefined;
   const label = memberId.split(':').pop()?.trim();
+  if (isAutomaticSender(memberId)) return `${label || 'Automatic sender'} (automatic sender, not a person)`;
   if (isExternalAgent(memberId)) return `${label || 'External agent'} (external agent)`;
   return label ? `${label} (external contact)` : 'External contact';
 }
@@ -69,7 +81,8 @@ declare module '../api/methods.ts' {
     /**
      * C8 ('manage' on a secure transport): an external agent joins the chat as a member; its token is shown once.
      * B-050 K8 (e): `trusted` – this connector may post important messages (default: untrusted, normal or silent only).
+     * wf sender (01.12.2026): `sendOnly` – an automatic sender (isAutomaticSender) whose token only sends (bridges/external-rpc.ts).
      */
-    'chats.connectExternal': { params: { conversationId: string; name: string; trusted?: boolean }; result: ExternalAgentToken };
+    'chats.connectExternal': { params: { conversationId: string; name: string; trusted?: boolean; sendOnly?: boolean }; result: ExternalAgentToken };
   }
 }

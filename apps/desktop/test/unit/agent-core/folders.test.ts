@@ -90,3 +90,21 @@ test('agents.core names misplaced Main Skills; an own copy of a shared name is n
     ]);
   } finally { f.cleanup(); }
 });
+
+test('start-up does not bring back a removed folder of an archived agent: start-up only reads (BA9D73EE)', () => {
+  const f = setup();
+  try {
+    f.org.create({ name: 'Keep', instructions: 'Stays.', createdBy: 'human' });
+    const gone = f.org.create({ name: 'Gone', instructions: 'Archived.', createdBy: 'human' });
+    f.db.run('PRAGMA foreign_keys = OFF');
+    f.db.run("INSERT INTO members (conversation_id, member_id, kind, role, read_seq, joined_at) VALUES ('cv_trace', ?, 'agent', 'member', 0, 1)", [gone.id]); // a trace: archived agents with one stay in the list (store/agents.ts listWithArchived)
+    f.org.archive(gone.id);
+    assert.ok(existsSync(f.file(gone.id)), 'the hire wrote the folder');
+    f.core.start();
+    f.core.stop();
+    rmSync(path.dirname(f.file(gone.id)), { recursive: true, force: true }); // the person removed the leftover folder
+    f.core.start(); // start-up only reads (schlank): nothing is written back
+    f.core.stop();
+    assert.ok(!existsSync(f.file(gone.id)), 'no folder comes back after a restart');
+  } finally { f.cleanup(); }
+});

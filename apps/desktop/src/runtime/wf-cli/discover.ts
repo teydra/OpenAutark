@@ -55,17 +55,25 @@ export class Endpoint {
   readonly pid?: number;
   /** B-085: the agent this wf runs for (agentOf), sent with the Hello. */
   readonly agent?: string;
+  /** wf sender (01.12.2026): the Hello carries an automatic sender's token instead of the owner token (wf send --sender). */
+  readonly sender?: true;
   readonly #token: string;
   /** The agent's proof (AUTARK_AGENT_PROOF), sent with the Hello only. */
   readonly #proof?: string;
 
-  constructor(input: { dataDir: string; port: number; token: string; pid?: number; agent?: string; proof?: string }) {
+  constructor(input: { dataDir: string; port: number; token: string; pid?: number; agent?: string; proof?: string; sender?: boolean }) {
     this.dataDir = input.dataDir;
     this.port = input.port;
     this.pid = input.pid;
-    if (input.agent) this.agent = input.agent;
+    if (input.sender) this.sender = true;
+    else if (input.agent) this.agent = input.agent;
     this.#token = input.token;
-    if (input.agent && input.proof) this.#proof = input.proof;
+    if (this.agent && input.proof) this.#proof = input.proof;
+  }
+
+  /** The same runtime reached with an automatic sender's token: no owner token, no agent's name or proof. */
+  asSender(token: string): Endpoint {
+    return new Endpoint({ dataDir: this.dataDir, port: this.port, pid: this.pid, token, sender: true });
   }
 
   get url(): string {

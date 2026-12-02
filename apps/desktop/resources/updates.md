@@ -5,6 +5,25 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.28
+
+Leaner sync between PCs and phones ("Schlank"): link protocol 3. People and devices get short numbers; chats, tasks,
+messages, agents and people keep their ids. A first sync between two PCs of one company compares checksums instead of
+sending everything. One company spans all its PCs; project folders and browser logins sync. The phone reads only its
+own storage, works without WebRTC (smaller APK), saves files over the link and resumes a large download after a short
+break. Re-pairing a phone offers to replace its old entry. An employee's PC switches into the employer's company on its
+first sync. Also: scheduled scripts post as their own "Automatic" member (`wf sender`), and `agents.list` with
+`includeArchived` names `archivedAt`.
+
+What an older version may have left behind:
+- An older phone app gets no data from a 0.3.28 PC, and a 0.3.28 phone hears "please update" from an older PC. Shows as
+  a paired phone that stays empty or a PC named "update" in the device list. Check: Settings › Devices, the version of
+  each device. Fix: update the PC first, then its phones (Android 0.3.28, website shell). Nothing in the database needs
+  repairing.
+- Old device rows from reinstalls without Forget stay in the list. Check: several rows with the same name, only one seen
+  lately. Fix: Settings › Devices › "Remove devices not seen for 30 days", or re-pair and accept "Replace the old …".
+- A removed folder of an archived agent no longer comes back after an update; one that came back earlier can be removed.
+
 ## 0.3.27
 
 Masking: the agent's device list shows whether a PC can be woken, not its wake helper's key. Named agent sessions use

@@ -1,6 +1,7 @@
 // The wf terminal client (C7) without process wiring (that is wf.ts): parses the command line,
 // finds the runtime (discover.ts), connects (client.ts), runs one command (commands.ts) and turns
 // a failure into one short line on stderr (a JSON line with --json) and an exit code (errors.ts).
+// wf sender (01.12.2026): `send --sender <file>` connects with that automatic sender's token instead of the owner token.
 // Owns: help text, --timeout and Ctrl+C rules, output redaction of the owner token, and that no
 // printed line carries raw control characters (format.ts terminalText/terminalJson).
 // Never: exits the process, prints the token, or connects before the arguments were checked.
@@ -11,6 +12,7 @@ import { COMMANDS, type Command, type Ctx, type Out } from './commands.ts';
 import { PRODUCT_NAME, discover, type DiscoverEnv } from './discover.ts';
 import { CliError, EXIT, asCliError, exitCodeOf } from './errors.ts';
 import { terminalJson, terminalText } from './format.ts';
+import { readSenderFile, type SenderFile } from './sender.ts';
 
 export interface CliIo {
   stdout(text: string): void;
@@ -22,6 +24,11 @@ export interface CliIo {
   interrupt: AbortSignal;
   now(): number;
   version: string;
+  /**
+   * wf sender (01.12.2026): a person at a terminal – stdin and stdout both a TTY (wf.ts). Without it (a script, a
+   * scheduled task) wf posts nothing as the person unless --as-me says so (sender.ts checkPersonSend). Absent: false.
+   */
+  interactive?: boolean;
 }
 
 export function usage(command?: string): string {
@@ -108,10 +115,17 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   }
   if (typeof prepared === 'number') return prepared;
   const { parsed, command, limitMs } = prepared;
+  let sender: SenderFile | undefined;
+  try {
+    const file = command === COMMANDS.send ? text(parsed, 'sender') : undefined;
+    sender = file === undefined ? undefined : readSenderFile(file); // wf sender: checked before anything connects
+  } catch (error) {
+    return fail(asCliError(error));
+  }
 
   const found = discover({ data: text(parsed, 'data') }, io.env);
   if (!found.ok) return fail(new CliError('unreachable', found.message));
-  const { endpoint } = found;
+  const endpoint = sender ? found.endpoint.asSender(sender.token) : found.endpoint; // the sender's token, never the owner token
   redact = (line) => endpoint.redact(line);
 
   const controller = new AbortController();
@@ -128,7 +142,8 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     rpc = await untilAborted(connecting, controller.signal, () => timedOut);
     const ctx: Ctx = {
       rpc, out: output(io, redact, json), parsed, json, signal: controller.signal, timedOut: () => timedOut, stdin: io.stdin, now: io.now,
-      dataDir: endpoint.dataDir,
+      dataDir: endpoint.dataDir, interactive: io.interactive === true,
+      ...(endpoint.agent ? { agent: endpoint.agent } : {}), ...(sender ? { sender: { memberId: sender.memberId, conversationId: sender.conversationId } } : {}),
     };
     const work = command.run(ctx);
     await (command.streams ? work : untilAborted(work, controller.signal, () => timedOut, command.timeoutMessage?.(parsed)));

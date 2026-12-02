@@ -47,8 +47,13 @@ export function fromRpcError(data: WorkforceErrorData | undefined, method: strin
   return new CliError(code, message, data?.details);
 }
 
-/** What a closed `/ws` socket means (runtime/http/ws.ts CLOSE codes). */
-export function closeError(code: number): CliError {
+/** What a closed `/ws` socket means (runtime/http/ws.ts CLOSE codes); `sender`: the Hello carried an automatic sender's token. */
+export function closeError(code: number, sender = false): CliError {
+  if (sender && (code === 4401 || code === 4403)) {
+    return new CliError('forbidden', code === 4403
+      ? 'This sender was revoked or removed from its chat. Make a new one with wf sender create.'
+      : 'The runtime does not know this sender\'s token. Check the --sender file, or make a new sender with wf sender create.');
+  }
   switch (code) {
     case 4401:
       return new CliError('forbidden', 'The runtime did not accept the owner token in runtime.json. Restart the app, then try again.');

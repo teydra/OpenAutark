@@ -176,3 +176,14 @@ test('agents.list shows each agent\'s avatar kind and palette colour', async () 
   assert.equal(me.avatar, 'initials');
   assert.ok(Number.isInteger(me.color) && me.color >= 0 && me.color <= 5);
 });
+
+test('agents.list marks an archived agent with archivedAt (only with includeArchived) and leaves active ones unmarked (E1256AE5)', async () => {
+  const { manager, dev, org, run } = rig();
+  org.archive(dev.id);
+  type Row = { id: string; archivedAt?: number };
+  const plain = JSON.parse((await run(manager, 'agents.list', {})).text) as Row[];
+  assert.ok(!plain.some((entry) => entry.id === dev.id), 'default list hides the archived agent');
+  const all = JSON.parse((await run(manager, 'agents.list', { includeArchived: true })).text) as Row[];
+  assert.equal(typeof all.find((entry) => entry.id === dev.id)?.archivedAt, 'number');
+  assert.equal(all.find((entry) => entry.id === manager.id)?.archivedAt, undefined);
+});

@@ -44,6 +44,8 @@ const code = await runCli(process.argv.slice(2), {
   interrupt: interrupt.signal,
   now: Date.now,
   version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev',
+  // wf sender (01.12.2026): a person at a terminal; a script or scheduled task (piped or captured) is none.
+  interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
 });
 // Exit once both streams are flushed (pipes may be asynchronous).
 process.stdout.write('', () => process.stderr.write('', () => process.exit(code)));

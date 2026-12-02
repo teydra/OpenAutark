@@ -47,7 +47,7 @@ import { checkModeSwitch } from '../../modes/strategy.ts';
 
 const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
   name: 'agents.list',
-  description: 'Lists my colleagues with id, name, role, team, manager, space, PC and status. What one of them or I really did lately is in agents.log.',
+  description: 'Lists my colleagues with id, name, role, team, manager, space, PC and status (archivedAt for an archived one, with includeArchived). What one of them or I really did lately is in agents.log.',
   inputSchema: { type: 'object', properties: { team: { type: 'string' }, includeArchived: { type: 'boolean' } }, additionalProperties: false },
   category: 'read',
   needs: {},
@@ -63,6 +63,7 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
       mode: agent.mode, status: agent.status === 'paused' ? 'paused' : working.has(agent.id) ? 'working' : 'idle', me: agent.id === ctx.agent.id || undefined,
       worksOn: severalPcs || agent.deviceId ? deviceName(ctx, agent.deviceId) : undefined,
       avatar: agent.avatar.kind, color: agent.avatar.color ?? paletteIndex(agent.id), // B-044: skill agent-portrait
+      archivedAt: agent.archivedAt, // E1256AE5: with includeArchived an archived colleague says so
     }));
     return json(local);
   },

@@ -68,7 +68,7 @@ export function connect(endpoint: Endpoint, options: { socket?: SocketFactory; t
         if (!closedByUs) reject(new CliError('unreachable', `Nothing answers on port ${endpoint.port}. Is the app still running?`));
         return;
       }
-      failure = closeError(event.code);
+      failure = closeError(event.code, endpoint.sender === true);
       calls.close(failure);
       if (!closedByUs) markLost(failure);
     };

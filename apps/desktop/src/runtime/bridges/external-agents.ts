@@ -16,6 +16,8 @@
 // B-050: the same token also opens POST /rpc and GET /events (http/rpc.ts, http/sse.ts), it may post
 // for senders behind it (sub-identities 'ext:api:<key>:<sender hash>:<label>', bridges/external-rpc.ts) and,
 // made with `trusted: true` (chats.connectExternal), important messages as itself – untrusted is the default.
+// wf sender (01.12.2026): made with `sendOnly: true` it is an automatic sender – a scheduled script's own member
+// 'ext:api:auto-<key>:<label>' (shared isAutomaticSender: tagged automatic everywhere) whose token only sends.
 // Owns: new member ids and their labels (the id rule is shared/model/external-agents.ts), the
 // external-agent token rows, the transport rule and the socket hooks for http/ws.ts.
 // Never: stores, logs or returns a token after chats.connectExternal; lets an external agent act
@@ -26,7 +28,7 @@ import type { ClientScope } from '../../shared/api/protocol.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
 import type { Member, Message } from '../../shared/model/chat.ts';
-import { EXTERNAL_AGENT_PREFIX, externalAgentName, isExternalAgent, type ExternalAgentToken } from '../../shared/model/external-agents.ts';
+import { AUTOMATIC_KEY_PREFIX, EXTERNAL_AGENT_PREFIX, externalAgentName, isExternalAgent, type ExternalAgentToken } from '../../shared/model/external-agents.ts';
 import { findMentions } from '../../shared/text/chat-names.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { ExternalSocketAuth } from '../http/ws.ts';
@@ -81,21 +83,22 @@ function liveRow(s: Pick<Services, 'chats'>, row: TokenRow | undefined): { row: 
  */
 export function connectExternalAgent(s: Services, params: unknown): ExternalAgentToken {
   const o = input(params);
-  onlyKeys(o, ['conversationId', 'name', 'trusted']);
+  onlyKeys(o, ['conversationId', 'name', 'trusted', 'sendOnly']);
   const conversationId = id(o, 'conversationId');
   const name = text(o, 'name', { max: 60 });
   const trusted = optBool(o, 'trusted') === true;
+  const sendOnly = optBool(o, 'sendOnly') === true; // wf sender: an automatic sender, its token only sends
   const chat = s.chats.get(conversationId) ?? notFound('Chat', { conversationId });
   if (chat.settings.system) throw new WorkforceError('forbidden', 'External agents cannot join this chat.', { details: { conversationId } });
   if (chat.archivedAt !== undefined) throw new WorkforceError('conflict', 'This chat is archived.', { details: { conversationId } });
-  const memberId = `${EXTERNAL_AGENT_PREFIX}${randomBytes(5).toString('hex')}:${externalLabel(name)}`;
+  const memberId = `${EXTERNAL_AGENT_PREFIX}${sendOnly ? AUTOMATIC_KEY_PREFIX : ''}${randomBytes(5).toString('hex')}:${externalLabel(name, sendOnly ? 'Automatic-sender' : undefined)}`;
   const token = `wfx_${randomBytes(32).toString('base64url')}`;
   s.chats.setMembers(conversationId, { add: [memberId] }, HUMAN_ID);
   try {
     const now = s.clock.now();
     s.db.run(
       'INSERT INTO tokens (id, device_id, kind, hash, scope, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [newId('tok', now), memberId, TOKEN_KIND, hashToken(token), JSON.stringify(trusted ? { conversationId, trusted } : { conversationId }), externalAgentName(memberId), now],
+      [newId('tok', now), memberId, TOKEN_KIND, hashToken(token), JSON.stringify({ conversationId, ...(trusted ? { trusted } : {}), ...(sendOnly ? { sendOnly } : {}) }), externalAgentName(memberId), now],
     );
   } catch (error) {
     s.chats.setMembers(conversationId, { remove: [memberId] }, HUMAN_ID);
@@ -130,10 +133,19 @@ export function connectorPrefix(memberId: string): string {
   return `${memberId.split(':').slice(0, 3).join(':')}:`;
 }
 
+function tokenFlag(s: Pick<Services, 'db'>, scope: ExternalScope, key: 'trusted' | 'sendOnly'): boolean {
+  const row = s.db.get<{ scope: string }>('SELECT scope FROM tokens WHERE id = ? AND kind = ?', [scope.tokenId, TOKEN_KIND]);
+  try { return (JSON.parse(row?.scope ?? '{}') as Record<string, unknown>)[key] === true; } catch { return false; }
+}
+
 /** B-050 K4: a token the person made with `trusted: true` may post important messages. */
 export function tokenTrusted(s: Pick<Services, 'db'>, scope: ExternalScope): boolean {
-  const row = s.db.get<{ scope: string }>('SELECT scope FROM tokens WHERE id = ? AND kind = ?', [scope.tokenId, TOKEN_KIND]);
-  try { return (JSON.parse(row?.scope ?? '{}') as { trusted?: unknown }).trusted === true; } catch { return false; }
+  return tokenFlag(s, scope, 'trusted');
+}
+
+/** wf sender (01.12.2026): an automatic sender's token (`sendOnly: true`) only sends – no reading, events or uploads. */
+export function tokenSendOnly(s: Pick<Services, 'db'>, scope: ExternalScope): boolean {
+  return tokenFlag(s, scope, 'sendOnly');
 }
 
 /**

@@ -21,6 +21,8 @@
 //    retryAfterMs); a new file is queued for the blob clean-up after a 30-minute hold, so one that
 //    no message uses goes again (files/cleanup.ts keeps every file something uses).
 // Every call checks again that the token is unrevoked and the member still in the chat.
+// wf sender (01.12.2026): an automatic sender's token (`sendOnly`) reaches messages.send only – as itself, never `as` –,
+// every other variant refuses it (notSendOnly).
 // Owns: those variants and their limits. Never: runs a person's handler for an external agent,
 // reads files, drafts or chat settings for it, or trusts sizes and types it sends.
 
@@ -37,7 +39,7 @@ import { externalMessage } from '../rpc/scopes.ts';
 import { attachmentsOf } from '../rpc/handlers/messages.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { base64Length, decodeBase64 } from '../rpc/uploads.ts';
-import { connectExternalAgent, connectorPrefix, externalLabel, liveToken, tokenTrusted } from './external-agents.ts';
+import { connectExternalAgent, connectorPrefix, externalLabel, liveToken, tokenSendOnly, tokenTrusted } from './external-agents.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -55,6 +57,13 @@ function live(ctx: HandlerContext): ExternalScope {
   if (!liveToken(ctx.services, scope)) {
     throw new WorkforceError('forbidden', 'This external agent is no longer in the chat.', { details: { reason: 'removed' } });
   }
+  return scope;
+}
+
+/** wf sender (01.12.2026): every method but messages.send – refused for an automatic sender's send-only token. */
+function notSendOnly(ctx: HandlerContext): ExternalScope {
+  const scope = live(ctx);
+  if (tokenSendOnly(ctx.services, scope)) throw new WorkforceError('forbidden', 'This automatic sender may only send messages into its chat.', { details: { reason: 'send_only' } });
   return scope;
 }
 
@@ -141,6 +150,7 @@ function send(params: unknown, ctx: HandlerContext): Message {
   const priority = optOneOf(o, 'priority', ['normal', 'important'] as const) ?? 'normal';
   if (priority === 'important' && !tokenTrusted(s, scope)) bad('priority', "'normal' (important messages need a connector the person marked trusted)");
   const as = optObj(o, 'as');
+  if (as && tokenSendOnly(s, scope)) bad('as', 'nothing (an automatic sender posts only as itself)');
   // K4: the person trusted the connector, not every contact behind it.
   if (priority === 'important' && as) bad('priority', "'normal' for a sender behind the connector (only the connector itself posts important messages)");
   const clientId = optText(o, 'clientId', { max: 100 });
@@ -157,7 +167,7 @@ function send(params: unknown, ctx: HandlerContext): Message {
 }
 
 async function upload(params: unknown, ctx: HandlerContext) {
-  const scope = live(ctx);
+  const scope = notSendOnly(ctx);
   const s = ctx.services;
   const o = input(params);
   onlyKeys(o, ['name', 'dataBase64', 'mime']);
@@ -179,8 +189,8 @@ async function upload(params: unknown, ctx: HandlerContext) {
 export function registerExternalAgents(table: HandlerTable): void {
   table.add('chats.connectExternal', { agent: 'setup', secure: true, params: {
     type: 'object',
-    description: 'an external agent joins the chat as a member; its token is shown once. B-050 K8 (e): `trusted` – this connector may post important messages (default: untrusted, normal or silent only).',
-    properties: { conversationId: { type: ['string', 'null'] }, name: { type: ['string', 'null'] }, trusted: { type: ['boolean', 'null'] } },
+    description: 'an external agent joins the chat as a member; its token is shown once. B-050 K8 (e): `trusted` – this connector may post important messages (default: untrusted, normal or silent only). wf sender (01.12.2026): `sendOnly` – an automatic sender whose token only sends, shown as "Automatic".',
+    properties: { conversationId: { type: ['string', 'null'] }, name: { type: ['string', 'null'] }, trusted: { type: ['boolean', 'null'] }, sendOnly: { type: ['boolean', 'null'] } },
   } }, (params, ctx) => connectExternalAgent(ctx.services, params));
   table.addExternal('messages.send', (params, ctx) => send(params, ctx));
   table.addExternal('files.upload', (params, ctx) => upload(params, ctx));
