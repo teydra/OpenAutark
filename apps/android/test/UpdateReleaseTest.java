@@ -86,8 +86,23 @@ public final class UpdateReleaseTest {
         check(UpdateRelease.automatic(signed, true, 6, t, t + UpdateRelease.AUTO_RETRY_MS));
         check(UpdateRelease.automatic(signed, true, 6, t, t - 1));
 
+        confirmation();
         wiring();
         System.out.println(checks + " update channel, source, feed URL, route, download and wiring checks passed.");
+    }
+
+    private static void confirmation() {
+        UpdateConfirmation<String> confirm = new UpdateConfirmation<>();
+        check(confirm.takeWhenFocused(true) == null);
+        confirm.await("Android dialog");
+        check(confirm.takeWhenFocused(false) == null && "Android dialog".equals(confirm.pending()));
+        check("Android dialog".equals(confirm.takeWhenFocused(true)));
+        check(confirm.takeWhenFocused(false) == null && confirm.takeWhenFocused(true) == null);
+        check("Android dialog".equals(confirm.pending())); // still available on the bar
+        confirm.clear();
+        check(confirm.pending() == null && confirm.takeWhenFocused(true) == null);
+        confirm.await("Next update");
+        check("Next update".equals(confirm.takeWhenFocused(true)));
     }
 
     /** The Android-side flow these rules feed, read from the sources (no Android runtime on the host). */
@@ -148,6 +163,25 @@ public final class UpdateReleaseTest {
         check(body(upgrade, "static void resumed(").contains("UpdateCheck.canInstall(activity)"));
         String main = read(root, "app/src/main/java/com/teydralab/autark/android/MainActivity.java");
         check(main.contains("PhoneUseUpgrade.begin(this, updates::step)") && main.contains("PhoneUseUpgrade.resumed(this, updates::step)") && main.contains("PhoneUseAsk.settle(this)") && main.contains("PhoneUseCard.close()"));
+        String permission = body(site, "static void resumed(");
+        check(body(site, "static boolean busy(").contains("waitingForPermission != null"));
+        check(permission.indexOf("waitingForPermission = null") < permission.indexOf("start(activity, release"));
+        check(permission.contains("if (UpdateCheck.canInstall(activity)) start(activity, release"));
+        String needsConfirm = body(site, "static void needsConfirmation(");
+        check(needsConfirm.contains("CONFIRM.await(dialog)") && needsConfirm.contains("SelfUpdate::confirmFromBar"));
+        check(needsConfirm.contains("maybeShowConfirm(MainActivity.shown())"));
+        String maybeConfirm = body(site, "static void maybeShowConfirm(");
+        check(maybeConfirm.contains("CONFIRM.takeWhenFocused(") && maybeConfirm.contains("activity.inFront() && activity.hasWindowFocus()"));
+        check(body(main, "private void resumed(").contains("SelfUpdate.maybeShowConfirm(this)"));
+        check(body(main, "public void onWindowFocusChanged(").contains("if (focused) optional(() -> SelfUpdate.maybeShowConfirm(this))"));
+        check(body(site, "static void failed(").contains("CONFIRM.clear()"));
+        String receiver = read(root, "app/src/site/java/com/teydralab/autark/android/UpdateReceiver.java");
+        check(body(receiver, "void onReceive(").contains("Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())"));
+        String installed = body(receiver, "private static void installed(");
+        check(installed.contains("checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)"));
+        check(body(installed, "if (manager.getNotificationChannel(CHANNEL) == null)").contains("NotificationManager.IMPORTANCE_HIGH"));
+        check(!installed.contains("deleteNotificationChannel(") && !installed.contains("startActivity("));
+        check(installed.contains("PendingIntent.getActivity(") && installed.contains("setContentIntent(tap)"));
         String ask = read(root, "app/src/main/java/com/teydralab/autark/android/PhoneUseAsk.java");
         check(ask.contains("\"phone-use-ask\"") && ask.contains("IMPORTANCE_HIGH") && ask.contains(".setOngoing(true)") && ask.contains(".setOnlyAlertOnce(true)") && !ask.contains("CATEGORY_CALL"));
         String full = read(root, "app/src/main/java/com/teydralab/autark/android/phoneuse/EnablePrompt.java");

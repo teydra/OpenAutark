@@ -594,6 +594,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); }
         if (web != null && !setup) web.onResume();
         optional(() -> SelfUpdate.resumed(this, updates::step));
+        optional(() -> SelfUpdate.maybeShowConfirm(this));
         optional(() -> PhoneUseUpgrade.resumed(this, updates::step)); // back from Android's "install unknown apps" switch
         optional(() -> PhoneUseAsk.settle(this)); // phone use there and agreed (or the full build after the upgrade): the request goes
         optional(() -> BatteryExempt.ask(this, preferences)); // phone use on: once, so the AI reaches the phone behind a dark screen
@@ -631,6 +632,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** The keyboard went elsewhere (a dialog, another app): a held pair is let go. */
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        if (focused) optional(() -> SelfUpdate.maybeShowConfirm(this));
         if (!focused) volumeStep(volume.reset());
     }
 

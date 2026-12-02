@@ -24,7 +24,7 @@ public final class UpdateReceiver extends BroadcastReceiver {
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             Intent dialog = dialogOf(intent);
-            if (dialog != null) SelfUpdate.needsConfirmation(context, dialog);
+            if (dialog != null) SelfUpdate.needsConfirmation(dialog);
             else SelfUpdate.failed("Android did not show its install dialog.");
         } else if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
             SelfUpdate.failed("Update cancelled.");
@@ -50,7 +50,10 @@ public final class UpdateReceiver extends BroadcastReceiver {
         catch (PackageManager.NameNotFoundException error) { version = null; }
         Notification.Builder builder;
         if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Updates", NotificationManager.IMPORTANCE_DEFAULT));
+            // People should see an Open target as Android closes the app. Don't reset an existing channel's settings.
+            if (manager.getNotificationChannel(CHANNEL) == null) {
+                manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Updates", NotificationManager.IMPORTANCE_HIGH));
+            }
             builder = new Notification.Builder(context, CHANNEL);
         } else {
             builder = legacyBuilder(context);
