@@ -79,6 +79,20 @@ detach() {
   hdiutil detach -force "$1"
 }
 
+# A first review at Apple can outlast a run. The file mac-notarize-resume (lines: "app|dmg <run id> <sha256>") then names what
+# an earlier run submitted and kept; exactly those bytes, once accepted, are stapled instead of signed and submitted again.
+resume_line() { local f="$GITHUB_WORKSPACE/.github/release-ci/mac-notarize-resume"; if [ -f "$f" ]; then awk -v k="$1" '$1 == k { print $2, $3 }' "$f"; fi; }
+resume_fetch() { # kind filename target
+  local run sha file
+  read -r run sha <<< "$(resume_line "$1")"
+  gh run download "$run" --repo "$GITHUB_REPOSITORY" --name mac-notarize-unfinished --dir "$WORK/resume-$1"
+  file="$(find "$WORK/resume-$1" -type f -name "$2" | head -1)"
+  printf '%s  %s\n' "$sha" "$file" | shasum -a 256 -c -
+  mv "$file" "$3"
+  rm -rf "$WORK/resume-$1"
+  echo "RESUME $1: $2 of run $run, sha256 $sha" | tee -a "$LOG/summary.txt"
+}
+
 case "${1:?step}" in
   fetch)
     say "Gatekeeper on this runner (assessments must be on, or spctl proves nothing)"
@@ -97,6 +111,11 @@ case "${1:?step}" in
     detach "$WORK/orig-mnt"
     say "released app before signing"
     codesign -dvv "$APP" 2>&1 | grep -E 'Identifier|flags|TeamIdentifier|Signature' || true
+    if [ -n "$(resume_line app)" ]; then
+      resume_fetch app submit-app.zip "$WORK/submit-app.zip"
+      rm -rf "$WORK/app" && mkdir -p "$WORK/app" && ditto -x -k "$WORK/submit-app.zip" "$WORK/app"
+    fi
+    if [ -n "$(resume_line dmg)" ]; then resume_fetch dmg "$NEW_DMG" "$WORK/resumed.dmg"; fi
     ;;
 
   keychain)
@@ -125,6 +144,9 @@ case "${1:?step}" in
     if grep -q 'disable-library-validation' "$ENT"; then echo "wrong entitlements file"; exit 1; fi
     macho_list > "$LOG/macho.txt"
     echo "Mach-O files: $(wc -l < "$LOG/macho.txt")"
+    if [ -n "$(resume_line app)" ]; then
+    say "signed by the earlier run, only checked here"
+    else
     say "1. loose binaries and libraries (everything that is not the main binary of a bundle)"
     while IFS= read -r f; do
       case "$f" in
@@ -145,6 +167,7 @@ case "${1:?step}" in
     for helper in "$APP"/Contents/Frameworks/*.app; do echo "${helper#"$APP"/}"; sign --entitlements "$ENT" "$helper"; done
     say "4. the app"
     sign --entitlements "$ENT" "$APP"
+    fi
     say "codesign --verify --deep --strict"
     codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | tee "$LOG/codesign-verify.txt"
     say "every Mach-O: our team, hardened runtime, secure timestamp"
@@ -189,22 +212,22 @@ case "${1:?step}" in
     ;;
 
   app)
-    # A slow first review can outlast a run. Signing the same bytes again gives the same code directory hash, so a ticket
-    # Apple issued meanwhile for an earlier submission staples at once; only without one the app is submitted.
-    if xcrun stapler staple "$APP" > "$LOG/stapler-staple-app.txt" 2>&1; then
-      cat "$LOG/stapler-staple-app.txt"
-      echo "NOTARY app: ticket of an earlier submission for this exact code stapled, nothing submitted" | tee -a "$LOG/summary.txt"
-    else
+    if [ -z "$(resume_line app)" ]; then
       ditto -c -k --keepParent "$APP" "$WORK/submit-app.zip"
       notarize "$WORK/submit-app.zip" app
-      xcrun stapler staple "$APP" 2>&1 | tee "$LOG/stapler-staple-app.txt"
     fi
+    xcrun stapler staple "$APP" 2>&1 | tee "$LOG/stapler-staple-app.txt"
     staple_check app "$APP"
     codesign --verify --deep --strict --verbose=2 "$APP"
     gatekeeper app -a -vv "$APP"
     ;;
 
   dmg)
+    if [ -f "$WORK/resumed.dmg" ]; then
+      mv "$WORK/resumed.dmg" "$OUT/$NEW_DMG"
+      xcrun stapler staple "$OUT/$NEW_DMG" 2>&1 | tee "$LOG/stapler-staple-dmg.txt"
+      exit 0
+    fi
     orig="$WORK/orig/autark-mac-universal.dmg"
     hdiutil imageinfo "$orig" > "$LOG/dmg-original-imageinfo.txt"
     format="$(hdiutil imageinfo -format "$orig")"

@@ -2,7 +2,7 @@
 #   (.github/release-ci/mac-notarize.sh), checked with spctl and stapler, delivered as a run artifact under a new file name.
 # Never: touches a release (no upload; the updater's zip and latest-mac.yml stay as they are), or prints a secret.
 # Secrets live in the environment mac-release (branches main and ci/mac-notarize-*, a run waits for its reviewer). macOS runner
-# minutes: runs only on a push to ci/mac-notarize-* that changes these two files, or by hand.
+# minutes: runs only on a push to ci/mac-notarize-* that changes these files, or by hand.
 name: Mac Developer ID notarize
 on:
   push:
@@ -10,6 +10,7 @@ on:
     paths:
       - '.github/workflows/mac-notarize.yml'
       - '.github/release-ci/mac-notarize.sh'
+      - '.github/release-ci/mac-notarize-resume'
   workflow_dispatch:
 permissions: {}
 concurrency:
@@ -20,6 +21,7 @@ env:
   ZIP_SHA256: bc54e853b22f3930275ad722fdcee8b28e051b1f0e327ca5b77ee223d0694419
   DMG_SHA256: cfbfb45d2c214e3d2886f89d812fe342cc413af0db0bdb1a41aa42154720eed0
   NEW_DMG: Autark-0.3.28-mac-universal-notarized.dmg
+  NOTARY_TIMEOUT: 45m
   APPLE_TEAM_ID: PGVX9NCJ29 # in every signature of the app; also kept as a secret of the environment
 jobs:
   sign:
@@ -29,6 +31,7 @@ jobs:
     environment: mac-release
     permissions:
       contents: read
+      actions: read # the packages an earlier run submitted (mac-notarize-resume)
     defaults:
       run:
         shell: bash
