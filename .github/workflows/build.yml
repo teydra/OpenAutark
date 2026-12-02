@@ -55,6 +55,7 @@ jobs:
       # Reuse the system dependencies from Playwright's browser setup; no package or release build.
       - name: First-run Electron window
         run: |
+          node node_modules/electron/install.js # Electron 45 no longer downloads its binary in npm ci
           node scripts/build.mjs --only main,preload,runtime,ui
           xvfb-run -a -s '-screen 0 1600x1000x24' node --test test/ui/first-run-window.test.mjs
       - name: Real RTC (Node, Chromium and WebKit)
