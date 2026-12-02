@@ -73,7 +73,10 @@ test('a device asking here: its code big, Decline at once, Accept with its name 
   const incoming = code('settings/connect-incoming.tsx');
   assert.match(incoming, /rpc\.call\('remote\.decide', \{ id: request\.id, accept: false \}\)/);
   assert.match(incoming, /const who = fresh \? \{ newPerson: fresh \} : personId \? \{ personId \} : \{\};/, 'a new person, or one of the people by their id');
-  assert.match(incoming, /rpc\.call\('remote\.decide', \{ id: request\.id, accept: true, name, \.\.\.who \}\)/);
+  assert.match(incoming, /rpc\.call\('remote\.decide', \{ id: request\.id, accept: true, name, \.\.\.who, \.\.\.\(replace && older\.length \? \{ replace: true \} : \{\}\) \}\)/);
+  // main 9b75c069: a phone that joins again offers to end its older rows – ticked by default, only when there are some
+  assert.match(incoming, /const \[replace, setReplace\] = useState\(true\);/);
+  assert.match(incoming, /\{older\.length > 0 && \(/);
   assert.match(incoming, /const company = request\.kind === 'company';/);
   assert.match(incoming, /const fresh = company && whose === 'new' \? newPersonOf\(form\) : undefined;/);
   assert.match(incoming, /\{ value: 'new', label: 'A new person' \}, \{ value: 'existing', label: 'An existing person' \}/);
