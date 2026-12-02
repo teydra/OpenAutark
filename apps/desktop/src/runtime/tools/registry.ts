@@ -16,6 +16,8 @@
 // with adb, phone.* says itself when no phone is on the cable; a mode that names phone.* keeps it, for setting adb up).
 // The gate follows no cable, so the offer changes only when a phone is paired or unpaired or adb is installed.
 // 21.11.2026: feedback.report exists only in Trust AI mode (feedback/service.ts feedbackOpen) – in Secure mode it is in no offer.
+// 02.12.2026 (task_52zcqqxn): a turn whose task someone else ended or gave away runs only wrap-up calls – reading, thinking,
+// task and chat tools, closing what it opened (tools/task-taken.ts); every other call is refused and journaled as refused.
 // Sicher-Runde 19.11.2026: before a call runs here or goes to another company of this PC, the security gate
 // (security/tool-gate.ts) – open, my refusal, or an approval request the call waits for (≤ 2 min); a refused call is
 // journaled like any refusal. The receiving PC or company gates the call again with its own settings – a linked PC older
@@ -43,6 +45,7 @@ import { missed } from '../devices/back-wake.ts'; // B-080
 import { gateToolCall, peerGates } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
 import { FEEDBACK_TOOL } from './builtin/feedback.ts';
 import { feedbackOpen } from '../feedback/service.ts'; // 21.11.2026: Trust AI mode only
+import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
 import '../contracts/vectors.ts';
 
 export { resolveDevice, withDeviceArg, type DeviceTarget } from './placement.ts';
@@ -194,6 +197,8 @@ export class Registry implements ToolRegistry {
         if (!placedIn.target) return refuse(`Invalid arguments for ${name}: ${toErrorData(error).message}`, true); // in another company its describe read this one's data
       }
     }
+    const taken = takenRefusal(tool, input, ctx); // task_52zcqqxn: the turn's task was ended or given away by someone else
+    if (taken) return refuse(taken);
     const asked = action; // what the gate sees: the step itself (its app, its file), before it is named for another PC or company
     if (target) action = onPc(action, target);
     if (placedIn.target) action = inCompany(action, placedIn.target); // judged external there: its effect is that company's

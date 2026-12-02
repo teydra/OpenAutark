@@ -11,6 +11,8 @@
 // - a person's Stop pauses the work on a task (waiting on them: "Paused by you"); their line in its chat, Resume, or
 //   giving it on ends the pause; a line of the person or colleague a task waits on opens it (onPersonLine). The person
 //   ending or removing a task stops a turn still running on it.
+// 02.12.2026 (task_52zcqqxn): a colleague or Autark ending, removing or giving away an agent's task tells that agent's
+//   running turn at once instead of nothing (stopRuns); a person's end stops a to-do's turn inside a quest too.
 // Owns: picking the successor / responsible manager, moving the work's chat, and the pause rules.
 // Never: archives agents (org/service.ts does, then emits 'agent.removed'), finishes a task, or hands work to an
 // archived agent.
@@ -20,11 +22,12 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { PAUSED_REASON, isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
-import { isPersonId } from '../../shared/model/people.ts';
+import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { OrgService, RuntimeServices } from '../contracts.ts';
 import { keepsItsMembers, workRoomFor } from '../chat/direct.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { giveTask, nameOf, tell } from './give.ts';
+import { takenFrom, takenLine, type Taken } from './taken.ts';
 
 
 type OrgView = Pick<OrgService, 'get' | 'list' | 'managers'>;
@@ -254,16 +257,43 @@ export function onPersonLine(t: TaskServiceImpl, message: Message): void {
   }
 }
 
-/** The person ended a task (drop, finish, remove): a turn still running on it stops now, its split groups too. */
+/**
+ * A task ended (drop, finish, remove) or was given away by someone. A person (the owner or a `per_…` colleague) stops a
+ * turn still running on it now, its split groups too – a to-do inside a quest as well (task_52zcqqxn, Konrad 02.12.2026:
+ * the old exception for to-dos was a relic of steps that ran inside their parent's turn; runs are matched by the to-do's
+ * own id). Anyone else – a colleague agent or Autark itself – never cuts another agent's turn: that turn gets a note at
+ * once (takenLine), and the tool boundary refuses its further outside steps (tools/task-taken.ts). The one who made the
+ * change hears nothing of its own change.
+ */
 export function stopRuns(t: TaskServiceImpl, task: Task, by: string): void {
   const dispatcher = t.s.dispatcher;
-  if (by !== HUMAN_ID || task.parentId || typeof dispatcher?.activity !== 'function') return;
-  try { (t.s as Partial<Pick<RuntimeServices, 'splits'>>).splits?.stop({ taskId: task.id }, by); } catch (error) { t.s.log?.warn('stopping the task\'s splits failed', { taskId: task.id, error: String(error) }); }
+  if (typeof dispatcher?.activity !== 'function') return;
+  if (!isHumanActor(by)) { tellRuns(t, task, by); return; }
   let running: Array<{ agentId: string; conversationId?: string }>;
+  try { (t.s as Partial<Pick<RuntimeServices, 'splits'>>).splits?.stop({ taskId: task.id }, by); } catch (error) { t.s.log?.warn('stopping the task\'s splits failed', { taskId: task.id, error: String(error) }); }
   try { running = dispatcher.activity().filter(run => run.taskId === task.id); } catch { return; }
   for (const run of running) {
     dispatcher.interrupt(run.agentId, run.conversationId).catch((error: unknown) => {
       t.s.log?.warn('stopping the task turn failed', { taskId: task.id, agentId: run.agentId, error: String(error) });
+    });
+  }
+}
+
+/** task_52zcqqxn: a colleague or Autark ended or moved the task – each turn of its former owner on it hears it now. */
+function tellRuns(t: TaskServiceImpl, task: Task, by: string): void {
+  const dispatcher = t.s.dispatcher;
+  if (typeof dispatcher.tell !== 'function') return;
+  let running: Array<{ agentId: string; runId: string }>;
+  try { running = dispatcher.activity().filter(run => run.taskId === task.id && run.agentId !== by); } catch { return; }
+  let now: Task | undefined;
+  try { now = running.length ? t.repo.get(task.id) : undefined; } catch { return; } // no store to read: nothing to tell
+  for (const run of running) {
+    const owned = task.assigneeKind === 'agent' && task.assigneeId === run.agentId; // removed: the row is gone
+    const taken: Taken | undefined = now ? takenFrom(now, run.agentId) : owned ? { by, how: 'removed', at: t.s.clock.now() } : undefined;
+    if (!taken) continue; // not its own work, or it moved it itself
+    const lost = () => t.s.log?.warn('the note that the task was taken did not reach the turn', { taskId: task.id, agentId: run.agentId, runId: run.runId });
+    dispatcher.tell(run.agentId, run.runId, takenLine(t.s, now ?? task, taken), lost).catch((error: unknown) => {
+      t.s.log?.warn('telling the task turn failed', { taskId: task.id, agentId: run.agentId, error: String(error) });
     });
   }
 }

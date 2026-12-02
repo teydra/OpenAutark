@@ -12,6 +12,9 @@
 // - every other method that changes something passes the switch a tool call of its kind passes (rpc-map.ts): an agent's
 //   `wf` through the same gate (open, or the approval request and its wait, or closed); a session without an agent's
 //   name has nobody to ask for, so only what is open passes. In Trust AI mode the gate opens all but its three switches.
+// 02.12.2026 (task_52zcqqxn): while a running turn of the calling agent works on a task someone else ended or gave away
+// (tasks/taken.ts), its `wf` makes no change that is not open – the same stop as the tool registry's (tools/task-taken.ts):
+// in Demo Workshop the key went into the vault and the account was added by `wf call` after the to-do was dropped.
 // rpc/table.ts wraps every method's handler with checkCall. answerAs() is the one rule for an answer to a security request
 // (security.answer and the request's to-do, tasks/human.ts): 'setting'/'place' only with the 'settings' tier, else 'once'.
 // Owns: the person test, the refusals' words and answerAs. Never: the method table (rpc-map.ts) or a decision (policy.ts).
@@ -25,6 +28,7 @@ import type { SecurityActor } from '../../shared/model/security-log.ts';
 import { fingerprintOf } from './policy.ts';
 import { methodNeed } from './rpc-map.ts';
 import { approvalIdOf } from '../tasks/approval-todo.ts';
+import { takenTurnLine } from '../tasks/taken.ts';
 
 /** The person's own methods in every mode; the rest of rpc-map.ts PERSON_ONLY only in Secure mode. */
 const ALWAYS_PERSON: ReadonlySet<string> = new Set(['security.saveTopic', 'security.answer', 'pwa.link', 'phone.pairLink', 'people.invite']);
@@ -68,6 +72,8 @@ export async function checkCall(method: string, params: unknown, ctx: Pick<Handl
   if (approvalTodo(method, p, ctx)) throw new WorkforceError('forbidden', `This to-do is ${personName(ctx)}'s answer to a security request; it ends when they answer it – on their Tasks page or in Settings › Security –, and their answer reaches me as a wake.`);
   const need = methodNeed(method, p, agentId);
   if (need.kind === 'open') return;
+  const taken = agentId ? takenTurnLine(ctx.services, agentId) : undefined; // task_52zcqqxn: no outside step after its task was taken
+  if (taken) throw new WorkforceError('forbidden', `Refused: wf ${method} is an outside step. ${taken}`);
   const name = personName(ctx);
   const security = (ctx.services as Partial<Pick<HandlerContext['services'], 'security'>> | undefined)?.security;
   // Trust AI mode stays the open system (owner 19.11.2026): only the security setup itself, the answers to its requests and

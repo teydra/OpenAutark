@@ -311,6 +311,8 @@ export interface Dispatcher {
   urgent(agentId: string, conversationId: string): Promise<void>;
   activity(): AgentActivity[];
   // --- additions (R3-D); optional so simple fakes stay valid
+  /** B-083: a note into the agent's running turn `runId` (task_52zcqqxn: a colleague ended its task – tasks/owners.ts stopRuns). */
+  tell?(agentId: string, runId: string, text: string, onLost?: () => void): Promise<unknown>;
   /** Stops one running turn by run id (RPC runs.cancel); false when it is not running here. */
   cancelRun?(runId: string): Promise<boolean>;
   /** Holds new turns (update restart); running turns continue. `false` resumes. */

@@ -1,8 +1,8 @@
 // B-057 S13 – a task's splits stop with its turns: when the person ends a task (cancel, finish, remove – tasks/owners.ts
 // stopRuns) or takes it back ("Give to me" – tasks/human.ts makeMine), SplitService.stop({ taskId }) stops exactly
 // the groups split by a turn on that task – running parts aborted on their lanes, waiting ones and a group whose turn
-// still runs stopped, no parent wake – while the groups of other tasks and chats run on. An agent's own end of a task,
-// or the end of a step of it, stops nothing (like the task's turns).
+// still runs stopped, no parent wake – while the groups of other tasks and chats run on. An agent's end of a task stops
+// nothing (like the task's turns); 02.12.2026 (task_52zcqqxn): the person's end of a to-do inside a quest stops its splits too.
 // Owns: these checks. Never: an engine or the real dispatcher.
 
 import { test } from 'node:test';
@@ -54,15 +54,14 @@ test('stop({ taskId }) stops exactly the groups split on that task; other tasks 
   assert.equal(w.wakes.list('ag_ava').length, 0, 'the person ended the task: nobody is woken for its splits');
 });
 
-test('tasks/owners.ts stopRuns: the person ending a task stops its splits; an agent\'s end or a step\'s end stops nothing', () => {
+test('tasks/owners.ts stopRuns: the person ending a task stops its splits – a to-do in a quest too (task_52zcqqxn); an agent\'s end stops nothing', () => {
   const w = world();
   const g = groups(w);
   const t = { s: w.services } as unknown as TaskServiceImpl;
   const task = (over: Partial<Task> = {}) => ({ id: 'task_A', ...over }) as Task;
   stopRuns(t, task(), 'ag_ava');
+  assert.equal(statusOf(w, g.a), 'running', 'an agent\'s end never cuts a turn or its splits (its turn is told instead)');
   stopRuns(t, task({ parentId: 'task_parent' }), HUMAN_ID);
-  assert.equal(statusOf(w, g.a), 'running', 'the agent finished its own task, or a step ended: its splits go on');
-  stopRuns(t, task(), HUMAN_ID);
   assert.deepEqual([statusOf(w, g.a), statusOf(w, g.waiting), statusOf(w, g.b), statusOf(w, g.chat)], ['stopped', 'stopped', 'running', 'running']);
   // A failing split service never breaks the task's end.
   const broken = { s: { ...w.services, splits: { stop: () => { throw new Error('db gone'); } } } } as unknown as TaskServiceImpl;

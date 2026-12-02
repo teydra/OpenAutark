@@ -93,3 +93,13 @@ dialog.dialog.anchored { margin-block: var(--dialog-top) auto; max-height: calc(
 .dialog-choice input[type=radio] { flex: none; width: 16px; height: 16px; margin: 2px 0 0; }
 .dialog-choice-text { display: grid; gap: 2px; min-width: 0; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); line-height: 1.4; }
 .dialog-choice-text small { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.5; }
+
+/* 02.12.2026 (task_52zcqqxn, Mika): a confirm for a step that cannot be undone (dialog.tsx `careful`): its title wraps
+   instead of being cut, its second line (the account) stands apart, and at a narrow width (270 px phones) its two buttons
+   stack, each the full width and at least 44 px tall. */
+dialog.dialog:has(.dialog-actions.careful) .dialog-header h2 { white-space: normal; overflow-wrap: anywhere; }
+.dialog-content .dialog-text + .dialog-text { margin-top: 8px; }
+@media (max-width: 339px) {
+  .dialog-actions.careful { flex-direction: column; align-items: stretch; }
+  .dialog-actions.careful > .button { width: 100%; min-height: 44px; }
+}

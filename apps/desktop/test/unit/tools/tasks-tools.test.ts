@@ -318,3 +318,21 @@ test('FIXREAL second round 2: a day without a clock takes no length – with it,
   assert.deepEqual([stored.at, stored.minutes], [Date.parse('2026-10-23T00:00:00Z'), undefined], 'the day replaces the clock time and its length');
   assert.equal((await h.run('tasks.update', { id: bank.data.taskId, at: '', minutes: 30 })).error, false, 'a length without a time stands');
 });
+
+test('task_52zcqqxn: done or dropped on a task someone else already ended is an error naming who and why; my own repeat stays as it was', async () => {
+  const h = setup();
+  const task = h.tasks.create({ conversationId: h.chat.id, title: 'Set up the API credits', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
+  h.tasks.finish(task.id, { status: 'dropped', summary: 'Proof-only to-do from the 0.3.27 test' }, 'ag_jonas');
+  const late = await h.run('tasks.update', { id: task.id, status: 'done', result: 'Linked and stored the key' }, h.ctx(task.id));
+  assert.equal(late.error, true, 'no silent success');
+  assert.match(late.text, new RegExp(`^${task.id} "Set up the API credits" is already dropped by Jonas: Proof-only to-do from the 0\\.3\\.27 test\\. There is nothing to finish`));
+  assert.equal(h.tasks.get(task.id)?.status, 'dropped', 'the drop stands');
+  const byPerson = h.tasks.create({ conversationId: h.chat.id, title: 'Write the notes', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
+  h.tasks.finish(byPerson.id, { status: 'done', summary: 'I wrote them myself' }, HUMAN_ID);
+  const again = await h.run('tasks.update', { id: byPerson.id, status: 'dropped', result: 'Not needed' }, h.ctx(byPerson.id));
+  assert.equal(again.error, true);
+  assert.match(again.text, /is already done by .+: I wrote them myself\./);
+  const mine = h.tasks.create({ conversationId: h.chat.id, title: 'Sort the files', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
+  assert.equal((await h.run('tasks.update', { id: mine.id, status: 'done', result: 'Sorted' }, h.ctx(mine.id))).error, false);
+  assert.equal((await h.run('tasks.update', { id: mine.id, status: 'done', result: 'Sorted' }, h.ctx(mine.id))).error, false, 'my own repeat: as before');
+});

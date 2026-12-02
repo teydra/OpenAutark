@@ -15,6 +15,8 @@
 // to-dos and reminders –, listed with the result by themselves; `priority` (normal · high · urgent) on add and update.
 // An "Only me" task is the person's to do: I add notes, a time, its quest around it, but never give it to an agent or
 // close it, nor its quest while it is open (tasks/service.ts onlyMeLine, refused here before anything changes).
+// 02.12.2026 (task_52zcqqxn): done or dropped on a task someone else already ended is an error naming who ended it and
+// why (tasks/taken.ts endedLine) – no silent success.
 // Owns: these two tool definitions, the wait line's reading and the dedupe of an ask. Never: an alias of an old argument
 // name, or a model or a mode on a task (both are the agent's own).
 
@@ -39,6 +41,7 @@ import { nextFollowUp } from '../../tasks/follow-up.ts';
 import { profileZone } from '../../context/time.ts';
 import { listTool } from './tasks-list.ts';
 import { remindTool } from './tasks-remind.ts';
+import { endedLine } from '../../tasks/taken.ts';
 
 const TASK_ID = /\btask_[a-z0-9]+\b/gi;
 const ASK_TYPES_TEXT = 'record, upload, choice, form, confirm, checklist, review or app';
@@ -281,6 +284,8 @@ const updateTool = defineTool<UpdateArgs>({
   },
   async run(args, ctx) {
     let current = requireTask(ctx, args.id ?? turnTask(ctx)?.id);
+    const ended = args.status === 'done' || args.status === 'dropped' ? endedLine(ctx.services, current, ctx.agent.id) : undefined;
+    if (ended) return failure(ended); // task_52zcqqxn: no silent success on work someone else already ended
     const to = args.for === undefined ? undefined : receiverOf(ctx, args.for);
     if (to !== undefined && typeof to !== 'string') return failure(to.refused);
     const time = timeOf(ctx, args.at, 'at');
