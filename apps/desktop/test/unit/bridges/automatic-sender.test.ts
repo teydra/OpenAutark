@@ -117,7 +117,7 @@ test('revoking: removing the member ends the token – sends refused, a new Hell
   const keepalive = new Keepalive();
   t.after(() => keepalive.stop());
   const sockets = new ClientSockets({
-    rpc: { attach: () => () => {}, handleHttp: async () => ({ id: 0 }) },
+    rpc: { attach: () => () => {} },
     authenticate: () => undefined,
     external: externalAgentSockets(() => s.f.services as RuntimeServices),
     keepalive,
