@@ -15,13 +15,17 @@ import { fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { deviceEntries } from './entries.ts';
 import { mergeNumbers } from './merge.ts';
 import { restamp } from './restamp.ts';
-import { USER_LIST, deviceRow, moveIn, moveNumbers, nextDeviceNumber, nextUserNumber, raiseCounter, selfNumbers, userByNumber, userByRef, userRows, type DeviceRow } from './store.ts';
+import { USER_LIST, deviceRow, moveIn, moveNumbers, nextDeviceNumber, nextUserNumber, raiseCounter, selfNumbers, userByNumber, userByRef, userRows, writeFacts, type DeviceRow } from './store.ts';
 import type { DeviceEntry, Renumbered, UserEntry } from './types.ts';
 
 type Announce = (list: 'users' | 'devices', n: number) => void;
 
 const deviceIdentity = (entry: Pick<DeviceEntry, 'key' | 'ref'>): string => (entry.key ? `key:${entry.key}` : `ref:${entry.ref ?? ''}`);
 const isPc = (row: DeviceRow | undefined) => row?.kind === 'pc';
+/** What a user entry from elsewhere says of its record, kept for a device that does not hold it (entries.ts reads it there only). */
+const factsOf = (db: Db, n: number, entry: Partial<UserEntry>): void => {
+  if (typeof entry.name === 'string' && entry.name) writeFacts(db, n, { name: entry.name, role: entry.role === 'ceo' ? 'ceo' : 'member', ...(entry.title ? { title: entry.title } : {}), status: entry.status === 'archived' || entry.status === 'removed' ? entry.status : 'active' });
+};
 
 /** Numbers.take (types.ts): merge both lists, move my numbers, add what I lacked, re-stamp – one transaction. */
 export function take(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[] }, ownerN: number): Renumbered {
@@ -37,6 +41,7 @@ export function take(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[
     for (const ref of users.added) {
       const entry = theirs.users.find((user) => user.ref === ref)!;
       db.run('INSERT INTO users (n, ref, kind, added_at) VALUES (?, ?, ?, ?)', [users.numbers.get(ref)!, ref, entry.kind, entry.addedAt ?? 0]);
+      factsOf(db, users.numbers.get(ref)!, entry);
     }
     let addedDevices = 0;
     for (const id of devices.added) {
@@ -98,10 +103,12 @@ export function join(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[
     const have = new Set(userRows(db).map((row) => row.ref));
     let addedUsers = 0;
     for (const entry of theirs.users) {
-      if (have.has(entry.ref)) continue;
-      db.run('INSERT INTO users (n, ref, kind, added_at) VALUES (?, ?, ?, ?)', [entry.n, entry.ref, entry.kind, entry.addedAt ?? 0]);
-      have.add(entry.ref);
-      addedUsers++;
+      if (!have.has(entry.ref)) {
+        db.run('INSERT INTO users (n, ref, kind, added_at) VALUES (?, ?, ?, ?)', [entry.n, entry.ref, entry.kind, entry.addedAt ?? 0]);
+        have.add(entry.ref);
+        addedUsers++;
+      }
+      factsOf(db, entry.n, entry); // the company's lists as they are: its CEO's and colleagues' names too
     }
     const known = new Set(mine.map(deviceIdentity));
     let addedDevices = 0;
@@ -132,6 +139,7 @@ export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list:
       if (mine && mine.n !== entry.n) moved.set(mine.n, entry.n);
       moveNumbers(db, 'users', moved);
       if (!mine) db.run('INSERT INTO users (n, ref, kind, added_at) VALUES (?, ?, ?, ?)', [entry.n, entry.ref, entry.kind, entry.addedAt ?? 0]);
+      factsOf(db, entry.n, entry);
       changed.push(['users', entry.n]);
       return restamp(db, moved, new Map()).moved;
     }

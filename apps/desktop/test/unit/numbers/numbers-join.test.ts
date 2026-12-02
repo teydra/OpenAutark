@@ -68,7 +68,8 @@ test("join (Company ID): a member's device is device 4 of user 3; its devices an
   const result = numbers.join(company3(me), { user: 3, device: 4 });
   assert.deepEqual(numbers.self(), { user: 3, device: 4 });
   assert.equal(numbers.userOf('human')?.n, 1, "the company's user 1 – the CEO, as on every device of the company");
-  assert.deepEqual([numbers.user(1)?.name, numbers.user(1)?.role], ['CEO', 'ceo'], "not this device's profile: the CEO's record lives on the CEO's devices");
+  assert.deepEqual([numbers.user(1)?.name, numbers.user(1)?.role], ['human', 'ceo'], "not this device's profile: the CEO's record lives on the CEO's devices – named as the company's list says (here the rig's name, its ref)");
+  assert.deepEqual([numbers.user(2)?.name, numbers.user(2)?.kind, numbers.user(2)?.status], ['ag_lukas001', 'ai', 'active'], 'a colleague whose record is not here: by the list, active – not a removed id');
   db.run(`UPDATE people SET name = 'Bea' WHERE id = 'human'`); // this device's own person record (the profile's name in the app)
   assert.deepEqual([numbers.user(3)?.name, numbers.user(3)?.role, numbers.user(3)?.status], ['Bea', 'member', 'active'], "its own user is named by its own person record – a member, not removed while the company's record has not arrived");
   assert.equal(numbers.device(4)?.user, 3);

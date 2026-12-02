@@ -3,7 +3,7 @@
 // Owns: that assembly. Never: writes.
 
 import { json, type Db } from '../db/database.ts';
-import { OWNER_REF, deviceRows, userRows, type DeviceRow } from './store.ts';
+import { OWNER_REF, deviceRows, selfNumbers, userRows, type DeviceRow, type UserRow } from './store.ts';
 import type { DeviceEntry, UserEntry } from './types.ts';
 
 interface PersonRow { id: string; name: string; title: string; manager_id: string | null; scopes: string; status: string }
@@ -14,6 +14,10 @@ interface AgentRow { id: string; name: string; role: string; manager_id: string 
  * none); `self`: this device's user number. P5: a device that joined as a member's (numbers.join) holds the company's list,
  * in which `human` is the company's CEO, whose record lives on the CEO's devices – that entry reads as the CEO, and this
  * device's own user, whose record has not arrived, is named by this device's own person record (the profile) as a member.
+ * One company (02.12.2026): a user whose record is not on this device – the CEO and the colleagues on a member's device, a
+ * member's own agents on a CEO's – is named by what its record said as it arrived (store.ts Facts), never by its id. On
+ * a member's device its rows are in its person's terms – `human` is that member, `owner` the CEO (access.ts on the
+ * perspective): a manager is read so.
  */
 export function userEntries(db: Db, ownerName?: string, self?: number): UserEntry[] {
   const rows = userRows(db);
@@ -24,15 +28,17 @@ export function userEntries(db: Db, ownerName?: string, self?: number): UserEntr
   const owner = numberOf.get(OWNER_REF);
   const mine = self ?? owner;
   const myName = ownerName?.trim() || people.get(OWNER_REF)?.name.trim();
-  const managerOf = (ref: string | null | undefined): number | undefined => (ref ? numberOf.get(ref === 'owner' ? OWNER_REF : ref) : owner);
+  const member = memberRow(rows.find((row) => row.n === mine), people);
+  const managerOf = (ref: string | null | undefined): number | undefined => (!ref || ref === 'owner' ? owner : ref === OWNER_REF && member ? mine : numberOf.get(ref));
   return rows.map((row): UserEntry => {
     const base = { n: row.n, ref: row.ref, kind: row.kind, addedAt: row.addedAt };
     const person = people.get(row.ref);
+    const facts = row.facts;
     if (row.ref === OWNER_REF) {
-      if (row.n !== mine) return { ...base, name: 'CEO', role: 'ceo', title: 'CEO', status: 'active' }; // a member's device: the company's CEO
+      if (row.n !== mine) return { ...base, name: facts?.name || 'CEO', role: 'ceo', title: facts?.title || 'CEO', status: 'active' }; // a member's device: the company's CEO
       return { ...base, name: myName || 'CEO', role: 'ceo', title: person?.title || 'CEO', status: 'active' };
     }
-    if (row.n === mine && !person && !agents.has(row.ref)) return { ...base, name: myName || 'Me', role: 'member', status: 'active' };
+    if (row.n === mine && !person && !agents.has(row.ref)) return { ...base, name: myName || facts?.name || 'Me', role: facts?.role ?? 'member', ...(facts?.title ? { title: facts.title } : {}), status: 'active' };
     if (person) {
       const ceo = json<{ role?: unknown }>(person.scopes, {}).role === 'ceo';
       const manager = managerOf(person.manager_id);
@@ -49,8 +55,25 @@ export function userEntries(db: Db, ownerName?: string, self?: number): UserEntr
         ...(manager !== undefined && manager !== row.n ? { manager } : {}), status: agent.archived_at !== null ? 'archived' : 'active',
       };
     }
+    if (facts) return { ...base, name: facts.name, role: facts.role, ...(facts.title ? { title: facts.title } : {}), status: facts.status }; // its record lives elsewhere
     return { ...base, name: row.ref, role: 'member', status: 'removed' }; // its record is gone; the number stays its own
   });
+}
+
+/** Whether `row` – this device's user – is a member: rows here are then in that member's terms (`human` is the member). */
+function memberRow(row: UserRow | undefined, people: ReadonlyMap<string, Pick<PersonRow, 'scopes'>>): boolean {
+  if (!row || row.ref === OWNER_REF) return false;
+  const person = people.get(row.ref);
+  return (person ? json<{ role?: unknown }>(person.scopes, {}).role : row.facts?.role) !== 'ceo';
+}
+
+/** This device's user is a member (one company: a member's device keeps its rows in its person's terms – access.ts). */
+export function memberHere(db: Db): boolean {
+  const self = selfNumbers(db);
+  const row = self ? userRows(db).find((entry) => entry.n === self.user) : undefined;
+  if (!row || row.ref === OWNER_REF) return false;
+  const person = db.get<{ scopes: string }>('SELECT scopes FROM people WHERE id = ?', [row.ref]);
+  return memberRow(row, new Map(person ? [[row.ref, person]] : []));
 }
 
 const KIND: Record<string, DeviceEntry['kind']> = { pc: 'pc', phone: 'phone', browser: 'web' };

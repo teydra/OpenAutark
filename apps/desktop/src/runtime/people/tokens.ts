@@ -1,15 +1,19 @@
-// Tokens of people (F-52) in the one token store (`tokens`): device tokens (kind 'person', one per joined
-// phone/browser, issued when a device is accepted through the pairing flow – pwa.pairPhone). The scope column holds
-// {personId}; only the sha256 of a token is stored, the plain value is handed out once. Rows of the old invite tickets
-// (kind 'person-invite') are never made any more; revokeAll/removeAll still clear a person's leftover ones.
+// Tokens of people (F-52) in the one token store (`tokens`): device tokens (kind 'person') of a person's browser from before
+// P5 that still signs in to the PC's own address with one (no pairing issues one any more: a phone links by its key, P8).
+// The scope column holds {personId}; only the sha256 of a token is stored, the plain value is handed out once. Rows of the
+// old invite tickets (kind 'person-invite') are never made any more; revokeAll/removeAll still clear a person's leftover ones.
+// One company (02.12.2026): every such browser is a device of the company – a row of the devices list with its number, as
+// the person's (migration 127 gave one to each that lived in the tokens table only; `issue` makes it with the token), so a
+// person's devices are their device rows, one list.
 // F14: a person who never joined is removed with their rows (removeAll).
 // Owns: issuing, checking, listing, revoking and removing those rows. Never: logs or keeps plain tokens, issues anything for the owner, or touches the device tokens of the owner's phones.
 
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { newId } from '../../shared/ids.ts';
 import type { PersonDevice } from '../../shared/model/people.ts';
 import type { Clock } from '../contracts.ts';
 import { json, toJson, type Db } from '../db/database.ts';
+import { DevicesRepo } from '../devices/repo.ts';
 import { hashToken } from '../pwa/tokens.ts';
 
 /** The kind of the old invite tickets (no longer issued): only cleared with a person's other tokens. */
@@ -24,6 +28,21 @@ interface Row {
 const personOf = (row: Row): string => String(json<{ personId?: unknown }>(row.scope, {}).personId ?? '');
 const plausible = (value: unknown): value is string => typeof value === 'string' && value.length >= 20 && value.length <= 200;
 
+/**
+ * The devices row of a browser that signs in with a token (`personId`: a person's; none: the owner's) – through the one
+ * door every device comes in by (devices/repo.ts upsert, which gives it its number as that person's device). A row that is
+ * there already is left as it is.
+ */
+export function browserRow(db: Db, browser: { deviceId: string; personId?: string; name: string; at: number; lastSeenAt?: number }): void {
+  const repo = new DevicesRepo(db);
+  if (repo.get(browser.deviceId)) return;
+  repo.upsert({
+    id: browser.deviceId, name: browser.name.slice(0, 60) || 'Browser', kind: 'browser', role: 'client',
+    fingerprint: createHash('sha256').update(browser.deviceId).digest('hex'), addresses: [], caps: {}, status: 'offline', self: false,
+    pairedAt: browser.at, ...(browser.lastSeenAt !== undefined ? { lastSeenAt: browser.lastSeenAt } : {}), ...(browser.personId ? { personId: browser.personId } : {}),
+  });
+}
+
 export class PersonTokens {
   private readonly db: Db;
   private readonly clock: Clock;
@@ -33,14 +52,17 @@ export class PersonTokens {
     this.clock = clock;
   }
 
-  /** A device token for an accepted device (plain value once). */
+  /** A device token for a person's browser (plain value once), with its row in the devices list – the person's device, numbered. */
   issue(personId: string, name: string): { token: string; tokenId: string; deviceId: string } {
     const now = this.clock.now();
     const token = randomBytes(32).toString('base64url');
     const tokenId = newId('tok', now);
     const deviceId = newId('dev', now);
-    this.db.run('INSERT INTO tokens (id, device_id, kind, hash, scope, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [tokenId, deviceId, DEVICE, hashToken(token), toJson({ personId }), name.slice(0, 60), now]);
+    this.db.tx(() => {
+      this.db.run('INSERT INTO tokens (id, device_id, kind, hash, scope, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [tokenId, deviceId, DEVICE, hashToken(token), toJson({ personId }), name.slice(0, 60), now]);
+      browserRow(this.db, { deviceId, personId, name, at: now });
+    });
     return { token, tokenId, deviceId };
   }
 
@@ -74,19 +96,13 @@ export class PersonTokens {
 
   /**
    * A person's phones and browsers: their device rows (identity-sync P8 – a phone accepted for the person holds no token,
-   * its row names the person) and the devices that still sign in with a person token (a browser from before P5).
+   * its row names the person; a browser that signs in with a person token has its row too, one company 02.12.2026).
    */
   devices(personId: string): PersonDevice[] {
     const rows = this.db.all<{ id: string; name: string; paired_at: number | null; last_seen_at: number | null }>(
       `SELECT id, name, paired_at, last_seen_at FROM devices WHERE kind IN ('phone', 'browser') AND revoked_at IS NULL AND status != 'revoked'
          AND json_extract(allow, '$.personId') = ? ORDER BY paired_at`, [personId]);
-    const out: PersonDevice[] = rows.map((row) => ({ id: row.id, name: row.name || 'Phone', createdAt: Number(row.paired_at ?? 0), ...(row.last_seen_at !== null ? { lastSeenAt: Number(row.last_seen_at) } : {}) }));
-    const listed = new Set(out.map((device) => device.id));
-    for (const row of this.db.all<Row>(`SELECT * FROM tokens WHERE kind = ? AND revoked_at IS NULL AND json_extract(scope, '$.personId') = ? ORDER BY created_at`, [DEVICE, personId])) {
-      if (!row.device_id || listed.has(row.device_id)) continue;
-      out.push({ id: row.device_id, name: row.name ?? 'Browser', createdAt: Number(row.created_at), ...(row.last_used_at !== null ? { lastSeenAt: Number(row.last_used_at) } : {}) });
-    }
-    return out;
+    return rows.map((row) => ({ id: row.id, name: row.name || 'Phone', createdAt: Number(row.paired_at ?? 0), ...(row.last_seen_at !== null ? { lastSeenAt: Number(row.last_seen_at) } : {}) }));
   }
 
   /** Revokes one device of a person – its row and any token; returns how many ended. */

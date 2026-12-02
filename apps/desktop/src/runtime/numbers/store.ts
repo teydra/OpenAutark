@@ -1,6 +1,7 @@
-// The numbers island's SQL (identity-sync §3.1, migration 120): the `users` list (number → the record it is), the numbers
-// on `devices` rows, and this device's counter per user (`stamp_counters`, local, never synced). Every number is the next
-// free one for ever: rows of both lists are never deleted, so "free" is one above the highest number either list holds.
+// The numbers island's SQL (identity-sync §3.1, migration 120): the `users` list (number → the record it is; since 127 with
+// what that record says as it arrived, for a device that does not hold it), the numbers on `devices` rows, and this device's
+// counter per user (`stamp_counters`, local, never synced). Every number is the next free one for ever: rows of both lists
+// are never deleted, so "free" is one above the highest number either list holds.
 // Owns: these statements and the row shapes. Never: decides an order (ensure.ts, merge.ts), reads person or agent records
 // (entries.ts) or gives an id to anything else (index.ts syncedId).
 
@@ -9,7 +10,13 @@ import { json, type Db } from '../db/database.ts';
 /** The owner's record id (shared/ids.ts HUMAN_ID): the CEO, user 1 of a company made on this device. */
 export const OWNER_REF = 'human';
 
-export interface UserRow { n: number; ref: string; kind: 'human' | 'ai'; addedAt: number; addedBy?: number }
+/**
+ * What a user's own record says as it arrived from another device (migration 127, one company 02.12.2026) – read only
+ * where that record is not on this device (a member's device holds no person rows; a CEO's none of a member's own agents).
+ */
+export interface Facts { name: string; role: 'ceo' | 'member'; title?: string; status: 'active' | 'archived' | 'removed' }
+
+export interface UserRow { n: number; ref: string; kind: 'human' | 'ai'; addedAt: number; addedBy?: number; facts?: Facts }
 
 /** A devices row as the numbers see it (only numbered rows are list entries). */
 export interface DeviceRow {
@@ -19,16 +26,39 @@ export interface DeviceRow {
   employer?: true;
 }
 
-interface RawUser { n: number; ref: string; kind: string; added_at: number; added_by: number | null }
+interface RawUser { n: number; ref: string; kind: string; added_at: number; added_by: number | null; facts?: string | null }
 interface RawDevice {
   id: string; n: number | null; user_n: number | null; kind: string; name: string; public_key: string | null; fingerprint: string;
   self: number; comm_only: number; added_by: number | null; added_at: number | null; paired_at: number | null; revoked_at: number | null; allow: string;
 }
 
-const user = (row: RawUser): UserRow => ({
-  n: Number(row.n), ref: row.ref, kind: row.kind === 'ai' ? 'ai' : 'human', addedAt: Number(row.added_at),
-  ...(row.added_by !== null ? { addedBy: Number(row.added_by) } : {}),
-});
+const user = (row: RawUser): UserRow => {
+  const facts = row.facts ? json<Partial<Facts> | null>(row.facts, null) : null;
+  return {
+    n: Number(row.n), ref: row.ref, kind: row.kind === 'ai' ? 'ai' : 'human', addedAt: Number(row.added_at),
+    ...(row.added_by !== null ? { addedBy: Number(row.added_by) } : {}),
+    ...(facts && typeof facts.name === 'string' ? { facts: { name: facts.name, role: facts.role === 'ceo' ? 'ceo' : 'member', ...(facts.title ? { title: String(facts.title) } : {}),
+      status: facts.status === 'archived' || facts.status === 'removed' ? facts.status : 'active' } } : {}),
+  };
+};
+
+/** The columns a users row is read with (`facts` since migration 127 – migration 121 runs this island on an older schema). */
+const userColumns = (db: Db): string => (hasFacts(db) ? 'n, ref, kind, added_at, added_by, facts' : 'n, ref, kind, added_at, added_by');
+/** Databases whose users table has `facts` (once there, it stays: only a yes is kept). */
+const withFacts = new WeakSet<Db>();
+function hasFacts(db: Db): boolean {
+  if (withFacts.has(db)) return true;
+  if (!db.all<{ name: string }>('PRAGMA table_info(users)').some((column) => column.name === 'facts')) return false;
+  withFacts.add(db);
+  return true;
+}
+
+/** Keeps what user `n`'s record says as it arrived (an entry from another device's list or unit); nothing on an older schema. */
+export function writeFacts(db: Db, n: number, entry: { name: string; role: 'ceo' | 'member'; title?: string; status: Facts['status'] }): void {
+  if (!hasFacts(db)) return;
+  const facts: Facts = { name: entry.name.slice(0, 80), role: entry.role === 'ceo' ? 'ceo' : 'member', ...(entry.title ? { title: entry.title.slice(0, 80) } : {}), status: entry.status };
+  db.run('UPDATE users SET facts = ? WHERE n = ?', [JSON.stringify(facts), n]);
+}
 
 const device = (row: RawDevice): DeviceRow => {
   const { personId, joinedAs } = json<{ personId?: unknown; joinedAs?: unknown }>(row.allow, {});
@@ -45,16 +75,16 @@ const device = (row: RawDevice): DeviceRow => {
 const DEVICE_COLUMNS = 'id, n, user_n, kind, name, public_key, fingerprint, self, comm_only, added_by, added_at, paired_at, revoked_at, allow';
 
 export function userRows(db: Db): UserRow[] {
-  return db.all<RawUser>('SELECT n, ref, kind, added_at, added_by FROM users ORDER BY n').map(user);
+  return db.all<RawUser>(`SELECT ${userColumns(db)} FROM users ORDER BY n`).map(user);
 }
 
 export function userByRef(db: Db, ref: string): UserRow | undefined {
-  const row = db.get<RawUser>('SELECT n, ref, kind, added_at, added_by FROM users WHERE ref = ?', [ref]);
+  const row = db.get<RawUser>(`SELECT ${userColumns(db)} FROM users WHERE ref = ?`, [ref]);
   return row ? user(row) : undefined;
 }
 
 export function userByNumber(db: Db, n: number): UserRow | undefined {
-  const row = db.get<RawUser>('SELECT n, ref, kind, added_at, added_by FROM users WHERE n = ?', [n]);
+  const row = db.get<RawUser>(`SELECT ${userColumns(db)} FROM users WHERE n = ?`, [n]);
   return row ? user(row) : undefined;
 }
 
