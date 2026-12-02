@@ -3,7 +3,7 @@
 // 10 min without use (not while the person has the real window on the screen), on request or at shutdown. Tab ids
 // (t1, t2 …), the active tab, downloads into <workspace>/downloads/<agentId>, each tab's console and network log
 // (devtools.ts), and the agent's last look per tab (the change lists of diff.ts). Umzug 21.11.2026: profileHooks – what
-// keeps an agent's sign-ins the same on its other PCs (devices/sync/share-browser.ts) hears a profile right after it
+// keeps an agent's sign-ins the same on its other homes (devices/sync/kinds/browser.ts) hears a profile right after it
 // opened (before its first page) and right before it is closed here. 25.11.2026: in Secure mode with the web on 'chosen'
 // each session's context and its pages carry the navigation guard (nav-guard.ts) from the first step after it turned on;
 // it stands aside while the person has the browser (personHas).

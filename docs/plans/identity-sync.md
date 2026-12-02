@@ -439,6 +439,17 @@ copy of company-4 (19,696 rows kept, switch and link-up 3.3 s) and in `sync-swit
 `file-io.ts`, `blobs.ts`, `share-project/tree/take.ts`, `share-browser.ts` (transport part), `send-file.ts`,
 `receive-file.ts`, `logins.ts` (file part), `paths.ts`. Size L (~+600/−1,800). Risk medium. Removes seven engines.
 Collides: little (sync folder only).
+*Finished 02.12.2026 (P6/P7, the last own protocols after a link-up):* an agent's home project and browser sign-ins are
+units – `home:<agent>:<path>` → {sha256, size, mtime, vv, by, home} and `home:<agent>@<n>` (device n's word why it does not
+mirror), `browser:<agent>` → {sha, size, d} – only between the agent's homes (`access.ts` → `files/roots.ts homePeers`), a
+new home gets them once (`backfill.ts backfillHomes`); bytes by `sync.file` ops `home`/`browser` through the one engine (a
+browser state into memory, `pullBytes`). Departure from "keep both by agreed versions": each home file carries its own
+version vector, so an offline home that missed several changes takes the last without a copy, two homes that both changed
+it keep both ("name (from <device>)", the writer's name), and a removal never beats a change it did not see – for that a
+removal keeps its vector (engine: `Kind.removal`, a tombstone with its state; `Kind.forget` when the tombstone goes). A
+folder that goes is held (nothing removed elsewhere), one replaced, new or back starts fresh (what differs stays beside,
+what is missing comes). Gone: `sync.share`, `share.ts`, `share-project.ts`, `share-take.ts`, `share-tree.ts`,
+`share-browser.ts`, their `afterLinkUp` step, `files/engine.ts Arrivals`, the old `decide`/`newer`.
 
 **P8 Phone protocol** – goal: §3.7. Areas: `rendezvous/phone.ts` (streams go), `http/peer.ts` `/peer/phone`, Android
 `relay/StreamProxy.java`, `UseLink.java`, `PcVersion`, `PhoneConnection.java`, WebRTC files; `ui/hosted/{http,ws,streams,

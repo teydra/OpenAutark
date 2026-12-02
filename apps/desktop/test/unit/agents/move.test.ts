@@ -26,7 +26,7 @@ import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import { link, Net, settle } from '../devices/sync-net.ts';
-import { ShareSync } from '../../../src/runtime/devices/sync/share.ts';
+import { registerHome } from '../../../src/runtime/devices/sync/kinds/homes.ts';
 import { homeOf, ledgerPc, MARA, record, row, type LedgerPc } from '../devices/sync-ledger-rig.ts';
 
 const pc = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({
@@ -200,12 +200,12 @@ test('a move by the tool: the turn ends, the record goes first, then the wakes w
   const serve = a.handlers.get(HANDOVER_METHOD)!;
   a.handlers.set(HANDOVER_METHOD, async (params, from) => { const out = await serve(params, from); atAnswer.push(record(b).length); return out; });
   row(a, 'message', { title: 'the brief' });
-  // Part 2: what else her home PCs keep the same goes at the leave (devices/sync/share.ts shareNow) – after the record, before the wakes.
-  const share = new ShareSync(a.h.services);
+  // Part 2: what else her homes keep the same goes at the leave (devices/sync/kinds/homes.ts homesNow) – after the record, before the wakes.
   const shared: string[] = [];
   const at = (what: string) => async (agentId: string) => { shared.push(`${what} ${agentId}: ${record(b).length} row on B, ${b.h.wakes.pending(MARA)} wakes on B`); };
-  (share.browser as { now: unknown }).now = at('browser');
-  (share.project as { flush: unknown }).flush = at('project');
+  const piece = async () => undefined;
+  registerHome(a.h.services, 'browser', { piece, now: at('browser') });
+  registerHome(a.h.services, 'home', { piece, now: at('project') });
   let cut!: () => void;
   const notes: string[] = [];
   a.h.services.dispatcher = {

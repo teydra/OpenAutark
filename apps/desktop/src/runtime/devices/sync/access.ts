@@ -3,8 +3,8 @@
 // the chat shares it), their messages and tasks, every agent, the plans shared with the whole company (plan-peers.ts),
 // and the names of users and devices (the numbers lists); a person's own devices the same as each other; the company's
 // secrets, settings, data files and push subscriptions with their keys only CEO users' PCs (never a phone, never a
-// member's device); the side pane a person's own PCs; plan readings and logins the PCs that share the plan (P6b: `beside`,
-// one rule both ways). A phone or browser keeps a window (recent lines, open tasks, people, devices – shared/window.ts, the
+// member's device); the side pane a person's own PCs; plan readings and logins the PCs that share the plan; an agent's
+// home project and browser sign-ins only its homes (P6b, 02.12.2026: `beside`, one rule both ways). A phone or browser keeps a window (recent lines, open tasks, people, devices – shared/window.ts, the
 // one rule the phone's own store keeps too) – older lines come by RPC (P8).
 // `claimable`: a device that holds only part of what the receiver may have claims only its own sources ("with these you
 // have everything I have" would hand the receiver an incomplete vector otherwise): a phone its own device's, a member's
@@ -31,6 +31,7 @@ import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { TABLE } from './tables.ts';
 import { planShared } from './plan-peers.ts';
+import { homePeers } from '../files/index.ts';
 import { deviceOfSource, userOfSource } from './vector.ts';
 import { sourceOf } from '../../../shared/stamp.ts';
 import { inWindow } from '../../../shared/window.ts';
@@ -44,6 +45,8 @@ type Side = Pick<Peer, 'device' | 'user'>;
 const ORIGIN_KINDS = new Set(['conversations', 'tasks', 'agents', 'accounts']);
 /** Kinds only CEO users' PCs exchange (the company's secrets and setup). */
 const CEO_PCS: ReadonlySet<string> = new Set(['secrets', 'settings', 'file', 'push', 'vapid']);
+/** Kinds only an agent's homes exchange: its home project and its browser sign-ins (key '<agent>…'). */
+const HOMES: ReadonlySet<string> = new Set(['home', 'browser']);
 
 const ceo = (user: UserEntry) => user.role === 'ceo';
 const same = (a: Side, b: Side) => a.user.n === b.user.n;
@@ -74,8 +77,9 @@ export function claimable(from: Side, to: Side): (source: string) => boolean {
  * keys: between CEO users' PCs only; the side pane: a person's own PCs; plan readings and logins: the PCs that share the
  * plan (plan-peers.ts planShared).
  */
-function beside(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, a: Side, b: Side): boolean | undefined {
+function beside(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, a: Side, b: Peer): boolean | undefined {
   if (wire.k === 'reads') return same(a, b); // the owner's read marks: their own devices only (B-078)
+  if (HOMES.has(wire.k)) return !windowed(a.device) && !windowed(b.device) && homePeers(s, wire.id.split(/[:@]/)[0]).includes(b.id); // an agent's homes, both ways (files/roots.ts)
   if (CEO_PCS.has(wire.k)) return ceo(a.user) && ceo(b.user) && !windowed(a.device) && !windowed(b.device);
   if (wire.k === 'tabs') return same(a, b) && !windowed(a.device) && !windowed(b.device);
   if (wire.k === 'readings' || wire.k === 'logins') return !windowed(a.device) && !windowed(b.device) && planShared(s.db, s.accounts.get(wire.id), a, b);

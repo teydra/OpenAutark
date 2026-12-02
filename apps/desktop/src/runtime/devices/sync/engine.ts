@@ -35,7 +35,7 @@ import { LEAF, reconcile } from './digest.ts';
 import { covers, deviceOfSource, only, Vectors, type Vector } from './vector.ts';
 import { sourceOf } from '../../../shared/stamp.ts';
 import type { Kind, Peer, State, Wire } from './kinds/kind.ts';
-import { attachBackfill, backfill, backfillRecords } from './backfill.ts';
+import { attachBackfill, backfill, backfillHomes, backfillRecords } from './backfill.ts';
 import { Gossip } from './gossip.ts';
 import { changed, stampExisting, stampLater, stampNow, unitOf } from './local.ts';
 import { switchTo, takeLists } from './lists.ts';
@@ -302,7 +302,7 @@ export class SyncEngine {
       this.onSteady?.(link.peer.id);
       this.flush(); // what gathered meanwhile goes now, with a claim
       backfill(this, link, undefined, fresh); // a member's chats it may lack from before it was in them (a fresh device just got them all)
-      backfillRecords(this, link); // and the records of agents the company moved there
+      backfillRecords(this, link); backfillHomes(this, link); // the records of agents the company moved there; a new home's project and sign-ins
     } catch (error) {
       if (link.alive || this.links.get(link.peer.id) === link) this.s.log.info('link-up not complete', { peer: link.peer.id, error: errorText(error) });
       this.broke(link, error); // whatever stopped it (a failed call or a fault here): this link is done, the next starts from the vectors
@@ -334,7 +334,7 @@ export class SyncEngine {
     const kind = this.kinds.get(unit.kind);
     if (!kind) return [];
     let state: State | null;
-    try { state = unit.gone ? null : (await kind.read(unit.key)) ?? null; } catch (error) { this.s.log.warn('sync unit not read', { kind: unit.kind, key: unit.key, error: errorText(error) }); return []; }
+    try { state = unit.gone && !kind.removal ? null : (await kind.read(unit.key)) ?? null; } catch (error) { this.s.log.warn('sync unit not read', { kind: unit.kind, key: unit.key, error: errorText(error) }); return []; } // a removal with its state goes with it (Kind.removal)
     if (!unit.gone && !state) return [];
     if (state && hashOf(kind.compared ? kind.compared(state) : state) !== unit.h) { this.changed(unit.kind, unit.key); return []; } // goes live, stamped
     return [{ k: unit.kind, id: unit.key, v: unit.v, at: unit.at, s: state, ...(first ? { f: 1 as const } : {}) }];

@@ -28,6 +28,7 @@ import { DevicesRepo } from '../../repo.ts';
 import { Guard, MAX_FILES, ROOTS, look, pull, putInPlaceSync, readPiece, tempBeside, walk, type Look, type Seen } from '../../files/index.ts';
 import { blobPiece } from '../blobs.ts';
 import { linkOf } from '../home.ts';
+import { homePiece } from './homes.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
 
 const DATA = ROOTS.data;
@@ -221,10 +222,14 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   };
 }
 
-/** 'sync.file' from a CEO PC: one piece of a data file (only the accepted text of a security file) or of a stored file's bytes. */
+/**
+ * 'sync.file' from a CEO PC: one piece of a data file (only the accepted text of a security file), of a stored file's bytes,
+ * or – ops 'home' and 'browser' – of an agent's home project file or browser state, for another of its homes (homes.ts).
+ */
 export async function servePiece(s: RuntimeServices, params: unknown, from: string): Promise<unknown> {
   if (linkOf(new DevicesRepo(s.db).get(from))?.kind !== 'ceo') throw new WorkforceError('forbidden', 'Files come only from the CEO\'s own PCs.');
   const p = (params ?? {}) as { op?: unknown; rel?: unknown; id?: unknown; offset?: unknown };
+  if (p.op === 'home' || p.op === 'browser') return homePiece(s, p.op, p as Record<string, unknown>, from);
   if (typeof p.offset !== 'number' || !(p.op === 'get' && typeof p.rel === 'string') && !(p.op === 'blob' && typeof p.id === 'string')) {
     throw new WorkforceError('bad_request', 'Unknown file sync request.');
   }

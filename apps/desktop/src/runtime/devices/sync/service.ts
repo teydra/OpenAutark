@@ -6,16 +6,17 @@
 // sync.digest, sync.seen and sync.wakes, open to every link
 // (access decides by user, never by link). It runs while the numbers island knows this device and at least one other;
 // before (no numbers yet) it waits and says so once.
-// P6b: secrets, settings, the side pane, plan readings and logins, the data files' manifest and the push subscriptions
-// with their keys are units too (kinds/*, one list in kinds/index.ts); 'sync.file' serves the files' pieces. Not units:
-// files.path (paths.ts) and tabs.position (positions.ts) – asked or light, never stored –, sync.live and sync.live.cancel
-// (live.ts, presence), sync.ledger (ledger.ts: originals and forgets; the agents' records are units, kinds/record.ts) and
-// sync.share (share.ts). The roster went with identity-sync P5: the devices list is a unit (kinds/numbers.ts, lists-first);
-// the company key, the rows signed about a device and the signed removals stay runtime/company's 'company.state'.
+// P6b: secrets, settings, the side pane, plan readings and logins, the data files' manifest, an agent's home projects and
+// browser sign-ins (02.12.2026, sync.share is gone) and the push subscriptions with their keys are units too (kinds/*, one
+// list in kinds/index.ts); 'sync.file' serves the files' pieces. Not units: files.path (paths.ts) and tabs.position
+// (positions.ts) – asked or light, never stored –, sync.live and sync.live.cancel (live.ts, presence) and sync.ledger
+// (ledger.ts: originals and forgets; the agents' records are units, kinds/record.ts). The roster went with identity-sync
+// P5: the devices list is a unit (kinds/numbers.ts, lists-first); the company key, the rows signed about a device and the
+// signed removals stay runtime/company's 'company.state'.
 // What they owe goes after a device's link-up of the units (`afterLinkUp`) – no rhythm, no cursor; the waiting wakes go
 // after the units' link-up (wakes.ts). A phone (identity-sync P8) links for the units alone, with its window (access.ts,
-// ui/pwa/units.ts answers). A PC back within minutes (back-soon.ts, Einfach-Runde 2 point 7) skips the two heavy looks of a
-// link-up – the data files' rescan and the home projects' lists.
+// ui/pwa/units.ts answers). A PC back within minutes (back-soon.ts, Einfach-Runde 2 point 7) skips the heavy look of a
+// link-up – the rescan of the data files and the home projects.
 // Owns: this wiring and the remaining catch-up order. Never: decides what a link carries (access.ts) or logs content.
 
 import type { RuntimeServices } from '../../contracts.ts';
@@ -39,7 +40,6 @@ import { flushers, receiveLedger } from './ledger.ts';
 import { LEDGER_METHOD } from './ledger-fetch.ts';
 import { dropForgets, owedForgets } from './ledger-forget.ts';
 import { noteMove } from '../../agents/move.ts';
-import { SHARE_METHOD, ShareSync } from './share.ts';
 import { backSoon } from './back-soon.ts';
 import { HAVE_METHOD, SEEN_METHOD, SyncEngine, UNITS_METHOD } from './engine.ts';
 import { receiveHave, receiveSeen, receiveUnits } from './apply.ts';
@@ -68,28 +68,24 @@ const errorText = (error: unknown) => String((error as Error)?.message ?? error)
 export interface AfterParts {
   /** The prints of a "Forget permanently" owed to that PC (ledger-forget.ts; the records themselves are units, kinds/record.ts). */
   forgets?: { catchUp(peer: string): Promise<unknown> };
-  /** What an agent's home PCs keep the same (browser sign-ins awaited, home projects in the background; `again`: the sign-ins only). */
-  share?: Pick<ShareSync, 'catchUp'>;
   /** The wakes that wait for that device (wakes.ts). */
   wakes?: { resume(peer: string): void };
 }
 
 /**
- * What follows a device's link-up of the units (engine onSteady), one run per device at a time: the forgets owed, an
- * agent's browser sign-ins and home projects – before the wakes, a woken turn may open a page – and then the wakes that
- * wait for that device. A link that becomes steady again while one runs (a link swap) runs it once more after it; a run
- * whose link is gone ends before its next step. No rhythm and no cursor: each part sends what it owes from its own state,
- * and anything that missed comes with the next link-up or its own live path. `soon(peer)`: that device is back soon
- * (back-soon.ts) – the home projects' lists are not sent again; `done(peer)`: a run went to its end.
+ * What follows a device's link-up of the units (engine onSteady), one run per device at a time: the forgets owed, then the
+ * wakes that wait for that device (an agent's home project and sign-ins came with the units – a woken turn may open a
+ * page). A link that becomes steady again while one runs (a link swap) runs it once more after it; a run whose link is
+ * gone ends before its next step. No rhythm and no cursor: each part sends what it owes from its own state, and anything
+ * that missed comes with the next link-up or its own live path. `done(peer)`: a run went to its end (back-soon.ts).
  */
-export function afterLinkUp(s: Pick<RuntimeServices, 'log'>, parts: AfterParts, linked: (peer: string) => boolean, soon: (peer: string) => boolean = () => false, done: (peer: string) => void = () => {}): (peer: string) => void {
+export function afterLinkUp(s: Pick<RuntimeServices, 'log'>, parts: AfterParts, linked: (peer: string) => boolean, done: (peer: string) => void = () => {}): (peer: string) => void {
   const running = new Map<string, boolean>(); // peer → it became steady again while its run was on its way
   const run = (peer: string): void => {
     if (running.has(peer)) { running.set(peer, true); return; }
     running.set(peer, false);
     const steps: Array<() => Promise<unknown> | unknown> = [
       () => parts.forgets?.catchUp(peer),
-      () => parts.share?.catchUp(peer, soon(peer)).catch((error: unknown) => s.log.warn('homes not shared', { peer, error: errorText(error) })),
       () => parts.wakes?.resume(peer),
     ];
     void (async () => {
@@ -116,7 +112,7 @@ export function startEngine(s: RuntimeServices, register: SyncInput['mesh']['reg
   const engine = new SyncEngine(s, numbers, syncKinds(s, numbers, { files: { tap }, note: noteMove }));
   flushers.set(s.db, () => engine.flush()); // a leave: what changed in a record goes now (ledger.ts flushLedger)
   const wakes = new WakeHandOver(s, engine);
-  engine.onSeen = () => { try { sweepTombstones(engine.units, engine.vectors, numbers); } catch (error) { s.log.warn('tombstones not swept', { error: errorText(error) }); } };
+  engine.onSeen = () => { try { sweepTombstones(engine.units, engine.vectors, numbers, (kind, key) => engine.kinds.get(kind)?.forget?.(key)); } catch (error) { s.log.warn('tombstones not swept', { error: errorText(error) }); } };
   // One company: the lists reach every device, a member's too – each device row takes the relation its user has to mine.
   const settle = () => { try { settleAll(s.db, numbers); } catch (error) { s.log.warn('device relations not settled', { error: errorText(error) }); } };
   engine.onLists = settle;
@@ -126,7 +122,7 @@ export function startEngine(s: RuntimeServices, register: SyncInput['mesh']['reg
   register(DIGEST_METHOD, (params, from) => answerDigest(engine, params, from), EVERY_LINK); // ranges before states (digest.ts; whole links only, it decides)
   register(LISTS_METHOD, async (params, from) => receiveLists(engine, params, from), EVERY_LINK); // every device of the company (an employee's PC from before is placed there, switch.ts)
   register(WAKES_METHOD, async (params, from) => wakes.receive(params, from), EVERY_LINK);
-  register('sync.file', (params, from) => servePiece(s, params, from)); // the data files' and stored files' pieces (kinds/files.ts)
+  register('sync.file', (params, from) => servePiece(s, params, from)); // the pieces of data files, stored files, home projects and browser states (kinds/files.ts)
   let detach: (() => void) | undefined;
   /** Attached while another device is in the numbers list: every change stamped from then on (the rest at attach). */
   const refresh = () => {
@@ -156,10 +152,8 @@ export function startEngine(s: RuntimeServices, register: SyncInput['mesh']['reg
 export function startSync(input: SyncInput): Sync {
   const { s, mesh } = input;
   const units = startEngine(s, mesh.register.bind(mesh), input.tap);
-  const share = new ShareSync(s);
   const paths = new RemotePaths(s, units ? { item: (id) => units.engine.unitOf('files', id), take: (item, from) => receiveUnits(units.engine, { units: [item] }, from) } : undefined, PATH_OPS);
   mesh.register(LEDGER_METHOD, (params, from) => receiveLedger(s, params, from), ['ceo']); // originals fetched and forgets – the records are units (kinds/record.ts)
-  mesh.register(SHARE_METHOD, (params, from) => share.receive(params, from), ['ceo']);
   mesh.register('files.path', (params, from) => paths.serve(params, from), EVERY_LINK); // other people's PCs get only what is shared with them (paths.ts)
   mesh.register(UPDATE_METHOD, (_params, from) => serveUpdate(s, from), ['ceo'], { floor: true }); // Update pressed on another own PC – also over an update-only link (floor.ts)
   mesh.register('tabs.position', (params, from) => tabPositions(s).receive(params, from));
@@ -178,7 +172,7 @@ export function startSync(input: SyncInput): Sync {
   const refresh = () => {
     const linked = links(s.db).length > 0;
     if (linked && !detach) {
-      const offs = [share.attach(), ...(live ? [live.attach()] : [])];
+      const offs = live ? [live.attach()] : [];
       detach = () => { for (const off of offs) off(); };
     } else if (!linked && detach) {
       detach();
@@ -187,8 +181,8 @@ export function startSync(input: SyncInput): Sync {
   };
   const back = backSoon(s);
   const backNow = new Map<string, { soon: boolean; at: number }>(); // per PC: whether its link that came up is back soon, and when it came up
-  const after = afterLinkUp(s, { forgets: { catchUp: (peer) => owedForgets(s, peer) }, share, wakes: units?.wakes }, (peer) => online.has(peer),
-    (peer) => backNow.get(peer)?.soon ?? false, (peer) => { const at = backNow.get(peer)?.at; if (at !== undefined) back.done(peer, at); });
+  const after = afterLinkUp(s, { forgets: { catchUp: (peer) => owedForgets(s, peer) }, wakes: units?.wakes }, (peer) => online.has(peer),
+    (peer) => { const at = backNow.get(peer)?.at; if (at !== undefined) back.done(peer, at); });
   if (units) units.engine.onSteady = after; // what follows a device's link-up of the units
   const measure = (peer: string) => { void pingLink(s.devices, peer, { timeoutMs: PROBE_MS }).catch(() => undefined); }; // one mesh ping at link-up (link-quality.ts)
   // Which PC fires a schedule follows the links (tables.ts placeSchedules).

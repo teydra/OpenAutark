@@ -83,7 +83,7 @@ export interface ContextLike {
   setDefaultTimeout(ms: number): void;
   /** Chromium only (every agent browser is Chrome or Edge); absent in fakes without a live view. */
   newCDPSession?(page: PageLike): Promise<CdpSessionLike>;
-  /** Umzug 21.11.2026: the profile's sign-ins read and set through the browser (devices/sync/share-browser.ts); absent in fakes. */
+  /** Umzug 21.11.2026: the profile's sign-ins read and set through the browser (devices/sync/kinds/browser.ts); absent in fakes. */
   storageState?(options?: { indexedDB?: boolean }): Promise<StorageStateLike>;
   setStorageState?(state: StorageStateLike): Promise<void>;
 }

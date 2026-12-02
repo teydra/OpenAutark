@@ -1,6 +1,7 @@
 // The one file engine (devices/files/, rebuild identity-sync P7): a pull asks the holders in turn and takes the first
 // whose bytes hash right (one that announces another size is passed at its first piece), leaves no temp file behind and
-// lets the caller put the file in place or drop it; pushed pieces arrive in order or not at all; the roots are one
+// lets the caller put the file in place or drop it; pushed pieces arrive in order or not at all; a sealed root pulls
+// into memory; the roots are one
 // table with a holder list and a conflict rule each; the rule 'newer token' keeps an equal or older login and another
 // person's; and the data root never follows a link inside <data> – a file behind one is neither served nor written.
 
@@ -14,7 +15,7 @@ import path from 'node:path';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
-import { Arrivals, MAX_FILES, PIECE, ROOTS, appendPiece, newerToken, pull, pushPieces, readPiece, tempBeside, walk, writeWhole } from '../../../src/runtime/devices/files/index.ts';
+import { MAX_FILES, PIECE, ROOTS, appendPiece, newerToken, pieceOf, pull, pullBytes, pushPieces, readPiece, tempBeside, walk, writeWhole } from '../../../src/runtime/devices/files/index.ts';
 import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { link, makePc, Net, settle } from './sync-net.ts';
 import { until, withFolders, withSettings } from './sync-kinds-rig.ts';
@@ -57,7 +58,7 @@ test('a pull no holder can serve throws with each miss; a place that drops or th
   assert.deepEqual(readdirSync(dir), []);
 });
 
-test('pushed pieces arrive in order – on disk, or in memory for a sealed root – and a piece out of order ends it', async (t) => {
+test('pushed pieces arrive in order and a piece out of order ends it; a sealed root pulls into memory, never past its limit', async (t) => {
   const dir = await tmp(t, 'files-push-');
   const bytes = Buffer.alloc(PIECE * 2 + 5, 3);
   const part = path.join(dir, 'x.part');
@@ -67,12 +68,13 @@ test('pushed pieces arrive in order – on disk, or in memory for a sealed root 
   assert.equal(sent.bytes, bytes.length);
   assert.equal((await stat(part)).size, bytes.length);
   await assert.rejects(() => appendPiece(part, 5, Buffer.from('x')), /does not follow the last one/);
-  const arriving = new Arrivals<number>(2, 'browser state');
-  assert.equal(arriving.add('k', 0, 6, Buffer.from('abc').toString('base64'), 42), undefined);
-  assert.deepEqual(arriving.add('k', 3, 6, Buffer.from('def').toString('base64'), 0), { bytes: Buffer.from('abcdef'), meta: 42 });
-  assert.throws(() => arriving.add('k', 3, 6, 'AA==', 0), /browser state piece out of order/);
-  assert.throws(() => arriving.add('j', 0, 2, Buffer.from('abc').toString('base64'), 0), /no browser state/);
   assert.equal(await readPiece(path.join(dir, 'none'), 0), undefined);
+  const state = Buffer.alloc(PIECE + 9, 5);
+  const big = serving('big', Buffer.alloc(PIECE * 3, 5)); // over the limit: passed at its first piece
+  assert.deepEqual(await pullBytes({ sha: sha(state), max: PIECE * 2, holders: [big, serving('wrong', Buffer.alloc(PIECE + 9, 6)), serving('right', state)] }), state);
+  assert.equal(big.calls, 1);
+  assert.deepEqual(pieceOf(state, PIECE), { data: state.subarray(PIECE).toString('base64'), size: state.length });
+  assert.deepEqual(readdirSync(dir), ['x.part'], 'a memory pull writes nothing');
 });
 
 test('the roots are one table: each has its holders and its conflict rule, a secret is written 0600', async (t) => {

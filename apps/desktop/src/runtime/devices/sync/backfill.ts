@@ -4,10 +4,13 @@
 // that chat's units to the member's linked devices once per join: the chat, its notes, its lines and its tasks, each
 // still filtered by access (lines from their join on, unless the chat shares its history). Marked per device, chat and
 // join time (kv 'sync.backfill') only after it arrived, so a link that breaks sends it again at its next link-up; a
-// device gets units it already has as equal versions, which it skips. The vector stays valid: nothing is restamped.
+// device gets units it already has as equal versions, which it skips. The vector stays valid: nothing is restamped. The
+// same for the records of an agent the company moved to a member's device, and for an agent's new home (its home project
+// and sign-ins).
 // Owns: when and what a backfill sends. Never: access itself (access.ts) or the queue (engine.ts).
 
 import { KvRepo } from '../../store/kv.ts';
+import { homePeers } from '../files/index.ts';
 import type { Link, SyncEngine } from './engine.ts';
 import type { Wire } from './kinds/kind.ts';
 
@@ -65,14 +68,40 @@ export function backfillRecords(engine: SyncEngine, link: Link): void {
   }
 }
 
-/** Listens for changed chats and agents (made here or arrived): each member device linked here gets what it lacks of them. */
+/**
+ * 02.12.2026: a device that became one of an agent's homes (files/roots.ts homePeers – both of us among them) gets the
+ * agent's home project and browser units once (kinds/home.ts, browser.ts): its vector may cover them already, as the units
+ * went by while it was no home. Marked per device and agent once they arrived; the mark goes when that device is no home
+ * of the agent any more, so a home added again gets them again.
+ */
+export function backfillHomes(engine: SyncEngine, link: Link): void {
+  const self = engine.self();
+  if (!self || !link.alive || link.peer.device.kind !== 'pc') return;
+  const db = engine.s.db;
+  const kv = new KvRepo(db);
+  let agents: Array<{ id: string }> = [];
+  try { agents = engine.s.org.list(); } catch { return; }
+  for (const { id } of agents) {
+    const mark = `${link.peer.device.n}/home/${id}`;
+    if (!homePeers(engine.s, id).includes(link.peer.id)) { kv.delete(NS, mark); continue; }
+    if (kv.get<boolean>(NS, mark)) continue;
+    const keys = db.all<{ kind: string; key: string }>(
+      `SELECT kind, key FROM sync_units WHERE gone = 0 AND ((kind = 'home' AND (substr(key, 1, ?1) = ?2 OR substr(key, 1, ?1) = ?3)) OR (kind = 'browser' AND key = ?4))`,
+      [id.length + 1, `${id}:`, `${id}@`, id]);
+    void Promise.all(keys.map(({ kind, key }) => engine.unitOf(kind, key)))
+      .then((wires) => engine.send(link, wires.filter((wire): wire is Wire => Boolean(wire))))
+      .then((ok) => { if (ok) kv.set(NS, mark, true, engine.s.clock.now()); });
+  }
+}
+
+/** Listens for changed chats and agents (made here or arrived): each member device linked here gets what it lacks of them, each new home its agent's homes' units. */
 export function attachBackfill(engine: SyncEngine): () => void {
   const offs = [
     engine.s.bus.on('conversation.upserted', (chat) => {
       for (const link of engine.links.values()) if (link.steady) backfill(engine, link, [chat.id]);
     }),
     engine.s.bus.on('agent.upserted', () => {
-      for (const link of engine.links.values()) if (link.steady) backfillRecords(engine, link);
+      for (const link of engine.links.values()) if (link.steady) { backfillRecords(engine, link); backfillHomes(engine, link); }
     }),
   ];
   return () => { for (const off of offs) off(); };
