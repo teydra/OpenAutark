@@ -2,7 +2,8 @@
 // real waiting): a cut answer goes on with Range from the last byte, a 200 starts over, a 206 for another start drops
 // the part and starts over, a wrong hash saves nothing, a
 // second start of a running file asks nothing, two minutes without a new byte give up, new bytes reset that clock, and a
-// 4xx or a too large file ends at once.
+// 4xx or a too large file ends at once. Review of #67: a cancelled fetch ends without a word (5), a wait for a free thread
+// is no silence (6), old cache files go at a start (7), and a 200 without a length or a 416 "bytes */N" (8).
 // Never: a phone, Android's Downloads or a toast (PhoneDownloads).
 package com.teydralab.autark.android;
 
@@ -41,7 +42,103 @@ public final class FileFetchTest {
         givesUpAfterTwoQuietMinutes();
         newBytesResetTheClock();
         refusalsEndAtOnce();
+        aCancelledFetchEndsWithoutAWord();
+        aWaitForAThreadIsNoSilence();
+        oldCacheFilesGoAtAStart();
+        noLengthAndAnEarlyEndAsksForTheRest();
+        aWrongFileWithoutLengthIsDamagedOnceTheLengthIsKnown();
+        aRangeNotSatisfiableForTheWholePartIsTheFile();
         System.out.println(assertions + " file fetch assertions passed.");
+    }
+
+    private static void aCancelledFetchEndsWithoutAWord() throws Exception {
+        try (Run run = new Run(LIMIT)) {
+            run.pc.next(head -> whole(BODY, 100_000));
+            run.pc.next(head -> whole(BODY, BODY.length)); // the new tap's request
+            run.start(BODY);
+            check(run.time.next() && run.parts().length == 1, "the first try keeps a part");
+            check(run.fetch.cancel(url -> false) == 0, "another origin's cancel leaves it");
+            check(run.fetch.cancel(url -> url.getPort() == run.pc.server.getLocalPort()) == 1, "its origin's cancel ends it");
+            check(run.start(BODY), "a new tap may fetch the file at once");
+            check(!run.start(BODY), "and only once");
+            check(run.time.next() && run.got.ends == 0 && run.parts().length == 0, "the old job's step removes its part, no toast");
+            check(!run.start(BODY), "the old job's end does not free the new one");
+            run.time.drain();
+            check(run.got.ends == 1 && Arrays.equals(run.got.bytes, BODY) && run.got.refused == null && !run.got.lost, "the new tap's file, the old fetch said nothing");
+            check(run.pc.heads.size() == 2 && !run.pc.heads.get(1).contains("Range:"), "the old part was not resumed");
+            check(run.logged("cancelled") && run.parts().length == 0, "logged, nothing left in the cache");
+        }
+    }
+
+    private static void aWaitForAThreadIsNoSilence() throws Exception {
+        try (Run run = new Run(LIMIT)) {
+            run.pc.next(head -> whole(BODY, 50_000));
+            run.pc.then(head -> status(503));
+            run.time.lag = 20_000; // every step starts 20 s late: the pool's four threads hang on other fetches
+            run.start(BODY);
+            run.time.drain();
+            check(run.got.lost && run.pc.heads.size() == 8, "as many tries as without the wait (" + run.pc.heads.size() + ")");
+            check(run.time.pauses.equals(Arrays.asList(0L, 1_000L, 2_000L, 5_000L, 15_000L, 30_000L, 30_000L, 30_000L, 7_000L)), "the same pauses: two minutes of the PC's silence (" + run.time.pauses + ")");
+        }
+    }
+
+    private static void oldCacheFilesGoAtAStart() throws Exception {
+        File folder = Files.createTempDirectory("sweep").toFile();
+        long now = System.currentTimeMillis();
+        File old = touch(folder, "download123.part", now - 2 * 3_600_000L);
+        File young = touch(folder, "download456.part", now - 10 * 60_000L);
+        File other = touch(folder, "capture-1.jpg.part", now - 2 * 3_600_000L);
+        File tmp = touch(folder, "download789.tmp", now - 2 * 3_600_000L);
+        try {
+            check(FileFetch.sweep(folder, now) == 1 && !old.exists(), "a cache file older than an hour goes");
+            check(young.exists() && other.exists() && tmp.exists(), "a younger one (a running fetch) and other files stay");
+            check(FileFetch.sweep(new File(folder, "missing"), now) == 0, "no folder, nothing to do");
+        } finally {
+            for (File file : folder.listFiles()) Files.delete(file.toPath());
+            Files.delete(folder.toPath());
+        }
+    }
+
+    private static void noLengthAndAnEarlyEndAsksForTheRest() throws Exception {
+        try (Run run = new Run(LIMIT)) {
+            run.pc.next(head -> answer("200 OK", "Content-Type: application/pdf", BODY, 0, 100_000)); // no length, a clean early end
+            run.pc.next(head -> rest(BODY, 100_000, BODY.length));
+            run.start(BODY);
+            run.time.drain();
+            check(run.got.refused == null && run.got.ends == 1 && Arrays.equals(run.got.bytes, BODY), "the whole file, not DAMAGED (" + run.got.refused + ")");
+            check(run.pc.heads.size() == 2 && run.pc.heads.get(1).contains("Range: bytes=100000-"), "the second request asks for the rest");
+        }
+    }
+
+    private static void aWrongFileWithoutLengthIsDamagedOnceTheLengthIsKnown() throws Exception {
+        byte[] other = bytes(BODY.length, 8);
+        try (Run run = new Run(LIMIT)) {
+            run.pc.next(head -> answer("200 OK", "Content-Type: application/pdf", other, 0, other.length));
+            run.pc.next(head -> unsatisfied(other.length));
+            run.start(BODY);
+            run.time.drain();
+            check(FileFetch.DAMAGED.equals(run.got.refused) && run.got.ends == 1, "refused as damaged (" + run.got.refused + ")");
+            check(run.pc.heads.size() == 2 && run.pc.heads.get(1).contains("Range: bytes=" + other.length + "-") && run.parts().length == 0, "after one question for the length, nothing kept");
+        }
+    }
+
+    private static void aRangeNotSatisfiableForTheWholePartIsTheFile() throws Exception {
+        try (Run run = new Run(LIMIT)) {
+            run.pc.next(head -> chunkedWithoutEnd(BODY)); // every byte, then the connection breaks before the last chunk
+            run.pc.next(head -> unsatisfied(BODY.length));
+            run.start(BODY);
+            run.time.drain();
+            check(run.got.ends == 1 && Arrays.equals(run.got.bytes, BODY) && run.got.refused == null, "a 416 for bytes */N with N bytes here is the file (" + run.got.refused + ")");
+            check(run.pc.heads.size() == 2 && run.pc.heads.get(1).contains("Range: bytes=" + BODY.length + "-"), "asked once for the rest");
+        }
+        try (Run run = new Run(LIMIT)) {
+            run.pc.next(head -> chunkedWithoutEnd(BODY));
+            run.pc.next(head -> unsatisfied(BODY.length - 1)); // the PC's file is shorter than the part
+            run.pc.next(head -> whole(BODY, BODY.length));
+            run.start(BODY);
+            run.time.drain();
+            check(run.got.ends == 1 && Arrays.equals(run.got.bytes, BODY) && run.pc.heads.size() == 3 && !run.pc.heads.get(2).contains("Range:"), "another length starts over");
+        }
     }
 
     private static void resumesFromTheLastByte() throws Exception {
@@ -175,6 +272,8 @@ public final class FileFetchTest {
     /** The clock and the scheduled steps: a step runs when the test says so, the clock then stands at its time. */
     public static final class Time implements FileFetch.Clock, FileFetch.Later {
         public long now;
+        /** How much later than its time each step starts (a pool with no free thread). */
+        public long lag;
         public final List<Long> pauses = new ArrayList<>();
         private final ArrayDeque<Long> delays = new ArrayDeque<>();
         private final ArrayDeque<Runnable> steps = new ArrayDeque<>();
@@ -185,7 +284,7 @@ public final class FileFetchTest {
             if (step == null) return false;
             long delay = delays.remove();
             pauses.add(delay);
-            now += delay;
+            now += delay + lag;
             step.run();
             return true;
         }
@@ -287,6 +386,30 @@ public final class FileFetchTest {
 
     private static byte[] status(int code) {
         return answer(code + " No", "Content-Length: 0", new byte[0], 0, 0);
+    }
+
+    /** A 416 for a Range past the end of a file of `size` bytes. */
+    private static byte[] unsatisfied(int size) {
+        return answer("416 Range Not Satisfiable", "Content-Range: bytes */" + size + "\r\nContent-Length: 0", new byte[0], 0, 0);
+    }
+
+    /** A 200 without a length: all of `body` as one chunk, then the connection closes before the last (empty) chunk. */
+    private static byte[] chunkedWithoutEnd(byte[] body) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] head = ("HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+                + Integer.toHexString(body.length) + "\r\n").getBytes(StandardCharsets.US_ASCII);
+        out.write(head, 0, head.length);
+        out.write(body, 0, body.length);
+        out.write('\r');
+        out.write('\n');
+        return out.toByteArray();
+    }
+
+    private static File touch(File folder, String name, long modified) throws IOException {
+        File file = new File(folder, name);
+        Files.write(file.toPath(), new byte[] { 1 });
+        if (!file.setLastModified(modified)) throw new IOException("could not date " + name);
+        return file;
     }
 
     private static byte[] answer(String status, String headers, byte[] body, int from, int until) {

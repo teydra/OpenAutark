@@ -3,7 +3,12 @@
 // that breaks (the entrance closes or answers 5xx) goes on after 1, 2, 5, 15, 30, then every 30 s, keeps what it has and
 // asks for the rest with Range: bytes=<n>- (runtime/http/files.ts answers 206); a 200 instead starts over. Every byte
 // further than before resets the 2-minute clock; when it runs out nothing is kept. The whole file is handed on only when
-// its SHA-256 is the id in its address. The pauses are scheduled, never slept. A file already running is not fetched twice.
+// its SHA-256 is the id in its address. The pauses are scheduled, never slept; a step that waited for a free thread past
+// its time does not count that wait as silence (review of #67, point 6). A file already running is not fetched twice.
+// A 416 "bytes */N" with N bytes here is a finished file; a 200 without a length that ends early is tried again with a
+// Range (its hash is wrong while the length is unknown), and is DAMAGED only once the PC named the length (point 8).
+// cancel() ends the fetches of an origin the phone left (another company, a Forget) without a word to the person
+// (point 5); sweep() removes the cache files an ended process left (point 7).
 // Never: uses Android (PhoneDownloads does: toasts, Downloads, the cookie), logs an address (it carries the device
 // token), or hands on a part of a file or one with another hash.
 package com.teydralab.autark.android;
@@ -18,10 +23,13 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
-import java.util.Set;
+import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -48,11 +56,14 @@ public final class FileFetch {
     static final String NO_ROOM = "The phone could not store it.";
     private static final int CONNECT_MS = 15_000, READ_MS = 30_000;
     private static final Pattern RANGE = Pattern.compile("bytes (\\d{1,15})-\\d{1,15}/(\\d{1,15})");
+    private static final Pattern UNSATISFIED = Pattern.compile("bytes \\*/(\\d{1,15})");
+    /** A cache file older than this is no running fetch's (one with no new byte for GIVE_UP_MS ends). */
+    static final long STALE_MS = 60 * 60_000;
 
     private final long limit;
     private final Clock clock;
     private final Later later;
-    private final Set<String> running = new HashSet<>();
+    private final Map<String, Job> running = new HashMap<>();
 
     public FileFetch(long limit, Clock clock, Later later) {
         this.limit = limit;
@@ -65,14 +76,34 @@ public final class FileFetch {
      * gives at each try; `log` hears what happens on the way. False when this file is already being fetched.
      */
     public boolean start(URL url, String sha, Supplier<String> cookie, File folder, Consumer<String> log, End end) {
-        synchronized (running) { if (!running.add(sha)) return false; }
         Job job = new Job(url, sha, cookie, folder, log, end);
-        later.after(0, job::step);
+        synchronized (running) { if (running.putIfAbsent(sha, job) != null) return false; }
+        job.schedule(0);
         return true;
     }
 
-    private void release(String sha) {
-        synchronized (running) { running.remove(sha); }
+    /**
+     * Ends every fetch whose address `which` accepts (its origin the phone left) and that has not handed its file on: its
+     * part goes, no End is called, and a request on its way is cut. Returns how many. Any thread.
+     */
+    public int cancel(Predicate<URL> which) {
+        List<Job> ended = new ArrayList<>();
+        synchronized (running) { for (Job job : running.values()) if (which.test(job.url)) ended.add(job); }
+        for (Job job : ended) job.cancel();
+        return ended.size();
+    }
+
+    /** Deletes the cache files (download*.part) in `folder` last written before `nowMs` - STALE_MS: an ended process's. */
+    public static int sweep(File folder, long nowMs) {
+        File[] parts = folder == null ? null : folder.listFiles((dir, name) -> name.startsWith("download") && name.endsWith(".part"));
+        int gone = 0;
+        if (parts == null) return 0;
+        for (File part : parts) if (part.isFile() && part.lastModified() < nowMs - STALE_MS && part.delete()) gone++;
+        return gone;
+    }
+
+    private void release(String sha, Job job) {
+        synchronized (running) { running.remove(sha, job); }
     }
 
     /** Ends a fetch for good: trying again would bring the same. */
@@ -99,6 +130,12 @@ public final class FileFetch {
         private long heard;
         /** Interruptions since the last new byte: which pause comes next. */
         private int tries;
+        /** The clock when the scheduled step was meant to run: a later start waited for a thread, not for the PC. */
+        private long due;
+        /** Set by cancel() (any thread): the next look ends the job without a word. */
+        private volatile boolean cancelled;
+        /** The request on its way, which cancel() cuts. */
+        private volatile HttpURLConnection http;
 
         Job(URL url, String sha, Supplier<String> cookie, File folder, Consumer<String> log, End end) {
             this.url = url;
@@ -109,12 +146,26 @@ public final class FileFetch {
             this.end = end;
         }
 
+        void schedule(long delayMs) {
+            due = clock.millis() + delayMs;
+            later.after(delayMs, this::step);
+        }
+
+        void cancel() {
+            cancelled = true;
+            release(sha, this); // the file may be fetched anew at once; this job's late steps only remove its part
+            HttpURLConnection open = http;
+            if (open != null) new Thread(open::disconnect, "fetch-cancel").start(); // the caller may be the main thread: no socket work there
+        }
+
         void step() {
             try {
+                if (cancelled) { quit(); return; }
+                long late = clock.millis() - due;
                 if (part == null) {
                     heard = clock.millis();
                     try { part = File.createTempFile("download", ".part", folder); } catch (IOException error) { throw new Refused(NO_ROOM); }
-                }
+                } else if (late > 0) heard += late; // the wait for a free thread is no silence of the PC
                 if (total < 0 || part.length() != total) { // something is still missing
                     if (clock.millis() - heard >= GIVE_UP_MS) { giveUp(); return; }
                     receive();
@@ -122,12 +173,12 @@ public final class FileFetch {
                 }
                 check();
             } catch (Refused error) {
-                refuse(error.getMessage());
+                if (cancelled) quit(); else refuse(error.getMessage());
             } catch (IOException error) {
-                interrupted(error);
+                if (cancelled) quit(); else interrupted(error);
             } catch (RuntimeException | Error error) { // an Error too: else the file stays "already saving" until the app ends
                 log.accept(name() + " failed: " + error.getClass().getSimpleName());
-                refuse("Something went wrong on this phone.");
+                if (cancelled) quit(); else refuse("Something went wrong on this phone.");
             }
         }
 
@@ -135,6 +186,8 @@ public final class FileFetch {
         private void receive() throws IOException {
             long from = part.length();
             HttpURLConnection http = (HttpURLConnection) url.openConnection();
+            this.http = http;
+            if (cancelled) { http.disconnect(); throw new IOException("cancelled"); } // cancel() ran before it could cut this one
             try {
                 // A silent try never runs past the moment this fetch gives up.
                 int left = (int) Math.max(1_000, GIVE_UP_MS - (clock.millis() - heard));
@@ -162,12 +215,20 @@ public final class FileFetch {
                     if (from > 0) log.accept(name() + " answered 200 instead of 206, starting over");
                     from = 0;
                     total = http.getContentLengthLong();
+                } else if (code == 416 && from > 0) {
+                    String header = http.getHeaderField("Content-Range");
+                    Matcher size = UNSATISFIED.matcher(header == null ? "" : header.trim());
+                    if (!size.matches()) throw new Refused("The PC answered HTTP 416.");
+                    if (Long.parseLong(size.group(1)) == from) { total = from; return; } // nothing was missing: the check decides
+                    if (!part.delete()) throw new Refused(NO_ROOM); // the part does not fit the PC's file: the next try starts at the beginning
+                    throw new IOException("the PC's file has another length");
                 } else if (code >= 500 || code < 0) throw new IOException("the PC answered HTTP " + code); // 503: no PC at the entrance
                 else throw new Refused("The PC answered HTTP " + code + ".");
                 if (total > limit) throw new Refused(TOO_LARGE);
                 type = http.getContentType();
                 try (InputStream in = http.getInputStream()) { keep(in, from); }
             } finally {
+                this.http = null;
                 http.disconnect();
             }
         }
@@ -177,6 +238,7 @@ public final class FileFetch {
                 byte[] buffer = new byte[64 * 1024];
                 long at = from;
                 for (int read; (read = in.read(buffer)) > 0; ) {
+                    if (cancelled) throw new IOException("cancelled");
                     at += read;
                     if (at > limit) throw new Refused(TOO_LARGE);
                     try { file.write(buffer, 0, read); } catch (IOException error) { throw new Refused(NO_ROOM); }
@@ -189,7 +251,7 @@ public final class FileFetch {
             try { return new FileOutputStream(part, append); } catch (IOException error) { throw new Refused(NO_ROOM); }
         }
 
-        private void check() throws Refused {
+        private void check() throws IOException {
             MessageDigest digest;
             try { digest = MessageDigest.getInstance("SHA-256"); } catch (NoSuchAlgorithmException error) { throw new IllegalStateException(error); }
             try (InputStream in = new FileInputStream(part)) {
@@ -199,22 +261,26 @@ public final class FileFetch {
             StringBuilder hex = new StringBuilder(64);
             for (byte b : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", b & 0xff));
             if (!hex.toString().equals(sha)) {
+                // A 200 without a length that ended early ends cleanly too: the next try asks for the rest, and its answer
+                // (206, or 416 bytes */N) names the length; a wrong file is DAMAGED once that length is here.
+                if (total < 0) throw new IOException("the PC named no length and the hash does not match yet");
                 log.accept(name() + " hash mismatch after " + part.length() + " bytes (got " + hex.substring(0, 8) + "), nothing saved");
                 throw new Refused(DAMAGED);
             }
+            if (cancelled) { quit(); return; }
             File done = part;
             part = null;
-            end.whole(done, type, () -> release(sha));
+            end.whole(done, type, () -> release(sha, this));
         }
 
         private void interrupted(IOException why) {
-            if (total >= 0 && part.length() == total) { later.after(0, this::step); return; } // all here: only the check is left
+            if (total >= 0 && part.length() == total) { schedule(0); return; } // all here: only the check is left
             long quiet = clock.millis() - heard;
             if (quiet >= GIVE_UP_MS) { giveUp(); return; }
             long pause = Math.min(PAUSES_MS[Math.min(tries, PAUSES_MS.length - 1)], GIVE_UP_MS - quiet);
             tries++;
             log.accept(name() + " interrupted at byte " + part.length() + " (" + say(why) + "), next try in " + pause + " ms");
-            later.after(pause, this::step);
+            schedule(pause);
         }
 
         private void giveUp() {
@@ -233,7 +299,13 @@ public final class FileFetch {
         private void drop() {
             if (part != null && !part.delete()) log.accept("cache file left");
             part = null;
-            release(sha);
+            release(sha, this);
+        }
+
+        /** Cancelled: the part goes, nobody hears of it (the person left this origin). */
+        private void quit() {
+            log.accept(name() + " cancelled: the phone left its PC's origin");
+            drop();
         }
 
         /** The file in the log: the start of its hash, never its address. */

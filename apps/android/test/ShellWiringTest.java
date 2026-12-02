@@ -50,6 +50,20 @@ public final class ShellWiringTest {
         String port = source("NativePort.java");
         check(port.contains("case \"refused\": listener.refused(); break;") && port.contains("case \"shot\": shot(); break;"), "the page's refused and shot");
         check(port.contains(".put(\"save\", true)") && port.contains("case \"save\": if (!PhoneDownloads.save(activity,") && port.contains("PhoneDownloads.notSaved(activity);"), "the page's save reaches the app's own fetch, and a refused one says so");
+        // Review of #67, point 5: a fetch runs up to 2.5 minutes past its screen – it holds the application, never the
+        // activity, and the company the phone leaves (a switch, a Forget) takes its fetches along, without a toast.
+        String downloads = source("PhoneDownloads.java");
+        check(!downloads.contains("private final Activity activity") && !downloads.contains("runOnUiThread") && !downloads.contains("activity.getContentResolver()")
+                && !downloads.contains("activity.getCacheDir()") && downloads.contains("Context app = activity.getApplicationContext();"), "toasts, the cache and Downloads go through the application");
+        String opened = source("MainActivity.java");
+        check(opened.contains("origin = link.origin;\n        PhoneDownloads.keepOnly(origin);"), "opening a company ends the other companies' fetches");
+        int forgetAt = opened.indexOf("private void forgetCurrent("), nativeAt = opened.indexOf("private static void forgetNative(");
+        check(opened.indexOf("PhoneDownloads.stopFrom(gone);", forgetAt) > forgetAt && opened.indexOf("PhoneDownloads.stopFrom(gone);", forgetAt) < opened.indexOf("teardown();", forgetAt)
+                && opened.indexOf("PhoneDownloads.stopFrom(gone);", nativeAt) > nativeAt && opened.indexOf("PhoneDownloads.stopFrom(gone);", nativeAt) < opened.indexOf("forgetKept(app);", nativeAt), "a Forget ends the forgotten company's fetches, with a screen and without");
+        // Point 7: each start removes the cache files a process left that ended mid-download.
+        int appStart = opened.indexOf("private void start(Bundle state)");
+        check(opened.indexOf("optional(() -> PhoneDownloads.sweep(this));", appStart) > appStart && opened.indexOf("optional(() -> PhoneDownloads.sweep(this));", appStart) < opened.indexOf("createWebView();", appStart)
+                && downloads.contains("FileFetch.sweep(cache, System.currentTimeMillis())"), "the start sweeps old cache files off the main thread");
         check(port.contains("PixelCopy.request(window, full,") && port.contains("compress(Bitmap.CompressFormat.JPEG, 85,") && port.contains("SHOT_SIDE = 1600"), "the window picture as agreed");
         check(port.contains("message(\"crash\", \"text\", crash)") && port.contains("CrashReport.clear(activity)"), "a reported crash goes to the page once, then its file");
         String main = source("MainActivity.java");

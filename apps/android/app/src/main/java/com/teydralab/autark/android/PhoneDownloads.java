@@ -5,14 +5,19 @@
 // finished file goes to MediaStore Downloads (Android 10+, no permission) or the app's Downloads folder (8–9), then one
 // short toast "Saved to Downloads: <name>" and the 'saved' answer to the page; a fetched file says "Saving <name>…" at
 // the tap ("Already saving <name>…" while it runs). Never: fetches another origin, saves a part of a file, keeps a copy
-// in the cache, or asks for a storage permission.
+// in the cache, or asks for a storage permission. A fetch holds the application, never the activity (it may run 2.5
+// minutes past a closed screen); leaving a company's origin (another company, a Forget) ends its fetches without a toast,
+// and each start removes cache files an ended process left (FileFetch.sweep).
 package com.teydralab.autark.android;
 
 import android.app.Activity;
 import android.content.ContentValues;
+import android.content.Context;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.util.Log;
@@ -43,7 +48,8 @@ final class PhoneDownloads {
     private static final ScheduledExecutorService NET = Executors.newScheduledThreadPool(4);
     private static final FileFetch FETCH = new FileFetch(LIMIT, () -> System.nanoTime() / 1_000_000,
             (delay, task) -> NET.schedule(task, delay, TimeUnit.MILLISECONDS));
-    private final Activity activity;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private final Context app;
     private final Saved saved;
     private File part;
     private OutputStream out;
@@ -51,8 +57,29 @@ final class PhoneDownloads {
     private int seq;
 
     PhoneDownloads(Activity activity, Saved saved) {
-        this.activity = activity;
+        this.app = activity.getApplicationContext();
         this.saved = saved;
+    }
+
+    /** The app shows `origin` now (null: none): every fetch of another origin ends, without a word (main thread). */
+    static void keepOnly(String origin) {
+        int ended = FETCH.cancel(url -> origin == null || !ConnectionAddress.sameOrigin(origin, url.toString()));
+        if (ended > 0) Log.i(TAG, ended + " fetch(es) of another company ended");
+    }
+
+    /** The phone forgot the company at `origin`: its fetches end, without a word. */
+    static void stopFrom(String origin) {
+        int ended = FETCH.cancel(url -> ConnectionAddress.sameOrigin(origin, url.toString()));
+        if (ended > 0) Log.i(TAG, ended + " fetch(es) of a forgotten company ended");
+    }
+
+    /** At the app's start: the cache files an ended process left (older than FileFetch.STALE_MS) go, off the main thread. */
+    static void sweep(Context context) {
+        File cache = context.getApplicationContext().getCacheDir();
+        DISK.execute(() -> {
+            int gone = FileFetch.sweep(cache, System.currentTimeMillis());
+            if (gone > 0) Log.i(TAG, gone + " old cache file(s) removed");
+        });
     }
 
     /** One 'download' chunk from the port (main thread); seq 0 starts a file, last finishes it. */
@@ -62,7 +89,7 @@ final class PhoneDownloads {
         byte[] chunk = bytes;
         DISK.execute(() -> {
             try {
-                if (at == 0) { drop(); part = File.createTempFile("download", ".part", activity.getCacheDir()); out = new FileOutputStream(part); size = 0; seq = 0; }
+                if (at == 0) { drop(); part = File.createTempFile("download", ".part", app.getCacheDir()); out = new FileOutputStream(part); size = 0; seq = 0; }
                 if (out == null || at != seq || chunk == null) throw new IOException("A part of the file was missing.");
                 size += chunk.length;
                 if (size > LIMIT) throw new IOException("The file is larger than 25 MB.");
@@ -71,10 +98,10 @@ final class PhoneDownloads {
                 if (!last) return;
                 out.close(); out = null;
                 File done = part; part = null;
-                finish(activity, done, name, mime, saved);
+                finish(app, done, name, mime, saved);
             } catch (IOException error) {
                 drop();
-                failed(activity, error);
+                failed(app, error);
             }
         });
     }
@@ -91,19 +118,20 @@ final class PhoneDownloads {
         URL address;
         try { address = new URL(url); } catch (MalformedURLException error) { return false; }
         String shown = clean(name);
+        Context app = activity.getApplicationContext(); // the fetch outlives a closed screen: it never holds the activity
         boolean started = FETCH.start(address, path.substring("/files/".length()), () -> CookieManager.getInstance().getCookie(url),
-                activity.getCacheDir(), (line) -> Log.i(TAG, line), new FileFetch.End() {
+                app.getCacheDir(), (line) -> Log.i(TAG, line), new FileFetch.End() {
             @Override public void whole(File file, String type, Runnable release) {
                 DISK.execute(() -> {
-                    try { finish(activity, file, shown, mime == null || mime.isEmpty() ? type : mime, saved); }
-                    catch (IOException | RuntimeException error) { failed(activity, error); }
+                    try { finish(app, file, shown, mime == null || mime.isEmpty() ? type : mime, saved); }
+                    catch (IOException | RuntimeException error) { failed(app, error); }
                     finally { release.run(); }
                 });
             }
-            @Override public void refused(String reason) { toast(activity, "The file was not saved. " + reason, Toast.LENGTH_SHORT); }
-            @Override public void lost() { toast(activity, "Not saved: " + shown + ". The connection to your PC was lost. Tap the file to try again.", Toast.LENGTH_LONG); }
+            @Override public void refused(String reason) { toast(app, "The file was not saved. " + reason, Toast.LENGTH_SHORT); }
+            @Override public void lost() { toast(app, "Not saved: " + shown + ". The connection to your PC was lost. Tap the file to try again.", Toast.LENGTH_LONG); }
         });
-        toast(activity, (started ? "Saving " : "Already saving ") + shown + "…", Toast.LENGTH_SHORT);
+        toast(app, (started ? "Saving " : "Already saving ") + shown + "…", Toast.LENGTH_SHORT);
         return true;
     }
 
@@ -118,7 +146,7 @@ final class PhoneDownloads {
     }
 
     /** Disk thread: moves the cache file into Downloads, then the toast and the page's answer. */
-    private static void finish(Activity activity, File done, String name, String mime, Saved saved) throws IOException {
+    private static void finish(Context app, File done, String name, String mime, Saved saved) throws IOException {
         String clean = clean(name);
         String type = mime == null || mime.isEmpty() ? "application/octet-stream" : mime;
         try (InputStream in = new FileInputStream(done)) {
@@ -127,17 +155,17 @@ final class PhoneDownloads {
                 values.put(MediaStore.Downloads.DISPLAY_NAME, clean);
                 values.put(MediaStore.Downloads.MIME_TYPE, type);
                 values.put(MediaStore.Downloads.IS_PENDING, 1);
-                Uri target = activity.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                Uri target = app.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
                 if (target == null) throw new IOException("Downloads is not available.");
-                try (OutputStream file = activity.getContentResolver().openOutputStream(target)) {
+                try (OutputStream file = app.getContentResolver().openOutputStream(target)) {
                     if (file == null) throw new IOException("Downloads is not available.");
                     copy(in, file, LIMIT);
-                } catch (IOException error) { activity.getContentResolver().delete(target, null, null); throw error; }
+                } catch (IOException error) { app.getContentResolver().delete(target, null, null); throw error; }
                 values.clear();
                 values.put(MediaStore.Downloads.IS_PENDING, 0);
-                activity.getContentResolver().update(target, values, null, null);
+                app.getContentResolver().update(target, values, null, null);
             } else {
-                File folder = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                File folder = app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
                 if (folder == null || !(folder.isDirectory() || folder.mkdirs())) throw new IOException("Downloads is not available.");
                 File target = new File(folder, clean);
                 for (int n = 1; target.exists(); n++) target = new File(folder, n + "-" + clean);
@@ -149,25 +177,26 @@ final class PhoneDownloads {
         }
         String shown = clean;
         Log.i(TAG, "saved " + shown);
-        activity.runOnUiThread(() -> {
-            Toast.makeText(activity, "Saved to Downloads: " + shown, Toast.LENGTH_SHORT).show();
+        MAIN.post(() -> {
+            Toast.makeText(app, "Saved to Downloads: " + shown, Toast.LENGTH_SHORT).show();
             saved.saved(shown);
         });
     }
 
-    private static void failed(Activity activity, Exception error) {
+    private static void failed(Context app, Exception error) {
         Log.w(TAG, "download failed", error);
         String reason = error.getMessage() == null ? "" : " " + error.getMessage();
-        toast(activity, "The file was not saved." + reason, Toast.LENGTH_SHORT);
+        toast(app, "The file was not saved." + reason, Toast.LENGTH_SHORT);
     }
 
     /** The page asked for a file this phone cannot fetch now (no PC, another address): the person hears it, not nothing. */
     static void notSaved(Activity activity) {
-        toast(activity, "The file was not saved. Tap the file to try again.", Toast.LENGTH_SHORT);
+        toast(activity.getApplicationContext(), "The file was not saved. Tap the file to try again.", Toast.LENGTH_SHORT);
     }
 
-    private static void toast(Activity activity, String text, int length) {
-        activity.runOnUiThread(() -> Toast.makeText(activity, text, length).show());
+    /** A toast on the application (shown over whatever screen is up), posted to the main thread. */
+    private static void toast(Context app, String text, int length) {
+        MAIN.post(() -> Toast.makeText(app, text, length).show());
     }
 
     private static void copy(InputStream in, OutputStream out, long limit) throws IOException {

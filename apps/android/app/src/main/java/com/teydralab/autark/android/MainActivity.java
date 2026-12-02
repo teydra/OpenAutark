@@ -106,6 +106,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         current = this;
         preferences = getSharedPreferences("pairing", MODE_PRIVATE);
         getSharedPreferences("connection", MODE_PRIVATE).edit().clear().apply(); // 0.1.0's https origin is no longer used
+        optional(() -> PhoneDownloads.sweep(this)); // cache files of a process that ended mid-download (review of #67, point 7)
         companies = CompanyLink.companies(this, preferences);
         port = new NativePort(this, () -> origin, this);
         content = new FrameLayout(this);
@@ -193,6 +194,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         }
         optional(() -> KeepAlive.start(this));
         origin = link.origin;
+        PhoneDownloads.keepOnly(origin); // a fetch of the company left behind never toasts over this one (review of #67, point 5)
         linkStatus(link.pcName() != null);
         PhoneWeb.admit(origin, gate);
         chrome.cancelMedia();
@@ -363,6 +365,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** The pairing, the origin's remaining storage, the bubble's draft, captures and notices go – this company's only (one
      *  WebView, one page: captures and notices are the current company's); `wiped` false leaves the origin in the journal. */
     private void forgetCurrent(String company, String gone, boolean revoked, boolean wiped) {
+        PhoneDownloads.stopFrom(gone);
         teardown();
         leaveWeb();
         port.dispose();
@@ -408,6 +411,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      */
     private static void forgetNative(android.content.Context app, Companies list, String company, String gone, boolean revoked, boolean wiped) {
         if (link != null && company.equals(link.company)) { link.stop(app); link = null; }
+        PhoneDownloads.stopFrom(gone);
         forgetKept(app);
         SharedPreferences pairing = app.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE);
         Companies rows = list != null ? list : CompanyLink.companies(app, pairing);
