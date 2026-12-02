@@ -60,7 +60,20 @@ export const IPC = {
   bubbleHandle: 'bubble:handle', // renderer → main (send): BubbleHandleStep – pull, move, drop, press (main reads the pointer itself)
   bubbleStateGet: 'bubble:state-get', // renderer → main (invoke): BubbleHandleState
   bubbleState: 'bubble:state', // main → renderer: BubbleHandleState – the bubble came out or was hidden
+  // 01.12.2026: the desktop broker (Windows) – Settings shows whether it is set up and starts the asked setup
+  brokerGet: 'broker:get', // renderer → main (invoke): BrokerStatus (a missing broker is checked again, read-only)
+  brokerSetUp: 'broker:set-up', // renderer → main (invoke): Autark's dialog, then Windows' prompt; BrokerStatus
+  brokerState: 'broker:state', // main → renderer: BrokerStatus
 } as const;
+
+/** The desktop broker as this PC's app knows it (main/broker-setup.ts). 'unavailable': not a Windows install;
+ *  'asking': Autark's dialog is open; 'waiting': Windows was asked; `why`: how a missing broker got there; `older`: an older
+ *  broker is installed and running (after an update), so it needs an update, not a first setup. */
+export interface BrokerStatus {
+  state: 'unavailable' | 'checking' | 'installed' | 'missing' | 'asking' | 'waiting';
+  why?: 'later' | 'declined' | 'unanswered' | 'failed';
+  older?: boolean;
+}
 
 /** The rail icon's gesture steps (coordinates are never sent: main takes the pointer's place from the screen). */
 export type BubbleHandleStep = 'pull' | 'move' | 'drop' | 'park' | 'press';
@@ -148,6 +161,12 @@ export interface WorkforceDesktopApi {
   bubbleHandle?(step: BubbleHandleStep): void;
   bubbleState?(): Promise<BubbleHandleState>;
   onBubbleState?(listener: (state: BubbleHandleState) => void): () => void;
+  /** The desktop broker on this PC; setUp() shows Autark's dialog first and never asks Windows without its Yes. */
+  broker?: {
+    state(): Promise<BrokerStatus>;
+    setUp(): Promise<BrokerStatus>;
+    onState(listener: (status: BrokerStatus) => void): () => void;
+  };
 }
 
 /**

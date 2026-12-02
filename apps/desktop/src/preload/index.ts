@@ -15,7 +15,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { IpcRendererEvent } from 'electron';
 import { IPC, PORT_MESSAGE, TITLE_BAR_HEIGHT } from '../shared/api/desktop.ts';
-import type { BubbleHandleState, IpcResult, NavigateRequest, PickKind, RuntimeStatus, WorkforceDesktopApi } from '../shared/api/desktop.ts';
+import type { BrokerStatus, BubbleHandleState, IpcResult, NavigateRequest, PickKind, RuntimeStatus, WorkforceDesktopApi } from '../shared/api/desktop.ts';
 import type { FileRef, UpdateState } from '../shared/model/system.ts';
 import { installMainWorld } from './main-world.ts';
 import { WORKSPACE_BROWSER, type BrowserKeyEvent, type HistoryEntry, type SideSpaces, type WorkspaceBrowserPage, type WorkspaceCapture } from '../shared/api/workspace-browser.ts';
@@ -161,6 +161,11 @@ const api: WorkforceDesktopApi = {
   bubbleHandle: step => { if (step === 'pull' || step === 'move' || step === 'drop' || step === 'park' || step === 'press') ipcRenderer.send(IPC.bubbleHandle, step); },
   bubbleState: () => invoke<BubbleHandleState>(IPC.bubbleStateGet),
   onBubbleState: listener => listen<[BubbleHandleState]>(IPC.bubbleState, listener),
+  broker: {
+    state: () => invoke<BrokerStatus>(IPC.brokerGet),
+    setUp: () => invoke<BrokerStatus>(IPC.brokerSetUp),
+    onState: listener => listen<[BrokerStatus]>(IPC.brokerState, listener),
+  },
 };
 
 contextBridge.executeInMainWorld({ func: installMainWorld, args: [api, PORT_MESSAGE, PORT_TAG, PORT_ARRIVAL_MS] }); // the one way window.workforce exists

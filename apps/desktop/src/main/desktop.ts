@@ -11,8 +11,8 @@
 // again; a linked own PC on a newer version asks for a check, a start whose install did not land keeps that version from
 // installing by itself again: siblingUpdates); the emergency stop reaches them all; a company taken off this PC goes to
 // the recycle bin once it has ended (company-remove.ts, 16.11.2026).
-// B-080: the host op app.install reaches the updater wiring (installFile), and every start sets up the desktop
-// broker where it is missing or old (broker-setup.ts; 02.12.2026, task_gvdwtm49: also --background, with Try again). B-081: the side tabs' Pin picker and the AI cursor over the screen (screen-cursor.ts).
+// B-080: the host op app.install reaches the updater wiring (installFile). A start with a window offers the desktop broker
+// where it is missing or older – Autark asks before Windows does, one company at a time; a --background start asks nothing (broker-setup.ts, 0.3.28). B-081: the side tabs' Pin picker and the AI cursor over the screen (screen-cursor.ts).
 // 18.11.2026: the floating to-do button (float-bar*.ts; 19.11.: tray Show/Hide, its call in the hidden page; 26.11.: the company holding bubble-owner.ts's lock).
 // Owns: constructing and connecting the main-side modules. Never: business logic (runtime),
 // UI decisions (renderer), long work on the main thread.
@@ -37,7 +37,7 @@ import { HostServices } from './host-services.ts';
 import { registerIpc } from './ipc.ts';
 import { applyLauncher, launcherDeps } from './launcher-tasks.ts';
 import { pcKeepAwakeFor } from './keep-awake.ts';
-import { superviseBroker, windowHandle } from './broker-setup.ts'; // B-080; 02.12.2026: also --background, Try again
+import { desktopBroker } from './broker-consent.ts'; // B-080
 import { armDueStart } from './launcher-windows.ts';
 import { RunStateMarks } from './launcher.ts';
 import { guardMainErrors } from './crash-guard.ts'; // 17.11.2026: an uncaught error is a main.log line, never Electron's dialog
@@ -310,6 +310,8 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
 
   // ---------------------------------------------------------------- settings reactions
   const launcher = launcherDeps(app, { platform, testMode, name: productName, company, dataDir: paths.data, log: line => log.line(line) });
+  // B-080: the desktop broker – checked at a start with a window, set up only after "Set up now" (broker-setup.ts); F03: report
+  const broker = desktopBroker({ platform, packaged: app.isPackaged, testMode, background: options.background, root: paths.root, exe: process.execPath, localAppData: process.env.LOCALAPPDATA, window: () => appWindow, dialog, log: line => log.line(line), report: setup => link.event('broker.setup', setup), changed: status => renderer.send(IPC.brokerState, status) });
   const waker = { platform, packaged: app.isPackaged, testMode, localAppData: process.env.LOCALAPPDATA, exe: process.execPath, script: sleeperScript(path.dirname(paths.runtime)), helper: wakeHelperExe(paths.root, platform), dataDir: paths.data, args: companyArgs(company), log: (line: string) => log.line(line) };
   const pcAwake = pcKeepAwakeFor({ powerSaveBlocker, powerMonitor }, settings.preferences().keepPcAwake, line => log.line(line)); // 0.3.20: no standby on mains power (keep-awake.ts)
   settings.onChange((next, previous) => {
@@ -392,7 +394,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     openExternal: url => shell.openExternal(url),
     titleBarLayout: layout => mainWindow.setTitleBarLayout(layout),
     titleBarDim: dim => mainWindow.setTitleBarDim(dim), voiceLive: on => mainWindow.setVoiceLive(on), bubbleCall: call => floatBar?.bar.setCall(call), bubbleHandle: step => floatBar?.bar.handle(step), bubbleState: () => ({ available: !!floatBar, out: !!floatBar?.bar.shown }), // 19.11.2026; 0.3.20: the rail icon
-    log: line => log.line(line),
+    broker, log: line => log.line(line),
   }));
 
   // ---------------------------------------------------------------- power events
@@ -437,11 +439,6 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   desktopUpdates.start();
   if (!company) settleAfterStart({ dataDir: paths.data, version: app.getVersion(), launcher, log: line => log.line(line) }); // a Mac self-update's leftovers
   if (!options.background) mainWindow.show();
-  // B-080, 02.12.2026 (task_gvdwtm49): every start reconciles the broker, also --background; Windows' prompt comes to the shown window's front; no Yes → a message with Try again.
-  const windowHwnd = () => windowHandle(mainWindow.browserWindow?.getNativeWindowHandle());
-  superviseBroker({ platform, packaged: app.isPackaged, testMode, root: paths.root, exe: process.execPath, ownerWindow: options.background ? undefined : windowHwnd(),
-    log: line => log.line(line), report: setup => link.event('broker.setup', setup) }, { // F03: how it ended, for the computer tools
-    ask: notice => dialog.showMessageBox({ type: 'warning', title: productName, message: notice.message, detail: notice.detail, buttons: ['Try again', 'Later'], defaultId: 0, cancelId: 1, noLink: true }).then(({ response }) => response === 0),
-    owner: () => { mainWindow.show(); return windowHwnd(); } });
+  void broker.start(); // after the window: its dialog stands on it (a background start asks nothing)
   return { show: () => mainWindow.show() };
 }

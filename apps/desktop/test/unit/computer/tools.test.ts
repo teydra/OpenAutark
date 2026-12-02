@@ -98,7 +98,7 @@ test('F03: on Windows without the broker, after a setup that got no Yes, the scr
     brokerState.setup = undefined;
     assert.doesNotMatch(await rig.run('computer.screenshot', {}), /secure desktop/, 'no setup ran here: nothing to say');
     brokerState.setup = { state: 'declined', script: 'C:\\A\\install.ps1' };
-    assert.match(await rig.run('computer.screenshot', {}), /\nThe Windows secure desktop \(UAC prompts, the locked screen\) is out of my reach on this PC: .* -File "C:\\A\\install\.ps1"/);
+    assert.match(await rig.run('computer.screenshot', {}), /\nThe Windows secure desktop \(UAC prompts, the locked screen\) is out of my reach on this PC: .* Settings › General \(Set up\)/);
   } finally { Object.assign(brokerState, saved); }
 });
 

@@ -146,23 +146,25 @@ test('drivers.ts takes the broker whenever it is reachable, else the PowerShell 
 
 const SCRIPT = 'C:\\Program Files\\Autark\\resources\\app.asar.unpacked\\resources\\broker\\install.ps1';
 
-test('F03: without the broker on Windows the fact line says why the secure desktop is out of reach and how one Yes changes it', () => {
+test('F03: without the broker on Windows the fact line says why the secure desktop is out of reach and what the person can do', () => {
   const saved = { ...brokerState };
   try {
     Object.assign(brokerState, { via: 'powershell', desktop: undefined, setup: { state: 'declined', script: SCRIPT } });
     const declined = secureDesktopLine('win32')!;
-    assert.match(declined, /^The Windows secure desktop \(UAC prompts, the locked screen\) is out of my reach on this PC: the desktop broker is not installed – Windows asked at this app's start and got no Yes\. /);
-    assert.ok(declined.includes(`I run powershell -ExecutionPolicy Bypass -File "${SCRIPT}"`), declined);
-    assert.match(declined, /Windows then asks the person once \(the prompt names Windows PowerShell; it installs the desktop broker\), and their Yes lets these same tools reach it\.$/);
+    assert.match(declined, /^The Windows secure desktop \(UAC prompts, the locked screen\) is out of my reach on this PC: the desktop broker is not set up – Windows asked and got no Yes\. /);
+    assert.match(declined, /Autark does not ask Windows again by itself\. When I need it, the person sets it up on this PC in Settings › General \(Set up\) and confirms the Windows prompt \(it names Autark\); then these same tools reach it\.$/);
+    assert.doesNotMatch(declined, /powershell|install\.ps1/i, '01.12.2026: no agent starts the setup past the person\'s answer');
+    brokerState.setup = { state: 'later', script: SCRIPT };
+    assert.match(secureDesktopLine('win32')!, /not set up – the person chose Later\. /);
     brokerState.setup = { state: 'failed', code: 1, script: SCRIPT };
-    assert.match(secureDesktopLine('win32')!, /not installed – its setup at this app's start failed \(exit 1\)\. When I need it/);
+    assert.match(secureDesktopLine('win32')!, /not set up – its setup failed \(exit 1\)\. /);
     brokerState.setup = { state: 'failed', script: SCRIPT };
-    assert.match(secureDesktopLine('win32')!, /its setup at this app's start failed\. When I need it/, 'no exit code: none named');
+    assert.match(secureDesktopLine('win32')!, /its setup failed\. Autark/, 'no exit code: none named');
 
     for (const [label, patch, platform] of [
       ['installed', { setup: { state: 'installed', script: SCRIPT } }, 'win32'],
       ['the broker serves', { via: 'broker', setup: { state: 'declined', script: SCRIPT } }, 'win32'],
-      ['no setup ran (background start, dev build)', { setup: undefined }, 'win32'],
+      ['the app said nothing (dev build)', { setup: undefined }, 'win32'],
       ['not Windows', { setup: { state: 'declined', script: SCRIPT } }, 'linux'],
     ] as const) {
       Object.assign(brokerState, { via: 'powershell' }, patch);

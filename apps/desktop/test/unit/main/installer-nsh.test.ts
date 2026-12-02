@@ -254,3 +254,32 @@ test('the running check during an update gives the app at least 3 s to quit by i
   const result = await againstRunning(t, 'upd', image => runRunningCheck(image, true));
   if (result) assert.ok(result.ms >= 3000, `waited ${result.ms} ms before the first kill`);
 });
+
+// 02.12.2026 (task_yr9qwymd): customUnInstall asks resources/broker/uninstall-plan.ps1 (broker-uninstall.test.ts holds
+// its cases). Compiled only, with warnings as errors: running it would query this PC's real broker.
+test('the uninstall macro compiles with warnings as errors', { skip: !makensis }, () => {
+  const script = path.join(root, 'uninstall.nsi');
+  writeFileSync(script, [
+    'Unicode true',
+    'SetCompressor zlib',
+    '!define PRODUCT_NAME "Autark"',
+    '!define BUILD_UNINSTALLER',
+    '!include LogicLib.nsh',
+    '!include FileFunc.nsh',
+    '!include nsDialogs.nsh',
+    '!macro _isUpdated _a _b _t _f',
+    '  StrCmp "0" "1" `${_t}` `${_f}`',
+    '!macroend',
+    '!define isUpdated `"" isUpdated ""`',
+    `!include "${installerNsh}"`,
+    `OutFile "${path.join(root, 'uninstall.exe')}"`,
+    'RequestExecutionLevel user',
+    'Section',
+    '  Return',
+    '  !insertmacro customUnInstall',
+    'SectionEnd',
+    '',
+  ].join('\r\n'));
+  const compile = spawnSync(makensis!, ['-WX', '-V2', script], { encoding: 'utf8' });
+  assert.equal(compile.status, 0, `${compile.stdout}\n${compile.stderr}`);
+});

@@ -6,8 +6,8 @@
 // installation key both ways, then lines pass through unchanged – except typed text ('type', 'act' value), which leaves
 // this process only sealed with the session key (AES-256-CBC + HMAC-SHA256, op 'type_secret') and is opened by the worker
 // right before SendInput. Each answer names the input desktop; `brokerState` keeps the route and the last desktop.
-// F03 (16.11.2026): it also keeps how the broker's setup at this app's start ended (main/broker-setup.ts, the bus event
-// 'broker.setup'), and secureDesktopLine says in my words when the secure desktop is out of reach and how one Yes changes that.
+// F03 (16.11.2026): it also keeps how the broker's setup stands (main/broker-setup.ts, the bus event 'broker.setup'),
+// and secureDesktopLine says in my words when the secure desktop is out of reach and what the person can do about it.
 // Owns: reachability, the handshake, sealing, the route state and that line. Never: retries, resolves secrets (secrets/handles.ts)
 // or logs anything typed.
 
@@ -29,7 +29,7 @@ export const BROKER_KEY = path.join(process.env.ProgramData ?? 'C:\\ProgramData'
 
 /**
  * Which way computer use runs on this PC, which desktop took input at the last answer ('Winlogon' = locked or UAC), and
- * F03: how the broker's setup at this app's start ended (undefined: none ran – a start without a window, a build that is not installed).
+ * F03: how the app says the broker's setup stands (undefined: nothing said – e.g. a build that is not installed).
  */
 export const brokerState: { via: 'broker' | 'powershell'; desktop?: string; setup?: EventMap['broker.setup'] } = { via: 'powershell' };
 
@@ -53,17 +53,19 @@ export function followBrokerSetup(bus: Pick<Bus, 'on'>): () => void {
 
 /**
  * F03: the fact line of the computer tools on Windows while the secure desktop (UAC prompts, the locked screen) is out of
- * my reach – the broker did not answer this helper start and the setup at the app's start did not install it. Undefined
- * otherwise (the broker serves, or no setup ran here to tell).
+ * my reach – the broker did not answer this helper start and the app says it is not set up. Undefined otherwise (the
+ * broker serves, or the app said nothing to tell). 01.12.2026: it names the person's way in Settings – no agent starts
+ * the setup, and the person's Later or No stands.
  */
 export function secureDesktopLine(platform: NodeJS.Platform = process.platform): string | undefined {
   const setup = brokerState.setup;
   if (platform !== 'win32' || brokerState.via === 'broker' || !setup || setup.state === 'installed') return undefined;
-  const why = setup.state === 'declined' ? 'Windows asked at this app\'s start and got no Yes'
-    : setup.state === 'unanswered' ? 'Windows asked at this app\'s start and nobody answered within 5 minutes'
-      : `its setup at this app's start failed${setup.code !== undefined ? ` (exit ${setup.code})` : ''}`;
-  return `The Windows secure desktop (UAC prompts, the locked screen) is out of my reach on this PC: the desktop broker is not installed – ${why}. `
-    + `When I need it, I run powershell -ExecutionPolicy Bypass -File "${setup.script}": Windows then asks the person once (the prompt names Windows PowerShell; it installs the desktop broker), and their Yes lets these same tools reach it.`;
+  const why = setup.state === 'later' ? 'the person chose Later'
+    : setup.state === 'declined' ? 'Windows asked and got no Yes'
+    : setup.state === 'unanswered' ? 'Windows asked and nobody answered in time'
+    : `its setup failed${setup.code !== undefined ? ` (exit ${setup.code})` : ''}`;
+  return `The Windows secure desktop (UAC prompts, the locked screen) is out of my reach on this PC: the desktop broker is not set up – ${why}. `
+    + 'Autark does not ask Windows again by itself. When I need it, the person sets it up on this PC in Settings › General (Set up) and confirms the Windows prompt (it names Autark); then these same tools reach it.';
 }
 
 /** What drivers.ts needs to pick the broker (tests inject a fake). */

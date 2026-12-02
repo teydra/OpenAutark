@@ -1,8 +1,8 @@
 # Owns: elevated broker installation/migration into an admin-controlled, hash-addressed directory.
 # Never: runs a user-writable service image, rotates an existing key, or rolls back to an unsafe image.
-# 02.12.2026 (task_gvdwtm49): -OwnerWindow <HWND> – the app window that asks (main/broker-setup.ts); Windows shows its
-# prompt in front of it instead of minimised in the taskbar, as for a request from a hidden PowerShell without a window.
-param([switch]$Uninstall, [switch]$Check, [string]$AppExe, [string]$UserSid, [switch]$Elevated, [long]$OwnerWindow = 0)
+# -PromptApp (the app's own setup, main/broker-setup.ts): the signed Autark.exe Windows' prompt names instead of
+# Windows PowerShell; -OwnerWindow: the window in front the prompt is raised over.
+param([switch]$Uninstall, [switch]$Check, [string]$AppExe, [string]$UserSid, [switch]$Elevated, [string]$PromptApp, [long]$OwnerWindow)
 $ErrorActionPreference = 'Stop'
 $name = 'AutarkDesktopBroker'
 $store = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) $name
@@ -79,6 +79,27 @@ function Stop-Broker {
     (Get-Service $name).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(20))
   }
 }
+# The start Windows asks the person about. With -PromptApp the prompt names that program: Autark.exe, started elevated,
+# runs this script itself (main/broker-elevated.ts) and takes only the user's SID from its command line. An uninstall
+# stays with PowerShell. Without a window as owner Windows may leave the prompt minimized in the taskbar.
+function New-ElevationStart([string]$ScriptPath, [string]$Sid, [string]$AppExe, [switch]$Uninstall, [string]$PromptApp, [long]$OwnerWindow) {
+  if ($PromptApp -and -not $Uninstall) {
+    $elevate = New-Object Diagnostics.ProcessStartInfo $PromptApp
+    $elevate.Arguments = "--broker-elevated --user-sid=$Sid"
+  } else {
+    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$ScriptPath`"", '-Elevated', '-UserSid', $Sid)
+    if ($AppExe) { $arguments += @('-AppExe', "`"$AppExe`"") }
+    if ($Uninstall) { $arguments += '-Uninstall' }
+    $elevate = New-Object Diagnostics.ProcessStartInfo 'powershell.exe'
+    $elevate.Arguments = $arguments -join ' '
+    $elevate.WindowStyle = 'Hidden'
+  }
+  $elevate.Verb = 'runas'
+  $elevate.UseShellExecute = $true
+  # ShellExecuteEx gets an owner window only together with ErrorDialog.
+  if ($OwnerWindow) { $elevate.ErrorDialog = $true; $elevate.ErrorDialogParentHandle = [IntPtr]$OwnerWindow }
+  return $elevate
+}
 
 $old = $null; $oldParts = $null; $rollback = $false; $changed = $false; $created = $false
 try {
@@ -102,20 +123,14 @@ try {
       exit 0
     } catch { if ($Check) { throw } }
   }
-  if ($Check) { exit 2 }
+  # -Check: 2 – missing or not current; 3 – an older broker is installed and running (it serves until it is updated; the
+  # app then offers "Update", main/broker-setup.ts CHECK_OLDER_EXIT, 02.12.2026).
+  if ($Check) { if ($oldParts -and $old.State -eq 'Running') { exit 3 }; exit 2 }
   $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
   if (-not $admin) {
-    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Elevated', '-UserSid', $UserSid)
-    if ($AppExe) { $arguments += @('-AppExe', "`"$AppExe`"") }
-    if ($Uninstall) { $arguments += '-Uninstall' }
+    if ($Elevated) { throw 'The elevated setup runs without administrator rights.' } # never asks a second time
+    $elevate = New-ElevationStart $PSCommandPath $UserSid $AppExe -Uninstall:$Uninstall -PromptApp $PromptApp -OwnerWindow $OwnerWindow
     # Process.Start, not Start-Process: Start-Process drops the Win32 error code that tells a No at the Windows prompt apart.
-    $elevate = New-Object Diagnostics.ProcessStartInfo 'powershell.exe'
-    $elevate.Arguments = $arguments -join ' '
-    $elevate.Verb = 'runas'
-    $elevate.UseShellExecute = $true
-    $elevate.WindowStyle = 'Hidden'
-    # The asking window becomes the request's owner (ShellExecuteEx hwnd; .NET passes it only together with ErrorDialog).
-    if ($OwnerWindow -gt 0) { $elevate.ErrorDialog = $true; $elevate.ErrorDialogParentHandle = [IntPtr]$OwnerWindow }
     try { $process = [Diagnostics.Process]::Start($elevate) }
     catch {
       # The person answered the Windows prompt with No: ERROR_CANCELLED (1223) is the exit code main/broker-setup.ts reads.
@@ -124,6 +139,8 @@ try {
       if ($cause -and $cause.NativeErrorCode -eq 1223) { exit 1223 }
       throw
     }
+    # The prompt got its Yes: main/broker-setup.ts ends this script only while the prompt is still unanswered.
+    [Console]::Out.WriteLine('AUTARK-ELEVATED'); [Console]::Out.Flush()
     $process.WaitForExit()
     exit $process.ExitCode
   }

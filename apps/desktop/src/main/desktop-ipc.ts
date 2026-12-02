@@ -30,6 +30,7 @@ export interface DesktopIpcParts<P extends PortLike> {
   bubbleCall?: IpcDeps['bubbleCall']; // owner 19.11.2026: float-bar.ts setCall
   bubbleHandle?: IpcDeps['bubbleHandle']; // 0.3.20: the rail icon pulls the floating bubble out (float-bar.ts handle)
   bubbleState?: IpcDeps['bubbleState'];
+  broker?: IpcDeps['broker']; // 01.12.2026: broker-setup.ts BrokerSetupControl
   log(line: string): void;
 }
 
@@ -65,6 +66,7 @@ export function desktopIpcDeps<P extends PortLike>(parts: DesktopIpcParts<P>): I
     bubbleCall: parts.bubbleCall,
     bubbleHandle: parts.bubbleHandle,
     bubbleState: parts.bubbleState,
+    broker: parts.broker,
     online: () => link.power('online'), // B-044: the window's network came back (chat re-delivery in the runtime)
     log: parts.log,
   };
