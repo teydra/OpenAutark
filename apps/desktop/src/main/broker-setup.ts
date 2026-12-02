@@ -38,6 +38,8 @@ export const DECLINED_EXIT = 1223;
 const CHECK_MISSING_EXIT = 2;
 /** `install.ps1 -Check`'s exit code for an older broker that is installed and running (it serves until the update). */
 export const CHECK_OLDER_EXIT = 3;
+/** install.ps1's exit code when the running broker would not stop, also after its own process was ended (D3CB074E). */
+export const STOP_STUCK_EXIT = 4;
 /** One broker setup at a time for all companies of this PC: a folder in the temp folder, taken over after 10 minutes. */
 export const SETUP_LOCK = 'autark-broker-setup.lock';
 /** How long Windows' prompt may stay unanswered before the script that asked is ended. */
@@ -253,7 +255,8 @@ export class BrokerSetupControl {
     const limit = this.deps.promptLimitMs ?? PROMPT_LIMIT_MS;
     const run = await this.run(['-AppExe', this.deps.exe, '-PromptApp', this.deps.exe, ...(consent.owner ? ['-OwnerWindow', consent.owner] : [])], limit);
     let result: BrokerSetup = run.expired ? { state: 'unanswered', script } : run.error !== undefined ? { state: 'failed', script } : setupResult(run.code, script);
-    let detail = run.expired ? `not answered within ${limit / 1000} s, the request was ended` : run.error;
+    let detail = run.expired ? `not answered within ${limit / 1000} s, the request was ended`
+      : run.code === STOP_STUCK_EXIT ? 'the running broker service did not stop; a restart of Windows ends it, then Settings › General sets it up' : run.error;
     // An exit 0 is only believed once the read-only check finds the broker current and running.
     if (result.state === 'installed') {
       const confirm = await this.run(['-Check']);

@@ -72,12 +72,38 @@ function Change-Image([string]$Command) {
   $result = Invoke-CimMethod -InputObject (Service-Info) -MethodName Change -Arguments @{ PathName = $Command; StartName = 'LocalSystem'; StartMode = 'Automatic' }
   if ($result.ReturnValue -ne 0) { throw "Service Change failed ($($result.ReturnValue))" }
 }
+function Wait-Stopped([int]$Seconds) {
+  for ($i = 0; $i -le $Seconds * 4; $i++) {
+    $service = Get-Service $name -ErrorAction SilentlyContinue
+    if (-not $service -or $service.Status -eq 'Stopped') { return $true }
+    Start-Sleep -Milliseconds 250
+  }
+  return $false
+}
+# D3CB074E (02.12.2026): Stop-Service blocked without limit, and a broker left in STOP_PENDING hung the setup. Now: a stop
+# request that does not wait, 20 s, then only the process this service runs – its PID from SCM, its path the service's own
+# image – is ended (recovery restarts off meanwhile), 10 s more. Else STOP_STUCK_EXIT with one line: name, state, PID.
+# Never ends PID 0 or a process at another path.
+$stopStuck = $false
+$recovery = @('reset=', '86400', 'actions=', 'restart/5000/restart/5000/restart/30000')
 function Stop-Broker {
   $service = Get-Service $name -ErrorAction SilentlyContinue
-  if ($service -and $service.Status -ne 'Stopped') {
-    Stop-Service $name
-    (Get-Service $name).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(20))
+  if (-not $service -or $service.Status -eq 'Stopped') { return }
+  & sc.exe stop $name | Out-Null # 1061 for a stop already pending; the state below decides
+  if (Wait-Stopped 20) { return }
+  $info = Get-CimInstance Win32_Service -Filter "Name='$name'"
+  $procId = [int]$info.ProcessId
+  $image = $null; try { $image = (Image-Parts (Service-Info))[0] } catch { }
+  $path = if ($procId) { (Get-CimInstance Win32_Process -Filter "ProcessId=$procId").ExecutablePath }
+  $own = $procId -and $image -and $path -and $path -ieq $image
+  if ($own) {
+    & sc.exe failure $name reset= 0 actions= none/0 | Out-Null
+    Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
+    if (Wait-Stopped 10) { & sc.exe failure $name @recovery | Out-Null; return }
   }
+  $script:stopStuck = $true
+  $why = if ($own) { 'its process was ended' } elseif ($procId) { 'that process is not the broker image and was not ended' } else { 'no process to end' }
+  throw "Broker service $name did not stop: state $($info.State), PID $procId; $why."
 }
 # The start Windows asks the person about. With -PromptApp the prompt names that program: Autark.exe, started elevated,
 # runs this script itself (main/broker-elevated.ts) and takes only the user's SID from its command line. An uninstall
@@ -194,7 +220,7 @@ try {
       else { New-Service -Name $name -BinaryPathName $command -StartupType Automatic -DisplayName 'Autark Desktop Broker' | Out-Null; $created = $true }
       & sc.exe sdset $name "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;CCLCRC;;;$UserSid)" | Out-Null
       if ($LASTEXITCODE) { throw 'Service ACL failed.' }
-      & sc.exe failure $name reset= 86400 actions= restart/5000/restart/5000/restart/30000 | Out-Null
+      & sc.exe failure $name @recovery | Out-Null
       if ($LASTEXITCODE) { throw 'Service recovery configuration failed.' }
       Start-Service $name
       (Get-Service $name).WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
@@ -217,6 +243,8 @@ try {
       else { Set-Service $name -StartupType Disabled }
     } catch { Write-Output "Recovery requires administrator: $($_.Exception.Message)" }
   }
+  # 4 (STOP_STUCK_EXIT, main/broker-setup.ts): the running broker would not stop; a Windows restart ends it.
+  if ($stopStuck) { exit 4 }
   exit 1
 }
 exit 0

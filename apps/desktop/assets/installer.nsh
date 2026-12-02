@@ -254,7 +254,12 @@
         !insertmacro brokerPowerShell $0
         nsExec::Exec '"$0" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\resources\app.asar.unpacked\resources\broker\install.ps1" -Uninstall'
         Pop $0
-        ${If} $0 != 0
+        ${If} $0 == 4
+          ; install.ps1's STOP_STUCK_EXIT: the broker service would not stop (D3CB074E).
+          MessageBox MB_OK|MB_ICONEXCLAMATION "The desktop broker service did not stop. Restart Windows and uninstall again. App files are retained."
+          SetErrorLevel 2
+          Quit
+        ${ElseIf} $0 != 0
           MessageBox MB_OK|MB_ICONEXCLAMATION "Desktop broker removal failed or was cancelled. App files are retained."
           SetErrorLevel 2
           Quit

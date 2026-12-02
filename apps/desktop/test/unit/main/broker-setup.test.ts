@@ -142,6 +142,14 @@ for (const { name, checks, setups, why, code } of [
   });
 }
 
+test('a broker that would not stop (exit 4, D3CB074E) is failed, and the log says a Windows restart ends it', async () => {
+  const r = rig({ checks: [2], setups: [4] });
+  await r.control.start();
+  await idle();
+  assert.deepEqual(r.reports, [{ state: 'failed', code: 4, script: SCRIPT }]);
+  assert.equal(r.lines.at(-1), 'desktop broker setup failed (exit 4): the running broker service did not stop; a restart of Windows ends it, then Settings › General sets it up');
+});
+
 test('after Later, and after an app that ended while Windows was asking, the next start asks nothing', async () => {
   for (const [answer, why] of [['later', 'later'], ['asked', 'declined']] as const) {
     const r = rig({ memory: memory({ build: 'build-1', answer }) });
