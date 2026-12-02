@@ -26,7 +26,7 @@ export const wsAccept = (key: string): string => createHash('sha1').update(key +
 
 /** The 426 body: the app is older than this PC, and where it updates. */
 export function legacyText(pcVersion?: string): string {
-  return `This Autark app is older than your PC${pcVersion ? ` (Autark ${pcVersion})` : ''}. Update the app: the Update bar at the top of the app, Google Play, or openautark.com.`;
+  return `This Autark app is older than your PC${pcVersion ? ` (Autark ${pcVersion})` : ''}. Update the app: the Update bar at the top of the app, or openautark.com.`;
 }
 
 /** One unmasked server frame (FIN set). */
