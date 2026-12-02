@@ -361,6 +361,7 @@ public final class PhoneConnection implements StreamProxy.Channels {
                 status.log("meeting-server link ended " + (at > 0 ? (System.currentTimeMillis() - at) + " ms after it registered" : "before it registered") + ": " + reason);
                 nudge();
             }
+            @Override public void limit(long at) { sawLimit(at); }
         });
         say("Reaching the meeting server…", false);
         next.connect(paired.relay);
@@ -407,11 +408,35 @@ public final class PhoneConnection implements StreamProxy.Channels {
         }
     }
 
-    private String lastStatus = "";
+    private volatile String lastStatus = "";
+    private volatile boolean lastConnected;
     private void say(String text, boolean connected) {
         if (stopped || text.equals(lastStatus)) return; // a stopped link (company switch, forget) never speaks over the next one
         lastStatus = text;
+        lastConnected = connected;
         status.changed(text, connected);
+    }
+
+    /** When the meeting server's daily limit was seen (0: not, or a full tunnel since) – kept across its links. */
+    private volatile long limitSeen;
+
+    /**
+     * Konrad #1425: while the meeting server's daily limit holds for this phone, when it ends at the latest (the next 00:00
+     * UTC after it was seen, RelayLink.limitEnds; a server restart ends it sooner); 0 otherwise. The page's 'status' carries it.
+     */
+    public long limitUntil() { return limitUntil(limitSeen, System.currentTimeMillis()); }
+
+    static long limitUntil(long seenAt, long now) {
+        if (seenAt <= 0) return 0;
+        long until = RelayLink.limitEnds(seenAt);
+        return until > now ? until : 0;
+    }
+
+    /** The limit seen or ended: the last line goes out once more, so the page's status learns the new end. */
+    private void sawLimit(long at) {
+        long before = limitUntil();
+        limitSeen = at;
+        if (limitUntil() != before && !stopped && !lastStatus.isEmpty()) status.changed(lastStatus, lastConnected);
     }
 
     /** This phone's own fingerprint. */

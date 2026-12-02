@@ -250,12 +250,15 @@ final class NativePort {
     /**
      * The connection line: the PC tunnelled to (or null), whether the link is up and – 0.3.20, no PC outranks another – how many
      * of the company's PCs have a channel now (`online` of `total`, both 0 when unknown; the page words it) – kept and sent again to every new page.
+     * Konrad #1425: `limitUntil` (ms, 0: none) – while the meeting server's daily limit holds, when it ends at the latest;
+     * the page's away line names it (ui/shell/connection-line.ts).
      */
-    void status(String pc, boolean connected, int online, int total) {
+    void status(String pc, boolean connected, int online, int total, long limitUntil) {
         try {
             status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("save", true).put("clip", true);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
+            if (limitUntil > 0) status.put("limit", limitUntil);
         } catch (JSONException error) { return; }
         send(status);
     }

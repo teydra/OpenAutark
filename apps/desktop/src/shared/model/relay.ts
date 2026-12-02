@@ -49,6 +49,21 @@ export interface PhoneLink {
   since: number;
 }
 
+/**
+ * Konrad #1425 (02.12.2026): when the meeting server's daily tunnel budget, seen used up at `seenAt`, is whole again – the
+ * next 00:00 UTC (services/remote-relay limits.ts DayCounter counts per UTC day). A restart of the server clears its
+ * counts sooner, so this is the latest time, never a promise of the earliest.
+ */
+export function relayLimitEnds(seenAt: number): number {
+  const day = new Date(seenAt);
+  return Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + 1);
+}
+
+/** The person's words for a used-up daily limit: the reason and when it is normal again (`clock`: local "01:00"). */
+export function relayLimitText(until: number, clock: (at: number) => string): string {
+  return `the meeting server’s daily limit is used up · normal again by ${clock(until)} at the latest`;
+}
+
 /** F25 (Konrad 16.11.2026): the STUN server a new install offers phones for the WebRTC way (settings.devices.stun) –
  * Cloudflare, which already stands in front of the meeting server, so no new party sees the devices' addresses. */
 export const DEFAULT_STUN = ['stun:stun.cloudflare.com:3478'];

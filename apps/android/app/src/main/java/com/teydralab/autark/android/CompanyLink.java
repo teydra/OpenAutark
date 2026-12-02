@@ -136,4 +136,7 @@ final class CompanyLink {
     /** How many of the company's PCs have a channel now, and how many are paired. */
     int online() { return connection.linkedCount(); }
     int total() { return connection.pcs().size(); }
+
+    /** Konrad #1425: when the meeting server's daily limit ends at the latest while it holds, else 0. */
+    long limitUntil() { return connection.limitUntil(); }
 }

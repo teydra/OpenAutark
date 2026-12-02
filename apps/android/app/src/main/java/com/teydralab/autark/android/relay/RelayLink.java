@@ -25,6 +25,23 @@ public final class RelayLink implements WebSocketClient.Listener {
         void presence(boolean online);
         /** The server connection ended. */
         void down(String reason);
+        /**
+         * Konrad #1425: the server's daily tunnel budget was seen used up at `at` (a signalling tunnel only, a refused
+         * request or a tunnel it closed with 'quota'), or – 0 – a full tunnel opened again.
+         */
+        default void limit(long at) {}
+    }
+
+    private static final long DAY_MS = 86_400_000L;
+
+    /** When a daily limit seen at `seenAt` ends at the latest: the server counts per UTC day, so the next 00:00 UTC (a restart of it ends it sooner). */
+    public static long limitEnds(long seenAt) { return (Math.floorDiv(seenAt, DAY_MS) + 1) * DAY_MS; }
+
+    /** The words for the limit, its end in this phone's time (shared/model/relay.ts relayLimitText says the same on the page). */
+    public static String limitText(long until) {
+        String at = java.time.Instant.ofEpochMilli(until).atZone(java.time.ZoneId.systemDefault()) // API 26 has no LocalTime.ofInstant
+                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+        return "The meeting server's daily limit is used up. Through it, this works normally again by " + at + " at the latest.";
     }
 
     public static final String PAIR_INFO = "wf-relay-pair-v1";
@@ -160,6 +177,9 @@ public final class RelayLink implements WebSocketClient.Listener {
         Map<String, Object> reply = ask(Json.map("t", "open", "to", fp, "e", e, "es", es), 10_000);
         long tid = Json.num(reply, "tid", -1);
         if (tid < 0 || !"opened".equals(reply.get("t"))) throw new IOException("The meeting server did not open a tunnel.");
+        Object held = reply.get("held");
+        if ("quota".equals(held)) events.limit(System.currentTimeMillis()); // a signalling tunnel: enough to agree on a direct way, no more
+        else if (held == null) events.limit(0);
         Tunnel tunnel = new Tunnel((int) tid, fp, new Tunnel.Link() {
             @Override public void send(byte[] frame) {
                 WebSocketClient ws = socket;
@@ -183,7 +203,11 @@ public final class RelayLink implements WebSocketClient.Listener {
         sendJson(frame);
         try {
             Map<String, Object> reply = future.get(timeoutMs, TimeUnit.MILLISECONDS);
-            if ("error".equals(reply.get("t"))) throw new IOException(refusal(String.valueOf(reply.get("code"))));
+            if ("error".equals(reply.get("t"))) {
+                String code = String.valueOf(reply.get("code"));
+                if ("quota".equals(code)) events.limit(System.currentTimeMillis());
+                throw new IOException(refusal(code));
+            }
             return reply;
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
@@ -201,6 +225,7 @@ public final class RelayLink implements WebSocketClient.Listener {
     static String refusal(String code) {
         if ("unavailable".equals(code) || "offline".equals(code) || "not-found".equals(code))
             return "This PC is not online right now. Switch it on, or use the ID of another PC.";
+        if ("quota".equals(code)) return limitText(limitEnds(System.currentTimeMillis())); // Konrad #1425: the reason and its end, never "(quota)"
         return "The meeting server could not complete this (" + code + "). Try again in a moment.";
     }
 
@@ -239,6 +264,7 @@ public final class RelayLink implements WebSocketClient.Listener {
                 else if (frame.get("fp") instanceof String && boxes.remove((String) frame.get("fp")) != null) events.presence(false);
                 return;
             case "closed": {
+                if ("quota".equals(frame.get("code"))) events.limit(System.currentTimeMillis());
                 Tunnel tunnel = tunnels.remove((int) Json.num(frame, "tid", -1));
                 if (tunnel != null) tunnel.ended();
                 return;

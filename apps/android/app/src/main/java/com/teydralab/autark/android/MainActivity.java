@@ -457,7 +457,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The link's state: the page's 'status' and 'companies'. */
     private void linkStatus(boolean connected) {
-        port.status(connected && link != null ? link.pcName() : null, connected, link == null ? 0 : link.online(), link == null ? 0 : link.total());
+        port.status(connected && link != null ? link.pcName() : null, connected, link == null ? 0 : link.online(), link == null ? 0 : link.total(), link == null ? 0 : link.limitUntil());
         sendCompanies();
     }
 

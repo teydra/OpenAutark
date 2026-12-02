@@ -17,6 +17,7 @@
 // PC, or talks to a PC it does not pin.
 
 import type { PhonePc } from '../../shared/api/methods-phone.ts';
+import { relayLimitEnds } from '../../shared/model/relay.ts';
 import { fromB64url, fromUtf8, utf8, type Bytes } from './bytes.ts';
 import { connectChannel, type SecureChannel } from './channel.ts';
 import { fingerprint } from './crypto.ts';
@@ -120,6 +121,16 @@ export class Connection {
   /** F25: how the last try or way ended (for the tests and a status line; never an address). */
   lastRtc: string | undefined;
 
+  /** When the meeting server last said its daily tunnel budget is used up (relay.ts RelayEvents.limit). */
+  private limitSeenAt: number | undefined;
+
+  /** Konrad #1425: while the server's daily limit holds, when it is whole again at the latest (ms; ui/pwa/hosted.ts `limit`). */
+  get limitUntil(): number | undefined {
+    if (this.limitSeenAt === undefined) return undefined;
+    const until = relayLimitEnds(this.limitSeenAt);
+    return until > (this.options.now ?? Date.now)() ? until : undefined;
+  }
+
   /** The PC the channel goes to now. */
   get pc(): string | undefined { return this.mux ? this.pcFp : undefined; }
 
@@ -222,6 +233,7 @@ export class Connection {
           events: {
             presence: (_fp, online) => { if (online && link === this.link) this.kick(); },
             down: () => { if (link === this.link) { this.link = undefined; this.schedule(); } },
+            limit: (at) => { this.limitSeenAt = at ?? undefined; }, // kept across links: a new link learns it again on its first open
           },
         });
         this.link = link;

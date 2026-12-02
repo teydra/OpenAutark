@@ -37,6 +37,17 @@ test('the PC away: one calm line, the same while connecting and closed, with the
   assert.equal(connectionLine(facts({ down: false }), act), null, 'within the grace nothing shows');
 });
 
+test('Konrad #1425: while the meeting server’s daily limit holds, the away line names it and when it ends at the latest', () => {
+  const until = NOW + 3 * 3_600_000;
+  assert.equal(text({ limit: until }), `Office-PC not reachable · the meeting server’s daily limit is used up · normal again by ${time(until)} at the latest · as of ${time(AT)}`);
+  assert.equal(awayText(facts({ limit: until, chatOpen: true })), text({ limit: until }), 'the chat header says the same');
+  assert.doesNotMatch(text({ limit: until }) ?? '', /reconnecting by itself/);
+  assert.equal(text({ limit: NOW - 1 }), `Office-PC not reachable · reconnecting by itself · as of ${time(AT)}`, 'a limit that ended is not named');
+  assert.equal(text({ limit: null }), text({}), 'no limit: the calm line as before');
+  assert.equal(awayText(facts({ limit: until, down: false })), null, 'within the grace nothing shows');
+  assert.equal(awayText(facts({ limit: until, desktop: true, chatOpen: true })), 'Autark’s engine is not answering · reconnecting by itself', 'the desktop has no meeting server between it and its engine');
+});
+
 test('the PC away: no button at all – no Try now, no Choose PC – in every app', () => {
   for (const extra of [{}, { phoneApp: true }, { desktop: true }, { desktop: true, loaded: false }, { status: 'connecting' as const }]) {
     assert.deepEqual(labels(extra), [], `no button (${JSON.stringify(extra)})`);

@@ -19,7 +19,8 @@ import { startKeyboardPaste } from './keyboard-paste.ts';
 
 export interface PhoneCompany { id: string; name: string; avatar?: string; current: boolean; pc?: string }
 /** `online` of `total` PCs of the company have a channel now (absent while the app knows no PC of it: the PC's name is shown). */
-export interface PhoneStatus { pc?: string; connected: boolean; online?: number; total?: number }
+/** `limit` (Konrad #1425): the meeting server's daily limit holds for this phone until then at the latest (ms; absent: none). */
+export interface PhoneStatus { pc?: string; connected: boolean; online?: number; total?: number; limit?: number }
 
 /** The companies this phone is paired with (empty outside the Android app). */
 export const phoneCompanies = signal<PhoneCompany[]>([]);
@@ -51,7 +52,8 @@ export function parseStatus(msg: Record<string, unknown>): PhoneStatus {
   const count = (value: unknown) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 999 ? value : undefined);
   const online = count(msg.online);
   const total = count(msg.total);
-  return { connected: msg.connected === true, ...(pc ? { pc } : {}), ...(online !== undefined && total !== undefined && total > 0 && online <= total ? { online, total } : {}) };
+  const limit = typeof msg.limit === 'number' && Number.isSafeInteger(msg.limit) && msg.limit > 0 ? msg.limit : undefined;
+  return { connected: msg.connected === true, ...(pc ? { pc } : {}), ...(online !== undefined && total !== undefined && total > 0 && online <= total ? { online, total } : {}), ...(limit ? { limit } : {}) };
 }
 
 /**
