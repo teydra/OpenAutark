@@ -1,0 +1,100 @@
+# Owns: turning the released universal Mac app of one release into a Developer ID signed, notarized and stapled app inside a DMG
+#   (.github/release-ci/mac-notarize.sh), checked with spctl and stapler, delivered as a run artifact under a new file name.
+# Never: touches a release (no upload; the updater's zip and latest-mac.yml stay as they are), or prints a secret.
+# Secrets live in the environment mac-release (branches main and ci/mac-notarize-*, a run waits for its reviewer). macOS runner
+# minutes: runs only on a push to ci/mac-notarize-* that changes these two files, or by hand.
+name: Mac Developer ID notarize
+on:
+  push:
+    branches: ['ci/mac-notarize-*']
+    paths:
+      - '.github/workflows/mac-notarize.yml'
+      - '.github/release-ci/mac-notarize.sh'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: mac-notarize
+  cancel-in-progress: false
+env:
+  RELEASE_TAG: v0.3.28
+  ZIP_SHA256: bc54e853b22f3930275ad722fdcee8b28e051b1f0e327ca5b77ee223d0694419
+  DMG_SHA256: cfbfb45d2c214e3d2886f89d812fe342cc413af0db0bdb1a41aa42154720eed0
+  NEW_DMG: Autark-0.3.28-mac-universal-notarized.dmg
+  APPLE_TEAM_ID: PGVX9NCJ29 # in every signature of the app; also kept as a secret of the environment
+jobs:
+  sign:
+    if: github.repository == 'teydra/OpenAutark'
+    runs-on: macos-15
+    timeout-minutes: 80
+    environment: mac-release
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+      - name: Fetch the released packages (pinned by SHA-256)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/release-ci/mac-notarize.sh fetch
+      - name: Developer ID certificate into a temporary keychain
+        env:
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: bash .github/release-ci/mac-notarize.sh keychain
+      - name: Sign inside out (Developer ID, hardened runtime, timestamp)
+        run: bash .github/release-ci/mac-notarize.sh sign
+      - name: Packaged runtime and window check of the signed app
+        timeout-minutes: 8
+        run: bash .github/release-ci/mac-notarize.sh smoke
+      - name: Notarize and staple the app
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: bash .github/release-ci/mac-notarize.sh app
+      - name: Build, sign, notarize and staple the DMG
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: bash .github/release-ci/mac-notarize.sh dmg
+      - name: Gatekeeper and staple checks on the finished DMG and the app inside
+        run: bash .github/release-ci/mac-notarize.sh verify
+      - name: Remove key file and keychain
+        if: always()
+        run: bash .github/release-ci/mac-notarize.sh cleanup
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mac-notarize-logs
+          path: ${{ runner.temp }}/mac-notarize/log
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Keep the notarized DMG and its SHA256SUMS line
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mac-notarized-dmg
+          path: ${{ runner.temp }}/mac-notarize/out
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
+      - name: Keep what was submitted, if the run did not finish (a slow notarization can be stapled later)
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mac-notarize-unfinished
+          path: |
+            ${{ runner.temp }}/mac-notarize/submit-app.zip
+            ${{ runner.temp }}/mac-notarize/out
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: ignore
