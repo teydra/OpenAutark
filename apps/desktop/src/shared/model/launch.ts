@@ -2,10 +2,19 @@
 // the app reads before anything else runs (main/launcher.ts) – <data>/next-due.json, written by the
 // runtime's scheduler whenever it re-arms (runtime/schedules/next-due.ts), and <data>/run-state.json,
 // written by main at start and on every deliberate quit.
+// 02.12.2026 (task_gvdwtm49): also the install lock's name, which the install helper and the launcher start share.
 // Owns: the file names and shapes. Never: reads or writes them (runtime and main do).
 
 export const NEXT_DUE_FILE = 'next-due.json';
 export const RUN_STATE_FILE = 'run-state.json';
+
+/**
+ * The install lock: a folder in the person's temp folder that the update helper holds while its installer runs
+ * (main/updates/install-helper.ts). 02.12.2026 (task_gvdwtm49): a launcher start ends at once while it is there and
+ * younger than INSTALL_LOCK_STALE_MS (main/launcher.ts installHoldOff); an older one was left by a helper that never ended.
+ */
+export const INSTALL_LOCK = 'autark-install.lock';
+export const INSTALL_LOCK_STALE_MS = 10 * 60_000;
 
 /** When the earliest schedule or wake is due (epoch ms); null when nothing is. */
 export interface NextDue {

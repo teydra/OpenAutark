@@ -4,6 +4,7 @@
 // turns a No at the Windows prompt into exit 1223.
 // 0.3.19 (23.11.2026): an exit 0 is "installed" only once a read-only `install.ps1 -Check` confirms it; PowerShell 5.1
 // starts attached (never detached – without a console it ran nothing and exited 0) and without an inherited PSModulePath.
+// 02.12.2026 (task_gvdwtm49): a --background start reconciles too (broker-setup-0328.test.ts holds the new cases).
 // Owns: these assertions only. Never: UAC or a real service; on Windows one test runs powershell.exe against throwaway
 // stub scripts in a temp folder.
 
@@ -24,8 +25,9 @@ function rig(patch: Partial<BrokerSetupDeps> = {}) {
   const lines: string[] = [];
   const reports: BrokerSetup[] = [];
   const deps: BrokerSetupDeps = {
-    platform: 'win32', packaged: true, testMode: false, background: false, root: ROOT, exe: 'C:\\Autark\\Autark.exe',
-    env: { SystemRoot: 'C:\\Windows' }, exists: (file) => file === SCRIPT,
+    platform: 'win32', packaged: true, testMode: false, root: ROOT, exe: 'C:\\Autark\\Autark.exe',
+    env: { SystemRoot: 'C:\\Windows' }, exists: (file) => file === SCRIPT, lock: { take: () => true, release: () => {} },
+    setTimer: () => 0, clearTimer: () => {},
     start: (command, args, env) => { starts.push({ command, args, env }); const child = new EventEmitter(); children.push(child); return child; },
     log: (line) => lines.push(line), report: (setup) => reports.push(setup), ...patch,
   };
@@ -109,8 +111,8 @@ test('a start error (no PowerShell) is a failed setup with its message, never a 
   assert.equal(r.lines.at(-1), 'desktop broker setup failed: spawn powershell.exe ENOENT');
 });
 
-test('no setup runs, so nothing is reported, in the background, unpackaged, in test mode or off Windows', () => {
-  for (const patch of [{ background: true }, { packaged: false }, { testMode: true }, { platform: 'linux' }]) {
+test('no setup runs, so nothing is reported, unpackaged, in test mode or off Windows', () => {
+  for (const patch of [{ packaged: false }, { testMode: true }, { platform: 'linux' }]) {
     const r = rig(patch);
     assert.equal(setupBroker(r.deps), false);
     assert.deepEqual(r.reports, []);
@@ -160,7 +162,7 @@ async function realRun(stub: string, env: NodeJS.ProcessEnv): Promise<{ report: 
   const report = await new Promise<BrokerSetup>((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error(`no report within 60 s: ${lines.join(' | ')}`)), 60_000); // also keeps the loop alive: the children are unref'd
     setupBroker({
-      platform: 'win32', packaged: true, testMode: false, background: false, root: path.join(dir, 'resources', 'app.asar'), exe: 'C:\\Autark\\Autark.exe',
+      platform: 'win32', packaged: true, testMode: false, root: path.join(dir, 'resources', 'app.asar'), exe: 'C:\\Autark\\Autark.exe',
       env, log: (line) => lines.push(line), report: (setup) => { clearTimeout(timeout); resolve(setup); },
     });
   });

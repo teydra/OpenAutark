@@ -1,6 +1,8 @@
 # Owns: elevated broker installation/migration into an admin-controlled, hash-addressed directory.
 # Never: runs a user-writable service image, rotates an existing key, or rolls back to an unsafe image.
-param([switch]$Uninstall, [switch]$Check, [string]$AppExe, [string]$UserSid, [switch]$Elevated)
+# 02.12.2026 (task_gvdwtm49): -OwnerWindow <HWND> – the app window that asks (main/broker-setup.ts); Windows shows its
+# prompt in front of it instead of minimised in the taskbar, as for a request from a hidden PowerShell without a window.
+param([switch]$Uninstall, [switch]$Check, [string]$AppExe, [string]$UserSid, [switch]$Elevated, [long]$OwnerWindow = 0)
 $ErrorActionPreference = 'Stop'
 $name = 'AutarkDesktopBroker'
 $store = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) $name
@@ -112,6 +114,8 @@ try {
     $elevate.Verb = 'runas'
     $elevate.UseShellExecute = $true
     $elevate.WindowStyle = 'Hidden'
+    # The asking window becomes the request's owner (ShellExecuteEx hwnd; .NET passes it only together with ErrorDialog).
+    if ($OwnerWindow -gt 0) { $elevate.ErrorDialog = $true; $elevate.ErrorDialogParentHandle = [IntPtr]$OwnerWindow }
     try { $process = [Diagnostics.Process]::Start($elevate) }
     catch {
       # The person answered the Windows prompt with No: ERROR_CANCELLED (1223) is the exit code main/broker-setup.ts reads.

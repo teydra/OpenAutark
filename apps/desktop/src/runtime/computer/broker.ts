@@ -59,7 +59,9 @@ export function followBrokerSetup(bus: Pick<Bus, 'on'>): () => void {
 export function secureDesktopLine(platform: NodeJS.Platform = process.platform): string | undefined {
   const setup = brokerState.setup;
   if (platform !== 'win32' || brokerState.via === 'broker' || !setup || setup.state === 'installed') return undefined;
-  const why = setup.state === 'declined' ? 'Windows asked at this app\'s start and got no Yes' : `its setup at this app's start failed${setup.code !== undefined ? ` (exit ${setup.code})` : ''}`;
+  const why = setup.state === 'declined' ? 'Windows asked at this app\'s start and got no Yes'
+    : setup.state === 'unanswered' ? 'Windows asked at this app\'s start and nobody answered within 5 minutes'
+      : `its setup at this app's start failed${setup.code !== undefined ? ` (exit ${setup.code})` : ''}`;
   return `The Windows secure desktop (UAC prompts, the locked screen) is out of my reach on this PC: the desktop broker is not installed – ${why}. `
     + `When I need it, I run powershell -ExecutionPolicy Bypass -File "${setup.script}": Windows then asks the person once (the prompt names Windows PowerShell; it installs the desktop broker), and their Yes lets these same tools reach it.`;
 }

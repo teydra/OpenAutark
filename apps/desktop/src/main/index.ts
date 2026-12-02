@@ -9,6 +9,7 @@
 // over to desktop.ts; a restart after an unexpected close shows one quiet notice. The start after an update install of
 // the company that pressed Update (F25: any company) wakes the other companies the install ended (companies.ts wakeCompanies).
 // 16.11.2026: a company taken off this PC never starts again, and with the first one gone a plain start opens the next.
+// 02.12.2026 (task_gvdwtm49): a launcher start while an update installs (the install lock) quits at once.
 // Owns: process-level lifecycle hooks. Never: business logic or long synchronous work.
 
 import os from 'node:os';
@@ -19,7 +20,7 @@ import { launchFlags } from './app-paths.ts';
 import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingCompany, wakeCompanies } from './companies.ts';
 import type { Desktop } from './desktop.ts';
 import { applyKeyringName } from './keyring-name.ts';
-import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, launchSource, readRunState, type LaunchNotice } from './launcher.ts';
+import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, installHoldOff, installLockTime, launchSource, readRunState, type LaunchNotice } from './launcher.ts';
 import { LAUNCHER_PEER_FLAG, launchWindowsCompanies } from './launcher-companies.ts';
 import { PRIVILEGED_SCHEMES } from './protocols/handlers.ts';
 import { WAKE_FILE, sleeperAtLaunch, sleeperScript, startSleeper, wakeHelperExe } from './sleeper.ts';
@@ -68,9 +69,12 @@ function handOff(kind: LaunchNotice | undefined): void {
 // always passes --updated; a later launcher handoff must not also wake companies that did not opt into login.
 const updated = companies !== null && (process.platform !== 'win32' || process.argv.includes('--updated')) &&
   readRunState(app.getPath('userData'))?.by === 'update';
-const allowLauncher = !flags.launcher || (windowsTask
+// 02.12.2026 (task_gvdwtm49): a launcher start while an update installs ends here, before it starts anything from the
+// install folder (launcher.ts installHoldOff).
+const holdOff = flags.launcher && installHoldOff(installLockTime(), now);
+const allowLauncher = !holdOff && (!flags.launcher || (windowsTask
   ? launchWindowsCompanies({ companies, current: picked, dataDir: app.getPath('userData'), bootAt, peer: process.argv.includes(LAUNCHER_PEER_FLAG) })
-  : !testData);
+  : !testData));
 const launch = allowLauncher && picked !== undefined && app.requestSingleInstanceLock()
   ? beginLaunch({ dataDir: app.getPath('userData'), source: launchSource(process.platform, flags.launcher), now, bootAt, pid: process.pid })
   : null;
