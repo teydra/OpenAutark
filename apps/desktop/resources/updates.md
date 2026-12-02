@@ -22,6 +22,7 @@ Limits: these masks protect against accidental disclosure, not arbitrary page sc
 values that never reach a recognised field, values not observed before the field goes away, and transformed copies
 may still show. Engine-native file tools that do not pass through Autark's output redactor are not covered. The update
 does not rewrite old transcripts.
+
 Agent tools: a tool call no longer ends in "ECONNRESET: The socket connection was closed unexpectedly" when Autark is
 busy for a few seconds – such a call never ran. The tool connection on this PC now closes after every reply
 (`Connection: close`) instead of idling until a timer cuts it under the next call. Nothing to repair.
@@ -40,6 +41,15 @@ the notice. The optional warm trim reads a long ledger on a separate read-only c
 the runtime at a turn's start; any write meanwhile drops that read and the trim waits for a later turn (`runtime.log`:
 "ledger trim deferred"). Cold turns after an hour's rest, a window overflow and an engine switch still read
 synchronously. No schema change, nothing to repair.
+
+Phones (Android): a PC on 0.3.27 answers "Forget this phone" before it closes the phone's connections, so the phone no
+longer says "Your PC did not confirm it" when the PC did remove it. The "This phone was removed" screen leads on to
+another company the phone is still paired with. The bubble sends a draft the way the Tasks field does; on a 0.3.27
+phone this needs a PC that has this update too – with an older PC the phone shows "Not sent – update Autark. Your
+draft is kept." Plus › Paste picture from clipboard attaches the phone's clipboard picture like a photo, and a call the
+PC ended while the phone was away ends on the phone too. Phone use: the status stays honest when the connection drops,
+the phone reconnects by itself after two minutes without any sign from its PC, and a notice or call the PC sends right
+after the phone connects is no longer lost. Nothing to repair; update the PC before or together with its phones.
 
 ## 0.3.26
 
