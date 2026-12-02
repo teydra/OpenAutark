@@ -2,8 +2,9 @@
 // dead tunnel would keep it 'connecting' for minutes and block every resume check); a page coming back replaces a connect
 // attempt older than that even when a sleeping phone froze its timer; refresh() (pull-down) connects at once when not open and,
 // on an open socket, reloads everything (rpc.open) once the probe answers; window.autarkResume and the Android app's
-// native `resume` message run the same check. The older liveness rules: rpc-alive.test.ts.
-// Owns: these assertions only. Never: a real socket, browser, phone or runtime.
+// native `resume` message run the same check. The Android app's replacement channel can already be up before RPC asks
+// for it; the replayed state must open the socket and send the queued call. The older rules: rpc-alive.test.ts.
+// Owns: these assertions with fake sockets and a fake app port. Never: a real browser, phone or runtime.
 
 import { mock, test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -37,10 +38,12 @@ const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 const last = () => FakeSocket.all[FakeSocket.all.length - 1];
 let instance = 0;
 
-async function page(t: TestContext) {
+async function page(t: TestContext, agent?: string) {
   const globals = globalThis as Record<string, unknown>;
   const keys = ['window', 'document', 'location', 'history', 'WebSocket'] as const;
   const saved = keys.map((key) => [key, globals[key]] as const);
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  if (agent) Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: agent } });
   const win: Record<string, unknown> = { addEventListener: () => undefined };
   globals.window = win;
   globals.document = { visibilityState: 'visible', addEventListener: () => undefined };
@@ -53,6 +56,8 @@ async function page(t: TestContext) {
   t.after(() => {
     mock.timers.reset();
     resetNativePort();
+    if (agent && navigator) Object.defineProperty(globalThis, 'navigator', navigator);
+    else if (agent) delete globals.navigator;
     for (const [key, value] of saved) {
       if (value === undefined) delete globals[key];
       else globals[key] = value;
@@ -141,4 +146,52 @@ test('window.autarkResume and the app\'s native resume run the liveness check', 
   assert.equal(socket.probes().length, 1, 'resume probes the open socket');
   mock.timers.tick(3_000);
   assert.equal(FakeSocket.all.length, 2, 'no answer: replaced');
+});
+
+test('Android RPC reconnects to an already-open replacement channel and flushes a queued line', async (t) => {
+  const { rpc, reloads } = await page(t, 'AutarkAndroid/0.3.28');
+  let channel = 'A';
+  const sent: Array<{ channel: string; frame: { id: number; method: string; params?: unknown } }> = [];
+  const port = {
+    onmessage: null as ((event: { data: string }) => void) | null,
+    postMessage(data: string) { sent.push({ channel, frame: JSON.parse(data).f }); },
+    close() {},
+  };
+  adoptPort(port as unknown as MessagePort);
+  const fromApp = (data: object) => port.onmessage!({ data: JSON.stringify(data) });
+  const up = () => fromApp({ t: 'link.state', up: true, pc: 'Test PC' });
+  const answer = (id: number, result: object) => fromApp({ t: 'link', f: { id, result } });
+  const info = { version: '0.3.28', deviceName: 'Test PC' };
+
+  up();
+  await flush();
+  assert.equal(sent.at(-1)?.frame.method, 'system.info');
+  answer(sent.at(-1)!.frame.id, info);
+  await flush();
+  assert.equal(rpc.status.peek(), 'open');
+
+  mock.timers.tick(85);
+  fromApp({ t: 'link.state', up: false });
+  assert.equal(rpc.status.peek(), 'closed');
+  const line = { conversationId: 'ch_test', body: 'Test line', clientId: 'msg_test' };
+  const sending = rpc.call('messages.send', line);
+  assert.deepEqual(sent.map(({ channel, frame }) => [channel, frame.method]), [['A', 'system.info']]);
+
+  channel = 'B';
+  up(); // B is live before the next socket subscribes: only the replayed link.state can open it.
+  mock.timers.tick(0);
+  await flush();
+  assert.deepEqual(sent.map(({ channel, frame }) => [channel, frame.method]), [['A', 'system.info'], ['B', 'system.info']]);
+  answer(sent.at(-1)!.frame.id, info);
+  await flush();
+
+  assert.equal(rpc.status.peek(), 'open');
+  assert.equal(reloads(), 2);
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2].channel, 'B');
+  assert.equal(sent[2].frame.method, 'messages.send');
+  assert.deepEqual(sent[2].frame.params, line);
+  const saved = { id: line.clientId, body: line.body };
+  answer(sent[2].frame.id, saved);
+  assert.deepEqual(await sending, saved);
 });

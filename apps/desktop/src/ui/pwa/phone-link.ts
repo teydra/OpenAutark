@@ -28,9 +28,18 @@ export class NativeLinkSocket implements HostedSocket {
 
   constructor(waitMs = OPEN_LIMIT_MS) {
     this.timer = setTimeout(() => { if (this.readyState === 0) this.ended(1006, 'The company’s devices are not reachable right now.'); }, waitMs);
+    let linked = false;
     this.offs.push(onNative('link.state', (msg) => {
-      if (up(msg) && this.readyState === 0) { clearTimeout(this.timer); this.readyState = 1; this.onopen?.({}); }
-      else if (!up(msg) && this.readyState === 1) this.ended(1006, '');
+      linked = up(msg);
+      if (linked && this.readyState === 0) {
+        // A replay can run inside the constructor, before RPC has set onopen.
+        queueMicrotask(() => {
+          if (!linked || this.readyState !== 0) return;
+          clearTimeout(this.timer);
+          this.readyState = 1;
+          this.onopen?.({});
+        });
+      } else if (!linked && this.readyState === 1) this.ended(1006, '');
     }));
     this.offs.push(onNative('link', (msg) => { if (this.readyState === 1 && msg.f && typeof msg.f === 'object') this.onmessage?.({ data: msg.f }); }));
   }
