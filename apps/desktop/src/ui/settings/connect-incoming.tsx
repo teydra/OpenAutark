@@ -23,7 +23,8 @@ import { Button, Select } from '../lib/ui.tsx';
 import { newPersonOf } from '../team/people-model.ts';
 import { NEW_PERSON_FORM, PersonFields, type PersonForm } from '../team/person-fields.tsx';
 import { act, Row, Segmented, useBusy, type Option } from './controls.tsx';
-import { incomingWords } from './connect-text.ts';
+import { listTime } from '../lib/format.ts';
+import { incomingWords, replaceable, replaceText } from './connect-text.ts';
 
 type Whose = 'new' | 'existing';
 const WHOSE: Array<Option<Whose>> = [{ value: 'new', label: 'A new person' }, { value: 'existing', label: 'An existing person' }];
@@ -73,11 +74,14 @@ function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
   const personId = whose === 'existing' ? picked ?? match?.id ?? everyone[0]?.id : undefined;
   const fresh = company && whose === 'new' ? newPersonOf(form) : undefined;
   const ready = Boolean(name) && (!company || Boolean(fresh) || Boolean(personId));
+  // main 9b75c069: a phone that pairs again offers to end the older rows of the same phone (same name, same person, not in use)
+  const [replace, setReplace] = useState(true);
+  const older = request.deviceKind !== 'phone' ? [] : company ? (personId ? replaceable(request.replaces, personId) : []) : request.replaces ?? [];
   const accept = async () => {
     if (!ready || busy) return;
     setBusy(true);
     const who = fresh ? { newPerson: fresh } : personId ? { personId } : {};
-    const done = await act(() => rpc.call('remote.decide', { id: request.id, accept: true, name, ...who }), 'Could not accept');
+    const done = await act(() => rpc.call('remote.decide', { id: request.id, accept: true, name, ...who, ...(replace && older.length ? { replace: true } : {}) }), 'Could not accept');
     setBusy(false);
     if (done) props.onClose();
   };
@@ -104,6 +108,11 @@ function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
               </div>
             )}
         </fieldset>
+      )}
+      {older.length > 0 && (
+        <label class="remote-replace" title="Removes the older rows from the company; such a phone joins again with a code">
+          <input type="checkbox" checked={replace} disabled={busy} onChange={(event) => setReplace((event.currentTarget as HTMLInputElement).checked)} /> {replaceText(older, listTime)}
+        </label>
       )}
       <div class="remote-accept-actions">
         <Button type="button" variant="secondary" class="small" onClick={props.onClose}>Back</Button>

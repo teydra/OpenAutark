@@ -158,7 +158,7 @@ export interface RemoteApi {
   confirm(): Promise<import('../../shared/model/remote.ts').RemoteOutgoing>;
   cancel(): void;
   /** A request waiting on another device is decided there (the promise); one waiting here at once. */
-  decide(id: string, accept: boolean, naming: { name?: string; user?: number; personId?: string; newPerson?: import('../../shared/model/remote.ts').NewPerson }): void | Promise<void>;
+  decide(id: string, accept: boolean, naming: { name?: string; user?: number; personId?: string; newPerson?: import('../../shared/model/remote.ts').NewPerson; replace?: boolean }): void | Promise<void>;
   /** A new Company ID (a CEO's device): every device takes the new key. */
   newCompanyId(): Promise<string>;
 }

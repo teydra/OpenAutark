@@ -27,7 +27,7 @@ export interface AcceptDeps {
   /** Stores a PC with its key and dials it when it dials (devices/mesh.ts add). */
   addPc(info: PeerInfo, relation: { personId?: string; joinedAs?: 'employee' | 'colleague' }): void;
   /** Stores a phone with its key (pwa/service.ts pairPhone): mine, or that person's. */
-  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string }): { deviceId: string };
+  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; replace?: boolean }): { deviceId: string };
   /** Makes the person Accept named (people.save) and returns their id. */
   createPerson?(person: NewPerson): string;
   /** The company's name as it shows (its profile). */
@@ -59,7 +59,7 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   if (info.kind === 'pc') deps.addPc(peerInfoOf(info), relation);
   else {
     if (!deps.addPhone) throw new WorkforceError('unavailable', 'Phones cannot be added on this device.');
-    const added = deps.addPhone({ id: info.id, name: info.name, publicKey: info.pub, ...(relation.personId ? { personId: relation.personId } : {}) });
+    const added = deps.addPhone({ id: info.id, name: info.name, publicKey: info.pub, ...(relation.personId ? { personId: relation.personId } : {}), ...(accepted.replace ? { replace: true } : {}) });
     phone = { deviceId: added.deviceId };
     ref = added.deviceId;
   }

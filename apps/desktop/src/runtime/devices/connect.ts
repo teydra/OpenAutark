@@ -193,7 +193,7 @@ export function createDevices(input: DevicesInput): Devices {
   const company = createCompany({ s, identity, mesh, setUp: () => isSetUp(s), removePhone: (deviceId) => { void pwa.revoke(deviceId); } });
   const remote = new RemoteService({
     db: s.db, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify,
-    addPhone: (phone) => pwa.pairPhone(phone),
+    addPhone: (phone) => pwa.pairPhone(phone), twins: (name) => pwa.twinsOf(name),
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
     companyName: () => companyName(s),
     joinedCompany: (name, person) => joinedCompany(s, name, person),

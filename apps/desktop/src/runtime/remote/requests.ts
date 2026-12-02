@@ -35,11 +35,11 @@ export const IDENTITY_FAILED = 'The other device could not prove its identity â€
 type Stage = 'committed' | 'shown' | 'accepted' | 'declined' | 'expired' | 'cancelled';
 
 /** Accept's naming (remote.decide): the device's name; a Company ID join's person â€“ an existing user or a new person. */
-export interface Naming { name?: string; user?: number; newPerson?: NewPerson }
+export interface Naming { name?: string; user?: number; newPerson?: NewPerson; /** A phone that pairs again: end its older rows (main 9b75c069). */ replace?: boolean }
 /** What the code typed means here. */
 export interface Meaning { kind: JoinKind; user?: number }
 /** What `link` gets: the new device, what the code meant and the person's answer. */
-export interface Accepted { info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson }
+export interface Accepted { info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
 
 interface Request {
   id: string; session: string; meaning: Meaning; info: JoinerInfo; address: string; label: string;
@@ -134,7 +134,7 @@ export class TargetRequests {
     const refusal = this.deps.mayAccept(decider, user ?? 'new');
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (!accept) return this.end(request, 'declined', 'The other device declined.');
-    request.accepted = { ...(user !== undefined ? { user } : {}), ...(newPerson ? { newPerson } : {}) };
+    request.accepted = { ...(user !== undefined ? { user } : {}), ...(newPerson ? { newPerson } : {}), ...(naming.replace ? { replace: true } : {}) };
     const label = plainLabel(naming.name ?? '', 60);
     if (label) request.info = { ...request.info, name: label };
     const until = Math.max(request.expiresAt, this.deps.now() + DELIVERY_GRACE_MS);

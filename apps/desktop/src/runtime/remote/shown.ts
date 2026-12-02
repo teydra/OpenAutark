@@ -37,7 +37,7 @@ export interface Decision extends Naming { id: string; accept: boolean }
  */
 export function readDecide(params: unknown, local = false): Decision & { personId?: string } {
   const o = input(params);
-  onlyKeys(o, ['id', 'accept', 'name', 'user', 'newPerson', ...(local ? ['personId'] : [])]);
+  onlyKeys(o, ['id', 'accept', 'name', 'user', 'newPerson', 'replace', ...(local ? ['personId'] : [])]);
   const id = text(o, 'id', { max: 40 });
   if (!REQUEST_ID.test(id)) bad('id', 'a request id');
   const accept = optBool(o, 'accept') ?? bad('accept', 'true or false');
@@ -46,7 +46,8 @@ export function readDecide(params: unknown, local = false): Decision & { personI
   const personId = local ? optText(o, 'personId', { max: 80 }) : undefined;
   const fresh = optObj(o, 'newPerson');
   if ([fresh, user, personId].filter((value) => value !== undefined).length > 1) bad('newPerson', 'one of user, personId or newPerson');
-  const base = { id, accept, ...(name ? { name } : {}), ...(user !== undefined ? { user } : {}), ...(personId ? { personId } : {}) };
+  const replace = optBool(o, 'replace') === true; // a phone's "Replace the old …" (main 9b75c069); never on by default
+  const base = { id, accept, ...(name ? { name } : {}), ...(user !== undefined ? { user } : {}), ...(personId ? { personId } : {}), ...(replace ? { replace } : {}) };
   if (!fresh) return base;
   onlyKeys(fresh, ['name', 'title', 'managerId', 'role'], 'newPerson');
   const person = text(fresh, 'name', { max: 80 }).trim();

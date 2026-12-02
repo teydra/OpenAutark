@@ -60,6 +60,7 @@ import { Resets } from './resets.ts';
 import { testEndpoint, type EndpointTestInput } from './endpoint-test.ts';
 import { mediaKeyState } from '../media/providers/key-check.ts'; // B-058 i1
 import { reportSignedOut } from './failure.ts';
+import { KeyPresence } from './key-presence.ts';
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import { PROVIDER_LABELS, type AccountServiceDeps, type AddAccountInput } from './service-shape.ts';
 import type { AwaySignIn, ResetOutcome } from '../../shared/api/methods-providers.ts';
@@ -131,6 +132,12 @@ export class AccountServiceImpl implements AccountServiceContract {
     }
     this.mergeTwins(); // an installation from before may hold them already
     deps.bus.on('account.upserted', (account) => { if (account.auth === 'cli' && account.email) this.mergeTwins(); });
+    const keys = new KeyPresence({ // Konrad #1453: a key account whose catalog entry is gone reads as signed out (key-presence.ts)
+      list: () => this.repo.list(), secrets: deps.secrets, save: (account) => this.save(account), check: (id) => void this.monitor.checkNow(id),
+      publish: () => this.monitor.publish(), now: () => this.now(), log: deps.log,
+    });
+    keys.match();
+    deps.bus.on('secrets.changed', () => keys.match());
   }
 
   /** One login, one plan (twins.ts): a twin row goes on this PC only, the kept one runs on the home with the newest login. */

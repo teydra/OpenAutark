@@ -45,7 +45,8 @@ import { disablePush, enablePush, installAvailable, isStandalone, promptInstall,
 import { act, ActionButton, Group, Row, Toggle, useAsync, useBusy } from './controls.tsx';
 import { forgetThisPhone, inHostedApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
 import { IOS_PHONE_USE } from '../pwa/hosted.ts';
-import { COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, linkHint, phoneDot, pushHint } from './connect-text.ts';
+import { COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, linkHint, phoneDot, pushHint, unseenText } from './connect-text.ts';
+import { unseenDevices } from '../../shared/model/device-stale.ts';
 import { IdRows, JoinCode, useConnectState } from './connect-rows.tsx';
 import { IncomingRow } from './connect-incoming.tsx';
 import { ConnectionGroup } from './devices-connection.tsx';
@@ -225,6 +226,14 @@ export function DevicesGroup() {
     <DeviceRow key={device.id} device={device} people={people.value} devices={list} ceo={ceo} action={wakeable(rowAction(device, list, device.self && found), wakes)}
       updating={updating.has(device.id)} onUpdate={() => void updateOne(device)} />
   );
+  // 2.12.2026: phones and browsers (never PCs) with no contact for 30 days, removed together after one confirmation – nothing automatic
+  const unseen = can('devices.revoke') ? unseenDevices(devices.data ?? [], Date.now()) : [];
+  const removeUnseen = async () => {
+    const text = unseenText(unseen, listTime);
+    if (!(await confirm({ ...text, confirmLabel: 'Remove', danger: true }))) return;
+    for (const device of unseen) if (!(await act(() => rpc.call('devices.revoke', { id: device.id }), `Could not remove ${device.name}`))) break;
+  };
+  const clean = unseen.length ? <ActionButton variant="ghost" label="Remove devices not seen for 30 days" onClick={() => void removeUnseen()} /> : undefined;
   const all = can('system.update') ? (
     <span class="device-all">
       {queue.length >= UPDATE_ALL_FROM && (
@@ -237,7 +246,7 @@ export function DevicesGroup() {
       {platform !== 'desktop' && <BrowserRows />}
       <AddRows remote={remote.data} relay={relay.data} />
       {can('devices.list') && (
-        <Group title="Devices" id="settings-devices" hint={devices.error ?? undefined} actions={all}>
+        <Group title="Devices" id="settings-devices" hint={devices.error ?? undefined} actions={<>{clean}{all}</>}>
           {self && row(self)}
           {others.length > 0 && <DeviceStrip count={others.length}>{others.map(row)}</DeviceStrip>}
         </Group>

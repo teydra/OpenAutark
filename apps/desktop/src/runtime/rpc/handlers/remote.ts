@@ -54,7 +54,7 @@ export function register(table: HandlerTable): void {
   table.add('remote.cancel', { agent: 'setup', secure: true, params: { type: 'object', description: 'Owner: cancels this device\'s open request, or closes its last outcome.', properties: {} } }, (_params, ctx) => { remoteOf(ctx).cancel(); return { ok: true as const }; });
   table.add('remote.decide', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'Owner: accept or decline a request waiting here or on another device (`via`). Accept names the device (`name`); a Company ID join names the person – an existing one (`personId` here, or `user`, their number) or a new one (`newPerson`: name, title, managerId, role).',
+    description: 'Owner: accept or decline a request waiting here or on another device (`via`). Accept names the device (`name`); a Company ID join names the person – an existing one (`personId` here, or `user`, their number) or a new one (`newPerson`: name, title, managerId, role); a phone that pairs again may end its older rows (`replace`).',
     properties: {
       id: { type: 'string', maxLength: 40 },
       accept: { type: 'boolean' },
@@ -62,6 +62,7 @@ export function register(table: HandlerTable): void {
       user: { type: ['integer', 'null'], minimum: 1 },
       personId: { type: ['string', 'null'], maxLength: 80 },
       newPerson: { type: ['object', 'null'] },
+      replace: { type: ['boolean', 'null'] },
     },
     required: ['id', 'accept'],
     additionalProperties: false,

@@ -16,7 +16,7 @@
 ; ExecShellAsUser (non-elevated, the person's own start) stays the only relaunch.
 ; Broker: hash-addressed ProgramFiles service, no service start/stop in the user updater.
 ; A legacy service (image in the app folder) is moved into the protected store before any file is replaced (one prompt).
-; Interactive install/app launch reconciles the broker; silent protected updates defer reconciliation.
+; An elevated all-users install reconciles the broker; otherwise the app asks the person first (main/broker-setup.ts).
 !macro customInstall
   StrCpy $launchLink "$appExe"
   !ifdef isForceRun & isUpdated
@@ -34,8 +34,11 @@
     nsExec::Exec '"$SYSDIR\ie4uinit.exe" -show'
     Pop $0
   ${EndIf}
-  ; Reconcile changed broker bits explicitly with UAC; silent setup defers this to interactive app start.
+  ; Changed broker bits: an install for all users is elevated already and puts them in place without a prompt. An
+  ; install for the current user never asks Windows from here (the prompt would name Windows PowerShell and say nothing
+  ; about why): the app explains it and asks at its next start with a window (main/broker-setup.ts), as after a silent one.
   ${IfNot} ${Silent}
+  ${AndIf} $installMode == "all"
     !insertmacro brokerPowerShell $0
     ExecShellWait "" "$0" '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\resources\app.asar.unpacked\resources\broker\install.ps1" -AppExe "$appExe"' SW_HIDE
   ${EndIf}
@@ -230,26 +233,44 @@
 ; %APPDATA%, also for an install for all users) has its own task "<product> <id> Launcher (<user>)".
 !macro customUnInstall
   ${ifNot} ${isUpdated}
-    ; Remove the service before app files disappear. Silent uninstall cannot answer a required UAC prompt.
+    ; The broker is one machine-wide service for one Windows user. sc query: 1060 absent; 0 present and readable; 5
+    ; present, but its DACL serves another user. 02.12.2026 (task_yr9qwymd): before, anything but 0 and 1060 quit without
+    ; a word and removed nothing. Now uninstall-plan.ps1 (read-only) decides: 10 – it serves this user and no other
+    ; profile has Autark, so it is removed (UAC) before the app files go; 11 – it stays with its firewall rule, the app is
+    ; removed, and its one line is said. A plan that cannot run counts as 11: unclear keeps the broker.
     nsExec::Exec '"$SYSDIR\sc.exe" query AutarkDesktopBroker'
     Pop $0
-    ${If} $0 == 0
-      ${If} ${Silent}
-        SetErrorLevel 2
-        Quit
+    ${If} $0 != 1060
+      !insertmacro brokerPowerShell $1
+      nsExec::ExecToStack '"$1" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\resources\app.asar.unpacked\resources\broker\uninstall-plan.ps1" -Query $0 -InstallDir "$INSTDIR"'
+      Pop $1
+      Pop $2
+      ${If} $1 == 10
+        ; Silent uninstall cannot answer the UAC prompt the removal needs.
+        ${If} ${Silent}
+          SetErrorLevel 2
+          Quit
+        ${EndIf}
+        !insertmacro brokerPowerShell $0
+        nsExec::Exec '"$0" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\resources\app.asar.unpacked\resources\broker\install.ps1" -Uninstall'
+        Pop $0
+        ${If} $0 == 4
+          ; install.ps1's STOP_STUCK_EXIT: the broker service would not stop (D3CB074E).
+          MessageBox MB_OK|MB_ICONEXCLAMATION "The desktop broker service did not stop. Restart Windows and uninstall again. App files are retained."
+          SetErrorLevel 2
+          Quit
+        ${ElseIf} $0 != 0
+          MessageBox MB_OK|MB_ICONEXCLAMATION "Desktop broker removal failed or was cancelled. App files are retained."
+          SetErrorLevel 2
+          Quit
+        ${EndIf}
+      ${Else}
+        ${If} $1 != 11
+          StrCpy $2 "Autark is removed for you only; the desktop broker and its firewall rule stay, because it could not be checked whether another Windows user of this PC uses them."
+        ${EndIf}
+        DetailPrint "$2"
+        MessageBox MB_OK|MB_ICONINFORMATION "$2" /SD IDOK
       ${EndIf}
-      !insertmacro brokerPowerShell $0
-      nsExec::Exec '"$0" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\resources\app.asar.unpacked\resources\broker\install.ps1" -Uninstall'
-      Pop $0
-      ${If} $0 != 0
-        MessageBox MB_OK|MB_ICONEXCLAMATION "Desktop broker removal failed or was cancelled. App files are retained."
-        SetErrorLevel 2
-        Quit
-      ${EndIf}
-    ${ElseIf} $0 != 1060
-      ; sc query returns 1060 when absent; unknown state is not evidence of absence.
-      SetErrorLevel 2
-      Quit
     ${EndIf}
     ExpandEnvStrings $0 "%USERNAME%"
     nsExec::Exec 'schtasks /Delete /TN "${PRODUCT_NAME} Launcher ($0)" /F'

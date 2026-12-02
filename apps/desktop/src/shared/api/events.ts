@@ -68,10 +68,10 @@ export interface EventMap {
   'device.upserted': Device;
   'pwa.updated': PwaState;
   'update.state': UpdateState; // forwarded from main (updater lives in main)
-  /** F03 (16.11.2026): how the desktop broker's setup at this app's start ended (main/broker-setup.ts, forwarded from main);
-   *  the computer tools say it while the secure desktop is out of reach (runtime/computer/broker.ts).
-   *  02.12.2026 (task_gvdwtm49): 'unanswered' – the Windows prompt got no answer within 5 minutes. */
-  'broker.setup': { state: 'installed' | 'declined' | 'unanswered' | 'failed'; code?: number; script: string };
+  /** F03 (16.11.2026): how the desktop broker's setup stands (main/broker-setup.ts, forwarded from main; 'later': the
+   *  person chose Later in Autark's dialog; 'unanswered': the Windows prompt got no answer in time, 02.12.2026); the computer
+   *  tools say it while the secure desktop is out of reach (runtime/computer/broker.ts). */
+  'broker.setup': { state: 'installed' | 'later' | 'declined' | 'unanswered' | 'failed'; code?: number; script: string };
   'knowledge.upserted': KnowledgeItem;
   /** CTX5: items forgotten permanently – every version of the forgotten item's correction chain (topic: system). */
   'knowledge.removed': { ids: string[] };

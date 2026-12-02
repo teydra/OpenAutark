@@ -55,5 +55,30 @@ export function apiCreditsView(account: Plan, stored: boolean): ApiCreditsView |
     : 'This plan includes no monthly API credits: a Console API key here is used only once every plan is used up, billed per use' };
 }
 
+/**
+ * Konrad #1453 (02.12.2026): the key account is signed out – its catalog entry is gone (the runtime marks it so and every route
+ * passes over it) or Anthropic rejected the key. The block then shows the field again instead of "Key stored ✓".
+ */
+export function creditsKeyMissing(stored: Pick<Account, 'state'> | undefined): boolean {
+  return stored?.state === 'needs_login';
+}
+
+/** The line under the block while its key is missing (creditsKeyMissing). */
+export const KEY_MISSING = 'The stored key is gone from the secrets catalog or Anthropic rejected it – paste a key again, or remove it';
+
 /** The manager's to-do from "Let the AI set it up" (runtime accounts.setupCredits writes it; the words live here for the test). */
 export const SETUP_LABEL = 'Let the AI set it up';
+
+/**
+ * 02.12.2026 (task_9bx9swwf, Konrad #1451): Remove and Replace take the key out of the catalog too – the block promises "The key leaves
+ * this company". Call after accounts.remove succeeded: deletes the secret the removed account named, unless another account still
+ * names it; a secret already gone is no failure. others is the accounts list as it was before the removal.
+ */
+export async function dropCreditsSecret(
+  call: (id: string) => Promise<unknown>, removed: Pick<Account, 'id' | 'secretId'>, others: readonly Pick<Account, 'id' | 'secretId'>[],
+): Promise<void> {
+  const bare = (value?: string) => value?.trim().replace(/^secret:\/\//, '');
+  const id = bare(removed.secretId); // a handle (settings.json connection) or a plain vault id
+  if (!id || others.some((other) => other.id !== removed.id && bare(other.secretId) === id)) return;
+  try { await call(id); } catch { /* already gone – the key left all the same */ }
+}

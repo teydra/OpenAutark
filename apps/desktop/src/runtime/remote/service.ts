@@ -10,6 +10,7 @@
 
 import type { NewPerson, RemoteIncoming, RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import { personalIdOf } from '../../shared/company/index.ts';
 import type { Bus } from '../bus.ts';
@@ -46,7 +47,9 @@ export interface RemoteDeps {
   /** Makes the person Accept named (people.save) and returns their id. */
   createPerson?(input: NewPerson): string;
   /** Stores an accepted phone (pwa/service.ts pairPhone; P8: no token). */
-  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string }): { deviceId: string };
+  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; replace?: boolean }): { deviceId: string };
+  /** Older rows of a phone with this name that its pairing could replace (pwa/service.ts twinsOf; main 9b75c069). */
+  twins?(name: string): NonNullable<RemoteIncoming['replaces']>;
   /** settings.devices.findable, the peer listener may open, the company exists. */
   findable(): boolean;
   /** POST JSON to `<address>/peer/pair` (or the meeting server's `relay:<fp>` route) with a timeout. */
@@ -120,7 +123,7 @@ export class RemoteService {
       this.shown = new ShownRequests({
         mesh: { register: register.bind(deps.mesh), call: call.bind(deps.mesh), list: () => deps.mesh.list() },
         bus: deps.bus, now, timers, log: deps.log,
-        own: () => this.target.incoming(),
+        own: () => this.incomingHere(),
         mayShow: (deviceId, row) => this.mayShow(deviceId, row),
         decide: (decision, from) => this.decideFor(decision, new DevicesRepo(deps.db).get(from)?.publicKey ?? ''),
         changed: () => this.emitState(),
@@ -140,7 +143,7 @@ export class RemoteService {
         deviceId: self.id, name: self.name, fingerprint: this.deps.identity.fingerprint, findable: this.findable(), ...this.deps.company.ids(),
         ...(mine ? { user: mine.user, device: mine.device } : {}), ...(ceo ? { ceo: true as const } : {}),
       },
-      incoming: [...this.target.incoming(), ...(this.shown?.rows() ?? [])],
+      incoming: [...this.incomingHere(), ...(this.shown?.rows() ?? [])],
       ...(outgoing ? { outgoing } : {}),
     };
   }
@@ -177,6 +180,17 @@ export class RemoteService {
    * A person's answer here: a request this device holds is decided at once (throws); one held elsewhere is decided there.
    * `personId` (an existing person picked here) becomes that person's user number before anything travels.
    */
+  /** The requests waiting here; a phone's with this company's older rows of the same phone that Accept could end (main 9b75c069). */
+  private incomingHere(): RemoteIncoming[] {
+    return this.target.incoming().map((row) => {
+      const twins = row.deviceKind === 'phone' ? this.deps.twins?.(row.name) ?? [] : [];
+      // a My ID join names its person already: only that person's older rows (the owner's carry no person)
+      const ref = row.user ? this.deps.numbers()?.user(row.user.n)?.ref : undefined;
+      const replaces = row.user ? twins.filter((twin) => (twin.personId ?? HUMAN_ID) === ref) : twins;
+      return replaces.length ? { ...row, replaces } : row;
+    });
+  }
+
   decide(id: string, accept: boolean, naming: Naming & { personId?: string } = {}): void | Promise<void> {
     const { personId, ...rest } = naming;
     const user = personId !== undefined ? this.deps.numbers()?.userOf(personId)?.n : rest.user;

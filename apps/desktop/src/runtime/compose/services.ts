@@ -262,6 +262,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       save: async (input) => ({ id: (await secrets.save(input)).id }),
       read: async (id) => { try { return await secrets.use(id, SYSTEM_ID); } catch { return undefined; } },
       remove: (id) => secrets.remove(id),
+      has: (id) => db.get('SELECT 1 AS present FROM secrets WHERE id = ?', [id]) !== undefined, // Konrad #1453: a key account whose entry is gone
     },
   });
   s.accounts = accounts;

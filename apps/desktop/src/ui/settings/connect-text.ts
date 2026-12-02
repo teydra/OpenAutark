@@ -11,12 +11,13 @@
 
 import { LINK_STALE_MS, type Device } from '../../shared/model/devices.ts';
 import { validRemoteId, type RemoteIncoming, type RemoteOutgoing } from '../../shared/model/remote.ts';
+import { PHONE_IN_USE_MS } from '../../shared/model/device-stale.ts';
 import { relayLimitEnds, type PhoneLink, type RelayState } from '../../shared/model/relay.ts';
 import { fileSize, time } from '../lib/format.ts';
 import type { PushStatus } from '../pwa/install.ts';
 
 /** How long after its last request a paired phone still counts as in use (its dot is green). */
-export const PHONE_IN_USE_MS = 5 * 60_000;
+export { PHONE_IN_USE_MS };
 
 /** "482 913 076" / "482 913". */
 export function groupDigits(value: string): string {
@@ -111,6 +112,32 @@ export function incomingWords(request: Pick<RemoteIncoming, 'kind' | 'deviceKind
 }
 
 // ------------------------------------------------------------------ device rows
+
+/** The older rows of a pairing phone that Accept would end for the person picked ('' = me): same name, that person's. */
+export function replaceable(replaces: RemoteIncoming['replaces'], picked: string): NonNullable<RemoteIncoming['replaces']> {
+  return (replaces ?? []).filter((row) => (row.personId ?? '') === picked);
+}
+
+/** "Replace the old samsung SM-G960U (last used 09:16)" – with several: "Replace the 3 old …" and the latest time. */
+export function replaceText(older: NonNullable<RemoteIncoming['replaces']>, time: (at: number) => string): string {
+  const last = Math.max(0, ...older.map((row) => row.lastSeenAt ?? 0));
+  const when = last ? ` (last used ${time(last)})` : '';
+  return older.length === 1 ? `Replace the old ${older[0]!.name}${when}` : `Replace the ${older.length} old ${older[0]!.name}${when}`;
+}
+
+/** The confirmation of "Remove devices not seen for 30 days": what goes (the first few by name) and what it means. */
+export function unseenText(gone: ReadonlyArray<{ name: string; lastSeenAt?: number; pairedAt?: number }>, time: (at: number) => string): { title: string; body: string } {
+  const line = (device: { name: string; lastSeenAt?: number; pairedAt?: number }) => {
+    const at = device.lastSeenAt ?? device.pairedAt;
+    return at ? `${device.name} (last used ${time(at)})` : device.name;
+  };
+  const shown = gone.slice(0, 6).map(line).join(', ');
+  const more = gone.length > 6 ? ` and ${gone.length - 6} more` : '';
+  return {
+    title: gone.length === 1 ? 'Remove 1 device not seen for 30 days?' : `Remove ${gone.length} devices not seen for 30 days?`,
+    body: `${shown}${more}. They leave the company on every device; joining again needs a code on each.`,
+  };
+}
 
 /** A paired phone's dot: 'online' while it was used in the last minutes. */
 export function phoneDot(device: { lastSeenAt?: number }, now = Date.now()): 'online' | 'offline' {

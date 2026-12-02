@@ -67,7 +67,7 @@ function setup(overrides: Partial<IpcDeps> = {}) {
 
 test('every channel of the contract is registered', () => {
   const { ipc } = setup();
-  const pushOnly = new Set<string>([IPC.runtimePort, IPC.runtimeStatus, IPC.updateState, IPC.prepareRestart, IPC.navigate, IPC.feedbackKey, IPC.bubbleEnd, IPC.bubbleState]);
+  const pushOnly = new Set<string>([IPC.runtimePort, IPC.runtimeStatus, IPC.updateState, IPC.prepareRestart, IPC.navigate, IPC.feedbackKey, IPC.bubbleEnd, IPC.bubbleState, IPC.brokerState]);
   for (const channel of Object.values(IPC)) {
     if (pushOnly.has(channel)) continue;
     assert.ok(ipc.handlers.has(channel) || ipc.listeners.has(channel), channel);
@@ -83,6 +83,18 @@ test('bubble handle accepts a gesture only from the main app, and reports the cu
   assert.deepEqual(steps, ['pull', 'move', 'drop', 'park', 'press']);
   assert.deepEqual(await ipc.invoke(e.app, IPC.bubbleStateGet), { ok: true, value: state });
   assert.deepEqual(await setup().ipc.invoke(e.app, IPC.bubbleStateGet), { ok: true, value: { available: false, out: false } });
+});
+
+test('the desktop broker (01.12.2026): Settings reads its state and asks for the setup from the app page only', async () => {
+  const calls: string[] = [];
+  const { ipc, e } = setup({ broker: { status: () => ({ state: 'missing', why: 'later' }), setUp: () => { calls.push('set-up'); return { state: 'asking' }; } } });
+  assert.deepEqual(await ipc.invoke(e.app, IPC.brokerGet), { ok: true, value: { state: 'missing', why: 'later' } });
+  for (const event of [e.subFrame, e.otherWindow, e.navigatedAway]) assert.equal((await ipc.invoke(event, IPC.brokerSetUp)).ok, false);
+  assert.deepEqual(calls, [], 'no mini-app or other page starts a setup');
+  assert.deepEqual(await ipc.invoke(e.app, IPC.brokerSetUp, 'C:\\evil.ps1'), { ok: true, value: { state: 'asking' } });
+  assert.deepEqual(calls, ['set-up']);
+  const none = setup();
+  for (const channel of [IPC.brokerGet, IPC.brokerSetUp]) assert.deepEqual(await none.ipc.invoke(e.app, channel), { ok: true, value: { state: 'unavailable' } });
 });
 
 test('trust check refuses sub-frames, other windows and navigated pages', async () => {

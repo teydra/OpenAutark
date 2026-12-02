@@ -2,9 +2,8 @@
 // the relaunch helper with the given installer and quits (a missing file, macOS or a window that keeps its drafts refuses
 // before any drain and the runtime hears the cancel – it answers its install record; a helper that cannot start resumes
 // the app); the updater's drain names the version it installs; the host op app.install answers
-// before it acts; an open of a file waits as long as Windows takes; the broker's setup starts once where it is missing;
-// the broker's installer ships with the app and the setup stops, starts, installs and removes it; the runtime starts its
-// turns last.
+// before it acts; an open of a file waits as long as Windows takes; the broker's installer ships with the app and the
+// setup stops, starts, installs and removes it; the runtime starts its turns last.
 // Owns: these assertions only. Never: a real installer, elevation, electron or the person's files.
 
 import { test, mock } from 'node:test';
@@ -14,7 +13,6 @@ import path from 'node:path';
 import { DesktopUpdates, INSTALL_FILE_WATCHDOG_MS } from '../../../src/main/updates-wiring.ts';
 import { type HelperLaunch } from '../../../src/main/updates/install-helper.ts';
 import { HostServices, type HostServicesDeps } from '../../../src/main/host-services.ts';
-import { setupBroker, type BrokerSetupDeps } from '../../../src/main/broker-setup.ts';
 import { HostBridgeClient } from '../../../src/runtime/host-electron.ts';
 import { desktopDeps, fakeUpdater, settle } from './update-fakes.ts';
 
@@ -188,31 +186,7 @@ test("an open of a file waits past the bridge's 15 s for main's answer", async (
   } finally { mock.timers.reset(); }
 });
 
-function broker(patch: Partial<BrokerSetupDeps> = {}) {
-  const started: Array<{ command: string; args: string[] }> = [];
-  const files = new Set(['C:\\Users\\me\\AppData\\Local\\Programs\\Autark\\resources\\app.asar.unpacked\\resources\\broker\\install.ps1']);
-  const deps: BrokerSetupDeps = {
-    platform: 'win32', packaged: true, testMode: false, root: 'C:\\Users\\me\\AppData\\Local\\Programs\\Autark\\resources\\app.asar', exe: EXE, lock: { take: () => true, release: () => {} },
-    env: { ProgramData: 'C:\\ProgramData', SystemRoot: 'C:\\Windows' }, exists: (file) => files.has(file), start: (command, args) => { started.push({ command, args }); return undefined; }, ...patch,
-  };
-  return { deps, started, files };
-}
-
-test('the broker setup starts once where its key is missing – hidden, not waited for – and never elsewhere', () => {
-  const b = broker();
-  assert.equal(setupBroker(b.deps), true);
-  assert.equal(b.started.length, 1);
-  assert.equal(b.started[0].command, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
-  assert.deepEqual(b.started[0].args.slice(-4), ['-File', 'C:\\Users\\me\\AppData\\Local\\Programs\\Autark\\resources\\app.asar.unpacked\\resources\\broker\\install.ps1', '-AppExe', EXE]);
-  assert.ok(b.started[0].args.includes('Hidden'));
-  const installed = broker();
-  installed.files.add('C:\\ProgramData\\AutarkDesktopBroker\\broker.key');
-  assert.equal(setupBroker(installed.deps), true, 'a key alone does not prove image integrity');
-  for (const deps of [broker({ packaged: false }).deps, broker({ testMode: true }).deps, broker({ platform: 'linux' }).deps]) {
-    assert.equal(setupBroker(deps), false);
-  }
-  assert.equal(installed.started.length, 1);
-});
+// The app's own setup of the broker (check, consent, one run): broker-setup.test.ts, broker-elevated.test.ts.
 
 test("the broker's installer ships with the app, and the setup stops, starts, installs and removes the broker", () => {
   const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -235,7 +209,7 @@ test("the broker's installer ships with the app, and the setup stops, starts, in
   assert.ok(check.indexOf('SetErrorLevel 2') < check.indexOf('tasklist'));
   assert.doesNotMatch(nsh, /net\.exe" (start|stop) AutarkDesktopBroker/);
   const install = macro('customInstall');
-  assert.match(install, /\$\{IfNot\} \$\{Silent\}[\s\S]*install\.ps1/);
+  assert.match(install, /\$\{IfNot\} \$\{Silent\}\s+\$\{AndIf\} \$installMode == "all"\s[\s\S]*install\.ps1/, 'an unelevated installer never has Windows ask: the app explains first');
   assert.match(macro('customUnInstall'), /install\.ps1" -Uninstall/);
 });
 

@@ -26,6 +26,7 @@ import type { Settings } from '../../shared/model/system.ts';
 import { DevicesRepo, publicDevice } from '../devices/repo.ts';
 import { fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { heldSubs } from './held.ts';
+import { oldTwins } from '../../shared/model/device-stale.ts';
 import { PERSON_SUBSCRIPTIONS_PER_DEVICE, isPushServiceEndpoint, parseSubscription, type PushMessage, type PushService } from './push.ts';
 import { PeopleRepo } from '../people/repo.ts';
 import { TokenService } from './tokens.ts';
@@ -158,7 +159,7 @@ export class PwaService {
    * `personId` (an employee's phone, picked on Accept) its row carries the person; without one it is my own phone.
    * An earlier pairing of the same key here ends, so one phone never holds two accesses.
    */
-  pairPhone(input: { id: string; name: string; publicKey: string; personId?: string }): { deviceId: string; person?: string } {
+  pairPhone(input: { id: string; name: string; publicKey: string; personId?: string; replace?: boolean }): { deviceId: string; person?: string } {
     const key = fromB64url(input.publicKey);
     if (key.length !== 32) throw new WorkforceError('bad_request', 'Not a device key.');
     const fingerprint = fingerprintOf(key);
@@ -170,6 +171,9 @@ export class PwaService {
     const id = input.id;
     const earlier = this.devices.byFingerprint(fingerprint);
     if (earlier && earlier.kind === 'phone' && earlier.id !== id) void this.revoke(earlier.id);
+    // "Replace the old …" ticked on Accept: the older rows of this phone (same name, same person, not in use) end – found
+    // again here, not taken from the request, so a row that was used meanwhile stays
+    if (input.replace) for (const old of oldTwins(this.devices.list({ kinds: ['phone'] }), name, person?.id, now, id)) void this.revoke(old.id);
     const record = this.devices.upsert({
       id, name, kind: 'phone', role: 'client', fingerprint, publicKey: input.publicKey,
       addresses: [], caps: {}, status: 'online', self: false, pairedAt: now, lastSeenAt: now, ...(person ? { personId: person.id } : {}),
@@ -182,6 +186,14 @@ export class PwaService {
     this.deps.bus.emit('device.upserted', publicDevice(record));
     void this.emit();
     return { deviceId: id, ...(person ? { person: person.name } : {}) };
+  }
+
+  /** Rows a phone named `name` that pairs now could replace (any person; the Accept row shows those of the picked person). */
+  twinsOf(name: string, now = this.deps.clock.now()): Array<{ id: string; name: string; lastSeenAt?: number; personId?: string }> {
+    const rows = this.devices.list({ kinds: ['phone'] });
+    return [undefined, ...new Set(rows.map((row) => row.personId))].filter((id, at, all) => all.indexOf(id) === at)
+      .flatMap((personId) => oldTwins(rows, name, personId, now))
+      .map((row) => ({ id: row.id, name: row.name, ...(row.lastSeenAt !== undefined ? { lastSeenAt: row.lastSeenAt } : {}), ...(row.personId ? { personId: row.personId } : {}) }));
   }
 
   /** The employee a phone is accepted for; undefined for me (the owner); refused when that person has no access. */

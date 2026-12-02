@@ -8,7 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { claudePlan, parseClaudeStatus } from '../../../src/runtime/accounts/cli.ts';
 import { planLabel } from '../../../src/ui/settings/providers.ts';
-import { apiCreditsView, creditsKeyLabel, creditsKeyOf } from '../../../src/ui/settings/api-credits.ts';
+import { apiCreditsView, creditsKeyLabel, creditsKeyMissing, creditsKeyOf, dropCreditsSecret, KEY_MISSING } from '../../../src/ui/settings/api-credits.ts';
+import { engineFor } from '../../../src/runtime/accounts/candidates.ts';
 import { CREDITS_SUFFIX as RUNTIME_SUFFIX, setupCredits } from '../../../src/runtime/accounts/credits-setup.ts';
 import { CREDITS_SUFFIX } from '../../../src/ui/settings/api-credits.ts';
 import { setupConfirm } from '../../../src/ui/settings/credits-confirm.ts';
@@ -105,4 +106,66 @@ test('task_52zcqqxn (Mika): "Let the AI set it up" asks first – what happens, 
   const reserve = setupConfirm({ email: 'plan@example.invalid' }, false);
   assert.doesNotMatch(reserve.body, /link/i, 'a plan without monthly credits links no organisation');
   assert.equal(reserve.careful, true);
+});
+
+// 02.12.2026 (task_9bx9swwf, Konrad #1451): Remove and Replace take the key's catalog secret with them.
+test('Remove and Replace delete the key\'s secret; one another account still names stays; a secret already gone is no failure', async () => {
+  const key = (id: string, secretId?: string) => plan({ id, provider: 'anthropic', auth: 'api_key', secretId });
+  const vault = new Set(['sec_old', 'sec_new', 'sec_shared']);
+  const call = async (id: string) => { if (!vault.delete(id)) throw new Error('unknown secret'); };
+  // Remove: the secret goes (the account list is the one from before accounts.remove)
+  const old = key('acc_k1', 'secret://sec_old');
+  await dropCreditsSecret(call, old, [old, plan({})]);
+  assert.ok(!vault.has('sec_old'), 'Remove deletes the secret');
+  // Replace: the new key has its own secret, the old one is gone, the new one stays
+  const first = key('acc_k2', 'secret://sec_new');
+  const second = key('acc_k3', 'secret://sec_fresh');
+  vault.add('sec_fresh');
+  await dropCreditsSecret(call, first, [first, second]);
+  assert.deepEqual([...vault].sort(), ['sec_fresh', 'sec_shared'], 'Replace leaves no old secret behind, the new one stays');
+  // a secret another account still names stays
+  const mine = key('acc_k4', 'secret://sec_shared');
+  await dropCreditsSecret(call, mine, [mine, key('acc_other', 'secret://sec_shared')]);
+  assert.ok(vault.has('sec_shared'));
+  // already gone: no throw; no secret named: no call
+  await dropCreditsSecret(call, key('acc_k5', 'secret://sec_old'), []);
+  let calls = 0;
+  await dropCreditsSecret(async () => { calls++; }, key('acc_k6'), []);
+  assert.equal(calls, 0);
+});
+
+// 02.12.2026 (Konrad #1453): Demo Workshop kept "Key stored ✓" after the entry was deleted by hand, and a route could still pick it.
+test('a key account whose catalog entry is gone: signed out, no route takes it, the block asks for a key again; the entry back checks it', async () => {
+  const h = harness();
+  const owner = plan({ plan: 'ultra' });
+  const added = await h.service.add({ provider: 'anthropic', label: creditsKeyLabel(owner), apiKey: 'sk-ant-api03-TESTKEY-not-real-0123456789' });
+  await h.settle();
+  const engine = engineFor('anthropic')!;
+  assert.ok(h.service.candidates(engine).some((a) => a.id === added.id), 'with its key it is a candidate');
+  assert.equal(creditsKeyMissing(creditsKeyOf(owner, h.repo.list())), false);
+  const id = h.repo.get(added.id)!.secretId!.replace(/^secret:\/\//, '');
+  const value = h.vault.get(id)!;
+  h.vault.delete(id); // deleted by hand (secrets.delete); the catalog tells secrets.changed
+  h.bus.emit('secrets.changed', {});
+  assert.equal(h.repo.get(added.id)!.state, 'needs_login');
+  assert.ok(!h.service.candidates(engine).some((a) => a.id === added.id), 'no route takes it');
+  assert.equal(creditsKeyMissing(creditsKeyOf(owner, h.repo.list())), true, 'the block shows the field again, with Remove');
+  assert.doesNotMatch(KEY_MISSING, /\.$/, 'a one-sentence hint has no final period');
+  h.vault.set(id, value);
+  h.bus.emit('secrets.changed', {});
+  await h.settle();
+  assert.equal(h.repo.get(added.id)!.state, 'ok', 'the entry back: checked again');
+  assert.ok(h.service.candidates(engine).some((a) => a.id === added.id));
+  await h.service.dispose();
+});
+
+test('Konrad #1453: at the start, a key account whose entry went while the app was closed is signed out', async () => {
+  const first = harness();
+  const added = await first.service.add({ provider: 'anthropic', label: 'Reserve key', apiKey: 'sk-ant-api03-TESTKEY-not-real-0123456789' });
+  await first.settle();
+  assert.notEqual(first.repo.get(added.id)!.state, 'needs_login');
+  await first.service.dispose();
+  const next = harness({ db: first.db }); // the next start: its catalog no longer holds the entry
+  assert.equal(next.repo.get(added.id)!.state, 'needs_login');
+  await next.service.dispose();
 });

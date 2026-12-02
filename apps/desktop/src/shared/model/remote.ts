@@ -70,6 +70,11 @@ export interface RemoteIncoming {
   proposedName?: string;
   /** A My ID join: whose device it becomes. */
   user?: { n: number; name: string };
+  /**
+   * A phone that pairs again (reinstall = new key): this company's older rows with the same name that are not in use. Accept
+   * may end them ("Replace the old …", ticked); the row shows those of the person picked.
+   */
+  replaces?: Array<{ id: string; name: string; lastSeenAt?: number; personId?: string }>;
 }
 
 /** The person Accept makes for a Company ID join (people.save) – made when that device collects the answer. */
