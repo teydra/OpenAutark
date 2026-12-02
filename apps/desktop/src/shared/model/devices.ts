@@ -81,6 +81,8 @@ export interface Device {
   n?: number;
   /** P4: the number of the user this device belongs to (runtime/numbers). */
   user?: number;
+  /** That user's name as the numbers island names them (the legend's) – read when the row goes out (devices/mesh.ts view), never stored. */
+  userName?: string;
   /** P4: communication only – no tools, no computer use, no agent runs there (identity-sync §3.2). */
   commOnly?: boolean;
   name: string; // "Laptop Küche"
@@ -110,8 +112,6 @@ export interface Device {
   away?: DeviceAway;
   /** G (22.11.2026): this PC's connection to it now, while measured (never stored). */
   link?: LinkQuality;
-  /** 24.11.2026: this linked PC refuses the plan logins this PC sends it ('forbidden'; runtime/devices/logins-refused.ts, memory only) – Settings › Devices says so. */
-  loginsRefused?: { at: number };
   /**
    * identity-sync P2 (30.11.2026): this linked PC is below the version floor (runtime/devices/floor.ts) – its link is up
    * but carries only its update; `version` as it last said (absent: unknown). Memory only, while that link is up.

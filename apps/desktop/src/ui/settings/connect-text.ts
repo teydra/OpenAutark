@@ -5,11 +5,11 @@
 // 4-digit code both screens show, "Joining Dojo as a device of Anna"); the words of a device asking here ("as Anna's
 // device" / "as a device of the company", "waits on Tower"). Texts say "a device", never one device as the main one.
 // Also the hint of each device row (B-084 a phone's dot, Sicher-Runde 19.11.2026 a PC that said goodbye, G 22.11.2026 its
-// round trip, 24.11.2026 refused sign-ins), the Notifications row of a phone or browser, "Forget this phone", the phone
-// connection rows (F29) and the Connection group's lines (meeting server, own server, wake helper).
+// round trip, identity-sync P4 whose it is – its user by the legend's name), the Notifications row of a phone or browser,
+// "Forget this phone", the phone connection rows (F29) and the Connection group's lines (meeting server, own server, wake helper).
 // Owns: these pure formatters (test/unit/devices/connect-text.test.ts, test/unit/ui/push-hint.test.ts). Never: RPC or rendering.
 
-import { compareAppVersions, LINK_STALE_MS, type Device } from '../../shared/model/devices.ts';
+import { LINK_STALE_MS, type Device } from '../../shared/model/devices.ts';
 import { validRemoteId, type RemoteIncoming, type RemoteOutgoing } from '../../shared/model/remote.ts';
 import type { PhoneLink, RelayState } from '../../shared/model/relay.ts';
 import { fileSize } from '../lib/format.ts';
@@ -153,41 +153,31 @@ export function awayText(device: Pick<Device, 'away' | 'status'>, time: (at: num
   return `App closed · ${time(away.at)}`;
 }
 
-/** "PC · Employee · Anna · Online", "PC · App closed · 14:02", "Phone · Last used 09:12", "This PC". */
+/**
+ * Whose a device is: identity-sync P4 – its user as the numbers island names them, the legend's name (Device.userName);
+ * a row from before the numbers – an employee's PC by its person. '' when unknown.
+ */
+function whoseDevice(device: Pick<Device, 'userName' | 'personId'>, personName: (id: string) => string | undefined): string {
+  return device.userName?.trim() || (device.personId ? personName(device.personId) ?? 'a person' : '');
+}
+
+/** "PC · Anna · Online", "PC · Noah · App closed · 14:02", "Phone · Anna · Last used 09:12", "This PC · Noah". */
 export function deviceHint(device: Device, personName: (id: string) => string | undefined, time: (at: number) => string, now = Date.now()): string {
-  if (device.self) return 'This PC';
-  if (device.kind !== 'pc') return [device.kind === 'phone' ? 'Phone' : 'Browser', device.lastSeenAt ? `Last used ${time(device.lastSeenAt)}` : ''].filter(Boolean).join(' · ');
-  const employee = device.personId ? `Employee · ${personName(device.personId) ?? 'a person'}` : '';
+  const whose = whoseDevice(device, personName);
+  const line = (...parts: string[]) => parts.filter(Boolean).join(' · ');
+  if (device.self) return line('This PC', whose);
+  if (device.kind !== 'pc') return line(device.kind === 'phone' ? 'Phone' : 'Browser', whose, device.lastSeenAt ? `Last used ${time(device.lastSeenAt)}` : '');
   // identity-sync P2: below the version floor its link carries only its update (runtime/devices/floor.ts)
-  if (device.outdated) return ['PC', employee, `Older Autark${device.outdated.version ? ` ${device.outdated.version}` : ''} – update it to link`].filter(Boolean).join(' · ');
+  if (device.outdated) return line('PC', whose, `Older Autark${device.outdated.version ? ` ${device.outdated.version}` : ''} – update it to link`);
   const away = awayText(device, time, now);
-  if (away) return ['PC', employee, away].filter(Boolean).join(' · ');
+  if (away) return line('PC', whose, away);
   const status = STATUS_TEXT[device.status] ?? device.status;
-  return ['PC', employee, status, device.status !== 'online' && device.lastSeenAt ? `Last seen ${time(device.lastSeenAt)}` : ''].filter(Boolean).join(' · ');
+  return line('PC', whose, status, device.status !== 'online' && device.lastSeenAt ? `Last seen ${time(device.lastSeenAt)}` : '');
 }
 
 /** P5: the word on a device row that is set to communication only (devices.commOnly), and its menu items. */
 export const COMM_ONLY = 'Communication only';
 export const COMM_ONLY_OFF = 'Allow tools and agents';
-
-/**
- * 24.11.2026 (ORENDA find: a PC that refused this PC's sign-ins was asked every few seconds and nobody was told): the line on
- * a PC's row when it takes none of this PC's plan sign-ins (runtime/devices/logins-refused.ts) – why, in plain words, and what
- * the person can do. '' when it refuses nothing. `list` names the newest Autark among the PCs, to see an older one.
- */
-export function loginsHint(device: Pick<Device, 'kind' | 'caps' | 'personId' | 'joinedAs' | 'loginsRefused'>, list: ReadonlyArray<Pick<Device, 'kind' | 'caps' | 'status'>> = []): string {
-  if (device.kind !== 'pc' || !device.loginsRefused) return '';
-  const lead = 'Your sign-ins aren’t shared with this PC';
-  if (device.joinedAs === 'employee') return `${lead} – you’re connected there as an employee. Sign in on that PC itself (Settings › Models).`;
-  if (device.personId) return `${lead} – it belongs to an employee, who signs in there themselves.`;
-  const own = device.caps.version;
-  const newest = list.reduce<string | undefined>((best, other) => {
-    const version = other.kind === 'pc' && other.status !== 'revoked' ? other.caps.version : undefined;
-    return version && (!best || compareAppVersions(version, best) > 0) ? version : best;
-  }, undefined);
-  if (own && newest && compareAppVersions(own, newest) < 0) return `${lead} – its Autark is older (${own}). Update it there, or sign in on that PC itself (Settings › Models).`;
-  return `${lead} – it doesn’t accept them from here. Sign in on that PC itself (Settings › Models).`;
-}
 
 /**
  * G (22.11.2026): a device row's connection now – "45 ms", "1.2 s", "Slow connection · 450 ms" (runtime/devices/

@@ -62,7 +62,7 @@ import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
 import { PhoneLinks, phoneScope } from './phones/index.ts';
 import { rtcStun } from './rendezvous/rtc.ts';
-import { DevicesRepo, publicDevice } from './repo.ts';
+import { DevicesRepo } from './repo.ts';
 import { DEFAULT_RELAY } from '../../shared/model/relay.ts';
 import { canWelcome, welcomeMember } from '../org/member-welcome.ts';
 
@@ -227,7 +227,7 @@ export function createDevices(input: DevicesInput): Devices {
   // A phone's row says whether it is linked here (as a PC's does): the devices list shows it, and the sync hears it (device.upserted)
   const offLinks = links.onChange((deviceId, online) => {
     const next = devicesRepo.seen(deviceId, online ? 'online' : 'offline', s.clock.now());
-    if (next && !next.revokedAt) s.bus.emit('device.upserted', publicDevice(next));
+    if (next && !next.revokedAt) mesh.emit(deviceId); // as every row goes out: with its user's name (mesh view)
   });
   const bridge = new PhoneBridge({
     identity, log: s.log, links, phone: (fingerprint) => devicesRepo.byFingerprint(fingerprint),

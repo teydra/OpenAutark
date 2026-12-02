@@ -30,7 +30,6 @@ import { MAX_ADDRESSES, addressesPatch, openChannel, firstOpen, seenText, type M
 import type { Timers } from '../schedules/scheduler.ts';
 import type { DeviceLoad } from './load.ts';
 import { withLink } from './link-quality.ts';
-import { withLoginsRefused } from './logins-refused.ts';
 import { RpcPeer, type PeerHandler } from './rpc-peer.ts';
 import { FRESH_MS, MeshRetries, TRIGGER_MS, TRIGGER_STEP, pairedWithin, realTimers } from './mesh-retry.ts';
 import { BYE_METHOD, awayOf, isLeft, sayBye, type ByeReason } from './away.ts';
@@ -51,6 +50,7 @@ export interface MeshDeps {
   dial(address: string): Promise<SocketLike>;
   timers?: Timers;
   load?(): DeviceLoad; // this PC's load, answered with every ping (load.ts; devices.list shows it)
+  userName?(n: number): string | undefined; // P4: user n as the numbers island names them (the legend's) – whose a device is (Device.userName)
 }
 
 /** Two links attached this close together count as simultaneous dials (tie-break below). */
@@ -190,13 +190,13 @@ export class DeviceMesh implements DeviceService {
       caps: patch.caps ? { ...current.caps, ...patch.caps } : current.caps,
       name: patch.name ?? current.name,
     })!;
-    this.deps.bus.emit('device.upserted', publicDevice(next));
+    this.deps.bus.emit('device.upserted', this.view(next));
     const own = JSON.stringify([next.addresses, next.caps]);
     if (own !== this.ownState) {
       this.ownState = own;
       for (const id of this.links.keys()) if (this.online(id)) this.sendAddresses(id);
     }
-    return publicDevice(next);
+    return this.view(next);
   }
 
   rename(id: string, name: string): Device {
@@ -217,7 +217,7 @@ export class DeviceMesh implements DeviceService {
     this.links.delete(id);
     this.unreachable.delete(id);
     link?.peer.stop();
-    this.deps.bus.emit('device.upserted', publicDevice(next));
+    this.deps.bus.emit('device.upserted', this.view(next));
   }
 
   /** Called once at startup, after the peer listener is up: connects every linked PC. */
@@ -419,17 +419,17 @@ export class DeviceMesh implements DeviceService {
   }
 
   private scheduleRetry(deviceId: string): void { if (this.keeps(deviceId)) this.retries.schedule(deviceId); }
-
   private cancelRetry(deviceId: string): void { this.retries.cancel(deviceId); }
 
   private markSeen(deviceId: string, status: 'online' | 'offline'): void {
     if (this.repo.patch(deviceId, { status, lastSeenAt: this.deps.clock.now(), ...(status === 'online' ? { away: undefined } : {}) })) this.emit(deviceId); // back: its goodbye is over
   }
 
-  private emit(deviceId: string): void { const record = this.repo.get(deviceId); if (record) this.deps.bus.emit('device.upserted', this.view(record)); }
+  emit(deviceId: string): void { const record = this.repo.get(deviceId); if (record) this.deps.bus.emit('device.upserted', this.view(record)); } // as clients see it – a phone's link change too (connect.ts)
 
-  private view(record: DeviceRecord): Device { // G: the connection now (link-quality.ts); P2: below the floor, with its version
-    const device = withLoginsRefused(withLink(publicDevice({ ...record, status: this.statusOf(record) })));
+  private view(record: DeviceRecord): Device { // G: the connection now (link-quality.ts); P2: below the floor, with its version; P4: whose it is
+    const userName = record.user === undefined ? undefined : this.deps.userName?.(record.user);
+    const device = withLink(publicDevice({ ...record, status: this.statusOf(record), ...(userName ? { userName } : {}) }));
     return this.updateOnly(record.id) ? { ...device, outdated: record.caps.version ? { version: record.caps.version } : {} } : device;
   }
 
