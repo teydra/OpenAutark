@@ -120,7 +120,10 @@ final class AppModelTests: XCTestCase {
         await waitFor("the app attached on the link") { model.useLink?.isLinked == true }
         XCTAssertFalse((store.get("list") ?? "").contains("token"), "identity-sync P8: no token is kept")
 
-        // a second launch with the stored pairing opens the page without asking again
+        // a second launch with the stored pairing opens the page without asking again (the first app quit: its entrance port is free –
+        // the company's port never changes, so a second app beside the first one would wait on the entrance level)
+        model.closeConnection()
+        model.bridge.unload()
         let again = AppModel(store: store, connector: w.relay, ui: ui)
         again.start(arguments: [])
         XCTAssertEqual(again.screen, .page)

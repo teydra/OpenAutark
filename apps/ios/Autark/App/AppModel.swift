@@ -242,7 +242,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func closeConnection() {
+    /// Ends the company's connection and frees its entrance port (another company opens, Forget – and a test's "the app quit").
+    func closeConnection() {
         retryGeneration += 1
         let gone = connection, use = useLink
         connection = nil
