@@ -17,7 +17,7 @@ env:
 
 jobs:
   emulator:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -92,7 +92,7 @@ jobs:
       - name: Set up a real emulator GUI in Xvfb
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xvfb xdotool scrot python3-opencv x11-utils
+          sudo apt-get install -y --no-install-recommends xvfb xdotool scrot python3-opencv x11-utils libpulse0 libasound2t64 libnss3 libxkbcommon-x11-0 libxcb-cursor0
           nohup Xvfb "$DISPLAY" -screen 0 1700x2450x24 -nolisten tcp -ac > "$RUNNER_TEMP/xvfb.log" 2>&1 &
           for i in $(seq 1 25); do xdpyinfo >/dev/null 2>&1 && break; sleep 1; done
           xdpyinfo >/dev/null
@@ -104,6 +104,10 @@ jobs:
           (yes || true) | "$sdk/sdkmanager" --licenses > /dev/null
           "$sdk/sdkmanager" platform-tools emulator 'system-images;android-34;google_apis;x86_64' > /dev/null
           echo no | "$sdk/avdmanager" create avd --force -n evidence -k 'system-images;android-34;google_apis;x86_64' -d pixel_5 > /dev/null
+          # -no-audio disables playback, but the GUI QEMU still links libpulse.
+          qemu="$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64"
+          LD_LIBRARY_PATH="$ANDROID_HOME/emulator/lib64/qt/lib:$ANDROID_HOME/emulator/lib64" ldd "$qemu" > "$RUNNER_TEMP/emulator-ldd.txt"
+          if grep 'not found' "$RUNNER_TEMP/emulator-ldd.txt"; then exit 1; fi
           nohup "$ANDROID_HOME/emulator/emulator" -avd evidence -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > out/emulator.log 2>&1 &
           adb="$ANDROID_HOME/platform-tools/adb"
           timeout 240 "$adb" wait-for-device
