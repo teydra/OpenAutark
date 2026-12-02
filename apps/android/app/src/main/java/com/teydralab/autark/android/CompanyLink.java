@@ -3,7 +3,7 @@
 // the APK's assets/ui or a newer list fetched file by file, PhoneUi – owner 27.11.2026), the app's own calls on the page's link
 // (phoneuse/UseLink over relay/PageLink – identity-sync P8: no second socket),
 // the network callback pointed at it (relay/NetworkWake), and which PC the page is on and how many are linked – the page
-// takes whichever PC of the company answers (owner 27.11.2026: no PC picker). A PC that refused the page's token (the
+// takes whichever PC of the company answers (owner 27.11.2026: no PC picker). A PC that refused the page (the
 // page's 'refused', 16.11.2026) gives the page to the next PC of the company that has not refused in this link.
 // Also where the company list and the entrance's gate secret are kept (SharedPreferences under Companies).
 // Events go to the activity on screen (MainActivity forwards them); the connection's state shows in the page's status

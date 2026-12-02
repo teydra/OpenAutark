@@ -151,7 +151,7 @@ public final class ReconnectTest {
             byte[] pcSeed = Crypto.newSeed();
             byte[] pcPub = Crypto.ed25519Public(pcSeed);
             List<PhoneConnection.Pc> pcs = Collections.singletonList(new PhoneConnection.Pc(Crypto.fingerprint(pcPub), Crypto.b64url(pcPub), "Test PC", "dev_pc"));
-            PhoneConnection.Paired paired = new PhoneConnection.Paired(server.url(), Crypto.b64url(Crypto.newSeed()), "dev_phone", "token", pcs);
+            PhoneConnection.Paired paired = new PhoneConnection.Paired(server.url(), Crypto.b64url(Crypto.newSeed()), "dev_phone", pcs);
             AtomicReference<String> status = new AtomicReference<>("");
             PhoneConnection connection = new PhoneConnection(paired, (text, connected) -> status.set(text));
             connection.front(false); // behind: the long steps (in front they stop at 2 s)

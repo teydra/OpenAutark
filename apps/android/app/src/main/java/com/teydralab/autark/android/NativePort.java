@@ -4,7 +4,7 @@
 // {t, …} both ways. Page → app: 'colors' (SystemBars), 'speak'/'stopSpeech' (PhoneSpeech), 'download' (PhoneDownloads),
 // 'haptic' and 'shot' (16.11.2026: a picture of the app's own window for a feedback report – PixelCopy, longest side
 // SHOT_SIDE, JPEG 85, answered as 'shot' {data} or {error}) are handled here; 'card', 'switch', 'add', 'forget',
-// 'refused' (the PC refused the page's token) and 'wake' {id, key, name} (W 19.11.2026: wake a closed PC through the
+// 'refused' (the PC refused the page) and 'wake' {id, key, name} (W 19.11.2026: wake a closed PC through the
 // phone's own meeting-server link, answered 'woken' {id} or {id, error}; 'status' says wake:true so the page knows) go to
 // the activity (Listener). App → page: send(), with the latest
 // 'companies' and 'status' sent again to every new page, a crash report the person chose to send ('crash' {text},
@@ -63,7 +63,7 @@ final class NativePort {
         void addCompany();
         /** Forget this phone (the current company): the same confirm as autark-app:forget. */
         void forget();
-        /** The PC refused the page's token (4401): the page goes to the next PC of the company that has not refused. */
+        /** The PC refused the page (4401): the page goes to the next PC of the company that has not refused. */
         void refused();
         /** W: wake the PC `id` whose wake helper key is `key`; the answer goes back with woken(). */
         void wake(String id, String key, String name);

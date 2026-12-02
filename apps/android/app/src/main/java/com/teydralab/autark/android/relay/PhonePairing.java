@@ -1,7 +1,7 @@
 // Owns: the static half of PhoneConnection (B-084 split, kept out so that file does not grow) – pairing a new phone key
 // with the company a code names (identity-sync P5: a Company ID or My ID; RelayLink.find checks each device's certificate,
 // relay/RemotePair runs the request – the devices found are asked in order until one answers, a stale entry does not end
-// the search), the pairing it keeps (token and id, the company's PCs from the grant as pins, the certificate, row and
+// the search), the pairing it keeps (its id, the company's PCs from the grant as pins, the certificate, row and
 // company), reading the pinned PCs back from storage or phoneUse.attach (F29: with their direct addresses), whether two
 // lists pin the same PCs, and the order the phone dials in (its pins, then the company's unpinned devices as the fallback).
 // Never: keeps state, stores anything, or reaches a device outside the pairing request.
@@ -43,7 +43,7 @@ final class PhonePairing {
                 boolean listed = false;
                 for (PhoneConnection.Pc pc : pcs) listed |= pc.fingerprint.equals(device.fingerprint);
                 if (!listed) pcs.add(0, new PhoneConnection.Pc(device.fingerprint, Crypto.b64url(device.publicKey), asked.pcName, asked.pcDeviceId));
-                return new PhoneConnection.Paired(relay, Crypto.b64url(seed), accepted.deviceId, accepted.token, pcs, accepted.company);
+                return new PhoneConnection.Paired(relay, Crypto.b64url(seed), accepted.deviceId, pcs, accepted.company);
             }
             throw first != null ? first : new IOException("Cancelled.");
         } finally {

@@ -19,7 +19,7 @@ import { rpc } from './lib/rpc.ts';
 import { loaded } from './lib/store.ts';
 import { ContextMenuHost } from './lib/context-menu.tsx';
 import { Button } from './lib/ui.tsx';
-import { reportRefusals } from './pwa/native.ts';
+import { isPhoneApp, reportRefusals } from './pwa/native.ts';
 import { hostedShell } from './pwa/hosted.ts';
 import { hasDeviceToken } from './pwa/install.ts';
 import { readPersonMark, removedPersonText } from './pwa/person-access.ts';
@@ -55,10 +55,12 @@ function NoAccess(props: { removed: boolean }) {
 }
 
 /**
- * A browser page without any token was refused or found nobody once: it shows the screen without access from then on
- * (the client retries with backoff and flips between 'connecting' and 'closed'; a sticky flag keeps it from flickering).
+ * A browser page with no way in – no device token (a browser paired before identity-sync P5 keeps one) and not inside a
+ * phone app, whose link names the phone (P8: no token) – was refused or found nobody once: it shows the screen without
+ * access from then on (the client retries with backoff and flips between 'connecting' and 'closed'; a sticky flag keeps it
+ * from flickering).
  */
-let tokenlessAway = false;
+let unpairedAway = false;
 
 function Root() {
   // 23.10.: the runtime runs in repair mode (broken upgrade, crash loop) – the repair screen replaces the app.
@@ -67,9 +69,9 @@ function Root() {
   if (platform === 'desktop') return <Shell />;
   const refused = rpc.refused.value;
   if (refused === 4403) return <NoAccess removed />; // removed in the company: nothing in the shell would work any more
-  if (!loaded.value && !hasDeviceToken() && !hashToken()) {
-    if (refused !== null || rpc.status.value === 'closed') tokenlessAway = true;
-    if (tokenlessAway) return <NoAccess removed={false} />;
+  if (!loaded.value && !hasDeviceToken() && !hashToken() && !isPhoneApp()) {
+    if (refused !== null || rpc.status.value === 'closed') unpairedAway = true;
+    if (unpairedAway) return <NoAccess removed={false} />;
   }
   return <Shell />;
 }

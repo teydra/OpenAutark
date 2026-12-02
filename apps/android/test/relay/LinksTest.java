@@ -1,6 +1,6 @@
 // Owns: the phone's links to all PCs of its company on a host JVM (B-084 M1) with fake channels – every online PC gets
 // one (at most PcLinks.CAP), the page uses the first channel up and stays on it while it is open (owner 27.11.2026: no
-// PC picker, no PC outranks another), moves at once when its PC drops, a PC that refused the page's token is passed
+// PC picker, no PC outranks another), moves at once when its PC drops, a PC that refused the page is passed
 // over while another has not (each refuses once, the page never circles), a failed PC waits its backoff (short while
 // the app is in front), and the pin comparison behind updatePcs.
 // Never: a real tunnel or handshake (ReconnectTest and a phone do that).
@@ -94,7 +94,7 @@ public final class LinksTest {
         check(links.pick(Arrays.asList("server")) == null && links.usedPc() == null, "no channel left: no page PC");
     }
 
-    // 16.11.2026 (F15/F22): a PC that refuses the page's token (4401) gives the page to the next PC that has not refused.
+    // 16.11.2026 (F15/F22): a PC that refuses the page (4401) gives the page to the next PC that has not refused.
     private static void refusals() {
         PcLinks<Fake> links = links();
         List<String> order = Arrays.asList("notebook", "server", "office");
