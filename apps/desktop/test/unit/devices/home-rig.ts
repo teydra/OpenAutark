@@ -1,24 +1,26 @@
-// The rig of the share tests (share*.test.ts): the row sync's fake PCs (sync-net.ts) with a ShareSync each on
-// 'sync.share', a data folder and a disk of their own (a home project's one absolute path lies on each PC's own disk),
-// no folder watch (a test says what changed: `changed`), the agent Mara, and fake browser profiles. Every temp folder
-// it makes goes again when the test file is done.
+// The rig of the home tests (sync-homes*.test.ts, sync-browser.test.ts): the sync's fake devices (sync-net.ts) with the
+// kinds of an agent's homes on (kinds/home.ts, browser.ts), a data folder and a disk of their own (a home project's one
+// absolute path lies on each device's own disk), no folder watch (a test says what changed: `changed`), the agent Mara,
+// and fake browser profiles. Every temp folder it makes goes again when the test file is done.
 // Owns: this rig only. Never: asserts anything.
 
 import { after } from 'node:test';
 import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import type { Logger, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ContextLike, StorageStateLike } from '../../../src/runtime/browser/page.ts';
 import type { Session } from '../../../src/runtime/browser/sessions.ts';
-import { SHARE_METHOD, ShareSync } from '../../../src/runtime/devices/sync/share.ts';
+import { homesNow } from '../../../src/runtime/devices/sync/kinds/homes.ts';
+import type { Agent } from '../../../src/shared/model/org.ts';
 import { agent } from '../chat/harness.ts';
 import { fakeHost } from './fakes.ts';
-import { makePc, type Net, type Pc } from './sync-net.ts';
+import { makePc, quietWatch, settle, type Net, type Pc } from './sync-net.ts';
+import { RESOURCES } from './sync-kinds-rig.ts';
 
 export const MARA = 'ag_mara';
-/** Mara's home project: one absolute path, the same on every PC. */
-export const HOME = path.resolve(os.tmpdir(), 'share-home-project');
+/** Mara's home project: one absolute path, the same on every device. */
+export const HOME = path.resolve(os.tmpdir(), 'home-project-of-mara');
 
 const made: string[] = [];
 /** A temp folder that goes when the test file is done. */
@@ -29,43 +31,47 @@ export async function tmp(prefix: string): Promise<string> {
 }
 after(async () => { for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined); });
 
-export type SharePc = Pc & {
-  share: ShareSync; data: string; disk: string; root: string;
+export type HomePc = Pc & {
+  data: string; disk: string; root: string;
   /** agent.json's home per agent here. */
   homes: Map<string, string>;
+  /** Everything logged here (as JSON lines). */
+  logged: string[];
   /** What the folder watch would report, looked at now. */
   changed(...rels: string[]): Promise<void>;
-  /** What the folder watch reports; the look still waits. */
-  report(...rels: string[]): void;
   write(rel: string, text: string, mtime?: number): Promise<void>;
   read(rel: string): Promise<string | undefined>;
+  /** Mara's row here: where she runs and her homes (announced like the org service does). */
+  mara(runsOn: string, homes: string[]): void;
 };
 
-/** A PC with the share sync; Mara runs on `runsOn` and is at home on `homes` too. `project`: her agent.json names HOME here. */
-export async function sharePc(net: Net, id: string, runsOn: string, homes: string[], project = true): Promise<SharePc> {
+/** A device with the homes' kinds; Mara runs on `runsOn` and is at home on `homes` too. `project`: her agent.json names HOME here. */
+export async function homePc(net: Net, id: string, runsOn: string, homes: string[], project = true): Promise<HomePc> {
   const pc = makePc(net, id);
-  const base = await tmp(`share-${id}-`);
-  const data = path.join(base, 'data');
-  const disk = path.join(base, 'disk');
-  await mkdir(data, { recursive: true });
-  await mkdir(disk, { recursive: true });
+  const base = await tmp(`home-${id}-`);
+  const [data, disk, workspace, accounts] = ['data', 'disk', 'workspace', 'accounts'].map((name) => path.join(base, name));
+  for (const dir of [data, disk, workspace, accounts]) await mkdir(dir, { recursive: true });
   const services = pc.h.services as RuntimeServices;
-  (services as { paths: unknown }).paths = { data };
-  (services as { host: unknown }).host = fakeHost();
+  Object.assign(services, { paths: { data, workspace, accounts, blobs: path.join(data, 'blobs'), resources: RESOURCES }, host: fakeHost() });
+  const logged: string[] = [];
+  const log = (...parts: unknown[]) => { logged.push(JSON.stringify(parts)); };
+  (services as { log: Logger }).log = { debug: log, info: log, warn: log, error: log };
   const known = new Map<string, string>(project ? [[MARA, HOME]] : []);
   (services as { agentCore: unknown }).agentCore = { homes: { stored: (agentId: string) => known.get(agentId) } };
+  const mara = (on: string, list: string[]) => { const row = pc.h.org.add(agent(MARA, 'Mara', { deviceId: on, homes: list })) as Agent; pc.h.bus.emit('agent.upserted', row); };
   pc.h.org.add(agent(MARA, 'Mara', { deviceId: runsOn, homes }));
-  const share = new ShareSync(services);
   const root = path.join(disk, path.basename(HOME));
-  share.project.place = (home) => path.join(disk, path.basename(home));
   const reports: Array<(rel: string) => void> = [];
-  share.project.watch = (_root, report) => { reports.push(report); return { close: () => { reports.splice(reports.indexOf(report), 1); } }; };
-  share.project.retryMs = [];
-  pc.handlers.set(SHARE_METHOD, (params, from) => share.receive(params, from));
+  pc.restart({
+    home: {
+      place: (home) => path.join(disk, path.basename(home)),
+      watch: (_root, report) => { reports.push(report); return { close: () => { reports.splice(reports.indexOf(report), 1); } }; },
+    },
+    logins: { homeDir: path.join(base, 'user'), env: {}, watch: quietWatch },
+  });
   return Object.assign(pc, {
-    share, data, disk, root, homes: known,
-    report: (...rels: string[]) => { for (const rel of rels) for (const report of reports) report(rel); },
-    changed: async (...rels: string[]) => { for (const rel of rels) for (const report of reports) report(rel); await share.project.flush(MARA); },
+    data, disk, root, homes: known, logged, mara,
+    changed: async (...rels: string[]) => { for (const rel of rels) for (const report of [...reports]) report(rel); await homesNow(services, MARA); await calm(); },
     write: async (rel: string, text: string, mtime?: number) => {
       const file = path.join(root, ...rel.split('/'));
       await mkdir(path.dirname(file), { recursive: true });
@@ -76,17 +82,17 @@ export async function sharePc(net: Net, id: string, runsOn: string, homes: strin
   });
 }
 
-/** Waits until `done` holds (the mirrors work in the background); throws after two seconds. */
+/** Waits until `done` holds (the homes work in the background); throws after ten seconds. */
 export async function until(done: () => boolean | Promise<boolean>, what = 'it'): Promise<void> {
-  for (let i = 0; i < 400; i++) {
+  for (const end = Date.now() + 10_000; Date.now() < end;) {
     if (await done()) return;
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setTimeout(resolve, 10));
   }
   throw new Error(`${what} did not happen`);
 }
 
-/** Lets the background work of every PC run out. */
-export const calm = async (): Promise<void> => { for (let i = 0; i < 40; i++) await new Promise((resolve) => setTimeout(resolve, 5)); };
+/** Lets the background work of every device run out (calls, link-ups and the kinds' own queues). */
+export const calm = async (): Promise<void> => { for (let i = 0; i < 4; i++) { await settle(); await new Promise((resolve) => setTimeout(resolve, 15)); } };
 
 export type FakeProfile = ContextLike & { state: StorageStateLike; sets: number; reads: number };
 

@@ -1,9 +1,9 @@
 // Gone briefly and back is not a new PC (devices/sync/back-soon.ts and its use in service.ts, Einfach-Runde 2, point 7;
 // live 30.11.: company-4's linked PC flapped every 101 s – 11 s gone, 90 s back – and each time every folder was
 // rescanned). With the version-vector sync (identity-sync P6) a link-up sends only what the other's vector lacks; what stays
-// heavy is the data files' look before the units' link-up (engine.online `look`) and the home projects' lists after it
-// (afterLinkUp: share.catchUp `again`). A link that comes up within BACK_SOON_MS of a link-up of this process that went to
-// its end skips both; a run that did not end, a longer break or a goodbye of that PC (quit, update) brings both again.
+// heavy is the look at the data files and home projects before the units' link-up (engine.online `look`). A link that comes
+// up within BACK_SOON_MS of a link-up of this process that went to its end (afterLinkUp `done`) skips it; a run that did not
+// end, a longer break or a goodbye of that PC (quit, update) brings it again.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -20,41 +20,42 @@ const START = 1_000_000;
 const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 const turns = async () => { for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
-/** The service's wiring of one PC's link-ups: back.soon at 'online', the after-parts told it, back.done at their end. */
+/** The service's wiring of one PC's link-ups: back.soon at 'online', the after-parts run, back.done at their end. */
 function fixture() {
   const clock = new ManualClock(START);
   const repo = new DevicesRepo(memoryDb());
   repo.upsert(record('dev_b', { caps: { version: '0.3.23' } }));
   const { bus } = recordingBus();
   const back = backSoon({ bus, clock });
-  const told: Array<boolean | undefined> = [];
+  const ended: boolean[] = [];
   let up = true;
   let now: { soon: boolean; at: number } | undefined;
   const after = afterLinkUp({ log: silent }, {
-    share: { catchUp: async (_peer, again) => { told.push(again); if (!up) throw new Error('link gone'); } },
+    forgets: { catchUp: async () => { if (!up) throw new Error('link gone'); } },
     wakes: { resume: () => undefined },
-  }, () => up, () => now?.soon ?? false, (peer) => { if (now) back.done(peer, now.at); });
-  /** One link-up of dev_b that reaches its after-parts; what it was: back soon (no looks) or not. */
+  }, () => up, (peer) => { ended.push(true); if (now) back.done(peer, now.at); });
+  /** One link-up of dev_b that reaches its after-parts; what it was: back soon (no look) or not, and whether its run ended. */
   const linkUp = async () => {
     const soon = back.soon('dev_b');
     now = { soon, at: clock.now() };
+    const before = ended.length;
     after('dev_b');
     await turns();
-    return { soon, told: told.at(-1) };
+    return { soon, ended: ended.length > before };
   };
   return { clock, repo, bus, back, linkUp, cut: (gone: boolean) => { up = !gone; } };
 }
 
-test('point 7: the first link-up of this process looks at everything; back 11 s later it skips both looks', async () => {
+test('point 7: the first link-up of this process looks at everything; back 11 s later it skips the look', async () => {
   const f = fixture();
-  assert.deepEqual(await f.linkUp(), { soon: false, told: false }, 'nothing known yet: the files are looked at, the home projects sent');
+  assert.deepEqual(await f.linkUp(), { soon: false, ended: true }, 'nothing known yet: the data files and home projects are looked at');
   f.clock.advance(90_000 + 11_000); // the 101-s cycle of company-4: 90 s up, 11 s gone
-  assert.deepEqual(await f.linkUp(), { soon: true, told: true }, 'no rescan, the browser sign-ins only');
+  assert.deepEqual(await f.linkUp(), { soon: true, ended: true }, 'no rescan');
   f.clock.advance(60_000);
-  assert.deepEqual(await f.linkUp(), { soon: true, told: true }, 'and again: its link-up of a minute ago went to its end too');
+  assert.deepEqual(await f.linkUp(), { soon: true, ended: true }, 'and again: its link-up of a minute ago went to its end too');
 });
 
-test('point 7: a break longer than BACK_SOON_MS, or no link-up of this process yet, brings both looks', async () => {
+test('point 7: a break longer than BACK_SOON_MS, or no link-up of this process yet, brings the look', async () => {
   const f = fixture();
   await f.linkUp();
   f.clock.advance(BACK_SOON_MS);
@@ -73,7 +74,7 @@ test('point 7: when the last link-up did not go to its end, the next one looks a
   assert.equal((await f.linkUp()).soon, true, 'that one ended: the next short break is a short break');
 });
 
-test('point 7: a goodbye of that PC (an update, a quit) since the last link-up brings both looks once', async () => {
+test('point 7: a goodbye of that PC (an update, a quit) since the last link-up brings the look once', async () => {
   const f = fixture();
   await f.linkUp();
   f.clock.advance(30_000);

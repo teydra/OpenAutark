@@ -165,6 +165,7 @@ function record(engine: SyncEngine, kind: Kind, key: string, state: State | unde
     if (!kind.retract || !old || old.gone || !kind.has(key)) return;
     gone = true;
   }
+  if (state && kind.removal?.(state)) gone = true; // a removal that says what it removed: a tombstone with its state (Kind.removal)
   if (state) for (const along of kind.along?.(state) ?? []) engine.changed(along.kind, along.key);
   const h = state ? hashOf(kind.compared ? kind.compared(state) : state) : '';
   if (old ? old.h === h && old.gone === gone : gone) return; // nothing that travels changed (also the echo of a write)

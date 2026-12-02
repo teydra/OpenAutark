@@ -6,8 +6,8 @@
 //   root             holders                        conflict           caller (mesh method)
 //   data             the CEO's own PCs              newer wins         sync/kinds/files.ts (units 'file'; 'sync.file' get)
 //   blobs            any CEO PC, online first       content-addressed  sync/blobs.ts ('sync.file' blob)
-//   home:<agent>     the agent's homes              keep both          sync/share-project.ts, share-take.ts ('sync.share')
-//   browser:<agent>  the agent's homes              cookie merge       sync/share-browser.ts ('sync.share' browser)
+//   home:<agent>     the agent's homes              keep both          sync/kinds/home.ts (units 'home'; 'sync.file' home)
+//   browser:<agent>  the agent's homes              cookie merge       sync/kinds/browser.ts (units 'browser'; 'sync.file' browser)
 //   logins:<plan>    the PCs that share the plan    newer token        sync/kinds/logins.ts (units 'logins')
 //   send:<id>        the one target device          never overwrite    send-file.ts, receive-file.ts ('files.put')
 //

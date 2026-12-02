@@ -6,12 +6,14 @@
 //   (runtime/flow/ways.ts): one that fails, cannot be reached, announces another size or sends other bytes is passed
 //   and its temp file removed. `place` (the caller's, under its root's conflict rule) then puts the checked file in
 //   place – or drops it, or throws to keep the file here; whatever is left of the temp file goes.
-// - readPiece: one piece for another device – never through a link (lstat), never past the file.
-// - pushPieces / appendPiece / Arrivals: a pushed file (devices.send_file, a browser state) – the sender's pieces one
-//   after the other, the receiver's each following the last one (on disk, or in memory for a sealed root).
+// - pullBytes: the same into memory, for a sealed root (browser:<agent>) whose bytes never touch a disk unsealed.
+// - readPiece / pieceOf: one piece for another device – of a file never through a link (lstat), never past its end.
+// - pushPieces / appendPiece: a pushed file (devices.send_file) – the sender's pieces one after the other, the receiver's
+//   each following the last one.
 // Owns: pieces, pulls and pushes. Never: decides which paths may be read or written, which device holds what or what
 // wins (the roots and their callers do), or logs content.
 
+import { createHash } from 'node:crypto';
 import { appendFile, lstat, open, rm, stat } from 'node:fs/promises';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { tryWays } from '../../flow/ways.ts';
@@ -52,14 +54,17 @@ export async function readPiece(file: string, offset: number): Promise<Piece | u
   }
 }
 
-/** Appends every piece `get` returns to `temp` (mode 0600) until the file is whole. */
-async function pullPieces(temp: string, get: (offset: number) => Promise<unknown>, size: number | undefined): Promise<void> {
+/** The piece of `bytes` (held in memory: a sealed root's state) at `offset`. */
+export const pieceOf = (bytes: Buffer, offset: number): Piece => ({ data: bytes.subarray(offset, offset + PIECE).toString('base64'), size: bytes.length });
+
+/** Hands every piece `get` returns to `put` until the file is whole (`size`: the one it must have; `max`: the most it may have). */
+async function pullPieces(get: (offset: number) => Promise<unknown>, put: (bytes: Buffer) => Promise<void>, size: number | undefined, max = Infinity): Promise<void> {
   for (let offset = 0; ;) {
     const piece = await get(offset) as Partial<Piece> | undefined;
     if (typeof piece?.data !== 'string' || typeof piece.size !== 'number') throw new Error('not a file piece');
-    if (size !== undefined && piece.size !== size) throw new Error('another file is there');
+    if ((size !== undefined && piece.size !== size) || piece.size > max) throw new Error('another file is there');
     const bytes = Buffer.from(piece.data, 'base64');
-    await appendFile(temp, bytes, { mode: 0o600 });
+    await put(bytes);
     offset += bytes.length;
     if (offset >= piece.size || !bytes.length) return;
   }
@@ -72,7 +77,7 @@ export async function pull(job: PullJob): Promise<boolean> {
     run: async () => {
       const temp = job.temp();
       try {
-        await pullPieces(temp, (offset) => holder.get(offset), job.size);
+        await pullPieces((offset) => holder.get(offset), (bytes) => appendFile(temp, bytes, { mode: 0o600 }), job.size);
         if (await hashFile(temp) !== job.sha) throw new Error('other bytes arrived');
         return temp;
       } catch (error) {
@@ -86,6 +91,21 @@ export async function pull(job: PullJob): Promise<boolean> {
   } finally {
     await rm(temp, { force: true }).catch(() => undefined);
   }
+}
+
+/** The bytes of a file of at most `max` bytes by its sha256, into memory, from the first holder whose bytes hash to it. Throws NoWay. */
+export async function pullBytes(job: { readonly sha: string; readonly size?: number; readonly max: number; readonly holders: readonly Holder[] }): Promise<Buffer> {
+  const { value } = await tryWays(job.holders.map((holder) => ({
+    name: holder.name,
+    run: async () => {
+      const chunks: Buffer[] = [];
+      await pullPieces((offset) => holder.get(offset), async (bytes) => { chunks.push(bytes); }, job.size, job.max);
+      const bytes = Buffer.concat(chunks);
+      if (createHash('sha256').update(bytes).digest('hex') !== job.sha) throw new Error('other bytes arrived');
+      return bytes;
+    },
+  })));
+  return value;
 }
 
 /** One pushed piece: its place, its bytes (base64), the whole size and whether it is the last. */
@@ -112,34 +132,4 @@ export async function appendPiece(part: string, offset: number, bytes: Buffer): 
   const have = (await stat(part).catch(() => undefined))?.size ?? 0;
   if (have !== offset) throw new WorkforceError('conflict', `This file piece does not follow the last one (${have} bytes so far).`);
   await appendFile(part, bytes);
-}
-
-/** Pushed files arriving in memory (a sealed root's bytes never touch the disk unsealed), at most `max` at once – the oldest unfinished one goes. */
-export class Arrivals<M> {
-  private readonly open = new Map<string, { meta: M; total: number; size: number; chunks: Buffer[] }>();
-  private readonly max: number;
-  private readonly what: string;
-
-  /** `what` names a piece in a refusal ("browser state"). */
-  constructor(max: number, what: string) {
-    this.max = max;
-    this.what = what;
-  }
-
-  /** One piece of the file `key` (`meta` is kept from its first); the whole bytes with its last, else undefined. */
-  add(key: string, offset: number, total: number, data: string, meta: M): { bytes: Buffer; meta: M } | undefined {
-    if (offset === 0) {
-      while (this.open.size >= this.max) this.open.delete(this.open.keys().next().value!);
-      this.open.set(key, { meta, total, size: 0, chunks: [] });
-    }
-    const entry = this.open.get(key);
-    if (!entry || entry.size !== offset) { this.open.delete(key); throw new WorkforceError('bad_request', `A ${this.what} piece out of order.`); }
-    const chunk = Buffer.from(data, 'base64');
-    entry.chunks.push(chunk);
-    entry.size += chunk.length;
-    if (entry.size < entry.total) return undefined;
-    this.open.delete(key);
-    if (entry.size > entry.total) throw new WorkforceError('bad_request', `That is no ${this.what}.`);
-    return { bytes: Buffer.concat(entry.chunks), meta: entry.meta };
-  }
 }

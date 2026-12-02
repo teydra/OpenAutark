@@ -158,7 +158,7 @@ function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers
   const engine = new SyncEngine(h.services, numbers, kinds, { flushMs, tellMs: 0, retry: { first: 20, max: 80 } });
   engines.add(engine);
   const wakes = new WakeHandOver(h.services, engine);
-  engine.onSeen = () => { sweepTombstones(engine.units, engine.vectors, numbers); };
+  engine.onSeen = () => { sweepTombstones(engine.units, engine.vectors, numbers, () => true, (kind, key) => engine.kinds.get(kind)?.forget?.(key)); };
   handlers.set(HAVE_METHOD, async (params, from) => receiveHave(engine, params, from));
   handlers.set(UNITS_METHOD, async (params, from) => receiveUnits(engine, params, from));
   handlers.set(SEEN_METHOD, async (params, from) => receiveSeen(engine, params, from));

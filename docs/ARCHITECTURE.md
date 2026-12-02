@@ -2111,8 +2111,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   unit's newest change is in the index and every device's vector says what it holds, so whatever a device lacks goes at its
   next link-up; a unit a device could not apply goes again after a pause (`engine.retry`, `againIn(PACE.send)`, five rounds)
   and then at the next link-up. No 2-minute rhythm, no cursors, no "version changed, start from zero" (they went with
-  `stamps.ts`, migration 123). What is no unit (the forgets owed, an agent's browser sign-ins and home projects) runs
-  after a device's link-up of the units, before its waiting wakes (`service.ts afterLinkUp`, engine `onSteady`). Each
+  `stamps.ts`, migration 123). What is no unit (the forgets owed) runs after a device's link-up of the units, before its
+  waiting wakes (`service.ts afterLinkUp`, engine `onSteady`); an agent's browser sign-ins and home projects are units
+  since 02.12.2026 (below). Each
   kind's merge rule is in its write (`kinds/*`; one that keeps something here answers 'kept' and what is here goes back as
   this device's change, to the sender too). **Live work** (16.11.2026,
   `sync/live.ts` + `live-wire.ts`, `ceo` links only): the run journal does not travel; each PC tells the others its
@@ -2133,11 +2134,11 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   one too – it hides nothing; anything else is dropped quietly, wakes from it are ignored).
   A link coming up runs the units' link-up (every kind in its order – the logins and secrets a woken turn may need among
   them, the data files' scan first; the company key, the rows signed about the device and the signed removals come with
-  `company.state`, runtime/company) and then `afterLinkUp`: forgets, browser sign-ins and home projects, then the wakes
+  `company.state`, runtime/company) and then `afterLinkUp`: the forgets, then the wakes
   that waited for that device (`wakes.ts resume(peer)`); one run per device at a time, a link that becomes steady again
   while one runs runs it once more after it, a run whose link is gone stops between steps. A PC back within 5 min of a
-  link-up of this process that went to its end, without a goodbye of that PC since, skips the data files' scan and the
-  home projects' lists (`back-soon.ts`, Einfach-Runde 2 point 7: gone briefly is no new PC). Nothing is dropped silently
+  link-up of this process that went to its end, without a goodbye of that PC since, skips the scan of the data files and
+  the home projects (`back-soon.ts`, Einfach-Runde 2 point 7: gone briefly is no new PC). Nothing is dropped silently
   (Einfach-Runde 2 point 8): a unit the receiver cannot apply (a message before its chat) is answered as `failed`, no claim
   passes its stamp, and it comes again (`engine.retry`, then the next link-up). A phone (P8) links for the units alone,
   with its window (`shared/window.ts`, the one rule its store keeps too). Rows
@@ -2233,15 +2234,24 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     travels; the PC it left stays one of its homes); no "settled" gate: what the old holder did meanwhile merges with this
     work by id at their next link-up. A PC that holds a wake but is not that home hands it there; the agent's schedules
     fire where the lease is (`firesHere`). The agent reads "My PC <H> has not been reachable since HH:MM, so I go on on
-    <me>; what I did there meanwhile joins my record once it is back …"; when <H> is back the lease stays and it hears it once.  * **The same on every home** (`devices/sync/share*.ts`, mesh `sync.share`, only between the agent's homes, CEO links,
-    inside the channel): its browser sign-ins – Playwright storage state (cookies + per-site storage) read through the
-    browser when its session closes and at a leave (`shareNow`), kept encrypted (`host.encrypt`, `<data>/share/`),
-    merged on the other home before its next page (incoming wins per cookie and site; a removal since the last share
-    travels as a removal), never by copying the profile (its cookie store is bound to the PC's OS key) – and its home
-    project (agent.json `home`): whole files by sha256 to the same absolute path (a watcher, gathered 500 ms, and the full
-    list at link-up), `.git`/`node_modules`/`.venv`/`__pycache__`/links/files over 256 MB skipped, changed on both sides →
-    both kept ("name (from <PC>).ext"), deletions travel; not mirrored to a PC where the path is not absolute, a network
-    path, its parent is missing or the folder is not write-open to the agent (`security.check`) – the agent hears it once. Lines of different kinds (arrival, back,
+    <me>; what I did there meanwhile joins my record once it is back …"; when <H> is back the lease stays and it hears it once.
+  * **The same on every home** (units of the version-vector sync since 02.12.2026: `devices/sync/kinds/home.ts`,
+    `home-folder.ts`, `home-take.ts`, `browser.ts`, door `homes.ts`; only between the agent's homes – `access.ts` with
+    `files/roots.ts homePeers`, CEO PCs, inside the channel; a device that became a home gets them once, `backfill.ts
+    backfillHomes`): its browser sign-ins (unit `browser:<agent>` → sha, size and content digest of its state) –
+    Playwright storage state (cookies + per-site storage) read through the browser when its session closes and at a leave
+    (`homesNow`), kept sealed (`host.encrypt`, `<data>/share/`), pulled into memory by sha (`files/engine.ts pullBytes`,
+    `sync.file` op `browser`) and put in on the other home before its next page or at once when open (`files/cookies.ts
+    putIn`: what that profile changed since stays, a removal since the last state travels as a removal), never by copying
+    the profile (its cookie store is bound to the PC's OS key) – and its home project (agent.json `home`; units
+    `home:<agent>:<path>` → sha256, size, mtime, the file's own version vector `vv` and its writer): whole files by sha256
+    to the same absolute path (`sync.file` op `home`; a watcher, gathered 500 ms, and a look before each link-up),
+    `.git`/`node_modules`/`.venv`/`__pycache__`/links/files over 256 MB skipped; a version that saw the other comes, both
+    changed offline → both kept ("name (from <device>).ext"), a removal travels but never beats a change it did not see;
+    a folder that goes is "held" (nothing told as removed), one replaced or new starts fresh (what differs stays beside,
+    what is missing comes); not mirrored to a PC where the path is not absolute, a network path, its parent is missing or
+    the folder is not write-open to the agent (`security.check`) – that device's word (unit `home:<agent>@<n>`) reaches
+    the agent once on the device it runs on. Lines of different kinds (arrival, back,
     branch) stand together, a newer one of the same kind replaces the older (`noteMove`, repair notes of the main thread).
   * **Files and folders**: `devices.send_file` (`send-file.ts`, receiver `receive-file.ts`, names and place
     `landing.ts`) sends a file or a whole folder (layout and empty folders kept, links to folders not followed) in 1 MiB

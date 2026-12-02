@@ -1,6 +1,6 @@
 // The cookie merge hook of the root browser:<agent> (roots.ts; rebuild identity-sync P7 moved it here from
 // sync/share-state.ts) – Umzug 21.11.2026, part 2: the plain rules for an agent's browser state between its home PCs
-// (sync/share-browser.ts). A state is Playwright's storage state plus `removed`: the cookies (name, domain, path, partition) and the sites'
+// (sync/kinds/browser.ts). A state is Playwright's storage state plus `removed`: the cookies (name, domain, path, partition) and the sites'
 // localStorage keys that were in the state this PC last had and are gone from the profile now – a sign-out –, each
 // with a hash of the value it had. Putting a state in (putIn) uses no clock, only three states: `mine` (the profile
 // now), `base` (what this profile held when it last shared or took a state) and the incoming one.

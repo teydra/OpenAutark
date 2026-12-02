@@ -1,5 +1,5 @@
 // The one writer of the file engine (rebuild identity-sync P7, 30.11.2026): a file that arrives from another device –
-// and a file this app writes whole (a plan login, a browser state, a mirror's list, a CLI home's note) – grows beside
+// and a file this app writes whole (a plan login, a browser state, a CLI home's note) – grows beside
 // its target under a temp name and is put in place by a rename, so nobody ever reads half a file. Where Windows refuses
 // the rename (EPERM, EBUSY, EACCES: the target is open elsewhere, e.g. by a virus scanner) the bytes are copied over the
 // target instead – in one synchronous step only up to SYNC_COPY_MAX (a bigger one waits for its next try). A secret

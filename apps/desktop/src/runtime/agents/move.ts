@@ -6,7 +6,7 @@
 //   continue-wake, and its parts stop (dispatcher.leave); then its record goes to my other PCs (devices/sync/ledger.ts
 //   flushLedger), and only then its wakes go to its new PC – sync/wakes.ts handOver holds them while the agent is `leaving`.
 //   Part 2: an agent that is at home on several PCs (Agent.homes) keeps this PC as one of them (stayHome), and its
-//   browser sign-ins and home-project changes still waiting here go to its other homes (devices/sync/share.ts shareNow).
+//   browser sign-ins and home-project changes still waiting here go to its other homes (devices/sync/kinds/homes.ts homesNow).
 // - It came here: its native sessions here are stale (the next turn rebuilds them from the record), and it reads one line – the move line, or, when the PC it came from
 //   is out of reach (a takeover), the takeover line only (review L5). When the PC it came from is one of mine and online,
 //   this PC asks it once for the hand-over (peer method agents.handover, 'ceo' links – and, Konrad 26.11.2026, an employee's
@@ -34,7 +34,7 @@ import type { LinkKind } from '../devices/mesh.ts';
 import { homeElsewhere, isCeoPc, linkOf, liveHomes, selfId } from '../devices/sync/home.ts';
 import { fetchOriginals, flushLedger } from '../devices/sync/ledger.ts';
 import { dropSessions } from './sessions.ts';
-import { shareNow } from '../devices/sync/share.ts';
+import { homesNow } from '../devices/sync/kinds/homes.ts';
 import { announceWakes, goneLine, Takeover, type TakeoverDeps } from '../devices/sync/takeover.ts';
 import { saveRepairNotes, takeRepairNotes } from './turn-finish.ts';
 
@@ -156,7 +156,7 @@ export function leaveHere(s: RuntimeServices, agentId: string, to: string): Prom
       const stopped = s.dispatcher.leave ? await within(s.dispatcher.leave(agentId, CUT_NOTE, ownRun), LEAVE_WAIT_MS, true) : false;
       stayHome(s, agentId);
       await flushLedger(s, agentId);
-      await shareNow(s, agentId);
+      await homesNow(s, agentId);
       s.log.info('agent moved away', { agentId, to, stopped });
     } catch (error) {
       s.log.warn('move away incomplete', { agentId, to, error: String(error) });

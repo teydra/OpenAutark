@@ -3,8 +3,9 @@
 // synced thing is a kind – users and devices (numbers.ts), the rows of the shared tables (rows.ts), the owner's read marks
 // (rows.ts 'reads'), the secrets (secrets.ts, read and written through the keychain), the settings sections
 // (settings.ts), the side pane's spaces (tabs.ts), plan readings and logins (plans.ts, logins.ts), the data files' manifest
-// (files.ts), push subscriptions and their keys (push.ts) – so the engine has one way to stamp, select, send and apply
-// them all. A kind's merge rule lives in its write (Written 'kept').
+// (files.ts), an agent's home projects and browser sign-ins (home.ts, browser.ts), push subscriptions and their keys
+// (push.ts) – so the engine has one way to stamp, select, send and apply them all. A kind's merge rule lives in its write
+// (Written 'kept').
 // Owns: the kind contract, the wire form of a unit and how units are cut into calls. Never: versions, vectors or access
 // (units.ts, vector.ts, access.ts).
 
@@ -74,6 +75,14 @@ export interface Kind {
   refresh?(changed: Changed): Promise<void>;
   /** Removes the unit (a removal that won here); a kind that is `async` may return a promise. */
   drop(key: string, ctx: Ctx): void | Promise<void>;
+  /**
+   * A state that stands for a removal and still says what it removed (a home file's vector: the 'keep both' rule needs it
+   * to tell a removal that saw a change from one that did not). It is indexed as a tombstone but travels with its state,
+   * and arrives through `write`, never `drop`; one whose state is gone here travels as a plain removal (null).
+   */
+  removal?(state: State): boolean;
+  /** The tombstone of `key` went (every device passed it, tombstones.ts): what the kind kept of that removal may go. */
+  forget?(key: string): void;
   /** The service event after a write. */
   emit(key: string, ctx: Ctx, existed: boolean): void;
   /** A unit that became one that stays here (read says undefined while it is here) is a removal for the other devices. */

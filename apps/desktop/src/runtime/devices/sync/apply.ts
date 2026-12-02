@@ -3,6 +3,8 @@
 // Each unit is checked and shaped by access.ts, then applied in the fixed kind order when its version is newer than the
 // one here (stamp.ts compareVersions: the newer `at`, then the larger stamp) – written with its stamp in one transaction,
 // so its own service event finds nothing new and nothing echoes back – and passed on at once to the other linked devices.
+// A removal is null, or – for a kind whose removal says what it removed (Kind.removal, a home file's vector) – a state that
+// goes through the kind's write and is kept as a tombstone.
 // A unit whose reference was not here is written again after the batch (it may have come in the same one). A unit that
 // cannot be applied is never dropped silently: it is answered as failed (the sender logs it), and the claim raises that
 // source only below it, so the next link-up brings it again. The claim raises this device's vector – only for the sources
@@ -26,12 +28,14 @@ import type { Ctx, Peer, State, Wire, Written } from './kinds/kind.ts';
 
 /** Units of one call at most (the sender's calls stay under ~1 MB). */
 const MAX_UNITS = 20_000;
+/** The longest key: an agent's id, ':' and a home project's path of at most 1024 characters (files/roots.ts). */
+const MAX_KEY = 1100;
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 
 function valid(engine: SyncEngine, raw: unknown): raw is Wire {
   const wire = raw as Wire;
-  return Boolean(wire) && typeof wire.k === 'string' && engine.kinds.has(wire.k) && typeof wire.id === 'string' && wire.id.length > 0 && wire.id.length <= 300
+  return Boolean(wire) && typeof wire.k === 'string' && engine.kinds.has(wire.k) && typeof wire.id === 'string' && wire.id.length > 0 && wire.id.length <= MAX_KEY
     && isStamp(wire.v) && typeof wire.at === 'number' && Number.isFinite(wire.at)
     && (wire.s === null || (Boolean(wire.s) && typeof wire.s === 'object' && !Array.isArray(wire.s)));
 }
@@ -148,12 +152,14 @@ async function applyOne(engine: SyncEngine, wire: Wire, ctx: Ctx, existed: boole
   const local = engine.units.get(wire.k, wire.id);
   const kind = engine.kinds.get(wire.k)!;
   const hash = (state: State) => hashOf(kind.compared ? kind.compared(state) : state);
+  const isGone = (state: State | null) => state === null || Boolean(kind.removal?.(state)); // a removal, plain or with its state (Kind.removal)
+  const same = Boolean(local) && (isGone(wire.s) ? local!.gone : !local!.gone && local!.h === hash(wire.s!));
   // From another company (`restamp`): its stamps are of its own lists – the change is kept as this device's, and one that
   // brings nothing new (our own change coming back) is no change at all.
-  if (restamp && local && (wire.s ? !local.gone && local.h === hash(wire.s) : local.gone)) return 'skipped';
+  if (restamp && same) return 'skipped';
   if (local && arrivingOrder(engine, wire, local) <= 0) return 'skipped'; // here already, or older than the one here
   const key = `${wire.k}/${wire.id}`;
-  if (!restamp && local && (wire.s ? !local.gone && local.h === hash(wire.s) : local.gone)) { // the same state under another version (both held it before the sync): only the version moves
+  if (!restamp && local && same) { // the same state under another version (both held it before the sync): only the version moves
     engine.units.put(wire.k, wire.id, { v: wire.v, at: wire.at, gone: local.gone, h: local.h });
     return 'skipped';
   }
@@ -165,7 +171,8 @@ async function applyOne(engine: SyncEngine, wire: Wire, ctx: Ctx, existed: boole
     if (kind.async) {
       if (wire.s === null) { if (existed) await kind.drop(wire.id, ctx); keep(undefined, true); return 'applied'; }
       const written = await kind.write(wire.id, wire.s, ctx, existed);
-      keep(written === 'kept' ? wire.s : (await kind.read(wire.id)) ?? wire.s, false);
+      const state = written === 'kept' ? wire.s : (await kind.read(wire.id)) ?? wire.s;
+      keep(state, isGone(state));
       return outcomeOf(written);
     }
     return engine.s.db.tx(() => {
@@ -175,7 +182,8 @@ async function applyOne(engine: SyncEngine, wire: Wire, ctx: Ctx, existed: boole
         return 'applied' as const;
       }
       const written = kind.write(wire.id, wire.s, ctx, existed) as Written;
-      keep(written === 'kept' ? wire.s! : (kind.read(wire.id) as State | undefined) ?? wire.s!, false);
+      const state = written === 'kept' ? wire.s! : (kind.read(wire.id) as State | undefined) ?? wire.s!;
+      keep(state, isGone(state));
       return outcomeOf(written);
     });
   } catch (error) {
