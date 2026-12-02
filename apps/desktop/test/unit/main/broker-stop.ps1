@@ -42,6 +42,7 @@ Expect ($calls -join '|') "sc stop $name|process ProcessId=4242|sc failure $name
 Run @('Running', 'StopPending') 4242 $brokerImage 'StopPending'
 if ($failure -notmatch "^Broker service $name did not stop: state Stop Pending, PID 4242; its process was ended\.$") { throw "kill without effect: $failure" }
 Expect $stopStuck $true 'kill without effect: stuck exit'
+Expect $calls[-1] "sc failure $name $($recovery -join ' ')" 'kill without effect: recovery restarts back'
 Write-Output 'PASS: STOP_PENDING ends the broker process and goes on'
 
 # (c) A normal stop: one stop request, no CIM, no kill.

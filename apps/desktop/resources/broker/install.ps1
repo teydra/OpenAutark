@@ -99,7 +99,9 @@ function Stop-Broker {
   if ($own) {
     & sc.exe failure $name reset= 0 actions= none/0 | Out-Null
     Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
-    if (Wait-Stopped 10) { & sc.exe failure $name @recovery | Out-Null; return }
+    $stopped = Wait-Stopped 10
+    & sc.exe failure $name @recovery | Out-Null # restarts after a crash come back either way
+    if ($stopped) { return }
   }
   $script:stopStuck = $true
   $why = if ($own) { 'its process was ended' } elseif ($procId) { 'that process is not the broker image and was not ended' } else { 'no process to end' }
