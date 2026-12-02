@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
 import {
-  CARDS, TOUR_STEP, firstRunShown, libraryPatch, nextStep, noUsableModel, previousStep, profilePatch, stepText,
+  CARDS, TOUR_STEP, firstRunShown, hasCompany, libraryPatch, nextStep, noUsableModel, previousStep, profilePatch, stepText,
 } from '../../../src/ui/onboarding/first-run-model.ts';
 
 const account = (extra: Partial<Account> = {}): Account => ({ id: 'acc', provider: 'codex', auth: 'cli', enabled: true, state: 'ok', ...extra }) as Account;
@@ -32,6 +32,12 @@ test('B-085: the choice, then two cards in order – AI, About you; AI goes back
   assert.deepEqual([nextStep(TOUR_STEP), nextStep('ai'), nextStep('about'), nextStep('done')], ['ai', 'about', 'done', 'done']);
   assert.deepEqual([previousStep('about'), previousStep('ai'), previousStep(TOUR_STEP)], ['ai', TOUR_STEP, TOUR_STEP]);
   assert.deepEqual([stepText(TOUR_STEP), stepText('ai'), stepText('about')], ['', 'Step 1 of 2', 'Step 2 of 2'], 'no step text on the choice card');
+});
+
+test('About you requires a non-blank company to start', () => {
+  assert.equal(hasCompany(''), false);
+  assert.equal(hasCompany('   '), false);
+  assert.equal(hasCompany(' Studio North '), true);
 });
 
 test('About you writes the trimmed name and company, only what changed', () => {

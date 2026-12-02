@@ -57,6 +57,9 @@ export function noUsableModel(models: readonly ModelInfo[], accounts: readonly A
   return !accounts.some((account) => account.enabled && SERVING.has(account.state));
 }
 
+/** Company is required on the About card, including for a personal team. */
+export function hasCompany(company: string): boolean { return company.trim().length > 0; }
+
 /** The About card's profile write: trimmed name and company, only what changed. */
 export function profilePatch(current: Pick<Settings['profile'], 'name' | 'company'> | undefined, name: string, company: string): Partial<Settings['profile']> | undefined {
   const next = { name: name.trim().slice(0, 120), company: company.trim().slice(0, 200) };

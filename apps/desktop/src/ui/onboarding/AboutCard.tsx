@@ -27,7 +27,7 @@ import { Button } from '../lib/ui.tsx';
 import { firstRunSecurity, MODE_ROWS } from '../settings/security-model.ts';
 import { USAGE_TEXT, USAGE_TITLE, usageOn, usagePatch } from '../settings/usage-count.ts';
 import { startSpotlight } from '../tour/Spotlight.tsx';
-import { libraryPatch, previousStep, profilePatch } from './first-run-model.ts';
+import { hasCompany, libraryPatch, previousStep, profilePatch } from './first-run-model.ts';
 import { finishFirstRun, goStep } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
 
@@ -59,7 +59,9 @@ export function AboutCard() {
   const [busy, setBusy] = useState<'start' | 'back' | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
 
+  const canStart = busy === null && hasCompany(company);
   const start = async () => {
+    if (!canStart) return;
     setBusy('start');
     setError(undefined);
     try {
@@ -83,7 +85,7 @@ export function AboutCard() {
   return (
     <Card id="first-run-about" title="About you" actions={<>
       <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => void back()}>Back</Button>
-      <Button variant="primary" busy={busy === 'start'} disabled={busy !== null} onClick={() => void start()}>Start</Button>
+      <Button variant="primary" busy={busy === 'start'} disabled={!canStart} onClick={() => void start()}>Start</Button>
     </>}>
       <fieldset class="first-run-access first-run-mode">
         <legend class="field-label">{MODE_QUESTION} <span class="first-run-access-note">{MODE_LATER}</span></legend>
@@ -99,10 +101,11 @@ export function AboutCard() {
           <span class="field-label">Your name</span>
           <input class="input" autocomplete="name" maxLength={120} value={name} onInput={(event) => setName(value(event))} />
         </label>
-        <label class="first-run-field">
-          <span class="field-label">Company</span>
-          <input class="input" autocomplete="organization" maxLength={200} placeholder="Optional" value={company} onInput={(event) => setCompany(value(event))} />
-        </label>
+        <div class="first-run-field">
+          <label class="field-label" for="first-run-company">Company</label>
+          <input id="first-run-company" class="input" required aria-describedby="first-run-company-help" autocomplete="organization" maxLength={200} placeholder="e.g. Studio North" value={company} onInput={(event) => setCompany(value(event))} />
+          <small id="first-run-company-help" class="first-run-access-note">Your agents use this name to know who they work for.</small>
+        </div>
       </div>
       <label class={`first-run-access-row first-run-share${share ? ' chosen' : ''}`}>
         <input type="checkbox" checked={share} onChange={(event) => setShare(event.currentTarget.checked)} />

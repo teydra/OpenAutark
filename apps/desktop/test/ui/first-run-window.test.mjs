@@ -313,10 +313,17 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await about.waitFor({ timeout: 15_000 });
   assert.equal((await settings()).onboarding.step, 'about');
   assert.equal((await page.locator('.first-run-step').textContent())?.trim(), 'Step 2 of 2');
+  const start = about.getByRole('button', { name: 'Start' });
+  const company = about.getByLabel('Company', { exact: true });
+  assert.equal(await company.getAttribute('required'), '', 'Company is marked required');
+  assert.equal(await start.isDisabled(), true, 'Start waits for a company');
   // Name and company only: typing moves nothing.
   await expectStable(page, ['.first-run-card', '.first-run-actions'], async () => {
     await about.getByLabel('Your name').fill('Test Person');
-    await about.getByLabel('Company').fill('Test GmbH');
+    await company.fill('   ');
+    assert.equal(await start.isDisabled(), true, 'a whitespace-only company does not count');
+    await company.fill('Test GmbH');
+    assert.equal(await start.isEnabled(), true, 'a company enables Start');
   });
   assert.equal(await about.locator('textarea').count(), 0, 'no first-request field');
   // The mode (owner 19.11.2026): two radio rows, Trust AI checked by default; 30.11.2026 (Felix, first minute) the card's
@@ -342,6 +349,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
     await page.waitForTimeout(500);
     await shot(`first-run-07-about-${label}`);
     await noScroll(label);
+    await start.click({ trial: true }); // reachable without actually finishing setup
   }
   await size(1280, 820);
   await page.waitForTimeout(400);
@@ -349,7 +357,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   // Start: the profile is saved, nobody is created, the Manager's chat opens with its two opening lines – F07 the start
   // line in the person's name, then the Manager's first message directly below it (B-090: both written by the app, no
   // turn) – and the Manager answers the person's reply; that first turn reads the start line too.
-  await about.getByRole('button', { name: 'Start' }).click();
+  await start.click();
   await page.waitForFunction(() => location.hash.startsWith('#/chat/'), undefined, { timeout: 20_000 });
   const chatId = await page.evaluate(() => decodeURIComponent(location.hash.slice('#/chat/'.length)));
   const done = await settings();
