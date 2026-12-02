@@ -1,5 +1,5 @@
-// Owns: where UseLink sends a step's result – the real UseLink, StepThread, StepDeadline, StepOrder and WebSocketClient
-// against a WebSocket server on 127.0.0.1; Android and the accessibility service are stubs (stubs/).
+// Owns: where UseLink sends a step's result, also once Forget began – the real UseLink, StepThread, StepDeadline,
+// StepOrder and WebSocketClient against a WebSocket server on 127.0.0.1; Android and the accessibility service are stubs (stubs/).
 // Never: Android itself, the local entrance, the relay or the PC.
 package com.teydralab.autark.android.phoneuse;
 
@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -37,6 +38,9 @@ public final class UseLinkReplyTest {
         stopBeforeClose();
         stopWhileRunning();
         otherPairing();
+        forgetUnanswered();
+        forgetRefused();
+        forgetOthers();
         if (failed > 0) throw new AssertionError("UseLink replies: " + failed + " of " + checks + " checks failed");
         System.out.println("UseLink replies: all " + checks + " checks passed");
     }
@@ -156,6 +160,69 @@ public final class UseLinkReplyTest {
         }
     }
 
+    /** Konrad: from the start of Forget on, no result of this pairing goes out – here the PC never answers, and the
+     *  socket changes before stop(). */
+    private static void forgetUnanswered() throws Exception {
+        try (Entrance pc = new Entrance()) {
+            UseLink link = phone(pc, "dev_1");
+            Conn a = pc.attached();
+            a.request("dev_1", "pu_1", "hold");
+            until("the running step", () -> UseService.BEGUN.contains("hold"));
+            FutureTask<Boolean> forget = forget(link);
+            until("phone.forget", () -> a.methods.contains("phone.forget"));
+            a.socket.close();
+            Conn b = pc.next();
+            heard(b);
+            UseService.RELEASE.release();
+            await(b.attached, "attach on the new socket");
+            check(a.replies.isEmpty() && b.replies.isEmpty(), "after Forget began, a step that ends answers on no socket", b.replies);
+            check(!forget.get(10, TimeUnit.SECONDS), "a Forget the PC did not answer is not confirmed", true);
+            link.stop();
+        }
+    }
+
+    private static void forgetRefused() throws Exception {
+        try (Entrance pc = new Entrance()) {
+            pc.refuseForget = true;
+            UseLink link = phone(pc, "dev_1");
+            Conn a = pc.attached();
+            a.request("dev_1", "pu_1", "hold");
+            until("the running step", () -> UseService.BEGUN.contains("hold"));
+            check(!forget(link).get(10, TimeUnit.SECONDS), "a Forget the PC refused is not confirmed", true);
+            UseService.RELEASE.release();
+            until("the step's end", () -> UseService.ENDED.contains("hold"));
+            pause(500);
+            check(a.replies.isEmpty(), "a refused Forget still keeps the result back", a.replies);
+            link.stop();
+        }
+    }
+
+    /** Forget ends one pairing only: another company's link and a new pairing through the same entrance still answer. */
+    private static void forgetOthers() throws Exception {
+        try (Entrance one = new Entrance(); Entrance two = new Entrance()) {
+            UseLink first = phone(one, "dev_1");
+            Conn a = one.attached();
+            UseLink second = start(two, "dev_2");
+            Conn other = two.attached();
+            a.request("dev_1", "pu_1", "hold");
+            until("the running step", () -> UseService.BEGUN.contains("hold"));
+            FutureTask<Boolean> forget = forget(first);
+            until("phone.forget", () -> a.methods.contains("phone.forget"));
+            other.request("dev_2", "pu_2", "fast");
+            until("the other company's answer", () -> other.replies.contains("pu_2=fast"));
+            check(other.replies.equals(List.of("pu_2=fast")), "another company still answers while one is forgotten", other.replies);
+            first.stop(); // the local Forget
+            forget.get(10, TimeUnit.SECONDS);
+            UseLink again = start(one, "dev_3");
+            Conn c = one.attached();
+            c.request("dev_3", "pu_3", "fast");
+            until("the new pairing's answer", () -> c.replies.contains("pu_3=fast"));
+            check(c.replies.equals(List.of("pu_3=fast")) && a.replies.isEmpty(), "a new pairing answers its own steps, never the forgotten one's", c.replies);
+            second.stop();
+            again.stop();
+        }
+    }
+
     // ---------------------------------------------------------------- the phone
 
     /** A phone paired with `pc`, with the service stub as new. */
@@ -171,6 +238,13 @@ public final class UseLinkReplyTest {
         UseLink link = new UseLink(new Context(), "http://127.0.0.1:" + pc.server.getLocalPort(), "gate", "token", device, new byte[32], (pcs) -> { });
         link.start();
         return link;
+    }
+
+    /** forgetHere() on a thread of its own, as CompanyLink.forgetOnPc asks it. */
+    private static FutureTask<Boolean> forget(UseLink link) {
+        FutureTask<Boolean> task = new FutureTask<>(() -> link.forgetHere(1_000));
+        daemon(task);
+        return task;
     }
 
     /** UseLink hears frames only on its current socket, in order: once it passed on a notice, `conn` is that socket, and
@@ -190,6 +264,8 @@ public final class UseLinkReplyTest {
         final LinkedBlockingQueue<Conn> conns = new LinkedBlockingQueue<>();
         /** An upgrade is answered once this is down. */
         volatile CountDownLatch open = new CountDownLatch(0);
+        /** phone.forget gets an error; else no answer. */
+        volatile boolean refuseForget;
 
         Entrance() throws IOException {
             daemon(() -> {
@@ -221,7 +297,7 @@ public final class UseLinkReplyTest {
                 open.await();
                 socket.getOutputStream().write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "
                         + Crypto.b64urlStd(hash) + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
-                Conn conn = new Conn(socket);
+                Conn conn = new Conn(socket, refuseForget);
                 conns.add(conn);
                 conn.read(in);
             } catch (Exception closed) { /* this socket is over */ }
@@ -236,8 +312,11 @@ public final class UseLinkReplyTest {
         final List<String> replies = new CopyOnWriteArrayList<>();
         final CountDownLatch attached = new CountDownLatch(1);
         final CountDownLatch ended = new CountDownLatch(1);
+        /** Every method the phone called on this socket, in order. */
+        final List<String> methods = new CopyOnWriteArrayList<>();
+        private final boolean refuseForget;
 
-        Conn(Socket socket) { this.socket = socket; }
+        Conn(Socket socket, boolean refuseForget) { this.socket = socket; this.refuseForget = refuseForget; }
 
         void request(String device, String id, String op) {
             send(Json.map("event", "phoneUse.request", "data", Json.map("deviceId", device, "id", id, "op", op, "args", Json.map(), "job", "job_1")));
@@ -277,6 +356,9 @@ public final class UseLinkReplyTest {
         }
 
         private void take(Map<String, Object> frame) {
+            if (frame.get("method") instanceof String) methods.add((String) frame.get("method"));
+            if ("phone.forget".equals(frame.get("method")) && refuseForget)
+                send(Json.map("id", Json.num(frame, "id", -1), "error", Json.map("code", "forbidden", "message", "Not now.")));
             if ("phoneUse.attach".equals(frame.get("method"))) attached.countDown();
             if (!"phoneUse.reply".equals(frame.get("method"))) return;
             Map<?, ?> reply = (Map<?, ?>) frame.get("params");
