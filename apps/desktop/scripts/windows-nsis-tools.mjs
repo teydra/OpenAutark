@@ -42,7 +42,9 @@ export async function prepareNsisTools({ config, projectDir, reportDir = path.re
     includeHash = createHash('sha256').update(await readFile(reviewedInclude)).digest('hex');
     // 30.11.2026 (Felix): f61b26a1 = e4d34131 (wake helper taskkill via nsExec, no plugin/include/File added), reviewed
     // 28.11.2026 against the 0.3.15 bytes and shipped in 0.3.22/0.3.23 through the release script's guard patch.
-    if (includeHash !== 'f61b26a1cd6627ad18428bbeb6da55705da2449ded047f5325e23d14d8a58312') throw new Error('Installer include bytes need explicit coverage review.');
+    // 02.12.2026 (Felix, 0.3.28): 21012518 = 8ae34b27 (#106, D3CB074E: broker uninstall plan via nsExec::ExecToStack,
+    // then nsExec::Exec as before) – no plugin, include, plugin directory or File source added; reviewed against v0.3.27.
+    if (includeHash !== '210125184f4e612eac3ed90dea1c6d425b3370d3982367a645abd5677e3655a5') throw new Error('Installer include bytes need explicit coverage review.');
     // Reviewed exact bytes (19.11.2026, 0.3.15) use nsExec only; no nested includes or plugin directories. Two File
     // sources from the project: resources/broker/install.ps1 (a script) and resources/broker/AutarkDesktopBroker.exe,
     // which the installer unpacks and starts – that PE is signed (or a valid own signature verified) here.
