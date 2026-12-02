@@ -7,17 +7,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { connectionLine, heldLine, OWN_SERVER_DOCKER, ownServerCommand, PRIVACY_URL, relayLine } from '../../../src/ui/settings/connect-text.ts';
 
-const phone = (via?: 'direct' | 'rtc' | 'relay') => ({ deviceId: 'd', name: 'Phone', ...(via ? { via } : {}), direct: 0, rtc: 0, relay: 0, since: 0 });
+const phone = (via?: 'direct' | 'relay') => ({ deviceId: 'd', name: 'Phone', ...(via ? { via } : {}), direct: 0, relay: 0, since: 0 });
 
 // 28.11.2026 (Mac test of 0.3.22): the line said "directly device to device" while remote.relay showed via relay, direct 0, rtc 0.
 test('the connection line names the way the links run now: direct only when a direct way is active', () => {
   assert.match(connectionLine({ relayed: [], phones: [phone('direct')] }), /^End-to-end encrypted, directly device to device\. The meeting server only helps your devices find each other/);
-  assert.match(connectionLine({ relayed: [], phones: [phone('rtc')] }), /^End-to-end encrypted, directly device to device\./, 'WebRTC is direct too');
   const relayed = connectionLine({ relayed: [], phones: [phone('relay')] });
   assert.match(relayed, /through the meeting server/);
   assert.doesNotMatch(relayed, /directly device to device/);
   assert.match(connectionLine({ relayed: ['pc_a'], phones: [] }), /through the meeting server/, 'a PC link tunnelled there counts too');
-  assert.match(connectionLine({ relayed: ['pc_a'], phones: [phone('rtc')] }), /directly device to device where the network allows.*partly through the meeting server/);
+  assert.match(connectionLine({ relayed: ['pc_a'], phones: [phone('direct')] }), /directly device to device where the network allows.*partly through the meeting server/);
 });
 
 test('the connection line says "direct or through the meeting server" while no state tells the way', () => {

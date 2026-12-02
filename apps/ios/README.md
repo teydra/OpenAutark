@@ -7,14 +7,14 @@ UIKit, ausschließlich Apple-Frameworks (CryptoKit, WebKit, AVFoundation, Networ
 **Stand:** Das Gerüst baut und besteht seine Tests im iOS-Simulator (GitHub Actions, macOS-Runner, ohne Signatur). Stufe 2 (21.11.2026) bringt aus der
 Android-Hülle den **Direktweg** Handy → PC (`Route`, `DirectPipe`, PC-Liste per `phone.pcs`), das **Wecken** eines geschlossenen PCs (`Wake`) und die
 **Vorbereitung für Push** (Benachrichtigungsentscheidungen wie im Service Worker des PCs, lokale Benachrichtigungen, `PushRegistration` mit Fakes) –
-alles ohne Apple-Konto; die WebRTC-Strecke ist bewusst nicht portiert (nur eine Schnittstelle, siehe „WebRTC“). Die App lief **noch nie auf
+alles ohne Apple-Konto; WebRTC gibt es auf Handys nicht (siehe „WebRTC“). Die App lief **noch nie auf
 einem echten iPhone, nie gegen einen echten PC und nie gegen den echten Treffpunkt aus der App heraus** – siehe „Nicht geprüft“.
 
 ## Aufbau
 
 | Ordner | Inhalt |
 |---|---|
-| `Autark/Core/` | Plattformneutraler Kern (Foundation + CryptoKit, Framework `AutarkCore`): `Crypto` (Ed25519, X25519, HKDF, AES-GCM, base64url, Remote ID), `Json`, `RemotePair` (Kopplungsprotokoll `remote1/commitment/remote2/Code/remote3`, byte-gleich mit dem Link-Kern des Desktops `shared/link/sas.ts`), `PhonePairing`/`Pairing`/`PairRun`, `RelayLink` (Treffpunkt-Protokoll v1), `Tunnel`, `DirectPipe` + `Route` (Direktweg), `PeerChannel` (Handshake `wf-peer-v1` + Kanal), `PcLinks`, `PcList` (`phone.pcs`: Schlüssel und Adressen der PCs), `Wake`, `Notices` (Benachrichtigungsentscheidungen), `PushRegistration`, `Rtc` (nur Schnittstelle), `PhoneConnection` (Backoff, Presence, Wechsel des PCs, Direktweg, Wecken), Welle 2: `LiveState`, `UseRules` (Android `UseState`/`SayChoices`), `PhoneUseResponder`, `UseLink` (eigener `/ws`-Socket), `LiveTokens` (`phone.liveToken`), `QuickSend` + `ShareInbox`, `StreamProxy` + `Loopback` (lokaler Eingang), `UiFiles` + `UiUpdate` (die eigene Oberfläche und ihre Aktualisierung Datei für Datei), `CodeChain`, `Companies` (mehrfirmenfähig, Port 47920+n), `ConnectionAddress`, `CssColor` |
+| `Autark/Core/` | Plattformneutraler Kern (Foundation + CryptoKit, Framework `AutarkCore`): `Crypto` (Ed25519, X25519, HKDF, AES-GCM, base64url, Remote ID), `Json`, `RemotePair` (Kopplungsprotokoll `remote1/commitment/remote2/Code/remote3`, byte-gleich mit dem Link-Kern des Desktops `shared/link/sas.ts`), `PhonePairing`/`Pairing`/`PairRun`, `RelayLink` (Treffpunkt-Protokoll v1), `Tunnel`, `DirectPipe` + `Route` (Direktweg), `PeerChannel` (Handshake `wf-peer-v1` + Kanal), `PcLinks`, `PcList` (`phone.pcs`: Schlüssel und Adressen der PCs), `Wake`, `Notices` (Benachrichtigungsentscheidungen), `PushRegistration`, `PhoneConnection` (Backoff, Presence, Wechsel des PCs, Direktweg, Wecken), Welle 2: `LiveState`, `UseRules` (Android `UseState`/`SayChoices`), `PhoneUseResponder`, `UseLink` (eigener `/ws`-Socket), `LiveTokens` (`phone.liveToken`), `QuickSend` + `ShareInbox`, `StreamProxy` + `Loopback` (lokaler Eingang), `UiFiles` + `UiUpdate` (die eigene Oberfläche und ihre Aktualisierung Datei für Datei), `CodeChain`, `Companies` (mehrfirmenfähig, Port 47920+n), `ConnectionAddress`, `CssColor` |
 | `Autark/Platform/` | `PhoneUi` (die mitgelieferte Oberfläche aus dem App-Bundle `ui/`, `URLSessionUiNet` für die Suche nach einer neueren, der eine `UiFiles`), `URLSessionSocket` (WebSocket über `URLSessionWebSocketTask`, mit eigenem Verbindungs-Zeitlimit und Rahmengröße je Aufruf), `KeychainStore` (Schlüssel, nur dieses Gerät, `AfterFirstUnlockThisDeviceOnly`) |
 | `Autark/Shared/` | App **und** Widget-Erweiterung (Welle 2): `LiveIntents` (ActivityKit-Attribute `AutarkAgentActivityAttributes`, Knöpfe der Live Activity als `LiveActivityIntent`, Intents der Steuerelemente, `QuickBridge`), `LiveViews` (Sperrbildschirm-Banner, Dynamic Island, Sperrbildschirm-Widgets) |
 | `Autark/Widgets/` | Widget-Erweiterung `AutarkWidgets` (iOS 18): Live Activity, Sperrbildschirm-Widgets, Steuerzentrale (`ControlWidget`) |
@@ -221,13 +221,9 @@ XCUITest-Ziel: **`AutarkRunnerUITests`** im eigenen Schema **`AutarkRunner`**, o
 
 **Nur am Gerät belegbar** (bezahltes Konto, signierter Runner): `ios runtest` mit `--env` unter Windows über den Userspace-Tunnel; ob der Loopback-Port über `ios forward` (usbmux) erreichbar ist (IPv4 oder IPv6); Signieren und Installieren; Vertrauen ins Entwicklerprofil, Code beim ersten UI-Test, Entwicklermodus; Lebensdauer des Testprozesses, Anruf; **Sperre am Gerät**: ob der Runner-Prozess im Sandkasten des iPhones `com.apple.springboard.lockstate` lesen darf und ob der Wert mit Code und Face ID der Sperre folgt (liest er immer 0, meldet der Runner fälschlich `false` – dann bleibt nur die Code-Eingabe-Erkennung, und der PC muss selbst prüfen), ob die Code-Eingabe im SpringBoard-Baum als Zahlentastatur oder Passwortfeld erscheint, was Home auf dem Sperrbildschirm mit Code bewirkt (erwartet: Code-Eingabe bzw. Face ID, nie entsperrt), wie lange die Code-Eingabe-Prüfung vor jedem Tippen dauert; Lautstärke-, Aktions- und Kamerataste; Zeigerpfad mit der XCTest-Laufzeit des iPhones; Text in echten Apps; Querformat; Apple-Gerätetreiber und Firewall am PC.
 
-## WebRTC – nicht portiert
+## WebRTC – auf Handys entfallen
 
-`RtcWay`, `RtcPlan`, `PageRtc` und `WebRtc` (Android, F25) sind **nicht** portiert; `Rtc.swift` benennt nur die Schnittstelle (`RtcEngine`, `RtcPeer`, `RtcEvents`, wie `RtcEngine.java`), nichts nutzt sie. Wer es später baut: als Bibliothek
-kommt ein Swift-Paket mit dem Google-libwebrtc-xcframework in Frage – die Community-Fassung **stasel/WebRTC** (Swift Package, binäres xcframework, ca. 25–30 MB je Architektur, BSD-ähnliche libwebrtc-Lizenz) oder ein eigener Bau
-von Googles xcframework (viel Aufwand, kein Mac im Team: nur im CI). Aufwand: `RtcWay` (315 Zeilen Java: Signalisierung im Kanal, Datenkanal, der den Handshake erneut fährt), `RtcPlan` (51 Zeilen, rein, in einer Stunde portiert und getestet),
-`PageRtc` (84 Zeilen) und der Anschluss an `PhoneConnection` – rund zwei Tage plus ein echtes Gerät, um zu sehen, ob WebRTC im Mobilnetz überhaupt vor dem Tunnel gewinnt. Dabei libwebrtc stumm schalten (kein Kandidat, keine Adresse, kein SDP im Log, wie `WebRtcConfig.SILENT`).
-Ohne WebRTC läuft ein iPhone im Mobilnetz über den Tunnel und im WLAN direkt – das deckt den Alltag, WebRTC wäre nur der dritte Weg für „unterwegs ohne Tunnel-Umweg“.
+Seit 02.12.2026 (identity-sync §6 Antwort 4) hat kein Handy einen WebRTC-Weg mehr: Android hat libwebrtc und `RtcWay`/`RtcPlan`/`PageRtc`/`WebRtc` abgegeben, die iPhone-Web-App ihre `ui/hosted/rtc.ts`, und die bloße Schnittstelle `Rtc.swift` ist hier gelöscht. Ein iPhone verbindet sich über eine gespeicherte oder gesehene Adresse direkt (im WLAN), sonst über den Tunnel des Treffpunkts; WebRTC bleibt nur zwischen PCs.
 
 ## Bauen und testen
 
@@ -295,7 +291,7 @@ Belegt (Linux **und** Simulator, siehe CI-Lauf):
 
 ## Nicht portiert (Stand Welle 2)
 
-WebRTC (`RtcWay`, `RtcPlan`, `PageRtc`, `WebRtc`: nur die Schnittstelle `Rtc.swift`), Handy-Bedienung **durch die App** (Androids `UseService`:
+Handy-Bedienung **durch die App** (Androids `UseService`:
 iOS erlaubt einer App nicht, andere Apps zu bedienen – auf dem iPhone tippt der eigene Runner vom PC aus, siehe „iPhone use: der Autark-Runner“; die App beantwortet seit Welle 2 nur `say`/`done` über ihren `UseLink`), Benachrichtigungen vom PC (APNs und der Server dazu),
 Diktat vom Sperrbildschirm ohne Entsperren (`AudioRecordingIntent`, siehe Welle 2), Downloads aufs Handy, Handy-Stimme,
 To-do-Blase, Feedback-Tour/-Bildschirmfoto/-Absturzbericht, Fotoleiste im Scanner (Android liest QR-Codes auch aus Bildern), Update-Zeile.

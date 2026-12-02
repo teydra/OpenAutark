@@ -88,7 +88,7 @@ test('a Company ID join, then the device\'s UI and a session on the link\'s fram
 
   // ── the connection: presence → tunnel → handshake (with the row) → the interface over the link, a session on frames
   const statuses: string[] = [];
-  const connection = new Connection({ saved: loaded, status: (text) => statuses.push(text), rtc: null });
+  const connection = new Connection({ saved: loaded, status: (text) => statuses.push(text) });
   t.after(() => connection.stop());
   connection.start();
   const channel = await connection.awaitChannel(10_000);

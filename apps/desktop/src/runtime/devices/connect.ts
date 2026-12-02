@@ -14,7 +14,7 @@
 // B-084: host 'online' nudges the meeting server too; a request's notice opens Settings › Devices (connect-signals.ts).
 // identity-sync P1 (30.11.2026): a change of this PC's addresses does more (net-change.ts) – sockets on a vanished address end.
 // F29 stage 1: the phone bridge also takes the phone app's direct socket on the peer listener (/peer/phone), which stays
-// open while a phone app is linked. F25 stage 2: a phone may also ask on its tunnel for a WebRTC way (rendezvous/rtc.ts).
+// open while a phone app is linked; a phone has no other way than that socket or its tunnel (02.12.2026: no WebRTC on phones).
 // identity-sync P8: every phone channel serves the one frame set through the phones island (devices/phones: one RPC
 // connection per phone with the scope its row gives, no token; devices.call reaches a linked phone, mesh.setPhones).
 // Owner's addendum 22.11.2026: a company exists once its first run is done (settings.onboarding.step 'done') – before,
@@ -231,7 +231,6 @@ export function createDevices(input: DevicesInput): Devices {
   });
   const bridge = new PhoneBridge({
     identity, log: s.log, links, phone: (fingerprint) => devicesRepo.byFingerprint(fingerprint),
-    rtc: { stun: () => rtcStun(s.settings.get().devices) }, // F25: the WebRTC way to a phone app
     // P5: a phone unknown here, by its signed row; a phone paired before asks for its certificate at its first link
     admit: async (rows, key, claimedId) => (s.numbers ? admitByRow({ db: s.db, numbers: s.numbers, log: s.log }, rows, key, claimedId, 'phone') : false),
     enrol: async (deviceId) => {

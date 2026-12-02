@@ -274,7 +274,7 @@ device that has them, written by one temp-and-rename writer. Roots are configura
 - **One TS link core** in `shared/link/` on WebCrypto (Node 22 and browsers have Ed25519, X25519, HKDF, AES-GCM): used by
   the runtime and by the iPhone web app. Android (and Swift, if kept) port only relay socket, handshake, channel and
   frame pass-through to the page; generated test vectors keep them byte-exact.
-- Ways: stored/seen address direct, else relay tunnel. WebRTC stays PC ↔ PC; on phones it goes (question 4).
+- Ways: stored/seen address direct, else relay tunnel. WebRTC stays PC ↔ PC; on phones it goes (question 4 – built 02.12.2026).
 
 ## 4. Migration of existing installations
 
@@ -440,9 +440,8 @@ web app's interface over the link into its worker's cache – the worker relays 
 served by the phone's own shell). Page: `ui/lib/rpc.ts` over `pwa/phone-link.ts` (hosted `ui/hosted/link.ts`, Android
 `{t:'link'}` over the port), the phone side of the sync with a window `ui/pwa/units.ts` (answers sync.lists/have/units/seen).
 Android: `relay/PageLink` routes page, app (negative ids) and device on one channel, `relay/Entrance` serves only the app's
-own UI and frames, `phoneuse/UseLink` on PageLink (no second socket). Not built: the page reading only its units (the chat
-design – rows → views); WebRTC stays on phones (answer 4: the counters are per PC, in memory and one log line a day – no
-week of data to decide on here).
+own UI and frames, `phoneuse/UseLink` on PageLink (no second socket). The page reading only its units and phones without
+WebRTC followed on 02.12.2026 (below).
 *Built 02.12.2026 (phone-local):* the page reads only its local store. A row is read the same on every device
 (`shared/model/from-row.ts`: the PC's repositories and the phone read messages, chats, members, tasks, agents and people with
 it); `ui/pwa/unit-views.ts` is the per-kind step from a unit to a view (a chat's summary is made on the phone from what it
@@ -456,6 +455,15 @@ a run's answer gets again when it ends); the two calls that named a seq take a l
 desktop window and a browser outside a phone app load by call as before. Not built: a member's phone counts no unread lines
 (read marks go to the owner's own devices only and a person's cursor is per PC), and its people come by call (its window
 carries no people rows); the devices list stays a call (it carries live link states).
+*Built 02.12.2026 (answer 4, the owner: build it).* No WebRTC on phones: a phone links by a stored or seen address directly,
+else through the tunnel. Gone: Android's libwebrtc (`ch.threema:webrtc-android`, its ABI filter, compressed native packaging,
+licence text) and `relay/{PageRtc,RtcEngine,RtcPipe,RtcPlan,RtcSignal,RtcWay,WebRtc,WebRtcConfig}` with their tests and the
+interop run; the iPhone web app's `ui/hosted/{rtc,rtc-signal}.ts` (it now always tunnels – an HTTPS page opens no socket to a
+device's address); the PC's phone-only answering (`PhoneRtc`, `acceptRtc`, the 'rtc' path in the counts) and the native
+iPhone app's unused `Rtc.swift`. Stays: PC ↔ PC (`pc-rtc.ts`, `rtc-socket.ts`; `rendezvous/rtc.ts` keeps only the shared
+guards, their tests moved to `test/native/rendezvous/rtc-guards.test.ts` against two PcRtc ends). The per-phone counters are
+the health signal: a phone past a quarter of the meeting server's daily tunnel budget per device (256 MiB) is marked
+(`overShare`), the state goes out once and STATUS.md says it in one `fallback` line (`root/status.ts`).
 **P9 AI facts, communication only, taking over** – goal: the AI knows the devices and sets up its own fallback. Areas:
 prompt legend + one STATUS.md line per link state (`root/status.ts`), `devices.list` (numbers, `commOnly`, homes, lease),
 tool gate for `commOnly`, skill text "devices": when an agent's only home is a PC that may go off, add a second home or ask

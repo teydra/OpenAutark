@@ -32,7 +32,7 @@ public final class PageLink {
         void state(boolean up, String pc);
     }
 
-    /** The channel the page's frames take now (PhoneConnection: its PC's channel, B while WebRTC carries), or null. */
+    /** The channel the page's frames take now (PhoneConnection: its PC's channel), or null. */
     public interface Channels { PeerChannel used(); }
 
     /** The answer to one of the app's calls: exactly one of the two. */

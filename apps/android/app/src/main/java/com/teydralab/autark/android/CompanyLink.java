@@ -21,7 +21,6 @@ import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.NetworkWake;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import com.teydralab.autark.android.relay.UiFiles;
-import com.teydralab.autark.android.relay.WebRtc;
 import java.io.IOException;
 import java.util.List;
 
@@ -68,7 +67,7 @@ final class CompanyLink {
     /** Starts the company's connection on its own port (an IOException when that stays taken) and its phone-use socket. */
     static CompanyLink open(Context context, String company, PhoneConnection.Paired paired, int port, String gate, Events events) throws IOException {
         Context app = context.getApplicationContext();
-        PhoneConnection connection = new PhoneConnection(paired, events::status, new WebRtc(app)); // F25: WebRTC way
+        PhoneConnection connection = new PhoneConnection(paired, events::status); // a stored or seen address directly, else the tunnel
         connection.onLinked(events::linked);
         connection.onEnrolled(next -> events.enrolled(company, next));
         String origin = connection.start(port, gate, new UiFiles(PhoneUi.store(app)));

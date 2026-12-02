@@ -1,6 +1,6 @@
 // SecureChannel's backlog (devices/channel.ts, 18.11.2026): messages that arrive before anyone listens go, in order and
 // before anything newer, to every listener registered in the same synchronous run – a phone's channel registers the
-// streams and then the WebRTC signalling (rendezvous/phone.ts), and an rtc hello sent right after the handshake must
+// enrol answer and then its link's frames (rendezvous/phone.ts), and a message sent right after the handshake must
 // reach the second one (it went only to the first before). A listener added later gets only newer messages.
 // Owns: these assertions only.
 

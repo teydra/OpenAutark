@@ -156,7 +156,7 @@ export interface DeviceSettings {
    * each other at. Absent = Autark's own (DEFAULT_RELAY); empty = off.
    */
   relay?: string;
-  /** F25: a phone app may reach this PC over a WebRTC data channel it sets up through its tunnel. Absent = on. */
+  /** F25: a linked PC may reach this PC over a WebRTC data channel set up through the meeting server (PC ↔ PC only since 02.12.2026). Absent = on. */
   rtc?: boolean;
   /** F25: the STUN servers ("stun:host:port", ≤ 4) offered for it; empty = none (then only on the same network or
    * tailnet). Absent = DEFAULT_STUN (shared/model/relay.ts). */

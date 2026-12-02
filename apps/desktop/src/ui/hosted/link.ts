@@ -1,10 +1,10 @@
 // The iPhone web app's frames (identity-sync P8, 30.11.2026; shared/link/frames.ts): the page and its shell share the one
 // encrypted channel to a device of the company – no HTTP, no stream, no /ws Hello with a token. The shell's own calls
 // (phone.pcs, phone.forget, phone.ui, phone.uiPiece) take negative ids, the page's (lib/rpc.ts over socket()) positive ones;
-// the device answers each on the id it got. The link listens on every channel of the connection – the tunnel (A) and the
-// WebRTC way (B) – so an answer that comes on the other one after a way changed still arrives; frames go out on the
-// channel that carries (connection.ts). The page's socket opens once a channel is up (at most OPEN_LIMIT_MS) and closes
-// when no channel is left; then lib/rpc.ts reconnects as with any socket. A call from the device (the sync's window,
+// the device answers each on the id it got. Frames go out on the channel that carries (connection.ts: the tunnel; no
+// WebRTC on phones since 02.12.2026) and every channel the connection attaches is listened on. The page's socket opens
+// once a channel is up (at most OPEN_LIMIT_MS) and closes when no channel is left; then lib/rpc.ts reconnects as with any
+// socket. A call from the device (the sync's window,
 // ui/pwa/units.ts) goes to the page; with no page socket open it is answered 'unavailable'.
 // Owns: the ids of the shell's calls, the page's socket and where an incoming frame goes. Never: dials (connection.ts),
 // stores anything, or adds a token.
@@ -16,7 +16,7 @@ import type { HostedSocket } from '../pwa/hosted.ts';
 
 /** What the link needs of the connection. */
 export interface LinkHost {
-  /** The channel that carries now (B while the direct way does, else A), or undefined. */
+  /** The channel that carries now, or undefined. */
   readonly channel: SecureChannel | undefined;
   /** The carrying channel once one is up within `ms` (undefined when none came). Starts a try at once. */
   awaitChannel(ms: number): Promise<SecureChannel | undefined>;
@@ -32,7 +32,7 @@ export class HostedLink {
 
   constructor(host: LinkHost) { this.host = host; }
 
-  /** A channel of the connection came up (A or B): its frames go where they belong. */
+  /** A channel of the connection came up: its frames go where they belong. */
   attach(channel: SecureChannel): void {
     channel.onMessage((message) => this.receive(channel, message));
   }

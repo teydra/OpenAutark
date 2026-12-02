@@ -2257,7 +2257,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
 * **Phones since B-078 (D5)**: a phone pairs through the one flow (a code or QR of `remote.qr` through the meeting server, the same 4-digit code
   on both screens, Accept on a device that may accept; `rendezvous/phone-pair.ts` is gone, P5); a phone paired before
   re-enrols at its first link with `{t:'enrol'}` (`rendezvous/phone.ts`) and gets its certificate and rows; access exists exactly while its accepted device row exists (no "Phone access"
-  switch). **One frame set** (identity-sync P8, 30.11.2026): a phone's channel – tunnel, direct socket or WebRTC – carries only`n  `shared/link/frames.ts`: calls `{id, method, params}`, answers, errors, cancels, live frames `{event, data}` and a beat`n  `{t:'beat'}` – no HTTP over streams, no stream windows, no `/ws` Hello, no token. On the PC the phones island`n  (`runtime/devices/phones`) gives each phone one RPC connection with the scope its row gives (its user's number and the`n  relation to this device's user – `scope.ts`), answers and live frames go to its newest channel, this PC calls the phone on`n  the same link (`phoneUse.request` from the driver's bus request; the sync's `sync.*` – `devices.call` reaches a linked`n  phone) and beats every 15 s. The page reads big files in 1 MiB pieces (`files.piece`), the iPhone web app its interface`n  (`phone.ui`, `phone.uiPiece` into the worker's cache) and both their ```app frames (`blocks.sandboxDoc`, served by the`n  phone's own shell). In the Android app the page talks to the app over its port (`{t:'link', f}`, `{t:'link.state'}`)`n  and `relay/PageLink` routes page, app (negative ids: phone use, the to-do button) and device on one channel; a phone app or`n  PC below link protocol 3 is told to update. The phone side of the sync with a window: `ui/pwa/units.ts`. Android: the native app (`apps/android`, phone use via an AccessibilityService). **Direct first** (16.11.2026,
+  switch). **One frame set** (identity-sync P8, 30.11.2026): a phone's channel – tunnel or direct socket – carries only`n  `shared/link/frames.ts`: calls `{id, method, params}`, answers, errors, cancels, live frames `{event, data}` and a beat`n  `{t:'beat'}` – no HTTP over streams, no stream windows, no `/ws` Hello, no token. On the PC the phones island`n  (`runtime/devices/phones`) gives each phone one RPC connection with the scope its row gives (its user's number and the`n  relation to this device's user – `scope.ts`), answers and live frames go to its newest channel, this PC calls the phone on`n  the same link (`phoneUse.request` from the driver's bus request; the sync's `sync.*` – `devices.call` reaches a linked`n  phone) and beats every 15 s. The page reads big files in 1 MiB pieces (`files.piece`), the iPhone web app its interface`n  (`phone.ui`, `phone.uiPiece` into the worker's cache) and both their ```app frames (`blocks.sandboxDoc`, served by the`n  phone's own shell). In the Android app the page talks to the app over its port (`{t:'link', f}`, `{t:'link.state'}`)`n  and `relay/PageLink` routes page, app (negative ids: phone use, the to-do button) and device on one channel; a phone app or`n  PC below link protocol 3 is told to update. The phone side of the sync with a window: `ui/pwa/units.ts`. Android: the native app (`apps/android`, phone use via an AccessibilityService). **Direct first** (16.11.2026,
   stage 1): the Android app goes straight to a PC whenever one of its addresses answers – `phoneUse.attach` and
   `phone.pcs` give each PC's peer `addresses` (http(s), at most 8), the app dials them one after another – the one that
   last carried a channel first, the next after 250 ms or when one fails (`Route`, 1.5 s in all) – to
@@ -2265,21 +2265,13 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   handshake as the tunnel, only the key of an accepted phone row – checked again after the handshake, 4003 otherwise –,
   then the same frames, keepalive 30 s) – and else through the meeting server's tunnel. Settings ›
   Devices › Connection shows each phone's way and its bytes direct and via the server today (`rendezvous/phone-traffic.ts`,
-  `RelayState.phones`; one "phone traffic" log line per day). **WebRTC** (16.11.2026, stage 2, PC side; 17.11. the Android
-  app, the iPhone web app follows, F25 P3): inside the finished pinned channel of the tunnel a phone sends `{t:'rtc',v:1,op:'hello'}`; the PC
-  (`rendezvous/rtc.ts`, werift 0.27.0 pinned exactly, loaded on the first hello) answers an offer, both trickle
-  candidates (SDP at most 16 KiB; loopback, 0/8, link-local incl. 169.254.169.254, multicast, broadcast and ports below
-  1024 dropped; data only from checked candidate pairs), and on the data channel `autark` the phone runs the same pinned
-  handshake again (`rendezvous/rtc-socket.ts`; DTLS never counts as identity, a foreign key ends it with 4003). After
-  `ready` the streams move to it; when it closes they fall back to the tunnel at once. STUN only from `devices.stun`
-  (default `stun:stun.cloudflare.com:3478`, may be empty; werift's own Google default is off), `devices.rtc` switches
-  it off; log lines and counters carry candidate types only, bytes per phone split into direct, rtc and relay. The Android app
-  (`relay/WebRtc.java`, `RtcWay.java`, `RtcSignal.java`, `PageRtc.java`; Threema's libwebrtc `ch.threema:webrtc-android`
-  149.0.0 pinned, compressed for both ABIs, its native logging off) tries once per channel and per network change or
-  return to the app, never on a timer; it takes ICE servers only from the PC's offer (an empty list stays empty),
-  sends and accepts UDP candidates through the same filter as the PC (and no `.local` names), runs the pinned
-  handshake on the data channel and moves the page there only after `ready`; any failure leaves it silently in the
-  tunnel. **iPhone without an Apple
+  `RelayState.phones`; one "phone traffic" log line per day; a phone whose tunnel bytes today pass a quarter of the
+  server's daily budget per device is one `fallback` line in STATUS.md). **No WebRTC on phones** (02.12.2026,
+  identity-sync §6 answer 4; it ran from 16.11.2026, F25): a phone links by a stored or seen address directly, else
+  through the tunnel – phones move only data. WebRTC stays PC ↔ PC (`rendezvous/pc-rtc.ts` with the guards of
+  `rendezvous/rtc.ts`, below). The APK carries no libwebrtc any more and the iPhone web app no RTCPeerConnection (it
+  always goes through the tunnel: a page served over HTTPS opens no socket to a device's address); an older phone app's
+  `{t:'rtc'}` hello goes unanswered and its tunnel serves as before. **iPhone without an Apple
   account**: a hosted web app (`ui/hosted/`, bundled by `scripts/hosted-bundle.mjs` into `apps/website/src/app/`,
   served from its own origin, today `https://autark-theta.vercel.app/app/`; `website/build.mjs` refuses an origin
   shared with the site, Meta Jarvis or TeleCoding). It ports Android's relay client to WebCrypto (Ed25519, X25519,
@@ -2449,8 +2441,11 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
 
 **The meeting server is the meeting point (18.11.2026, owner: "only to meet, everything else directly between the
 devices").** Ways between two linked devices, in order: a stored or meeting-seen address (LAN, Tailscale, a mapped
-port); WebRTC through both NATs, agreed on through the server (phones: `rendezvous/rtc.ts` inside the phone's tunnel
-channel – Android natively, the iPhone web app with the browser's RTCPeerConnection, `ui/hosted/rtc.ts`; PCs: `rendezvous/pc-rtc.ts` – the dialer's first sealed tunnel frame is `{t:'rtc-pc', op:'offer'}`, the
+port); between PCs WebRTC through both NATs, agreed on through the server (`rendezvous/pc-rtc.ts` with the guards of
+`rendezvous/rtc.ts`: werift 0.27.0 pinned exactly, STUN only from `devices.stun` – default `stun:stun.cloudflare.com:3478`,
+may be empty, werift's own Google default off –, `devices.rtc` switches it off, UDP only, loopback, 0/8, link-local,
+multicast, broadcast and ports below 1024 dropped, data only from checked candidate pairs, werift's SCTP throw caught,
+no offer without these guards; phones have no WebRTC way since 02.12.2026) – the dialer's first sealed tunnel frame is `{t:'rtc-pc', op:'offer'}`, the
 receiver answers, the tunnel closes once the data channel opens and the mesh runs its pinned handshake over it,
 `reach.ts`/`mesh.accept(socket, expect)`; a PC that failed goes straight to the tunnel for 30 min); the encrypted
 tunnel as the last fallback. The server (`services/remote-relay`) gives tunnels a daily budget per device key, per

@@ -8,7 +8,7 @@
 // up within DIAL_MS the mesh takes the tunnel as before; a PC that failed is tried directly again after SKIP_MS, so a
 // network that blocks direct paths costs the wait once, not on every dial. An older PC closes the tunnel on the offer
 // (it expects a handshake): the dialer falls back at once.
-// The same guards as the phone way (rtc.ts): exactly the settings' STUN servers, UDP only, the candidate and pair
+// The guards of rtc.ts: exactly the settings' STUN servers, UDP only, the candidate and pair
 // filters, data only from checked pairs, werift's SCTP throw caught – without them no offer and no answer (fail-closed).
 // Logs carry outcomes and candidate types, never an address.
 // Owns: signalling on the tunnel and the peer connections of PC links. Never: trust (the handshake) or the link itself.
