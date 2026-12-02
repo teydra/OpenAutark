@@ -10,7 +10,7 @@
 // source only below it, so the next link-up brings it again. The claim raises this device's vector – only for the sources
 // the sender may vouch for (access.ts claimable). The answer is this device's vector: the sender's receipt. While the
 // first start's stamping runs, what arrives waits for it: a unit here has its version before another's is compared.
-// Kept from the row sync: a member's line that arrives from their device is delivered here like a line from their phone,
+// Kept from the row sync: a member's line that arrives from their device is delivered here like a line from their phone, a line of the company's PC on a member's device likewise (line-wake.ts),
 // their task status change runs the task service's path (follow-ups, wakes), the agent the company moved to their device
 // takes its SYSTEM.md along (employee.ts takeSetup), and a device that joined retires its own untouched first-run Manager
 // once the company's agents are here.
@@ -22,6 +22,7 @@ import { DevicesRepo } from '../repo.ts';
 import { claimable, taken, type Taken } from './access.ts';
 import { moveStatus, takeSetup } from './employee.ts';
 import type { SyncEngine } from './engine.ts';
+import { wakeOnLines } from './line-wake.ts';
 import { hashOf } from './units.ts';
 import { only, vectorOf } from './vector.ts';
 import type { Ctx, Peer, State, Wire, Written } from './kinds/kind.ts';
@@ -115,6 +116,7 @@ export async function receiveUnits(engine: SyncEngine, params: unknown, id: stri
     try { if (kind.async) await kind.write(took.wire.id, took.wire.s!, ctx, true); else s.db.tx(() => { void kind.write(took.wire.id, took.wire.s!, ctx, true); }); } catch (error) { s.log.warn('synced unit not completed', { kind: took.wire.k, key: took.wire.id, error: errorText(error) }); }
   }
   for (const { took, existed, ctx } of applied) announce(engine, took, existed, ctx, self.id);
+  wakeOnLines(s, applied.filter(({ took, existed }) => took.scoped && took.wire.k === 'messages' && took.wire.s !== null && !existed).map(({ took }) => took.wire.id)); // the company's lines: delivered here (line-wake.ts)
   for (const { took } of applied) for (const move of took.moves) if (took.wire.k === 'tasks' && took.wire.id === move.id) moveStatus(s, move, took.person!);
   for (const { took } of applied) engine.push(took.wire, id);
   for (const wire of kept) engine.changed(wire.k, wire.id); // the merge kept something here: it goes back, to the sender too
