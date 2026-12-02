@@ -163,6 +163,9 @@ export class FolderStore {
     return doc;
   }
 
+  /** BA9D73EE: the app wrote or took over this agent's SYSTEM.md at some point (kept across restarts) – its folder existed once. */
+  wasWritten(agentId: string): boolean { return this.ownOf(agentId) !== undefined; }
+
   private ownOf(agentId: string): string | undefined {
     try { return this.deps.own?.get(agentId); } catch { return undefined; }
   }

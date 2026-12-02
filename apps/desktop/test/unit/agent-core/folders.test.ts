@@ -91,3 +91,26 @@ test('agents.core names misplaced Main Skills; an own copy of a shared name is n
     ]);
   } finally { f.cleanup(); }
 });
+
+test('start-up does not bring back a removed folder of an archived agent; the first start still writes it; a restore writes it again (BA9D73EE)', () => {
+  const f = setup();
+  try {
+    f.org.create({ name: 'Keep', instructions: 'Stays.', createdBy: 'human' });
+    const gone = f.org.create({ name: 'Gone', instructions: 'Archived.', createdBy: 'human' });
+    f.db.run('PRAGMA foreign_keys = OFF');
+    f.db.run("INSERT INTO members (conversation_id, member_id, kind, role, read_seq, joined_at) VALUES ('cv_trace', ?, 'agent', 'member', 0, 1)", [gone.id]); // a trace: archived agents with one stay in the list (store/agents.ts listWithArchived)
+    f.org.archive(gone.id);
+    f.core.start(); // first start: the migration writes the archived agent's folder (core-files.test.ts)
+    assert.ok(existsSync(f.file(gone.id)));
+    f.core.stop();
+    rmSync(path.dirname(f.file(gone.id)), { recursive: true, force: true }); // the person removed the leftover folder
+    const again = f.restart();
+    const counts = again.start();
+    again.stop();
+    assert.ok(!existsSync(f.file(gone.id)), 'no folder comes back after a restart');
+    assert.ok(counts.skipped >= 1);
+    f.org.restore(gone.id);
+    again.info(gone.id, true);
+    assert.ok(existsSync(f.file(gone.id)), 'restored: reconciled on demand');
+  } finally { f.cleanup(); }
+});

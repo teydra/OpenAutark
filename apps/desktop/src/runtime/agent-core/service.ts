@@ -113,6 +113,8 @@ export class AgentCore {
   reconcileAll(): Record<ReconcileOutcome, number> {
     const counts: Record<ReconcileOutcome, number> = { created: 0, updated: 0, same: 0, problem: 0, skipped: 0, unknown: 0 };
     for (const agent of this.deps.org().list({ includeArchived: true })) {
+      // BA9D73EE: an archived agent whose folder was written once and is gone now stays without it (the person removed it); the first start (migration) still writes it, and restore / agents.core / a sync arrival reconcile on demand.
+      if (agent.archivedAt !== undefined && isCoreFolderName(agent.id) && this.store.wasWritten(agent.id) && this.store.safeCheck(agent.id).kind === 'missing') { counts.skipped++; continue; }
       counts[this.reconcile(agent.id)]++;
       if (isCoreFolderName(agent.id)) this.store.state(agent.id).skillsSig ??= mainSkillsSignature(this.deps.dataDir, agent.id);
     }
