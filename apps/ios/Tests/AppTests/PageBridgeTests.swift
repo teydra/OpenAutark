@@ -100,7 +100,8 @@ final class PageBridgeTests: XCTestCase {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertTrue(answered, "the device's answer reached the page")
-        XCTAssertTrue(await got(bridge).contains { Json.str($0, "t") == "link.state" && $0["up"] as? Bool == true && Json.str($0, "pc") == "Studio PC" })
+        let heard = await got(bridge)
+        XCTAssertTrue(heard.contains { Json.str($0, "t") == "link.state" && $0["up"] as? Bool == true && Json.str($0, "pc") == "Studio PC" })
         XCTAssertEqual(bridge.lastLinkStateText.flatMap { try? Json.object($0) }?["up"] as? Bool, true, "kept for every new page")
         XCTAssertFalse(got.contains { $0.0 == "link" }, "link frames never reach the model")
 
@@ -115,11 +116,14 @@ final class PageBridgeTests: XCTestCase {
         XCTAssertTrue(status, "app → page through the port")
 
         // the page is what WebKit says it is
-        XCTAssertEqual(await js(bridge, "window.isSecureContext") as? Bool, true, "http://127.0.0.1 is a secure context")
+        let secure = await js(bridge, "window.isSecureContext") as? Bool
+        XCTAssertEqual(secure, true, "http://127.0.0.1 is a secure context")
         let agent = await js(bridge, "navigator.userAgent") as? String ?? ""
         XCTAssertTrue(agent.contains("AutarkIOS/") && agent.contains("(iOS "), agent)
-        XCTAssertEqual(await js(bridge, "location.hash") as? String, "", "no token in the address any more")
-        XCTAssertEqual(await js(bridge, "location.origin") as? String, door.origin)
+        let hash = await js(bridge, "location.hash") as? String
+        XCTAssertEqual(hash, "", "no token in the address any more")
+        let pageOrigin = await js(bridge, "location.origin") as? String
+        XCTAssertEqual(pageOrigin, door.origin)
 
         // an iframe of the page cannot talk to the app
         try? await Task.sleep(nanoseconds: 800_000_000)

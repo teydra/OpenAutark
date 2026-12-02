@@ -532,7 +532,9 @@ final class FakeRelay: WebSocketConnector {
 
     func addPc(_ pc: Pc, findable: Bool = true) {
         lock.lock(); defer { lock.unlock() }
-        pc.remote.onAccepted = { [weak pc] phonePub in pc?.peers.insert(Crypto.fingerprint(phonePub)) }
+        pc.remote.onAccepted = { [weak self, weak pc] phonePub in // the pairing's thread: under the relay's lock, which control() reads under
+            self?.lock.lock(); pc?.peers.insert(Crypto.fingerprint(phonePub)); self?.lock.unlock()
+        }
         pcs[pc.fingerprint] = pc
         let device = Device(fp: pc.fingerprint, pub: pc.publicKey, box: pc.boxPub, boxSig: pc.boxSig, peers: pc.peers, findable: findable)
         if let company = pc.company { device.company = company.pub; device.cert = pc.remote.cert }
@@ -588,8 +590,9 @@ final class FakeRelay: WebSocketConnector {
         for socket in all { socket.kill() }
     }
 
-    // frames from a phone
+    // frames from a phone – under the relay's lock: a test adds or removes devices meanwhile (the lock is recursive; nothing in here waits)
     fileprivate func control(_ socket: FakeSocket, _ frame: JSONObject) {
+        lock.lock(); defer { lock.unlock() }
         let type = Json.str(frame, "t") ?? ""
         if socket.device == nil {
             guard type == "hello", let pub = Crypto.fromB64url(Json.str(frame, "pub") ?? ""), pub.count == 32,
@@ -728,7 +731,12 @@ final class FakeSocket: WebSocketLink {
     let challenge = Crypto.b64url(Crypto.random(32))
     var device: FakeRelay.Device?
     var pingsSeen = 0
-    var answerPings = true
+    private var answers = true
+    /// False: the server never answers a ping (a connection that died silently). Set by a test while the link's threads ping.
+    var answerPings: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return answers }
+        set { lock.lock(); answers = newValue; lock.unlock() }
+    }
 
     init(relay: FakeRelay, listener: WebSocketListener) { self.relay = relay; self.listener = listener }
 
@@ -758,7 +766,7 @@ final class FakeSocket: WebSocketLink {
 
     func ping() throws {
         if isClosed { throw AutarkError("closed") }
-        lock.lock(); pingsSeen += 1; let answer = answerPings; lock.unlock()
+        lock.lock(); pingsSeen += 1; let answer = answers; lock.unlock()
         if answer { queue.async { [self] in touch() } }
     }
 

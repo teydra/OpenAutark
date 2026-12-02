@@ -303,6 +303,10 @@ final class DirectConnectionTests: XCTestCase {
         let (connection, statuses) = try start(r)
         defer { connection.stop() }
         eventually(10, "connected directly") { statuses.value.contains("+Connected to Studio PC directly.") }
+        // a phone paired before asks the device once to enrol: its answer is a frame, and a frame within the probe's 2 s proves the
+        // socket alive – the silence starts after it
+        eventually(5, "the enrolment asked and answered") { r.direct.frameSides.first?.enrolAsked == 1 }
+        Thread.sleep(forTimeInterval: 0.3)
         r.direct.sockets[0].answerPings = false // Wi-Fi gone silently
         connection.check()
         eventually(15, "the dead socket was found and a new direct channel made") { r.direct.sockets.count >= 2 && connection.linkedCount == 1 && connection.pc != nil }

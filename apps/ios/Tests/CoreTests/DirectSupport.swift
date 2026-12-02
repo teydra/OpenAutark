@@ -14,8 +14,12 @@ final class PipeSocket: WebSocketLink, PipeListener {
     private var last = Date().timeIntervalSince1970
     private var count = 0
     private(set) var pings = 0
-    /// False: the other end never answers a ping (a dead Wi-Fi).
-    var answerPings = true
+    private var answers = true
+    /// False: the other end never answers a ping (a dead Wi-Fi). Set by a test while the socket's threads ping.
+    var answerPings: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return answers }
+        set { lock.lock(); answers = newValue; lock.unlock() }
+    }
 
     init(pipe: MemoryPipe, listener: WebSocketListener) {
         self.pipe = pipe
@@ -38,7 +42,7 @@ final class PipeSocket: WebSocketLink, PipeListener {
 
     func ping() throws {
         if isClosed { throw AutarkError("closed") }
-        lock.lock(); pings += 1; let answer = answerPings; lock.unlock()
+        lock.lock(); pings += 1; let answer = answers; lock.unlock()
         if answer { touch() }
     }
 

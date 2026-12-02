@@ -1,6 +1,6 @@
 # The iPhone app against a REAL PC (this commit's apps/desktop and services/remote-relay): the headless runtime with the fake engine and
-# the real meeting server run on the same runner; the app pairs with them in the Simulator (Remote ID through the meeting server, the PC
-# accepts) and shows the phone UI it carries ITSELF (Tools/build-ui.sh puts apps/desktop's UI build into the app; the PC's own copy of
+# the real meeting server run on the same runner; the app pairs with them in the Simulator (the person's My ID through the meeting server, the PC
+# accepts; the page's data then goes as frames over the link) and shows the phone UI it carries ITSELF (Tools/build-ui.sh puts apps/desktop's UI build into the app; the PC's own copy of
 # the UI is replaced by a marker, AUTARK_POISON_UI=1, so no interface request may reach it) with an open chat. Then the PC is stopped,
 # the app is quit and started cold, and its own interface must come up without any PC. Screenshots land in the artifact. The Simulator is
 # a pre-test, not a proof on a device.

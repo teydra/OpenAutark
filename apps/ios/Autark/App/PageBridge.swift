@@ -330,8 +330,7 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         decisionHandler(.allow)
         guard navigationResponse.isForMainFrame, let http = navigationResponse.response as? HTTPURLResponse, ConnectionAddress.sameOrigin(origin, http.url?.absoluteString) else { return }
         mainFrameRefused = http.statusCode >= 400
-        if http.statusCode == 503 { onOffline?("None of your PCs is reachable right now. Autark must be running on one of them.") }
-        else if http.statusCode >= 400 { onOffline?("The PC answered HTTP \(http.statusCode).") }
+        if http.statusCode >= 400 { onOffline?("The app's entrance answered HTTP \(http.statusCode).") } // the app's own page: never a device's answer
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -351,7 +350,7 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     private func failed(_ error: Error) {
         if (error as NSError).code == NSURLErrorCancelled { return }
-        onOffline?("Autark must be running on one of your PCs, and this phone needs internet.")
+        onOffline?("The app's own page did not load from its entrance.")
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { reload() } // the renderer died: open the same place again

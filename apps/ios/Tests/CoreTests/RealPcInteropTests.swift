@@ -52,7 +52,9 @@ final class RealPcInteropTests: XCTestCase {
         use.start()
         defer { use.stop() }
         XCTAssertTrue(use.waitLinked(timeoutMs: 20_000), "the real desktop answered phoneUse.attach over the link")
-        XCTAssertFalse(pcs.value.isEmpty, "attach's answer lists the company's PCs")
+        // attach's answer lists "my PCs" (runtime/rpc/handlers/phone-use.ts myPcs: no PC with a personId) – on a fresh runtime that is
+        // none, so the phone keeps the grant's pins (Android does the same: an empty list changes nothing)
+        print("AUTARK-INTEROP attach listed \(pcs.value.count) PC(s); the grant pinned \(paired.pcs.count)")
         let chats = try use.request("chats.list", [:], timeoutMs: 20_000)
         XCTAssertNotNil(chats as? [Any], "chats.list answered over the link: \(String(describing: chats))")
         if let chat = Json.str(ready, "chatId") {
