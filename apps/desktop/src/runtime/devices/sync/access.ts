@@ -12,10 +12,15 @@
 // from a member's device is checked here like a line from their phone – their
 // own lines, chats they started with company agents, their tasks (employee.ts takenFrom) – and a user or device entry
 // only when it is new or the sender renames itself (§3.2 Authority: roles, managers and removals only from a CEO user).
-// The person's perspective (people/perspective.ts: 'human' is the person there, the CEO is 'owner') is translated on the
-// way to a member's device and back (employee.ts asPerson). Decision P6 (30.11.2026): that translation goes once the rows
-// carry user numbers (P4's converter) – then every id means the same person on every device and there is nothing to
-// translate; until then it is this one hook, and the rest of the sync never sees it.
+// The person's perspective (people/perspective.ts: 'human' is the person there, the CEO is 'owner') is swapped on the way
+// to a member's device and back (employee.ts asPerson). P6 meant it to go "once the rows carry user numbers"; decided
+// 02.12.2026 (one company): it stays, because they never will – P4 keeps every id for ever, and in a row 'human' is the
+// person of the device that holds it: the runtime reads it so in 141 files (wakes, to-dos, My day, notifications), the UI
+// in 60, agents' memory files say it (4 on company-4). Dropping the swap means renumbering 'human' and the person's id in
+// every member device's rows and files (company-4 alone: 66 lines, 12 chats, 30 memberships, its tasks) – the second id
+// P4 refused – or teaching each of those places who "me" is. It is no table: one pure pair (viewId/realId) at the two
+// places a person meets another person's data – this hook and a person's session on another user's device (rpc/actor.ts).
+// The users and devices lists are the one place in company terms on every device (numbers/entries.ts reads them so).
 // Owns: these rules. Never: versions, sending, or writing a unit (the engine and the kinds).
 
 import type { RuntimeServices } from '../../contracts.ts';
@@ -50,10 +55,10 @@ const unit = (wire: Pick<Wire, 'k' | 'id' | 's'>): RowUnit => (wire.s ? { t: wir
 
 /**
  * A whole link: two CEO users' PCs of one company – each holds every unit as it is (no window, no person's terms, no
- * origin marks, no other company's numbers). Only there may a digest stand for a unit's state (digest.ts).
+ * origin marks). Only there may a digest stand for a unit's state (digest.ts).
  */
-export function whole(a: Side, b: Peer | Side): boolean {
-  return !windowed(a.device) && !windowed(b.device) && !(b as Peer).foreign && !(b as Peer).asMember && ceo(a.user) && ceo(b.user);
+export function whole(a: Side, b: Side): boolean {
+  return !windowed(a.device) && !windowed(b.device) && ceo(a.user) && ceo(b.user);
 }
 
 /** Which sources a claim from `from` to `to` may cover (see the header). */
@@ -164,13 +169,16 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer): T
   return { wire: { ...wire, s: held.row ?? null }, moves, scoped: false, person };
 }
 
-/** §3.2 Authority for a user or device entry from a member's device: a new entry (Accept), or the sender renaming itself. */
+/**
+ * §3.2 Authority for a user or device entry from a member's device: a new entry (Accept – a new user only as a member,
+ * roles come from a CEO user), or the sender renaming itself.
+ */
 function entryTaken(s: RuntimeServices, wire: Wire, from: Peer): boolean {
   if (ceo(from.user)) return true;
   const numbers = s.numbers;
   const n = Number(wire.id);
   const before = wire.k === 'users' ? numbers?.user(n) : numbers?.device(n);
-  if (!before) return Boolean(wire.s);
+  if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member');
   if (wire.k !== 'devices' || n !== from.device.n || !wire.s) return false;
   const { name: _name, ...rest } = wire.s;
   const { name: _before, ...kept } = JSON.parse(JSON.stringify(before)) as State;

@@ -95,8 +95,9 @@ export function fakeJournal() {
   return { runs: journal, add };
 }
 
-export function harness(options: { decisions?: DecisionService; subconscious?: Partial<Subconscious>; maxPerMinute?: number; runs?: RunJournal } = {}) {
-  const db = new Db(':memory:');
+/** `db`: a database to run on (migrated here) instead of a new one in memory – a copy of a real company in a test that has one. */
+export function harness(options: { decisions?: DecisionService; subconscious?: Partial<Subconscious>; maxPerMinute?: number; runs?: RunJournal; db?: Db } = {}) {
+  const db = options.db ?? new Db(':memory:');
   migrate(db);
   const bus = new Bus(error => { throw error; });
   const clock = new ManualClock(Date.UTC(2026, 9, 17, 9, 0, 0));

@@ -17,7 +17,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import { compareVersions, isStamp, parseStamp } from '../../../shared/stamp.ts';
 import { DevicesRepo } from '../repo.ts';
-import { claimable, taken, type Self, type Taken } from './access.ts';
+import { claimable, taken, type Taken } from './access.ts';
 import { moveStatus, takeSetup } from './employee.ts';
 import type { SyncEngine } from './engine.ts';
 import { hashOf } from './units.ts';
@@ -50,7 +50,6 @@ export async function receiveHave(engine: SyncEngine, params: unknown, id: strin
   await engine.stamped; // what was here before the sync has its version before the other's is compared with it
   const self = engine.self();
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
-  if (peer.foreign) return { seen: engine.vectors.of(engine.holdsOf(peer, self)), all: {} }; // another company: what I hold of its stamps, nothing of ours mixed in
   const seen = vectorOf(value.seen);
   engine.gossip.mine(seen, self);
   if (engine.vectors.raise(peer.device.n, seen)) engine.gossip.grew();
@@ -60,7 +59,7 @@ export async function receiveHave(engine: SyncEngine, params: unknown, id: strin
 
 /** 'sync.seen': vectors another device passed on. */
 export function receiveSeen(engine: SyncEngine, params: unknown, id: string): { ok: true } {
-  if (from(engine, id).foreign) return { ok: true }; // another company's vectors are of other numbers
+  from(engine, id);
   engine.gossip.merge((params as { all?: unknown } | undefined)?.all);
   return { ok: true };
 }
@@ -72,9 +71,8 @@ const outcomeOf = (written: Written): Outcome => (written === 'kept' ? 'kept' : 
 export async function receiveUnits(engine: SyncEngine, params: unknown, id: string): Promise<{ seen: Record<string, number>; failed?: Array<{ k: string; id: string; why: string }> }> {
   const peer = from(engine, id);
   await engine.stamped;
-  const mine = engine.self();
-  if (!mine) throw new WorkforceError('unavailable', 'This device has no number yet.');
-  const self = engine.toward(mine, peer);
+  const self = engine.self();
+  if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const { s } = engine;
   const batch = (params ?? {}) as { units?: unknown; seen?: unknown };
   const raw = Array.isArray(batch.units) ? batch.units.slice(0, MAX_UNITS) : [];
@@ -99,7 +97,7 @@ export async function receiveUnits(engine: SyncEngine, params: unknown, id: stri
     const local = engine.units.get(wire.k, wire.id);
     const ctx: Ctx = { s, first: took.wire.f === 1 && !took.person, from: peer, at: wire.at, ...(local ? { local: { v: local.v, at: local.at } } : {}) };
     const existed = engine.kinds.get(wire.k)!.has(wire.id);
-    const outcome = await applyOne(engine, took.wire, ctx, existed, peer.foreign ? mine : undefined);
+    const outcome = await applyOne(engine, took.wire, ctx, existed);
     if (typeof outcome === 'object') { fail(wire, outcome.failed); continue; }
     engine.holes.delete(`${wire.k}/${wire.id}`); // here now, or a version at least as new is
     if (outcome === 'skipped') continue;
@@ -118,15 +116,15 @@ export async function receiveUnits(engine: SyncEngine, params: unknown, id: stri
   for (const wire of kept) engine.changed(wire.k, wire.id); // the merge kept something here: it goes back, to the sender too
   if (applied.some(({ took }) => took.wire.k === 'agents' && took.wire.f === 1 && peer.user.role === 'ceo')) retireSeed(engine, new DevicesRepo(s.db).get(id)?.pairedAt ?? s.clock.now());
   if (batch.seen !== undefined) {
-    const claim = peer.foreign ? vectorOf(batch.seen) : only(vectorOf(batch.seen), claimable(peer, self)); // another company cut its claim to its own stamps itself
+    const claim = only(vectorOf(batch.seen), claimable(peer, self));
     for (const stamp of engine.holes.values()) { // a unit that failed here keeps its source below it, whoever claims
       const parts = parseStamp(stamp)!;
       const source = `${parts.user}.${parts.device}`;
       if (source in claim) claim[source] = Math.min(claim[source], parts.counter - 1);
     }
-    if (engine.vectors.raise(engine.holdsOf(peer, mine), claim) && !peer.foreign) engine.gossip.grew();
+    if (engine.vectors.raise(self.device.n, claim)) engine.gossip.grew();
   }
-  return { seen: engine.vectors.of(engine.holdsOf(peer, mine)), ...(failed.length ? { failed } : {}) };
+  return { seen: engine.own(self), ...(failed.length ? { failed } : {}) };
 }
 
 /**
@@ -144,21 +142,18 @@ export function arrivingOrder(engine: Pick<SyncEngine, 'numbers'>, incoming: { a
 }
 
 /** Writes one unit when it is newer than the version here; its index row in the same transaction (after the write for a kind read through the keychain). */
-async function applyOne(engine: SyncEngine, wire: Wire, ctx: Ctx, existed: boolean, restamp?: Self): Promise<Outcome | { failed: string }> {
+async function applyOne(engine: SyncEngine, wire: Wire, ctx: Ctx, existed: boolean): Promise<Outcome | { failed: string }> {
   const local = engine.units.get(wire.k, wire.id);
   const kind = engine.kinds.get(wire.k)!;
   const hash = (state: State) => hashOf(kind.compared ? kind.compared(state) : state);
-  // From another company (`restamp`): its stamps are of its own lists – the change is kept as this device's, and one that
-  // brings nothing new (our own change coming back) is no change at all.
-  if (restamp && local && (wire.s ? !local.gone && local.h === hash(wire.s) : local.gone)) return 'skipped';
   if (local && arrivingOrder(engine, wire, local) <= 0) return 'skipped'; // here already, or older than the one here
   const key = `${wire.k}/${wire.id}`;
-  if (!restamp && local && (wire.s ? !local.gone && local.h === hash(wire.s) : local.gone)) { // the same state under another version (both held it before the sync): only the version moves
+  if (local && (wire.s ? !local.gone && local.h === hash(wire.s) : local.gone)) { // the same state under another version (both held it before the sync): only the version moves
     engine.units.put(wire.k, wire.id, { v: wire.v, at: wire.at, gone: local.gone, h: local.h });
     return 'skipped';
   }
-  const v = restamp ? engine.numbers.next() : wire.v;
-  const keep = (state: State | undefined, gone: boolean) => { engine.units.put(wire.k, wire.id, { v, at: wire.at, gone, h: state ? hash(state) : '' }); if (restamp) { engine.vectors.note(restamp.device.n, v); engine.fromAbroad.set(key, { v, peer: ctx.from.id }); } };
+  const v = wire.v;
+  const keep = (state: State | undefined, gone: boolean) => { engine.units.put(wire.k, wire.id, { v, at: wire.at, gone, h: state ? hash(state) : '' }); };
   engine.quiet.add(key);
   try {
     // 'kept': the version kept is the one that came – what is here now differs from it and goes back as this device's change.

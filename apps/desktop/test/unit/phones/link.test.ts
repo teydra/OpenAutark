@@ -13,6 +13,8 @@ import { PhoneUnits, unitHandlers, type UnitBackend } from '../../../src/ui/pwa/
 import { WINDOW_MS } from '../../../src/shared/window.ts';
 import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { DEFAULT_PERSON_SCOPES } from '../../../src/shared/model/people.ts';
+import { connectSecure } from '../../../src/runtime/devices/channel.ts';
+import { socketPair } from '../devices/socket-pair.ts';
 import { PHONE_ID, link, pairedPhone, pc, settle, until } from './rig.ts';
 
 test('a call runs with the scope the phone\'s row gives – no token in any frame – and a live frame follows a topic it holds', async (t) => {
@@ -126,7 +128,7 @@ test('a removed phone\'s link ends and a new channel is refused; a person\'s pho
   const handset = await pairedPhone(desk);
   const phone = await link(desk, handset);
   new PeopleRepo(desk.db).save({ id: 'per_anaaaaaaaa', name: 'Ana', title: '', avatar: { kind: 'initials', value: 'A' }, status: 'active', owner: false, scopes: DEFAULT_PERSON_SCOPES, createdAt: 0, updatedAt: 0 });
-  desk.db.run(`INSERT INTO tokens (id, device_id, kind, hash, scope, created_at) VALUES ('tok_x', ?, 'person', 'h', '{"personId":"per_anaaaaaaaa"}', 1)`, [PHONE_ID]);
+  desk.db.run(`UPDATE devices SET allow = json_set(allow, '$.personId', 'per_anaaaaaaaa') WHERE id = ?`, [PHONE_ID]); // the row names its person (migration 127 for one paired before P8)
   phone.channel.close();
   await until(() => !desk.links.online(PHONE_ID), 'offline');
   const again = await link(desk, handset);
@@ -138,4 +140,23 @@ test('a removed phone\'s link ends and a new channel is refused; a person\'s pho
   desk.bus.emit('device.upserted', { id: PHONE_ID, status: 'revoked', revokedAt: Date.now() } as never);
   await until(() => again.channel.closed, 'the removed phone\'s channel ends');
   await assert.rejects(link(desk, handset), 'a removed phone gets no channel');
+});
+
+test('a phone of a revoked person is refused in its handshake – its link never comes up, nothing is closed after it', async (t) => {
+  const desk = await pc();
+  t.after(() => desk.stop());
+  const handset = await pairedPhone(desk);
+  new PeopleRepo(desk.db).save({ id: 'per_anaaaaaaaa', name: 'Ana', title: '', avatar: { kind: 'initials', value: 'A' }, status: 'revoked', owner: false, scopes: DEFAULT_PERSON_SCOPES, createdAt: 0, updatedAt: 0 });
+  desk.db.run(`UPDATE devices SET allow = json_set(allow, '$.personId', 'per_anaaaaaaaa') WHERE id = ?`, [PHONE_ID]);
+  const changes: Array<[string, boolean]> = [];
+  desk.links.onChange((id, online) => changes.push([id, online]));
+  assert.equal(desk.links.may(PHONE_ID), false, 'its row gives it no scope');
+  const [mine, theirs] = socketPair();
+  const accepted = desk.bridge.accept(theirs, desk.repo.get(PHONE_ID)!);
+  const dialed = connectSecure(mine, handset, desk.identity.fingerprint);
+  await assert.rejects(accepted, /Unknown device/, 'the PC refuses it in the handshake');
+  await assert.rejects(dialed, 'the phone hears the refusal: no channel');
+  await settle();
+  assert.deepEqual(changes, [], 'its link never came up – no channel served and closed after the handshake');
+  assert.equal(desk.links.online(PHONE_ID), false);
 });

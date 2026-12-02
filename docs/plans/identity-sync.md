@@ -417,6 +417,23 @@ receipts of Einfach-Runde 2 point 8 went with `rows.ts` (failed units come again
 where an employee link exists: P5 keeps an employee's PC from before a company of its own lists, and the sync takes every
 employee link as another company's (no lists exchanged), so `1.1.1` there and here would be two things under one id –
 missing is that link becoming one company's (the employee's PC joins the lists and re-stamps, `numbers.join`).
+*Built 02.12.2026 (one company).* Every link is one company's: `engine.peer` is the device and its user by the numbers
+list – the "another company" handling (`foreign`, `asMember`, `toward`, the `-n` vectors, `fromAbroad`, re-stamping
+arrivals) is gone, lists go first on every link (a member's too; a member's device adds users only as members), and stamp
+ids are on everywhere. An employee's PC from before switches once (`devices/sync/switch.ts`, carried out in `lists.ts`):
+its first lists exchange with a device holding the company's lists – which sees the asker's own device belong to `human`
+of its lists while its own list gives it to a member, and may place it (a CEO user's device, or one of that user's own) –
+is answered with the company's lists and its numbers there, and it takes them with `numbers.join` (its person is that
+user, its own agents, people and devices above the company's numbers, its stamps re-stamped, the sync's versions and
+vectors renamed); it accepts that only from its employer's PC or one of its own devices that switched first. Device rows
+take their relation from the lists after every exchange (`company/rows.ts settleAll`; a colleague's PC is never linked
+and reaches only what every link does). The perspective swap stays (the question P6 left): rows never carry user numbers
+(P4), and `human` in a row is the person of the device holding it – the runtime (141 files), the UI (60) and agents'
+memory read it so; dropping it means renumbering `human` and the person's id in member devices' rows and files, the
+second id P4 refused. The users list carries names (`users.facts`, migration 127) for a device without the record; a
+token-only browser and a person phone from before P8 are numbered devices of their person (127); a phone without a scope
+is refused in its handshake (`PhoneLinks.may`); a unit whose call kills the link is isolated (`isolate.ts`). Proven on a
+copy of company-4 (19,696 rows kept, switch and link-up 3.3 s) and in `sync-switch`, `sync-isolate`, `one-company-127`.
 
 **P7 One file engine** – goal: §3.6. Areas: new `devices/files/` (`engine.ts`, `roots.ts`, `hooks.ts`); `files.ts`,
 `file-io.ts`, `blobs.ts`, `share-project/tree/take.ts`, `share-browser.ts` (transport part), `send-file.ts`,

@@ -2089,8 +2089,13 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   (`sync.receipts`, `ui/chat/line-receipts.ts`, the devices' names in its title). **Tombstones** go once every device
   that is not removed passed them (`tombstones.ts`, looked at when vectors grow). **Access** (`access.ts`) is by user, never
   by link: a CEO user everything; a member their chats (from the join or the whole history), messages, tasks, every agent,
-  the company-wide plans, and the users and devices lists – in their own terms until P4 numbers the rows (the perspective
-  translation is the one hook left); from a member's device only their own part is taken (`employee.ts takenFrom`, a
+  the company-wide plans, and the users and devices lists – in their own terms (`employee.ts asPerson`: in a row `human`
+  is the person of the device that holds it, the CEO `owner` there; decided 02.12.2026 that this stays – rows never carry
+  user numbers, P4 keeps every id, and the runtime, the UI and agents' memory read `human` as this device's person; the
+  swap is one pure pair, `people/perspective.ts`, at the two places a person meets another person's data, no table); the
+  users list carries what each user's record says (`users.facts`, migration 127), so a device without that record – a
+  member's for the CEO and the colleagues, a CEO's for a member's own agents – names them anyway; a member's device adds
+  users only as members; from a member's device only their own part is taken (`employee.ts takenFrom`, a
   status change runs the task service's path, their line is delivered like one from their phone); a user or device entry
   from a member's device only when it is new or renames that device (§3.2). A chat a member joins sends its units once
   (`backfill.ts`, per device, chat and join). A phone keeps a window (recent lines, open tasks) and forwards only its own
@@ -2101,10 +2106,20 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `lists.ts` → `numbers.take`): of two entries with one number the earlier keeps it, the other moves and its stamps are
   rewritten – the sync renames its own versions, keys and vectors with them (`renumber`) – so two devices that both
   started as number 1 never merge two things under one stamp; this device's counters never fall below what another device's
-  vector holds of them (`numbers.atLeast`). A link to **another company** (an employee's PC – P5 left it one, with lists of its own) exchanges no lists and
-  mixes no stamps: what arrives from it is kept as this device's own change, what this device holds of that company's
-  stamps is a vector of its own (device key `-n`), and its vectors, receipts and tombstones stay apart; a company with such a
-  link keeps old-shape ids (`createNumbers stampIds`, decided at the start).
+  vector holds of them (`numbers.atLeast`). **One company** (owner 02.12.2026: equal devices, equal users, one numbers
+  list): every link is one company's – a member's PC like a CEO's (`engine.peer`: the device and its user by the list,
+  nothing else), lists first on every link, one vector, receipts and tombstones for all; stamps as ids are on everywhere
+  (`createNumbers stampIds`). An **employee's PC from before** (P5 left it a company of its own: its person `human`, user 1
+  of its own lists, the employer's PC unnumbered) switches once (`switch.ts`): its first lists exchange with a device that
+  holds the company's lists is answered with those lists and its numbers in them – when that device may place it (a CEO
+  user's, or one of the person's own devices) – and it takes them with `numbers.join` (its person is that user, its own
+  agents, people and devices above the company's numbers, every stamp it made re-stamped, the sync's versions and vectors
+  renamed with it); it accepts that only from its employer's PC or one of its own devices that switched first, never
+  because the answer says so. Each device row's relation follows the lists after every exchange (`company/rows.ts
+  settleAll`: a member's PC that came with the lists is that person's on a CEO's PC, a colleague's PC is never linked).
+  A batch whose call kills the link shrinks to the one unit that does it (`isolate.ts`): the failed call's units go again
+  in calls of their own, half as many each; one that failed alone twice is held out for that device (named once) and
+  answered as failed – every claim to it stays below its stamp, so it comes again after a restart or as soon as it changes.
 * **Shared work between linked PCs** (`runtime/devices/sync/*`, wired by `startSync` in `runtime/main.ts` before the
   start-up reconcile, §4.1; mesh methods `sync.have`/`sync.units`/`sync.seen`/`sync.wakes` (the version-vector sync above), `sync.file` (pieces), `sync.live`; listeners
   attach only while a PC is linked). **The one rule (Fest 22.11.2026): state, not messages** – identity-sync P6: every
@@ -2262,7 +2277,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `phone.pcs` give each PC's peer `addresses` (http(s), at most 8), the app dials them one after another – the one that
   last carried a channel first, the next after 250 ms or when one fails (`Route`, 1.5 s in all) – to
   `GET /peer/phone` on the peer listener (WebSocket, `PhoneBridge.acceptDirect` in `rendezvous/phone.ts`: the same pinned
-  handshake as the tunnel, only the key of an accepted phone row – checked again after the handshake, 4003 otherwise –,
+  handshake as the tunnel, only the key of an accepted phone row whose row gives it a scope (02.12.2026: a phone of a
+  revoked person too is refused in the handshake, never closed after it – `PhoneLinks.may`) – checked again after the
+  handshake, 4003 otherwise –,
   then the same frames, keepalive 30 s) – and else through the meeting server's tunnel. Settings ›
   Devices › Connection shows each phone's way and its bytes direct and via the server today (`rendezvous/phone-traffic.ts`,
   `RelayState.phones`; one "phone traffic" log line per day; a phone whose tunnel bytes today pass a quarter of the
@@ -2381,7 +2398,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
 * **People of the organisation** (`runtime/people`): the owner is the first person (`human`); employees are people
   with name, role, a manager and their own chats and to-dos. **One way for a person's device** (identity-sync P5, 30.11.2026 – the
   one pairing flow, §8): the device types the company's Company ID or the person's My ID, and Accept says whose it is
-  (`remote.decide personId | newPerson`); the device is then a device of that person in the company's list. `people.invite`,
+  (`remote.decide personId | newPerson`); the device is then a device of that person in the company's list – a browser
+  that still signs in with a person token from before P5 too (one company 02.12.2026: migration 127 gave each that lived
+  in the tokens table only its numbered row; a person's devices are their rows, `people/tokens.ts`). `people.invite`,
   `closeInvite`, `join`, `awaitJoin` (with `people/join.ts`, `remote/todo.ts`) and `ui/team/PersonJoin.tsx` are gone.
   Person devices call the methods registered for people (`person: 'member' | 'ceo'`, `rpc/table.ts`) – one handler for
   every caller that works through who calls (`rpc/actor.ts` `actorOf`: the member it acts as, the chat it reads, ids in

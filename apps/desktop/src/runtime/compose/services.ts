@@ -62,7 +62,6 @@ import { ExecutableFinder } from '../accounts/executables.ts';
 import { claudeTranscriptsDir, createEngineRegistry, type EngineRegistry } from '../engines/registry.ts';
 import { ManagedPathStore } from '../engines/managed-path.ts'; // 0.3.19: managed_paths, this PC's marks of native sessions
 import { selfId } from '../devices/sync/home.ts';
-import { DevicesRepo } from '../devices/repo.ts';
 import { Priors } from '../models/priors.ts';
 import { useStoredCopy } from '../models/priors-feed.ts'; // 14.11.: the global model rating's last good copy
 import { Catalog } from '../models/catalog.ts';
@@ -167,11 +166,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const settings = new SettingsStore({ db, bus, clock, log, dataDir: paths.data, root: s.rootWatcher });
   s.settings = settings;
   // identity-sync P4: users and devices by number, this device's stamps, the legend (runtime/numbers) – before any hire or pairing.
-  // stampIds (P6, 30.11.2026): the sync takes the lists first (devices/sync/lists.ts), so devices of one company never meet two
-  // things under one stamp. An employee's link shares no numbers – P5 left an employee's PC from before a company of its own
-  // lists, and the sync takes every employee link as another company's (no lists exchanged) – so both sides would stamp
-  // 1.1.x; a company that has one keeps the old id shape (decided at the start; a link made later counts from the next start).
-  s.numbers = createNumbers({ db, clock, log, bus, ownerName: () => settings.get().profile.name, paths: { data: paths.data, workspace: paths.workspace }, stampIds: !new DevicesRepo(db).list().some((device) => device.kind === 'pc' && !device.self && Boolean(device.personId || device.joinedAs === 'employee')) });
+  // stampIds (P6, on everywhere since 02.12.2026): the sync takes the lists first at every link (devices/sync/lists.ts), so
+  // devices of the company never meet two things under one stamp – a member's link too: an employee's PC from before joins
+  // the company's lists and re-stamps what it made before any other unit travels (devices/sync/switch.ts).
+  s.numbers = createNumbers({ db, clock, log, bus, ownerName: () => settings.get().profile.name, paths: { data: paths.data, workspace: paths.workspace }, stampIds: true });
   s.security = createSecurity(services); // Sicher-Runde: the security gate (Trust AI / Secure mode, approval requests); late-bound to the rest
   // <data>/theme.css is the app's look (root/theme.ts): an edit is pushed as theme.updated; stopping s.rootWatcher ends it.
   watchTheme({ dataDir: paths.data, root: s.rootWatcher, bus, log });

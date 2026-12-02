@@ -4,8 +4,9 @@
 // as at Accept (company/rules.ts relationOf): the same user or two CEO users – this device's own phone (scope 'device');
 // a member's phone on a CEO user's device – that person's (scope 'person', their role); anything else no scope (the
 // phone tries another device of the company). Without a number yet (a fake, a numbering that failed) the person comes
-// from the phone's person token row as pairing issued it before P8, else it is this device's own phone (every phone
-// accepted without a person was). The transport is end-to-end encrypted and authenticated: `secure` is true.
+// from the phone's row (`personId` – migration 127 put it there for a phone paired for a person before P8, whose person
+// lived in its token row only), else it is this device's own phone (every phone accepted without a person was). The
+// transport is end-to-end encrypted and authenticated: `secure` is true.
 // Owns: that mapping. Never: issues anything, or reads a token value.
 
 import type { ClientScope } from '../../../shared/api/protocol.ts';
@@ -32,9 +33,9 @@ function personOf(deps: ScopeDeps, deviceId: string, key: string): string | unde
     if (relation.joinedAs) return undefined;
     return relation.personId ?? '';
   }
-  const row = deps.db.get<{ scope: string }>(`SELECT scope FROM tokens WHERE device_id = ? AND kind = 'person' ORDER BY created_at DESC LIMIT 1`, [deviceId]);
-  const personId = row ? json<{ personId?: unknown }>(row.scope, {}).personId : undefined;
-  return typeof personId === 'string' ? personId : '';
+  const row = deps.db.get<{ allow: string }>('SELECT allow FROM devices WHERE id = ?', [deviceId]);
+  const personId = row ? json<{ personId?: unknown }>(row.allow, {}).personId : undefined;
+  return typeof personId === 'string' && personId ? personId : '';
 }
 
 /** The scope of the phone `deviceId`, or undefined when it is no accepted phone (removed, unknown, no person any more). */

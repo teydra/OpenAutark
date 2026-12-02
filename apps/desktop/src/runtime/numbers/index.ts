@@ -15,7 +15,7 @@ import type { Db } from '../db/database.ts';
 import type { Clock, Logger } from '../contracts.ts';
 import { newId, type IdPrefix } from '../../shared/ids.ts';
 import { parseStamp, stampOf, type Stamp } from '../../shared/stamp.ts';
-import { deviceEntries, deviceEntry, userEntries } from './entries.ts';
+import { deviceEntries, deviceEntry, memberHere, userEntries } from './entries.ts';
 import { numberMissing, type Given } from './ensure.ts';
 import { legendText } from './legend.ts';
 import { join, moveFolders, put, take } from './lists.ts';
@@ -31,10 +31,11 @@ type Announce = (list: 'users' | 'devices', n: number) => void;
 
 /**
  * Per database (runtimes in one process never share them): whether new synced things take stamps as ids, and who hears a
- * number given or moved. Stamps are off until the sync takes the other side's lists before any other unit at every link –
- * P6 turns them on (createNumbers `stampIds`). Before that two linked devices can hold the same number for a while (a PC that
- * joins numbers itself 1 at its first start; an employee's PC numbers its own company) and today's sync would meet two
- * different chats both called `1.1.1` – merged by id into one. With the lists first, the later device moves and re-stamps.
+ * number given or moved. Stamps need the sync to take the other side's lists before any other unit at every link: two
+ * linked devices can hold the same number for a while (a PC that joins numbers itself 1 at its first start; an employee's
+ * PC from before numbered its own company) and two different chats both called `1.1.1` would merge by id. With the lists
+ * first the later device moves and re-stamps, and an employee's PC from before joins the company's lists and re-stamps
+ * before any other unit travels (devices/sync/switch.ts) – so the runtime turns them on everywhere (compose `stampIds`).
  */
 const wired = new WeakMap<Db, { stampIds: boolean; announce: Announce }>();
 const announceIn = (db: Db, list: 'users' | 'devices', n: number | undefined): void => { if (n !== undefined) wired.get(db)?.announce(list, n); };
@@ -68,14 +69,16 @@ export function giveDevice(db: Db, id: string, fields: { personId?: string; at: 
 
 /**
  * The id of a new synced thing (identity-sync §3.1): this device's next stamp – of `by`'s user when `by` (a person's or an
- * agent's id) has a number, else of this device's user. With stamps off or without numbers here, an old-shape id.
+ * agent's id) has a number, else of this device's user. On a member's device `human` in a row is that member (its rows
+ * are in its person's terms, though the list's `human` is the CEO): its stamps are this device's user's. With stamps off
+ * or without numbers here, an old-shape id.
  */
 export function syncedId(db: Db, prefix: IdPrefix, now: number, by?: string): string {
   if (!wired.get(db)?.stampIds) return newId(prefix, now);
   try {
     const self = selfNumbers(db);
     if (!self) return newId(prefix, now);
-    const user = (by && userByRef(db, by)?.n) || self.user;
+    const user = (by && !(by === OWNER_REF && memberHere(db)) && userByRef(db, by)?.n) || self.user;
     return stampOf({ user, device: self.device, counter: bumpCounter(db, user) });
   } catch {
     return newId(prefix, now); // no numbers table (an older schema in a test) – the old shape still works

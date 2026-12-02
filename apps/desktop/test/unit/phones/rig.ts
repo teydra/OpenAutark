@@ -117,9 +117,7 @@ export class PhoneEnd {
 export async function link(desk: Pc, handset: DeviceIdentity, handlers: PhoneEnd['handlers'] = {}): Promise<PhoneEnd> {
   const [mine, theirs] = socketPair();
   const record = desk.repo.get(PHONE_ID)!;
-  const accepted = desk.bridge.accept(theirs, record);
-  const channel = await connectSecure(mine, handset, desk.identity.fingerprint);
-  await accepted;
+  const [channel] = await Promise.all([connectSecure(mine, handset, desk.identity.fingerprint), desk.bridge.accept(theirs, record)]); // a refusal on either side is this link's
   return new PhoneEnd(channel, handlers);
 }
 
