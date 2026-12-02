@@ -15,6 +15,7 @@ import type { ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { newId } from '../../shared/ids.ts';
+import { againIn, PACE } from '../../shared/flow/again.ts';
 import { isPersonSession } from './people.ts';
 import { rpc } from './rpc.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
@@ -87,26 +88,51 @@ export const PREVIEW_KEEP = 48 * 1024 * 1024;
 /** The cap trim() uses (PREVIEW_KEEP; a test sets a small one). */
 export const previewLimit = { bytes: PREVIEW_KEEP };
 
-/** identity-sync P8: on a phone's link a file comes in pieces of at most 1 MiB (one frame each), up to PREVIEW_MAX. */
-async function readPieces(fileId: string): Promise<Blob> {
+/** A read over the link with no new byte for this long ends (the connection to the company's devices is lost). */
+export const GIVE_UP_MS = 120_000;
+type PieceRpc = { call(method: 'files.piece', params: ParamsOf<'files.piece'>): Promise<ResultOf<'files.piece'>> };
+/** What a read over the link waits with (tests give their own clock). */
+export interface PieceDeps { rpc: PieceRpc; wait(ms: number): Promise<void>; now(): number }
+const PIECES: PieceDeps = { rpc, wait: (ms) => new Promise((done) => { setTimeout(done, ms); }), now: () => Date.now() };
+/** A refusal that asking again would not change (the file is not there, or not for this person). */
+const settled = (error: unknown): boolean => ['not_found', 'forbidden', 'bad_request'].includes(String((error as { code?: unknown })?.code));
+
+/**
+ * identity-sync P8: on a phone's link a stored file comes in pieces of at most 1 MiB (one frame each, files.piece), up to
+ * `max` bytes. A lost connection does not lose it (main 1.12.2026, an 8 MiB attachment that never arrived): a piece that
+ * fails is asked for again at its offset after the one waiting rule's link pace, what arrived stays, and only no new byte
+ * for GIVE_UP_MS – or a refusal – ends it. `progress` hears the share that arrived.
+ */
+export async function readOverLink(fileId: string, max: number, progress?: (ratio: number) => void, deps: PieceDeps = PIECES): Promise<Blob> {
   const parts: Uint8Array<ArrayBuffer>[] = [];
   let mime = '';
+  let tries = 0;
+  let moved = deps.now();
   for (let offset = 0; ;) {
-    const piece = await rpc.call('files.piece', { id: fileId, offset });
-    if (piece.size > PREVIEW_MAX) throw new Error('This file is too large to show here.');
+    let piece: ResultOf<'files.piece'>;
+    try {
+      piece = await deps.rpc.call('files.piece', { id: fileId, offset });
+    } catch (error) {
+      if (settled(error) || deps.now() - moved >= GIVE_UP_MS) throw error;
+      await deps.wait(againIn(++tries, PACE.link));
+      continue;
+    }
+    if (piece.size > max) throw new Error(max === PREVIEW_MAX ? 'This file is too large to show here.' : 'The file is larger than 25 MB.');
     const binary = atob(piece.data);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     parts.push(bytes);
     mime = piece.mime;
     offset += bytes.length;
+    tries = 0; moved = deps.now();
+    progress?.(piece.size ? Math.min(1, offset / piece.size) : 1);
     if (offset >= piece.size || !bytes.length) break;
   }
   return new Blob(parts, { type: mime });
 }
 
 async function readBlob(fileId: string): Promise<Blob> {
-  if (onPhoneLink()) return readPieces(fileId);
+  if (onPhoneLink()) return readOverLink(fileId, PREVIEW_MAX);
   const { dataBase64, mime } = await rpc.call('files.read', { id: fileId, maxBytes: PREVIEW_MAX });
   const binary = atob(dataBase64);
   const bytes = new Uint8Array(binary.length);

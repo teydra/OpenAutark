@@ -49,7 +49,7 @@ public final class ShellWiringTest {
         check(capture.contains("name.matches(\"capture-\\\\d+\\\\.(jpg|mp4)\")"), "only capture names, never a path");
         String port = source("NativePort.java");
         check(port.contains("case \"refused\": listener.refused(); break;") && port.contains("case \"shot\": shot(); break;"), "the page's refused and shot");
-        check(port.contains(".put(\"save\", true)") && port.contains("case \"save\": if (!PhoneDownloads.save(activity,") && port.contains("PhoneDownloads.notSaved(activity);"), "the page's save reaches the app's own fetch, and a refused one says so");
+        check(!port.contains(".put(\"save\", true)") && !port.contains("case \"save\":") && port.contains("case \"download\": downloads.chunk("), "identity-sync P8: the page reads a stored file over the link and hands its bytes over; the app fetches nothing of its own");
         check(port.contains("PixelCopy.request(window, full,") && port.contains("compress(Bitmap.CompressFormat.JPEG, 85,") && port.contains("SHOT_SIDE = 1600"), "the window picture as agreed");
         check(port.contains("message(\"crash\", \"text\", crash)") && port.contains("CrashReport.clear(activity)"), "a reported crash goes to the page once, then its file");
         String main = source("MainActivity.java");

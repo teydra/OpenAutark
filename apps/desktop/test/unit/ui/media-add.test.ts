@@ -14,6 +14,7 @@ import type { FileRef } from '../../../src/shared/model/system.ts';
 import { PHONE_TAG, addFiles } from '../../../src/ui/workspace/media-add.ts';
 import { downloadUrl, saveFile, type SaveDeps } from '../../../src/ui/workspace/media-save.ts';
 import { PHONE_DOWNLOAD_MAX } from '../../../src/ui/pwa/phone-download.ts';
+import { GIVE_UP_MS, readOverLink } from '../../../src/ui/lib/files.ts';
 
 const ID = 'b'.repeat(64);
 const ref = (name: string, size = 3): FileRef => ({ id: `${name.length}`.padStart(64, 'c'), name, mime: 'image/jpeg', size, createdAt: 0 });
@@ -64,11 +65,12 @@ test('one failing file is reported and the others still go up', async () => {
   assert.deepEqual(media.uploads, ['a.jpg']);
 });
 
-function saver(options: { port?: boolean; app?: boolean; url?: string | null; browser?: boolean; fetches?: boolean } = {}) {
+function saver(options: { port?: boolean; app?: boolean; url?: string | null; browser?: boolean; link?: boolean } = {}) {
   const log: string[] = [];
   const deps: SaveDeps = {
     url: (id) => (options.url === undefined ? `https://pc.local/files/${id}?token=t0k` : options.url),
-    askPhone: (url, file) => { if (options.fetches) log.push(`ask ${url} ${file.name} ${file.mime}`); return options.fetches ?? false; },
+    link: () => options.link ?? false,
+    readLink: async (file) => { log.push(`link-read ${file.name}`); return new Blob(['bytes']); },
     port: () => options.port ?? false,
     blobs: () => options.browser ?? false,
     fetchBlob: async (url) => { log.push(`fetch ${url}`); return new Blob(['bytes']); },
@@ -83,16 +85,6 @@ test('download link: the stream URL plus download=1', () => {
   assert.equal(downloadUrl(ID, (id) => `https://pc.local/files/${id}?token=t`), `https://pc.local/files/${ID}?token=t&download=1`);
   assert.equal(downloadUrl(ID, (id) => `/files/${id}`), `/files/${ID}?download=1`);
   assert.equal(downloadUrl(ID, () => null), null);
-});
-
-test('Save to phone: an app that can fetches the file itself, the page fetches nothing; too large stays with the link', async () => {
-  const id = ref('photo.jpg').id;
-  const { deps, log } = saver({ port: true, fetches: true });
-  assert.equal(await saveFile(ref('photo.jpg'), deps), 'phone');
-  assert.deepEqual(log, [`ask https://pc.local/files/${id}?token=t0k photo.jpg image/jpeg`]);
-  const big = saver({ port: true, fetches: true });
-  assert.equal(await saveFile(ref('photo.jpg', PHONE_DOWNLOAD_MAX + 1), big.deps), 'link');
-  assert.deepEqual(big.log, [`link https://pc.local/files/${id}?token=t0k&download=1 photo.jpg`]);
 });
 
 test('Save to phone: the app takes the bytes over its port', async () => {
@@ -123,6 +115,41 @@ test('Download in a plain browser: the bytes go through a blob link, the token U
   const big = saver({ browser: true });
   assert.equal(await saveFile(ref('photo.jpg', PHONE_DOWNLOAD_MAX + 1), big.deps), 'link');
   assert.deepEqual(big.log, [`link https://pc.local/files/${id}?token=t0k&download=1 photo.jpg`], 'a big file streams to disk');
+});
+
+test('identity-sync P8: inside a phone app the bytes come over the link – to Downloads through the port, in the iPhone web app through a blob link', async () => {
+  const android = saver({ link: true, port: true, url: null });
+  assert.equal(await saveFile(ref('photo.jpg'), android.deps), 'phone');
+  assert.deepEqual(android.log, ['link-read photo.jpg', 'phone photo.jpg']);
+  const iphone = saver({ link: true, browser: true, url: null });
+  assert.equal(await saveFile(ref('photo.jpg'), iphone.deps), 'link');
+  assert.deepEqual(iphone.log, ['link-read photo.jpg', 'blob 5 photo.jpg']);
+  await assert.rejects(saveFile(ref('photo.jpg', PHONE_DOWNLOAD_MAX + 1), saver({ link: true, port: true }).deps), /larger than 25 MB/);
+});
+
+test('a read over the link goes on after a lost connection at the piece it lost, and gives up only after two minutes without a byte', async () => {
+  const data = (text: string) => btoa(text);
+  let clock = 0;
+  const waits: number[] = [];
+  const asked: number[] = [];
+  let failures = 2;
+  const rpc = { call: async (_method: 'files.piece', params: { id: string; offset?: number }) => {
+    asked.push(params.offset ?? 0);
+    if ((params.offset ?? 0) === 3 && failures-- > 0) throw Object.assign(new Error('lost'), { code: 'unavailable' });
+    return params.offset ? { data: data('def'), size: 6, mime: 'text/plain' } : { data: data('abc'), size: 6, mime: 'text/plain' };
+  } };
+  const ratios: number[] = [];
+  const blob = await readOverLink(ID, 100, (ratio) => ratios.push(ratio), { rpc: rpc as never, wait: async (ms) => { waits.push(ms); clock += ms; }, now: () => clock });
+  assert.equal(await blob.text(), 'abcdef');
+  assert.deepEqual(asked, [0, 3, 3, 3], 'the lost piece is asked for again at its offset, the first stays');
+  assert.deepEqual(waits, [1_000, 2_000], 'the link pace of the one waiting rule');
+  assert.deepEqual(ratios, [0.5, 1]);
+  const down = { call: async () => { throw Object.assign(new Error('lost'), { code: 'unavailable' }); } };
+  clock = 0;
+  await assert.rejects(readOverLink(ID, 100, undefined, { rpc: down as never, wait: async (ms) => { clock += ms; }, now: () => clock }), /lost/);
+  assert.ok(clock >= GIVE_UP_MS, 'two minutes without a byte');
+  const gone = { call: async () => { throw Object.assign(new Error('File not found'), { code: 'not_found' }); } };
+  await assert.rejects(readOverLink(ID, 100, undefined, { rpc: gone as never, wait: async () => { throw new Error('never waits'); }, now: () => 0 }), /not found/);
 });
 
 test('no file route on this page: saving says so', async () => {

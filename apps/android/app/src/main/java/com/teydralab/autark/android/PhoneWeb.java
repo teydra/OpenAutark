@@ -1,7 +1,7 @@
 // Owns: the app's WebView as MainActivity uses it – its settings (JavaScript and DOM storage on, no file access, content://
 // for the document picker, no mixed content, media without a second tap for a call's voice – B-084 decision 5, the
-// AutarkAndroid/<version> (Android <release>; <maker> <model>) user agent, first-party cookies only), pictures the keyboard hands over (KeyboardContent), its navigation (PhoneNavigation), downloads of the PC's
-// /files/ links to the phone (PhoneDownloads), and wiping one company's origin when the phone forgets it (its web storage
+// AutarkAndroid/<version> (Android <release>; <maker> <model>) user agent, first-party cookies only), pictures the keyboard hands over (KeyboardContent), its navigation (PhoneNavigation), a download link
+// the WebView cannot save (Save in the app puts a file on the phone: PhoneDownloads), and wiping one company's origin when the phone forgets it (its web storage
 // and gate cookie; other companies' origins stay). Never: a JavaScript interface, debugging in release, or another origin's data.
 package com.teydralab.autark.android;
 
@@ -46,10 +46,8 @@ final class PhoneWeb {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         WebView.setWebContentsDebuggingEnabled(false);
         web.setWebViewClient(new PhoneNavigation(host));
-        web.setDownloadListener((url, agent, disposition, mime, length) -> {
-            if (!PhoneDownloads.fetch(activity, origin.get(), url, disposition, mime, (name) -> {}))
-                Toast.makeText(activity, "This file opens on the PC; Save in the app puts it on the phone.", Toast.LENGTH_LONG).show();
-        });
+        web.setDownloadListener((url, agent, disposition, mime, length) ->
+            Toast.makeText(activity, "Save in the app puts this file on the phone.", Toast.LENGTH_LONG).show());
         return web;
     }
 

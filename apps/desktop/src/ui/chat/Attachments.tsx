@@ -26,6 +26,7 @@ import { isRecording, learnFiles, learnKinds, mediaKinds, videoFacts } from '../
 import { heldKey, takeStore } from '../lib/take-store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { isAndroidApp } from '../pwa/native.ts';
+import { onPhoneLink } from '../pwa/phone-link.ts';
 import { textKind, viewKind } from '../workspace/media-facts.ts';
 import { saveFile } from '../workspace/media-save.ts';
 import { showMedia, showVideo } from './side-pane.ts';
@@ -35,8 +36,8 @@ async function openFile(attachment: Attachment): Promise<void> {
     if (platform === 'desktop') { await rpc.call('files.open', { id: attachment.fileId }); return; }
     // 17.11.2026 (the owner: "Could not open file · Failed to fetch" on an agent's .md): the Android app no longer
     // fetch()es the preview's blob: URL – the page's CSP allowed no connect to blob: – but saves as the Media tab's
-    // "Save to phone" does (media-save.ts: the page's own /files route, ≤ 25 MB to Downloads, else the app's download).
-    if (isAndroidApp()) { await saveFile({ id: attachment.fileId, name: attachment.name, mime: attachment.mime, size: attachment.size, createdAt: 0 }); return; }
+    // "Save to phone" does (media-save.ts: ≤ 25 MB to Downloads – identity-sync P8: over the link in a phone app, the iPhone web app too).
+    if (isAndroidApp() || onPhoneLink()) { await saveFile({ id: attachment.fileId, name: attachment.name, mime: attachment.mime, size: attachment.size, createdAt: 0 }); return; }
     const url = await fileUrlReady(attachment.fileId); // a first tap waits for the bytes
     const link = document.createElement('a');
     link.href = url;
