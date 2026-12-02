@@ -56,8 +56,8 @@ test('on the phone a chip opens in the chat area for what the media layer shows;
   assert.match(source, /export function opensInPane\(attachment: Attachment, desktop = platform === 'desktop'\): boolean \{/);
   assert.match(source, /if \(desktop\) return attachment\.mime\.startsWith\('image\/'\) \|\| attachment\.mime\.startsWith\('video\/'\);/);
   assert.match(source, /return viewKind\(attachment\.mime, attachment\.name\) !== 'file' \|\| textKind\(attachment\.mime, attachment\.name\) !== null;/);
-  // the phone path: the Android app saves as the Media tab does (its /files route), a browser waits for the bytes
-  assert.match(source, /if \(isAndroidApp\(\)\) \{ await saveFile\(\{ id: attachment\.fileId,/);
+  // the phone path: a phone app saves as the Media tab does (identity-sync P8: over the link, piece by piece), a browser waits for the bytes
+  assert.match(source, /if \(isAndroidApp\(\) \|\| onPhoneLink\(\)\) \{ await saveFile\(\{ id: attachment\.fileId,/);
   assert.match(source, /const url = await fileUrlReady\(attachment\.fileId\);/);
   // 17.11.2026 "Could not open file · Failed to fetch": the page's CSP has no connect to blob:, so no fetch() of one here
   assert.doesNotMatch(source, /fetch\(url\)/);
