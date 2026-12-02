@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Person } from '../../shared/model/people.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
 import type { NearbyPc, NewPerson, RemoteIncoming, RemoteState } from '../../shared/model/remote.ts';
+import { listTime } from '../lib/format.ts';
 import { people as everyone } from '../lib/people.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
@@ -29,7 +30,7 @@ import { settings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { act, Row, TextField, useAsync, useBusy } from './controls.tsx';
-import { COMPANY_ID_BASE, MY_ID_HINT, connectLine, groupDigits, incomingText, nearbyGroups, nearbyHint, nearbyTarget, remoteIdHint, typedTarget, waitsAsMember } from './connect-text.ts';
+import { COMPANY_ID_BASE, MY_ID_HINT, connectLine, groupDigits, incomingText, nearbyGroups, nearbyHint, nearbyTarget, remoteIdHint, replaceable, replaceText, typedTarget, waitsAsMember } from './connect-text.ts';
 
 /** A value kept current by an event (`on` returns its unsubscribe) and read again after every reconnect (useAsync). */
 export function useLive<T>(readable: boolean, load: () => Promise<T>, on?: (set: (next: T) => void) => () => void) {
@@ -239,8 +240,11 @@ export function IncomingRow(props: { request: RemoteIncoming; people: Person[]; 
   const blocked = mine && Boolean(given);
   const who = mine ? {} : fresh ? { newPerson: fresh } : !typing && person ? { personId: person } : {};
   const ready = !blocked && (mine || (given ? Boolean(given.name.trim()) : typing ? Boolean(fresh) : !employee || Boolean(person)));
+  // 2.12.2026: a phone that pairs again offers to end the older rows of the same phone (same name, same person, not in use)
+  const [replace, setReplace] = useState(true);
+  const older = phone && !typing ? replaceable(request.replaces, person) : [];
   const answer = (accept: boolean) => void run(async () => {
-    const done = await act(() => rpc.call('remote.decide', { id: request.id, accept, ...(accept ? who : {}) }), accept ? 'Could not accept' : 'Could not decline');
+    const done = await act(() => rpc.call('remote.decide', { id: request.id, accept, ...(accept ? who : {}), ...(accept && replace && older.length ? { replace: true } : {}) }), accept ? 'Could not accept' : 'Could not decline');
     if (done) props.onDecided?.(accept);
   });
   const words = incomingText(request, settings.value?.profile.company);
@@ -263,6 +267,11 @@ export function IncomingRow(props: { request: RemoteIncoming; people: Person[]; 
       )}
       {!typing && !given && employee && <PersonSelect people={choosable} value={person} onChange={setPerson} label="This PC belongs to" newPerson />}
       {!typing && !given && phone && <PersonSelect people={choosable} value={person} onChange={setPerson} label="This phone belongs to" me="Me" newPerson />}
+      {older.length > 0 && (
+        <label class="remote-replace" title="Signs the older rows out of all your PCs; they can pair again with a new request">
+          <input type="checkbox" checked={replace} disabled={busy} onChange={(event) => setReplace((event.currentTarget as HTMLInputElement).checked)} /> {replaceText(older, listTime)}
+        </label>
+      )}
       <Button variant="primary" class="small" disabled={busy || !ready} onClick={() => answer(true)}>Accept</Button>
       <Button variant="ghost" class="small" disabled={busy} onClick={() => answer(false)}>Decline</Button>
     </Row>

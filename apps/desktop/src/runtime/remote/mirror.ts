@@ -34,12 +34,12 @@ const CEO_ONLY: readonly LinkKind[] = ['ceo'];
 const REQUEST_ID = /^rr_[0-9a-f]{16}$/;
 
 /** The answer to a request (remote.decide): with the person a device belongs to, or the person to make (F13). */
-export interface Decision { id: string; accept: boolean; personId?: string; newPerson?: NewPerson }
+export interface Decision { id: string; accept: boolean; personId?: string; newPerson?: NewPerson; replace?: boolean }
 
 /** remote.decide's params, checked; `knows`: is this a person of the organisation here. */
 export function readDecide(params: unknown, knows: (personId: string) => boolean): Decision {
   const o = input(params);
-  onlyKeys(o, ['id', 'accept', 'personId', 'newPerson']);
+  onlyKeys(o, ['id', 'accept', 'personId', 'newPerson', 'replace']);
   const id = text(o, 'id', { max: 40 });
   if (!REQUEST_ID.test(id)) bad('id', 'a request id');
   const accept = optBool(o, 'accept') ?? bad('accept', 'true or false');
@@ -47,13 +47,14 @@ export function readDecide(params: unknown, knows: (personId: string) => boolean
   if (personId !== undefined && !knows(personId)) bad('personId', 'a person of the organisation');
   const fresh = optObj(o, 'newPerson');
   if (fresh && personId !== undefined) bad('newPerson', 'either personId or newPerson');
-  if (!fresh) return { id, accept, ...(personId ? { personId } : {}) };
+  const replace = optBool(o, 'replace') === true ? { replace: true } : {}; // a phone's "Replace the old …"; never on by default
+  if (!fresh) return { id, accept, ...(personId ? { personId } : {}), ...replace };
   onlyKeys(fresh, ['name', 'title', 'managerId', 'role'], 'newPerson');
   const name = text(fresh, 'name', { max: 80 }).trim();
   const title = optText(fresh, 'title', { max: 80, allowEmpty: true })?.trim();
   const managerId = optText(fresh, 'managerId', { max: 80 });
   const role = optOneOf(fresh, 'role', ['member', 'ceo'] as const); // F13: a second CEO
-  return { id, accept, newPerson: { name, ...(title ? { title } : {}), ...(managerId ? { managerId } : {}), ...(role ? { role } : {}) } };
+  return { id, accept, newPerson: { name, ...(title ? { title } : {}), ...(managerId ? { managerId } : {}), ...(role ? { role } : {}) }, ...replace };
 }
 
 export interface MirrorMesh {

@@ -40,8 +40,8 @@ export function register(table: HandlerTable): void {
   table.add('remote.confirm', (_params, ctx) => remoteOf(ctx).confirm(), DEVICE_ADMIN);
   table.add('remote.cancel', (_params, ctx) => { remoteOf(ctx).cancel(); return { ok: true as const }; }, DEVICE_ADMIN);
   table.add('remote.decide', async (params, ctx) => {
-    const { id, accept, personId, newPerson } = readDecide(params, (person) => Boolean(ctx.services.people?.get(person)));
-    await remoteOf(ctx).decide(id, accept, personId, newPerson);
+    const { id, accept, personId, newPerson, replace } = readDecide(params, (person) => Boolean(ctx.services.people?.get(person)));
+    await remoteOf(ctx).decide(id, accept, personId, newPerson, replace);
     return { ok: true as const };
   }, DEVICE_ADMIN);
   table.add('remote.nearby', (params, ctx) => {

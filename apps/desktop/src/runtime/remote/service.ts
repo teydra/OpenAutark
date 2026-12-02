@@ -277,8 +277,8 @@ export class RemoteService {
    * person to make for it, F13). One waiting here is decided at once (throws); one waiting on another of my PCs (F17) is
    * decided there – the returned promise settles with that PC's answer.
    */
-  decide(id: string, accept: boolean, personId?: string, newPerson?: NewPerson): void | Promise<void> {
-    const decision: Decision = { id, accept, ...(personId ? { personId } : {}), ...(newPerson ? { newPerson } : {}) };
+  decide(id: string, accept: boolean, personId?: string, newPerson?: NewPerson, replace?: boolean): void | Promise<void> {
+    const decision: Decision = { id, accept, ...(personId ? { personId } : {}), ...(newPerson ? { newPerson } : {}), ...(replace ? { replace } : {}) };
     if (!this.holdsHere(id) && this.mirror?.holderOf(id)) return this.mirror.decide(decision);
     this.decideHere(decision);
   }

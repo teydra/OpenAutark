@@ -75,6 +75,11 @@ export interface RemoteIncoming {
   via?: { deviceId: string; name: string };
   /** Eine-ID: the name the new member gave themselves (plain text, ≤ 80); Accept may keep or change it. */
   proposedName?: string;
+  /**
+   * A phone that pairs again (reinstall = new key): this company's older rows with the same name that are not in use. Accept
+   * may end them ("Replace the old …", ticked); the row shows those of the person picked.
+   */
+  replaces?: Array<{ id: string; name: string; lastSeenAt?: number; personId?: string }>;
 }
 
 /** F13: the person Accept makes for an employee's PC or phone (people.save) – made when that device links, as them. */

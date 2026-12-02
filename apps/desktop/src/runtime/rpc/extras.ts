@@ -160,7 +160,7 @@ export interface RemoteApi {
   confirm(): Promise<import('../../shared/model/remote.ts').RemoteOutgoing>;
   cancel(): void;
   /** F17: a request waiting on another of my PCs is decided there (the promise); one waiting here at once. */
-  decide(id: string, accept: boolean, personId?: string, newPerson?: import('../../shared/model/remote.ts').NewPerson): void | Promise<void>;
+  decide(id: string, accept: boolean, personId?: string, newPerson?: import('../../shared/model/remote.ts').NewPerson, replace?: boolean): void | Promise<void>;
   /** PCs on this network that accept requests; `refresh` asks the network again. */
   nearby(refresh: boolean): Promise<import('../../shared/model/remote.ts').NearbyPc[]>;
 }

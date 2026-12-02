@@ -195,7 +195,7 @@ export function createDevices(input: DevicesInput): Devices {
   const notify = (view: RemoteIncoming) => s.notifications.notify(connectNotice(view));
   const remote = new RemoteWithPhones({
     identity, clock: s.clock, bus: s.bus, log: s.log, mesh, findable, post, responder, notify, wellKnownAt,
-    pair: (phone) => pwa.pairPhone(phone),
+    pair: (phone) => pwa.pairPhone(phone), twins: (name) => pwa.twinsOf(name),
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
     admitted: (personId) => welcomeEmployee(s, personId),
     company: () => helloCompany(s),
