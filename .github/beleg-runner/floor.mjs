@@ -68,7 +68,7 @@ async function stop(child) {
 }
 async function pc(root, name) {
   // Explicit allowlist, separate home & data, no GH/API/project credentials passed to the runtime.
-  const child = spawn(process.execPath, ['app/runtime-cli.mjs', '--data', data, '--workspace', lab + '/workspace', '--peer', 'off', '--port', '0', '--fake', '--log'], {
+  const child = spawn(process.execPath, ['app/runtime-cli.mjs', '--data', data, '--workspace', lab + '/workspace', '--peer', 'lan', '--port', '0', '--fake', '--log'], {
     cwd: join(root, 'apps/desktop'),
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { HOME: home, XDG_CONFIG_HOME: home, XDG_DATA_HOME: home, PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', WORKFORCE_DISCOVERY_TARGETS: '127.0.0.77' },
