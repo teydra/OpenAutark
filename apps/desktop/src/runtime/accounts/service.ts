@@ -61,6 +61,7 @@ import { Resets } from './resets.ts';
 import { testEndpoint, type EndpointTestInput } from './endpoint-test.ts';
 import { mediaKeyState } from '../media/providers/key-check.ts'; // B-058 i1
 import { reportSignedOut } from './failure.ts';
+import { KeyPresence } from './key-presence.ts';
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import { PROVIDER_LABELS, type AccountServiceDeps, type AddAccountInput } from './service-shape.ts';
 import type { AwaySignIn, ResetOutcome } from '../../shared/api/methods-providers.ts';
@@ -132,34 +133,12 @@ export class AccountServiceImpl implements AccountServiceContract {
     }
     this.mergeTwins(); // an installation from before may hold them already
     deps.bus.on('account.upserted', (account) => { if (account.auth === 'cli' && account.email) this.mergeTwins(); });
-    this.keysPresent(); // an entry deleted while the app was closed (Demo Workshop 02.12.2026)
-    deps.bus.on('secrets.changed', () => this.keysPresent());
-  }
-
-  /** Key accounts this service marked signed out because their catalog entry was gone (keysPresent): its return checks them again. */
-  private readonly keyGone = new Set<string>();
-
-  /**
-   * Konrad #1453 (02.12.2026): an API-key account whose catalog entry is gone (Settings › Secrets, secrets.delete) reads as
-   * signed out – every route passes over it (candidates.ts isHealthy) instead of spending a failing turn on it, and Settings
-   * shows the key as missing; the entry back (the same id) checks it again. At the start and on every catalog change.
-   */
-  private keysPresent(): void {
-    const has = this.deps.secrets.has;
-    if (!has) return;
-    let changed = false;
-    try {
-      for (const account of this.repo.list()) {
-        if (account.auth !== 'api_key' || !account.secretId) continue;
-        const present = has(vaultId(account.secretId));
-        if (!present && account.enabled && account.state !== 'needs_login') {
-          this.save({ ...account, state: 'needs_login', checkedAt: this.now() });
-          this.keyGone.add(account.id);
-          changed = true;
-        } else if (present && this.keyGone.delete(account.id)) void this.monitor.checkNow(account.id);
-      }
-    } catch (error) { this.deps.log?.warn('key accounts not matched with the catalog', { error: String(error) }); }
-    if (changed) this.monitor.publish();
+    const keys = new KeyPresence({ // Konrad #1453: a key account whose catalog entry is gone reads as signed out (key-presence.ts)
+      list: () => this.repo.list(), secrets: deps.secrets, save: (account) => this.save(account), check: (id) => void this.monitor.checkNow(id),
+      publish: () => this.monitor.publish(), now: () => this.now(), log: deps.log,
+    });
+    keys.match();
+    deps.bus.on('secrets.changed', () => keys.match());
   }
 
   /** One login, one plan (twins.ts): a twin row goes on this PC only, the kept one runs on the home with the newest login. */
