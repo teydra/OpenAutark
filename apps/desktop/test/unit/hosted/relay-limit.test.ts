@@ -45,11 +45,10 @@ async function linked(): Promise<{ server: FakeServer; link: RelayLink; seen: (n
   server.online.push({ fp, box, boxSig: b64url(await sign(pc.privateKey, utf8(`wf-relay-v1|box|${box}`))) });
   const seen: (number | null)[] = [];
   const link = new RelayLink({
-    key: await newDeviceKey(), pins: new Map([[fp, pc.pub]]), socket: () => server,
+    key: await newDeviceKey(), pins: new Map([[fp, pc.pub]]), socket: () => { server.push({ t: 'challenge', n: 'nonce-1' }); return server; }, // only now: connect() makes its box first, an earlier challenge finds no listener
     events: { presence: () => undefined, down: () => undefined, limit: (at) => seen.push(at) },
   });
   const connected = link.connect('wss://meet.invalid');
-  server.push({ t: 'challenge', n: 'nonce-1' });
   await connected;
   return { server, link, seen, fp };
 }
