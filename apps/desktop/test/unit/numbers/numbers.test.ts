@@ -63,6 +63,12 @@ test('the door: entries from the one source of each fact, a new device row takes
   assert.deepEqual([giveDevice(db, 'dev_anna', { personId: 'per_anna0001', at: T }), numbers.device(7)?.user], [7, 5], "a person's device is that person's");
   assert.equal(giveUser(db, 'per_new00001', 'human', T + 2000), 7, 'a person added: the next free user number');
   assert.equal(giveUser(db, 'per_new00001', 'human', T + 3000), 7, 'idempotent');
+  // One company: whose a device is comes from the Accept (`user`), never guessed – a colleague's row is never mine
+  row('dev_colleague', 'pc');
+  assert.equal(giveDevice(db, 'dev_colleague', { colleague: true, at: T }), undefined, "a colleague's PC without its user: no number until the lists bring it");
+  assert.deepEqual([giveDevice(db, 'dev_colleague', { colleague: true, user: 7, at: T }), numbers.device(8)?.user], [8, 7], 'the user Accept named');
+  row('dev_newphone', 'phone');
+  assert.deepEqual([giveDevice(db, 'dev_newphone', { user: 7, at: T }), numbers.device(9)?.user], [9, 7], 'a phone without a person on the row: the named user, not this device\'s');
 });
 
 test('stamps: one durable counter per user on this device; syncedId falls back to an old-shape id without numbers', () => {

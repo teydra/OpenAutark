@@ -162,7 +162,7 @@ export class DeviceMesh implements DeviceService {
    * once, the accepting side waits for that dial and retries after the first backoff step.
    * A device id with another key is never that PC, and a key another device holds never a second one: refused, nothing changes.
    */
-  add(info: PeerInfo, options: { side: 'joiner' | 'inviter'; personId?: string; joinedAs?: 'ceo' | 'employee' | 'colleague' }): Device {
+  add(info: PeerInfo, options: { side: 'joiner' | 'inviter'; personId?: string; joinedAs?: 'ceo' | 'employee' | 'colleague'; /** whose, as Accept named it */ user?: number }): Device {
     if (info.id === this.deps.identity.deviceId) throw new WorkforceError('bad_request', 'A device cannot link with itself.');
     const existing = this.repo.get(info.id);
     const active = existing && !existing.revokedAt && existing.status !== 'revoked';
@@ -175,7 +175,7 @@ export class DeviceMesh implements DeviceService {
     const record = this.repo.upsert({
       id: info.id, name: info.name, kind: 'pc', role: 'home', fingerprint: fingerprintOf(fromB64url(info.pub)), publicKey: info.pub,
       addresses: info.addresses, caps: active ? existing.caps : {}, status: 'offline', self: false, pairedAt: now, lastSeenAt: now,
-      ...(options.personId ? { personId: options.personId } : {}), ...(options.joinedAs ? { joinedAs: options.joinedAs } : {}),
+      ...(options.personId ? { personId: options.personId } : {}), ...(options.joinedAs ? { joinedAs: options.joinedAs } : {}), user: options.user,
     });
     this.emit(record.id);
     this.linked(record.id, options.side);

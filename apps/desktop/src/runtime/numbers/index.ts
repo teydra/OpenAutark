@@ -19,7 +19,7 @@ import { deviceEntries, deviceEntry, memberHere, userEntries } from './entries.t
 import { numberMissing, type Given } from './ensure.ts';
 import { legendText } from './legend.ts';
 import { join, moveFolders, put, take } from './lists.ts';
-import { OWNER_REF, addUser, bumpCounter, counterOf, deviceRow, numberDevice, raiseCounter, selfNumbers, userByRef, writeCommOnly, type DeviceRow } from './store.ts';
+import { OWNER_REF, addUser, bumpCounter, counterOf, deviceRow, numberDevice, raiseCounter, selfNumbers, userByNumber, userByRef, writeCommOnly, type DeviceRow } from './store.ts';
 import type { DeviceEntry, Numbers, Renumbered } from './types.ts';
 
 export type { DeviceEntry, Numbers, Renumbered, UserEntry } from './types.ts';
@@ -51,15 +51,20 @@ export function giveUser(db: Db, ref: string, kind: 'human' | 'ai', at: number):
 
 /**
  * The number of a device row that was just stored (devices/repo.ts upsert): the next free one when it has none and is not
- * removed; its user is the person it belongs to (`personId`), else this device's user (a device of my own – P5: on a
- * member's device that member, not the company's CEO), else the owner; this device accepted it.
+ * removed; this device accepted it. Its user is the one the Accept named (`user` – remote/accept.ts: on a member's device a
+ * new member's device is that member's, and its row carries no person), else the person it belongs to (`personId`), else
+ * this device's user (a device of my own – P5: on a member's device that member, not the company's CEO), else the owner.
+ * A colleague's row (`colleague`: another member's device on a member's device) is never taken for mine: without `user` it
+ * stays without a number until the lists bring its entry.
  */
-export function giveDevice(db: Db, id: string, fields: { personId?: string; at: number }): number | undefined {
+export function giveDevice(db: Db, id: string, fields: { user?: number; personId?: string; colleague?: boolean; at: number }): number | undefined {
   const before = deviceRow(db, 'id', id)?.n;
   const n = db.tx(() => {
     const owner = addUser(db, { ref: OWNER_REF, kind: 'human', addedAt: fields.at });
     const mine = selfNumbers(db);
-    const user = (fields.personId && userByRef(db, fields.personId)?.n) || mine?.user || owner;
+    const named = (fields.user !== undefined ? userByNumber(db, fields.user)?.n : undefined) ?? (fields.personId ? userByRef(db, fields.personId)?.n : undefined);
+    if (named === undefined && fields.colleague) return before;
+    const user = named ?? (mine?.user || owner);
     const self = mine?.device;
     return numberDevice(db, id, { user, addedAt: fields.at, ...(self !== undefined && self !== before ? { addedBy: self } : {}) });
   });

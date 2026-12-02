@@ -5,7 +5,8 @@
 // 19.11.2026 `away` – what a linked PC said with device.bye before it went (away.ts), until its link is back.
 // identity-sync P4 (30.11.2026): a row stored here without a number gets the next free one (runtime/numbers giveDevice) –
 // the one door every device comes in by (pairing, accepting a phone, a browser, the devices list, this device's own row); the
-// numbers themselves (n, user_n, added_by, added_at, comm_only) are written only by runtime/numbers.
+// numbers themselves (n, user_n, added_by, added_at, comm_only) are written only by runtime/numbers. A new row's `user` is
+// whose the Accept said it is (remote/accept.ts) – the number goes to that user, not guessed from the row.
 // Never: crypto, networking, pairing decisions, or the key in what goes to clients.
 
 import { bool, int, json, toJson, type Db } from '../db/database.ts';
@@ -112,7 +113,9 @@ export class DevicesRepo {
         toJson({ ...(record.personId ? { personId: record.personId } : {}), ...(record.joinedAs ? { joinedAs: record.joinedAs } : {}), ...(record.away ? { away: record.away } : {}) }),
       ],
     );
-    if (record.n === undefined && record.revokedAt === undefined) giveDevice(this.db, record.id, { personId: record.personId, at: record.pairedAt ?? record.lastSeenAt ?? Date.now() });
+    if (record.n === undefined && record.revokedAt === undefined) {
+      giveDevice(this.db, record.id, { user: record.user, personId: record.personId, colleague: record.joinedAs === 'colleague', at: record.pairedAt ?? record.lastSeenAt ?? Date.now() });
+    }
     return this.get(record.id)!;
   }
 

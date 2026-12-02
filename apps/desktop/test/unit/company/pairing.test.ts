@@ -70,7 +70,11 @@ test('a My ID join: one of that person\'s devices – no person to name, the dev
 });
 
 test('a third device accepted by the second is taken by the first through the row the second signed', async () => {
-  const { world, a } = await companyOf();
+  // the real numbers: on a member's device the new member's PC is numbered as the user Accept named (remote/accept.ts) –
+  // the fake numbers a row by its person only, and a colleague's row names none
+  const world = new World({ realNumbers: true });
+  const a = await world.add('Alpha', 'http://10.0.0.1:47812');
+  await settle();
   const companyId = a.company.ids().companyId!;
   const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
   await world.ask(b, companyId, 'Bea');

@@ -13,7 +13,7 @@ import { Org } from '../../../src/runtime/org/service.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { devicesList } from '../../../src/runtime/devices/list-tool.ts';
-import { createNumbers } from '../../../src/runtime/numbers/index.ts';
+import { createNumbers, giveUser } from '../../../src/runtime/numbers/index.ts';
 import { commOnlyHomes, deviceFacts, deviceLines, REMOVED_SHOWN_MS } from '../../../src/runtime/root/status-devices.ts';
 import { statusLines, statusText, systemLine } from '../../../src/runtime/root/status.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
@@ -53,7 +53,7 @@ function rig() {
 
 test('STATUS.md: one line per device by number – linked, waiting, outdated, removed – since when, in UTC', () => {
   const { db, repo, services } = rig();
-  repo.upsert(record('dev_c', 'Colleague PC', { joinedAs: 'colleague' })); // in the list, not linked until P6
+  repo.upsert(record('dev_c', 'Colleague PC', { joinedAs: 'colleague', user: giveUser(db, 'per_colleague1', 'human', T) })); // in the list as a colleague's, never linked
   repo.upsert(record('dev_w', 'Half', { status: 'pairing' }));
   repo.upsert(record('dev_b', 'Browser', { kind: 'browser', role: 'client' }));
   repo.upsert(record('dev_x', 'Old phone', { kind: 'phone', role: 'client', publicKey: 'key_x' }));

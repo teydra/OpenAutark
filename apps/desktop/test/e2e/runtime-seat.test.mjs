@@ -88,6 +88,11 @@ test('one company ID for every member, one own ID per person: the ID decides, an
   await e.client.call('remote.decide', { id: join.id, accept: true, newPerson: { name: 'Lena' } });
   const lena = await until(() => a.client.call('people.list').then((list) => list.find((person) => person.name === 'Lena')), Boolean, 'Lena on A');
   await until(() => deviceOf(a, nId), (device) => device?.personId === lena.id && device.status === 'online', 'A to hold N as Lena\'s PC', 90_000);
-  assert.equal(await deviceOf(e, nId), undefined, 'Momo\'s seat stores nothing of N');
+  // One company (02.12.2026): the device that accepts stores, numbers and certifies the new device, and the lists reach every
+  // device – Momo's seat lists N as Lena's PC, a colleague's (never linked), not as one of Momo's own (0.3.18's seat passed
+  // the join on to the company and stored nothing).
+  const nOnE = await deviceOf(e, nId);
+  assert.deepEqual([nOnE?.userName, nOnE?.joinedAs], ['Lena', 'colleague'], 'Momo\'s seat lists N as Lena\'s PC, a colleague\'s');
+  assert.notEqual(nOnE.status, 'online', 'two members\' devices are not linked');
   await until(() => n.client.call('settings.get').then((settings) => settings.profile.company), (name) => name === 'Dojo', 'N to name the company', 90_000);
 });

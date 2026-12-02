@@ -156,10 +156,12 @@ export class PwaService {
   /**
    * A phone accepted here with a code: stored as a phone with its key (pinned at the meeting server). identity-sync P8: no
    * token – its link names it and its row (its user's number) gives the scope (devices/phones/scope.ts). F1: with
-   * `personId` (an employee's phone, picked on Accept) its row carries the person; without one it is my own phone.
-   * An earlier pairing of the same key here ends, so one phone never holds two accesses.
+   * `personId` (an employee's phone, picked on Accept) its row carries the person; without one it is my own phone –
+   * unless `user` (whose the Accept said it is) names another user: on a member's device a new member's phone carries no
+   * person, its number goes to that user (devices/repo.ts upsert). An earlier pairing of the same key here ends, so one
+   * phone never holds two accesses.
    */
-  pairPhone(input: { id: string; name: string; publicKey: string; personId?: string; replace?: boolean }): { deviceId: string; person?: string } {
+  pairPhone(input: { id: string; name: string; publicKey: string; personId?: string; user?: number; replace?: boolean }): { deviceId: string; person?: string } {
     const key = fromB64url(input.publicKey);
     if (key.length !== 32) throw new WorkforceError('bad_request', 'Not a device key.');
     const fingerprint = fingerprintOf(key);
@@ -177,6 +179,7 @@ export class PwaService {
     const record = this.devices.upsert({
       id, name, kind: 'phone', role: 'client', fingerprint, publicKey: input.publicKey,
       addresses: [], caps: {}, status: 'online', self: false, pairedAt: now, lastSeenAt: now, ...(person ? { personId: person.id } : {}),
+      ...(input.user !== undefined ? { user: input.user } : {}),
     });
     if (person) { // as people/service.ts admit: the person is in now
       const people = new PeopleRepo(this.deps.db);

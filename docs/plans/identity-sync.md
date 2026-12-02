@@ -428,7 +428,9 @@ missing is that link becoming one company's (the employee's PC joins the lists a
 *Built 02.12.2026 (one company).* Every link is one company's: `engine.peer` is the device and its user by the numbers
 list – the "another company" handling (`foreign`, `asMember`, `toward`, the `-n` vectors, `fromAbroad`, re-stamping
 arrivals) is gone, lists go first on every link (a member's too; a member's device adds users only as members), and stamp
-ids are on everywhere. An employee's PC from before switches once (`devices/sync/switch.ts`, carried out in `lists.ts`):
+ids are on everywhere. A device accepted on a member's device is numbered as the user Accept named (`remote/accept.ts` hands
+that user to the numbers door, `giveDevice`), never as that member's own: a new member's PC there is a colleague's, whose
+row names no person – the accepting device lists it and never links it, the company's devices hold it as the new person's. An employee's PC from before switches once (`devices/sync/switch.ts`, carried out in `lists.ts`):
 its first lists exchange with a device holding the company's lists – which sees the asker's own device belong to `human`
 of its lists while its own list gives it to a member, and may place it (a CEO user's device, or one of that user's own) –
 is answered with the company's lists and its numbers there, and it takes them with `numbers.join` (its person is that

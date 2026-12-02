@@ -1,7 +1,8 @@
 // A stand-in for the numbers island's door (runtime/numbers/types.ts – P4 builds the real one) for the company and
 // pairing tests: users in memory (user 1 the owner, 'human'), device numbers given to the devices table's rows in the order
 // they are first read (a row's user from its personId, else the owner), take/join as the contract says (a row a list names
-// that this database lacks is inserted like P4's addDevice), communication only kept in memory.
+// that this database lacks is inserted like P4's addDevice), communication only kept in memory. It never learns the user an
+// Accept named (a colleague's row names no person): a member's device accepting a new member needs the real numbers.
 // Owns: the fake only.
 
 import type { Db } from '../../../src/runtime/db/database.ts';

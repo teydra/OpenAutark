@@ -38,7 +38,7 @@ export interface RemoteDeps {
   company: Company;
   numbers(): Numbers | undefined;
   /** The linked devices: this device's info, storing a proven PC and dialing it; with peer methods the requests show on other devices too. */
-  mesh: { selfInfo(): PeerInfo; add(info: PeerInfo, options: { side: 'joiner' | 'inviter'; personId?: string; joinedAs?: 'employee' | 'colleague' }): Device; list(): Device[]; linked(deviceId: string, side: 'joiner' | 'inviter'): void }
+  mesh: { selfInfo(): PeerInfo; add(info: PeerInfo, options: { side: 'joiner' | 'inviter'; personId?: string; joinedAs?: 'employee' | 'colleague'; user?: number }): Device; list(): Device[]; linked(deviceId: string, side: 'joiner' | 'inviter'): void }
     & Partial<Pick<ShownMesh, 'register' | 'call'>>;
   /** This company's name (its profile), told to a device that asks to join ("Joining Dojo"). */
   companyName(): string;
@@ -47,7 +47,7 @@ export interface RemoteDeps {
   /** Makes the person Accept named (people.save) and returns their id. */
   createPerson?(input: NewPerson): string;
   /** Stores an accepted phone (pwa/service.ts pairPhone; P8: no token). */
-  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; replace?: boolean }): { deviceId: string };
+  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; user?: number; replace?: boolean }): { deviceId: string };
   /** Older rows of a phone with this name that its pairing could replace (pwa/service.ts twinsOf; main 9b75c069). */
   twins?(name: string): NonNullable<RemoteIncoming['replaces']>;
   /** settings.devices.findable, the peer listener may open, the company exists. */
@@ -101,7 +101,7 @@ export class RemoteService {
       mayAccept: (decider, forUser) => { const n = numbers(); return n ? mayAccept(n, decider ?? deps.company.selfKey, forUser) : 'This device has no numbers yet.'; },
       link: (accepted) => acceptDevice({
         db: deps.db, log: deps.log, company: deps.company, numbers,
-        addPc: (info, relation) => { deps.mesh.add(info, { side: 'inviter', ...relation }); },
+        addPc: (info, row) => { deps.mesh.add(info, { side: 'inviter', ...row }); },
         ...(deps.addPhone ? { addPhone: deps.addPhone } : {}), ...(deps.createPerson ? { createPerson: deps.createPerson } : {}),
         companyName: () => deps.companyName(), ...(deps.linked ? { linked: deps.linked } : {}),
       }, accepted),

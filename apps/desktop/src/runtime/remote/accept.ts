@@ -5,7 +5,10 @@
 // company key, its list row signed with this device's key, and the grant: the company key and name, the certificate and
 // row, the new device's numbers, the users and devices lists (with addresses and link ids) and the removals – sealed by
 // remote/requests.ts under the session key. The authority rule ran before (requests.ts decide).
-// Owns: that one step. Never: runs without a person's Accept, or hands a grant to a device it did not store.
+// The device's number goes to the user Accept named (addPc / addPhone carry it to the numbers door): on a member's device a
+// new member's device is a colleague's, whose row names no person – it is never taken for this device's own.
+// Owns: that one step. Never: runs without a person's Accept, hands a grant to a device it did not store, or one whose
+// listed user is not the one Accept named.
 
 import type { Db } from '../db/database.ts';
 import type { Logger } from '../contracts.ts';
@@ -24,10 +27,10 @@ export interface AcceptDeps {
   log: Logger;
   company: Pick<Company, 'keys' | 'certFor' | 'sign' | 'state'>;
   numbers(): Numbers | undefined;
-  /** Stores a PC with its key and dials it when it dials (devices/mesh.ts add). */
-  addPc(info: PeerInfo, relation: { personId?: string; joinedAs?: 'employee' | 'colleague' }): void;
-  /** Stores a phone with its key (pwa/service.ts pairPhone): mine, or that person's. */
-  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; replace?: boolean }): { deviceId: string };
+  /** Stores a PC with its key and dials it when it dials (devices/mesh.ts add); numbered as `user`'s device. */
+  addPc(info: PeerInfo, row: { personId?: string; joinedAs?: 'employee' | 'colleague'; user: number }): void;
+  /** Stores a phone with its key (pwa/service.ts pairPhone): mine, or that person's; numbered as `user`'s device. */
+  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; user: number; replace?: boolean }): { deviceId: string };
   /** Makes the person Accept named (people.save) and returns their id. */
   createPerson?(person: NewPerson): string;
   /** The company's name as it shows (its profile). */
@@ -56,13 +59,15 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   const relation = relationOf(numbers, self.user, user);
   let ref = info.id;
   let phone: { deviceId: string } | undefined;
-  if (info.kind === 'pc') deps.addPc(peerInfoOf(info), relation);
+  if (info.kind === 'pc') deps.addPc(peerInfoOf(info), { ...relation, user });
   else {
     if (!deps.addPhone) throw new WorkforceError('unavailable', 'Phones cannot be added on this device.');
-    const added = deps.addPhone({ id: info.id, name: info.name, publicKey: info.pub, ...(relation.personId ? { personId: relation.personId } : {}), ...(accepted.replace ? { replace: true } : {}) });
+    const added = deps.addPhone({ id: info.id, name: info.name, publicKey: info.pub, user, ...(relation.personId ? { personId: relation.personId } : {}), ...(accepted.replace ? { replace: true } : {}) });
     phone = { deviceId: added.deviceId };
     ref = added.deviceId;
   }
+  const listed = numbers.deviceByKey(info.pub);
+  if (listed && listed.user !== user) throw new WorkforceError('conflict', `${info.name} is in the devices list as ${numbers.user(listed.user)?.name ?? `user ${listed.user}`}'s device already – remove it in Settings › Devices first.`);
   const grant = grantFor(deps, info.pub, ref);
   deps.linked?.({
     title: `${info.name} is now in the company`,
