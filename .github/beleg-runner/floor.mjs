@@ -35,7 +35,7 @@ function xml() {
 }
 function clickButton(raw, text) {
   for (const tag of raw.match(/<node\b[^>]+>/g) ?? []) {
-    if (!tag.includes(`text="${text}"`) && !tag.includes(`content-desc="${text}"`)) continue;
+    if ((!tag.includes(`text="${text}"`) && !tag.includes(`content-desc="${text}"`)) || tag.includes('enabled="false"')) continue;
     const b = tag.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
     if (!b) continue;
     const [, x, y, x2, y2] = b.map(Number);
@@ -149,25 +149,52 @@ try {
       : /Finding (?:the PC|a device)/i.test(raw) ? 'finding'
       : /Accept on|accept it where the same code shows/i.test(raw) ? 'waiting-approval'
       : /timeout|timed out|not reachable|connection failed|can.t reach/i.test(raw) ? 'connect-failed'
-      : /text="Connect"/.test(raw) ? 'back-on-code-entry' : 'other';
-    log(`[Autark pairing diagnostics] pc-relay=${relay.status}; held=${relay.held ?? 'no'}; phone=${app}`);
+      : /text="Connect"/.test(raw) ? 'back-on-code-entry'
+      : /Enter (?:the|a) code instead/.test(raw) ? 'launcher-pair-screen'
+      : /Tasks.*Chats.*Team/i.test(raw) ? 'task-page'
+      : /keeps stopping|isn.t responding/i.test(raw) ? 'android-app-error'
+      : !raw ? 'no-accessibility-tree' : 'other';
+    log(`[Autark pairing diagnostics] pc-relay=${relay.status}; held=${relay.held ?? 'no'}; phone=${app}; incoming-count=${(await base.call('remote.state')).incoming.length}`);
     return null;
   }
-  adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `https://openautark.com/pair/#${self.myId || self.remoteId}`, '-n', activity);
-  log('[adb setup] attempt 1: normal pairing deep link');
-  await submit();
-  let incoming = await incomingFor(24000);
-  if (!incoming) {
-    // Separate normal entry path: the launcher and native code form, not the deep link.
-    // 0.3.27 understands the legacy remote ID. 0.3.28 uses its Company ID (new test user).
+  const launch = () => adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.MAIN', '-n', activity);
+  const field = () => {
+    const tag = (doc().match(/<node\b[^>]+>/g) ?? []).find(n => n.includes('class="android.widget.EditText"') && n.includes(pkg));
+    const b = tag?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+    return b?.slice(1).map(Number);
+  };
+  async function manual(code) {
     adb('shell', 'am', 'force-stop', pkg);
-    adb('shell', 'am', 'start', '-a', 'android.intent.action.MAIN', '-n', activity);
-    const manually = stage === 'floor' ? self.remoteId || self.myId : self.companyId || self.myId;
-    log('[adb setup] attempt 2: type code into native pairing form');
-    await waitFor(() => clickButton(doc(), stage === 'floor' ? 'Enter the code instead' : 'Enter a code'), 'manual entry button absent', 20000);
-    adb('shell', 'input', 'text', manually);
+    launch();
+    await waitFor(() => {
+      const raw = doc();
+      return clickButton(raw, 'Enter the code instead') || clickButton(raw, 'Enter a code instead');
+    }, 'manual entry button absent', 20000);
+    const [x,y,x2,y2] = await waitFor(field, 'manual entry field absent', 15000);
+    adb('shell', 'input', 'tap', String((x+x2)>>1), String((y+y2)>>1));
+    adb('shell', 'input', 'text', code);
     await submit();
-    incoming = await incomingFor(28000);
+  }
+  async function deep(code) {
+    adb('shell', 'am', 'force-stop', pkg);
+    adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d', `https://openautark.com/pair/#${code}`, '-n', activity);
+    await submit();
+  }
+  let incoming;
+  const routes = stage === 'floor'
+    ? [['deep link', deep, self.myId || self.remoteId], ['native code form', manual, self.remoteId || self.myId]]
+    : [['native code form', manual, self.myId], ['deep link', deep, self.companyId || self.myId]];
+  for (const [label, pair, code] of routes) {
+    if (!code) continue;
+    log('[adb setup] pairing route: ' + label);
+    try {
+      await pair(code);
+      incoming = await incomingFor(26000);
+      if (incoming) break;
+    } catch (e) {
+      const safe = /^(normal Connect|manual entry)/.test(e.message) ? e.message : e.name;
+      log('[Autark pairing diagnostics] UI preparation failed: ' + safe);
+    }
   }
   if (!incoming) throw new Error('no emulator request through relay after both pairing routes');
   const confirmationUi = /Accept on|accept it where the same code shows/i;
@@ -210,12 +237,14 @@ try {
       const launched = once(launch, 'exit');
       const frames = [];
       while (performance.now() - start < 6000) {
-        const png = shot();
-        frames.push({ ms: Math.round(performance.now() - start), png });
+        try {
+          const png = shot();
+          if (png.length > 100 && png[0] === 137 && png[1] === 80) frames.push({ ms: Math.round(performance.now() - start), png });
+        } catch { /* a launching Android surface can be briefly unavailable */ }
         await sleep(125);
       }
       assert.equal((await launched)[0], 0, 'Android launch command failed');
-      const scanned = frames.map(({ms, png}) => ({ ms, png, text: ocr(png) }));
+      const scanned = frames.flatMap(({ms, png}) => { try { return [{ ms, png, text: ocr(png) }]; } catch { return []; } });
       const first = scanned.find(f => hint.test(f.text));
       const refused = scanned.find(f => pairAgain.test(f.text));
       const last = scanned.at(-1);
