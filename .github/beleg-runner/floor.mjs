@@ -146,8 +146,8 @@ try {
     const raw = doc();
     const relay = await base.call('remote.relay');
     const app = /No PC with this Remote ID is online|No device with this code is online/i.test(raw) ? 'pc-not-found'
-      : /Finding the PC/i.test(raw) ? 'finding'
-      : /Accept on|Accept on your/i.test(raw) ? 'waiting-approval'
+      : /Finding (?:the PC|a device)/i.test(raw) ? 'finding'
+      : /Accept on|accept it where the same code shows/i.test(raw) ? 'waiting-approval'
       : /timeout|timed out|not reachable|connection failed|can.t reach/i.test(raw) ? 'connect-failed'
       : /text="Connect"/.test(raw) ? 'back-on-code-entry' : 'other';
     log(`[Autark pairing diagnostics] pc-relay=${relay.status}; held=${relay.held ?? 'no'}; phone=${app}`);
@@ -164,17 +164,19 @@ try {
     adb('shell', 'am', 'start', '-a', 'android.intent.action.MAIN', '-n', activity);
     const manually = stage === 'floor' ? self.remoteId || self.myId : self.companyId || self.myId;
     log('[adb setup] attempt 2: type code into native pairing form');
-    await waitFor(() => clickButton(doc(), 'Enter the code instead'), 'manual entry button absent', 20000);
+    await waitFor(() => clickButton(doc(), stage === 'floor' ? 'Enter the code instead' : 'Enter a code'), 'manual entry button absent', 20000);
     adb('shell', 'input', 'text', manually);
     await submit();
     incoming = await incomingFor(28000);
   }
   if (!incoming) throw new Error('no emulator request through relay after both pairing routes');
+  const confirmationUi = /Accept on|accept it where the same code shows/i;
   await waitFor(() => {
     const raw = doc();
-    return raw.includes('Accept on') &&
-      (raw.includes(incoming.code) || raw.includes(incoming.code.split('').join(' ')));
-  }, 'two-screen pairing code did not match', 15000);
+    // Match the exact node value, not arbitrary 4 digits appearing in another field.
+    return confirmationUi.test(raw) && !!incoming.code &&
+      (raw.match(/text="[^"]*"/g) ?? []).some(value => value.slice(6, -1).replace(/\s/g, '') === incoming.code);
+  }, 'two-screen pairing code did not match', 20000);
   await base.call('remote.decide', { id: incoming.id, accept: true, ...(stage === 'floor' ? {} : { name: 'Disposable Pixel', ...(incoming.kind === 'company' ? { user: self.user ?? 1 } : {}) }) });
   const phone = await waitFor(async () => {
     return (await base.call('devices.list')).find(d => d.kind === 'phone' && d.status === 'online' && d.id === incoming.deviceId);
@@ -182,7 +184,7 @@ try {
   log('[Autark] normal pairing: matched codes, PC approved, original phone online');
   // Do not archive either pairing UI, even after the PC approved. The phone may still be rendering it.
   await waitFor(() => {
-    try { return !xml().includes('Accept on'); } catch { return false; }
+    try { return !confirmationUi.test(xml()); } catch { return false; }
   }, 'phone has not left pairing screen', 30000);
   if (stage !== 'floor') {
     phase = stage;
