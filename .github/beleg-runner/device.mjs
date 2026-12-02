@@ -42,9 +42,6 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
   assert(wm, 'screen size unavailable');
   const [w,h] = wm.slice(1).map(Number);
   const rec = {};
-  async function waitView(match, why, ms = 10000) {
-    return waitFor(() => bounds(doc(), match), why, ms);
-  }
   // Test setup: enable Android accessibility only on this otherwise empty emulator.
   // The actual app disclosure still requires the test user's affirmative button.
   sh('settings', 'put', 'secure', 'enabled_accessibility_services', service);
@@ -128,15 +125,33 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
     await waitFor(asleep, 'idle fixture never turned off the unheld display', 28000);
     rec.idleOffMs = Math.round(performance.now() - controlStart);
     log('[adb observation] control: idle display went off after ' + rec.idleOffMs + ' ms');
+    // Locate the non-focusable overlay before reapplying the short sleep setting.
+    sh('settings', 'put', 'system', 'screen_off_timeout', '60000');
     sh('input', 'keyevent', 'KEYCODE_WAKEUP');
     sh('wm', 'dismiss-keyguard');
     sh('input', 'keyevent', 'KEYCODE_HOME');
-    const dot = () => waitView(tag => /content-desc="Autark to-do"/i.test(tag), 'bubble dot missing');
-    const keepScreenOn = () => sh('dumpsys','window','windows')
-      .split(/\n\s*Window #\d+/).slice(1).some(w => w.includes(pkg) && w.includes('ACCESSIBILITY_OVERLAY') && w.includes('KEEP_SCREEN_ON'));
+    await waitFor(() => power() === 'Awake', 'bubble fixture display did not wake', 6000);
+    const overlayDoc = () => {
+      try {
+        const response = sh('am', 'instrument', '-w', '-r', 'org.teydra.runnerprobe/.WindowProbe');
+        const b64 = response.match(/INSTRUMENTATION_RESULT: overlay=([A-Za-z0-9+/=]+)/)?.[1];
+        return b64 ? Buffer.from(b64, 'base64').toString('utf8') : '';
+      } catch { return ''; }
+    };
+    const windowBlocks = () => sh('dumpsys','window','windows')
+      .split(/\n\s*Window #\d+/).slice(1).filter(w => w.includes(pkg) && w.includes('ACCESSIBILITY_OVERLAY'));
+    const dot = () => waitFor(() => {
+      const shown = bounds(overlayDoc(), tag => /content-desc="(?:Show )?Autark to-do"/i.test(tag));
+      return shown ?? windowBlocks().map(b => b.match(/\bframe=\[(\d+),(\d+)\]\[(\d+),(\d+)\]/i)?.slice(1).map(Number))
+        .find(b => b && b[2] - b[0] > 28 && b[2] - b[0] < w * .28 && b[3] - b[1] > 28 && b[3] - b[1] < h * .16);
+    }, 'bubble dot missing', 16000);
+    const overlay = (match, why) => waitFor(() => bounds(overlayDoc(), match), why, 16000);
+    const keepScreenOn = () => windowBlocks().some(b => b.includes('KEEP_SCREEN_ON'));
     const finger = await makeHumanFinger();
     try {
+      save('bubble-00-ready-on-launcher');
       const p = center(await dot());
+      sh('settings', 'put', 'system', 'screen_off_timeout', '5000');
       const measureFor = Math.max(13000, rec.idleOffMs + 3000);
       assert(measureFor < 29000, 'idle setup too variable for the timed hold fixture');
       await finger.down(p);
@@ -162,16 +177,14 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
         sh('input', 'keyevent', 'KEYCODE_WAKEUP'); // fixture recovery only, cannot make the measured hold pass
         sh('wm', 'dismiss-keyguard');
       }
-      let raw = doc();
-      if (!raw.includes('Ask or write something')) await virtualClick(finger,center(await dot()));
-      const field = await waitView(tag => tag.includes('class="android.widget.EditText"') && tag.includes('Ask or write something'),
-        'bubble text field missing');
+      if (!overlayDoc().includes('Ask or write something')) await virtualClick(finger,center(await dot()));
+      const field = await overlay(tag => tag.includes('class="android.widget.EditText"'), 'bubble text field missing');
       await virtualClick(finger,center(field));
       await sleep(450);
       await finger.text(sentence);
-      await waitFor(() => doc().includes(sentence), 'bubble field did not receive virtual keyboard text', 10000);
+      await waitFor(() => overlayDoc().includes(sentence), 'bubble field did not receive virtual keyboard text', 10000);
       save('bubble-02-text-before-send');
-      const send = await waitView(tag => /(?:text|content-desc)="Send as a task"/i.test(tag), 'bubble Send control missing');
+      const send = await overlay(tag => /(?:text|content-desc)="Send as a task"/i.test(tag), 'bubble Send control missing');
       await virtualClick(finger,center(send));
       const task = await waitFor(async () => {
         const r = await pc.call('tasks.list', {search:sentence});

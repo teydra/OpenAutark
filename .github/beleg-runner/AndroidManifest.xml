@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.teydra.runnerprobe">
+  <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="34" />
+  <application android:hasCode="true" android:label="Runner observation fixture" />
+  <instrumentation android:name=".WindowProbe" android:targetPackage="org.teydra.runnerprobe" />
+</manifest>

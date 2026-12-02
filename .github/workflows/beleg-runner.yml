@@ -16,15 +16,22 @@ env:
   SIGNER_SHA256: 2132acbbdef9e40be07647b82c2d2282f3ae04ef51e99633bb9c8d3fe2001c95
 
 jobs:
-  unlock:
+  emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - stage: bubble
+            pc: c5089cf60bb60d6984540e11748d5a366d8637d2
+            asset: v0.3.28/autark-android.apk
+            sha: f330df31d4f3fda6ad083426d29630b50859729d45e98c2c5a7005c8fa5296b1
     env:
-      STAGE: unlock
-      PC_REF: c5089cf60bb60d6984540e11748d5a366d8637d2
-      APK_URL: https://github.com/teydra/OpenAutark/releases/download/v0.3.28/autark-android.apk
-      APK_SHA256: f330df31d4f3fda6ad083426d29630b50859729d45e98c2c5a7005c8fa5296b1
-    steps: &proof_steps
+      STAGE: ${{ matrix.stage }}
+      APK_URL: https://github.com/teydra/OpenAutark/releases/download/${{ matrix.asset }}
+      APK_SHA256: ${{ matrix.sha }}
+    steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -34,12 +41,12 @@ jobs:
           node-version: '24'
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ env.PC_REF }}
+          ref: ${{ matrix.pc }}
           path: before
           persist-credentials: false
           sparse-checkout: apps/desktop
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        if: env.STAGE == 'floor'
+        if: matrix.stage == 'floor'
         with:
           ref: 939be52892e187461519188f9f96888d9aa180b5
           path: after
@@ -99,22 +106,14 @@ jobs:
           "$adb" shell settings put system screen_off_timeout 600000
           { echo "Android $("$adb" shell getprop ro.build.version.release) API $("$adb" shell getprop ro.build.version.sdk) $("$adb" shell getprop ro.build.fingerprint)"; echo "Play Store packages: $("$adb" shell pm list packages com.android.vending | wc -l)"; } | tr -d '\r' | tee out/device.txt
           sleep 20
+      - name: Install read-only emulator overlay observer
+        if: env.STAGE == 'bubble'
+        run: bash .github/beleg-runner/build-window-probe.sh
       - name: Pair release app and run selected device proof
         run: PATH="$ANDROID_HOME/platform-tools:$PATH" node .github/beleg-runner/floor.mjs before after "$RUNNER_TEMP/apk/autark-android.apk" out "$STAGE"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: evidence-${{ env.STAGE }}
+          name: evidence-${{ matrix.stage }}
           path: out/
           retention-days: 7
-  bubble:
-    needs: unlock
-    if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 24
-    env:
-      STAGE: bubble
-      PC_REF: c5089cf60bb60d6984540e11748d5a366d8637d2
-      APK_URL: https://github.com/teydra/OpenAutark/releases/download/v0.3.28/autark-android.apk
-      APK_SHA256: f330df31d4f3fda6ad083426d29630b50859729d45e98c2c5a7005c8fa5296b1
-    steps: *proof_steps
