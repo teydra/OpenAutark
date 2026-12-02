@@ -26,6 +26,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { SECURITY_DIR } from '../../../shared/model/security-settings.ts';
 import { MAX_LOGIN_FILE } from '../../accounts/login-file.ts';
 import { topicOfRel } from '../../security/topics.ts';
+import { isStamp } from '../../../shared/stamp.ts';
 import { isCeoPc, links, selfId } from '../sync/home.ts';
 import { planLink, planPeers } from '../sync/plan-peers.ts';
 import type { Tree } from './scan.ts';
@@ -93,6 +94,8 @@ function homeCarries(rel: string): boolean {
 
 const SHA256 = /^[a-f0-9]{64}$/;
 const AGENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** An agent's id: an old one (g_…) or, since identity-sync P4, a stamp (1.1.5, shared/stamp.ts). */
+export const isAgentId = (id: string): boolean => AGENT_ID.test(id) || isStamp(id);
 
 export const ROOTS = {
   data: {
@@ -116,7 +119,7 @@ export const ROOTS = {
   },
   home: { conflict: 'both', part: PART, carries: homeCarries, maxBytes: 256 * 1024 * 1024, holders: (s: Holders, agentId?: string) => homePeers(s, agentId ?? '') },
   browser: {
-    conflict: 'cookies', part: '.tmp', secret: true, carries: (agentId: string) => AGENT_ID.test(agentId), maxBytes: 32 * 1024 * 1024,
+    conflict: 'cookies', part: '.tmp', secret: true, carries: isAgentId, maxBytes: 32 * 1024 * 1024,
     holders: (s: Holders, agentId?: string) => homePeers(s, agentId ?? ''),
   },
   logins: {

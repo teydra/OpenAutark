@@ -24,7 +24,7 @@ import type { RuntimeServices } from '../../../contracts.ts';
 import type { Numbers } from '../../../numbers/types.ts';
 import { WorkforceError } from '../../../../shared/errors.ts';
 import { KvRepo } from '../../../store/kv.ts';
-import { Guard, ROOTS, bumpVv, homePeers, inside, look, readPiece, walk, type Vv } from '../../files/index.ts';
+import { Guard, ROOTS, bumpVv, homePeers, inside, isAgentId, look, readPiece, walk, type Vv } from '../../files/index.ts';
 import { Folders, type Folder } from './home-folder.ts';
 import { complete, firstVv, seenOf, stateOf, type Entry, type FileState, type Take } from './home-take.ts';
 import { registerHome } from './homes.ts';
@@ -62,8 +62,8 @@ const unref = (timer: ReturnType<typeof setTimeout>) => { (timer as { unref?: ()
 
 /** A unit's key: a file '<agent>:<path>' or a device's word '<agent>@<n>'. */
 function parse(key: string): { agentId: string; rel?: string; n?: number } | undefined {
-  const match = /^([A-Za-z0-9_-]{1,64})(?::(.+)|@(\d{1,9}))$/s.exec(key);
-  if (!match) return undefined;
+  const match = /^([A-Za-z0-9_.-]{1,64})(?::(.+)|@(\d{1,9}))$/s.exec(key);
+  if (!match || !isAgentId(match[1])) return undefined; // an old id or a stamp (files/roots.ts)
   return match[2] !== undefined ? { agentId: match[1], rel: match[2] } : { agentId: match[1], n: Number(match[3]) };
 }
 
