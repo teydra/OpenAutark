@@ -12,7 +12,14 @@ import {
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 import type { SecurityActor } from '../../shared/model/security-log.ts';
 
-/** The two modes, as the About card and the Security page name them, with the About card's sentence. */
+/**
+ * The two modes, as the About card and the Security page name them, with the About card's sentences.
+ * 30.11.2026 (Felix, Konrad's decision on Mika's first-minute finding): the rows say concretely what each mode lets the
+ * team do without asking, from the switches a first run writes (shared/model/security-settings.ts TRUST and SECURE,
+ * firstRunSecurity below): Trust AI opens every switch, money included, and only the agreement texts
+ * (resources/security/trust/) steer; Secure keeps the own folders, a web search (web 'chosen') and the team switch open,
+ * asks for the rest and holds money closed (runtime/security/policy.ts decide()). Change a default there, change these words.
+ */
 export const MODE_ROWS: ReadonlyArray<{ id: SecurityMode; title: string; text: string }> = [
   { id: 'trust', title: 'Trust AI', text: 'Your team works everywhere on its own and follows the agreements you can read and change in Settings › Security.' },
   { id: 'secure', title: 'Secure', text: 'Your team works freely in its own folders and searches the web; the app asks you before other files, commands, apps, your phone, stored sign-ins, connected messaging or a new website. On a website you have allowed, agents can click and send without asking again, and spending tools stay closed.' },

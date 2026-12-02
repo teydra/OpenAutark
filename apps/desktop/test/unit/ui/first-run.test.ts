@@ -74,6 +74,29 @@ test('B-085: the first screen is the choice card, not the feedback video; the vi
   assert.ok(!/TourPlayer/.test(firstRun.replace(/^\/\/.*$/gm, '')), 'no player in the layer');
   assert.match(firstRun, /<ChoiceCard key="choice" onConnect=\{connect\} \/>/);
   const choice = readFileSync(path.join(root, 'ChoiceCard.tsx'), 'utf8');
-  for (const text of ['Set up a new company', 'Connect with an ID', 'Watch how it works', 'openTour']) assert.ok(choice.includes(text), text);
+  for (const text of ['Set up my team', 'Connect with an ID', 'Watch how it works', 'openTour']) assert.ok(choice.includes(text), text);
   assert.match(readFileSync(path.join(root, 'AiCard.tsx'), 'utf8'), /previousStep\('ai'\)[\s\S]*>Back</, 'the AI card has Back');
+});
+
+test('30.11.2026 (Felix, first minute): what Autark does and needs, the mode question first, where content goes – in English', () => {
+  const root = path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding');
+  const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
+  const choice = read('ChoiceCard.tsx');
+  assert.match(choice, /WELCOME_TEXT = 'Autark is a team of AI agents that does tasks for you on this PC, so it needs access to your files, apps and browser – in step 2 you choose how much it may do without asking\.'/);
+  assert.ok(choice.indexOf('<p class="first-run-lead">{WELCOME_TEXT}</p>') < choice.indexOf('<div class="first-run-choices">'), 'the sentence above the choices');
+  assert.doesNotMatch(choice, /new company/, 'no "company" on the first choice');
+  const about = read('AboutCard.tsx');
+  const body = about.slice(about.indexOf('return ('));
+  const [mode, fields, share] = ['first-run-mode', 'first-run-fields', 'first-run-share'].map((name) => body.indexOf(name));
+  assert.ok(mode > 0 && mode < fields && fields < share, 'the mode choice heads the card, the ticks come last');
+  assert.match(about, /MODE_QUESTION = 'How far may your team go\?'/);
+  assert.match(about, /useState<SecurityMode>\(draft\.mode \?\? settings\.value\?\.security\?\.mode \?\? 'trust'\)/, 'Trust AI stays the default');
+  const ai = read('AiCard.tsx');
+  assert.ok(ai.indexOf('<ModelSetup />') < ai.indexOf('{PROVIDER_TEXT}') && ai.indexOf('{PROVIDER_TEXT}') < ai.indexOf('{VOICE_TEXT}'), 'both lines under the setup, before Continue');
+  assert.match(ai, /PROVIDER_TEXT = 'Your agents think with the AI you connect here: .*go to that provider \(Anthropic for a Claude plan, OpenAI for a Codex plan, the service behind an API key\)\./);
+  assert.match(ai, /VOICE_TEXT = 'Dictation goes its own way: while a ChatGPT plan is connected, your recording goes to OpenAI/);
+  for (const [file, text] of [['ChoiceCard.tsx', choice], ['AboutCard.tsx', about], ['AiCard.tsx', ai]]) {
+    assert.doesNotMatch(text, /Nothing runs until/, `${file}: no promise the code does not hold`);
+    assert.doesNotMatch(text.replace(/^\/\/.*$/gm, ''), /[äöüß]|Willkommen|Mein Team/, `${file}: no German out of the box`);
+  }
 });

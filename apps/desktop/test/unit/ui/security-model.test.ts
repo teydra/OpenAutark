@@ -24,6 +24,18 @@ test('the two modes: Trust AI and Secure, one or two plain sentences each, and t
   assert.equal(modeTitle('secure'), 'Secure');
 });
 
+test('30.11.2026 (Felix): what the mode rows claim is what a first run writes', () => {
+  const trust = securityDefaults('trust');
+  for (const key of ['read', 'write'] as const) assert.equal(trust[key], 'all', `Trust AI: ${key} everywhere ("files anywhere")`);
+  for (const key of ['commands', 'computer', 'web', 'phone', 'accounts', 'message', 'publish', 'money'] as const) assert.equal(trust[key], 'yes', `Trust AI: ${key} without asking`);
+  const secure = securityDefaults('secure');
+  for (const key of ['read', 'write', 'web'] as const) assert.equal(secure[key], 'chosen', `Secure: ${key} only in its own or listed places`);
+  assert.equal(secure.team, 'yes', 'Secure: adding agents stays open ("add agents")');
+  for (const key of ['commands', 'computer', 'phone', 'message', 'publish', 'accounts', 'setup'] as const) assert.equal(secure[key], 'ask', `Secure: ${key} asks first`);
+  assert.equal(firstRunSecurity(undefined, 'trust')?.money, 'yes');
+  assert.equal(firstRunSecurity(undefined, 'secure')?.mode, 'secure');
+});
+
 test('the double confirm: the mode always, the critical texts of the shown mode, nothing else', () => {
   assert.equal(needsDoubleConfirm('trust', 'mode'), true);
   assert.equal(needsDoubleConfirm('secure', 'mode'), true);

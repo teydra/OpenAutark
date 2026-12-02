@@ -2,7 +2,7 @@
 // isolated test profile:
 //   * a new profile opens on Home's place (My day) with the first-run layer (.first-run-view) at the choice card (step
 //     'tour', no step line; the feedback video also behind its "Watch how it works" link, tour-window.test.mjs covers the
-//     player) – "Set up a new company" plays the video at once (B-090) and leads to the AI card ("Step 1 of 2"), whose Back returns to the choice; the
+//     player) – "Set up my team" plays the video at once (B-090) and leads to the AI card ("Step 1 of 2"), whose Back returns to the choice; the
 //     sidebar and the frame's header row stay where they always are;
 //   * "Connect with an ID" opens the Connect card ("Connect with an ID" of Settings › Devices – Eine-ID: no role, no
 //     ID of its own yet) without writing a step; the frame does not move; Back returns to the choice;
@@ -118,7 +118,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await choice.waitFor({ timeout: 10_000 });
   assert.equal((await page.locator('.first-run-step').textContent())?.trim(), '', 'no step line on the choice card');
   assert.equal(await layer.locator('.tour-player').count(), 0, 'no feedback video in the first run');
-  const setUpButton = choice.locator('button.first-run-choice', { hasText: 'Set up a new company' });
+  const setUpButton = choice.locator('button.first-run-choice', { hasText: 'Set up my team' });
   assert.ok(await setUpButton.isVisible(), 'the first choice');
   assert.ok(await choice.getByRole('button', { name: 'Watch how it works' }).isVisible(), 'the video link');
 
@@ -154,7 +154,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await choice.waitFor({ timeout: 10_000 });
   assert.equal((await settings()).onboarding.step, 'tour', 'Back writes no step');
 
-  // "Set up a new company" → the AI card ("Step 1 of 2"); its Back returns to the choice, and on again.
+  // "Set up my team" → the AI card ("Step 1 of 2"); its Back returns to the choice, and on again.
   const toAi = async () => {
     await setUpButton.click();
     // B-090: the video opens and plays at once over the AI card; Esc closes it.
@@ -319,8 +319,10 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
     await about.getByLabel('Company').fill('Test GmbH');
   });
   assert.equal(await about.locator('textarea').count(), 0, 'no first-request field');
-  // "Security" (owner 19.11.2026): two radio rows, Trust AI checked by default.
+  // The mode (owner 19.11.2026): two radio rows, Trust AI checked by default; 30.11.2026 (Felix, first minute) the card's
+  // first part, under "How far may your team go?".
   const access = about.locator('fieldset.first-run-access');
+  assert.match((await access.locator('legend').textContent())?.trim() ?? '', /^How far may your team go\? You can change this later in Settings › Security\.$/);
   assert.equal(await access.getByRole('radio').count(), 2, 'Trust AI and Secure');
   assert.equal(await access.getByRole('radio', { name: /^Trust AI/ }).isChecked(), true, 'Trust AI is the default');
   assert.equal(await access.getByRole('radio', { name: /^Secure/ }).isChecked(), false);

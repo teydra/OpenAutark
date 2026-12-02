@@ -56,7 +56,7 @@ test('no phone opens the feedback tour on its own; the replay and the PC\'s own 
   const dialog = source('src/ui/tour/TourDialog.tsx');
   assert.match(dialog, /<TourModal variant=\{tourVariant\(Boolean\(props\.phone\)\)\} desktopBubble=\{props\.desktopBubble\} \/>/, 'the opening\'s variant stays while it plays (open.ts tourVariant – tour-variant.test.ts)');
   assert.match(dialog, /<TourPlayer onDone=\{closeTour\} autoplay=\{tourAutoplay\.peek\(\)\} variant=\{variant\} desktopBubble=\{showDesktopBubble\.current\} \/>/);
-  // the PC's openings: the first run's card and "Set up a new company", Settings › Feedback, the palette
+  // the PC's openings: the first run's card and "Set up my team", Settings › Feedback, the palette
   assert.match(source('src/ui/onboarding/ChoiceCard.tsx'), /openTour\(\{ autoplay: true \}\)/);
   assert.match(source('src/ui/settings/FeedbackPage.tsx'), /onClick=\{\(\) => openTour\(\)\}/);
   assert.match(source('src/ui/shell/CommandPalette.tsx'), /run: \(\) => openTour\(\)/);
