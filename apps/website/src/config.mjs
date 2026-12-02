@@ -46,7 +46,7 @@ const NAMES = RENAMED ? {
 // Whether the DMG is stored is a separate fact (MAC_DMG in worker/release-map.mjs), so switching needs no upload;
 // /get/mac-zip is always the ZIP. Button, install steps, hash command and llms.txt follow this one value, and
 // release-check.mjs stops the build when worker/release-map.mjs does not match it.
-export const MAC_DOWNLOAD = 'zip';
+export const MAC_DOWNLOAD = 'dmg';
 const macDownload = { zip: { label: 'ZIP', file: NAMES.files.macZip }, dmg: { label: 'DMG', file: NAMES.files.macDmg } }[MAC_DOWNLOAD];
 
 // Public release channel. Asset names carry no version, so

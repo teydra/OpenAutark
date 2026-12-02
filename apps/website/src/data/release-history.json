@@ -11,8 +11,12 @@
         "href": "/get/windows"
       },
       {
-        "label": "autark-mac-universal.zip · 272 MB",
+        "label": "autark-mac-universal.dmg · 272 MB",
         "href": "/get/mac"
+      },
+      {
+        "label": "autark-mac-universal.zip · 272 MB",
+        "href": "/get/mac-zip"
       },
       {
         "label": "autark-linux-x64.AppImage · 153 MB",

@@ -6,9 +6,9 @@ export default {
     "bytes": 145573048
   },
   "mac": {
-    "key": "v0.3.27/autark-mac-universal.zip",
-    "name": "autark-mac-universal.zip",
-    "bytes": 272337562
+    "key": "v0.3.27/autark-mac-universal.dmg",
+    "name": "autark-mac-universal.dmg",
+    "bytes": 272352535
   },
   "mac-zip": {
     "key": "v0.3.27/autark-mac-universal.zip",
