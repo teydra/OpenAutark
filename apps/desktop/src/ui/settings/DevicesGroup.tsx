@@ -35,7 +35,9 @@ import type { Device, UpdateAnswer } from '../../shared/model/devices.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
 import type { RemoteState } from '../../shared/model/remote.ts';
+import { openContextMenu } from '../lib/context-menu.tsx';
 import { confirm } from '../lib/dialog.tsx';
+import type { MenuSection } from '../lib/popover.tsx';
 import { listTime } from '../lib/format.ts';
 import { isPersonSession } from '../lib/people.ts';
 import { isMobile, platform } from '../lib/platform.ts';
@@ -133,12 +135,18 @@ function DeviceRow(props: { device: Device; people: Person[]; devices: Device[];
       onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { event.currentTarget.value = device.name; event.currentTarget.blur(); } }} />
     : <><span class={`dot ${dot}`} aria-hidden="true" /> {device.name}</>;
   // B-084: on touch Remove is a visible button – always there on a removable row, so nothing shifts; Rename stays in the long-press menu
+  const sections = (): MenuSection[] => [{ items: [
+    ...(can('devices.rename') ? [{ label: 'Rename', onSelect: () => setRenaming(true) }] : []),
+    ...(removable ? [{ label: 'Remove', danger: true, onSelect: () => void remove() }] : []),
+  ] }];
+  // task_ke7pzza3: on a PC the same menu is also behind a visible "…" button (it was the right click only)
+  const more = !isMobile.value && sections()[0]!.items.length > 0
+    ? <button type="button" class="button ghost small device-more" aria-label={`More for ${device.name}`} title="Rename or remove"
+      onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); openContextMenu(box.left, box.bottom, sections(), event.currentTarget.closest<HTMLElement>('dialog[open]')); }}>…</button>
+    : undefined;
   return (
     <Row class="device-row" label={label} hint={[deviceHint(device, personName, listTime), versionHint(device, props.devices), linkHint(device), loginsHint(device, props.devices)].filter(Boolean).join(' · ')} reserve={device.loginsRefused ? 2 : true}
-      menu={() => [{ items: [
-        ...(can('devices.rename') ? [{ label: 'Rename', onSelect: () => setRenaming(true) }] : []),
-        ...(removable ? [{ label: 'Remove', danger: true, onSelect: () => void remove() }] : []),
-      ] }]}>
+      menu={sections}>
       {device.kind === 'pc' && (
         <span class="device-slot">
           {action === 'update' && <ActionButton label="Update" busy={props.updating} onClick={props.onUpdate} />}
@@ -146,6 +154,7 @@ function DeviceRow(props: { device: Device; people: Person[]; devices: Device[];
         </span>
       )}
       {isMobile.value && removable ? <button type="button" class="button ghost small danger" onClick={() => void remove()}>Remove</button> : undefined}
+      {more}
     </Row>
   );
 }
