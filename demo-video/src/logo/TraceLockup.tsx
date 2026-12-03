@@ -1,6 +1,6 @@
 import React from 'react';
 import {Sequence, useVideoConfig} from 'remotion';
-import {Lockup} from './Lockup';
+import {Lockup, LOCKUP_REST_AT} from './Lockup';
 import {type LogoProps, useLogoTime} from './Stage';
 import {Trace} from './Trace';
 
@@ -16,6 +16,8 @@ export const TRACE_LOCKUP_SECONDS = 5;
 const SWITCH = 2.45;
 /** …then Lockup from this moment of its own, still, 0.1 s before its mark starts to move. */
 const LOCKUP_AT = 0.75;
+/** When the word rests (3.84 s). */
+export const TRACE_LOCKUP_REST_AT = SWITCH - LOCKUP_AT + LOCKUP_REST_AT;
 
 export const TraceLockup: React.FC<LogoProps> = (props) => {
   const t = useLogoTime();

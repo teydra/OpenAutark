@@ -28,6 +28,12 @@ const RISE = [0.1, 0.5] as const;
 const MOVE = [0.85, 0.8] as const;
 const LETTERS = 1.36;
 const STAGGER = 0.07;
+const LETTER_RISE = 0.5;
+
+/** The view every Lockup frame is drawn in (wordmark units), so a scene can place the word exactly (LogoReveal). */
+export const LOCKUP_VIEW = {center: CENTER, span: SPAN};
+/** When the last letter has risen and the word rests. */
+export const LOCKUP_REST_AT = LETTERS + (WORDMARK.items.length - 2) * STAGGER + LETTER_RISE;
 
 export const Lockup: React.FC<LogoProps> = ({theme = 'light', background = true}) => {
   const t = useLogoTime();
@@ -56,7 +62,7 @@ export const Lockup: React.FC<LogoProps> = ({theme = 'light', background = true}
         {WORDMARK.items
           .filter((it) => it.index > 0)
           .map((it, i) => {
-            const drop = (1 - span(t, LETTERS + i * STAGGER, 0.5)) * 780;
+            const drop = (1 - span(t, LETTERS + i * STAGGER, LETTER_RISE)) * 780;
             if (it.kind === 'glyph') {
               return <path key={it.index} d={it.d} fill={c.ink} transform={`translate(${it.x.toFixed(1)} ${drop.toFixed(2)})`} />;
             }
