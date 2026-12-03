@@ -20,17 +20,17 @@ test('regular static build discovers privacy source, not a one-off dist patch', 
   assert.match(build, /f\.endsWith\('\.mjs'\)/);
 });
 
-test('web and next desktop notice disclose automatic diagnostic attachment', () => {
+test('website separates desktop 0.3.28 (automatic log excerpt) from 0.3.29 (none); desktop dialog describes only its own build', () => {
+  const html = privacy(release.fallback);
   const ui = readFileSync(new URL('../../desktop/src/ui/feedback/FeedbackPrivacy.tsx', import.meta.url), 'utf8');
-  for (const text of [privacy(release.fallback), ui]) {
-    assert.ok(text.includes('automatically included if available'));
-    assert.ok(text.includes('up to 15 entries and 2,000 characters'));
-    assert.ok(text.includes('Your chat history is not attached.'));
+  for (const term of ['Desktop version 0.3.29 and later attach no log excerpt', 'Desktop version 0.3.28 and earlier still include recent warning and error messages automatically', 'up to 15 entries and 2,000 characters', 'The voluntary Android crash report above is separate and unchanged.', 'Your chat history is not attached.']) assert.ok(html.includes(term), term);
+  assert.ok(ui.includes('No log excerpts or other diagnostics are attached automatically'));
+  assert.ok(!ui.includes('2,000 characters'));
+  for (const text of [html, ui]) {
     assert.ok(!text.includes('sharing is enabled'));
     assert.ok(!text.includes('enabled diagnostic sharing'));
   }
 });
-
 test('the meeting server section says what it processes, that content stays end to end, and how to run your own (18.11.2026)', () => {
   const html = privacy(release.fallback);
   for (const term of ['id="meeting-server"', 'IP address', 'in memory only', 'cannot read or change', 'stun.cloudflare.com', 'services/remote-relay', 'Settings › Devices › Connection', 'Article 6(1)(b) GDPR']) assert.ok(html.includes(term), term);
