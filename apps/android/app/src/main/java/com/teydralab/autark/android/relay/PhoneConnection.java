@@ -326,7 +326,7 @@ public final class PhoneConnection {
         if (shown != null) pageLink.unlinked();
         shown = null;
         boolean any = false;
-        for (String fp : order) any |= current.online(fp);
+        for (String fp : order) any |= current != null && current.online(fp);
         if (!any) say("No device of the company is online. Autark has to be running on at least one of them.", false);
         else if (failure != null) say(failure, false); // else: an online PC waits its retry, the last line stays
     }
@@ -404,13 +404,7 @@ public final class PhoneConnection {
                 if (heard != null) { floor = heard; say(heard.text(), false); return; } // the PC closes next: this app is older than it links with
                 if (current != null) pageLink.fromPc(current, message); // P8: the one frame set
             }
-            @Override public void closed() {
-                PeerChannel current = holder[0];
-                if (current != null) status.log("channel to " + nameOf(fp) + " ended " + (System.currentTimeMillis() - openedAt[0]) + " ms after its handshake, " + (current.direct() ? "direct" : "tunnel"));
-                if (current != null) links.ended(fp, current, System.currentTimeMillis()); // one that dies within 5 s of opening waits (PcLinks)
-                if (current != null) pageLink.channelClosed(current);
-                nudge();
-            }
+            @Override public void closed() { channelEnded(fp, holder[0], openedAt[0]); }
         };
         Membership company = paired.company; // P5: its signed row goes in the hello, so a PC that has not heard of this phone takes it
         PeerChannel next = Route.open(DirectPipe.openers(addressesOf(fp), fp), Route.DIRECT_MS, tunnel,
@@ -419,9 +413,25 @@ public final class PhoneConnection {
         holder[0] = next;
         if (next.isClosed()) throw new IOException(nameOf(fp) + " closed the connection."); // waits its backoff, never a tight loop
         if (next.peerProtocol() < PeerChannel.PROTOCOL) { next.close(); floor = PhoneFloor.pcOld(fp, nameOf(fp)); throw new IOException(floor.text()); } // P8: no frames there
-        synchronized (lock) { links.put(fp, next); }
+        adopt(fp, next);
         if (next.isClosed()) pageLink.channelClosed(next);
         else enrol.opened(next, paired.company != null);
+    }
+
+    /** A channel to `fp` is kept from now on (the loop's openChannel; host tests set one up the same way). */
+    void adopt(String fp, PeerChannel channel) {
+        synchronized (lock) { links.put(fp, channel); }
+    }
+
+    /** The loop's settle() with the current pairing, for host tests that drive the page's channel without the loop. */
+    void settleNow() { settle(order(), link, null); }
+
+    /** `channel` to `fp` ended (its listener, on whatever thread ended it): logged, counted, its calls answered, the loop woken. */
+    void channelEnded(String fp, PeerChannel channel, long openedAt) {
+        if (channel != null) status.log("channel to " + nameOf(fp) + " ended " + (System.currentTimeMillis() - openedAt) + " ms after its handshake, " + (channel.direct() ? "direct" : "tunnel"));
+        if (channel != null) links.ended(fp, channel, System.currentTimeMillis()); // one that dies within 5 s of opening waits (PcLinks)
+        if (channel != null) pageLink.channelClosed(channel);
+        nudge();
     }
 
     private void pause(long ms) {
