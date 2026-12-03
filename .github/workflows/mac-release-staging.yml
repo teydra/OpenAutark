@@ -148,7 +148,7 @@ jobs:
           set -euo pipefail
           if [[ -n "$NEGATIVE_ID" ]]; then
             [[ "$NEGATIVE_ID" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid negative artifact ID' >&2; exit 1; }
-            export UPLOAD_ID="$NEGATIVE_ID"
+            export UPLOAD_ID="$NEGATIVE_ID" METADATA_PROBE_ONLY=1
           else
             export UPLOAD_ID="$PACKAGE_ID"
           fi

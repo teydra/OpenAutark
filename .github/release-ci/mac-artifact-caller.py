@@ -28,6 +28,9 @@ def valid_blob_url(url, hosts):
             and p.port in (None, 443) and p.username is None and p.password is None
             and not p.fragment)
 
+class WrongWorkflowRun(ValueError):
+    pass
+
 def main():
     e = os.environ
     repo = e['GITHUB_REPOSITORY']
@@ -41,6 +44,14 @@ def main():
     base = f'https://api.github.com/repos/{repo}/actions/artifacts/{upload_id}'
     with request(base, headers) as response:
         artifact = json.load(response)
+    evidence_run = artifact.get('workflow_run') if isinstance(artifact, dict) else None
+    if isinstance(evidence_run, dict) and type(evidence_run.get('id')) is int and evidence_run['id'] != run_id:
+        raise WrongWorkflowRun('artifact workflow run mismatch')
+    probe = e.get('METADATA_PROBE_ONLY', '')
+    if probe not in ('', '1'):
+        raise ValueError('invalid probe mode')
+    if probe == '1':
+        raise ValueError('negative probe did not identify a different workflow run')
     # Validate authenticated metadata and all independent context before requesting bytes.
     spec = importlib.util.spec_from_file_location('evidence', os.path.join(os.path.dirname(__file__), 'mac-artifact-evidence.py'))
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
@@ -95,6 +106,9 @@ def main():
 
 if __name__ == '__main__':
     try: main()
+    except WrongWorkflowRun:
+        print('Wrong workflow run rejected after authenticated metadata; archive not requested.', file=sys.stderr)
+        sys.exit(1)
     except Exception:
         print('Artifact verification failed', file=sys.stderr)
         sys.exit(1)

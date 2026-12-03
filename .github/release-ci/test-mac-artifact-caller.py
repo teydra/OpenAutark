@@ -85,6 +85,26 @@ class CallerTest(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0].args[0], self.base)
 
+    def test_negative_mode_never_fetches_archive_even_for_this_run(self):
+        self.env['METADATA_PROBE_ONLY'] = '1'
+        calls = self.run_caller(self.metadata(), error='did not identify a different workflow run')
+        self.assertEqual([x.args[0] for x in calls], [self.base])
+
+    def test_only_verified_bytes_are_retained(self):
+        output_path = self.directory / 'output'
+        self.env.update(RETAIN_VERIFIED_ARCHIVE='1', GITHUB_OUTPUT=str(output_path))
+        fixtures = lambda data: (self.metadata(), self.host_metadata(), self.redirect(self.blob), self.response(data))
+        with patch.dict(os.environ, self.env, clear=True), patch.object(caller, 'request', side_effect=fixtures(b'x' * len(self.archive))):
+            with self.assertRaisesRegex(ValueError, 'digest mismatch'):
+                caller.main()
+        self.assertEqual(list(self.directory.iterdir()), [])
+        with patch.dict(os.environ, self.env, clear=True), patch.object(caller, 'request', side_effect=fixtures(self.archive)), contextlib.redirect_stdout(io.StringIO()):
+            caller.main()
+        retained = Path(output_path.read_text().strip().removeprefix('verified_archive='))
+        self.assertEqual(retained.read_bytes(), self.archive)
+        self.assertEqual(retained.parent.parent, self.directory)
+        self.assertEqual(set(self.directory.iterdir()), {output_path, retained.parent})
+
     def test_unapproved_location_not_fetched(self):
         for target in ('https://unapproved.invalid/archive',
                        self.blob.replace('ssa16', 'ssa9999'), self.blob.replace('https:', 'http:'),
