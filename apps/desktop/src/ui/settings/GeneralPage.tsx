@@ -13,6 +13,7 @@
 // 28.11.2026: inside the Android app, Behavior also shows the phone's own "Include phone audio" (lib/phone-audio.ts – the
 // app keeps it, not settings.json).
 // 01.12.2026: in the Windows app, Behavior says when the desktop broker is not set up and offers it (BrokerRow.tsx).
+// task_ss5jx8n6: Behavior says in one line when no bash runs on the Windows PC (bash-view.ts).
 // Owns: these rows and their mapping onto Settings fields. Never: invents options without effect.
 
 import type { NotificationSettings, Preferences, Profile } from '../../shared/model/system.ts';
@@ -25,6 +26,7 @@ import { bridge, os } from '../lib/platform.ts';
 import { canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
 import { settings, systemInfo, updateSettings } from '../lib/store.ts';
 import { BrokerRow } from './BrokerRow.tsx';
+import { bashRowView } from './bash-view.ts';
 import { CompaniesGroup } from './CompaniesGroup.tsx';
 import { LABELS, labelPx, setSize, TEXT, textPx } from '../lib/text-size.ts';
 import { act, CLEAR, Group, PxField, Row, Segmented, TextField, Toggle } from './controls.tsx';
@@ -52,6 +54,7 @@ export function GeneralPage() {
   const remote = !bridge && !locked; // my secure phone changes the PC's behaviour from here
   const onPc = (hint: string) => (remote ? `On your PC: ${hint}` : hint);
   const phoneAudio = usePhoneAudio();
+  const bash = bashRowView(systemInfo.value); // task_ss5jx8n6: a Windows PC where no bash runs
 
   const pickPhoto = () => {
     if (!canUploadOwnerPhoto()) return;
@@ -123,6 +126,7 @@ export function GeneralPage() {
           </Row>
         )}
         <BrokerRow />
+        {bash && <Row label={bash.label} hint={bash.hint} />}
       </Group>
 
       <CompaniesGroup />
