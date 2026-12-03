@@ -46,25 +46,18 @@ export interface Migration {
 export const BASELINE = 113;
 /** Schema of v0.3.9, the oldest data this app upgrades directly. */
 export const MIN_UPGRADE_SCHEMA = 103;
-/** The release that updates data from the previous baseline (91) and newer schemas up to 114. */
-export const OLD_CHAIN_RELEASE = '0.3.20';
-/** Where a release is (the releases the updater reads, main/updates/release.ts RELEASE_URL). */
-const releaseUrl = (version: string): string => `https://github.com/teydra/OpenAutark/releases/tag/v${version}`;
-export const OLD_CHAIN_URL = releaseUrl(OLD_CHAIN_RELEASE);
+const SAVE_ORIGINAL = 'Do not delete or overwrite the original data. Back up the entire data folder before trying to recover it.';
 
-/** Why data below the supported floor is not updated here, and what updates it. */
+/** Why data below the supported floor is not updated here. */
 export function olderData(schema: number): string {
-  return `This data is from an older Autark (schema ${schema}). Install Autark ${OLD_CHAIN_RELEASE} first (${OLD_CHAIN_URL}) and start it once – it updates the data – then this version opens it.`;
+  return `This data is from an older Autark (schema ${schema}). This version cannot open it. ${SAVE_ORIGINAL}`;
 }
 
 /** The data folder of the product's old name. Releases up to 0.3.17 moved it to "Autark" once – only while "Autark" held no database yet. */
 export const OLD_FOLDER = 'Proactive Agent Workforce';
-/** The release named for that move (0.3.18 to 0.3.20 name it too); the data it leaves is what OLD_CHAIN_RELEASE updates. */
-const FOLDER_RELEASE = '0.3.14';
-
-/** Why a data folder that never moved from the old name is not opened here (db/upgrade.ts), and what moves it. */
+/** Why a data folder that never moved from the old name is not opened here. */
 export function olderFolder(): string {
-  return `Your data is still in the folder of the old name "${OLD_FOLDER}". Install Autark ${FOLDER_RELEASE} first (${releaseUrl(FOLDER_RELEASE)}) and start it once – it moves the data – then Autark ${OLD_CHAIN_RELEASE} the same way; then this version opens it.`;
+  return `Your data is still in the folder of the old name "${OLD_FOLDER}". This version cannot open it there. ${SAVE_ORIGINAL}`;
 }
 
 const FRESH: Migration = { version: BASELINE, name: 'baseline', sql: baseline };

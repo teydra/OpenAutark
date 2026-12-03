@@ -127,7 +127,7 @@ test('data from before 0.3.9 (schema 102): the runtime refuses to start, names t
   db.close();
   const run = spawnSync(process.execPath, [path.join(root, 'app', 'runtime-cli.mjs'), '--data', dataDir, '--resources', path.join(root, 'resources'), '--ui', path.join(root, 'app', 'ui'), '--port', '0', '--fake'], { cwd: root, encoding: 'utf8', timeout: 60_000, env: testNetworkEnv(dataDir) });
   assert.equal(run.status, 1);
-  assert.match(run.stderr, /older Autark \(schema 102\)\. Install Autark 0\.3\.20 first \(https:\/\/github\.com\/teydra\/OpenAutark\/releases\/tag\/v0\.3\.20\)/);
+  assert.match(run.stderr, /older Autark \(schema 102\).*Do not delete or overwrite the original data.*Back up the entire data folder/);
   assert.equal(schemaOf(dataDir), 102, 'nothing migrated');
   assert.equal(readdirSync(dataDir).includes('backups') && readdirSync(path.join(dataDir, 'backups')).includes('pre-upgrade') ? readdirSync(path.join(dataDir, 'backups', 'pre-upgrade')).length : 0, 0, 'no pre-update copy');
 });
