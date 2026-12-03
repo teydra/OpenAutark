@@ -1,0 +1,219 @@
+// The standard of each AI text (KI-Texte 02.12.2026): the newest good copy of a text the app knows – the one it ships in
+// <resources>/<rel>, or a newer one the feed brought (texts/feed.ts). A feed copy counts only while the feed state names it,
+// its version is higher than the shipped one, it fits this app's version, the path is one the feed may bring (FEED_DIRS) and
+// its bytes still match the sha256 the state names; anything else – a missing, damaged, odd or older copy – falls back to the
+// shipped text, so a broken feed can never leave a text empty.
+// Feed bytes lie immutable under their own sum: <data>/feed/objects/<sha256>.md. The state (kv 'texts-feed' / 'state') names
+// them – an object nobody names is harmless and is never read, so a failed state save leaves the last good state in force.
+// A company's own copy (<data>/<rel>) and an agent's own copy (<data>/agents/<id>/<rel>) stand above the standard; their
+// readers (context/templates.ts, security/topics.ts) ask here only for the standard.
+// prune() only drops state entries the app caught up with; it deletes no file. Objects nobody names are listed by
+// unreferenced() for an owner-proven cleanup that does not exist yet (a follow-up before this grows over many versions).
+// Owns: the shipped manifest, the choice between shipped and feed copy, the state record, the object paths. Never: fetches, or
+// reads a company's or an agent's own copy.
+
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import type { Logger } from '../contracts.ts';
+import type { KvRepo } from '../store/kv.ts';
+import { EMPTY_MANIFEST, fitsApp, isTextPath, MANIFEST_FILE, MAX_TEXT_BYTES, parseManifest, sha256, type Manifest, type TaskEntry, type TextEntry } from './manifest.ts';
+
+export const FEED_DIR = 'feed';
+export const OBJECT_DIR = 'objects';
+export const FEED_NS = 'texts-feed';
+const STATE_KEY = 'state';
+const SHA = /^[0-9a-f]{64}$/;
+/** The only folders the feed may bring texts for: prompts and skills. The security texts (trust policy) and tasks stay the app's own. */
+export const FEED_DIRS = ['prompts', 'skills'] as const;
+/** Windows device names: a file of this name (with or without an extension) is not a file there. */
+const RESERVED = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\..*)?$/i;
+
+/** What the feed brought and when it looked (kv 'texts-feed' / 'state'). */
+export interface FeedState {
+  /** Texts taken from the feed: path → its entry (newer than the shipped text when taken); its bytes lie under entry.sha256. */
+  texts: Record<string, TextEntry>;
+  /** Tasks taken from the feed: path → its entry (delivery follows with texts/tasks.ts). */
+  tasks: Record<string, TaskEntry>;
+  /** The last look at the feed, the last good one, and why the last one failed. */
+  checkedAt?: number;
+  okAt?: number;
+  error?: string;
+  /** The day this company began reading tasks (YYYY-MM-DD): an older task is never given here. */
+  since?: string;
+}
+
+export interface StandardText {
+  text: string;
+  /** The text's version (0: the app ships it without a manifest entry). */
+  v: number;
+  from: 'app' | 'feed';
+}
+
+export interface StandardsDeps {
+  resources: string;
+  data: string;
+  /** This app's version (host.app.version). */
+  app: string;
+  kv: Pick<KvRepo, 'get' | 'set'>;
+  now: () => number;
+  log?: Pick<Logger, 'warn' | 'info'>;
+}
+
+/** True for a text path whose parts no Windows file system turns into a device or drops a trailing dot or space from. */
+export function isPortableTextPath(rel: string): boolean {
+  if (!isTextPath(rel)) return false;
+  return !rel.split('/').some((part) => RESERVED.test(part) || /[. ]$/.test(part.replace(/\.md$/i, '')) || /[<>:"|?*\\]/.test(part));
+}
+
+/** True for a text path the feed may bring a copy for (a portable path below FEED_DIRS). */
+export function isFeedPath(rel: string): boolean {
+  return isPortableTextPath(rel) && (FEED_DIRS as readonly string[]).includes(rel.split('/')[0]!);
+}
+
+/** Reads a file's bytes when it is no larger than a text may be (undefined: missing, too large or unreadable). */
+function bytesOf(file: string): Buffer | undefined {
+  try {
+    if (statSync(file).size > MAX_TEXT_BYTES) return undefined;
+    const bytes = readFileSync(file);
+    return bytes.length <= MAX_TEXT_BYTES ? bytes : undefined;
+  } catch { return undefined; }
+}
+
+/** UTF-8 text without a byte order mark and with LF line ends. */
+export const decode = (bytes: Buffer): string => bytes.toString('utf8').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+
+/** The same text as `bytes` but strictly valid UTF-8 (undefined when it is not, or holds a NUL). */
+export function strictText(bytes: Uint8Array): string | undefined {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
+    return text.includes('\u0000') ? undefined : text;
+  } catch { return undefined; }
+}
+
+export class Standards {
+  private readonly deps: StandardsDeps;
+  private shipped?: Manifest;
+  private readonly cache = new Map<string, StandardText | null>();
+
+  constructor(deps: StandardsDeps) {
+    this.deps = deps;
+  }
+
+  /** The manifest the app ships (read once; an install without one counts every text as version 0). */
+  manifest(): Manifest {
+    if (!this.shipped) {
+      try {
+        this.shipped = parseManifest(JSON.parse(readFileSync(path.join(this.deps.resources, MANIFEST_FILE), 'utf8'))) ?? EMPTY_MANIFEST;
+      } catch (error) {
+        if ((error as { code?: string }).code !== 'ENOENT') this.deps.log?.warn('text manifest unreadable', { error: error instanceof Error ? error.message : 'unreadable' });
+        this.shipped = EMPTY_MANIFEST;
+      }
+    }
+    return this.shipped;
+  }
+
+  /** A copy of the stored state: changing it changes nothing until saveState succeeds. */
+  state(): FeedState {
+    try {
+      const stored = this.deps.kv.get<FeedState>(FEED_NS, STATE_KEY);
+      if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+        const copy = structuredClone(stored);
+        const plain = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
+        return { ...copy, texts: plain(copy.texts) as FeedState['texts'], tasks: plain(copy.tasks) as FeedState['tasks'] };
+      }
+    } catch { /* a fresh state */ }
+    return { texts: {}, tasks: {} };
+  }
+
+  /** Stores the state (throws when the store fails: the state before stays as it was). */
+  saveState(state: FeedState): void {
+    this.deps.kv.set(FEED_NS, STATE_KEY, state, this.deps.now());
+  }
+
+  /** The folder of the feed's immutable objects. */
+  objectDir(): string {
+    return path.join(this.deps.data, FEED_DIR, OBJECT_DIR);
+  }
+
+  /** Where the feed keeps the bytes whose normalised sum is `sha` (undefined for anything but 64 hex digits). */
+  objectFile(sha: string): string | undefined {
+    return SHA.test(sha) ? path.join(this.objectDir(), `${sha}.md`) : undefined;
+  }
+
+  /** The version a text has here now: the higher of the shipped one and a usable feed copy. */
+  version(rel: string): number {
+    return this.get(rel)?.v ?? this.manifest().texts[rel]?.v ?? 0;
+  }
+
+  /** The text's standard (undefined when neither the app nor the feed has it). */
+  get(rel: string): StandardText | undefined {
+    if (!isPortableTextPath(rel)) return undefined;
+    if (!this.cache.has(rel)) this.cache.set(rel, this.read(rel) ?? null);
+    return this.cache.get(rel) ?? undefined;
+  }
+
+  /** Forgets what was read (after the feed brought texts, or an app update). */
+  invalidate(): void {
+    this.cache.clear();
+  }
+
+  /**
+   * Drops the state's names of feed copies the app's own texts caught up with (an update shipped them as new or newer),
+   * those this app version is not written for any more, those the feed may not bring and those whose bytes no longer match;
+   * returns their paths. No file is deleted.
+   */
+  prune(): string[] {
+    const state = this.state();
+    const gone: string[] = [];
+    for (const [rel, entry] of Object.entries(state.texts)) {
+      if (this.usable(rel, entry)) continue;
+      delete state.texts[rel];
+      gone.push(rel);
+    }
+    if (gone.length) {
+      this.saveState(state);
+      this.invalidate();
+      this.deps.log?.info('feed texts the app caught up with dropped from the state', { texts: gone.length });
+    }
+    return gone;
+  }
+
+  /** Objects in the feed folder the state names no longer: their count and bytes (nothing is deleted). */
+  unreferenced(): { files: string[]; bytes: number } {
+    const named = new Set([...Object.values(this.state().texts), ...Object.values(this.state().tasks)].map((entry) => entry.sha256));
+    const files: string[] = [];
+    let bytes = 0;
+    try {
+      for (const name of readdirSync(this.objectDir())) {
+        const sha = /^([0-9a-f]{64})\.md$/.exec(name)?.[1];
+        if (!sha || named.has(sha)) continue;
+        files.push(name);
+        try { bytes += statSync(path.join(this.objectDir(), name)).size; } catch { /* gone meanwhile */ }
+      }
+    } catch { /* no folder: nothing lies there */ }
+    return { files, bytes };
+  }
+
+  /** The bytes of a stored feed object when they are still what its name says. */
+  objectBytes(sha: string): Buffer | undefined {
+    const file = this.objectFile(sha);
+    const bytes = file ? bytesOf(file) : undefined;
+    return bytes && strictText(bytes) !== undefined && sha256(bytes) === sha ? bytes : undefined;
+  }
+
+  private usable(rel: string, entry: TextEntry): boolean {
+    return isFeedPath(rel) && entry.v > (this.manifest().texts[rel]?.v ?? 0) && fitsApp(entry, this.deps.app) && this.objectBytes(entry.sha256) !== undefined;
+  }
+
+  private read(rel: string): StandardText | undefined {
+    const shippedEntry = this.manifest().texts[rel];
+    const fed = this.state().texts[rel];
+    if (fed && isFeedPath(rel) && typeof fed.v === 'number' && fed.v > (shippedEntry?.v ?? 0) && fitsApp(fed, this.deps.app)) {
+      const bytes = this.objectBytes(fed.sha256);
+      if (bytes) return { text: decode(bytes), v: fed.v, from: 'feed' };
+      this.deps.log?.warn('feed text not usable, the app\'s own stands', { text: rel, sha256: fed.sha256 });
+    }
+    const bytes = bytesOf(path.join(this.deps.resources, ...rel.split('/')));
+    return bytes ? { text: decode(bytes), v: shippedEntry?.v ?? 0, from: 'app' } : undefined;
+  }
+}

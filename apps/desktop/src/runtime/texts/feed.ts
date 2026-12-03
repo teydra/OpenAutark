@@ -1,0 +1,229 @@
+// The text feed (KI-Texte 02.12.2026, owner: "diese Dateien auf GitHub … dann werden diese Texte geladen von dort
+// automatisch durch die App … ein leichter Fallback, wenn Git nicht connected ist oder das gelöscht wird"): one GET of
+// texts.json on GitHub main – the same manifest the app ships (texts/manifest.ts) – then one GET per text that is newer
+// there than here. A text counts only when ALL of this holds: its path is one the shipped manifest already knows and the
+// feed may bring (standard.ts FEED_DIRS: prompts and skills – no security texts, no tasks yet), its version is higher than
+// the one in use, it is written for this app's version, its answer is a plain 200 from the feed's own address (no redirect),
+// it stays inside the byte limits, it is valid UTF-8 and its sha256 matches the manifest's.
+// Its bytes (normalised: no byte order mark, LF line ends) are put immutably under their own sum in <data>/feed/objects/
+// (standard.ts) and only then named in the feed state – a state that could not be stored leaves the state before it, and so
+// the last good texts, in force. Nothing is deleted here: an object nobody names is harmless (Standards.unreferenced lists them).
+// Anything else – no network, an odd answer, a deleted file, a wrong sum – is logged (path, version, sum, plain reason; never
+// a text's content) and skipped: what is here stays in use.
+// Budget of one look: FEED_LIMITS (bytes of one answer, bytes and number of texts, seconds in all); what does not fit waits
+// for the next look.
+// Owns: the URLs, the bounded downloads and their checks, the writes of the objects and of the state's texts.
+// Never: decides when to look (texts/service.ts), reads a company's own texts, follows a redirect, or sends anything about this company.
+
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { Logger } from '../contracts.ts';
+import { fitsApp, MANIFEST_FILE, MAX_MANIFEST_BYTES, MAX_TEXT_BYTES, parseManifest, sha256, type Manifest, type TextEntry } from './manifest.ts';
+import { isFeedPath, strictText, type FeedState, type Standards, type StandardText } from './standard.ts';
+
+/** The feed: the resources folder of the app on GitHub main (public), where texts.json and every text lie. */
+export const FEED_URL = 'https://raw.githubusercontent.com/teydra/OpenAutark/main/apps/desktop/resources/';
+
+export const FEED_LIMITS = {
+  /** One request. */
+  requestMs: 15_000,
+  /** All requests of one look, the manifest included. */
+  totalMs: 45_000,
+  /** All bytes of one look, the manifest included. */
+  totalBytes: 1024 * 1024,
+  /** Texts one look takes at most. */
+  texts: 24,
+};
+
+export interface FeedResponse {
+  ok: boolean;
+  status: number;
+  /** Where the answer came from (when the fetch tells): it must be the requested address. */
+  url?: string;
+  redirected?: boolean;
+  headers?: { get(name: string): string | null };
+  body?: ReadableStream<Uint8Array> | null;
+}
+
+export type FeedFetch = (url: string, init: { signal: AbortSignal; headers: Record<string, string>; redirect: 'error' }) => Promise<FeedResponse>;
+
+export interface FeedDeps {
+  standards: Standards;
+  app: string;
+  now: () => number;
+  log: Pick<Logger, 'warn' | 'info'>;
+  /** The GET; tests pass their own. */
+  fetch?: FeedFetch;
+  /** The feed's base URL (tests; https only). */
+  url?: string;
+  /** Smaller limits (tests). */
+  limits?: Partial<typeof FEED_LIMITS>;
+}
+
+/** A text whose standard changed with this pull: what it was and what it is now. */
+export interface ChangedText { rel: string; before: StandardText | undefined; after: StandardText }
+
+export interface PullResult {
+  changed: ChangedText[];
+  /** Paths of the tasks this pull brought (tasks/…): none yet, the feed does not take tasks in this round. */
+  tasks: string[];
+}
+
+/** What one look has spent so far. */
+interface Budget { startedAt: number; bytes: number; limits: typeof FEED_LIMITS }
+
+/** A reason fit for the log: one short line, no content of an answer. */
+function reasonOf(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replace(/\s+/g, ' ').slice(0, 160);
+}
+
+function baseOf(deps: FeedDeps): URL {
+  const base = new URL(deps.url ?? FEED_URL);
+  if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash || !base.pathname.endsWith('/')) throw new Error('the feed address is not a plain https folder');
+  return base;
+}
+
+/** Reads a stream up to `max` bytes (throws at the first byte above) and gives up when `signal` aborts. */
+async function readLimited(stream: ReadableStream<Uint8Array>, max: number, signal: AbortSignal): Promise<Buffer> {
+  const reader = stream.getReader();
+  const chunks: Buffer[] = [];
+  let size = 0;
+  const aborted = new Promise<never>((_, reject) => {
+    const fail = () => reject(new Error('timed out'));
+    if (signal.aborted) fail(); else signal.addEventListener('abort', fail, { once: true });
+  });
+  aborted.catch(() => undefined);
+  try {
+    for (;;) {
+      const { done, value } = await Promise.race([reader.read(), aborted]);
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) throw new Error('answer too large');
+      chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  }
+  return Buffer.concat(chunks, size);
+}
+
+async function get(deps: FeedDeps, budget: Budget, rel: string, max: number): Promise<Buffer> {
+  const left = budget.limits.totalMs - (deps.now() - budget.startedAt);
+  if (left <= 0) throw new Error('time budget of this look is spent');
+  const room = budget.limits.totalBytes - budget.bytes;
+  if (room <= 0) throw new Error('byte budget of this look is spent');
+  const url = new URL(rel, baseOf(deps));
+  const base = baseOf(deps);
+  if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) throw new Error('unexpected address');
+  const fetcher = deps.fetch ?? ((address, init) => fetch(address, init));
+  const signal = AbortSignal.timeout(Math.min(budget.limits.requestMs, left));
+  const response = await fetcher(url.href, { signal, headers: { 'Cache-Control': 'no-cache' }, redirect: 'error' });
+  if (response.redirected || (response.url && response.url !== url.href)) throw new Error('redirected');
+  if (response.status !== 200 || !response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.body) throw new Error('no body');
+  const cap = Math.min(max, room);
+  const tooLarge = () => new Error(room < max ? 'byte budget of this look is spent' : 'answer too large'); // over the budget, not over the answer's own limit
+  const declared = Number(response.headers?.get('content-length'));
+  if (Number.isFinite(declared) && declared > cap) { void response.body.cancel().catch(() => undefined); throw tooLarge(); }
+  const bytes = await readLimited(response.body, cap, signal).catch((error: unknown) => { throw error instanceof Error && error.message === 'answer too large' ? tooLarge() : error; });
+  budget.bytes += bytes.length;
+  return bytes;
+}
+
+let counter = 0;
+
+/** Puts `text` under its sum when no good object lies there; the old file is never replaced by anything but the same bytes. */
+function putObject(standards: Standards, sha: string, text: string): void {
+  if (standards.objectBytes(sha)) return;
+  const file = standards.objectFile(sha);
+  if (!file) throw new Error('not a sha256');
+  mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.${process.pid}.${counter++}.part`;
+  try {
+    writeFileSync(temp, text, 'utf8');
+    renameSync(temp, file);
+  } catch (error) {
+    if (!standards.objectBytes(sha)) throw error; // a racing writer may have put the same bytes there
+  } finally {
+    rmSync(temp, { force: true }); // our own temp file
+  }
+}
+
+/** The remote manifest (throws when it cannot be read or is not of our format). */
+export async function remoteManifest(deps: FeedDeps, budget?: Budget): Promise<Manifest> {
+  const spent = budget ?? { startedAt: deps.now(), bytes: 0, limits: { ...FEED_LIMITS, ...deps.limits } };
+  const bytes = await get(deps, spent, MANIFEST_FILE, MAX_MANIFEST_BYTES).catch((error: unknown) => {
+    throw error instanceof Error && error.message === 'HTTP 404' ? new Error('no text manifest on GitHub main yet (HTTP 404)') : error;
+  });
+  const text = strictText(bytes);
+  if (text === undefined) throw new Error('the manifest is not valid UTF-8');
+  let json: unknown;
+  try { json = JSON.parse(text.replace(/^﻿/, '')); } catch { throw new Error('the manifest is not valid JSON'); }
+  const manifest = parseManifest(json);
+  if (!manifest) throw new Error('not a text manifest of format 1');
+  return manifest;
+}
+
+/** The remote texts to fetch: known to the shipped manifest, feedable, higher in version, written for this app. */
+function wanted(deps: FeedDeps, manifest: Manifest): Array<[string, TextEntry]> {
+  const { standards } = deps;
+  const shipped = standards.manifest().texts;
+  const lower = new Map<string, number>();
+  for (const rel of Object.keys(manifest.texts)) lower.set(rel.toLowerCase(), (lower.get(rel.toLowerCase()) ?? 0) + 1);
+  return Object.entries(manifest.texts)
+    .filter(([rel, entry]) => {
+      if (!Object.hasOwn(shipped, rel) || !isFeedPath(rel)) return false; // a path the release did not name is no feed path
+      if ((lower.get(rel.toLowerCase()) ?? 0) > 1) { deps.log.warn('feed text skipped', { text: rel, error: 'two paths differ only in case' }); return false; }
+      if (!fitsApp(entry, deps.app)) return false;
+      return entry.v > standards.version(rel); // a damaged copy reads as the app's version, so it is fetched again
+    })
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/**
+ * One look at the feed: takes every text newer there than here (and written for this app) whose bytes match and are valid.
+ * Throws when the manifest itself cannot be had or the state cannot be stored; a text that fails is skipped and logged.
+ */
+export async function pullFeed(deps: FeedDeps): Promise<PullResult> {
+  const { standards } = deps;
+  const budget: Budget = { startedAt: deps.now(), bytes: 0, limits: { ...FEED_LIMITS, ...deps.limits } };
+  const manifest = await remoteManifest(deps, budget);
+  const newer = wanted(deps, manifest);
+  if (newer.length > budget.limits.texts) deps.log.warn('feed texts left for the next look', { texts: newer.length - budget.limits.texts });
+  const taken: Array<{ rel: string; entry: TextEntry }> = [];
+  for (const [rel, entry] of newer.slice(0, budget.limits.texts)) {
+    try {
+      const bytes = await get(deps, budget, rel, MAX_TEXT_BYTES);
+      const text = strictText(bytes);
+      if (text === undefined) throw new Error('its bytes are not valid UTF-8 text');
+      if (!text.trim()) throw new Error('it is empty');
+      if (sha256(bytes) !== entry.sha256) throw new Error('its bytes do not match the manifest');
+      putObject(standards, entry.sha256, text.replace(/^﻿/, '').replace(/\r\n?/g, '\n'));
+      taken.push({ rel, entry });
+    } catch (error) {
+      deps.log.warn('feed text skipped', { text: rel, v: entry.v, sha256: entry.sha256, error: reasonOf(error) });
+      if (/budget/.test(reasonOf(error))) break; // the rest waits for the next look
+    }
+  }
+  if (!taken.length) return { changed: [], tasks: [] };
+  const before = new Map<string, StandardText | undefined>(taken.map(({ rel }) => [rel, standards.get(rel)] as const));
+  const state: FeedState = standards.state(); // a copy: the stored one changes only when saveState succeeds
+  for (const { rel, entry } of taken) state.texts[rel] = entry;
+  try {
+    standards.saveState(state);
+  } catch (error) {
+    deps.log.warn('feed state not stored, the last good state stands', { texts: taken.map(({ rel, entry }) => `${rel}@${entry.v}:${entry.sha256}`), error: reasonOf(error) });
+    throw new Error(`feed state not stored: ${reasonOf(error)}`);
+  }
+  standards.invalidate();
+  const changed: ChangedText[] = [];
+  for (const { rel } of taken) {
+    const after = standards.get(rel);
+    const was = before.get(rel);
+    if (after && after.from === 'feed' && after.text !== was?.text) changed.push({ rel, before: was, after });
+  }
+  if (changed.length) deps.log.info('feed texts taken', { texts: changed.map((item) => `${item.rel}@${item.after.v}:${state.texts[item.rel]!.sha256}`) });
+  return { changed, tasks: [] };
+}
