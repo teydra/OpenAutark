@@ -5,7 +5,7 @@
 // what the person does meanwhile is held in order and sent once the connection is back (rpc.ts, up to QUEUE_LIMIT_MS).
 // Owns: these helpers. Never: renders, calls the runtime or keeps input.
 
-import { connectionFailure } from '../lib/rpc-error.ts';
+import { connectionFailure, errorText } from '../lib/rpc-error.ts';
 
 /** The feed key of `tab` on `device` (device ids never hold a '|'). */
 export const remoteKey = (device: string, tab: string): string => `${device}|${tab}`;
@@ -53,4 +53,15 @@ export function farProblem(error: string | null | undefined, pageError?: string 
 export function browserProblem(error: string | null | undefined, pageError?: string | null, inputError?: string | null): string | null {
   const own = (text: string | null | undefined): string | null => (text && !connectionFailure(text) ? text : null);
   return own(error) ?? own(pageError) ?? own(inputError);
+}
+
+/**
+ * Where a failed input of an agent's browser view goes (BrowserLive.tsx). browserProblem keeps the drop out of the view's
+ * line, so a connection failure must not end there: it goes to `away` – toasts.ts toastError, the way RemoteWebTab.tsx
+ * reports it – where 'unsent' (nothing went out after QUEUE_LIMIT_MS) is said once in the quiet toast when the connection
+ * is back and 'lost' says nothing more. Any other failure becomes the view's line, in its own words.
+ */
+export function inputFailure(error: unknown, line: (text: string) => void, away: (error: unknown) => void): void {
+  if (connectionFailure(error)) away(error);
+  else line(errorText(error));
 }

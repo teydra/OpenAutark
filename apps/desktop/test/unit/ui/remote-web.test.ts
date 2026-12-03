@@ -14,8 +14,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PROBLEM_GRACE_MS, browserProblem, farProblem, remoteKey, remoteTarget, sayOnce } from '../../../src/ui/workspace/remote-web.ts';
-import { LOST_TEXT, NOT_SENT_DESKTOP, NOT_SENT_PHONE, errorText } from '../../../src/ui/lib/rpc-error.ts';
+import { PROBLEM_GRACE_MS, browserProblem, farProblem, inputFailure, remoteKey, remoteTarget, sayOnce } from '../../../src/ui/workspace/remote-web.ts';
+import { LOST_TEXT, NOT_SENT_DESKTOP, NOT_SENT_PHONE, RpcError, errorText } from '../../../src/ui/lib/rpc-error.ts';
+import { toastError, toasts, unsent } from '../../../src/ui/lib/toasts.ts';
+import { unsentToast } from '../../../src/ui/shell/connection-line.ts';
 import { createInputSender } from '../../../src/ui/workspace/browser-input.ts';
 import type { BrowserInput } from '../../../src/shared/model/browser.ts';
 import { createBrowserFeed, type FeedView } from '../../../src/ui/workspace/browser-feed.ts';
@@ -194,4 +196,37 @@ test('Konrad 3.12.2026: a long drop (many failed pulls in a row), then another f
   assert.deepEqual([...new Set(shown)], ['office-pc is not reachable (seen 2 min ago).'], 'only the far PC\'s own failure ever shows');
   assert.equal(seen.at(-1)?.error, null, 'after the way back the feed holds no error at all');
   assert.equal(browserProblem(seen.at(-1)?.error, seen.at(-1)?.state?.error), null);
+});
+
+test('3.12.2026: an input of the agent browser view that never went out is said once the connection is back – not lost with the hidden line', async () => {
+  // the routing: a connection failure goes to `away` (toastError), never into the view's line; any other keeps its words
+  const lines: string[] = [];
+  const away: unknown[] = [];
+  inputFailure(new RpcError({ code: 'unavailable', message: NOT_SENT_PHONE }), (text) => lines.push(text), (error) => away.push(error));
+  inputFailure(new Error(NOT_SENT_DESKTOP), (text) => lines.push(text), (error) => away.push(error));
+  inputFailure(new Error(LOST_TEXT), (text) => lines.push(text), (error) => away.push(error));
+  inputFailure(new Error('The page did not take that input.'), (text) => lines.push(text), (error) => away.push(error));
+  assert.deepEqual(lines, ['The page did not take that input.']);
+  assert.equal(away.length, 3);
+
+  // the whole path as BrowserLive wires it: the input waited QUEUE_LIMIT_MS and was rejected unsent
+  toasts.value = [];
+  unsent.value = [];
+  let line: string | null = null;
+  const onError = (failure: unknown) => inputFailure(failure, (text) => { line = text; }, (error) => toastError(error, 'The page did not take that'));
+  const sender = createInputSender(async () => { throw new RpcError({ code: 'unavailable', message: NOT_SENT_PHONE }); }, onError,
+    { window: 8, lost: (error) => (error as Error).message === LOST_TEXT });
+  sender.push('web-1', { kind: 'key', type: 'down', key: 'x', code: 'KeyX' });
+  sender.push('web-1', { kind: 'mouse', type: 'down', x: 10, y: 20, width: 400, height: 300, button: 'left', clicks: 1 });
+  await wait(0);
+  assert.equal(line, null, 'no second drop sentence in the view');
+  assert.equal(browserProblem(null, null, line), null);
+  assert.equal(toasts.value.length, 0, 'no red toast while the connection is away');
+  assert.deepEqual(unsent.value, ['The page did not take that'], 'held once for the quiet toast after the reconnect');
+  assert.deepEqual(unsentToast(unsent.value), { title: 'Not sent while the connection was away', body: 'The page did not take that', tone: 'info' });
+  unsent.value = [];
+
+  const live = source('BrowserLive.tsx');
+  assert.match(live, /onError=\{\(failure\) => inputFailure\(failure, setInputError, \(away\) => toastError\(away, 'The page did not take that'\)\)\}/, 'the view routes its input failures through inputFailure');
+  assert.doesNotMatch(live, /onError=\{\(failure\) => setInputError\(errorText\(failure\)\)\}/);
 });

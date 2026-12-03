@@ -28,7 +28,7 @@ import type { BrowserFeedView } from './browser-feed.ts';
 import { BrowserSurface } from './BrowserSurface.tsx';
 import { PointerLayer } from './PointerLayer.tsx';
 import { addressFocus } from './pages.ts';
-import { browserProblem } from './remote-web.ts';
+import { browserProblem, inputFailure } from './remote-web.ts';
 
 const PULL = { maxBytes: PULL_DEFAULT_BYTES, waitMs: PULL_WAIT_MAX_MS };
 
@@ -253,7 +253,7 @@ export function BrowserLive(props: { target: BrowserTarget; openAt?: string; chi
       <div class="workspace-screen-view" ref={viewRef}>
         {shown
           ? <BrowserSurface frame={shown} alt={`Browser of ${name}${active?.title ? `: ${active.title}` : ''}`} takeover={usable} zoom={touch ? zoom : 1} onZoom={setZoom} keys={touch ? keys : undefined}
-              send={(tab, input) => rpc.call('browser.input', { agentId: target.agentId, tab, input })} onError={(failure) => setInputError(errorText(failure))} />
+              send={(tab, input) => rpc.call('browser.input', { agentId: target.agentId, tab, input })} onError={(failure) => inputFailure(failure, setInputError, (away) => toastError(away, 'The page did not take that'))} />
           : <Placeholder state={state} name={name} reopen={reopen} />}
         {shown && <PointerLayer agentId={target.agentId} frame={shown} view={viewRef} />}
       </div>
