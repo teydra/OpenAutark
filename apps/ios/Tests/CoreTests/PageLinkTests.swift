@@ -29,25 +29,64 @@ final class PageLinkTests: XCTestCase {
         }
         let result: JSONObject = ["users": [Any](), "devices": [Any]()]
         link.fromPc(older.channel, ["id": 810, "method": "sync.lists"])
-        link.fromPage(["id": 810, "result": result])
+        link.fromPage(["id": try XCTUnwrap(ids(page.frames).last), "result": result])
         eventually(1, "initial sync.lists is answered") { oldReceipts.value == [810] }
 
         link.fromPc(older.channel, ["id": 811, "method": "sync.lists"])
-        XCTAssertTrue(page.frames.contains { PageLink.id($0["id"]) == 811 })
+        let delayed = try XCTUnwrap(ids(page.frames).last)
         active.value = newer.channel
         link.linked(newer.channel, pc: "Synthetic PC", otherPc: false)
         older.channel.close()
         link.channelClosed(older.channel)
-        link.fromPage(["id": 811, "result": result])
+        link.fromPage(["id": delayed, "result": result])
         link.fromPc(newer.channel, ["id": 812, "method": "sync.lists"])
-        XCTAssertTrue(page.frames.contains { PageLink.id($0["id"]) == 812 })
-        link.fromPage(["id": 812, "result": result])
+        link.fromPage(["id": try XCTUnwrap(ids(page.frames).last), "result": result])
         // The output queue is serial: once 812 arrived, any stray 811 is observable, without a sleep.
         eventually(1, "new sync.lists answered") { newReceipts.value.contains(812) }
         XCTAssertEqual(oldReceipts.value, [810])
         XCTAssertEqual(newReceipts.value, [812], "a late reply cannot follow the active channel")
     }
 
+
+    func testChannelHandoffKeepsRepliesDistinctWhenWireIdIsReused() throws {
+        let a = try makeLinkRig()
+        let b = try makeLinkRig()
+        let active = Locked<PeerChannel?>(a.channel)
+        let link = PageLink(channels: { active.value })
+        let page = FakePage()
+        link.attach(page)
+        link.linked(a.channel, pc: "Synthetic PC", otherPc: true)
+        let seenA = Locked([String]())
+        let seenB = Locked([String]())
+        a.pc.onMessage = { frame in
+            if let result = frame["result"] as? String { seenA.with { $0.append(result) } }
+        }
+        b.pc.onMessage = { frame in
+            if let id = PageLink.id(frame["id"]), let result = frame["result"] as? String {
+                seenB.with { $0.append("\(id):\(result)") }
+            }
+        }
+
+        link.fromPc(a.channel, ["id": 811, "method": "sync.lists"])
+        let pageA = try XCTUnwrap(ids(page.frames).last)
+        active.value = b.channel
+        link.linked(b.channel, pc: "Synthetic PC", otherPc: false)
+        link.fromPc(b.channel, ["id": 811, "method": "sync.lists"])
+        let pageB = try XCTUnwrap(ids(page.frames).last)
+        XCTAssertNotEqual(pageA, pageB, "page correlation must not reuse wire IDs")
+
+        a.channel.close()
+        link.channelClosed(a.channel)
+        link.fromPage(["id": pageA, "result": "A late"])
+        link.fromPage(["id": pageB, "result": "B valid"])
+        link.fromPage(["id": pageB, "result": "B duplicate"])
+        // A final answer on B lets the serial queue drain deterministically.
+        link.fromPc(b.channel, ["id": 812, "method": "sync.have"])
+        link.fromPage(["id": try XCTUnwrap(ids(page.frames).last), "result": "drained"])
+        eventually(3, "replies drained on B") { seenB.value.last == "812:drained" }
+        XCTAssertEqual(seenA.value, [])
+        XCTAssertEqual(seenB.value, ["811:B valid", "812:drained"])
+    }
 
     private func ids(_ frames: [JSONObject]) -> [Int64] { frames.compactMap { PageLink.id($0["id"]) } }
 
