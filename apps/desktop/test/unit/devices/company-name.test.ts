@@ -83,6 +83,6 @@ test('two companies with one name stay two entries, told apart by folder; differ
     { label: 'Company 4', folder: 'company-5' },
     { label: 'Atelier', folder: 'first' },
   ];
-  assert.deepEqual(list.map((entry) => companyDetail(entry, list)), ['Designer · Kim · company-2', 'CEO · company-3', 'company-4', 'company-5', '']);
+  assert.deepEqual(list.map((entry) => companyDetail(entry, list)), ['Designer · Kim · 1', 'CEO · 2', '1', '2', '']);
   assert.equal(list.length, 5, 'nothing merged by its label');
 });

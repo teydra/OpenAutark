@@ -36,18 +36,18 @@ test('Delete asks twice – what goes with Export first…, then the name typed;
   assert.match(group, /rpc\.call\('companies\.export', \{ id: entry\.id, dir \}\)/);
 });
 
-test('Import… in the head and the profile menu\'s "+"; the menu names the folder where a name repeats', () => {
+test('Import… in the head and the profile menu\'s "+"; the menu numbers repeated names without exposing folders', () => {
   assert.match(group, /export async function importCompany\(\): Promise<void> \{[\s\S]*?pick\('restore'\)[\s\S]*?rpc\.call\('companies\.import', \{ path \}\)/);
   assert.match(group, /actions=\{bridge\?\.files\.pickFolder && <Button[^\n]*onClick=\{\(\) => void importCompany\(\)\}>Import…<\/Button>\}/);
   assert.match(menu, /\{ label: 'Import a company', description: '[^']+', onSelect: \(\) => \{ void importCompany\(\); \} \}/);
-  assert.match(menu, /import \{ companyDetail, companyLabel, explicitCompanyName \} from '\.\.\/\.\.\/shared\/model\/companies\.ts';/, '03.12.2026: the role line and the folder where a name repeats come from one shared rule (companyDetail), the head names the company as the list does');
+  assert.match(menu, /import \{ companyDetail, companyMenuName \} from '\.\.\/\.\.\/shared\/model\/companies\.ts';/, '03.12.2026: the role line and ordinal where a name repeats come from one shared rule (companyDetail), the head names the company as the list does');
   assert.match(menu, /const line = companyDetail\(company, list\);[\s\S]*?\.\.\.\(line \? \{ description: line \} : \{\}\),/);
   assert.match(menu, /const companies = companyList\.items;/, '20.11.2026: with the facts – its ⋯ names Leave or Delete as Settings does (the same list, Einfach-Runde 2)');
 });
 
 test('the row line: folder, this one or not running, employee, linked PCs; Leave where others keep it (20.11.2026: company-actions.ts)', () => {
   const rules = readFileSync(path.join(UI, 'settings', 'company-actions.ts'), 'utf8');
-  assert.match(rules, /return \[entry\.folder, state, entry\.role === 'employee' \? 'employee' : '', pcs \? plural\(pcs, 'linked PC'\) : ''\]\.filter\(Boolean\)\.join\(' · '\);/);
+  assert.match(rules, /return \[showFolder \? entry\.folder : undefined, state, entry\.role === 'employee' \? 'employee' : '', pcs \? plural\(pcs, 'linked PC'\) : ''\]\.filter\(Boolean\)\.join\(' · '\);/);
   assert.match(rules, /const state = entry\.current \? 'this one' : entry\.running === false \? 'not running' : '';/);
   assert.match(rules, /export const leaves = \(entry: CompanyEntry\): boolean => entry\.role === 'employee' \|\| \(entry\.linkedPcs\?\.length \?\? 0\) > 0;/);
 });

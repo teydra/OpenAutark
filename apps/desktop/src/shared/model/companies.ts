@@ -112,13 +112,18 @@ export function companyLabel(profile: { company?: unknown } | null | undefined, 
   return explicitCompanyName(profile?.company) || neutralName(id);
 }
 
-/**
- * The small line under a company in the menu: the person's role there, and its folder where another company of the list
- * shares its label – two of the same name are two companies (no list merges or drops one by its label).
- */
-export function companyDetail(entry: Pick<CompanyEntry, 'role' | 'title' | 'label' | 'folder'>, list: ReadonlyArray<Pick<CompanyEntry, 'label'>>): string {
-  const shared = list.filter((other) => other.label === entry.label).length > 1;
-  return [roleLine(entry), shared ? entry.folder : ''].filter(Boolean).join(' · ');
+/** A display-only label. Keep a folder usable in tools without showing it in the profile menu. */
+export function companyMenuName(label: string | undefined, folder?: string): string {
+  return label !== folder && explicitCompanyName(label) || 'Unnamed company';
+}
+
+/** Equal display names get an ordinal in menu order, not an internal folder name or number. */
+export function companyDetail(entry: Pick<CompanyEntry, 'role' | 'title' | 'label' | 'folder'>, list: ReadonlyArray<Pick<CompanyEntry, 'label' | 'folder'>>): string {
+  const name = companyMenuName(entry.label, entry.folder);
+  const same = list.filter((other) => companyMenuName(other.label, other.folder) === name);
+  const index = same.findIndex((other) => other.folder === entry.folder);
+  const role = roleLine(entry);
+  return [role, same.length > 1 && index >= 0 ? `${index + 1}` : ''].filter(Boolean).join(' · ');
 }
 
 /** The file a company's runtime writes once it listens: {port, token, pid} (runtime/main.ts). */
