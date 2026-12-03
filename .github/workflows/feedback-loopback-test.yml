@@ -1,0 +1,43 @@
+name: Feedback loopback test bundles
+on:
+  push:
+    branches: [test/0329-feedback-loopback-7a5da19c]
+permissions:
+  contents: read
+jobs:
+  unsigned-bundles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 7a5da19cb9662fe7f70478d9cbf0ed723bb07b75
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.22.2'
+      - name: Build unsigned runtime and UI
+        working-directory: apps/desktop
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 7a5da19cb9662fe7f70478d9cbf0ed723bb07b75
+          test -z "$(git status --porcelain)"
+          npm ci --no-fund --no-audit
+          node scripts/build.mjs --only runtime,ui
+          mkdir -p "$RUNNER_TEMP/feedback-review/app/ui"
+          cp app/runtime.mjs app/build.json "$RUNNER_TEMP/feedback-review/app/"
+          cp app/ui/main.js "$RUNNER_TEMP/feedback-review/app/ui/"
+          {
+            git rev-parse HEAD
+            node --version
+            sha256sum package-lock.json
+            printf '%s\n' 'Unsigned source bundles; no app window or IPC tested'
+          } > "$RUNNER_TEMP/feedback-review/PROVENANCE.txt"
+          cd "$RUNNER_TEMP/feedback-review"
+          sha256sum app/runtime.mjs app/ui/main.js app/build.json > SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: feedback-loopback-7a5da19c-unsigned
+          path: ${{ runner.temp }}/feedback-review
+          if-no-files-found: error
+          retention-days: 7
