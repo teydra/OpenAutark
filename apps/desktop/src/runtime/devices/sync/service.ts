@@ -221,19 +221,21 @@ export function startSync(input: SyncInput): Sync {
  * the phone's channel exists (pwa/service.ts), a link-up started then broke at once with 'link gone', its one retry a
  * second later found no channel yet, and the row's 'online' when the channel came was no change – the phone got no units
  * until it went away and came back (iOS E2E run 47101474379, 03.12.2026: the agent's answer never reached the page). Now
- * that link-up starts when the channel comes (connect.ts emits the row then). Returns the unsubscribe.
+ * that link-up starts when the channel comes (connect.ts emits the row then). A row with its channel starts one whenever the
+ * engine holds no live link to that phone – not once per 'online': a link-up that broke ("The page on this phone is not
+ * open.", the app's answer while its page has no port) tries again once after a pause, and when its channel was gone for
+ * that moment and came back without an 'offline' row between (a new channel before the old one's close, phones/link.ts),
+ * nothing else started it (iOS Store E2E run 47117894459, 03.12.2026). Returns the unsubscribe.
  */
-export function followPhones(s: Pick<RuntimeServices, 'bus' | 'devices'>, units: { engine: Pick<SyncEngine, 'online' | 'offline'>; refresh(): void } | undefined): () => void {
-  const phones = new Set<string>(); // the phones whose units' link-up was started
+export function followPhones(s: Pick<RuntimeServices, 'bus' | 'devices'>, units: { engine: Pick<SyncEngine, 'online' | 'offline' | 'linked'>; refresh(): void } | undefined): () => void {
   const off = s.bus.on('device.upserted', (device) => {
     if (device.self || device.kind !== 'phone') return;
     units?.refresh();
-    if (device.status !== 'online' || !s.devices.online(device.id)) { phones.delete(device.id); units?.engine.offline(device.id); return; }
-    if (phones.has(device.id)) return;
-    phones.add(device.id);
+    if (device.status !== 'online' || !s.devices.online(device.id)) { units?.engine.offline(device.id); return; }
+    if (units?.engine.linked(device.id)) return; // its link-up runs or ran: a row sent again changes nothing
     units?.engine.online(device.id);
   });
-  return () => { off(); phones.clear(); };
+  return off;
 }
 
 /** On a CEO user's device: each human member the lists brought without a people row here becomes a person (people/service.ts adopt). */
