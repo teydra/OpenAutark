@@ -320,7 +320,8 @@ export class SideCaster {
     const now = this.now();
     if (now < cast.restUntil) { cast.last = undefined; return undefined; }
     const prev = cast.last;
-    const frame = codec.decode(data);
+    let frame: DecodedFrame | undefined;
+    try { frame = codec.decode(data); } catch { frame = undefined; } // a codec that throws costs the patch, never the whole picture
     cast.last = frame ? { seq, frame } : undefined;
     if (!frame || !prev || prev.seq !== seq - 1) return undefined;
     let found: ReturnType<typeof patchOf>;
