@@ -1,241 +1,98 @@
-# The Autark iPhone app (apps/ios): builds it for the iOS Simulator without a signature, runs its tests there (the byte-equal
-# pairing/crypto vectors of the desktop and Android, the in-process PC and meeting-server stand-ins, the web view tests), starts the
-# app and takes screenshots of its connect screens. macOS minutes of a private repository count tenfold: one job, one runner, the
-# Xcode project is generated (XcodeGen) and nothing is archived. Signing and TestFlight are a workflow of their own,
-# testflight.yml (started by hand; what it needs first: apps/ios/SIGNING.md).
-name: iOS shell (Simulator)
+# Branch-local diagnostic. Do not merge this replacement into the release/default branch.
+# Reuses the existing ios.yml workflow_dispatch registration; no push trigger.
+name: iOS Store Simulator – one WKWebView channel-handoff test
 
-on:
-  push:
-    branches: ['ci/ios-*']
-    paths:
-      - 'apps/ios/**'
-      - '.github/workflows/ios.yml'
-  workflow_dispatch:
-    inputs:
-      configuration:
-        description: Xcode configuration (Release exercises APP_STORE)
-        type: choice
-        options: [Debug, Release]
-        default: Debug
-
-concurrency:
-  group: ios-${{ github.ref }}
-  cancel-in-progress: true
+on: workflow_dispatch
 
 permissions:
   contents: read
 
+concurrency:
+  group: ios-wkwebview-handoff-once
+  cancel-in-progress: false
+
 jobs:
-  simulator:
-    name: Build, test and screenshots (Simulator, unsigned)
-    # macOS minutes count tenfold: a push runs this job only when its head commit message says [macos]; workflow_dispatch always runs it.
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')
+  handoff:
+    if: github.ref == 'refs/heads/diag/ios-wkwebview-handoff-once' && github.run_attempt == 1
     runs-on: macos-15
     timeout-minutes: 20
     defaults:
       run:
+        shell: bash
         working-directory: apps/ios
     env:
-      IOS_CONFIGURATION: ${{ inputs.configuration || 'Debug' }}
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
       HOMEBREW_NO_ANALYTICS: '1'
+      AUTARK_IOS_STORE_UI: '1'
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Select Xcode and show the toolchain
-        run: |
-          if [ -d /Applications/Xcode_26.3.app ]; then sudo xcode-select -s /Applications/Xcode_26.3.app; fi
-          xcodebuild -version
-          swift --version
-          xcrun simctl list runtimes | grep -i ios || true
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: '24'
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
-      - name: The app's own phone interface (apps/desktop's UI build and its ui.json go into the app)
-        run: |
-          case "$IOS_CONFIGURATION" in
-            Release) AUTARK_IOS_STORE_UI=1 bash Tools/build-ui.sh ;;
-            Debug) bash Tools/build-ui.sh ;;
-            *) exit 1 ;;
-          esac
-          test -f build/ui/index.html && test -f build/ui/ui.json
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
 
-      - name: Install XcodeGen and generate the project
-        run: |
-          brew install xcodegen
-          xcodegen --version
-          xcodegen generate
-          ls
-
-      - name: Pick and boot a simulator (newest iOS runtime, an iPhone)
-        id: sim
-        run: |
-          UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          data = json.load(sys.stdin)["devices"]
-          best = None
-          for runtime, devices in data.items():
-              if "SimRuntime.iOS-" not in runtime:
-                  continue
-              version = tuple(int(part) for part in runtime.split("SimRuntime.iOS-")[1].split("-"))
-              if version < (17, 0):
-                  continue
-              for device in devices:
-                  if not device.get("isAvailable") or not device["name"].startswith("iPhone"):
-                      continue
-                  rank = (version, 1 if "Pro" in device["name"] and "Max" not in device["name"] else 0, device["name"])
-                  if best is None or rank > best[0]:
-                      best = (rank, device["udid"], device["name"], runtime)
-          print(best[1])
-          sys.stderr.write("simulator: %s on %s\n" % (best[2], best[3]))
-          ')
-          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
-
-      - name: Build the app for the Simulator
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -project Autark.xcodeproj -scheme Autark -configuration "$IOS_CONFIGURATION" \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath "$RUNNER_TEMP/dd" \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee "$RUNNER_TEMP/build.log" | xcbeautify --renderer github-actions
-
-      - name: Verify the Release app starts cold without a PC
-        if: env.IOS_CONFIGURATION == 'Release'
+      - name: Verify the exact checkout; prepare Store assets and Xcode project
         run: |
           set -euo pipefail
-          UDID="${{ steps.sim.outputs.udid }}"
-          APP="$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/Autark.app"
-          SHOTS="$GITHUB_WORKSPACE/screens"
-          mkdir -p "$SHOTS"
-          bash Tools/verify-store-ui.sh "$APP/ui"
-          xcrun simctl uninstall "$UDID" com.teydralab.autark || true
-          xcrun simctl install "$UDID" "$APP"
-          FIRST=$(xcrun simctl launch "$UDID" com.teydralab.autark)
-          printf '%s\n' "$FIRST"
-          sleep 3
-          SECOND=$(xcrun simctl launch "$UDID" com.teydralab.autark)
-          [ "$FIRST" = "$SECOND" ] || { echo "App did not keep its original process after cold start"; exit 1; }
-          xcrun simctl io "$UDID" screenshot "$SHOTS/01-release-connect-cold.png"
-          xcrun simctl terminate "$UDID" com.teydralab.autark
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'Tested source SHA: %s\n' "$GITHUB_SHA"
+          if [ -d /Applications/Xcode_26.3.app ]; then sudo xcode-select -s /Applications/Xcode_26.3.app; fi
+          xcodebuild -version
+          bash Tools/build-ui.sh
+          test -f build/ui/index.html && test -f build/ui/ui.json
+          brew install xcodegen
+          xcodegen generate
 
-      - name: Test (XCTest on the Simulator)
+      - name: Start an isolated iPhone Simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          options = []
+          for runtime, entries in devices.items():
+              if not runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-"):
+                  continue
+              version = tuple(map(int, runtime.rsplit("iOS-", 1)[1].split("-")))
+              if version < (17, 0):
+                  continue
+              options.extend((version, d["name"], d["udid"]) for d in entries
+                             if d.get("isAvailable") and d["name"].startswith("iPhone"))
+          if not options:
+              sys.exit("No iOS 17+ iPhone Simulator available")
+          print(max(options)[2])')
+          xcrun simctl shutdown "$UDID" || true
+          xcrun simctl erase "$UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          printf 'udid=%s\n' "$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Run and verify exactly the one hosted XCTest, unsigned
         env:
-          TEST_RUNNER_AUTARK_SNAPSHOT_DIR: ${{ github.workspace }}/screens
+          SIMULATOR_UDID: ${{ steps.sim.outputs.udid }}
         run: |
-          set -o pipefail
-          mkdir -p "$GITHUB_WORKSPACE/screens"
-          xcodebuild test \
-            -project Autark.xcodeproj -scheme Autark -configuration "$IOS_CONFIGURATION" \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath "$RUNNER_TEMP/dd" \
-            -resultBundlePath "$RUNNER_TEMP/Autark.xcresult" \
-            -only-testing:AutarkTests/LiveRenderTests -only-testing:AutarkTests/LiveTests \
-            -only-testing:AutarkTests/StoreVoicePolicyTests -only-testing:AutarkTests/UiUpdateTests \
-            -only-testing:AutarkTests/AppModelTests -only-testing:AutarkTests/PageBridgeTests -only-testing:AutarkTests/NotifierTests \
-            -only-testing:AutarkTests/LockScreenIntentTests \
-            CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES \
-            2>&1 | tee "$RUNNER_TEMP/test.log" | xcbeautify --renderer github-actions
-
-      - name: Count the tests
-        if: always()
-        run: |
-          {
-            echo "### iOS Simulator tests"
-            grep -E "Executed [0-9]+ tests" "$RUNNER_TEMP/test.log" | tail -1 || echo "no test summary line found"
-            echo
-            echo "Suites:"
-            grep -E "Test Suite '.*' (passed|failed)" "$RUNNER_TEMP/test.log" | sed -E "s/ at [0-9-]+ [0-9:.]+//" | sort -u | head -60
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Show the embedded extensions (widgets, share)
-        run: |
-          APP="$RUNNER_TEMP/dd/Build/Products/${IOS_CONFIGURATION}-iphonesimulator/Autark.app"
-          ls -la "$APP/PlugIns" || echo "no PlugIns folder"
-          for ext in "$APP"/PlugIns/*.appex; do echo "== $ext"; plutil -p "$ext/Info.plist" | grep -E "CFBundleIdentifier|NSExtensionPointIdentifier|MinimumOSVersion" || true; done
-
-      - name: Start the app and take screenshots of the connect screens
-        if: env.IOS_CONFIGURATION == 'Debug'
-        run: |
-          APP="$RUNNER_TEMP/dd/Build/Products/${IOS_CONFIGURATION}-iphonesimulator/Autark.app"
-          UDID="${{ steps.sim.outputs.udid }}"
-          SHOTS="$GITHUB_WORKSPACE/screens"
-          mkdir -p "$SHOTS"
-          xcrun simctl ui "$UDID" appearance light || true
-          xcrun simctl uninstall "$UDID" com.teydralab.autark || true
-          xcrun simctl install "$UDID" "$APP"
-          # wave 2: the Live Activity in the real simulator, before anything asks for a permission. The app shows a sample
-          # (-AutarkLiveDemo), Settings comes to the front (the Dynamic Island shows the compact view), the device locks
-          # (Simulator's Device > Lock, Cmd-L, by UI scripting) and unlocks with Home (Cmd-Shift-H; no passcode). Run 44942711486:
-          # the first Cmd-L of a run once brought up Siri instead of the lock, and two activities ("two") showed only one in the
-          # island – so the minimal and the expanded island (a long press) are only in the rendered pictures of LiveRenderTests.
-          lock() { osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke "l" using command down' || echo "UI scripting refused"; sleep 4; }
-          home() { osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke "h" using {command down, shift down}' || echo "UI scripting refused"; sleep 3; }
-          live() { xcrun simctl terminate "$UDID" com.teydralab.autark || true; xcrun simctl launch "$UDID" com.teydralab.autark -AutarkLiveDemo "$1"; sleep 6; xcrun simctl launch "$UDID" com.apple.Preferences || true; sleep 4; }
-          live buttons
-          xcrun simctl io "$UDID" screenshot "$SHOTS/w2-sim-01-island-compact-asking.png"
-          lock
-          xcrun simctl io "$UDID" screenshot "$SHOTS/w2-sim-02-lock-own-buttons.png"
-          home
-          live working
-          xcrun simctl io "$UDID" screenshot "$SHOTS/w2-sim-03-island-compact-working.png"
-          lock
-          xcrun simctl io "$UDID" screenshot "$SHOTS/w2-sim-04-lock-working.png"
-          home
-          xcrun simctl terminate "$UDID" com.apple.Preferences || true
-          xcrun simctl launch "$UDID" com.teydralab.autark
-          sleep 6
-          xcrun simctl io "$UDID" screenshot "$SHOTS/01-connect-light.png"
-          xcrun simctl terminate "$UDID" com.teydralab.autark || true
-          xcrun simctl launch "$UDID" com.teydralab.autark -AutarkScreen code -AutarkPrefill 482913071
-          sleep 5
-          xcrun simctl io "$UDID" screenshot "$SHOTS/02-code-light.png"
-          xcrun simctl terminate "$UDID" com.teydralab.autark || true
-          xcrun simctl launch "$UDID" com.teydralab.autark -AutarkScreen scan
-          sleep 4
-          xcrun simctl io "$UDID" screenshot "$SHOTS/03-scan-simulator-has-no-camera.png"
-          xcrun simctl terminate "$UDID" com.teydralab.autark || true
-          xcrun simctl ui "$UDID" appearance dark
-          xcrun simctl launch "$UDID" com.teydralab.autark
-          sleep 5
-          xcrun simctl io "$UDID" screenshot "$SHOTS/04-connect-dark.png"
-          xcrun simctl terminate "$UDID" com.teydralab.autark || true
-          xcrun simctl ui "$UDID" appearance light || true
-          ls -la "$SHOTS"
-
-      - name: Upload screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-screenshots
-          path: screens/*.png
-          if-no-files-found: warn
-          retention-days: 1
-
-      - name: Zip the result bundle
-        if: always()
-        run: |
-          cd "$RUNNER_TEMP"
-          if [ -d Autark.xcresult ]; then zip -qr "$GITHUB_WORKSPACE/Autark.xcresult.zip" Autark.xcresult; fi
-
-      - name: Upload logs and result bundle
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-test-logs
-          path: |
-            ${{ runner.temp }}/build.log
-            ${{ runner.temp }}/test.log
-            Autark.xcresult.zip
-          if-no-files-found: warn
-          retention-days: 1
-
-  # Signing and TestFlight: not here. .github/workflows/testflight.yml signs manually with an existing certificate and the three
-  # App Store profiles, changes nothing at Apple and uploads; it runs only when started by hand. Steps and secrets: apps/ios/SIGNING.md.
+          set -euo pipefail
+          TEST=AutarkTests/WKWebViewChannelHandoffTests/testFreshListsAfterChannelHandoffWithoutAStaleReply
+          LOG="$RUNNER_TEMP/ios-wkwebview-handoff.log"
+          if ! xcodebuild test -project Autark.xcodeproj -scheme Autark -configuration Debug \
+            -destination "id=$SIMULATOR_UDID" -derivedDataPath "$RUNNER_TEMP/handoff-dd" \
+            -parallel-testing-enabled NO "-only-testing:$TEST" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ENABLE_TESTABILITY=YES 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG APP_STORE' \
+            > "$LOG" 2>&1; then
+            tail -100 "$LOG"
+            exit 1
+          fi
+          PASS_COUNT=$(grep -cE "^Test Case .* passed" "$LOG" || true)
+          if [ "$PASS_COUNT" != 1 ] || ! grep -E "Test Case '.*WKWebViewChannelHandoffTests[ .]testFreshListsAfterChannelHandoffWithoutAStaleReply.+' passed" "$LOG" \
+            || ! grep -Eq 'Executed 1 test, with 0 failures' "$LOG"; then
+            echo "::error::The selected XCTest did not report one passing execution."
+            tail -80 "$LOG"
+            exit 1
+          fi
+          printf 'PASS: %s @ %s\n' "$TEST" "$GITHUB_SHA"
