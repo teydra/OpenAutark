@@ -137,7 +137,21 @@ final class E2EDriver {
           }
           const root = document.querySelector('#app');
           const blankShell = document.readyState === 'complete' && !!root && !root.children.length;
-          const texts = atChat ? Array.from(document.querySelectorAll('.message-body')).filter(visible).map(el => el.innerText.trim()) : [];
+          const messages = atChat ? [...document.querySelectorAll('.message-body')] : [];
+          const text = el => el.innerText.trim();
+          const isEcho = t => /^Echo:\\s*(?:\\[[^\\r\\n]*?\\]\\s+)?Hallo(?=\\s|$)/.test(t);
+          const human = messages.find(el => el.closest('article.human') && text(el) === 'Hallo');
+          const echo = messages.find(el => el.closest('article.agent') && isEcho(text(el)));
+          if (store && drive && s.sent && human && echo) {
+            // A photo makes the thread taller than the viewport. Inspect both rendered bubbles
+            // by scrolling as a user would; the phone should not need to show them at once.
+            if (document.activeElement === box) box.blur();
+            const target = s.halloSeen ? (echo.querySelector('p') || echo) : human;
+            if (!visible(target)) target.scrollIntoView({block: 'center', behavior: 'instant'});
+            if (!s.halloSeen && visible(human)) s.halloSeen = true;
+            else if (s.halloSeen && visible(target)) s.echoSeen = true;
+          }
+          const texts = messages.filter(visible).map(text);
           return JSON.stringify({
             phase: 'page', blankShell, rendered: !!root && root.children.length > 0, poisoned: (document.documentElement.outerHTML || '').includes('POISONED-PC-UI'), textLength: (document.body?.innerText || '').length, assetErrors: window.__autarkE2EAssetErrors || 0,
             notReachable: (document.body?.innerText || '').toLowerCase().includes('not reachable'),
@@ -145,9 +159,8 @@ final class E2EDriver {
             nothingHere: (document.body?.innerText || '').includes('Nothing for you here'),
             atChat, composer: canType, connectCard, sendReady, photoReady, sent: s.sent,
             store: window.__AUTARK_IOS_STORE_TEXT_ONLY__ === true,
-            halloVisible: texts.includes('Hallo'),
-            // Markdown may turn the line break before attached-image context into whitespace.
-            echoVisible: texts.some(t => /^Echo:\\s*(?:\\[[^\\r\\n]*?\\]\\s+)?Hallo(?=\\s|$)/.test(t))
+            halloVisible: texts.includes('Hallo'), echoVisible: texts.some(isEcho),
+            halloSeen: s.halloSeen === true, echoSeen: s.echoSeen === true
           });
         })(\(route), \(drive ? "true" : "false"), \(send ? "true" : "false"), \(store))
         """

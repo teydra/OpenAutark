@@ -86,9 +86,10 @@ final class AutarkE2EUITests: XCTestCase {
         #endif
         XCTAssertTrue(logEvents("sent").isEmpty, "the PC harness injected a message")
         guard require(wait(60) {
-            guard let state = self.status() else { return false }
-            return state["atChat"] as? Bool == true && state["halloVisible"] as? Bool == true && state["echoVisible"] as? Bool == true
-        }, "both messages must be visible together: \(statusText())") else { return }
+            guard let state = self.status(), state["atChat"] as? Bool == true else { return false }
+            if expectedStore { return state["halloSeen"] as? Bool == true && state["echoSeen"] as? Bool == true }
+            return state["halloVisible"] as? Bool == true && state["echoVisible"] as? Bool == true
+        }, "the written message and its Echo must be visible in the chat: \(statusText())") else { return }
 
         shot("04-chat-antwort.png")
         print("AUTARK-E2E verified both visible messages and PC provenance: \(statusText())")
@@ -103,6 +104,8 @@ final class AutarkE2EUITests: XCTestCase {
         // 6. The PC is gone (it and the meeting server stop), the app is quit and started cold: its own interface comes up at once,
         //    without any PC, and shows its connection state itself – no native screen, no "Try again".
         let firstPid = status()?["pid"] as? Int ?? 0
+        try FileManager.default.removeItem(atPath: statusFile + ".go")
+        try FileManager.default.removeItem(atPath: statusFile + ".send")
         try Data().write(to: URL(fileURLWithPath: out + "/stop"), options: .atomic)
         guard require(wait(60) { !self.logEvents("stopping").isEmpty }, "the PC did not stop") else { return }
         Thread.sleep(forTimeInterval: 4)
