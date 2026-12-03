@@ -4,11 +4,13 @@
 // what to do instead of staying silent, the stuck worker is interrupted and left behind, and the next step gets a fresh
 // worker – one app that does not answer Android's accessibility queries never holds every later step. The limit stays
 // under the PC's own step limit (desktop phone/app-driver.ts APP_PHONE_TIMEOUT_MS, 20 s), so the phone's answer arrives
-// first. Pure Java, so a host test pins it.
+// first. cancel() (a confirmed Forget, StepGate) ends the step in flight at once, from any thread without waiting, and refuses
+// every later one. Pure Java, so a host test pins it.
 // Never: runs two steps at once on purpose (UseLink waits for each), or retries a step.
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -27,7 +29,16 @@ final class StepDeadline {
         Late(long ms) { super("late"); this.ms = ms; }
     }
 
+    /** cancel() ended the one step in flight (a confirmed Forget): it, and every later one, never runs. */
+    static final class Cancelled extends Exception {
+        private static final long serialVersionUID = 1L;
+        Cancelled() { super("cancelled"); }
+    }
+
     private ExecutorService worker = fresh();
+    /** The step in flight and whether cancel() came: read without this object's monitor, so a waiting run() never holds cancel(). */
+    private volatile Future<?> flying;
+    private volatile boolean cancelled;
 
     /**
      * The limit of one step: phone.say with a question waits for the person (`askMs` and a little more – the PC waits 75 s),
@@ -49,9 +60,14 @@ final class StepDeadline {
 
     /** Runs `step` on the worker and returns its result within `ms`; Late after that (the worker is replaced), the step's own error as it is. */
     synchronized <T> T run(Callable<T> step, long ms) throws Exception {
+        if (cancelled) throw new Cancelled();
         Future<T> running = worker.submit(step);
+        flying = running;
+        if (cancelled) running.cancel(true); // cancel() came between the check and the hand-over
         try {
             return running.get(ms, TimeUnit.MILLISECONDS);
+        } catch (CancellationException ended) {
+            throw new Cancelled();
         } catch (TimeoutException late) {
             running.cancel(true);
             worker.shutdownNow();
@@ -67,6 +83,13 @@ final class StepDeadline {
             Thread.currentThread().interrupt();
             throw stop;
         }
+    }
+
+    /** Any thread, never blocks (a Forget's confirm on the main thread): interrupts the step in flight, so run() ends with Cancelled; later runs refuse. */
+    void cancel() {
+        cancelled = true;
+        Future<?> running = flying;
+        if (running != null) running.cancel(true);
     }
 
     synchronized void stop() { worker.shutdownNow(); }

@@ -415,3 +415,33 @@ test('open with app sends the name; the phone\'s answer and its refusals come ba
   reply('dev_phone0000001', requests[1].id, { error: { code: 'not_found', message: 'No app named "Banking" is on this phone. Its apps: Chrome, WhatsApp.' } });
   await assert.rejects(missing, (error: unknown) => error instanceof WorkforceError && error.code === 'not_found' && /Its apps: Chrome/.test(error.message));
 });
+
+// A phone's answer that comes after its step ended – the step's timeout, or "The phone went offline" when its last socket
+// ended, also once the phone is back on a new one – matches no waiting step: it is no success and settles no other step.
+test('a late answer whose step already ended counts for nothing, also after the phone went offline and came back', async () => {
+  const { bus, phones, requests, reply, timers } = rig();
+  const slow = phones.tap(undefined, 1, 1);
+  await tick();
+  timers.fire(20_000);
+  await assert.rejects(slow, (error: unknown) => error instanceof WorkforceError && error.code === 'timeout');
+
+  const lost = phones.tap(undefined, 2, 2);
+  await tick();
+  bus.emit('phoneUse.attached', { deviceId: 'dev_phone0000001', on: false });
+  await assert.rejects(lost, /went offline/);
+  bus.emit('phoneUse.attached', { deviceId: 'dev_phone0000001', on: true, model: 'Pixel 8', ready: true }); // its new socket
+
+  let settled = false;
+  const next = phones.key(undefined, 'back');
+  void next.then(() => { settled = true; }, () => { settled = true; });
+  await tick();
+  assert.equal(requests.length, 3);
+  reply('dev_phone0000001', requests[0].id, { result: { key: 'home' } });
+  reply('dev_phone0000001', requests[1].id, { result: { key: 'home' } });
+  reply('dev_phone0000001', 'pu_0000000000000000', { result: { key: 'home' } });
+  reply('dev_other000001', requests[2].id, { result: { key: 'home' } });
+  await tick();
+  assert.equal(settled, false, 'no late, unknown or other phone\'s answer settles the waiting step');
+  reply('dev_phone0000001', requests[2].id, { result: { key: 'back' } });
+  assert.equal(await next, 'back', 'the waiting step takes only its own answer');
+});

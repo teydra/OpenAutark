@@ -20,6 +20,7 @@
 // The link that runs is linked() (one per paired company; the to-do button shows while one does); an attach answer tells
 // the same listener, so the bubble's outbox goes out once the link stands again. The bubble's call (BubbleCall) listens to
 // the live frames of the chat topic it subscribed (listen(): every live frame besides the two above, and the link's end).
+// A confirmed Forget seals this link first (sealForForget, StepGate): no step is admitted or waiting, none answers the device.
 // A notice of the app sends its answer over the same link without waiting for one (the static call: CallNotice's calls.decline).
 // Never: acts on a request for another device, or keeps a step beyond its answer.
 package com.teydralab.autark.android.phoneuse;
@@ -90,6 +91,8 @@ public final class UseLink {
     /** Steps received but not yet admitted, per run (done refuses that run's waiting ones); guarded by lock. */
     private final StepOrder order = new StepOrder();
     private final Object lock = new Object();
+    /** A confirmed Forget closes this link for steps and answers (sealForForget), for good: a new pairing is a new UseLink. */
+    private final StepGate gate = new StepGate(lock, order, deadline);
     private static final String FINISHED = "This phone-use job finished before the step could run.";
 
     /** The company this link goes to (its local origin, no secret): what a value read from the PC belongs to. */
@@ -140,6 +143,16 @@ public final class UseLink {
         if (service != null) service.link(owner, false);
         if (linked == this) { linked = null; tellLinked(); }
     }
+
+    /**
+     * task_cjh2j9p3: the person confirmed "Forget this phone". On the confirming thread (the main one: nothing here waits),
+     * before the PC is asked: from now on this link admits no step, new or waiting, and hands no answer to the device (a late
+     * result, a refusal or a timeout would leave a forgotten phone); the step in flight is interrupted. One lock order: the
+     * seal and every answer's hand-over to PageLink (which only queues the write) both go under `lock`, so an answer is
+     * either already out or never goes. Frames already handed over are not recalled. phone.forget itself and the link's own
+     * calls go on as before; this link object only ends (CompanyLink.stop) – another company or a new pairing opens a new one.
+     */
+    public void sealForForget() { gate.seal(); }
 
     /** One request to the PC with this phone's rights (any thread but the main one); `answer` hears its result or error once. */
     public void call(String method, Map<String, Object> params, Answer answer) {
@@ -213,7 +226,7 @@ public final class UseLink {
 
     /** phoneUse.attach (on the step thread), with the 'system' topic for the device's notices. */
     private void attach() {
-        if (stopped || !link.linked()) return;
+        if (stopped || gate.sealed() || !link.linked()) return;
         link.appCall("events.subscribe", Json.map("topics", Collections.singletonList("system")), null);
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
         call("phoneUse.attach", Json.map("model", model(), "ready", UseService.current() != null && UseConsent.agreed(context),
@@ -241,13 +254,14 @@ public final class UseLink {
     }
 
     /** The device's phoneUse.request (the link's thread): 'done' at once, every other step in order on the step thread. */
-    private void received(Map<String, Object> request, PageLink.Reply reply) {
+    private void received(Map<String, Object> request, PageLink.Reply device) {
+        PageLink.Reply reply = gate.reply(device);
         String op = Json.str(request, "op");
         if (op == null) { reply.error("bad_request", "No step."); return; }
         String job = Json.str(request, "job");
         if ("done".equals(op)) { finish(job, reply); return; }
         synchronized (lock) {
-            if (stopped) { reply.error("cancelled", "Phone use stopped on the phone."); return; }
+            if (stopped || gate.sealed()) { reply.error("cancelled", "Phone use stopped on the phone."); return; }
             StepOrder.Ticket ticket = order.received(job);
             if (!steps.post(() -> {
                 try { handle(request, op, ticket, reply); }
@@ -273,7 +287,7 @@ public final class UseLink {
         try {
             UseService.Step step;
             synchronized (lock) {
-                if (stopped || service != UseService.current()) throw new UseService.UseError("cancelled", "Phone use stopped on the phone.");
+                if (stopped || gate.sealed() || service != UseService.current()) throw new UseService.UseError("cancelled", "Phone use stopped on the phone.");
                 if (!UseConsent.agreed(context)) throw new UseService.UseError("off", "The person has not yet agreed to the phone-use disclosure in the app.");
                 if (!order.take(ticket)) throw new UseService.UseError("cancelled", FINISHED);
                 step = service.beginStep(owner, op, params, ticket.job, by);
@@ -303,6 +317,7 @@ public final class UseLink {
         long limit = StepDeadline.limitMs(op, Boolean.TRUE.equals(params.get("ask")), UseService.ASK_MS, Json.num(params, "durationMs", 0));
         try { reply.result(deadline.run(() -> runStep(service, op, params, ticket, Json.str(request, "by")), limit)); }
         catch (StepDeadline.Late late) { reply.error("timeout", StepDeadline.lateMessage(op, late.ms)); }
+        catch (StepDeadline.Cancelled forgotten) { reply.error("cancelled", "Phone use stopped on the phone."); }
         catch (UseService.UseError error) { reply.error(error.code, String.valueOf(error.getMessage())); }
         catch (InterruptedException stopped) { Thread.currentThread().interrupt(); reply.error("cancelled", "Phone use stopped on the phone."); }
         catch (Exception error) { reply.error("conflict", "The step failed on the phone: " + error.getClass().getSimpleName()); }

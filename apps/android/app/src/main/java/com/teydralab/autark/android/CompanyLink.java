@@ -110,6 +110,7 @@ final class CompanyLink {
      *  answers before that ends the link) on a thread of its own – network never on the main thread; `done` hears true once
      *  the device confirmed, false when it refused, was not reached or not within `ms`. */
     void forgetOnPc(long ms, java.util.function.Consumer<Boolean> done) {
+        use.sealForForget(); // task_cjh2j9p3: on the confirming thread, before the new thread and the PC's question – no step of this link from here on
         Thread asker = new Thread(() -> {
             boolean revoked = false;
             try { revoked = use.forgetHere(ms); }

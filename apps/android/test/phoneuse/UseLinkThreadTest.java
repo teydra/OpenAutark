@@ -149,7 +149,7 @@ public final class UseLinkThreadTest {
         check(!link.contains("WebSocketClient") && !link.contains("\"token\"") && link.contains("link.serve(\"phoneUse.request\", this::received);"));
         check(link.contains("return running != null && running.link.linked() && running.steps.post(")); // p22: no link, no "sent" – Decline keeps ringing
         check(link.contains("link.appCall(method, params, new PageLink.Answer()")); // every call goes through PageLink (its writes leave on its own thread)
-        check(link.contains("if (stopped || !link.linked()) return;")); // a step for a link that ended sends nothing        // The precise 'off' answers the PC passes on to the AI stay as they are.
+        check(link.contains("if (stopped || gate.sealed() || !link.linked()) return;")); // a step for a link that ended sends nothing        // The precise 'off' answers the PC passes on to the AI stay as they are.
         check(link.contains("\"The person has not yet agreed to the phone-use disclosure in the app.\" : \"Phone use is off on this phone.\""));
         check(link.contains("\"This app build carries no phone use. Autark is fetching its phone-use build by itself now \""));
         check(link.contains("\"This app build (from Google Play) carries no phone use and cannot add it by itself.\""));
