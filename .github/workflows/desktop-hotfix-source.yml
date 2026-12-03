@@ -1,17 +1,11 @@
 name: Scoped desktop hotfix draft
+# 03.12.2026 (Konrad #1810): this workflow takes no finished source ZIP. It builds the commit of this very run – the checkout of
+# main it was dispatched from – and writes that commit into the evidence it uploads to the draft.
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing unpublished vX.Y.Z release
-        type: string
-        required: true
-      payload:
-        description: Integrity-bound source ZIP in that draft
-        type: string
-        required: true
-      sha256:
-        description: SHA256 of the exact source ZIP
+        description: Existing unpublished vX.Y.Z release (its commit must be on main; the build is main's checkout of this run)
         type: string
         required: true
 permissions:
@@ -21,11 +15,9 @@ concurrency:
   cancel-in-progress: false
 env:
   RELEASE_TAG: ${{ inputs.tag }}
-  RELEASE_PAYLOAD: ${{ inputs.payload }}
-  RELEASE_SHA256: ${{ inputs.sha256 }}
 jobs:
   windows:
-    # 03.12.2026: only from main (a workflow file of another ref could hold anything while this job writes to the draft).
+    # Only from main (a workflow file of another ref could hold anything while this job writes to the draft).
     if: github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main'
     runs-on: windows-2025
     timeout-minutes: 40
@@ -38,59 +30,65 @@ jobs:
           node-version: '24.22.2'
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
-      # The snapshot ZIP itself names no commit and cannot be bound to one here; the tag's commit must at least be on main.
-      - name: Require the release tag's commit to be on main
+      - name: Require this checkout and the release tag's commit to be on main
         run: |
-          node apps/desktop/scripts/require-main-ancestor.mjs --tag $env:RELEASE_TAG --no-head-check
-          if ($LASTEXITCODE) { throw 'The release tag is not on main' }
-      - name: Verify and extract the unpublished source snapshot
+          if ($env:RELEASE_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid release tag' }
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Unexpected checkout' }
+          node apps/desktop/scripts/require-main-ancestor.mjs --tag $env:RELEASE_TAG --no-head-check | Tee-Object -Variable guard
+          if ($LASTEXITCODE) { throw 'The release tag or this checkout is not on main' }
+          $guard | Set-Content -LiteralPath "$env:RUNNER_TEMP/hotfix-main-gate.txt"
+      - name: Verify the draft and the checkout's version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid release tag' }
-          if ($env:RELEASE_PAYLOAD -notmatch '^source-hotfix-[a-zA-Z0-9._-]+\.zip$') { throw 'Invalid snapshot name' }
-          if ($env:RELEASE_SHA256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid digest' }
           $draft = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json isDraft | ConvertFrom-Json
           if ($LASTEXITCODE -or -not $draft.isDraft) { throw 'Builds affect unpublished drafts only' }
-          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $env:RELEASE_PAYLOAD --dir $env:RUNNER_TEMP
-          if ($LASTEXITCODE) { throw 'Snapshot download failed' }
-          $zip = Join-Path $env:RUNNER_TEMP $env:RELEASE_PAYLOAD
-          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:RELEASE_SHA256) { throw 'Snapshot digest mismatch' }
-          Expand-Archive -LiteralPath $zip -DestinationPath source
-          $p = Get-Content source/apps/desktop/package.json -Raw | ConvertFrom-Json
-          if ($p.version -ne $env:RELEASE_TAG.Substring(1) -or $p.name -ne 'autark') { throw 'Snapshot version mismatch' }
+          $p = Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json
+          if ($p.version -ne $env:RELEASE_TAG.Substring(1) -or $p.name -ne 'autark') { throw 'Checkout version mismatch' }
       - name: Install pinned dependencies
-        working-directory: source/apps/desktop
+        working-directory: apps/desktop
         run: |
           npm ci --no-fund --no-audit
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node node_modules/electron/install.js
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Typecheck the exact release snapshot
-        working-directory: source/apps/desktop
+      - name: Typecheck the exact release checkout
+        working-directory: apps/desktop
         run: npm run typecheck
       - name: Check causal return and adjacent regressions
-        working-directory: source/apps/desktop
+        working-directory: apps/desktop
         run: node --test --test-concurrency=1 test/unit/agents/*.test.ts test/unit/tasks/*.test.ts
       - name: Build and package the scoped Windows candidate
-        working-directory: source/apps/desktop
+        working-directory: apps/desktop
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npm run package -- --win --x64
       - name: Verify the packaged runtime and desktop
-        working-directory: source/apps/desktop
+        working-directory: apps/desktop
         run: node scripts/native-release-check.cjs
       - name: Upload verified candidate, never publish it
-        working-directory: source/apps/desktop
+        working-directory: apps/desktop
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $draft = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json isDraft | ConvertFrom-Json
           if ($LASTEXITCODE -or -not $draft.isDraft) { throw 'Draft changed during build' }
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Checkout changed during build' }
+          $gate = @{}
+          Get-Content -LiteralPath "$env:RUNNER_TEMP/hotfix-main-gate.txt" | ForEach-Object { if ($_ -match '^([a-z_]+)=(.*)$') { $gate[$Matches[1]] = $Matches[2] } }
+          if ($gate.tag_sha -cnotmatch '^[0-9a-f]{40}$' -or $gate.main_sha -cnotmatch '^[0-9a-f]{40}$') { throw 'Main gate result missing' }
+          $null = New-Item -ItemType Directory -Force -Path test-results
+          # The commit these bytes were built from; the file's own hash goes into hotfix-ci-hashes.json below.
+          [ordered]@{
+            source_commit = $env:GITHUB_SHA; main_commit_at_gate = $gate.main_sha; tag = $env:RELEASE_TAG; tag_commit = $gate.tag_sha
+            version = $env:RELEASE_TAG.Substring(1); workflow_ref = $env:GITHUB_WORKFLOW_REF; run_id = $env:GITHUB_RUN_ID; run_attempt = $env:GITHUB_RUN_ATTEMPT
+          } | ConvertTo-Json | Set-Content -LiteralPath test-results/hotfix-source.json -Encoding utf8
           $files = @(Get-ChildItem -LiteralPath dist -File | Where-Object { $_.Name -match '\.exe(\.blockmap)?$|^latest\.yml$' })
           $files += @(Get-ChildItem -Path test-results/native-* -File)
           if (-not ($files.Name -contains 'autark-windows-x64.exe')) { throw 'Installer missing' }
+          $files += Get-Item test-results/hotfix-source.json
           $files | ForEach-Object { Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256 } | ConvertTo-Json | Set-Content test-results/hotfix-ci-hashes.json
           $files += Get-Item test-results/hotfix-ci-hashes.json
           $upload = @('release', 'upload', $env:RELEASE_TAG, '--repo', $env:GITHUB_REPOSITORY, '--clobber') + @($files.FullName)
