@@ -49,8 +49,13 @@ function header(slug, root) {
 </nav>`;
 }
 
+// Outside links: the host only, for a short visible label ("teydralab.com").
+const hostOf = (u) => new URL(u).host.replace(/^www\./, '');
+
 function footer(root) {
-  const col = (title, links) => `<div><h2>${title}</h2><ul>${links.map(([t, h, ext]) => `<li><a href="${h}"${ext ? ' rel="noopener"' : ''}>${t}</a></li>`).join('')}</ul></div>`;
+  // A link is [text, href, external?, accessible name?]; the name tells same-named links apart ("LinkedIn" twice).
+  const col = (title, links) => `<div><h2>${title}</h2><ul>${links.map(([t, h, ext, name]) => `<li><a href="${h}"${ext ? ' rel="noopener"' : ''}${name ? ` aria-label="${esc(name)}"` : ''}>${t}</a></li>`).join('')}</ul></div>`;
+  const a = (h, t) => `<a href="${h}" rel="noopener">${t}</a>`;
   return `
 <footer class="ftr">
   <div class="wrap">
@@ -58,11 +63,13 @@ function footer(root) {
       <div class="ftr__intro">
         <a class="brand" href="${root}">${mark('', { ink: 'var(--moon)' })}<span class="brand__word">${site.name}</span></a>
         <p>${site.descriptor}. A company of AI agents that works on its own, on the AI plans you already pay for.</p>
+        <p class="ftr__makers">Made by ${a(maker.companyUrl, maker.company)} in ${maker.location}, a lab that also builds AI chatbots for websites that answer with a company’s own knowledge. Its founder ${a(maker.founderUrl, maker.founder)} keeps a ${a(maker.founderProject, `project page about ${site.name}`)} and a free book on putting AI into your own software. The source code is open on ${a(release.repoUrl, 'GitHub')}.</p>
         <p class="ftr__community"><a href="${maker.discordUrl}" rel="noopener">Join the Teydra Lab Discord</a> – talk AI agents, get help with OpenAutark.</p>
       </div>
       ${col('Product', [['Overview', root], ['All capabilities', `${root}product/`], ['How it works', `${root}how-it-works/`], ['Access and data', `${root}access/`], ['Compare', `${root}compare/`], ['Download', `${root}download/`], ['Changelog', `${root}changelog/`]])}
-      ${col('Resources', [['FAQ', `${root}faq/`], ['In the press', `${root}press/`], ['Brand and press kit', `${root}brand/`], ['Downloads', `${site.url}/download/`, 1], ['Report a problem', maker.feedbackUrl, 1], ['llms.txt', `${root}llms.txt`], ['Facts (JSON)', `${root}facts.json`]])}
-      ${col(maker.company, [['About', `${root}about/`], [maker.company, maker.companyUrl, 1], [maker.founder, maker.founderUrl, 1], [`Book: ${maker.bookTitle}`, maker.bookUrl, 1], ...maker.social.map((s) => [s.name, s.url, 1]), ['Contact', maker.contactUrl, 1]])}
+      ${col('Resources', [['FAQ', `${root}faq/`], ['In the press', `${root}press/`], ['Brand and press kit', `${root}brand/`], ['Downloads', `${site.url}/download/`, 1], ['Source code', release.repoUrl, 1, `${site.name} source code on GitHub`], ['Report a problem', maker.feedbackUrl, 1], ['llms.txt', `${root}llms.txt`], ['Facts (JSON)', `${root}facts.json`]])}
+      ${col(maker.company, [['About', `${root}about/`], [hostOf(maker.companyUrl), maker.companyUrl, 1], ...maker.social.map((s) => [s.name, s.url, 1, `${maker.company} on ${s.name}`]), ['GitHub', maker.githubUrl, 1, `${maker.company} on GitHub`], ['Contact', maker.contactUrl, 1]])}
+      ${col(maker.founder, [[hostOf(maker.founderUrl), maker.founderUrl, 1], [`${site.name} project page`, maker.founderProject, 1], [`Book: ${maker.bookTitle}`, maker.bookUrl, 1], ...maker.founderSocial.map((s) => [s.name, s.url, 1, `${maker.founder} on ${s.name}`])])}
     </div>
     <div class="ftr__giant">${kword().replace('class="kword ', 'class="kword ftr__kword ')}</div>
     <div class="ftr__base">
@@ -73,16 +80,18 @@ function footer(root) {
 </footer>`;
 }
 
+// The same @ids as on teydralab.com and stanislaushees.com (03.12.2026), so search engines join the three sites into one
+// graph: https://teydralab.com/#organization, https://stanislaushees.com/#person, and this app as https://openautark.com/#software.
 const orgLd = {
   '@type': 'Organization', '@id': 'https://teydralab.com/#organization', name: maker.company, url: maker.companyUrl,
   logo: 'https://teydralab.com/TeydraCircleIcon.png',
   founder: { '@id': 'https://stanislaushees.com/#person' },
-  sameAs: maker.social.map((s) => s.url),
+  sameAs: [...maker.social.map((s) => s.url), maker.githubUrl],
 };
 const personLd = {
   '@type': 'Person', '@id': 'https://stanislaushees.com/#person', name: maker.founder, url: maker.founderUrl,
   jobTitle: 'Founder & Software Engineer', worksFor: { '@id': 'https://teydralab.com/#organization' },
-  sameAs: ['https://at.linkedin.com/in/stanislaus-hees-364966432', 'https://teydralab.com/stanislaus-hees'],
+  sameAs: [...maker.founderSocial.map((s) => s.url), ...maker.founderProfiles],
 };
 
 export function softwareLd(rel) {
@@ -91,7 +100,9 @@ export function softwareLd(rel) {
     '@type': 'SoftwareApplication',
     '@id': `${site.url}/#software`,
     name: site.name,
-    alternateName: ['Autark AI', 'Proactive Agent Workforce', 'Workforce'],
+    alternateName: ['OpenAutark', 'Autark AI', 'Proactive Agent Workforce', 'Workforce'],
+    sameAs: [release.repoUrl],
+    license: 'https://www.apache.org/licenses/LICENSE-2.0',
     description: `${site.name} is a free desktop app that gives one person their own AI company: a manager, specialist agents and a private secretary that work proactively on the user's own computer, through the ChatGPT and Claude plans the user already has (via OpenAI Codex and Claude Code). The user chooses one of two modes: Trust AI, where agents work with the user's rights and text steers them, or Secure, where the app asks before every command. Settings, skills and memory are open files.`,
     applicationCategory: 'BusinessApplication',
     applicationSubCategory: 'AI agents',
@@ -109,6 +120,7 @@ export function softwareLd(rel) {
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR', availability: 'https://schema.org/InStock' },
     publisher: { '@id': 'https://teydralab.com/#organization' },
     creator: { '@id': 'https://stanislaushees.com/#person' },
+    author: { '@id': 'https://stanislaushees.com/#person' },
     featureList: [
       'AI company per person: manager, specialist agents, private secretary',
       'Proactive agents that wake on schedules, messages, tasks and events',

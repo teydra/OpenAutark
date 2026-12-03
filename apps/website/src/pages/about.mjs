@@ -93,8 +93,8 @@ ${pageHero({
         <p>“Stop all agent work”, in the tray, behind the chat header’s live line or with <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>X</kbd>, halts every agent on this PC and stays in force after a restart. It is a brake, not a wall. In Trust AI mode agents otherwise have full access to your PC, and how far they go is something you tell them; in Secure mode the app asks you first. More on the <a href="${root}access/">access page</a>.</p>
 
         <h2 id="contact">Contact</h2>
-        <p>Questions, ideas or press requests: ${ext(maker.contactUrl, `contact ${maker.company}`)}. Found a bug or something out of date? ${ext(maker.feedbackUrl, 'Report it on GitHub')}.</p>
-        <p>Follow ${maker.company} on ${maker.social.map((s) => ext(s.url, s.name)).join(', ').replace(/, ([^,]*)$/, ' and $1')}.</p>
+        <p>Questions, ideas or press requests: ${ext(maker.contactUrl, `contact ${maker.company}`)}. Found a bug or something out of date? ${ext(maker.feedbackUrl, 'Report it in the Teydra Lab Discord')}.</p>
+        <p>Follow ${maker.company} on ${maker.social.map((s) => ext(s.url, s.name)).join(', ').replace(/, ([^,]*)$/, ' and $1')}. ${maker.founder} himself is on${maker.founderSocial.map((s) => ext(s.url, s.name)).join(', ').replace(/, ([^,]*)$/, ' and $1')}. The source code and the releases are on ${ext(release.repoUrl, 'GitHub')}.</p>
         <p class="small">${ext(maker.imprintUrl, 'Imprint')} · ${ext(maker.privacyUrl, 'Privacy policy')}</p>
       </div>
     </div>
@@ -106,12 +106,13 @@ ${pageHero({
     <div>
       <span class="eyebrow" data-reveal>Elsewhere</span>
       <h2 class="h2" id="elsewhere" data-reveal style="margin-top:22px">More from <em>${maker.company}.</em></h2>
-      <p class="lead" data-reveal style="--d:1;margin-top:24px">The company, the founder, the book and the press page.</p>
+      <p class="lead" data-reveal style="--d:1;margin-top:24px">The company, the founder, the source code, the book and the press page.</p>
     </div>
     <nav class="links" aria-label="${maker.company} and ${maker.founder}" data-reveal style="--d:1">
       <a href="${maker.companyUrl}" rel="noopener"><b>${maker.company}</b><span>AI chatbots for websites, with your own knowledge and design</span>${icon('external')}</a>
       <a href="${maker.founderUrl}" rel="noopener"><b>${maker.founder}</b><span>The founder: projects, notes and press</span>${icon('external')}</a>
       <a href="${maker.founderProject}" rel="noopener"><b>${site.name} on ${host(maker.founderUrl)}</b><span>The founder’s project page about this app</span>${icon('external')}</a>
+      <a href="${release.repoUrl}" rel="noopener"><b>${release.repo} on GitHub</b><span>The source code, the installers and the shared library of skills</span>${icon('external')}</a>
       <a href="${maker.bookUrl}" rel="noopener"><b>${maker.bookTitle}</b><span>A free book on AI in your own software (German, 253 pages)</span>${icon('external')}</a>
       <a href="${maker.awardUrl}" rel="noopener"><b>Austrian Innovation Forum 2026</b><span>Startup category winner, Beyond Optimization Crowd in Motion Challenge</span>${icon('external')}</a>
       <a href="${maker.pressUrl}" rel="noopener"><b>Press</b><span>The press page on ${host(maker.pressUrl)}</span>${icon('external')}</a>
