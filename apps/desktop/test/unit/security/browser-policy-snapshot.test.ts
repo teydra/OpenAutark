@@ -1,4 +1,4 @@
-import { consentFixture } from './browser-consent-fixture.ts';
+import { BrowserConsent } from '../../../src/runtime/security/browser-consent.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
@@ -17,11 +17,12 @@ test('settings authority revokes pending Yes on away and back', async () => {
   let release!: (v:boolean) => void; let commits = 0;
   const binding = {agent:'a',run:'r',device:'d',profile:'p',tab:'t',frame:'f',document:'doc',kind:'message' as const,target:'synthetic',payload:'synthetic'};
   const boundary = {prepare:()=>({binding,expires:10}), decide:()=>new Promise<boolean>(r=>{release=r;}),current:()=>({binding,now:1}),commit:async()=>{commits++;}};
-  const pending = dispatchBoundary({}, boundary, authority, consentFixture(boundary.decide), undefined, () => performance.now(), async()=>{});
+  const responder = new BrowserConsent();
+  const pending = dispatchBoundary({}, boundary, authority, {request:(b,e,s)=>responder.request(b,e,s)}, undefined, () => performance.now(), async()=>{});
   settings.update({security:{message:'yes'}});
   settings.update({security:{message:'ask'}});
   assert.notEqual(authority.snapshot()!.revision, first.revision);
-  release(true);
+  const card=responder.pending()[0]; assert.ok(card); responder.answer(card.id,true);
   await assert.rejects(pending);
   assert.equal(commits,0);
   const revision = authority.snapshot()!.revision;
