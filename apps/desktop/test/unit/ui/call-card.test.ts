@@ -227,7 +227,7 @@ test('link down (Konrad 03.12.2026, S9): the card says "Connection lost" with no
   // what the PC wrote stays true: an ended, missed or declined call is not "lost"
   assert.equal(callEnd(record({ endedAt: T0 + 282_000 }), T0 + 300_000, true), '4:42');
   assert.equal(callEnd(record({ ring }), T0 + 46_000, true), 'Missed');
-  assert.equal(callEnd(record({ ring: { ...ring, declined: true } }), T0 + 1000, true), 'Declined');
+  assert.equal(callEnd(record({ ring: { ...ring, declined: { at: T0 + 500, name: 'Pixel' } } }), T0 + 1000, true), 'Declined');
   // the accessible name follows
   assert.match(callTitle(running, T0 + 5000, undefined, true), /connection lost$/);
   assert.match(callTitle(running, T0 + 5000), /running$/);
