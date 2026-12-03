@@ -34,6 +34,8 @@ targets:
     platform: iOS
     sources:
       - path: Autark/Core
+        excludes:
+          - Runner/**
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.teydralab.autark.core
@@ -186,6 +188,8 @@ targets:
     platform: iOS
     sources:
       - path: Tests/CoreTests
+        excludes:
+          - RunnerTests.swift
       - path: Tests/AppTests
     dependencies:
       - target: Autark
