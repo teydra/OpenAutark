@@ -24,6 +24,8 @@ for i in $(seq 1 180); do
 done
 [ -f "$OUT/pc.json" ] || { echo "the PC did not come up in 3 minutes"; tail -30 "$OUT/pc.stderr"; exit 1; }
 stamp "the PC is up"
+# The run log is public: GitHub hides this PC's My ID and Company ID from here on (e2e-mask.mjs)
+if [ -n "${GITHUB_ACTIONS:-}" ]; then node "$HERE/e2e-mask.mjs" "$OUT/pc.json" --github-mask; fi
 # The Simulator run proves the app carries its own interface: with AUTARK_POISON_UI=1 every file of the interface the PC could serve is
 # replaced by a marker, so a single interface request that reached the PC would break the page the run looks at (the PC reads its
 # files on every request).

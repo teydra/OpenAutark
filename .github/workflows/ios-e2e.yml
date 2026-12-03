@@ -60,6 +60,7 @@ jobs:
           OUT="$RUNNER_TEMP/pc-out"
           touch "$OUT/stop"; sleep 3
           echo "--- pc.stderr"; tail -40 "$OUT/pc.stderr" || true
+          node apps/ios/Tools/e2e-mask.mjs "$OUT/pc.json" "$OUT"/pc.* || true # this PC's My ID and Company ID: "…" in the artifact
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -186,24 +187,31 @@ jobs:
           # The repo is public and so are its artifacts (Konrad 03.12.2026): nothing of that file is printed or uploaded before this
           # scan; a hit removes it and fails the run. Scanned for: this run's pairing code and Company ID, key/token/secret fields,
           # private-key blocks, 9-digit runs (codes; "code"/"key" fields are left out: sync lines carry error codes and unit keys) and long base64/hex runs (tokens, keys).
-          SYNC_LOG="$OUT/pc.runtime-sync.log"
           if grep -q '"runtime-log-withheld"' "$OUT/pc.log" 2>/dev/null; then echo "scan=hit" >> "$GITHUB_OUTPUT"; echo "::error::the harness withheld the runtime log (it held this run's token, code or Company ID)"; exit 1; fi
-          if [ -f "$SYNC_LOG" ]; then
+          # The registration's steps (Konrad 03.12.2026, run 47128866125): the meeting server's side from the harness's pass-through
+          # (pc.relay.log) and the app's side, its relay steps with ms since connect (RelayLink.swift RelayTrace, category "relay").
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 15m --style compact --predicate 'subsystem == "com.teydralab.autark" AND category == "relay"' 2>&1 | grep -E 'relay [a-z ]+ \+[0-9]+ ms' | tail -n 100 > "$OUT/app-relay.log" || true
+          # Each of these is scanned before anything of it is printed or uploaded; a hit removes it and fails the run.
+          PATTERN='"(token|secret|password|privateKey|apiKey|accessToken)"[[:space:]]*:|BEGIN [A-Z ]*PRIVATE KEY|(^|[^0-9])[0-9]{9}([^0-9]|$)|[A-Za-z0-9+/_=-]{40,}'
+          VALUES=$(node -e 'try{const p=require(process.argv[1]);for(const v of [p.code,p.companyId])if(typeof v==="string"&&v.length>=6)console.log(v)}catch{}' "$OUT/pc.json")
+          for FILE in "$OUT/pc.runtime-sync.log" "$OUT/pc.relay.log" "$OUT/app-relay.log"; do
+            NAME=$(basename "$FILE")
+            if [ ! -f "$FILE" ]; then echo "--- no $NAME"; continue; fi
             HITS=0
-            for value in $(node -e 'try{const p=require(process.argv[1]);for(const v of [p.code,p.companyId])if(typeof v==="string"&&v.length>=6)console.log(v)}catch{}' "$OUT/pc.json"); do
-              grep -q -F -- "$value" "$SYNC_LOG" && HITS=1
-            done
-            grep -q -i -E '"(token|secret|password|privateKey|apiKey|accessToken)"[[:space:]]*:|BEGIN [A-Z ]*PRIVATE KEY|(^|[^0-9])[0-9]{9}([^0-9]|$)|[A-Za-z0-9+/_=-]{40,}' "$SYNC_LOG" && HITS=1
+            for value in $VALUES; do grep -q -F -- "$value" "$FILE" && HITS=1; done
+            grep -q -i -E "$PATTERN" "$FILE" && HITS=1
             if [ "$HITS" = 1 ]; then
-              echo "::error::pattern scan hit in the runtime's sync lines – file removed, nothing printed or uploaded (line numbers only):"
-              grep -n -i -E '"(token|secret|password|privateKey|apiKey|accessToken)"[[:space:]]*:|BEGIN [A-Z ]*PRIVATE KEY|(^|[^0-9])[0-9]{9}([^0-9]|$)|[A-Za-z0-9+/_=-]{40,}' "$SYNC_LOG" | cut -d: -f1 | head -20 | tr '\n' ' '; echo
-              rm -f "$SYNC_LOG"; echo "scan=hit" >> "$GITHUB_OUTPUT"; exit 1
+              echo "::error::pattern scan hit in $NAME – file removed, nothing printed or uploaded (line numbers only):"
+              grep -n -i -E "$PATTERN" "$FILE" | cut -d: -f1 | head -20 | tr '\n' ' '; echo
+              rm -f "$FILE"; echo "scan=hit" >> "$GITHUB_OUTPUT"; exit 1
             fi
-            echo "--- sync lines of the PC runtime (scan clean)"; tail -n 60 "$SYNC_LOG"
-          else echo "--- no runtime sync log kept"; fi
-          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 15m --style compact --predicate 'process == "Autark"' 2>&1 | grep -v -E 'ProcessSuspension|CFNetwork|com.apple.network|WebKit:Process|Connection refused|FrontBoard|BoardServices|runningboard|com.apple.xpc|UIKit:|xctest|Accessibility' | tail -n 300 > "$OUT/app.log" || true
+            echo "--- $NAME (scan clean)"; tail -n 60 "$FILE"
+          done
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 15m --style compact --predicate 'process == "Autark"' 2>&1 | grep -v -E 'ProcessSuspension|CFNetwork|com.apple.network|WebKit:Process|Connection refused|FrontBoard|BoardServices|runningboard|com.apple.xpc|UIKit:|xctest|Accessibility|WebKit:Layers|WebKit:Media|WebKit:MemoryPressure' | tail -n 300 > "$OUT/app.log" || true
           cp "$OUT"/pc.* "$GITHUB_WORKSPACE/screens/" 2>/dev/null || true
-          cp "$OUT/app.log" "$GITHUB_WORKSPACE/screens/" 2>/dev/null || true
+          cp "$OUT/app.log" "$OUT/app-relay.log" "$GITHUB_WORKSPACE/screens/" 2>/dev/null || true
+          # pc.json, pc.log and the test's own log name this run's My ID and Company ID: "…" in the uploaded copies
+          node apps/ios/Tools/e2e-mask.mjs "$OUT/pc.json" "$GITHUB_WORKSPACE"/screens/*.log "$GITHUB_WORKSPACE"/screens/*.json "$GITHUB_WORKSPACE"/screens/*.txt "$GITHUB_WORKSPACE"/screens/pc.* || true
 
       - uses: actions/upload-artifact@v4
         if: always() && steps.logs.outputs.scan != 'hit' # a scan hit uploads nothing (Konrad 03.12.2026)
@@ -216,5 +224,6 @@ jobs:
             screens/xcodebuild-test.log
             screens/pc.*
             screens/app.log
+            screens/app-relay.log
           if-no-files-found: warn
           retention-days: 3

@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
 
 const root = path.resolve(process.argv[2] ?? '');
 const out = path.resolve(process.argv[3] ?? '');
@@ -36,8 +37,51 @@ const relayPort = await new Promise((resolve, reject) => {
   relayChild.stderr.on('data', (chunk) => { relayOut += chunk; });
   relayChild.once('exit', (code) => { clearTimeout(timer); reject(new Error(`the meeting server exited (${code})\n${relayOut}`)); });
 });
-const relayUrl = `ws://127.0.0.1:${relayPort}`;
-say('relay', { url: relayUrl });
+// The registration's steps at the meeting server, as pc.relay.log (Konrad 03.12.2026, run 47128866125: the phone's registration timed
+// out and the server says nothing about registrations). Nothing in services/remote-relay changes: PC and phone reach it through this
+// pass-through on the same runner, which writes per connection (numbered in the order they came; the PC is first) only when it opened,
+// the type of its frames until 'ready', an error frame's code and how it closed – never a key, code, address or frame content.
+const { WebSocket, WebSocketServer } = createRequire(path.join(relayDir, 'package.json'))('ws');
+const relayLog = path.join(out, 'pc.relay.log');
+const realRelay = `ws://127.0.0.1:${relayPort}`;
+const steps = new Set(['challenge', 'hello', 'ready', 'error']);
+let connections = 0;
+const passThrough = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+await new Promise((resolve) => passThrough.once('listening', resolve));
+passThrough.on('connection', (client, request) => {
+  const n = ++connections;
+  let lines = 0;
+  let ready = false;
+  const note = (ev) => { if (lines++ < 40) appendFileSync(relayLog, JSON.stringify({ at: new Date().toISOString().slice(11, 23), conn: n, ev }) + '\n'); };
+  const frameType = (data, isBinary) => {
+    if (isBinary) return undefined;
+    if (ready && !String(data).startsWith('{"t":"error"')) return undefined; // after 'ready' only refusals (beats and requests stay out)
+    try {
+      const frame = JSON.parse(String(data));
+      if (!steps.has(frame.t)) return undefined;
+      return frame.t === 'error' ? `error ${/^[a-z_-]{1,24}$/.test(frame.code) ? frame.code : '?'}` : frame.t;
+    } catch { return undefined; }
+  };
+  note('open');
+  const server = new WebSocket(realRelay + (request.url ?? '/'));
+  const queue = [];
+  server.on('open', () => { note('up'); for (const [data, isBinary] of queue.splice(0)) server.send(data, { binary: isBinary }); });
+  client.on('message', (data, isBinary) => {
+    const t = frameType(data, isBinary); if (t) note(`phone/pc → ${t}`);
+    if (server.readyState === WebSocket.OPEN) server.send(data, { binary: isBinary }); else queue.push([data, isBinary]);
+  });
+  server.on('message', (data, isBinary) => {
+    const t = frameType(data, isBinary); if (t) { note(`server → ${t}`); if (t === 'ready') ready = true; }
+    if (client.readyState === WebSocket.OPEN) client.send(data, { binary: isBinary });
+  });
+  const code = (value) => (value === 1000 || (value >= 3000 && value <= 4999) || [1001, 1002, 1003, 1007, 1008, 1009, 1010, 1011, 1013].includes(value) ? value : 1000);
+  client.on('close', (value) => { note(`closed by phone/pc ${value}`); if (server.readyState <= WebSocket.OPEN) server.close(code(value)); });
+  server.on('close', (value) => { note(`closed by server ${value}`); if (client.readyState <= WebSocket.OPEN) client.close(code(value)); });
+  client.on('error', () => note('phone/pc socket error'));
+  server.on('error', () => note('server socket error'));
+});
+const relayUrl = `ws://127.0.0.1:${passThrough.address().port}`;
+say('relay', { url: relayUrl, passThrough: true });
 
 // ---- the PC (real headless runtime, fake engine)
 const runtime = await startRuntime({ appRoot: desktop });
@@ -92,6 +136,7 @@ const finish = async (why) => {
     else { writeFileSync(path.join(out, 'pc.runtime-sync.log'), lines.slice(-400).join('\n') + '\n'); say('runtime-log-kept', { lines: lines.length }); }
   } catch (error) { say('runtime-log-not-kept', { error: String(error?.message ?? error) }); }
   try { await runtime.stop(); } catch { /* gone */ }
+  try { passThrough.close(); for (const socket of passThrough.clients) socket.terminate(); } catch { /* gone */ }
   relayChild.kill('SIGTERM');
   setTimeout(() => process.exit(0), 1500).unref();
 };
