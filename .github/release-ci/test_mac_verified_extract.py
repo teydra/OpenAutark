@@ -70,8 +70,9 @@ class Validation(unittest.TestCase):
 class Extraction(unittest.TestCase):
     def make_outer(self, path, *, dangling=False, extra_member=False):
         with archive([
-            ('Autark.app/Contents/Tool', stat.S_IFREG | 0o755, b'fixture'),
-            ('Autark.app/Contents/Current', stat.S_IFLNK, b'Missing' if dangling else b'Tool'),
+            ('Autark.app/Contents/MacOS/Autark', stat.S_IFREG | 0o755, b'fixture'),
+            ('Autark.app/Contents/Info.plist', stat.S_IFREG | 0o644, b'fixture'),
+            ('Autark.app/Contents/Current', stat.S_IFLNK, b'Missing' if dangling else b'MacOS/Autark'),
         ]) as inner:
             data = inner.fp.getvalue()
         with zipfile.ZipFile(path, 'w') as outer:
@@ -94,10 +95,10 @@ class Extraction(unittest.TestCase):
             app = root / 'mac-ci-sign' / 'Autark.app' / 'Contents'
             self.assertEqual((app / 'Current').read_bytes(), b'fixture')
             self.assertTrue((app / 'Current').is_symlink())
-            self.assertTrue((app / 'Tool').stat().st_mode & stat.S_IXUSR)
+            self.assertTrue((app / 'MacOS' / 'Autark').stat().st_mode & stat.S_IXUSR)
             with self.assertRaises(FileExistsError):
                 m.run(outer, digest)
-            self.assertEqual((app / 'Tool').read_bytes(), b'fixture')
+            self.assertEqual((app / 'MacOS' / 'Autark').read_bytes(), b'fixture')
 
     def test_invalid_archive_and_partial_cleanup(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'RUNNER_TEMP': tmp}):

@@ -1,6 +1,5 @@
-# Manual secret-free staging build and independent artifact verification.
-# Future signing must use an environment restricted to protected main, retain the
-# teydra reviewer, and never execute packaged/tag code while credentials exist.
+# Manual staging and verification. Signing is explicit, never publishes, and
+# requires the existing protected-main mac-release environment and teydra review.
 name: Mac release staging
 on:
   workflow_dispatch:
@@ -161,6 +160,7 @@ jobs:
             exit 1
           fi
           printf 'artifact_id=%s\nartifact_digest=%s\n' "$UPLOAD_ID" "$UPLOAD_DIGEST" >> "$GITHUB_OUTPUT"
+          printf 'Verified artifact ID: %s\n\nArchive SHA-256: %s\n' "$UPLOAD_ID" "$UPLOAD_DIGEST" >> "$GITHUB_STEP_SUMMARY"
 
   extract-test:
     needs: [preflight, verify]

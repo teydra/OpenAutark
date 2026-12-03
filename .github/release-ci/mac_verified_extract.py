@@ -165,6 +165,13 @@ def run(archive, expected):
                                     resolved = output.joinpath(*parts).resolve(strict=True)
                                     if not resolved.is_relative_to(app):
                                         fail('resolved symlink escapes app')
+                            info = app / 'Contents' / 'Info.plist'
+                            executable = app / 'Contents' / 'MacOS' / 'Autark'
+                            if not stat.S_ISREG(info.lstat().st_mode):
+                                fail('missing regular Info.plist')
+                            binary_mode = executable.lstat().st_mode
+                            if not stat.S_ISREG(binary_mode) or not binary_mode & stat.S_IXUSR:
+                                fail('missing regular executable Autark')
                         except BaseException:
                             shutil.rmtree(output)
                             raise
