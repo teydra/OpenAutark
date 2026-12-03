@@ -4,11 +4,12 @@
 // entrance serves no /files route, and the app fetches nothing of its own. The finished file goes to MediaStore Downloads
 // (Android 10+, no permission) or the app's Downloads folder (8–9), then one short toast "Saved to Downloads: <name>"
 // and the 'saved' answer to the page. Never: fetches anything, saves a part of a file, keeps a copy in the cache, or asks
-// for a storage permission.
+// for a storage permission. Each app start removes the cache parts an ended process left (sweep, PartFiles).
 package com.teydralab.autark.android;
 
 import android.app.Activity;
 import android.content.ContentValues;
+import android.content.Context;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -42,6 +43,15 @@ final class PhoneDownloads {
     PhoneDownloads(Activity activity, Saved saved) {
         this.activity = activity;
         this.saved = saved;
+    }
+
+    /** At the app's start: the cache parts an ended process left (older than an hour) go, off the main thread. */
+    static void sweep(Context context) {
+        File cache = context.getApplicationContext().getCacheDir();
+        DISK.execute(() -> {
+            int gone = PartFiles.sweep(cache, System.currentTimeMillis());
+            if (gone > 0) Log.i(TAG, gone + " old cache part(s) removed");
+        });
     }
 
     /** One 'download' chunk from the port (main thread); seq 0 starts a file, last finishes it. */
