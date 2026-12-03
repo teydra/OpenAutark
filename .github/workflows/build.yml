@@ -50,6 +50,23 @@ jobs:
       - run: npm ci --no-fund --no-audit
       - run: npm run check # typecheck, boundaries and the unit tests
 
+      - name: Install Electron test system dependencies
+        run: node node_modules/playwright/cli.js install --with-deps chromium
+      - name: First-run Electron window
+        run: |
+          node node_modules/electron/install.js # Electron 45 no longer downloads its binary in npm ci
+          node scripts/build.mjs --only main,preload,runtime,ui
+          # Without an unlocked Secret Service, Autark opens the repair screen instead of the first run.
+          sudo apt-get install -y --no-install-recommends gnome-keyring libsecret-tools
+          export XDG_DATA_HOME="$(mktemp -d "$RUNNER_TEMP/first-run-keyring.XXXXXXXX")"
+          export XDG_CURRENT_DESKTOP=GNOME
+          mkdir -p "$XDG_DATA_HOME/keyrings"
+          printf login > "$XDG_DATA_HOME/keyrings/default"
+          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -euo pipefail -c '
+            openssl rand -hex 32 | tr -d "\n" | gnome-keyring-daemon --daemonize --unlock --components=secrets
+            printf first-run-fixture | timeout 20 secret-tool store --label=Autark-CI-FirstRun app autark-ci-first-run
+            node --test test/ui/first-run-window.test.mjs
+          '
       - name: 'Real RTC (Node: PC to PC and the guards; no WebRTC on phones since 02.12.2026)'
         run: npm run test:real-rtc
 

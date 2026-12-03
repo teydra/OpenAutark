@@ -1,7 +1,7 @@
 // The first-run layer: while settings.onboarding.step is not 'done' it is the main zone's content in
 // the Tasks page's place (shell/views.ts asks first-run.ts firstRunActive) – no route or window of its own, the
 // frame, the sidebar and the header row stay where they are. B-085: a new install starts with the choice card
-// (ChoiceCard.tsx, step 'tour', no "Step n of 2"): "Set up a new company" leads to the cards – AI (AiCard.tsx), then
+// (ChoiceCard.tsx, step 'tour', no "Step n of 2"): "Set up my team" leads to the cards – AI (AiCard.tsx), then
 // About you (AboutCard.tsx), one at a time in a fixed column; About you ends the layer (onboarding.start opens the
 // Manager's chat with the app's start text as the person's line). On the computer "Connect to an existing company" opens
 // the Connect card (ConnectCard.tsx: "Enter a code", identity-sync P5) in the same column; its Back returns to the
