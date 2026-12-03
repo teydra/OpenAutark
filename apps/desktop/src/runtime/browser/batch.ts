@@ -3,7 +3,7 @@
 // browser over). A step with `secretId` gets the stored value at fill time. service.ts takes the one snapshot afterwards.
 // Owns: the step loop. Never: takes snapshots or opens pages.
 
-import { dispatchBoundary, type ProtectedBoundary } from './dispatch-boundary.ts';
+import { dispatchBoundary, type ProtectedBoundary, type PolicyAuthority } from './dispatch-boundary.ts';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { PointerMove } from './motion.ts';
@@ -41,6 +41,7 @@ export interface StepRun {
 
 export interface StepOptions {
   protectedBoundary?: ProtectedBoundary<BatchStep>;
+  policyAuthority?: PolicyAuthority;
   tab: string;
   motion: MotionStyle;
   /** The person's `pointer.pace` (undefined: the way's default, pointer-pace.ts). */
@@ -68,7 +69,7 @@ export async function runSteps(page: PageLike, steps: readonly BatchStep[], opti
         if (step.action !== 'fill' && step.action !== 'type') throw new WorkforceError('bad_request', 'A stored secret is used with fill or type.');
         value = await options.secret(step.secretId, hostOf(page.url()));
       }
-      await dispatchBoundary(step, options.protectedBoundary, async () => {
+      await dispatchBoundary(step, options.protectedBoundary, options.policyAuthority, async () => {
       if (step.offset && AT_POINT.has(step.action)) {
         await atPoint(page, step, options.timeoutMs);
         return;
