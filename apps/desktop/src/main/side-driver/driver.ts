@@ -28,6 +28,7 @@ import { dialogError, evaluate, pageText, responseBody, screenshot, takeLook } f
 import { changeList, findLines, maskUrl, type Look } from './snapshot.ts';
 import { newStepGroup, release, runStep, type StepContext } from './steps.ts';
 import { dispatchSideStep } from './dispatch.ts';
+import type { ProtectedBoundary } from '../../shared/model/browser-dispatch-boundary.ts';
 import type { SideDriverDeps } from './surface.ts';
 import { SideTab, type PersonInput } from './tab.ts';
 import { checkCall } from './validate.ts';
@@ -49,6 +50,7 @@ const timeUpText = (done: number, total: number): string =>
 
 export class SideDriver {
   private readonly deps: SideDriverDeps;
+  private readonly syntheticBoundary?: ProtectedBoundary<NonNullable<SideBrowserCall['steps']>[number]>;
   private readonly tabs = new Map<string, SideTab>();
   /** Each agent's last look per tab ('agent|tab'). */
   private readonly looks = new Map<string, Look>();
@@ -56,8 +58,10 @@ export class SideDriver {
   /** The tab each agent last named or opened, per space ('agent|space'). */
   private readonly agentTabs = new Map<string, string>();
 
-  constructor(deps: SideDriverDeps) {
+  // Synthetic test seam only; production construction does not supply a boundary.
+  constructor(deps: SideDriverDeps, syntheticBoundary?: ProtectedBoundary<NonNullable<SideBrowserCall['steps']>[number]>) {
     this.deps = deps;
+    this.syntheticBoundary = syntheticBoundary;
   }
 
   private now(): number { return this.deps.now?.() ?? Date.now(); }
@@ -353,7 +357,7 @@ export class SideDriver {
         if (done > 0 && this.now() - started >= SIDE_ACT_BUDGET_MS) { timeUp = true; break; }
         if (tab.personActive(PERSON_PRIORITY_MS)) { failure = new SideError(BUSY, { personActive: true }); break; }
         await tab.refreshHidden(); // preserve payment data in frames before a step can remove or navigate them
-        try { await dispatchSideStep(step, undefined, () => runStep(ctx, step)); } catch (error) {
+        try { await dispatchSideStep(step, this.syntheticBoundary, () => runStep(ctx, step)); } catch (error) {
           const why = tab.hidden.redact(error instanceof Error ? error.message : String(error)).slice(0, 200);
           failure = error instanceof SideError ? new SideError(why, error) : new SideError(`Step ${done + 1} (${step.action}) failed: ${why}`);
           break;
