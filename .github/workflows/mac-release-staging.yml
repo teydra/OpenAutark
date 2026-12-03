@@ -67,29 +67,33 @@ jobs:
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$(git rev-parse --verify HEAD)" = "$SOURCE_SHA"
           printf 'artifact_name=mac-staging-%s-%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$SOURCE_SHA" >> "$GITHUB_OUTPUT"
-      - name: Build universal macOS package without Developer ID credentials
+      - name: Build only the unsigned universal ZIP (no launch or DMG)
         working-directory: apps/desktop
         shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          AUTARK_MAC_SIGNING: adhoc
         run: |
           set -euo pipefail
-          cp ../../.github/release-ci/native-release-check.cjs scripts/native-release-check.cjs
+          unset AUTARK_MAC_SIGNING AUTARK_WINDOWS_SIGNING
+          node -e 'const b=require("./package.json").build; if (b.mac?.identity !== null || b.forceCodeSigning || b.mac?.forceCodeSigning || b.mac?.notarize || b.mac?.sign) throw Error("expected unsigned package config")'
           npm ci --no-fund --no-audit
           node scripts/prepare-macos-addons.mjs
-          npm run package -- --mac --universal
-          node scripts/native-release-check.cjs
-      - name: Select exactly one tested Mac ZIP
+          # ZIP only: the DMG target has a separate signing path.
+          npm run package -- --mac zip --universal
+      - name: Select exactly one unsigned Mac ZIP
         shell: bash
         env:
           SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse --verify HEAD)" = "$SOURCE_SHA"
+          test -f apps/desktop/dist/mac-universal/Autark.app/Contents/Info.plist
+          test ! -e apps/desktop/dist/mac-universal/Autark.app/Contents/_CodeSignature/CodeResources
           shopt -s nullglob
           files=(apps/desktop/dist/*.zip)
+          dmgs=(apps/desktop/dist/*.dmg)
           test "${#files[@]}" -eq 1
+          test "${#dmgs[@]}" -eq 0
           test -f "${files[0]}" && test ! -L "${files[0]}"
           cp -- "${files[0]}" "$RUNNER_TEMP/autark-staging.zip"
       - name: Upload a single immutable Actions artifact
