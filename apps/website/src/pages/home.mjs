@@ -1,5 +1,6 @@
-// Owns: the start page, kept short on purpose: the promise with ONE download button
-// that finds the visitor's own platform, the way it works in three steps, then the shared footer.
+// Owns: the start page, kept short on purpose: the promise (the harness for AGI and ASI, owner 03.12.2026) with ONE
+// download button that finds the visitor's own platform, what the harness gives a model, the way it works in three steps,
+// then the shared footer.
 // Never: facts of its own, a platform list (that lives on /download/ only), or the long story; the details
 // live on /product/, /how-it-works/, /access/, /compare/, /faq/ and /about/.
 import { site, maker } from '../config.mjs';
@@ -8,24 +9,32 @@ import { icon } from '../icons.mjs';
 
 const st = stOf('home');
 
+// The statement's words light up one by one while it scrolls through (site.js, data-statement); `em` is the serif one.
+const words = (before, em, after) => [
+  ...before.split(' ').map((w) => `<span class="w">${w}</span>`),
+  `<span class="w w--em">${em}</span>`,
+  ...after.split(' ').map((w) => `<span class="w">${w}</span>`),
+].join(' ');
+const rule = (ic, title, text) => `<div class="rule">${icon(ic)}<div><h3>${title}</h3><p>${text}</p></div></div>`;
+
 export default function home(rel) {
   return page({
     slug: '',
     rel,
-    title: `${site.name} — your own AI company that works on its own`,
-    description: `${site.name} is a free app for Windows, macOS and Linux, with an Android app and an iPhone web app, that turns the ChatGPT and Claude plans you already pay for into your own AI company: a manager, specialist agents and a secretary that work proactively on your own computer.`,
+    title: `${site.name} — the harness for AGI and ASI`,
+    description: `${site.name} is the harness for AGI and ASI: a free app for Windows, macOS and Linux, with an Android app and an iPhone web app, that gives AI models what they lack on their own — a company to work in, hands on your computers, a memory and rules you set. It runs on the ChatGPT and Claude plans you already pay for.`,
     body: (root) => `
-<section class="hero" id="top">
+<section class="hero hero--lockup" id="top">
   <div class="wrap" style="display:flex;flex-direction:column;flex:1">
     <div class="hero__top" data-reveal>
       <span class="eyebrow">By ${maker.company} · ${maker.location}</span>
       <span class="eyebrow eyebrow--plain"><span class="eyebrow__n" data-rel="windows-version">Version ${rel.windows.version}</span> · Free download</span>
     </div>
-    <div class="hero__word">${kword('hero__kword')}</div>
+    <div class="hero__word hero__word--lockup">${kword('hero__kword', { lockup: true })}</div>
     <div class="hero__body">
       <div>
-        <h1 class="hero__title" data-reveal><span class="sr">${site.name}: </span>Your own AI company. <em>It doesn’t wait</em> for a prompt.</h1>
-        <p class="lead hero__lead" data-reveal style="--d:1">A manager, specialist agents and a secretary that pick up work, split it up, finish it and report back — on your own computer, with the ChatGPT and Claude plans you already pay for.</p>
+        <h1 class="hero__title" data-reveal><span class="sr">${site.name}: </span>The harness for <em>AGI and ASI.</em></h1>
+        <p class="lead hero__lead" data-reveal style="--d:1">Models get smarter every month. ${site.name} gives them what a model alone doesn’t have: a company to work in, hands on your computers, a memory and rules you set. Today on the ChatGPT and Claude plans you already pay for — tomorrow on whatever comes next.</p>
       </div>
       <div class="hero__side" data-reveal style="--d:2">
         <div class="btns">
@@ -35,6 +44,24 @@ export default function home(rel) {
         <div class="hero__note"><span>${icon('check')}No account</span><span>${icon('check')}No subscription from us</span><span style="flex-basis:100%;margin-top:2px"><span style="display:block;max-width:440px;font:400 14px/1.5 var(--sans);color:var(--ink);letter-spacing:normal">Your files and team memory are stored on your PC. What your agents read for a task goes to the AI you connect.</span></span></div>
       </div>
     </div>
+  </div>
+</section>
+
+<section class="section dark harness" id="harness">
+  <div class="wrap">
+    <span class="eyebrow" data-reveal>The harness</span>
+    <p class="statement__line harness__line" data-statement style="margin-top:28px">${words('A model is a mind. Autark is the', 'harness', 'it works in.')}</p>
+    <div class="harness__grid">
+      <p class="lead" data-reveal>A model answers. To get work done on its own, it needs more than intelligence: a place, tools, a memory, and someone who sets the limits. ${site.name} is that place — on your own computers, not in someone else’s cloud.</p>
+      <div class="rules" data-reveal style="--d:1">
+        ${rule('team', 'A company', 'A manager routes the work, specialist agents do it, a secretary asks you only about what really needs you.')}
+        ${rule('pc', 'Hands', 'Agents open your apps, browse, read and write files — on every PC of your company.')}
+        ${rule('brain', 'A memory', 'Your files and your team’s memory are stored on your PCs. What an agent reads for a task goes to the AI you connect.')}
+        ${rule('key', 'Your rules', 'Trust AI or Secure: you decide how far it goes, and every message steers it.')}
+        ${rule('plug', 'Any model that comes', 'Runs on the ChatGPT and Claude plans you already pay for. When a smarter model ships, your company works with it — nothing to rebuild.')}
+      </div>
+    </div>
+    <p class="small muted harness__note" data-reveal>${site.name} is not a model and not an AGI. It is the harness a model works in — built so that the smarter the model, the more your company gets done.</p>
   </div>
 </section>
 

@@ -82,12 +82,13 @@ test('one page per platform with a canonical address, one h1, a big button and v
 });
 
 // The start page is short – the promise with one download button that
-// finds the visitor's platform, the three steps, the footer. Choosing a platform happens on /download/ only.
-test('home: hero with one auto download button, three steps, footer – no platform list, no status chips, no umbrella links', () => {
+// finds the visitor's platform, what the harness gives a model, the three steps, the footer. Choosing a platform
+// happens on /download/ only.
+test('home: hero with one auto download button, the harness, three steps, footer – no platform list, no status chips, no umbrella links', () => {
   const html = home(rel);
   const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
-  assert.equal((main.match(/<section[\s>]/g) || []).length, 2, 'hero and the steps; the footer is the third block');
-  assert.ok(main.indexOf('id="top"') < main.indexOf('id="how"'));
+  assert.equal((main.match(/<section[\s>]/g) || []).length, 3, 'hero, the harness and the steps; the footer is the fourth block');
+  assert.ok(main.indexOf('id="top"') < main.indexOf('id="harness"') && main.indexOf('id="harness"') < main.indexOf('id="how"'));
   assert.equal((main.match(/data-dl-auto/g) || []).length, 1, 'exactly one download button');
   assert.match(main, new RegExp(`<a class="link" href="${BASE}download/">Other devices`), 'a small link to every device');
   for (const p of platforms.filter((x) => x.id !== 'windows')) assert.ok(!html.includes(`download/${p.id}/`), `no ${p.id} link on the home page (header, main or footer)`);

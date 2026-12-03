@@ -16,18 +16,27 @@ export const abs = (slug = '') => `${site.url}/${slug ? `${slug}/` : ''}`;
 export const countNotice = (root) => (counts ? `A click on a download button is counted anonymously, as a number only: <a href="${root}privacy/#counts">what and why</a>` : '');
 
 // The giant word: A's are drawn as the mark (Λ + dot).
-export function kword(cls = '') {
+// `lockup`: the logo's Schriftzug plays as the word arrives (the hero; owner 03.12.2026) – the first A is the mark that
+// appears large in the middle and shrinks into its place, every other letter rises out of its own baseline clip
+// (styles in pages.css, "Schriftzug").
+export function kword(cls = '', { lockup = false } = {}) {
   const letters = site.name.toUpperCase().split('');
   let i = 0;
+  const svg = (dotColor, lead) => `<svg viewBox="12 12 40 38" preserveAspectRatio="xMidYMax meet" aria-hidden="true">${lead
+    ? `<defs><clipPath id="kword-base"><rect x="0" y="0" width="64" height="50"/></clipPath></defs><g clip-path="url(#kword-base)"><path class="kword__lam" d="${MARK_PATH}" fill="currentColor"/></g>`
+    : `<path d="${MARK_PATH}" fill="currentColor"/>`}<circle class="mark__dot" cx="${MARK_DOT.cx}" cy="${MARK_DOT.cy}" r="${MARK_DOT.r}" fill="${dotColor}"/></svg>`;
   const parts = letters.map((ch) => {
     const n = i++;
     if (ch === 'A') {
       const dotColor = n === 0 ? 'var(--signal)' : 'currentColor';
-      return `<span class="kword__l kword__a" style="--i:${n}"><svg viewBox="12 12 40 38" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><path d="${MARK_PATH}" fill="currentColor"/><circle class="mark__dot" cx="${MARK_DOT.cx}" cy="${MARK_DOT.cy}" r="${MARK_DOT.r}" fill="${dotColor}"/></svg></span>`;
+      if (lockup && n === 0) return `<span class="kword__l kword__a kword__lead" style="--i:${n}">${svg(dotColor, true)}</span>`;
+      if (lockup) return `<span class="kword__l kword__a kword__rise" style="--i:${n}"><span class="kword__in">${svg(dotColor, false)}</span></span>`;
+      return `<span class="kword__l kword__a" style="--i:${n}">${svg(dotColor, false)}</span>`;
     }
+    if (lockup) return `<span class="kword__l kword__rise" style="--i:${n}"><span class="kword__in">${ch}</span></span>`;
     return `<span class="kword__l" style="--i:${n}">${ch}</span>`;
   });
-  return `<div class="kword ${cls}" aria-hidden="true">${parts.join('')}</div>`;
+  return `<div class="kword ${lockup ? 'kword--lockup ' : ''}${cls}" aria-hidden="true">${parts.join('')}</div>`;
 }
 
 function header(slug, root) {

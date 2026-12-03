@@ -240,3 +240,10 @@
 .yes, .no, .part { display: inline-flex; align-items: center; gap: 7px; }
 .yes::before, .no::before, .part::before { content: ''; width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .yes::before { background: var(--ok); } .no::before { background: var(--paper-3); border: 1px solid var(--line-2); } .part::before { background: var(--ask); }
+
+/* ───────── the harness (home; owner 03.12.2026: "the harness for AGI and ASI") ───────── */
+.harness__line { max-width: 14em; }
+.harness__grid { margin-top: clamp(48px, 7vw, 96px); display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 32px 72px; align-items: start; }
+@media (max-width: 900px) { .harness__grid { grid-template-columns: minmax(0, 1fr); } }
+.harness .rule h3 { color: var(--moon); }
+.harness__note { margin-top: clamp(40px, 5vw, 64px); max-width: 44em; }

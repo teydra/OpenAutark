@@ -30,7 +30,7 @@ h1 em{font-family:'Instrument Serif';font-style:italic;font-weight:400;letter-sp
 </style></head><body>
 <div class="top"><span><i></i>Windows · macOS · Linux · Android · iPhone</span><span>by <b>${maker.company}</b></span></div>
 <div class="word">${wordmarkSvg()}</div>
-<h1>Your own AI company. <em>It doesn’t wait</em> for a prompt.</h1>
+<h1>The harness for <em>AGI and ASI.</em></h1>
 <div class="side"><b>Free for Windows</b><br>runs on your ChatGPT<br>or Claude plan</div>
 </body></html>`;
 

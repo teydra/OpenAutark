@@ -141,6 +141,29 @@
 .js .is-ready .kword__l { transform: none; }
 .js .kword__a .mark__dot { transform-box: fill-box; transform-origin: center; transform: translateY(-160%) scale(.2); opacity: 0; transition: transform 1s cubic-bezier(.3, 1.5, .5, 1) .9s, opacity .3s .9s; }
 .js .is-ready .kword__a .mark__dot { transform: none; opacity: 1; }
+/* Schriftzug – the hero's word (kword({ lockup: true }); owner 03.12.2026): the logo's Lockup with the films' times
+   (demo-video/src/logo/Lockup.tsx). The dot pops in the middle (0–0.5 s), the Λ rises out of its baseline around it
+   (0.1–0.6 s), the mark shrinks and slides left into the word's first A (0.85–1.65 s), U·T·A·R·K rise out of their
+   baseline beside it (from 1.36 s, 70 ms apart). Each letter is clipped just under its own baseline (the box ends
+   .045em below it, the U's curve reaches .016em under it), so the big mark is not. */
+.js .hero__word--lockup { overflow: visible; container-type: inline-size; }
+.kword--lockup .kword__rise { clip-path: inset(-.3em -.3em var(--kw-base, .025em) -.3em); }
+.kword--lockup .kword__a.kword__rise { --kw-base: 0px; }
+.kword--lockup .kword__in { display: inline-block; }
+.kword--lockup .kword__a .kword__in { position: absolute; inset: 0; display: block; }
+.js .kword--lockup .kword__l { transform: none; transition: none; }
+.js .kword--lockup .kword__in { transform: translateY(110%); transition: transform .5s var(--ease); transition-delay: calc(1.36s + (var(--i, 1) - 1) * 70ms); }
+.js .is-ready .kword--lockup .kword__in { transform: none; }
+.kword--lockup .kword__lead { z-index: 1; }
+.js .kword--lockup .kword__lead { transform: translateX(calc(50cqw - .37em)) scale(1.8); transition: transform .8s var(--ease-io) .85s; }
+.js .is-ready .kword--lockup .kword__lead { transform: none; }
+.js .kword--lockup .kword__lam { transform: translateY(40px); transition: transform .5s var(--ease) .1s; }
+.js .is-ready .kword--lockup .kword__lam { transform: none; }
+.js .kword--lockup .mark__dot { transform: none; opacity: 1; transition: none; }
+.js .kword--lockup .kword__lead .mark__dot { transform: scale(0); transition: transform .5s cubic-bezier(.34, 1.4, .64, 1); }
+.js .is-ready .kword--lockup .kword__lead .mark__dot { transform: none; }
+/* the hero's words come as the mark starts to move, so the logo has its moment first */
+.js .hero--lockup .hero__body [data-reveal] { transition-delay: calc(.9s + var(--d, 0) * 80ms); }
 /* small, playful touches: the eyebrow dot pops when its line arrives, the brand dot hops on hover,
    capability icons and the link arrows answer the pointer */
 .js .eyebrow[data-reveal]::before { transform: scale(0); transition: transform .6s cubic-bezier(.3, 1.8, .5, 1) .35s; }
@@ -156,6 +179,7 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; transition-delay: 0s !important; }
   .js [data-reveal], .js .kword__l, .js .kword__a .mark__dot, .js .plats__row[data-reveal] .plat, .js .eyebrow[data-reveal]::before { opacity: 1 !important; transform: none !important; }
+  .js .kword--lockup .kword__in, .js .kword--lockup .kword__lead, .js .kword--lockup .kword__lam, .js .kword--lockup .mark__dot { transform: none !important; }
   .plat:hover, .plat:hover .plat__ic, .plat:hover .plat__go, .tile:hover .ic, .fitem:hover .ic, .links a:hover { transform: none !important; }
   .brand:hover .mark__dot, .pair__id.is-on { animation: none !important; }
   .marquee__row { animation: none; flex-wrap: wrap; width: auto; }
