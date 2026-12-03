@@ -1,6 +1,6 @@
 // The first-run layer's pure rules (FirstRun.tsx and its cards, tested in test/unit/ui/first-run.test.ts):
 // when the layer shows (settings.onboarding.step not 'done', on the owner's window, never in a hidden
-// preview), the step order – B-085: the choice card first on a new install (ChoiceCard.tsx: set up a new company or
+// preview), the step order – B-085: the choice card first on a new install (ChoiceCard.tsx: set up my team or
 // connect to an existing one; stored step id 'tour' kept, no "Step n of 2"), then two cards: AI (AiCard.tsx, Back to the
 // choice) and About you (AboutCard.tsx) –, whether any model can answer (the AI card's Continue, the Tasks page's "No AI" notice),
 // the About card's profile write (name, company; its security mode is settings/security-model.ts firstRunSecurity) and
@@ -56,6 +56,9 @@ export function noUsableModel(models: readonly ModelInfo[], accounts: readonly A
   if (models.length) return !models.some((model) => model.available && isChatModel(model));
   return !accounts.some((account) => account.enabled && SERVING.has(account.state));
 }
+
+/** Company is required on the About card, including for a personal team. */
+export function hasCompany(company: string): boolean { return company.trim().length > 0; }
 
 /** The About card's profile write: trimmed name and company, only what changed. */
 export function profilePatch(current: Pick<Settings['profile'], 'name' | 'company'> | undefined, name: string, company: string): Partial<Settings['profile']> | undefined {
