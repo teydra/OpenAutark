@@ -11,7 +11,7 @@
 //   <out-dir>/stop      when it appears (or on SIGTERM), everything is stopped and the data folder removed.
 // The PC accepts every pairing request (the person's Accept, identity-sync P5) – this is a throw-away PC of one CI run.
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -76,6 +76,12 @@ const finish = async (why) => {
   if (stopping) return;
   stopping = true;
   say('stopping', { why });
+  // The runtime's own log (sync link-up, 'sync link broke', 'linked device caught up') goes along as pc.runtime*.log before the
+  // data folder is removed: run 47092691168 lost the agent's answer on the phone and nothing showed whether the sync link held.
+  try {
+    const logs = path.join(runtime.dataDir, 'logs');
+    for (const name of existsSync(logs) ? readdirSync(logs) : []) if (name.endsWith('.log')) copyFileSync(path.join(logs, name), path.join(out, `pc.runtime-${name}`));
+  } catch (error) { say('runtime-log-not-kept', { error: String(error?.message ?? error) }); }
   try { await runtime.stop(); } catch { /* gone */ }
   relayChild.kill('SIGTERM');
   setTimeout(() => process.exit(0), 1500).unref();
