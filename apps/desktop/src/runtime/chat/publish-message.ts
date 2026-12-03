@@ -12,7 +12,7 @@ import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Message, MessageMeta } from '../../shared/model/chat.ts';
 import type { EngineFile } from '../engines/types.ts';
-import { maskLinksInText } from '../../shared/secrets/secret-names.ts';
+import { maskAppLinksInText, maskLinksInText } from '../../shared/secrets/secret-names.ts';
 import { publish, type ChatCore } from './lifecycle.ts';
 import { isPersonMention } from './mentions.ts';
 
@@ -29,7 +29,8 @@ export function agentBody(body: string): string {
   try {
     if (!body.includes('://')) return body;
     // An ```app fence is the app's own code and runs as written (a map's own key in its script address – secrets/text-capture.ts leaves it too),
-    // but only a genuinely closed one: an opening line without its closing line is text, so the rest of the message stays masked.
+    // except for an explicit sign-in credential in it (maskAppLinksInText: a sign-in route's token, a token/password parameter, a password in the address),
+    // and only a genuinely closed fence: an opening line without its closing line is text, so the rest of the message stays masked.
     const lines = body.split('\n');
     const closes = (line: string, marker: string) => {
       const closing = line.trim();
@@ -37,13 +38,14 @@ export function agentBody(body: string): string {
     };
     const out: string[] = [];
     let text: string[] = [];
+    let code: string[] = [];
     let marker = '';
     const flush = () => { if (text.length) out.push(maskLinksInText(text.join('\n'))); text = []; };
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       if (marker) {
-        out.push(line);
-        if (closes(line, marker)) marker = '';
+        if (closes(line, marker)) { if (code.length) out.push(maskAppLinksInText(code.join('\n'))); out.push(line); code = []; marker = ''; } // the app's code: only an explicit sign-in credential is hidden
+        else code.push(line);
         continue;
       }
       const open = /^[ \t]*(`{3,}|~{3,})[ \t]*app\b[^\n`]*$/.exec(line);
@@ -53,6 +55,16 @@ export function agentBody(body: string): string {
     flush();
     return out.join('\n'); // every line break of the original stays where it was
   } catch { return body; }
+}
+
+/**
+ * A streaming text without its trailing address that is still being written (03.12.2026): an address ("https://…") that runs to the very end of
+ * the text may still grow, and a credential is no credential by its first characters – so it is held back until something follows it (or the
+ * text is final). Everything before it – prose, sentences, finished addresses – passes unchanged; a text with no open address comes back as it was.
+ */
+export function withoutOpenLink(text: string): string {
+  const open = /(?:https?|wss?):\/\/[^\s"'`<>\\]*$/i.exec(text);
+  return open ? text.slice(0, open.index) : text;
 }
 
 /** B-047 D4: a quiet agent message stays quiet unless it @mentions a person (the owner, a person of the organisation, a bridged contact). */

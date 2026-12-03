@@ -46,11 +46,11 @@ test('ordinary hash routes and anchors stay byte for byte', () => {
   for (const raw of kept) assert.equal(maskLinksInText(raw), raw, raw);
 });
 
-test('an agent line hides the token of a hash route; a closed app fence runs as written, a tilde fence too', () => {
+test('an agent line hides the token of a hash route, also in a closed app fence and a tilde fence', () => {
   const body = `Login: ${LINK}\n\`\`\`app\n<a href="${LINK}">x</a>\n\`\`\`\nAgain: ${LINK}`;
-  assert.equal(agentBody(body), `Login: ${MASKED}\n\`\`\`app\n<a href="${LINK}">x</a>\n\`\`\`\nAgain: ${MASKED}`);
+  assert.equal(agentBody(body), `Login: ${MASKED}\n\`\`\`app\n<a href="${MASKED}">x</a>\n\`\`\`\nAgain: ${MASKED}`);
   const tilde = `~~~~app\n<a href="${LINK}">x</a>\n~~~~\n${LINK}`;
-  assert.equal(agentBody(tilde), `~~~~app\n<a href="${LINK}">x</a>\n~~~~\n${MASKED}`);
+  assert.equal(agentBody(tilde), `~~~~app\n<a href="${MASKED}">x</a>\n~~~~\n${MASKED}`);
 });
 
 test('an unclosed app fence is no exception: the rest of the agent message is masked, line breaks kept', () => {

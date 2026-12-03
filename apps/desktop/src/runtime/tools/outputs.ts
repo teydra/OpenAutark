@@ -114,6 +114,9 @@ export function safeRedact(secrets: SecretService, value: string): string {
   try { return maskLinksInText(out); } catch { return out; }
 }
 
+/** A sign-in link's credential hidden in a journal copy of the agent's own words (the chat line itself is masked where it is posted); never throws. */
+export const hideLinks = (text: string): string => { try { return maskLinksInText(text); } catch { return text; } };
+
 function redactDeep(secrets: SecretService, value: unknown, depth = 0): unknown {
   if (typeof value === 'string') return safeRedact(secrets, value);
   if (depth > 6 || value === null || typeof value !== 'object') return value;

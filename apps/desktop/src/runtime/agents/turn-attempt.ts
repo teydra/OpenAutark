@@ -59,8 +59,7 @@ import type { EngineEvent, EngineTurnResult } from '../engines/types.ts';
 import { addCache } from '../engines/shared.ts';
 import { WAKE_NOTE_MAX, failure, type ToolContext } from '../tools/types.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
-import { preview, safeRedact } from '../tools/outputs.ts';
-import { maskLinksInText } from '../../shared/secrets/secret-names.ts';
+import { hideLinks, preview, safeRedact } from '../tools/outputs.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
 import { turnCwd } from '../git/records.ts';
 import { accountFailure } from '../accounts/failure.ts';
@@ -117,9 +116,6 @@ export function liveRoute(turn: RoutedTurn, temperature: number | undefined): Li
     ...(temperature !== undefined ? { temperature, temperatureSent: sendsTemperature(turn) } : {}),
   };
 }
-
-/** A sign-in link's credential hidden in a journal copy of the agent's own words (the chat line itself is masked where it is posted); never throws. */
-const hideLinks = (text: string): string => { try { return maskLinksInText(text); } catch { return text; } };
 
 /** The subconscious's calls in the run's journal, as the calls they are (once per run, also over a failover). Never throws. */
 export function journalTrace(services: RuntimeServices, plan: TurnPlan, runId: string): void {
@@ -272,7 +268,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
             // Never persist the original text when either masking step fails.
             const checked = (value: string, limit = Infinity) => {
               let masked: string;
-              try { masked = maskLinksInText(maskKeyShapes(services.secrets.redact(value))); }
+              try { masked = hideLinks(maskKeyShapes(services.secrets.redact(value))); }
               catch { masked = '[tool output withheld: redaction unavailable]'; }
               return masked.length > limit ? masked.slice(0, limit) + '…' : masked;
             };

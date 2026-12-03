@@ -88,7 +88,7 @@ test('chat: an app fence runs as written, the words around it are masked', () =>
   const open = `\`\`\`app\n<a href="${LINK}">x</a>`;
   assert.equal(h.chats.send({ conversationId: chat.id, body: open, authorId: 'ag_tom', authorKind: 'agent' }).body, `\`\`\`app\n<a href="${MASKED}">x</a>`);
   const tilde = `~~~app\n<a href="${LINK}">x</a>\n~~~\nafter ${LINK}`;
-  assert.equal(h.chats.send({ conversationId: chat.id, body: tilde, authorId: 'ag_tom', authorKind: 'agent' }).body, `~~~app\n<a href="${LINK}">x</a>\n~~~\nafter ${MASKED}`, 'a closed tilde fence runs as written');
+  assert.equal(h.chats.send({ conversationId: chat.id, body: tilde, authorId: 'ag_tom', authorKind: 'agent' }).body, `~~~app\n<a href="${MASKED}">x</a>\n~~~\nafter ${MASKED}`, 'a closed tilde fence hides an explicit sign-in credential too');
 });
 
 test('chat: a <chat> block through the outbox (also its to-dos) is posted masked, once', async () => {
@@ -108,7 +108,9 @@ test('chat: the call voice row (native direct chat) stores its words masked, str
   services.secrets = { redact: (text: string) => text } as unknown as RuntimeServices['secrets'];
   const row = new VoiceRow(() => services, { conversationId: chat.id, agentId: 'ag_tom', callId: 'call_1', name: 'Tom' });
   row.write(`I sent ${LINK}`);
-  assert.equal(row.message!.body, `I sent ${MASKED}`);
+  assert.equal(row.message!.body, 'I sent', 'an address still being written is held back');
+  row.write(`I sent ${LINK} and`);
+  assert.equal(row.message!.body, `I sent ${MASKED} and`, 'a finished address is masked in the stream');
   const final = row.close(`I sent ${LINK} and ${ORDINARY}`, 'm1')!;
   assert.equal(final.body, `I sent ${MASKED} and ${ORDINARY}`);
   assert.ok(!JSON.stringify(h.chats.messages(chat.id)).includes(VALUE));
