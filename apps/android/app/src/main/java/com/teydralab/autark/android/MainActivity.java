@@ -111,6 +111,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         current = this;
         preferences = getSharedPreferences("pairing", MODE_PRIVATE);
         getSharedPreferences("connection", MODE_PRIVATE).edit().clear().apply(); // 0.1.0's https origin is no longer used
+        optional(() -> PhoneDownloads.sweep(this)); // cache parts of a process that ended mid-download (review of #67, point 7)
         companies = CompanyLink.companies(this, preferences);
         port = new NativePort(this, () -> origin, () -> link == null ? null : link.connection, this); // P8: the page's frames go over its link
         content = new FrameLayout(this);
