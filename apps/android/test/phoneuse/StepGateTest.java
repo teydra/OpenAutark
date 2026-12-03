@@ -45,7 +45,7 @@ public final class StepGateTest {
 
         private void handle(String name, StepOrder.Ticket ticket, Callable<Object> work, PageLink.Reply reply) {
             boolean cancelled;
-            synchronized (lock) { cancelled = !order.waiting(ticket); }
+            synchronized (lock) { cancelled = gate.sealed() || !order.waiting(ticket); }
             if (cancelled) { reply.error("cancelled", "finished"); return; }
             beyondTheTicket.add(name); // UseLink: from here a step may show the enable prompt or reach the service
             try {
@@ -73,6 +73,7 @@ public final class StepGateTest {
         forgetEndsTheStepInFlightAndAdmitsNoLaterOne();
         sealNeverWaitsForTheStepInFlight();
         otherLinksRunNormally();
+        finishedStepIsNotKept();
         wiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java"),
                 source("app/src/main/java/com/teydralab/autark/android/CompanyLink.java"));
         System.out.println(assertions + " forget-seal assertions passed.");
@@ -154,6 +155,22 @@ public final class StepGateTest {
         } finally { forgotten.end(); otherCompany.end(); }
     }
 
+    private static void finishedStepIsNotKept() throws Exception {
+        // StepDeadline drops its reference to a step once run() ends, whether it returned, failed or ran late.
+        java.lang.reflect.Field flying = StepDeadline.class.getDeclaredField("flying");
+        flying.setAccessible(true);
+        StepDeadline deadline = new StepDeadline();
+        try {
+            check(deadline.run(() -> "r", 1_000).equals("r") && flying.get(deadline) == null);
+            try { deadline.run(() -> { throw new IllegalStateException("x"); }, 1_000); } catch (IllegalStateException expected) { check(true); }
+            check(flying.get(deadline) == null);
+            try { deadline.run(() -> { Thread.sleep(5_000); return "r"; }, 50); } catch (StepDeadline.Late expected) { check(true); }
+            check(flying.get(deadline) == null);
+            deadline.cancel(); // nothing in flight: no effect but the refusal of later steps
+            try { deadline.run(() -> "r", 1_000); check(false); } catch (StepDeadline.Cancelled expected) { check(true); }
+        } finally { deadline.stop(); }
+    }
+
     private static void wiring(String link, String company) {
         int received = link.indexOf("private void received(");
         int finish = link.indexOf("private void finish(");
@@ -167,6 +184,7 @@ public final class StepGateTest {
         check(link.contains("public void sealForForget() { gate.seal(); }")
                 && link.contains("private final StepGate gate = new StepGate(lock, order, deadline);"));
         check(link.contains("catch (StepDeadline.Cancelled forgotten)"));
+        check(link.substring(handle).contains("cancelled = gate.sealed() || !order.waiting(ticket);")); // a Forget since admission: no EnablePrompt
         // the seal comes first on the confirming thread, before the asking thread and its network call exist
         int forget = company.indexOf("void forgetOnPc(");
         check(forget > 0 && company.indexOf("use.sealForForget();", forget) > forget

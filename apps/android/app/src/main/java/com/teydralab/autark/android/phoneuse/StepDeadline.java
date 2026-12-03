@@ -82,6 +82,8 @@ final class StepDeadline {
             running.cancel(true);
             Thread.currentThread().interrupt();
             throw stop;
+        } finally {
+            if (flying == running) flying = null; // the finished step is not kept alive; cancel() then finds nothing to interrupt
         }
     }
 

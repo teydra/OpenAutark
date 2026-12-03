@@ -147,9 +147,11 @@ public final class UseLink {
     /**
      * task_cjh2j9p3: the person confirmed "Forget this phone". On the confirming thread (the main one: nothing here waits),
      * before the PC is asked: from now on this link admits no step, new or waiting, and hands no answer to the device (a late
-     * result, a refusal or a timeout would leave a forgotten phone); the step in flight is interrupted. One lock order: the
-     * seal and every answer's hand-over to PageLink (which only queues the write) both go under `lock`, so an answer is
-     * either already out or never goes. Frames already handed over are not recalled. phone.forget itself and the link's own
+     * result, a refusal or a timeout would leave a forgotten phone). A step already admitted may still act on the phone for a
+     * moment: we interrupt its wait (StepDeadline.cancel), cannot stop code it already started, and after the seal no answer
+     * of it is handed over. Lock rule: under `lock` (admission) nothing ever waits for Android's main thread; PageLink only
+     * queues the write, so the seal and every answer's hand-over both go under `lock` and an answer is either already out or
+     * never goes. Frames already handed over are not recalled. phone.forget itself and the link's own
      * calls go on as before; this link object only ends (CompanyLink.stop) – another company or a new pairing opens a new one.
      */
     public void sealForForget() { gate.seal(); }
@@ -303,7 +305,7 @@ public final class UseLink {
         boolean ready = service != null && UseConsent.agreed(context);
         boolean cancelled;
         synchronized (lock) {
-            cancelled = !order.waiting(ticket);
+            cancelled = gate.sealed() || !order.waiting(ticket); // a Forget since admission: no prompt, no step
             if (!ready) order.take(ticket);
         }
         if (cancelled) { reply.error("cancelled", FINISHED); return; }
