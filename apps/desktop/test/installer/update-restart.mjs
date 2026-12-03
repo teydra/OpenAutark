@@ -126,8 +126,17 @@ const bootstrapPath = path.join(project, 'bootstrap.cjs');
 if (resume) assert.equal(await readFile(bootstrapPath, 'utf8'), bootstrap, 'stale fixture bootstrap; rebuild instead of resuming');
 else await writeFile(bootstrapPath, bootstrap);
 const builder = path.join(root, 'scripts/package-desktop.mjs');
-const hook = /!macro customInstall\s+([\s\S]*?)!macroend/.exec(await readFile(path.join(root, 'assets/installer.nsh'), 'utf8'))?.[1];
-assert.ok(hook, 'the production direct-launch hook exists');
+const sourceNsh = await readFile(path.join(root, 'assets/installer.nsh'), 'utf8');
+const macro = name => {
+  const matches = [...sourceNsh.matchAll(new RegExp(`^!macro ${name}(?: [^\\r\\n]+)?\\r?\\n[\\s\\S]*?^!macroend`, 'gm'))];
+  assert.equal(matches.length, 1, `exactly one production ${name} macro`);
+  return matches[0][0];
+};
+const brokerPowerShell = macro('brokerPowerShell');
+const hook = macro('customInstall');
+// The production broker path is present verbatim but unreachable in this silent per-user fixture.
+assert.match(hook, /\$\{IfNot\} \$\{Silent\}\s+\$\{AndIf\} \$installMode == "all"[\s\S]*?!insertmacro brokerPowerShell/);
+
 
 let app, appProcess, rpc, reopenedPid, runtimeToken;
 try {
@@ -143,12 +152,12 @@ try {
         compression: 'normal', npmRebuild: false, directories: { output: dist, buildResources: 'assets' },
         files: [...pkg.build.files, 'bootstrap.cjs'], publish: { provider: 'generic', url: `http://127.0.0.1:${port}/` },
         win: { ...pkg.build.win, artifactName: `${version}-installer.exe` },
-        nsis: { ...pkg.build.nsis, differentialPackage: false, shortcutName: product },
+        nsis: { ...pkg.build.nsis, perMachine: false, differentialPackage: false, shortcutName: product },
       },
     };
     await writeFile(path.join(project, 'package.json'), JSON.stringify(config, null, 2));
     // Only the tested relaunch hook is copied. The real uninstall hook must never touch the real login entry.
-    await writeFile(path.join(project, 'assets/installer.nsh'), `!macro customInstall\n${version === '0.0.3' ? hook : ''}\nFileOpen $9 "${marker.replaceAll('$', '$$')}" w\nFileWrite $9 "${version}"\nFileClose $9\n!macroend\n`);
+    await writeFile(path.join(project, 'assets/installer.nsh'), `${version === '0.0.3' ? `${brokerPowerShell}\n${hook.replace(/!macroend$/, `FileOpen $9 "${marker.replaceAll('$', '$$')}" w\nFileWrite $9 "${version}"\nFileClose $9\n!macroend`)}\n` : `!macro customInstall\nFileOpen $9 "${marker.replaceAll('$', '$$')}" w\nFileWrite $9 "${version}"\nFileClose $9\n!macroend\n`}`);
     say('Building isolated NSIS ' + version);
     await run(process.execPath, [builder, '--win', '--x64', '--publish', 'never'], 'build-' + version + '.log', 300_000);
   }
@@ -239,7 +248,7 @@ try {
   // 30.11.2026: a check without news writes nothing – the start check neither offered an update nor failed.
   assert.ok(start >= 0 && !/update available|update check failed/.test(mainLog.slice(start)));
   assert.equal(createHash('sha256').update(await readFile(desktop)).digest('hex'), desktopHash, 'the existing desktop shortcut was retained');
-  await writeFile(path.join(out, 'verification.json'), JSON.stringify({ baseline: fixedOnly ? 'not run in this probe' : 'updated without reopening through stale link', fixed: 'automatically reopened 0.0.3 with missing shortcut target', taskPreserved: true, updateState: 'current', updateStateEvidence: 'new process main log', desktopShortcutRetained: true, isolatedRuntimeWorkspace: true, product, appId: configId(id), realInstallationTouched: false }, null, 2));
+  await writeFile(path.join(out, 'verification.json'), JSON.stringify({ baseline: fixedOnly ? 'not run in this probe' : 'updated without reopening through stale link', fixed: 'automatically reopened 0.0.3 with missing shortcut target', taskPreserved: true, updateState: 'no repeat offer or check failure observed in 10 seconds', updateStateEvidence: 'new process main log; no positive current-state assertion', installerRelaunchPath: 'not determined by this probe', desktopShortcutRetained: true, isolatedRuntimeWorkspace: true, product, appId: configId(id), realInstallationTouched: false }, null, 2));
   say('PASS: automatic new-version restart, retained data/shortcut, no repeated update offer');
 } catch (error) {
   console.error(error); // retain the actual failure even if cleanup also fails
