@@ -19,8 +19,17 @@ export const span = (t: number, start: number, dur: number, easing: EaseFn = eas
 
 /** Fast out of the gate, long soft finish: rings and fades. */
 export const easeOutCubic: EaseFn = (x) => 1 - Math.pow(1 - x, 3);
-/** A pen stroke: gathers speed, then slows into the corner. */
-export const penEase: EaseFn = Easing.bezier(0.55, 0, 0.42, 1);
+/**
+ * The pen's two halves (owner 03.12.2026: smoother): one stroke over the apex without stopping. Up the left leg it
+ * gathers speed and eases a little into the corner; down the right one it leaves the corner at that same speed (both
+ * ends 0.25 / 0.3) and comes to rest at the foot. The app's loader uses the same two curves (styles/base.css).
+ */
+export const strokeUp: EaseFn = Easing.bezier(0.5, 0, 0.7, 0.75);
+export const strokeDown: EaseFn = Easing.bezier(0.3, 0.25, 0.5, 1);
+/** A soft move between two places. */
+export const easeInOutSine: EaseFn = (x) => 0.5 - 0.5 * Math.cos(Math.PI * clamp01(x));
+/** A landing: squash rises fast to `depth` after `peak` seconds and fades out without a rebound (no wobble). */
+export const landing = (s: number, depth: number, peak = 0.05): number => (s <= 0 ? 0 : depth * (s / peak) * Math.exp(1 - s / peak));
 
 /**
  * A damped spring from 0 to 1, let go at t = 0 (seconds). `w` is its stiffness (rad/s), `z` its damping ratio:

@@ -42,7 +42,7 @@ export const Lockup: React.FC<LogoProps> = ({theme = 'light', background = true}
   const markClip = useSvgId('lockup-mark-baseline');
   const wordClip = useSvgId('lockup-baseline');
 
-  const pop = settle(t, 21, 0.5);
+  const pop = settle(t, 20, 0.62);
   const lift = (1 - span(t, RISE[0], RISE[1])) * 40;
   const m = span(t, MOVE[0], MOVE[1], easeIO);
   const k = Math.pow(K0, 1 - m);

@@ -1,14 +1,14 @@
 import React from 'react';
 import {MARK_DOT, MARK_PATH} from '../lib/brand';
-import {clamp01, lerp, lerpPt, penEase, settle, span, velocity, type Pt} from './motion';
+import {clamp01, easeInOutSine, landing, lerp, lerpPt, settle, span, strokeDown, strokeUp, velocity, type Pt} from './motion';
 import {Dot, logoColors, MARK_CENTER, MARK_SPAN, Stage, useLogoTime, useSvgId, useView, type LogoProps} from './Stage';
 
 /**
  * 2 · Trace (3 s) – the signature. The dot appears alone, draws the A like a pen – up the left leg, over the top,
  * down the right leg – crouches, hops into its place and lands. The agent builds the letter, then takes its seat.
  * For: the opening of the main film, the website's first screen, presentations.
- * Owner 03.12.2026: the logo's standard motion. The desktop app's loading sign is this motion with the same times as a
- * looping CSS animation (apps/desktop/src/ui/lib/ui.tsx Spinner, styles/base.css .spinner) – change both together.
+ * Owner 03.12.2026: the logo's standard motion. The desktop app's loading sign is this motion as a looping CSS animation,
+ * its times 0.2 s earlier (apps/desktop/src/ui/lib/ui.tsx Spinner, styles/base.css .spinner) – change both together.
  */
 export const TRACE_SECONDS = 3;
 
@@ -35,17 +35,26 @@ const cutX = (y: number): number => CUT_TOP.x + ((CUT_NOTCH.x - CUT_TOP.x) * (y 
 const LEFT_HALF = `M-200 -200 L${cutX(-200) + 0.4} -200 L${cutX(300) + 0.4} 300 L-200 300Z`;
 const RIGHT_HALF = `M${cutX(-200)} -200 L300 -200 L300 300 L${cutX(300)} 300Z`;
 
-const UP = [0.3, 0.86] as const;
-const DOWN = [0.9, 1.44] as const;
-const CROUCH = [1.44, 1.53] as const;
-const HOP = [1.53, 1.95] as const;
+// Owner 03.12.2026: smoother. One stroke from the left foot over the apex to the right foot – the dot slows a little
+// into the corner but never stops (strokeUp, strokeDown) – then a soft crouch while it settles, one hop, and a landing
+// that squashes once and fades out without a wobble. The app's loader plays these times 0.2 s earlier (styles/base.css).
+/** The stroke starts here; each leg takes HALF seconds. */
+const STROKE = 0.3;
+const HALF = 0.56;
+const APEX_AT = STROKE + HALF;
+const FOOT_AT = APEX_AT + HALF;
+const CROUCH = [FOOT_AT - 0.07, 1.48] as const;
+const HOP = [1.48, 1.88] as const;
 const HOP_HEIGHT = 9;
+const CROUCH_DEPTH = 0.14;
+const FLIGHT_STRETCH = 0.08;
+const LANDING_DEPTH = 0.16;
 
 const along = (s: number): Pt => (s <= SEG ? lerpPt(P0, P1, s / SEG) : lerpPt(P1, P2, (s - SEG) / SEG));
 
 const penAt = (t: number): number => {
-  if (t < DOWN[0]) return SEG * span(t, UP[0], UP[1] - UP[0], penEase);
-  return SEG + SEG * span(t, DOWN[0], DOWN[1] - DOWN[0], penEase);
+  if (t < APEX_AT) return SEG * span(t, STROKE, HALF, strokeUp);
+  return SEG + SEG * span(t, APEX_AT, HALF, strokeDown);
 };
 
 const home: Pt = {x: MARK_DOT.cx, y: MARK_DOT.cy};
@@ -57,11 +66,16 @@ const dotAt = (t: number): Pt => {
 };
 
 const squashAt = (t: number): number => {
-  if (t < HOP[0]) return 0.22 * span(t, CROUCH[0], CROUCH[1] - CROUCH[0]);
-  if (t < HOP[1]) return 0.22 * (1 - span(t, HOP[0], 0.07)) - 0.12 * Math.sin(Math.PI * clamp01((t - HOP[0]) / (HOP[1] - HOP[0])));
-  const s = t - HOP[1];
-  return 0.26 * Math.exp(-7 * s) * Math.cos(19 * s);
+  if (t < HOP[0]) return CROUCH_DEPTH * span(t, CROUCH[0], CROUCH[1] - CROUCH[0], easeInOutSine);
+  if (t < HOP[1]) {
+    const u = (t - HOP[0]) / (HOP[1] - HOP[0]);
+    return CROUCH_DEPTH * (1 - span(t, HOP[0], 0.06, easeInOutSine)) - FLIGHT_STRETCH * Math.sin(Math.PI * u);
+  }
+  return landing(t - HOP[1], LANDING_DEPTH);
 };
+
+/** When the dot has landed and its squash has faded below 1 % (TraceLockup cuts to Lockup here). */
+export const TRACE_SETTLED_AT = HOP[1] + 0.42;
 
 export const Trace: React.FC<LogoProps> = ({theme = 'light', background = true}) => {
   const t = useLogoTime();
@@ -75,12 +89,12 @@ export const Trace: React.FC<LogoProps> = ({theme = 'light', background = true})
   };
 
   const s = t < HOP[0] ? penAt(t) : 2 * SEG;
-  const pop = settle(t, 22, 0.5);
+  const pop = settle(t, 20, 0.62);
   // Until the dot has fully appeared, the left reveal waits 2 units short of the foot, where nothing of the leg is.
   const leftFront = EXT - 2 * (1 - Math.min(1, pop)) + s + LEAD * clamp01(s / LEAD);
   const down = s - SEG;
   const rightFront = down >= 0 ? PAST_APEX + down + LEAD * clamp01(down / LEAD) : 0;
-  const drawn = t >= DOWN[1] + 0.02;
+  const drawn = t >= FOOT_AT + 0.02;
   const dot = dotAt(t);
 
   const band = (id: string, d: string, front: number) => (
@@ -109,7 +123,7 @@ export const Trace: React.FC<LogoProps> = ({theme = 'light', background = true})
           <path d={MARK_PATH} fill={c.ink} clipPath={`url(#${ids.rightHalf})`} mask={`url(#${ids.rightBand})`} />
         </>
       )}
-      <Dot x={dot.x} y={dot.y} r={MARK_DOT.r * pop} fill={c.dot} v={velocity(dotAt, t)} stretchPer={0.0012} squash={squashAt(t)} />
+      <Dot x={dot.x} y={dot.y} r={MARK_DOT.r * pop} fill={c.dot} v={velocity(dotAt, t)} stretchPer={0.0007} squash={squashAt(t)} />
     </Stage>
   );
 };
