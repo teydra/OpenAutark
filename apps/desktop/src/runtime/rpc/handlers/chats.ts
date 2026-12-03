@@ -15,6 +15,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
+import { callRecord } from '../../../shared/model/call.ts';
 import type { ConversationSettings } from '../../../shared/model/chat.ts';
 import { HINT_ID } from '../../../shared/model/model-guide.ts';
 import { chatTitleFor } from '../../chat/titles.ts';
@@ -207,7 +208,11 @@ export function register(table: HandlerTable): void {
     return ctx.services.chats.search(query, { conversationId, limit: who.person ? limit * 4 : limit })
       .filter(({ message }) => { const chat = reads(message.conversationId); return !!chat && message.createdAt >= chat.from; })
       .slice(0, limit)
-      .map(({ message, snippet }) => ({ message: who.message(message), conversationTitle: reads(message.conversationId)!.title, snippet }));
+      .map(({ message, snippet }) => {
+        const visible = who.message(message);
+        const hidden = callRecord(message)?.ring?.from !== undefined && callRecord(visible)?.ring?.why !== callRecord(message)?.ring?.why; // Punkt 7: a connector's reason stays out of the hit
+        return { message: visible, conversationTitle: reads(message.conversationId)!.title, snippet: hidden ? visible.body : snippet };
+      });
   });
 
   registerMessages(table); // messages.* (messages.ts)

@@ -31,7 +31,7 @@ const CEO = [
 ];
 /** An external agent (a connector token): its own chat only. */
 const EXTERNAL = [
-   'chats.get', 'events.subscribe', 'events.unsubscribe', 'files.upload', 'messages.list', 'messages.send',
+   'calls.ring', 'chats.get', 'events.subscribe', 'events.unsubscribe', 'files.upload', 'messages.list', 'messages.send', // calls.ring: Punkt 7, only after the person's switch
 ];
 
 const person = (role: 'member' | 'ceo', secure: boolean): ClientScope => ({ kind: 'person', personId: 'per_x', deviceId: 'd', tokenId: 't', role, secure });

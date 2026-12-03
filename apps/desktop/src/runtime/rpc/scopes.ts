@@ -23,8 +23,9 @@
 // external agent's chat view, `externalChat`).
 // Never: method permissions.
 
-import type { EventName } from '../../shared/api/events.ts';
+import type { EventMap, EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
+import { callRecord, EXTERNAL_RING_ORIGIN, type LiveCall } from '../../shared/model/call.ts';
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import { bad, input, isIdLike } from './params.ts';
 
@@ -95,9 +96,28 @@ export function mayReceive(scope: ClientScope, topic: Topic, event: EventName, d
   return deviceTopic(scope, topic) && deviceEvent(scope, topic, event);
 }
 
+/** The person’s window and paired devices may display a connector’s reason; launch-token scripts and agents may not. */
+export function mayDisplayRingWhy(scope: ClientScope): boolean {
+  return scope.kind === 'device' || (scope.kind === 'owner' && scope.person === true && !scope.agentId);
+}
+
+export function withoutRingWhy(message: Message): Message {
+  const call = callRecord(message);
+  if (!call?.ring?.from) return message;
+  const { say: _say, ...ring } = call.ring;
+  const status = message.meta.status;
+  return { ...message, body: EXTERNAL_RING_ORIGIN,
+    meta: { ...message.meta, ...(status ? { status: { ...status, text: EXTERNAL_RING_ORIGIN } } : {}),
+      call: { ...call, ring: { ...ring, why: EXTERNAL_RING_ORIGIN } } } };
+}
+
+export function visibleLiveCalls(scope: ClientScope, calls: LiveCall[]): LiveCall[] {
+  return mayDisplayRingWhy(scope) ? calls : calls.map((call) => call.external ? { ...call, why: EXTERNAL_RING_ORIGIN } : call);
+}
+
 /** C8: a message as an external agent sees it – no run id, no meta besides a status line's type and text and the model tag (B-050 K6). */
 export function externalMessage(message: Message): Message {
-  const { runId: _run, meta, ...rest } = message;
+  const { runId: _run, meta, ...rest } = withoutRingWhy(message);
   return {
     ...rest,
     meta: {
@@ -118,5 +138,15 @@ export function externalChat(chat: ConversationSummary): ConversationSummary {
 
 /** The payload `scope` receives for an event it may see (messages for an external agent). */
 export function visibleData(scope: ClientScope, event: EventName, data: unknown): unknown {
-  return scope.kind === 'external' && (event === 'message.created' || event === 'message.updated') ? externalMessage(data as Message) : data;
+  if (event === 'message.created' || event === 'message.updated') {
+    const message = data as Message;
+    if (scope.kind === 'external') return externalMessage(message);
+    if (!mayDisplayRingWhy(scope)) return withoutRingWhy(message);
+  }
+  if (event === 'calls.live') return { calls: visibleLiveCalls(scope, (data as EventMap['calls.live']).calls) };
+  if (event === 'notify' && !mayDisplayRingWhy(scope)) {
+    const note = data as EventMap['notify'];
+    if (note.call?.external) return { ...note, body: EXTERNAL_RING_ORIGIN };
+  }
+  return data;
 }

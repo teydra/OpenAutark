@@ -116,6 +116,7 @@ export function personOnlyText(method: string, name: string): string {
   if (method === 'security.answer') return `Answering a security request is ${name}'s own step; their answer reaches me as a wake.`;
   if (method === 'security.saveTopic') return `${name} saves the security texts in Settings › Security. In Trust AI mode I change an agreement in its file under security/trust/ when ${name} clearly wants that change.`;
   if (method === 'settings.update') return `The security mode and its switches are ${name}'s; they change them in Settings › Security.`;
+  if (method === 'chats.allowExternalCalls') return `Letting an outside system ring ${name} is ${name}'s own step: they switch it on for that external agent in Chat details › Members. I tell ${name} what it is for, and they do it there.`;
   return `${method} is ${name}'s own step: the app takes it only from ${name} themselves – Autark's window or their phone –, never from a wf or a script. I tell ${name} what it is for, and they do it there.`;
 }
 

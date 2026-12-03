@@ -9,7 +9,7 @@
 // itself (MessageItem).
 
 import { useState } from 'preact/hooks';
-import { callLength, callRecord, callState, type CallRecord } from '../../../shared/model/call.ts';
+import { callLength, callRecord, callState, ringDisplayWhy, type CallRecord } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import { Icon } from '../../lib/ui.tsx';
 import { time } from '../../lib/format.ts';
@@ -58,6 +58,7 @@ export function CallTranscript(props: { messages: Message[] }) {
           <Icon name={open ? 'caret-down' : 'caret-right'} size={11} /><span>Transcript</span>
         </button>
       </div>
+      {call.ring?.from && <p class="muted">{ringDisplayWhy(call.ring)}</p>}
       {open && <div class="call-transcript-body">
         {!entries.length && <p class="muted">Nothing said yet.</p>}
         {entries.map(({ line, message }, index) => (message

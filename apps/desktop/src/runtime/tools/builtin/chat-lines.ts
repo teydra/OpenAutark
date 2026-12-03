@@ -5,6 +5,7 @@
 // the full body (render.ts cuts a long body elsewhere and points to chat.read for the rest).
 // Owns: that framing. Never: a line format of its own (render.ts owns it), or images.
 
+import { callRecord, EXTERNAL_RING_ORIGIN } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import type { ToolContext } from '../types.ts';
 import { renderContext } from '../../context/delta.ts';
@@ -37,6 +38,7 @@ export function hitLines(ctx: ToolContext, hits: Array<{ message: Message; snipp
   const rctx = renderContext(ctx.services, ctx.agent.id);
   return hits.map(({ message, snippet }) => {
     const line = rendered(rctx, { ...message, body: clip(snippet, 400), attachments: [], meta: { ...message.meta, marks: undefined } }); // B-082: marks fit only the whole body
+    if (callRecord(message)?.ring?.from) return line || EXTERNAL_RING_ORIGIN;
     return line || `${message.conversationId} #${message.seq} ${clip(snippet, 400)}`;
   });
 }

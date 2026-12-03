@@ -90,7 +90,7 @@ export interface EventMap {
    *  long (the due notice, runtime/notify/due.ts). */
   'notify': {
     kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info' | 'call'; title: string; body: string; conversationId?: string; taskId?: string; toast?: boolean;
-    call?: { id: string; until: number }; route?: string; tag?: string; closeAfterMs?: number;
+    call?: { id: string; until: number; external?: true }; route?: string; tag?: string; closeAfterMs?: number;
   };
   /** MP7: agents' computer use on this PC (at most one per second) and the person's Stop/Resume (topic: system). */
   'computer.activity': ComputerActivityState;

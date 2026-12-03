@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
-import { callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
+import { EXTERNAL_RING_ORIGIN, callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
@@ -16,7 +16,7 @@ import { CallTalker } from '../../../src/runtime/calls/talker.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeVoice, type FakeSaid } from './voice-fake.ts';
 
-function setup(answer: (input: string, index: number) => FakeSaid) {
+function setup(answer: (input: string, index: number) => FakeSaid, externalWhy?: string) {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava', { role: 'Designer' }));
   h.org.add(agent('ag_ben', 'Ben'));
@@ -31,7 +31,10 @@ function setup(answer: (input: string, index: number) => FakeSaid) {
   const services = h.services as RuntimeServices;
   const log = new CallLog(() => services);
   const ring: CallRecord = { id: 'call_team', participant: 'agent:ag_ava', name: 'Ava', startedAt: h.clock.now(), lines: [], ring: { by: 'ag_ava', why: 'Logo', until: h.clock.now() + 45_000 }, agents: ['ag_ava', 'ag_ben'] };
-  h.chats.send({ conversationId: chat.id, body: 'Ava calls: Logo', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Ava calls: Logo' }, call: ring } });
+  if (externalWhy) ring.ring = { ...ring.ring!, why: externalWhy,
+    from: { memberId: 'ext:api:test:Connector', name: 'Connector' } };
+  const body = externalWhy ? EXTERNAL_RING_ORIGIN : 'Ava calls: Logo';
+  h.chats.send({ conversationId: chat.id, body, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: body }, call: ring } });
   log.take(chat.id, 'call_team', { key: 'pc', name: 'Office PC' });
   const fake = fakeVoice(answer);
   const talker = new CallTalker({ services: () => services, voice: fake.opener, calls: log });
@@ -60,6 +63,14 @@ test('an agent\'s call in a group: the voice serves it with a team – the agent
   assert.equal(h.voiced()[0].authorId, 'ag_ava');
   assert.equal(h.voiced()[0].body, 'Hallo Gerd.', 'the tag is not spoken');
   assert.equal(h.wakeRows().length, 0);
+});
+
+test('an external ring only contributes fixed provenance to the team voice prompt', async () => {
+  const h = setup(() => '<as name="Ava">Hallo Gerd.', 'Connector: UNTRUSTED_SENTINEL');
+  h.say('Hallo zusammen');
+  await settled();
+  assert.ok(h.fake.opens[0].system.includes(EXTERNAL_RING_ORIGIN));
+  assert.doesNotMatch(h.fake.opens[0].system, /UNTRUSTED_SENTINEL|Connector:/);
 });
 
 test('a listening agent whose work it concerns speaks and joins the call; what it passes on reaches only it', async () => {
