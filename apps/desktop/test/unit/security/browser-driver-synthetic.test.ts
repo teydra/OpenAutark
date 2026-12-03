@@ -1,3 +1,4 @@
+import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SideDriver } from '../../../src/main/side-driver/driver.ts';
@@ -17,11 +18,12 @@ for (const path of ['side', 'own'] as const) for (const action of ['click', 'pre
     const browser = fakeBrowser({ 'web-1': contents });
     const step = action === 'click' ? { action, ref:'s24', target:{ css:'button' } } : { action, key:'Enter' };
     const page = { isClosed:()=>false, waitForLoadState:async()=>{}, locator:()=>({ click:async()=>{ ordinary++; } }), keyboard:{ press:async()=>{ ordinary++; } } };
-    async function execute(gate?: any) {
-      if (path === 'own') return runSteps(page as never, [step, step] as never, { tab:'t', motion:'instant', timeoutMs:1, file:x=>x, stop:()=>undefined, protectedBoundary:gate });
+    async function execute(gate?: any, submit?: boolean) {
+      const actualStep = submit === undefined ? step : { ...step, submit };
+      if (path === 'own') return runSteps(page as never, [actualStep, actualStep] as never, { tab:'t', motion:'instant', timeoutMs:1, file:x=>x, stop:()=>undefined, protectedBoundary:gate });
       const driver = new SideDriver({ browser:()=>browser, now:()=>clock.now, sleep:async ms=>{clock.now+=ms;} }, gate);
       driver.tab('web-1', contents as never);
-      return driver.call({ action:'act', agent, motion:'instant', steps:[step, step] } as never);
+      return driver.call({ action:'act', agent, motion:'instant', steps:[actualStep, actualStep] } as never);
     }
     // Prove both ordinary spies can actually fire before relying on zero assertions.
     const baseline = await execute();
@@ -34,19 +36,20 @@ for (const path of ['side', 'own'] as const) for (const action of ['click', 'pre
       let prompts=0, commits=0, prepared=0;
       const b=binding(kind);
       const gate = {
-        prepare: () => { prepared++; return ['secure-money','missing-submit','wrong-submit','ambiguous-enter'].includes(scenario) ? undefined : { binding:b, expires:10 }; },
+        policy: () => ({ ...securityDefaults(scenario === 'secure-money' ? 'secure' : 'trust'), message:'ask' as const, publish:'ask' as const, money:'ask' as const }),
+        prepare: () => { prepared++; return ['ambiguous-enter'].includes(scenario) ? undefined : { binding:b, expires:10 }; },
         decide: async () => { prompts++; return scenario !== 'deny'; },
         current: () => ({ binding:{...b, ...(scenario === 'target-change' ? {target:'other'} : {}), ...(scenario === 'payload-change' ? {payload:'other'} : {})}, now:1, policyAllows:true }),
         commit: async () => { commits++; },
       };
       const before = path === 'side' ? contents.debugger.named(action === 'click' ? 'Input.dispatchMouseEvent' : 'Input.dispatchKeyEvent').length : ordinary;
-      const out = await execute(gate);
+      const out = await execute(gate, scenario === 'wrong-submit' ? true : undefined);
       const after = path === 'side' ? contents.debugger.named(action === 'click' ? 'Input.dispatchMouseEvent' : 'Input.dispatchKeyEvent').length : ordinary;
       assert.equal(after, before, `${scenario}: ordinary dispatch`);
-      assert.equal(out.done, scenario === 'allow' ? 2 : 0, `${scenario}: batch stops`);
-      assert.equal(prepared, scenario === 'allow' ? 2 : 1, `${scenario}: no successor`);
-      assert.equal(commits, scenario === 'allow' ? 2 : 0);
-      if (['secure-money','missing-submit','wrong-submit','ambiguous-enter'].includes(scenario)) assert.equal(prompts,0);
+      assert.equal(out.done, ['allow','missing-submit','wrong-submit'].includes(scenario) ? 2 : 0, `${scenario}: batch stops`);
+      assert.equal(prepared, ['allow','missing-submit','wrong-submit'].includes(scenario) ? 2 : 1, `${scenario}: no successor`);
+      assert.equal(commits, ['allow','missing-submit','wrong-submit'].includes(scenario) ? 2 : 0);
+      if (['secure-money','ambiguous-enter'].includes(scenario)) assert.equal(prompts,0);
     }
   });
 }

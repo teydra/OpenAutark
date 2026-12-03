@@ -3,7 +3,7 @@
 // browser over). A step with `secretId` gets the stored value at fill time. service.ts takes the one snapshot afterwards.
 // Owns: the step loop. Never: takes snapshots or opens pages.
 
-import { dispatchBoundary, type ProtectedBoundary } from '../../shared/model/browser-dispatch-boundary.ts';
+import { dispatchBoundary, type ProtectedBoundary } from './dispatch-boundary.ts';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { PointerMove } from './motion.ts';

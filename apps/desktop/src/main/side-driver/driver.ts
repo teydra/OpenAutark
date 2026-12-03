@@ -28,7 +28,7 @@ import { dialogError, evaluate, pageText, responseBody, screenshot, takeLook } f
 import { changeList, findLines, maskUrl, type Look } from './snapshot.ts';
 import { newStepGroup, release, runStep, type StepContext } from './steps.ts';
 import { dispatchSideStep } from './dispatch.ts';
-import type { ProtectedBoundary } from '../../shared/model/browser-dispatch-boundary.ts';
+import type { ProtectedBoundary } from '../../runtime/browser/dispatch-boundary.ts';
 import type { SideDriverDeps } from './surface.ts';
 import { SideTab, type PersonInput } from './tab.ts';
 import { checkCall } from './validate.ts';
