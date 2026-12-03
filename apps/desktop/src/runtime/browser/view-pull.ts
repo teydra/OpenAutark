@@ -57,11 +57,13 @@ export interface PullSource<S extends Stamped, F extends PulledFrame> {
 export type PullViews = Pick<BrowserView, 'watch' | 'current'>;
 
 /** One pull's wishes: past which state and frame, the reply's frame characters, the longest wait, the caller's gap. */
-export interface PullOptions {
+export interface PullOptions<F extends PulledFrame = PulledFrame> {
   after?: { state?: number; frame?: number };
   maxBytes?: number;
   waitMs?: number;
   gapMs: number;
+  /** 0.3.29: the frame the caller gets instead of `frame` (what changed since its last one – side-view.ts); undefined: the whole one. */
+  slim?: (frame: F) => F | undefined;
 }
 
 /** Calls `wake` on the next change of `key`'s state or frame; returns the unsubscribe. */
@@ -83,7 +85,7 @@ export class FramePulls<S extends Stamped, F extends PulledFrame> {
   }
 
   /** One pull of `caller` for `key`. */
-  async pull(caller: string, key: string, source: PullSource<S, F>, options: PullOptions, signal: AbortSignal): Promise<{ state: S; frame?: F; parts?: number }> {
+  async pull(caller: string, key: string, source: PullSource<S, F>, options: PullOptions<F>, signal: AbortSignal): Promise<{ state: S; frame?: F; parts?: number }> {
     const slot = `${caller}|${key}`;
     const waitMs = Math.min(PULL_WAIT_MAX_MS, Math.max(MIN_WAIT_MS, options.waitMs ?? PULL_WAIT_MAX_MS));
     const maxBytes = options.maxBytes ?? PULL_DEFAULT_BYTES;
@@ -95,7 +97,7 @@ export class FramePulls<S extends Stamped, F extends PulledFrame> {
         const { state, frame } = await source.current(key);
         const fresh = frame && frame.at > after.frame ? frame : undefined;
         const due = fresh ? (this.sent.get(slot) ?? Number.NEGATIVE_INFINITY) + options.gapMs - this.timers.now() : Number.POSITIVE_INFINITY;
-        if (fresh && due <= 0) return this.answer(slot, state, fresh, maxBytes);
+        if (fresh && due <= 0) return this.answer(slot, state, fresh, maxBytes, options.slim);
         const left = deadline - this.timers.now();
         if (state.at > after.state || signal.aborted || left <= 0) return this.answer(slot, state, undefined, maxBytes);
         await this.change(key, Math.min(left, due), signal);
@@ -117,12 +119,14 @@ export class FramePulls<S extends Stamped, F extends PulledFrame> {
 
   // ------------------------------------------------------------------ internals
 
-  private answer(slot: string, state: S, frame: F | undefined, maxBytes: number): { state: S; frame?: F; parts?: number } {
+  private answer(slot: string, state: S, frame: F | undefined, maxBytes: number, slim?: (frame: F) => F | undefined): { state: S; frame?: F; parts?: number } {
     this.parts.delete(slot); // the caller's next pull replaces what waited for it
     if (!frame) return { state };
     this.sent.delete(slot);
     this.sent.set(slot, this.timers.now());
     if (this.sent.size > SENT_ENTRIES) this.sent.delete(this.sent.keys().next().value!);
+    const lean = slim?.(frame);
+    if (lean) return { state, frame: lean };
     if (frame.data.length <= maxBytes) return { state, frame };
     this.parts.set(slot, { at: frame.at, data: frame.data, size: maxBytes, expires: this.timers.now() + PART_TTL_MS });
     while (this.parts.size > PART_ENTRIES) this.parts.delete(this.parts.keys().next().value!);

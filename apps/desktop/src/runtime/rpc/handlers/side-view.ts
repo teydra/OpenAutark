@@ -33,7 +33,7 @@ const SIDE_NEEDS: Record<'side.pull' | 'side.pullPart' | 'side.input' | 'side.na
 /** Their params (`device`: a linked PC's pane; browser/side-view.ts checks each key once more – linked PCs call it too). */
 const DEVICE = { device: { type: ['string', 'null'], maxLength: 128 } };
 const SIDE_PARAMS: Record<keyof typeof SIDE_NEEDS, JsonSchema> = {
-  'side.pull': { type: 'object', description: "One state or frame of a tab of the PC's side pane.", properties: { ...DEVICE, tab: {}, after: {}, maxBytes: {}, gapMs: {} } },
+  'side.pull': { type: 'object', description: "One state or frame of a tab of the PC's side pane.", properties: { ...DEVICE, tab: {}, after: {}, maxBytes: {}, gapMs: {}, patches: {} } },
   'side.pullPart': { type: 'object', description: 'A part of a large frame.', properties: { ...DEVICE, tab: {}, at: { type: 'integer', minimum: 0 }, index: { type: 'integer', minimum: 0 } } },
   'side.input': { type: 'object', description: 'A click, a key or typed text in a tab of the side pane.', properties: { ...DEVICE, tab: {}, input: { type: 'object' } }, required: ['input'], additionalProperties: false },
   'side.nav': { type: 'object', description: 'An address, back, forward, reload or a dialog answer in a tab of the side pane.', properties: { ...DEVICE, tab: {}, url: {}, action: {}, dialog: {} }, additionalProperties: false },
@@ -89,6 +89,18 @@ function pullReply(value: unknown): SidePull {
   return reply as SidePull;
 }
 
+/**
+ * 0.3.29: the linked PCs that said they answer a pull with the rectangles that changed (SidePull.patches), per runtime. A pull
+ * names `patches` to another PC only after that PC said it – an older one rejects a key it does not know, and the viewer
+ * here must never break on a PC that did not update yet.
+ */
+const patchablePcs = new WeakMap<object, Set<string>>();
+const patchable = (services: object): Set<string> => {
+  let set = patchablePcs.get(services);
+  if (!set) { set = new Set(); patchablePcs.set(services, set); }
+  return set;
+};
+
 type SideHandler = (params: unknown, ctx: HandlerContext) => Promise<unknown>;
 
 /** side.pull, side.pullPart, side.input and side.nav – this PC's tab, or (device) a linked PC's. */
@@ -98,7 +110,19 @@ export const sideHandlers: Record<'side.pull' | 'side.pullPart' | 'side.input' |
     const device = remoteOf(o, ctx);
     if (!device) return sideViewOf(ctx.services).pull(sideCaller(callerOf(ctx)), request, ctx.signal);
     const maxBytes = Math.min(request.maxBytes ?? SIDE_PART_BYTES, SIDE_PART_BYTES);
-    return pullReply(await callPc(ctx.services, device, 'side.pull', { ...request, maxBytes, via: callerOf(ctx), ...forOf(ctx) }, ctx.signal));
+    const { patches, ...rest } = request;
+    const known = patchable(ctx.services);
+    const call = (ask: boolean) => callPc(ctx.services, device, 'side.pull', { ...rest, ...(ask ? { patches: true } : {}), maxBytes, via: callerOf(ctx), ...forOf(ctx) }, ctx.signal);
+    const ask = Boolean(patches) && known.has(device);
+    let raw: unknown;
+    try { raw = await call(ask); } catch (error) {
+      if (!ask || (error as { code?: unknown } | null)?.code !== 'bad_request') throw error;
+      known.delete(device); // it went back to a version that does not know the key: whole pictures again
+      raw = await call(false);
+    }
+    const reply = pullReply(raw);
+    if (reply.patches === true) known.add(device); // 0.3.29: that PC can answer with rectangles; the next pull asks it to
+    return reply;
   },
   'side.pullPart': async (params, ctx) => {
     const { o, tab, at, index } = sidePartOf(params, ['device']);

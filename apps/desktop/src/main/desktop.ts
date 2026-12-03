@@ -60,6 +60,7 @@ import { WorkspaceBrowser } from './workspace-browser.ts';
 import { setFillRpc } from './workspace-fill.ts';
 import { SideDriver } from './side-driver/driver.ts'; // B-055 F1
 import { SideCaster } from './side-driver/caster.ts'; // B-076
+import { nativeFrames } from './side-driver/frame-diff.ts'; // 0.3.29
 import { OWNER_ALIAS } from '../shared/model/people.ts';
 import { companyLabel } from '../shared/model/companies.ts';
 import type { AppInfo } from '../shared/api/host-bridge.ts';
@@ -199,6 +200,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const caster = new SideCaster({
     tab: id => sideDriver.side(id), keep: id => workspaceBrowser?.sideKeep(id), release: id => workspaceBrowser?.sideRelease(id), send: update => link.sideView(update),
     size: (id, box) => workspaceBrowser?.sideSize(id, box) ?? false, // B-081: the watched page takes the watcher's box
+    frames: nativeFrames(nativeImage), // 0.3.29: pictures go to a viewer as the rectangle that changed when that is smaller
   });
   const host = new HostServices({
     safeStorage,

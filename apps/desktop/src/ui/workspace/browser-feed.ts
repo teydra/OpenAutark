@@ -48,6 +48,11 @@ export interface BrowserFeedDeps<S extends Stamped = BrowserViewState, F extends
   retryMs?: number;
   /** B-081: pull mode – this many entries without a view keep their last state and frame (the oldest goes first). */
   keep?: number;
+  /**
+   * 0.3.29: every pulled frame goes through it before it is shown (frame-patch.ts): a reply that holds only the rectangles that
+   * changed becomes the whole picture again; null – it could not (the next pull then asks for a whole picture).
+   */
+  compose?(agentId: string, frame: F): Promise<F | null>;
 }
 
 export interface BrowserFeed<S = BrowserViewState, F = BrowserFrame> {
@@ -74,6 +79,8 @@ interface Entry<S, F> {
   /** Pull mode: past which state and frame the loop asks; a refresh's pull is unanswered. */
   after?: { state?: number; frame?: number };
   refreshing?: boolean;
+  /** 0.3.29: the last reply's frame could not be composed (deps.compose): the next pull names no frame. */
+  resync?: boolean;
 }
 
 const isGone = (error: unknown): boolean => (error as { code?: unknown } | null)?.code === 'not_found';
@@ -105,7 +112,11 @@ export function createBrowserFeed<S extends Stamped = BrowserViewState, F extend
         throw error;
       }
     }
-    return data === frame.data ? frame : { ...frame, data };
+    const whole = data === frame.data ? frame : { ...frame, data };
+    if (!deps.compose) return whole;
+    const composed = await deps.compose(entry.agentId, whole).catch(() => null);
+    if (!composed) entry.resync = true;
+    return composed;
   };
 
   /** One pull at a time while the browser has a view and no reconnect (or refresh) started a newer loop. */
@@ -132,6 +143,8 @@ export function createBrowserFeed<S extends Stamped = BrowserViewState, F extend
         const same = !frame && !entry.view.error && entry.view.state?.at === reply.state.at; // a wait that ran out
         after.state = reply.state.at;
         if (frame) after.frame = frame.at;
+        else if (entry.resync) delete after.frame; // rectangles that did not fit the picture held: ask for the whole one
+        entry.resync = false;
         if (entry.listeners.size && !same) publish(entry, frame ? { state: reply.state, frame, error: null } : { state: reply.state, error: null });
       }
     } finally {

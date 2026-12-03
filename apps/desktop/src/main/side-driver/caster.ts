@@ -18,13 +18,17 @@
 // end of the watcher's next press takes it again; a renewal that names no box (no watcher has one) gives it back too.
 // B-081 T9: a watcher's press that ends asks the page if its focus takes text (page-script.ts): each yes a new stamp.
 // B-081: a watcher's input goes past this PC's Pin picker (SideTab.holdPicking), as an agent's act batch does.
+// 0.3.29: each picture passed on is numbered (`seq`) and, when the one rectangle that changed since the one before is small
+// (frame-diff.ts), carries that rectangle's JPEG (`patch`) next to the whole picture – a viewer that has the picture before
+// then gets only the rectangle (runtime/browser/side-view.ts). A run of pictures too different to patch rests the comparing.
 // Owns: the casts, their viewport, throttle and end. Never: imports electron, runs any DevTools command a watcher names
 // other than the three Input ones and the dialog's answer, or keeps a frame or what is typed.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { timersOf, type TimerHooks } from '../timers.ts';
-import { sameView, type SideCastUpdate, type SideDialog, type SidePage, type SideViewSize } from '../../shared/model/side-view.ts';
+import { sameView, type SideCastPatch, type SideCastUpdate, type SideDialog, type SidePage, type SideViewSize } from '../../shared/model/side-view.ts';
 import { castCommands, castNav, castView, endsPress, finite, frameFits, isPress, pageOf, record, tabOf, bad, type CastContents } from './cast-params.ts';
+import { patchOf, type DecodedFrame, type FrameCodec } from './frame-diff.ts';
 
 /** At most one frame per this many ms goes to the runtime (B-081: up to 10 per second; was 500). */
 export const CAST_FRAME_GAP_MS = 100;
@@ -33,6 +37,9 @@ export const CAST_IDLE_MS = 60_000;
 export const CAST_MAX_SIDE = 1280;
 /** B-081: a press here gives the page its pane's size back this long after it (a click's up comes ~100 ms after its down). */
 export const GIVE_BACK_MS = 500;
+/** 0.3.29: this many pictures in a row too different from their predecessor (a video, a scroll) and the comparing rests for PATCH_REST_MS – it costs main's thread. */
+export const WHOLES_BEFORE_REST = 3;
+export const PATCH_REST_MS = 2000;
 const SCREENCAST = { format: 'jpeg', quality: 45, maxWidth: CAST_MAX_SIDE, maxHeight: CAST_MAX_SIDE, everyNthFrame: 1 };
 const CLOSED = 'This tab is not open on its PC any more.';
 const IN_DIALOG = 'The page shows a dialog – answer it first.';
@@ -67,6 +74,8 @@ export interface CasterDeps extends TimerHooks {
   /** To the runtime (best effort, only while it is up). */
   send(update: SideCastUpdate): void;
   now?(): number;
+  /** 0.3.29: reads a picture's pixels (Electron's nativeImage, frame-diff.ts); without it every picture goes whole. */
+  frames?: FrameCodec;
 }
 
 interface ScreencastFrame { data?: unknown; sessionId?: unknown; metadata?: Record<string, unknown> }
@@ -86,6 +95,11 @@ interface Cast {
   view?: SideViewSize;
   local?: () => void;
   back?: unknown; editing?: number;
+  /** 0.3.29: the number of the picture passed on last, the pixels of it (the next one is compared with them), and the rest after pictures too different to patch. */
+  seq: number;
+  last?: { seq: number; frame: DecodedFrame };
+  wholes: number;
+  restUntil: number;
 }
 
 export class SideCaster {
@@ -179,7 +193,7 @@ export class SideCaster {
   // ------------------------------------------------------------------ internals
 
   private start(id: string, tab: CastTab, view?: SideViewSize): Cast {
-    const cast: Cast = { id, tab, offs: [], lastAt: Number.NEGATIVE_INFINITY, starting: Promise.resolve(), ended: false, view };
+    const cast: Cast = { id, tab, offs: [], lastAt: Number.NEGATIVE_INFINITY, starting: Promise.resolve(), ended: false, view, seq: 0, wholes: 0, restUntil: 0 };
     this.casts.set(id, cast);
     const page = () => this.tell(id, cast);
     cast.offs.push(
@@ -250,6 +264,7 @@ export class SideCaster {
     this.casts.delete(id);
     try { this.unfit(cast); } catch { /* the page is gone: nothing to give back */ }
     cast.ended = true;
+    cast.last = undefined;
     for (const off of cast.offs) off();
     if (cast.tab.localPress === cast.local) cast.tab.localPress = undefined;
     this.hold(cast);
@@ -283,10 +298,37 @@ export class SideCaster {
     const m = event.metadata ?? {};
     let zoom: number;
     try { zoom = finite(cast.tab.contents.getZoomFactor?.(), 1); } catch { this.stop(cast.id, cast); return; } // closed between the check and the read
+    const data = event.data as string;
+    const seq = ++cast.seq;
+    const patch = this.patch(cast, data, seq);
     this.tell(cast.id, cast, {
-      data: event.data as string,
+      data,
       meta: { deviceWidth: finite(m.deviceWidth), deviceHeight: finite(m.deviceHeight), offsetTop: finite(m.offsetTop), pageScaleFactor: finite(m.pageScaleFactor, 1), zoom: zoom > 0 ? zoom : 1 },
+      ...(this.deps.frames ? { seq } : {}), // a runtime takes a patch only from a numbered picture
+      ...(patch ? { patch } : {}),
     });
+  }
+
+  /**
+   * 0.3.29: what changed since the picture passed on just before (the runtime hands it to viewers that have that one). A picture
+   * that cannot be read, the first one, one of another size or one the comparing skipped has none; a run of pictures that
+   * differ too much (WHOLES_BEFORE_REST) lets the comparing rest, so a video never costs main's thread.
+   */
+  private patch(cast: Cast, data: string, seq: number): SideCastPatch | undefined {
+    const codec = this.deps.frames;
+    if (!codec) return undefined;
+    const now = this.now();
+    if (now < cast.restUntil) { cast.last = undefined; return undefined; }
+    const prev = cast.last;
+    const frame = codec.decode(data);
+    cast.last = frame ? { seq, frame } : undefined;
+    if (!frame || !prev || prev.seq !== seq - 1) return undefined;
+    let found: ReturnType<typeof patchOf>;
+    try { found = patchOf(prev.frame, frame, data.length); } catch { return undefined; }
+    if (found.kind === 'patch') { cast.wholes = 0; return { base: prev.seq, ...found.patch }; }
+    if (found.kind === 'same') { cast.wholes = 0; return undefined; }
+    if (++cast.wholes >= WHOLES_BEFORE_REST) { cast.wholes = 0; cast.restUntil = now + PATCH_REST_MS; cast.last = undefined; }
+    return undefined;
   }
 
   /**
