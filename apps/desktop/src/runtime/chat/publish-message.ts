@@ -12,11 +12,43 @@ import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Message, MessageMeta } from '../../shared/model/chat.ts';
 import type { EngineFile } from '../engines/types.ts';
+import { maskLinksInText } from '../../shared/secrets/secret-names.ts';
 import { publish, type ChatCore } from './lifecycle.ts';
 import { isPersonMention } from './mentions.ts';
 
 /** What a run's answer carries (ChatService.postAgentMessage). */
 export interface AnswerFinal { body: string; meta?: MessageMeta; files?: EngineFile[]; silent?: boolean; priority?: Message['priority']; state?: 'final' | 'failed' | 'stopped' }
+
+/**
+ * 03.12.2026 (Redaktionsgrenze Chat): what an agent writes into a chat hides the credential of a sign-in link
+ * (shared/secrets/secret-names.ts maskLinksInText: secret query/fragment values, a password in the address, the token of a
+ * "/magic-link/…" path); every other address stays byte for byte. Only an agent's own text – a person's, an external contact's and a
+ * system line are never changed here – and never a call's address (that is an argument, not a line). Never throws.
+ */
+export function agentBody(body: string): string {
+  try {
+    if (!body.includes('://')) return body;
+    // An ```app fence is the app's own code and runs as written (a map's own key in its script address – secrets/text-capture.ts leaves it too).
+    const lines = body.split('\n');
+    const out: string[] = [];
+    let text: string[] = [];
+    let marker = '';
+    const flush = () => { if (text.length) out.push(maskLinksInText(text.join('\n'))); text = []; };
+    for (const line of lines) {
+      if (marker) {
+        out.push(line);
+        const closing = line.trim();
+        if (closing.length >= marker.length && /^(`+|~+)$/.test(closing) && closing[0] === marker[0]) marker = '';
+        continue;
+      }
+      const open = /^[ \t]*(`{3,}|~{3,})[ \t]*app\b[^\n`]*$/.exec(line);
+      if (open) { flush(); marker = open[1]; out.push(line); continue; }
+      text.push(line);
+    }
+    flush();
+    return out.join('\n'); // every line break of the original stays where it was
+  } catch { return body; }
+}
 
 /** B-047 D4: a quiet agent message stays quiet unless it @mentions a person (the owner, a person of the organisation, a bridged contact). */
 export function quietUnlessPerson(silent: boolean | undefined, mentions: readonly string[]): boolean {
@@ -31,7 +63,7 @@ export function postAgentMessage(core: ChatCore, conversationId: string, agentId
   const now = core.s.clock.now();
   const state = final.state ?? 'final';
   const message: Message = {
-    id: newId('msg', now), conversationId, seq: 0, authorId: agentId, authorKind: 'agent', kind: 'text', body: final.body,
+    id: newId('msg', now), conversationId, seq: 0, authorId: agentId, authorKind: 'agent', kind: 'text', body: agentBody(final.body),
     attachments: [], mentions, priority: final.priority ?? 'normal', runId, state, silent: quietUnlessPerson(final.silent, mentions), meta: final.meta ?? {}, createdAt: now,
   };
   core.s.db.tx(() => {

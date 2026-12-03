@@ -71,7 +71,25 @@ export function matchesPatterns(name: string, patterns: string[] | undefined): b
   return allowed;
 }
 
-const WITHHELD_RESULT = 'The earlier result is withheld by this tool’s current output policy. The call was not repeated.';
+/**
+ * What a guest's caller (a linked PC, another company) reads of a tool's throw: the same error – its class, code, retry time and
+ * details stay – with its message masked like the journal's copy (safeRedact: a vault value, a key's shape, a sign-in link's
+ * credential). An error whose message needs no masking is thrown as it is; one that cannot be copied is thrown as it is too (the
+ * receiver reads code and message only – toErrorData – and an error without a code reads as a plain "internal").
+ */
+export function maskedThrow(services: RuntimeServices, thrown: unknown): unknown {
+  if (!(thrown instanceof Error)) return thrown;
+  try {
+    const shown = safeRedact(services.secrets, thrown.message);
+    if (shown === thrown.message) return thrown;
+    const copy: Error = Object.create(Object.getPrototypeOf(thrown), Object.getOwnPropertyDescriptors(thrown));
+    Object.defineProperty(copy, 'message', { value: shown, writable: true, configurable: true, enumerable: false });
+    if (typeof thrown.stack === 'string') Object.defineProperty(copy, 'stack', { value: thrown.stack.split(thrown.message).join(shown), writable: true, configurable: true, enumerable: false });
+    return copy;
+  } catch { return thrown; }
+}
+
+const WITHHELD_RESULT ='The earlier result is withheld by this tool’s current output policy. The call was not repeated.';
 const CUT_OFF = 'This call already started earlier, but no result was recorded (it was probably cut off), so whether it had an effect is unknown. I check that before doing it again.';
 
 export class Registry implements ToolRegistry {
@@ -305,7 +323,7 @@ export class Registry implements ToolRegistry {
       safeUpdate(services, callItem, { effectStatus: status, data: { ...callData, ms: Date.now() - started, externalId: finalOutput.effect?.externalId } });
     }
     journalResult(services, ctx.runId, name, callId, idemKey, finalOutput, blobIds);
-    if (guest && thrown !== undefined) throw thrown;
+    if (guest && thrown !== undefined) throw maskedThrow(services, thrown);
     return finalOutput;
   }
 

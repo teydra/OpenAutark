@@ -84,10 +84,20 @@ export function maskUrl(raw: string): string {
 const LINK_SEGMENTS = new Set(['magic', 'magiclink', 'magiclogin', 'loginlink', 'signinlink', 'passwordless', 'onetime', 'otp', 'verify', 'verifyemail',
   'confirm', 'confirmemail', 'activate', 'activation', 'invite', 'accept', 'resetpassword', 'passwordreset', 'recover', 'login', 'signin', 'token', 'auth', 'sso']);
 const linkSegment = (segment: string): boolean => LINK_SEGMENTS.has(segment.toLowerCase().replace(/[^a-z0-9]/g, ''));
+/**
+ * The explicit one-time-link shape ("/magic-link/<x>", "/magic-link#<x>", "/login-link", "/passwordless" …): a segment that can
+ * only mean a link made for one sign-in, so whatever opaque text follows it is the credential, however short (no length gate – a
+ * short code is as good as a long token). Words that also name ordinary pages ("login", "verify", "auth", "invite" …) stay under
+ * the 16-character rule above, so "/login/help" and "/verify/email" read as written.
+ */
+const MAGIC_SEGMENTS = new Set(['magiclink', 'magiclogin', 'loginlink', 'signinlink', 'passwordless', 'onetime', 'onetimelink', 'onetimelogin']);
+const magicSegment = (segment: string): boolean => MAGIC_SEGMENTS.has(segment.toLowerCase().replace(/[^a-z0-9]/g, ''));
+const OPAQUE_SEGMENT = /^[A-Za-z0-9._~%-]+$/;
 const TOKEN_SEGMENT = /^[A-Za-z0-9._~%-]{16,}$/;
 const LINK_IN_TEXT = /\b(?:https?|wss?):\/\/[^\s"'`<>\\]+/gi;
 const LINK_TAIL = /[.,;:!?)\]}]+$/;
 const PARAM_SEPARATOR = /(&amp;|&)/;
+const MARKED = /^(?:‹secret[^›]*›|secret:\/\/[A-Za-z0-9_-]+|%E2%80%B9secret[^›]*)$/i;
 
 /** `params` ("a=1&b=2") with the value of every secret name hidden; the text between stays as it was. */
 function maskParams(params: string): string {
@@ -97,6 +107,7 @@ function maskParams(params: string): string {
     if (eq <= 0) return part;
     let name = part.slice(0, eq);
     try { name = decodeURIComponent(name); } catch { /* the raw name is judged */ }
+    if (MARKED.test(part.slice(eq + 1))) return part; // already a mark ("‹secret:google-api-key›", "secret://sec_1"): nothing of a value is left to hide
     return isSecretName(name, 'address') ? `${part.slice(0, eq)}=${HIDDEN}` : part;
   }).join('');
 }
@@ -117,10 +128,14 @@ function maskLink(link: string): string {
   if (user > 0 && authority.slice(0, user).includes(':')) authority = `${HIDDEN}@${authority.slice(user + 1)}`; // a password in the address
   const segments = pathAt >= 0 ? base.slice(pathAt).split('/') : [];
   let named = false;
+  let magic = false;
   for (let i = 1; i < segments.length; i++) {
     if (linkSegment(segments[i])) {
       named = true;
-      if (i + 1 < segments.length && TOKEN_SEGMENT.test(segments[i + 1]) && !linkSegment(segments[i + 1])) segments[i + 1] = HIDDEN;
+      const exact = magicSegment(segments[i]);
+      magic ||= exact;
+      const next = segments[i + 1];
+      if (next !== undefined && !linkSegment(next) && (exact ? OPAQUE_SEGMENT.test(next) : TOKEN_SEGMENT.test(next))) segments[i + 1] = HIDDEN;
     }
   }
 
@@ -130,7 +145,7 @@ function maskLink(link: string): string {
     const mark = fragment.indexOf('?');
     if (mark >= 0) out += `#${fragment.slice(0, mark + 1)}${maskParams(fragment.slice(mark + 1))}`; // "#/login?token=…" (a page route)
     else if (/[=&]/.test(fragment)) out += `#${maskParams(fragment)}`; // "#access_token=…"
-    else out += named && TOKEN_SEGMENT.test(fragment) ? `#${HIDDEN}` : `#${fragment}`; // "/magic-link#opaque" (an anchor like "#top" stays)
+    else out += named && (magic ? OPAQUE_SEGMENT : TOKEN_SEGMENT).test(fragment) && fragment !== HIDDEN ? `#${HIDDEN}` : `#${fragment}`; // "/magic-link#opaque" (an anchor like "#top" stays)
   }
   return out;
 }
