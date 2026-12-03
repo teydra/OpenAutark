@@ -63,11 +63,22 @@ export function build(previous) {
 }
 
 const previous = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
-const next = `${JSON.stringify(build(previous), null, 1)}\n`;
+const manifest = build(previous);
+const next = `${JSON.stringify(manifest, null, 1)}\n`;
 const current = existsSync(file) ? readFileSync(file, 'utf8') : '';
 if (process.argv.includes('--check')) {
   if (next !== current) {
-    console.error('resources/texts.json is not current: run `node scripts/texts-manifest.mjs` (a changed AI text needs its new version).');
+    const changed = [];
+    for (const section of ['texts', 'tasks']) {
+      const before = previous?.[section] ?? {};
+      const after = manifest[section];
+      for (const rel of new Set([...Object.keys(before), ...Object.keys(after)])) {
+        if (JSON.stringify(before[rel]) !== JSON.stringify(after[rel])) changed.push(`resources/${rel}`);
+      }
+    }
+    const files = [...new Set(changed)].sort();
+    console.error(`Text manifest is out of date:\n  ${files.length ? files.join('\n  ') : 'resources/texts.json'}`);
+    console.error('Run `npm run texts:manifest` in apps/desktop, then commit resources/texts.json with the text changes.');
     process.exit(1);
   }
 } else if (next !== current) {

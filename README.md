@@ -144,6 +144,9 @@ details in [services/remote-relay/README.md](services/remote-relay/README.md).
 | `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md) (how the code is built) and [EXTERNAL_PROTOCOL.md](docs/EXTERNAL_PROTOCOL.md) (the `wf` CLI and the interface for scripts and bridges) |
 | `.github/workflows/` | The release workflows and the automatic merge of `library/` pull requests |
 
+When you edit bundled prompts, security explanations, or skill text in `apps/desktop/resources/`, run `npm run texts:manifest` from `apps/desktop`.
+Commit `resources/texts.json` with the text changes in the same PR; CI lists any files that are still out of date.
+
 ## Security: two modes
 
 Autark's agents act for you; that is what the app is for. You choose how far they go, in Settings › Security. **Trust AI

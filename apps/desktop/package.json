@@ -24,7 +24,8 @@
     "test:real-rtc": "node --test --test-concurrency=1 test/native/rendezvous/rtc-guards.test.ts test/native/rendezvous/pc-rtc.test.ts",
     "test:native-tcp": "node --test --test-concurrency=1 test/native/http/listen-ports.test.ts test/native/http/listen-companies.test.ts",
     "test:live": "node --test --test-concurrency=1 \"test/live/*.test.ts\"",
-    "check": "npm run typecheck && npm run boundaries && npm test",
+    "texts:manifest": "node scripts/texts-manifest.mjs",
+    "check": "npm run texts:manifest -- --check && npm run typecheck && npm run boundaries && npm test",
     "package": "npm run build && node scripts/package-desktop.mjs --publish never",
     "package:dir": "npm run build && electron-builder --dir --publish never"
   },
