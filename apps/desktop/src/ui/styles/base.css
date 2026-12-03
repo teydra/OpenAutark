@@ -124,12 +124,14 @@ select.select:disabled { opacity: var(--disabled-opacity); }
 .chip.tone-accent { color: var(--text); font-weight: 500; }
 .chip .sub { color: var(--muted); }
 
-/* spinner = the logo's Spur (lib/ui.tsx Spinner, owner 03.12.2026), 2.8 s: the dot climbs the left leg (0.10–0.66 s), runs
-   down the right one (0.70–1.24 s), crouches, hops into its place (1.33–1.75 s), lands; the A fades (2.20–2.50 s) while
-   the dot hops back to the left foot (2.25–2.65 s). Times are the film's (demo-video/src/logo/Trace.tsx). The resting
-   look – no animation, reduced motion – is the whole logo. */
+/* spinner (lib/ui.tsx Spinner): a small one is the ring; a page's loader is the logo's Spur (owner 03.12.2026), 2.8 s:
+   the dot climbs the left leg (0.10–0.66 s), runs down the right one (0.70–1.24 s), crouches, hops into its place
+   (1.33–1.75 s), lands; the A fades (2.20–2.50 s) while the dot hops back to the left foot (2.25–2.65 s). Times are the
+   film's (demo-video/src/logo/Trace.tsx). The Spur's resting look – no animation, reduced motion – is the whole logo. */
 .spinner { display: inline-block; flex: none; line-height: 0; }
-.spinner > svg { display: block; }
+.spin-ring { border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 22%, transparent); border-top-color: currentColor; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.spur > svg { display: block; }
 .spur-l, .spur-r { fill: none; stroke: currentColor; stroke-width: 11px; stroke-dasharray: 100 100; }
 .spur-x { transform: translateX(32px); }
 .spur-y { transform: translateY(39.5px); }

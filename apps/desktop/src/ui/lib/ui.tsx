@@ -63,10 +63,11 @@ export function Chip(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & { icon
   );
 }
 
-// The loader is the logo's "Spur" (owner 03.12.2026: the one loading sign of the system; demo-video/src/logo/Trace.tsx is
-// the film version): the dot draws the A – up the left leg, over the top, down the right leg –, hops into its place,
-// the A fades and the dot hops back to the left foot, again (base.css .spinner, 2.8 s). Each half of the Λ shows where a
-// wide stroke along its leg's middle has passed; the halves split from the apex's right corner through the inner notch.
+// A page's loader is the logo's "Spur" (owner 03.12.2026; demo-video/src/logo/Trace.tsx is the film version): the dot
+// draws the A – up the left leg, over the top, down the right leg –, hops into its place, the A fades and the dot hops
+// back to the left foot, again (base.css .spur, 2.8 s). Each half of the Λ shows where a wide stroke along its leg's
+// middle has passed; the halves split from the apex's right corner through the inner notch. Owner: only where it makes
+// sense – a small spinner (a busy button, a running row, under 24 px) keeps the plain ring.
 const SPUR = {
   mark: 'M12 50 28.5 12h7L52 50h-7.5L32 20.5 19.5 50Z',
   left: 'M0 0H40.84L16.14 60H0Z', // reaches 0.4 over the split line: no seam
@@ -75,12 +76,15 @@ const SPUR = {
   rightLeg: 'M28.583 8.366 50.386 54.521',
 };
 
-/** The loading sign: the Spur, drawn in the text colour with the orange dot; no size given = a page's own loader. */
+/** No size given = a page's own loader: the Spur, in the text colour with the orange dot. A small one is the ring. */
 export function Spinner(props: { size?: number; label?: string }) {
   const size = props.size ?? 28;
   const id = `spur${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
+  const box = { width: `${size}px`, height: `${size}px` };
+  const label = props.label ?? 'Loading';
+  if (size < 24) return <span class="spinner spin-ring" style={box} role="status" aria-label={label} />;
   return (
-    <span class="spinner" style={{ width: `${size}px`, height: `${size}px` }} role="status" aria-label={props.label ?? 'Loading'}>
+    <span class="spinner spur" style={box} role="status" aria-label={label}>
       <svg viewBox="9 8 46 46" width="100%" height="100%" overflow="visible" aria-hidden="true">
         <defs>
           <clipPath id={`${id}-a`}><path d={SPUR.mark} /></clipPath>
