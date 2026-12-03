@@ -17,7 +17,7 @@ test('broker stop is bounded: a stuck broker\'s own process is ended, a foreign 
   for (const pass of ['STOP_PENDING ends the broker process', 'normal stop without kill', 'foreign or missing PID is never ended']) assert.match(result.stdout, new RegExp(`PASS: ${pass}`));
   const script = readFileSync('resources/broker/install.ps1', 'utf8');
   assert.doesNotMatch(script, /^\s*Stop-Service /m, 'no unbounded stop');
-  assert.match(script, /if \(\$stopStuck\) \{ exit 4 \}\s+exit 1/);
+  assert.match(script, /if \(\$stopStuck\) \{ exit 4 \}\s+if \(\$failure -is \[Security\.SecurityException\]\) \{ exit 6 \}\s+if \(\$stage\) \{ exit \$stage \}\s+exit 1/);
   assert.match(readFileSync('src/main/broker-setup.ts', 'utf8'), /export const STOP_STUCK_EXIT = 4;/);
 });
 

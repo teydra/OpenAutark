@@ -23,7 +23,7 @@
 
 import { spawn, type SpawnOptions } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { BrokerStatus } from '../shared/api/desktop.ts';
@@ -40,6 +40,24 @@ const CHECK_MISSING_EXIT = 2;
 export const CHECK_OLDER_EXIT = 3;
 /** install.ps1's exit code when the running broker would not stop, also after its own process was ended (D3CB074E). */
 export const STOP_STUCK_EXIT = 4;
+/** install.ps1's exit code (-Check and the app's setup) when the broker serves another Windows user of this PC. */
+export const OTHER_USER_EXIT = 5;
+/** install.ps1's exit codes for a refused protected path, a service that did not start, and a failed service configuration. */
+export const ACL_DENIED_EXIT = 6;
+export const SERVICE_START_EXIT = 7;
+export const SERVICE_CONFIG_EXIT = 8;
+
+/** 03.12.2026 (0.3.29): the one reason a failed setup leaves in the app log – a fixed word, never a path, SID, user name,
+ *  command line or the script's own message (Mika: "Setup failed" said nothing, install.ps1's line reached no one). */
+export type BrokerFailure = 'acl_denied' | 'service_start_failed' | 'service_config_failed' | 'service_stop_stuck'
+  | 'not_confirmed' | 'script_failed' | 'script_ended' | 'powershell_not_started' | 'internal_error';
+
+/** The reason for a run that did not install: from its exit code, or that PowerShell did not start (`error`). */
+export function failureReason(code: number | null, error?: string): BrokerFailure {
+  if (error !== undefined) return 'powershell_not_started';
+  if (code === null) return 'script_ended';
+  return ({ [STOP_STUCK_EXIT]: 'service_stop_stuck', [ACL_DENIED_EXIT]: 'acl_denied', [SERVICE_START_EXIT]: 'service_start_failed', [SERVICE_CONFIG_EXIT]: 'service_config_failed' } as Record<number, BrokerFailure>)[code] ?? 'script_failed';
+}
 /** One broker setup at a time for all companies of this PC: a folder in the temp folder, taken over after 10 minutes. */
 export const SETUP_LOCK = 'autark-broker-setup.lock';
 /** How long Windows' prompt may stay unanswered before the script that asked is ended. */
@@ -70,6 +88,7 @@ export interface BrokerMemory {
 export function setupResult(code: number | null, script: string): BrokerSetup {
   if (code === 0) return { state: 'installed', script };
   if (code === DECLINED_EXIT) return { state: 'declined', script };
+  if (code === OTHER_USER_EXIT) return { state: 'other-user', script };
   return { state: 'failed', ...(code !== null ? { code } : {}), script };
 }
 
@@ -79,7 +98,22 @@ const SETUP_LOG: Record<BrokerSetup['state'], string> = {
   declined: 'desktop broker setup: the Windows prompt got no Yes – Settings › General offers it; Windows is not asked again by itself',
   unanswered: 'desktop broker setup: the Windows prompt got no answer in time, the request was ended – Settings › General offers it; Windows is not asked again by itself',
   failed: 'desktop broker setup failed',
+  'other-user': 'desktop broker: set up by another Windows user of this PC and serves only that user – nothing to set up here; Windows is not asked',
 };
+/** 03.12.2026 (0.3.29): with an older broker still running it is an update, not a missing broker (Mika: after Later the
+ *  log said "not set up" while Settings rightly said "Broker update available"). */
+const UPDATE_LOG: Partial<Record<BrokerSetup['state'], string>> = {
+  later: 'desktop broker update available: the older broker keeps running, the person chose Later – Settings › General offers the update; Windows is not asked',
+  declined: 'desktop broker update available: the older broker keeps running, the Windows prompt got no Yes – Settings › General offers the update; Windows is not asked again by itself',
+  unanswered: 'desktop broker update available: the older broker keeps running, the Windows prompt got no answer in time – Settings › General offers the update; Windows is not asked again by itself',
+  failed: 'desktop broker update failed',
+};
+
+/** The version folders under <Program Files>\AutarkDesktopBroker (read-only; names only, upper case). */
+export function storedBrokerVersions(env: NodeJS.ProcessEnv): string[] {
+  const store = path.win32.join(env.ProgramW6432 ?? env.ProgramFiles ?? 'C:\\Program Files', 'AutarkDesktopBroker');
+  try { return readdirSync(store).filter((entry) => /^[0-9a-f]{64}$/i.test(entry)).map((entry) => entry.toUpperCase()); } catch { return []; }
+}
 
 export interface BrokerSetupDeps {
   platform: string;
@@ -103,6 +137,9 @@ export interface BrokerSetupDeps {
   start?(command: string, args: string[], env: NodeJS.ProcessEnv): BrokerChild | undefined;
   /** Default PROMPT_LIMIT_MS. */
   promptLimitMs?: number;
+  /** The version folders in the broker's store (storedBrokerVersions); read after a confirmed setup, which leaves only
+   *  the current one. Unset: not read. */
+  versions?(): string[];
   log?(line: string): void;
   /** How the setup ended (main forwards it to the runtime as 'broker.setup'). */
   report?(setup: BrokerSetup): void;
@@ -180,7 +217,7 @@ export class BrokerSetupControl {
 
   /** Settings' "Set up": Autark's dialog, then Windows' prompt. Nothing new while either is open. */
   setUp(): BrokerStatus {
-    if (!this.supported || this.current.state === 'installed' || this.current.state === 'waiting') return this.current;
+    if (!this.supported || this.current.state === 'installed' || this.current.state === 'waiting' || this.current.state === 'other-user') return this.current;
     this.wanted = true;
     if (this.current.state === 'missing') this.show(this.state('asking')); // the button rests at once
     void this.flow();
@@ -190,9 +227,9 @@ export class BrokerSetupControl {
   /** One check-and-maybe-ask at a time; a call while it runs joins it. */
   private flow(): Promise<void> {
     this.running ??= this.steps()
-      .catch((error: unknown) => {
+      .catch(() => { // its message may carry a path: the log gets the fixed reason
         this.show(this.state('missing', 'failed'));
-        this.deps.log?.(`desktop broker setup failed: ${error instanceof Error ? error.message : 'error'}`);
+        this.deps.log?.(`${SETUP_LOG.failed} (reason: internal_error)`);
       })
       .finally(() => { this.running = undefined; this.atStart = false; this.wanted = false; });
     return this.running;
@@ -204,11 +241,12 @@ export class BrokerSetupControl {
     if (!(this.wanted && this.current.state === 'asking')) {
       const check = await this.run(['-Check']);
       this.older = check.code === CHECK_OLDER_EXIT;
-      if (check.code === 0) {
-        if (this.current.state !== 'installed') this.end({ state: 'installed', script });
+      if (check.code === 0 || check.code === OTHER_USER_EXIT) {
+        const state = check.code === 0 ? 'installed' : 'other-user';
+        if (this.current.state !== state) this.end({ state, script });
         return;
       }
-      if (check.error !== undefined) { this.end({ state: 'failed', script }, `install.ps1 -Check did not run: ${check.error}`); return; }
+      if (check.error !== undefined) { this.end({ state: 'failed', script }, undefined, failureReason(null, check.error)); return; }
       if (check.code !== CHECK_MISSING_EXIT && !this.older) this.deps.log?.(`desktop broker check ended with exit ${check.code}; a new setup may repair it`);
     }
     // Taken before the answer is read: another company of this PC that is asking now answers for this one too.
@@ -256,17 +294,27 @@ export class BrokerSetupControl {
     const run = await this.run(['-AppExe', this.deps.exe, '-PromptApp', this.deps.exe, ...(consent.owner ? ['-OwnerWindow', consent.owner] : [])], limit);
     let result: BrokerSetup = run.expired ? { state: 'unanswered', script } : run.error !== undefined ? { state: 'failed', script } : setupResult(run.code, script);
     let detail = run.expired ? `not answered within ${limit / 1000} s, the request was ended`
-      : run.code === STOP_STUCK_EXIT ? 'the running broker service did not stop; a restart of Windows ends it, then Settings › General sets it up' : run.error;
+      : run.code === STOP_STUCK_EXIT ? 'the running broker service did not stop; a restart of Windows ends it, then Settings › General sets it up' : undefined;
+    let reason = result.state === 'failed' ? failureReason(run.code, run.error) : undefined;
     // An exit 0 is only believed once the read-only check finds the broker current and running.
     if (result.state === 'installed') {
       const confirm = await this.run(['-Check']);
       if (confirm.code !== 0) {
         result = { state: 'failed', ...(confirm.code !== null ? { code: confirm.code } : {}), script };
-        detail = `install.ps1 ended with 0, but its -Check does not find the current broker running${confirm.error ? `: ${confirm.error}` : ''}`;
+        detail = 'install.ps1 ended with 0, but its -Check does not find the current broker running';
+        reason = 'not_confirmed';
       }
     }
-    if (result.state !== 'installed') this.deps.memory.write({ build, answer: result.state });
-    this.end(result, detail);
+    if (result.state !== 'installed' && result.state !== 'other-user') this.deps.memory.write({ build, answer: result.state });
+    this.end(result, detail, reason);
+    if (result.state === 'installed') this.oldVersions(build);
+  }
+
+  /** After a confirmed setup only the current version stays in the store; one left beside it is logged (install.ps1
+   *  removes the previous one only when it is sure: Remove-OldVersion). */
+  private oldVersions(build: string): void {
+    const left = (this.deps.versions?.() ?? []).filter((version) => version !== build.toUpperCase());
+    if (left.length) this.deps.log?.(`desktop broker: ${left.length} previous version folder(s) left in the broker's store (old_version_kept)`);
   }
 
   /** One run of the script; with `promptLimit` it is ended unless it says ELEVATED_LINE or ends within that time. */
@@ -296,15 +344,18 @@ export class BrokerSetupControl {
     this.deps.changed?.(status);
   }
 
-  private tell(setup: BrokerSetup, detail?: string): void {
-    this.deps.log?.(`${SETUP_LOG[setup.state]}${setup.code !== undefined ? ` (exit ${setup.code})` : ''}${detail ? `: ${detail}` : ''}`);
+  /** One log line: what happened, the exit code and fixed reason, and a fixed detail – never a path or the script's words. */
+  private tell(setup: BrokerSetup, detail?: string, reason?: BrokerFailure): void {
+    const said = (this.older ? UPDATE_LOG[setup.state] : undefined) ?? SETUP_LOG[setup.state];
+    const why = [setup.code !== undefined ? `exit ${setup.code}` : '', reason ? `reason: ${reason}` : ''].filter(Boolean).join(', ');
+    this.deps.log?.(`${said}${why ? ` (${why})` : ''}${detail ? `: ${detail}` : ''}`);
     this.deps.report?.(setup);
   }
 
-  private end(setup: BrokerSetup, detail?: string): void {
-    if (setup.state === 'installed') this.older = false;
-    this.show(setup.state === 'installed' ? { state: 'installed' } : this.state('missing', setup.state));
-    this.tell(setup, detail);
+  private end(setup: BrokerSetup, detail?: string, reason?: BrokerFailure): void {
+    if (setup.state === 'installed' || setup.state === 'other-user') this.older = false;
+    this.show(setup.state === 'installed' || setup.state === 'other-user' ? { state: setup.state } : this.state('missing', setup.state));
+    this.tell(setup, detail, reason);
   }
 }
 

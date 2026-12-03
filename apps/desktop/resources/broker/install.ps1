@@ -2,6 +2,10 @@
 # Never: runs a user-writable service image, rotates an existing key, or rolls back to an unsafe image.
 # -PromptApp (the app's own setup, main/broker-setup.ts): the signed Autark.exe Windows' prompt names instead of
 # Windows PowerShell; -OwnerWindow: the window in front the prompt is raised over.
+# 03.12.2026 (0.3.29): exit codes besides 0/1 tell the app (main/broker-setup.ts) one fixed reason and nothing else:
+# 2/3 -Check (missing / older broker running), 4 the broker would not stop, 5 the broker serves another Windows user of
+# this PC (-Check and the app's setup ask nothing then), 6 a protected path was refused (owner, writable, reparse
+# point), 7 the service did not start, 8 its configuration failed, 1223 the Windows prompt got no Yes.
 param([switch]$Uninstall, [switch]$Check, [string]$AppExe, [string]$UserSid, [switch]$Elevated, [string]$PromptApp, [long]$OwnerWindow)
 $ErrorActionPreference = 'Stop'
 $name = 'AutarkDesktopBroker'
@@ -12,16 +16,17 @@ $trusted = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-18310380
 function Assert-TrustedPath([string]$Path, [switch]$Ancestor) {
   $item = Get-Item -LiteralPath $Path -Force
   $leaf = -not $Ancestor
+  # A refusal is a SecurityException: the catch at the end tells it apart as exit 6.
   while ($item) {
-    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Reparse point: $($item.FullName)" }
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw [Security.SecurityException]::new("Reparse point: $($item.FullName)") }
     $acl = Get-Acl -LiteralPath $item.FullName
-    if ($trusted -notcontains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value) { throw "Untrusted owner: $($item.FullName)" }
+    if ($trusted -notcontains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value) { throw [Security.SecurityException]::new("Untrusted owner: $($item.FullName)") }
     # Ancestors: no replacement of children. Leaf: no writes. Inherit-only ACEs do not apply here.
     $mask = if ($leaf) { 0xD0156 } else { 0xD0040 }
     foreach ($ace in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
       if ($ace.AccessControlType -eq 'Allow' -and -not ($ace.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -and
           $trusted -notcontains $ace.IdentityReference.Value -and ([int]$ace.FileSystemRights -band $mask)) {
-        throw "Writable path: $($item.FullName)"
+        throw [Security.SecurityException]::new("Writable path: $($item.FullName)")
       }
     }
     $leaf = $false
@@ -67,6 +72,29 @@ function Assert-ProtectedImage([string]$Image) {
   if ($Image -notmatch ('^' + [regex]::Escape($store) + '\\[A-Fa-f0-9]{64}\\AutarkDesktopBroker\.exe$')) { throw 'Service image outside protected store.' }
   Assert-TrustedPath $Image
   if ((Get-FileHash -LiteralPath $Image -Algorithm SHA256).Hash -ne (Split-Path (Split-Path $Image) -Leaf)) { throw 'Stored broker hash mismatch.' }
+}
+# 03.12.2026 (0.3.29): the Windows user the broker serves – the SID in its command, read from HKLM, which every user may
+# read (the service's own DACL lets only that user query it). Nothing when there is no broker or the command is not ours.
+function Broker-Owner {
+  $config = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$name" -ErrorAction SilentlyContinue
+  if ($config -and "$($config.ImagePath)" -match '^"[^"]+" service (S-1-[0-9-]+)$') { return $Matches[1] }
+}
+# 03.12.2026 (0.3.29): an update left the previous version's folder in the store (0.3.27 → 0.3.28). Once the service runs
+# the new image the old folder goes, but only <store>\<64 hex> that the old service ran (checked by Assert-ProtectedImage
+# before the stop), never the new one, and only while it holds nothing but the broker image: that file, then the empty
+# folder – never recursive. Anything else stays (the app logs old_version_kept). $true: removed.
+function Remove-OldVersion([string]$OldImage, [string]$NewDir) {
+  $dir = Split-Path -Parent $OldImage
+  if ($dir -notmatch ('^' + [regex]::Escape($store) + '\\[A-Fa-f0-9]{64}$') -or $dir -ieq $NewDir -or (Split-Path -Leaf $OldImage) -ne "$name.exe") { return $false }
+  try {
+    if ((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+    $entries = @(Get-ChildItem -LiteralPath $dir -Force)
+    if ($entries.Count -ne 1 -or $entries[0].Name -ne "$name.exe" -or $entries[0].PSIsContainer -or
+        ($entries[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    [IO.File]::Delete($entries[0].FullName)
+    [IO.Directory]::Delete($dir, $false) # not recursive: a folder that is not empty stays
+    return $true
+  } catch { return $false }
 }
 function Change-Image([string]$Command) {
   $result = Invoke-CimMethod -InputObject (Service-Info) -MethodName Change -Arguments @{ PathName = $Command; StartName = 'LocalSystem'; StartMode = 'Automatic' }
@@ -129,8 +157,15 @@ function New-ElevationStart([string]$ScriptPath, [string]$Sid, [string]$AppExe, 
   return $elevate
 }
 
-$old = $null; $oldParts = $null; $rollback = $false; $changed = $false; $created = $false
+$old = $null; $oldParts = $null; $rollback = $false; $changed = $false; $created = $false; $stage = 0
 try {
+  # 03.12.2026 (0.3.29, Mika's sandbox): a second Windows user's app found A's broker "not set up" and asked again; its
+  # setup would have refreshed A's broker. The app's own routes (-Check, -PromptApp) now stop at once with exit 5: the
+  # broker stays with the user who set it up, and this user is never asked. The installer's routes keep the old SID.
+  if (($Check -or $PromptApp) -and -not $Uninstall) {
+    $owner = Broker-Owner
+    if ($owner -and $owner -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { exit 5 }
+  }
   $old = Service-Info
   $oldParts = Image-Parts $old
   if ($oldParts) { $UserSid = $oldParts[1] } # Preserve pipe identity across over-the-shoulder UAC.
@@ -218,14 +253,18 @@ try {
       if ($oldParts) { try { Assert-ProtectedImage $oldParts[0]; $rollback = $true } catch { $rollback = $false } }
       Stop-Broker
       $changed = $true
+      $stage = 8 # configuration
       if ($old) { Change-Image $command }
       else { New-Service -Name $name -BinaryPathName $command -StartupType Automatic -DisplayName 'Autark Desktop Broker' | Out-Null; $created = $true }
       & sc.exe sdset $name "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;CCLCRC;;;$UserSid)" | Out-Null
       if ($LASTEXITCODE) { throw 'Service ACL failed.' }
       & sc.exe failure $name @recovery | Out-Null
       if ($LASTEXITCODE) { throw 'Service recovery configuration failed.' }
+      $stage = 7 # start
       Start-Service $name
       (Get-Service $name).WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
+      $stage = 0
+      if ($rollback -and $oldParts[0] -ne $exe) { $null = Remove-OldVersion $oldParts[0] $versionDir }
       if ($AppExe) {
         try {
           Remove-NetFirewallRule -DisplayName 'Autark' -ErrorAction SilentlyContinue
@@ -236,7 +275,8 @@ try {
     }
   } finally { $mutex.ReleaseMutex(); $mutex.Dispose() }
 } catch {
-  Write-Output "FAILED: $($_.Exception.Message)"
+  $failure = $_.Exception
+  Write-Output "FAILED: $($failure.Message)"
   if ($changed) {
     try {
       Stop-Broker
@@ -247,6 +287,8 @@ try {
   }
   # 4 (STOP_STUCK_EXIT, main/broker-setup.ts): the running broker would not stop; a Windows restart ends it.
   if ($stopStuck) { exit 4 }
+  if ($failure -is [Security.SecurityException]) { exit 6 }
+  if ($stage) { exit $stage }
   exit 1
 }
 exit 0
