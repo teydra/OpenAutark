@@ -150,12 +150,28 @@ export const maker = {
   contactUrl: 'https://teydralab.com/kontakt',
   feedbackUrl: DISCORD_URL,
   discordUrl: DISCORD_URL, // permanent invitation to the Teydra Lab Discord (17.11.2026)
+  // The company's own channels (footer, About, JSON-LD sameAs). LinkedIn: the public company page; the numeric
+  // address /company/123134392 asks visitors to sign in first (checked 03.12.2026).
   social: [
-    { name: 'X', url: 'https://x.com/teydralab' },
     { name: 'LinkedIn', url: 'https://www.linkedin.com/company/teydralab-chatbot/' },
+    { name: 'YouTube', url: 'https://www.youtube.com/@TeydraLab' },
+    { name: 'X', url: 'https://x.com/teydralab' },
     { name: 'Instagram', url: 'https://www.instagram.com/teydralab/' },
     { name: 'TikTok', url: 'https://www.tiktok.com/@teydralab' },
   ],
+  // The GitHub account that holds this app's source (release.repoUrl) and the book's repository.
+  githubUrl: 'https://github.com/teydra',
+  // The founder's own channels (03.12.2026, one list for all three sites: stanislaushees.com, teydralab.com, openautark.com).
+  // LinkedIn is /in/stanislaus-hees, never the older …-364966432 address.
+  founderSocial: [
+    { name: 'LinkedIn', url: 'https://www.linkedin.com/in/stanislaus-hees' },
+    { name: 'YouTube', url: 'https://www.youtube.com/@StanislausHees' },
+    { name: 'X', url: 'https://x.com/StanislausHees' },
+    { name: 'Instagram', url: 'https://www.instagram.com/stanislaus.hees/' },
+    { name: 'TikTok', url: 'https://www.tiktok.com/@stanislaus.hees' },
+  ],
+  // Profiles that are his but not channels to follow from the footer (JSON-LD sameAs only).
+  founderProfiles: ['https://news.ycombinator.com/user?id=stanislaushees', 'https://teydralab.com/stanislaus-hees'],
 };
 
 // Pages, in navigation order. `nav` = shown in the header.

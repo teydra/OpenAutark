@@ -216,6 +216,19 @@ export interface SystemInfo {
    *  install did not land ("The update to X did not install · …"): its line stays until Dismiss and Settings › About shows it;
    *  `to` – the version it would have brought (main's updater does not install that one by itself again). */
   notice?: { id: string; text: string; at: number; failed?: true; to?: string };
+  /** task_ss5jx8n6: what runs bash on this Windows PC (runtime/engines/posix-shell.ts); absent elsewhere and until probed. */
+  posixShell?: PosixShellState;
+}
+
+/**
+ * What runs a POSIX script on a Windows PC: 'git-bash', WSL's bash, or 'none' (PowerShell only). `gitBash`: 'blocked' –
+ * Smart App Control stopped it (exit 0xC0E90002); 'failed' – another exit; 'missing' – none found.
+ */
+export interface PosixShellState {
+  kind: 'git-bash' | 'wsl' | 'none';
+  gitBash: 'ok' | 'blocked' | 'failed' | 'missing';
+  /** The WSL distribution bash runs in (kind 'wsl'). */
+  distro?: string;
 }
 
 /** The dedicated peer listener: open while a pairing is in flight or a PC is linked. */

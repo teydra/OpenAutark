@@ -258,7 +258,7 @@ export class RemoteService {
       named: (company, person) => { try { this.deps.joinedCompany?.(company, person); } catch (error) { this.deps.log.warn('first run not finished', { error: errorText(error) }); } },
       dial: (deviceId) => this.deps.mesh.linked(deviceId, 'joiner'),
     }, grant, holder, name);
-    const company = this.deps.companyName();
+    const company = this.deps.companyName() || 'the company'; // 03.12.2026: a company without a name of its own
     this.deps.linked?.({ title: `This device is now in ${company}`, body: `It joined through ${holder.name}. Its devices are in Settings › Devices.` });
     this.refresh();
   }

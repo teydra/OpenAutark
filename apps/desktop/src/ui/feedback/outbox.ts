@@ -10,8 +10,8 @@ import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 //   doubling to 60 s (Einfach-Runde 29.11.2026) – while it stays held. A report the mailbox or this page refuses for good is deleted
 //   and put back into an empty draft, so its words are still there. Entries older than OUTBOX_MAX_AGE_MS go.
 // Owner 24.11.2026: every page sends itself, whatever state the link to the company's runtime is in; what only the window's own
-// runtime knows (its log's diagnostics, the company, the vault's values blacked out of the words) goes along when it answers
-// within CONTEXT_WAIT_MS (runtimeContext); late or missing, the report goes without it at once.
+// runtime knows (the company, the vault's values blacked out of the words – no log excerpt, 03.12.2026) goes along when it
+// answers within CONTEXT_WAIT_MS (runtimeContext); late or missing, the report goes without it at once.
 // Einfach-Runde 29.11.2026: feedback goes one way – each device writes its own row. There is no route through a PC any more
 // (feedback.create / feedback.send are gone, nothing is "saved on the PC"): this outbox is the only place a report waits, and
 // the only list of reports a page has. One send loop (lib/outbox.ts) and one waiting rule (shared/flow/again.ts).

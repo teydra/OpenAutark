@@ -199,8 +199,7 @@ public final class PageLink {
 
     /** No channel for the page now. */
     public void unlinked() {
-        if (shown == null) return;
-        shown = null;
+        synchronized (this) { if (shown == null) return; shown = null; } // the loop and a channel's own end both report: the first one tells
         Page now = page;
         if (now != null) now.state(false, null);
         for (Runnable listener : unlinkedListeners) { try { listener.run(); } catch (RuntimeException ignored) { /* the others still run */ } }

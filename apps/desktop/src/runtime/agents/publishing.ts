@@ -12,6 +12,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import type { AnswerVisibility, Message } from '../../shared/model/chat.ts';
 import { isExternalAgent } from '../../shared/model/external-agents.ts';
 import { isPersonId } from '../../shared/model/people.ts';
+import { maskLinksInText } from '../../shared/secrets/secret-names.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/people.ts';
 
@@ -35,6 +36,7 @@ export function journalAnswer(services: Pick<RuntimeServices, 'runs' | 'secrets'
   if (!text.trim()) return;
   let clean = text;
   try { clean = services.secrets.redact(text); } catch { /* the chat holds the same text; the journal is local */ }
+  try { clean = maskLinksInText(clean); } catch { /* the journal copy only: the chat message itself is never touched here */ }
   const parts = splitAnswer(clean);
   try {
     parts.forEach((part, index) => services.runs.item(runId, {

@@ -18,6 +18,12 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24.22.2'
+      # 03.12.2026: this file comes from the tag itself, so the check is defense in depth, not the boundary.
+      - name: Require the tagged commit to be on main
+        shell: pwsh
+        run: |
+          node apps/desktop/scripts/require-main-ancestor.mjs --tag $env:GITHUB_REF_NAME
+          if ($LASTEXITCODE) { throw 'The tagged commit is not on main' }
       - name: Verify source and build the unsigned app folder
         working-directory: apps/desktop
         shell: pwsh

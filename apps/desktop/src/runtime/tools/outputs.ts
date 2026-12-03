@@ -13,6 +13,7 @@ import type { FileStore, SecretService } from '../contracts.ts';
 import type { ToolOutput } from './types.ts';
 import type { Numbers } from '../numbers/types.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
+import { maskLinksInText } from '../../shared/secrets/secret-names.ts';
 
 /** Text parts larger than this go to the blob store; the model gets head + reference. */
 export const MAX_TEXT_CHARS = 24_000;
@@ -100,12 +101,21 @@ export function redactOutput(output: ToolOutput, secrets: SecretService): ToolOu
   return { ...output, content, ...(output.structured === undefined ? {} : { structured: redactDeep(secrets, output.structured) }) };
 }
 
-/** The vault's known values first, then what shows itself as a key by its shape (secrets/redact.ts maskKeyShapes). */
+/**
+ * The vault's known values first, then what shows itself as a key by its shape (secrets/redact.ts maskKeyShapes), then the
+ * credentials of a web address in the text (secret query or fragment values, a password in the address, a sign-in link's token –
+ * shared/secrets/secret-names.ts maskLinksInText; presentation only: an ordinary address stays byte for byte, a call's own
+ * arguments are never passed through here).
+ */
 export function safeRedact(secrets: SecretService, value: string): string {
   let out = value;
-  try { out = secrets.redact(out); } catch { /* the shape rule below still runs */ }
-  try { return maskKeyShapes(out); } catch { return out; }
+  try { out = secrets.redact(out); } catch { /* the shape rules below still run */ }
+  try { out = maskKeyShapes(out); } catch { /* the link rule below still runs */ }
+  try { return maskLinksInText(out); } catch { return out; }
 }
+
+/** A sign-in link's credential hidden in a journal copy of the agent's own words (the chat line itself is masked where it is posted); never throws. */
+export const hideLinks = (text: string): string => { try { return maskLinksInText(text); } catch { return text; } };
 
 function redactDeep(secrets: SecretService, value: unknown, depth = 0): unknown {
   if (typeof value === 'string') return safeRedact(secrets, value);

@@ -31,6 +31,11 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      # 03.12.2026: this file comes from the tag itself, so the check is defense in depth; the protection is that the tag
+      # rule and the release environment accept only a commit of main. Nothing below writes before this passes.
+      - name: Require the tagged commit to be on main
+        shell: bash
+        run: node apps/desktop/scripts/require-main-ancestor.mjs --tag "$RELEASE_TAG"
       - name: Archive the exact desktop tag tree
         id: snapshot
         shell: bash
@@ -72,6 +77,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Require the tagged commit to be on main
+        shell: bash
+        run: node scripts/require-main-ancestor.mjs --tag "$RELEASE_TAG"
       - name: Use the native check from the same commit
         shell: bash
         run: cp ../../.github/release-ci/native-release-check.cjs scripts/native-release-check.cjs

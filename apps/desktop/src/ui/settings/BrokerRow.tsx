@@ -25,7 +25,7 @@ export function BrokerRow() {
   if (!broker || !view) return null;
   return (
     <Row label={view.label} hint={view.hint}>
-      <ActionButton label={view.button} busy={view.busy} onClick={() => void act(async () => setStatus(await broker.setUp()), view.button === 'Update' ? 'Could not update the broker' : 'Could not set up the broker')} />
+      {view.button && <ActionButton label={view.button} busy={view.busy} onClick={() => void act(async () => setStatus(await broker.setUp()), view.button === 'Update' ? 'Could not update the broker' : 'Could not set up the broker')} />}
     </Row>
   );
 }

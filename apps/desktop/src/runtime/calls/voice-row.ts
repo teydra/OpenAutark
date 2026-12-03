@@ -12,6 +12,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { ConversationRepo } from '../chat/conversation-repo.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
+import { agentBody, withoutOpenLink } from '../chat/publish-message.ts';
 
 /** Who says it where: the agent of the call, in which chat and in which call. */
 export interface VoiceRowInput { conversationId: string; agentId: string; callId: string; name: string }
@@ -34,9 +35,12 @@ export class VoiceRow {
     if (!this.row) this.input = { ...this.input, agentId, name };
   }
 
-  /** The words so far: opens the row at the first of them and grows it. */
+  /**
+   * The words so far: opens the row at the first of them and grows it. An address still being written at the end of the text is held back
+   * (03.12.2026): its first characters could be a credential no rule can classify yet; the final text (close) carries it, masked.
+   */
   write(text: string): void {
-    const words = this.said(text);
+    const words = this.said(withoutOpenLink(text));
     if (!words) return;
     if (!this.row) { this.open(words, 'streaming'); return; }
     if (this.row.body === words) return;
@@ -63,7 +67,9 @@ export class VoiceRow {
     const words = text.trim();
     if (!words) return '';
     const s = this.services();
-    try { return s.secrets.redact(words); } catch { return words; }
+    let clean = words;
+    try { clean = s.secrets.redact(words); } catch { /* the link rule below still runs */ }
+    return agentBody(clean); // 03.12.2026: a sign-in link's credential is hidden like in any line of an agent (chat/publish-message.ts)
   }
 
   private open(body: string, state: Message['state'], model?: string): Message {

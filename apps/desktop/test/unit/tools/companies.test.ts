@@ -175,10 +175,10 @@ test('unknown, not running and refused companies are plain failures; nothing ran
   seen.length = 0;
   const unknown = await registryA.call('notes.jot', { text: 'x', company: 'Ernst' }, base(), 'u1');
   assert.ok(unknown.isError);
-  assert.match(textOf(unknown), /No company on this PC is called "Ernst"\. Companies here: Teydra lab \(folder first, this one\), Side Shop \(folder company-2\), company-3 \(folder company-3\)\./);
+  assert.match(textOf(unknown), /No company on this PC is called "Ernst"\. Companies here: Teydra lab \(folder first, this one\), Side Shop \(folder company-2\), Company 3 \(folder company-3\)\./);
   const idle = await registryA.call('notes.jot', { text: 'x', company: 'company-3' }, base(), 'u2');
   assert.ok(idle.isError && !idle.effect);
-  assert.match(textOf(idle), /^company-3: That company does not run right now, so nothing ran there\./);
+  assert.match(textOf(idle), /^Company 3: That company does not run right now, so nothing ran there\./);
   const missing = await registryA.call('only.here', { company: 'Side Shop' }, base(), 'u3');
   assert.ok(missing.isError);
   assert.equal(textOf(missing), 'Side Shop: This company has no tool "only.here".');
@@ -190,7 +190,7 @@ test('companies.list names each company, this one, the role, whether it runs and
   assert.deepEqual(listed.companies, [
     { name: 'Teydra lab', folder: 'first', current: true, running: true, role: 'owner' },
     { name: 'Side Shop', folder: 'company-2', running: true, role: 'owner', linkedPcs: [{ name: 'office-pc', online: true }] },
-    { name: 'company-3', folder: 'company-3', running: false },
+    { name: 'Company 3', folder: 'company-3', running: false },
   ]);
   assert.match(listed.note, /tools\.call with company/);
 

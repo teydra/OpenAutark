@@ -12,8 +12,9 @@ import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // A report is its text (typed, or dictated – then its transcript, `dictated`) and its images: each one the screenshot or
 // photo flattened with the person's black marks painted in (outbox.ts), never the unpainted original beside it.
 // Text, view, place and the device's own diagnostics are redacted here (shared/secrets/redact-text.ts). The desktop window
-// may add what only its own runtime knows (outbox.ts runtimeContext: the log's last warnings, the company's folder, the vault's
-// values blacked out of the words) when that answers within a moment; without it the row goes at once.
+// may add what only its own runtime knows (outbox.ts runtimeContext: the company's folder, the vault's values blacked out of the
+// words) when that answers within a moment; without it the row goes at once. 03.12.2026: no log excerpt goes along, first send or
+// retry – letterOf takes only `text` and `company` from that answer, whatever else it carries.
 // Einfach-Runde 29.11.2026: feedback goes one way – each device writes its own row. The fallback through a PC (feedback.create
 // / feedback.send) is gone: a report this page cannot send yet waits in the page's outbox (outbox.ts) and goes by itself.
 // Owns: the payload, the seal and the create request of a page. Never: sends without a Send, sends anything but the sealed
@@ -78,7 +79,7 @@ export async function sealWeb(publicKey: string, bytes: Uint8Array<ArrayBuffer>,
 
 /**
  * The letter's JSON bytes: the report as the team reads it (shared/feedback/payload.ts). context: what the window's runtime
- * added in time (its words with the vault blacked out, its log's diagnostics, its company); every text is redacted here again.
+ * added in time (its words with the vault blacked out, its company – never log diagnostics); every text is redacted here again.
  * Only the images the page flattened are in it (`images`: JPEG/PNG/WebP data URLs).
  */
 export function letterOf(entry: OutboxEntry, version: string, context?: Partial<FeedbackContext>): Uint8Array<ArrayBuffer> {
@@ -92,7 +93,6 @@ export function letterOf(entry: OutboxEntry, version: string, context?: Partial<
     ...(entry.where.view ? { view: entry.where.view } : {}),
     ...(entry.clientDiagnostics ? { clientDiagnostics: entry.clientDiagnostics } : {}),
     ...(entry.dictated ? { dictated: true } : {}),
-    ...(context?.diagnostics ? { diagnostics: context.diagnostics } : {}),
     ...(context?.company ? { company: context.company } : {}),
     images,
   }, redactText);

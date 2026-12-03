@@ -43,6 +43,8 @@
 .call-name { font-size: calc(14px * var(--ui-text, 1)); font-weight: 600; line-height: max(20px, calc(20px * var(--ui-text, 1))); }
 .call-status { color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(16px, calc(16px * var(--ui-text, 1))); }
 .call-card.phase-speaking .call-status { color: var(--call-agent); }
+.call-card.phase-lost .call-status { color: var(--call-fg); } /* link down: plain, no ring movement */
+.call-card.phase-lost .call-face::before { transform: none; border-color: var(--call-quiet); }
 .call-muted { color: var(--call-fg); }
 
 .call-controls { display: flex; align-items: center; gap: 8px; }

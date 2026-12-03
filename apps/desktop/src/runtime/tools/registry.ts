@@ -38,7 +38,7 @@ import { admit, forGuest, guestContext, guestGate } from './guest.ts'; // Einfac
 import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, withDeviceArg, type CompanyTarget } from './placement.ts';
 import { callCompany } from '../root/companies.ts';
 import { coerce, validate } from './validate.ts';
-import { finalizeOutput, preview, redactOutput } from './outputs.ts';
+import { finalizeOutput, preview, redactOutput, safeRedact } from './outputs.ts';
 import { cachedResult, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate } from './journal.ts';
 import { CALL_TOOL, coreNames } from './core-sets.ts';
 import { noteLearned } from './learned.ts';
@@ -71,7 +71,25 @@ export function matchesPatterns(name: string, patterns: string[] | undefined): b
   return allowed;
 }
 
-const WITHHELD_RESULT = 'The earlier result is withheld by this tool’s current output policy. The call was not repeated.';
+/**
+ * What a guest's caller (a linked PC, another company) reads of a tool's throw: the same error – its class, code, retry time and
+ * details stay – with its message masked like the journal's copy (safeRedact: a vault value, a key's shape, a sign-in link's
+ * credential). An error whose message needs no masking is thrown as it is; one that cannot be copied is thrown as it is too (the
+ * receiver reads code and message only – toErrorData – and an error without a code reads as a plain "internal").
+ */
+export function maskedThrow(services: RuntimeServices, thrown: unknown): unknown {
+  if (!(thrown instanceof Error)) return thrown;
+  try {
+    const shown = safeRedact(services.secrets, thrown.message);
+    if (shown === thrown.message) return thrown;
+    const copy: Error = Object.create(Object.getPrototypeOf(thrown), Object.getOwnPropertyDescriptors(thrown));
+    Object.defineProperty(copy, 'message', { value: shown, writable: true, configurable: true, enumerable: false });
+    if (typeof thrown.stack === 'string') Object.defineProperty(copy, 'stack', { value: thrown.stack.split(thrown.message).join(shown), writable: true, configurable: true, enumerable: false });
+    return copy;
+  } catch { return thrown; }
+}
+
+const WITHHELD_RESULT ='The earlier result is withheld by this tool’s current output policy. The call was not repeated.';
 const CUT_OFF = 'This call already started earlier, but no result was recorded (it was probably cut off), so whether it had an effect is unknown. I check that before doing it again.';
 
 export class Registry implements ToolRegistry {
@@ -150,7 +168,7 @@ export class Registry implements ToolRegistry {
     const admitted = admit(services, this.tools.get(call.name), call, guest);
     if ('error' in admitted) {
       this.refuse(services, base, call.name, call.args, callId, admitted.error);
-      throw new WorkforceError('bad_request', admitted.error);
+      throw new WorkforceError('bad_request', safeRedact(services.secrets, admitted.error));
     }
     return forGuest(await this.pipeline(call.name, admitted.args, base, callId, { guest }), guest);
   }
@@ -164,7 +182,7 @@ export class Registry implements ToolRegistry {
     let refusal: 'bad_request' | 'forbidden' = 'bad_request'; // a guest hears a refusal as one: nothing ran (a gate's is 'forbidden')
     const refuse = (reason: string, argsRefused = false): ToolOutput => {
       const output = this.refuse(services, base, name, args, callId, reason, argsRefused);
-      if (guest) throw new WorkforceError(refusal, reason);
+      if (guest) throw new WorkforceError(refusal, safeRedact(services.secrets, reason));
       return output;
     };
     if (!tool) return refuse(`Unknown tool "${name}". tools.find lists what I can use here.`);
@@ -252,13 +270,14 @@ export class Registry implements ToolRegistry {
 
   /** A call refused before it runs, journaled as a failed call with its reason (once per call id; without one, only answered). */
   private refuse(services: RuntimeServices, base: Omit<ToolContext, 'services'>, name: string, args: unknown, callId: string, reason: string, argsRefused = false): ToolOutput {
-    const output = failure(reason);
+    const output = failure(safeRedact(services.secrets, reason)); // a refusal quotes the argument it refused (an address, a value): masked like any result, journaled and answered alike
     if (!callId || !base.runId) return output;
     const idemKey = `${base.runId}:${callId}`;
+    const shown = safeRedact(services.secrets, name); // the name asked for is as free as the reason: "Unknown tool" quotes it
     try {
       if (journaled(services, idemKey)) return output;
-      safeItem(services, base.runId, { kind: 'tool_call', name, data: { callId, args: preview(services.secrets, this.journalable(name, args, argsRefused)), summary: name, refused: true }, effectStatus: 'none', idemKey });
-      journalResult(services, base.runId, name, callId, idemKey, output, []);
+      safeItem(services, base.runId, { kind: 'tool_call', name: shown, data: { callId, args: preview(services.secrets, this.journalable(name, args, argsRefused)), summary: shown, refused: true }, effectStatus: 'none', idemKey });
+      journalResult(services, base.runId, shown, callId, idemKey, output, []);
     } catch { /* the journal is best effort: the refusal is answered all the same */ }
     return output;
   }
@@ -304,7 +323,7 @@ export class Registry implements ToolRegistry {
       safeUpdate(services, callItem, { effectStatus: status, data: { ...callData, ms: Date.now() - started, externalId: finalOutput.effect?.externalId } });
     }
     journalResult(services, ctx.runId, name, callId, idemKey, finalOutput, blobIds);
-    if (guest && thrown !== undefined) throw thrown;
+    if (guest && thrown !== undefined) throw maskedThrow(services, thrown);
     return finalOutput;
   }
 

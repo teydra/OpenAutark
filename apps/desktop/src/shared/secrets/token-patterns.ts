@@ -43,10 +43,10 @@ const MIN_KEY = 16;
 const GENERATED = (value: string) => /\d/.test(value) && /[A-Za-z]/.test(value);
 const HANDLE_BEFORE = /secret:\/\/[A-Za-z0-9_-]*$/;
 const HANDLE = /secret:\/\/[A-Za-z0-9_-]{1,128}/g;
-/** An ```app (or ```wf-app) fence up to its closing fence, or to the end while it is still open. */
-const APP_FENCE = /(`{3,}|~{3,})[ \t]*(?:wf-)?app\b[\s\S]*?(?:\1|$)/g;
+/** An ```app (or ```wf-app) fence up to its closing fence. An opening fence that never closes is no exception: its text is the message's. */
+const APP_FENCE = /(`{3,}|~{3,})[ \t]*(?:wf-)?app\b[\s\S]*?\1/g;
 
-/** Where each ```app fence of `text` stands, [from, to): an app's own text, which chat leaves as written. */
+/** Where each closed ```app fence of `text` stands, [from, to): an app's own text, which chat leaves as written. */
 export function appRanges(text: string): Array<[number, number]> {
   return [...text.matchAll(APP_FENCE)].map((match): [number, number] => [match.index ?? 0, (match.index ?? 0) + match[0].length]);
 }

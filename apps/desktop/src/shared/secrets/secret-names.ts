@@ -11,7 +11,7 @@
 // A name is split into words (camelCase, snake_case, kebab-case, dots); a word, or two neighbours joined, is a word of
 // the list or ends in one (accesstoken, clientsecret, setcookie, phpsessid). A form field's label is prose with its own
 // rule beside this one (secret-places.ts isSecretLabel – the side tabs use it now too, as the agents' browser does).
-// Owns: the word list, isSecretName and the masks built on it (maskUrl, hasSecretParam, maskFields, maskJsonText,
+// Owns: the word list, isSecretName and the masks built on it (maskUrl, maskLinksInText, hasSecretParam, maskFields, maskJsonText,
 // SECRET_TEXT_KEY). Never: decides what is shown at all – allow lists (devtools SAFE_HEADERS) and shape checks
 // (credential-shaped values, key patterns – token-patterns.ts) stay with their owners.
 
@@ -75,6 +75,149 @@ export function maskUrl(raw: string): string {
   if (url.hash && secretFragment(url.hash)) url.hash = HIDDEN;
   return url.href;
 }
+
+/**
+ * Sign-in link forms (Journal-Anmeldelink, 03.12.2026): a path segment that names a one-time link – "magic-link", "verify",
+ * "reset-password" … (case, dashes and underscores ignored). What follows such a segment in the path (16+ characters of a token) or
+ * stands in an opaque fragment after it ("/magic-link#opaque") is the credential. Judged by form, never by entropy.
+ */
+const LINK_SEGMENTS = new Set(['magic', 'magiclink', 'magiclogin', 'loginlink', 'signinlink', 'passwordless', 'onetime', 'otp', 'verify', 'verifyemail',
+  'confirm', 'confirmemail', 'activate', 'activation', 'invite', 'accept', 'resetpassword', 'passwordreset', 'recover', 'login', 'signin', 'token', 'auth', 'sso']);
+const linkSegment = (segment: string): boolean => LINK_SEGMENTS.has(segment.toLowerCase().replace(/[^a-z0-9]/g, ''));
+/**
+ * The explicit one-time-link shape ("/magic-link/<x>", "/magic-link#<x>", "/login-link", "/passwordless" …): a segment that can
+ * only mean a link made for one sign-in, so whatever opaque text follows it is the credential, however short (no length gate – a
+ * short code is as good as a long token). Words that also name ordinary pages ("login", "verify", "auth", "invite" …) stay under
+ * the 16-character rule above, so "/login/help" and "/verify/email" read as written.
+ */
+const MAGIC_SEGMENTS = new Set(['magiclink', 'magiclogin', 'loginlink', 'signinlink', 'passwordless', 'onetime', 'onetimelink', 'onetimelogin']);
+const magicSegment = (segment: string): boolean => MAGIC_SEGMENTS.has(segment.toLowerCase().replace(/[^a-z0-9]/g, ''));
+const OPAQUE_SEGMENT = /^[A-Za-z0-9._~%-]+$/;
+const TOKEN_SEGMENT = /^[A-Za-z0-9._~%-]{16,}$/;
+const LINK_IN_TEXT = /\b(?:https?|wss?):\/\/[^\s"'`<>\\]+/gi;
+const LINK_TAIL = /[.,;:!?)\]}]+$/;
+const PARAM_SEPARATOR = /(&amp;|&)/;
+const MARKED = /^(?:‹secret[^›]*›|secret:\/\/[A-Za-z0-9_-]+|%E2%80%B9secret[^›]*)$/i;
+
+/** The parameter names of "a=1&b=2" (decoded, lower case). */
+function paramNames(params: string): string[] {
+  return params.split(PARAM_SEPARATOR).filter((_, index) => index % 2 === 0).map((part) => {
+    let name = part.includes('=') ? part.slice(0, part.indexOf('=')) : '';
+    try { name = decodeURIComponent(name); } catch { /* the raw name is judged */ }
+    return name.toLowerCase();
+  }).filter(Boolean);
+}
+
+/**
+ * Inside an ```app fence (03.12.2026): a parameter name that is a sign-in credential by itself – token, password, otp, jwt,
+ * bearer, cookie, secret and the like (the 'app' words) – except for the two generic app key spellings: a map's or a script's public `key=` / `apikey=`
+ * is the app's own address and runs as written. `code`, `state`, `nonce`, `sig` and `sid` count only on a sign-in route or an
+ * OAuth callback ("code" with "state"), where the whole address is read as a sign-in link.
+ */
+function isSignInParam(name: string): boolean {
+  const normalized = wordsOf(name).join('');
+  return normalized !== 'key' && normalized !== 'apikey' && isSecretName(name, 'app');
+}
+
+/** `params` ("a=1&b=2") with the value of every name `hide` accepts replaced; the text between stays as it was. */
+function maskParams(params: string, hide: (name: string) => boolean = (name) => isSecretName(name, 'address')): string {
+  return params.split(PARAM_SEPARATOR).map((part, index) => {
+    if (index % 2 === 1) return part; // a separator
+    const eq = part.indexOf('=');
+    if (eq <= 0) return part;
+    let name = part.slice(0, eq);
+    try { name = decodeURIComponent(name); } catch { /* the raw name is judged */ }
+    if (MARKED.test(part.slice(eq + 1))) return part; // already a mark ("‹secret:google-api-key›", "secret://sec_1"): nothing of a value is left to hide
+    return hide(name) ? `${part.slice(0, eq)}=${HIDDEN}` : part;
+  }).join('');
+}
+
+/** One address of a text, as written: only what is a credential changes, every other byte stays. `narrow`: inside an app fence (see isSignInParam). */
+function maskLink(link: string, narrow = false): string {
+  const hashAt = link.indexOf('#');
+  const fragment = hashAt >= 0 ? link.slice(hashAt + 1) : undefined;
+  const head = hashAt >= 0 ? link.slice(0, hashAt) : link;
+  const queryAt = head.indexOf('?');
+  const query = queryAt >= 0 ? head.slice(queryAt + 1) : undefined;
+  const base = queryAt >= 0 ? head.slice(0, queryAt) : head;
+
+  const scheme = base.indexOf('://') + 3;
+  const pathAt = base.indexOf('/', scheme);
+  let authority = pathAt >= 0 ? base.slice(scheme, pathAt) : base.slice(scheme);
+  const user = authority.lastIndexOf('@');
+  if (user > 0 && authority.slice(0, user).includes(':')) authority = `${HIDDEN}@${authority.slice(user + 1)}`; // a password in the address
+  const segments = pathAt >= 0 ? base.slice(pathAt).split('/') : [];
+  const { named, magic } = maskSegments(segments);
+  // In a narrow reading only a sign-in route or an OAuth callback hides every secret name; any other address hides the explicit credentials only.
+  let hide: ((name: string) => boolean) | undefined;
+  if (narrow) {
+    const mark = fragment?.indexOf('?') ?? -1;
+    const route = fragment?.startsWith('/') ? (mark >= 0 ? fragment.slice(0, mark) : fragment) : '';
+    const names = [...(query !== undefined ? paramNames(query) : []), ...(fragment === undefined ? [] : mark >= 0 ? paramNames(fragment.slice(mark + 1)) : /[=&]/.test(fragment) ? paramNames(fragment) : [])];
+    const signIn = named || route.split('/').some((segment, index) => index > 0 && linkSegment(segment)) || (names.includes('code') && names.includes('state'));
+    if (!signIn) hide = isSignInParam;
+  }
+
+  let out = `${base.slice(0, scheme)}${authority}${segments.join('/')}`;
+  if (query !== undefined) out += `?${maskParams(query, hide)}`;
+  if (fragment !== undefined) {
+    const mark = fragment.indexOf('?');
+    if (mark >= 0) out += `#${maskRoute(fragment.slice(0, mark))}?${maskParams(fragment.slice(mark + 1), hide)}`; // "#/login?token=…", "#/magic-link/<token>?lang=de" (a page route)
+    else if (/[=&]/.test(fragment)) out += `#${maskParams(fragment, hide)}`; // "#access_token=…"
+    else if (fragment.startsWith('/')) out += `#${maskRoute(fragment)}`; // "#/magic-link/<token>" – a hash route is a path too
+    else out += named && (magic ? OPAQUE_SEGMENT : TOKEN_SEGMENT).test(fragment) && fragment !== HIDDEN ? `#${HIDDEN}` : `#${fragment}`; // "/magic-link#opaque" (an anchor like "#top" stays)
+  }
+  return out;
+}
+
+/**
+ * The path segments (`segments[0]` is the empty part before the first "/") with the credential behind every sign-in segment hidden
+ * in place; returns whether a sign-in segment stood there and whether one of the explicit one-time kind did.
+ */
+function maskSegments(segments: string[]): { named: boolean; magic: boolean } {
+  let named = false;
+  let magic = false;
+  for (let i = 1; i < segments.length; i++) {
+    if (linkSegment(segments[i])) {
+      named = true;
+      const exact = magicSegment(segments[i]);
+      magic ||= exact;
+      const next = segments[i + 1];
+      if (next !== undefined && !linkSegment(next) && (exact ? OPAQUE_SEGMENT.test(next) : TOKEN_SEGMENT.test(next))) segments[i + 1] = HIDDEN;
+    }
+  }
+  return { named, magic };
+}
+
+/** A hash route ("/magic-link/<token>") read as the path it is; a fragment that is no route stays as it is. */
+function maskRoute(route: string): string {
+  if (!route.startsWith('/')) return route;
+  const segments = route.split('/');
+  maskSegments(segments);
+  return segments.join('/');
+}
+
+/**
+ * `text` with the credentials of every web address in it hidden – presentation only (a result, a preview, the journal; the call's
+ * own address is never touched): the value of a secret query or fragment parameter, a password in the address, the token after or
+ * behind a sign-in path ("/magic-link/<token>", "/verify#<opaque>"). Every other address stays as it was, byte for byte; idempotent.
+ */
+export function maskLinksInText(text: string, options: { narrow?: boolean } = {}): string {
+  if (!text || !text.includes('://')) return text;
+  return text.replace(LINK_IN_TEXT, (found) => {
+    const tail = LINK_TAIL.exec(found)?.[0] ?? '';
+    const link = tail ? found.slice(0, -tail.length) : found;
+    try { return maskLink(link, options.narrow) + tail; } catch { return found; }
+  });
+}
+
+/**
+ * The same for the code of an ```app fence (03.12.2026): the app's own addresses run as written – a script's `key=`, a control
+ * address, any ordinary query – while an explicit sign-in credential is hidden even there: the token after a sign-in path or in a
+ * hash route, a password in the address, a parameter named token/password/otp/…, and every secret name of a sign-in route or an
+ * OAuth callback. No broad exemption: only the generic app key names and ordinary parameters stay.
+ */
+export const maskAppLinksInText = (text: string): string => maskLinksInText(text, { narrow: true });
 
 /** Whether the query (`?a=1&b=2`) or fragment of an address holds a secret parameter (a kept address drops both then). */
 export function hasSecretParam(search: string, hash = ''): boolean {

@@ -6,7 +6,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Guard, ROOTS, bumpVv, copyName, decide, dominates, joinVv, look, rootId, walk } from '../../../src/runtime/devices/files/index.ts';
@@ -98,10 +98,13 @@ test('a folder has an identity: the same path with another folder is another one
   const first = rootId(root);
   assert.ok(first);
   assert.equal(rootId(root), first);
-  await rm(root, { recursive: true });
-  await mkdir(path.join(base, 'other'));
+  const oldRoot = path.join(base, 'renamed');
+  await rename(root, oldRoot);
   await mkdir(root);
-  assert.notEqual(rootId(root), first);
+  assert.equal(rootId(oldRoot), first, 'the original directory remains live under its renamed path');
+  const replacement = rootId(root);
+  assert.ok(replacement);
+  assert.notEqual(replacement, first, 'the replacement exists alongside the original');
   await writeFile(path.join(base, 'file'), 'x');
   assert.equal(rootId(path.join(base, 'file')), undefined);
 });

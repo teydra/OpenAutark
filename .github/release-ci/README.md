@@ -53,3 +53,38 @@ source or provenance you have not checked.
 The tag push still runs `windows-release-unpacked.yml`. Verify the resulting unsigned
 folder and receipt, then use the existing local SimplySign/S9 and installer workflow.
 Neither the Windows signing credentials nor the TOTP seed go to GitHub.
+
+## Mac staging provenance policy (not a signing gate)
+
+`mac-provenance.py` is an isolated policy prototype; its unit tests use entirely
+synthetic metadata, not evidence from GitHub. It must not be used to authorize
+signing or claim artifact provenance. No existing workflow invokes it.
+
+A future secret-free gate must fetch the release tag and protected main from
+GitHub, peel the tag to its immutable commit, establish ancestry using a complete
+fresh graph, and obtain workflow and run metadata directly from the trusted
+repository API. It must independently verify artifact identity and digest against
+that exact trusted build/run, or build from that verified source in the isolated
+job. A digest supplied alongside an untrusted artifact proves no origin. Recheck
+mutable tag/branch references before use and bind outputs to the resolved commit.
+The current successful `build.yml` run establishes source CI status only; it does
+not produce or authenticate a Mac signing input. Until an end-to-end gate and its
+wrong-origin and wrong-digest tests are reviewed and demonstrated against real
+GitHub data, no artifact is approved for signing. No secrets, dispatch or signing
+are needed for these local tests: `python .github/release-ci/test-mac-provenance.py`.
+
+## Offline artifact evidence (inactive)
+
+`mac-artifact-evidence.py` checks one authenticated GitHub Actions artifact API
+object against independently trusted context: the fixed repository name and its
+repository ID, current run ID and main-branch workflow head SHA, preflight source
+SHA, and the build upload step's exact artifact ID and `sha256:` digest. The API
+object must include `id`, `name`, `expired`, `digest`, and `workflow_run` with
+`id`, `repository_id`, `head_repository_id`, `head_branch`, and `head_sha`.
+The caller chooses and downloads the archive by the trusted upload ID; the helper
+does not fetch URLs, authenticate API responses or extract archive contents. It
+hashes the uploaded Actions artifact archive bytes, not the inner Mac ZIP. The
+workflow head SHA is not necessarily the preflight source SHA. Missing or
+inconsistent evidence fails closed. This helper is not wired to a workflow, and
+fixture success does not establish release eligibility: real authenticated GitHub
+proof of the API fields, upload digest and downloaded archive is still required.

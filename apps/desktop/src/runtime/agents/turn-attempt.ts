@@ -59,7 +59,7 @@ import type { EngineEvent, EngineTurnResult } from '../engines/types.ts';
 import { addCache } from '../engines/shared.ts';
 import { WAKE_NOTE_MAX, failure, type ToolContext } from '../tools/types.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
-import { preview } from '../tools/outputs.ts';
+import { hideLinks, preview, safeRedact } from '../tools/outputs.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
 import { turnCwd } from '../git/records.ts';
 import { accountFailure } from '../accounts/failure.ts';
@@ -118,12 +118,12 @@ export function liveRoute(turn: RoutedTurn, temperature: number | undefined): Li
 }
 
 /** The subconscious's calls in the run's journal, as the calls they are (once per run, also over a failover). Never throws. */
-function journalTrace(services: RuntimeServices, plan: TurnPlan, runId: string): void {
+export function journalTrace(services: RuntimeServices, plan: TurnPlan, runId: string): void {
   try {
     plan.trace?.calls.forEach((call, index) => {
       const callId = traceCallId(runId, index);
       services.runs.item(runId, { kind: 'tool_call', name: call.tool, idemKey: `${callId}:call`, effectStatus: 'none', data: { callId, args: preview(services.secrets, call.args), summary: `Subconscious: ${call.tool}`, subconscious: true } });
-      services.runs.item(runId, { kind: 'tool_result', name: call.tool, idemKey: `${callId}:result`, effectStatus: 'none', data: { callId, ok: true, summary: preview(services.secrets, call.output, 400), output: { content: [{ type: 'text', text: call.output }] } } });
+      services.runs.item(runId, { kind: 'tool_result', name: call.tool, idemKey: `${callId}:result`, effectStatus: 'none', data: { callId, ok: true, summary: preview(services.secrets, call.output, 400), output: { content: [{ type: 'text', text: safeRedact(services.secrets, call.output) }] } } }); // the stored output is masked like its summary: never the raw text (a sign-in link's credential, a key's shape)
     });
   } catch (error) {
     services.log.warn('journaling the subconscious calls failed', { runId, error: String(error) });
@@ -162,7 +162,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const thoughts = new ReasoningLog({
     open: (summary) => services.runs.item(request.runId, { kind: 'reasoning', data: { summary, live: true }, effectStatus: 'none' })?.id,
     update: (itemId, data) => services.runs.updateItem(itemId, { data }),
-    redact: (text) => services.secrets.redact(text),
+    redact: (text) => hideLinks(services.secrets.redact(text)),
     status, now: () => services.clock.now(),
     warn: (message, error) => services.log.warn(message, { runId: request.runId, error: String(error) }),
   });
@@ -214,9 +214,9 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           thoughts.close();
           if (event.text.trim()) {
             streamed = ''; // pre-tool text is an update, never the fallback final answer
-            const update = services.runs.item(request.runId, { kind: 'note', name: 'Update', data: { text: services.secrets.redact(event.text).slice(0, 4000), commentary: true }, effectStatus: 'none' });
+            const update = services.runs.item(request.runId, { kind: 'note', name: 'Update', data: { text: hideLinks(services.secrets.redact(event.text)).slice(0, 4000), commentary: true }, effectStatus: 'none' });
             out?.segment(event.text, false, update?.id); // the note names the messages its blocks became (the ledger keeps them through a fold)
-            status(services.secrets.redact(event.text).replace(/\s+/g, ' ').slice(0, 140));
+            status(hideLinks(services.secrets.redact(event.text)).replace(/\s+/g, ' ').slice(0, 140));
           }
           break;
         case 'plan':
@@ -268,7 +268,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
             // Never persist the original text when either masking step fails.
             const checked = (value: string, limit = Infinity) => {
               let masked: string;
-              try { masked = maskKeyShapes(services.secrets.redact(value)); }
+              try { masked = hideLinks(maskKeyShapes(services.secrets.redact(value))); }
               catch { masked = '[tool output withheld: redaction unavailable]'; }
               return masked.length > limit ? masked.slice(0, limit) + '…' : masked;
             };

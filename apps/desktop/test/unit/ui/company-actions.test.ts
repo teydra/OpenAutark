@@ -54,7 +54,7 @@ test('the Leave rule and the line under the name (Settings › General › Compa
 
 test('the profile menu: a ⋯ on every company row opens its menu in the same place; Leave, Delete and Export… are those of Settings', () => {
   const menu = read('shell', 'ProfileMenu.tsx');
-  assert.match(menu, /more: \{ label: `More for \$\{company\.label\}`, onSelect: \(\) => more\(company\) \},/);
+  assert.match(menu, /more: \{ label: `More for \$\{companyMenuName\(company\.label, company\.folder\)\}`, onSelect: \(\) => more\(company\) \},/);
   assert.match(menu, /companySections\(companies\.value, setActing\)/);
   assert.match(menu, /<Menu anchor=\{ref\.current\} open=\{!!acting\}[^\n]*width=\{256\} class="profile-menu"/, 'the same place and width as the profile menu');
   assert.match(menu, /companyMenu\(acting, \{ only: companies\.value\.length < 2, canExport: !!bridge\?\.files\.pickFolder \}\)/);
