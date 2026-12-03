@@ -1,0 +1,54 @@
+# Manual isolated probe only: never dispatch from a developer's machine running Autark.
+name: Windows updater isolated preflight
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  updater:
+    if: github.repository == 'teydra/OpenAutark'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: pwsh
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      WORKFORCE_INSTALLER_FIXED_ONLY: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Build unsigned production dependency layout
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($name in 'WIN_CSC_LINK','CSC_LINK','WIN_CSC_KEY_PASSWORD','CSC_KEY_PASSWORD','AUTARK_WINDOWS_SIGNING') {
+            if ([Environment]::GetEnvironmentVariable($name)) { throw "Unexpected signing setting: $name" }
+          }
+          Write-Host "Source $(git rev-parse HEAD); runner $env:RUNNER_OS; Node $(node --version)"
+          npm ci --no-fund --no-audit
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File resources/broker/build.ps1
+          npm run build
+          npx --no-install electron-builder --win nsis --x64 --publish never
+          foreach ($name in 'dist/win-unpacked/resources/app.asar','app/main.cjs','assets/installer.nsh') {
+            if (!(Test-Path -LiteralPath $name -PathType Leaf)) { throw "Missing prerequisite: $name" }
+          }
+      - name: Probe internal updater and relaunch
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          Write-Host 'Fixed-only: isolated 0.0.2 -> 0.0.3; loopback feed; downloaded update -> app Restart button.'
+          node test/installer/update-restart.mjs
+      - name: Report sanitized evidence
+        if: always()
+        run: |
+          $files = @(Get-ChildItem -Path test-results -Filter verification.json -Recurse -ErrorAction SilentlyContinue)
+          if ($files.Count -gt 1) { throw 'Unexpected multiple probe results' }
+          if ($files.Count -eq 1) { Get-Content -Raw -LiteralPath $files[0].FullName }
+          else { Write-Host 'No verification.json: see probe output and failure above.' }
