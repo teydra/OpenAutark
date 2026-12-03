@@ -1,0 +1,63 @@
+# Owns: one network-free run of the Speech-route unit tests (media.speak routing, 0.3.22) against the exact main commit
+# 6e0df48a (0.3.28 candidate 3), on a GitHub runner. Preliminary evidence only - not an acceptance of the installed build.
+# Never: a secret, a real key, a real model, a Gemini call, a production setting, signing or publishing.
+name: Speech route unit test (network-free)
+
+on:
+  push:
+    branches: [mika/speech-route-netfree-6e0df48a]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: speech-route-netfree
+  cancel-in-progress: false
+
+jobs:
+  speech-route:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: The tested sources are exactly 6e0df48a (only .github differs)
+        working-directory: .
+        run: |
+          set -eu
+          parent=$(git rev-parse HEAD^)
+          echo "parent commit: $parent"
+          case "$parent" in 6e0df48a1a93c93b75f7b5bfc19a6b85838b0ad8) ;; *) echo "unexpected parent"; exit 1;; esac
+          echo "files changed against 6e0df48a:"; git diff --name-only "$parent" HEAD
+          if git diff --name-only "$parent" HEAD | grep -v '^\.github/'; then echo "sources differ"; exit 1; fi
+          echo "apps/ tree: $(git rev-parse "$parent:apps") == $(git rev-parse HEAD:apps)"
+          test "$(git rev-parse "$parent:apps")" = "$(git rev-parse HEAD:apps)"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - name: Control - an empty network namespace has no way out
+        run: |
+          set -u
+          sudo unshare -n ip -o link
+          if sudo unshare -n curl -sS --max-time 6 -o /dev/null https://generativelanguage.googleapis.com/ ; then
+            echo "UNEXPECTED: network reachable inside the namespace"; exit 1
+          else
+            echo "OK: no connection from inside the namespace (expected)"
+          fi
+      - name: Speech route tests - network cut, empty environment, no keys
+        run: |
+          set -eu
+          home=$(mktemp -d)
+          sudo env -i PATH="$PATH" HOME="$home" TMPDIR="$home" NODE_ENV=test \
+            unshare -n \
+            "$(command -v node)" --test --test-reporter=spec --test-concurrency=1 \
+            test/unit/models/speech-route.test.ts

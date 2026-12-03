@@ -5,6 +5,7 @@ name: Build from source
 
 on:
   push:
+    branches-ignore: ['mika/speech-route-netfree-*']
   pull_request:
   workflow_dispatch:
 
