@@ -94,13 +94,19 @@ public final class PageLink {
     public func fromPage(_ frame: JSONObject) {
         guard let n = PageLink.id(frame["id"]) else { return }
         guard let method = Json.str(frame, "method") else { // the page's answer to a call of the device
-            lock.lock(); let back = pcCalls.removeValue(forKey: n); lock.unlock()
+            lock.lock()
+            let back = pcCalls.removeValue(forKey: n)
             #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
-            lock.lock(); let tag = listsTraceCalls.removeValue(forKey: n)?.tag; lock.unlock()
+            let tag = listsTraceCalls.removeValue(forKey: n)?.tag
+            #endif
+            lock.unlock()
+            // The request belonged to one channel. Its late reply must not cross onto a replacement.
+            guard let back else { return }
+            #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
             ListsTrace.event(tag, .appPageReply)
-            send(back ?? channels(), frame, listsTrace: tag)
+            send(back, frame, listsTrace: tag)
             #else
-            send(back ?? channels(), frame)
+            send(back, frame)
             #endif
             return
         }
