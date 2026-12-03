@@ -13,9 +13,12 @@
 //    the connector rings the person in its own chat through calls/ring.ts, in the voice of the chat's agent (voiceAgent,
 //    else its lead, else its first agent). The row carries ring.from; `why` (≤ 200 characters, one line, control characters,
 //    quotes, brackets and angle brackets made plain) is display-only, marked as external text. A call that already rings
-//    or runs in the chat is answered with it (`already`), not rung again and not counted. Limits apply across all connectors
-//    of the chat: 5 minutes between rings, 3 an hour, 10 a day, and none for an hour after a decline (RING_LIMITS).
-//    They survive a restart because the check reads retained external call history; deleted call rows no longer count.
+//    or runs in the chat is answered with `already` (and its call id only when this very connector rang it; another
+//    connector's, an agent's or the person's call id is never handed out), not rung again and not counted. Limits apply across
+//    all connectors of the chat: 5 minutes between rings, 3 an hour, 10 a day, and none for an hour after a decline
+//    (RING_LIMITS). They survive a restart and the person deleting a call's status line: the chat's ring ledger
+//    (calls/external-ring-ledger.ts, written at ring and decline) is counted together with the retained rows, once per call.
+//    A decline or a missed ring from outside wakes no agent (calls/ring.ts).
 //    Past a limit the answer is rate_limited with retryAfterMs. A successful answer names the call and its deadline,
 //    not how many devices the person has.
 //  * The ring gives the connector nothing else: it still reads and writes only its chat (external-rpc.ts), the call's
@@ -30,6 +33,7 @@ import type { ClientScope } from '../../shared/api/protocol.ts';
 import { externalAgentName, isExternalAgent } from '../../shared/model/external-agents.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { voiceAgent } from '../calls/realtime/setup.ts';
+import { externalRings } from '../calls/external-ring-ledger.ts';
 import { ringsOf } from '../calls/wiring.ts';
 import { bad, id, input, onlyKeys, optBool, text } from '../rpc/params.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
@@ -132,13 +136,22 @@ export function externalCallers(s: Services, conversationId: string): string[] {
 /** Throws rate_limited when the chat received too many (or too recent) external rings, regardless of connector. */
 function checkRings(s: Services, conversationId: string): void {
   const now = s.clock.now();
-  const rows = s.db.all<{ created_at: number; declined: number | null }>(
-    `SELECT created_at, json_extract(meta, '$.call.ring.declined.at') AS declined FROM messages
-     WHERE conversation_id = ? AND kind = 'status' AND created_at > ? AND json_extract(meta, '$.call.ring.from.memberId') IS NOT NULL
-     ORDER BY created_at ASC`,
+  const kept = s.db.all<{ id: string | null; created_at: number; declined: number | null }>(
+    `SELECT json_extract(meta, '$.call.id') AS id, created_at, json_extract(meta, '$.call.ring.declined.at') AS declined FROM messages
+     WHERE conversation_id = ? AND kind = 'status' AND created_at > ? AND json_extract(meta, '$.call.ring.from.memberId') IS NOT NULL`,
     [conversationId, now - DAY],
   );
-  const declined = rows.map((row) => Number(row.declined ?? 0)).filter((at) => at > now - RING_LIMITS.afterDeclineMs);
+  // The person may delete a call's status line: the ledger (calls/external-ring-ledger.ts) keeps what counted; a row and its
+  // ledger entry are one call (same id). A row of another PC (synced) counts as before.
+  const calls = new Map<string, { created_at: number; declined: number }>();
+  for (const entry of externalRings(s, conversationId, now - DAY)) calls.set(entry.id, { created_at: entry.at, declined: entry.declinedAt ?? 0 });
+  kept.forEach((row, index) => {
+    const key = row.id ?? `row:${index}`;
+    const known = calls.get(key);
+    calls.set(key, { created_at: Math.min(known?.created_at ?? row.created_at, row.created_at), declined: Math.max(known?.declined ?? 0, Number(row.declined ?? 0)) });
+  });
+  const rows = [...calls.values()].sort((a, b) => a.created_at - b.created_at);
+  const declined = rows.map((row) => row.declined).filter((at) => at > now - RING_LIMITS.afterDeclineMs);
   if (declined.length) throw rateLimited('The person declined the last call; no call from outside for an hour after that.', Math.max(...declined) + RING_LIMITS.afterDeclineMs - now);
   const last = rows.at(-1)?.created_at;
   if (last !== undefined && now - last < RING_LIMITS.gapMs) throw rateLimited('At most one call every 5 minutes.', last + RING_LIMITS.gapMs - now);
@@ -156,7 +169,7 @@ function carrier(s: Services, conversationId: string): string | undefined {
 }
 
 /** calls.ring for a connector (see the header). */
-export async function ringFromOutside(params: unknown, ctx: Pick<HandlerContext, 'scope' | 'services'>): Promise<{ ok: true; callId: string; until?: string; already?: 'ringing' | 'running' }> {
+export async function ringFromOutside(params: unknown, ctx: Pick<HandlerContext, 'scope' | 'services'>): Promise<{ ok: true; callId?: string; until?: string; already?: 'ringing' | 'running' }> {
   const scope = ctx.scope;
   if (scope.kind !== 'external') throw new WorkforceError('forbidden', 'Only a chat\'s connector rings through calls.ring; agents ring with the chat.call tool.');
   const s = ctx.services;
@@ -176,7 +189,9 @@ export async function ringFromOutside(params: unknown, ctx: Pick<HandlerContext,
   const rings = ringsOf(s);
   if (!rings) throw new WorkforceError('unavailable', 'Calls are not available in this runtime.');
   const running = rings.current(conversationId);
-  if (running) return { ok: true, already: running.state, callId: running.callId };
+  // Only the call this connector rang itself is named back; an agent's, the person's or another connector's running call
+  // stays out of its reach (its id would let it address a call that is none of its business).
+  if (running) return { ok: true, already: running.state, ...(running.from === scope.memberId ? { callId: running.callId } : {}) };
   checkRings(s, conversationId);
   const agentId = carrier(s, conversationId);
   if (!agentId) throw new WorkforceError('conflict', 'No agent in this chat can carry the call.', { details: { conversationId } });
@@ -209,7 +224,7 @@ export function registerExternalCalls(table: HandlerTable): void {
 export function registerExternalRing(table: HandlerTable): void {
   table.add('calls.ring', { agent: 'open', external: true, params: {
     type: 'object',
-    description: 'Rings after chats.allowExternalCalls. Shared chat limits count retained call rows: 5 min apart, 3/h, 10/day, 1h after a decline (rate_limited with retryAfterMs). `why` is display-only; `already` does not count. Use the connector token over POST /rpc or /ws.',
+    description: 'Rings after chats.allowExternalCalls. Shared chat limits (kept even when the person deletes the chat line of a call): 5 min apart, 3/h, 10/day, 1h after a decline (rate_limited with retryAfterMs). `why` is display-only; `already` does not count and carries callId only for a call this connector rang. Use the connector token over POST /rpc or /ws.',
     properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, why: { type: ['string', 'null'], maxLength: 1000 } },
     additionalProperties: false,
   } }, (params, ctx) => ringFromOutside(params, ctx));

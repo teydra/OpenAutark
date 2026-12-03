@@ -42,8 +42,9 @@ the fields and limits.
   `calls.ring {conversationId, why}` over `POST /rpc`. It rings once the person switched calls on for that connector in
   Chat details › Members (their own step, so I tell them what it is for); until then it answers `not_allowed`. It rings
   in the chat agent's voice. All connectors in the chat share the limits: at most every 5 minutes, 3 times an hour and
-  10 a day, and no external rings for an hour after a decline (`rate_limited` with `retryAfterMs`). These limits are
-  calculated from the chat's retained external call history and survive a restart. Any deleted call rows no longer
-  count toward them.
+  10 a day, and no external rings for an hour after a decline (`rate_limited` with `retryAfterMs`). The chat keeps its
+  own ring ledger, so the limits survive a restart and the person deleting a call's chat line. A decline or a missed ring
+  wakes no agent. A call that already rings or runs answers `already`; its `callId` comes back only when this connector
+  rang it.
 - When it works, I save what I learned as a skill of its own (`signal-bridge`, with the script beside it), so the next
   setup takes minutes. The WhatsApp skill shows the form.
