@@ -45,6 +45,8 @@ test('app code: an explicit sign-in credential is hidden inside the fence, the r
     [`https://app.example.invalid/run#access_token=${VALUE}&lang=de`, 'https://app.example.invalid/run#access_token=hidden&lang=de'],
     [`https://app.example.invalid/cb?code=${VALUE}&state=${SHORT}`, 'https://app.example.invalid/cb?code=hidden&state=hidden'],
     [`https://app.example.invalid/login?key=${VALUE}`, 'https://app.example.invalid/login?key=hidden'],
+    [`https://app.example.invalid/run?private_key=${VALUE}`, 'https://app.example.invalid/run?private_key=hidden'],
+    [`https://app.example.invalid/run?accessKey=${VALUE}`, 'https://app.example.invalid/run?accessKey=hidden'],
   ];
   for (const [raw, masked] of cases) {
     const out = maskAppLinksInText(`<a href="${raw}">x</a>`);

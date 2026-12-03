@@ -110,12 +110,13 @@ function paramNames(params: string): string[] {
 
 /**
  * Inside an ```app fence (03.12.2026): a parameter name that is a sign-in credential by itself – token, password, otp, jwt,
- * bearer, cookie, secret and the like (the 'app' words) – but never a key name: a map's or a script's public `key=` / `apikey=`
+ * bearer, cookie, secret and the like (the 'app' words) – except for the two generic app key spellings: a map's or a script's public `key=` / `apikey=`
  * is the app's own address and runs as written. `code`, `state`, `nonce`, `sig` and `sid` count only on a sign-in route or an
  * OAuth callback ("code" with "state"), where the whole address is read as a sign-in link.
  */
 function isSignInParam(name: string): boolean {
-  return !wordsOf(name).some((word) => word.endsWith('key')) && isSecretName(name, 'app');
+  const normalized = wordsOf(name).join('');
+  return normalized !== 'key' && normalized !== 'apikey' && isSecretName(name, 'app');
 }
 
 /** `params` ("a=1&b=2") with the value of every name `hide` accepts replaced; the text between stays as it was. */
@@ -214,7 +215,7 @@ export function maskLinksInText(text: string, options: { narrow?: boolean } = {}
  * The same for the code of an ```app fence (03.12.2026): the app's own addresses run as written – a script's `key=`, a control
  * address, any ordinary query – while an explicit sign-in credential is hidden even there: the token after a sign-in path or in a
  * hash route, a password in the address, a parameter named token/password/otp/…, and every secret name of a sign-in route or an
- * OAuth callback. No broad exemption: only key names and ordinary parameters stay.
+ * OAuth callback. No broad exemption: only the generic app key names and ordinary parameters stay.
  */
 export const maskAppLinksInText = (text: string): string => maskLinksInText(text, { narrow: true });
 
