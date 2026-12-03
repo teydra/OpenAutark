@@ -201,8 +201,7 @@ jobs:
             fi
             echo "--- sync lines of the PC runtime (scan clean)"; tail -n 60 "$SYNC_LOG"
           else echo "--- no runtime sync log kept"; fi
-          # 2000 lines: run 47075570445 kept only 300, which began after the send window
-          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 15m --style compact --predicate 'process == "Autark"' 2>&1 | grep -v -E 'ProcessSuspension|CFNetwork|com.apple.network|WebKit:Process|Connection refused|FrontBoard|BoardServices|runningboard|com.apple.xpc|UIKit:|xctest|Accessibility' | tail -n 2000 > "$OUT/app.log" || true
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 15m --style compact --predicate 'process == "Autark"' 2>&1 | grep -v -E 'ProcessSuspension|CFNetwork|com.apple.network|WebKit:Process|Connection refused|FrontBoard|BoardServices|runningboard|com.apple.xpc|UIKit:|xctest|Accessibility' | tail -n 300 > "$OUT/app.log" || true
           cp "$OUT"/pc.* "$GITHUB_WORKSPACE/screens/" 2>/dev/null || true
           cp "$OUT/app.log" "$GITHUB_WORKSPACE/screens/" 2>/dev/null || true
 
