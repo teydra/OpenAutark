@@ -18,6 +18,8 @@ export type EndCardProps = {
   /** If set, the wordmark's orange dot appears at this frame (a SignalDot flies in first). */
   dotArriveFrame?: number;
   taglineSize?: number;
+  /** false: the scene draws the word itself (LogoReveal) – the card keeps its place and draws the lines under it. */
+  wordmark?: boolean;
 };
 
 /** Where everything sits, so a scene can aim a SignalDot at the wordmark's first dot. */
@@ -52,6 +54,7 @@ export const EndCard: React.FC<EndCardProps> = ({
   centerY,
   dotArriveFrame,
   taglineSize = 72,
+  wordmark = true,
 }) => {
   const frame = useCurrentFrame();
   const {width, height} = useVideoConfig();
@@ -67,9 +70,11 @@ export const EndCard: React.FC<EndCardProps> = ({
   };
   return (
     <div style={{position: 'absolute', inset: 0}}>
-      <div style={{position: 'absolute', left: L.wordmark.left, top: L.wordmark.top}}>
-        <Wordmark height={wordmarkHeight} tone={tone} animate startFrame={startFrame} dotFromFrame={dotArriveFrame} />
-      </div>
+      {wordmark ? (
+        <div style={{position: 'absolute', left: L.wordmark.left, top: L.wordmark.top}}>
+          <Wordmark height={wordmarkHeight} tone={tone} animate startFrame={startFrame} dotFromFrame={dotArriveFrame} />
+        </div>
+      ) : null}
       <div style={{position: 'absolute', left: 0, width, top: L.taglineTop, display: 'flex', justifyContent: 'center'}}>
         <KineticLine text={tagline} fontSize={taglineSize} align="center" color={dark ? colors.moon : colors.ink} startFrame={startFrame + 26} />
       </div>

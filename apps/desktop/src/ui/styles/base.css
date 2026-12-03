@@ -124,9 +124,72 @@ select.select:disabled { opacity: var(--disabled-opacity); }
 .chip.tone-accent { color: var(--text); font-weight: 500; }
 .chip .sub { color: var(--muted); }
 
-/* spinner + ring */
-.spinner { display: inline-block; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 22%, transparent); border-top-color: currentColor; animation: spin .8s linear infinite; }
+/* spinner (lib/ui.tsx Spinner): a small one is the ring; a page's loader is the logo's Spur (owner 03.12.2026), 2.8 s:
+   the dot climbs the left leg (0.10–0.66 s), runs down the right one (0.70–1.24 s), crouches, hops into its place
+   (1.33–1.75 s), lands; the A fades (2.20–2.50 s) while the dot hops back to the left foot (2.25–2.65 s). Times are the
+   film's (demo-video/src/logo/Trace.tsx). The Spur's resting look – no animation, reduced motion – is the whole logo. */
+.spinner { display: inline-block; flex: none; line-height: 0; }
+.spin-ring { border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 22%, transparent); border-top-color: currentColor; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.spur > svg { display: block; }
+.spur-l, .spur-r { fill: none; stroke: currentColor; stroke-width: 11px; stroke-dasharray: 100 100; }
+.spur-x { transform: translateX(32px); }
+.spur-y { transform: translateY(39.5px); }
+.spur-dot { fill: var(--signal); transform-box: fill-box; transform-origin: 50% 100%; }
+.spur-a, .spur-l, .spur-r, .spur-x, .spur-y, .spur-dot { animation: 2.8s linear infinite; }
+.spur-a { animation-name: spur-a; }
+.spur-l { animation-name: spur-l; }
+.spur-r { animation-name: spur-r; }
+.spur-x { animation-name: spur-x; }
+.spur-y { animation-name: spur-y; }
+.spur-dot { animation-name: spur-dot; }
+@keyframes spur-a { 0%, 78.571% { opacity: 1; } 89.286%, 100% { opacity: 0; } }
+/* a leg's stroke (pathLength 100) is shown up to just ahead of the dot, under it */
+@keyframes spur-l {
+  0%, 3.571% { stroke-dashoffset: 90.2; animation-timing-function: cubic-bezier(.55, 0, .42, 1); }
+  23.571% { stroke-dashoffset: 10.78; }
+  25%, 100% { stroke-dashoffset: 0; }
+}
+@keyframes spur-r {
+  0%, 25% { stroke-dashoffset: 100; }
+  25.01% { stroke-dashoffset: 84.33; animation-timing-function: cubic-bezier(.55, 0, .42, 1); }
+  44.286% { stroke-dashoffset: 4.9; }
+  45%, 100% { stroke-dashoffset: 0; }
+}
+/* the dot: x and y on two groups, so a hop is a true arc (x even, y out to the top and back in) */
+@keyframes spur-x {
+  0%, 3.571% { transform: translateX(15.75px); animation-timing-function: cubic-bezier(.55, 0, .42, 1); }
+  23.571%, 25% { transform: translateX(32px); animation-timing-function: cubic-bezier(.55, 0, .42, 1); }
+  44.286%, 47.5% { transform: translateX(48.25px); }
+  62.5%, 80.357% { transform: translateX(32px); }
+  94.643%, 100% { transform: translateX(15.75px); }
+}
+@keyframes spur-y {
+  0%, 3.571% { transform: translateY(50px); animation-timing-function: cubic-bezier(.55, 0, .42, 1); }
+  23.571%, 25% { transform: translateY(15.6px); animation-timing-function: cubic-bezier(.55, 0, .42, 1); }
+  44.286%, 47.5% { transform: translateY(50px); animation-timing-function: cubic-bezier(.33, .67, .67, 1); }
+  57.19% { transform: translateY(34.98px); animation-timing-function: cubic-bezier(.33, 0, .67, .33); }
+  62.5%, 80.357% { transform: translateY(39.5px); animation-timing-function: cubic-bezier(.33, .67, .67, 1); }
+  85.625% { transform: translateY(34.06px); animation-timing-function: cubic-bezier(.33, 0, .67, .33); }
+  94.643%, 100% { transform: translateY(50px); }
+}
+/* squash and stretch, from the dot's bottom: crouch, take off, land, settle */
+@keyframes spur-dot {
+  0%, 44.286% { transform: none; }
+  47.5% { transform: scale(1.22, .82); }
+  50% { transform: scale(.88, 1.136); }
+  61.8% { transform: scale(.95, 1.053); }
+  62.5% { transform: scale(1.26, .794); }
+  65.357% { transform: scale(.92, 1.087); }
+  68.571% { transform: scale(1.03, .971); }
+  72.143%, 78.571% { transform: none; }
+  80.357% { transform: scale(1.12, .893); }
+  82.143% { transform: scale(.92, 1.087); }
+  89.286%, 94% { transform: none; }
+  94.643% { transform: scale(1.18, .847); }
+  96.786% { transform: scale(.95, 1.053); }
+  100% { transform: none; }
+}
 .ring { position: relative; display: inline-grid; place-items: center; }
 .ring svg { position: absolute; inset: 0; }
 .ring-track { stroke: color-mix(in srgb, currentColor 20%, transparent); }

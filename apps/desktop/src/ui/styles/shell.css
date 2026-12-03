@@ -214,7 +214,7 @@
 .update-button .ring { color: var(--badge-fg); }
 .update-button .ring-track { stroke: color-mix(in srgb, var(--badge-fg) 30%, transparent); }
 .update-button .ring-content { font-size: calc(9px * var(--ui-text, 1)); letter-spacing: -.2px; }
-.update-button .spinner { border-color: color-mix(in srgb, var(--badge-fg) 30%, transparent); border-top-color: var(--badge-fg); }
+.update-button .spin-ring { border-color: color-mix(in srgb, var(--badge-fg) 30%, transparent); border-top-color: var(--badge-fg); }
 .rail-tooltip {
   position: absolute; z-index: 40; left: calc(100% + 12px); top: 50%; transform: translateY(-50%);
   padding: 8px 14px; border-radius: 20px; background: var(--tooltip-bg); color: var(--tooltip-fg);
