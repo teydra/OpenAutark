@@ -5,6 +5,7 @@
 // Owns: look and accessibility of the primitives. Never: data access or app logic.
 
 import type { ComponentChildren, JSX } from 'preact';
+import { useId } from 'preact/hooks';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 
@@ -62,9 +63,38 @@ export function Chip(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & { icon
   );
 }
 
+// The loader is the logo's "Spur" (owner 03.12.2026: the one loading sign of the system; demo-video/src/logo/Trace.tsx is
+// the film version): the dot draws the A – up the left leg, over the top, down the right leg –, hops into its place,
+// the A fades and the dot hops back to the left foot, again (base.css .spinner, 2.8 s). Each half of the Λ shows where a
+// wide stroke along its leg's middle has passed; the halves split from the apex's right corner through the inner notch.
+const SPUR = {
+  mark: 'M12 50 28.5 12h7L52 50h-7.5L32 20.5 19.5 50Z',
+  left: 'M0 0H40.84L16.14 60H0Z', // reaches 0.4 over the split line: no seam
+  right: 'M40.44 0H64V60H15.74Z',
+  leftLeg: 'M13.614 54.521 35.417 8.366', // 5 before the left foot to 8 past the apex
+  rightLeg: 'M28.583 8.366 50.386 54.521',
+};
+
+/** The loading sign: the Spur, drawn in the text colour with the orange dot; no size given = a page's own loader. */
 export function Spinner(props: { size?: number; label?: string }) {
-  const size = props.size ?? 16;
-  return <span class="spinner" style={{ width: `${size}px`, height: `${size}px` }} role="status" aria-label={props.label ?? 'Loading'} />;
+  const size = props.size ?? 28;
+  const id = `spur${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
+  return (
+    <span class="spinner" style={{ width: `${size}px`, height: `${size}px` }} role="status" aria-label={props.label ?? 'Loading'}>
+      <svg viewBox="9 8 46 46" width="100%" height="100%" overflow="visible" aria-hidden="true">
+        <defs>
+          <clipPath id={`${id}-a`}><path d={SPUR.mark} /></clipPath>
+          <clipPath id={`${id}-l`}><path d={SPUR.left} /></clipPath>
+          <clipPath id={`${id}-r`}><path d={SPUR.right} /></clipPath>
+        </defs>
+        <g class="spur-a" clip-path={`url(#${id}-a)`}>
+          <path class="spur-l" d={SPUR.leftLeg} pathLength={100} clip-path={`url(#${id}-l)`} />
+          <path class="spur-r" d={SPUR.rightLeg} pathLength={100} clip-path={`url(#${id}-r)`} />
+        </g>
+        <g class="spur-x"><g class="spur-y"><circle class="spur-dot" r="4.3" /></g></g>
+      </svg>
+    </span>
+  );
 }
 
 /** Value-bound progress ring (0..100) – used by the update control and task progress. */
