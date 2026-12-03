@@ -89,8 +89,8 @@ test('a report that waits while there is no internet goes out by itself, quietly
 });
 
 test('the runtime\'s part goes along only when it is quick; late, failing or missing it never holds the report', async () => {
-  const quick = await runtimeContext('words', async (text) => ({ text: `${text}!`, diagnostics: 'warn x', company: 'company-2' }));
-  assert.deepEqual(quick, { text: 'words!', diagnostics: 'warn x', company: 'company-2' });
+  const quick = await runtimeContext('words', async (text) => ({ text: `${text}!`, company: 'company-2' }));
+  assert.deepEqual(quick, { text: 'words!', company: 'company-2' });
   assert.equal(await runtimeContext('words', async () => { throw new Error('link lost'); }), undefined);
   const started = Date.now();
   const late = await runtimeContext('words', () => new Promise((resolve) => setTimeout(() => resolve({ text: 'late' }), 400)), 30);
@@ -102,10 +102,12 @@ test('the runtime\'s part goes along only when it is quick; late, failing or mis
 test('the window\'s letter carries the runtime\'s part, redacted again; without it the page\'s own redaction stands alone', async () => {
   const keys = generateReceiverKeys();
   const open = async (context?: Parameters<typeof letterOf>[2]) => JSON.parse(openReport(keys.privateKey, await sealWeb(keys.publicKey, letterOf(entry({ text: 'My key is password: hunter2' }), '0.3.20', context))).toString('utf8'));
-  const withContext = await open({ text: 'Words as the runtime blacked them out', diagnostics: '2026-11-24 error engine failed: password = hunter2', company: 'company-2' });
+  // an older runtime may still answer with log lines (03.12.2026): the letter never takes them
+  const stale = { text: 'Words as the runtime blacked them out', diagnostics: '2026-11-24 error engine failed: password = hunter2', company: 'company-2' };
+  const withContext = await open(stale as Parameters<typeof letterOf>[2]);
   assert.equal(withContext.text, 'Words as the runtime blacked them out', 'the runtime\'s version of the words');
-  assert.match(withContext.diagnostics, /engine failed/);
-  assert.doesNotMatch(withContext.diagnostics, /hunter2/, 'redacted here again');
+  assert.equal(withContext.diagnostics, undefined, 'no log excerpt, whatever the runtime answers');
+  assert.doesNotMatch(JSON.stringify(withContext), /engine failed/);
   assert.equal(withContext.company, 'company-2');
   const without = await open();
   assert.doesNotMatch(without.text, /hunter2/, 'page redaction alone still blacks out a password');

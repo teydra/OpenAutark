@@ -45,7 +45,7 @@ export function FeedbackPrivacyDialog() {
           A dictated report is sent as its written text; the voice recording of your dictation is not sent with
           it. When "Crash report attached" is on, the Android app's crash report (program
           names, device and system version) travels with it too.
-          Reports filed by an agent are marked as such. When you send a report, recent warning and error messages are automatically included if available, after automatic redaction (up to 15 entries and 2,000 characters). Your chat history is not attached.</p>
+          Reports filed by an agent are marked as such. No log excerpts or other diagnostics are attached automatically, and your chat history is not attached.</p>
         <p><strong>Why.</strong> We use reports to understand problems, fix bugs and improve the app.
           Processing is based on our legitimate interest in maintaining and improving the app
           (Article 6(1)(f) GDPR). Feedback is voluntary; you can use the app without sending it.
