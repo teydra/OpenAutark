@@ -1,6 +1,6 @@
 name: Scoped desktop hotfix draft
-# 03.12.2026 (Konrad #1810): this workflow takes no finished source ZIP. It builds the commit of this very run – the checkout of
-# main it was dispatched from – and writes that commit into the evidence it uploads to the draft.
+# 03.12.2026 (Konrad #1810): this workflow takes no finished source ZIP. The workflow itself runs from main; it checks that the
+# release tag's commit is on main, then builds exactly that tag commit and writes it into the evidence it uploads to the draft.
 on:
   workflow_dispatch:
     inputs:
@@ -39,6 +39,16 @@ jobs:
           node apps/desktop/scripts/require-main-ancestor.mjs --tag $env:RELEASE_TAG --no-head-check | Tee-Object -Variable guard
           if ($LASTEXITCODE) { throw 'The release tag or this checkout is not on main' }
           $guard | Set-Content -LiteralPath "$env:RUNNER_TEMP/hotfix-main-gate.txt"
+      - name: Switch to the release tag's exact commit (the bytes are built from the tag, not from main's tip)
+        run: |
+          $gate = @{}
+          Get-Content -LiteralPath "$env:RUNNER_TEMP/hotfix-main-gate.txt" | ForEach-Object { if ($_ -match '^([a-z_]+)=(.*)$') { $gate[$Matches[1]] = $Matches[2] } }
+          if ($gate.tag_sha -cnotmatch '^[0-9a-f]{40}$') { throw 'Main gate result missing' }
+          git fetch --quiet --no-tags origin $gate.tag_sha
+          if ($LASTEXITCODE) { throw 'Tag commit fetch failed' }
+          git checkout --quiet --detach $gate.tag_sha
+          if ($LASTEXITCODE -or (git rev-parse HEAD) -cne $gate.tag_sha) { throw 'Tag commit checkout failed' }
+          "TAG_SHA=$($gate.tag_sha)" | Add-Content -LiteralPath $env:GITHUB_ENV
       - name: Verify the draft and the checkout's version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -75,14 +85,20 @@ jobs:
         run: |
           $draft = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json isDraft | ConvertFrom-Json
           if ($LASTEXITCODE -or -not $draft.isDraft) { throw 'Draft changed during build' }
-          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Checkout changed during build' }
+          if ((git rev-parse HEAD) -cne $env:TAG_SHA) { throw 'Checkout changed during build' }
+          # The tag must still name the commit that was built (annotated tags: the peeled ^{} line, else the tag line itself).
+          $refs = @(git ls-remote origin "refs/tags/$env:RELEASE_TAG" "refs/tags/$env:RELEASE_TAG^{}")
+          if ($LASTEXITCODE) { throw 'Release tag lookup failed' }
+          $peeled = $refs | Where-Object { $_ -match '\^\{\}$' } | Select-Object -First 1
+          $line = if ($peeled) { $peeled } else { $refs | Select-Object -First 1 }
+          if (-not $line -or ($line -split '\s+')[0] -cne $env:TAG_SHA) { throw 'Release tag moved during build' }
           $gate = @{}
           Get-Content -LiteralPath "$env:RUNNER_TEMP/hotfix-main-gate.txt" | ForEach-Object { if ($_ -match '^([a-z_]+)=(.*)$') { $gate[$Matches[1]] = $Matches[2] } }
           if ($gate.tag_sha -cnotmatch '^[0-9a-f]{40}$' -or $gate.main_sha -cnotmatch '^[0-9a-f]{40}$') { throw 'Main gate result missing' }
           $null = New-Item -ItemType Directory -Force -Path test-results
           # The commit these bytes were built from; the file's own hash goes into hotfix-ci-hashes.json below.
           [ordered]@{
-            source_commit = $env:GITHUB_SHA; main_commit_at_gate = $gate.main_sha; tag = $env:RELEASE_TAG; tag_commit = $gate.tag_sha
+            source_commit = $env:TAG_SHA; workflow_commit = $env:GITHUB_SHA; main_commit_at_gate = $gate.main_sha; tag = $env:RELEASE_TAG; tag_commit = $gate.tag_sha
             version = $env:RELEASE_TAG.Substring(1); workflow_ref = $env:GITHUB_WORKFLOW_REF; run_id = $env:GITHUB_RUN_ID; run_attempt = $env:GITHUB_RUN_ATTEMPT
           } | ConvertTo-Json | Set-Content -LiteralPath test-results/hotfix-source.json -Encoding utf8
           $files = @(Get-ChildItem -LiteralPath dist -File | Where-Object { $_.Name -match '\.exe(\.blockmap)?$|^latest\.yml$' })

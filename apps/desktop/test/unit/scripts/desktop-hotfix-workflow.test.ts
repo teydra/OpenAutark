@@ -31,8 +31,18 @@ test('the main gate runs before any dependency install, build or upload, and the
   assert.ok(gate < at('Verify the draft'), 'the draft is looked at after the gate');
 });
 
+test('after the gate the job builds exactly the tag commit, and the tag must still name it at upload', () => {
+  const gate = at('require-main-ancestor.mjs --tag $env:RELEASE_TAG --no-head-check');
+  const checkout = at('git checkout --quiet --detach $gate.tag_sha');
+  assert.ok(gate < checkout, 'the tag commit is checked out only after the main gate');
+  assert.ok(checkout < at('(git rev-parse HEAD) -cne $gate.tag_sha'));
+  for (const later of ['npm ci', 'npm run package']) assert.ok(checkout < at(later), `${later} builds the tag commit`);
+  assert.ok(at('(git rev-parse HEAD) -cne $env:TAG_SHA') < at("'release', 'upload'"));
+  assert.ok(at("throw 'Release tag moved during build'") < at("'release', 'upload'"));
+});
+
 test('the uploaded evidence names the source commit and is covered by the uploaded hashes', () => {
-  assert.match(text, /source_commit = \$env:GITHUB_SHA/);
+  assert.match(text, /source_commit = \$env:TAG_SHA; workflow_commit = \$env:GITHUB_SHA/);
   assert.ok(at('Set-Content -LiteralPath test-results/hotfix-source.json') < at('$files += Get-Item test-results/hotfix-source.json'));
   assert.ok(at('$files += Get-Item test-results/hotfix-source.json') < at('Get-FileHash -LiteralPath $_.FullName'));
   assert.ok(at('Get-FileHash -LiteralPath $_.FullName') < at('$files += Get-Item test-results/hotfix-ci-hashes.json'));
