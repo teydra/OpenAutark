@@ -1,0 +1,61 @@
+# Owns: one proof build of the Android APKs for a branch head, on a GitHub runner, for a person who cannot build locally.
+# Never: uses a secret or a key, signs, writes to the repository or a release, uploads an APK, runs on a pull request.
+name: Android APK proof
+on:
+  push:
+    branches: ['anton/runner-apk-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    name: Host tests and unsigned APKs of this head
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Install the interface's pinned packages
+        working-directory: apps/desktop
+        shell: pwsh
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm ci --no-fund --no-audit
+      - name: Use the image's JDK 17 and one Gradle home
+        shell: pwsh
+        run: |
+          "JAVA_HOME=$env:JAVA_HOME_17_X64" >> $env:GITHUB_ENV
+          "GRADLE_USER_HOME=$(Join-Path $env:USERPROFILE '.gradle')" >> $env:GITHUB_ENV
+      - name: Which tree this is
+        shell: pwsh
+        run: |
+          git rev-parse HEAD HEAD~1
+          "apps/ files changed against the parent (must be none):"
+          git diff --name-only HEAD~1 HEAD -- apps
+          "all files changed against the parent:"
+          git diff --name-only HEAD~1 HEAD
+      - name: Resolve the libraries the host tests read from Gradle's cache
+        shell: pwsh
+        run: ./apps/android/gradlew.bat -p apps/android :app:compileSiteReleaseJavaWithJavac --no-daemon --max-workers=1
+      - name: Host tests, interface, both website APKs without a key
+        shell: pwsh
+        run: pwsh -NoProfile -NonInteractive -File apps/android/build.ps1 -Release -Unsigned -Lite
+      - name: Hashes and manifest of the unsigned APKs
+        shell: pwsh
+        run: |
+          $aapt = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0/aapt2.exe'
+          foreach ($n in 'autark-android-unsigned.apk', 'autark-android-lite-unsigned.apk') {
+            $f = Join-Path 'apps/android/app/build/outputs/apk/release' $n
+            "$n $((Get-Item $f).Length) bytes sha256 $((Get-FileHash $f -Algorithm SHA256).Hash.ToLowerInvariant())"
+            (& $aapt dump badging $f | Select-String '^package: ') | ForEach-Object { $_.Line }
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $z = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $f))
+            "assets/tour.html present: $(@($z.Entries | Where-Object FullName -eq 'assets/tour.html').Count -gt 0)"
+            $z.Dispose()
+          }
