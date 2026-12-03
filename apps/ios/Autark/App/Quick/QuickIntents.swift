@@ -96,13 +96,16 @@ struct SendScreenshotIntent: AppIntent {
     @Parameter(title: "Text")
     var text: String?
 
-    static var parameterSummary: some ParameterSummary {
+    // AppIntents metadata extraction needs a single static Summary expression per build.
 #if APP_STORE
+    static var parameterSummary: some ParameterSummary {
         Summary("\(\.$image) als Entwurf für \(\.$chat) ablegen") { \.$text }
-#else
-        Summary("\(\.$image) an \(\.$chat) senden") { \.$text }
-#endif
     }
+#else
+    static var parameterSummary: some ParameterSummary {
+        Summary("\(\.$image) an \(\.$chat) senden") { \.$text }
+    }
+#endif
 
     init() {}
 
@@ -220,24 +223,25 @@ struct OpenChatIntent: AppIntent {
 }
 
 struct AutarkShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
 #if APP_STORE
-        // phrases and titles say "draft": the shortcut stages, the person sends in the app
+    static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: SendScreenshotIntent(), phrases: ["Screenshot in \(.applicationName) vorbereiten", "Prepare screenshot in \(.applicationName)"],
                     shortTitle: "Screenshot vorbereiten", systemImageName: "camera.viewfinder")
         AppShortcut(intent: QuickReplyIntent(), phrases: ["Antwort in \(.applicationName) vorbereiten", "Prepare reply in \(.applicationName)"],
                     shortTitle: "Antwort vorbereiten", systemImageName: "text.bubble")
+        AppShortcut(intent: OpenChatIntent(), phrases: ["\(.applicationName) öffnen", "Open \(.applicationName)"],
+                    shortTitle: "Autark öffnen", systemImageName: "bubble.left.and.text.bubble.right")
+    }
 #else
+    static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: SendScreenshotIntent(), phrases: ["Screenshot an \(.applicationName) senden", "Send screenshot to \(.applicationName)"],
                     shortTitle: "Screenshot senden", systemImageName: "camera.viewfinder")
         AppShortcut(intent: QuickReplyIntent(), phrases: ["Antwort an \(.applicationName) senden", "Reply in \(.applicationName)"],
                     shortTitle: "Antwort senden", systemImageName: "text.bubble")
-#endif
-#if !APP_STORE
         AppShortcut(intent: DictateIntent(), phrases: ["Diktat an \(.applicationName)", "Dictate to \(.applicationName)"],
                     shortTitle: "Diktat", systemImageName: "mic.fill")
-#endif
         AppShortcut(intent: OpenChatIntent(), phrases: ["\(.applicationName) öffnen", "Open \(.applicationName)"],
                     shortTitle: "Autark öffnen", systemImageName: "bubble.left.and.text.bubble.right")
     }
+#endif
 }
