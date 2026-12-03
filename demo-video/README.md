@@ -41,6 +41,7 @@ src/theme.ts         Brand colours, easing, springs, radii, shadows, fonts.
 src/components/      One file per reusable piece (Backdrop, Mark, Wordmark, SignalDot, KineticLine, ...).
 src/scenes/          One file per hero scene (S1SayIt ... S7End); Vertical reuses s1, s2, s3, s7.
 src/compositions/    Hero, Vertical, Loop, Showreel, Thumbnail.
+src/logo/            The five logo animations, their shared stage and motion helpers, the contact sheet.
 src/lib/             Safe areas, brand geometry (logo), font loading, animation helpers.
 src/Root.tsx         Registers the compositions.
 public/fonts/        Geist, Geist Mono, Instrument Serif (OFL).
@@ -52,6 +53,25 @@ scripts/             Asset helpers.
 ## Text and language
 
 Change words in `src/script.ts`. The `de` object has the same keys as `en`; switch `LANG` to `'de'` for the German version. Markup: `*text*` is the one emphasised phrase (Instrument Serif italic).
+
+## Logo animations
+
+Five short animations of the mark, for anywhere the logo appears. Each is one composition in the Studio's **Logo**
+folder (ink on paper) and **Logo-dark** folder (paper on night), 1080×1080, 60 fps. They are timed in seconds, so
+they also play correctly inside a 30 fps film.
+
+| Composition | Length | What happens | Use it for |
+|---|---|---|---|
+| `Logo-Jump` | 2 s | The Λ rises out of its baseline; the dot shoots up through the A's open bottom, settles, one ring goes out. | Start and end of any video, social posts, splash screen |
+| `Logo-Trace` | 3 s | The dot draws the A like a pen (up, over, down), crouches and hops into its place. | Opening of the main film, website, talks |
+| `Logo-Pulse` | 2 s, loops | The logo at rest; the dot beats once, two rings go out behind the Λ. Last frame leads into the first. | Loading and waiting screens, backgrounds |
+| `Logo-Lockup` | 3.5 s | The mark appears large, shrinks into the first A of the word, U·T·A·R·K rise beside it. | Intros with the name, end cards, README |
+| `Logo-Wipe` | 2.5 s | The dot swells until the frame is orange (fully from 0.78 s to 1.11 s), then pulls back into the logo. | Cuts between scenes |
+
+`Logo-Filmstrip` shows every animation as a row of stills: render it as a still to check the motion without
+playing anything. Render the animations with **Client-side render**, quality *Very High*. For a version without
+background (to lay over footage), set the input prop `"background": false` and render as WebM (VP9) with
+*Transparent* ticked.
 
 ## Recordings
 
