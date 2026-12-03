@@ -1,0 +1,65 @@
+# Autark video workspace
+
+Code-driven video toolkit (Remotion) for the Autark demo video. Scenes, components and all on-screen words live here as code; the final cut is assembled from them.
+
+## Run
+
+```
+cd video
+npm ci
+npm run studio            # Remotion Studio (preview, scrub, edit)
+npm run render:hero       # out/hero.mp4       1920x1080, 60 s
+npm run render:vertical   # out/vertical.mp4   1080x1920, 20 s
+npm run render:loop       # out/loop.mp4       1920x1080, 8 s, seamless
+npm run render:showreel   # out/showreel.mp4   every component once (style guide / smoke test)
+npm run still:thumb       # out/thumbnail.png  1280x720
+npm run typecheck
+```
+
+Renders use `--concurrency=50%`, h264, CRF 18. Add `--scale=0.5` for quick drafts. First render may need `npx remotion browser ensure`.
+
+### Rendering on a PC that blocks unsigned programs (Windows Smart App Control)
+
+The `render:*` and `still:*` scripts start Remotion's native renderer and its bundled ffmpeg; Windows Smart App
+Control refuses both. Two things keep the workspace usable there anyway:
+
+- `esbuild` is replaced by `esbuild-wasm` (`overrides` in `package.json`), so the Studio bundles without a native binary.
+- Render in the browser: `npm run studio` → *Render* button menu → **Client-side render** → *Render video*. The
+  browser encodes the MP4 itself (WebCodecs) and the Studio writes it to `out/<Composition>.mp4`.
+
+Components therefore stick to what the in-browser renderer can draw
+(https://www.remotion.dev/docs/client-side-rendering/limitations): `<Video>` from `@remotion/media` instead of
+`<OffthreadVideo>`, raster tiles instead of SVG filters (the grain comes from `scripts/make-grain.mjs`), centred
+radial gradients only, fonts through `@remotion/fonts`, elements ordered back to front instead of `z-index`.
+On a machine without the block (or in CI) the `render:*` scripts work as usual.
+
+## Folder map
+
+```
+src/script.ts        ALL on-screen text and scene durations (English and German). Edit words here only.
+src/theme.ts         Brand colours, easing, springs, radii, shadows, fonts.
+src/components/      One file per reusable piece (Backdrop, Mark, Wordmark, SignalDot, KineticLine, ...).
+src/scenes/          One file per hero scene (S1SayIt ... S7End); Vertical reuses s1, s2, s3, s7.
+src/compositions/    Hero, Vertical, Loop, Showreel, Thumbnail.
+src/lib/             Safe areas, brand geometry (logo), font loading, animation helpers.
+src/Root.tsx         Registers the compositions.
+public/fonts/        Geist, Geist Mono, Instrument Serif (OFL).
+public/recordings/   Screen recordings go here (git-ignored).
+public/textures/     Film-grain tiles (made by scripts/make-grain.mjs).
+scripts/             Asset helpers.
+```
+
+## Text and language
+
+Change words in `src/script.ts`. The `de` object has the same keys as `en`; switch `LANG` to `'de'` for the German version. Markup: `*text*` is the one emphasised phrase (Instrument Serif italic).
+
+## Recordings
+
+Put screen recordings in `video/public/recordings/` (`.mp4`/`.webm` or images) and pass `src={staticFile('recordings/name.mp4')}` to `AppWindow`. Prefer H.264 MP4 so it plays in every browser. The `*.mp4` files there are git-ignored. Private raw material, research and drafts live outside the repo in `.local/demo-video/` (git-ignored, never committed).
+
+## Notes
+
+- Fonts are OFL, copied from `apps/website/public/fonts` (licence in `public/fonts/OFL.txt`). The web-font subset has no arrow or check glyphs, so log lines draw them as shapes.
+- Vertical keeps content inside the 9:16 safe zone (top 14%, bottom 35%, sides 6%); see `src/lib/safeArea.ts`.
+- Scenes s4, s5, s6 are laid out for 16:9 only. In 9:16, `useScene(pace, tallZoom)` with `<Zoom>` scales a scene's cards up (s2 uses 1.25).
+- Licence: Remotion is free for individuals and organisations of up to 3 people; a company licence is needed from 4 people. Check https://www.remotion.dev/docs/license before use.
