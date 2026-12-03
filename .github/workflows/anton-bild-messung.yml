@@ -38,7 +38,20 @@ jobs:
       - run: npm ci --no-fund --no-audit
 
 
-      - name: Electron needs (binary, libraries, a smoke start)
+      - name: Measure bytes per picture – Chrome and jpeg-js (invented pages, real Chromium screencast, the product's comparison and pull)
+        timeout-minutes: 10
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/tools" && (cd "$RUNNER_TEMP/tools" && timeout 120 npm init -y >/dev/null 2>&1 && timeout 120 npm i --no-audit --no-fund jpeg-js@0.4.4 > "$RUNNER_TEMP/jpegjs.txt" 2>&1; echo "::notice title=jpeg-js::exit=$? $(ls node_modules | tr '\n' ' ')")
+          echo "::notice title=chrome::$(/usr/bin/google-chrome --version 2>&1 | head -1)"
+          node_modules/.bin/esbuild ../../.github/bild-messung/measure.ts --bundle --platform=node --format=cjs --external:electron --log-level=warning --outfile="$RUNNER_TEMP/measure.cjs" || { echo "::error title=esbuild rot::bundle failed"; exit 1; }
+          MEASURE_MODE=chrome TOOLS_DIR="$RUNNER_TEMP/tools" timeout 300 node "$RUNNER_TEMP/measure.cjs" > "$RUNNER_TEMP/measure-chrome.txt" 2>&1
+          code=$?
+          tail -c 60000 "$RUNNER_TEMP/measure-chrome.txt"
+          if [ "$code" != 0 ]; then echo "::error title=Messung (Chrome) rot::exit=$code $(grep -v -E '^::notice' "$RUNNER_TEMP/measure-chrome.txt" | tail -14 | tr '\n' '|' | cut -c1-3000)"; fi
+          exit $code
+
+      - name: Electron needs (binary, libraries, smoke starts with several flag sets)
         timeout-minutes: 12
         run: |
           set +e
@@ -49,6 +62,26 @@ jobs:
             timeout 400 sudo apt-get update -qq && timeout 400 sudo apt-get install -y --no-install-recommends xvfb libgbm1 libnss3 libasound2t64 libgtk-3-0t64 libxss1 libxtst6 libxkbcommon0 libdrm2 > "$RUNNER_TEMP/apt.txt" 2>&1
             echo "::notice title=apt::exit=$? missing now=[$(ldd node_modules/electron/dist/electron 2>/dev/null | grep 'not found' | tr '\n' ' ')]"
           fi
+          E=node_modules/electron/dist/electron
+          echo "::notice title=electron version::$(timeout 30 $E --version 2>&1 | head -2 | tr '\n' ' ') / userns=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)"
+          cat > "$RUNNER_TEMP/smoke.cjs" <<'JS'
+          const { app, BrowserWindow, nativeImage } = require('electron');
+          app.disableHardwareAcceleration();
+          app.whenReady().then(async () => {
+            const win = new BrowserWindow({ width: 412, height: 780, show: true });
+            await win.loadURL('data:text/html,<body style="background:%23fff">x</body>');
+            const img = await win.webContents.capturePage();
+            const jpg = img.toJPEG(45);
+            console.log('SMOKE-OK ' + img.getSize().width + 'x' + img.getSize().height + ' jpeg=' + jpg.length + ' bitmap=' + nativeImage.createFromBuffer(Buffer.from(jpg)).toBitmap().length);
+            app.exit(0);
+          }).catch((e) => { console.log('SMOKE-ERR ' + e); app.exit(1); });
+          JS
+          try() { name="$1"; shift; ELECTRON_ENABLE_LOGGING=1 timeout 60 "$@" "$RUNNER_TEMP/smoke.cjs" > "$RUNNER_TEMP/s.txt" 2>&1; c=$?; echo "::notice title=smoke $name::exit=$c $(grep -v -E 'dbus|vaapi|drmGet' "$RUNNER_TEMP/s.txt" | tail -6 | tr '\n' '|' | cut -c1-700)"; }
+          try "xvfb --no-sandbox" xvfb-run -a $E --no-sandbox
+          try "xvfb --no-sandbox --disable-gpu" xvfb-run -a $E --no-sandbox --disable-gpu --disable-dev-shm-usage
+          try "dbus+xvfb --no-sandbox --disable-gpu --no-zygote" dbus-run-session -- xvfb-run -a $E --no-sandbox --disable-gpu --no-zygote --disable-dev-shm-usage
+          try "xvfb --ozone-platform=x11 --use-gl=angle --use-angle=swiftshader" xvfb-run -a $E --no-sandbox --ozone-platform=x11 --use-gl=angle --use-angle=swiftshader --disable-dev-shm-usage
+          try "headless ozone" $E --no-sandbox --ozone-platform=headless --disable-gpu
           exit 0
 
       - name: Measure bytes per picture (invented pages, real Chromium screencast, the product's codec and pull)

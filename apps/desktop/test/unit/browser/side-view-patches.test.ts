@@ -75,10 +75,13 @@ test('a viewer that has the picture before gets only the rectangle; the others g
   assert.equal(two.frame?.data, '');
   assert.deepEqual(two.frame?.patches, [{ from: one.frame!.at, at: two.frame!.at, x: 32, y: 0, width: 32, height: 32, data: small(2) }]);
   assert.deepEqual([two.frame?.width, two.frame?.height], [412, 780]);
+  // the same phone's next answer waits for its frame gap on the fake clock (it hung here for want of this advance)
+  await r.timers.advance(300);
   const whole = await r.pull({ state: one.state.at, frame: one.frame!.at }, false);
   assert.equal(whole.frame?.data, `${WHOLE}2`, 'a viewer that did not ask gets the whole picture');
   const fresh = await r.pull({}, true, 'new_viewer');
   assert.equal(fresh.frame?.data, `${WHOLE}2`, 'a viewer with no picture gets the whole one');
+  await r.timers.advance(300);
   const lost = await r.pull({ state: one.state.at, frame: one.frame!.at - 1 });
   assert.equal(lost.frame?.data, `${WHOLE}2`, 'a picture the log does not know starts from the whole one');
 });

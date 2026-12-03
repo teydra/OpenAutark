@@ -5,12 +5,21 @@
 // for two phones: "before" = a viewer that does not ask for patches (what main had until now: the whole picture each time),
 // "after" = a viewer that asks (`patches: true`). The number is the byte length of the JSON of each side.pull answer.
 // What it does not measure: the RPC envelope around the answer, the relay/WebRTC framing, a real phone's pull cadence.
-import { app, BrowserWindow, nativeImage } from 'electron';
+import { createRequire } from 'node:module';
 import fs from 'node:fs';
-import { nativeFrames, patchOf, type DecodedFrame } from '../../apps/desktop/src/main/side-driver/frame-diff.ts';
+import { nativeFrames, patchOf, type DecodedFrame, type FrameCodec } from '../../apps/desktop/src/main/side-driver/frame-diff.ts';
 import { CAST_FRAME_GAP_MS, WHOLES_BEFORE_REST, PATCH_REST_MS } from '../../apps/desktop/src/main/side-driver/caster.ts';
 import { SideViews, sideCaller } from '../../apps/desktop/src/runtime/browser/side-view.ts';
 
+// MEASURE_MODE=electron: Electron (xvfb) records the screencast and its nativeImage is the codec – exactly the product's.
+// MEASURE_MODE=chrome: plain node – Chrome (playwright-core) records the same screencast, a pure-JS JPEG codec (jpeg-js) stands in for nativeImage;
+// frame-diff.ts's comparison and the runtime are still the product's. TOOLS_DIR holds jpeg-js.
+const MODE = process.env.MEASURE_MODE === 'chrome' ? 'chrome' : 'electron';
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+declare const require: any;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const electron: any = MODE === 'electron' ? require('electron') : undefined;
+const { app, BrowserWindow, nativeImage } = electron ?? ({} as Record<string, never>);
 const W = 412, H = 780;
 const DURATION_MS = Number(process.env.MEASURE_MS ?? 8000);
 const TAB = 'web-measure';
@@ -29,7 +38,52 @@ const pages: Record<string, string> = {
 
 interface Shot { t: number; data: string; meta: { deviceWidth: number; deviceHeight: number; offsetTop: number; pageScaleFactor: number } }
 
+async function recordChrome(html: string): Promise<Shot[]> {
+  const { chromium } = createRequire(`${process.cwd()}/package.json`)('playwright-core');
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox', '--force-device-scale-factor=1', '--disable-gpu'] });
+  try {
+    const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+    const page = await context.newPage();
+    await page.goto(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    await page.waitForTimeout(500);
+    const cdp = await context.newCDPSession(page);
+    const shots: Shot[] = [];
+    let t0 = 0;
+    cdp.on('Page.screencastFrame', (event: { data: string; sessionId: number; metadata: Shot['meta'] }) => {
+      shots.push({ t: Date.now() - t0, data: event.data, meta: event.metadata });
+      void cdp.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => undefined);
+    });
+    await cdp.send('Page.enable');
+    t0 = Date.now();
+    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 45, maxWidth: 1280, maxHeight: 1280, everyNthFrame: 1 });
+    await wait(DURATION_MS);
+    await cdp.send('Page.stopScreencast');
+    return shots;
+  } finally { await browser.close(); }
+}
+
+/** Stand-in for Electron's nativeImage (MEASURE_MODE=chrome): jpeg-js decodes to RGBA pixels, crops and encodes. */
+function jpegJsCodec(): FrameCodec {
+  const jpeg = createRequire(`${process.env.TOOLS_DIR}/`)('jpeg-js');
+  return {
+    decode(data) {
+      try {
+        const img = jpeg.decode(Buffer.from(data, 'base64'), { useTArray: true, formatAsRGBA: true }) as { width: number; height: number; data: Uint8Array };
+        return {
+          width: img.width, height: img.height, pixels: img.data,
+          jpeg: (rect, quality) => {
+            const out = new Uint8Array(rect.width * rect.height * 4);
+            for (let y = 0; y < rect.height; y++) out.set(img.data.subarray(((rect.y + y) * img.width + rect.x) * 4, ((rect.y + y) * img.width + rect.x + rect.width) * 4), y * rect.width * 4);
+            return Buffer.from(jpeg.encode({ data: out, width: rect.width, height: rect.height }, quality).data).toString('base64');
+          },
+        };
+      } catch { return undefined; }
+    },
+  };
+}
+
 async function record(html: string): Promise<Shot[]> {
+  if (MODE === 'chrome') return recordChrome(html);
   const win = new BrowserWindow({ width: W, height: H, useContentSize: true, show: true, frame: false, webPreferences: { backgroundThrottling: false } });
   await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   await wait(500);
@@ -54,7 +108,7 @@ async function record(html: string): Promise<Shot[]> {
 
 /** What the caster passes on: at most one picture per CAST_FRAME_GAP_MS, numbered, with the patch frame-diff.ts finds (caster.ts `patch`). */
 function cast(shots: Shot[]) {
-  const codec = nativeFrames(nativeImage);
+  const codec = MODE === 'chrome' ? jpegJsCodec() : nativeFrames(nativeImage);
   const out: Array<Shot & { seq: number; patch?: { base: number; x: number; y: number; width: number; height: number; data: string } }> = [];
   let seq = 0, lastPassed = Number.NEGATIVE_INFINITY, last: { seq: number; frame: DecodedFrame } | undefined, wholes = 0, restUntil = 0;
   const stats = { decoded: 0, patches: 0, same: 0, wholes: 0, undecodable: 0, rests: 0, decodeCompareMs: 0 };
@@ -174,7 +228,7 @@ async function main() {
       results[name] = { error: String((error as Error)?.stack ?? error).slice(0, 600) };
     }
   }
-  const report = { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node, viewport: `${W}x${H}`, durationMs: DURATION_MS, quality: 45, results };
+  const report = { mode: MODE, electron: process.versions.electron,chrome: process.versions.chrome, node: process.versions.node, viewport: `${W}x${H}`, durationMs: DURATION_MS, quality: 45, results };
   const text = JSON.stringify(report, null, 2);
   console.log(text);
   const one = JSON.stringify(report);
@@ -182,5 +236,11 @@ async function main() {
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Bild-Messung (erfundene Seiten)\n\n\`\`\`json\n${text}\n\`\`\`\n`);
 }
 
-app.disableHardwareAcceleration();
-app.whenReady().then(main).then(() => app.exit(0), (error) => { console.log(`::error title=bild-messung::${String(error?.stack ?? error).slice(0, 800).replace(/\n/g, ' | ')}`); app.exit(1); });
+const fail = (error: unknown) => `::error title=bild-messung ${MODE}::${String((error as Error)?.stack ?? error).slice(0, 800).replace(/\n/g, ' | ')}`;
+if (MODE === 'chrome') {
+  main().then(() => process.exit(0), (error) => { console.log(fail(error)); process.exit(1); });
+} else {
+  app.disableHardwareAcceleration();
+  app.whenReady().then(main).then(() => app.exit(0), (error: unknown) => { console.log(fail(error)); app.exit(1); });
+}
+
