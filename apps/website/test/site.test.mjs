@@ -32,6 +32,7 @@ const ldOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">(
 
 test('Search Console: every built page of the site (not the separate /app/) carries the one verification tag in its <head>', () => {
   const tag = '<meta name="google-site-verification" content="auvL41drkjjbE08vbbMKI2zVhw4y4qy-F1MMePFU_MQ">';
+  execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, env: { ...process.env, OFFLINE: '1' }, stdio: 'pipe' }); // CI runs the tests before the build
   const all = readdirSync(join(root, 'dist'), { recursive: true }).map(String).filter((f) => f.endsWith('.html') && !/^(app|get)[\\/]/.test(f));
   const pages = all.filter((f) => !readFileSync(join(root, 'dist', f), 'utf8').includes('http-equiv="refresh"')); // moved-address stubs have no real page
   assert.ok(pages.length >= 19, `only ${pages.length} pages built`);
