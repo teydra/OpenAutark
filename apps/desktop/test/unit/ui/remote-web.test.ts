@@ -14,8 +14,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PROBLEM_GRACE_MS, farProblem, remoteKey, remoteTarget, sayOnce } from '../../../src/ui/workspace/remote-web.ts';
-import { LOST_TEXT } from '../../../src/ui/lib/rpc-error.ts';
+import { PROBLEM_GRACE_MS, browserProblem, farProblem, remoteKey, remoteTarget, sayOnce } from '../../../src/ui/workspace/remote-web.ts';
+import { LOST_TEXT, NOT_SENT_PHONE, errorText } from '../../../src/ui/lib/rpc-error.ts';
 import { createInputSender } from '../../../src/ui/workspace/browser-input.ts';
 import type { BrowserInput } from '../../../src/shared/model/browser.ts';
 import { createBrowserFeed, type FeedView } from '../../../src/ui/workspace/browser-feed.ts';
@@ -127,4 +127,32 @@ test('the remote tab: no keyboard grab on a picture appearing, the address row\'
   assert.match(tab, /const send = \(frameTab: string, input: BrowserInput\) => \{/, 'input goes to rpc.call, which holds it while the connection is away');
   assert.match(source('BrowserSurface.tsx'), /lost: \(error\) => connectionFailure\(error\) === 'lost'/, 'the surface\'s sender drops nothing behind an input the drop took');
   assert.match(tab, /state\?\.dialog && <PageDialog [^>]*onAnswer=\{\(answer\) => go\(\{ dialog: answer \}\)\}/, 'the page\'s dialog is answered from here');
+});
+
+test('Konrad 3.12.2026: an agent browser view never says the dropped connection a second time – short drop, long drop, and other failures stay', async () => {
+  // the feed's own pull fails the way a drop breaks it (a short and a long one look the same to the view: the status line's 5 s grace decides)
+  let drops = 2;
+  const feed = createBrowserFeed<SideViewState, SideFrame>({
+    subscribe: async () => undefined, unsubscribe: async () => undefined,
+    onState: () => () => {}, onFrame: () => () => {}, onOpen: () => () => {},
+    errorText, pulls: () => true,
+    pull: async () => { await wait(5); if (drops-- > 0) throw Object.assign(new Error(LOST_TEXT), { code: 'unavailable' }); return { state: { tab: 'web-1', pc: 'office-pc', open: true, live: true, url: 'https://a.example/', title: 'A', back: false, forward: false, loading: false, at: 1 } }; },
+    pullPart: async () => ({ data: '' }), retryMs: 10,
+  });
+  const seen: Array<FeedView<SideViewState, SideFrame>> = [];
+  const off = feed.subscribe('dev_a|web-1', (view) => { seen.push(view); });
+  await wait(60);
+  off();
+  const lost = seen.filter((view) => view.error === LOST_TEXT);
+  assert.ok(lost.length > 0, 'the feed does carry the drop as its error (so the view must hold it back)');
+  for (const view of lost) assert.equal(browserProblem(view.error, view.state?.error), null, 'short or long: nothing in the view');
+  assert.equal(browserProblem(LOST_TEXT, null, LOST_TEXT), null, 'a tap the drop took is no line either');
+  assert.equal(browserProblem(null, null, NOT_SENT_PHONE), null, 'nor one that never went out (the status line says it)');
+  assert.equal(browserProblem(null, null, 'The page did not take that input.'), 'The page did not take that input.', 'another input failure keeps its words');
+  assert.equal(browserProblem('office-pc is not reachable (seen 2 min ago).'), 'office-pc is not reachable (seen 2 min ago).', 'a far PC problem too');
+  assert.equal(browserProblem(LOST_TEXT, 'The browser crashed.', LOST_TEXT), 'The browser crashed.', 'the page\'s own error shows even in a drop');
+  assert.equal(browserProblem(null, null, null), null);
+  const live = source('BrowserLive.tsx');
+  assert.match(live, /const problem = browserProblem\(error, state\?\.error, inputError\)/, 'the agent browser view uses the one rule');
+  assert.doesNotMatch(live, /error \?\? state\?\.error \?\? inputError/);
 });

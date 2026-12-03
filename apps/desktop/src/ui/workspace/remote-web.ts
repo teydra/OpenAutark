@@ -40,3 +40,13 @@ export function farProblem(error: string | null | undefined, pageError?: string 
   if (error && !connectionFailure(error)) return error;
   return pageError || null;
 }
+
+/**
+ * The line of an agent's browser view (BrowserLive.tsx): the feed's failed pull, the page's own error or the last input
+ * failure – but never "Connection to the runtime was lost." or "… nothing was sent." (Konrad 3.12.2026: it said the same
+ * drop a second time, in the view, beside the status line's one line; after a reconnect it would even outlive the drop).
+ * Any other failure of the same three keeps its words.
+ */
+export function browserProblem(error: string | null | undefined, pageError?: string | null, inputError?: string | null): string | null {
+  return farProblem(error, pageError) ?? (inputError && !connectionFailure(inputError) ? inputError : null);
+}

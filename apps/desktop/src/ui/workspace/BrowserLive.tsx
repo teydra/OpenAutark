@@ -28,6 +28,7 @@ import type { BrowserFeedView } from './browser-feed.ts';
 import { BrowserSurface } from './BrowserSurface.tsx';
 import { PointerLayer } from './PointerLayer.tsx';
 import { addressFocus } from './pages.ts';
+import { browserProblem } from './remote-web.ts';
 
 const PULL = { maxBytes: PULL_DEFAULT_BYTES, waitMs: PULL_WAIT_MAX_MS };
 
@@ -196,7 +197,7 @@ export function BrowserLive(props: { target: BrowserTarget; openAt?: string; chi
   const reopen = props.openAt !== undefined && state?.open === false && can('browser.takeover');
   const active = state?.tabs.find((tab) => tab.active);
   const shown = frame;
-  const problem = error ?? state?.error ?? inputError;
+  const problem = browserProblem(error, state?.error, inputError); // a dropped connection is the status line's alone (remote-web.ts)
   const usable = Boolean(takeover) && can('browser.input');
   const status = !takeover ? ''
     : touch && usable && shown
