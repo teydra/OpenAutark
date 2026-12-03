@@ -1,0 +1,33 @@
+# REVIEW DRAFT (not pushed, not run). Hosted s91 migration proof on a GitHub-hosted runner.
+# Owns: preflight, build of the exact source commit, one isolated launch chain against a SYNTHETIC fixture.
+# Never: publishes, signs, tags, uses secrets, uploads any binary or database (no upload-artifact, no cache of ours).
+# Trigger: push to ONE dedicated test branch only (workflow_dispatch is not used: it only works for workflows already on the
+# default branch). The stage (A|B|C) is read from lab/STAGE of the pushed commit; the job re-checks branch and repository.
+name: s91 hosted isolation preflight
+on:
+  push:
+    branches: ['s91-hosted-proof-20261204-82eb4db5']
+    paths: ['hosted-lab/**', '.github/workflows/s91-hosted-proof.yml']
+permissions:
+  contents: read
+concurrency: { group: s91-hosted-proof, cancel-in-progress: false }
+env:
+  SRC_SHA: 82eb4db5a9433fed885d0bd3b68792202129995d
+  SHA_0314: fc17839973d0a98039b4b3310fb3dcff6abd50a419763e8189cffbe9793fc686
+  SHA_0320: 42442ee574c9afb01542be39b3f3df34f4ff0da7a5bbb6e437624ad71e01dde3
+  FX_DB_SHA: 8f240ef2f0945779d8e3c205ca776d5e32ce951abc7627becf0b39045e4382fa
+jobs:
+  proof:
+    if: github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/s91-hosted-proof-20261204-82eb4db5'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      # 1 lab scripts only (sparse), the commit of this branch - NOT the build source
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (same pin as appimage-type2.yml)
+        with:
+          path: lab-src
+          sparse-checkout: hosted-lab
+          persist-credentials: false
+      # 2 cheapest check first: inputs, tools, fixture hash, Xvfb + dbus + keyring + userns + loopback-only netns (placeholder, no app)
+      - name: Preflight (fails closed with diagnosis, before any build)
+        run: bash lab-src/hosted-lab/lab/preflight.sh
