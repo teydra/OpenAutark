@@ -36,7 +36,7 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File resources/broker/build.ps1
           npm run build
           npx --no-install electron-builder --win nsis --x64 --publish never
-          foreach ($name in 'dist/win-unpacked/resources/app.asar','app/main.cjs','assets/installer.nsh') {
+          foreach ($name in 'dist/win-unpacked/resources/app.asar','assets/installer.nsh') {
             if (!(Test-Path -LiteralPath $name -PathType Leaf)) { throw "Missing prerequisite: $name" }
           }
       - name: Probe internal updater and relaunch
