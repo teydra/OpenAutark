@@ -1,7 +1,7 @@
-# Staging preflight ONLY: no build, signing secrets, environment or publication.
+# Manual secret-free staging build and independent artifact verification.
 # Future signing must use an environment restricted to protected main, retain the
 # teydra reviewer, and never execute packaged/tag code while credentials exist.
-name: Mac release staging preflight
+name: Mac release staging
 on:
   workflow_dispatch:
     inputs:
@@ -13,15 +13,19 @@ permissions:
   contents: read
 jobs:
   preflight:
-    if: github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main'
+    if: github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      tag_sha: ${{ steps.resolve.outputs.tag_sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          fetch-depth: 0
       - name: Require protected main and resolve the exact release commit
+        id: resolve
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -33,3 +37,87 @@ jobs:
           test "$protected" = true || { echo 'main is not protected' >&2; exit 1; }
           bash .github/release-ci/mac-release-preflight.sh "$RELEASE_TAG" "$WORKFLOW_SHA" | tee "$RUNNER_TEMP/mac-preflight.txt"
           cat "$RUNNER_TEMP/mac-preflight.txt" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/mac-preflight.txt" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: preflight
+    if: github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.preflight.outputs.tag_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.22.2'
+      - name: Confirm exact source and name the artifact
+        id: source
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse --verify HEAD)" = "$SOURCE_SHA"
+          printf 'artifact_name=mac-staging-%s-%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+      - name: Build universal macOS package without Developer ID credentials
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          AUTARK_MAC_SIGNING: adhoc
+        run: |
+          set -euo pipefail
+          cp ../../.github/release-ci/native-release-check.cjs scripts/native-release-check.cjs
+          npm ci --no-fund --no-audit
+          node scripts/prepare-macos-addons.mjs
+          npm run package -- --mac --universal
+          node scripts/native-release-check.cjs
+      - name: Select exactly one tested Mac ZIP
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse --verify HEAD)" = "$SOURCE_SHA"
+          shopt -s nullglob
+          files=(apps/desktop/dist/*.zip)
+          test "${#files[@]}" -eq 1
+          test -f "${files[0]}" && test ! -L "${files[0]}"
+          cp -- "${files[0]}" "$RUNNER_TEMP/autark-staging.zip"
+      - name: Upload a single immutable Actions artifact
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.source.outputs.artifact_name }}
+          path: ${{ runner.temp }}/autark-staging.zip
+          if-no-files-found: error
+          overwrite: false
+          compression-level: 0
+          retention-days: 7
+  verify:
+    needs: [preflight, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Authenticate metadata and verify the downloaded archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+          UPLOAD_ID: ${{ needs.package.outputs.artifact-id }}
+          UPLOAD_DIGEST: ${{ needs.package.outputs.artifact-digest }}
+        run: python3 .github/release-ci/mac-artifact-caller.py

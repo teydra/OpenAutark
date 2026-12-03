@@ -44,6 +44,10 @@ class EvidenceTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     m.verify(artifact, **self.context)
 
+    def test_wrong_trusted_source_is_rejected(self):
+        with self.assertRaises(ValueError):
+            m.verify(self.artifact, **dict(self.context, source_sha='c'*40))
+
     def test_bad_context_and_archive(self):
         for field, value in [('repository', 'other/repo'), ('run_id', True), ('source_sha', 'B'*40),
                              ('upload_digest', '0'*64), ('upload_id', 100),

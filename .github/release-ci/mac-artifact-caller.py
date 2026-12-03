@@ -1,0 +1,67 @@
+import json, os, re, sys, urllib.request, urllib.error, importlib.util, tempfile
+from urllib.parse import urlsplit
+
+# Called only from the trusted workflow checkout. Never print API URLs or tokens.
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+opener = urllib.request.build_opener(NoRedirect())
+def request(url, headers):
+    return opener.open(urllib.request.Request(url, headers=headers), timeout=60)
+
+def valid_blob_url(url):
+    p = urlsplit(url)
+    return (p.scheme == 'https' and p.hostname == 'productionresultssa1.blob.core.windows.net'
+            and p.port in (None, 443) and p.username is None and p.password is None
+            and not p.fragment)
+
+def main():
+    e = os.environ
+    repo = e['GITHUB_REPOSITORY']
+    if repo != 'teydra/OpenAutark': raise ValueError('unexpected repository')
+    ids = [e[k] for k in ('GITHUB_REPOSITORY_ID', 'GITHUB_RUN_ID', 'UPLOAD_ID')]
+    if not all(re.fullmatch(r'[1-9][0-9]*', x) for x in ids): raise ValueError('invalid id')
+    repo_id, run_id, upload_id = map(int, ids)
+    digest = e['UPLOAD_DIGEST']
+    if not re.fullmatch(r'[0-9a-f]{64}', digest): raise ValueError('invalid upload digest')
+    headers = {'Authorization': 'Bearer ' + e['GH_TOKEN'], 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
+    base = f'https://api.github.com/repos/{repo}/actions/artifacts/{upload_id}'
+    with request(base, headers) as response:
+        artifact = json.load(response)
+    # Validate authenticated metadata and all independent context before requesting bytes.
+    spec = importlib.util.spec_from_file_location('evidence', os.path.join(os.path.dirname(__file__), 'mac-artifact-evidence.py'))
+    module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+    module.verify_metadata(artifact, repository=repo, repository_id=repo_id, run_id=run_id,
+                  workflow_head_sha=e['GITHUB_SHA'], source_sha=e['SOURCE_SHA'], upload_id=upload_id,
+                  upload_digest='sha256:' + digest)
+    try:
+        with request(base + '/zip', headers):
+            raise ValueError('expected download redirect')
+    except urllib.error.HTTPError as error:
+        with error:
+            if error.code != 302:
+                raise ValueError('download redirect rejected') from None
+            location = error.headers.get('Location', '')
+    if not valid_blob_url(location):
+        raise ValueError('invalid download destination')
+    size = module.authenticated_size(artifact)
+    with tempfile.TemporaryDirectory(prefix='mac-artifact-', dir=e['RUNNER_TEMP']) as directory:
+        path = os.path.join(directory, 'archive.zip')
+        with request(location, {}) as response, open(path, 'xb') as out:
+            if response.status != 200:
+                raise ValueError('unexpected archive response')
+            total = 0
+            while block := response.read(min(1024 * 1024, size - total + 1)):
+                total += len(block)
+                if total > size:
+                    raise ValueError('archive exceeds authenticated size limit')
+                out.write(block)
+        module.verify_archive(artifact, upload_digest='sha256:' + digest, archive_path=path)
+    print('Artifact provenance and archive digest verified; archive not extracted.')
+
+if __name__ == '__main__':
+    try: main()
+    except Exception:
+        print('Artifact verification failed', file=sys.stderr)
+        sys.exit(1)
