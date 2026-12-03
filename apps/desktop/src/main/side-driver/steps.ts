@@ -7,6 +7,7 @@
 // Every failure is one sentence for the agent (a stale ref asks for a new snapshot).
 // Owns: the step mechanics. Never: decides whether a step may run (driver.ts keeps the person-first rule).
 
+import { CHECK, EDITABLE, FOCUSED_EDITABLE, SELECT, SELECT_ALL, SET_VALUE } from './field-scripts.ts';
 import type { SideActStep } from '../../shared/model/side-browser.ts';
 import { dwellMs, freshSeed, planMotion, pressMs, type MotionStep, type MotionStyle, type Point } from '../../shared/model/pointer-motion.ts';
 import { resolvePace } from '../../shared/model/pointer-pace.ts';
@@ -224,45 +225,6 @@ async function drag(ctx: StepContext, step: SideActStep): Promise<void> {
   }
 }
 
-const EDITABLE = `function () {
-  const t = this, tag = t.tagName;
-  const editable = (tag === 'INPUT' && !/^(checkbox|radio|submit|button|reset|image|file|range|color|hidden)$/i.test(t.type)) || tag === 'TEXTAREA' || t.isContentEditable === true;
-  return { editable, disabled: Boolean(t.disabled), readonly: Boolean(t.readOnly), direct: tag === 'INPUT' && /^(date|time|datetime-local|month|week)$/i.test(t.type) };
-}`;
-const SELECT_ALL = `function () {
-  if (this.isContentEditable) { const r = document.createRange(); r.selectNodeContents(this); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return; }
-  try { this.select(); } catch { try { this.setSelectionRange(0, String(this.value || '').length); } catch {} }
-}`;
-const SET_VALUE = `function (v) { this.value = v; this.dispatchEvent(new Event('input', { bubbles: true })); this.dispatchEvent(new Event('change', { bubbles: true })); return this.value === v; }`;
-const SELECT = `function (wanted) {
-  if (!(this instanceof HTMLSelectElement)) return { error: 'not-select' };
-  if (this.disabled) return { error: 'disabled' };
-  const low = wanted.map((w) => w.trim().toLowerCase());
-  const hit = (o) => wanted.includes(o.value) || low.includes(o.label.trim().toLowerCase()) || low.includes((o.textContent || '').trim().toLowerCase());
-  const picked = [];
-  for (const o of this.options) {
-    const yes = hit(o) && !o.disabled && (this.multiple || picked.length === 0);
-    if (this.multiple || yes) o.selected = yes;
-    if (yes) picked.push(o.label || o.value);
-  }
-  if (!picked.length) return { error: 'no-option', options: [...this.options].slice(0, 15).map((o) => o.label || o.value) };
-  this.dispatchEvent(new Event('input', { bubbles: true }));
-  this.dispatchEvent(new Event('change', { bubbles: true }));
-  return { picked };
-}`;
-const CHECK = `function (want) {
-  const el = this, native = el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio');
-  const role = el.getAttribute && el.getAttribute('role');
-  if (!native && !['checkbox', 'switch', 'radio', 'menuitemcheckbox', 'menuitemradio'].includes(role)) return { error: 'not-checkbox' };
-  const state = () => (native ? el.checked : el.getAttribute('aria-checked') === 'true');
-  if (native ? el.disabled : el.getAttribute('aria-disabled') === 'true') return { error: 'disabled' };
-  if (state() === want) return { ok: true };
-  if (native && el.type === 'radio' && !want) return { error: 'radio' };
-  if (!native) return { click: true };
-  el.click();
-  return { ok: state() === want };
-}`;
-
 /** fb_1m7mtty0aszywt5y0: `type` into an element that is no text field (a custom combobox, a date picker's parts, a
  *  canvas editor) clicks it like a person and types real key presses into whatever took the focus. True: a text field. */
 async function focusForTyping(ctx: StepContext, ref: string): Promise<boolean> {
@@ -276,11 +238,6 @@ async function focusForTyping(ctx: StepContext, ref: string): Promise<boolean> {
   await click(ctx, box, 'left', 1);
   return false;
 }
-
-/** Whether the page's focused element takes inserted text (an input, a textarea, an editable region). */
-const FOCUSED_EDITABLE = `(() => { let el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
-  if (!el) return false; const tag = el.tagName;
-  return (tag === 'INPUT' && !/^(checkbox|radio|submit|button|reset|image|file|range|color|hidden|date|time|datetime-local|month|week)$/i.test(el.type)) || tag === 'TEXTAREA' || el.isContentEditable === true; })()`;
 
 /** Types `text` as real key presses, one character after the other (a character no key names goes as its text). */
 async function typeKeys(ctx: StepContext, text: string): Promise<void> {
