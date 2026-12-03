@@ -2978,10 +2978,12 @@ area). On the phone, files open with the system app.
 **Agents' browsers – one tool surface, two transports** (`runtime/browser`):
 
 * **Own browser**: Playwright with one persistent Chrome/Edge profile per agent (`<data>/browser-profiles/<agentId>`,
-  its logins stay); runs off-screen, on the headless CLI host and on linked PCs (`service.ts`, `sessions.ts`).
+  its logins stay); runs off-screen, on the headless CLI host and on linked PCs (`service.ts`, `sessions.ts`). A move sample that is already late when its turn
+  comes is left out (`browser/motion.ts` `playMovePath`); the exact destination is still sent.
 * **The person's browser**: side tabs driven through the host op `sideBrowser` → `main/side-driver/*` over the
   DevTools protocol (accessibility snapshot, human-like steps with the shared motion model, console and network logs,
   wait without polling). An agent-opened tab carries its opener {agentId, agentName, chatId}.
+  A drag gives way when the driver detects the person's input, including while the button is held.
 * **The AI cursor** (B-081, `shared/model/agent-cursor.ts`): one look for an agent's pointer on every surface –
   `AGENT_CURSOR`, a rounded arrowhead with no stem in the agent's colour (`cursorColor(id)`), a white outline, a soft
   glow and a name pill beside it that never turns; `tilted(path)` adds a lean of up to 18° from the horizontal speed,
