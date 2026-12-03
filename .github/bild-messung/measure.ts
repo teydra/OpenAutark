@@ -84,11 +84,14 @@ function jpegJsCodec(): FrameCodec {
 
 async function record(html: string): Promise<Shot[]> {
   if (MODE === 'chrome') return recordChrome(html);
-  const win = new BrowserWindow({ width: W, height: H, useContentSize: true, show: true, frame: false, webPreferences: { backgroundThrottling: false } });
+  console.log('stage: window');
+  const win = new BrowserWindow({ width: W, height: H, useContentSize: true, show: true, webPreferences: { backgroundThrottling: false } });
   await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  console.log('stage: loaded');
   await wait(500);
   const dbg = win.webContents.debugger;
   dbg.attach('1.3');
+  console.log('stage: attached');
   const shots: Shot[] = [];
   let t0 = 0;
   dbg.on('message', (_event: unknown, method: string, params: { data: string; sessionId: number; metadata: Shot['meta'] }) => {
@@ -100,6 +103,7 @@ async function record(html: string): Promise<Shot[]> {
   t0 = Date.now();
   await dbg.sendCommand('Page.startScreencast', { format: 'jpeg', quality: 45, maxWidth: 1280, maxHeight: 1280, everyNthFrame: 1 });
   await wait(DURATION_MS);
+  console.log('stage: screencast ran, pictures=' + shots.length);
   await dbg.sendCommand('Page.stopScreencast');
   dbg.detach();
   win.destroy();
@@ -243,4 +247,5 @@ if (MODE === 'chrome') {
   app.disableHardwareAcceleration();
   app.whenReady().then(main).then(() => app.exit(0), (error: unknown) => { console.log(fail(error)); app.exit(1); });
 }
+
 

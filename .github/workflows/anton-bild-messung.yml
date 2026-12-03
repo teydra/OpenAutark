@@ -90,7 +90,7 @@ jobs:
         run: |
           set +e
           node_modules/.bin/esbuild ../../.github/bild-messung/measure.ts --bundle --platform=node --format=cjs --external:electron --log-level=warning --outfile="$RUNNER_TEMP/measure.cjs" || { echo "::error title=esbuild rot::bundle failed"; exit 1; }
-          ELECTRON_ENABLE_LOGGING=1 timeout 400 dbus-run-session -- xvfb-run -a -s "-screen 0 1280x1024x24" node_modules/electron/dist/electron --no-sandbox --disable-gpu --disable-dev-shm-usage "$RUNNER_TEMP/measure.cjs" > "$RUNNER_TEMP/measure.txt" 2>&1
+          MEASURE_MS=4000 ELECTRON_ENABLE_LOGGING=1 timeout 200 xvfb-run -a node_modules/electron/dist/electron --no-sandbox "$RUNNER_TEMP/measure.cjs" > "$RUNNER_TEMP/measure.txt" 2>&1
           code=$?
           grep -v -E 'dbus|vaapi|drmGetDevices' "$RUNNER_TEMP/measure.txt" | tail -c 60000
           if [ "$code" != 0 ]; then echo "::error title=Messung rot::exit=$code $(grep -v -E '^::notice|dbus' "$RUNNER_TEMP/measure.txt" | tail -14 | tr '\n' '|' | cut -c1-3000)"; fi
@@ -121,3 +121,4 @@ jobs:
           if [ "$a" != 0 ]; then echo "::error title=typecheck rot::$(grep -E 'error TS' "$RUNNER_TEMP/tc.txt" | head -15 | tr '\n' '|' | cut -c1-3500)"; fi
           if [ "$b" != 0 ]; then echo "::error title=boundaries rot::$(tail -15 "$RUNNER_TEMP/bd.txt" | tr '\n' '|' | cut -c1-3500)"; fi
           [ "$a" = 0 ] && [ "$b" = 0 ]
+
