@@ -3,6 +3,7 @@
 // browser over). A step with `secretId` gets the stored value at fill time. service.ts takes the one snapshot afterwards.
 // Owns: the step loop. Never: takes snapshots or opens pages.
 
+import { dispatchBoundary, type ProtectedBoundary } from '../../shared/model/browser-dispatch-boundary.ts';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { PointerMove } from './motion.ts';
@@ -39,6 +40,7 @@ export interface StepRun {
 }
 
 export interface StepOptions {
+  protectedBoundary?: ProtectedBoundary<BatchStep>;
   tab: string;
   motion: MotionStyle;
   /** The person's `pointer.pace` (undefined: the way's default, pointer-pace.ts). */
@@ -66,15 +68,15 @@ export async function runSteps(page: PageLike, steps: readonly BatchStep[], opti
         if (step.action !== 'fill' && step.action !== 'type') throw new WorkforceError('bad_request', 'A stored secret is used with fill or type.');
         value = await options.secret(step.secretId, hostOf(page.url()));
       }
+      await dispatchBoundary(step, options.protectedBoundary, async () => {
       if (step.offset && AT_POINT.has(step.action)) {
         await atPoint(page, step, options.timeoutMs);
-        done++;
-        await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => undefined);
-        continue;
+        return;
       }
       const files = step.files?.map((file) => options.file(file));
       const point = await perform(page, { ...step, value, files, timeoutMs: options.timeoutMs, motion: options.motion, pace: options.pace });
       if (point) points.push({ ...point, tab: options.tab });
+      });
       done++;
       await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => undefined);
     } catch (error) {
@@ -83,3 +85,4 @@ export async function runSteps(page: PageLike, steps: readonly BatchStep[], opti
   }
   return { done, points };
 }
+

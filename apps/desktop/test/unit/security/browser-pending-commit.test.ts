@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PendingBrowserCommit, type CommitBinding } from '../../../src/runtime/security/browser-pending-commit.ts';
+import { PendingBrowserCommit, type CommitBinding } from '../../../src/shared/model/browser-pending-commit.ts';
 const binding = (): CommitBinding => ({ agent: 'a', run: 'r', device: 'd', profile: 'p', tab: 't', frame: 'f', document: 'doc', kind: 'message', target: 'recipient', payload: 'hello' });
 test('approval consumes once before the commit, even with reentry', () => {
   const b = binding(); const pending = new PendingBrowserCommit(b, 10); let calls = 0;
@@ -23,3 +23,4 @@ test('copies the binding and consumes on commit failure', () => {
   assert.throws(() => q.approve(original, 1, true, () => { throw new Error('unknown outcome'); }));
   assert.throws(() => q.approve(original, 1, true, () => assert.fail('retry')));
 });
+

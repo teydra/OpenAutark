@@ -27,6 +27,7 @@ import { SideError, type ContentsLike } from './cdp.ts';
 import { dialogError, evaluate, pageText, responseBody, screenshot, takeLook } from './read.ts';
 import { changeList, findLines, maskUrl, type Look } from './snapshot.ts';
 import { newStepGroup, release, runStep, type StepContext } from './steps.ts';
+import { dispatchSideStep } from './dispatch.ts';
 import type { SideDriverDeps } from './surface.ts';
 import { SideTab, type PersonInput } from './tab.ts';
 import { checkCall } from './validate.ts';
@@ -352,7 +353,7 @@ export class SideDriver {
         if (done > 0 && this.now() - started >= SIDE_ACT_BUDGET_MS) { timeUp = true; break; }
         if (tab.personActive(PERSON_PRIORITY_MS)) { failure = new SideError(BUSY, { personActive: true }); break; }
         await tab.refreshHidden(); // preserve payment data in frames before a step can remove or navigate them
-        try { await runStep(ctx, step); } catch (error) {
+        try { await dispatchSideStep(step, undefined, () => runStep(ctx, step)); } catch (error) {
           const why = tab.hidden.redact(error instanceof Error ? error.message : String(error)).slice(0, 200);
           failure = error instanceof SideError ? new SideError(why, error) : new SideError(`Step ${done + 1} (${step.action}) failed: ${why}`);
           break;
@@ -406,3 +407,4 @@ export class SideDriver {
     this.looks.clear();
   }
 }
+
