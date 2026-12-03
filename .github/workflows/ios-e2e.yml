@@ -191,10 +191,11 @@ jobs:
           # The registration's steps (Konrad 03.12.2026, run 47128866125): the meeting server's side from the harness's pass-through
           # (pc.relay.log) and the app's side, its relay steps with ms since connect (RelayLink.swift RelayTrace, category "relay").
           xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 15m --style compact --predicate 'subsystem == "com.teydralab.autark" AND category == "relay"' 2>&1 | grep -E 'relay [a-z ]+ \+[0-9]+ ms' | tail -n 100 > "$OUT/app-relay.log" || true
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 15m --style compact --predicate 'subsystem == "com.teydralab.autark" AND category == "rpc-socket"' 2>&1 | grep -E 'rpc socket (open|unavailable)$' | tail -n 100 > "$OUT/app-rpc-socket.log" || true
           # Each of these is scanned before anything of it is printed or uploaded; a hit removes it and fails the run.
           PATTERN='"(token|secret|password|privateKey|apiKey|accessToken)"[[:space:]]*:|BEGIN [A-Z ]*PRIVATE KEY|(^|[^0-9])[0-9]{9}([^0-9]|$)|[A-Za-z0-9+/_=-]{40,}'
           VALUES=$(node -e 'try{const p=require(process.argv[1]);for(const v of [p.code,p.companyId])if(typeof v==="string"&&v.length>=6)console.log(v)}catch{}' "$OUT/pc.json")
-          for FILE in "$OUT/pc.runtime-sync.log" "$OUT/pc.relay.log" "$OUT/app-relay.log"; do
+          for FILE in "$OUT/pc.runtime-sync.log" "$OUT/pc.relay.log" "$OUT/app-relay.log" "$OUT/app-rpc-socket.log"; do
             NAME=$(basename "$FILE")
             if [ ! -f "$FILE" ]; then echo "--- no $NAME"; continue; fi
             HITS=0
@@ -209,12 +210,12 @@ jobs:
           done
           xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 15m --style compact --predicate 'process == "Autark"' 2>&1 | grep -v -E 'ProcessSuspension|CFNetwork|com.apple.network|WebKit:Process|Connection refused|FrontBoard|BoardServices|runningboard|com.apple.xpc|UIKit:|xctest|Accessibility|WebKit:Layers|WebKit:Media|WebKit:MemoryPressure' | tail -n 300 > "$OUT/app.log" || true
           cp "$OUT"/pc.* "$GITHUB_WORKSPACE/screens/" 2>/dev/null || true
-          cp "$OUT/app.log" "$OUT/app-relay.log" "$GITHUB_WORKSPACE/screens/" 2>/dev/null || true
+          cp "$OUT/app.log" "$OUT/app-relay.log" "$OUT/app-rpc-socket.log" "$GITHUB_WORKSPACE/screens/" 2>/dev/null || true
           # pc.json, pc.log and the test's own log name this run's My ID and Company ID: "…" in the uploaded copies
           node apps/ios/Tools/e2e-mask.mjs "$OUT/pc.json" "$GITHUB_WORKSPACE"/screens/*.log "$GITHUB_WORKSPACE"/screens/*.json "$GITHUB_WORKSPACE"/screens/*.txt "$GITHUB_WORKSPACE"/screens/pc.* || true
 
       - uses: actions/upload-artifact@v4
-        if: always() && steps.logs.outputs.scan != 'hit' # a scan hit uploads nothing (Konrad 03.12.2026)
+        if: always() && steps.logs.outcome == 'success' && steps.logs.outputs.scan != 'hit' # a scan hit uploads nothing (Konrad 03.12.2026)
         with:
           name: ios-e2e-screens
           path: |
@@ -225,5 +226,6 @@ jobs:
             screens/pc.*
             screens/app.log
             screens/app-relay.log
+            screens/app-rpc-socket.log
           if-no-files-found: warn
           retention-days: 3

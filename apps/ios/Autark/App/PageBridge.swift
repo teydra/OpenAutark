@@ -15,10 +15,16 @@ import SwiftUI
 import UIKit
 import WebKit
 import AutarkCore
+#if AUTARK_SIM_E2E && targetEnvironment(simulator)
+import os
+#endif
 
 @MainActor
 final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     static let handlerName = "autark"
+    #if AUTARK_SIM_E2E && targetEnvironment(simulator)
+    private static let rpcTrace = Logger(subsystem: "com.teydralab.autark", category: "rpc-socket")
+    #endif
 
     /// The channel's JavaScript: hello() hands the page a fresh MessagePort, send(text) goes to the page through it.
     static let script = """
@@ -92,6 +98,10 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         // The bundled UI knows before its first render; this flag is not an enforcement boundary.
         let storeFlag = "Object.defineProperty(window, '__AUTARK_IOS_STORE_TEXT_ONLY__', {value: true});"
         controller.addUserScript(WKUserScript(source: storeFlag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        #endif
+        #if AUTARK_SIM_E2E && targetEnvironment(simulator)
+        let rpcTraceFlag = "Object.defineProperty(window, '__autarkE2ERpcTrace', {value: true});"
+        controller.addUserScript(WKUserScript(source: rpcTraceFlag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         #endif
         controller.addUserScript(WKUserScript(source: PageBridge.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller.add(WeakHandler(self), name: PageBridge.handlerName)
@@ -326,6 +336,14 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             if StoreVoicePolicy.blocksFeedback(frame) { return } // malformed/notification: never forward
             #endif
             link?.fromPage(frame)
+        #if AUTARK_SIM_E2E && targetEnvironment(simulator)
+        case "e2e.rpc-socket":
+            switch Json.str(object, "event") {
+            case "open": Self.rpcTrace.notice("rpc socket open")
+            case "unavailable": Self.rpcTrace.notice("rpc socket unavailable")
+            default: break
+            }
+        #endif
         case "download": if let file = downloads.chunk(object) { share(file) }
         #if APP_STORE
         case "feedback", "crash": return
