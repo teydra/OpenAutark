@@ -62,6 +62,9 @@ def main():
     if not valid_blob_url(location, hosts):
         raise ValueError('invalid download destination')
     size = module.authenticated_size(artifact)
+    retain = e.get('RETAIN_VERIFIED_ARCHIVE', '')
+    if retain not in ('', '1'):
+        raise ValueError('invalid retention request')
     with tempfile.TemporaryDirectory(prefix='mac-artifact-', dir=e['RUNNER_TEMP']) as directory:
         path = os.path.join(directory, 'archive.zip')
         with request(location, {}) as response, open(path, 'xb') as out:
@@ -74,6 +77,20 @@ def main():
                     raise ValueError('archive exceeds authenticated size limit')
                 out.write(block)
         module.verify_archive(artifact, upload_digest='sha256:' + digest, archive_path=path)
+        if retain == '1':
+            # Keep the private mkdtemp directory only after complete verification.
+            # Copy exclusively into a second fresh private directory; errors clean it.
+            import shutil
+            destination = tempfile.mkdtemp(prefix='mac-verified-', dir=e['RUNNER_TEMP'])
+            try:
+                target = os.path.join(destination, 'archive.zip')
+                with open(path, 'rb') as src, open(target, 'xb') as dst:
+                    shutil.copyfileobj(src, dst)
+                with open(e['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+                    output.write('verified_archive=' + target + '\n')
+            except BaseException:
+                shutil.rmtree(destination)
+                raise
     print('Artifact provenance and archive digest verified; archive not extracted.')
 
 if __name__ == '__main__':
