@@ -37,8 +37,8 @@ test('the list: the first company first, the others by id, each named from its p
     { id: null, label: 'Teydra Lab', folder: 'first', current: true },
     { id: 'broken', label: 'broken', folder: 'broken', current: false },
     { id: 'company-2', label: 'Side Shop', folder: 'company-2', current: false },
-    { id: 'company-3', label: 'company-3', folder: 'company-3', current: false },
-    { id: 'company-10', label: 'Ann B.', folder: 'company-10', current: false },
+    { id: 'company-3', label: 'Company 3', folder: 'company-3', current: false },
+    { id: 'company-10', label: 'Company 10', folder: 'company-10', current: false }, // 03.12.2026: the person's name is not the company's
   ]);
   const fromThird = listCompanies({ dataDir: path.join(dir, 'company-3'), companies });
   assert.deepEqual(fromThird.filter((entry) => entry.current).map((entry) => entry.id), ['company-3']);
@@ -46,10 +46,10 @@ test('the list: the first company first, the others by id, each named from its p
   assert.deepEqual(listCompanies({ dataDir: first }), [], 'a test profile or headless: no companies');
 });
 
-test('labels and ids: company, else the name, else the folder; ids are short lower-case folder names', () => {
-  assert.equal(companyLabel({ company: 'X', name: 'Y' }, 'c'), 'X');
-  assert.equal(companyLabel({ company: ' ', name: 'Y' }, 'c'), 'Y');
-  assert.equal(companyLabel(undefined, 'company-2'), 'company-2');
+test('labels and ids: the company name, else a neutral line of the folder; ids are short lower-case folder names', () => {
+  assert.equal(companyLabel({ company: 'X' }, 'c'), 'X');
+  assert.equal(companyLabel({ company: ' ' }, 'c'), 'c');
+  assert.equal(companyLabel(undefined, 'company-2'), 'Company 2');
   assert.equal(companyLabel(null, null), 'First company');
   assert.equal(companyLabel({ company: 'x'.repeat(200) }, null).length, 80);
   for (const id of ['company-2', 'teydra', 'a', '9x']) assert.ok(isCompanyId(id), id);

@@ -23,9 +23,8 @@
 // Settings read here (all in settings.json, changed by the AI – skill app-settings): devices.peer,
 // devices.peerPort, devices.findable, devices.relay (the meeting server), devices.rtc and devices.stun, pwa.bind.
 // Owns: this wiring. Never: business logic.
-import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
-import { companyLabel } from '../../shared/model/companies.ts';
+import { explicitCompanyName } from '../../shared/model/companies.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { keepWakeFile } from './wake-keeper.ts';
 import { connectNotice, nudgesMeeting } from './connect-signals.ts';
@@ -112,20 +111,24 @@ async function postJson(address: string, body: unknown, options: { timeoutMs: nu
   return response.json();
 }
 
-/** F09: this company's name as companies.list shows it – its folder decides which company of this PC it is. */
-export function companyName(s: Pick<RuntimeServices, 'host' | 'settings'>): string {
-  const app = s.host.app;
-  const first = app?.companies?.first;
-  const id = first && app.dataDir && path.resolve(app.dataDir) !== path.resolve(first) ? path.basename(app.dataDir) : null;
-  return companyLabel(s.settings.get().profile, id);
+/**
+ * F09, 03.12.2026: the name this company gave itself (profile.company) – what a grant, a hello and a request carry as its
+ * name, or '' where it has none. Never the person's name and never this folder ("company-3"): an employee's PC kept those
+ * as its employer's name. Lists and the head say "Company 3" for such a company (shared/model/companies.ts companyLabel).
+ */
+export function companyName(s: Pick<RuntimeServices, 'settings'>): string {
+  return explicitCompanyName(s.settings.get().profile?.company);
 }
 
 /**
- * This device joined a company (remote/grant.ts): the company's name becomes this folder's (profile.company) and the
- * name proposed for my person fills an empty profile.name; the first run is done.
+ * This device joined a company (remote/grant.ts): the company's own name becomes this folder's (profile.company) where
+ * it has no real name yet, and the name proposed for my person fills an empty profile.name; the first run is done. A name
+ * that is set stays (it is the person's or the company's own); an empty name, or the folder name an older sender put
+ * there, changes nothing. An older "company-3" left in profile.company counts as no name and is replaced.
  */
 export function joinedCompany(s: Pick<RuntimeServices, 'settings' | 'db'>, company: string, person?: string): void {
-  if (company && s.settings.get().profile?.company !== company) s.settings.update({ profile: { company } });
+  const named = explicitCompanyName(company);
+  if (named && !explicitCompanyName(s.settings.get().profile?.company)) s.settings.update({ profile: { company: named } });
   finishFirstRun(s, person);
 }
 

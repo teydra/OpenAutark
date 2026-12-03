@@ -14,10 +14,10 @@ export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 
 export const leaves = (entry: CompanyEntry): boolean => entry.role === 'employee' || (entry.linkedPcs?.length ?? 0) > 0;
 
 /** The line under the name: the folder, "this one" or whether it runs, the role and the linked PCs. */
-export function companyLine(entry: CompanyEntry): string {
+export function companyLine(entry: CompanyEntry, showFolder = true): string {
   const pcs = entry.linkedPcs?.length ?? 0;
   const state = entry.current ? 'this one' : entry.running === false ? 'not running' : '';
-  return [entry.folder, state, entry.role === 'employee' ? 'employee' : '', pcs ? plural(pcs, 'linked PC') : ''].filter(Boolean).join(' · ');
+  return [showFolder ? entry.folder : undefined, state, entry.role === 'employee' ? 'employee' : '', pcs ? plural(pcs, 'linked PC') : ''].filter(Boolean).join(' · ');
 }
 
 /** One row of a company's ⋯ menu; `action` names what the caller does with it. */
