@@ -55,6 +55,7 @@ export const ENTRIES = [
   'src/runtime/devices/sleeper-main.ts', // 19.11.2026: the wake helper (app/sleeper.mjs, main/sleeper.ts)
   'src/ui/tour/phone-page.tsx', // the Android app's feedback video page (assets/tour.html, scripts/tour-page.mjs)
   'src/ui/tour/phone-page.css', // its stylesheet, bundled into the same page
+  'src/runtime/texts/trust.ts', // 03.12.2026: the text feed's pinned keys and signature check, also loaded by scripts/texts-sign.mjs (offline signing)
 ];
 
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */

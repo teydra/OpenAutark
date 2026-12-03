@@ -1,7 +1,9 @@
 // The text feed (KI-Texte 02.12.2026, owner: "diese Dateien auf GitHub … dann werden diese Texte geladen von dort
 // automatisch durch die App … ein leichter Fallback, wenn Git nicht connected ist oder das gelöscht wird"): one GET of
-// texts.json on GitHub main – the same manifest the app ships (texts/manifest.ts) – then one GET per text that is newer
-// there than here. A text counts only when ALL of this holds: its path is one the shipped manifest already knows and the
+// texts.json on GitHub main – the same manifest the app ships (texts/manifest.ts) – and its detached signature texts.json.sig, then one GET per text that is newer
+// there than here. GitHub is not trusted by itself (texts/trust.ts): the manifest's exact bytes must carry an Ed25519 signature of a key pinned in the app, checked before the manifest is parsed;
+// its sequence must not be lower than the watermark of what this app shipped or accepted (also after a restart) nor equal with another digest; the watermark is stored before any text is taken, and the same signed manifest is accepted again to finish a look that stopped half way. With no key pinned nothing is taken.
+// A text counts only when ALL of this holds: its path is one the shipped manifest already knows and the
 // feed may bring (standard.ts FEED_DIRS: prompts and skills – no security texts, no tasks yet), its version is higher than
 // the one in use, it is written for this app's version, its answer is a plain 200 from the feed's own address (no redirect),
 // it stays inside the byte limits, it is valid UTF-8 and its sha256 matches the manifest's.
@@ -21,6 +23,7 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Logger } from '../contracts.ts';
+import { digestOf, checkReplay, FEED_KEYS, MAX_SIGNATURE_BYTES, SIGNATURE_FILE, verifyManifest, type FeedKey } from './trust.ts';
 import { fitsApp, MANIFEST_FILE, MAX_MANIFEST_BYTES, MAX_TEXT_BYTES, parseManifest, sha256, type Manifest, type TextEntry } from './manifest.ts';
 import { isFeedPath, strictText, type FeedState, type Standards, type StandardText } from './standard.ts';
 
@@ -57,6 +60,8 @@ export interface FeedDeps {
   log: Pick<Logger, 'warn' | 'info'>;
   /** The GET; tests pass their own. */
   fetch?: FeedFetch;
+  /** The public keys that may sign the manifest (default: the app's pinned FEED_KEYS – none until the owner pins one; tests pass their own). */
+  keys?: readonly FeedKey[];
   /** The feed's base URL (tests; https only). */
   url?: string;
   /** Smaller limits (tests). */
@@ -180,19 +185,43 @@ function putObject(standards: Standards, sha: string, text: string, fresh: Reado
   }
 }
 
-/** The remote manifest (throws when it cannot be read or is not of our format). */
-export async function remoteManifest(deps: FeedDeps, budget?: Budget): Promise<Manifest> {
+/** The remote manifest once its signature held and its sequence passed the replay rule. */
+export interface SignedManifest {
+  manifest: Manifest;
+  sequence: number;
+  /** sha256 of the manifest's exact bytes. */
+  digest: string;
+  /** The pinned key that signed it. */
+  keyId: string;
+}
+
+/**
+ * The remote manifest, trusted (throws when it cannot be had, is not signed by a pinned key, is older than one already seen or
+ * is not of our format). The signature is checked over the exact bytes BEFORE they are decoded or parsed; nothing is stored here.
+ */
+export async function signedManifest(deps: FeedDeps, budget?: Budget): Promise<SignedManifest> {
   const spent = budget ?? { startedAt: deps.now(), bytes: 0, limits: { ...FEED_LIMITS, ...deps.limits } };
   const bytes = await get(deps, spent, MANIFEST_FILE, MAX_MANIFEST_BYTES).catch((error: unknown) => {
     throw error instanceof Error && error.message === 'HTTP 404' ? new Error('no text manifest on GitHub main yet (HTTP 404)') : error;
   });
+  const signature = await get(deps, spent, SIGNATURE_FILE, MAX_SIGNATURE_BYTES).catch((error: unknown) => {
+    throw error instanceof Error && error.message === 'HTTP 404' ? new Error('the text manifest is not signed (no signature file, HTTP 404)') : error;
+  });
+  const keyId = verifyManifest(bytes, signature, deps.keys ?? FEED_KEYS);
   const text = strictText(bytes);
   if (text === undefined) throw new Error('the manifest is not valid UTF-8');
   let json: unknown;
   try { json = JSON.parse(text.replace(/^﻿/, '')); } catch { throw new Error('the manifest is not valid JSON'); }
   const manifest = parseManifest(json);
   if (!manifest) throw new Error('not a text manifest of format 1');
-  return manifest;
+  const digest = digestOf(bytes);
+  checkReplay({ sequence: manifest.sequence ?? 0, digest }, deps.standards.watermark());
+  return { manifest, sequence: manifest.sequence!, digest, keyId };
+}
+
+/** The remote manifest (see signedManifest). */
+export async function remoteManifest(deps: FeedDeps, budget?: Budget): Promise<Manifest> {
+  return (await signedManifest(deps, budget)).manifest;
 }
 
 /** The remote texts to fetch: known to the shipped manifest, feedable, higher in version, written for this app. */
@@ -218,7 +247,15 @@ function wanted(deps: FeedDeps, manifest: Manifest): Array<[string, TextEntry]> 
 export async function pullFeed(deps: FeedDeps): Promise<PullResult> {
   const { standards } = deps;
   const budget: Budget = { startedAt: deps.now(), bytes: 0, limits: { ...FEED_LIMITS, ...deps.limits } };
-  const manifest = await remoteManifest(deps, budget);
+  const signed = await signedManifest(deps, budget);
+  const { manifest } = signed;
+  // The watermark is stored BEFORE anything is taken: an older manifest can never come in after this one, also after a restart. The same
+  // signed manifest passes the replay rule again, so a look that stops half way (budget, a failed text, a full cache) is finished by the next.
+  try {
+    standards.saveWatermark({ sequence: signed.sequence, digest: signed.digest });
+  } catch (error) {
+    throw new Error(`feed watermark not stored: ${reasonOf(error)}`);
+  }
   const newer = wanted(deps, manifest);
   if (newer.length > budget.limits.texts) deps.log.warn('feed texts left for the next look', { texts: newer.length - budget.limits.texts });
   const taken: Array<{ rel: string; entry: TextEntry }> = [];

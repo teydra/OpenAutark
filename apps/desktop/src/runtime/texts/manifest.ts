@@ -35,6 +35,11 @@ export interface TaskEntry extends TextEntry {
 
 export interface Manifest {
   format: typeof MANIFEST_FORMAT;
+  /**
+   * Grows by one with every change of the manifest (scripts/texts-manifest.mjs): the replay watermark of the signed feed
+   * (texts/trust.ts). Absent in a manifest of an older build; a remote manifest without it is not taken.
+   */
+  sequence?: number;
   /** Relative path below the resources folder ("prompts/standard.md") → its entry. */
   texts: Record<string, TextEntry>;
   /** A task's path ("tasks/2026-12-03-check.md") → its entry. */
@@ -79,6 +84,7 @@ export function parseManifest(json: unknown): Manifest | undefined {
   const raw = json as Record<string, unknown>;
   if (raw.format !== MANIFEST_FORMAT) return undefined;
   const out: Manifest = { format: MANIFEST_FORMAT, texts: {}, tasks: {} };
+  if (typeof raw.sequence === 'number' && Number.isSafeInteger(raw.sequence) && raw.sequence >= 1) out.sequence = raw.sequence;
   const texts = raw.texts && typeof raw.texts === 'object' && !Array.isArray(raw.texts) ? raw.texts as Record<string, unknown> : {};
   for (const [rel, value] of Object.entries(texts)) {
     const entry = isTextPath(rel) && !rel.startsWith('tasks/') ? entryOf(value) : undefined;

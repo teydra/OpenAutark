@@ -1,5 +1,6 @@
 {
  "format": 1,
+ "sequence": 1,
  "texts": {
   "prompts/identity.md": {
    "v": 1,

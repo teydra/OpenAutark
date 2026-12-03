@@ -146,6 +146,8 @@ details in [services/remote-relay/README.md](services/remote-relay/README.md).
 
 When you edit bundled prompts, security explanations, or skill text in `apps/desktop/resources/`, run `npm run texts:manifest` from `apps/desktop`.
 Commit `resources/texts.json` with the text changes in the same PR; CI lists any files that are still out of date.
+The app takes remote texts only with a valid Ed25519 signature (`resources/texts.json.sig`, made offline by the owner):
+see [docs/text-feed-signing.md](docs/text-feed-signing.md).
 
 ## Security: two modes
 

@@ -41,7 +41,7 @@ function windowOf(text) {
 export function build(previous) {
   const rels = [];
   for (const dir of DIRS) walk(path.join(resources, dir), dir, rels);
-  const out = { format: 1, texts: {}, tasks: {} };
+  const out = { format: 1, sequence: 0, texts: {}, tasks: {} };
   for (const rel of rels) {
     if (!SAFE.test(rel)) throw new Error(`${rel}: a text's path is lower-case letters, digits, ".", "_" and "-" only`);
     const bytes = readFileSync(path.join(resources, ...rel.split('/')));
@@ -59,6 +59,9 @@ export function build(previous) {
       out.tasks[rel] = { ...entry, date };
     } else out.texts[rel] = entry;
   }
+  // sequence is the replay watermark of the signed feed (src/runtime/texts/trust.ts): it grows by one whenever the manifest's content changes.
+  const same = previous && JSON.stringify(previous.texts) === JSON.stringify(out.texts) && JSON.stringify(previous.tasks) === JSON.stringify(out.tasks);
+  out.sequence = same && Number.isSafeInteger(previous.sequence) && previous.sequence >= 1 ? previous.sequence : (Number.isSafeInteger(previous?.sequence) ? previous.sequence : 0) + 1;
   return out;
 }
 

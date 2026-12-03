@@ -7,10 +7,12 @@ import path from 'node:path';
 import { sha256 } from '../../../src/runtime/texts/manifest.ts';
 import { pullFeed, remoteManifest, type FeedFetch, type FeedResponse } from '../../../src/runtime/texts/feed.ts';
 import { Standards, isFeedPath, isPortableTextPath } from '../../../src/runtime/texts/standard.ts';
+import { makeSigner, nextSequence, signatureSize, withSignature } from './signing.ts';
 
 const BASE = 'https://feed.test/res/';
 const APP = '0.3.28';
 const dirs: string[] = [];
+const signer = makeSigner();
 const realFetch = globalThis.fetch;
 globalThis.fetch = (() => { throw new Error('a test reached the real network'); }) as typeof fetch;
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -35,9 +37,10 @@ function setup(shipped: Record<string, string> = { 'prompts/a.md': 'shipped a\n'
   const store = new Map<string, unknown>();
   const kv = {
     failSet: false,
+    failWatermark: false,
     // Hands out the stored object itself, as a cache-backed store may: a caller that edits it edits the stored state.
     get: <T>(ns: string, key: string) => store.get(`${ns}/${key}`) as T | undefined,
-    set(ns: string, key: string, value: unknown) { if (kv.failSet) throw new Error('disk full'); store.set(`${ns}/${key}`, value); },
+    set(ns: string, key: string, value: unknown) { if ((kv.failSet && key === 'state') || (kv.failWatermark && key === 'watermark')) throw new Error('disk full'); store.set(`${ns}/${key}`, value); },
   };
   const logs: Array<{ level: string; message: string; data?: Record<string, unknown> }> = [];
   const log = { warn: (message: string, data?: Record<string, unknown>) => logs.push({ level: 'warn', message, data }), info: (message: string, data?: Record<string, unknown>) => logs.push({ level: 'info', message, data }) };
@@ -61,10 +64,10 @@ function remote(files: Remote) {
       ...(file.url ? { url: { value: file.url } } : {}),
     }) as FeedResponse;
   };
-  return { fetch, calls };
+  return { fetch: withSignature(fetch, BASE, signer), calls };
 }
-const manifestFile = (texts: Record<string, Entry>, extra: Record<string, unknown> = {}) => ({ body: JSON.stringify({ format: 1, texts, tasks: {}, ...extra }) });
-const deps = (s: ReturnType<typeof setup>, r: ReturnType<typeof remote>, more: Record<string, unknown> = {}) => ({ standards: s.standards, app: APP, now: () => 1_000, log: s.log, fetch: r.fetch, url: BASE, ...more });
+const manifestFile = (texts: Record<string, Entry>, extra: Record<string, unknown> = {}) => ({ body: JSON.stringify({ format: 1, sequence: nextSequence(), texts, tasks: {}, ...extra }) });
+const deps = (s: ReturnType<typeof setup>, r: ReturnType<typeof remote>, more: Record<string, unknown> = {}) => ({ standards: s.standards, app: APP, now: () => 1_000, log: s.log, fetch: r.fetch, url: BASE, keys: signer.keys, ...more });
 const objects = (s: ReturnType<typeof setup>) => { try { return readdirSync(s.standards.objectDir()).sort(); } catch { return []; } };
 
 test('takes a newer text: immutable object under its sum, then the state names it', async () => {
@@ -242,7 +245,7 @@ test('total budget of one look: bytes and number of texts; the rest waits for th
   const manifestSize = Buffer.byteLength(files['texts.json']!.body as string);
   // room for the manifest and two texts only
   const r = remote(files);
-  const result = await pullFeed(deps(s, r, { limits: { totalBytes: manifestSize + 700 } }));
+  const result = await pullFeed(deps(s, r, { limits: { totalBytes: manifestSize + signatureSize(signer) + 700 } }));
   assert.deepEqual(result.changed.map((c) => c.rel), ['prompts/a.md', 'prompts/b.md']);
   assert.ok(s.logs.some((l) => /byte budget/.test(String(l.data?.error))));
   assert.equal(r.calls.length, 4); // manifest, a, b, c (c did not fit, d was not asked for)
@@ -263,7 +266,7 @@ test('time budget of one look: texts after it ran out are not asked for', async 
     'prompts/a.md': { body: 'a' }, 'prompts/b.md': { body: 'b' },
   };
   const r = remote(files);
-  const slow: FeedFetch = async (url, init) => { clock += 30_000; return r.fetch(url, init); };
+  const slow: FeedFetch = async (url, init) => { if (!url.endsWith('.sig')) clock += 30_000; return r.fetch(url, init); }; // the signature rides with the manifest
   const result = await pullFeed({ ...deps(s, r), fetch: slow, now: () => clock, limits: { totalMs: 45_000 } });
   assert.deepEqual(result.changed.map((c) => c.rel), ['prompts/a.md']);
   assert.ok(s.logs.some((l) => /time budget/.test(String(l.data?.error))));

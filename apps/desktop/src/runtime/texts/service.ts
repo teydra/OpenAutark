@@ -28,6 +28,8 @@ export interface TextFeedDeps {
   onChanged?: (changed: ChangedText[]) => void;
   /** Tests: the GET, the feed's address, smaller limits. */
   fetch?: FeedFetch;
+  /** Tests: the keys that may sign (default: the pinned FEED_KEYS, none until the owner pins one). */
+  keys?: FeedDeps['keys'];
   url?: string;
   limits?: FeedDeps['limits'];
   /** Tests: the timer (default setTimeout, unref'd so it never keeps the process alive). */
@@ -92,8 +94,8 @@ export class TextFeed {
     const run = (async () => {
       let error: string | undefined;
       try {
-        const { standards, app, now, log, fetch, url, limits } = this.deps;
-        const result = await pullFeed({ standards, app, now, log, signal: abort.signal, ...(fetch ? { fetch } : {}), ...(url ? { url } : {}), ...(limits ? { limits } : {}) });
+        const { standards, app, now, log, fetch, url, limits, keys } = this.deps;
+        const result = await pullFeed({ standards, app, now, log, signal: abort.signal, ...(fetch ? { fetch } : {}), ...(url ? { url } : {}), ...(limits ? { limits } : {}), ...(keys ? { keys } : {}) });
         if (result.changed.length) {
           try { this.deps.onChanged?.(result.changed); } catch (failure) { log.warn('feed change not applied', { error: reasonOf(failure) }); }
         }

@@ -8,10 +8,12 @@ import path from 'node:path';
 import { sha256 } from '../../../src/runtime/texts/manifest.ts';
 import { pullFeed, type FeedFetch, type FeedResponse } from '../../../src/runtime/texts/feed.ts';
 import { FEED_CACHE_LIMITS, Standards } from '../../../src/runtime/texts/standard.ts';
+import { makeSigner, nextSequence, signatureSize, withSignature } from './signing.ts';
 
 const BASE = 'https://feed.test/res/';
 const APP = '0.3.28';
 const dirs: string[] = [];
+const signer = makeSigner();
 const realFetch = globalThis.fetch;
 globalThis.fetch = (() => { throw new Error('a test reached the real network'); }) as typeof fetch;
 afterEach(() => {
@@ -45,8 +47,8 @@ function setup(names: string[] = ['a', 'b', 'c'], now = () => 1) {
   return { standards, logs, log, store };
 }
 
-const manifest = (texts: Record<string, Entry>) => JSON.stringify({ format: 1, texts, tasks: {} });
-const deps = (s: ReturnType<typeof setup>, fetch: FeedFetch, more: Record<string, unknown> = {}) => ({ standards: s.standards, app: APP, now: () => 1_000, log: s.log, fetch, url: BASE, ...more });
+const manifest = (texts: Record<string, Entry>) => JSON.stringify({ format: 1, sequence: nextSequence(), texts, tasks: {} });
+const deps = (s: ReturnType<typeof setup>, fetch: FeedFetch, more: Record<string, unknown> = {}) => ({ standards: s.standards, app: APP, now: () => 1_000, log: s.log, fetch: withSignature(fetch, BASE, signer), url: BASE, keys: signer.keys, ...more });
 const ok = (body: string) => new Response(body, { status: 200 }) as FeedResponse;
 const serve = (files: Record<string, string>, calls: string[] = []): FeedFetch => async (url) => {
   calls.push(url);
@@ -115,7 +117,7 @@ test('refused answers count against the look: wrong sums and cut streams use the
   };
   const calls: string[] = [];
   const size = Buffer.byteLength(files['texts.json']!);
-  const result = await pullFeed(deps(s, serve(files, calls), { limits: { totalBytes: size + 700 } }));
+  const result = await pullFeed(deps(s, serve(files, calls), { limits: { totalBytes: size + signatureSize(signer) + 700 } }));
   assert.deepEqual(result.changed, [], 'c did not fit: the two refused answers already used the budget');
   assert.ok(s.logs.some((l) => /byte budget/.test(String(l.data?.error))));
   assert.equal(calls.length, 4);
@@ -133,7 +135,7 @@ test('a cut stream charges what arrived: an endless answer cannot be tried again
     return { ok: true, status: 200, url, redirected: false, body: endless() } as FeedResponse;
   };
   const size = Buffer.byteLength(files['texts.json']!);
-  const result = await pullFeed(deps(s, fetch, { limits: { totalBytes: size + 20 * 1024 } }));
+  const result = await pullFeed(deps(s, fetch, { limits: { totalBytes: size + signatureSize(signer) + 20 * 1024 } }));
   assert.deepEqual(result.changed, []);
   assert.equal(streams, 1, 'the budget was used up by the first answer, the second was not asked for');
   assert.ok(s.logs.some((l) => /byte budget/.test(String(l.data?.error))));

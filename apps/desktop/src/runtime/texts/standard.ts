@@ -18,12 +18,14 @@ import { lstatSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node
 import path from 'node:path';
 import type { Logger } from '../contracts.ts';
 import type { KvRepo } from '../store/kv.ts';
+import { digestOf, watermarkOf, type Watermark } from './trust.ts';
 import { EMPTY_MANIFEST, fitsApp, isTextPath, MANIFEST_FILE, MAX_TEXT_BYTES, parseManifest, sha256, type Manifest, type TaskEntry, type TextEntry } from './manifest.ts';
 
 export const FEED_DIR = 'feed';
 export const OBJECT_DIR = 'objects';
 export const FEED_NS = 'texts-feed';
 const STATE_KEY = 'state';
+const WATERMARK_KEY = 'watermark';
 const SHA = /^[0-9a-f]{64}$/;
 /** The only folders the feed may bring texts for: prompts and skills. The security texts (trust policy) and tasks stay the app's own. */
 export const FEED_DIRS = ['prompts', 'skills'] as const;
@@ -99,6 +101,7 @@ export function strictText(bytes: Uint8Array): string | undefined {
 export class Standards {
   private readonly deps: StandardsDeps;
   private shipped?: Manifest;
+  private shippedDigest: string | undefined;
   private readonly cache = new Map<string, StandardText | null>();
 
   constructor(deps: StandardsDeps) {
@@ -109,13 +112,37 @@ export class Standards {
   manifest(): Manifest {
     if (!this.shipped) {
       try {
-        this.shipped = parseManifest(JSON.parse(readFileSync(path.join(this.deps.resources, MANIFEST_FILE), 'utf8'))) ?? EMPTY_MANIFEST;
+        const bytes = readFileSync(path.join(this.deps.resources, MANIFEST_FILE));
+        this.shippedDigest = digestOf(bytes);
+        this.shipped = parseManifest(JSON.parse(bytes.toString('utf8'))) ?? EMPTY_MANIFEST;
       } catch (error) {
         if ((error as { code?: string }).code !== 'ENOENT') this.deps.log?.warn('text manifest unreadable', { error: error instanceof Error ? error.message : 'unreadable' });
         this.shipped = EMPTY_MANIFEST;
+        this.shippedDigest = undefined;
       }
     }
     return this.shipped;
+  }
+
+  /**
+   * The replay watermark: the highest signed manifest this company has accepted (kv 'texts-feed' / 'watermark'), or – when the
+   * app itself ships a higher one (an update) – the shipped manifest's sequence. Nothing older than what the app ships or
+   * has seen is ever taken from the feed again, also after a restart. A stored record that is not a well-formed one counts as
+   * absent (the shipped floor stands); a store that cannot be read throws, so the look fails closed.
+   */
+  watermark(): Watermark | undefined {
+    const stored = watermarkOf(this.deps.kv.get<unknown>(FEED_NS, WATERMARK_KEY));
+    const shipped = this.manifest();
+    const floor: Watermark | undefined = shipped.sequence && this.shippedDigest ? { sequence: shipped.sequence, digest: this.shippedDigest } : undefined;
+    if (!stored || stored.sequence < 1) return floor;
+    return floor && floor.sequence > stored.sequence ? floor : stored;
+  }
+
+  /** Stores the watermark (throws when the store fails: the look must then take nothing). Never lowers the stored one. */
+  saveWatermark(mark: Watermark): void {
+    const current = this.watermark();
+    if (current && current.sequence > mark.sequence) return;
+    this.deps.kv.set(FEED_NS, WATERMARK_KEY, { sequence: mark.sequence, digest: mark.digest }, this.deps.now());
   }
 
   /** A copy of the stored state: changing it changes nothing until saveState succeeds. */

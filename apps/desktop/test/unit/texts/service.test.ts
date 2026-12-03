@@ -17,16 +17,18 @@ import { foldContext } from '../../../src/runtime/context/ledger/fold.ts';
 import { register as registerApp } from '../../../src/runtime/rpc/handlers/app.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { ManualClock } from '../fakes.ts';
+import { makeSigner, nextSequence, withSignature } from './signing.ts';
 
 const BASE = 'https://feed.test/res/';
 const APP = '0.3.28';
 const dirs: string[] = [];
+const signer = makeSigner();
 globalThis.fetch = (() => { throw new Error('a test reached the real network'); }) as typeof fetch;
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 type Entry = { v: number; sha256: string; minApp: string };
 const entry = (text: string, v: number): Entry => ({ v, sha256: sha256(text), minApp: '0.3.28' });
-const manifest = (texts: Record<string, Entry>) => JSON.stringify({ format: 1, texts, tasks: {} });
+const manifest = (texts: Record<string, Entry>) => JSON.stringify({ format: 1, sequence: nextSequence(), texts, tasks: {} });
 
 function env(shipped: Record<string, string>) {
   const root = mkdtempSync(path.join(tmpdir(), 'texts-service-test-'));
@@ -71,12 +73,12 @@ function server(files: Record<string, string>) {
     const body = files[url.slice(BASE.length)];
     return body === undefined ? new Response('missing', { status: 404 }) as FeedResponse : ok(body);
   };
-  return { fetch, calls, files };
+  return { fetch: withSignature(fetch, BASE, signer), calls, files };
 }
 
 function feed(e: ReturnType<typeof env>, t: ReturnType<typeof timers>, fetch: FeedFetch, more: Record<string, unknown> = {}) {
   const changed: string[][] = [];
-  const service = new TextFeed({ standards: e.standards, app: APP, now: e.clock.now, log: e.log, fetch, url: BASE, timer: t, onChanged: (list) => changed.push(list.map((item) => item.rel)), ...more });
+  const service = new TextFeed({ standards: e.standards, app: APP, now: e.clock.now, log: e.log, fetch, url: BASE, keys: signer.keys, timer: t, onChanged: (list) => changed.push(list.map((item) => item.rel)), ...more });
   return { service, changed };
 }
 
