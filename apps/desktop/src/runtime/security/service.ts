@@ -78,6 +78,8 @@ export interface FileScope {
 export interface SecurityService {
   /** effective(securityOf(settings)) */
   current(): SecuritySettings;
+  /** Trusted runtime-only handoff. No fallback to caller-supplied policy. */
+  browserPolicySnapshot?(): { settings: SecuritySettings; revision: string } | undefined;
   /** Synchronous: 'open' (go), 'ask' (gate would ask), 'closed' (hard no). */
   check(req: Pick<GateRequest, 'agentId' | 'capability' | 'path' | 'app' | 'site' | 'web' | 'fingerprint'>): 'open' | 'ask' | 'closed';
   /** open → { ok: true } at once; closed → refusal; ask → request + wait ≤ WAIT_MS. */
@@ -109,6 +111,10 @@ export class Security implements SecurityService {
 
   current(): SecuritySettings {
     return effective(securityOf(this.services().settings.get()));
+  }
+
+  browserPolicySnapshot() {
+    return this.services().settings.browserPolicySnapshot?.();
   }
 
   check(req: Pick<GateRequest, 'agentId' | 'capability' | 'path' | 'app' | 'site' | 'web' | 'fingerprint'>): 'open' | 'ask' | 'closed' {

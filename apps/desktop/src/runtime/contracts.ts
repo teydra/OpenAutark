@@ -70,6 +70,8 @@ export interface Paths {
 export interface SettingsService {
   get(): Settings;
   update(patch: SettingsPatch): Settings;
+  /** Runtime-local policy authority; absent on fakes, never accepted from an agent. */
+  browserPolicySnapshot?(): { settings: import('../shared/model/security-settings.ts').SecuritySettings; revision: string };
 }
 
 export interface OrgService {

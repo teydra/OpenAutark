@@ -20,11 +20,12 @@
 // calendar.googleSecretId), a partial write of an invalid result, or polling.
 
 import { KvRepo } from '../store/kv.ts';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { Bus } from '../bus.ts';
 import type { Clock, Logger, SettingsService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
-import { type Settings, type SettingsPatch } from '../../shared/model/system.ts';
+import { securityOf, type Settings, type SettingsPatch } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { ROOT_SETTINGS } from '../root/layout.ts';
 import { TextDoc, canonical, readText, writeAtomic, type TextProblem, type TextRead } from '../root/text-doc.ts';
@@ -74,6 +75,9 @@ export class SettingsStore implements SettingsService {
   /** settings.schema.json is current (checked once per start). */
   private schemaDone = false;
   private cache: Settings | undefined;
+  // Process-local, unique across stores/restarts. Pending browser commits never survive a runtime restart.
+  private securityRevision = randomUUID();
+  private closed = false;
   /** What the file held when the app last took it over or wrote it (readKey). */
   private seen: string | undefined;
   /** Sections of the file that are not applied, as written (kept in the file until fixed). */
@@ -100,6 +104,11 @@ export class SettingsStore implements SettingsService {
     return structuredClone(this.cache);
   }
 
+  browserPolicySnapshot() {
+    if (this.closed) throw new Error('Settings store closed');
+    return { settings: securityOf(this.get()), revision: this.securityRevision };
+  }
+
   /** The quiet notice of settings.json (a part not applied), when there is one. */
   notice(): string | undefined {
     return this.noticeText;
@@ -114,6 +123,7 @@ export class SettingsStore implements SettingsService {
 
   /** Stops hearing about edits of settings.json (the runtime's stop). */
   close(): void {
+    this.closed = true;
     this.offWatch?.();
     this.offWatch = undefined;
   }
@@ -124,12 +134,14 @@ export class SettingsStore implements SettingsService {
       this.deps.root?.ensure();
       if (this.cache && this.changedOnDisk()) this.cache = this.load(); // an edit on disk not handed over yet comes first
     }
-    const next = deepMerge(this.get(), patch, this.defaults); // null: the key's default, as the file and a restart read it
+    const before = this.get();
+    const next = deepMerge(before, patch, this.defaults); // null: the key's default, as the file and a restart read it
     validateSettings(next);
     settled(next, this.pc);
     for (const section of Object.keys(patch)) delete this.rejected[section]; // the change replaces what was not applied
     if (this.doc) this.write(next, true);
     this.cache = next;
+    if (!sameSettings(before.security, next.security)) this.securityRevision = randomUUID();
     this.applied(next);
     this.problems = this.problems.filter((problem) => !(problem.section in patch) && problem.section in this.rejected);
     this.setNotice(undefined);

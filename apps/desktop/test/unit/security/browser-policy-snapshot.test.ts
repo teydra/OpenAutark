@@ -1,0 +1,31 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { SettingsStore } from '../../../src/runtime/settings/service.ts';
+import { Security } from '../../../src/runtime/security/service.ts';
+import { dispatchBoundary } from '../../../src/runtime/browser/dispatch-boundary.ts';
+import { clock, recordingBus } from '../store/helpers.ts';
+
+test('settings authority revokes pending Yes on away and back', async () => {
+  const settings = new SettingsStore({bus: recordingBus().bus, clock: clock()});
+  settings.update({security:{mode:'trust', message:'ask'}});
+  const security = new Security({services: () => ({settings} as never)});
+  const authority = {snapshot: () => security.browserPolicySnapshot()};
+  const first = authority.snapshot()!;
+  first.settings.message = 'yes';
+  assert.equal(authority.snapshot()!.settings.message, 'ask');
+  let release!: (v:boolean) => void; let commits = 0;
+  const binding = {agent:'a',run:'r',device:'d',profile:'p',tab:'t',frame:'f',document:'doc',kind:'message' as const,target:'synthetic',payload:'synthetic'};
+  const boundary = {prepare:()=>({binding,expires:10}), decide:()=>new Promise<boolean>(r=>{release=r;}),current:()=>({binding,now:1}),commit:async()=>{commits++;}};
+  const pending = dispatchBoundary({}, boundary, authority, async()=>{});
+  settings.update({security:{message:'yes'}});
+  settings.update({security:{message:'ask'}});
+  assert.notEqual(authority.snapshot()!.revision, first.revision);
+  release(true);
+  await assert.rejects(pending);
+  assert.equal(commits,0);
+  const revision = authority.snapshot()!.revision;
+  settings.update({profile:{name:'Synthetic'}});
+  assert.equal(authority.snapshot()!.revision, revision);
+  settings.close();
+  assert.throws(()=>authority.snapshot(), /closed/);
+});
