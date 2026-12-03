@@ -37,35 +37,14 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - run: npm ci --no-fund --no-audit
 
-      - name: Targeted tests (the picture patches, the pull and the viewers around them)
-        run: |
-          set +e
-          bad=0
-          for f in test/unit/browser/side-view-patches.test.ts test/unit/browser/side-view.test.ts test/unit/browser/side-view-size.test.ts test/unit/browser/view-pull.test.ts test/unit/main/side-caster.test.ts test/unit/main/side-cast-view.test.ts test/unit/main/side-caster-closed.test.ts test/unit/main/side-cast-editing.test.ts test/unit/ui/browser-feed.test.ts test/unit/ui/remote-web.test.ts test/unit/ui/frame-budget.test.ts test/unit/rpc/side-view-rpc.test.ts test/unit/devices/side-view-mesh.test.ts; do
-            timeout 120 node --test --test-timeout=60000 "$f" > "$RUNNER_TEMP/t.txt" 2>&1
-            code=$?
-            sums="$(grep -E '^# (tests|pass|fail|cancelled|skipped)' "$RUNNER_TEMP/t.txt" | tr '\n' ' ')"
-            if [ "$code" = 0 ]; then echo "::notice title=test ok::$f $sums"; else bad=1; echo "::error title=test rot (exit $code; 124 = timeout)::$f $sums | $(grep -E -A10 '^not ok|^\s+not ok|Error' "$RUNNER_TEMP/t.txt" | head -40 | tr '\n' '|' | cut -c1-2500)"; fi
-          done
-          exit $bad
 
-      - name: Typecheck and boundaries
-        if: always()
+      - name: Electron needs (binary, libraries, a smoke start)
+        timeout-minutes: 12
         run: |
           set +e
-          npm run typecheck > "$RUNNER_TEMP/tc.txt" 2>&1; a=$?
-          npm run boundaries > "$RUNNER_TEMP/bd.txt" 2>&1; b=$?
-          echo "::notice title=typecheck/boundaries::typecheck exit=$a boundaries exit=$b"
-          if [ "$a" != 0 ]; then echo "::error title=typecheck rot::$(grep -E 'error TS' "$RUNNER_TEMP/tc.txt" | head -15 | tr '\n' '|' | cut -c1-3500)"; fi
-          if [ "$b" != 0 ]; then echo "::error title=boundaries rot::$(tail -15 "$RUNNER_TEMP/bd.txt" | tr '\n' '|' | cut -c1-3500)"; fi
-          [ "$a" = 0 ] && [ "$b" = 0 ]
-
-      - name: Electron needs
-        if: always()
-        run: |
-          set +e
+          node node_modules/electron/install.js > "$RUNNER_TEMP/inst.txt" 2>&1; echo "::notice title=electron install::exit=$? $(tail -c 300 "$RUNNER_TEMP/inst.txt" | tr '\n' ' ')"
           missing="$(ldd node_modules/electron/dist/electron 2>/dev/null | grep 'not found' | tr '\n' ' ')"
-          echo "::notice title=electron libs::xvfb-run=$(command -v xvfb-run || echo none) missing=[${missing}]"
+          echo "::notice title=electron libs::xvfb-run=$(command -v xvfb-run || echo none) dbus-run-session=$(command -v dbus-run-session || echo none) missing=[${missing}]"
           if [ -n "$missing" ] || ! command -v xvfb-run >/dev/null; then
             timeout 400 sudo apt-get update -qq && timeout 400 sudo apt-get install -y --no-install-recommends xvfb libgbm1 libnss3 libasound2t64 libgtk-3-0t64 libxss1 libxtst6 libxkbcommon0 libdrm2 > "$RUNNER_TEMP/apt.txt" 2>&1
             echo "::notice title=apt::exit=$? missing now=[$(ldd node_modules/electron/dist/electron 2>/dev/null | grep 'not found' | tr '\n' ' ')]"
@@ -74,11 +53,38 @@ jobs:
 
       - name: Measure bytes per picture (invented pages, real Chromium screencast, the product's codec and pull)
         if: always()
+        timeout-minutes: 12
         run: |
           set +e
           node_modules/.bin/esbuild ../../.github/bild-messung/measure.ts --bundle --platform=node --format=cjs --external:electron --log-level=warning --outfile="$RUNNER_TEMP/measure.cjs" || { echo "::error title=esbuild rot::bundle failed"; exit 1; }
-          ELECTRON_ENABLE_LOGGING=0 timeout 600 xvfb-run -a node_modules/.bin/electron --no-sandbox --disable-gpu "$RUNNER_TEMP/measure.cjs" > "$RUNNER_TEMP/measure.txt" 2>&1
+          ELECTRON_ENABLE_LOGGING=1 timeout 400 dbus-run-session -- xvfb-run -a -s "-screen 0 1280x1024x24" node_modules/electron/dist/electron --no-sandbox --disable-gpu --disable-dev-shm-usage "$RUNNER_TEMP/measure.cjs" > "$RUNNER_TEMP/measure.txt" 2>&1
           code=$?
-          grep -v -E 'dbus|ERROR:.*(bus|gpu|viz)' "$RUNNER_TEMP/measure.txt" | tail -c 60000
-          if [ "$code" != 0 ]; then echo "::error title=Messung rot::exit=$code $(grep -v -E '^::notice' "$RUNNER_TEMP/measure.txt" | tail -12 | tr '\n' '|' | cut -c1-3000)"; fi
+          grep -v -E 'dbus|vaapi|drmGetDevices' "$RUNNER_TEMP/measure.txt" | tail -c 60000
+          if [ "$code" != 0 ]; then echo "::error title=Messung rot::exit=$code $(grep -v -E '^::notice|dbus' "$RUNNER_TEMP/measure.txt" | tail -14 | tr '\n' '|' | cut -c1-3000)"; fi
           exit $code
+
+      - name: Targeted tests (each file alone, 120 s at most)
+        if: always()
+        timeout-minutes: 15
+        run: |
+          set +e
+          bad=0
+          for f in test/unit/browser/side-view-patches.test.ts test/unit/browser/side-view.test.ts test/unit/browser/side-view-size.test.ts test/unit/browser/view-pull.test.ts test/unit/main/side-caster.test.ts test/unit/main/side-cast-view.test.ts test/unit/main/side-caster-closed.test.ts test/unit/main/side-cast-editing.test.ts test/unit/ui/browser-feed.test.ts test/unit/ui/remote-web.test.ts test/unit/ui/frame-budget.test.ts test/unit/rpc/side-view-rpc.test.ts test/unit/devices/side-view-mesh.test.ts; do
+            timeout 120 node --test --test-timeout=60000 "$f" > "$RUNNER_TEMP/t.txt" 2>&1
+            code=$?
+            sums="$(grep -E '^(ℹ|#) (tests|pass|fail|cancelled|skipped) ' "$RUNNER_TEMP/t.txt" | tr '\n' ' ')"
+            if [ "$code" = 0 ]; then echo "::notice title=test ok::$f $sums"; else bad=1; echo "::error title=test rot (exit $code; 124 = timeout)::$f $sums | $(grep -v '^$' "$RUNNER_TEMP/t.txt" | tail -40 | tr '\n' '|' | cut -c1-2800)"; fi
+          done
+          exit $bad
+
+      - name: Typecheck and boundaries
+        if: always()
+        timeout-minutes: 8
+        run: |
+          set +e
+          timeout 400 npm run typecheck > "$RUNNER_TEMP/tc.txt" 2>&1; a=$?
+          timeout 100 npm run boundaries > "$RUNNER_TEMP/bd.txt" 2>&1; b=$?
+          echo "::notice title=typecheck/boundaries::typecheck exit=$a boundaries exit=$b"
+          if [ "$a" != 0 ]; then echo "::error title=typecheck rot::$(grep -E 'error TS' "$RUNNER_TEMP/tc.txt" | head -15 | tr '\n' '|' | cut -c1-3500)"; fi
+          if [ "$b" != 0 ]; then echo "::error title=boundaries rot::$(tail -15 "$RUNNER_TEMP/bd.txt" | tr '\n' '|' | cut -c1-3500)"; fi
+          [ "$a" = 0 ] && [ "$b" = 0 ]

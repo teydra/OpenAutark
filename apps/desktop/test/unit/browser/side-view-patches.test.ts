@@ -151,12 +151,17 @@ test('every answer says this runtime can answer with rectangles; a pull may name
 
 test('PatchLog: bounded, and it drops what cannot be trusted', () => {
   const log = new PatchLog();
-  const frame = (at: number): SideFrame => ({ tab: TAB, data: WHOLE, width: 412, height: 780, at });
+  const big = 'W'.repeat(5000); // so the whole chain stays under the share of a whole picture and only the bound can refuse it
+  const frame = (at: number): SideFrame => ({ tab: TAB, data: big, width: 412, height: 780, at });
   log.note({ seq: 1 }, undefined, frame(1), true);
-  for (let n = 2; n < MAX_STEPS + 6; n++) log.note({ seq: n, patch: { base: n - 1, x: 0, y: 0, width: 16, height: 16, data: small(n) } }, frame(n - 1), frame(n), true);
-  const chain = log.slim(frame(MAX_STEPS + 5), MAX_STEPS + 5 - MAX_STEPS)?.frame ?? log.slim(frame(MAX_STEPS + 5), MAX_STEPS + 4)?.patches;
-  assert.ok(chain && chain.length >= 1 && chain.length <= MAX_STEPS);
-  assert.equal(log.slim(frame(MAX_STEPS + 5), 1), undefined, 'the oldest steps are gone: the whole picture');
+  const last = MAX_STEPS + 5;
+  for (let n = 2; n <= last; n++) log.note({ seq: n, patch: { base: n - 1, x: 0, y: 0, width: 16, height: 16, data: small(n) } }, frame(n - 1), frame(n), true);
+  const few = log.slim(frame(last), last - 3)?.patches;
+  assert.equal(few?.length, 3, 'a viewer three pictures behind gets three steps');
+  const all = log.slim(frame(last), last - MAX_STEPS)?.patches;
+  assert.equal(all?.length, MAX_STEPS, 'the oldest step the log keeps');
+  assert.equal(log.slim(frame(last), last - MAX_STEPS - 1), undefined, 'one further back: the oldest steps are gone, the whole picture');
+  assert.equal(log.slim(frame(last), 1), undefined);
   const bad = new PatchLog();
   bad.note({ seq: 1 }, undefined, frame(1), true);
   for (const patch of [{ base: 1, x: -1, y: 0, width: 16, height: 16, data: 'x' }, { base: 1, x: 0, y: 0, width: 0, height: 16, data: 'x' }, { base: 1, x: 0, y: 0, width: 16, height: 16, data: '' }, { base: 1, x: 0, y: 0, width: 16, height: 16, data: 'x'.repeat(300_000) }, { base: 1, x: 1.5, y: 0, width: 16, height: 16, data: 'x' }, 'text']) {
