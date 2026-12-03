@@ -111,7 +111,7 @@ export const platforms = [
   { id: 'windows', kind: 'pc', os: 'Windows', icon: 'windows', detail: 'Windows 10/11 · x64 installer', file: NAMES.files.windows },
   { id: 'mac', kind: 'pc', os: 'macOS', short: 'Mac', icon: 'apple', detail: `Universal · Apple silicon + Intel · ${macDownload.label}`, file: macDownload.file, alt: { label: 'ZIP', file: NAMES.files.macZip },
     // The preview label belongs to the macOS platform, not to a particular release.
-    versionLabel: 'macOS preview', versionNote: 'Not notarized: on the first start, open System Settings › Privacy & Security › Open Anyway.' },
+    versionLabel: 'macOS preview', versionNote: 'The DMG is notarized by Apple. The older ZIP is ad-hoc signed and not notarized.' },
   { id: 'linux', kind: 'pc', os: 'Linux', icon: 'linux', detail: 'x64 · AppImage', file: NAMES.files.linux },
   { id: 'android', kind: 'phone', os: 'Android', icon: 'android', detail: 'Android 8 or newer · APK', file: NAMES.files.android },
   { id: 'iphone', kind: 'phone', os: 'iPhone', icon: 'phone', detail: 'Web app · Home Screen · iOS 17 or newer', file: null },
