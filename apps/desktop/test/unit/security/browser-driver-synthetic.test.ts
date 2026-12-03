@@ -1,3 +1,4 @@
+import { consentFixture } from './browser-consent-fixture.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,8 +21,8 @@ for (const path of ['side', 'own'] as const) for (const action of ['click', 'pre
     const page = { isClosed:()=>false, waitForLoadState:async()=>{}, locator:()=>({ click:async()=>{ ordinary++; } }), keyboard:{ press:async()=>{ ordinary++; } } };
     async function execute(gate?: any, submit?: boolean, authority?: any) {
       const actualStep = submit === undefined ? step : { ...step, submit };
-      if (path === 'own') return runSteps(page as never, [actualStep, actualStep] as never, { tab:'t', motion:'instant', timeoutMs:1, file:x=>x, stop:()=>undefined, protectedBoundary:gate, policyAuthority:authority });
-      const driver = new SideDriver({ browser:()=>browser, now:()=>clock.now, sleep:async ms=>{clock.now+=ms;} }, gate, authority);
+      if (path === 'own') return runSteps(page as never, [actualStep, actualStep] as never, { tab:'t', motion:'instant', timeoutMs:1, file:x=>x, stop:()=>undefined, protectedBoundary:gate, policyAuthority:authority, consentAuthority:gate ? consentFixture(gate.decide) : undefined });
+      const driver = new SideDriver({ browser:()=>browser, now:()=>clock.now, sleep:async ms=>{clock.now+=ms;} }, gate, authority, gate ? consentFixture(gate.decide) : undefined);
       driver.tab('web-1', contents as never);
       return driver.call({ action:'act', agent, motion:'instant', steps:[actualStep, actualStep] } as never);
     }

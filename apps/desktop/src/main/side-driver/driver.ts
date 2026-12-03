@@ -28,7 +28,7 @@ import { dialogError, evaluate, pageText, responseBody, screenshot, takeLook } f
 import { changeList, findLines, maskUrl, type Look } from './snapshot.ts';
 import { newStepGroup, release, runStep, type StepContext } from './steps.ts';
 import { dispatchSideStep } from './dispatch.ts';
-import type { ProtectedBoundary, PolicyAuthority } from '../../runtime/browser/dispatch-boundary.ts';
+import type { ProtectedBoundary, PolicyAuthority, ConsentAuthority } from '../../runtime/browser/dispatch-boundary.ts';
 import type { SideDriverDeps } from './surface.ts';
 import { SideTab, type PersonInput } from './tab.ts';
 import { checkCall } from './validate.ts';
@@ -51,6 +51,9 @@ const timeUpText = (done: number, total: number): string =>
 export class SideDriver {
   private readonly deps: SideDriverDeps;
   private readonly policyAuthority?: PolicyAuthority;
+  private readonly consentAuthority?: ConsentAuthority;
+  private readonly consentSignal?: AbortSignal;
+  private readonly consentClock: () => number;
   private readonly syntheticBoundary?: ProtectedBoundary<NonNullable<SideBrowserCall['steps']>[number]>;
   private readonly tabs = new Map<string, SideTab>();
   /** Each agent's last look per tab ('agent|tab'). */
@@ -60,10 +63,13 @@ export class SideDriver {
   private readonly agentTabs = new Map<string, string>();
 
   // Synthetic test seam only; production construction does not supply a boundary.
-  constructor(deps: SideDriverDeps, syntheticBoundary?: ProtectedBoundary<NonNullable<SideBrowserCall['steps']>[number]>, policyAuthority?: PolicyAuthority) {
+  constructor(deps: SideDriverDeps, syntheticBoundary?: ProtectedBoundary<NonNullable<SideBrowserCall['steps']>[number]>, policyAuthority?: PolicyAuthority, consentAuthority?: ConsentAuthority, consentSignal?: AbortSignal, consentClock: () => number = () => performance.now()) {
     this.deps = deps;
     this.syntheticBoundary = syntheticBoundary;
     this.policyAuthority = policyAuthority;
+    this.consentAuthority = consentAuthority;
+    this.consentSignal = consentSignal;
+    this.consentClock = consentClock;
   }
 
   private now(): number { return this.deps.now?.() ?? Date.now(); }
@@ -359,7 +365,7 @@ export class SideDriver {
         if (done > 0 && this.now() - started >= SIDE_ACT_BUDGET_MS) { timeUp = true; break; }
         if (tab.personActive(PERSON_PRIORITY_MS)) { failure = new SideError(BUSY, { personActive: true }); break; }
         await tab.refreshHidden(); // preserve payment data in frames before a step can remove or navigate them
-        try { await dispatchSideStep(step, this.syntheticBoundary, this.policyAuthority, () => runStep(ctx, step)); } catch (error) {
+        try { await dispatchSideStep(step, this.syntheticBoundary, this.policyAuthority, this.consentAuthority, this.consentSignal, this.consentClock, () => runStep(ctx, step)); } catch (error) {
           const why = tab.hidden.redact(error instanceof Error ? error.message : String(error)).slice(0, 200);
           failure = error instanceof SideError ? new SideError(why, error) : new SideError(`Step ${done + 1} (${step.action}) failed: ${why}`);
           break;

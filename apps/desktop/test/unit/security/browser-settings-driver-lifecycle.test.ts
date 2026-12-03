@@ -1,3 +1,4 @@
+import { consentFixture } from './browser-consent-fixture.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
@@ -26,10 +27,10 @@ for (const path of ['own', 'side'] as const) for (const action of ['click', 'pre
     const contents = new FakeContents(time);
     pageHandlers(contents.debugger, { tree: checkoutTree() });
     const page = { isClosed:()=>false, waitForLoadState:async()=>{}, locator:()=>({ click:async()=>{ ordinary++; } }), keyboard:{ press:async()=>{ ordinary++; } } };
-    const driver = new SideDriver({ browser:()=>fakeBrowser({ 'web-1': contents }), now:()=>time.now, sleep:async ms=>{time.now+=ms;} }, gate, authority);
+    const driver = new SideDriver({ browser:()=>fakeBrowser({ 'web-1': contents }), now:()=>time.now, sleep:async ms=>{time.now+=ms;} }, gate, authority, gate ? consentFixture(gate.decide) : undefined);
     driver.tab('web-1', contents as never);
     const pending = path === 'own'
-      ? runSteps(page as never, [step, step] as never, { tab:'t', motion:'instant', timeoutMs:1, file:x=>x, stop:()=>undefined, protectedBoundary:gate, policyAuthority:authority })
+      ? runSteps(page as never, [step, step] as never, { tab:'t', motion:'instant', timeoutMs:1, file:x=>x, stop:()=>undefined, protectedBoundary:gate, policyAuthority:authority, consentAuthority:consentFixture(gate.decide) })
       : driver.call({ action:'act', agent:{id:'a',name:'Synthetic'}, motion:'instant', steps:[step, step] } as never);
     await prompted;
     settings.update({ security: { message:'yes' } });

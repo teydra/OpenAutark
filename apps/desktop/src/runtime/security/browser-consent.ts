@@ -13,7 +13,7 @@ export class BrowserConsent {
   #closed = false;
   readonly #now: () => number;
 
-  constructor(now: () => number = Date.now) { this.#now = now; }
+  constructor(now: () => number = () => performance.now()) { this.#now = now; }
 
   request(binding: Readonly<CommitBinding>, expiresAt: number, signal?: AbortSignal): Promise<boolean> {
     const now = this.#now();
