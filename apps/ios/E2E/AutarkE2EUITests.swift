@@ -49,8 +49,8 @@ final class AutarkE2EUITests: XCTestCase {
         let shown = digits(pairCode.label)
         guard require(wait(60) { self.log().contains("\"event\":\"request\"") }, "no connect request reached the PC") else { return }
         let requested = logEvents("request").last?["code"] as? String
-        XCTAssertEqual(requested, shown, "the phone shows code \(shown) but the PC logged \(requested ?? "none")")
-        shot("01-koppeln-wartet.png")
+        XCTAssertTrue(requested == shown, "the phone and PC must show the same confirmation code")
+        // The confirmation code is validated above but never captured in the public artifact.
 
         // 2. The PC accepts, and the native app displays the correct phone UI route and composer.
         guard require(wait(90) { !self.logEvents("phone-listed").isEmpty }, "the PC never listed the phone") else { return }
@@ -155,7 +155,7 @@ final class AutarkE2EUITests: XCTestCase {
     /// A finding that ends the test: recorded as a failure, the caller returns.
     @MainActor private func require(_ ok: Bool, _ message: String) -> Bool {
         if !ok {
-            shot("98-fehler.png")
+            if !XCUIApplication().staticTexts["pair-code"].exists { shot("98-fehler.png") }
             XCTFail(message)
         }
         return ok

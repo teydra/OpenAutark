@@ -52,7 +52,7 @@ jobs:
           OUT="$RUNNER_TEMP/pc-out"
           echo "Hallo" > "$OUT/send.txt"
           for _ in $(seq 1 60); do grep -q 'Echo: ' "$OUT/pc.log" && break; sleep 1; done
-          cat "$OUT/pc.log"
+          node apps/ios/Tools/e2e-mask.mjs "$OUT/pc.json" --print "$OUT/pc.log"
           grep -q 'Echo: .*Hallo' "$OUT/pc.log"
       - name: Stop the PC
         if: always()
@@ -179,7 +179,7 @@ jobs:
         if: always()
         run: |
           OUT="$RUNNER_TEMP/pc-out"
-          echo "--- pc.log"; cat "$OUT/pc.log" || true
+          echo "--- pc.log"; node apps/ios/Tools/e2e-mask.mjs "$OUT/pc.json" --print "$OUT/pc.log"
           echo "--- pc.stderr"; tail -40 "$OUT/pc.stderr" || true
           touch "$OUT/stop"
           # the harness keeps the sync/link lines of the runtime's own log (pc.runtime-sync.log) as it stops; give it up to 15 s

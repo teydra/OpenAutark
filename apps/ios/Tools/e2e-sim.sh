@@ -68,7 +68,9 @@ if [[ -n "$WATCHER" ]]; then
   rm -f "$SHOTS/hires-5-geraete.req" "$SHOTS/hires-5-geraete.done"
 fi
 
-# the Simulator's own picture of the end, independent of the test's screenshots
-xcrun simctl io "$UDID" screenshot "$SHOTS/99-simulator-ende.png" || true
+# Do not risk a public screenshot showing the pairing code if the test stopped on that screen.
+if [[ "$STATUS" == 0 ]]; then
+  xcrun simctl io "$UDID" screenshot "$SHOTS/99-simulator-ende.png" || true
+fi
 ls -l "$SHOTS" || true
 exit "$STATUS"

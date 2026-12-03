@@ -22,7 +22,13 @@ if (!process.argv[2] || !process.argv[3]) { console.error('usage: node e2e-pc.mj
 mkdirSync(out, { recursive: true });
 const logFile = path.join(out, 'pc.log');
 const store = process.env.AUTARK_E2E_STORE === '1';
-const say = (event, data = {}) => { const line = JSON.stringify({ at: new Date().toISOString().slice(11, 23), event, ...data }); appendFileSync(logFile, line + '\n'); console.log(line); };
+const say = (event, data = {}) => {
+  const entry = { at: new Date().toISOString().slice(11, 23), event, ...data };
+  appendFileSync(logFile, JSON.stringify(entry) + '\n');
+  // The UI test reads local pc.log. Stdout can be printed if startup fails, before masks are registered.
+  console.log(JSON.stringify({ ...entry, ...(typeof entry.code === 'string' ? { code: '…' } : {}),
+    ...(typeof entry.companyId === 'string' ? { companyId: '…' } : {}) }));
+};
 
 const desktop = path.join(root, 'apps', 'desktop');
 const { startRuntime } = await import(pathToFileURL(path.join(desktop, 'test', 'e2e', 'lib', 'runtime-client.mjs')).href);
