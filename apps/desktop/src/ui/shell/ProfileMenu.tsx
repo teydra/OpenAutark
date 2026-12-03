@@ -163,7 +163,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
         }
         sections={phone ? phoneSections(phoneCompanies.value) : [...companySections(companies.value, setActing), { items: ITEMS }]}
       />
-      <Menu anchor={ref.current} open={!!acting} onClose={() => setActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={acting && companyMenuName(acting.label, acting.folder)}
+      <Menu anchor={ref.current} open={!!acting} onClose={() => setActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={acting ? companyMenuName(acting.label, acting.folder) : undefined}
         header={acting && <div class="company-head"><span class="profile-name">{companyMenuName(acting.label, acting.folder)}</span><span class="profile-company">{companyLine(acting, false)}</span></div>}
         sections={acting ? [{ items: companyMenu(acting, { only: companies.value.length < 2, canExport: !!bridge?.files.pickFolder }).map((row) => ({ ...row, onSelect: () => companyAction(acting, row.action, setDeleting) })) }] : []} />
       <DeleteDialog entry={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); loadCompanies(); }} />
