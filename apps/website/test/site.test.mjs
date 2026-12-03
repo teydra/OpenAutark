@@ -30,6 +30,18 @@ test('About keeps historical names without old Meta Jarvis links', async () => {
 });
 const ldOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
 
+test('Search Console: every built page of the site (not the separate /app/) carries the one verification tag in its <head>', () => {
+  const tag = '<meta name="google-site-verification" content="auvL41drkjjbE08vbbMKI2zVhw4y4qy-F1MMePFU_MQ">';
+  const all = readdirSync(join(root, 'dist'), { recursive: true }).map(String).filter((f) => f.endsWith('.html') && !/^(app|get)[\\/]/.test(f));
+  const pages = all.filter((f) => !readFileSync(join(root, 'dist', f), 'utf8').includes('http-equiv="refresh"')); // moved-address stubs have no real page
+  assert.ok(pages.length >= 19, `only ${pages.length} pages built`);
+  for (const f of pages) {
+    const html = readFileSync(join(root, 'dist', f), 'utf8');
+    const head = html.slice(0, html.indexOf('</head>'));
+    assert.equal(head.split(tag).length - 1, 1, `${f}: the tag must appear once in <head>`);
+  }
+});
+
 test('base path follows SITE_URL: / by default (openautark.com, B-084), a sub path for a shared host', () => {
   if (!process.env.SITE_URL) assert.equal(BASE, '/');
   const probe = `import('${pathToFileURL(join(root, 'src/layout.mjs')).href}').then((m) => process.stdout.write(m.BASE + ' ' + m.abs('download')))`;

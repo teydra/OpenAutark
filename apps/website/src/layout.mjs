@@ -160,6 +160,7 @@ export function page({ slug = '', title, description, body, ld = [], heroDark = 
 <link rel="canonical" href="${url}">
 <meta name="robots" content="${noindex ? 'noindex,follow' : 'index,follow,max-image-preview:large,max-snippet:-1'}">
 <meta name="author" content="${maker.company}">
+<meta name="google-site-verification" content="auvL41drkjjbE08vbbMKI2zVhw4y4qy-F1MMePFU_MQ">
 <meta name="theme-color" content="${site.themeColor}">
 <meta name="color-scheme" content="light">
 <meta property="og:type" content="website">
