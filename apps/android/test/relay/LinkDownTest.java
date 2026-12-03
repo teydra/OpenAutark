@@ -4,7 +4,10 @@
 // Real PeerChannels (the handshake of link-v1.json) in a PhoneConnection: (1) a channel that ends is reported through its own
 // listener at once, no loop needed; (2) the loop reports it too when it fails before settle() – the meeting server is
 // unreachable (a refusing stand-in) and the channel's end was not announced; (3) another open channel carries the page: nothing
-// is reported down, the page moves; (4) a stopped connection (company switch, forget) never speaks; (5) once per drop.
+// is reported down, the page moves; (4) a stopped connection (company switch, forget) never speaks; (5) once per drop;
+// (6) Felix' review of 6e72e779: A's end, being reported while B is taken over, never sets B offline afterwards (the report and the
+// choice of the page's channel are one step – the page's state call is held mid-report, B's takeover waits behind it or the report
+// ends first, never B's "up" followed by A's late "down"); (7) stop() while ensureLink() is still running stays silent when it then fails.
 // Never: a network test against the real meeting server, or a claim about how Android's sockets end (a phone does that).
 package com.teydralab.autark.android.relay;
 
@@ -15,6 +18,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.bouncycastle.math.ec.rfc7748.X25519;
 
@@ -37,10 +42,16 @@ public final class LinkDownTest {
     }
 
     private static final class TestPage implements PageLink.Page {
-        final List<String> states = new ArrayList<>();
+        final List<String> states = java.util.Collections.synchronizedList(new ArrayList<>());
+        /** Runs at the start of a "down" state call, before it is recorded (a test holds the report mid-way with it). */
+        volatile Runnable onDown;
         @Override public void frame(Map<String, Object> frame) {}
-        @Override public void state(boolean up, String pc) { states.add(up + ":" + pc); }
-        String last() { return states.isEmpty() ? "none" : states.get(states.size() - 1); }
+        @Override public void state(boolean up, String pc) {
+            Runnable hold = onDown;
+            if (!up && hold != null) hold.run();
+            states.add(up + ":" + pc);
+        }
+        String last() { synchronized (states) { return states.isEmpty() ? "none" : states.get(states.size() - 1); } }
     }
 
     /** One phone with a pairing to PC A (the vector's key, a real handshake) and PC B (a name only), its page and a count of "link down". */
@@ -105,6 +116,8 @@ public final class LinkDownTest {
         loopReportsWhenItFailsBeforeSettle(handshake);
         anotherChannelCarriesThePage(handshake);
         stoppedConnectionStaysSilent(handshake);
+        lateEndOfAIsNotBsDown(handshake);
+        stopDuringEnsureLinkStaysSilentWhenItFails(handshake);
         System.out.println(assertions + " link-down assertions passed.");
     }
 
@@ -168,6 +181,72 @@ public final class LinkDownTest {
         check(rig.page.last().equals("true:PC A"), "and does not touch the page's state: " + rig.page.states);
     }
 
+    /**
+     * (6) Felix' review of 6e72e779: PC A's channel ends, its report "down" is under way (the page's state call is held there), and
+     * B is taken over at that moment. The report and the choice of the page's channel are one step: B's takeover waits behind the
+     * report and comes after it, so the page ends on B – never B's "up" followed by A's late "down".
+     */
+    private static void lateEndOfAIsNotBsDown(Map<String, Object> h) throws Exception {
+        Rig rig = new Rig(h, "ws://127.0.0.1:1/relay");
+        rig.channelA(true);
+        rig.connection.settleNow();
+        check(rig.page.last().equals("true:PC A"), "the page rides PC A: " + rig.page.states);
+        CountDownLatch inReport = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        rig.page.onDown = () -> {
+            inReport.countDown();
+            try { release.await(10, TimeUnit.SECONDS); } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+        };
+        Thread end = new Thread(() -> rig.pipes.get(0).drop(), "end-of-A");
+        end.start();
+        check(inReport.await(10, TimeUnit.SECONDS), "A's end is being reported (the page's down call is held)");
+        Thread takeover = new Thread(() -> {
+            try { rig.channelB(); rig.connection.settleNow(); } catch (Exception error) { throw new RuntimeException(error); }
+        }, "takeover-of-B");
+        takeover.start();
+        // B's takeover either waits behind the report (blocked on the gate) or, with nothing serialising it, runs through now
+        for (int i = 0; i < 500 && takeover.isAlive() && takeover.getState() != Thread.State.BLOCKED; i++) Thread.sleep(10);
+        release.countDown();
+        end.join(10_000);
+        takeover.join(10_000);
+        check(!end.isAlive() && !takeover.isAlive(), "both steps ended");
+        check(rig.page.last().equals("true:PC B"), "the page ends on PC B, A's late down never takes it offline: " + rig.page.states);
+        check(rig.down.get() == 1, "A's end was reported once: " + rig.down.get());
+    }
+
+    /**
+     * (7) stop() came while ensureLink() was still making the link (the meeting server holds the socket open without a word); the
+     * link then fails. The loop's failure branch is silent: it does not tell the page it is down (the next connection owns the page),
+     * though the stopped connection's own channel ended with it.
+     */
+    private static void stopDuringEnsureLinkStaysSilentWhenItFails(Map<String, Object> h) throws Exception {
+        try (FakeWs server = new FakeWs(FakeWs.Mode.UPGRADE_ONLY)) {
+            Rig rig = new Rig(h, server.url());
+            rig.connection.front(false);
+            rig.channelA(true);
+            rig.connection.settleNow();
+            check(rig.page.last().equals("true:PC A"), "the page rides PC A: " + rig.page.states);
+            rig.connection.start(0, "gate", new UiFiles(path -> null));
+            Thread worker = workerOf();
+            for (int i = 0; i < 400 && (server.accepted.get() == 0 || worker.getState() != Thread.State.TIMED_WAITING); i++) Thread.sleep(25);
+            check(server.accepted.get() >= 1 && worker.getState() == Thread.State.TIMED_WAITING, "ensureLink() is waiting for the meeting server: " + worker.getState());
+            rig.connection.stop();
+            server.last.close(); // the server goes away: ensureLink() fails now, after stop()
+            worker.join(20_000);
+            check(!worker.isAlive(), "the loop ended");
+            check(rig.down.get() == 0, "a stopped connection's failed link reports nothing down: " + rig.down.get());
+            check(rig.page.last().equals("true:PC A"), "and leaves the page's state alone: " + rig.page.states);
+        }
+    }
+
+    private static Thread workerOf() {
+        Thread newest = null;
+        for (Thread thread : Thread.getAllStackTraces().keySet()) { // an earlier test's loop may still be ending: the newest is this one's
+            if (thread.getName().equals("autark-connection") && thread.isAlive() && (newest == null || thread.getId() > newest.getId())) newest = thread;
+        }
+        if (newest == null) throw new AssertionError("the connection's loop did not start");
+        return newest;
+    }
     private static byte[] x25519Public(byte[] secret) { byte[] out = new byte[32]; X25519.generatePublicKey(secret, 0, out, 0); return out; }
 
     private static byte[] hex(String text) {

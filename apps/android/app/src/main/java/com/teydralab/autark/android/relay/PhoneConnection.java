@@ -121,6 +121,8 @@ public final class PhoneConnection {
     private final byte[] seed;
     private final Status status;
     private final Object lock = new Object();
+    /** Serialises what tells the page's side its link: the choice of its channel with linked()/unlinked() (settle, pageCarried) and a channel's own end (channelEnded) – a late end of A never takes B's page down. Order: pageGate, then lock. */
+    private final Object pageGate = new Object();
     private Entrance entrance;
     /** P8: the page's and the app's frames on the page's channel. */
     private final PageLink pageLink = new PageLink(this::used, PageLink.background());
@@ -290,6 +292,7 @@ public final class PhoneConnection {
                 current.checkAlive();
                 for (PeerChannel open : links.all()) open.checkAlive();
             } catch (IOException | RuntimeException error) {
+                if (stopped) break; // stop() came while the link was being made (it closed what it could reach): the failure is its doing, nothing is said or reported
                 if (!pageCarried()) say(error.getMessage() == null ? "Connection failed." : error.getMessage(), false);
                 pause(backoff(attempt++, front));
             }
@@ -302,9 +305,16 @@ public final class PhoneConnection {
     /** The page's PC after this round. A move to another PC, or its own PC back after its channel ended, tells the page's
      *  frames (PageLink: the page reconnects) and the listener. A better way to the same PC only moves the frames. */
     private void settle(List<String> order, RelayLink current, String failure) {
+        Runnable after;
+        synchronized (pageGate) { after = settleGated(order, current, failure); } // the channel's choice and what the page hears of it: one step
+        if (after != null) after.run(); // the app's own listener runs outside the gate
+    }
+
+    private Runnable settleGated(List<String> order, RelayLink current, String failure) {
         PeerChannel next;
         String pc;
         synchronized (lock) { next = links.pick(order); pc = links.usedPc(); lock.notifyAll(); }
+        if (stopped) return null; // a stopped connection (company switch, forget) never speaks to the page: the next one owns it
         if (next != null && pc != null) {
             attempt = 0;
             PhoneFloor said = floor;
@@ -317,11 +327,8 @@ public final class PhoneConnection {
             int others = links.live() - 1;
             say("Connected to " + nameOf(pc) + (next.direct() ? " directly" : "") + (others > 0 ? " (+" + others + ")" : "") + ".", true);
             if (moved || otherPc) pageLink.linked(next, nameOf(pc), otherPc); // P8: the page's frames take it
-            if (otherPc || back) {
-                Runnable listener = linked;
-                if (listener != null && !stopped) listener.run();
-            }
-            return;
+            Runnable listener = linked;
+            return (otherPc || back) && listener != null ? () -> { if (!stopped) listener.run(); } : null;
         }
         if (shown != null) pageLink.unlinked();
         shown = null;
@@ -329,6 +336,7 @@ public final class PhoneConnection {
         for (String fp : order) any |= current != null && current.online(fp);
         if (!any) say("No device of the company is online. Autark has to be running on at least one of them.", false);
         else if (failure != null) say(failure, false); // else: an online PC waits its retry, the last line stays
+        return null;
     }
 
     /**
@@ -337,14 +345,17 @@ public final class PhoneConnection {
      * call for the whole time the PC took to notice (task_avfwcb0x, S9 3.12.2026: 68 s). Returns true when a channel still carries the page.
      */
     private boolean pageCarried() {
+        if (stopped) return true; // silent: a stopped connection reports nothing, the failure is its own doing
         try {
             List<String> order = order();
             for (PeerChannel gone : links.prune(order)) gone.close();
-            PeerChannel next;
-            synchronized (lock) { next = links.pick(order); }
-            if (next != null) { settle(order, link, null); return true; }
-            if (shown != null) pageLink.unlinked();
-            shown = null;
+            if (links.live() > 0) { settle(order, link, null); return true; }
+            synchronized (pageGate) {
+                if (stopped) return true;
+                if (links.live() > 0) { settleGated(order, link, null); return true; } // one came in meanwhile: it carries the page
+                if (shown != null) pageLink.unlinked();
+                shown = null;
+            }
         } catch (RuntimeException ignored) { /* the failure that brought us here is what the loop reports */ }
         return false;
     }
@@ -449,7 +460,9 @@ public final class PhoneConnection {
         if (channel != null) status.log("channel to " + nameOf(fp) + " ended " + (System.currentTimeMillis() - openedAt) + " ms after its handshake, " + (channel.direct() ? "direct" : "tunnel"));
         if (channel != null) links.ended(fp, channel, System.currentTimeMillis()); // one that dies within 5 s of opening waits (PcLinks)
         if (channel != null) pageLink.channelClosed(channel);
-        if (!stopped && links.live() == 0) pageLink.unlinked(); // task_avfwcb0x: the page's last channel is gone – the page and the bubble's call hear it now, not when the loop gets round to it
+        synchronized (pageGate) { // task_avfwcb0x: the page's last channel is gone – the page and the bubble's call hear it now, not when the loop gets round to it
+            if (!stopped && links.live() == 0) pageLink.unlinked(); // counted inside the gate: a channel taken over a moment ago keeps the page up
+        }
         nudge();
     }
 
