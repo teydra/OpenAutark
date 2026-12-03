@@ -127,6 +127,25 @@ function maskLink(link: string): string {
   const user = authority.lastIndexOf('@');
   if (user > 0 && authority.slice(0, user).includes(':')) authority = `${HIDDEN}@${authority.slice(user + 1)}`; // a password in the address
   const segments = pathAt >= 0 ? base.slice(pathAt).split('/') : [];
+  const { named, magic } = maskSegments(segments);
+
+  let out = `${base.slice(0, scheme)}${authority}${segments.join('/')}`;
+  if (query !== undefined) out += `?${maskParams(query)}`;
+  if (fragment !== undefined) {
+    const mark = fragment.indexOf('?');
+    if (mark >= 0) out += `#${maskRoute(fragment.slice(0, mark))}?${maskParams(fragment.slice(mark + 1))}`; // "#/login?token=…", "#/magic-link/<token>?lang=de" (a page route)
+    else if (/[=&]/.test(fragment)) out += `#${maskParams(fragment)}`; // "#access_token=…"
+    else if (fragment.startsWith('/')) out += `#${maskRoute(fragment)}`; // "#/magic-link/<token>" – a hash route is a path too
+    else out += named && (magic ? OPAQUE_SEGMENT : TOKEN_SEGMENT).test(fragment) && fragment !== HIDDEN ? `#${HIDDEN}` : `#${fragment}`; // "/magic-link#opaque" (an anchor like "#top" stays)
+  }
+  return out;
+}
+
+/**
+ * The path segments (`segments[0]` is the empty part before the first "/") with the credential behind every sign-in segment hidden
+ * in place; returns whether a sign-in segment stood there and whether one of the explicit one-time kind did.
+ */
+function maskSegments(segments: string[]): { named: boolean; magic: boolean } {
   let named = false;
   let magic = false;
   for (let i = 1; i < segments.length; i++) {
@@ -138,16 +157,15 @@ function maskLink(link: string): string {
       if (next !== undefined && !linkSegment(next) && (exact ? OPAQUE_SEGMENT.test(next) : TOKEN_SEGMENT.test(next))) segments[i + 1] = HIDDEN;
     }
   }
+  return { named, magic };
+}
 
-  let out = `${base.slice(0, scheme)}${authority}${segments.join('/')}`;
-  if (query !== undefined) out += `?${maskParams(query)}`;
-  if (fragment !== undefined) {
-    const mark = fragment.indexOf('?');
-    if (mark >= 0) out += `#${fragment.slice(0, mark + 1)}${maskParams(fragment.slice(mark + 1))}`; // "#/login?token=…" (a page route)
-    else if (/[=&]/.test(fragment)) out += `#${maskParams(fragment)}`; // "#access_token=…"
-    else out += named && (magic ? OPAQUE_SEGMENT : TOKEN_SEGMENT).test(fragment) && fragment !== HIDDEN ? `#${HIDDEN}` : `#${fragment}`; // "/magic-link#opaque" (an anchor like "#top" stays)
-  }
-  return out;
+/** A hash route ("/magic-link/<token>") read as the path it is; a fragment that is no route stays as it is. */
+function maskRoute(route: string): string {
+  if (!route.startsWith('/')) return route;
+  const segments = route.split('/');
+  maskSegments(segments);
+  return segments.join('/');
 }
 
 /**

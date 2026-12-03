@@ -84,8 +84,11 @@ test('chat: an app fence runs as written, the words around it are masked', () =>
   const body = `Open ${LINK}\n${fence}\nand ${LINK}\n`;
   const line = h.chats.send({ conversationId: chat.id, body, authorId: 'ag_tom', authorKind: 'agent' });
   assert.equal(line.body, `Open ${MASKED}\n${fence}\nand ${MASKED}\n`);
-  const open = `\`\`\`app\n<a href="${LINK}">x</a>`; // not closed: the rest stays the app's
-  assert.equal(h.chats.send({ conversationId: chat.id, body: open, authorId: 'ag_tom', authorKind: 'agent' }).body, open);
+  // 03.12. (review): an app fence that is never closed is no exception – its rest is the message's text, so the credential is hidden.
+  const open = `\`\`\`app\n<a href="${LINK}">x</a>`;
+  assert.equal(h.chats.send({ conversationId: chat.id, body: open, authorId: 'ag_tom', authorKind: 'agent' }).body, `\`\`\`app\n<a href="${MASKED}">x</a>`);
+  const tilde = `~~~app\n<a href="${LINK}">x</a>\n~~~\nafter ${LINK}`;
+  assert.equal(h.chats.send({ conversationId: chat.id, body: tilde, authorId: 'ag_tom', authorKind: 'agent' }).body, `~~~app\n<a href="${LINK}">x</a>\n~~~\nafter ${MASKED}`, 'a closed tilde fence runs as written');
 });
 
 test('chat: a <chat> block through the outbox (also its to-dos) is posted masked, once', async () => {

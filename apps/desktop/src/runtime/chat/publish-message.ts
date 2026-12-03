@@ -28,21 +28,26 @@ export interface AnswerFinal { body: string; meta?: MessageMeta; files?: EngineF
 export function agentBody(body: string): string {
   try {
     if (!body.includes('://')) return body;
-    // An ```app fence is the app's own code and runs as written (a map's own key in its script address – secrets/text-capture.ts leaves it too).
+    // An ```app fence is the app's own code and runs as written (a map's own key in its script address – secrets/text-capture.ts leaves it too),
+    // but only a genuinely closed one: an opening line without its closing line is text, so the rest of the message stays masked.
     const lines = body.split('\n');
+    const closes = (line: string, marker: string) => {
+      const closing = line.trim();
+      return closing.length >= marker.length && /^(`+|~+)$/.test(closing) && closing[0] === marker[0];
+    };
     const out: string[] = [];
     let text: string[] = [];
     let marker = '';
     const flush = () => { if (text.length) out.push(maskLinksInText(text.join('\n'))); text = []; };
-    for (const line of lines) {
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
       if (marker) {
         out.push(line);
-        const closing = line.trim();
-        if (closing.length >= marker.length && /^(`+|~+)$/.test(closing) && closing[0] === marker[0]) marker = '';
+        if (closes(line, marker)) marker = '';
         continue;
       }
       const open = /^[ \t]*(`{3,}|~{3,})[ \t]*app\b[^\n`]*$/.exec(line);
-      if (open) { flush(); marker = open[1]; out.push(line); continue; }
+      if (open && lines.slice(i + 1).some((later) => closes(later, open[1]))) { flush(); marker = open[1]; out.push(line); continue; }
       text.push(line);
     }
     flush();
