@@ -195,10 +195,7 @@ export function startSync(input: SyncInput): Sync {
     if (device.self) return;
     if (device.kind === 'phone') { // its link (devices/phones) says it: the units' link-up from the vectors, no after-parts
       units?.refresh();
-      if (device.status !== 'online') { phones.delete(device.id); units?.engine.offline(device.id); return; }
-      if (phones.has(device.id)) return;
-      phones.add(device.id);
-      units?.engine.online(device.id);
+      phoneUpserted(s, units?.engine, phones, device);
       return;
     }
     if (device.kind !== 'pc') return;
@@ -222,6 +219,20 @@ export function startSync(input: SyncInput): Sync {
   });
   refresh();
   return { engine: units?.engine, stop: () => { off(); back.stop(); online.clear(); phones.clear(); unwatch?.(); detach?.(); detach = undefined; units?.stop(); bindLiveSync(s, undefined); } }; // a run still on its way ends at its next step
+}
+
+/**
+ * identity-sync P8: a phone's row came or changed – the units' link-up follows the phone's link here (`devices.online`), not
+ * its row: pairing writes the row as 'online' before the phone's channel exists (pwa/service.ts), a link-up started then
+ * broke at once with 'link gone', its one retry a second later found no channel yet, and the row's 'online' when the
+ * channel came was no change – the phone got no units until it went away and came back (iOS E2E run 47101474379,
+ * 03.12.2026: the agent's answer never reached the page). Now that link-up starts when the channel comes (connect.ts emits the row then).
+ */
+export function phoneUpserted(s: Pick<RuntimeServices, 'devices'>, engine: Pick<SyncEngine, 'online' | 'offline'> | undefined, phones: Set<string>, device: { id: string; status: string }): void {
+  if (device.status !== 'online' || !s.devices.online(device.id)) { phones.delete(device.id); engine?.offline(device.id); return; }
+  if (phones.has(device.id)) return;
+  phones.add(device.id);
+  engine?.online(device.id);
 }
 
 /** On a CEO user's device: each human member the lists brought without a people row here becomes a person (people/service.ts adopt). */
