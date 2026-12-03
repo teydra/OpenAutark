@@ -7,6 +7,8 @@ import {Dot, logoColors, MARK_CENTER, MARK_SPAN, Stage, useLogoTime, useSvgId, u
  * 2 · Trace (3 s) – the signature. The dot appears alone, draws the A like a pen – up the left leg, over the top,
  * down the right leg – crouches, hops into its place and lands. The agent builds the letter, then takes its seat.
  * For: the opening of the main film, the website's first screen, presentations.
+ * Owner 03.12.2026: the logo's standard motion. The desktop app's loading sign is this motion with the same times as a
+ * looping CSS animation (apps/desktop/src/ui/lib/ui.tsx Spinner, styles/base.css .spinner) – change both together.
  */
 export const TRACE_SECONDS = 3;
 

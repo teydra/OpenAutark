@@ -20,7 +20,7 @@ export const RemotionRoot: React.FC = () => (
     <Composition id="Loop" component={Loop} width={1920} height={1080} fps={FPS} durationInFrames={sec(loopSeconds)} />
     <Composition id="Showreel" component={Showreel} width={1920} height={1080} fps={FPS} durationInFrames={totalFrames(showreelSlides)} />
     <Still id="Thumbnail" component={Thumbnail} width={thumbnailSize.width} height={thumbnailSize.height} />
-    {/* The five logo animations: square, 60 fps, on paper and on night. */}
+    {/* The logo animations: square, 60 fps, on paper and on night. */}
     {(['light', 'dark'] as const).map((theme) => (
       <Folder key={theme} name={theme === 'light' ? 'Logo' : 'Logo-dark'}>
         {logoAnimations.map((a) => (
