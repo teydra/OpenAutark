@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pushHint } from '../../../src/ui/settings/connect-text.ts';
+import { ANDROID_APP_NOTIFY, pushHint } from '../../../src/ui/settings/connect-text.ts';
+import { inNativeApp, isAndroidApp } from '../../../src/ui/pwa/native.ts';
 
 test('on: a person hears about their chats, the owner\'s phone about to-dos', () => {
   assert.equal(pushHint('on', { person: true, chat: true }), 'New messages in your chats reach this phone');
@@ -23,4 +24,18 @@ test('a browser that cannot have notifications says why; off and unread say noth
   assert.match(pushHint('insecure', who) ?? '', /HTTPS/);
   assert.equal(pushHint('off', who), undefined);
   assert.equal(pushHint(undefined, who), undefined);
+});
+
+test('native phone notifications never show iPhone browser instructions', () => {
+  const who = { person: true, chat: true };
+  for (const ua of ['Mozilla/5.0 (iPhone; CPU iPhone OS 26_0) AutarkIOS/0.3.28', 'Mozilla/5.0 (Linux; Android 16) AutarkAndroid/0.3.28']) {
+    assert.equal(inNativeApp(ua), true);
+    for (const status of ['unsupported', 'blocked', 'off', undefined] as const) {
+      const hint = pushHint(status, { ...who, iosTab: true, nativeApp: inNativeApp(ua), androidApp: isAndroidApp(ua) });
+      assert.doesNotMatch(hint ?? '', /Add to Home Screen|browser settings/);
+      assert.equal(hint, isAndroidApp(ua) ? ANDROID_APP_NOTIFY : 'Manage notification permission in iPhone Settings for Autark');
+    }
+  }
+  assert.equal(inNativeApp('Mozilla/5.0 (iPhone) Safari/605.1.15'), false);
+  assert.match(pushHint('unsupported', { ...who, iosTab: true }) ?? '', /Share › Add to Home Screen/);
 });
