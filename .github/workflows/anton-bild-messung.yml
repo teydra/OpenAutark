@@ -40,11 +40,14 @@ jobs:
       - name: Targeted tests (the picture patches, the pull and the viewers around them)
         run: |
           set +e
-          node --test --test-concurrency=2 test/unit/browser/side-view-patches.test.ts test/unit/browser/side-view.test.ts test/unit/browser/side-view-size.test.ts test/unit/browser/view-pull.test.ts test/unit/main/side-caster.test.ts test/unit/main/side-cast-view.test.ts test/unit/main/side-caster-closed.test.ts test/unit/main/side-cast-editing.test.ts test/unit/ui/browser-feed.test.ts test/unit/ui/remote-web.test.ts test/unit/ui/frame-budget.test.ts test/unit/rpc/side-view-rpc.test.ts test/unit/devices/side-view-mesh.test.ts > "$RUNNER_TEMP/tests.txt" 2>&1
-          code=$?
-          echo "::notice title=Gezielte Tests::exit=$code $(grep -E '^# (tests|suites|pass|fail|cancelled|skipped)' "$RUNNER_TEMP/tests.txt" | tr '\n' ' ')"
-          if [ "$code" != 0 ]; then echo "::error title=Gezielte Tests rot::$(grep -E -B1 -A12 '^not ok|^\s+not ok' "$RUNNER_TEMP/tests.txt" | head -60 | tr '\n' '|' | cut -c1-3500)"; fi
-          exit $code
+          bad=0
+          for f in test/unit/browser/side-view-patches.test.ts test/unit/browser/side-view.test.ts test/unit/browser/side-view-size.test.ts test/unit/browser/view-pull.test.ts test/unit/main/side-caster.test.ts test/unit/main/side-cast-view.test.ts test/unit/main/side-caster-closed.test.ts test/unit/main/side-cast-editing.test.ts test/unit/ui/browser-feed.test.ts test/unit/ui/remote-web.test.ts test/unit/ui/frame-budget.test.ts test/unit/rpc/side-view-rpc.test.ts test/unit/devices/side-view-mesh.test.ts; do
+            timeout 120 node --test --test-timeout=60000 "$f" > "$RUNNER_TEMP/t.txt" 2>&1
+            code=$?
+            sums="$(grep -E '^# (tests|pass|fail|cancelled|skipped)' "$RUNNER_TEMP/t.txt" | tr '\n' ' ')"
+            if [ "$code" = 0 ]; then echo "::notice title=test ok::$f $sums"; else bad=1; echo "::error title=test rot (exit $code; 124 = timeout)::$f $sums | $(grep -E -A10 '^not ok|^\s+not ok|Error' "$RUNNER_TEMP/t.txt" | head -40 | tr '\n' '|' | cut -c1-2500)"; fi
+          done
+          exit $bad
 
       - name: Typecheck and boundaries
         if: always()
