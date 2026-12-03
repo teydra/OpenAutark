@@ -88,9 +88,8 @@ final class AutarkE2EUITests: XCTestCase {
         #endif
         XCTAssertTrue(logEvents("sent").isEmpty, "the PC harness injected a message")
         guard require(wait(60) {
-            // The first keyboard appearance covers the lower half with iOS's "Speed up your typing" sheet (seen in run 47092691168);
-            // it is a system overlay of the keyboard, so the test taps it away instead of reading the page through it.
-            self.dismissKeyboardTip()
+            // The WebView driver fills the composer without the system keyboard and blurs it if focused.
+            // Do not tap an optional iOS keyboard tip here: it can disappear between lookup and tap (run 47183509392).
             guard let state = self.status(), state["atChat"] as? Bool == true else { return false }
             if expectedStore { return state["halloSeen"] as? Bool == true && state["echoSeen"] as? Bool == true }
             return state["halloVisible"] as? Bool == true && state["echoVisible"] as? Bool == true
@@ -107,9 +106,6 @@ final class AutarkE2EUITests: XCTestCase {
         XCTAssertEqual(status()?["poisoned"] as? Bool, false, "the PC's marker page reached the phone: \(statusText())")
 
         if expectedStore {
-            // The first keyboard appearance can show an iOS tutorial over the page.
-            let keyboardTip = app.buttons["Continue"]
-            if keyboardTip.waitForExistence(timeout: 3) { keyboardTip.tap() }
             try Data().write(to: URL(fileURLWithPath: devicesMarker), options: .atomic)
             defer { try? FileManager.default.removeItem(atPath: devicesMarker) }
             guard require(wait(45) { self.status()?["deviceSettingsReady"] as? Bool == true },
@@ -199,12 +195,6 @@ final class AutarkE2EUITests: XCTestCase {
     @MainActor private func statusText() -> String {
         guard let data = FileManager.default.contents(atPath: shots + "/app-status.json"), let text = String(data: data, encoding: .utf8) else { return "no report file" }
         return text
-    }
-
-    /// Taps "Continue" on iOS's keyboard tip when it is up (no wait: it shows within a second of the keyboard or not at all).
-    @MainActor private func dismissKeyboardTip() {
-        let tip = app.buttons["Continue"]
-        if tip.exists { tip.tap() }
     }
 
     @MainActor private func digits(_ text: String) -> String { text.filter { $0.isASCII && $0.isNumber } }
