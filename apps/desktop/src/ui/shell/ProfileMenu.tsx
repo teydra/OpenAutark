@@ -20,7 +20,7 @@
 
 import { useRef, useState } from 'preact/hooks';
 import type { CompanyEntry, CompanyStart } from '../../shared/model/companies.ts';
-import { companyLabel, roleLine } from '../../shared/model/companies.ts';
+import { companyDetail, companyLabel, explicitCompanyName } from '../../shared/model/companies.ts';
 import { HumanAvatar, IconButton, Menu, paletteIndex } from '../lib/ui.tsx';
 import type { MenuItem, MenuSection } from '../lib/ui.tsx';
 import { avatarInitials } from '../../shared/text/avatar-looks.ts';
@@ -62,15 +62,11 @@ const ADD_ITEMS: MenuItem[] = [
   { label: 'Import a company', description: 'An export from Autark, as a new company here', onSelect: () => { void importCompany(); } }, // 16.11.2026
 ];
 
-/** The small line under a company: the person's role there ("CEO", "Designer · Kim"), and its folder where another shares its name. */
-const describe = (company: CompanyEntry, shared: boolean): string => [roleLine(company), shared ? company.folder : ''].filter(Boolean).join(' · ');
-
-/** The companies (the current one ticked; one whose name another shares names its folder too), each with its ⋯; none where there is no list (a test profile, the PWA). */
+/** The companies (the current one ticked; one whose name another shares names its folder too – companyDetail), each with its ⋯; none where there is no list (a test profile, the PWA). */
 function companySections(list: CompanyEntry[], more: (company: CompanyEntry) => void): MenuSection[] {
   if (!list.length) return [];
-  const shared = (label: string) => list.filter((other) => other.label === label).length > 1;
   return [{ items: list.map((company) => {
-    const line = describe(company, shared(company.label));
+    const line = companyDetail(company, list);
     return {
       label: company.label,
       ...(line ? { description: line } : {}),
@@ -125,6 +121,8 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const canAdd = companies.value.length > 0;
   const phone = inNativeApp(); // the page is the app's own (owner 27.11.2026; Android or the native iPhone app): it always has the companies
   const current = phoneCompanies.value.find((company) => company.current);
+  // 03.12.2026: the head names the company as the list does (this one's entry – "Company 3" while it has no name), not the raw saved text
+  const headCompany = companies.value.find((company) => company.current)?.label || explicitCompanyName(profile?.company);
   companyList.use(platform === 'desktop'); // a phone or browser belongs to the company it is paired with
   const head = phone ? (
     <div class="profile-head-row phone-head">
@@ -138,7 +136,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
     <div class="profile-head-row">
       <button type="button" class="profile-head" onClick={() => { setOpen(false); go.settings(); }}>
         <span class="profile-name">{name}</span>
-        {profile?.company && <span class="profile-company">{profile.company}</span>}
+        {headCompany && <span class="profile-company">{headCompany}</span>}
       </button>
       {canAdd && <IconButton icon="plus" label="Add a company" class="profile-add" onClick={() => { setOpen(false); setAdding(true); }} />}
     </div>

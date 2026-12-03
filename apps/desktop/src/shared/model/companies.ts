@@ -87,10 +87,38 @@ export function roleLine(entry: Pick<CompanyEntry, 'role' | 'title'>): string {
   return '';
 }
 
-/** A company's name: profile.company of its settings, else the person's name there, else its folder ("First company"). */
-export function companyLabel(profile: { company?: unknown; name?: unknown } | null | undefined, id: string | null): string {
-  const pick = (value: unknown) => (typeof value === 'string' ? value.trim().slice(0, 80) : '');
-  return pick(profile?.company) || pick(profile?.name) || (id ?? 'First company');
+/** What a company is called while nobody named it: the folder's own name ("company-3", "first"), as this PC once saved it. */
+const PLACEHOLDER_NAME = /^(company[- ]\d+|first( company)?|unnamed company)$/i;
+
+/**
+ * The name a company's owner gave it (profile.company), cut to 80, or '' where there is none: empty, or only what this
+ * PC called it before a name was set ("company-3" – older builds sent the folder, or the person's name, as the company's
+ * name). Never the person's name and never the folder: this is what a joining device may take as the employer's name.
+ */
+export function explicitCompanyName(value: unknown): string {
+  const name = typeof value === 'string' ? value.trim().slice(0, 80) : '';
+  return PLACEHOLDER_NAME.test(name) ? '' : name;
+}
+
+/** The neutral line for a company without a name: "First company", "Company 3" for folder company-3, else the folder. */
+function neutralName(id: string | null): string {
+  if (id === null) return 'First company';
+  const numbered = /^company-(\d+)$/.exec(id);
+  return numbered ? `Company ${numbered[1]}` : id;
+}
+
+/** A company's name as lists and the head show it: its own name (explicitCompanyName), else the neutral line of its folder – never the person's name. */
+export function companyLabel(profile: { company?: unknown } | null | undefined, id: string | null): string {
+  return explicitCompanyName(profile?.company) || neutralName(id);
+}
+
+/**
+ * The small line under a company in the menu: the person's role there, and its folder where another company of the list
+ * shares its label – two of the same name are two companies (no list merges or drops one by its label).
+ */
+export function companyDetail(entry: Pick<CompanyEntry, 'role' | 'title' | 'label' | 'folder'>, list: ReadonlyArray<Pick<CompanyEntry, 'label'>>): string {
+  const shared = list.filter((other) => other.label === entry.label).length > 1;
+  return [roleLine(entry), shared ? entry.folder : ''].filter(Boolean).join(' · ');
 }
 
 /** The file a company's runtime writes once it listens: {port, token, pid} (runtime/main.ts). */

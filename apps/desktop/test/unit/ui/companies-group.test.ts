@@ -40,8 +40,8 @@ test('Import… in the head and the profile menu\'s "+"; the menu names the fold
   assert.match(group, /export async function importCompany\(\): Promise<void> \{[\s\S]*?pick\('restore'\)[\s\S]*?rpc\.call\('companies\.import', \{ path \}\)/);
   assert.match(group, /actions=\{bridge\?\.files\.pickFolder && <Button[^\n]*onClick=\{\(\) => void importCompany\(\)\}>Import…<\/Button>\}/);
   assert.match(menu, /\{ label: 'Import a company', description: '[^']+', onSelect: \(\) => \{ void importCompany\(\); \} \}/);
-  assert.match(menu, /const describe = \(company: CompanyEntry, shared: boolean\): string => \[roleLine\(company\), shared \? company\.folder : ''\]\.filter\(Boolean\)\.join\(' · '\);/, '21.11.2026: the role line, then the folder where a name repeats');
-  assert.match(menu, /const line = describe\(company, shared\(company\.label\)\);[\s\S]*?\.\.\.\(line \? \{ description: line \} : \{\}\),/);
+  assert.match(menu, /import \{ companyDetail, companyLabel, explicitCompanyName \} from '\.\.\/\.\.\/shared\/model\/companies\.ts';/, '03.12.2026: the role line and the folder where a name repeats come from one shared rule (companyDetail), the head names the company as the list does');
+  assert.match(menu, /const line = companyDetail\(company, list\);[\s\S]*?\.\.\.\(line \? \{ description: line \} : \{\}\),/);
   assert.match(menu, /const companies = companyList\.items;/, '20.11.2026: with the facts – its ⋯ names Leave or Delete as Settings does (the same list, Einfach-Runde 2)');
 });
 
