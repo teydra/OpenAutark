@@ -111,7 +111,7 @@ def inspect(z):
 
 
 def run(archive, expected):
-    if os.name != 'posix' or sys.platform != 'darwin': fail('requires macOS')
+    if os.name != 'posix': fail('requires a POSIX host')
     if not re.fullmatch(r'[0-9a-fA-F]{64}', expected): fail('invalid SHA-256')
     temp = Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
     archive = Path(archive)
@@ -156,6 +156,15 @@ def run(archive, expected):
                                     with z.open(info) as src, open(dest, 'xb') as dst:
                                         shutil.copyfileobj(src, dst, 1024 * 1024)
                                     os.chmod(dest, 0o755 if mode & 0o111 else 0o644)
+                            app = (output / 'Autark.app').resolve(strict=True)
+                            # Recheck the fully resolved chain after construction, before
+                            # any consumer can traverse links. No write followed a link:
+                            # inspect() prohibited explicit or implicit link ancestors.
+                            for _, parts, typ, _, _ in entries:
+                                if typ == 'link':
+                                    resolved = output.joinpath(*parts).resolve(strict=True)
+                                    if not resolved.is_relative_to(app):
+                                        fail('resolved symlink escapes app')
                         except BaseException:
                             shutil.rmtree(output)
                             raise
@@ -165,6 +174,7 @@ def run(archive, expected):
 
 if __name__ == '__main__':
     try:
+        if sys.platform != 'darwin': fail('requires macOS')
         if len(sys.argv) != 3: fail('expected archive and SHA-256')
         run(sys.argv[1], sys.argv[2])
     except (ValueError, OSError, zipfile.BadZipFile, RuntimeError) as exc:
