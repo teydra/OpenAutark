@@ -55,10 +55,16 @@ keychain_stage() {
 PRIVATE=
 KEYCHAIN=
 MOUNT=
+PREV_KEYCHAINS=()
+SEARCH_LIST_SET=0
 cleanup() {
   local rc=$? failed=0 mount_dev private_dev
   trap - EXIT
   trap '' HUP INT TERM
+  # Put the user search list back exactly as it was before the temporary keychain was added.
+  if [ "$SEARCH_LIST_SET" = 1 ]; then
+    keychain_stage restore-search-list security list-keychains -d user -s ${PREV_KEYCHAINS[@]+"${PREV_KEYCHAINS[@]}"} >/dev/null || failed=1
+  fi
   if [ -n "$KEYCHAIN" ] && [ -e "$KEYCHAIN" ]; then
     security delete-keychain "$KEYCHAIN" || { echo 'Temporary keychain cleanup failed' >&2; failed=1; }
   fi
@@ -95,10 +101,24 @@ unset p8_b64
 keychain_stage create security create-keychain -p "$pw" "$KEYCHAIN" >/dev/null
 keychain_stage settings security set-keychain-settings -lut 7200 "$KEYCHAIN" >/dev/null
 keychain_stage unlock security unlock-keychain -p "$pw" "$KEYCHAIN" >/dev/null
+# codesign finds the private key only through the user search list, even with --keychain
+# (run 47149052456: every keychain stage ok, then "The specified item could not be found in
+# the keychain"). Put the temporary keychain first for this run, keep the previous entries
+# behind it, and restore the previous list in cleanup - as apps/ios/Tools/testflight_signing.py does.
+keychain_stage read-search-list security list-keychains -d user > "$PRIVATE/search-list"
+while IFS= read -r entry; do
+  entry="${entry#"${entry%%[![:space:]]*}"}"
+  entry="${entry%\"}"
+  entry="${entry#\"}"
+  [ -z "$entry" ] || PREV_KEYCHAINS+=("$entry")
+done < "$PRIVATE/search-list"
+rm -f "$PRIVATE/search-list"
+SEARCH_LIST_SET=1
+keychain_stage set-search-list security list-keychains -d user -s "$KEYCHAIN" ${PREV_KEYCHAINS[@]+"${PREV_KEYCHAINS[@]}"} >/dev/null
 keychain_stage import-p12 security import "$PRIVATE/cert.p12" -k "$KEYCHAIN" -P "$p12_password" -T /usr/bin/codesign -T /usr/bin/security >/dev/null
 unset p12_password
 rm -f "$PRIVATE/cert.p12"
-# Same Apple intermediate as the proven baseline. Don't alter the user search list.
+# Same Apple intermediate as the proven baseline.
 curl -fsSL --retry 3 https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$PRIVATE/DeveloperIDG2CA.cer"
 if ! keychain_stage import-intermediate security import "$PRIVATE/DeveloperIDG2CA.cer" -k "$KEYCHAIN" >/dev/null; then
   echo 'Intermediate import did not succeed (may already be present); requiring a valid signing identity' >&2

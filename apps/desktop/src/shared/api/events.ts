@@ -69,9 +69,9 @@ export interface EventMap {
   'pwa.updated': PwaState;
   'update.state': UpdateState; // forwarded from main (updater lives in main)
   /** F03 (16.11.2026): how the desktop broker's setup stands (main/broker-setup.ts, forwarded from main; 'later': the
-   *  person chose Later in Autark's dialog; 'unanswered': the Windows prompt got no answer in time, 02.12.2026); the computer
+   *  person chose Later in Autark's dialog; 'unanswered': the Windows prompt got no answer in time, 02.12.2026; 'other-user': it serves another Windows user of this PC, 03.12.2026); the computer
    *  tools say it while the secure desktop is out of reach (runtime/computer/broker.ts). */
-  'broker.setup': { state: 'installed' | 'later' | 'declined' | 'unanswered' | 'failed'; code?: number; script: string };
+  'broker.setup': { state: 'installed' | 'later' | 'declined' | 'unanswered' | 'failed' | 'other-user'; code?: number; script: string };
   'knowledge.upserted': KnowledgeItem;
   /** CTX5: items forgotten permanently – every version of the forgotten item's correction chain (topic: system). */
   'knowledge.removed': { ids: string[] };

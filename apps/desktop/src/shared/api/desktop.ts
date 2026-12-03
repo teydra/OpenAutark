@@ -68,9 +68,10 @@ export const IPC = {
 
 /** The desktop broker as this PC's app knows it (main/broker-setup.ts). 'unavailable': not a Windows install;
  *  'asking': Autark's dialog is open; 'waiting': Windows was asked; `why`: how a missing broker got there; `older`: an older
- *  broker is installed and running (after an update), so it needs an update, not a first setup. */
+ *  broker is installed and running (after an update), so it needs an update, not a first setup. 'other-user' (03.12.2026):
+ *  the broker serves another Windows user of this PC – nothing to set up here. */
 export interface BrokerStatus {
-  state: 'unavailable' | 'checking' | 'installed' | 'missing' | 'asking' | 'waiting';
+  state: 'unavailable' | 'checking' | 'installed' | 'missing' | 'asking' | 'waiting' | 'other-user';
   why?: 'later' | 'declined' | 'unanswered' | 'failed';
   older?: boolean;
 }
