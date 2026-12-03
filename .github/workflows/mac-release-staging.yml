@@ -9,6 +9,10 @@ on:
         description: Existing release tag (vX.Y.Z)
         required: true
         type: string
+      negative_wrong_run_artifact_id:
+        description: Optional negative test only - artifact ID from another run in this repository
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
@@ -110,6 +114,9 @@ jobs:
     needs: [preflight, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      artifact-id: ${{ steps.gate.outputs.artifact_id }}
+      artifact-digest: ${{ steps.gate.outputs.artifact_digest }}
     permissions:
       contents: read
       actions: read
@@ -119,9 +126,35 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Authenticate metadata and verify the downloaded archive
+        id: gate
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
-          UPLOAD_ID: ${{ needs.package.outputs.artifact-id }}
+          PACKAGE_ID: ${{ needs.package.outputs.artifact-id }}
+          NEGATIVE_ID: ${{ inputs.negative_wrong_run_artifact_id }}
           UPLOAD_DIGEST: ${{ needs.package.outputs.artifact-digest }}
-        run: python3 .github/release-ci/mac-artifact-caller.py
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$NEGATIVE_ID" ]]; then
+            [[ "$NEGATIVE_ID" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid negative artifact ID' >&2; exit 1; }
+            export UPLOAD_ID="$NEGATIVE_ID"
+          else
+            export UPLOAD_ID="$PACKAGE_ID"
+          fi
+          python3 .github/release-ci/mac-artifact-caller.py
+          # Negative mode can never produce a handoff, even if the supplied ID
+          # unexpectedly matches this run. A real wrong-run ID fails earlier,
+          # at authenticated metadata validation, before any archive request.
+          if [[ -n "$NEGATIVE_ID" ]]; then
+            echo 'Negative test unexpectedly passed verification' >&2
+            exit 1
+          fi
+          printf 'artifact_id=%s\nartifact_digest=%s\n' "$UPLOAD_ID" "$UPLOAD_DIGEST" >> "$GITHUB_OUTPUT"
+
+  # NO SIGNER EXISTS HERE. A future signer must depend on verify's success,
+  # explicitly exclude negative mode, require a protected-main environment,
+  # re-fetch the exact ID and digest on a fresh runner using the same metadata
+  # and archive checks, and only then expose signing secrets. Never execute or
+  # extract artifact content in the verification step. No publishing/feed.
+

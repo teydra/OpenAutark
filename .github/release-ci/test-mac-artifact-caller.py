@@ -79,6 +79,12 @@ class CallerTest(unittest.TestCase):
                 calls = self.run_caller(self.metadata(), error='mismatch|size')
                 self.assertEqual(len(calls), 1)
 
+    def test_wrong_run_stops_before_meta_or_archive_request(self):
+        self.artifact['workflow_run']['id'] = 41
+        calls = self.run_caller(self.metadata(), error='mismatch')
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].args[0], self.base)
+
     def test_unapproved_location_not_fetched(self):
         for target in ('https://unapproved.invalid/archive',
                        self.blob.replace('ssa16', 'ssa9999'), self.blob.replace('https:', 'http:'),
