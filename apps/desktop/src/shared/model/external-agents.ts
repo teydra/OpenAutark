@@ -97,6 +97,6 @@ declare module '../api/methods.ts' {
      * 1h after a decline (rate_limited with retryAfterMs). `why` is display-only; `already` does not count.
      * Use the connector token over POST /rpc or /ws. Deleted call rows no longer contribute to the limits.
      */
-    'calls.ring': { params: { conversationId: string; why: string }; result: { ok: true; callId?: string; until?: string; already?: 'ringing' | 'running' } }; // callId: not with lready for a call another connector or an agent rang
+    'calls.ring': { params: { conversationId: string; why: string }; result: { ok: true; callId?: string; until?: string; already?: 'ringing' | 'running' } }; // callId: absent when an already-ringing or running call was rung by another connector or an agent
   }
 }
