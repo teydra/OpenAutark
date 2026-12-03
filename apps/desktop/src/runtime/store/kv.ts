@@ -12,6 +12,11 @@ export class KvRepo {
     return row ? json<T | undefined>(row.value, undefined) : undefined;
   }
 
+  /** Whether a row exists – also one whose value is not valid JSON (which `get` reads as undefined). */
+  has(ns: string, key: string): boolean {
+    return this.db.get<{ one: number }>('SELECT 1 AS one FROM kv WHERE ns = ? AND key = ?', [ns, key]) !== undefined;
+  }
+
   set(ns: string, key: string, value: unknown, at: number): void {
     this.db.run(
       `INSERT INTO kv (ns, key, value, updated_at) VALUES (?, ?, ?, ?)

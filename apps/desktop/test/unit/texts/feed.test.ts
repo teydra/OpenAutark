@@ -44,7 +44,7 @@ function setup(shipped: Record<string, string> = { 'prompts/a.md': 'shipped a\n'
   };
   const logs: Array<{ level: string; message: string; data?: Record<string, unknown> }> = [];
   const log = { warn: (message: string, data?: Record<string, unknown>) => logs.push({ level: 'warn', message, data }), info: (message: string, data?: Record<string, unknown>) => logs.push({ level: 'info', message, data }) };
-  const standards = new Standards({ resources, data, app: APP, kv, now: () => 1, log });
+  const standards = new Standards({ resources, data, app: APP, kv, now: () => 1, log, feedTexts: { has: (rel: string) => /^(?:prompts|skills)\//.test(rel) } });
   return { root, resources, data, kv, store, logs, log, standards };
 }
 
@@ -183,8 +183,12 @@ test('path rules: Windows reserved names, trailing dots and the feed folders', (
   assert.equal(isPortableTextPath('security/trust/x.md'), true);
   assert.equal(isFeedPath('security/trust/x.md'), false);
   assert.equal(isFeedPath('tasks/2026-12-03-x.md'), false);
-  assert.equal(isFeedPath('prompts/a.md'), true);
-  assert.equal(isFeedPath('skills/app-settings/SKILL.md'), true);
+  // the production list is explicit (trust.test.ts covers its scope); these tests use their own folder rule through `feedTexts`
+  assert.equal(isFeedPath('prompts/a.md'), false);
+  assert.equal(isFeedPath('skills/app-settings/SKILL.md'), false);
+  assert.equal(isFeedPath('skills/day/SKILL.md'), true);
+  assert.equal(isFeedPath('prompts/a.md', { has: () => true }), true);
+  assert.equal(isFeedPath('prompts/con.md', { has: () => true }), false, 'a list never lifts the path rules');
 });
 
 test('bounds per response: too large by header, by stream without header, and an endless stream is cancelled', async () => {

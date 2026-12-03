@@ -4,7 +4,7 @@
 // there than here. GitHub is not trusted by itself (texts/trust.ts): the manifest's exact bytes must carry an Ed25519 signature of a key pinned in the app, checked before the manifest is parsed;
 // its sequence must not be lower than the watermark of what this app shipped or accepted (also after a restart) nor equal with another digest; the watermark is stored before any text is taken, and the same signed manifest is accepted again to finish a look that stopped half way. With no key pinned nothing is taken.
 // A text counts only when ALL of this holds: its path is one the shipped manifest already knows and the
-// feed may bring (standard.ts FEED_DIRS: prompts and skills – no security texts, no tasks yet), its version is higher than
+// feed may bring (standard.ts FEED_TEXTS: an explicit short list of skills – no prompts, no security texts, no tasks, no skill on accounts, money, phone or security), its version is higher than
 // the one in use, it is written for this app's version, its answer is a plain 200 from the feed's own address (no redirect),
 // it stays inside the byte limits, it is valid UTF-8 and its sha256 matches the manifest's.
 // Its bytes (normalised: no byte order mark, LF line ends) are put immutably under their own sum in <data>/feed/objects/
@@ -25,7 +25,7 @@ import path from 'node:path';
 import type { Logger } from '../contracts.ts';
 import { digestOf, checkReplay, FEED_KEYS, MAX_SIGNATURE_BYTES, SIGNATURE_FILE, verifyManifest, type FeedKey } from './trust.ts';
 import { fitsApp, MANIFEST_FILE, MAX_MANIFEST_BYTES, MAX_TEXT_BYTES, parseManifest, sha256, type Manifest, type TextEntry } from './manifest.ts';
-import { isFeedPath, strictText, type FeedState, type Standards, type StandardText } from './standard.ts';
+import { strictText, type FeedState, type Standards, type StandardText } from './standard.ts';
 
 /** The feed: the resources folder of the app on GitHub main (public), where texts.json and every text lie. */
 export const FEED_URL = 'https://raw.githubusercontent.com/teydra/OpenAutark/main/apps/desktop/resources/';
@@ -232,7 +232,7 @@ function wanted(deps: FeedDeps, manifest: Manifest): Array<[string, TextEntry]> 
   for (const rel of Object.keys(manifest.texts)) lower.set(rel.toLowerCase(), (lower.get(rel.toLowerCase()) ?? 0) + 1);
   return Object.entries(manifest.texts)
     .filter(([rel, entry]) => {
-      if (!Object.hasOwn(shipped, rel) || !isFeedPath(rel)) return false; // a path the release did not name is no feed path
+      if (!Object.hasOwn(shipped, rel) || !standards.feedPath(rel)) return false; // a path the release did not name is no feed path
       if ((lower.get(rel.toLowerCase()) ?? 0) > 1) { deps.log.warn('feed text skipped', { text: rel, error: 'two paths differ only in case' }); return false; }
       if (!fitsApp(entry, deps.app)) return false;
       return entry.v > standards.version(rel); // a damaged copy reads as the app's version, so it is fetched again

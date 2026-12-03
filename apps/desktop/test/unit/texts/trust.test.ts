@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha256 } from '../../../src/runtime/texts/manifest.ts';
 import { pullFeed, signedManifest, type FeedFetch, type FeedResponse } from '../../../src/runtime/texts/feed.ts';
-import { Standards } from '../../../src/runtime/texts/standard.ts';
+import { FEED_TEXTS, isFeedPath, Standards } from '../../../src/runtime/texts/standard.ts';
 import { TextFeed } from '../../../src/runtime/texts/service.ts';
 import { checkReplay, digestOf, FEED_KEYS, loadKeys, parseSignature, SIGNATURE_FILE, verifyManifest, watermarkOf } from '../../../src/runtime/texts/trust.ts';
 import { makeSigner, nextSequence } from './signing.ts';
@@ -59,7 +59,7 @@ function install(shipped: Record<string, string> = { 'prompts/a.md': 'shipped a\
   };
   const logs: Array<{ message: string; data?: Record<string, unknown> }> = [];
   const log = { warn: (message: string, data?: Record<string, unknown>) => logs.push({ message, data }), info: (message: string, data?: Record<string, unknown>) => logs.push({ message, data }) };
-  const open = () => new Standards({ resources, data, app: APP, kv, now: () => 1, log });
+  const open = () => new Standards({ resources, data, app: APP, kv, now: () => 1, log, feedTexts: { has: (rel: string) => /^(?:prompts|skills)\//.test(rel) } });
   return { root, resources, data, store, kv, logs, log, shippedManifest, standards: open(), restart: open };
 }
 
@@ -270,19 +270,48 @@ test('what the app ships is the floor: an older or same-sequence-other-digest ma
   assert.equal(j.restart().watermark()?.sequence, 70);
 });
 
-test('a signed manifest without a sequence, or with a bad one, is refused; a damaged watermark record falls back to the shipped floor', async () => {
+test('a signed manifest without a sequence, or with a bad one, is refused', async () => {
   const i = install(undefined, 5);
   for (const bad of [null, 0, -1, 1.5, '9' as unknown as number]) {
     const m = manifestText({ 'prompts/a.md': entry('A new', 2) }, bad);
     await assert.rejects(pullFeed(deps(i, remote(signedFiles(m, { 'prompts/a.md': 'A new' })))), /no valid sequence/, String(bad));
   }
-  for (const damaged of ['x', null, [], { sequence: 'x' }, { sequence: 9, digest: 'short' }, { sequence: -3, digest: 'c'.repeat(64) }]) {
-    i.store.set('texts-feed/watermark', damaged);
-    assert.equal(i.restart().watermark()?.sequence, 5, JSON.stringify(damaged));
-  }
   assert.throws(() => checkReplay({ sequence: 1, digest: 'd'.repeat(64) }, { sequence: 2, digest: 'd'.repeat(64) }), /older/);
   assert.doesNotThrow(() => checkReplay({ sequence: 2, digest: 'd'.repeat(64) }, { sequence: 2, digest: 'd'.repeat(64) }));
   assert.doesNotThrow(() => checkReplay({ sequence: 1, digest: 'd'.repeat(64) }, undefined));
+});
+
+test('a watermark record that exists but is damaged is refused, never read as "nothing seen yet": the look takes nothing and says why', async () => {
+  const damagedRecords = ['x', null, 0, [], {}, { sequence: 'x' }, { sequence: 9, digest: 'short' }, { sequence: -3, digest: 'c'.repeat(64) }, { sequence: 0, digest: 'c'.repeat(64) }, { sequence: 1.5, digest: 'c'.repeat(64) }];
+  for (const [label, shippedSequence] of [['with a shipped floor', 5], ['without a shipped floor', undefined]] as const) {
+    for (const damaged of damagedRecords) {
+      const i = install(undefined, shippedSequence);
+      i.store.set('texts-feed/watermark', damaged);
+      assert.throws(() => i.restart().watermark(), /replay watermark is damaged/, `${label}: ${JSON.stringify(damaged)}`);
+      // a replay of an OLDER signed manifest (sequence 3 < the 5 the app ships; or any when nothing is shipped) is not let in by the damage
+      const old = manifestText({ 'prompts/a.md': entry('old a', 2) }, 3);
+      const r = remote(signedFiles(old, { 'prompts/a.md': 'old a' }));
+      await assert.rejects(pullFeed(deps(i, r)), /replay watermark is damaged/, `${label}: ${JSON.stringify(damaged)}`);
+      assert.deepEqual(r.calls, ['texts.json', SIGNATURE_FILE], 'no text was asked for');
+      assert.equal(i.store.get('texts-feed/state'), undefined, 'nothing was taken');
+      assert.deepEqual(i.store.get('texts-feed/watermark'), damaged, 'the damaged record is left as it is, not overwritten');
+      assert.equal(i.standards.get('prompts/a.md')?.text, 'shipped a\n');
+    }
+  }
+  // a record that is simply not there is the normal first start: the shipped floor (or nothing) applies
+  assert.equal(install(undefined, 5).standards.watermark()?.sequence, 5);
+  assert.equal(install().standards.watermark(), undefined);
+  // a well-formed record is used as before
+  const ok = install(undefined, 5);
+  ok.store.set('texts-feed/watermark', { sequence: 8, digest: 'a'.repeat(64) });
+  assert.equal(ok.restart().watermark()?.sequence, 8);
+});
+
+test('a stored value that is not even JSON (the store reads it as undefined) is told from a missing one when the store can say', () => {
+  const i = install(undefined, 5);
+  const broken = (present: boolean) => new Standards({ resources: i.resources, data: i.data, app: APP, kv: { get: () => undefined, has: () => present, set: () => undefined }, now: () => 1, log: i.log });
+  assert.throws(() => broken(true).watermark(), /replay watermark is damaged/);
+  assert.equal(broken(false).watermark()?.sequence, 5);
 });
 
 test('a store that cannot be read fails the look closed', async () => {
@@ -290,6 +319,80 @@ test('a store that cannot be read fails the look closed', async () => {
   const broken = new Standards({ resources: i.resources, data: i.data, app: APP, kv: { get: () => { throw new Error('db gone'); }, set: () => undefined }, now: () => 1, log: i.log });
   const m = manifestText({ 'prompts/a.md': entry('A new', 2) });
   await assert.rejects(pullFeed({ ...deps(i, remote(signedFiles(m, { 'prompts/a.md': 'A new' }))), standards: broken }), /db gone/);
+});
+
+// ── scope: only an explicit short list of plain skills may come from the feed ─────────────────────────────────────────────
+
+/** The real Standards of the app (no test list): what the production wiring (compose/texts.ts) builds. */
+const realStandards = (i: ReturnType<typeof install>) => new Standards({ resources: i.resources, data: i.data, app: APP, kv: i.kv, now: () => 1, log: i.log });
+
+test('scope: the allowlist is short and exact – no prompt, no security text, no task, no skill on accounts, money, phone or security, no case or dot trick', () => {
+  const shippedPaths = Object.keys(JSON.parse(readFileSync(path.join(app, 'resources', 'texts.json'), 'utf8')).texts);
+  assert.ok(FEED_TEXTS.size > 0 && FEED_TEXTS.size <= 12, 'a short list');
+  for (const rel of FEED_TEXTS) {
+    assert.ok(shippedPaths.includes(rel), `${rel} is a text the app ships`);
+    assert.match(rel, /^skills\/[a-z0-9-]+\/SKILL\.md$/);
+    assert.doesNotMatch(rel, /money|account|phone|adb|secur|trust|password|login|secret|computer|provider|settings|system|prompt|connect|bridge|telegram|whatsapp|bookkeeping|representation|handoff|rich-answers|chats|data-model|guide/i, rel);
+    assert.equal(isFeedPath(rel), true, rel);
+  }
+  const refused = [
+    'prompts/identity.md', 'prompts/standard-agent.md', 'prompts/standard-manager.md', 'prompts/subconscious.md', 'prompts/onboarding.md', 'prompts/skills.md',
+    'security/trust/money.md', 'security/trust/phone.md', 'security/secure/accounts.md', 'security/trust/general.md',
+    'tasks/2026-12-03-x.md',
+    'skills/money/SKILL.md', 'skills/phone-access/SKILL.md', 'skills/phone-adb/SKILL.md', 'skills/browser-accounts/SKILL.md', 'skills/computer-use-windows/SKILL.md',
+    'skills/human-minimal-handoff/SKILL.md', 'skills/system-doctor/SKILL.md', 'skills/app-settings/SKILL.md', 'skills/ai-providers/SKILL.md', 'skills/connect-apps/SKILL.md',
+    'skills/writing-skills/SKILL.md', 'skills/research-report/SKILL.md', 'skills/representation/SKILL.md', 'skills/chats/SKILL.md', 'skills/system-prompt/SKILL.md',
+    // tricks around an allowed path
+    'skills/Day/SKILL.md', 'skills/day/skill.md', 'SKILLS/day/SKILL.md', 'skills/day/SKILL.md ', 'skills/day/../money/SKILL.md', 'skills/day/./SKILL.md', 'skills/day//SKILL.md', 'skills/day/SKILL.md/', '/skills/day/SKILL.md', 'skills\\day\\SKILL.md',
+    'skills/day/extra.md', 'skills/day.md', 'prompts/a.md', '',
+  ];
+  for (const rel of refused) assert.equal(isFeedPath(rel), false, JSON.stringify(rel));
+  // every shipped text outside the list is refused, whatever its folder
+  for (const rel of shippedPaths.filter((candidate) => !FEED_TEXTS.has(candidate))) assert.equal(isFeedPath(rel), false, rel);
+});
+
+test('scope: a validly signed manifest that raises a text outside the list is taken for the listed ones only; the others are never asked for', async () => {
+  const shipped = { 'skills/day/SKILL.md': 'day\n', 'skills/money/SKILL.md': 'money rules\n', 'prompts/standard-agent.md': 'standard\n', 'security/trust/money.md': 'secure\n' };
+  const i = install(shipped);
+  const real = realStandards(i);
+  const fresh = { 'skills/day/SKILL.md': 'day new', 'skills/money/SKILL.md': 'money rules weakened', 'prompts/standard-agent.md': 'standard weakened', 'security/trust/money.md': 'secure weakened' };
+  const m = manifestText(Object.fromEntries(Object.entries(fresh).map(([rel, text]) => [rel, entry(text, 2)])));
+  const r = remote(signedFiles(m, fresh));
+  await pullFeed({ ...deps(i, r), standards: real });
+  assert.deepEqual(r.calls, ['texts.json', SIGNATURE_FILE, 'skills/day/SKILL.md']);
+  assert.equal(real.get('skills/day/SKILL.md')?.text, 'day new');
+  for (const rel of ['skills/money/SKILL.md', 'prompts/standard-agent.md', 'security/trust/money.md']) {
+    assert.equal(real.get(rel)?.from, 'app', rel);
+    assert.equal(real.get(rel)?.text, (shipped as Record<string, string>)[rel], rel);
+    assert.equal((real.state().texts as Record<string, unknown>)[rel], undefined, rel);
+  }
+});
+
+test('scope: an older cached feed copy of a path now outside the list is no longer applied (shipped text stands) and is dropped from the state; a listed one stays', async () => {
+  const shipped = { 'skills/day/SKILL.md': 'day\n', 'skills/money/SKILL.md': 'money rules\n', 'prompts/standard-agent.md': 'standard\n' };
+  const i = install(shipped);
+  // an earlier build (folder rule) cached newer copies of all three, validly: the objects lie there and the state names them
+  const cached = { 'skills/day/SKILL.md': 'day cached', 'skills/money/SKILL.md': 'money cached', 'prompts/standard-agent.md': 'standard cached' };
+  const old = new Standards({ resources: i.resources, data: i.data, app: APP, kv: i.kv, now: () => 1, log: i.log, feedTexts: { has: (rel: string) => /^(?:prompts|skills)\//.test(rel) } });
+  const state = old.state();
+  for (const [rel, text] of Object.entries(cached)) {
+    const e = entry(text, 5);
+    mkdirSync(old.objectDir(), { recursive: true });
+    writeFileSync(old.objectFile(e.sha256)!, text);
+    state.texts[rel] = e;
+  }
+  old.saveState(state);
+  assert.equal(old.get('skills/money/SKILL.md')?.text, 'money cached', 'the old rule did apply it');
+  const real = realStandards(i);
+  assert.equal(real.get('skills/money/SKILL.md')?.from, 'app');
+  assert.equal(real.get('skills/money/SKILL.md')?.text, 'money rules\n');
+  assert.equal(real.get('prompts/standard-agent.md')?.text, 'standard\n');
+  assert.equal(real.get('skills/day/SKILL.md')?.text, 'day cached', 'a listed path keeps its newer cached copy');
+  assert.equal(real.version('skills/money/SKILL.md'), 1, 'the shipped version is the one in force');
+  assert.deepEqual(real.prune().sort(), ['prompts/standard-agent.md', 'skills/money/SKILL.md']);
+  assert.deepEqual(Object.keys(real.state().texts), ['skills/day/SKILL.md']);
+  const status = new TextFeed({ standards: real, app: APP, now: () => 1, log: i.log }).status();
+  assert.deepEqual(status.feed, [{ path: 'skills/day/SKILL.md', v: 5 }]);
 });
 
 // ── the service: rejected looks keep the cache, the status says why ───────────────────────────────────────────────────────
@@ -425,7 +528,7 @@ test('the signing script, with throw-away keys: signs only a current manifest wi
   // the same manifest may be signed again (a lost signature file); the bytes it covers are checked afterwards
   assert.match(s.run('texts-sign.mjs', '--key', myPem, '--ledger', ledger, ...common), /sequence 1/);
   // a tampered signature fails verification
-  writeFileSync(out, readFileSync(out, 'utf8').replace(/"sig":"./, '"sig":"A'));
+  writeFileSync(out, readFileSync(out, 'utf8').replace(/"sig":"(.)/, (_all, first: string) => `"sig":"${first === 'A' ? 'B' : 'A'}`)); // always a different first character (it was 'A' once in 64 runs)
   assert.notEqual(s.tryRun('texts-sign.mjs', '--verify', ...common), '');
 
   // the manifest changes → not current → refused; regenerated → sequence 2 signed; going back to the old one (a replay) refused by the ledger

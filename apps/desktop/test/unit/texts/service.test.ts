@@ -49,7 +49,7 @@ function env(shipped: Record<string, string>) {
   const logs: Array<{ message: string; data?: Record<string, unknown> }> = [];
   const log = { warn: (message: string, data?: Record<string, unknown>) => logs.push({ message, data }), info: (message: string, data?: Record<string, unknown>) => logs.push({ message, data }) };
   let now = 1_000_000;
-  const standards = new Standards({ resources, data, app: APP, kv, now: () => now, log });
+  const standards = new Standards({ resources, data, app: APP, kv, now: () => now, log, feedTexts: { has: (rel: string) => /^(?:prompts|skills)\//.test(rel) } });
   return { root, resources, data, standards, logs, log, store, clock: { now: () => now, advance: (ms: number) => { now += ms; } } };
 }
 

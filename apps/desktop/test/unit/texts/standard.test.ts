@@ -22,7 +22,7 @@ function make(app = '0.3.28', manifest = true) {
   if (manifest) writeFileSync(path.join(resources, 'texts.json'), JSON.stringify({ format: 1, texts: { 'prompts/a.md': { v: 1, sha256: sha256('shipped a\n') }, 'security/trust/x.md': { v: 1, sha256: sha256('shipped x\n') } }, tasks: {} }));
   let stored: unknown;
   const kv = { get: <T>() => stored as T | undefined, set: (_ns: string, _key: string, value: unknown) => { stored = value; } };
-  const standards = new Standards({ resources, data, app, kv, now: () => 5 });
+  const standards = new Standards({ resources, data, app, kv, now: () => 5, feedTexts: { has: (rel: string) => /^(?:prompts|skills)\//.test(rel) } });
   const put = (text: string) => {
     mkdirSync(standards.objectDir(), { recursive: true });
     writeFileSync(standards.objectFile(sha256(text))!, text);

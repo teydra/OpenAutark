@@ -43,7 +43,7 @@ function setup(names: string[] = ['a', 'b', 'c'], now = () => 1) {
   const kv = { get: <T>(ns: string, key: string) => store.get(`${ns}/${key}`) as T | undefined, set: (ns: string, key: string, value: unknown) => { store.set(`${ns}/${key}`, value); } };
   const logs: Array<{ message: string; data?: Record<string, unknown> }> = [];
   const log = { warn: (message: string, data?: Record<string, unknown>) => logs.push({ message, data }), info: (message: string, data?: Record<string, unknown>) => logs.push({ message, data }) };
-  const standards = new Standards({ resources, data, app: APP, kv, now, log });
+  const standards = new Standards({ resources, data, app: APP, kv, now, log, feedTexts: { has: (rel: string) => /^(?:prompts|skills)\//.test(rel) } });
   return { standards, logs, log, store };
 }
 

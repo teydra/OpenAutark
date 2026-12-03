@@ -1,6 +1,6 @@
 // The standard of each AI text (KI-Texte 02.12.2026): the newest good copy of a text the app knows – the one it ships in
 // <resources>/<rel>, or a newer one the feed brought (texts/feed.ts). A feed copy counts only while the feed state names it,
-// its version is higher than the shipped one, it fits this app's version, the path is one the feed may bring (FEED_DIRS) and
+// its version is higher than the shipped one, it fits this app's version, the path is on the explicit list of texts the feed may bring (FEED_TEXTS) and
 // its bytes still match the sha256 the state names; anything else – a missing, damaged, odd or older copy – falls back to the
 // shipped text, so a broken feed can never leave a text empty.
 // Feed bytes lie immutable under their own sum: <data>/feed/objects/<sha256>.md. The state (kv 'texts-feed' / 'state') names
@@ -27,8 +27,26 @@ export const FEED_NS = 'texts-feed';
 const STATE_KEY = 'state';
 const WATERMARK_KEY = 'watermark';
 const SHA = /^[0-9a-f]{64}$/;
-/** The only folders the feed may bring texts for: prompts and skills. The security texts (trust policy) and tasks stay the app's own. */
-export const FEED_DIRS = ['prompts', 'skills'] as const;
+/**
+ * The only texts the feed may bring a copy for – an explicit list, exact paths, nothing by folder (Konrad 03.12.2026: skills with
+ * rules on accounts, money, phone or security, and security/, stay built in). All of prompts/ (the standard prompts carry those rules
+ * too), security/ and tasks/ stay the app's own; so do these skills: ai-providers, app-data-model, app-guide, app-settings,
+ * bookkeeping-basics, browser-accounts, chats, computer-use-windows, connect-apps, human-minimal-handoff, money, phone-access,
+ * phone-adb, representation, research-report, rich-answers, social-posting, system-doctor, system-prompt, telegram-setup,
+ * whatsapp-bridge, writing-skills and every other not named below. Only plain craft skills are on it.
+ * A path joins only by a reviewed change of this list (Noah reviews every change of a standard prompt or skill before it is signed).
+ * The match is exact and case-sensitive: a path that differs only in case is not a feed path.
+ */
+export const FEED_TEXTS: ReadonlySet<string> = new Set([
+  'skills/app-look/SKILL.md',
+  'skills/briefing/SKILL.md',
+  'skills/competing-attempts/SKILL.md',
+  'skills/day/SKILL.md',
+  'skills/design-together/SKILL.md',
+  'skills/ffmpeg-editing/SKILL.md',
+  'skills/remotion-video/SKILL.md',
+  'skills/writing-style/SKILL.md',
+]);
 /** What the objects folder may hold: a full cache refuses new texts (the last good ones stay) instead of growing. */
 export const FEED_CACHE_LIMITS = { files: 256, bytes: 8 * 1024 * 1024 };
 /** A temp file of a cut-off write this old is nobody's any more. */
@@ -62,9 +80,12 @@ export interface StandardsDeps {
   data: string;
   /** This app's version (host.app.version). */
   app: string;
-  kv: Pick<KvRepo, 'get' | 'set'>;
+  /** `has` (optional): tells a stored value that is not JSON from a missing one, which `get` cannot (both read undefined). */
+  kv: Pick<KvRepo, 'get' | 'set'> & Partial<Pick<KvRepo, 'has'>>;
   now: () => number;
   log?: Pick<Logger, 'warn' | 'info'>;
+  /** Tests only: which paths count as feed paths (default: the explicit list FEED_TEXTS). */
+  feedTexts?: { has(rel: string): boolean };
 }
 
 /** True for a text path whose parts no Windows file system turns into a device or drops a trailing dot or space from. */
@@ -73,9 +94,9 @@ export function isPortableTextPath(rel: string): boolean {
   return !rel.split('/').some((part) => RESERVED.test(part) || /[. ]$/.test(part.replace(/\.md$/i, '')) || /[<>:"|?*\\]/.test(part));
 }
 
-/** True for a text path the feed may bring a copy for (a portable path below FEED_DIRS). */
-export function isFeedPath(rel: string): boolean {
-  return isPortableTextPath(rel) && (FEED_DIRS as readonly string[]).includes(rel.split('/')[0]!);
+/** True for a text path the feed may bring a copy for: a portable path that is on the explicit list FEED_TEXTS (or llowed, tests only). */
+export function isFeedPath(rel: string, allowed: { has(rel: string): boolean } = FEED_TEXTS): boolean {
+  return allowed.has(rel) && isPortableTextPath(rel);
 }
 
 /** Reads a file's bytes when it is no larger than a text may be (undefined: missing, too large or unreadable). */
@@ -127,14 +148,20 @@ export class Standards {
   /**
    * The replay watermark: the highest signed manifest this company has accepted (kv 'texts-feed' / 'watermark'), or – when the
    * app itself ships a higher one (an update) – the shipped manifest's sequence. Nothing older than what the app ships or
-   * has seen is ever taken from the feed again, also after a restart. A stored record that is not a well-formed one counts as
-   * absent (the shipped floor stands); a store that cannot be read throws, so the look fails closed.
+   * has seen is ever taken from the feed again, also after a restart. A stored record that is not a well-formed one is refused
+   * (throws: the look takes nothing), never read as absent; only a missing record means the shipped floor alone; a store that cannot be read throws, so the look fails closed.
    */
   watermark(): Watermark | undefined {
-    const stored = watermarkOf(this.deps.kv.get<unknown>(FEED_NS, WATERMARK_KEY));
+    const raw = this.deps.kv.get<unknown>(FEED_NS, WATERMARK_KEY);
+    // A record that exists but is not a well-formed watermark (wrong shape, sequence below 1, a value that is not JSON) is NOT "no
+    // watermark": taking it as absent would let a replayed older manifest pass. The look fails closed and says why; nothing is taken
+    // until the record is repaired (docs/text-feed-signing.md). Only a record that is not there at all means "nothing seen yet".
+    const present = raw !== undefined || this.deps.kv.has?.(FEED_NS, WATERMARK_KEY) === true;
+    const stored = watermarkOf(raw);
+    if (present && (!stored || stored.sequence < 1)) throw new Error('the stored replay watermark is damaged – the feed takes nothing until it is repaired');
     const shipped = this.manifest();
     const floor: Watermark | undefined = shipped.sequence && this.shippedDigest ? { sequence: shipped.sequence, digest: this.shippedDigest } : undefined;
-    if (!stored || stored.sequence < 1) return floor;
+    if (!stored) return floor;
     return floor && floor.sequence > stored.sequence ? floor : stored;
   }
 
@@ -283,14 +310,19 @@ export class Standards {
     return bytes && strictText(bytes) !== undefined && sha256(bytes) === sha ? bytes : undefined;
   }
 
+  /** Whether the feed may bring a copy of el here. */
+  feedPath(rel: string): boolean {
+    return isFeedPath(rel, this.deps.feedTexts);
+  }
+
   private usable(rel: string, entry: TextEntry): boolean {
-    return isFeedPath(rel) && entry.v > (this.manifest().texts[rel]?.v ?? 0) && fitsApp(entry, this.deps.app) && this.objectBytes(entry.sha256) !== undefined;
+    return this.feedPath(rel) && entry.v > (this.manifest().texts[rel]?.v ?? 0) && fitsApp(entry, this.deps.app) && this.objectBytes(entry.sha256) !== undefined;
   }
 
   private read(rel: string): StandardText | undefined {
     const shippedEntry = this.manifest().texts[rel];
     const fed = this.state().texts[rel];
-    if (fed && isFeedPath(rel) && typeof fed.v === 'number' && fed.v > (shippedEntry?.v ?? 0) && fitsApp(fed, this.deps.app)) {
+    if (fed && this.feedPath(rel) && typeof fed.v === 'number' && fed.v > (shippedEntry?.v ?? 0) && fitsApp(fed, this.deps.app)) {
       const bytes = this.objectBytes(fed.sha256);
       if (bytes) return { text: decode(bytes), v: fed.v, from: 'feed' };
       this.deps.log?.warn('feed text not usable, the app\'s own stands', { text: rel, sha256: fed.sha256 });
