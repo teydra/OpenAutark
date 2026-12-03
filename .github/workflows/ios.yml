@@ -140,6 +140,7 @@ jobs:
             -only-testing:AutarkTests/LiveRenderTests -only-testing:AutarkTests/LiveTests \
             -only-testing:AutarkTests/StoreVoicePolicyTests -only-testing:AutarkTests/UiUpdateTests \
             -only-testing:AutarkTests/AppModelTests -only-testing:AutarkTests/PageBridgeTests -only-testing:AutarkTests/NotifierTests \
+            -only-testing:AutarkTests/LockScreenIntentTests \
             CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES \
             2>&1 | tee "$RUNNER_TEMP/test.log" | xcbeautify --renderer github-actions
 
