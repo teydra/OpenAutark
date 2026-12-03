@@ -37,6 +37,21 @@ status="$(spctl --status 2>&1)"
 printf '%s\n' "$status"
 [ "$status" = 'assessments enabled' ] || { echo 'Gatekeeper assessments must be enabled' >&2; exit 1; }
 
+# Emit only fixed stage names and numeric exit statuses. Raw command
+# diagnostics could contain paths, identity details or arguments.
+keychain_stage() {
+  local stage="$1" rc
+  shift
+  printf 'KEYCHAIN stage=%s status=begin\n' "$stage" >&2
+  if "$@" 2>/dev/null; then
+    printf 'KEYCHAIN stage=%s status=ok\n' "$stage" >&2
+    return 0
+  else
+    rc=$?
+    printf 'KEYCHAIN stage=%s status=failed exit=%d\n' "$stage" "$rc" >&2
+    return "$rc"
+  fi
+}
 PRIVATE=
 KEYCHAIN=
 MOUNT=
@@ -77,22 +92,27 @@ printf '%s' "$p12_b64" | base64 --decode > "$PRIVATE/cert.p12"
 unset p12_b64
 printf '%s' "$p8_b64" | base64 --decode > "$PRIVATE/key.p8"
 unset p8_b64
-security create-keychain -p "$pw" "$KEYCHAIN"
-security set-keychain-settings -lut 7200 "$KEYCHAIN"
-security unlock-keychain -p "$pw" "$KEYCHAIN"
-security import "$PRIVATE/cert.p12" -k "$KEYCHAIN" -P "$p12_password" -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+keychain_stage create security create-keychain -p "$pw" "$KEYCHAIN" >/dev/null
+keychain_stage settings security set-keychain-settings -lut 7200 "$KEYCHAIN" >/dev/null
+keychain_stage unlock security unlock-keychain -p "$pw" "$KEYCHAIN" >/dev/null
+keychain_stage import-p12 security import "$PRIVATE/cert.p12" -k "$KEYCHAIN" -P "$p12_password" -T /usr/bin/codesign -T /usr/bin/security >/dev/null
 unset p12_password
 rm -f "$PRIVATE/cert.p12"
 # Same Apple intermediate as the proven baseline. Don't alter the user search list.
 curl -fsSL --retry 3 https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$PRIVATE/DeveloperIDG2CA.cer"
-if ! security import "$PRIVATE/DeveloperIDG2CA.cer" -k "$KEYCHAIN" >/dev/null; then
+if ! keychain_stage import-intermediate security import "$PRIVATE/DeveloperIDG2CA.cer" -k "$KEYCHAIN" >/dev/null; then
   echo 'Intermediate import did not succeed (may already be present); requiring a valid signing identity' >&2
 fi
-security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$KEYCHAIN" >/dev/null
+keychain_stage set-partition-list security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$KEYCHAIN" >/dev/null
 unset pw
-security find-identity -v -p codesigning "$KEYCHAIN" > "$PRIVATE/identities"
-identity="$(grep -F "($APPLE_TEAM_ID)" "$PRIVATE/identities" | grep 'Developer ID Application:' | awk '{print $2}')"
-[[ "$identity" =~ ^[A-F0-9]{40}$ ]]
+keychain_stage list-identities security find-identity -v -p codesigning "$KEYCHAIN" > "$PRIVATE/identities"
+select_identity() {
+  local candidate
+  candidate="$(grep -F "($APPLE_TEAM_ID)" "$PRIVATE/identities" | grep 'Developer ID Application:' | awk '{print $2}')" || return
+  [[ "$candidate" =~ ^[A-F0-9]{40}$ ]] || return
+  printf '%s\n' "$candidate"
+}
+identity="$(keychain_stage select-developer-id select_identity)"
 sign() { codesign --force --options runtime --timestamp --keychain "$KEYCHAIN" --sign "$identity" "$@"; }
 # The historical helper signs loose Mach-O first, frameworks, helper apps, then root.
 find "$APP" -type f -print0 > "$PRIVATE/files"
