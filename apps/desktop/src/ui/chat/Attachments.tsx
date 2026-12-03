@@ -30,10 +30,12 @@ import { onPhoneLink } from '../pwa/phone-link.ts';
 import { textKind, viewKind } from '../workspace/media-facts.ts';
 import { saveFile } from '../workspace/media-save.ts';
 import { showMedia, showVideo } from './side-pane.ts';
+import { attachmentOpens, trackedOpen } from './attachment-open.ts';
+import { RpcError } from '../lib/rpc-error.ts';
+import { settings } from '../lib/store.ts';
 
 async function openFile(attachment: Attachment): Promise<void> {
-  try {
-    if (platform === 'desktop') { await rpc.call('files.open', { id: attachment.fileId }); return; }
+  if (platform === 'desktop') { await rpc.call('files.open', { id: attachment.fileId }); return; }
     // 17.11.2026 (the owner: "Could not open file · Failed to fetch" on an agent's .md): the Android app no longer
     // fetch()es the preview's blob: URL – the page's CSP allowed no connect to blob: – but saves as the Media tab's
     // "Save to phone" does (media-save.ts: ≤ 25 MB to Downloads – identity-sync P8: over the link in a phone app, the iPhone web app too).
@@ -43,7 +45,6 @@ async function openFile(attachment: Attachment): Promise<void> {
     link.href = url;
     link.download = attachment.name;
     link.click();
-  } catch (error) { toastError(error, 'Could not open file'); }
 }
 
 /**
@@ -61,7 +62,11 @@ export function openAttachment(attachment: Attachment, conversationId?: string):
     if (attachment.mime.startsWith('video/')) showVideo(conversationId, attachment); else showMedia(conversationId, attachment);
     return;
   }
-  void openFile(attachment);
+  void trackedOpen(attachment.fileId, () => openFile(attachment), (error) => {
+    const german = (settings.peek()?.profile.language ?? navigator.language).toLowerCase().startsWith('de');
+    if (error instanceof RpcError && error.code === 'not_found') return german ? 'Datei nicht gefunden. Sie kann hier nicht geholt werden.' : 'File not found. It cannot be fetched here.';
+    return error instanceof Error ? error.message : (german ? 'Datei konnte nicht geöffnet werden.' : 'Could not open file.');
+  });
 }
 
 /** B-080: the file in its folder (desktop) – the message menu's "Show <name> in folder". */
@@ -85,16 +90,20 @@ function AudioPlayer(props: { attachment: Attachment }) {
 
 function FileChip(props: { attachment: Attachment; conversationId?: string; onRemove?: () => void; busy?: boolean }) {
   const { attachment } = props;
+  const state = attachmentOpens.value.get(attachment.fileId);
+  const german = (settings.value?.profile.language ?? navigator.language).toLowerCase().startsWith('de');
   const video = attachment.mime.startsWith('video/');
   const length = video ? videoFacts.value.get(attachment.fileId)?.durationMs : undefined; // 17.11.2026 (Mika): a video says it plays, and for how long
   return (
     <span class="file-chip">
-      <button type="button" class="file-chip-open" title={attachment.name} onClick={() => openAttachment(attachment, props.conversationId)}>
-        {props.busy ? <Spinner size={14} /> : <Icon name={attachment.mime.startsWith('image/') ? 'image' : video ? 'play' : 'paperclip'} size={16} />}
+      <button type="button" class="file-chip-open" title={attachment.name} disabled={state === 'busy'} onClick={() => openAttachment(attachment, props.conversationId)}>
+        {props.busy || state === 'busy' ? <Spinner size={14} /> : <Icon name={attachment.mime.startsWith('image/') ? 'image' : video ? 'play' : 'paperclip'} size={16} />}
         <span class="file-chip-name">{attachment.name}</span>
+        {state === 'busy' && <span role="status">{german ? 'Wird geholt…' : 'Fetching…'}</span>}
         {length ? <span class="file-chip-size tabular">{durationLabel(length)}</span> : null}
         {attachment.size > 0 && <span class="file-chip-size tabular">{fileSize(attachment.size)}</span>}
       </button>
+      {state && state !== 'busy' && <span role="alert">{state}</span>}
       {props.onRemove && <IconButton icon="x" label={`Remove ${attachment.name}`} size="small" iconSize={14} onClick={props.onRemove} />}
     </span>
   );
