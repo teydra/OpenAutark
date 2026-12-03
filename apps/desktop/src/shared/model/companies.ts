@@ -113,7 +113,7 @@ export function companyLabel(profile: { company?: unknown } | null | undefined, 
 }
 
 /** A display-only label. Keep a folder usable in tools without showing it in the profile menu. */
-export function companyMenuName(label: string | undefined, folder?: string): string {
+export function companyMenuName(label: string | null | undefined, folder?: string): string {
   return label !== folder && explicitCompanyName(label) || 'Unnamed company';
 }
 
