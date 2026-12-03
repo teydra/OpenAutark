@@ -7,7 +7,10 @@
 // it stays inside the byte limits, it is valid UTF-8 and its sha256 matches the manifest's.
 // Its bytes (normalised: no byte order mark, LF line ends) are put immutably under their own sum in <data>/feed/objects/
 // (standard.ts) and only then named in the feed state – a state that could not be stored leaves the state before it, and so
-// the last good texts, in force. Nothing is deleted here: an object nobody names is harmless (Standards.unreferenced lists them).
+// the last good texts, in force. The cache is bounded (standard.ts FEED_CACHE_LIMITS): when a new object does not fit, only unused
+// own objects are removed (Standards.reclaim), and when that is not enough the look takes nothing more ("feed cache is full").
+// Every request ends at its own deadline whatever an injected fetch or stream does, and every byte that arrives is charged to the
+// look – also those of an answer that is refused or cut.
 // Anything else – no network, an odd answer, a deleted file, a wrong sum – is logged (path, version, sum, plain reason; never
 // a text's content) and skipped: what is here stays in use.
 // Budget of one look: FEED_LIMITS (bytes of one answer, bytes and number of texts, seconds in all); what does not fit waits
@@ -58,6 +61,8 @@ export interface FeedDeps {
   url?: string;
   /** Smaller limits (tests). */
   limits?: Partial<typeof FEED_LIMITS>;
+  /** Ends the look at once (the service's stop): the request in flight is aborted and not waited for. */
+  signal?: AbortSignal;
 }
 
 /** A text whose standard changed with this pull: what it was and what it is now. */
@@ -84,26 +89,26 @@ function baseOf(deps: FeedDeps): URL {
   return base;
 }
 
-/** Reads a stream up to `max` bytes (throws at the first byte above) and gives up when `signal` aborts. */
-async function readLimited(stream: ReadableStream<Uint8Array>, max: number, signal: AbortSignal): Promise<Buffer> {
+/**
+ * Reads a stream up to `max` bytes (throws at the first byte above). Every byte that arrives is charged to the look
+ * (`spend`), whether the answer is taken or not, and the read ends with `ended` (a timeout or stop) even when the stream
+ * never answers. A stream that does not cooperate with cancel() is let go of, never waited for.
+ */
+async function readLimited(stream: ReadableStream<Uint8Array>, max: number, ended: Promise<never>, spend: (bytes: number) => void): Promise<Buffer> {
   const reader = stream.getReader();
   const chunks: Buffer[] = [];
   let size = 0;
-  const aborted = new Promise<never>((_, reject) => {
-    const fail = () => reject(new Error('timed out'));
-    if (signal.aborted) fail(); else signal.addEventListener('abort', fail, { once: true });
-  });
-  aborted.catch(() => undefined);
   try {
     for (;;) {
-      const { done, value } = await Promise.race([reader.read(), aborted]);
+      const { done, value } = await Promise.race([reader.read(), ended]);
       if (done) break;
+      spend(value.byteLength);
       size += value.byteLength;
       if (size > max) throw new Error('answer too large');
       chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
     }
   } catch (error) {
-    await reader.cancel().catch(() => undefined);
+    void Promise.resolve().then(() => reader.cancel()).catch(() => undefined); // not awaited: a stream that ignores cancel must not hold the look
     throw error;
   }
   return Buffer.concat(chunks, size);
@@ -114,31 +119,55 @@ async function get(deps: FeedDeps, budget: Budget, rel: string, max: number): Pr
   if (left <= 0) throw new Error('time budget of this look is spent');
   const room = budget.limits.totalBytes - budget.bytes;
   if (room <= 0) throw new Error('byte budget of this look is spent');
+  if (deps.signal?.aborted) throw new Error('stopped');
   const url = new URL(rel, baseOf(deps));
   const base = baseOf(deps);
   if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) throw new Error('unexpected address');
   const fetcher = deps.fetch ?? ((address, init) => fetch(address, init));
-  const signal = AbortSignal.timeout(Math.min(budget.limits.requestMs, left));
-  const response = await fetcher(url.href, { signal, headers: { 'Cache-Control': 'no-cache' }, redirect: 'error' });
-  if (response.redirected || (response.url && response.url !== url.href)) throw new Error('redirected');
-  if (response.status !== 200 || !response.ok) throw new Error(`HTTP ${response.status}`);
-  if (!response.body) throw new Error('no body');
-  const cap = Math.min(max, room);
-  const tooLarge = () => new Error(room < max ? 'byte budget of this look is spent' : 'answer too large'); // over the budget, not over the answer's own limit
-  const declared = Number(response.headers?.get('content-length'));
-  if (Number.isFinite(declared) && declared > cap) { void response.body.cancel().catch(() => undefined); throw tooLarge(); }
-  const bytes = await readLimited(response.body, cap, signal).catch((error: unknown) => { throw error instanceof Error && error.message === 'answer too large' ? tooLarge() : error; });
-  budget.bytes += bytes.length;
-  return bytes;
+  // One deadline for the whole request – the fetch, the headers and the body. It aborts the signal the fetch gets AND ends our wait, so
+  // an injected fetch or stream that ignores the signal cannot hold the look longer than the timeout (or a stop of the service).
+  const controller = new AbortController();
+  const { signal } = controller;
+  let fail: (error: Error) => void = () => undefined;
+  const ended = new Promise<never>((_, reject) => { fail = reject; });
+  ended.catch(() => undefined);
+  const timer = setTimeout(() => { fail(new Error('timed out')); controller.abort(); }, Math.max(1, Math.min(budget.limits.requestMs, left)));
+  const stop = () => { fail(new Error('stopped')); controller.abort(); };
+  deps.signal?.addEventListener('abort', stop, { once: true });
+  try {
+    const request = Promise.resolve().then(() => fetcher(url.href, { signal, headers: { 'Cache-Control': 'no-cache' }, redirect: 'error' }));
+    request.catch(() => undefined); // a late answer or failure after the deadline is nobody's
+    const response = await Promise.race([request, ended]);
+    if (response.redirected || (response.url && response.url !== url.href)) throw new Error('redirected');
+    if (response.status !== 200 || !response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.body) throw new Error('no body');
+    const cap = Math.min(max, room);
+    const tooLarge = () => new Error(room < max ? 'byte budget of this look is spent' : 'answer too large'); // over the budget, not over the answer's own limit
+    const declared = Number(response.headers?.get('content-length'));
+    if (Number.isFinite(declared) && declared > cap) { void Promise.resolve().then(() => response.body!.cancel()).catch(() => undefined); throw tooLarge(); }
+    try {
+      return await readLimited(response.body, cap, ended, (bytes) => { budget.bytes += bytes; }); // charged as it arrives: a failed or cut answer counts too
+    } catch (error) {
+      throw error instanceof Error && error.message === 'answer too large' ? tooLarge() : error;
+    }
+  } finally {
+    clearTimeout(timer);
+    deps.signal?.removeEventListener('abort', stop);
+  }
 }
 
 let counter = 0;
 
 /** Puts `text` under its sum when no good object lies there; the old file is never replaced by anything but the same bytes. */
-function putObject(standards: Standards, sha: string, text: string): void {
+function putObject(standards: Standards, sha: string, text: string, fresh: ReadonlySet<string>): void {
   if (standards.objectBytes(sha)) return;
   const file = standards.objectFile(sha);
   if (!file) throw new Error('not a sha256');
+  const size = Buffer.byteLength(text, 'utf8');
+  if (!standards.hasRoomFor(sha, size)) {
+    standards.reclaim(fresh); // only unused own objects, never what this look just wrote
+    if (!standards.hasRoomFor(sha, size)) throw new Error('feed cache is full');
+  }
   mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${counter++}.part`;
   try {
@@ -193,6 +222,7 @@ export async function pullFeed(deps: FeedDeps): Promise<PullResult> {
   const newer = wanted(deps, manifest);
   if (newer.length > budget.limits.texts) deps.log.warn('feed texts left for the next look', { texts: newer.length - budget.limits.texts });
   const taken: Array<{ rel: string; entry: TextEntry }> = [];
+  const fresh = new Set<string>();
   for (const [rel, entry] of newer.slice(0, budget.limits.texts)) {
     try {
       const bytes = await get(deps, budget, rel, MAX_TEXT_BYTES);
@@ -200,11 +230,12 @@ export async function pullFeed(deps: FeedDeps): Promise<PullResult> {
       if (text === undefined) throw new Error('its bytes are not valid UTF-8 text');
       if (!text.trim()) throw new Error('it is empty');
       if (sha256(bytes) !== entry.sha256) throw new Error('its bytes do not match the manifest');
-      putObject(standards, entry.sha256, text.replace(/^﻿/, '').replace(/\r\n?/g, '\n'));
+      putObject(standards, entry.sha256, text.replace(/^﻿/, '').replace(/\r\n?/g, '\n'), fresh);
+      fresh.add(entry.sha256);
       taken.push({ rel, entry });
     } catch (error) {
       deps.log.warn('feed text skipped', { text: rel, v: entry.v, sha256: entry.sha256, error: reasonOf(error) });
-      if (/budget/.test(reasonOf(error))) break; // the rest waits for the next look
+      if (/budget|stopped|cache is full/.test(reasonOf(error))) break; // the rest waits for the next look (a full cache or a stop ends this one)
     }
   }
   if (!taken.length) return { changed: [], tasks: [] };

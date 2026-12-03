@@ -7,12 +7,14 @@
 // them – an object nobody names is harmless and is never read, so a failed state save leaves the last good state in force.
 // A company's own copy (<data>/<rel>) and an agent's own copy (<data>/agents/<id>/<rel>) stand above the standard; their
 // readers (context/templates.ts, security/topics.ts) ask here only for the standard.
-// prune() only drops state entries the app caught up with; it deletes no file. Objects nobody names are listed by
-// unreferenced() for an owner-proven cleanup that does not exist yet (a follow-up before this grows over many versions).
+// prune() only drops state entries the app caught up with; it deletes no file. The cache is small and bounded
+// (FEED_CACHE_LIMITS): when a new object does not fit, reclaim() deletes only what is surely ours and unused – exact
+// `<sha256>.md` regular files the state names no longer, and cut-off temp files over an hour old – and when that is not enough the
+// cache is full and the feed takes nothing more (fail closed). unreferenced() lists the unnamed objects.
 // Owns: the shipped manifest, the choice between shipped and feed copy, the state record, the object paths. Never: fetches, or
 // reads a company's or an agent's own copy.
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import type { Logger } from '../contracts.ts';
 import type { KvRepo } from '../store/kv.ts';
@@ -25,6 +27,10 @@ const STATE_KEY = 'state';
 const SHA = /^[0-9a-f]{64}$/;
 /** The only folders the feed may bring texts for: prompts and skills. The security texts (trust policy) and tasks stay the app's own. */
 export const FEED_DIRS = ['prompts', 'skills'] as const;
+/** What the objects folder may hold: a full cache refuses new texts (the last good ones stay) instead of growing. */
+export const FEED_CACHE_LIMITS = { files: 256, bytes: 8 * 1024 * 1024 };
+/** A temp file of a cut-off write this old is nobody's any more. */
+const PART_STALE_MS = 60 * 60 * 1000;
 /** Windows device names: a file of this name (with or without an extension) is not a file there. */
 const RESERVED = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\..*)?$/i;
 
@@ -192,6 +198,55 @@ export class Standards {
       }
     } catch { /* no folder: nothing lies there */ }
     return { files, bytes };
+  }
+
+  /**
+   * What lies in the objects folder that is ours: `<sha256>.md` objects and the `<sha256>.md.<pid>.<n>.part` files a write
+   * leaves when it is cut off – regular files only (a link, a folder or any other name is not ours: not counted, never touched).
+   */
+  private ownFiles(): Array<{ name: string; sha: string; part: boolean; bytes: number; at: number }> {
+    const out: Array<{ name: string; sha: string; part: boolean; bytes: number; at: number }> = [];
+    let names: string[] = [];
+    try { names = readdirSync(this.objectDir()); } catch { return out; }
+    for (const name of names) {
+      const match = /^([0-9a-f]{64})\.md(\.\d+\.\d+\.part)?$/.exec(name);
+      if (!match) continue;
+      try {
+        const info = lstatSync(path.join(this.objectDir(), name));
+        if (info.isFile()) out.push({ name, sha: match[1]!, part: Boolean(match[2]), bytes: info.size, at: info.mtimeMs });
+      } catch { /* gone meanwhile */ }
+    }
+    return out;
+  }
+
+  /** Whether an object of `bytes` more fits the cache (FEED_CACHE_LIMITS; an object already there needs no room). */
+  hasRoomFor(sha: string, bytes: number): boolean {
+    const files = this.ownFiles();
+    if (files.some((file) => !file.part && file.sha === sha)) return true;
+    return files.length < FEED_CACHE_LIMITS.files && files.reduce((sum, file) => sum + file.bytes, 0) + bytes <= FEED_CACHE_LIMITS.bytes;
+  }
+
+  /**
+   * Makes room: deletes the objects the state names no longer (they can be fetched again) except `keep` (objects just written
+   * and not yet named), and temp files of a cut-off write older than an hour. Only exact own file names, regular files; returns how many.
+   */
+  reclaim(keep: ReadonlySet<string> = new Set()): number {
+    const state = this.state();
+    const named = new Set([...Object.values(state.texts), ...Object.values(state.tasks)].map((entry) => entry.sha256));
+    let gone = 0;
+    for (const file of this.ownFiles()) {
+      const stale = file.part ? this.deps.now() - file.at > PART_STALE_MS : !named.has(file.sha) && !keep.has(file.sha);
+      if (!stale) continue;
+      try { unlinkSync(path.join(this.objectDir(), file.name)); gone += 1; } catch { /* in use or gone: left */ }
+    }
+    if (gone) this.deps.log?.info('feed cache: unused objects removed', { files: gone });
+    return gone;
+  }
+
+  /** The size of the cache: its objects (not temp files) and bytes, for the status. */
+  cacheSize(): { files: number; bytes: number } {
+    const files = this.ownFiles().filter((file) => !file.part);
+    return { files: files.length, bytes: files.reduce((sum, file) => sum + file.bytes, 0) };
   }
 
   /** The bytes of a stored feed object when they are still what its name says. */

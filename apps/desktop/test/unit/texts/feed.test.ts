@@ -55,7 +55,7 @@ function remote(files: Remote) {
     assert.ok(url.startsWith(BASE), `request outside the feed: ${url}`);
     const file = files[url.slice(BASE.length)];
     if (!file) return new Response('not found', { status: 404 }) as FeedResponse;
-    const response = new Response(file.stream ?? (file.body ?? ''), { status: file.status ?? 200, headers: file.headers });
+    const response = new Response((file.stream ?? file.body ?? '') as BodyInit, { status: file.status ?? 200, headers: file.headers });
     return Object.defineProperties(response, {
       ...(file.redirected ? { redirected: { value: true } } : {}),
       ...(file.url ? { url: { value: file.url } } : {}),
@@ -339,3 +339,4 @@ test('never the real network: the default fetch is not touched when a test injec
   assert.notEqual(globalThis.fetch, realFetch);
   assert.throws(() => globalThis.fetch('https://example.test/'), /real network/);
 });
+
