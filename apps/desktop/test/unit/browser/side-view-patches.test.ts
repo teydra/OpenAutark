@@ -75,10 +75,13 @@ test('a viewer that has the picture before gets only the rectangle; the others g
   assert.equal(two.frame?.data, '');
   assert.deepEqual(two.frame?.patches, [{ from: one.frame!.at, at: two.frame!.at, x: 32, y: 0, width: 32, height: 32, data: small(2) }]);
   assert.deepEqual([two.frame?.width, two.frame?.height], [412, 780]);
+  // the same phone's next answer waits for its frame gap on the fake clock (it hung here for want of this advance)
+  await r.timers.advance(300);
   const whole = await r.pull({ state: one.state.at, frame: one.frame!.at }, false);
   assert.equal(whole.frame?.data, `${WHOLE}2`, 'a viewer that did not ask gets the whole picture');
   const fresh = await r.pull({}, true, 'new_viewer');
   assert.equal(fresh.frame?.data, `${WHOLE}2`, 'a viewer with no picture gets the whole one');
+  await r.timers.advance(300);
   const lost = await r.pull({ state: one.state.at, frame: one.frame!.at - 1 });
   assert.equal(lost.frame?.data, `${WHOLE}2`, 'a picture the log does not know starts from the whole one');
 });
@@ -151,12 +154,17 @@ test('every answer says this runtime can answer with rectangles; a pull may name
 
 test('PatchLog: bounded, and it drops what cannot be trusted', () => {
   const log = new PatchLog();
-  const frame = (at: number): SideFrame => ({ tab: TAB, data: WHOLE, width: 412, height: 780, at });
+  const big = 'W'.repeat(5000); // so the whole chain stays under the share of a whole picture and only the bound can refuse it
+  const frame = (at: number): SideFrame => ({ tab: TAB, data: big, width: 412, height: 780, at });
   log.note({ seq: 1 }, undefined, frame(1), true);
-  for (let n = 2; n < MAX_STEPS + 6; n++) log.note({ seq: n, patch: { base: n - 1, x: 0, y: 0, width: 16, height: 16, data: small(n) } }, frame(n - 1), frame(n), true);
-  const chain = log.slim(frame(MAX_STEPS + 5), MAX_STEPS + 5 - MAX_STEPS)?.frame ?? log.slim(frame(MAX_STEPS + 5), MAX_STEPS + 4)?.patches;
-  assert.ok(chain && chain.length >= 1 && chain.length <= MAX_STEPS);
-  assert.equal(log.slim(frame(MAX_STEPS + 5), 1), undefined, 'the oldest steps are gone: the whole picture');
+  const last = MAX_STEPS + 5;
+  for (let n = 2; n <= last; n++) log.note({ seq: n, patch: { base: n - 1, x: 0, y: 0, width: 16, height: 16, data: small(n) } }, frame(n - 1), frame(n), true);
+  const few = log.slim(frame(last), last - 3)?.patches;
+  assert.equal(few?.length, 3, 'a viewer three pictures behind gets three steps');
+  const all = log.slim(frame(last), last - MAX_STEPS)?.patches;
+  assert.equal(all?.length, MAX_STEPS, 'the oldest step the log keeps');
+  assert.equal(log.slim(frame(last), last - MAX_STEPS - 1), undefined, 'one further back: the oldest steps are gone, the whole picture');
+  assert.equal(log.slim(frame(last), 1), undefined);
   const bad = new PatchLog();
   bad.note({ seq: 1 }, undefined, frame(1), true);
   for (const patch of [{ base: 1, x: -1, y: 0, width: 16, height: 16, data: 'x' }, { base: 1, x: 0, y: 0, width: 0, height: 16, data: 'x' }, { base: 1, x: 0, y: 0, width: 16, height: 16, data: '' }, { base: 1, x: 0, y: 0, width: 16, height: 16, data: 'x'.repeat(300_000) }, { base: 1, x: 1.5, y: 0, width: 16, height: 16, data: 'x' }, 'text']) {
