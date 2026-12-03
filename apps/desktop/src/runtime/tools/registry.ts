@@ -38,7 +38,7 @@ import { admit, forGuest, guestContext, guestGate } from './guest.ts'; // Einfac
 import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, withDeviceArg, type CompanyTarget } from './placement.ts';
 import { callCompany } from '../root/companies.ts';
 import { coerce, validate } from './validate.ts';
-import { finalizeOutput, preview, redactOutput } from './outputs.ts';
+import { finalizeOutput, preview, redactOutput, safeRedact } from './outputs.ts';
 import { cachedResult, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate } from './journal.ts';
 import { CALL_TOOL, coreNames } from './core-sets.ts';
 import { noteLearned } from './learned.ts';
@@ -150,7 +150,7 @@ export class Registry implements ToolRegistry {
     const admitted = admit(services, this.tools.get(call.name), call, guest);
     if ('error' in admitted) {
       this.refuse(services, base, call.name, call.args, callId, admitted.error);
-      throw new WorkforceError('bad_request', admitted.error);
+      throw new WorkforceError('bad_request', safeRedact(services.secrets, admitted.error));
     }
     return forGuest(await this.pipeline(call.name, admitted.args, base, callId, { guest }), guest);
   }
@@ -164,7 +164,7 @@ export class Registry implements ToolRegistry {
     let refusal: 'bad_request' | 'forbidden' = 'bad_request'; // a guest hears a refusal as one: nothing ran (a gate's is 'forbidden')
     const refuse = (reason: string, argsRefused = false): ToolOutput => {
       const output = this.refuse(services, base, name, args, callId, reason, argsRefused);
-      if (guest) throw new WorkforceError(refusal, reason);
+      if (guest) throw new WorkforceError(refusal, safeRedact(services.secrets, reason));
       return output;
     };
     if (!tool) return refuse(`Unknown tool "${name}". tools.find lists what I can use here.`);
@@ -252,13 +252,14 @@ export class Registry implements ToolRegistry {
 
   /** A call refused before it runs, journaled as a failed call with its reason (once per call id; without one, only answered). */
   private refuse(services: RuntimeServices, base: Omit<ToolContext, 'services'>, name: string, args: unknown, callId: string, reason: string, argsRefused = false): ToolOutput {
-    const output = failure(reason);
+    const output = failure(safeRedact(services.secrets, reason)); // a refusal quotes the argument it refused (an address, a value): masked like any result, journaled and answered alike
     if (!callId || !base.runId) return output;
     const idemKey = `${base.runId}:${callId}`;
+    const shown = safeRedact(services.secrets, name); // the name asked for is as free as the reason: "Unknown tool" quotes it
     try {
       if (journaled(services, idemKey)) return output;
-      safeItem(services, base.runId, { kind: 'tool_call', name, data: { callId, args: preview(services.secrets, this.journalable(name, args, argsRefused)), summary: name, refused: true }, effectStatus: 'none', idemKey });
-      journalResult(services, base.runId, name, callId, idemKey, output, []);
+      safeItem(services, base.runId, { kind: 'tool_call', name: shown, data: { callId, args: preview(services.secrets, this.journalable(name, args, argsRefused)), summary: shown, refused: true }, effectStatus: 'none', idemKey });
+      journalResult(services, base.runId, shown, callId, idemKey, output, []);
     } catch { /* the journal is best effort: the refusal is answered all the same */ }
     return output;
   }

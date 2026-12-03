@@ -11,7 +11,7 @@
 // A name is split into words (camelCase, snake_case, kebab-case, dots); a word, or two neighbours joined, is a word of
 // the list or ends in one (accesstoken, clientsecret, setcookie, phpsessid). A form field's label is prose with its own
 // rule beside this one (secret-places.ts isSecretLabel – the side tabs use it now too, as the agents' browser does).
-// Owns: the word list, isSecretName and the masks built on it (maskUrl, hasSecretParam, maskFields, maskJsonText,
+// Owns: the word list, isSecretName and the masks built on it (maskUrl, maskLinksInText, hasSecretParam, maskFields, maskJsonText,
 // SECRET_TEXT_KEY). Never: decides what is shown at all – allow lists (devtools SAFE_HEADERS) and shape checks
 // (credential-shaped values, key patterns – token-patterns.ts) stay with their owners.
 
@@ -74,6 +74,79 @@ export function maskUrl(raw: string): string {
   for (const key of [...url.searchParams.keys()]) if (isSecretName(key, 'address')) url.searchParams.set(key, HIDDEN);
   if (url.hash && secretFragment(url.hash)) url.hash = HIDDEN;
   return url.href;
+}
+
+/**
+ * Sign-in link forms (Journal-Anmeldelink, 03.12.2026): a path segment that names a one-time link – "magic-link", "verify",
+ * "reset-password" … (case, dashes and underscores ignored). What follows such a segment in the path (16+ characters of a token) or
+ * stands in an opaque fragment after it ("/magic-link#opaque") is the credential. Judged by form, never by entropy.
+ */
+const LINK_SEGMENTS = new Set(['magic', 'magiclink', 'magiclogin', 'loginlink', 'signinlink', 'passwordless', 'onetime', 'otp', 'verify', 'verifyemail',
+  'confirm', 'confirmemail', 'activate', 'activation', 'invite', 'accept', 'resetpassword', 'passwordreset', 'recover', 'login', 'signin', 'token', 'auth', 'sso']);
+const linkSegment = (segment: string): boolean => LINK_SEGMENTS.has(segment.toLowerCase().replace(/[^a-z0-9]/g, ''));
+const TOKEN_SEGMENT = /^[A-Za-z0-9._~%-]{16,}$/;
+const LINK_IN_TEXT = /\b(?:https?|wss?):\/\/[^\s"'`<>\\]+/gi;
+const LINK_TAIL = /[.,;:!?)\]}]+$/;
+const PARAM_SEPARATOR = /(&amp;|&)/;
+
+/** `params` ("a=1&b=2") with the value of every secret name hidden; the text between stays as it was. */
+function maskParams(params: string): string {
+  return params.split(PARAM_SEPARATOR).map((part, index) => {
+    if (index % 2 === 1) return part; // a separator
+    const eq = part.indexOf('=');
+    if (eq <= 0) return part;
+    let name = part.slice(0, eq);
+    try { name = decodeURIComponent(name); } catch { /* the raw name is judged */ }
+    return isSecretName(name, 'address') ? `${part.slice(0, eq)}=${HIDDEN}` : part;
+  }).join('');
+}
+
+/** One address of a text, as written: only what is a credential changes, every other byte stays. */
+function maskLink(link: string): string {
+  const hashAt = link.indexOf('#');
+  const fragment = hashAt >= 0 ? link.slice(hashAt + 1) : undefined;
+  const head = hashAt >= 0 ? link.slice(0, hashAt) : link;
+  const queryAt = head.indexOf('?');
+  const query = queryAt >= 0 ? head.slice(queryAt + 1) : undefined;
+  const base = queryAt >= 0 ? head.slice(0, queryAt) : head;
+
+  const scheme = base.indexOf('://') + 3;
+  const pathAt = base.indexOf('/', scheme);
+  let authority = pathAt >= 0 ? base.slice(scheme, pathAt) : base.slice(scheme);
+  const user = authority.lastIndexOf('@');
+  if (user > 0 && authority.slice(0, user).includes(':')) authority = `${HIDDEN}@${authority.slice(user + 1)}`; // a password in the address
+  const segments = pathAt >= 0 ? base.slice(pathAt).split('/') : [];
+  let named = false;
+  for (let i = 1; i < segments.length; i++) {
+    if (linkSegment(segments[i])) {
+      named = true;
+      if (i + 1 < segments.length && TOKEN_SEGMENT.test(segments[i + 1]) && !linkSegment(segments[i + 1])) segments[i + 1] = HIDDEN;
+    }
+  }
+
+  let out = `${base.slice(0, scheme)}${authority}${segments.join('/')}`;
+  if (query !== undefined) out += `?${maskParams(query)}`;
+  if (fragment !== undefined) {
+    const mark = fragment.indexOf('?');
+    if (mark >= 0) out += `#${fragment.slice(0, mark + 1)}${maskParams(fragment.slice(mark + 1))}`; // "#/login?token=…" (a page route)
+    else if (/[=&]/.test(fragment)) out += `#${maskParams(fragment)}`; // "#access_token=…"
+    else out += named && TOKEN_SEGMENT.test(fragment) ? `#${HIDDEN}` : `#${fragment}`; // "/magic-link#opaque" (an anchor like "#top" stays)
+  }
+  return out;
+}
+
+/**
+ * `text` with the credentials of every web address in it hidden – presentation only (a result, a preview, the journal; the call's
+ * own address is never touched): the value of a secret query or fragment parameter, a password in the address, the token after or
+ * behind a sign-in path ("/magic-link/<token>", "/verify#<opaque>"). Every other address stays as it was, byte for byte; idempotent.
+ */
+export function maskLinksInText(text: string): string {
+  if (!text || !text.includes('://')) return text;
+  return text.replace(LINK_IN_TEXT, (found) => {
+    const tail = LINK_TAIL.exec(found)?.[0] ?? '';
+    const link = tail ? found.slice(0, -tail.length) : found;
+    try { return maskLink(link) + tail; } catch { return found; }
+  });
 }
 
 /** Whether the query (`?a=1&b=2`) or fragment of an address holds a secret parameter (a kept address drops both then). */
