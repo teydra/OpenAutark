@@ -193,7 +193,7 @@ jobs:
           LC_ALL: C
         run: |
           set -euo pipefail
-          status="$(spctl --status)"
+          status="$(spctl --status 2>&1)"
           printf '%s\n' "$status"
           test "$status" = 'assessments enabled'
 

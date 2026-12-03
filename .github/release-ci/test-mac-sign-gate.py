@@ -13,6 +13,7 @@ class WorkflowGate(unittest.TestCase):
                 self.assertIn(requirement, job)
         self.assertNotIn('secrets.', extract)
         self.assertNotIn('environment:', extract)
+        self.assertIn('status="$(spctl --status 2>&1)"', extract)
         self.assertIn('environment: mac-release', sign)
         self.assertNotIn('secrets.', sign.split('      - name: Sign and notarize', 1)[0])
         self.assertIn('!inputs.extraction_test', sign)
