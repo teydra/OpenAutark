@@ -68,11 +68,11 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   const assigneeKind = input.assigneeKind ?? (input.assigneeId ? 'agent' : 'human');
   if (assigneeKind === 'team') throw new WorkforceError('bad_request', 'A task gets its owner first (TaskService.createTo picks one for "team").');
   const kind = input.kind ?? 'todo';
-  if (kind === 'quest' && input.parentId) throw new WorkforceError('bad_request', 'A quest never sits in another quest.');
+  if (kind === 'quest' && input.parentId) throw new WorkforceError('bad_request', 'A topic never sits in another topic.');
   const given = input.parentId ? t.repo.get(input.parentId) : undefined;
-  if (input.parentId && !given) throw new WorkforceError('not_found', 'Quest not found.');
+  if (input.parentId && !given) throw new WorkforceError('not_found', 'Topic not found.');
   const parent = given ? questFor(t, given) : undefined; // a to-do goes into a quest (tasks/quests.ts)
-  if (parent && (parent.status === 'done' || parent.status === 'dropped')) throw new WorkforceError('conflict', 'That quest is closed; reopen it first.', { details: { taskId: parent.id } });
+  if (parent && (parent.status === 'done' || parent.status === 'dropped')) throw new WorkforceError('conflict', 'That topic is closed; reopen it first.', { details: { taskId: parent.id } });
   if (assigneeKind === 'agent' && input.assigneeId && s.org) {
     const owner = s.org.get(input.assigneeId);
     if (!owner || owner.archivedAt !== undefined) throw new WorkforceError('not_found', 'Agent not found.');

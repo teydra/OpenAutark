@@ -122,7 +122,7 @@ export function mirrored(row: Pick<CalendarEvent, 'sourceId' | 'readOnly'>): boo
  * event.
  */
 export function mirrorBody(row: CalendarEvent, input: { title?: string; pcId: string; zone: string }): GoogleEventBody {
-  const base = row.kind === 'todo' ? input.title?.trim() || 'To-do' : row.title?.trim() || 'Busy';
+  const base = row.kind === 'todo' ? input.title?.trim() || 'Task' : row.title?.trim() || 'Busy';
   const summary = clip(`${row.state === 'planned' ? '' : DONE_MARK}${base}`, 200);
   const tz = row.tz || input.zone;
   const start: GoogleTime = row.allDay ? { date: wallOf(row.startAt, input.zone).date } : { dateTime: new Date(row.startAt).toISOString(), timeZone: tz };

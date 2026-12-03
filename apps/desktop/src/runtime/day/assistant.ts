@@ -42,9 +42,9 @@ export function prepareNote(s: Partial<Pick<RuntimeServices, 'settings' | 'peopl
  * tells me what to change on the page).
  */
 export function requestLine(name: string): string {
-  return `A line about the Tasks page itself is ${name}'s request to me: I carry it out on the items there and finish that to-do with what I changed. `
-    + `Any other line is ${name}'s ask: I sort it the way it serves them – what an agent can do becomes that agent's to-do and what only ${name} can do stays theirs, `
-    + `in the quest it belongs to, with a time only where the words make clear which one – and every change stands in the to-do's thread.`;
+  return `A line about the Tasks page itself is ${name}'s request to me: I carry it out on the items there and finish that task with what I changed. `
+    + `Any other line is ${name}'s ask: I sort it the way it serves them – what an agent can do becomes that agent's task and what only ${name} can do stays theirs, `
+    + `in the topic it belongs to, with a time only where the words make clear which one – and every change stands in the task's thread.`;
 }
 
 /** The bundled wake's key and delay (lines sent in a quick row join one wake; a request on the page is not kept waiting). */
@@ -102,7 +102,7 @@ export interface NewLine { taskId: string; text: string; timed: boolean }
 function newLineNotes(s: AssistantDeps, line: NewLine, task: Task, tz: string): string[] {
   const now = s.clock.now();
   const out = [`- ${task.id}: ${excerpt(task.title, 120)}${task.at !== undefined ? ` · at ${dueText(task.at, tz, now)} (they chose it)` : ''}${task.parentId ? ` · in ${task.parentId}` : ''}`];
-  if (task.private) out.push('  only me: it needs them – I put it in a quest or give it a time, and it stays theirs');
+  if (task.private) out.push('  only me: it needs them – I put it in a topic or give it a time, and it stays theirs');
   const times = line.timed ? [] : findTimes(line.text, now, tz);
   if (times.length) out.push(`  times in their words, none chosen: ${times.map((time) => `"${time.text}" = ${time.allDay ? wallOf(time.at, tz).date : dueText(time.at, tz, now)}`).join(', ')}`);
   const related = s.db ? relatedWork({ db: s.db, tasks: s.tasks }, line.text, 3, (row) => row.id === task.id) : [];
@@ -129,7 +129,7 @@ export function wakeAssistant(s: AssistantDeps, ownerId: string, lines: readonly
   if (!notes.length) return undefined;
   const name = memberName(s, ownerId) ?? 'the person';
   const standing = dayItemLines(s, ownerId, ids);
-  const note = [prepareNote(s, ownerId), ...notes, requestLine(name), ...(standing.length ? ['Their other open to-dos now:', ...standing] : [])].join('\n');
+  const note = [prepareNote(s, ownerId), ...notes, requestLine(name), ...(standing.length ? ['Their other open tasks now:', ...standing] : [])].join('\n');
   s.wakes.wake({ agentId: agent.id, reason: 'task', coalesceKey: WAKE_KEY, dueAt: s.clock.now() + WAKE_DELAY_MS, note, origin: ORIGINS.news });
   s.log?.info('assistant told about a new line', { agentId: agent.id, count: ids.size, source });
   return agent.id;

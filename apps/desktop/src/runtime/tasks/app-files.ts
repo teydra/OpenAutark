@@ -83,11 +83,11 @@ export function registerAppFile(s: RegisterDeps, input: { messageId: string; blo
     return refuse(new WorkforceError('bad_request', 'Invalid parameter "messageId": expected a message written by an agent.', { details: { param: 'messageId' } }));
   }
   if (!appTodosOf(message.body).some((item) => item.index === blockIndex)) {
-    return refuse(new WorkforceError('bad_request', 'Invalid parameter "blockIndex": expected a mini-app to-do.', { details: { param: 'blockIndex' } }));
+    return refuse(new WorkforceError('bad_request', 'Invalid parameter "blockIndex": expected a mini-app task.', { details: { param: 'blockIndex' } }));
   }
   const todo = blockTodo(s, messageId, blockIndex);
-  if (!todo) return refuse(new WorkforceError('not_found', 'To-do not found.', { details: { messageId, blockIndex } }));
-  if (todo.status === 'done' || todo.status === 'dropped') return refuse(new WorkforceError('conflict', 'This to-do is already finished.', { details: { taskId: todo.id } }));
+  if (!todo) return refuse(new WorkforceError('not_found', 'Task not found.', { details: { messageId, blockIndex } }));
+  if (todo.status === 'done' || todo.status === 'dropped') return refuse(new WorkforceError('conflict', 'This task is already finished.', { details: { taskId: todo.id } }));
   if (!file) throw new WorkforceError('not_found', 'File not found.', { details: { fileId } });
   const kv = new KvRepo(s.db);
   const entry = entryOf(s.db, messageId, blockIndex);

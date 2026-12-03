@@ -84,7 +84,7 @@ export function postAnswer(s: ReceiptDeps, post: AnswerPost): void {
     const title = about ? ` "${excerpt(about, 120)}"` : '';
     s.wakes.wake({
       agentId: author, reason: 'answer', taskId: parent ?? post.task?.id,
-      note: `Reply to my to-do${title}:\n${answerLines(post.text, post.files)}`, coalesceKey: `answer:${post.blockKey}`,
+      note: `Reply to my task${title}:\n${answerLines(post.text, post.files)}`, coalesceKey: `answer:${post.blockKey}`,
     });
     return;
   }

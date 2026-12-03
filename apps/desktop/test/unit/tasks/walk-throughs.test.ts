@@ -98,7 +98,7 @@ test('walk-through A (§2.8): a quick to-do from the phone bubble – it stands 
   h.tasks.finish(order.taskId, { status: 'done', summary: 'Ordered' }, HUMAN_ID);
   const child = h.wakeOn('ag_mia', task.id);
   assert.equal(child.conversation_id, null);
-  assert.match(String(child.note), /^Every to-do of "Order the 40 mm screws/);
+  assert.match(String(child.note), /^Every task of "Order the 40 mm screws/);
   const last = await h.turn('ag_mia', task.id);
   assert.equal(last.plan.conversationId, task.id);
   await h.run(last.ctx, 'tasks.update', { status: 'done', result: 'Ordered at Schraubenland.' });
@@ -148,7 +148,7 @@ test('walk-through B (§2.9): a bigger job to the manager, split into parts – 
   const tom = await h.turn('ag_tom2', test.taskId);
   assert.equal(tom.plan.conversationId, task.id);
   await h.run(tom.ctx, 'tasks.update', { status: 'done', result: 'Installs and starts on a clean Windows 11 VM.', evidence: [{ kind: 'check', label: 'Clean VM install' }] });
-  const ready = h.wakeRows().filter((row) => row.agent_id === 'ag_max' && row.task_id === task.id && /Every to-do of/.test(String(row.note))); // joined with the earlier word of Leo's part
+  const ready = h.wakeRows().filter((row) => row.agent_id === 'ag_max' && row.task_id === task.id && /Every task of/.test(String(row.note))); // joined with the earlier word of Leo's part
   assert.equal(ready.length, 1, 'the last part wakes the task\'s owner');
   assert.equal(ready[0].conversation_id, null);
   const close = await h.turn('ag_max', task.id);

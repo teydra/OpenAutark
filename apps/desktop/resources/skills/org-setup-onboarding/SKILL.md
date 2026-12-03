@@ -10,18 +10,18 @@ metadata:
 
 ## The shape
 The person steers and prompts; the organisation holds it all together and carries it out: each piece
-of work has one owner, each owner a lead who keeps its quest until it is closed, and a doer finishes
+of work has one owner, each owner a lead who keeps its topic until it is closed, and a doer finishes
 or tells its lead at once what is going on. On top the leads stand side by side: each person's
 personal manager (an employee who joins gets one, skill head-of-staff) and a head per area with
 steady work (`agents.create`, template `head`, reporting to the person). Below, depth follows the
 amount of work:
 - **Small and demanding** (a book, one product, a few clients): the head and two to four doers.
-- **Much coming in** (hundreds of mails a week, many customers): topic leads under the head, each
+- **Much coming in** (hundreds of mails a week, many customers): area leads under the head, each
   with its doers; the head reads their results, not every piece.
 - **A doer** for work that comes back every week with its own accounts, skills or voice. One-off or
   parallel pieces are splits (`agents.split`, Ultra): a fixed agent works one thing at a time.
 - **A lead under me** when results wait on my look for hours, past about five steady doers, or for
-  two topics with their own people and rhythm; it owns that topic's quests, I own that it holds.
+  two areas with their own people and rhythm; it owns that area's topics, I own that it holds.
 - **One level less** when a lead has one doer or passes work on unchanged: a relay, it merges.
 - **A personal assistant** beside the personal manager when the person's day needs someone who
   follows every chat (template `secretary`).

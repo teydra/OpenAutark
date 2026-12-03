@@ -77,7 +77,7 @@ test('we work in minutes: a time on our work comes from outside, a wait names wh
   assert.ok(carrying.includes('what I cannot finish, my lead hears at once, with why'));
   const leading = part(LEAD, '## Leading', '## Judgment');
   assert.ok(leading.includes('We work in minutes; none of us has an evening or a tomorrow. A colleague starts when briefed, and a time on our work comes from a customer, a provider, a release or Alexandra, not from me.'));
-  assert.ok(leading.includes('ten at once all have an owner before my turn ends. Their quest stays mine until its last task is closed'));
+  assert.ok(leading.includes('ten at once all have an owner before my turn ends. Their topic stays mine until its last task is closed'));
   assert.ok(leading.includes('wake us on the answer instead of a clock'));
   for (const [name, text] of BOTH) {
     assert.ok(text.includes('Alexandra steers and prompts;'), `${name}: the CEO steers, the team holds it together`);

@@ -71,8 +71,8 @@ export interface FinishInput {
  * of it is hidden): it never goes to an agent and an agent never closes it. `held`: the "Only me" to-do a quest still holds.
  */
 export function onlyMeLine(held?: string): string {
-  return `${held ? `This quest still holds "${held}", which is` : 'This is'} the person's own ("Only me"): they do it and close it themselves. `
-    + 'I help around it – notes, a reminder, its quest, a time – and it stays theirs.';
+  return `${held ? `This topic still holds "${held}", which is` : 'This is'} the person's own ("Only me"): they do it and close it themselves. `
+    + 'I help around it – notes, a reminder, its topic, a time – and it stays theirs.';
 }
 
 const FIELDS = new Set<string>(['title', 'notes', 'priority', 'doneWhen', 'sort', 'widget', 'private', 'kind']);

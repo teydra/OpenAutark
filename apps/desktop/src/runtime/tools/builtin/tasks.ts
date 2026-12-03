@@ -161,18 +161,18 @@ type AddArgs = { title: string; for?: string; quest?: string; at?: string; minut
 
 const addTool = defineTool<AddArgs>({
   name: 'tasks.add',
-  description: 'Puts a to-do into a quest for me, a colleague or the person, with a time when it has one. A goal with several steps gets its own quest (quest: "new"); what the person does stays theirs, and I hand them only what I could not do myself. An ask I answer with questions is unfinished: its to-do waits on the person.',
+  description: 'Puts a task into a topic for me, a colleague or the person, with a time when it has one. A goal with several steps gets its own topic (quest: "new"); what the person does stays theirs, and I hand them only what I could not do myself. An ask I answer with questions is unfinished: its task waits on the person.',
   inputSchema: {
     type: 'object',
     properties: {
       title: { type: 'string', minLength: 1, maxLength: 300, description: 'What is to be done, in the words of whoever asked for it.' },
       for: { type: 'string', description: '"me" (default; with ask: the person of this chat), "person", a colleague or a person by name or id, or "team" – Autark picks one owner now.' },
-      quest: { type: 'string', description: 'The quest it goes into (a to-do\'s id means its quest), or "none". "new" makes this item itself the quest: its title is the goal, not a step, it holds no time, and its to-dos follow with further tasks.add {quest: <its id>}. Default: the quest my turn is about when it began in that quest\'s thread or from a note or wake on it; a line in a chat names none.' },
+      quest: { type: 'string', description: 'The topic it goes into (a task\'s id means its topic), or "none". "new" makes this item itself the topic: its title is the goal, not a step, it holds no time, and its tasks follow with further tasks.add {quest: <its id>}. Default: the topic my turn is about when it began in that topic\'s thread or from a note or wake on it; a line in a chat names none.' },
       at: { ...WHEN_PROPERTY, description: `When the person does it, as their own words or their assistant set it; work among agents starts now. ${String(WHEN_PROPERTY.description)}` },
       minutes: { type: 'integer', minimum: 1, maximum: 1440, description: 'How long the person needs; their calendar shows it.' },
       notes: { type: 'string', maxLength: 20_000, description: "What is to be done now and what whoever takes it on cannot find without me: the person's words, the facts, what good looks like." },
       ask: { type: 'object', properties: { type: { type: 'string' } }, required: ['type'], description: `How the person answers: an ask block – ${ASK_TYPES_TEXT} – with its fields (ui.help shows them).` },
-      after: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'The to-dos it comes after; it waits until the last of them ends.' },
+      after: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'The tasks it comes after; it waits until the last of them ends.' },
       waiting: WAIT_PROPERTY,
       until: UNTIL_PROPERTY,
       plan: PLAN_PROPERTY,
@@ -185,7 +185,7 @@ const addTool = defineTool<AddArgs>({
   },
   category: 'think',
   needs: {},
-  describe: (args, ctx) => internal(`${args.again ? 'Run again' : args.quest === 'new' ? 'Start quest' : 'Add to-do'} "${clip(args.title, 80)}"${args.for ? ` for ${args.for}` : ''}`, ctx.conversationId),
+  describe: (args, ctx) => internal(`${args.again ? 'Run again' : args.quest === 'new' ? 'Start topic' : 'Add task'} "${clip(args.title, 80)}"${args.for ? ` for ${args.for}` : ''}`, ctx.conversationId),
   async run(args, ctx) {
     if (args.again !== undefined) {
       const source = requireTask(ctx, args.again);
@@ -249,11 +249,11 @@ type UpdateArgs = {
 
 const updateTool = defineTool<UpdateArgs>({
   name: 'tasks.update',
-  description: 'Keeps a to-do or quest true: new words, a time, another owner, a wait, done or dropped. The person acts on what it says, so the moment it stops being true I change it, and when it is done or no longer needed I close it – a quest with everything in it.',
+  description: 'Keeps a task or topic true: new words, a time, another owner, a wait, done or dropped. The person acts on what it says, so the moment it stops being true I change it, and when it is done or no longer needed I close it – a topic with everything in it.',
   inputSchema: {
     type: 'object',
     properties: {
-      id: { type: 'string', description: 'The quest or to-do; default the one my turn is about when it began in its thread or from a note or wake on it – a line in a chat names none.' },
+      id: { type: 'string', description: 'The topic or task; default the one my turn is about when it began in its thread or from a note or wake on it – a line in a chat names none.' },
       title: { type: 'string', minLength: 1, maxLength: 300 },
       notes: { type: 'string', maxLength: 20_000, description: 'What is to be done now; it replaces the notes.' },
       doneWhen: { type: 'string', maxLength: 2000 },
@@ -261,8 +261,8 @@ const updateTool = defineTool<UpdateArgs>({
       at: { ...WHEN_PROPERTY, description: `When the person does it, as their own words or their assistant set it; work among agents starts now. ${String(WHEN_PROPERTY.description)}` },
       minutes: { type: 'integer', minimum: 1, maximum: 1440 },
       effort: { ...EFFORT_PROPERTY, description: "With for: the effort the new owner's work runs at from its first turn." },
-      quest: { type: 'string', description: 'The quest it moves into, or "none".' },
-      after: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'The to-dos it comes after; it replaces the list.' },
+      quest: { type: 'string', description: 'The topic it moves into, or "none".' },
+      after: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'The tasks it comes after; it replaces the list.' },
       status: { type: 'string', enum: ['open', 'waiting', 'done', 'dropped'] },
       waiting: WAIT_PROPERTY,
       until: UNTIL_PROPERTY,
@@ -303,7 +303,7 @@ const updateTool = defineTool<UpdateArgs>({
     const dayOnly = time.day === true || (time.at === undefined && isDayOnly(current, profileZone(ctx.services)));
     if (dayOnly && args.minutes !== undefined) return failure(DAY_LENGTH);
     const ending = args.status === 'done' || args.status === 'dropped';
-    if (ending && !args.result?.trim()) return failure('A to-do or quest I close says in result what came out, or why it is no longer needed.');
+    if (ending && !args.result?.trim()) return failure('A task or topic I close says in result what came out, or why it is no longer needed.');
     // "Only me" (tasks/service.ts onlyMeLine): never to an agent or the team, never closed by me – nor its quest while it is open
     if (current.private && ((typeof to === 'string' && !isPerson(to)) || ending)) return failure(onlyMeLine());
     const held = ending ? current.steps?.find((todo) => todo.private && !isFinished(todo.status)) : undefined;

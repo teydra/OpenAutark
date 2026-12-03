@@ -77,7 +77,7 @@ export function describe(entry: Pick<TaskChange, 'before' | 'after' | 'kind'>): 
   if (status === 'waiting') return 'it was set to waiting';
   if (status === 'open') return 'it was opened again';
   if ('at' in entry.after || 'minutes' in entry.after) return 'its time was changed';
-  if ('parentId' in entry.after) return 'it was moved to another quest';
+  if ('parentId' in entry.after) return 'it was moved to another topic';
   if ('assigneeId' in entry.after || 'assigneeKind' in entry.after) return 'it was given to someone else';
   if ('title' in entry.after) return 'its title was changed';
   return 'it was changed';

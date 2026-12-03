@@ -1,6 +1,6 @@
 // Where an ask widget offers Snooze (src/ui/blocks/snooze.ts, F03): only where a to-do stands behind it – a to-do, or
 // an agent's chat block that became one (B-078 D9: important, "todo": true or a timer); any other block is a quick
-// reply in its message and would always fail with "To-do not found".
+// reply in its message and would always fail with "Task not found".
 // Owns: these assertions only. Never: the DOM or rpc.
 
 import { test } from 'node:test';

@@ -39,7 +39,7 @@ export const MEDIA_USE_KINDS: readonly MediaUseKind[] = ['draft', 'task', 'knowl
 
 const LABELS: Record<MediaUseKind, string> = {
   draft: 'an unsent draft',
-  task: 'a task or to-do',
+  task: 'a task',
   knowledge: 'a memory',
   avatar: "an agent's avatar",
   chat: "a chat's picture",

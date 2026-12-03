@@ -73,7 +73,7 @@ export function escalationPass(t: TaskServiceImpl, here: (task: Task) => boolean
 export function escalationNote(t: TaskServiceImpl, task: Task, since: number, now: number, level: 1 | 2 | number, chain: ReadonlyArray<{ name: string }>): string {
   const owner = t.s.org?.get(task.assigneeId!)?.name ?? task.assigneeId!;
   const days = Math.floor((now - since) / DAY_MS);
-  const kind = task.kind === 'quest' ? 'Quest' : 'To-do';
+  const kind = task.kind === 'quest' ? 'Topic' : 'Task';
   const who = level === 1 ? `${owner} reports to me` : `${owner} reports to ${chain[0]?.name ?? 'my report'}, who reports to me`;
   return [
     `Stuck for ${days} day${days === 1 ? '' : 's'}: ${kind} "${excerpt(task.title, 120)}" (${task.id}), owner ${owner}, nothing moved since ${dueText(since, dayZone(t.s), now)}.`,

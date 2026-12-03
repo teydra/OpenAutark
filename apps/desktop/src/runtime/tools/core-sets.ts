@@ -21,9 +21,9 @@ type Reasons = Readonly<Record<string, string>>;
 export const BASE_CORE: Reasons = {
   // Quests round 20.11.2026: the four task commands every agent runs; they replace twenty, among them tasks.get (235 calls
   // through tools.call in 2.5 days) and schedules.remind (62 calls, 15 lookups by name)
-  'tasks.add': 'the four task commands: a to-do in a quest for me, a colleague or the person, or a new quest',
+  'tasks.add': 'the four task commands: a task in a topic for me, a colleague or the person, or a new topic',
   'tasks.update': 'the four task commands: words, the person\'s time, owner, wait, done or dropped (turn-finish judges the task change)',
-  'tasks.list': 'the four task commands: my quests, or one quest or to-do whole with its thread',
+  'tasks.list': 'the four task commands: my topics, or one topic or task whole with its thread',
   'tasks.remind': 'the four task commands: my own time – a note at a time (also to wait) or "not done" with a check-in – the one look later I have',
   'chat.read': 'B-050 K10: a chat\'s lines again (the context compacts them; render.ts points to chat.read for a cut message) – ~120 tokens',
   'chat.direct': 'B-050 K10: the 1:1 with any member (agent, person, colleague) without a search first – ~120 tokens',
@@ -68,7 +68,7 @@ export const MODE_CORE: Readonly<Record<string, Reasons>> = {
   },
   secretary: {
     ...UI_HELP,
-    'calendar.list': 'appointments, to-dos with a time and free gaps of the person\'s days',
+    'calendar.list': 'appointments, tasks with a time and free gaps of the person\'s days',
   },
   research: {
     'browser.open': 'primary sources that need a real browser',

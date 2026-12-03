@@ -97,13 +97,13 @@ export class TaskLifecycle {
     const owners = new Map<string, Task[]>();
     for (const todo of back) {
       this.t.emit(todo);
-      this.t.line(todo, { type: 'note', text: `Open again with its quest: ${excerpt(todo.title, 60)}`, details: { taskId: todo.id, status: todo.status } }, by);
+      this.t.line(todo, { type: 'note', text: `Open again with its topic: ${excerpt(todo.title, 60)}`, details: { taskId: todo.id, status: todo.status } }, by);
       if (todo.assigneeKind === 'agent' && todo.assigneeId && todo.assigneeId !== by) owners.set(todo.assigneeId, [...(owners.get(todo.assigneeId) ?? []), todo]);
     }
     if (back.length) this.t.emit(this.t.repo.get(quest.id) ?? quest);
     for (const [owner, todos] of owners) {
       const list = todos.map((todo) => `"${excerpt(todo.title, 80)}" (${todo.id})`).join(', ');
-      tell(this.t.s, owner, { reason: 'task', taskId: quest.id, note: `${nameOf(this.t.s, by)} opened the quest "${excerpt(quest.title, 120)}" again; my to-dos in it are open again: ${list}.` });
+      tell(this.t.s, owner, { reason: 'task', taskId: quest.id, note: `${nameOf(this.t.s, by)} opened the topic "${excerpt(quest.title, 120)}" again; my tasks in it are open again: ${list}.` });
     }
   }
 
@@ -113,7 +113,7 @@ export class TaskLifecycle {
     const closing = task.kind === 'quest' ? openTodos(this.t, task.id).length : 0; // the open to-dos that end with the quest
     if (!answeredTodo(task) && !withdrawnAsk(task, by)) {
       const done = task.status === 'done';
-      const ended = closing ? ` · ${closing} open to-do${closing === 1 ? '' : 's'} ended` : '';
+      const ended = closing ? ` · ${closing} open task${closing === 1 ? '' : 's'} ended` : '';
       this.t.line(task, { type: done ? 'task_done' : 'note', text: `${done ? 'Done' : 'Dropped'}: ${excerpt(task.title, 60)}${ended}`, details: { taskId: task.id, status: task.status, verification: task.result?.verification } }, by);
     }
     s.wakes.cancelTask(task.id, ['retry', 'review', 'task']);
@@ -188,7 +188,7 @@ function changeText(t: TaskServiceImpl, before: Task, task: Task): string | unde
       : isDayOnly(task, zone) ? `Day: ${dayName(task.at, zone, now)}` : `Time: ${dueText(task.at, zone, now)}${length}`);
   }
   if (task.parentId !== before.parentId) {
-    parts.push(task.parentId ? `Moved to quest "${excerpt(t.repo.get(task.parentId)?.title ?? task.parentId, 60)}"` : 'Taken out of its quest');
+    parts.push(task.parentId ? `Moved to topic "${excerpt(t.repo.get(task.parentId)?.title ?? task.parentId, 60)}"` : 'Taken out of its topic');
   }
   const doneWhen = task.doneWhen?.trim() ?? '';
   if (doneWhen !== (before.doneWhen?.trim() ?? '')) parts.push(doneWhen ? `Done when: ${excerpt(doneWhen, 80)}` : 'Done-when cleared');

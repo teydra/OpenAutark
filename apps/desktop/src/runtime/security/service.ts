@@ -311,7 +311,7 @@ export function declinedText(summary: string, name: string): string {
 
 /** The call gave up waiting; the request stays and the answer wakes me. */
 function waitingText(request: StoredRequest, name: string, pc: string): string {
-  return `${BLOCKED} ${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet: the request stays in ${name}'s to-dos; when they answer, I'm woken and the same step goes through. Until then this step did not run and I never report it as done – if I answer before that, I say it waits for ${name}'s answer – and I work on what is open.`;
+  return `${BLOCKED} ${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet: the request stays in ${name}'s tasks; when they answer, I'm woken and the same step goes through. Until then this step did not run and I never report it as done – if I answer before that, I say it waits for ${name}'s answer – and I work on what is open.`;
 }
 
 function folderExists(target: string): boolean {

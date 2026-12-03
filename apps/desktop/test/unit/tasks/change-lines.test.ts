@@ -31,9 +31,9 @@ test('one line per update with who did it: time and notes together, a day withou
   assert.equal(h.lines(todo.id).at(-1), 'Day: Sun 18 Oct (by Stanislaus)', 'the person\'s own change is history too');
   const quest = h.tasks.create({ kind: 'quest', title: 'Call mit Paul', assigneeKind: 'human', createdBy: HUMAN_ID });
   h.tasks.update(todo.id, { parentId: quest.id }, 'ag_mgr');
-  assert.equal(h.lines(quest.id).at(-1), `morgen Paul schreiben, dass wir am Freitag einen Call haben · Moved to quest "Call mit Paul" (by Manager)`, 'a to-do of a quest: in the quest\'s room, naming the to-do (one log, P4)');
+  assert.equal(h.lines(quest.id).at(-1), `morgen Paul schreiben, dass wir am Freitag einen Call haben · Moved to topic "Call mit Paul" (by Manager)`, 'a to-do of a quest: in the quest\'s room, naming the to-do (one log, P4)');
   h.tasks.update(todo.id, { parentId: null, title: 'Paul schreiben' }, 'ag_mgr');
-  assert.equal(h.lines(todo.id).at(-1), 'Title: "Paul schreiben" · Taken out of its quest (by Manager)');
+  assert.equal(h.lines(todo.id).at(-1), 'Title: "Paul schreiben" · Taken out of its topic (by Manager)');
   h.tasks.update(quest.id, { doneWhen: 'Paul weiß vom Call' }, 'ag_mgr');
   assert.equal(h.lines(quest.id).at(-1), 'Done when: Paul weiß vom Call (by Manager)', 'a quest\'s change stands in the quest\'s thread');
   h.tasks.update(todo.id, { at: null }, 'ag_mgr');

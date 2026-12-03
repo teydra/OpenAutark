@@ -42,7 +42,7 @@ function whole(ctx: ToolContext, id: string): string {
   const now = s.clock.now();
   const names = namesFor(s, zone);
   const quest = isQuest(task);
-  const lines = [renderTask(s, task, zone, quest ? '## Quest' : '## To-do'), quest ? 'Now:' : task.parentId ? 'Its quest now:' : 'Now:', ...questSnapshot(s, task, ctx.agent.id, zone, true)];
+  const lines = [renderTask(s, task, zone, quest ? '## Topic' : '## Task'), quest ? 'Now:' : task.parentId ? 'Its topic now:' : 'Now:', ...questSnapshot(s, task, ctx.agent.id, zone, true)];
   const holder = quest ? task : task.parentId ? s.tasks.get(task.parentId) ?? task : task; // the quest its snapshot shows
   const note = nextNoteWords(nextNoteOn(s, noteIdsOf(holder)), ctx.agent.id, names, now);
   lines.push(`${note.charAt(0).toUpperCase()}${note.slice(1)}${holder.id === task.id ? '' : ` (on ${holder.id})`}.`);
@@ -52,7 +52,7 @@ function whole(ctx: ToolContext, id: string): string {
   const render = (id: string) => (s.chats.get(id) ? renderMessages({ services: s, agentId: ctx.agent.id, humanName: humanLabel(s), zone, now }, s.chats.messages(id, { limit: THREAD_LINES }), { images: false }).lines : []);
   const room = roomOf(task);
   const rendered = render(room);
-  const where = room === task.id ? '' : ` of its quest ${room}`;
+  const where = room === task.id ? '' : ` of its topic ${room}`;
   lines.push(rendered.length ? `Thread${where} (<chat to="${task.id}"> writes there):` : `Thread${where}: nothing yet (<chat to="${task.id}"> writes there).`, ...rendered);
   const earlier = room === task.id ? [] : render(task.id);
   if (earlier.length) lines.push('Earlier lines (its own thread before one log):', ...earlier);
@@ -92,11 +92,11 @@ function openLines(ctx: ToolContext, found: TaskView[], ownerId: string | undefi
 
 export const listTool = defineTool<{ id?: string; who?: string; search?: string; done?: boolean }>({
   name: 'tasks.list',
-  description: 'Shows the work as it stands: my quests one line each, or one quest or to-do whole. With an id I see every to-do in it for me, my colleagues and the person, with who, when and since when, and its thread.',
+  description: 'Shows the work as it stands: my topics one line each, or one topic or task whole. With an id I see every task in it for me, my colleagues and the person, with who, when and since when, and its thread.',
   inputSchema: {
     type: 'object',
     properties: {
-      id: { type: 'string', description: 'One quest or to-do, whole.' },
+      id: { type: 'string', description: 'One topic or task, whole.' },
       who: { type: 'string', description: '"me" (default), a colleague or a person by name or id, "person", or "all".' },
       search: { type: 'string', maxLength: 2000, description: 'Words – a line, a title – whose open work I want to find.' },
       done: { type: 'boolean', description: `What ended in the last ${DONE_DAYS} days.` },

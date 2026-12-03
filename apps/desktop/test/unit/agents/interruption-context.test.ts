@@ -214,12 +214,12 @@ test('FIXREAL 5: a reminder about a quest brings the quest as it stands now in i
   assert.ok(text.includes(`"Einkauf prüfen"] Jetzt prüfen, ob einkauf.txt noch da ist.\nNow:\nEinkauf prüfen · ${quest.id} – done when einkauf.txt ist noch da.\nPerson: 0 open\nMe:\n  - "Datei ansehen" · task_`), text);
 
   // FIXREAL second round 3: a live block that carries the quest's section this turn (a new session) – the note does not repeat it.
-  const current = { name: 'task', text: `## Current quest\n${quest.id} · open\nNow:\nEinkauf prüfen · ${quest.id} – done when einkauf.txt ist noch da.` };
+  const current = { name: 'task', text: `## Current topic\n${quest.id} · open\nNow:\nEinkauf prüfen · ${quest.id} – done when einkauf.txt ist noch da.` };
   h.services.context.prompt = (() => ({ stable: 'stable', volatile: current.text, sections: [current] })) as never;
   const once = await buildTurn(h.services, plan, request, h.route, []);
   const input = once.input.map((part) => part.type === 'text' ? part.text : '').join('');
   assert.ok(input.includes('"Einkauf prüfen"] Jetzt prüfen, ob einkauf.txt noch da ist.') && !input.includes('\nNow:\n'), input);
-  assert.ok(once.prompt.volatile.includes('## Current quest'), 'one copy – in the live block');
+  assert.ok(once.prompt.volatile.includes('## Current topic'), 'one copy – in the live block');
 });
 
 for (const changed of [true, false]) test(`a same-run failover explains ${changed ? 'new input during the failed attempt' : 'a long reconnect wait'}`, async () => {

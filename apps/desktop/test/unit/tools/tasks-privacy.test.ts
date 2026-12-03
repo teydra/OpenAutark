@@ -67,7 +67,7 @@ test('"Only me" hides nothing (owner 20.11.2026, replaces R1.2): the person\'s "
   const chat = r.chats.create({ agentIds: ['ag_research'], createdBy: HUMAN_ID });
   const whole = await r.run('tasks.list', { id: quest.id }, r.ctx(chat.id));
   assert.ok(whole.includes(`"Arzttermin Psychiater" · ${own.id} · only me, at `), whole);
-  assert.ok((await r.run('tasks.list', { id: own.id }, r.ctx(chat.id))).startsWith('## To-do'), 'it reads the to-do whole');
+  assert.ok((await r.run('tasks.list', { id: own.id }, r.ctx(chat.id))).startsWith('## Task'), 'it reads the task whole');
 });
 
 test('a colleague who joins a thread later never reads a line quoted there from a chat she does not read – it keeps only its link', async (t) => {

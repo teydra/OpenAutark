@@ -182,21 +182,21 @@ test('turn path: new session full; resumed only what changed; a failed turn reco
   h.send('And?');
   await h.turn();
   const failed = volatileOf(h.calls[2]);
-  assert.match(failed, /## My quests\nOther:\n- [^\n]*Cut the launch video/, 'a changed section goes in full');
+  assert.match(failed, /## My topics\nOther:\n- [^\n]*Cut the launch video/, 'a changed section goes in full');
   h.state.fail = false;
   h.send('Again');
   await h.turn();
-  assert.match(volatileOf(h.calls[3]), /## My quests/, 'the failed turn recorded nothing: sent again');
+  assert.match(volatileOf(h.calls[3]), /## My topics/, 'the failed turn recorded nothing: sent again');
   h.send('Once more');
   await h.turn();
-  assert.ok(!volatileOf(h.calls[4]).includes('## My quests'), 'held after a finished turn');
+  assert.ok(!volatileOf(h.calls[4]).includes('## My topics'), 'held after a finished turn');
 
   new SessionStore(h.db).remove(h.vic.id, 'main', 'codex'); // S2: the session starts anew (a mode switch alone keeps it)
   h.send('Take a screenshot');
   await h.turn();
   const renewed = h.calls[5];
   assert.equal(renewed.session, undefined, 'a renewed (new) session');
-  for (const header of ['## Now', '## My chats', '## My quests']) assert.ok(volatileOf(renewed).includes(header), `renewed: ${header}`);
+  for (const header of ['## Now', '## My chats', '## My topics']) assert.ok(volatileOf(renewed).includes(header), `renewed: ${header}`);
 });
 
 test('turn path: after the engine compacted the session (result.compacted) the next turn gets every section again', async () => {

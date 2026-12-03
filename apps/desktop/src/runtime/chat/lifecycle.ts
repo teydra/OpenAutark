@@ -109,7 +109,7 @@ export function watchHumanTodos(core: ChatCore): () => void {
     const conversation = core.convs.get(task.conversationId);
     if (conversation?.archivedAt === undefined || task.createdAt < conversation.archivedAt) return;
     const reason = typeof task.widget?.accessRequestId === 'string' ? 'approval' : 'todo'; // the host's access request
-    const text = reason === 'approval' ? 'Unarchived: an approval for you' : 'Unarchived: a to-do for you';
+    const text = reason === 'approval' ? 'Unarchived: an approval for you' : 'Unarchived: a task for you';
     unarchiveConversation(core, conversation, { type: 'unarchived', text, details: { reason, taskId: task.id } });
   });
 }

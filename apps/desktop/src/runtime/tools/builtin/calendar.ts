@@ -79,7 +79,7 @@ async function gapsOf(ctx: ToolContext, members: Member[], range: { from: number
 
 const listCalendar = defineTool<{ from?: string; to?: string; who?: string | string[]; minutes?: number }>({
   name: 'calendar.list',
-  description: "Reads the person's days: appointments from their connected calendars, to-dos with a time, and the free gaps of a given length.",
+  description: "Reads the person's days: appointments from their connected calendars, tasks with a time, and the free gaps of a given length.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -252,7 +252,7 @@ const SOMEONE_ELSES = "This is someone else's meeting: answer it (action answer)
  */
 const meeting = defineTool<MeetingArgs>({
   name: 'calendar.meeting',
-  description: "Writes into the person's connected calendar (Outlook/Microsoft 365, Google, iCloud or another CalDAV calendar): create an appointment or meeting – with `with` that calendar sends the invitations, with `online` it adds a Teams (Microsoft) or Meet (Google) link –, change or cancel one the person organizes, or answer an invitation (calendar.list shows `me: invited`). A work block for the person's own to-do stays a to-do with a time (tasks.add).",
+  description: "Writes into the person's connected calendar (Outlook/Microsoft 365, Google, iCloud or another CalDAV calendar): create an appointment or meeting – with `with` that calendar sends the invitations, with `online` it adds a Teams (Microsoft) or Meet (Google) link –, change or cancel one the person organizes, or answer an invitation (calendar.list shows `me: invited`). A work block for the person's own task stays a task with a time (tasks.add).",
   inputSchema: {
     type: 'object',
     properties: {
@@ -304,7 +304,7 @@ const meeting = defineTool<MeetingArgs>({
       if (!id) return failure('Give id: the entry\'s id from calendar.list.');
       const row = sources.row(id);
       if (!row) return failure('No calendar entry with this id (calendar.list shows them).');
-      if (row.sourceId === LOCAL_SOURCE_ID) return failure("This entry is in Autark's own calendar: a to-do with a time moves with tasks.update, an appointment on the Tasks page.");
+      if (row.sourceId === LOCAL_SOURCE_ID) return failure("This entry is in Autark's own calendar: a task with a time moves with tasks.update, an appointment on the Tasks page.");
       if (row.readOnly) {
         const own = sources.list(HUMAN_ID).find((source) => source.id === row.sourceId);
         if (!own || own.kind === 'ics') return failure('This calendar is read only (added by link).');

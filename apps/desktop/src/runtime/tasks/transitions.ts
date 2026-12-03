@@ -50,7 +50,7 @@ export function pieceEnded(t: TaskServiceImpl, piece: Task, by: string): boolean
   if (owner === by || (own && open.length)) return false; // it knows, or it was its own to-do and more are open
   const who = nameOf(t.s, piece.assigneeId ?? 'human');
   const word = piece.status === 'dropped' ? 'dropped' : `finished (${verificationLabel(piece.result)})`;
-  const lines = [`${who} ${word} "${excerpt(piece.title, 120)}", a to-do of my quest "${excerpt(parent.title, 120)}".`, ...endNote(piece, giverOf(piece) === owner)];
+  const lines = [`${who} ${word} "${excerpt(piece.title, 120)}", a task of my topic "${excerpt(parent.title, 120)}".`, ...endNote(piece, giverOf(piece) === owner)];
   if (open.length) lines.push(`Still open: ${open.slice(0, 6).map((item) => `"${excerpt(item.title, 60)}" (${nameOf(t.s, item.assigneeId ?? 'human')})`).join(', ')}.`);
   else lines.unshift(lastTodoNote(parent)); // the last one: the quest is ready to close
   endWaitOn(t, parent, piece, by);
@@ -61,7 +61,7 @@ export function pieceEnded(t: TaskServiceImpl, piece: Task, by: string): boolean
 /** The first line the quest's owner reads when its last open to-do ended. */
 export function lastTodoNote(quest: Pick<Task, 'title' | 'doneWhen'>): string {
   const when = quest.doneWhen?.trim();
-  return `Every to-do of "${excerpt(quest.title, 120)}" is done${when ? ` – it is done when ${excerpt(when, 300).replace(/\.+$/, '')}.` : '.'}`;
+  return `Every task of "${excerpt(quest.title, 120)}" is done${when ? ` – it is done when ${excerpt(when, 300).replace(/\.+$/, '')}.` : '.'}`;
 }
 
 /** A wait on the one who ended a piece ends with it – an answered ask too (its line is the news; answer-receipt.ts wakes the asker). */

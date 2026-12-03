@@ -67,7 +67,7 @@ const label = (o: Obj) => optText(o, 'label', { max: 80 })?.trim() || undefined;
 export function register(table: HandlerTable): void {
   table.add('calendar.list', { agent: 'open', params: {
     type: 'object',
-    description: 'the owner\'s rows overlapping [from, to) (at most 62 days) – events, their to-dos with a time, done ones at the time they were done, the agents\' to-dos on the AI lane – with the tasks those rows show, the agents\' runs, the zone and…',
+    description: 'the owner\'s rows overlapping [from, to) (at most 62 days) – events, their tasks with a time, done ones at the time they were done, the agents\' tasks on the AI lane – with the tasks those rows show, the agents\' runs, the zone and…',
     properties: {
       from: { type: ['integer', 'null'], minimum: 0 },
       to: { type: ['integer', 'null'], minimum: 0 },
@@ -85,7 +85,7 @@ export function register(table: HandlerTable): void {
 
   table.add('calendar.add', { agent: 'open', params: {
     type: 'object',
-    description: 'a click into a free slot – \'auto\' lets the text decide; a to-do is the person\'s line at that time (tasks/quick.ts quickCreate\'s flow).',
+    description: 'a click into a free slot – \'auto\' lets the text decide; a task is the person\'s line at that time (tasks/quick.ts quickCreate\'s flow).',
     properties: {
       text: { type: ['string', 'null'], maxLength: 2000 },
       startAt: { type: ['integer', 'null'], minimum: 0 },
@@ -105,7 +105,7 @@ export function register(table: HandlerTable): void {
 
   table.add('calendar.move', { agent: 'open', params: {
     type: 'object',
-    description: 'moves a row made on `rev` (\'conflict\' when it changed since): an event becomes the person\'s (pinned), a to-do gets that time.',
+    description: 'moves a row made on `rev` (\'conflict\' when it changed since): an event becomes the person\'s (pinned), a task gets that time.',
     properties: {
       id: { type: ['string', 'null'], maxLength: 128 },
       startAt: { type: ['integer', 'null'], minimum: 0 },
@@ -121,7 +121,7 @@ export function register(table: HandlerTable): void {
 
   table.add('calendar.remove', { agent: 'open', params: {
     type: 'object',
-    description: 'removes an event; a to-do only loses its time (the to-do stays).',
+    description: 'removes an event; a task only loses its time (the task stays).',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
     additionalProperties: false,
   } }, (params, ctx) => {

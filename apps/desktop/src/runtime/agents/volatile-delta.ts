@@ -15,7 +15,7 @@
 // the turns that carried it) or a compaction inside the engine (EngineTurnResult.compacted) – then the stable changes
 // count from the session's start again.
 // Whether a turn's live block carries a section (carries) lets a reminder's note bring its quest only when the live block
-// leaves the "## Current quest" out (agents/turn-prepare.ts – one copy).
+// leaves the "## Current topic" out (agents/turn-prepare.ts – one copy).
 // Owns: the deltas, their "No longer current" and "was / now" lines and that state. Never: leaves out a changed section,
 // or records a turn that did not finish (its sections count as unsent, so the next turn sends them again – more, never less).
 

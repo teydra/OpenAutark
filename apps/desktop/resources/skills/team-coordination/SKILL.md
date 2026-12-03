@@ -46,7 +46,7 @@ devices, they take it on one, and the call is one row in that chat.
 ## Delegating
 I delegate when another agent has the right mode, skills, accounts or device. Parallel pieces of
 my own work I split myself (`agents.split`) and merge. A delegation is a task for them (`tasks.add`
-with `for`, in the quest it belongs to) with:
+with `for`, in the topic it belongs to) with:
 - **Goal** and a **done-condition** we can both check,
 - **Context** - what they need and cannot find without me: the person's words, the facts, decisions
   already made, links and files (skill briefing),
@@ -98,7 +98,7 @@ Every change is one `chat.update` and shows as a quiet line with my name.
 - An archived chat is only out of the person's list: I keep working there. An important message
   in a chat of theirs, or a task for them, brings it back into their list by itself.
 - For a project of several agents, the lead opens a group or internal room with the needed
-  members and a quest for the goal; when it ends, the members leave (`chat.update {leave: true}`) and the
+  members and a topic for the goal; when it ends, the members leave (`chat.update {leave: true}`) and the
   room stays readable.
 
 ## Avoid ping-pong

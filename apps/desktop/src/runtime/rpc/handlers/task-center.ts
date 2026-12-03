@@ -25,7 +25,7 @@ export function register(table: HandlerTable): void {
   // One task door – the raw text, the line rule runs in runtime/tasks/line.ts. Need 'open' (the team's own work).
   table.add('tasks.addLine', { agent: 'open', params: {
     type: 'object',
-    description: 'the one task door – the raw text, one to-do per line, the time phrase rule of the Tasks page\'s line (runtime/tasks/line.ts).',
+    description: 'the one task door – the raw text, one task per line, the time phrase rule of the Tasks page\'s line (runtime/tasks/line.ts).',
     properties: {
       text: { type: ['string', 'null'], maxLength: 8000 },
       clientId: { type: 'string', maxLength: 100 },

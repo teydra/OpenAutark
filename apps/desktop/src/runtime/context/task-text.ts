@@ -1,4 +1,4 @@
-// A quest or to-do whole, as the agent reads it (Quests round 20.11.2026: "## Current quest" / "## Current to-do" and
+// A quest or to-do whole, as the agent reads it (Quests round 20.11.2026: "## Current topic" / "## Current task" and
 // tasks.list with an id, context/quest-text.ts adds the quest as it stands): its id and state (open, waiting on whom
 // since when, paused, done, dropped), the person's time – work among agents has none (VERGESSEN.md finding 1) –, the chat
 // it was started from (its origin – rebuild tasks P2: never where it lives) or an ask's chat, who gave it, done-when, its wait, notes (whole – bounded where they are written), files with

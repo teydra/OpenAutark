@@ -113,7 +113,7 @@ export function questLine(quest: TaskView, me: string, names: NoteNames, now: nu
   const others = new Map<string, number>();
   for (const todo of open) { const who = ownerOf(todo); if (who !== me && who !== HUMAN_ID) others.set(who, (others.get(who) ?? 0) + 1); }
   if (others.size) parts.push([...others].map(([who, count]) => `${names.nameOf(who)} ${count}`).join(', '));
-  if (!open.length) parts.push('no open to-dos');
+  if (!open.length) parts.push('no open tasks');
   parts.push(nextNoteWords(nextNote, me, names, now));
   if (showAge) parts.push(taskAge(quest, names.zone, now));
   return `- ${parts.join(' · ')}`;
@@ -131,7 +131,7 @@ export function todoState(todo: Task, names: NoteNames, now: number): string {
 function openState(todo: Task, names: NoteNames, now: number): string {
   if (isPaused(todo)) return `paused by ${names.nameOf(todo.waitingOn?.who ?? HUMAN_ID)}`;
   const wait = todo.status === 'waiting' ? todo.waitingOn : undefined;
-  if (wait?.on === 'task') return `after ${(wait.ids ?? []).join(', ') || 'another to-do'}`;
+  if (wait?.on === 'task') return `after ${(wait.ids ?? []).join(', ') || 'another task'}`;
   if (wait) return `waits on ${waitWords(todo, names)} since ${dayName(wait.since, names.zone, now)}: ${excerpt(wait.why, 100)}`;
   const person = todo.assigneeKind !== 'agent';
   if (person && todo.at !== undefined) return `at ${todoWhen({ at: todo.at, minutes: todo.minutes }, names.zone, now)}`;
@@ -154,7 +154,7 @@ export function myQuestsSection(s: QuestDeps, agentId: string, zone: string, sho
     }
     if (other.length > OTHER_MAX) lines.push(`(+${other.length - OTHER_MAX} more – tasks.list)`);
   }
-  return ['## My quests', ...(lines.length ? lines : ['Nothing open of mine.'])].join('\n');
+  return ['## My topics', ...(lines.length ? lines : ['Nothing open of mine.'])].join('\n');
 }
 
 /**
@@ -216,19 +216,19 @@ export function questSnapshot(s: QuestDeps, task: TaskView, readerId: string, zo
 }
 
 /** The snapshot's label: a to-do in a quest shows its quest, anything else itself. */
-const nowLabel = (task: TaskView): string => (!isQuest(task) && task.parentId ? 'Its quest now:' : 'Now:');
+const nowLabel = (task: TaskView): string => (!isQuest(task) && task.parentId ? 'Its topic now:' : 'Now:');
 
-/** "## Current quest" / "## Current to-do": the turn's work whole (task-text.ts) and its quest as it stands now. */
+/** "## Current topic" / "## Current task": the turn's work whole (task-text.ts) and its quest as it stands now. */
 export function currentWorkSection(s: RuntimeServices, taskId: string, readerId: string, zone: string): string {
   const task = s.tasks.get(taskId);
   if (!task) return '';
-  const whole = renderTask(s, task, zone, isQuest(task) ? '## Current quest' : '## Current to-do');
+  const whole = renderTask(s, task, zone, isQuest(task) ? '## Current topic' : '## Current task');
   return [whole, nowLabel(task), ...questSnapshot(s, task, readerId, zone)].join('\n');
 }
 
 /**
  * The quest as it stands now under a reminder's note (FIXREAL 5, 20.11.2026: a resumed session's live block left out the
- * unchanged "## Current quest", so the note fired without it): part of the note's own text, so the turn has it whatever
+ * unchanged "## Current topic", so the note fired without it): part of the note's own text, so the turn has it whatever
  * its live block keeps. Undefined when the task is gone.
  */
 export function reminderSnapshot(s: QuestDeps, taskId: string, readerId: string, zone: string): string | undefined {

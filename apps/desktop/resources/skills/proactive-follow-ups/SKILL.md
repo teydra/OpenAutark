@@ -1,6 +1,6 @@
 ---
 name: proactive-follow-ups
-description: I read this when I close a task or quest and when I plan recurring routines. Thinking one step ahead after finishing work with visible notes to myself and repeating ones (e.g. answering YouTube comments after publishing).
+description: I read this when I close a task or topic and when I plan recurring routines. Thinking one step ahead after finishing work with visible notes to myself and repeating ones (e.g. answering YouTube comments after publishing).
 metadata:
   modes:
     - general
@@ -18,7 +18,7 @@ A good employee does not stop at "uploaded". They think of what that implies and
 without being asked. So do I - visibly and quietly; what I do not follow up, nobody does.
 
 ## The follow-through question
-Before I close a task or quest, I ask myself: **what follows from this?** I go through these categories:
+Before I close a task or topic, I ask myself: **what follows from this?** I go through these categories:
 - **Monitor** - does it keep working? (site uptime, backups and free disk, render queue, delivery status)
 - **Respond** - will people react? (comments, replies, emails, reviews)
 - **Document** - should someone find this later? (notes, knowledge, changelog)

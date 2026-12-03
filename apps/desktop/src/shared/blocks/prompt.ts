@@ -75,7 +75,7 @@ export function blockPrompt(opts: PromptOptions = {}): string {
     lines.push(
       'Rare: if no block fits, ```app title="..." with an HTML fragment (style, markup, script; CSS vars --wf-*;',
       'offline, no network). Send results with wf.send(name,data). todo=true reason=physical|taste|review|identity',
-      "makes it an item on the human's to-do list; wf.complete(data) finishes it.",
+      "makes it an item on the human's Tasks page; wf.complete(data) finishes it.",
     );
   }
   // Props, examples and the mini-app guide on demand ("blocks" lists the topics).
@@ -153,7 +153,7 @@ function topicIndex(): string {
   const line = (spec: BlockSpec) => `- ${spec.type} – ${spec.doc}`;
   return [
     '## Rich-answer topics',
-    '- app – sandboxed ```app mini-tool: look, layout, the wf API, mini-app to-dos',
+    '- app – sandboxed ```app mini-tool: look, layout, the wf API, mini-app tasks',
     '- mermaid – diagram kinds and limits',
     'Display blocks (```ui):',
     ...CATALOG.filter(spec => spec.kind === 'display').map(line),
@@ -199,20 +199,20 @@ const APP_GUIDE = [
   'no inner scrolling. The frame grows with its content.',
   'API (global `wf`, ready before my script runs):',
   '- wf.send(name, data) – an event or result reaches me as [ui-event …] (a report, not a consent)',
-  '- wf.complete(data) – finish the to-do (use ```app todo=true)',
-  `- wf.upload(blob, name) – store a recording, image or file (to-do apps; audio, video, images, PDF, text; ≤ ${sizeText(APP_UPLOAD_LIMITS.fileBytes)},`,
+  '- wf.complete(data) – finish the task (use ```app todo=true)',
+  `- wf.upload(blob, name) – store a recording, image or file (task apps; audio, video, images, PDF, text; ≤ ${sizeText(APP_UPLOAD_LIMITS.fileBytes)},`,
   `  ≤ ${APP_UPLOAD_LIMITS.filesPerBlock} per app) → {fileId,name,mime,size}. Put it into wf.complete(data), e.g. wf.complete({take}): the file`,
   '  arrives attached to the person\'s line, with where it is stored. Files the data does not name are dropped; naming none hands',
   '  back all. A refused file rejects with the reason: show it',
   '  and let the human try again.',
-  '- wf.record({mode:"audio"|"video", maxSeconds:120, script:"…"}) – open the host recorder for a to-do; the human',
+  '- wf.record({mode:"audio"|"video", maxSeconds:120, script:"…"}) – open the host recorder for a task; the human',
   '  starts, records and sends. Returns {fileId,name,mime,size}; use wf.complete({take}). Ask permissions="microphone"',
   '  (video: permissions="microphone,camera"). getUserMedia does not work inside the opaque frame; the host recorder does.',
   '- wf.state.get() / wf.state.set(obj) – small state kept per block',
   '- wf.expand() – ask for a larger view',
   'Info-string options: title="…", todo=true, reason=…, expand=true, permissions="microphone" (the human grants it once).',
   'expand=true puts an "Open larger" button over the top-right corner: keep about 40 px there free.',
-  'todo=true puts the app on the human\'s to-do list under its title (e.g. a recorder for a voice-over); it is done',
+  'todo=true puts the app on the human\'s Tasks page under its title (e.g. a recorder for a voice-over); it is done',
   'when the app calls wf.complete(data); the data reaches me as the person\'s line "Done in mini-app" with one',
   '"key: value" line each. reason= says why only they',
   'can do it: physical (presence, recording), taste (their decision, the default), review (they look at a result)',

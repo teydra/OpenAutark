@@ -1,7 +1,7 @@
 // The quest rules (Quests round 20.11.2026, one level): a to-do goes into a quest – given a to-do as its place, it goes
 // into that to-do's quest, and a top-level to-do that gets a to-do of its own becomes a quest (as migration 110 did with
 // today's pieces). A quest never sits in a quest; a to-do never holds to-dos; a to-do moves only into an open quest. A
-// closed quest ends every open to-do in it (dropped quietly, "Quest closed: <why>"); a to-do of a closed quest opens
+// closed quest ends every open to-do in it (dropped quietly, "Topic closed: <why>"); a to-do of a closed quest opens
 // again only with its quest – and opening the quest again (a reopen, an undo) brings back the to-dos its close ended, as
 // they were (lifecycle.ts tells their owners). When the last open to-do of a quest ends, its agent owner hears it once
 // (transitions.ts).
@@ -27,26 +27,26 @@ export function makeQuest(t: TaskServiceImpl, task: Task): void {
 /** The checks of a move into the quest `parentId` (null: out of its quest); throws when it cannot be. */
 export function checkMove(t: TaskServiceImpl, task: Task, parentId: string | null): void {
   if (parentId === null) return;
-  if (task.kind === 'quest') throw new WorkforceError('bad_request', 'A quest never sits in another quest.', { details: { taskId: task.id } });
-  if (parentId === task.id) throw new WorkforceError('bad_request', 'A to-do cannot go into itself.', { details: { taskId: task.id } });
+  if (task.kind === 'quest') throw new WorkforceError('bad_request', 'A topic never sits in another topic.', { details: { taskId: task.id } });
+  if (parentId === task.id) throw new WorkforceError('bad_request', 'A task cannot go into itself.', { details: { taskId: task.id } });
   const quest = t.repo.get(parentId);
-  if (!quest) throw new WorkforceError('not_found', 'Quest not found.', { details: { taskId: parentId } });
-  if (quest.kind !== 'quest') throw new WorkforceError('bad_request', 'That is a to-do, not a quest.', { details: { taskId: parentId } });
-  if (isFinished(quest.status)) throw new WorkforceError('conflict', 'That quest is closed; reopen it first.', { details: { taskId: parentId } });
+  if (!quest) throw new WorkforceError('not_found', 'Topic not found.', { details: { taskId: parentId } });
+  if (quest.kind !== 'quest') throw new WorkforceError('bad_request', 'That is a task, not a topic.', { details: { taskId: parentId } });
+  if (isFinished(quest.status)) throw new WorkforceError('conflict', 'That topic is closed; reopen it first.', { details: { taskId: parentId } });
 }
 
 /** The checks of a change of kind: a quest stays top-level, a to-do holds nothing. */
 export function checkKind(t: TaskServiceImpl, task: Task, kind: Task['kind']): void {
   if (kind === task.kind) return;
-  if (kind === 'quest' && task.parentId) throw new WorkforceError('bad_request', 'A quest never sits in another quest; move it out first.', { details: { taskId: task.id } });
-  if (kind === 'todo' && t.repo.children(task.id).length) throw new WorkforceError('bad_request', 'This quest holds to-dos; move them out first.', { details: { taskId: task.id } });
+  if (kind === 'quest' && task.parentId) throw new WorkforceError('bad_request', 'A topic never sits in another topic; move it out first.', { details: { taskId: task.id } });
+  if (kind === 'todo' && t.repo.children(task.id).length) throw new WorkforceError('bad_request', 'This topic holds tasks; move them out first.', { details: { taskId: task.id } });
 }
 
 /** A to-do of a closed quest opens again only with its quest. */
 export function checkReopen(t: TaskServiceImpl, task: Task): void {
   const quest = task.parentId ? t.repo.get(task.parentId) : undefined;
   if (quest && isFinished(quest.status)) {
-    throw new WorkforceError('conflict', `Its quest "${quest.title}" is closed; reopen the quest first.`, { details: { taskId: task.id, questId: quest.id } });
+    throw new WorkforceError('conflict', `Its topic "${quest.title}" is closed; reopen the topic first.`, { details: { taskId: task.id, questId: quest.id } });
   }
 }
 
@@ -56,9 +56,11 @@ export function openTodos(t: TaskServiceImpl, questId: string): Task[] {
 }
 
 /** How a to-do that ended with its quest's close begins its result. */
-const CLOSED = 'Quest closed: ';
+const CLOSED = 'Topic closed: ';
+/** The same mark as it is read back: rows closed before the words changed (#275, 0.3.29) still begin "Quest closed: ". */
+const CLOSED_MARK = /^(?:Topic|Quest) closed: /;
 
-/** A closed quest: every open to-do in it ends as dropped, quietly, with "Quest closed: <why>". Returns how many. */
+/** A closed quest: every open to-do in it ends as dropped, quietly, with "Topic closed: <why>". Returns how many. */
 export function closeTodos(t: TaskServiceImpl, quest: Task): number {
   const why = quest.result?.summary?.trim() || (quest.status === 'done' ? 'done' : 'dropped');
   let ended = 0;
@@ -83,7 +85,7 @@ export function reopenTodos(t: TaskServiceImpl, quest: Task, closedAt: number | 
   const now = t.s.clock.now();
   const back: Task[] = [];
   for (const todo of t.repo.children(quest.id)) {
-    if (todo.status !== 'dropped' || (todo.completedAt ?? 0) < closedAt || !todo.result?.summary.startsWith(CLOSED)) continue;
+    if (todo.status !== 'dropped' || (todo.completedAt ?? 0) < closedAt || !CLOSED_MARK.test(todo.result?.summary ?? '')) continue;
     try {
       back.push(t.mutate(todo.id, (draft) => {
         const close = (draft.ledger.changes ?? []).filter((entry) => entry.kind === 'finish' && entry.by === SYSTEM_ID).at(-1);

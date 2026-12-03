@@ -38,7 +38,7 @@ export function prepareWidget(widget: UiBlock, from: number, by: string, zone: s
       const shape = specFor(String(checked.type ?? widget.type))?.signature; // B-080: the catalog's signature, e.g. checklist{items:[text|{text,done?}]}
       throw new WorkforceError('bad_request', `Invalid ${widget.type ?? 'widget'} widget: ${checked.error}.${shape ? ` Its shape: ${shape}` : ''}`, { details: { param: 'widget' } });
     }
-    if (!isAskBlock(checked.block)) throw new WorkforceError('bad_request', `A to-do needs an ask widget, not "${checked.block.type}".`, { details: { param: 'widget' } });
+    if (!isAskBlock(checked.block)) throw new WorkforceError('bad_request', `A task needs an ask widget, not "${checked.block.type}".`, { details: { param: 'widget' } });
     const { todo: _ingestOnly, ...rest } = checked.block; // "todo" only steers ingestBlocks
     block = rest as UiBlock;
   }

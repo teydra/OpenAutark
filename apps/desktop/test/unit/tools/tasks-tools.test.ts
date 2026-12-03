@@ -193,9 +193,9 @@ test('tasks.list: my quests; one quest whole with its to-dos and thread; the ope
   h.tasks.create({ title: 'Release build with signing', parentId: quest.id, assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: 'ag_ida' });
   threadOf(h.services as RuntimeServices, quest.id);
   h.chats.send({ conversationId: quest.id, authorId: HUMAN_ID, body: 'Certum is active now.' });
-  assert.match((await h.run('tasks.list', {})).text, new RegExp(`^## My quests\\n- Windows signing · ${quest.id} · person: 1 open`));
+  assert.match((await h.run('tasks.list', {})).text, new RegExp(`^## My topics\\n- Windows signing · ${quest.id} · person: 1 open`));
   const whole = (await h.run('tasks.list', { id: quest.id })).text;
-  assert.ok(whole.startsWith(`## Quest\n${quest.id} · open`), whole);
+  assert.ok(whole.startsWith(`## Topic\n${quest.id} · open`), whole);
   assert.ok(whole.includes(`  - "Sign on the phone" · ${sign.id} · open since Sat 17 Oct`), whole);
   assert.match(whole, /Thread \(<chat to="task_\S+"> writes there\):\n(?:.*\n)*\[task_\S+ [^\n]*\] Certum is active now\./);
   const found = (await h.run('tasks.list', { search: 'Signierung des Windows-Installers' }, h.ctx(undefined, 'ag_jonas'))).text;

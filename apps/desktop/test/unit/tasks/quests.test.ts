@@ -1,6 +1,6 @@
 // The quest rules (Quests round 20.11.2026, runtime/tasks/quests.ts with service.ts, lifecycle.ts, transitions.ts):
 // one level – a to-do placed under a to-do goes into its quest, a top-level to-do that gets one becomes a quest, a quest
-// never sits in a quest; a closed quest ends its open to-dos ("Quest closed: <why>", quietly, one line); a to-do of a
+// never sits in a quest; a closed quest ends its open to-dos ("Topic closed: <why>", quietly, one line); a to-do of a
 // closed quest opens again only with its quest; the last open to-do ending wakes the quest's agent owner once ("Every
 // to-do of … is done – it is done when …"), a person's quest gets nothing; moving a to-do into or out of a quest; the
 // morning pass (tasks/morning.ts); a quest open again brings back the to-dos its close ended, as they were, and tells
@@ -53,7 +53,7 @@ test('a to-do moves into an open quest and out again; never into a to-do or a cl
   assert.equal(h.code(() => h.tasks.create({ title: 'Late', parentId: h.quest.id, createdBy: HUMAN_ID })), 'conflict');
 });
 
-test('a closed quest ends its open to-dos quietly ("Quest closed: why") in one line; a to-do of it reopens only with the quest', () => {
+test('a closed quest ends its open to-dos quietly ("Topic closed: why") in one line; a to-do of it reopens only with the quest', () => {
   const h = setup();
   const done = h.todo('Make the CSR');
   h.tasks.finish(done.id, { status: 'done', summary: 'CSR made' }, 'ag_ida');
@@ -62,31 +62,31 @@ test('a closed quest ends its open to-dos quietly ("Quest closed: why") in one l
   h.tasks.finish(h.quest.id, { status: 'done', summary: 'Signing works now' }, 'ag_ida');
   for (const id of [open.id, person.id]) {
     const after = h.tasks.get(id)!;
-    assert.deepEqual([after.status, after.result?.summary, after.result?.quiet], ['dropped', 'Quest closed: Signing works now', true], id);
+    assert.deepEqual([after.status, after.result?.summary, after.result?.quiet], ['dropped', 'Topic closed: Signing works now', true], id);
   }
   assert.equal(h.tasks.get(done.id)!.status, 'done', 'a done one stays done');
   assert.equal(h.notified.filter((note) => note.taskId === open.id || note.taskId === person.id).length, 1, 'nobody is notified for the ended to-dos (the one notice is the person\'s new to-do)');
   const lines = h.chats.messages(h.quest.id).filter((message) => message.kind === 'status' && /Windows signing/.test(message.body ?? '')); // the quest's own thread (tasks/thread.ts)
-  assert.equal(lines.filter((line) => /Done: Windows signing · 2 open to-dos ended/.test(line.body ?? '')).length, 1, 'one line for the quest');
+  assert.equal(lines.filter((line) => /Done: Windows signing · 2 open tasks ended/.test(line.body ?? '')).length, 1, 'one line for the quest');
   assert.equal(h.code(() => h.tasks.update(person.id, { status: 'open' }, HUMAN_ID)), 'conflict');
   h.tasks.update(h.quest.id, { status: 'open' }, HUMAN_ID);
   assert.equal(h.tasks.update(person.id, { status: 'open' }, HUMAN_ID).status, 'open', 'with its quest open again');
 });
 
-test('the last open to-do ending wakes the quest\'s agent owner once with "Every to-do of … is done – it is done when …"', () => {
+test('the last open to-do ending wakes the quest\'s agent owner once with "Every task of … is done – it is done when …"', () => {
   const h = setup();
   const a = h.tasks.create({ title: 'Buy the certificate', parentId: h.quest.id, assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: 'ag_ida' });
   const b = h.tasks.create({ title: 'Approve', parentId: h.quest.id, assigneeKind: 'human', createdBy: 'ag_ida' });
   h.db.run('DELETE FROM wakes');
   h.tasks.finish(a.id, { status: 'done', summary: 'Bought' }, 'ag_jonas');
   const first = h.wakesOf('ag_ida').find((row) => row.task_id === h.quest.id)!;
-  assert.match(String(first.note), /^Jonas finished \(claimed, not checked yet\) "Buy the certificate", a to-do of my quest "Windows signing"\./);
+  assert.match(String(first.note), /^Jonas finished \(claimed, not checked yet\) "Buy the certificate", a task of my topic "Windows signing"\./);
   assert.match(String(first.note), /Still open: "Approve"/);
   h.db.run('DELETE FROM wakes');
   h.tasks.finish(b.id, { status: 'done', summary: 'Approved' }, HUMAN_ID);
   const last = h.wakesOf('ag_ida').filter((row) => row.task_id === h.quest.id);
   assert.equal(last.length, 1);
-  assert.match(String(last[0].note), /^Every to-do of "Windows signing" is done – it is done when Signed builds ship\./);
+  assert.match(String(last[0].note), /^Every task of "Windows signing" is done – it is done when Signed builds ship\./);
   const mine = h.tasks.create({ kind: 'quest', title: 'Move', assigneeKind: 'human', createdBy: HUMAN_ID });
   const box = h.tasks.create({ title: 'Boxes', parentId: mine.id, assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: HUMAN_ID });
   h.db.run('DELETE FROM wakes');
@@ -108,7 +108,7 @@ test('the morning pass: at 07:00 an agent hears once of its open quests without 
   assert.equal(watcher.morning.run(seven - 60_000), 0, 'nothing before 07:00');
   assert.equal(watcher.morning.run(seven + 60_000), 1);
   const [wake] = h.wakesOf('ag_ida');
-  assert.match(String(wake.note), /^These quests of mine have no next note:\n\nWindows signing · task_\S+(?: · [^\n]+'s)? – done when Signed builds ship\.\nPerson: 0 open\nMe:\n {2}- "Upload the build" · task_\S+ · open since /); // context/quest-text.ts questSnapshot
+  assert.match(String(wake.note), /^These topics of mine have no next note:\n\nWindows signing · task_\S+(?: · [^\n]+'s)? – done when Signed builds ship\.\nPerson: 0 open\nMe:\n {2}- "Upload the build" · task_\S+ · open since /); // context/quest-text.ts questSnapshot
   assert.equal(h.wakesOf('ag_jonas').length, 0, 'a quest with a reminder');
   assert.equal(watcher.morning.run(seven + 3_600_000), 0, 'once a day');
 });
@@ -129,20 +129,31 @@ test('R1.4: a quest closed by mistake comes back whole – an undo or a reopen b
   assert.equal(h.tasks.get(h.quest.id)!.status, 'open');
   assert.deepEqual(states(), ['open', 'waiting', 'open'], 'as they were before the close');
   assert.equal(h.tasks.get(upload.id)!.waitingOn?.why, 'Certum activates the certificate', 'the wait with its reason');
-  assert.equal(h.tasks.get(person.id)!.result, undefined, 'no "Quest closed" result left');
+  assert.equal(h.tasks.get(person.id)!.result, undefined, 'no "Topic closed" result left');
   assert.equal(h.tasks.get(earlier.id)!.status, 'dropped', 'dropped before the close: stays dropped');
   const told = h.wakesOf('ag_jonas');
   assert.equal(told.length, 1, 'Jonas hears it once for both of his');
   assert.equal(told[0].task_id, h.quest.id);
-  assert.match(String(told[0].note), /^[^"]+ opened the quest "Windows signing" again; my to-dos in it are open again: "Buy the certificate" \(task_\S+\), "Upload the build" \(task_\S+\)\.$/);
-  assert.ok(h.chats.messages(h.quest.id, { limit: 50 }).some((line) => line.taskId === person.id && line.body.startsWith('Open again with its quest: Approve the payment')), 'a line in its quest\'s room (one log, P4)');
+  assert.match(String(told[0].note), /^[^"]+ opened the topic "Windows signing" again; my tasks in it are open again: "Buy the certificate" \(task_\S+\), "Upload the build" \(task_\S+\)\.$/);
+  assert.ok(h.chats.messages(h.quest.id, { limit: 50 }).some((line) => line.taskId === person.id && line.body.startsWith('Open again with its topic: Approve the payment')), 'a line in its quest\'s room (one log, P4)');
   h.tasks.finish(h.quest.id, { status: 'dropped', summary: 'Wrong again' }, 'ag_ida');
   assert.deepEqual(states(), ['dropped', 'dropped', 'dropped']);
   h.tasks.update(h.quest.id, { status: 'open' }, HUMAN_ID); // the person's reopen
   assert.deepEqual(states(), ['open', 'waiting', 'open']);
 });
 
-test('the person\'s Done on an agent-led quest closes it at once: its open to-dos end "Quest closed: Done", no verifier waits', () => {
+test('a reopen also brings back the to-dos a close ended before the words changed ("Quest closed: <why>", #275)', () => {
+  const h = setup();
+  const buy = h.todo('Buy the certificate');
+  h.tasks.finish(h.quest.id, { status: 'done', summary: 'Wrong quest' }, 'ag_ida');
+  const service = h.tasks as unknown as { mutate(id: string, change: (draft: { result?: { summary: string } }) => void): unknown };
+  service.mutate(buy.id, (draft) => { draft.result!.summary = 'Quest closed: Wrong quest'; }); // as a row from 0.3.28 stands
+  assert.equal(h.tasks.get(buy.id)!.result?.summary, 'Quest closed: Wrong quest');
+  h.tasks.update(h.quest.id, { status: 'open' }, HUMAN_ID);
+  assert.equal(h.tasks.get(buy.id)!.status, 'open');
+});
+
+test('the person\'s Done on an agent-led quest closes it at once: its open to-dos end "Topic closed: Done", no verifier waits', () => {
   const h = setup();
   const upload = h.todo('Upload the build');
   const jonas = h.tasks.create({ title: 'Buy the certificate', parentId: h.quest.id, assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: 'ag_ida' });
@@ -151,6 +162,6 @@ test('the person\'s Done on an agent-led quest closes it at once: its open to-do
   h.tasks.finish(h.quest.id, { status: 'done', summary: 'Done' }, HUMAN_ID); // the quest menu's Done (tasks.finish {id})
   const quest = h.tasks.get(h.quest.id)!;
   assert.deepEqual([quest.status, quest.result?.verification], ['done', 'reported_by_human']);
-  for (const id of [upload.id, jonas.id]) assert.deepEqual([h.tasks.get(id)!.status, h.tasks.get(id)!.result?.summary], ['dropped', 'Quest closed: Done'], id);
+  for (const id of [upload.id, jonas.id]) assert.deepEqual([h.tasks.get(id)!.status, h.tasks.get(id)!.result?.summary], ['dropped', 'Topic closed: Done'], id);
   assert.equal(verified, 0, 'the person\'s Done is final');
 });
