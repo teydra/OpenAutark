@@ -4,7 +4,7 @@
 // entrance serves no /files route, and the app fetches nothing of its own. The finished file goes to MediaStore Downloads
 // (Android 10+, no permission) or the app's Downloads folder (8–9), then one short toast "Saved to Downloads: <name>"
 // and the 'saved' answer to the page. Never: fetches anything, saves a part of a file, keeps a copy in the cache, or asks
-// for a storage permission. Each app start removes the cache parts an ended process left (sweep, PartFiles).
+// for a storage permission. The first start of a process removes the cache parts an ended process left, never one a running download owns (sweep, PartFiles).
 package com.teydralab.autark.android;
 
 import android.app.Activity;
@@ -45,11 +45,11 @@ final class PhoneDownloads {
         this.saved = saved;
     }
 
-    /** At the app's start: the cache parts an ended process left (older than an hour) go, off the main thread. */
+    /** At the app's start, the first of the process (a re-created activity does nothing): the cache parts an ended process left (older than an hour) go, off the main thread. */
     static void sweep(Context context) {
         File cache = context.getApplicationContext().getCacheDir();
         DISK.execute(() -> {
-            int gone = PartFiles.sweep(cache, System.currentTimeMillis());
+            int gone = PartFiles.sweepOnce(cache, System.currentTimeMillis());
             if (gone > 0) Log.i(TAG, gone + " old cache part(s) removed");
         });
     }
@@ -61,7 +61,14 @@ final class PhoneDownloads {
         byte[] chunk = bytes;
         DISK.execute(() -> {
             try {
-                if (at == 0) { drop(); part = File.createTempFile("download", ".part", activity.getCacheDir()); out = new FileOutputStream(part); size = 0; seq = 0; }
+                if (at == 0) {
+                    drop();
+                    PartFiles.sweepOnce(activity.getCacheDir(), System.currentTimeMillis()); // before this process' first part, whatever the start did
+                    part = File.createTempFile("download", ".part", activity.getCacheDir());
+                    PartFiles.begin(part);
+                    out = new FileOutputStream(part);
+                    size = 0; seq = 0;
+                }
                 if (out == null || at != seq || chunk == null) throw new IOException("A part of the file was missing.");
                 size += chunk.length;
                 if (size > LIMIT) throw new IOException("The file is larger than 25 MB.");
@@ -85,6 +92,7 @@ final class PhoneDownloads {
         try { if (out != null) out.close(); } catch (IOException ignored) { /* the cache file goes anyway */ }
         out = null;
         if (part != null && !part.delete()) Log.w(TAG, "cache file left");
+        PartFiles.end(part);
         part = null;
     }
 
@@ -117,6 +125,7 @@ final class PhoneDownloads {
             }
         } finally {
             if (!done.delete()) Log.w(TAG, "cache file left");
+            PartFiles.end(done);
         }
         String shown = clean;
         Log.i(TAG, "saved " + shown);

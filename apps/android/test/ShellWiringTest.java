@@ -54,7 +54,9 @@ public final class ShellWiringTest {
         String opened = source("MainActivity.java"), downloads = source("PhoneDownloads.java");
         int appStart = opened.indexOf("private void start(Bundle state)");
         check(appStart > 0 && opened.indexOf("optional(() -> PhoneDownloads.sweep(this));", appStart) > appStart && opened.indexOf("optional(() -> PhoneDownloads.sweep(this));", appStart) < opened.indexOf("createWebView();", appStart)
-                && downloads.contains("DISK.execute(() -> {") && downloads.contains("PartFiles.sweep(cache, System.currentTimeMillis())"), "the start sweeps old cache parts off the main thread");
+                && downloads.contains("DISK.execute(() -> {") && downloads.contains("PartFiles.sweepOnce(cache, System.currentTimeMillis())"), "the start sweeps old cache parts off the main thread");
+        check(downloads.indexOf("PartFiles.sweepOnce(activity.getCacheDir()") > 0 && downloads.indexOf("PartFiles.sweepOnce(activity.getCacheDir()") < downloads.indexOf("File.createTempFile(\"download\"")
+                && downloads.contains("PartFiles.begin(part);") && downloads.contains("PartFiles.end(part);") && downloads.contains("PartFiles.end(done);"), "the first download of a process sweeps before it creates a part; a running part is registered until it ends");
         check(port.contains("PixelCopy.request(window, full,") && port.contains("compress(Bitmap.CompressFormat.JPEG, 85,") && port.contains("SHOT_SIDE = 1600"), "the window picture as agreed");
         check(port.contains("message(\"crash\", \"text\", crash)") && port.contains("CrashReport.clear(activity)"), "a reported crash goes to the page once, then its file");
         String main = source("MainActivity.java");
