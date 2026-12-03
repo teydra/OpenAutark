@@ -1,0 +1,237 @@
+# Manual staging and verification. Signing is explicit, never publishes, and
+# requires the existing protected-main mac-release environment and teydra review.
+name: Mac release staging
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag (vX.Y.Z)
+        required: true
+        type: string
+      signed_test:
+        description: Explicit one-off signed CI test (never publishes)
+        required: true
+        default: false
+        type: boolean
+      extraction_test:
+        description: Secret-free macOS extraction compatibility test
+        required: true
+        default: false
+        type: boolean
+      negative_wrong_run_artifact_id:
+        description: Optional negative test only - artifact ID from another run in this repository
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  preflight:
+    if: github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag_sha: ${{ steps.resolve.outputs.tag_sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require protected main and resolve the exact release commit
+        id: resolve
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          protected=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.protected')
+          test "$protected" = true || { echo 'main is not protected' >&2; exit 1; }
+          bash .github/release-ci/mac-release-preflight.sh "$RELEASE_TAG" "$WORKFLOW_SHA" | tee "$RUNNER_TEMP/mac-preflight.txt"
+          cat "$RUNNER_TEMP/mac-preflight.txt" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/mac-preflight.txt" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: preflight
+    if: github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.preflight.outputs.tag_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.22.2'
+      - name: Confirm exact source and name the artifact
+        id: source
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse --verify HEAD)" = "$SOURCE_SHA"
+          printf 'artifact_name=mac-staging-%s-%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+      - name: Build only the unsigned universal ZIP (no launch or DMG)
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set -euo pipefail
+          unset AUTARK_MAC_SIGNING AUTARK_WINDOWS_SIGNING
+          node -e 'const b=require("./package.json").build; if (b.mac?.identity !== null || b.forceCodeSigning || b.mac?.forceCodeSigning || b.mac?.notarize || b.mac?.sign) throw Error("expected unsigned package config")'
+          npm ci --no-fund --no-audit
+          node scripts/prepare-macos-addons.mjs
+          # ZIP only: the DMG target has a separate signing path.
+          npm run package -- --mac zip --universal
+      - name: Select exactly one unsigned Mac ZIP
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse --verify HEAD)" = "$SOURCE_SHA"
+          test -f apps/desktop/dist/mac-universal/Autark.app/Contents/Info.plist
+          test ! -e apps/desktop/dist/mac-universal/Autark.app/Contents/_CodeSignature/CodeResources
+          shopt -s nullglob
+          files=(apps/desktop/dist/*.zip)
+          dmgs=(apps/desktop/dist/*.dmg)
+          test "${#files[@]}" -eq 1
+          test "${#dmgs[@]}" -eq 0
+          test -f "${files[0]}" && test ! -L "${files[0]}"
+          cp -- "${files[0]}" "$RUNNER_TEMP/autark-staging.zip"
+      - name: Upload a single immutable Actions artifact
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.source.outputs.artifact_name }}
+          path: ${{ runner.temp }}/autark-staging.zip
+          if-no-files-found: error
+          overwrite: false
+          compression-level: 0
+          retention-days: 7
+  verify:
+    needs: [preflight, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      artifact-id: ${{ steps.gate.outputs.artifact_id }}
+      artifact-digest: ${{ steps.gate.outputs.artifact_digest }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Authenticate metadata and verify the downloaded archive
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+          PACKAGE_ID: ${{ needs.package.outputs.artifact-id }}
+          NEGATIVE_ID: ${{ inputs.negative_wrong_run_artifact_id }}
+          UPLOAD_DIGEST: ${{ needs.package.outputs.artifact-digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$NEGATIVE_ID" ]]; then
+            [[ "$NEGATIVE_ID" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid negative artifact ID' >&2; exit 1; }
+            export UPLOAD_ID="$NEGATIVE_ID" METADATA_PROBE_ONLY=1
+          else
+            export UPLOAD_ID="$PACKAGE_ID"
+          fi
+          python3 .github/release-ci/mac-artifact-caller.py
+          # Negative mode can never produce a handoff, even if the supplied ID
+          # unexpectedly matches this run. A real wrong-run ID fails earlier,
+          # at authenticated metadata validation, before any archive request.
+          if [[ -n "$NEGATIVE_ID" ]]; then
+            echo 'Negative test unexpectedly passed verification' >&2
+            exit 1
+          fi
+          printf 'artifact_id=%s\nartifact_digest=%s\n' "$UPLOAD_ID" "$UPLOAD_DIGEST" >> "$GITHUB_OUTPUT"
+          printf 'Verified artifact ID: %s\n\nArchive SHA-256: %s\n' "$UPLOAD_ID" "$UPLOAD_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
+  extract-test:
+    needs: [preflight, verify]
+    if: needs.verify.result == 'success' && inputs.extraction_test && !inputs.signed_test && inputs.negative_wrong_run_artifact_id == '' && github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: macos-15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Independently reverify and retain exact archive
+        id: archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+          UPLOAD_ID: ${{ needs.verify.outputs.artifact-id }}
+          UPLOAD_DIGEST: ${{ needs.verify.outputs.artifact-digest }}
+          RETAIN_VERIFIED_ARCHIVE: '1'
+        run: python3 .github/release-ci/mac-artifact-caller.py
+      - name: Validate extraction without secrets or execution
+        env:
+          VERIFIED_ARCHIVE: ${{ steps.archive.outputs.verified_archive }}
+          UPLOAD_DIGEST: ${{ needs.verify.outputs.artifact-digest }}
+        run: python3 .github/release-ci/mac_verified_extract.py "$VERIFIED_ARCHIVE" "$UPLOAD_DIGEST"
+      - name: Confirm Gatekeeper is enabled before any signed test
+        env:
+          LC_ALL: C
+        run: |
+          set -euo pipefail
+          status="$(spctl --status 2>&1)"
+          printf '%s\n' "$status"
+          test "$status" = 'assessments enabled'
+
+  sign-test:
+    needs: [preflight, verify]
+    if: needs.verify.result == 'success' && inputs.signed_test && !inputs.extraction_test && inputs.negative_wrong_run_artifact_id == '' && github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    environment: mac-release
+    runs-on: macos-15
+    # App and DMG each have a separate, bounded 30-minute notary wait.
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Independently reverify and retain exact archive
+        id: archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+          UPLOAD_ID: ${{ needs.verify.outputs.artifact-id }}
+          UPLOAD_DIGEST: ${{ needs.verify.outputs.artifact-digest }}
+          RETAIN_VERIFIED_ARCHIVE: '1'
+        run: python3 .github/release-ci/mac-artifact-caller.py
+      - name: Extract verified archive without execution
+        env:
+          VERIFIED_ARCHIVE: ${{ steps.archive.outputs.verified_archive }}
+          UPLOAD_DIGEST: ${{ needs.verify.outputs.artifact-digest }}
+        run: python3 .github/release-ci/mac_verified_extract.py "$VERIFIED_ARCHIVE" "$UPLOAD_DIGEST"
+      - name: Sign and notarize one test DMG (no publication)
+        env:
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: bash .github/release-ci/mac-ci-sign.sh
