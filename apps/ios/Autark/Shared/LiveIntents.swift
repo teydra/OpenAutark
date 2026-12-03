@@ -41,6 +41,10 @@ enum QuickBridge {
 struct LiveAnswerIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Answer the AI"
     static let isDiscoverable = false
+#if APP_STORE
+    // App Store build (Konrad 03.12.2026): an answer reaches the PC, so from the Lock Screen only once the device is unlocked.
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
+#endif
 
     @Parameter(title: "Run") var job: String
     @Parameter(title: "Answer") var label: String
@@ -58,6 +62,10 @@ struct LiveAnswerIntent: LiveActivityIntent {
 struct LiveControlIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Pause or stop the AI"
     static let isDiscoverable = false
+#if APP_STORE
+    // App Store build (Konrad 03.12.2026): Pause / Continue / Stop reach the PC, so only once the device is unlocked.
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
+#endif
 
     @Parameter(title: "Run") var job: String
     @Parameter(title: "Action") var action: String
