@@ -61,12 +61,11 @@ export interface FeedbackStatus {
 
 /**
  * `feedback.context` (owner 24.11.2026: the window sends by itself, no PC comes first): what only this runtime knows about
- * a report the window seals itself – its words with the vault's values blacked out, the runtime log's last warnings and
- * errors (redacted), this company's data folder. The window asks with a short timeout and sends without it when it is late.
+ * a report the window seals itself – its words with the vault's values blacked out and this company's data folder. Never a
+ * log excerpt (03.12.2026). The window asks with a short timeout and sends without it when it is late.
  */
 export interface FeedbackContext {
   text: string;
-  diagnostics?: string;
   company?: string;
 }
 

@@ -202,7 +202,7 @@ export const SECTIONS: readonly SectionDef[] = [
     ] },
   ] },
   { key: 'feedback', title: 'Feedback reports', keys: [
-    flag('includeDiagnostics', 'Unused since B-078: every report carries the end of the app\'s log, redacted', true),
+    flag('includeDiagnostics', 'Unused: a report carries no log lines (03.12.2026); only a crash report the person attaches', true),
   ] },
   SECURITY_SECTION, // owner 19.11.2026: Trust AI mode or Secure mode (security-keys.ts)
   { key: 'library', title: 'Public skill library (library.openautark.com)', keys: [
