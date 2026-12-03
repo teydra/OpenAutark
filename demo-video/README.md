@@ -65,11 +65,15 @@ Trace and Lockup, or both joined; the others now and then.
 | Composition | Length | What happens | Use it for |
 |---|---|---|---|
 | `Logo-Jump` | 2 s | The Λ rises out of its baseline; the dot shoots up through the A's open bottom, settles, one ring goes out. | Start and end of any video, social posts, splash screen |
-| `Logo-Trace` | 3 s | The dot draws the A like a pen (up, over, down), crouches and hops into its place. | Opening of the main film, website, talks |
+| `Logo-Trace` | 3 s | The dot draws the A like a pen in one stroke (up, over the apex without stopping, down), crouches and hops into its place, lands with one soft squash. | Opening of the main film, website, talks |
 | `Logo-Pulse` | 2 s, loops | The logo at rest; the dot beats once, two rings go out behind the Λ. Last frame leads into the first. | Loading and waiting screens, backgrounds |
 | `Logo-Lockup` | 3.5 s | The mark appears large, shrinks into the first A of the word, U·T·A·R·K rise beside it. | Intros with the name, end cards, README |
 | `Logo-Wipe` | 2.5 s | The dot swells until the frame is orange (fully from 0.78 s to 1.11 s), then pulls back into the logo. | Cuts between scenes |
 | `Logo-TraceLockup` | 5 s | Trace, then Lockup without a cut: Trace's resting mark is exactly Lockup's mark before it moves. | Opening of a demo film |
+
+The rendered Trace, Lockup and TraceLockup, light and dark, are kept in [`docs/brand/logo-motion/`](../docs/brand/logo-motion/)
+(owner 03.12.2026: those six count) – render them again after a change to the motion or the mark. The dot rests in
+the middle of the A's opening (`MARK_DOT` in `src/lib/brand.ts`, mirrored from `apps/website/src/icons.mjs`).
 
 `Logo-Filmstrip` shows every animation as a row of stills: render it as a still to check the motion without
 playing anything. Render the animations with **Client-side render**, quality *Very High*. For a version without

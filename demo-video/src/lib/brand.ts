@@ -3,7 +3,9 @@
 import glyphData from './glyphs.json';
 
 export const MARK_PATH = 'M12 50 28.5 12h7L52 50h-7.5L32 20.5 19.5 50Z';
-export const MARK_DOT = {cx: 32, cy: 39.5, r: 4.3};
+/** The dot sits exactly in the middle of the A's opening: as far from each leg as from the line between the feet
+ * (the incentre of the inner triangle 32,20.5 – 19.5,50 – 44.5,50). Owner 03.12.2026 – before it sat at 39.5, a little high. */
+export const MARK_DOT = {cx: 32, cy: 41.7, r: 4.3};
 
 type Glyph = {d: string; adv: number; x2: number};
 const glyphs = glyphData.glyphs as unknown as Record<string, Glyph>;
