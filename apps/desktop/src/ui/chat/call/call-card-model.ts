@@ -10,10 +10,10 @@ import { callDeviceNames, callLength, callRecord, callState, type CallLine, type
 import type { Message } from '../../../shared/model/chat.ts';
 import { listTime, plainPreview, time } from '../../lib/format.ts';
 
-export type CallPhase = 'connecting' | 'listening' | 'speaking' | 'working' | 'held' | 'waiting';
+export type CallPhase = 'connecting' | 'listening' | 'speaking' | 'working' | 'held' | 'waiting' | 'lost';
 
 const PHASE_TEXT: Record<CallPhase, string> = {
-  connecting: 'Connecting…', listening: 'Listening', speaking: 'Speaking', working: 'Working…', held: 'On hold', waiting: 'Reply waiting',
+  connecting: 'Connecting…', listening: 'Listening', speaking: 'Speaking', working: 'Working…', held: 'On hold', waiting: 'Reply waiting', lost: 'Connection lost',
 };
 const CAPTION_MAX = 160;
 
@@ -30,9 +30,9 @@ export function phaseOf(realtime: 'connecting' | 'listening' | 'speaking' | unde
   return voice === 'transcribing' || voice === 'responding' ? 'working' : 'connecting';
 }
 
-/** "Listening · 1:23"; "Connecting…" alone, and a phase alone while the call's start is not known yet. */
+/** "Listening · 1:23"; "Connecting…" and "Connection lost" alone (no clock: a lost link must not look like a running call), and a phase alone while the call's start is not known yet. */
 export function statusLine(phase: CallPhase, since: number | undefined, now: number): string {
-  if (phase === 'connecting' || since === undefined) return PHASE_TEXT[phase];
+  if (phase === 'connecting' || phase === 'lost' || since === undefined) return PHASE_TEXT[phase];
   return `${PHASE_TEXT[phase]} · ${callLength(now - since)}`;
 }
 
@@ -84,9 +84,19 @@ export function callMeta(call: Pick<CallRecord, 'startedAt' | 'lines'> & Partial
   return `${day === clock ? clock : `${day}, ${clock}`} · ${said}${devices}`;
 }
 
-/** The right end of the row: "Ringing", "Missed", "Declined", "Running", or how long it ran ("4:42"). */
-export function callEnd(call: Pick<CallRecord, 'startedAt' | 'endedAt' | 'ring'>, now: number): string {
+/** The right end of the row: "Ringing", "Missed", "Declined", "Running", or how long it ran ("4:42"). `lost`: this device's link is down, so a ringing or running call's state is unknown – "Connection lost", never a local end (the PC owns endedAt). */
+export function callEnd(call: Pick<CallRecord, 'startedAt' | 'endedAt' | 'ring'>, now: number, lost = false): string {
   const state = callState(call, now);
+  if (lost && (state === 'ringing' || state === 'running')) return PHASE_TEXT.lost;
   if (state === 'ended') return callLength((call.endedAt ?? now) - callSince(call));
   return state[0].toUpperCase() + state.slice(1);
+}
+
+/** "Call · 21:24 · 4:42" or "Call · 21:24 · running"; an agent's call "Call from Ava · 21:24 · ringing / missed / declined". */
+export function callTitle(call: Pick<CallRecord, 'startedAt' | 'endedAt' | 'ring'>, now = Date.now(), agentName?: string, lost = false): string {
+  const state = callState(call, now);
+  const end = lost && (state === 'ringing' || state === 'running') ? 'connection lost'
+    : state === 'ringing' || state === 'missed' || state === 'declined' ? state
+    : call.endedAt === undefined ? 'running' : callLength(call.endedAt - (call.ring?.answeredAt ?? call.startedAt));
+  return `${call.ring ? `Call from ${agentName ?? 'an agent'}` : 'Call'} · ${time(call.startedAt)} · ${end}`;
 }

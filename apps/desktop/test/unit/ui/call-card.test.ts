@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CallRecord, RealtimePull } from '../../../src/shared/model/call.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
-import { callEnd, callHeading, callMeta, callSince, captionOf, nameList, phaseOf, runningCall, statusLine } from '../../../src/ui/chat/call/call-card-model.ts';
+import { callEnd, callHeading, callMeta, callSince, callTitle, captionOf, nameList, phaseOf, runningCall, statusLine } from '../../../src/ui/chat/call/call-card-model.ts';
 import { LevelMeter, PlaybackMeter, micMeter, playMeter, ringScale, speakerOf } from '../../../src/ui/chat/call/levels.ts';
 import { callMuted, heardSamples, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
 import { RealtimeCall, realtimePhase, startRealtime, stopRealtime, type RealtimeDeps } from '../../../src/ui/chat/call/realtime-call.ts';
@@ -210,4 +210,31 @@ test('realtime phase and playback meter: speaking on the answer, its audio queue
   assert.equal(realtimePhase.value, 'listening');
   session.stop();
   assert.equal(playMeter.playing(performance.now()), false, 'stopping cuts the queued audio off the meter');
+});
+
+test('link down (Konrad 03.12.2026, S9): the card says "Connection lost" with no clock, the row "Connection lost" instead of "Running" – and nothing is ended locally', () => {
+  // the card: a phase of its own, never a ticking "Listening · 3:12" – the same words however long the link is down
+  assert.equal(statusLine('lost', T0, T0 + 83_000), 'Connection lost');
+  assert.equal(statusLine('lost', T0, T0 + 3_725_000), 'Connection lost', 'the clock does not run on');
+  assert.equal(statusLine('lost', undefined, T0), 'Connection lost');
+  assert.equal(statusLine('listening', T0, T0 + 83_000), 'Listening · 1:23', 'with the link up nothing changed');
+  // the row: a running or ringing call's state is unknown while the link is down
+  const running = record();
+  assert.equal(callEnd(running, T0 + 5000, true), 'Connection lost');
+  assert.equal(callEnd(running, T0 + 5000), 'Running');
+  const ring = { by: 'ag_ava', why: 'x', until: T0 + 45_000 };
+  assert.equal(callEnd(record({ ring }), T0 + 1000, true), 'Connection lost');
+  // what the PC wrote stays true: an ended, missed or declined call is not "lost"
+  assert.equal(callEnd(record({ endedAt: T0 + 282_000 }), T0 + 300_000, true), '4:42');
+  assert.equal(callEnd(record({ ring }), T0 + 46_000, true), 'Missed');
+  assert.equal(callEnd(record({ ring: { ...ring, declined: true } }), T0 + 1000, true), 'Declined');
+  // the accessible name follows
+  assert.match(callTitle(running, T0 + 5000, undefined, true), /connection lost$/);
+  assert.match(callTitle(running, T0 + 5000), /running$/);
+  assert.match(callTitle(record({ endedAt: T0 + 282_000 }), T0 + 300_000, undefined, true), /4:42$/);
+  // no local end: asking the model never changes the record
+  const before = JSON.stringify(running);
+  callEnd(running, T0 + 5000, true); callTitle(running, T0 + 5000, undefined, true);
+  assert.equal(JSON.stringify(running), before);
+  assert.equal(running.endedAt, undefined);
 });

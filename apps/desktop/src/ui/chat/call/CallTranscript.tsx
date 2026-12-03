@@ -9,7 +9,7 @@
 // itself (MessageItem).
 
 import { useState } from 'preact/hooks';
-import { callLength, callRecord, callState, type CallRecord } from '../../../shared/model/call.ts';
+import { callRecord, callState } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import { Icon } from '../../lib/ui.tsx';
 import { time } from '../../lib/format.ts';
@@ -17,15 +17,8 @@ import { chatTitle } from '../../lib/chat-naming.ts';
 import { agentMap, conversationMap, knownAgentMap } from '../../lib/store.ts';
 import { MessageItem } from '../MessageItem.tsx';
 import { callEntries } from '../message-rows.ts';
-import { callEnd, callHeading, callMeta } from './call-card-model.ts';
-
-/** "Call · 21:24 · 4:42" or "Call · 21:24 · running"; an agent's call "Call from Ava · 21:24 · ringing / missed / declined". */
-export function callTitle(call: Pick<CallRecord, 'startedAt' | 'endedAt' | 'ring'>, now = Date.now(), agentName?: string): string {
-  const state = callState(call, now);
-  const end = state === 'ringing' || state === 'missed' || state === 'declined' ? state
-    : call.endedAt === undefined ? 'running' : callLength(call.endedAt - (call.ring?.answeredAt ?? call.startedAt));
-  return `${call.ring ? `Call from ${agentName ?? 'an agent'}` : 'Call'} · ${time(call.startedAt)} · ${end}`;
-}
+import { callEnd, callHeading, callMeta, callTitle } from './call-card-model.ts';
+import { callLinkLost } from './call-link.ts';
 
 const nameOf = (agentId: string) => knownAgentMap.value.get(agentId)?.name;
 
@@ -39,20 +32,22 @@ export function CallTranscript(props: { messages: Message[] }) {
   if (!row || !call) return null;
   const now = Date.now();
   const state = callState(call, now);
-  const live = state === 'ringing' || state === 'running';
+  const lost = callLinkLost.value; // link down: a ringing or running call's state is unknown (Connection lost), the row writes no end
+  const unknown = lost && (state === 'ringing' || state === 'running'); // not live (no green), not ended either: the phone mark stays
+  const live = (state === 'ringing' || state === 'running') && !lost;
   const chat = conversationMap.value.get(row.conversationId);
   const entries = callEntries(props.messages);
   return (
     <section class="call-transcript" data-message-id={row.id} data-state={state}
-      aria-label={callTitle(call, now, call.ring ? agentMap.value.get(call.ring.by)?.name : undefined)}>
+      aria-label={callTitle(call, now, call.ring ? agentMap.value.get(call.ring.by)?.name : undefined, lost)}>
       <div class="call-row-card">
         <div class="call-row">
-          <span class={`call-row-mark${live ? ' live' : ''}`} aria-hidden="true"><Icon name={live ? 'phone' : 'phone-disconnect'} size={18} /></span>
+          <span class={`call-row-mark${live ? ' live' : ''}`} aria-hidden="true"><Icon name={live || unknown ? 'phone' : 'phone-disconnect'} size={18} /></span>
           <span class="call-row-words">
             <span class="call-row-title">{callHeading(call, nameOf, chat ? chatTitle(chat) : undefined)}</span>
             <span class="call-row-meta tabular">{callMeta(call, now)}</span>
           </span>
-          <span class={`call-row-end tabular${live ? ' live' : ''}`}>{callEnd(call, now)}</span>
+          <span class={`call-row-end tabular${live ? ' live' : ''}`}>{callEnd(call, now, lost)}</span>
         </div>
         <button type="button" class="call-transcript-toggle" aria-expanded={open} title={call.name} onClick={() => setOpen(!open)}>
           <Icon name={open ? 'caret-down' : 'caret-right'} size={11} /><span>Transcript</span>

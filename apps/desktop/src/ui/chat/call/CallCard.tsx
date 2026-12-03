@@ -13,6 +13,7 @@
 // red Hang up (the call cell's End). Team-Call 21.11.2026: while the card shows, with several people in the call the status line
 // names who is in (their audio runs from the shell, people-call.ts – not from this card) ("… · Dominik and Momo").
 // Konrad 27.11.2026: its foot line says "AI voice (machine-generated)" for as long as the card shows (the local voice's licence).
+// Link down (call-link.ts): the status says "Connection lost" without a clock and the ring rests – the card never claims a running call it cannot know.
 // Owns: the card's markup, its clock and its level loop. Never: starts or ends audio itself, or decides a call's state.
 
 import { createPortal } from 'preact/compat';
@@ -30,6 +31,7 @@ import { callMuted, setCallMuted } from './mute.ts';
 import { realtimeChat, realtimePhase } from './realtime-call.ts';
 import { CallShare } from './CallShare.tsx';
 import { callShare, canShare, stopShare, toggleShare, type ShareKind } from './call-view.ts';
+import { callLinkLost } from './call-link.ts';
 
 const LEVEL_MS = 90;
 const FACE = 36;
@@ -75,11 +77,12 @@ export function CallCard(props: { chat: ConversationSummary; anchor: RefObject<E
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  useLevels(card, realtime, setPlaying);
+  const lost = callLinkLost.value; // the link is down: the PC's state of this call is unknown – no phase, no clock, no moving ring
+  useLevels(card, realtime && !lost, setPlaying);
   useEffect(() => () => stopShare(chat.id), [chat.id]); // what this device shows ends with its call here
   const sessions = voiceSessions.value;
   const voice = sessions.find((session) => session.conversationId === chat.id);
-  const phase = phaseOf(realtime ? realtimePhase.value : undefined, voice && voicePhase(voice, sessions.length > 1), playing);
+  const phase = lost ? 'lost' : phaseOf(realtime ? realtimePhase.value : undefined, voice && voicePhase(voice, sessions.length > 1), playing);
   // the voice conversation has no levels here: its phase colours the ring (realtime: useLevels writes it; its cleanup runs first)
   const agentSpeaks = !realtime && phase === 'speaking';
   useEffect(() => {
