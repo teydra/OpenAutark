@@ -126,7 +126,11 @@ await out('site.webmanifest', JSON.stringify({
 // Pages whose visible text names the current version change with every release; the others carry the date of their last edit.
 const releasePages = ['', 'access', 'brand', 'changelog', 'compare', 'download', 'how-it-works', 'product',
   ...platforms.filter((p) => p.file).map((p) => `download/${p.id}`)];
-const lastModified = { privacy: '2026-12-01', terms: '2026-12-01', ...Object.fromEntries(releasePages.map((s) => [s, rel.windows.date])) };
+const lastModified = { privacy: '2026-12-03', terms: '2026-12-01', ...Object.fromEntries(releasePages.map((s) => [s, rel.windows.date])) };
+// The last edit that changed every page (03.12.2026: footer links to Teydra Lab, the founder and GitHub; JSON-LD sameAs).
+// No page reports an older date than this; move it when such an edit ships.
+const SITEWIDE_EDIT = '2026-12-03';
+for (const s of listed) if (!lastModified[s] || lastModified[s] < SITEWIDE_EDIT) lastModified[s] = SITEWIDE_EDIT;
 const aiBots = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User', 'Google-Extended', 'Applebot-Extended', 'CCBot', 'meta-externalagent', 'Amazonbot', 'DuckAssistBot', 'MistralAI-User'];
 await out('robots.txt', `# ${site.name} — every page is public and may be read, indexed and quoted,\n# by search engines and by AI assistants alike. Facts for AI readers: /llms.txt\n\nUser-agent: *\nAllow: /\n\n${aiBots.map((b) => `User-agent: ${b}\nAllow: /`).join('\n\n')}\n\nSitemap: ${site.url}/sitemap.xml\n`);
 const prio = { '': '1.0', download: '0.9', product: '0.9', 'how-it-works': '0.8', access: '0.8', faq: '0.8', compare: '0.7', changelog: '0.6', about: '0.6', brand: '0.4' };
@@ -180,8 +184,11 @@ ${downloads.map((d) => `- ${d.os}: ${site.url}/${d.path} → ${fileTarget(d)}`).
 
 ## Maker
 
-- ${maker.company}: ${maker.companyUrl}
-- ${maker.founder} (founder): ${maker.founderUrl}
+- ${maker.company}: ${maker.companyUrl} · ${[...maker.social, { name: 'GitHub', url: maker.githubUrl }].map((s) => `${s.name}: ${s.url}`).join(' · ')}
+- ${maker.founder} (founder): ${maker.founderUrl} · ${maker.founderSocial.map((s) => `${s.name}: ${s.url}`).join(' · ')}
+- ${maker.founder}'s project page about ${site.name}: ${maker.founderProject}
+- Source code: ${release.repoUrl}
+- Community: Teydra Lab Discord, ${maker.discordUrl}
 - Imprint: ${maker.imprintUrl} · Privacy: ${site.url}/privacy/ · Terms: ${site.url}/terms/
 `;
 await out('llms.txt', llms);
@@ -204,7 +211,12 @@ await out('llms-full.txt', llmsFull);
 await out('facts.json', JSON.stringify({
   name: site.name, formerNames: ['Proactive Agent Workforce', 'Workforce'], url: `${site.url}/`, descriptor: site.descriptor,
   summary: llms.split('\n')[2].replace(/^> /, ''),
-  maker: { company: maker.company, url: maker.companyUrl, founder: maker.founder, founderUrl: maker.founderUrl, location: maker.location },
+  maker: {
+    company: maker.company, url: maker.companyUrl, founder: maker.founder, founderUrl: maker.founderUrl, location: maker.location,
+    companyProfiles: [...maker.social.map((s) => s.url), maker.githubUrl],
+    founderProfiles: [...maker.founderSocial.map((s) => s.url), ...maker.founderProfiles],
+    founderProjectPage: maker.founderProject, community: maker.discordUrl,
+  },
   price: { app: 'free', account: 'none', aiUsage: 'billed by your own AI providers' },
   platforms: {
     windows: { ...rel.windows, page: `${site.url}/download/windows/`, status: 'current', signed: 'Authenticode, Open Source Developer Meral Anna Hees', arch: 'x64' },
