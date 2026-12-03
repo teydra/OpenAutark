@@ -35,6 +35,7 @@
 // assembled text is done by the context service (service.ts), not here.
 
 import type { RuntimeServices } from '../contracts.ts';
+import { callRecord, EXTERNAL_RING_ORIGIN } from '../../shared/model/call.ts';
 import { messageLevel, type Attachment, type Message } from '../../shared/model/chat.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt, previewText } from '../../shared/text/chat-names.ts';
@@ -285,7 +286,7 @@ export function replyLine(ctx: RenderContext, message: Message, byId: ReadonlyMa
   // Review fix (two asks in one message): an answer names the ask it answers (its stored question), not the asking
   // message's first line.
   if (quoted && asked) return `(answer to ${quoted.authorId === ctx.agentId ? 'my' : `${authorName(ctx, quoted)}'s`} ask ${quote(asked)})`;
-  return quoted ? `(reply to ${authorName(ctx, quoted)}: ${quote(previewText(quoted.body, quoted.attachments, 120))})` : '(reply to a deleted message)';
+  return quoted ? `(reply to ${authorName(ctx, quoted)}: ${quote(previewText(callRecord(quoted)?.ring?.from ? EXTERNAL_RING_ORIGIN : quoted.body, quoted.attachments, 120))})` : '(reply to a deleted message)';
 }
 
 /** C6: an edit or delete notice as agents read it (without "· "); null when it has nothing to add, undefined for other status lines. */
@@ -404,7 +405,7 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
     if (message.kind === 'status') {
       const notice = changeNotice(ctx, message, byId, latest);
       if (notice === null) continue; // nothing to add: the lines go on as if it were not there
-      const text = notice ?? excerpt(message.meta.status?.text ?? message.body, 300);
+      const text = callRecord(message)?.ring?.from ? EXTERNAL_RING_ORIGIN : notice ?? excerpt(message.meta.status?.text ?? message.body, 300);
       const own = notice === undefined && message.authorKind === 'agent' && message.meta.status?.details?.by === 'agent'; // an agent's own note names it
       if (text.trim()) lines.push(`${lineLabel(ctx, message, own)} · ${text}`);
       continue;

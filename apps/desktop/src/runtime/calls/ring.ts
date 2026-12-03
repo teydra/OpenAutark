@@ -14,15 +14,17 @@
 // writer wins). Wherever the ring ends, each PC that saw it sends the 'notify' of kind 'call' once more with its time
 // up (until 0, past on any clock), so the app phone's notice stops ringing. The PC that holds the row closes the phones'
 // ring notices (pwa/read-clear.ts clearNotice, its own call tag) and, for a decline or a missed ring, wakes the agent once with a
-// first-person note. Konrad 27.11.2026: the PC's notice and the phones' push say "AI voice (machine-generated)" above why
+// first-person note (a ring from outside wakes nobody, Punkt 7). Konrad 27.11.2026: the PC's notice and the phones' push say "AI voice (machine-generated)" above why
 // (shared/model/call.ts ringBody); the Android app's notice says it in its header (CallVoiceNote).
 // An employee's seat PC ('employer' link) does not ring for the owner's agents; Team-Call 21.11.2026: it lists the running
 // calls of the chats it shares, and a call another person's PC holds is listed with `others` (Join, never Take over).
+// Punkt 7 (Konrad 28.11.2026): a ring from outside (bridges/external-calls.ts, a connector the person allowed) is rung here
+// too, with RingRequest.from: its why appears only in human-facing display; history, opening and wakes use fixed provenance.
 // Owns: rings, the live list, the ring alerts and the decline. Never: holds a device's call (call-log.ts) or audio.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID, newId } from '../../shared/ids.ts';
-import { RING_MS, ringBody, callDeviceNames, callHolder, callRecord, callState, type CallDevice, type CallRecord, type CallState, type LiveCall } from '../../shared/model/call.ts';
+import { EXTERNAL_RING_ORIGIN, RING_MS, ringBody, ringDisplayWhy, ringOpening, callDeviceNames, callHolder, callRecord, callState, type CallDevice, type CallRecord, type CallState, type LiveCall } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatWakeKey } from '../chat/delivery.ts';
@@ -32,6 +34,7 @@ import { links } from '../devices/sync/home.ts';
 import { pushTarget } from '../pwa/push.ts';
 import { clearNotice } from '../pwa/read-clear.ts';
 import type { CallLog } from './call-log.ts';
+import { noteExternalDecline, noteExternalRing } from './external-ring-ledger.ts';
 import { otherPerson } from './call-peer.ts';
 import { thisPc, writeCallRow } from './call-row.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
@@ -46,7 +49,8 @@ const LAST_TEXT = 140;
 const WHY_MAX = 200;
 const SAY_MAX = 600;
 
-export interface RingRequest { conversationId: string; agentId: string; why: string; say?: string; agents?: string[] }
+/** `from`: Punkt 7 – rung by the chat's connector (bridges/external-calls.ts); `why` is then its words, `say` none. */
+export interface RingRequest { conversationId: string; agentId: string; why: string; say?: string; agents?: string[]; from?: { memberId: string; name: string } }
 /** What a ring gave: the call, until when it rings, and how many of the person's PCs and phones it reaches now. */
 export interface Rung { callId: string; rowId: string; until: number; online: { pcs: number; phones: number } }
 
@@ -89,34 +93,38 @@ export class Rings {
     const now = s.clock.now();
     const id = newId('call', now);
     const name = this.nameOf(request.agentId);
-    const why = flat(request.why, WHY_MAX);
-    const say = request.say ? flat(request.say, SAY_MAX) : '';
+    const from = request.from;
+    // Keep connector words in ring metadata for display only, never in the status body or note.
+    const why = from ? `${from.name}: ${flat(request.why, WHY_MAX)}` : flat(request.why, WHY_MAX);
+    const say = request.say && !from ? flat(request.say, SAY_MAX) : '';
     const until = now + RING_MS;
     const pc = thisPc(s);
-    const text = `${name} calls: ${why}`;
+    const text = from ? EXTERNAL_RING_ORIGIN : `${name} calls: ${why}`;
     const record: CallRecord = {
       id, participant: `agent:${request.agentId}`, name, ...(pc ? { pc } : {}), startedAt: now, lines: [],
-      ring: { by: request.agentId, why, ...(say ? { say } : {}), until },
+      ring: { by: request.agentId, why, ...(say ? { say } : {}), until, ...(from ? { from: { memberId: from.memberId, name: from.name } } : {}) },
       agents: [request.agentId, ...(request.agents ?? []).filter((agentId) => agentId !== request.agentId)],
     };
     const row = s.chats.send({ conversationId: request.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text }, call: record } });
+    if (from) quiet(() => noteExternalRing(s, request.conversationId, id, now), undefined); // the limits outlive a deleted row
     this.deps.log.keep(row.id, true); // a stop while it rings: the next start ends it (missed)
     const phones = await this.phones().catch(() => [] as HeldSub[]);
     const { url } = pushTarget({ kind: 'important', conversationId: request.conversationId });
     const tag = `call:${id}`;
-    const payload = { kind: 'important', title: `${name} calls`, body: ringBody(why), url, tag, id, conversationId: request.conversationId, ring: true };
+    const payload = { kind: 'important', title: `${name} calls`, body: ringBody(ringDisplayWhy(record.ring!)), url, tag, id, conversationId: request.conversationId, ring: true };
     void pushTo(s, phones, payload, { urgent: true, ttl: RING_MS / 1000, fetch: this.deps.fetch }).catch((error: unknown) => s.log.debug('ring push failed', { error: String(error) }));
     const pcs = 1 + quiet(() => links(s.db).filter(({ record: peer, link }) => link.kind === 'ceo' && s.devices.online(peer.id)).length, 0);
     return { callId: id, rowId: row.id, until, online: { pcs, phones: phones.length } };
   }
 
   /** The ringing or running call of a chat (running: its PC reachable, as in live()), else undefined (chat.call rings once per chat). */
-  current(conversationId: string): { callId: string; state: 'ringing' | 'running' } | undefined {
+  current(conversationId: string): { callId: string; state: 'ringing' | 'running'; from?: string } | undefined {
     const now = this.s.clock.now();
     const pc = thisPc(this.s);
     for (const [callId, entry] of this.entries) {
       const state = callState(entry.record, now);
-      if (entry.conversationId === conversationId && this.goesOn(entry.record, state, pc)) return { callId, state };
+      // `from`: the connector (member id) whose outside ring it is – the bridge names a call's id only back to its own connector
+      if (entry.conversationId === conversationId && this.goesOn(entry.record, state, pc)) return { callId, state, ...(entry.record.ring?.from ? { from: entry.record.ring.from.memberId } : {}) };
     }
     return undefined;
   }
@@ -141,7 +149,7 @@ export class Rings {
     const s = this.s;
     const ring = this.deps.log.record(conversationId, callId)?.ring;
     if (!ring) return undefined;
-    const say = ring.say || ring.why;
+    const say = ringOpening(ring); // Punkt 7: fixed provenance for external rings
     try {
       s.chats.send({
         conversationId, body: quiet(() => s.secrets.redact(say), say), authorId: ring.by, authorKind: 'agent', mentions: [],
@@ -166,7 +174,7 @@ export class Rings {
       const last = record.lines.at(-1);
       out.push({
         callId, rowId, conversationId, state,
-        ...(record.ring ? { agentName: this.nameOf(record.ring.by), why: record.ring.why, until: record.ring.until } : {}),
+        ...(record.ring ? { agentName: this.nameOf(record.ring.by), why: ringDisplayWhy(record.ring), ...(record.ring.from ? { external: true as const } : {}), until: record.ring.until } : {}),
         ...(state === 'running' ? { device: callDeviceNames(record), holder: callHolder(record) } : {}), // owner 19.11.2026: with the devices joined beside it
         ...(last ? { last: { name: last.name, text: flat(last.text, LAST_TEXT) } } : {}),
         ...(state === 'running' && record.pc && record.pc !== pc && otherPerson(s, record.pc) ? { others: true as const } : {}),
@@ -203,9 +211,9 @@ export class Rings {
         entry.timer = this.deps.timers.set(() => this.expire(record.id), Math.max(0, record.ring!.until - now));
         if (alert && !before && !this.seat()) {
           const title = `${this.nameOf(record.ring!.by)} calls`;
-          quiet(() => void s.host.notify({ title, body: ringBody(record.ring!.why), tag: `call:${record.id}` }).catch(() => false), undefined);
+          quiet(() => void s.host.notify({ title, body: ringBody(ringDisplayWhy(record.ring!)), tag: `call:${record.id}` }).catch(() => false), undefined);
           // the 'notify' event of its own kind (never a toast: the window has its call notice; the ring pushed already)
-          quiet(() => s.bus.emit('notify', { kind: 'call', title, body: record.ring!.why, conversationId: message.conversationId, toast: false, call: { id: record.id, until: record.ring!.until } }), undefined);
+          quiet(() => s.bus.emit('notify', { kind: 'call', title, body: ringDisplayWhy(record.ring!), conversationId: message.conversationId, toast: false, call: { id: record.id, until: record.ring!.until, ...(record.ring!.from ? { external: true as const } : {}) } }), undefined);
         }
       }
       if (state === 'running' && entry.timer !== undefined) { this.deps.timers.clear(entry.timer); entry.timer = undefined; }
@@ -236,12 +244,14 @@ export class Rings {
     this.done = [...this.done, record.id].slice(-100);
     const s = this.s;
     // the ring's own kind once more with its time up: the app phone's call notice goes, wherever the ring was answered or declined
-    quiet(() => s.bus.emit('notify', { kind: 'call', title: `${this.nameOf(ring.by)} calls`, body: ring.why, conversationId: message.conversationId, toast: false, call: { id: record.id, until: 0 } }), undefined); // 0 is past on every clock: a phone whose clock is behind stops too
+    quiet(() => s.bus.emit('notify', { kind: 'call', title: `${this.nameOf(ring.by)} calls`, body: ringDisplayWhy(ring), conversationId: message.conversationId, toast: false, call: { id: record.id, until: 0, ...(ring.from ? { external: true as const } : {}) } }), undefined); // 0 is past on every clock: a phone whose clock is behind stops too
+    if (ring.from && state === 'declined') quiet(() => noteExternalDecline(s, message.conversationId, record.id, ring.declined?.at ?? now, now), undefined); // every PC that saw it; the quiet hour outlives the row
     if (record.pc !== pc) return; // the rest is the holding PC's: the web-push notices and the agent's wake
     const { url } = pushTarget({ kind: 'important', conversationId: message.conversationId });
-    void clearNotice(s, `call:${record.id}`, this.deps.fetch, { id: record.id, title: `${this.nameOf(ring.by)} calls`, body: ring.why, url })
+    void clearNotice(s, `call:${record.id}`, this.deps.fetch, { id: record.id, title: `${this.nameOf(ring.by)} calls`, body: ringDisplayWhy(ring), url })
       .catch((error: unknown) => s.log.debug('ring notices not cleared', { error: String(error) }));
     if (state === 'running' || state === 'ended') return; // answered
+    if (ring.from) return; // Punkt 7: nobody wrote a thing the agent must act on – a decline or a missed ring from outside wakes no agent (and costs no turn)
     const about = ring.why.replace(/"/g, "'");
     const note = state === 'declined'
       ? `The person declined my call about "${about}" on ${ring.declined?.name ?? 'a device'}. I write what I wanted in this chat, or call again later when it still matters.`

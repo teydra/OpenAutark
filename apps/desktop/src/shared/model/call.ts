@@ -17,6 +17,8 @@
 // windows (ui/chat/call/people-audio.ts): calls.peers names whom a window talks to, calls.signal carries the SDP to that
 // PC (runtime/calls/call-peer.ts; the event calls.signal there). The holder's device leaving while another person is
 // still in keeps the call with its PC (holderOut) until the last one is out.
+// Punkt 7 (Konrad 28.11.2026): a ring from outside – a chat's connector the person allowed to ring – is the same row with
+// CallRing.from; its words are for display only (ringDisplayWhy), never model context.
 // Owns: the shapes shared by runtime and clients (augmenting Methods like model/remote.ts). Never: carries audio beyond the
 // realtime chunks or provider keys; a call's lines are copies of its chat rows (text capped at CALL_LINE_TEXT), written and
 // kept in step with those rows only by the PC that holds the call row.
@@ -79,7 +81,35 @@ export interface CallRecord extends CallLineMeta {
 export interface CallJoin { participant: string; name: string; pc?: string; person?: string }
 
 /** B-081: how an agent rang (chat.call): who, why (shown on every ringing device), its opening line and the deadline. */
-export interface CallRing { by: string; why: string; say?: string; until: number; answeredAt?: number; declined?: { at: number; name: string } }
+export interface CallRing {
+  by: string; why: string; say?: string; until: number; answeredAt?: number; declined?: { at: number; name: string };
+  /**
+   * Punkt 7 (Konrad 28.11.2026): rung from outside – by the chat's connector the person allowed to ring
+   * (runtime/bridges/external-calls.ts). `by` is the agent whose voice carries the call; `why` is "<name>: <its words>",
+   * and those words are display-only: do not copy them into chat bodies, voice prompts, or wakes.
+   */
+  from?: { memberId: string; name: string };
+}
+
+/** Punkt 7: the outside system's own words of a ring from outside (why without its "<name>: "), else undefined. */
+function outsideWords(ring: Pick<CallRing, 'why' | 'from'>): string | undefined {
+  if (!ring.from) return undefined;
+  const head = `${ring.from.name}: `;
+  return ring.why.startsWith(head) ? ring.why.slice(head.length) : ring.why;
+}
+
+/** Fixed provenance for chat history and voice. No connector-controlled strings, including its name. */
+export const EXTERNAL_RING_ORIGIN = 'An external system connected to this chat requested this call.';
+
+/** The agent's first sentence when the person picks up: never speak the outside system's own text. */
+export function ringOpening(ring: Pick<CallRing, 'why' | 'say' | 'from'>): string {
+  return ring.from ? EXTERNAL_RING_ORIGIN : ring.say || ring.why;
+}
+
+/** A reason labelled for human display (call card and ring notices). Never use in model input. */
+export function ringDisplayWhy(ring: Pick<CallRing, 'why' | 'from'>): string {
+  return ring.from ? `External text from ${ring.from.name}: ${outsideWords(ring)}` : ring.why;
+}
 
 /** B-081: an agent's call rings this long on every device of the person. */
 export const RING_MS = 45_000;
@@ -154,6 +184,8 @@ export interface LiveCall {
   /** The calling agent's name (a ring). */
   agentName?: string;
   why?: string;
+  /** When set, why is for the person’s display only. */
+  external?: true;
   until?: number;
   /** The devices in it (running): the holder's name, with those joined beside it ("Pixel and laptop"). */
   device?: string;

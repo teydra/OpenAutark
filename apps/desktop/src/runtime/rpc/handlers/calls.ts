@@ -13,13 +13,16 @@
 // (joined). calls.end makes only this device leave; the call ends with the last one (call-log.ts).
 // Team-Call 21.11.2026: calls.peers names the other people's PC windows this window talks to in its call; calls.signal
 // sends one WebRTC signal to one of them (calls/call-peer.ts).
+// Punkt 7 (Konrad 28.11.2026): calls.ring is a chat connector's way to ring the person from outside (bridges/external-calls.ts).
 // Owns: param checks and the device identity. Never: provider protocol or audio.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { callHolder, callSignal, type CallDevice } from '../../../shared/model/call.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { callLogOf, realtimeOf, ringsOf } from '../../calls/wiring.ts';
+import { registerExternalRing } from '../../bridges/external-calls.ts';
 import { registerPersonVoice } from '../../people/rpc-voice.ts';
+import { visibleLiveCalls } from '../scopes.ts';
 import { callerDeviceName } from '../device-name.ts';
 import { bad, id, input, num, onlyKeys, oneOf, optBool, optNum, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -112,7 +115,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     callDevice(ctx); // the owner's PCs and paired devices; a person's calls come after B-080
-    return { calls: ringsOf(ctx.services)?.live() ?? [] };
+    return { calls: visibleLiveCalls(ctx.scope, ringsOf(ctx.services)?.live() ?? []) };
   });
   table.add('calls.turn', { agent: 'open', params: {
     type: 'object',
@@ -207,4 +210,5 @@ export function register(table: HandlerTable): void {
     return { sent: await sendSignal(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), callDevice(ctx).key, text(o, 'to', { max: 200 }), data) };
   });
   registerPersonVoice(table); // F-52: people's utterance upload and transcription
+  registerExternalRing(table); // Punkt 7: calls.ring for a chat's connector the person allowed (bridges/external-calls.ts)
 }

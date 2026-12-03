@@ -7,6 +7,9 @@
 // session.can; not in system or archived chats) asks for a name and shows the agent's token once,
 // with Copy, until Done – together with the `/ws` address(es) it can use (the PC: pwa.state through
 // shared externalSocketUrls, read again after every reconnect – lib/use-load.ts; a phone: the address it reached the PC on).
+// Punkt 7 (Konrad 28.11.2026): an external agent's menu holds the person's switch "Allow it to ring you" / "Stop its calls"
+// (chats.allowExternalCalls, confirmed first; the runtime takes it only from the person) and its row says "may ring you"
+// (chats.externalCallers, read again after a switch, a member change and every reconnect).
 // F-52: people of the organisation are members too (PeopleMembers.tsx: rows, picker entries, history rule).
 // B-078 D7: a 1:1 stays two – it has no "Add"; "Start a group with them" opens New chat with its members chosen.
 // Owns: member rows, the picker and the connect form. Never: deletes agents (only membership),
@@ -70,27 +73,62 @@ function MemberRow(props: { chat: ConversationSummary; member: Member; canEdit: 
   );
 }
 
-/** C8: an external agent – its label, "External agent", and Remove (which ends its access). */
-function ExternalRow(props: { chat: ConversationSummary; member: Member; canEdit: boolean }) {
+/** Punkt 7: the person's switch – this external agent may ring them from outside (calls.ring), or no longer. */
+async function switchCalls(chat: ConversationSummary, memberId: string, name: string, allow: boolean, done: () => void): Promise<void> {
+  if (allow && !(await confirm({
+    title: `Let ${name} ring you?`,
+    body: `${name} can then ring you on all your devices from outside, in the voice of this chat's agent. All external systems in this chat share one limit: at most once every 5 minutes, 3 times an hour and 10 a day, and no external calls for an hour after you decline. It gets no other rights. You can switch it off here at any time.`,
+    confirmLabel: 'Allow calls',
+  }))) return;
+  try {
+    await rpc.call('chats.allowExternalCalls', { conversationId: chat.id, memberId, allow });
+    done();
+  } catch (error) {
+    toastError(error, allow ? 'Could not allow its calls' : 'Could not stop its calls');
+  }
+}
+
+/** C8: an external agent – its label, "External agent", and Remove (which ends its access). Punkt 7: whether it may ring the person, and the switch. */
+function ExternalRow(props: { chat: ConversationSummary; member: Member; canEdit: boolean; mayCall: boolean; canSwitchCalls: boolean; onCalls: () => void }) {
   const name = externalAgentName(props.member.memberId);
-  const items: MenuItem[] = !props.canEdit ? [] : [{
-    label: 'Remove from chat', danger: true, description: 'Its token stops working',
-    onSelect: async () => {
-      if (await confirm({ title: `Remove ${name}?`, body: 'Its token stops working at once. Earlier messages stay in the chat.', confirmLabel: 'Remove', danger: true })) {
-        void changeMembers(props.chat.id, { remove: [props.member.memberId] }, 'Could not remove the external agent');
-      }
-    },
-  }];
+  const items: MenuItem[] = [
+    ...(props.canSwitchCalls ? [props.mayCall
+      ? { label: 'Stop its calls', description: 'It can no longer ring you', onSelect: () => void switchCalls(props.chat, props.member.memberId, name, false, props.onCalls) }
+      : { label: 'Allow it to ring you', description: 'Calls from outside, limited', onSelect: () => void switchCalls(props.chat, props.member.memberId, name, true, props.onCalls) }] : []),
+    ...(!props.canEdit ? [] : [{
+      label: 'Remove from chat', danger: true, description: 'Its token stops working',
+      onSelect: async () => {
+        if (await confirm({ title: `Remove ${name}?`, body: 'Its token stops working at once. Earlier messages stay in the chat.', confirmLabel: 'Remove', danger: true })) {
+          void changeMembers(props.chat.id, { remove: [props.member.memberId] }, 'Could not remove the external agent');
+        }
+      },
+    }]),
+  ];
   const menu = useContextMenu(() => [{ items }]);
   return (
     <li class="details-member" {...menu}>
       <span class="details-add-icon" aria-hidden="true"><Icon name="plugs" size={16} /></span>
       <div class="details-member-text">
         <span class="details-member-name">{name}</span>
-        <span class="details-member-role">External agent</span>
+        <span class="details-member-role">{props.mayCall ? 'External agent · may ring you' : 'External agent'}</span>
       </div>
     </li>
   );
+}
+
+/** Punkt 7: the external agents of the chat that may ring the person (chats.externalCallers), and a reload after a switch. */
+function useCallers(chat: ConversationSummary): { allowed: ReadonlySet<string>; reload: () => void } {
+  const [allowed, setAllowed] = useState<ReadonlySet<string>>(new Set());
+  const [round, setRound] = useState(0);
+  const joined = chat.members.filter((member) => member.kind === 'external' && !member.leftAt).map((member) => member.memberId).join(',');
+  useEffect(() => setAllowed(new Set()), [chat.id]);
+  useLoad(() => {
+    if (!can('chats.externalCallers') || !joined) { setAllowed(new Set()); return; }
+    let alive = true;
+    rpc.call('chats.externalCallers', { conversationId: chat.id }).then((out) => { if (alive) setAllowed(new Set(out.allowed)); }, () => undefined);
+    return () => { alive = false; };
+  }, [chat.id, joined, round]);
+  return { allowed, reload: () => setRound((value) => value + 1) };
 }
 
 function AddMember(props: { chat: ConversationSummary }) {
@@ -233,6 +271,8 @@ export function Members(props: { chat: ConversationSummary }) {
   const canEdit = can('chats.members');
   const connectVisible = can('chats.connectExternal') && !chat.settings.system && chat.archivedAt === undefined; // the runtime refuses the others
   const count = members.length + external.length + humans.length;
+  const callers = useCallers(chat); // Punkt 7
+  const canSwitchCalls = can('chats.allowExternalCalls');
   return (
     <section class="details-section" aria-label="Members">
       <h3 class="details-heading">{count === 1 ? '1 member' : `${count} members`}</h3>
@@ -247,7 +287,8 @@ export function Members(props: { chat: ConversationSummary }) {
       {connecting && <ConnectExternal chat={chat} onClose={() => setConnecting(false)} />}
       <ul class="details-members">
         {members.map((member) => <MemberRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} canRemove={members.length > 1} />)}
-        {external.map((member) => <ExternalRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} />)}
+        {external.map((member) => <ExternalRow key={member.memberId} chat={chat} member={member} canEdit={canEdit}
+          mayCall={callers.allowed.has(member.memberId)} canSwitchCalls={canSwitchCalls} onCalls={callers.reload} />)}
         {humans.map((member) => <PersonMemberRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} />)}
       </ul>
       {(humans.length > 0 || canEdit) && <HistoryRow chat={chat} />}

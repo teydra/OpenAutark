@@ -19,7 +19,7 @@ import { liveToken, tokenSendOnly } from '../bridges/external-agents.ts';
 import { chatAccess, personUnreadCounts } from '../people/access.ts';
 import { personMaySubscribe } from '../people/events.ts';
 import { realId, viewId, viewMember, viewMessage, viewSummary } from '../people/perspective.ts';
-import { externalChat, externalMessage, maySubscribe } from './scopes.ts';
+import { externalChat, externalMessage, maySubscribe, mayDisplayRingWhy, withoutRingWhy } from './scopes.ts';
 import type { HandlerContext } from './table.ts';
 
 /** Topics one subscribe call may name: a person's app, a connector, everyone else. */
@@ -110,7 +110,8 @@ export function actorOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): Actor 
     };
   }
   return {
-    kind: 'owner', id: HUMAN_ID, real: same, view: same, member: same, message: same, summary: same, access: whole,
+    kind: 'owner', id: HUMAN_ID, real: same, view: same, member: same, summary: same, access: whole,
+    message: mayDisplayRingWhy(scope) ? same : withoutRingWhy, // Punkt 7: only the person's own window and phone read a connector's reason
     reads: (conversationId) => whole(conversationId) ?? chatNotFound(conversationId),
   };
 }
@@ -133,7 +134,7 @@ function personActor(s: RuntimeServices, person: Person): Actor {
     real: (id) => realId(self, id),
     view: (id) => viewId(self, id),
     member: (member) => viewMember(self, member),
-    message: (message) => viewMessage(self, message, names),
+    message: (message) => viewMessage(self, withoutRingWhy(message), names),
     summary: (summary) => {
       const reads = chatAccess(s.db, self, summary);
       const from = reads?.from ?? 0;
