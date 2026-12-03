@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PROBLEM_GRACE_MS, browserProblem, farProblem, remoteKey, remoteTarget, sayOnce } from '../../../src/ui/workspace/remote-web.ts';
-import { LOST_TEXT, NOT_SENT_PHONE, errorText } from '../../../src/ui/lib/rpc-error.ts';
+import { LOST_TEXT, NOT_SENT_DESKTOP, NOT_SENT_PHONE, errorText } from '../../../src/ui/lib/rpc-error.ts';
 import { createInputSender } from '../../../src/ui/workspace/browser-input.ts';
 import type { BrowserInput } from '../../../src/shared/model/browser.ts';
 import { createBrowserFeed, type FeedView } from '../../../src/ui/workspace/browser-feed.ts';
@@ -152,7 +152,46 @@ test('Konrad 3.12.2026: an agent browser view never says the dropped connection 
   assert.equal(browserProblem('office-pc is not reachable (seen 2 min ago).'), 'office-pc is not reachable (seen 2 min ago).', 'a far PC problem too');
   assert.equal(browserProblem(LOST_TEXT, 'The browser crashed.', LOST_TEXT), 'The browser crashed.', 'the page\'s own error shows even in a drop');
   assert.equal(browserProblem(null, null, null), null);
+  // state.error: the page's own text shows; a repeat of the drop (never set by the runtime today) does not – in any of the three slots
+  assert.equal(browserProblem(null, LOST_TEXT), null, 'state.error carrying the drop says nothing');
+  assert.equal(browserProblem(null, NOT_SENT_PHONE), null);
+  assert.equal(browserProblem(null, NOT_SENT_DESKTOP), null);
+  assert.equal(browserProblem(LOST_TEXT, LOST_TEXT, LOST_TEXT), null, 'all three the drop: nothing');
+  assert.equal(browserProblem(LOST_TEXT, LOST_TEXT, 'The page did not take that input.'), 'The page did not take that input.', 'the drop in two slots does not hide a third, real failure');
+  assert.equal(browserProblem(null, 'The live view could not start for this tab.'), 'The live view could not start for this tab.', 'the runtime\'s own page error keeps its words');
+  assert.equal(browserProblem('Boom.', 'The browser crashed.', 'Nope.'), 'Boom.', 'the feed\'s error wins when several are real');
+  assert.equal(browserProblem(undefined, undefined, undefined), null);
+  assert.equal(browserProblem('', '', ''), null, 'empty texts are no line');
   const live = source('BrowserLive.tsx');
   assert.match(live, /const problem = browserProblem\(error, state\?\.error, inputError\)/, 'the agent browser view uses the one rule');
   assert.doesNotMatch(live, /error \?\? state\?\.error \?\? inputError/);
+});
+
+test('Konrad 3.12.2026: a long drop (many failed pulls in a row), then another failure, then the way back – the view only ever shows the other failure', async () => {
+  const state: SideViewState = { tab: 'web-1', pc: 'office-pc', open: true, live: true, url: 'https://a.example/', title: 'A', back: false, forward: false, loading: false, at: 1 };
+  const script: Array<string | 'ok'> = [LOST_TEXT, LOST_TEXT, LOST_TEXT, LOST_TEXT, LOST_TEXT, LOST_TEXT, NOT_SENT_PHONE, NOT_SENT_PHONE, 'office-pc is not reachable (seen 2 min ago).', 'ok'];
+  let step = 0;
+  const feed = createBrowserFeed<SideViewState, SideFrame>({
+    subscribe: async () => undefined, unsubscribe: async () => undefined,
+    onState: () => () => {}, onFrame: () => () => {}, onOpen: () => () => {},
+    errorText, pulls: () => true,
+    pull: async () => {
+      await wait(3);
+      const next = script[Math.min(step++, script.length - 1)];
+      if (next === 'ok') return { state };
+      throw Object.assign(new Error(next), { code: 'unavailable' });
+    },
+    pullPart: async () => ({ data: '' }), retryMs: 5,
+  });
+  const seen: Array<FeedView<SideViewState, SideFrame>> = [];
+  const off = feed.subscribe('dev_a|web-1', (view) => { seen.push(view); });
+  for (let waited = 0; step < script.length + 1 && waited < 5000; waited += 10) await wait(10); // the timers of a busy machine are slow; the script decides when it is over
+  off();
+  assert.ok(step >= script.length, 'the whole script ran (' + step + ' pulls)');
+  const errors = seen.map((view) => view.error).filter((error): error is string => error !== null);
+  assert.ok(errors.includes(LOST_TEXT) && errors.includes(NOT_SENT_PHONE), 'the feed carried both kinds of connection failure');
+  const shown = seen.map((view) => browserProblem(view.error, view.state?.error)).filter((line) => line !== null);
+  assert.deepEqual([...new Set(shown)], ['office-pc is not reachable (seen 2 min ago).'], 'only the far PC\'s own failure ever shows');
+  assert.equal(seen.at(-1)?.error, null, 'after the way back the feed holds no error at all');
+  assert.equal(browserProblem(seen.at(-1)?.error, seen.at(-1)?.state?.error), null);
 });

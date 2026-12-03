@@ -45,8 +45,12 @@ export function farProblem(error: string | null | undefined, pageError?: string 
  * The line of an agent's browser view (BrowserLive.tsx): the feed's failed pull, the page's own error or the last input
  * failure – but never "Connection to the runtime was lost." or "… nothing was sent." (Konrad 3.12.2026: it said the same
  * drop a second time, in the view, beside the status line's one line; after a reconnect it would even outlive the drop).
- * Any other failure of the same three keeps its words.
+ * Any other failure of the same three keeps its words. The page's own error (state.error) is held to the same rule:
+ * the runtime only sets it from its own texts (browser/view.ts, side-view.ts) and never from this window's connection,
+ * so it cannot carry the drop today – but should one ever repeat it, it would say the drop a second time, and a short or
+ * long drop would look the same to the view.
  */
 export function browserProblem(error: string | null | undefined, pageError?: string | null, inputError?: string | null): string | null {
-  return farProblem(error, pageError) ?? (inputError && !connectionFailure(inputError) ? inputError : null);
+  const own = (text: string | null | undefined): string | null => (text && !connectionFailure(text) ? text : null);
+  return own(error) ?? own(pageError) ?? own(inputError);
 }
