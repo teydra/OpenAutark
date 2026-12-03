@@ -1,0 +1,13 @@
+name: Mac release environment policy probe
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  policy-probe:
+    if: github.repository == 'teydra/OpenAutark'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    environment: mac-release
+    steps:
+      - name: Record admission without using signing credentials
+        run: echo "Environment admitted ${GITHUB_REF}"
