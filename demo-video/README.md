@@ -1,11 +1,11 @@
-# Autark video workspace
+# Autark demo video
 
 Code-driven video toolkit (Remotion) for the Autark demo video. Scenes, components and all on-screen words live here as code; the final cut is assembled from them.
 
 ## Run
 
 ```
-cd video
+cd demo-video
 npm ci
 npm run studio            # Remotion Studio (preview, scrub, edit)
 npm run render:hero       # out/hero.mp4       1920x1080, 60 s
@@ -55,7 +55,7 @@ Change words in `src/script.ts`. The `de` object has the same keys as `en`; swit
 
 ## Recordings
 
-Put screen recordings in `video/public/recordings/` (`.mp4`/`.webm` or images) and pass `src={staticFile('recordings/name.mp4')}` to `AppWindow`. Prefer H.264 MP4 so it plays in every browser. The `*.mp4` files there are git-ignored. Private raw material, research and drafts live outside the repo in `.local/demo-video/` (git-ignored, never committed).
+Put screen recordings in `demo-video/public/recordings/` (`.mp4`/`.webm` or images) and pass `src={staticFile('recordings/name.mp4')}` to `AppWindow`. Prefer H.264 MP4 so it plays in every browser. The `*.mp4` files there are git-ignored. Private raw material, research and drafts live outside the repo in `.local/demo-video/` (git-ignored, never committed).
 
 ## Notes
 
