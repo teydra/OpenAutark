@@ -31,7 +31,7 @@ import { textKind, viewKind } from '../workspace/media-facts.ts';
 import { saveFile } from '../workspace/media-save.ts';
 import { showMedia, showVideo } from './side-pane.ts';
 import { attachmentOpens, trackedOpen } from './attachment-open.ts';
-import { RpcError } from '../lib/rpc-error.ts';
+import { RpcError, connectionFailure } from '../lib/rpc-error.ts';
 import { settings } from '../lib/store.ts';
 
 async function openFile(attachment: Attachment): Promise<void> {
@@ -62,16 +62,19 @@ export function openAttachment(attachment: Attachment, conversationId?: string):
     if (attachment.mime.startsWith('video/')) showVideo(conversationId, attachment); else showMedia(conversationId, attachment);
     return;
   }
-  void trackedOpen(attachment.fileId, () => openFile(attachment), (error) => {
-    const german = (settings.peek()?.profile.language ?? navigator.language).toLowerCase().startsWith('de');
-    if (error instanceof RpcError && error.code === 'not_found') return german ? 'Datei nicht gefunden. Sie kann hier nicht geholt werden.' : 'File not found. It cannot be fetched here.';
-    return error instanceof Error ? error.message : (german ? 'Datei konnte nicht geöffnet werden.' : 'Could not open file.');
-  });
+  void trackedOpen(attachment.fileId, () => openFile(attachment), describeAttachmentError);
+}
+
+function describeAttachmentError(error: unknown): string {
+  const german = (settings.peek()?.profile.language ?? navigator.language).toLowerCase().startsWith('de');
+  if (error instanceof RpcError && error.code === 'not_found') return german ? 'Datei nicht gefunden. Sie kann hier nicht geholt werden.' : 'File not found. It cannot be fetched here.';
+  if (connectionFailure(error) || (error instanceof RpcError && error.code === 'unavailable' && error.message === 'This file is still on your other PC, which is not reachable right now.')) return german ? 'Das Gerät ist nicht erreichbar. Die Datei konnte nicht geholt werden.' : 'The device is not reachable. The file could not be fetched.';
+  return error instanceof Error && error.message ? error.message : (german ? 'Datei konnte nicht geöffnet werden.' : 'Could not open file.');
 }
 
 /** B-080: the file in its folder (desktop) – the message menu's "Show <name> in folder". */
 export function showAttachment(attachment: Attachment): void {
-  rpc.call('files.open', { id: attachment.fileId, reveal: true }).catch((error: unknown) => toastError(error, 'Could not show the file'));
+  void trackedOpen(attachment.fileId, async () => { await rpc.call('files.open', { id: attachment.fileId, reveal: true }); }, describeAttachmentError);
 }
 
 function ImageThumb(props: { attachment: Attachment; conversationId?: string }) {
