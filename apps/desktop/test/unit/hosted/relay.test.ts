@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { b64url, random, utf8 } from '../../../src/shared/bytes.ts';
 import { certText, type Cert } from '../../../src/shared/company/index.ts';
 import { boxText, fingerprint, newDeviceKey, sign, type DeviceKey } from '../../../src/shared/link/index.ts';
-import { RelayLink, type RelayCompany, type WsLike } from '../../../src/ui/hosted/relay.ts';
+import { NO_ANSWER, RelayLink, type RelayCompany, type WsLike } from '../../../src/ui/hosted/relay.ts';
 import { until } from './rig.ts';
 
 type Frame = Record<string, unknown>;
@@ -127,4 +127,22 @@ test('without a certificate the page takes no company devices (protocol 1 shows 
   const mate = await newDeviceKey();
   const { link } = await registered({ max: 2, online: [await entry(mate, await certFor(company, 2, 1, mate.pub))] });
   assert.equal(link.firstOnline(), undefined);
+});
+
+test('a server that never says ready ends the connect with words about the server, not the code (Koppelhinweis 03.12.2026)', async () => {
+  const sockets: ScriptedSocket[] = [];
+  const link = new RelayLink({
+    key: await newDeviceKey(), pins: new Map(), events: { presence: () => undefined, down: () => undefined },
+    socket: () => { const ws = new ScriptedSocket(); sockets.push(ws); return ws; },
+  });
+  await assert.rejects(link.connect('ws://meeting.test', 50), (error: Error) => {
+    assert.equal(error.message, NO_ANSWER);
+    assert.match(error.message, /did not answer in time/);
+    assert.match(error.message, /busy/);
+    assert.match(error.message, /try again/);
+    assert.doesNotMatch(error.message, /register|code/i, 'no jargon, no blame on the code the person typed');
+    return true;
+  });
+  assert.equal(sockets.length, 1);
+  assert.equal(link.isUp(), false);
 });

@@ -51,7 +51,9 @@ export interface RelayEvents {
 }
 
 /** What a person reads when the server refuses an open for its daily limit (still "refused": probe() counts it as an answer). */
-export const LIMIT_REFUSED = 'The meeting server refused this: its daily limit for connections through it is used up.';
+/** What a person reads when the server did not register this phone in time: the cause is the server or the network, never the code typed (the same words as the Android and iOS apps). */
+export const NO_ANSWER = 'The meeting server did not answer in time. It may be busy, or this connection is weak – try again in a moment.';
+export const LIMIT_REFUSED ='The meeting server refused this: its daily limit for connections through it is used up.';
 
 /** A device found under a code: its key, its box key (signed by that key), and – protocol 2 – its certificate and `as`. */
 export interface Found { fp: string; pub: Bytes; box: string; cert?: unknown; as?: number }
@@ -95,8 +97,8 @@ export class RelayLink {
   async connect(url: string, timeoutMs = 15_000): Promise<void> {
     this.box = await newBox();
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => { this.close(); reject(new Error('The meeting server did not register this phone.')); }, timeoutMs);
       const settle = (error?: Error) => { clearTimeout(timer); if (error) reject(error); else resolve(); };
+      const timer = setTimeout(() => { settle(new Error(NO_ANSWER)); this.close(); }, timeoutMs); // the words first: close() may fire onclose at once
       let ws: WsLike;
       try { ws = this.factory(url); } catch (error) { settle(error as Error); return; }
       this.socket = ws;

@@ -96,12 +96,15 @@ public final class RelayLink implements WebSocketClient.Listener {
         this.events = events;
     }
 
+    /** What a person reads when the server did not register this phone within 15 s (or closed first): the cause is the server or the network, never the code typed. */
+    public static final String NO_ANSWER = "The meeting server did not answer in time. It may be busy, or this connection is weak – try again in a moment.";
+
     /** Connects and registers; returns once the server said ready. */
     public void connect(String url) throws IOException {
         socket = WebSocketClient.connect(url, this);
         try { ready.get(15, TimeUnit.SECONDS); }
         catch (InterruptedException error) { Thread.currentThread().interrupt(); close(); throw new IOException("Interrupted"); }
-        catch (ExecutionException | TimeoutException error) { close(); throw new IOException("The meeting server did not register this phone."); }
+        catch (ExecutionException | TimeoutException error) { close(); throw new IOException(NO_ANSWER); }
     }
 
     public boolean isUp() { return !down && ready.isDone(); }

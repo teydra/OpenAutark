@@ -24,6 +24,8 @@ public extension RelayEvents {
 }
 
 public final class RelayLink: WebSocketListener {
+    /// What a person reads when the server did not register this phone within 15 s (or closed first): the cause is the server or the network, never the code typed.
+    public static let noAnswer = "The meeting server did not answer in time. It may be busy, or this connection is weak – try again in a moment."
     public static let pairInfo = "wf-relay-pair-v1"
     public static let tunnelInfo = "wf-relay-tunnel-v1"
     static let probeMs = 2_000
@@ -87,7 +89,7 @@ public final class RelayLink: WebSocketListener {
         link.start()
         do { _ = try ready.get(timeout: 15) } catch {
             close()
-            throw AutarkError("The meeting server did not register this phone.")
+            throw AutarkError(RelayLink.noAnswer)
         }
     }
 

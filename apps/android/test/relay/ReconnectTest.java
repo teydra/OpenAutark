@@ -26,6 +26,7 @@ public final class ReconnectTest {
         checkCutsBackoff();
         refusalInWords();
         beatEchoed();
+        noAnswerInWords();
         System.out.println(assertions + " reconnect assertions passed.");
     }
 
@@ -153,6 +154,29 @@ public final class ReconnectTest {
             if (stays) check(!ended && link.isUp(), "an answering link stays up after probe()");
             else check(ended && System.currentTimeMillis() - asked >= RelayLink.PROBE_MS - 50, "a silent link ends about 2 s after probe() (ended " + ended + " after " + (System.currentTimeMillis() - asked) + " ms)");
             link.close();
+        }
+    }
+
+    /**
+     * Koppelhinweis (03.12.2026): a server that takes the connection and then says nothing (what the S9 saw at the meeting server)
+     * ends connect() after 15 s with words a person can act on – not "did not register this phone", and no word about the code.
+     */
+    private static void noAnswerInWords() throws Exception {
+        try (FakeWs server = new FakeWs(FakeWs.Mode.UPGRADE_ONLY)) {
+            RelayLink link = new RelayLink(Crypto.newSeed(), Collections.emptyMap(), new RelayLink.Events() {
+                @Override public void presence(boolean online) {}
+                @Override public void down(String reason) {}
+            });
+            long started = System.currentTimeMillis();
+            try { link.connect(server.url()); check(false, "a silent server must end connect() with an error"); }
+            catch (IOException error) {
+                long took = System.currentTimeMillis() - started;
+                check(took >= 14_500 && took < 20_000, "connect() gives up after about 15 s (" + took + " ms)");
+                String text = error.getMessage();
+                check(RelayLink.NO_ANSWER.equals(text), "the words are the one shared text: " + text);
+                check(text.contains("did not answer in time") && text.contains("busy") && text.contains("try again"), "it names the server and what to do");
+                check(!text.contains("register") && !text.toLowerCase(java.util.Locale.ROOT).contains("code"), "no jargon and no blame on the code");
+            }
         }
     }
 
