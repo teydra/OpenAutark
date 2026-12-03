@@ -82,10 +82,14 @@ function jpegJsCodec(): FrameCodec {
   };
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let shared: any;
 async function record(html: string): Promise<Shot[]> {
   if (MODE === 'chrome') return recordChrome(html);
   console.log('stage: window');
-  const win = new BrowserWindow({ width: W, height: H, useContentSize: true, show: true, webPreferences: { backgroundThrottling: false } });
+  // one window for all pages: destroying a window and opening the next one aborted Electron on the runner (SIGTRAP)
+  shared ??= new BrowserWindow({ width: W, height: H, useContentSize: true, show: true, webPreferences: { backgroundThrottling: false } });
+  const win = shared;
   await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   console.log('stage: loaded');
   await wait(500);
@@ -106,7 +110,6 @@ async function record(html: string): Promise<Shot[]> {
   console.log('stage: screencast ran, pictures=' + shots.length);
   await dbg.sendCommand('Page.stopScreencast');
   dbg.detach();
-  win.destroy();
   return shots;
 }
 
@@ -247,5 +250,6 @@ if (MODE === 'chrome') {
   app.disableHardwareAcceleration();
   app.whenReady().then(main).then(() => app.exit(0), (error: unknown) => { console.log(fail(error)); app.exit(1); });
 }
+
 
 
