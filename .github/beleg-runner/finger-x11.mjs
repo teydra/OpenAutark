@@ -28,7 +28,12 @@ export function x11Finger(frame, dot, log) {
   return {
     async down(p) { x('mousemove',...at(p),'mousedown',1); },
     async up() { x('mouseup',1); },
-    async text(value) { x('type','--clearmodifiers','--delay',30,'--',value); },
+    async text(value) {
+      // Xvfb has no window manager; focus the emulator surface before typing.
+      const window = /WINDOW=(\d+)/.exec(x('getmouselocation','--shell'))?.[1];
+      if (window && window !== '0') x('windowfocus','--sync',window);
+      x('type','--clearmodifiers','--delay',45,'--',value);
+    },
     close() { try { x('mouseup',1); } catch {} }
   };
 }

@@ -26,8 +26,9 @@ public final class WindowProbe extends Instrumentation {
             SystemClock.sleep(350);
             StringBuilder rows = new StringBuilder("<nodes>");
             for (AccessibilityWindowInfo window : ui.getWindows()) {
-                if (window.getType() != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue;
-                dump(window.getRoot(), rows, 0);
+                final boolean keyboard = window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD;
+                if (!keyboard && window.getType() != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue;
+                dump(window.getRoot(), rows, 0, keyboard);
             }
             rows.append("</nodes>");
             result.putString("overlay", Base64.encodeToString(rows.toString().getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP));
@@ -38,19 +39,19 @@ public final class WindowProbe extends Instrumentation {
         }
     }
 
-    private static void dump(AccessibilityNodeInfo node, StringBuilder rows, int depth) {
+    private static void dump(AccessibilityNodeInfo node, StringBuilder rows, int depth, boolean keyboard) {
         if (node == null || depth > 64 || rows.length() > 200000) return;
-        if ("com.teydralab.autark.android".contentEquals(node.getPackageName() == null ? "" : node.getPackageName()) && node.isVisibleToUser()) {
+        if (node.isVisibleToUser() && (keyboard || "com.teydralab.autark.android".contentEquals(node.getPackageName() == null ? "" : node.getPackageName()))) {
             Rect r = new Rect();
             node.getBoundsInScreen(r);
-            rows.append("<node text=\"").append(escape(node.getText()))
+            rows.append(keyboard ? "<node scope=\"keyboard\" text=\"" : "<node text=\"").append(escape(node.getText()))
               .append("\" content-desc=\"").append(escape(node.getContentDescription()))
               .append("\" hint=\"").append(escape(node.getHintText()))
               .append("\" class=\"").append(escape(node.getClassName()))
               .append("\" bounds=\"[").append(r.left).append(',').append(r.top).append("][")
               .append(r.right).append(',').append(r.bottom).append("]\"/>");
         }
-        for (int i = 0; i < node.getChildCount(); i++) dump(node.getChild(i), rows, depth + 1);
+        for (int i = 0; i < node.getChildCount(); i++) dump(node.getChild(i), rows, depth + 1, keyboard);
     }
 
     private static String escape(CharSequence s) {

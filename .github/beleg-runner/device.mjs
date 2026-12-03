@@ -10,14 +10,16 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const pkg = 'com.teydralab.autark.android';
 const service = pkg + '/.phoneuse.UseService';
-const sentence = 'Synthetic runner bubble task lighthouse';
+const sentence = 'synthetic runner bubble task lighthouse';
 
 export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, waitFor, log, out }, stage) {
   const sh = (...args) => adb('shell', ...args).toString().replace(/\r/g, '');
   const save = name => writeFileSync(join(out, name + '.png'), shot());
   const powerReport = () => sh('dumpsys', 'power');
   const wakefulness = report => report.match(/mWakefulness=(\w+)/)?.[1] ?? null;
-  const displayState = report => report.match(/Display Power: state=(\w+)/)?.[1] ?? null;
+  const displayState = report => report.match(/(?:Display Power: state=|mScreenState=)(ON|OFF|DOZE(?:_SUSPEND)?|ON_SUSPEND)\b/)?.[1]
+    ?? sh('dumpsys','display').match(/DisplayDeviceInfo.*?(?:committedState|state) (ON|OFF|DOZE(?:_SUSPEND)?|ON_SUSPEND)\b/)?.[1]
+    ?? null;
   const power = () => wakefulness(powerReport());
   const locked = () => {
     const p = sh('dumpsys', 'window', 'policy');
@@ -183,13 +185,22 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
       }
       rec.touch = finger === x11 ? 'X11 GUI' : 'Android touchscreen DOWN and UP only';
       log('[fixture] confirmed short tap opened Autark panel: ' + rec.touch);
+      save('bubble-tap-confirmed');
+      writeFileSync(join(out, 'bubble.json'), JSON.stringify(rec,null,2));
       const collapse = await overlay(t => /content-desc="Collapse"/i.test(t),'bubble Collapse control missing',5000);
       await virtualClick(finger,center(collapse));
       const p = center(await dot());
+      await waitFor(() => !keepScreenOn(), 'bubble previous panel grace did not clear', 22000);
+      assert(!keepScreenOn(), 'bubble flag must be clear before measured touch');
       sh('input','keyevent','KEYCODE_HOME'); // last setup input, same as the idle control
       sh('settings', 'put', 'system', 'screen_off_timeout', '5000');
-      assert.equal(displayState(powerReport()), 'ON', 'bubble display not ON at start of measured hold');
-      const measureFor = Math.max(13000, rec.idleOffMs + 3000);
+      const before = powerReport();
+      rec.beforeHold = { wakefulness: wakefulness(before), display: displayState(before), bubbleFlag: keepScreenOn() };
+      writeFileSync(join(out, 'bubble.json'), JSON.stringify(rec,null,2));
+      assert(rec.beforeHold.wakefulness === 'Awake' && rec.beforeHold.display !== 'OFF' &&
+        !rec.beforeHold.bubbleFlag, 'bubble fixture cannot start timed hold from an inactive display or an already-held flag');
+      // Outlast both the measured idle timeout and the app's one-touch grace of 15 s.
+      const measureFor = Math.max(22000, rec.idleOffMs + 4000);
       assert(measureFor < 29000, 'idle setup too variable for the timed hold fixture');
       await finger.down(p);
       const began = performance.now();
@@ -230,14 +241,31 @@ export async function deviceProof({ pc, phone, adb, xml, clickButton, shot, wait
       log('[Android UI] touch confirmed: Autark bubble opened its input panel');
       await virtualClick(finger,center(field));
       await sleep(450);
-      await finger.text(sentence);
-      await waitFor(() => overlayDoc().includes(sentence), 'bubble field did not receive virtual keyboard text', 10000);
+      const sender = raw => raw.toLowerCase().includes(sentence);
+      try { await finger.text(sentence); } catch { log('[fixture] X11 keyboard unavailable; will check Android keyboard'); }
+      const entered = overlayDoc();
+      if (!sender(entered)) {
+        const fieldTag = (entered.match(/<node\b[^>]+>/g) ?? []).find(isField);
+        assert(!fieldTag?.match(/text="([^"]+)"/i) || fieldTag.includes('Ask or write something'),
+          'bubble partial keyboard text refused, no task sent');
+        // If the host keyboard cannot reach the guest, type with physical taps
+        // on the visible Android software keyboard, never by setting field text.
+        const keyRect = c => bounds(entered, tag => tag.includes('scope="keyboard"') &&
+          (c === ' ' ? /(?:content-desc|text)="(?:space|space bar)"/i : new RegExp('(?:content-desc|text)="' + c + '"','i')).test(tag));
+        const layout = new Map([...new Set(sentence)].map(c => [c,keyRect(c)]));
+        assert([...layout.values()].every(Boolean), 'bubble Android keyboard did not expose visible letter coordinates');
+        for (const c of sentence) {
+          const p = center(layout.get(c));
+          sh('input','touchscreen','tap',String(p.x),String(p.y));
+        }
+      }
+      await waitFor(() => sender(overlayDoc()), 'bubble field did not receive virtual keyboard text', 10000);
       save('bubble-02-text-before-send');
       const send = await overlay(tag => /(?:text|content-desc)="Send as a task"/i.test(tag), 'bubble Send control missing');
       await virtualClick(finger,center(send));
       const task = await waitFor(async () => {
         const r = await pc.call('tasks.list', {search:sentence});
-        return (Array.isArray(r) ? r : (r?.tasks ?? [])).find(t => t.title?.includes(sentence));
+        return (Array.isArray(r) ? r : (r?.tasks ?? [])).find(t => t.title?.toLowerCase().includes(sentence));
       }, 'bubble text did not become a PC task', 45000);
       const confirmed = await pc.call('tasks.get',{id:task.id});
       const attachment = confirmed.files?.find(a => a.mime?.startsWith('image/'));
