@@ -146,7 +146,8 @@ final class E2EDriver {
             atChat, composer: canType, connectCard, sendReady, photoReady, sent: s.sent,
             store: window.__AUTARK_IOS_STORE_TEXT_ONLY__ === true,
             halloVisible: texts.includes('Hallo'),
-            echoVisible: texts.some(t => t.startsWith('Echo:') && t.endsWith('Hallo'))
+            // Markdown may turn the line break before attached-image context into whitespace.
+            echoVisible: texts.some(t => /^Echo:\\s*(?:\\[[^\\r\\n]*?\\]\\s+)?Hallo(?=\\s|$)/.test(t))
           });
         })(\(route), \(drive ? "true" : "false"), \(send ? "true" : "false"), \(store))
         """

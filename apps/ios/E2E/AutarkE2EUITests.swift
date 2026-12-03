@@ -74,7 +74,10 @@ final class AutarkE2EUITests: XCTestCase {
             let echo = messages.contains { entry in
                 guard entry["author"] as? String == "agent", entry["state"] as? String == "final",
                       let body = entry["body"] as? String else { return false }
-                return body.hasPrefix("Echo:") && body.hasSuffix("Hallo")
+                // The fake engine echoes the text on line one and may append image context on later lines.
+                guard let line = body.split(whereSeparator: { $0.isNewline }).first else { return false }
+                let first = line.trimmingCharacters(in: .whitespaces)
+                return first.hasPrefix("Echo:") && (first == "Echo: Hallo" || first.hasSuffix("] Hallo"))
             }
             return human && echo
         }, "the PC did not receive a human Hallo and produce its Echo") else { return }
