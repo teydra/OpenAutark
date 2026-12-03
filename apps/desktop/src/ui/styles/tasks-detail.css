@@ -76,3 +76,11 @@ body:has(.mobile-shell) .time-field .input { font-size: calc(16px * var(--ui-tex
 .quest-title { overflow-wrap: anywhere; }
 .quest-row.done .quest-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--field); }
 .quest-sub { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+/* Touch (Mika 2.12.2026, S9 at 390 and 270 dp): the detail's head buttons, its part rows and the parent chip are 44 px targets */
+@media (pointer: coarse) {
+  .detail-top { padding-block: 0; }
+  .detail-top .icon-button.small { width: 44px; height: 44px; }
+  .detail-quest { min-height: 44px; }
+  .quest-row { align-items: center; min-height: 44px; }
+  .quest-ck { margin-top: 0; }
+}

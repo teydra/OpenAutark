@@ -9,7 +9,7 @@
 
 import type { Schedule, Task } from '../../shared/model/tasks.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { planProgress } from '../../shared/model/task-plan.ts';
+import { partsBesideChecklist, planProgress } from '../../shared/model/task-plan.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { hasThreadNews } from '../chat/threads.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
@@ -59,7 +59,7 @@ function stateOf(row: Row, index: ReadonlyMap<string, Task>, now: number): strin
 /** Its parts done of all ("1 of 3 parts"), and of the work it speaks of its checklist ("☑ 1/3"), when it was made and – while it is stuck – since when. */
 function RowFacts(props: { row: Row; now: number }) {
   const task = focusOf(props.row);
-  const parts = questProgress(props.row.parts);
+  const parts = questProgress(partsBesideChecklist(task.ledger, props.row.parts)); // handed-over checklist items count once, in ☑
   const { done, total } = planProgress(task.ledger?.plan);
   const age = task.status === 'done' || task.status === 'dropped' ? undefined : ageOf(task, props.now, dayZone.value);
   if (!parts.total && !total && !age) return null;

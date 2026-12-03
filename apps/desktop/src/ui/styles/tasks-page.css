@@ -279,6 +279,8 @@ li.tasks-sec.later { margin-top: 6px; list-style: none; }
 .tasks-page.in-pane .tasks-toolbar { min-height: 44px; }
 @media (pointer: coarse) {
   .todo-row { padding-block: 12px; }
+  .work-row .icon-button.small { width: 44px; height: 44px; }
+  .tasks-fold { min-height: 44px; }
   .day-dot-n { width: 30px; height: 30px; }
   .day-line-item { padding-block: 10px; }
   .month-day { width: 44px; height: 44px; }

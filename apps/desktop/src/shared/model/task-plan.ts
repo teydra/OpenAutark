@@ -68,6 +68,12 @@ export function readChecklist(ledger: Pick<TaskLedger, 'plan' | 'checklist'> | u
   return settleItems(readPlan(lines), known);
 }
 
+/** The parts of a task that are not a checklist item handed over: the handed-over ones count in the checklist ("☑ 1/3"), the rest are its parts – one count each, never both for the same work. */
+export function partsBesideChecklist<T extends { id: string }>(ledger: Pick<TaskLedger, 'plan' | 'checklist'> | undefined, parts: readonly T[]): T[] {
+  const handed = new Set(readChecklist(ledger).flatMap((item) => (item.taskId ? [item.taskId] : [])));
+  return parts.filter((part) => !handed.has(part.id));
+}
+
 /** The ledger fields that store `items`: both the items and their lines (an older PC reads the lines). */
 export function checklistLedger(items: readonly ChecklistItem[]): Pick<TaskLedger, 'plan' | 'checklist'> {
   const kept = items.filter((item) => item.text.trim()).slice(0, MAX_ITEMS);

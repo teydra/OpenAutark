@@ -58,7 +58,7 @@ export function TaskPlan(props: { task: Task; scope?: PageScope }) {
                 setBusy(true);
                 try { await handOverItem(task, item.id, to); } finally { setBusy(false); }
               }}>
-                <option value="">Hand over</option>
+                <option value="">{item.owner ? `Handed to ${agentName(item.owner)}` : 'Hand over'}</option>
                 <option value="human">Me</option>
                 {recipients.map((recipient) => <option key={recipient.target.id} value={recipient.target.id}>{recipient.label}</option>)}
               </select>

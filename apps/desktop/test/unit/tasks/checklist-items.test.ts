@@ -3,7 +3,7 @@
 // and "Run again" copies a finished task with its checklist unticked and the same owners.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readChecklist, readPlan, settleItems, writePlan } from '../../../src/shared/model/task-plan.ts';
+import { partsBesideChecklist, readChecklist, readPlan, settleItems, writePlan } from '../../../src/shared/model/task-plan.ts';
 import { renderTask } from '../../../src/runtime/context/task-text.ts';
 import { center, company } from '../task-center/fixture.ts';
 
@@ -117,4 +117,13 @@ test('"Run again" copies a finished task with its checklist unticked and the sam
   const viaTool = await h.call('ag_tom', 'tasks.add', { title: 'Weekly release', again: id });
   assert.equal(viaTool.error, false, viaTool.text);
   await assert.rejects(h.tasks.runAgain(copy.id, 'ag_tom'), /finished/i, 'only a finished task runs again');
+});
+
+test('a part that is a handed-over item counts in the checklist only, other parts stay parts', () => {
+  const known = settleItems([{ text: 'Hotel', done: false, owner: 'ag_lea', taskId: 'task_hotel' }, { text: 'Insurance', done: false }]);
+  const ledger = { plan: writePlan(known), checklist: known };
+  const parts = [{ id: 'task_hotel' }, { id: 'task_other' }];
+  assert.deepEqual(partsBesideChecklist(ledger, parts), [{ id: 'task_other' }]);
+  assert.deepEqual(partsBesideChecklist(ledger, [parts[0]]), []);
+  assert.deepEqual(partsBesideChecklist(undefined, parts), parts);
 });

@@ -217,3 +217,4 @@ video.w-record-playback { max-height: 360px; background: var(--chrome); }
   .w-voice-stage { padding: 12px 14px; }
   .w-voice-count { font-size: calc(56px * var(--ui-text, 1)); }
 }
+@media (pointer: coarse) { .w-actions .button, .mobile-shell .w-actions .button.button { min-height: 44px; } } /* Done, Send ... on a touch screen (Mika 2.12.2026) */

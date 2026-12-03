@@ -81,14 +81,14 @@ button.task-chip:hover { background: var(--hover); }
 
 /* A whole checklist label is a 44-px touch target; row summaries stay on one line. */
 .task-plan { list-style: none; margin: 0; padding: 0; }
-.task-plan li { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-.task-plan label { display: flex; flex: 1 1 auto; gap: 10px; align-items: center; min-width: 0; min-height: 44px; cursor: pointer; font-size: calc(15px * var(--ui-text, 1)); line-height: 1.4; }
+.task-plan li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-height: 44px; } /* a control that does not fit beside the text goes under it – nothing is cut or squeezed */
+.task-plan label { display: flex; flex: 1 1 9rem; gap: 10px; align-items: center; min-width: 0; min-height: 44px; cursor: pointer; font-size: calc(15px * var(--ui-text, 1)); line-height: 1.4; }
 .task-plan input { flex: none; width: 20px; height: 20px; margin: 0; }
-.task-plan-text { min-width: 0; overflow-wrap: anywhere; }
+.task-plan-text { min-width: 0; overflow-wrap: break-word; hyphens: none; } /* a word breaks only when it is wider than the line itself */
 .task-plan li.done .task-plan-text { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--field); }
 /* P5: the owner of a handed-over item – a 44-px target that opens their task */
 .task-plan-owner { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin-right: -10px; border-radius: 50%; }
-.task-plan-hand-over { flex: 0 1 auto; min-inline-size: 44px; max-inline-size: 50%; min-height: 44px; padding-inline: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
+.task-plan-hand-over { flex: 0 0 auto; min-inline-size: 44px; max-inline-size: 100%; min-height: 44px; padding-inline: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
 .task-plan-owner:disabled { cursor: default; }
 .task-plan-owner:not(:disabled):hover { background: var(--hover); }
 /* P5 "Run again" under a finished task's checklist */

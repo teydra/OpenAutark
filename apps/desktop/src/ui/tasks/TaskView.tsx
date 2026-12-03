@@ -28,6 +28,7 @@ import { EmptyState, Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { weekOf } from './calendar-model.ts';
 import { runAgain } from './page-actions.ts';
 import { taskIndex } from './page-data.ts';
+import { partsBesideChecklist, readChecklist } from '../../shared/model/task-plan.ts';
 import { doerOf, isMine, nextNote, questChoices, questHue, questProgress } from './page-model.ts';
 import { openDetail, type PageScope } from './page-state.ts';
 import { useWeekTime } from './quest-runs.ts';
@@ -149,7 +150,8 @@ export function TaskView(props: TaskViewProps) {
   const view = asView(task);
   const finished = task.status === 'done' || task.status === 'dropped';
   const who = own ? `Yours${task.createdBy !== HUMAN_ID ? ` · from ${agentName(task.createdBy)}` : ''}` : stateLine(view, agentName, now, dayZone.value);
-  const progress = questProgress(parts);
+  const loose = partsBesideChecklist(task.ledger, parts); // a part that is a handed-over checklist item counts in the checklist only
+  const progress = questProgress(loose);
   const split = parts.length > 0 || task.kind === 'quest'; // a task with parts (a new one the person leads may have none yet)
   const order = (a: Task, b: Task) => Number(a.status === 'done' || a.status === 'dropped') - Number(b.status === 'done' || b.status === 'dropped') || a.sort - b.sort || a.createdAt - b.createdAt;
   const note = nextNote(props.schedules, new Set([task.id, ...parts.map((part) => part.id)]));
@@ -168,7 +170,7 @@ export function TaskView(props: TaskViewProps) {
         </div>
         <TaskAge task={task} now={now} />
         {task.doneWhen && <p class="quest-done-when"><b>Done when:</b> {task.doneWhen}</p>}
-        {split && (
+        {split && (loose.length > 0 || !readChecklist(task.ledger).length) && (
           <div class="quest-progress">
             <span class="quest-stats">
               <span class="quest-done-count"><b class="tabular">{progress.done}</b> of {progress.total} {progress.total === 1 ? 'part' : 'parts'} done</span>
