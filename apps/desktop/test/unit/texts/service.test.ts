@@ -298,6 +298,3 @@ test('a fold nudges the feed in the background; a feed that throws does not fail
   assert.match(fold({ refresh: () => { throw new Error('feed broke'); } }), /no such item/, 'the fold\'s answer is the same');
   assert.match(fold(undefined), /no such item/, 'a runtime without the feed folds as before');
 });
-
-
-

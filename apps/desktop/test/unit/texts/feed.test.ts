@@ -339,4 +339,3 @@ test('never the real network: the default fetch is not touched when a test injec
   assert.notEqual(globalThis.fetch, realFetch);
   assert.throws(() => globalThis.fetch('https://example.test/'), /real network/);
 });
-
