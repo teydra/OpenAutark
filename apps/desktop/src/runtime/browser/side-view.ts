@@ -24,6 +24,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Host } from '../host.ts';
 import { input as paramsOf, num, obj, onlyKeys, optNum, type Obj } from '../rpc/params.ts';
 import { frameMeta, inputCommands, type FrameMeta } from './view-input.ts';
+import { PatchLog } from './side-patches.ts';
 import { FramePulls, OWNER_CALLER, type PullTimers } from './view-pull.ts';
 
 /** A pull renews the cast at most this often (each renewal wakes the page in main). */
@@ -57,6 +58,8 @@ interface Entry {
   wakes: Set<() => void>;
   /** Each watching caller's last picture box, the one set last at the end: the page takes that one (viewOf). */
   views: Map<string, SideViewSize>;
+  /** 0.3.29: the rectangles that changed between the pictures (side-patches.ts). */
+  patches: PatchLog;
 }
 
 /** The size the page takes: the box set last of the callers still watching. */
@@ -96,10 +99,16 @@ export class SideViews {
     this.pulls = new FramePulls((tab, wake) => this.onChange(tab, wake), deps.timers);
   }
 
-  /** One pull of `caller` (sideCaller) for the tab, with the caller's picture box when it names one. */
-  pull(who: { caller: string; gapMs: number }, request: SidePullParams, signal: AbortSignal): Promise<SidePull> {
+  /**
+   * One pull of `caller` (sideCaller) for the tab, with the caller's picture box when it names one. 0.3.29: a caller that asks
+   * (`patches`) gets only the rectangles that changed since its last picture when that is clearly less; every answer says this
+   * runtime can (`patches`), which a PC passing on a pull learns before it passes the key on (rpc/handlers/side-view.ts).
+   */
+  async pull(who: { caller: string; gapMs: number }, request: SidePullParams, signal: AbortSignal): Promise<SidePull> {
     const source = { watch: (tab: string) => this.watch(tab, who.caller, request.view), current: (tab: string) => this.current(tab) };
-    return this.pulls.pull(who.caller, request.tab, source, { after: request.after, maxBytes: request.maxBytes, waitMs: request.waitMs, gapMs: who.gapMs }, signal);
+    const slim = request.patches ? (frame: SideFrame) => this.entries.get(request.tab)?.patches.slim(frame, request.after?.frame) : undefined;
+    const reply = await this.pulls.pull(who.caller, request.tab, source, { after: request.after, maxBytes: request.maxBytes, waitMs: request.waitMs, gapMs: who.gapMs, slim }, signal);
+    return { ...reply, patches: true };
   }
 
   part(caller: string, tab: string, at: number, index: number): { data: string } {
@@ -110,7 +119,7 @@ export class SideViews {
   watch(tab: string, caller?: string, view?: SideViewSize): () => void {
     let entry = this.entries.get(tab);
     if (!entry) {
-      entry = { tab, leases: new Map(), state: this.blank(tab), renewedAt: Number.NEGATIVE_INFINITY, inputs: Promise.resolve(), wakes: new Set(), views: new Map() };
+      entry = { tab, leases: new Map(), state: this.blank(tab), renewedAt: Number.NEGATIVE_INFINITY, inputs: Promise.resolve(), wakes: new Set(), views: new Map(), patches: new PatchLog() };
       this.entries.set(tab, entry);
     }
     const own = entry;
@@ -151,10 +160,11 @@ export class SideViews {
       const width = size(update.frame.meta.deviceWidth), height = size(update.frame.meta.deviceHeight);
       const data = update.frame.data;
       // Metadata for input can change independently of the pixels. Keep it current, but don't advance the stamp
-      // unless the viewer needs a new picture or viewport. No protocol change: all transmitted frames are full JPEGs.
-      if (!prevFrame || prevFrame.data !== data || prevFrame.width !== width || prevFrame.height !== height) {
-        entry.frame = { tab: entry.tab, data, width, height, at: this.stamp() };
-      }
+      // unless the viewer needs a new picture or viewport. The whole picture is always kept (a new viewer gets it); 0.3.29:
+      // with the rectangle that changed (main's patch) a viewer that has the picture before gets only that (PatchLog.slim).
+      const changed = !prevFrame || prevFrame.data !== data || prevFrame.width !== width || prevFrame.height !== height;
+      if (changed) entry.frame = { tab: entry.tab, data, width, height, at: this.stamp() };
+      entry.patches.note(update.frame, prevFrame, entry.frame!, changed);
     }
     if (entry.state !== prevState || entry.frame !== prevFrame) this.wake(entry);
   }
@@ -249,18 +259,22 @@ export class SideViews {
 
 // ------------------------------------------------------------------ params (RPC handlers and mesh methods)
 
-export interface SidePullParams { tab: string; after?: { state?: number; frame?: number }; maxBytes?: number; waitMs?: number; view?: SideViewSize }
+export interface SidePullParams { tab: string; after?: { state?: number; frame?: number }; maxBytes?: number; waitMs?: number; view?: SideViewSize; patches?: true }
 
 export function sideTab(o: Obj): string {
   if (typeof o.tab !== 'string' || !SIDE_TAB_ID.test(o.tab)) throw new WorkforceError('bad_request', 'tab must be a side-browser tab id (web-…).', { details: { param: 'tab' } });
   return o.tab;
 }
 
-/** {tab, after?: {state?, frame?}, maxBytes?, waitMs?, view?: {width, height}} plus `extra` keys the caller reads itself. */
+/** {tab, after?: {state?, frame?}, maxBytes?, waitMs?, view?: {width, height}, patches?: true} plus `extra` keys the caller reads itself. */
 export function sidePullOf(params: unknown, extra: readonly string[] = []): { o: Obj; request: SidePullParams } {
   const o = paramsOf(params);
-  onlyKeys(o, ['tab', 'after', 'maxBytes', 'waitMs', 'view', ...extra]);
+  onlyKeys(o, ['tab', 'after', 'maxBytes', 'waitMs', 'view', 'patches', ...extra]);
   const request: SidePullParams = { tab: sideTab(o) };
+  if (o.patches !== undefined && o.patches !== null) {
+    if (o.patches !== true) throw new WorkforceError('bad_request', 'patches is true or left out.', { details: { param: 'patches' } });
+    request.patches = true;
+  }
   if (o.after !== undefined && o.after !== null) {
     const after = obj(o, 'after');
     onlyKeys(after, ['state', 'frame'], 'after');

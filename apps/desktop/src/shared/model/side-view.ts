@@ -68,13 +68,20 @@ export interface SideViewState extends SidePage {
 
 export interface SideFrame {
   tab: string;
-  /** JPEG, base64, at most 1280 px on either side. */
+  /** JPEG, base64, at most 1280 px on either side. Empty when `patches` carries the news (see SideFramePatch). */
   data: string;
   /** The page viewport (gives the frame's aspect ratio and the click mapping's units). */
   width: number;
   height: number;
   at: number;
+  /** 0.3.29: instead of the whole picture, only what changed since the picture stamped `patches[0].from` – each step is
+   *  a JPEG of one changed rectangle (image pixels) that follows the step before (`from` = the previous step's `at`); the
+   *  last step's `at` is this frame's. Only sent to a viewer that asked (SidePullRequest.patches). */
+  patches?: SideFramePatch[];
 }
+
+/** One changed rectangle of the picture, in the JPEG's own pixels; `from` / `at` are frame stamps (SideFrame.at). */
+export interface SideFramePatch { from: number; at: number; x: number; y: number; width: number; height: number; data: string }
 
 /** side.pull: the next state or frame after `after`; `device` – the PC where the tab runs (omitted: this PC). */
 export interface SidePullRequest {
@@ -85,6 +92,9 @@ export interface SidePullRequest {
   waitMs?: number;
   /** B-081: the viewer's picture box; the page takes this size while it watches (clamped to SIDE_VIEW_MIN … MAX). */
   view?: SideViewSize;
+  /** 0.3.29: the viewer can put changed rectangles onto the picture it has (SideFrame.patches). The runtime it talks to
+   *  takes this key from every viewer of this version on; it passes it to another PC only after that PC said it can (SidePull.patches). */
+  patches?: true;
 }
 
 /** With `parts` > 1, `frame.data` is part 0 – fetch parts 1 … parts-1 with side.pullPart and join them. */
@@ -92,6 +102,8 @@ export interface SidePull {
   state: SideViewState;
   frame?: SideFrame;
   parts?: number;
+  /** 0.3.29: this runtime answers with changed rectangles when the pull asks (`patches`) – set on every answer. */
+  patches?: true;
 }
 
 export interface SidePartRequest {
@@ -124,8 +136,15 @@ export interface SideCastUpdate {
   page: SidePage;
   live: boolean;
   error?: string;
-  frame?: { data: string; meta: SideFrameMeta };
+  frame?: { data: string; meta: SideFrameMeta; seq?: number; patch?: SideCastPatch };
 }
+
+/**
+ * 0.3.29: what changed since the frame main passed on just before this one (`base` = that frame's `seq`; the runtime
+ * ignores a patch whose base is not the frame it holds, e.g. after a lost update). `x`/`y`/`width`/`height` are pixels of the
+ * JPEG; `data` the JPEG of that rectangle. Absent: nothing to say (a first frame, a new size, or the change is too large to be worth it).
+ */
+export interface SideCastPatch { base: number; x: number; y: number; width: number; height: number; data: string }
 
 declare module '../api/methods.ts' {
   interface Methods {

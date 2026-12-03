@@ -38,6 +38,7 @@ import { Button, Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { createBrowserFeed, type FeedView } from './browser-feed.ts';
 import { Address, useCoarsePointer, useDocumentVisible } from './BrowserLive.tsx';
 import { BrowserSurface } from './BrowserSurface.tsx';
+import { createFrameComposer } from './frame-patch.ts';
 import { PROBLEM_GRACE_MS, farProblem, remoteKey, remoteTarget, sayOnce } from './remote-web.ts';
 import { useSpace } from './space.ts';
 
@@ -69,8 +70,11 @@ const boxes = new Map<string, SideViewSize>();
 /** One pull, naming this viewer's box once it is known. */
 function pullSide(key: string, after: { state?: number; frame?: number }) {
   const view = boxes.get(key);
-  return rpc.call('side.pull', { ...remoteTarget(key), after, maxBytes: PULL_DEFAULT_BYTES, waitMs: SIDE_WAIT_MS, ...(view ? { view } : {}) });
+  return rpc.call('side.pull', { ...remoteTarget(key), after, maxBytes: PULL_DEFAULT_BYTES, waitMs: SIDE_WAIT_MS, patches: true, ...(view ? { view } : {}) }); // 0.3.29: patches – only the rectangles that changed
 }
+
+/** 0.3.29: a pull that answers with changed rectangles is put onto the picture held here (frame-patch.ts) before the view sees it. */
+const composer = createFrameComposer();
 
 const feed = createBrowserFeed<SideViewState, SideFrame>({
   subscribe: () => Promise.reject(new Error('Side tabs are pulled.')), // pull mode only (pulls below)
@@ -84,12 +88,14 @@ const feed = createBrowserFeed<SideViewState, SideFrame>({
   pullPart: (key, at, index) => rpc.call('side.pullPart', { ...remoteTarget(key), at, index }),
   retryMs: RETRY_MS,
   keep: KEPT_FRAMES,
+  compose: (key, frame) => composer.compose(key, frame),
 });
 
 /** A remote tab was closed: its kept picture goes too (pages.ts, on close). */
 export function forgetRemoteTab(device: string, tab: string): void {
   const key = remoteKey(device, tab);
   feed.drop(key);
+  composer.drop(key);
   boxes.delete(key);
 }
 
