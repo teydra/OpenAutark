@@ -10,9 +10,21 @@ opener = urllib.request.build_opener(NoRedirect())
 def request(url, headers):
     return opener.open(urllib.request.Request(url, headers=headers), timeout=60)
 
-def valid_blob_url(url):
+RESULT_STORAGE_HOST = re.compile(r'productionresultssa[0-9]+\.blob\.core\.windows\.net')
+
+def artifact_storage_hosts(meta):
+    domains = meta.get('domains') if isinstance(meta, dict) else None
+    actions = domains.get('actions') if isinstance(domains, dict) else None
+    if not isinstance(actions, list):
+        raise ValueError('missing GitHub Actions storage domains')
+    hosts = {host for host in actions if isinstance(host, str) and RESULT_STORAGE_HOST.fullmatch(host)}
+    if not hosts:
+        raise ValueError('no GitHub Actions storage domains')
+    return hosts
+
+def valid_blob_url(url, hosts):
     p = urlsplit(url)
-    return (p.scheme == 'https' and p.hostname == 'productionresultssa1.blob.core.windows.net'
+    return (p.scheme == 'https' and p.hostname in hosts
             and p.port in (None, 443) and p.username is None and p.password is None
             and not p.fragment)
 
@@ -35,6 +47,10 @@ def main():
     module.verify_metadata(artifact, repository=repo, repository_id=repo_id, run_id=run_id,
                   workflow_head_sha=e['GITHUB_SHA'], source_sha=e['SOURCE_SHA'], upload_id=upload_id,
                   upload_digest='sha256:' + digest)
+    # GitHub shuffles storage accounts. Trust only exact current hosts published by
+    # GitHub's authenticated Meta API, never a shared Azure suffix or a naming pattern alone.
+    with request('https://api.github.com/meta', headers) as response:
+        hosts = artifact_storage_hosts(json.load(response))
     try:
         with request(base + '/zip', headers):
             raise ValueError('expected download redirect')
@@ -43,7 +59,7 @@ def main():
             if error.code != 302:
                 raise ValueError('download redirect rejected') from None
             location = error.headers.get('Location', '')
-    if not valid_blob_url(location):
+    if not valid_blob_url(location, hosts):
         raise ValueError('invalid download destination')
     size = module.authenticated_size(artifact)
     with tempfile.TemporaryDirectory(prefix='mac-artifact-', dir=e['RUNNER_TEMP']) as directory:

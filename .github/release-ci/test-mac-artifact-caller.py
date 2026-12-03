@@ -17,7 +17,7 @@ spec.loader.exec_module(caller)
 
 class CallerTest(unittest.TestCase):
     archive = b'fictional archive'
-    blob = 'https://productionresultssa1.blob.core.windows.net/synthetic.zip?fixture=1'
+    blob = 'https://productionresultssa16.blob.core.windows.net/synthetic.zip?fixture=1'
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -35,6 +35,11 @@ class CallerTest(unittest.TestCase):
 
     def metadata(self):
         return io.BytesIO(json.dumps(self.artifact).encode())
+
+    def host_metadata(self, *hosts):
+        return io.BytesIO(json.dumps({'domains': {'actions': list(hosts) or [
+            'productionresultssa16.blob.core.windows.net', '*.blob.core.windows.net',
+        ]}}).encode())
 
     def redirect(self, target):
         return HTTPError(self.base + '/zip', 302, 'Found', {'Location': target}, io.BytesIO())
@@ -58,11 +63,12 @@ class CallerTest(unittest.TestCase):
         return request.call_args_list
 
     def test_exact_archive_and_no_forwarded_token(self):
-        calls = self.run_caller(self.metadata(), self.redirect(self.blob), self.response(self.archive))
-        self.assertEqual([x.args[0] for x in calls], [self.base, self.base+'/zip', self.blob])
+        calls = self.run_caller(self.metadata(), self.host_metadata(), self.redirect(self.blob), self.response(self.archive))
+        self.assertEqual([x.args[0] for x in calls], [self.base, 'https://api.github.com/meta', self.base+'/zip', self.blob])
         self.assertEqual(calls[0].args[1]['Authorization'], 'Bearer fixture')
         self.assertEqual(calls[1].args[1]['Authorization'], 'Bearer fixture')
-        self.assertEqual(calls[2].args[1], {})
+        self.assertEqual(calls[2].args[1]['Authorization'], 'Bearer fixture')
+        self.assertEqual(calls[3].args[1], {})
 
     def test_bad_metadata_never_contacts_download_endpoint(self):
         original = self.artifact.copy()
@@ -74,18 +80,24 @@ class CallerTest(unittest.TestCase):
                 self.assertEqual(len(calls), 1)
 
     def test_unapproved_location_not_fetched(self):
-        for target in ('https://unapproved.invalid/archive', self.blob.replace('https:', 'http:'),
+        for target in ('https://unapproved.invalid/archive',
+                       self.blob.replace('ssa16', 'ssa9999'), self.blob.replace('https:', 'http:'),
                        self.blob.replace('.net/', '.net:444/'), self.blob + '#fragment',
                        self.blob.replace('https://', 'https://fixture@')):
             with self.subTest(target=target):
-                calls = self.run_caller(self.metadata(), self.redirect(target), error='invalid download destination')
-                self.assertEqual(len(calls), 2)
+                calls = self.run_caller(self.metadata(), self.host_metadata(), self.redirect(target), error='invalid download destination')
+                self.assertEqual(len(calls), 3)
+
+    def test_untrusted_or_missing_domain_listing_rejects_before_redirect(self):
+        for hosts in [('*.blob.core.windows.net',), ('other.blob.core.windows.net',)]:
+            calls = self.run_caller(self.metadata(), self.host_metadata(*hosts), error='no GitHub Actions storage')
+            self.assertEqual(len(calls), 2)
 
     def test_wrong_bytes_are_not_accepted(self):
         for data, error in [(self.archive+b'+', 'exceeds'), (self.archive[:-1], 'size'),
                             (b'x'*len(self.archive), 'digest mismatch')]:
             with self.subTest(error=error):
-                self.run_caller(self.metadata(), self.redirect(self.blob), self.response(data), error=error)
+                self.run_caller(self.metadata(), self.host_metadata(), self.redirect(self.blob), self.response(data), error=error)
 
     def test_redirect_handler_leaves_followup_to_explicit_validated_request(self):
         self.assertIsNone(caller.NoRedirect().redirect_request(None, None, 302, '', {}, self.blob))
