@@ -1,9 +1,18 @@
 // Owns: the normal packaging CLI plus static NSIS extraction for local Windows builds and, on a Mac, the AX helper build first.
 // Never: disables security checks, bypasses a failed CRC, or changes the installed app/profile.
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { enableStaticUninstaller } from './nsis-build.mjs';
 
+// 03.12.2026: a signed build (a Windows certificate, an ad-hoc or Developer ID Mac signature) comes only from the commit of the
+// release tag vX.Y.Z (X.Y.Z = package.json) and only when that commit is an ancestor of origin/main; it fails closed before any
+// signing setting is read or anything is built. A plain `npm run package` for a test build is not a release and passes.
+if (process.env.AUTARK_WINDOWS_SIGNING || process.env.AUTARK_MAC_SIGNING) {
+  const { requireMainAncestor } = await import('./require-main-ancestor.mjs');
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  requireMainAncestor({ cwd: fileURLToPath(new URL('.', import.meta.url)), tag: `v${version}` });
+}
 if (process.platform === 'win32') enableStaticUninstaller(createRequire(import.meta.url));
 if (process.env.AUTARK_WINDOWS_SIGNING) {
   // 'azure': Artifact Signing on the CI runner. 'certum' (16.11.2026): a certificate in this PC's store (windows-signing-config.cjs).

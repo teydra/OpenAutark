@@ -25,7 +25,8 @@ env:
   RELEASE_SHA256: ${{ inputs.sha256 }}
 jobs:
   windows:
-    if: github.repository == 'teydra/OpenAutark'
+    # 03.12.2026: only from main (a workflow file of another ref could hold anything while this job writes to the draft).
+    if: github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main'
     runs-on: windows-2025
     timeout-minutes: 40
     defaults:
@@ -35,6 +36,14 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '24.22.2'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # The snapshot ZIP itself names no commit and cannot be bound to one here; the tag's commit must at least be on main.
+      - name: Require the release tag's commit to be on main
+        run: |
+          node apps/desktop/scripts/require-main-ancestor.mjs --tag $env:RELEASE_TAG --no-head-check
+          if ($LASTEXITCODE) { throw 'The release tag is not on main' }
       - name: Verify and extract the unpublished source snapshot
         env:
           GH_TOKEN: ${{ github.token }}
