@@ -27,6 +27,7 @@
 // fallback notice. Never: API keys or provider calls, audio sent anywhere but the runtime's blob store, the Android
 // app's port (dictation-direct.ts) or this page's held pieces, a mic left open after finish/keep/cancel, a voiceless piece to a recognizer.
 
+import { iosStoreTextOnly } from './store-text-only.ts';
 import { signal } from '@preact/signals';
 import type { ResultOf } from '../../shared/api/methods.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
@@ -378,6 +379,7 @@ function keptOf(stored: Stored, piece: TakePiece): KeptPiece | null {
 
 /** Why this browser cannot record, or undefined. */
 export function recordingProblem(): string | undefined {
+  if (iosStoreTextOnly()) return 'Dictation is unavailable in this app.';
   const supported = typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function' && typeof AudioContext !== 'undefined';
   if (supported) return undefined;
   if (typeof isSecureContext === 'boolean' && !isSecureContext) return 'Open the HTTPS address to dictate: browsers allow the microphone only there.';

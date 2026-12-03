@@ -18,6 +18,7 @@
 // Team-Call 21.11.2026: while another person's call runs in the chat (LiveCall.others) the cell is Join – it joins them.
 // Owns: the cell's states and what a tap starts. Never: the voice loop (voice.ts) or realtime audio (realtime-call.ts).
 
+import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
 import type { ConversationSummary } from '../../../shared/model/chat.ts';
@@ -49,6 +50,7 @@ export function talking(conversationId: string): boolean {
 
 /** Starts the chat's voice mode from the tap: realtime voice when it is on, else (or when it fails) the voice conversation. */
 async function startCall(conversationId: string, callId?: string): Promise<void> {
+  if (iosStoreTextOnly()) throw new Error('Voice calls are unavailable in this app.');
   if (settings.peek()?.voice?.realtime !== 'auto') { await startVoice(conversationId, callId); return; }
   const output = prepareRealtimeOutput(); // inside the tap: mobile browsers keep a later one suspended
   try {
@@ -65,6 +67,7 @@ async function startCall(conversationId: string, callId?: string): Promise<void>
 
 /** Owner 19.11.2026: this device joins the running call beside the devices in it, then talks in it (the voice conversation finds it). */
 async function joinCall(conversationId: string, callId: string): Promise<void> {
+  if (iosStoreTextOnly()) throw new Error('Voice calls are unavailable in this app.');
   await rpc.call('calls.start', { conversationId, callId, join: true });
   if (!(await startVoice(conversationId))) await rpc.call('calls.end', { callId }).catch(() => undefined);
 }

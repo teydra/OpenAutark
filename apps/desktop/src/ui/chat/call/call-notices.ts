@@ -13,6 +13,7 @@
 // Team-Call 21.11.2026: registering also starts people audio (people-call.ts watchPeopleAudio) for the calls this window talks in.
 // Owns: that signal, the provider, the tone. Never: decides a call's state (runtime/calls/ring.ts) or starts audio input.
 
+import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
 import { AI_VOICE_NOTICE, type LiveCall } from '../../../shared/model/call.ts';
 import { navigate } from '../../lib/router.ts';
@@ -130,6 +131,7 @@ function watchCalls(talking: CallNoticeContext['talking']): void {
 
 /** Registers the provider (once per app start); `answer` and `talking` come from the chat header (CallHeader.tsx). */
 export function registerCallNotices(header: { answer: CallNoticeActions['answer']; talking: CallNoticeContext['talking'] }): () => void {
+  if (iosStoreTextOnly()) return () => {};
   watchCalls(header.talking);
   watchPeopleAudio(liveCalls, header.talking); // Team-Call: people in a call hear each other in every view
   const actions: CallNoticeActions = {

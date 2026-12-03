@@ -123,8 +123,18 @@ public enum QuickSend {
         chats(try caller.request("chats.list", [:], timeoutMs: callMs))
     }
 
+    /// Reject before ANY file is uploaded or queued (including legacy dictation WAVs).
+    fileprivate static func validateFiles(_ files: [OutFile]) throws {
+        #if APP_STORE
+        if files.contains(where: { StoreVoicePolicy.isAudio(name: $0.name, mime: $0.mime) }) {
+            throw AutarkError(StoreVoicePolicy.unavailable)
+        }
+        #endif
+    }
+
     /// Stores `file` on the PC (one call or pieces; `chat`: the chat it is for, nil for a task) and returns its attachment.
     public static func store(_ caller: RpcCaller, _ file: OutFile, chat: String?) throws -> JSONObject {
+        try validateFiles([file])
         var ref: Any?
         if file.data.count <= pieceBytes {
             ref = try caller.request("files.upload", upload(file), timeoutMs: callMs * 2)
@@ -143,6 +153,7 @@ public enum QuickSend {
     public static func send(_ caller: RpcCaller, chat: String, text: String, files: [OutFile], clientId: String) throws -> String {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if body.isEmpty && files.isEmpty { throw AutarkError("Nothing to send.") }
+        try validateFiles(files)
         var attachments = [JSONObject]()
         for file in files { attachments.append(try store(caller, file, chat: chat)) }
         let sent = try caller.request("messages.send", message(chat: chat, text: body, attachments: attachments, clientId: clientId), timeoutMs: callMs)
@@ -158,13 +169,16 @@ public enum QuickSend {
     public static func post(_ caller: RpcCaller, text: String, files: [OutFile], clientId: String) throws -> Any? {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if body.isEmpty && files.isEmpty { throw AutarkError("Nothing to send.") }
+        try validateFiles(files)
         var attachments = [JSONObject]()
         for file in files { attachments.append(try store(caller, file, chat: nil)) }
+        #if !APP_STORE
         if body.isEmpty, files.count == 1, files[0].mime == "audio/wav", let fileId = Json.str(attachments[0], "fileId"),
            let heard = (try? caller.request("voice.transcribe", ["fileId": fileId], timeoutMs: hearMs)) as? JSONObject,
            let words = Json.str(heard, "text")?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty {
             return try caller.request("tasks.addLine", line(text: words, attachments: [], clientId: clientId), timeoutMs: callMs)
         }
+        #endif
         return try caller.request("tasks.addLine", line(text: body, attachments: attachments, clientId: clientId), timeoutMs: callMs)
     }
 }
@@ -220,6 +234,7 @@ public final class ShareInbox {
     /// `clientId`: made once for the post (the dictation makes it when it is recorded).
     @discardableResult
     public func put(chat: ChatRef?, text: String, files: [OutFile], now: Int64 = Clock.nowMs(), clientId: String = QuickSend.clientId()) throws -> SharedPost {
+        try QuickSend.validateFiles(files)
         let id = "s" + String(now) + "-" + Crypto.b64url(Crypto.random(6))
         let dir = inbox.appendingPathComponent(id, isDirectory: true)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -262,7 +277,7 @@ public final class ShareInbox {
         ShareInbox.sending.lock()
         defer { ShareInbox.sending.unlock() }
         var went = Set<String>()
-        while let post = posts().first, !went.contains(post.id) { // a folder that would not go is not sent twice in one run
+        while let post = nextSendablePost(), !went.contains(post.id) { // a folder that would not go is not sent twice in one run
             do {
                 if let chat = post.chat { try QuickSend.send(caller, chat: chat.id, text: post.text, files: files(of: post), clientId: post.clientId) }
                 else { try QuickSend.post(caller, text: post.text, files: files(of: post), clientId: post.clientId) }
@@ -273,6 +288,18 @@ public final class ShareInbox {
             }
         }
         return went.count
+    }
+
+    private func nextSendablePost() -> SharedPost? {
+        #if APP_STORE
+        // Do not upload or discard old private recordings from an earlier build. They must
+        // not block new text or photo posts, either.
+        return posts().first { post in
+            !post.files.contains { StoreVoicePolicy.isAudio(name: $0.name, mime: $0.mime) }
+        }
+        #else
+        return posts().first
+        #endif
     }
 
     static func safe(_ name: String) -> String {

@@ -66,10 +66,19 @@ while IFS= read -r -d '' binary; do
     elif grep -E 'Runner(Lock|Wire|Session|Request|FrameReader)|ATKRUN1|com[.]apple[.]springboard[.](lockstate|lockcomplete|hasBlankedScreen)|isScreenLocked|screenLocked|SBGetScreenLockStatus' "$TMPDIR/autark-archive-strings-$$" >/dev/null; then
       bad "runner or private lock-status API present in $binary"
     fi
+    if grep -Eq 'DictationView|Dictate(Control)?Intent|AutarkDictateControl|com[.]teydralab[.]autark[.]control[.]dictate' "$TMPDIR/autark-archive-strings-$$"; then
+      bad "the Store archive still includes native dictation in $binary"
+    fi
   fi
 done < <(find "$APP" -type f -print0)
 rm -f "$TMPDIR/autark-archive-strings-$$"
-out "- shipping Mach-O scan completed (runner and lock-status markers)"
+out "- shipping Mach-O scan completed (runner, lock-status and native dictation markers)"
+if [ -f "$APP/Autark" ] && strings -a "$APP/Autark" | grep -F '__AUTARK_IOS_STORE_TEXT_ONLY__' >/dev/null \
+   && grep -a -r -F -q '__AUTARK_IOS_STORE_TEXT_ONLY__' "$APP/ui"; then
+  out "- Store voice restriction flag present in native shell and bundled interface"
+else
+  bad "Store voice restriction flag missing in native shell or bundled interface"
+fi
 out "- archive size: $(du -sh "$ARCHIVE" | cut -f1); signature: $(codesign -dv "$APP" 2>&1 | grep -E '^(Signature|Authority|TeamIdentifier)=' | tr '\n' ' ' || true)"
 out ""
 out "Entitlements of the app as archived:"

@@ -449,6 +449,33 @@ final class LiveTests: XCTestCase {
         XCTAssertThrowsError(try QuickSend.post(FakeCaller(), text: " ", files: [], clientId: "x"))
     }
 
+    #if APP_STORE
+    func testStoreAudioIsNotUploadedOrAttachedAndDoesNotBlockText() throws {
+        let caller = FakeCaller()
+        let wav = OutFile(name: "Dictation, 3 s.wav", mime: "application/octet-stream", data: [1, 2, 3])
+        let image = OutFile(name: "shot.png", mime: "image/png", data: [1, 2, 3])
+        XCTAssertThrowsError(try QuickSend.post(caller, text: "", files: [wav], clientId: "ios-store-stale"))
+        XCTAssertThrowsError(try QuickSend.send(caller, chat: "c_1", text: "Text", files: [image, wav], clientId: "ios-store-mixed"))
+        XCTAssertTrue(caller.calls.isEmpty)
+
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("autark-inbox-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let inbox = ShareInbox(folder: folder)
+        XCTAssertThrowsError(try inbox.put(chat: nil, text: "", files: [wav]))
+
+        let legacy = SharedPost(id: "old", chat: nil, text: "", files: [.init(name: wav.name, mime: wav.mime, stored: "0.wav")],
+                                at: 1, clientId: "ios-store-stale")
+        let dir = folder.appendingPathComponent("inbox/old")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try JSONEncoder().encode(legacy).write(to: dir.appendingPathComponent("post.json"))
+        try Data(wav.data).write(to: dir.appendingPathComponent("0.wav"))
+        try inbox.put(chat: nil, text: "Written task", files: [], now: 2, clientId: "ios-store-text")
+        XCTAssertEqual(inbox.sendAll(caller), 1)
+        XCTAssertEqual(caller.calls.map { $0.0 }, ["tasks.addLine"])
+        XCTAssertNil(caller.calls.first?.1["attachments"])
+        XCTAssertEqual(inbox.posts(), [legacy])
+    }
+    #else
     /// The dictation: a 16 kHz WAV is heard first and the to-do carries its words; heard by nobody it carries the recording.
     func testADictationGoesAsItsWordsOrAsTheRecording() throws {
         let wav = OutFile(name: QuickSend.dictationName(seconds: 42), mime: "audio/wav", data: Bytes(repeating: 0, count: 100))
@@ -489,4 +516,5 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(caller.calls.filter { $0.0 == "tasks.addLine" }.map { Json.str($0.1, "clientId") }, ["ios-take-1"], "the same id on the resend")
         XCTAssertFalse(caller.calls.contains { $0.0 == "messages.send" }, "a task is no chat line")
     }
+    #endif
 }

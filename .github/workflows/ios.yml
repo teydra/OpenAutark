@@ -12,6 +12,12 @@ on:
       - 'apps/ios/**'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
+    inputs:
+      configuration:
+        description: Xcode configuration (Release exercises APP_STORE)
+        type: choice
+        options: [Debug, Release]
+        default: Debug
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -31,6 +37,7 @@ jobs:
       run:
         working-directory: apps/ios
     env:
+      IOS_CONFIGURATION: ${{ inputs.configuration || 'Debug' }}
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
       HOMEBREW_NO_ANALYTICS: '1'
@@ -90,7 +97,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild build \
-            -project Autark.xcodeproj -scheme Autark -configuration Debug \
+            -project Autark.xcodeproj -scheme Autark -configuration "$IOS_CONFIGURATION" \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             CODE_SIGNING_ALLOWED=NO \
@@ -103,13 +110,14 @@ jobs:
           set -o pipefail
           mkdir -p "$GITHUB_WORKSPACE/screens"
           xcodebuild test \
-            -project Autark.xcodeproj -scheme Autark -configuration Debug \
+            -project Autark.xcodeproj -scheme Autark -configuration "$IOS_CONFIGURATION" \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             -resultBundlePath "$RUNNER_TEMP/Autark.xcresult" \
             -only-testing:AutarkTests/LiveRenderTests -only-testing:AutarkTests/LiveTests \
+            -only-testing:AutarkTests/StoreVoicePolicyTests \
             -only-testing:AutarkTests/AppModelTests -only-testing:AutarkTests/PageBridgeTests -only-testing:AutarkTests/NotifierTests \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES \
             2>&1 | tee "$RUNNER_TEMP/test.log" | xcbeautify --renderer github-actions
 
       - name: Count the tests
@@ -125,13 +133,13 @@ jobs:
 
       - name: Show the embedded extensions (widgets, share)
         run: |
-          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Autark.app"
+          APP="$RUNNER_TEMP/dd/Build/Products/${IOS_CONFIGURATION}-iphonesimulator/Autark.app"
           ls -la "$APP/PlugIns" || echo "no PlugIns folder"
           for ext in "$APP"/PlugIns/*.appex; do echo "== $ext"; plutil -p "$ext/Info.plist" | grep -E "CFBundleIdentifier|NSExtensionPointIdentifier|MinimumOSVersion" || true; done
 
       - name: Start the app and take screenshots of the connect screens
         run: |
-          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Autark.app"
+          APP="$RUNNER_TEMP/dd/Build/Products/${IOS_CONFIGURATION}-iphonesimulator/Autark.app"
           UDID="${{ steps.sim.outputs.udid }}"
           SHOTS="$GITHUB_WORKSPACE/screens"
           mkdir -p "$SHOTS"

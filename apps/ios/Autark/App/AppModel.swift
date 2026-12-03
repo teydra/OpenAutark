@@ -360,7 +360,9 @@ final class AppModel: ObservableObject {
         if url.scheme == "autark", let host = url.host, host != "pair" {
             switch host {
             case "chat": openChat(url.pathComponents.dropFirst().first)
+#if !APP_STORE
             case "dictate": dictating = true
+#endif
             case "shot": openChat(QuickCenter.lastChat?.id); confirmShot = true
             default: openChat(nil)
             }

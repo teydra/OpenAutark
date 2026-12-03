@@ -88,6 +88,11 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         configuration.userContentController = controller
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
+        #if APP_STORE
+        // The bundled UI knows before its first render; this flag is not an enforcement boundary.
+        let storeFlag = "Object.defineProperty(window, '__AUTARK_IOS_STORE_TEXT_ONLY__', {value: true});"
+        controller.addUserScript(WKUserScript(source: storeFlag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        #endif
         controller.addUserScript(WKUserScript(source: PageBridge.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller.add(WeakHandler(self), name: PageBridge.handlerName)
         webView.navigationDelegate = self
@@ -306,7 +311,15 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
               let object = try? Json.object(text), let type = Json.str(object, "t") else { return }
         portAlive = true
         switch type {
-        case "link": if let frame = object["f"] as? JSONObject { link?.fromPage(frame) } // P8: the page's frames, straight to its link
+        case "link":
+            guard let frame = object["f"] as? JSONObject else { return }
+            #if APP_STORE
+            if let refusal = StoreVoicePolicy.refusal(for: frame) {
+                send(["t": "link", "f": refusal])
+                return
+            }
+            #endif
+            link?.fromPage(frame)
         case "download": if let file = downloads.chunk(object) { share(file) }
         default: onMessage?(type, object)
         }
@@ -362,6 +375,10 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        #if APP_STORE
+        // No app-managed capture may start for dictation or audio attachments. Camera-only remains available.
+        guard type == .camera else { decisionHandler(.deny); return }
+        #endif
         // the app's own page (and only it) may use camera and microphone; iOS still asks the person once
         decisionHandler(ConnectionAddress.sameOrigin(self.origin, "\(origin.protocol)://\(origin.host):\(origin.port)") ? .grant : .deny)
     }

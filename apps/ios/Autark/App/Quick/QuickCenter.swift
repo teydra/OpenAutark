@@ -58,8 +58,10 @@ enum QuickCenter {
             } catch {
                 await MainActor.run { AppModel.shared.quickNote = (error as? AutarkError)?.message ?? error.localizedDescription }
             }
+#if !APP_STORE
         case .dictate:
             await MainActor.run { AppModel.shared.ensureStarted(); AppModel.shared.dictating = true }
+#endif
         }
     }
 

@@ -22,7 +22,9 @@ enum QuickCommand: Equatable {
     case control(job: String, action: String)
     case open(chat: String?)
     case screenshot
+#if !APP_STORE
     case dictate
+#endif
 }
 
 /// The app's handler for QuickCommand (set in the app process at launch; nil in the widget extension).
@@ -96,6 +98,7 @@ struct ScreenshotControlIntent: AppIntent {
     }
 }
 
+#if !APP_STORE
 /// "Diktat" – the Control Center button: opens Autark's dictation (record, the PC transcribes, the text goes to the last chat).
 struct DictateControlIntent: AppIntent {
     static let title: LocalizedStringResource = "Diktat an Autark"
@@ -108,3 +111,4 @@ struct DictateControlIntent: AppIntent {
         return .result()
     }
 }
+#endif

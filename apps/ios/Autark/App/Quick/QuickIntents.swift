@@ -98,6 +98,7 @@ struct QuickReplyIntent: AppIntent {
     }
 }
 
+#if !APP_STORE
 struct DictateIntent: AppIntent {
     static let title: LocalizedStringResource = "Diktat an Autark"
     static let openAppWhenRun = true
@@ -109,6 +110,7 @@ struct DictateIntent: AppIntent {
         return .result()
     }
 }
+#endif
 
 struct OpenChatIntent: AppIntent {
     static let title: LocalizedStringResource = "Autark öffnen"
@@ -131,8 +133,10 @@ struct AutarkShortcuts: AppShortcutsProvider {
                     shortTitle: "Screenshot senden", systemImageName: "camera.viewfinder")
         AppShortcut(intent: QuickReplyIntent(), phrases: ["Antwort an \(.applicationName) senden", "Reply in \(.applicationName)"],
                     shortTitle: "Antwort senden", systemImageName: "text.bubble")
+#if !APP_STORE
         AppShortcut(intent: DictateIntent(), phrases: ["Diktat an \(.applicationName)", "Dictate to \(.applicationName)"],
                     shortTitle: "Diktat", systemImageName: "mic.fill")
+#endif
         AppShortcut(intent: OpenChatIntent(), phrases: ["\(.applicationName) öffnen", "Open \(.applicationName)"],
                     shortTitle: "Autark öffnen", systemImageName: "bubble.left.and.text.bubble.right")
     }

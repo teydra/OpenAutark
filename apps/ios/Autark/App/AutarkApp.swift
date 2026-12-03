@@ -24,7 +24,9 @@ struct AutarkApp: App {
                 .onAppear { model.start() }
                 .onOpenURL { model.openLink($0) }
                 .onChange(of: scenePhase) { _, phase in model.scenePhaseChanged(phase) }
+#if !APP_STORE
                 .sheet(isPresented: $model.dictating) { DictationView(model: model) }
+#endif
                 .overlay(alignment: .top) {
                     if let note = model.quickNote {
                         Text(note).font(.footnote.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 8)

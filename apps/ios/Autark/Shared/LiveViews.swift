@@ -228,7 +228,9 @@ struct AccessoryRectangularView: View {
             Text("Autark").font(.headline).lineLimit(1)
             HStack(spacing: 6) {
                 Button(intent: ScreenshotControlIntent()) { Label("Shot", systemImage: "camera.viewfinder") }
+#if !APP_STORE
                 Button(intent: DictateControlIntent()) { Label("Diktat", systemImage: "mic.fill") }
+#endif
             }
             .font(.caption.weight(.semibold))
             .buttonStyle(.bordered)

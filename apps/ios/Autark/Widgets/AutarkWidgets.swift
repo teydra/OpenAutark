@@ -17,7 +17,9 @@ struct AutarkWidgets: WidgetBundle {
         AutarkLockWidget()
         AutarkOpenControl()
         AutarkScreenshotControl()
+#if !APP_STORE
         AutarkDictateControl()
+#endif
     }
 }
 
@@ -107,6 +109,7 @@ struct AutarkScreenshotControl: ControlWidget {
     }
 }
 
+#if !APP_STORE
 struct AutarkDictateControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "com.teydralab.autark.control.dictate") {
@@ -117,3 +120,4 @@ struct AutarkDictateControl: ControlWidget {
         .displayName("Diktat")
     }
 }
+#endif
