@@ -1,0 +1,81 @@
+name: Linux AppImage migration test package
+on:
+  push:
+    branches: [test/0329-linux-migration-appimage]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CANDIDATE_COMMIT: 82eb4db5a9433fed885d0bd3b68792202129995d
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CANDIDATE_COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Build AppImage without publishing
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT"
+          test -z "$(git status --porcelain)"
+          node -e "if(require('./package.json').version !== '0.3.29') process.exit(1)"
+          npm ci --no-fund --no-audit
+          npm run build
+          node scripts/package-desktop.mjs --linux AppImage --x64 --publish never
+          out="$RUNNER_TEMP/linux-migration-artifact"
+          mkdir -p "$out"
+          cp dist/autark-linux-x64.AppImage "$out/"
+          git rev-parse HEAD > "$out/COMMIT.txt"
+          cd "$out"
+          sha256sum autark-linux-x64.AppImage > SHA256SUMS.txt
+          cert="$RUNNER_TEMP/recipient.pem"
+          cat > "$cert" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEPTCCAqWgAwIBAgIUEg5AwF3lCvAbFd6qnP2vtFcCzyEwDQYJKoZIhvcNAQEL
+          BQAwLjEsMCoGA1UEAwwjT3BlbkF1dGFyayBpbnRlcm5hbCBBcHBJbWFnZSByZXZp
+          ZXcwHhcNMjYxMjAzMjI1NTMwWhcNMjYxMjE3MjI1NTMwWjAuMSwwKgYDVQQDDCNP
+          cGVuQXV0YXJrIGludGVybmFsIEFwcEltYWdlIHJldmlldzCCAaIwDQYJKoZIhvcN
+          AQEBBQADggGPADCCAYoCggGBAJ8TEWCdXycGeeBM3fOP50wU+7Ir/VTnnelKRfVo
+          Dr5hOzO+fCdJBiD7JDK7jV1n1nWqL5IRlK2G+MMTum3qo4SAgkFgUTkV7DNdxrQ+
+          G9HPTMUTbT+WnDSL4aAlmU7l1KhDRlo7bRR1Z6+PitIVGVpoucxAdQqYoXxDLCy0
+          Y9bPoVA9yNgFSewBLpgNYEWM2PeKB/SyYThymsyrOo+qlMjAT6aUPX4IVIqkc08Z
+          qKAYdIhc7h8/pqqi88pwwkbx7wo1JPeRfTNY6rtJlwGiz32gnfhepzPFNnMB4wij
+          GMgCA+EY40nEIwQ8bUY/phT+wS8azBXaDCO7Cwqr1/vOQz7pNS+YZlFDQ/5M2g6m
+          dKtc0DcTyR7HhUpFQOiDDGtAOhnOjon8oA1oixf7d3Ezx2kM2WoTQOklVB0EKwsr
+          YQKwAzA86jSSbZBTSjgxvNaS3k6kOL58u+zHeofcewI5QpMh4CWXfhQf7S9RrR3r
+          HYvZJvoasCD1OFP/CPHXMKaLNQIDAQABo1MwUTAdBgNVHQ4EFgQUNWwC3XN6yuGq
+          6t0bbIkjVcNkhfgwHwYDVR0jBBgwFoAUNWwC3XN6yuGq6t0bbIkjVcNkhfgwDwYD
+          VR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAYEAAyPfMD4DfRLFYpCQ0wh/
+          x6blr9ejMlcZhC8KxpUf7cPQWlDZWmQb5SAPY+RDAyPxo/djwCNZ6KdzQ8I5ezM0
+          0Q8seU0DXQnDwv1HVjD/+h4ipEIiu8tgs9lXnCWT03f6hiZh0NdCvdY8egEF7TbC
+          uIfnSmRaaTGzbfsbmuHthWR8RYYMnNsBnieMCwuUUAnxrDeGx2NMYgs0yuBaLuXy
+          lSzn/RzdIRWYNIp7teV0fH0gYx1grWlTuTN6PcZXwT3TmeA0gX6s/d4HmeHeMdp/
+          QYO92qKTSFy3jnD2CWWADnp7Etw+QhcByVR29DTX/AZFPem+1krLXlrfXod/7QPy
+          B7XTH5OL0jZaPpwiAq+QNLi3rLPQWe3dufOTM/XDARWNVAPLzJE289RbdztdXrMF
+          pcltgjF0MIWgOLhzsczn8C9S3NZ0gwRrViBwF713krIsCg1fVf+cMeaJcb6kWdH7
+          PZRazNU7Qrf0pT2GKJvzDMjzAqELaymhiCaVMi/umnRq
+          -----END CERTIFICATE-----
+          PEM
+          tar -cf "$RUNNER_TEMP/linux-test-plain.tar" autark-linux-x64.AppImage COMMIT.txt SHA256SUMS.txt
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER \
+            -in "$RUNNER_TEMP/linux-test-plain.tar" \
+            -out "$RUNNER_TEMP/linux-x64-migration-test.tar.cms" "$cert"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-x64-migration-test-encrypted
+          path: ${{ runner.temp }}/linux-x64-migration-test.tar.cms
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
