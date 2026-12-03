@@ -15,6 +15,21 @@ export TEST_RUNNER_AUTARK_E2E_OUT="$OUT" TEST_RUNNER_AUTARK_E2E_SHOTS="$SHOTS"
 
 xcrun simctl ui "$UDID" appearance light || true
 
+# Store-only: XCTest verifies the page before asking simctl for the native-pixel screenshot.
+WATCHER=
+if [[ "${AUTARK_E2E_STORE:-0}" == 1 ]]; then
+  xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularMode active --cellularBars 4 --wifiMode active --wifiBars 3 || true
+  rm -f "$SHOTS/hires-5-geraete.req" "$SHOTS/hires-5-geraete.done" "$SHOTS/store-5-geraete.png"
+  (
+    until [[ -f "$SHOTS/hires-5-geraete.req" ]]; do sleep 0.5; done
+    image="$SHOTS/store-5-geraete.png"
+    xcrun simctl io "$UDID" screenshot --type=png "$image" &&
+      python3 -c 'import struct,sys; f=open(sys.argv[1],"rb"); h=f.read(24); assert h[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II",h[16:24]) == (1320,2868), "expected native 1320x2868 PNG"' "$image" &&
+      touch "$SHOTS/hires-5-geraete.done"
+  ) &
+  WATCHER=$!
+fi
+
 # diagnostics: what the app and the page's web process do after the PC accepted the phone (the run of 24.11.2026 21:50 hung there:
 # every UI query timed out). `sample` shows where each thread of those processes is; the files go into the artifact.
 sampler() {
@@ -47,6 +62,11 @@ xcodebuild test-without-building \
 STATUS=${PIPESTATUS[0]}
 stamp "xcodebuild test exit status $STATUS"
 if [[ -n "$SAMPLER" ]]; then kill "$SAMPLER" 2>/dev/null || true; fi
+if [[ -n "$WATCHER" ]]; then
+  kill "$WATCHER" 2>/dev/null || true
+  wait "$WATCHER" 2>/dev/null || true
+  rm -f "$SHOTS/hires-5-geraete.req" "$SHOTS/hires-5-geraete.done"
+fi
 
 # the Simulator's own picture of the end, independent of the test's screenshots
 xcrun simctl io "$UDID" screenshot "$SHOTS/99-simulator-ende.png" || true

@@ -30,6 +30,8 @@ final class AutarkE2EUITests: XCTestCase {
         try? FileManager.default.removeItem(atPath: statusFile)
         try? FileManager.default.removeItem(atPath: statusFile + ".go")
         try? FileManager.default.removeItem(atPath: statusFile + ".send")
+        let devicesMarker = statusFile + ".devices"
+        try? FileManager.default.removeItem(atPath: devicesMarker)
 
         addUIInterruptionMonitor(withDescription: "system alerts") { alert in
             for name in ["Allow", "Allow While Using App", "OK"] where alert.buttons[name].exists { alert.buttons[name].tap(); return true }
@@ -100,6 +102,20 @@ final class AutarkE2EUITests: XCTestCase {
         let served = status()?["uiServed"] as? Int ?? 0
         XCTAssertGreaterThan(served, 0, "the app answered no interface request itself: \(statusText())")
         XCTAssertEqual(status()?["poisoned"] as? Bool, false, "the PC's marker page reached the phone: \(statusText())")
+
+        if expectedStore {
+            // The first keyboard appearance can show an iOS tutorial over the page.
+            let keyboardTip = app.buttons["Continue"]
+            if keyboardTip.waitForExistence(timeout: 3) { keyboardTip.tap() }
+            try Data().write(to: URL(fileURLWithPath: devicesMarker), options: .atomic)
+            defer { try? FileManager.default.removeItem(atPath: devicesMarker) }
+            guard require(wait(45) { self.status()?["deviceSettingsReady"] as? Bool == true },
+                          "Devices settings lack the native notification hint or still show browser instructions: \(statusText())") else { return }
+            try Data().write(to: URL(fileURLWithPath: shots + "/hires-5-geraete.req"), options: .atomic)
+            guard require(wait(15) { FileManager.default.fileExists(atPath: self.shots + "/hires-5-geraete.done") },
+                          "the Simulator did not capture the 6.9-inch Devices screenshot") else { return }
+            print("AUTARK-E2E verified the native Devices hint and captured store-5-geraete.png")
+        }
 
         // 6. The PC is gone (it and the meeting server stop), the app is quit and started cold: its own interface comes up at once,
         //    without any PC, and shows its connection state itself – no native screen, no "Try again".

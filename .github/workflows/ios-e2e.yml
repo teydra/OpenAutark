@@ -93,6 +93,7 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
       HOMEBREW_NO_ANALYTICS: '1'
+      AUTARK_E2E_STORE: ${{ inputs.store && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -121,7 +122,8 @@ jobs:
         id: sim
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
+          import json, os, sys
+          store = os.environ.get("AUTARK_E2E_STORE") == "1"
           data = json.load(sys.stdin)["devices"]
           best = None
           for runtime, devices in data.items():
@@ -133,9 +135,13 @@ jobs:
               for device in devices:
                   if not device.get("isAvailable") or not device["name"].startswith("iPhone"):
                       continue
+                  if store and device["name"] not in ("iPhone 16 Pro Max", "iPhone 17 Pro Max"):
+                      continue
                   rank = (version, 1 if "Pro" in device["name"] and "Max" not in device["name"] else 0, device["name"])
                   if best is None or rank > best[0]:
                       best = (rank, device["udid"], device["name"], runtime)
+          if best is None:
+              sys.exit("No supported 6.9-inch Store simulator" if store else "No supported iPhone simulator")
           print(best[1])
           sys.stderr.write("simulator: %s on %s\n" % (best[2], best[3]))
           ')
@@ -158,7 +164,6 @@ jobs:
 
       - name: Start the PC (its own copy of the phone interface is replaced by a marker)
         env:
-          AUTARK_E2E_STORE: ${{ inputs.store && '1' || '0' }}
           AUTARK_E2E_ACCEPT_AFTER_MS: '9000'
           AUTARK_POISON_UI: '1'
         run: bash apps/ios/Tools/pc-up.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out"

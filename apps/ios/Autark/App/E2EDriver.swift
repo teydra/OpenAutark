@@ -47,7 +47,8 @@ final class E2EDriver {
         busy = true
         let drive = FileManager.default.fileExists(atPath: statusPath + ".go")
         let send = FileManager.default.fileExists(atPath: statusPath + ".send")
-        web.evaluateJavaScript(Self.probe(route: route, drive: drive, send: send)) { [weak self] result, _ in
+        let devices = FileManager.default.fileExists(atPath: statusPath + ".devices")
+        web.evaluateJavaScript(Self.probe(route: route, drive: drive, send: send, devices: devices)) { [weak self] result, _ in
             MainActor.assumeIsolated {
                 guard let self = self else { return }
                 self.busy = false
@@ -89,14 +90,19 @@ final class E2EDriver {
         try? json.write(toFile: statusPath, atomically: true, encoding: .utf8)
     }
 
-    private static func probe(route: String, drive: Bool, send: Bool) -> String {
+    private static func probe(route: String, drive: Bool, send: Bool, devices: Bool) -> String {
         #if APP_STORE
         let store = "true"
         #else
         let store = "false"
         #endif
         return """
-        (function (route, drive, allowSend, store) {
+        (function (route, drive, allowSend, store, devices) {
+          const devicesRoute = '#/settings/devices';
+          if (store && devices && location.hash !== devicesRoute) {
+            document.activeElement?.blur();
+            location.hash = devicesRoute;
+          }
           const s = window.__autarkSimE2E ||= { sent: false };
           const atChat = location.hash === route;
           function visible(el) {
@@ -110,6 +116,12 @@ final class E2EDriver {
             if (!r.width || !r.height || x <= 0 || y <= 0 || x >= innerWidth || y >= innerHeight) return false;
             return el.contains(document.elementFromPoint(x, y));
           }
+          const phoneSettings = store && devices && location.hash === devicesRoute
+            ? document.getElementById('settings-this-phone') : null;
+          const addDevice = phoneSettings ? document.getElementById('settings-add-device') : null;
+          const nativeHint = phoneSettings?.innerText.includes('Manage notification permission in iPhone Settings for Autark');
+          const noBrowserHint = !phoneSettings?.innerText.includes('Add to Home Screen');
+          const deviceSettingsReady = !!(nativeHint && noBrowserHint && addDevice?.innerText.includes('My ID'));
           const box = atChat ? document.querySelector('textarea.composer-input') : null;
           const canType = visible(box) && !box.disabled && !box.readOnly;
           const connectCard = /Connect this phone/.test(document.body?.innerText || '');
@@ -157,12 +169,12 @@ final class E2EDriver {
             notReachable: (document.body?.innerText || '').toLowerCase().includes('not reachable'),
             waitingFor: (document.body?.innerText || '').includes('Waiting for'),
             nothingHere: (document.body?.innerText || '').includes('Nothing for you here'),
-            atChat, composer: canType, connectCard, sendReady, photoReady, sent: s.sent,
+            atChat, deviceSettingsReady, composer: canType, connectCard, sendReady, photoReady, sent: s.sent,
             store: window.__AUTARK_IOS_STORE_TEXT_ONLY__ === true,
             halloVisible: texts.includes('Hallo'), echoVisible: texts.some(isEcho),
             halloSeen: s.halloSeen === true, echoSeen: s.echoSeen === true
           });
-        })(\(route), \(drive ? "true" : "false"), \(send ? "true" : "false"), \(store))
+        })(\(route), \(drive ? "true" : "false"), \(send ? "true" : "false"), \(store), \(devices ? "true" : "false"))
         """
     }
 }
