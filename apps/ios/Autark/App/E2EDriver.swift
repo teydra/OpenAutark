@@ -13,6 +13,7 @@ final class E2EDriver {
     private var busy = false
     private var blankSince: Date?
     private var reloads = 0
+    private var inactiveTicks = 0
 
     /// How many requests the app's own interface answered itself (UiFiles.served): the run's proof that the page came from the app.
     private let uiServed: () -> Int
@@ -78,6 +79,12 @@ final class E2EDriver {
             blankSince = nil
         }
         state["bootstrapReloads"] = reloads
+        // Was the app in front the whole time? (0 active, 1 inactive, 2 background). A system overlay such as the keyboard tip
+        // must not make the scene inactive; the count says whether it ever did while this run was driving.
+        let appState = UIApplication.shared.applicationState
+        if appState != .active { inactiveTicks += 1 }
+        state["appState"] = appState.rawValue
+        state["inactiveTicks"] = inactiveTicks
         state["uiServed"] = uiServed()
         state["pid"] = Int(ProcessInfo.processInfo.processIdentifier)
         if let encoded = try? JSONSerialization.data(withJSONObject: state, options: .sortedKeys),
@@ -172,6 +179,12 @@ final class E2EDriver {
             atChat, deviceSettingsReady, composer: canType, connectCard, sendReady, photoReady, sent: s.sent,
             store: window.__AUTARK_IOS_STORE_TEXT_ONLY__ === true,
             halloVisible: texts.includes('Hallo'), echoVisible: texts.some(isEcho),
+            // Told apart when the echo is missing: never reached the page (no agent line in the DOM), or rendered but out of view.
+            humanLines: messages.filter(el => el.closest('article.human')).length,
+            agentLines: messages.filter(el => el.closest('article.agent')).length,
+            pendingLines: atChat ? document.querySelectorAll('article.pending-line').length : 0,
+            echoInDom: !!echo,
+            viewportHeight: Math.round((window.visualViewport && window.visualViewport.height) || innerHeight),
             halloSeen: s.halloSeen === true, echoSeen: s.echoSeen === true
           });
         })(\(route), \(drive ? "true" : "false"), \(send ? "true" : "false"), \(store), \(devices ? "true" : "false"))
