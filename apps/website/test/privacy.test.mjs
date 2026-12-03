@@ -60,3 +60,25 @@ test('usage counting keeps desktop and Android controls separate and excludes th
   assert.ok(section.includes("labelled This phone, which controls only that phone's signal"));
   assert.doesNotMatch(section, /Always on|Linux, Android or iPhone/);
 });
+
+test('quick dictation discloses native-app scope and the recording path to the linked computer', () => {
+  const html = privacy(release.fallback);
+  assert.match(html, /href="#quick-dictation"/);
+  const section = html.slice(html.indexOf('<h2 id="quick-dictation">'), html.indexOf('<h2 id="feedback">'));
+  assert.match(section, /native iPhone app, not the iPhone web app/);
+  assert.match(section, /separate from app feedback/);
+  assert.match(section, /inbox until your linked computer accepts the task/);
+  assert.match(section, /href="#meeting-server">encrypted device connection/);
+  assert.match(section, /Your computer stores it and tries to transcribe it/);
+});
+
+test('quick dictation distinguishes Local from external routing and covers failures before a transcript reaches the phone', () => {
+  const html = privacy(release.fallback);
+  const section = html.slice(html.indexOf('<h2 id="quick-dictation">'), html.indexOf('<h2 id="feedback">'));
+  assert.match(section, /choose Local for speech-to-text on your computer, the audio is not sent to an external provider for that transcription/);
+  assert.match(section, /send the audio to a transcription or AI provider/);
+  assert.match(section, /automatic routing and a selected external service can fall back to another service/);
+  assert.match(section, /receives a transcript, the task contains the text without the recording attached/);
+  assert.match(section, /receives no transcript \(for example, because the request fails\), the recording may be attached/);
+  assert.match(section, /Your agents may later process the task, including any attached audio/);
+});
