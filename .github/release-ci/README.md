@@ -72,3 +72,19 @@ not produce or authenticate a Mac signing input. Until an end-to-end gate and it
 wrong-origin and wrong-digest tests are reviewed and demonstrated against real
 GitHub data, no artifact is approved for signing. No secrets, dispatch or signing
 are needed for these local tests: `python .github/release-ci/test-mac-provenance.py`.
+
+## Offline artifact evidence (inactive)
+
+`mac-artifact-evidence.py` checks one authenticated GitHub Actions artifact API
+object against independently trusted context: the fixed repository name and its
+repository ID, current run ID and main-branch workflow head SHA, preflight source
+SHA, and the build upload step's exact artifact ID and `sha256:` digest. The API
+object must include `id`, `name`, `expired`, `digest`, and `workflow_run` with
+`id`, `repository_id`, `head_repository_id`, `head_branch`, and `head_sha`.
+The caller chooses and downloads the archive by the trusted upload ID; the helper
+does not fetch URLs, authenticate API responses or extract archive contents. It
+hashes the uploaded Actions artifact archive bytes, not the inner Mac ZIP. The
+workflow head SHA is not necessarily the preflight source SHA. Missing or
+inconsistent evidence fails closed. This helper is not wired to a workflow, and
+fixture success does not establish release eligibility: real authenticated GitHub
+proof of the API fields, upload digest and downloaded archive is still required.
