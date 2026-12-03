@@ -149,42 +149,41 @@ struct QuickReplyIntent: AppIntent {
     static let title: LocalizedStringResource = "Antwort als Entwurf in Autark ablegen"
     static let openAppWhenRun = true
     static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
-
-    @Parameter(title: "Text")
-    var text: String
-
-    /// Required here: a reply never goes to the "last" or "first" chat by itself – the person names the chat.
-    @Parameter(title: "Chat")
-    var chat: ChatEntity
-
-    static var parameterSummary: some ParameterSummary {
-        Summary("\(\.$text) als Entwurf für \(\.$chat) ablegen")
-    }
-
-    init() {}
-
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AutarkError("Die Antwort ist leer. Es wurde nichts abgelegt.") }
-        guard let target = StoreStaging.chat(chat) else { throw AutarkError("Wähle einen Chat für die Antwort. Es wurde nichts abgelegt.") }
-        try await QuickCenter.stageStoreDraft(chat: target, text: text, files: [])
-        return .result(dialog: StoreStaging.doneDialog)
-    }
 #else
     static let title: LocalizedStringResource = "Antwort an Autark senden"
     static let openAppWhenRun = false
+#endif
 
+    // The parameters stay outside #if (same shape as SendScreenshotIntent): Xcode's AppIntents
+    // metadata extraction rejected the Store summary while they were declared per build.
     @Parameter(title: "Text")
     var text: String
 
     @Parameter(title: "Chat")
     var chat: ChatEntity?
 
+#if APP_STORE
+    static var parameterSummary: some ParameterSummary {
+        Summary("\(\.$text) als Entwurf für \(\.$chat) ablegen")
+    }
+#else
     static var parameterSummary: some ParameterSummary {
         Summary("\(\.$text) an \(\.$chat) senden")
     }
+#endif
 
     init() {}
 
+#if APP_STORE
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AutarkError("Die Antwort ist leer. Es wurde nichts abgelegt.") }
+        // Still required in the Store build: a reply never goes to the "last" or "first" chat by itself –
+        // without a chat, Shortcuts asks the person for one and nothing is staged.
+        guard let target = StoreStaging.chat(chat) else { throw $chat.needsValueError("Für welchen Chat ist die Antwort?") }
+        try await QuickCenter.stageStoreDraft(chat: target, text: text, files: [])
+        return .result(dialog: StoreStaging.doneDialog)
+    }
+#else
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let target = try await QuickCenter.sendTarget(chat?.id)
         try await QuickCenter.send(chat: target, text: text, files: [])
