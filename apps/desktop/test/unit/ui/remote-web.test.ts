@@ -135,7 +135,7 @@ test('Konrad 3.12.2026: an agent browser view never says the dropped connection 
   // the feed's own pull fails the way a drop breaks it (a short and a long one look the same to the view: the status line's 5 s grace decides)
   let drops = 2;
   const feed = createBrowserFeed<SideViewState, SideFrame>({
-    subscribe: async () => undefined, unsubscribe: async () => undefined,
+    subscribe: async () => { throw new Error('not used: this feed pulls'); }, unsubscribe: async () => undefined,
     onState: () => () => {}, onFrame: () => () => {}, onOpen: () => () => {},
     errorText, pulls: () => true,
     pull: async () => { await wait(5); if (drops-- > 0) throw Object.assign(new Error(LOST_TEXT), { code: 'unavailable' }); return { state: { tab: 'web-1', pc: 'office-pc', open: true, live: true, url: 'https://a.example/', title: 'A', back: false, forward: false, loading: false, at: 1 } }; },
@@ -174,7 +174,7 @@ test('Konrad 3.12.2026: a long drop (many failed pulls in a row), then another f
   const script: Array<string | 'ok'> = [LOST_TEXT, LOST_TEXT, LOST_TEXT, LOST_TEXT, LOST_TEXT, LOST_TEXT, NOT_SENT_PHONE, NOT_SENT_PHONE, 'office-pc is not reachable (seen 2 min ago).', 'ok'];
   let step = 0;
   const feed = createBrowserFeed<SideViewState, SideFrame>({
-    subscribe: async () => undefined, unsubscribe: async () => undefined,
+    subscribe: async () => { throw new Error('not used: this feed pulls'); }, unsubscribe: async () => undefined,
     onState: () => () => {}, onFrame: () => () => {}, onOpen: () => () => {},
     errorText, pulls: () => true,
     pull: async () => {
