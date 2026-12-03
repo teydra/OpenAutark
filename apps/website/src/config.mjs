@@ -35,7 +35,7 @@ const NAMES = RENAMED ? {
   // The full APK is linked separately. Both variants use the same package name.
   repo: 'teydra/OpenAutark',
   app: 'Autark',
-  files: { windows: 'autark-windows-x64.exe', macDmg: 'autark-mac-universal.dmg', macZip: 'autark-mac-universal.zip', linux: 'autark-linux-x64.AppImage', android: 'autark-android-lite.apk', androidFull: 'autark-android.apk' },
+  files: { windows: 'autark-windows-x64.exe', macDmg: 'Autark-0.3.28-mac-universal-notarized.dmg', macZip: 'autark-mac-universal.zip', linux: 'autark-linux-x64.AppImage', android: 'autark-android-lite.apk', androidFull: 'autark-android.apk' },
 } : {
   repo: OLD_REPO,
   app: 'Proactive Agent Workforce',

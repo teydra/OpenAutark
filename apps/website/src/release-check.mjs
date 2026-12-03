@@ -20,7 +20,7 @@ export function validateRelease(rel, plan = map, dmg = MAC_DMG) {
     }
   }
   const sums = plan.checksums;
-  if (!(sums?.key.endsWith('/SHA256SUMS.txt') || sums?.key.endsWith('/SHA256SUMS-notarized-' + rel.sums?.[files.macDmg]?.slice(0, 16) + '.txt')) || sums.name !== 'SHA256SUMS.txt' || !Number.isSafeInteger(sums.bytes) || sums.bytes <= 0) {
+  if (!(sums?.key.endsWith('/SHA256SUMS.txt') || sums?.key.endsWith('/SHA256SUMS-notarized-' + rel.sums?.[files.macDmg]?.slice(0, 16) + '-filename-v2.txt')) || sums.name !== 'SHA256SUMS.txt' || !Number.isSafeInteger(sums.bytes) || sums.bytes <= 0) {
     throw new Error('Invalid website release entry: checksums');
   }
   for (const [a, b] of [...(macDownload.file === files.macZip ? [['mac', 'mac-zip']] : []), ['android', 'android-lite']]) {

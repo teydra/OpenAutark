@@ -60,7 +60,7 @@ test('local mock: if-range validators do not splice two different releases', asy
 
 test('every object of the release sits under its own version prefix, and the checksum file has the mapped size', () => {
   const prefix = `v${release.fallback.windows.version}/`;
-  for (const [id, { key, name }] of Object.entries(map)) assert.ok(key === prefix + name || (id === 'mac' && key === prefix + 'notarized-' + sums[name].slice(0, 16) + '.dmg') || (id === 'checksums' && key === prefix + 'SHA256SUMS-notarized-' + sums[release.files.macDmg].slice(0, 16) + '.txt'), id);
+  for (const [id, { key, name }] of Object.entries(map)) assert.ok(key === prefix + name || (id === 'mac' && key === prefix + 'notarized-' + sums[name].slice(0, 16) + '.dmg') || (id === 'checksums' && key === prefix + 'SHA256SUMS-notarized-' + sums[release.files.macDmg].slice(0, 16) + '-filename-v2.txt'), id);
   if (MAC_DMG) assert.equal(MAC_DMG.key, map.mac.key);
   // The SHA256SUMS.txt in R2 is one "<sha>  <name>\n" line per stored installer, in the order of release-sums.json.
   const text = Object.entries(sums).map(([name, sha]) => `${sha}  ${name}\n`).join('');
