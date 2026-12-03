@@ -7,7 +7,7 @@
 // copy's `migratedAt`. A copy made from data an incomplete update left behind is `partial`.
 // Pruning keeps the newest KEEP_BACKUPS copies and always the newest clean (not partial) one – the
 // real rollback point a released version can open. Data older than this version updates (migrate.ts MIN_UPGRADE_SCHEMA) is
-// refused before any copy, with the release that updates it and where to get it (olderData); so is a first start in "Autark"
+// refused before any copy, with a backup-first repair message (olderData); so is a first start in "Autark"
 // while the folder of the old name still holds the data (it never moved – olderFolder): no empty database is made here,
 // because the release that moves that folder leaves it where it is once "Autark" holds a database.
 // Every failure closes the database and throws
