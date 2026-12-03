@@ -36,7 +36,7 @@ const short = [
   ['chat', 'In Trust AI mode, text steers', 'Agents follow the agreements you can read and change, their rules and skills, and what you say. That is guidance, not a technical barrier. Three switches can make the app ask before its own tools spend, send messages or publish. They do not catch clicks on a website.'],
   ['key', 'Secret values stay out of prompts', 'Agents refer to a secret by its ID and the app fills the value in at the last moment. That protects against leaks, not against an agent set on getting a value.'],
   ['pc', 'Your data is stored on your PC', `No ${site.name} server holds your data, and there is no account with us. What your agents read for a task goes to the AI providers you connect.`],
-  ['hash', 'Windows is signed, macOS is not notarized', 'The Windows installer is code-signed, though SmartScreen may warn once. macOS warns you, and you confirm by hand. The steps are below.'],
+  ['hash', 'Windows is signed; the Mac DMG is notarized', 'The Windows installer is code-signed, though SmartScreen may warn once. The Mac DMG is notarized; the older ZIP is not.'],
 ];
 
 export default function (rel) {
@@ -202,7 +202,7 @@ ${pageHero({
         </ul>
 
         ${h2('unsigned')}
-        <p>The Windows installer is code-signed (publisher: Open Source Developer Meral Anna Hees). Because the certificate is new, SmartScreen can still warn once; Smart App Control usually lets signed files through but promises nothing. The Mac app has no Apple Developer ID: it is signed ad hoc and not notarized, so macOS warns you. What follows is what you will see. All steps are also on the <a href="${root}download/">download page</a>.</p>
+        <p>The Windows installer is code-signed (publisher: Open Source Developer Meral Anna Hees). Because the certificate is new, SmartScreen can still warn once; Smart App Control usually lets signed files through but promises nothing. The Mac DMG is notarized; the older ZIP is ad-hoc signed and not notarized. All steps are also on the <a href="${root}download/">download page</a>.</p>
         <h3>Windows</h3>
         ${installSteps.windows()}
         <h3>macOS</h3>
@@ -226,7 +226,7 @@ ${pageHero({
           <li><strong>Browser per chat</strong>${st('browser-spaces')}: tested in real windows with a scripted test engine, not with a real model, and not on macOS.</li>
           <li><strong>Providers through a file</strong>${st('providers-file')}: tested with fakes, not against a real provider. API keys and local models have no recorded live run; Gemini CLI, Copilot CLI and Kimi Code have never been seen live.</li>
           <li><strong>Devices and accounts.</strong> Google Calendar has not been tested against a real Google account, email not against a real mailbox, voice not with a real microphone or phone, phone access and linked PCs not on physical devices.</li>
-          <li><strong>macOS.</strong> Mouse and keyboard control has not been seen running on a real Mac. macOS would let ${site.name} do it only after you allow it under System Settings › Privacy &amp; Security › Accessibility, and until ${site.name} has an Apple Developer ID it asks for this permission again after every update. The install steps above are written from what macOS shows for apps that are not notarized, and have not been re-checked on every version.</li>
+          <li><strong>macOS.</strong> Mouse and keyboard control has not been seen running on a real Mac. macOS would let ${site.name} do it only after you allow it under System Settings › Privacy &amp; Security › Accessibility, The permission prompts have not been re-checked on every macOS version.</li>
           ${release.renamed ? '' : `<li><strong>The rename</strong> ${statusPill('next')}: moving the data folder and replacing the old app is tested in code, and has not yet run through a real update.</li>`}
           <li><strong>Source code.</strong> It is public under Apache-2.0 on <a href="${release.repoUrl}" rel="noopener">GitHub</a>, so you can audit it yourself; nobody outside Teydra Lab has audited it yet.</li>
         </ul>

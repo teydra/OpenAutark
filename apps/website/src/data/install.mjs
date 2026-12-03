@@ -20,12 +20,9 @@ export const installSteps = {
   mac: () => `
     <ol>
       <li><strong>Download</strong> the ${macDownload.label} and open it. Drag the app into <em>Applications</em>${release.renamed ? '' : `. It appears as <em>${app.name}</em>, the working name, until the rename release`}.${macDownload.file === files.macZip ? '' : ' Eject the DMG and open the app from <em>Applications</em>, not from the DMG window. If you chose the ZIP instead, open it and drag the app into <em>Applications</em> the same way.'}</li>
-      <li><strong>Open it.</strong> macOS refuses the first time and says Apple could not check it for malware. Close that box with <em>Done</em>, not <em>Move to Trash</em>.</li>
-      <li><strong>macOS 15 and newer:</strong> open <em>System Settings → Privacy &amp; Security</em>, scroll down to <em>Security</em>, choose <em>Open Anyway</em> next to the app’s name and confirm with your password or Touch ID. <strong>macOS 14 and older:</strong> Control-click the app in Applications, choose <em>Open</em>, then <em>Open</em> again.</li>
-      <li><strong>If macOS says the app “is damaged”,</strong> or still will not open it, the cause is the quarantine mark macOS puts on downloaded files. Check the file first (below), then remove the mark in Terminal:
-        <br><code>${quarantine}</code> <button class="btn btn--sm btn--ghost" type="button" data-copy="${quarantine.replaceAll('"', '&quot;')}" style="margin-left:6px;vertical-align:middle">Copy</button></li>
+      <li><strong>Open the app</strong> from Applications. If macOS blocks it, stop and contact us rather than disabling security checks.</li>
     </ol>
-    <p>That command tells macOS to stop treating this one app as an unchecked download. Nothing is repaired by it and nothing else on your Mac changes. ${site.name} has no Apple Developer ID yet: the app is signed ad hoc and not notarized, so macOS offers no way around these steps. macOS may ask again for access to your keychain after an update, because every build carries its own ad hoc signature.</p>`,
+    <p>The DMG is notarized by Apple. The older ZIP is ad-hoc signed and not notarized; macOS may warn when opening it. The two downloads are different builds.</p>`,
   linux: ({ glibc = false } = {}) => `
     <ol>
       <li><strong>Download</strong> <code>${files.linux}</code> and make it executable: <code>chmod +x ${files.linux}</code>.</li>

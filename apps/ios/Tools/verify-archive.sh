@@ -56,6 +56,20 @@ hits=$(for b in "$APP/Autark" "$APP/Frameworks/AutarkCore.framework/AutarkCore";
 [ "$(pl "$APP/Info.plist" UIDeviceFamily:0)" = 1 ] && out "- device family: iPhone only" || out "- device family: $(pl "$APP/Info.plist" UIDeviceFamily:0) (expected iPhone = 1)"
 [ "$(pl "$APP/Info.plist" DTPlatformName)" = iphoneos ] && out "- platform: iphoneos (device build, not Simulator)" || bad "the archive is not an iphoneos build (DTPlatformName=$(pl "$APP/Info.plist" DTPlatformName))"
 if find "$ARCHIVE" -iname '*Runner*' -o -iname '*E2E*' | grep -q .; then bad "a test/runner bundle is inside the archive"; else out "- no runner or E2E bundle inside"; fi
+# Inspect every shipped Mach-O, including nested frameworks and extensions, not just bundle names.
+# Runner's Swift type metadata and wire preamble plus the rejected Darwin notifications/getters
+# are forbidden: never obfuscate or rename them to pass this check.
+while IFS= read -r -d '' binary; do
+  if file -b "$binary" | grep -q 'Mach-O'; then
+    if ! strings -a "$binary" > "$TMPDIR/autark-archive-strings-$$"; then
+      bad "could not inspect $binary"
+    elif grep -E 'Runner(Lock|Wire|Session|Request|FrameReader)|ATKRUN1|com[.]apple[.]springboard[.](lockstate|lockcomplete|hasBlankedScreen)|isScreenLocked|screenLocked|SBGetScreenLockStatus' "$TMPDIR/autark-archive-strings-$$" >/dev/null; then
+      bad "runner or private lock-status API present in $binary"
+    fi
+  fi
+done < <(find "$APP" -type f -print0)
+rm -f "$TMPDIR/autark-archive-strings-$$"
+out "- shipping Mach-O scan completed (runner and lock-status markers)"
 out "- archive size: $(du -sh "$ARCHIVE" | cut -f1); signature: $(codesign -dv "$APP" 2>&1 | grep -E '^(Signature|Authority|TeamIdentifier)=' | tr '\n' ' ' || true)"
 out ""
 out "Entitlements of the app as archived:"
