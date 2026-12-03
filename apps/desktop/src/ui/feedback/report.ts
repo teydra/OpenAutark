@@ -1,3 +1,4 @@
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // Making a report from what the person has (Einfach-Runde 29.11.2026: feedback goes one way – each device writes its own row):
 // the form's draft or a chat's "/feedback text" becomes ONE outbox entry (outbox.ts) – the text, and the images each flattened
 // with the person's black marks painted in (paint-image.ts flatten: the original never goes beside a painted one) – and
@@ -24,6 +25,7 @@ export async function imagesOf(draft: Pick<FeedbackDraft, 'shot' | 'marks' | 'wi
 
 /** The outbox entry of what the draft holds now (only what the checkboxes let go). */
 export async function entryOf(draft: FeedbackDraft, flat: typeof flatten = flatten): Promise<OutboxEntry> {
+  if (iosStoreTextOnly()) throw new Error('Feedback unavailable.');
   const images = await imagesOf(draft, flat);
   return {
     clientId: newClientId(), at: Date.now(), text: reportText(draft),
@@ -37,6 +39,7 @@ export async function entryOf(draft: FeedbackDraft, flat: typeof flatten = flatt
 
 /** The entry of a text alone ("/feedback text" in a chat). */
 export function textEntry(text: string, where: DraftPlace): OutboxEntry {
+  if (iosStoreTextOnly()) throw new Error('Feedback unavailable.');
   return { clientId: newClientId(), at: Date.now(), text: text.trim(), where, client: currentClient(settings.peek()?.profile.language) };
 }
 

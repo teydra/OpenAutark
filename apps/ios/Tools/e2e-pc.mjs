@@ -20,6 +20,7 @@ const out = path.resolve(process.argv[3] ?? '');
 if (!process.argv[2] || !process.argv[3]) { console.error('usage: node e2e-pc.mjs <checkout-root> <out-dir>'); process.exit(2); }
 mkdirSync(out, { recursive: true });
 const logFile = path.join(out, 'pc.log');
+const store = process.env.AUTARK_E2E_STORE === '1';
 const say = (event, data = {}) => { const line = JSON.stringify({ at: new Date().toISOString().slice(11, 23), event, ...data }); appendFileSync(logFile, line + '\n'); console.log(line); };
 
 const desktop = path.join(root, 'apps', 'desktop');
@@ -67,7 +68,7 @@ const code = await until(async () => (await owner.call('remote.state')).self.myI
 const companyId = (await owner.call('remote.state')).self.companyId;
 const agent = (await owner.call('agents.list'))[0];
 const chat = await owner.call('chats.create', { title: 'Vom iPhone', agentIds: [agent.id] });
-writeFileSync(path.join(out, 'pc.json'), JSON.stringify({ relay: relayUrl, code, companyId, chatId: chat.id, chatTitle: 'Vom iPhone', runtimePort: runtime.port }));
+writeFileSync(path.join(out, 'pc.json'), JSON.stringify({ relay: relayUrl, code, companyId, chatId: chat.id, chatTitle: 'Vom iPhone', runtimePort: runtime.port, store }));
 say('ready', { code, companyId, chat: chat.id, agent: agent.name ?? agent.id });
 
 let stopping = false;
@@ -109,6 +110,14 @@ while (!stopping) {
       if (seen.has(message.id)) continue;
       seen.add(message.id);
       say('message', { id: message.id, author: message.authorId === agent.id ? 'agent' : message.authorKind ?? message.authorId, state: message.state, body: String(message.body).slice(0, 120) });
+      if (store && message.body === 'Hallo') {
+        const photo = (message.attachments ?? []).find(a => a.name === 'e2e-synthetic.png' && a.mime === 'image/png');
+        if (photo) {
+          const read = await owner.call('files.read', { id: photo.fileId });
+          const expected = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAbUlEQVR4nA3JQQEAMAgDMSQgoRIqAQlIqAQkndQt31QVXahwMcUWKa6oarpR42aabdJc/xAtJCxGrIg4/TBtZGzGrIk5/xh60OBhhh0y3PxYetHiZZZdstz+CB0UHCZsSLj8OPrQ4WOOPXLc8QAsMEQBIcmKGgAAAABJRU5ErkJggg==';
+          say('photo-received', { valid: read.mime === 'image/png' && Buffer.from(read.dataBase64, 'base64').equals(Buffer.from(expected, 'base64')) });
+        }
+      }
     }
     const sendFile = path.join(out, 'send.txt');
     if (!sent && existsSync(sendFile)) {

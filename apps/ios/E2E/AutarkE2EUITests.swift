@@ -19,6 +19,12 @@ final class AutarkE2EUITests: XCTestCase {
         let relay = try XCTUnwrap(pc["relay"] as? String, "pc.json has no relay")
         let code = try XCTUnwrap(pc["code"] as? String, "pc.json has no code (the person's My ID)")
         let chatId = try XCTUnwrap(pc["chatId"] as? String, "pc.json has no chatId")
+        let expectedStore = pc["store"] as? Bool == true
+        #if APP_STORE
+        XCTAssertTrue(expectedStore, "test target has APP_STORE but this is not the Store run")
+        #else
+        XCTAssertFalse(expectedStore, "the Store run did not compile the test target with APP_STORE")
+        #endif
         print("AUTARK-E2E PC relay \(relay) code \(code) chat \(chatId)")
         let statusFile = shots + "/app-status.json"
         try? FileManager.default.removeItem(atPath: statusFile)
@@ -50,6 +56,7 @@ final class AutarkE2EUITests: XCTestCase {
             guard let state = self.status() else { return false }
             return state["atChat"] as? Bool == true && state["composer"] as? Bool == true && state["connectCard"] as? Bool == false
         }, "phone chat not visible on the expected route: \(statusText())") else { return }
+        XCTAssertEqual(status()?["store"] as? Bool, expectedStore, "native WebView Store flag differs from the E2E configuration")
         shot("02-verbunden-chat-offen.png")
 
         // 3. Fill the actual textarea, check the page enabled Send, and capture it BEFORE sending.
@@ -71,6 +78,9 @@ final class AutarkE2EUITests: XCTestCase {
             }
             return human && echo
         }, "the PC did not receive a human Hallo and produce its Echo") else { return }
+        #if APP_STORE
+        guard require(wait(30) { self.logEvents("photo-received").contains { $0["valid"] as? Bool == true } }, "synthetic PNG not received intact on the PC") else { return }
+        #endif
         XCTAssertTrue(logEvents("sent").isEmpty, "the PC harness injected a message")
         guard require(wait(60) {
             guard let state = self.status() else { return false }

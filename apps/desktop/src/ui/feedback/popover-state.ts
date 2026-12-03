@@ -1,3 +1,4 @@
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // B-055: opening and closing feedback from anywhere (the cell itself, the command palette, /feedback, Settings ›
 // Feedback, the Android app's crash report). lib/shell-state.ts `feedbackOpen` stays the request ("open, from this
 // place"); `overlayShown` is whether the snapshot overlay (FeedbackOverlay.tsx) is drawn.
@@ -33,7 +34,7 @@ export function here(): DraftPlace {
   return { view: formatRoute(current), conversationId: activeConversationId.peek() ?? undefined };
 }
 
-export function openFeedback(): void { if (!feedbackOpen.value) feedbackOpen.value = here(); }
+export function openFeedback(): void { if (!iosStoreTextOnly() && !feedbackOpen.value) feedbackOpen.value = here(); }
 export function closeFeedback(): void { feedbackOpen.value = null; overlayShown.value = false; }
 
 // ---------------------------------------------------------------- the snapshot
@@ -106,6 +107,7 @@ async function prepare(): Promise<void> {
 export function watchFeedbackOpen(): () => void {
   let preparing = false;
   return effect(() => {
+    if (iosStoreTextOnly()) return;
     if (feedbackOpen.value === null) { pressed = false; if (overlayShown.peek()) overlayShown.value = false; return; }
     if (overlayShown.peek() || preparing) return;
     preparing = true;

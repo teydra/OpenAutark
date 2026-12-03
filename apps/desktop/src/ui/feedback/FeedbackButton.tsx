@@ -1,3 +1,4 @@
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // B-055 Q4: the feedback cell's button (megaphone, tooltip "Feedback – Ctrl+Shift+F, hold to talk") – the same in every
 // view: the desktop frame's cell right before the caption controls (shell/WindowBar.tsx) and, on the phone, the last cell
 // of every row (cell.tsx: the frame's row before Profile, a chat's, an agent's, a person's).
@@ -101,6 +102,7 @@ export function FeedbackButton(props: { iconSize?: number; slot?: boolean }) {
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => (ref.current ? registerCell(ref.current, props.slot === true) : undefined), []);
 
+  if (iosStoreTextOnly()) return null;
   const open = overlayShown.value;
   const talking = talkFrom.value !== null && talkFrom.value === ref.current;
   return (

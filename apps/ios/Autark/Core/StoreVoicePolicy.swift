@@ -17,13 +17,22 @@ public enum StoreVoicePolicy {
         return type?.hasPrefix("audio/") == true || type == "application/ogg" || audioExtensions.contains(ext)
     }
 
+    public static func blocksFeedback(_ frame: JSONObject) -> Bool {
+        guard let method = Json.str(frame, "method") else { return false }
+        return method.hasPrefix("feedback.")
+    }
+
+    public static func blocksNativeEvent(_ type: String) -> Bool {
+        type == "feedback" || type == "crash"
+    }
+
     /// Rejects calls, not replies/events. Send a normal RPC refusal so the bundled UI never hangs on a blocked action.
     public static func refusal(for frame: JSONObject) -> JSONObject? {
         guard let id = frame["id"] as? NSNumber, let method = Json.str(frame, "method") else { return nil }
         let params = frame["params"] as? JSONObject ?? [:]
         let media = ["files.upload", "files.uploadChunk"].contains(method)
             && isAudio(name: Json.str(params, "name") ?? "", mime: Json.str(params, "mime") ?? "")
-        guard method == "voice.transcribe" || media else { return nil }
-        return ["id": id, "error": ["code": "forbidden", "message": unavailable] as JSONObject]
+        guard method == "voice.transcribe" || media || blocksFeedback(frame) else { return nil }
+        return ["id": id, "error": ["code": "forbidden", "message": blocksFeedback(frame) ? "Feedback is unavailable in this iPhone build." : unavailable] as JSONObject]
     }
 }

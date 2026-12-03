@@ -86,7 +86,7 @@ final class PageBridgeTests: XCTestCase {
     }
 
     #if APP_STORE
-    func testStoreBridgeRefusesVoiceWithoutForwardingAndKeepsWrittenTasks() async throws {
+    func testStoreBridgeBlocksVoiceAndFeedbackButKeepsTextAndPhoto() async throws {
         let door = try entrance()
         defer { door.close() }
         let rig = try makeLinkRig()
@@ -104,11 +104,16 @@ final class PageBridgeTests: XCTestCase {
           {id: 20, method: 'voice.transcribe', params: {fileId: 'old-take'}},
           {id: 21, method: 'files.upload', params: {name: 'take.wav', dataBase64: 'AA=='}},
           {id: 22, method: 'tasks.addLine', params: {text: 'Written task', clientId: 'test-22'}},
+          {id: 23, method: 'feedback.context', params: {text: 'synthetic report'}},
+          {method: 'feedback.send', params: {text: 'synthetic report without an id'}},
+          {id: 24, method: 'files.upload', params: {name: 'test.png', mime: 'image/png', dataBase64: 'AA=='}},
         ]) window.__port.postMessage(JSON.stringify({t: 'link', f}));
         """)
         await waitFor("written task at the device") { rig.frames.calls("tasks.addLine").count == 1 }
         XCTAssertEqual(rig.frames.calls("voice.transcribe").count, 0)
-        XCTAssertEqual(rig.frames.calls("files.upload").count, 0)
+        await waitFor("only the test photo at the device") { rig.frames.calls("files.upload").count == 1 }
+        XCTAssertEqual(rig.frames.calls("feedback.context").count, 0)
+        XCTAssertEqual(rig.frames.calls("feedback.send").count, 0)
 
         var refused = Set<Int64>()
         for _ in 0..<100 {
@@ -119,10 +124,37 @@ final class PageBridgeTests: XCTestCase {
                 else { return nil }
                 return PageLink.id(frame["id"])
             })
-            if refused == [20, 21] { break }
+            if refused == [20, 21, 23] { break }
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
-        XCTAssertEqual(refused, [20, 21], "the page receives both refusals")
+        XCTAssertEqual(refused, [20, 21, 23], "the page receives all refusals")
+    }
+
+    func testStoreWKWebViewDeniesExternalHttpsBeforeConnect() async throws {
+        let door = try entrance()
+        defer { door.close() }
+        let rig = try makeLinkRig()
+        rig.link.linked(rig.channel, pc: "Studio PC", otherPc: true)
+        let bridge = PageBridge()
+        attach(bridge)
+        bridge.link = rig.link
+        bridge.load(origin: door.origin, gate: "gate-secret")
+        await waitFor("the page's call at the device") { rig.frames.calls("ping").count == 1 }
+
+        _ = await js(bridge, """
+        window.__storeConnectBlocked = false;
+        document.addEventListener('securitypolicyviolation', e => {
+          if (e.effectiveDirective === 'connect-src' && e.blockedURI.includes('autark-feedback-test.invalid')) {
+            window.__storeConnectBlocked = true;
+          }
+        });
+        void fetch('https://autark-feedback-test.invalid/').catch(() => undefined);
+        """)
+        for _ in 0..<100 {
+            if (await js(bridge, "window.__storeConnectBlocked")) as? Bool == true { return }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTFail("WebKit did not report a connect-src refusal for an external HTTPS origin")
     }
     #endif
 

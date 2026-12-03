@@ -28,4 +28,17 @@ final class StoreVoicePolicyTests: XCTestCase {
         }
         XCTAssertNil(StoreVoicePolicy.refusal(for: ["id": 42, "result": ["ok": true]]))
     }
+    func testFeedbackCallsAndNativeEntriesAreBlocked() {
+        for method in ["feedback.context", "feedback.create", "feedback.send", "feedback.inboxList"] {
+            let frame: JSONObject = ["id": 7, "method": method]
+            XCTAssertTrue(StoreVoicePolicy.blocksFeedback(frame))
+            XCTAssertEqual((StoreVoicePolicy.refusal(for: frame)?["error"] as? JSONObject)?["code"] as? String, "forbidden")
+            XCTAssertTrue(StoreVoicePolicy.blocksFeedback(["method": method]))
+        }
+        XCTAssertFalse(StoreVoicePolicy.blocksFeedback(["method": "messages.send"]))
+        XCTAssertFalse(StoreVoicePolicy.blocksFeedback(["method": "files.upload"]))
+        XCTAssertTrue(StoreVoicePolicy.blocksNativeEvent("feedback"))
+        XCTAssertTrue(StoreVoicePolicy.blocksNativeEvent("crash"))
+        XCTAssertFalse(StoreVoicePolicy.blocksNativeEvent("share"))
+    }
 }

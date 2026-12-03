@@ -90,8 +90,13 @@ final class E2EDriver {
     }
 
     private static func probe(route: String, drive: Bool, send: Bool) -> String {
-        """
-        (function (route, drive, allowSend) {
+        #if APP_STORE
+        let store = "true"
+        #else
+        let store = "false"
+        #endif
+        return """
+        (function (route, drive, allowSend, store) {
           const s = window.__autarkSimE2E ||= { sent: false };
           const atChat = location.hash === route;
           function visible(el) {
@@ -112,8 +117,20 @@ final class E2EDriver {
             Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'Hallo');
             box.dispatchEvent(new Event('input', { bubbles: true }));
           }
+          if (store && drive && canType && !s.photoStarted) {
+            s.photoStarted = true;
+            const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAbUlEQVR4nA3JQQEAMAgDMSQgoRIqAQlIqAQkndQt31QVXahwMcUWKa6oarpR42aabdJc/xAtJCxGrIg4/TBtZGzGrIk5/xh60OBhhh0y3PxYetHiZZZdstz+CB0UHCZsSLj8OPrQ4WOOPXLc8QAsMEQBIcmKGgAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+            const transfer = new DataTransfer();
+            transfer.items.add(new File([bytes], 'e2e-synthetic.png', {type:'image/png'}));
+            // Use an ordinary Event with synthetic clipboard data; WebKit may omit
+            // clipboardData on an untrusted ClipboardEvent. The real onPaste handles the file.
+            const paste = new Event('paste', {bubbles:true, cancelable:true});
+            Object.defineProperty(paste, 'clipboardData', {value: transfer});
+            box.dispatchEvent(paste);
+          }
+          const photoReady = !store || !!document.querySelector('.composer-area [aria-label="Remove e2e-synthetic.png"]');
           const button = atChat ? document.querySelector('button.send-button[aria-label="Send"]') : null;
-          const sendReady = canType && box.value === 'Hallo' && visible(button) && !button.disabled;
+          const sendReady = photoReady && canType && box.value === 'Hallo' && visible(button) && !button.disabled;
           if (allowSend && drive && sendReady && !connectCard && !s.sent) {
             s.sent = true;
             button.click();
@@ -126,11 +143,12 @@ final class E2EDriver {
             notReachable: (document.body?.innerText || '').toLowerCase().includes('not reachable'),
             waitingFor: (document.body?.innerText || '').includes('Waiting for'),
             nothingHere: (document.body?.innerText || '').includes('Nothing for you here'),
-            atChat, composer: canType, connectCard, sendReady, sent: s.sent,
+            atChat, composer: canType, connectCard, sendReady, photoReady, sent: s.sent,
+            store: window.__AUTARK_IOS_STORE_TEXT_ONLY__ === true,
             halloVisible: texts.includes('Hallo'),
             echoVisible: texts.some(t => t.startsWith('Echo:') && t.endsWith('Hallo'))
           });
-        })(\(route), \(drive ? "true" : "false"), \(send ? "true" : "false"))
+        })(\(route), \(drive ? "true" : "false"), \(send ? "true" : "false"), \(store))
         """
     }
 }

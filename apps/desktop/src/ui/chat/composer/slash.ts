@@ -1,3 +1,4 @@
+import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 // Slash commands typed into the composer: /task /model /important /silent /todo /feedback (/important and
 // /silent set the level of the next message, or send their text at that level; a schedule is "Schedule…" in the Plus
 // menu). Parsing is pure; execution calls the same RPCs as the menus. A command whose RPC this
@@ -68,7 +69,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
 
 /** The commands this connection may run. */
 export function availableCommands(): SlashCommand[] {
-  return SLASH_COMMANDS.filter((command) => command.needs.every((method) => can(method)));
+  return SLASH_COMMANDS.filter((command) => (command.name !== 'feedback' || !iosStoreTextOnly()) && command.needs.every((method) => can(method)));
 }
 
 export function parseSlash(text: string): { name: string; arg: string } | null {
@@ -100,6 +101,7 @@ export async function createTaskFromText(conversationId: string, text: string): 
 
 /** "/feedback text": this device sends its own report (outbox → the mailbox); one toast: its number, or that it waits and goes by itself. */
 export async function feedbackFromText(text: string, conversationId: string): Promise<boolean> {
+  if (iosStoreTextOnly()) return false;
   const outcome = await submitEntry(textEntry(text, { ...here(), view: 'chat', conversationId }));
   if (outcome.kind === 'sent') announceSent(outcome.report);
   else if (outcome.kind === 'held') pushToast({ title: 'Feedback waits', body: heldText('browser') }, 6000);

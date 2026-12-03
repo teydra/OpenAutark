@@ -22,6 +22,12 @@ public final class UiFiles {
     /// First path segments that are a device's (runtime/http/server.ts and static.ts's /turn/): never the interface's – on the phone
     /// their data travels as frames over the link (PageLink); the entrance answers them 404 (an ```app frame excepted, Entrance).
     public static let dataPaths: Set<String> = ["ws", "rpc", "events", "mcp", "files", "sandbox", "turn", "peer", ".well-known"]
+    #if APP_STORE
+    // The page uses the native link; broad ws:/wss: would also allow Firestore WebSockets.
+    private static let connectPolicy = "connect-src 'self' blob:"
+    #else
+    private static let connectPolicy = "connect-src 'self' ws: wss: blob: https://firestore.googleapis.com"
+    #endif
     /// The page's policy, as the PC sent it for index.html (runtime/http/static.ts APP_CSP).
     static let appCsp = [
         "default-src 'self'",
@@ -29,7 +35,7 @@ public final class UiFiles {
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: blob:",
         "media-src 'self' blob:",
-        "connect-src 'self' ws: wss: blob: https://firestore.googleapis.com",
+        connectPolicy,
         "frame-src 'self' blob:",
         "object-src 'none'",
         "base-uri 'none'",

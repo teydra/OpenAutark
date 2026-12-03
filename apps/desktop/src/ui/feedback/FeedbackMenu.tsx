@@ -1,3 +1,4 @@
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // B-055 Q4: the feedback host, mounted once by the shell's overlays. Feedback 16.11.2026 (F11, F13, F15): it draws the snapshot overlay (FeedbackOverlay.tsx – it replaced
 // the menu popover and "Paint over"), the privacy details and the team's inbox, and installs once per page what
 // feedback needs: the openings from anywhere (popover-state.ts watchFeedbackOpen: the snapshot first, then the overlay),
@@ -34,10 +35,11 @@ function takeCrashReport(message: Record<string, unknown>): void {
 }
 
 export function FeedbackMenu() {
-  useEffect(() => watchFeedbackOpen(), []);
-  useEffect(() => { void startFeedbackOutbox(); return onNative('crash', takeCrashReport); }, []);
-  useEffect(() => setDialogSlot(cellSlot), []);
-  useEffect(() => listenFeedbackKey(), []);
+  useEffect(() => iosStoreTextOnly() ? undefined : watchFeedbackOpen(), []);
+  useEffect(() => { if (iosStoreTextOnly()) return; void startFeedbackOutbox(); return onNative('crash', takeCrashReport); }, []);
+  useEffect(() => iosStoreTextOnly() ? undefined : setDialogSlot(cellSlot), []);
+  useEffect(() => iosStoreTextOnly() ? undefined : listenFeedbackKey(), []);
+  if (iosStoreTextOnly()) return null;
   return (
     <>
       <FeedbackOverlay onInbox={() => { closeFeedback(); inboxOpen.value = true; }} />

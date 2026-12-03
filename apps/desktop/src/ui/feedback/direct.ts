@@ -1,3 +1,4 @@
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // The one command that sends a page's feedback (owner 18.11.2026: "das soll doch einfach direkt zu uns gehen"; owner
 // 29.11.2026: "es gibt nicht den PC" – a company is a set of equal devices, so a device sends its own feedback and never
 // through another one). A phone, a browser and the desktop window seal their report themselves and create ONE new row in
@@ -29,6 +30,8 @@ declare const __APP_VERSION__: string | undefined;
 
 export interface Receiver { publicKey: string; project: string; apiKey: string; endpoint?: string }
 
+declare const __AUTARK_IOS_STORE_BUNDLE__: boolean;
+
 const INFO = new TextEncoder().encode('workforce-feedback v1');
 const MAGIC = new TextEncoder().encode('WFB1');
 const DOCUMENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -42,7 +45,7 @@ export function builtInReceiver(): Receiver | null {
 
 /** Can this page send feedback at all: the team's receiver is built in. (Where it is not, the feedback entry points are not offered.) */
 export function canSendFeedback(receiver: Receiver | null = builtInReceiver()): boolean {
-  return receiver !== null;
+  return !iosStoreTextOnly() && receiver !== null;
 }
 
 const base64 = (bytes: Uint8Array): string => {
@@ -107,6 +110,8 @@ export class DirectFailed extends Error {
 
 /** Creates feedback/<id> in the mailbox (runtime/feedback/drop.ts dropSealed, from a page). */
 export async function dropWeb(receiver: Receiver, id: string, sealed: Uint8Array, createdAt: number, run: typeof fetch = fetch): Promise<void> {
+  if (typeof __AUTARK_IOS_STORE_BUNDLE__ !== 'undefined' && __AUTARK_IOS_STORE_BUNDLE__) throw new DirectFailed('Feedback unavailable.', false);
+  if (iosStoreTextOnly()) throw new DirectFailed('Feedback unavailable.', false);
   if (!DOCUMENT_ID.test(id)) throw new DirectFailed('Invalid feedback id.', true);
   const origin = receiver.endpoint ?? 'https://firestore.googleapis.com';
   const url = `${origin}/v1/projects/${encodeURIComponent(receiver.project)}/databases/(default)/documents/feedback?documentId=${encodeURIComponent(id)}&mask.fieldPaths=v&key=${encodeURIComponent(receiver.apiKey)}`;
@@ -130,6 +135,7 @@ export async function dropWeb(receiver: Receiver, id: string, sealed: Uint8Array
  * (receipt = its clientId) once the row is there; throws DirectFailed when it did not go (refused: for good; else later).
  */
 export async function sendReport(entry: OutboxEntry, receiver: Receiver | null = builtInReceiver(), run: typeof fetch = fetch, context?: Partial<FeedbackContext>): Promise<ReportLine> {
+  if ((typeof __AUTARK_IOS_STORE_BUNDLE__ !== 'undefined' && __AUTARK_IOS_STORE_BUNDLE__) || iosStoreTextOnly()) throw new DirectFailed('Feedback unavailable.', false);
   if (!receiver) throw new DirectFailed('Sending feedback is not set up in this version.', true);
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) throw new DirectFailed('This browser cannot encrypt the report here.', true);

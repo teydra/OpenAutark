@@ -172,6 +172,9 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     /// Sends one JSON message to the page; 'companies' and 'status' are kept and sent again to every new page.
     func send(_ message: [String: Any]) {
+        #if APP_STORE
+        if let type = message["t"] as? String, StoreVoicePolicy.blocksNativeEvent(type) { return }
+        #endif
         guard let text = encode(message) else { return }
         switch message["t"] as? String {
         case "companies": lastCompanies = text
@@ -319,8 +322,14 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 return
             }
             #endif
+            #if APP_STORE
+            if StoreVoicePolicy.blocksFeedback(frame) { return } // malformed/notification: never forward
+            #endif
             link?.fromPage(frame)
         case "download": if let file = downloads.chunk(object) { share(file) }
+        #if APP_STORE
+        case "feedback", "crash": return
+        #endif
         default: onMessage?(type, object)
         }
     }

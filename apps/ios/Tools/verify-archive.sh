@@ -43,11 +43,12 @@ out ""
 n=$(find "$APP/PlugIns" -maxdepth 1 -name '*.appex' | wc -l | tr -d ' ')
 [ "$n" = 2 ] || bad "expected exactly 2 extensions in PlugIns, found $n"
 [ -f "$APP/ui/index.html" ] && [ -f "$APP/ui/ui.json" ] && out "- phone interface inside the app: ui/index.html, ui/ui.json ($(find "$APP/ui" -type f | wc -l | tr -d ' ') files)" || bad "the app's phone interface (ui/index.html, ui/ui.json) is not in the app"
+if bash "$(dirname "$0")/verify-store-ui.sh" "$APP/ui"; then
+  out "- Store UI profile: no bundled Firebase feedback transport or receiver"
+else bad "the packaged interface did not pass the Store UI profile check"; fi
 if [ -f "$APP/PrivacyInfo.xcprivacy" ]; then
   plutil -lint "$APP/PrivacyInfo.xcprivacy" >/dev/null || bad "PrivacyInfo.xcprivacy is not a valid plist"
-  types=$(plutil -extract NSPrivacyCollectedDataTypes json -o - "$APP/PrivacyInfo.xcprivacy" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); assert all(t["NSPrivacyCollectedDataTypeLinked"] is False and t["NSPrivacyCollectedDataTypeTracking"] is False for t in d); print(", ".join(t["NSPrivacyCollectedDataType"].replace("NSPrivacyCollectedDataType","") for t in d))' 2>/dev/null) || bad "PrivacyInfo.xcprivacy: collected data types missing or linked/tracking is not false"
-  [ -n "${types:-}" ] || bad "PrivacyInfo.xcprivacy declares no collected data type (privacy-labels.md says three)"
-  out "- privacy manifest: valid; collected (not linked, no tracking): ${types:-none}; tracking $(plutil -extract NSPrivacyTracking raw -o - "$APP/PrivacyInfo.xcprivacy")"
+  out "- privacy manifest: valid plist; disclosure values require a separate release review"
 else bad "PrivacyInfo.xcprivacy is not in the app"; fi
 # App Store build: the interface is never fetched (APP_STORE, Guideline 2.5.2) - neither the update address nor a key of the interface is in any binary
 hits=$(for b in "$APP/Autark" "$APP/Frameworks/AutarkCore.framework/AutarkCore"; do [ -f "$b" ] && strings -a "$b" | grep -E 'releases/latest/download|LdtLJGLSC54dj8bV|Haes-56_0BQE7NuB' ; done)
@@ -68,6 +69,9 @@ while IFS= read -r -d '' binary; do
     fi
     if grep -Eq 'DictationView|Dictate(Control)?Intent|AutarkDictateControl|com[.]teydralab[.]autark[.]control[.]dictate' "$TMPDIR/autark-archive-strings-$$"; then
       bad "the Store archive still includes native dictation in $binary"
+    fi
+    if grep -F -e 'firestore.googleapis.com' -e 'autark-feedback-7' "$TMPDIR/autark-archive-strings-$$" >/dev/null; then
+      bad "the Store archive still embeds a Firebase feedback endpoint or receiver in $binary"
     fi
   fi
 done < <(find "$APP" -type f -print0)

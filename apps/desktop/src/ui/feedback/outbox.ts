@@ -1,3 +1,4 @@
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // The page's feedback outbox (feedback 16.11.2026, F15/F22: nothing written on a phone may be lost to a reload, a crash,
 // a company switch or a dead connection). Two things live in the page's one outbox (lib/outbox.ts):
 // - the draft (draft.ts) under 'feedback-draft', kept DRAFT_SAVE_MS after each change and restored on the next start;
@@ -133,11 +134,13 @@ export class FeedbackOutbox {
 
   /** Keeps an entry (memory at once, storage when it can) – before anything goes out. */
   put(entry: OutboxEntry): Promise<void> {
+    if (iosStoreTextOnly()) return Promise.reject(new Error('Feedback unavailable.'));
     return this.box.put(entry);
   }
 
   /** The entries waiting, oldest first; those older than OUTBOX_MAX_AGE_MS are deleted. */
   async pending(): Promise<OutboxEntry[]> {
+    if (iosStoreTextOnly()) return [];
     const now = this.deps.now();
     const live: OutboxEntry[] = [];
     for (const entry of await this.box.list()) {
@@ -149,6 +152,7 @@ export class FeedbackOutbox {
 
   /** Sends one entry (see the header); never two deliveries of the same entry at once. */
   async deliver(entry: OutboxEntry): Promise<Outcome> {
+    if (iosStoreTextOnly()) return { kind: 'held' };
     if (this.busy.has(entry.clientId)) return { kind: 'held' };
     this.busy.add(entry.clientId);
     try {
@@ -168,13 +172,14 @@ export class FeedbackOutbox {
 
   /** Delivers the waiting entries through the outbox's one loop: oldest first; the first held one ends the round (still no way out). */
   flush(onOutcome: (outcome: Outcome, entry: OutboxEntry) => void): Promise<void> {
+    if (iosStoreTextOnly()) return Promise.resolve();
     this.onOutcome = onOutcome;
     return this.delivery.run();
   }
 
   /** Flushes again after every (re)connect and when the device is online again (once). */
   watch(): void {
-    this.delivery.start();
+    if (!iosStoreTextOnly()) this.delivery.start();
   }
 
   remove(clientId: string): Promise<void> {
@@ -201,6 +206,7 @@ export class FeedbackOutbox {
 
 /** What the window's own runtime adds to its send – undefined when it is not there or not quick (the report never waits for it). */
 export async function runtimeContext(text: string, call: (text: string) => Promise<FeedbackContext>, waitMs: number = CONTEXT_WAIT_MS): Promise<FeedbackContext | undefined> {
+  if (iosStoreTextOnly()) return undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -246,6 +252,7 @@ let restored: Promise<void> | null = null;
  * once the kept draft is back (what joins the draft – a crash report – waits for it, so it is never written over).
  */
 export function startFeedbackOutbox(): Promise<void> {
+  if (iosStoreTextOnly()) return Promise.resolve();
   if (restored) return restored;
   restored = (async () => {
     const kept = await feedbackOutbox.loadDraft();
