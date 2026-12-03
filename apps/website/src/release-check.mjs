@@ -14,13 +14,13 @@ export function validateRelease(rel, plan = map, dmg = MAC_DMG) {
     ['android-full', files.androidFull, rel.android],
   ]) {
     const object = plan[id];
-    if (!object || object.name !== file || !object.key.endsWith('/' + file) || !Number.isSafeInteger(object.bytes) || object.bytes <= 0 ||
+    if (!object || object.name !== file || !(object.key.endsWith('/' + file) || (id === 'mac' && file === files.macDmg && object.key.endsWith('/notarized-' + rel.sums?.[file]?.slice(0, 16) + '.dmg')))  || !Number.isSafeInteger(object.bytes) || object.bytes <= 0 ||
         !facts?.version || !/^\d{4}-\d{2}-\d{2}$/.test(facts.date) || !Number.isInteger(facts.sizeMb) || !/^[a-f0-9]{64}$/.test(rel.sums?.[file] || '')) {
       throw new Error(`Invalid website release entry: ${id} (check the R2 map, release facts and SHA-256)`);
     }
   }
   const sums = plan.checksums;
-  if (!sums?.key.endsWith('/SHA256SUMS.txt') || sums.name !== 'SHA256SUMS.txt' || !Number.isSafeInteger(sums.bytes) || sums.bytes <= 0) {
+  if (!(sums?.key.endsWith('/SHA256SUMS.txt') || sums?.key.endsWith('/SHA256SUMS-notarized-' + rel.sums?.[files.macDmg]?.slice(0, 16) + '.txt')) || sums.name !== 'SHA256SUMS.txt' || !Number.isSafeInteger(sums.bytes) || sums.bytes <= 0) {
     throw new Error('Invalid website release entry: checksums');
   }
   for (const [a, b] of [...(macDownload.file === files.macZip ? [['mac', 'mac-zip']] : []), ['android', 'android-lite']]) {
@@ -29,7 +29,7 @@ export function validateRelease(rel, plan = map, dmg = MAC_DMG) {
   // The DMG can be stored and listed in the checksums while /get/mac still serves the ZIP, but never only one of the two.
   const listed = rel.sums[files.macDmg];
   const prefix = plan['mac-zip'].key.slice(0, -files.macZip.length);
-  if (dmg ? dmg.name !== files.macDmg || dmg.key !== prefix + files.macDmg || !Number.isSafeInteger(dmg.bytes) || dmg.bytes <= 0 || !/^[a-f0-9]{64}$/.test(listed || '') : listed !== undefined) {
+  if (dmg ? dmg.name !== files.macDmg || ![prefix + files.macDmg, prefix + 'notarized-' + listed?.slice(0, 16) + '.dmg'].includes(dmg.key) || !Number.isSafeInteger(dmg.bytes) || dmg.bytes <= 0 || !/^[a-f0-9]{64}$/.test(listed || '') : listed !== undefined) {
     throw new Error('MAC_DMG in the R2 map and the DMG line in release-sums.json do not match');
   }
   if (macDownload.file === files.macDmg && (plan.mac.key !== dmg?.key || plan.mac.bytes !== dmg.bytes)) throw new Error('/get/mac serves the DMG but is not the stored MAC_DMG');

@@ -6,9 +6,9 @@ export default {
     "bytes": 145589152
   },
   "mac": {
-    "key": "v0.3.28/autark-mac-universal.dmg",
+    "key": "v0.3.28/notarized-9dc3606520f97380.dmg",
     "name": "autark-mac-universal.dmg",
-    "bytes": 272363142
+    "bytes": 272574626
   },
   "mac-zip": {
     "key": "v0.3.28/autark-mac-universal.zip",
@@ -36,7 +36,7 @@ export default {
     "bytes": 6353668
   },
   "checksums": {
-    "key": "v0.3.28/SHA256SUMS.txt",
+    "key": "v0.3.28/SHA256SUMS-notarized-9dc3606520f97380.txt",
     "name": "SHA256SUMS.txt",
     "bytes": 538
   }
@@ -44,7 +44,7 @@ export default {
 
 // The Mac DMG of this release in R2, or null. It has no /get/ id of its own: only "mac" above can serve it.
 export const MAC_DMG = {
-  "key": "v0.3.28/autark-mac-universal.dmg",
+  "key": "v0.3.28/notarized-9dc3606520f97380.dmg",
   "name": "autark-mac-universal.dmg",
-  "bytes": 272363142
+  "bytes": 272574626
 };
