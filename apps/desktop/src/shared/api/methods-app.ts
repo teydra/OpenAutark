@@ -5,13 +5,15 @@
 
 import type { LocalSpeechModels, LocalSpeechPull, SpokenAudio } from '../model/local-speech-models.ts';
 import type { SpanMark } from '../voice/marks.ts';
+import type { TextFeedStatus } from '../model/text-feed.ts';
 
 declare module '../api/methods.ts' {
   interface Methods {
     // ----------------------------------------------------------------- the app's look (feedback has no report methods since Einfach-Runde 29.11.2026: each device writes its own row)
     /** The CSS of <data>/theme.css ('' = none); open to every device – phones look the same. */
     'theme.get': { params: void; result: ThemeCss };
-
+    /** 03.12.2026: the AI text feed, read-only – its last look, the newer texts in force (paths and versions) and its cache; changes nothing. */
+    'texts.status': { params: void; result: TextFeedStatus };
 
     // ----------------------------------------------------------------- voice
     /**

@@ -39,6 +39,7 @@ export const SECTIONS: readonly SectionInfo[] = [
     // B-078: the Voice page joined Models
     'voice', 'call', 'realtime', 'dictation', 'dictate', 'microphone', 'speech model', 'parakeet', 'canary', 'fastconformer',
     'reading voice', 'read aloud', 'learned words', 'word list', 'vocabulary', 'speech models', 'remove model',
+    'ai texts', 'prompts', 'text feed', 'text updates', 'newer texts', // 03.12.2026: TextFeedRows.tsx (read-only)
   ] },
   { id: 'calendar', title: 'Calendar', icon: 'calendar-blank', file: SETTINGS_FILE, requires: ['calendar.sources'], keywords: [
     'calendar', 'calendars', 'connect a calendar', 'google', 'google calendar', 'ics', 'ical', 'subscribe', 'sync', 'reconnect', 'tasks', 'working hours',

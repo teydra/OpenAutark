@@ -68,6 +68,7 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'mcp', run: () => core.mcp.close() },
     { name: 'scheduler', run: () => core.scheduler.stop() }, // B-044: awaits the last next-due.json write (no temp file left)
     { name: 'catalog', run: () => core.catalog.stop() },
+    { name: 'text feed', run: () => s.texts?.stop() }, // 03.12.2026: its timer ends and a look in flight is aborted before the database closes
     { name: 'bridges', run: () => network.bridges.stop() },
     { name: 'browser', run: () => network.browser.close?.() },
     { name: 'computer', run: () => network.computer.dispose?.() },

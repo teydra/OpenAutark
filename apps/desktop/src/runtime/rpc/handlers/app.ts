@@ -11,6 +11,7 @@
 import { AUDIO_TAGGER, localSpeechIds } from '../../../shared/model/local-speech-models.ts';
 import { readTheme } from '../../root/theme.ts';
 import { bad, input, onlyKeys, optText, text, type Obj } from '../params.ts';
+import '../../texts/contract.ts'; // RuntimeServices.texts
 import type { HandlerTable } from '../table.ts';
 import { register as registerVoiceRetry } from './voice-retry.ts';
 
@@ -49,6 +50,11 @@ export function register(table: HandlerTable): void {
   table.add('theme.get', { agent: 'open', person: 'member', params: { // an employee's device looks the same
     type: 'object', description: 'The CSS of <data>/theme.css (\'\' = none); open to every device – phones look the same.', properties: {},
   } }, (_params, ctx) => ({ css: readTheme(ctx.services.paths.data, ctx.services.log) }));
+
+  // 03.12.2026: Settings › Models shows what the text feed did – read-only, owner session on a secure transport; an agent's `wf` needs the setup switch.
+  table.add('texts.status', { agent: 'setup', secure: true, params: {
+    type: 'object', description: 'The AI text feed, read-only: the last look and why it failed, the newer texts in force (path, version) and the cache size. Changes nothing; no text content.', properties: {}, additionalProperties: false,
+  } }, (_params, ctx) => ctx.services.texts?.status() ?? { active: false, running: false, feed: [], shipped: 0, cache: { files: 0, bytes: 0 } });
 
   // ---------------------------------------------------------------- onboarding & import
   table.add('onboarding.reset', { agent: 'setup', secure: true, params: {

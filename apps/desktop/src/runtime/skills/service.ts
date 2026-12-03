@@ -4,7 +4,8 @@
 //   agent    <workspace>/agents/<slug>/skills/<name>/SKILL.md   (an agent's own skills)
 //   user     <workspace>/skills/<name>/SKILL.md                  (the shared library, editable by the person and agents)
 //   imported ~/.codex/skills, ~/.claude/skills                   (read-only, listed as 'user')
-//   builtin  <resources>/skills/<name>/SKILL.md                  (shipped, read-only)
+//   builtin  <resources>/skills/<name>/SKILL.md                  (shipped, read-only; its body is the feed's newer copy when there is a
+//            checked one – options.feed, read at the read itself; no new source, no scripts, same priority)
 // A skill is a plain folder: an agent writes or changes SKILL.md like any file and the next read sees it (mtime
 // cache). B-066 routes (owner: "der ganze Baum" under a manager): a name means, for a viewer, its own skill, else the
 // nearest manager's up its chain, else the shared one, else the built-in one – so an own copy changes nothing for anyone
@@ -67,6 +68,8 @@ export interface SkillServiceOptions {
   mainDir?: (agentId: string) => string;
   /** The agent's managers, nearest first (org chain): their skills reach everyone below them. Absent: none. */
   chain?: (agentId: string) => readonly string[];
+  /** 03.12.2026: the text a checked, newer feed copy brought for "skills/<name>/SKILL.md" (compose/texts.ts); only a built-in skill's body reads it. */
+  feed?: (rel: string) => string | undefined;
 }
 
 export class SkillLibrary implements SkillService {
@@ -91,10 +94,23 @@ export class SkillLibrary implements SkillService {
     const entry = this.visible(viewerId).get(name);
     if (!entry) return undefined;
     try {
-      return { info: entry.info, body: parseFrontMatter(readFileSync(entry.file, 'utf8')).body };
+      return { info: entry.info, body: this.bodyOf(entry) };
     } catch {
       return undefined;
     }
+  }
+
+  /**
+   * A skill's body as it is read now. A built-in skill's body is the text the feed brought when that is newer than the shipped one
+   * (Standards.get at this read: checked, from the cache of hashes); a skill of an agent, the library or an import is read as it is,
+   * and the description, modes and place of a built-in one stay the shipped ones.
+   */
+  private bodyOf(entry: Entry): string {
+    if (entry.info.source === 'builtin' && this.options.feed) {
+      const feed = this.options.feed(`skills/${path.basename(path.dirname(entry.file))}/SKILL.md`);
+      if (feed !== undefined) return parseFrontMatter(feed).body;
+    }
+    return parseFrontMatter(readFileSync(entry.file, 'utf8')).body;
   }
 
   /**
@@ -105,7 +121,7 @@ export class SkillLibrary implements SkillService {
     this.cache = undefined;
     const entry = this.entries().find(entry => entry.info.id === id);
     try {
-      if (entry && realpathSync(entry.file) === path.resolve(entry.file)) return { info: entry.info, body: parseFrontMatter(readFileSync(entry.file, 'utf8')).body };
+      if (entry && realpathSync(entry.file) === path.resolve(entry.file)) return { info: entry.info, body: this.bodyOf(entry) };
     } catch { /* removed since discovery: the same answer */ }
     throw new WorkforceError('not_found', 'This skill is missing or its location changed.');
   }

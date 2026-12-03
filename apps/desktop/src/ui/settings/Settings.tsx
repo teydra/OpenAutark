@@ -35,6 +35,7 @@ import { resolveVisibleSection } from './sections.ts';
 import { settingsSearch } from './SettingsNav.tsx';
 import { SkillsPage } from './SkillsPage.tsx';
 import { SpeechModelRows } from './speech-models-rows.tsx';
+import { TextFeedRows } from './TextFeedRows.tsx';
 import { LearnedWordsRow, ReadingVoiceRow } from './voice-words.tsx';
 
 const KIND_ORDER: readonly ProviderGroup[] = ['api', 'local'];
@@ -57,6 +58,7 @@ function ModelsPage() {
         </ModelSetup>
       </Group>}
       {providers && <ModelUses />}
+      <TextFeedRows />
       <Group title="Voice" id="settings-voice">
         <ReadingVoiceRow />
         <LearnedWordsRow />

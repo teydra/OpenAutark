@@ -6,6 +6,8 @@
 // once and kept until the data folder watcher reports a change in prompts/ (watch()), so the stable prompt stays
 // byte-identical until the file changes; an unusable file (too large, not text) keeps its last good version in use (none
 // read yet: the shipped prompt) and is named in STATUS.md (root/open-file.ts).
+// 03.12.2026: where the shipped prompt is read, a checked newer copy the text feed brought (options.feed) stands in for the file; the
+// own version above still wins, and refreshStandards() makes the next use read the shipped side again after the feed brought texts.
 // A missing shipped file renders empty (a broken install; tests point at resources/).
 // Never: evaluates code, re-expands placeholders inside inserted values, or reads files per turn.
 
@@ -60,12 +62,12 @@ export function renderTemplate(template: string, values: Readonly<Record<string,
 }
 
 /** Loads every known template once; a missing or unreadable file renders empty (logged unless missing). */
-export function loadTemplates(dir: string | undefined, log?: Logger): Record<TemplateName, string> {
+export function loadTemplates(dir: string | undefined, log?: Logger, feed?: FeedText): Record<TemplateName, string> {
   const out: Record<TemplateName, string> = { identity: '', skills: '' };
   if (!dir) return out;
   for (const name of NAMES) {
     try {
-      const text = cleanTemplate(readFileSync(path.join(dir, `${name}.md`), 'utf8'));
+      const text = cleanTemplate(feed?.(`prompts/${name}.md`) ?? readFileSync(path.join(dir, `${name}.md`), 'utf8'));
       if (text) out[name] = text;
     } catch (error) {
       const code = (error as { code?: string }).code;
@@ -75,9 +77,14 @@ export function loadTemplates(dir: string | undefined, log?: Logger): Record<Tem
   return out;
 }
 
+/** The text a checked, newer feed copy brought for a path like "prompts/identity.md" (undefined: the shipped file stands). */
+export type FeedText = (rel: string) => string | undefined;
+
 export interface PromptTemplatesOptions {
   /** <data>: own versions live in <data>/prompts (absent: the shipped prompts only). */
   data?: () => string | undefined;
+  /** 03.12.2026: the feed's newer copy of a shipped prompt (texts/standard.ts, compose/texts.ts); an own version above still wins. */
+  feed?: FeedText;
 }
 
 /** Lazily loaded template set (the resources path is only known once services are wired). */
@@ -103,7 +110,7 @@ export class PromptTemplates {
   get(name: TemplateName): string {
     const own = this.ownText(name);
     if (own) return own;
-    this.loaded ??= loadTemplates(this.dir(), this.log());
+    this.loaded ??= loadTemplates(this.dir(), this.log(), this.options.feed);
     return this.loaded[name];
   }
 
@@ -126,6 +133,12 @@ export class PromptTemplates {
     const match = file ? /^([a-z-]+)\.md$/i.exec(file) : null;
     if (!match) { this.own.clear(); return; }
     this.own.delete(match[1].toLowerCase() as PromptName);
+  }
+
+  /** The feed brought newer shipped prompts: the shipped texts are read again at their next use (own versions are not touched). */
+  refreshStandards(): void {
+    this.loaded = undefined;
+    this.shipped.clear();
   }
 
   /** Makes this the data folder watcher's owner of prompts/ (a change there drops the cached own versions). */
@@ -158,7 +171,7 @@ export class PromptTemplates {
       const dir = this.dir();
       let text: string | null = null;
       if (dir) {
-        try { text = readFileSync(path.join(dir, `${name}.md`), 'utf8'); } catch (error) {
+        try { text = this.options.feed?.(`prompts/${name}.md`) ?? readFileSync(path.join(dir, `${name}.md`), 'utf8'); } catch (error) {
           if ((error as { code?: string }).code !== 'ENOENT') this.log()?.warn('prompt unreadable', { name, error: String(error) });
         }
       }

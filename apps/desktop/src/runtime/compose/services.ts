@@ -45,6 +45,7 @@ import { profileZone } from '../context/time.ts'; // B-044: a hit's saved day in
 import { createDataLifecycle } from './data-lifecycle.ts';
 import { SkillLibrary } from '../skills/service.ts';
 import { createAgentCore, mainSkillOptions } from './agent-core.ts';
+import { createStandards, createTextFeed, feedText } from './texts.ts'; // 03.12.2026: the AI text feed
 import { RootWatcher } from '../root/watcher.ts'; // B-044: the open data folder's one watcher
 import '../contracts/root.ts';
 import '../contracts/secret-files.ts';
@@ -204,7 +205,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const supervisor = new Supervisor({ log });
   const finder = new ExecutableFinder();
   // One prompt set for the runtime – the shipped prompts and the person's own versions in <data>/prompts (any prompt).
-  const prompts = new PromptTemplates(() => path.join(paths.resources, 'prompts'), () => log, { data: () => paths.data });
+  // 03.12.2026: the shipped prompts and skill bodies give way to a checked, newer copy the text feed brought (compose/texts.ts).
+  const standards = createStandards(s, paths, options.version, log);
+  const readFeed = feedText(standards);
+  const prompts = new PromptTemplates(() => path.join(paths.resources, 'prompts'), () => log, { data: () => paths.data, feed: readFeed });
   if (s.rootWatcher) prompts.watch(s.rootWatcher);
   s.prompts = prompts;
   // Every hire starts from the standard SYSTEM.md of its kind (prompts/standard-agent.md or standard-manager.md – org/hire.ts,
@@ -235,7 +239,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // Retention of old knowledge versions and the provider histories (compose/data-lifecycle.ts).
   createDataLifecycle(s, knowledge);
   // Skills are plain folders with a SKILL.md (shipped, the workspace library, agents' own and Main Skills).
-  const skillLibrary = new SkillLibrary({ paths, clock, log, ...mainSkillOptions(s) });
+  const skillLibrary = new SkillLibrary({ paths, clock, log, feed: readFeed, ...mainSkillOptions(s) });
   s.skills = skillLibrary;
   // Wave 3: <data>/agents/<id>/SYSTEM.md is each agent's instructions (the row keeps the last good text), skills/ its Main Skills.
   createAgentCore(s, org, skillLibrary);
@@ -309,6 +313,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.workPresence.start();
   s.usage = new UsageCount({ services }); // 25.11.2026: README › What Autark counts – a count is a consequence of a person's line or an agent's turn, nothing polls
   s.usage.start();
+  // 03.12.2026: the AI text feed – a look soon after start, then every few hours and at a fold; installed apps only. Stop step 'text feed'.
+  s.texts = createTextFeed(s, standards, prompts, { version: options.version, packaged: host.app.packaged, fakeEngine: options.fakeEngine }, log);
+  s.texts?.start();
   s.ledger = new ContextLedgerService({ services }); // the context ledger: captures turns from the run journal, marks by item id (context/ledger)
   s.ledger.start?.();
   startSecurityLog({ bus, settings, kv: new KvRepo(db), now: () => clock.now() }); // Settings › Security's change log (settings/security-log.ts)

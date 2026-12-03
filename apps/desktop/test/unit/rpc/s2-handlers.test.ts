@@ -135,6 +135,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'computer.activity', 'computer.stop', 'computer.resume',
     'feedback.status', 'feedback.context',
     'theme.get', 'voice.transcribe', 'voice.retranscribe', // B-082: Transcribe again on a sent recording
+    'texts.status', // 03.12.2026: the AI text feed's read-only status (Settings › Models)
     'onboarding.reset', 'onboarding.start', // B-044 first run
     'voice.localModels', 'voice.pullLocal', 'voice.speak', // B-047 D14 local speech
   ];

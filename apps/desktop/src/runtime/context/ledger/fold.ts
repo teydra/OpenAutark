@@ -21,6 +21,7 @@ import { KIND_PREFIX, normalizeItemId, type LedgerItem } from '../../../shared/m
 import { fromPerson, splitAnswer } from '../../agents/publishing.ts';
 import { SessionStore } from '../../agents/sessions.ts';
 import '../../contracts/ledger.ts';
+import '../../texts/contract.ts'; // RuntimeServices.texts: a fold nudges the text feed's background look
 import { knownShare } from '../../subconscious/text.ts';
 import { hasContent } from '../../subconscious/wake.ts';
 
@@ -268,7 +269,7 @@ export function foldCopy(services: Pick<RuntimeServices, 'ledger'>, agentId: str
 }
 
 /** What one fold did, item by item, and what it saves from my next turn on. */
-export function foldContext(services: Pick<RuntimeServices, 'ledger' | 'runs' | 'chats' | 'secrets' | 'db'>, place: FoldPlace & { runId: string }, input: FoldInput): string {
+export function foldContext(services: Pick<RuntimeServices, 'ledger' | 'runs' | 'chats' | 'secrets' | 'db' | 'texts'>, place: FoldPlace & { runId: string }, input: FoldInput): string {
   const scope = scopeOf(services, place);
   if (typeof scope === 'string') return scope;
   const { out, refused, saved: freed } = hideNamed(scope, input);
@@ -287,6 +288,7 @@ export function foldContext(services: Pick<RuntimeServices, 'ledger' | 'runs' | 
 
   if (refused.length) out.push(`left as they are: ${refused.join('; ')}`);
   if (!out.length) return 'context.fold needs hide, hideBefore, condense or handover.';
+  try { services.texts?.refresh(); } catch { /* the text feed looks in the background (texts/service.ts): a fold never waits for it nor fails by it */ }
   if (saved > 0) out.push(`About ${saved} tokens less in my context from my next turn on; context.restore brings any of them back.`);
   const left = biggest(scope, NUDGE_ITEMS);
   out.push(left.length ? `Still big: ${left.map((item) => `${item.itemId} ${item.tokens}t`).join(', ')}.` : 'Nothing big is left in full.');
