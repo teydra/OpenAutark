@@ -1,0 +1,58 @@
+# Branch only (test/0329-first-minute), never merged: builds an UNSIGNED Windows NSIS installer of main 6f5c6464 (#146)
+# with the version raised to 0.3.29 in the runner only, for Mika's sandbox check of first start at 640x480 (fresh sandbox profile).
+# No secret, no signing, no release, no feed. Artifact lives 3 days.
+name: Test installer 0.3.29 first minute (branch only)
+on:
+  push:
+    branches: ['test/0329-first-minute']
+permissions:
+  contents: read
+jobs:
+  installer:
+    if: github.repository == 'teydra/OpenAutark'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+      - name: Build the unsigned installer as 0.3.29
+        working-directory: apps/desktop
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm version 0.3.29 --no-git-tag-version --allow-same-version
+          npm ci --no-fund --no-audit
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File resources/broker/build.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Desktop broker compilation failed" }
+          npm run build
+          npx --no-install electron-builder --win nsis --x64 --publish never
+      - name: Collect installer and hashes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $null = New-Item -ItemType Directory -Path out
+          $exe = Get-ChildItem apps/desktop/dist -Filter *.exe -File | Select-Object -First 1
+          if (-not $exe) { throw 'No installer' }
+          Copy-Item $exe.FullName out/
+          $broker = 'apps/desktop/dist/win-unpacked/resources/app.asar.unpacked/resources/broker/AutarkDesktopBroker.exe'
+          [ordered]@{
+            source_commit=(git rev-parse HEAD); version='0.3.29-test-unsigned'; installer=$exe.Name
+            installer_sha256=(Get-FileHash $exe.FullName -Algorithm SHA256).Hash
+            broker_sha256=(Get-FileHash $broker -Algorithm SHA256).Hash
+            run_id=$env:GITHUB_RUN_ID
+          } | ConvertTo-Json | Set-Content out/manifest.json -Encoding utf8
+          Get-Content out/manifest.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-0329-first-minute-unsigned
+          path: out/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
