@@ -53,3 +53,22 @@ source or provenance you have not checked.
 The tag push still runs `windows-release-unpacked.yml`. Verify the resulting unsigned
 folder and receipt, then use the existing local SimplySign/S9 and installer workflow.
 Neither the Windows signing credentials nor the TOTP seed go to GitHub.
+
+## Mac staging provenance policy (not a signing gate)
+
+`mac-provenance.py` is an isolated policy prototype; its unit tests use entirely
+synthetic metadata, not evidence from GitHub. It must not be used to authorize
+signing or claim artifact provenance. No existing workflow invokes it.
+
+A future secret-free gate must fetch the release tag and protected main from
+GitHub, peel the tag to its immutable commit, establish ancestry using a complete
+fresh graph, and obtain workflow and run metadata directly from the trusted
+repository API. It must independently verify artifact identity and digest against
+that exact trusted build/run, or build from that verified source in the isolated
+job. A digest supplied alongside an untrusted artifact proves no origin. Recheck
+mutable tag/branch references before use and bind outputs to the resolved commit.
+The current successful `build.yml` run establishes source CI status only; it does
+not produce or authenticate a Mac signing input. Until an end-to-end gate and its
+wrong-origin and wrong-digest tests are reviewed and demonstrated against real
+GitHub data, no artifact is approved for signing. No secrets, dispatch or signing
+are needed for these local tests: `python .github/release-ci/test-mac-provenance.py`.
