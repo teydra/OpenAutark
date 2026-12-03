@@ -55,16 +55,22 @@ export async function networkOf(browser: BrowserService, key: string, input: { t
 }
 
 export async function evaluate(browser: BrowserService, key: string, input: { tab?: string; expression: string; use?: UseContext }) {
-  const { page, tab } = await browser.tabOf(key, input.tab, input.use);
+  const { session, page, tab } = await browser.tabOf(key, input.tab, input.use);
+  await browser.refreshHidden(session, page);
   if (!page.evaluate) throw new WorkforceError('unavailable', 'This browser cannot evaluate scripts.');
   let text: string;
+  let failed = false;
   try {
     const value = await page.evaluate(input.expression);
     text = value === undefined ? 'undefined' : typeof value === 'string' ? value : JSON.stringify(value) ?? String(value);
   } catch (error) {
-    text = `Error: ${(error instanceof Error ? error.message : String(error)).split('\n')[0].slice(0, 300)}`;
+    failed = true;
+    text = `Error: ${(error instanceof Error ? error.message : String(error)).split('\n')[0]}`;
   }
-  return { tab, url: page.url(), text: text.slice(0, EVAL_MAX), truncated: text.length > EVAL_MAX };
+  await browser.refreshHidden(session, page);
+  text = session.hidden.redact(text);
+  if (failed) text = text.slice(0, 307); // the former 300-character error limit, after masking
+  return { tab, url: session.hidden.redact(page.url()), text: text.slice(0, EVAL_MAX), truncated: text.length > EVAL_MAX };
 }
 
 export interface WaitFor { text?: string; url?: string; change?: boolean; idle?: boolean; timeoutMs?: number }

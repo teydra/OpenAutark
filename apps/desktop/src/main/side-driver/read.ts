@@ -123,6 +123,7 @@ interface EvalOut { result?: { type?: string; subtype?: string; value?: unknown;
 export async function evaluate(tab: SideTab, expression: string): Promise<string> {
   const dialog = dialogError(tab);
   if (dialog) throw dialog;
+  await tab.refreshHidden();
   const run = (byValue: boolean) => tab.cdp.send('Runtime.evaluate', { expression, returnByValue: byValue, awaitPromise: true, userGesture: false, replMode: true, timeout: EVAL_MS, objectGroup: 'wf-side-eval' }, EVAL_MS + 3000) as Promise<EvalOut>;
   let out: EvalOut;
   try { out = await run(true); } catch (error) {
@@ -130,12 +131,14 @@ export async function evaluate(tab: SideTab, expression: string): Promise<string
     out = await run(false); // a value that cannot travel as JSON (a node, a cycle): its description
   }
   void tab.cdp.send('Runtime.releaseObjectGroup', { objectGroup: 'wf-side-eval' }).catch(() => {});
-  if (out.exceptionDetails) throw new SideError(`The expression threw: ${(out.exceptionDetails.exception?.description ?? out.exceptionDetails.text ?? 'error').split('\n').slice(0, 4).join('\n').slice(0, 1000)}`);
+  await tab.refreshHidden();
+  if (out.exceptionDetails) throw new SideError(`The expression threw: ${tab.hidden.redact((out.exceptionDetails.exception?.description ?? out.exceptionDetails.text ?? 'error').split('\n').slice(0, 4).join('\n')).slice(0, 1000)}`);
   const result = out.result ?? {};
   let text: string;
   if (result.unserializableValue) text = result.unserializableValue;
   else if (result.value !== undefined) { try { text = JSON.stringify(result.value, null, 1) ?? String(result.value); } catch { text = String(result.value); } }
   else text = result.description ?? result.type ?? 'undefined';
+  text = tab.hidden.redact(text);
   return text.length > SIDE_TEXT_MAX ? `${text.slice(0, SIDE_TEXT_MAX - 40)}\n… (cut)` : text;
 }
 
