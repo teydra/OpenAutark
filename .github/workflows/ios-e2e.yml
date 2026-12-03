@@ -174,22 +174,40 @@ jobs:
           bash Tools/e2e-sim.sh "${{ steps.sim.outputs.udid }}" "$RUNNER_TEMP/dd" "$RUNNER_TEMP/pc-out" "$GITHUB_WORKSPACE/screens"
 
       - name: Logs
+        id: logs
         if: always()
         run: |
           OUT="$RUNNER_TEMP/pc-out"
           echo "--- pc.log"; cat "$OUT/pc.log" || true
           echo "--- pc.stderr"; tail -40 "$OUT/pc.stderr" || true
           touch "$OUT/stop"
-          # the harness copies the runtime's own log (pc.runtime-*.log) as it stops; give it up to 15 s
-          for _ in $(seq 1 30); do grep -q '"stopping"' "$OUT/pc.log" 2>/dev/null && ls "$OUT"/pc.runtime-*.log >/dev/null 2>&1 && break; sleep 0.5; done
-          echo "--- sync lines of the PC runtime"; grep -h -E 'sync|link' "$OUT"/pc.runtime-*.log 2>/dev/null | tail -n 60 || true
+          # the harness keeps the sync/link lines of the runtime's own log (pc.runtime-sync.log) as it stops; give it up to 15 s
+          for _ in $(seq 1 30); do grep -q -E '"runtime-log-(kept|withheld|not-kept)"' "$OUT/pc.log" 2>/dev/null && break; sleep 0.5; done
+          # The repo is public and so are its artifacts (Konrad 03.12.2026): nothing of that file is printed or uploaded before this
+          # scan; a hit removes it and fails the run. Scanned for: this run's pairing code and Company ID, key/token/secret fields,
+          # private-key blocks, 9-digit runs (codes; "code"/"key" fields are left out: sync lines carry error codes and unit keys) and long base64/hex runs (tokens, keys).
+          SYNC_LOG="$OUT/pc.runtime-sync.log"
+          if grep -q '"runtime-log-withheld"' "$OUT/pc.log" 2>/dev/null; then echo "scan=hit" >> "$GITHUB_OUTPUT"; echo "::error::the harness withheld the runtime log (it held this run's token, code or Company ID)"; exit 1; fi
+          if [ -f "$SYNC_LOG" ]; then
+            HITS=0
+            for value in $(node -e 'try{const p=require(process.argv[1]);for(const v of [p.code,p.companyId])if(typeof v==="string"&&v.length>=6)console.log(v)}catch{}' "$OUT/pc.json"); do
+              grep -q -F -- "$value" "$SYNC_LOG" && HITS=1
+            done
+            grep -q -i -E '"(token|secret|password|privateKey|apiKey|accessToken)"[[:space:]]*:|BEGIN [A-Z ]*PRIVATE KEY|(^|[^0-9])[0-9]{9}([^0-9]|$)|[A-Za-z0-9+/_=-]{40,}' "$SYNC_LOG" && HITS=1
+            if [ "$HITS" = 1 ]; then
+              echo "::error::pattern scan hit in the runtime's sync lines – file removed, nothing printed or uploaded (line numbers only):"
+              grep -n -i -E '"(token|secret|password|privateKey|apiKey|accessToken)"[[:space:]]*:|BEGIN [A-Z ]*PRIVATE KEY|(^|[^0-9])[0-9]{9}([^0-9]|$)|[A-Za-z0-9+/_=-]{40,}' "$SYNC_LOG" | cut -d: -f1 | head -20 | tr '\n' ' '; echo
+              rm -f "$SYNC_LOG"; echo "scan=hit" >> "$GITHUB_OUTPUT"; exit 1
+            fi
+            echo "--- sync lines of the PC runtime (scan clean)"; tail -n 60 "$SYNC_LOG"
+          else echo "--- no runtime sync log kept"; fi
           # 2000 lines: run 47075570445 kept only 300, which began after the send window
           xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 15m --style compact --predicate 'process == "Autark"' 2>&1 | grep -v -E 'ProcessSuspension|CFNetwork|com.apple.network|WebKit:Process|Connection refused|FrontBoard|BoardServices|runningboard|com.apple.xpc|UIKit:|xctest|Accessibility' | tail -n 2000 > "$OUT/app.log" || true
           cp "$OUT"/pc.* "$GITHUB_WORKSPACE/screens/" 2>/dev/null || true
           cp "$OUT/app.log" "$GITHUB_WORKSPACE/screens/" 2>/dev/null || true
 
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.logs.outputs.scan != 'hit' # a scan hit uploads nothing (Konrad 03.12.2026)
         with:
           name: ios-e2e-screens
           path: |

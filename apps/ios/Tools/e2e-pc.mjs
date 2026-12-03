@@ -11,7 +11,7 @@
 //   <out-dir>/stop      when it appears (or on SIGTERM), everything is stopped and the data folder removed.
 // The PC accepts every pairing request (the person's Accept, identity-sync P5) – this is a throw-away PC of one CI run.
 import { spawn } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -76,11 +76,20 @@ const finish = async (why) => {
   if (stopping) return;
   stopping = true;
   say('stopping', { why });
-  // The runtime's own log (sync link-up, 'sync link broke', 'linked device caught up') goes along as pc.runtime*.log before the
-  // data folder is removed: run 47092691168 lost the agent's answer on the phone and nothing showed whether the sync link held.
+  // Only the sync/link lines of the runtime's own log go along, as pc.runtime-sync.log, before the data folder is removed: run
+  // 47092691168 lost the agent's answer on the phone and nothing showed whether the sync link held. The repo is public, so its
+  // artifacts are (Konrad 03.12.2026): a line holding this run's runtime token, pairing code or Company ID withholds the whole
+  // file; the workflow scans it once more before anything is printed or uploaded.
   try {
     const logs = path.join(runtime.dataDir, 'logs');
-    for (const name of existsSync(logs) ? readdirSync(logs) : []) if (name.endsWith('.log')) copyFileSync(path.join(logs, name), path.join(out, `pc.runtime-${name}`));
+    const lines = [];
+    for (const name of existsSync(logs) ? readdirSync(logs) : []) {
+      if (!name.endsWith('.log')) continue;
+      for (const line of readFileSync(path.join(logs, name), 'utf8').split('\n')) if (/\bsync\b|link-up|linked device|link broke/i.test(line)) lines.push(line);
+    }
+    const exact = [runtime.token, code, companyId].filter((value) => typeof value === 'string' && value.length >= 6);
+    if (lines.some((line) => exact.some((value) => line.includes(value)))) say('runtime-log-withheld', { lines: lines.length });
+    else { writeFileSync(path.join(out, 'pc.runtime-sync.log'), lines.slice(-400).join('\n') + '\n'); say('runtime-log-kept', { lines: lines.length }); }
   } catch (error) { say('runtime-log-not-kept', { error: String(error?.message ?? error) }); }
   try { await runtime.stop(); } catch { /* gone */ }
   relayChild.kill('SIGTERM');
