@@ -6,8 +6,13 @@
 // it: QuickCenter starts the connection, waits for the PC and sends (QuickSend). Einfach-Runde 2 point 23: a screenshot without a
 // chosen chat is a task (tasks.addLine, kept in the inbox until it went); with a chat, and a reply, it stays a chat line.
 // Never: sends to a chat the person did not pick or use last.
+// App Store build (APP_STORE, 03.12.2026): the screenshot and reply intents only stage a draft – they open the app (openAppWhenRun),
+// need the device's own unlock (requiresLocalDeviceAuthentication) and hand a validated image / text and an explicitly picked chat
+// to QuickCenter.stageStoreDraft / stageStoreLatestScreenshot (local, no connection); the person taps Send in the app. A reply needs
+// a chat; a screenshot without one is a visible new task. A given image that does not decode is an error, never replaced by another photo.
 import AppIntents
 import Foundation
+import ImageIO
 import UniformTypeIdentifiers
 import AutarkCore
 
@@ -32,13 +37,55 @@ struct ChatQuery: EntityQuery {
     }
 
     func suggestedEntities() async throws -> [ChatEntity] {
-        await QuickCenter.chats().map(ChatEntity.init)
+#if APP_STORE
+        // the pick of a shortcut never starts the connection: only the chat list the app kept on the phone
+        return QuickCenter.inbox.chats().map(ChatEntity.init)
+#else
+        return await QuickCenter.chats().map(ChatEntity.init)
+#endif
     }
 }
 
+#if APP_STORE
+/// The App Store build: a shortcut, Siri or the Action button only stages a draft. The intent opens Autark, which shows the draft
+/// (QuickCenter.stageStoreDraft / stageStoreLatestScreenshot, local, no connection); the person taps Send there. Nothing leaves
+/// the phone from an intent, and the system asks for the device's own unlock first (not from the lock screen alone).
+enum StoreStaging {
+    /// What the intent hands over, checked here: a real image (the bytes decode, the type is the bytes' own, not the file name's).
+    static func image(_ file: IntentFile) throws -> OutFile {
+        let data = file.data
+        guard !data.isEmpty, let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetStatus(source) == .statusComplete, CGImageSourceGetCount(source) > 0,
+              let identifier = CGImageSourceGetType(source) as String?, let type = UTType(identifier), type.conforms(to: .image),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue, width > 0,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, height > 0
+        else { throw AutarkError("Das übergebene Bild konnte nicht gelesen werden. Es wurde nichts abgelegt.") }
+        let ext = type.preferredFilenameExtension ?? "png"
+        let given = (file.filename as NSString).deletingPathExtension
+        let name = (given.isEmpty ? "screenshot" : given) + "." + ext
+        return OutFile(name: name, mime: type.preferredMIMEType ?? "image/png", data: Bytes(data))
+    }
+
+    /// The chat the person picked, as it is on the phone (title from the kept list); nil for no chat.
+    static func chat(_ picked: ChatEntity?) -> ChatRef? {
+        guard let picked = picked else { return nil }
+        return QuickCenter.inbox.chats().first(where: { $0.id == picked.id }) ?? picked.ref
+    }
+
+    static let doneDialog: IntentDialog = "Entwurf in Autark abgelegt – bitte dort prüfen und auf Senden tippen."
+}
+#endif
+
 struct SendScreenshotIntent: AppIntent {
+#if APP_STORE
+    static let title: LocalizedStringResource = "Screenshot als Entwurf in Autark ablegen"
+    static let openAppWhenRun = true
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
+#else
     static let title: LocalizedStringResource = "Screenshot an Autark senden"
     static let openAppWhenRun = false
+#endif
 
     @Parameter(title: "Bild")
     var image: IntentFile?
@@ -50,11 +97,29 @@ struct SendScreenshotIntent: AppIntent {
     var text: String?
 
     static var parameterSummary: some ParameterSummary {
+#if APP_STORE
+        Summary("\(\.$image) als Entwurf für \(\.$chat) ablegen") { \.$text }
+#else
         Summary("\(\.$image) an \(\.$chat) senden") { \.$text }
+#endif
     }
 
     init() {}
 
+#if APP_STORE
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let note = text ?? ""
+        let target = StoreStaging.chat(chat) // no chat: the app shows a new task as the draft
+        if let given = image { // a given image that is no image is an error – never swapped for another photo
+            let file = try StoreStaging.image(given)
+            try await QuickCenter.stageStoreDraft(chat: target, text: note, files: [file])
+        } else {
+            await QuickCenter.stageStoreLatestScreenshot(chat: target, text: note)
+            return .result(dialog: "Autark zum Prüfen des Screenshots geöffnet.")
+        }
+        return .result(dialog: StoreStaging.doneDialog)
+    }
+#else
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let file: OutFile
         if let image = image {
@@ -73,9 +138,35 @@ struct SendScreenshotIntent: AppIntent {
         if try await QuickCenter.post(text: text ?? "", files: [file]) { return .result(dialog: "Als Aufgabe an Autark gesendet.") }
         return .result(dialog: "Auf dem Handy gesichert – geht an Autark, sobald die App verbunden ist.")
     }
+#endif
 }
 
 struct QuickReplyIntent: AppIntent {
+#if APP_STORE
+    static let title: LocalizedStringResource = "Antwort als Entwurf in Autark ablegen"
+    static let openAppWhenRun = true
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
+
+    @Parameter(title: "Text")
+    var text: String
+
+    /// Required here: a reply never goes to the "last" or "first" chat by itself – the person names the chat.
+    @Parameter(title: "Chat")
+    var chat: ChatEntity
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("\(\.$text) als Entwurf für \(\.$chat) ablegen")
+    }
+
+    init() {}
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AutarkError("Die Antwort ist leer. Es wurde nichts abgelegt.") }
+        guard let target = StoreStaging.chat(chat) else { throw AutarkError("Wähle einen Chat für die Antwort. Es wurde nichts abgelegt.") }
+        try await QuickCenter.stageStoreDraft(chat: target, text: text, files: [])
+        return .result(dialog: StoreStaging.doneDialog)
+    }
+#else
     static let title: LocalizedStringResource = "Antwort an Autark senden"
     static let openAppWhenRun = false
 
@@ -96,6 +187,7 @@ struct QuickReplyIntent: AppIntent {
         try await QuickCenter.send(chat: target, text: text, files: [])
         return .result(dialog: "An \(target.title) gesendet.")
     }
+#endif
 }
 
 #if !APP_STORE
@@ -129,10 +221,18 @@ struct OpenChatIntent: AppIntent {
 
 struct AutarkShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+#if APP_STORE
+        // phrases and titles say "draft": the shortcut stages, the person sends in the app
+        AppShortcut(intent: SendScreenshotIntent(), phrases: ["Screenshot in \(.applicationName) vorbereiten", "Prepare screenshot in \(.applicationName)"],
+                    shortTitle: "Screenshot vorbereiten", systemImageName: "camera.viewfinder")
+        AppShortcut(intent: QuickReplyIntent(), phrases: ["Antwort in \(.applicationName) vorbereiten", "Prepare reply in \(.applicationName)"],
+                    shortTitle: "Antwort vorbereiten", systemImageName: "text.bubble")
+#else
         AppShortcut(intent: SendScreenshotIntent(), phrases: ["Screenshot an \(.applicationName) senden", "Send screenshot to \(.applicationName)"],
                     shortTitle: "Screenshot senden", systemImageName: "camera.viewfinder")
         AppShortcut(intent: QuickReplyIntent(), phrases: ["Antwort an \(.applicationName) senden", "Reply in \(.applicationName)"],
                     shortTitle: "Antwort senden", systemImageName: "text.bubble")
+#endif
 #if !APP_STORE
         AppShortcut(intent: DictateIntent(), phrases: ["Diktat an \(.applicationName)", "Dictate to \(.applicationName)"],
                     shortTitle: "Diktat", systemImageName: "mic.fill")

@@ -41,8 +41,25 @@ final class AppModel: ObservableObject {
     @Published var dictating = false
     /// A short line about the last quick send ("Screenshot sent to …") or a Forget, shown over the page for a moment.
     @Published var quickNote: String?
+#if APP_STORE
+    let storeDraftReview = StoreDraftReview()
+    var storeDraftCompanyID: String? {
+        guard let local = companies.currentId, let paired = companies.currentPaired,
+              let identity = paired.company?.companyPub ?? paired.pcs.first?.fingerprint else { return nil }
+        return local + ":" + identity
+    }
+    var storeDraftCompanyLabel: String {
+        if let local = companies.currentId,
+           let rows = try? Json.parse(companies.listJson(pcName: nil)) as? [JSONObject],
+           let row = rows.first(where: { Json.str($0, "id") == local }),
+           let title = Json.str(row, "name"), !title.isEmpty { return "Company: " + title }
+        if let pc = companies.currentPaired?.pcs.first?.name { return "Company linked to " + pc }
+        return companies.currentId == nil ? "No company connected" : "Current company"
+    }
+#else
     /// autark://shot asks first: any app or web page can open the link, so the newest screenshot goes only after the person's tap.
     @Published var confirmShot = false
+#endif
 
     /// The app's one model: the SwiftUI scene and the App Intents (which may launch the app in the background) share it.
     static let shared: AppModel = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -244,6 +261,9 @@ final class AppModel: ObservableObject {
 
     /// Ends the company's connection and frees its entrance port (another company opens, Forget – and a test's "the app quit").
     func closeConnection() {
+#if APP_STORE
+        if useLink != nil { storeDraftReview.contextChanged() }
+#endif
         retryGeneration += 1
         let gone = connection, use = useLink
         connection = nil
@@ -286,10 +306,17 @@ final class AppModel: ObservableObject {
             guard let use = use else { done(false); return }
             use.call("phone.liveToken", params) { result in if case .success = result { done(true) } else { done(false) } }
         }
-        use.onLinked = { [weak use] up in
+        use.onLinked = { [weak use, weak self] up in
             guard up, let use = use else { return }
             tokens.flush()
+#if APP_STORE
+            onMain {
+                guard let self, self.useLink === use else { return }
+                self.storeDraftReview.resume(self)
+            }
+#else
             QuickCenter.sendInbox(use)
+#endif
             spawn("autark-chat-list") { if let chats = try? QuickSend.fetchChats(use), !chats.isEmpty { QuickCenter.inbox.saveChats(chats) } }
         }
         LiveController.shared.tokens = tokens
@@ -363,7 +390,11 @@ final class AppModel: ObservableObject {
 #if !APP_STORE
             case "dictate": dictating = true
 #endif
+#if APP_STORE
+            case "shot": storeDraftReview.stageLatest(chat: nil, text: "")
+#else
             case "shot": openChat(QuickCenter.lastChat?.id); confirmShot = true
+#endif
             default: openChat(nil)
             }
             return
@@ -504,7 +535,13 @@ final class AppModel: ObservableObject {
 
     private func forgetLocally(_ id: String?, revoked: Bool) {
         guard id == companies.currentId else { return } // the person switched meanwhile: that company stays
+#if APP_STORE
+        let forgottenCompany = storeDraftCompanyID
+#endif
         closeConnection()
+#if APP_STORE
+        if let forgottenCompany { StoreDraftApproval.clearApprovals(company: forgottenCompany) }
+#endif
         bridge.unload()
         bridge.forgetWebData {}
         companies.remove(id)
@@ -516,6 +553,9 @@ final class AppModel: ObservableObject {
     // MARK: lifecycle
 
     func scenePhaseChanged(_ phase: ScenePhase) {
+#if APP_STORE
+        storeDraftReview.visibility(phase, model: self)
+#endif
         connection?.front(phase == .active) // in front the link's tries stay at most 2 s apart (Android's onResume/onPause)
         if phase == .active {
             connection?.check() // iOS ended the sockets in the background: the link proves itself and comes back at once

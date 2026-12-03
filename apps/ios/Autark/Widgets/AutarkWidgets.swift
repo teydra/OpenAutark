@@ -102,10 +102,18 @@ struct AutarkScreenshotControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "com.teydralab.autark.control.screenshot") {
             ControlWidgetButton(action: ScreenshotControlIntent()) {
+#if APP_STORE
+                Label("Screenshot vorbereiten", systemImage: "camera.viewfinder")
+#else
                 Label("Screenshot senden", systemImage: "camera.viewfinder")
+#endif
             }
         }
+#if APP_STORE
+        .displayName("Screenshot vorbereiten")
+#else
         .displayName("Screenshot senden")
+#endif
     }
 }
 

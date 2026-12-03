@@ -87,7 +87,8 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSCameraUsageDescription: Autark uses the camera to scan the QR code of a Company ID or My ID that connects this phone to your company, and for photos and video calls in your chats.
         NSMicrophoneUsageDescription: Autark uses the microphone for voice messages and calls in your chats.
-        NSPhotoLibraryUsageDescription: Autark reads your newest screenshot when you ask it to send one to a chat (the "Screenshot senden" button or shortcut).
+        NSPhotoLibraryUsageDescription: Autark reads your newest screenshot when you ask to preview or send it.
+        NSFaceIDUsageDescription: Autark uses Face ID to confirm that you can send a draft from this iPhone.
         NSSupportsLiveActivities: true
         # Direct addresses only (the company's devices name them; no Bonjour, so no NSBonjourServices): refused, the app goes through the meeting server.
         NSLocalNetworkUsageDescription: Autark connects directly to a device of your company when it is on the same network (Wi-Fi at home or the office), which is faster. Without this the app still reaches your company through Autark's meeting server.

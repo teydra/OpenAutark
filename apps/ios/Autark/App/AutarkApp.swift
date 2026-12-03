@@ -23,8 +23,11 @@ struct AutarkApp: App {
             RootView(model: model)
                 .onAppear { model.start() }
                 .onOpenURL { model.openLink($0) }
+#if APP_STORE
+                .onChange(of: scenePhase, initial: true) { _, phase in model.scenePhaseChanged(phase) }
+                .modifier(StoreDraftPresenter(model: model, review: model.storeDraftReview))
+#else
                 .onChange(of: scenePhase) { _, phase in model.scenePhaseChanged(phase) }
-#if !APP_STORE
                 .sheet(isPresented: $model.dictating) { DictationView(model: model) }
 #endif
                 .overlay(alignment: .top) {

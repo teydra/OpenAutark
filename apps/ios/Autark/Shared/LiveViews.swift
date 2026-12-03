@@ -227,8 +227,10 @@ struct AccessoryRectangularView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Autark").font(.headline).lineLimit(1)
             HStack(spacing: 6) {
+#if APP_STORE
+                Button(intent: ScreenshotControlIntent()) { Label("Preview", systemImage: "camera.viewfinder") }
+#else
                 Button(intent: ScreenshotControlIntent()) { Label("Shot", systemImage: "camera.viewfinder") }
-#if !APP_STORE
                 Button(intent: DictateControlIntent()) { Label("Diktat", systemImage: "mic.fill") }
 #endif
             }

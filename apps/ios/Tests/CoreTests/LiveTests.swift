@@ -429,9 +429,19 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(inbox.sendAll(failing), 0)
         XCTAssertEqual(inbox.posts().count, 2, "a failed post stays, and the ones after it wait")
         let caller = FakeCaller()
+        #if APP_STORE
+        // Store: sendAll sends nothing at all; each post goes only through its own confirmed send.
+        XCTAssertEqual(inbox.sendAll(caller), 0)
+        XCTAssertTrue(failing.calls.isEmpty && caller.calls.isEmpty)
+        XCTAssertEqual(inbox.posts().count, 2)
+        for post in inbox.posts() { try inbox.sendConfirmed(post, using: caller, allowed: { true }) }
+        XCTAssertEqual(inbox.posts(), [])
+        XCTAssertEqual(Json.str(caller.calls[0].1, "clientId"), first.clientId, "the post's own client id: a retry makes no second message")
+        #else
         XCTAssertEqual(inbox.sendAll(caller), 2)
         XCTAssertEqual(inbox.posts(), [])
         XCTAssertEqual(Json.str(caller.calls[0].1, "clientId"), first.clientId, "the post's own client id: a retry makes no second message")
+        #endif
     }
 
     /// Einfach-Runde 2 point 23: a quick way in without a chosen chat is a task through tasks.addLine {text, clientId, attachments}.
@@ -469,10 +479,18 @@ final class LiveTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try JSONEncoder().encode(legacy).write(to: dir.appendingPathComponent("post.json"))
         try Data(wav.data).write(to: dir.appendingPathComponent("0.wav"))
-        try inbox.put(chat: nil, text: "Written task", files: [], now: 2, clientId: "ios-store-text")
-        XCTAssertEqual(inbox.sendAll(caller), 1)
+        let written = try inbox.put(chat: nil, text: "Written task", files: [], now: 2, clientId: "ios-store-text")
+        // Store: sendAll never sends or removes anything (a left post cannot be told from an old external one).
+        XCTAssertEqual(inbox.sendAll(caller), 0)
+        XCTAssertTrue(caller.calls.isEmpty)
+        XCTAssertEqual(inbox.posts(), [legacy, written])
+        // Only the explicit, confirmed send takes the written post; the old recording is never uploaded.
+        try inbox.sendConfirmed(written, using: caller, allowed: { true })
         XCTAssertEqual(caller.calls.map { $0.0 }, ["tasks.addLine"])
         XCTAssertNil(caller.calls.first?.1["attachments"])
+        XCTAssertEqual(inbox.posts(), [legacy])
+        XCTAssertThrowsError(try inbox.sendConfirmed(legacy, using: caller, allowed: { true }))
+        XCTAssertEqual(caller.calls.count, 1)
         XCTAssertEqual(inbox.posts(), [legacy])
     }
     #else

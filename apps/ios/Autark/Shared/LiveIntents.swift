@@ -87,7 +87,14 @@ struct OpenAutarkIntent: AppIntent {
 /// "Screenshot senden" – the Control Center button: opens Autark, which sends the newest screenshot of the photo library to the
 /// last chat (a control cannot take a screenshot itself; the Shortcuts way with "Take Screenshot" sends without opening the app).
 struct ScreenshotControlIntent: AppIntent {
+#if APP_STORE
+    // App Store build: from a control or the lock screen this only opens Autark with the newest screenshot as a draft (the app
+    // decides what QuickBridge.run(.screenshot) does) – and only once the device itself was unlocked; nothing is sent from here.
+    static let title: LocalizedStringResource = "Letzten Screenshot in Autark vorbereiten"
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
+#else
     static let title: LocalizedStringResource = "Letzten Screenshot an Autark senden"
+#endif
     static let openAppWhenRun = true
 
     init() {}
