@@ -105,6 +105,14 @@ jobs:
         with:
           node-version: '24.22.2'
           package-manager-cache: false # no cache feeds a release
+      # 03.12.2026: on a dispatch this file comes from the tag itself, so this is defense in depth beside the preflight's API
+      # check; the signing job holds the key and checks out nothing. A pull request is not a release and skips it.
+      - name: Require the tagged commit to be on main
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          node apps/desktop/scripts/require-main-ancestor.mjs --tag $env:GITHUB_REF_NAME
+          if ($LASTEXITCODE) { throw 'The tagged commit is not on main' }
       - name: Install the interface's pinned packages
         working-directory: apps/desktop
         shell: pwsh

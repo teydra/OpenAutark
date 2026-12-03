@@ -84,6 +84,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
   if (!token) throw new Error('ui publish: GITHUB_TOKEN (or GH_TOKEN) with write access to the repository is needed');
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  // 03.12.2026: the interface that goes into a release is built from a commit on main, and the release's own tag is on main
+  // too (the checkout may be newer than the tag: a newer interface is published beside an older APK). Fails closed, before the build.
+  const { requireMainAncestor } = await import('./require-main-ancestor.mjs');
+  requireMainAncestor({ cwd: root, tag, headMustBeTag: false });
   const built = spawnSync(process.execPath, [path.join(root, 'scripts/build.mjs'), '--only', 'ui'], { stdio: ['ignore', 'inherit', 'inherit'] });
   if (built.status !== 0) throw new Error('ui publish: the interface build failed');
   const dir = path.join(root, 'app/ui');

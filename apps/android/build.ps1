@@ -43,6 +43,17 @@ function Invoke-Native([string]$file, [string[]]$arguments) {
 
 if ($Unsigned -and (-not $Release -or $Bundle)) { throw '-Unsigned goes with -Release (and -Lite), not alone and not with -Bundle.' }
 
+# 03.12.2026: a build that signs with the release key (or makes the Play bundles) runs only on the commit of the release tag
+# vX.Y.Z (X.Y.Z = versionName) and only when that commit is an ancestor of origin/main; fails closed before the key is read,
+# before the lock and before any test or Gradle step. -Unsigned (the runner's build, pull request checks) and debug builds are not releases.
+if ($Release -and -not $Unsigned) {
+    $gradleText = Get-Content -LiteralPath (Join-Path $root 'app/build.gradle') -Raw
+    if ($gradleText -cnotmatch "(?m)^\s*versionName = '([^']+)'\s*$") { throw 'versionName not found in app/build.gradle.' }
+    $guard = Invoke-Native 'node' @((Join-Path $repository 'apps/desktop/scripts/require-main-ancestor.mjs'), '--tag', "v$($Matches[1])")
+    $guard.output | ForEach-Object { $_ }
+    if ($guard.code -ne 0) { throw 'The release key signs only the commit of the release tag, and only when it is on main.' }
+}
+
 [IO.Directory]::CreateDirectory((Split-Path $lock)) | Out-Null
 try { New-Item -ItemType Directory -Path $lock -ErrorAction Stop | Out-Null }
 catch { throw "Another heavy check owns $lock. Run this build after that check finishes." }
