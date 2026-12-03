@@ -56,9 +56,11 @@ Change words in `src/script.ts`. The `de` object has the same keys as `en`; swit
 
 ## Logo animations
 
-Five short animations of the mark, for anywhere the logo appears. Each is one composition in the Studio's **Logo**
+Short animations of the mark, for anywhere the logo appears. Each is one composition in the Studio's **Logo**
 folder (ink on paper) and **Logo-dark** folder (paper on night), 1080×1080, 60 fps. They are timed in seconds, so
-they also play correctly inside a 30 fps film.
+they also play correctly inside a 30 fps film. Trace is the logo's standard motion: the desktop app's loading sign is
+the same motion as a looping CSS animation (`apps/desktop/src/ui/lib/ui.tsx` Spinner, `styles/base.css`). Films use
+Trace and Lockup, or both joined; the others now and then.
 
 | Composition | Length | What happens | Use it for |
 |---|---|---|---|
@@ -67,6 +69,7 @@ they also play correctly inside a 30 fps film.
 | `Logo-Pulse` | 2 s, loops | The logo at rest; the dot beats once, two rings go out behind the Λ. Last frame leads into the first. | Loading and waiting screens, backgrounds |
 | `Logo-Lockup` | 3.5 s | The mark appears large, shrinks into the first A of the word, U·T·A·R·K rise beside it. | Intros with the name, end cards, README |
 | `Logo-Wipe` | 2.5 s | The dot swells until the frame is orange (fully from 0.78 s to 1.11 s), then pulls back into the logo. | Cuts between scenes |
+| `Logo-TraceLockup` | 5 s | Trace, then Lockup without a cut: Trace's resting mark is exactly Lockup's mark before it moves. | Opening of a demo film |
 
 `Logo-Filmstrip` shows every animation as a row of stills: render it as a still to check the motion without
 playing anything. Render the animations with **Client-side render**, quality *Very High*. For a version without
