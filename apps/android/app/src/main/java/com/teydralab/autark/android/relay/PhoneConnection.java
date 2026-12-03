@@ -290,7 +290,7 @@ public final class PhoneConnection {
                 current.checkAlive();
                 for (PeerChannel open : links.all()) open.checkAlive();
             } catch (IOException | RuntimeException error) {
-                say(error.getMessage() == null ? "Connection failed." : error.getMessage(), false);
+                if (!pageCarried()) say(error.getMessage() == null ? "Connection failed." : error.getMessage(), false);
                 pause(backoff(attempt++, front));
             }
         }
@@ -329,6 +329,24 @@ public final class PhoneConnection {
         for (String fp : order) any |= current != null && current.online(fp);
         if (!any) say("No device of the company is online. Autark has to be running on at least one of them.", false);
         else if (failure != null) say(failure, false); // else: an online PC waits its retry, the last line stays
+    }
+
+    /**
+     * A round failed before settle() (ensureLink(): the network or the meeting server is gone): the page's channel may have
+     * ended meanwhile, and nothing else would tell the page's side – the bubble's call kept its listening and showed a running
+     * call for the whole time the PC took to notice (task_avfwcb0x, S9 3.12.2026: 68 s). Returns true when a channel still carries the page.
+     */
+    private boolean pageCarried() {
+        try {
+            List<String> order = order();
+            for (PeerChannel gone : links.prune(order)) gone.close();
+            PeerChannel next;
+            synchronized (lock) { next = links.pick(order); }
+            if (next != null) { settle(order, link, null); return true; }
+            if (shown != null) pageLink.unlinked();
+            shown = null;
+        } catch (RuntimeException ignored) { /* the failure that brought us here is what the loop reports */ }
+        return false;
     }
 
     /** The pinned PCs' fingerprints in the phone's order, then (P5) the company's unpinned devices as a fallback (PhonePairing.order). */
@@ -431,6 +449,7 @@ public final class PhoneConnection {
         if (channel != null) status.log("channel to " + nameOf(fp) + " ended " + (System.currentTimeMillis() - openedAt) + " ms after its handshake, " + (channel.direct() ? "direct" : "tunnel"));
         if (channel != null) links.ended(fp, channel, System.currentTimeMillis()); // one that dies within 5 s of opening waits (PcLinks)
         if (channel != null) pageLink.channelClosed(channel);
+        if (!stopped && links.live() == 0) pageLink.unlinked(); // task_avfwcb0x: the page's last channel is gone – the page and the bubble's call hear it now, not when the loop gets round to it
         nudge();
     }
 
