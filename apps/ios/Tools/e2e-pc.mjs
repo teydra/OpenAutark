@@ -90,7 +90,7 @@ const relayUrl = `ws://127.0.0.1:${passThrough.address().port}`;
 say('relay', { url: relayUrl, passThrough: true });
 
 // ---- the PC (real headless runtime, fake engine)
-const runtime = await startRuntime({ appRoot: desktop });
+const runtime = await startRuntime({ appRoot: desktop, env: { AUTARK_E2E_LISTS_TRACE: process.env.AUTARK_E2E_LISTS_TRACE === '1' ? '1' : '0' } });
 const owner = runtime.client;
 say('runtime', { port: runtime.port });
 await owner.call('settings.update', { devices: { relay: relayUrl } });

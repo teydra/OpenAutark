@@ -11,6 +11,9 @@
 // the main thread. Ported from relay/PageLink.java.
 // Never: reads, keeps or logs a frame's content, or answers a call for the device.
 import Foundation
+#if AUTARK_SIM_E2E && targetEnvironment(simulator)
+import os
+#endif
 
 /// The page's end (PageBridge): frames to it, and whether its link is up (which device).
 public protocol PageSink: AnyObject {
@@ -51,6 +54,10 @@ public final class PageLink {
     private var appCalls = [Int64: (Result<Any?, LinkRefusal>) -> Void]()
     private var callChannel = [Int64: PeerChannel]()
     private var pcCalls = [Int64: PeerChannel]()
+    #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
+    private var listsTraceCalls = [Int64: (tag: String, channel: PeerChannel)]()
+    private var listsTraceChannels = [ObjectIdentifier: String]()
+    #endif
     private var served = [String: (JSONObject, Reply) -> Void]()
     private var lives = [(String, JSONObject) -> Void]()
     private var linkedListeners = [() -> Void]()
@@ -88,7 +95,13 @@ public final class PageLink {
         guard let n = PageLink.id(frame["id"]) else { return }
         guard let method = Json.str(frame, "method") else { // the page's answer to a call of the device
             lock.lock(); let back = pcCalls.removeValue(forKey: n); lock.unlock()
+            #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
+            lock.lock(); let tag = listsTraceCalls.removeValue(forKey: n)?.tag; lock.unlock()
+            ListsTrace.event(tag, .appPageReply)
+            send(back ?? channels(), frame, listsTrace: tag)
+            #else
             send(back ?? channels(), frame)
+            #endif
             return
         }
         guard let outgoing = topics(frame, method: method, mine: \.pageTopics, others: \.appTopics) else {
@@ -154,7 +167,19 @@ public final class PageLink {
             return
         }
         if message["t"] as? String == "beat" { deliver(message); return }
-        if let n = id, let method = method { serveCall(from, n, method, message["params"] as? JSONObject ?? [:]) }
+        if let n = id, let method = method {
+            var tag: String?
+            #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
+            if method == "sync.lists", let candidate = Json.str(message, "e2eListsTrace"), ListsTrace.valid(candidate) {
+                tag = candidate
+                lock.lock()
+                listsTraceChannels[ObjectIdentifier(from)] = candidate
+                lock.unlock()
+                ListsTrace.event(candidate, .appReceive)
+            }
+            #endif
+            serveCall(from, n, method, message["params"] as? JSONObject ?? [:], listsTrace: tag)
+        }
     }
 
     /// A channel ended: the app's calls that went on it end (their answers cannot come).
@@ -166,7 +191,14 @@ public final class PageLink {
             if let answer = appCalls.removeValue(forKey: id) { ended.append(answer) }
         }
         pcCalls = pcCalls.filter { $0.value !== channel }
+        #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
+        let tag = listsTraceChannels.removeValue(forKey: ObjectIdentifier(channel))
+        listsTraceCalls = listsTraceCalls.filter { $0.value.channel !== channel }
+        #endif
         lock.unlock()
+        #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
+        ListsTrace.event(tag, .appChannelEnd)
+        #endif
         for answer in ended { answer(.failure(LinkRefusal(PageLink.unlinked, code: "unavailable"))) }
     }
 
@@ -203,17 +235,28 @@ public final class PageLink {
 
     // MARK: internals
 
-    private func serveCall(_ from: PeerChannel, _ id: Int64, _ method: String, _ params: JSONObject) {
+    private func serveCall(_ from: PeerChannel, _ id: Int64, _ method: String, _ params: JSONObject, listsTrace: String?) {
         lock.lock(); let server = served[method]; let now = page; lock.unlock()
         if let server = server {
             server(params, Reply(id: id, send: { [weak self] frame in self?.send(from, frame) }))
             return
         }
         guard let target = now else {
-            send(from, ["id": id, "error": ["code": "unavailable", "message": "The page on this phone is not open."] as JSONObject])
+            #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
+            ListsTrace.event(listsTrace, .appNoPage)
+            #endif
+            send(from, ["id": id, "error": ["code": "unavailable", "message": "The page on this phone is not open."] as JSONObject], listsTrace: listsTrace)
             return
         }
-        lock.lock(); pcCalls[id] = from; lock.unlock()
+        lock.lock()
+        pcCalls[id] = from
+        #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
+        if let tag = listsTrace { listsTraceCalls[id] = (tag, from) }
+        #endif
+        lock.unlock()
+        #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
+        ListsTrace.event(listsTrace, .appPageQueue)
+        #endif
         target.frame(["id": id, "method": method, "params": params])
     }
 
@@ -246,9 +289,25 @@ public final class PageLink {
         now?.frame(frame)
     }
 
-    private func send(_ channel: PeerChannel?, _ frame: JSONObject) {
-        guard let channel = channel else { return }
-        out.async { if !channel.isClosed { channel.send(frame) } }
+    private func send(_ channel: PeerChannel?, _ frame: JSONObject, listsTrace: String? = nil) {
+        guard let channel = channel else {
+            #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
+            ListsTrace.event(listsTrace, .appReplyDrop)
+            #endif
+            return
+        }
+        out.async {
+            if !channel.isClosed {
+                #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
+                ListsTrace.event(listsTrace, .appReplyHandoff)
+                #endif
+                channel.send(frame)
+            } else {
+                #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
+                ListsTrace.event(listsTrace, .appReplyDrop)
+                #endif
+            }
+        }
     }
 
     /// A frame's numeric id (JSON numbers parse as Double), or nil.
@@ -259,3 +318,34 @@ public final class PageLink {
         return Int64(number)
     }
 }
+
+#if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
+/// Diagnostic only: a generated L<n> counter and a fixed step, never a real ID or frame content.
+private enum ListsTrace {
+    enum Stage: String {
+        case appReceive = "app-receive", appNoPage = "app-no-page", appPageQueue = "app-page-queue"
+        case appPageReply = "app-page-reply", appReplyHandoff = "app-reply-handoff", appReplyDrop = "app-reply-drop"
+        case appChannelEnd = "app-channel-end"
+    }
+
+    static func valid(_ tag: String) -> Bool {
+        let bytes = tag.utf8
+        return (2...6).contains(bytes.count) && bytes.first == 76 && bytes.dropFirst().allSatisfy { (48...57).contains($0) }
+    }
+
+    #if targetEnvironment(simulator)
+    private static let log = Logger(subsystem: "com.teydralab.autark", category: "lists-trace")
+    #endif
+
+    static func event(_ tag: String?, _ stage: Stage) {
+        guard let tag = tag else { return }
+        #if targetEnvironment(simulator)
+        log.notice("e2e sync lists \(tag, privacy: .public) \(stage.rawValue, privacy: .public)")
+        #else
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        print("\(formatter.string(from: Date())) e2e sync lists \(tag) \(stage.rawValue)")
+        #endif
+    }
+}
+#endif
