@@ -1,0 +1,35 @@
+# Staging preflight ONLY: no build, signing secrets, environment or publication.
+# Future signing must use an environment restricted to protected main, retain the
+# teydra reviewer, and never execute packaged/tag code while credentials exist.
+name: Mac release staging preflight
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag (vX.Y.Z)
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  preflight:
+    if: github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require protected main and resolve the exact release commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          protected=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.protected')
+          test "$protected" = true || { echo 'main is not protected' >&2; exit 1; }
+          bash .github/release-ci/mac-release-preflight.sh "$RELEASE_TAG" "$WORKFLOW_SHA" | tee "$RUNNER_TEMP/mac-preflight.txt"
+          cat "$RUNNER_TEMP/mac-preflight.txt" >> "$GITHUB_STEP_SUMMARY"
