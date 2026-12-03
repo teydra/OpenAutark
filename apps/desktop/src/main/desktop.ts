@@ -38,6 +38,7 @@ import { registerIpc } from './ipc.ts';
 import { applyLauncher, launcherDeps } from './launcher-tasks.ts';
 import { reportPowerSource } from './power-source.ts';
 import { desktopBroker } from './broker-consent.ts'; // B-080; 02.12.2026: Autark's own consent dialog (main 8ae34b27)
+import { storedBrokerVersions } from './broker-setup.ts';
 import { armDueStart } from './launcher-windows.ts';
 import { RunStateMarks } from './launcher.ts';
 import { guardMainErrors } from './crash-guard.ts'; // 17.11.2026: an uncaught error is a main.log line, never Electron's dialog
@@ -311,7 +312,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   // ---------------------------------------------------------------- settings reactions
   const launcher = launcherDeps(app, { platform, testMode, name: productName, company, dataDir: paths.data, log: line => log.line(line) });
   // B-080: the desktop broker – checked at a start with a window, set up only after "Set up now" (broker-setup.ts); F03: report
-  const broker = desktopBroker({ platform, packaged: app.isPackaged, testMode, background: options.background, root: paths.root, exe: process.execPath, localAppData: process.env.LOCALAPPDATA, window: () => appWindow, dialog, log: line => log.line(line), report: setup => link.event('broker.setup', setup), changed: status => renderer.send(IPC.brokerState, status) });
+  const broker = desktopBroker({ platform, packaged: app.isPackaged, testMode, background: options.background, root: paths.root, exe: process.execPath, localAppData: process.env.LOCALAPPDATA, versions: () => storedBrokerVersions(process.env), window: () => appWindow, dialog, log: line => log.line(line), report: setup => link.event('broker.setup', setup), changed: status => renderer.send(IPC.brokerState, status) });
   const waker = { platform, packaged: app.isPackaged, testMode, localAppData: process.env.LOCALAPPDATA, exe: process.execPath, script: sleeperScript(path.dirname(paths.runtime)), helper: wakeHelperExe(paths.root, platform), dataDir: paths.data, args: companyArgs(company), log: (line: string) => log.line(line) };
   const stopPowerSource = reportPowerSource(powerMonitor, source => link.power(source)); // mains or battery for the runtime's one keep-awake rule (runtime/day/keep-awake.ts)
   settings.onChange((next, previous) => {

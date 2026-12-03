@@ -60,6 +60,11 @@ export function followBrokerSetup(bus: Pick<Bus, 'on'>): () => void {
 export function secureDesktopLine(platform: NodeJS.Platform = process.platform): string | undefined {
   const setup = brokerState.setup;
   if (platform !== 'win32' || brokerState.via === 'broker' || !setup || setup.state === 'installed') return undefined;
+  // 03.12.2026 (0.3.29): a second Windows account – the broker is there, but it serves the user who set it up.
+  if (setup.state === 'other-user') {
+    return 'The Windows secure desktop (UAC prompts, the locked screen) is out of my reach in this Windows account: the desktop broker of this PC '
+      + 'serves another Windows user, the one who set it up. Autark does not set it up again from here; in that user\'s Windows account these same tools reach it.';
+  }
   const why = setup.state === 'later' ? 'the person chose Later'
     : setup.state === 'declined' ? 'Windows asked and got no Yes'
     : setup.state === 'unanswered' ? 'Windows asked and nobody answered in time'
