@@ -5,6 +5,17 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.29
+
+The first-run window explains what Autark does and lets you choose its access mode. On Windows, the desktop broker
+shows when it belongs to another Windows account rather than offering a second setup. Autark can also use another
+installed Bash when Windows blocks Git Bash. Phone sync retries when its link is not ready, and Android removes stale
+partial download files.
+
+If the desktop broker belongs to another Windows account, do not set it up again from this account. Use the existing
+owner or the documented administrator/uninstall path. If the repair screen reports a failed database migration,
+preserve the original data and backups; do not delete the profile or change its schema version by hand.
+
 ## 0.3.28
 
 Leaner sync between PCs and phones ("Schlank"): link protocol 3. People and devices get short numbers; chats, tasks,
