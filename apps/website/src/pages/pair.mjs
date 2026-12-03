@@ -34,7 +34,7 @@ ${pageHero({
         <a class="btn btn--ink btn--sm" data-pair-open data-package="${ANDROID_PACKAGE}" data-fallback="${abs('download/android')}" hidden>${icon('android')}<span>Open in ${site.name}</span></a>
         <button class="btn btn--ghost btn--sm" type="button" data-pair-copy hidden>${icon('check')}<span>Copy</span></button>
       </div>
-      <p class="small" data-pair-ios hidden style="margin:16px 0 0">On an iPhone: open ${site.name} from your Home Screen, tap <em>Join</em> and enter this code (Safari keeps its own storage, so the pairing belongs in the Home Screen app). Not added yet? <a href="${appUrl}/">Open the iPhone app</a> and follow the steps there.</p>
+      <p class="small" data-pair-ios hidden style="margin:16px 0 0">On an iPhone: open ${site.name} from your Home Screen, tap <em>Join</em> and enter this code (Safari keeps its own storage, so the pairing belongs in the Home Screen app). Not added yet? <a href="${appUrl}/">Open the Safari web app</a> and follow the steps there. <a href="${abs('download/iphone')}#iphone-versions">See how it differs from the native App Store app</a>.</p>
     </div>
     <p class="small muted" style="margin:28px 0 40px">No ${site.name} on this phone yet? Android: install the app. iPhone: add <a href="${appUrl}/">the web app</a> to the Home Screen.</p>
     ${platformRows(root)}

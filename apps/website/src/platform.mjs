@@ -50,10 +50,10 @@ const facts = {
   iphone: {
     title: `${site.name} on iPhone`,
     h1: `${site.name} on <em>iPhone.</em>`,
-    lead: `No App Store, no Apple account: ${site.name} for iPhone is a web app you add to the Home Screen. It joins your company with your My ID or the Company ID, in any network, end to end encrypted, and shows your company’s own screens, with notifications and the microphone.`,
+    lead: `Open the ${site.name} web app in Safari and add it to your Home Screen. It joins your company with your My ID or the Company ID, in any network, end to end encrypted, and shows your company’s own screens.`,
     needs: ['An iPhone or iPad with iOS 17 or newer, and Safari.', `${site.name} running on at least one of your computers. The phone finds the company’s devices by its code through the meeting server, in any network.`],
-    update: 'Nothing to update on the iPhone: the screens come from your company’s devices, so the app always shows the version they run.',
-    note: `Agents cannot use other iPhone apps for you: iOS offers no way for any third-party app to do that. Chats, tasks, notifications and the microphone work. The app is new: tell us what breaks on your iPhone.`,
+    update: 'For the Safari web app, there is nothing to install again: its screens come from your company’s devices, so it shows the version they run.',
+    note: `Agents cannot use other iPhone apps for you: iOS offers no way for any third-party app to do that. The web app is new: tell us what breaks on your iPhone.`,
   },
 };
 
@@ -62,7 +62,7 @@ const facts = {
 const androidLite = () => `<p class="small plat-hero__alt" data-chrome-note style="flex-basis:100%;max-width:38em;margin:10px 0 0">Autark for Android: chat with your team, tasks, voice and calls, connected to your PC. Chrome will ask whether to keep the file: tap <em>Download anyway</em>. Android may recommend a scan: tap <em>Scan app</em>, wait about a minute, then tap <em>Install</em>.</p><p class="small muted plat-hero__alt" style="flex-basis:100%;max-width:38em;margin:6px 0 0"><strong>Phone control</strong> is not part of this download. Developers can install the full version with adb: <a href="${site.url}/get/android-full" data-dl="android-full">/get/android-full</a>.</p>`;
 
 function bigButton(p, rel) {
-  if (!p.file) return `<a class="btn btn--ink btn--lg" href="${appUrl}/" data-app-link>${icon('phone')}<span>Open the iPhone app</span></a><a class="btn btn--ghost btn--lg" href="#steps">${icon('arrowDown')}<span>How to add it</span></a>`;
+  if (!p.file) return `<a class="btn btn--ink btn--lg" href="${appUrl}/" data-app-link>${icon('phone')}<span>Open the Safari web app</span></a><a class="btn btn--ghost btn--lg" href="#steps">${icon('arrowDown')}<span>How to add it</span></a>`;
   const v = rel[p.id];
   const meta = v ? `<span class="btn__meta"${p.id === 'windows' ? ' data-rel="windows-meta"' : ''}>v${esc(v.version)} · ${v.sizeMb} MB</span>` : '';
   return `<a class="btn btn--ink btn--lg plat-hero__btn" href="${site.url}/get/${p.id}" data-dl="${p.id}">${icon(p.icon)}<span>Download for ${p.short || p.os}</span>${meta}</a>${p.alt ? `<a class="btn btn--ghost btn--lg" href="${site.url}/get/${p.id}-zip">${p.alt.label}</a>` : ''}${p.id === 'android' ? androidLite() : ''}`;

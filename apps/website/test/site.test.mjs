@@ -132,6 +132,12 @@ test('iPhone page: the web app at /app/, Add to Home Screen, My ID and code, iOS
   assert.ok(!html.includes('Remote ID') && !/your PC’s|accept on the PC/.test(html), 'identity-sync P5: a code (Company ID or My ID), accepted on a device of the company');
   assert.ok(!html.includes(`href="${site.url}/app/"`), 'never the site\'s own origin');
   assert.ok(html.includes('cannot use other iPhone apps'));
+  assert.match(html, /Open the Safari web app/);
+  assert.match(html, /id="iphone-versions">Safari web app and App Store app/);
+  assert.match(html, /The Safari web app [^<]+ can use your microphone if you allow it/);
+  assert.match(html, /The first native iPhone App Store release does not offer Autark dictation \(including Quick Dictation, dictation in text fields and feedback\) or Autark voice conversations/);
+  assert.match(html, /does not change dictation on the iPhone’s system keyboard/);
+  assert.doesNotMatch(html, /There is no App Store app/);
   assert.ok(!html.includes('sets the web app up') && !html.includes('Tailscale'), 'no PC-served web app any more');
 });
 
@@ -143,7 +149,7 @@ test('download page and FAQ: the iPhone is the web app from the site, no manager
   assert.ok(!/manager on the PC to set it up/.test(html) && !html.includes('web app your PC serves'));
   const { faq } = await import('../src/data/faq.mjs');
   const phone = faq.find((entry) => entry.q === 'Can I use it from my phone?').a;
-  assert.ok(phone.includes('web app from this site') && phone.includes('Home Screen') && phone.includes('meeting server') && phone.includes('no App Store'));
+  assert.ok(phone.includes('web app from this site') && phone.includes('Home Screen') && phone.includes('meeting server') && phone.includes('without using the App Store'));
   assert.ok(!/manager sets that up|Wi-Fi or Tailscale/.test(phone), phone);
 });
 
@@ -179,6 +185,8 @@ test('the iPhone app has an origin of its own: never the site\'s host or Meta Ja
 test('/pair/ on an iPhone points to the Home Screen app (Safari keeps separate storage)', async () => {
   const html = (await import('../src/pages/pair.mjs')).default(rel);
   assert.ok(html.includes('data-pair-ios') && html.includes('open Autark from your Home Screen'.replace('Autark', site.name)) && html.includes(`href="${appUrl}/"`));
+  assert.match(html, /Open the Safari web app/);
+  assert.match(html, /\/download\/iphone\/#iphone-versions/);
 });
 
 test('build uses the reviewed website snapshot and never fetches GitHub latest', () => {
@@ -190,6 +198,9 @@ test('build uses the reviewed website snapshot and never fetches GitHub latest',
   assert.equal(facts.platforms.windows.sizeMb, release.fallback.windows.sizeMb);
   assert.equal(facts.platforms.android.version, release.fallback.android.version);
   assert.match(readFileSync(join(siteDir, 'changelog/feed.xml'), 'utf8'), /<item>/);
+  assert.match(facts.platforms.iphone.status, /Safari web app/);
+  assert.equal(facts.platforms.iphone.appStore, false, 'the linked Safari web app is not from the App Store');
+  assert.deepEqual(facts.platforms.iphone.nativeAppStoreRelease, { firstReleaseOffersAutarkDictation: false, firstReleaseOffersAutarkVoiceConversations: false });
 });
 
 test('the build ships the app with its shell, worker and icons; the app path allows camera and microphone, the rest of the site does not', () => {
@@ -200,7 +211,9 @@ test('the build ships the app with its shell, worker and icons; the app path all
   for (const file of ['index.html', 'shell.js', 'sw.js', 'app.webmanifest', 'app-icon.png', 'app-icon-512.png']) assert.ok(existsSync(join(dir, file)), file);
   assert.match(readFileSync(join(dir, 'shell.js'), 'utf8'), /^\/\/ autark-hosted-src: [0-9a-f]{32}/, 'the generated shell from apps/desktop');
   const old = join(root, 'dist', ...BASE.split('/').filter(Boolean), 'app');
-  assert.ok(!existsSync(join(old, 'shell.js')) && readFileSync(join(old, 'index.html'), 'utf8').includes(`url=${appUrl}/`), 'the site\'s old /app/ only forwards');
+  const forward = readFileSync(join(old, 'index.html'), 'utf8');
+  assert.ok(!existsSync(join(old, 'shell.js')) && forward.includes(`url=${appUrl}/`), 'the site\'s old /app/ only forwards');
+  assert.match(forward, /Safari web app/);
   const vercel = JSON.parse(readFileSync(join(root, 'dist', 'vercel.json'), 'utf8'));
   if (apart) {
     const own = JSON.parse(readFileSync(join(root, 'dist-app', 'vercel.json'), 'utf8'));

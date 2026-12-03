@@ -40,11 +40,12 @@ export const installSteps = {
     <p><strong>The app you download here is the Lite version:</strong> chats, tasks, notifications, voice, calls, the microphone and the camera, without the accessibility service that phone control needs. It has the same package as the full version, so installing it over a full installation removes phone control.</p>`,
   iphone: () => `
     <ol>
-      <li><strong>Open <a href="${appUrl}/">${appUrl.replace(/^https?:\/\//, '')}/</a> in Safari</strong> on the iPhone. There is no App Store app and no Apple account is needed.</li>
+      <li><strong>Open <a href="${appUrl}/">${appUrl.replace(/^https?:\/\//, '')}/</a> in Safari</strong> on the iPhone. The web app needs neither the App Store nor an Apple account.</li>
       <li><strong>Tap <em>Share</em>, then <em>Add to Home Screen</em>.</strong> Open ${site.name} from the Home Screen: the pairing and notifications live there, Safari keeps separate storage.</li>
       <li><strong>Enter a code: your My ID.</strong> On any of your devices: Settings → Devices shows your My ID with its QR code. Scanning the QR code with the Camera shows the same code to copy.</li>
       <li><strong>Compare the 4 digits</strong> both screens show and <strong>accept on that device</strong>. From then on the iPhone shows your company’s own screens, in any network, end to end encrypted through the meeting server.</li>
       <li><strong>Turn notifications on</strong> in Settings → Devices on the iPhone (iOS asks once).</li>
     </ol>
-    <p><strong>What an iPhone cannot do:</strong> agents cannot use other iPhone apps for you. iOS offers no way for any third-party app to read the screen or tap. Chats, tasks, notifications and the microphone work.</p>`,
+    <h3 id="iphone-versions">Safari web app and App Store app</h3>
+    <p>The Safari web app supports chats, tasks and notifications and can use your microphone if you allow it. The first native iPhone App Store release does not offer Autark dictation (including Quick Dictation, dictation in text fields and feedback) or Autark voice conversations. This does not change dictation on the iPhone’s system keyboard.</p>`,
 };

@@ -43,9 +43,10 @@ test('the meeting server section says what it processes, that content stays end 
   for (const term of ['id="meeting-server"', 'IP address', 'in memory only', 'cannot read or change', 'stun.cloudflare.com', 'services/remote-relay', 'Settings › Devices › Connection', 'Article 6(1)(b) GDPR']) assert.ok(html.includes(term), term);
 });
 
-test('current feedback includes the transcript, not the voice recording', () => {
+test('feedback includes the transcript only where Autark feedback dictation is offered', () => {
   const html = privacy(release.fallback);
-  assert.match(html, /dictated feedback is sent as written text; the voice recording is not attached/);
+  assert.match(html, /In versions that offer Autark feedback dictation, the report includes the resulting text, not the voice recording/);
+  assert.match(html, /The first iPhone App Store release offers written feedback, not Autark feedback dictation/);
   assert.match(html, /Older versions with a "Recording" option could include the recording/);
 });
 
@@ -67,7 +68,8 @@ test('quick dictation discloses native-app scope and the recording path to the l
   const html = privacy(release.fallback);
   assert.match(html, /href="#quick-dictation"/);
   const section = html.slice(html.indexOf('<h2 id="quick-dictation">'), html.indexOf('<h2 id="feedback">'));
-  assert.match(section, /native iPhone app, not the iPhone web app/);
+  assert.match(section, /only to native iPhone builds with Quick Dictation/);
+  assert.match(section, /The first iPhone App Store release and the Safari web app do not offer Quick Dictation/);
   assert.match(section, /separate from app feedback/);
   assert.match(section, /inbox until your linked computer accepts the task/);
   assert.match(section, /href="#meeting-server">encrypted device connection/);
