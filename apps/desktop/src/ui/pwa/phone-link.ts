@@ -11,10 +11,32 @@
 import { OPEN_LIMIT_MS } from '../../shared/api/protocol.ts';
 import { hostedShell, type HostedSocket } from './hosted.ts';
 import { inNativeApp } from './native.ts';
+import { isCall } from '../../shared/link/frames.ts';
 import { onNative, sendNative } from './native-port.ts';
 
 /** The app's link state as its replayed 'link.state' says. */
 const up = (msg: Record<string, unknown> | undefined): boolean => msg?.up === true;
+
+/** The socket open on the app's port now (lib/rpc.ts keeps at most one), else null. */
+let current: NativeLinkSocket | null = null;
+let answering = false;
+
+/**
+ * A device's call (the sync's window, ui/pwa/units.ts) that reaches the page while none of its sockets is open – the page still
+ * starting, or between two sockets after the link went down and up – had no one to hear it, and the device waited for its call
+ * deadline (2 min) with every line to this phone held back (iOS Store-E2E 47135782265, 03.12.2026: the link-up waited at 'lists').
+ * It hears 'unavailable' at once, as from an app with no page (apps/ios PageLink), and the device tries again.
+ */
+function answerWhileClosed(): void {
+  if (answering) return;
+  answering = true;
+  onNative('link', (msg) => {
+    if (current?.readyState === 1) return;
+    const f = msg.f;
+    if (!isCall(f)) return;
+    sendNative({ t: 'link', f: { id: f.id, error: { code: 'unavailable', message: 'The page on this phone is not open yet.' } } });
+  });
+}
 
 /** A WebSocket-like over the phone app's port (Android or the native iPhone app): objects in, objects out (`frames`). */
 export class NativeLinkSocket implements HostedSocket {
@@ -27,6 +49,7 @@ export class NativeLinkSocket implements HostedSocket {
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(waitMs = OPEN_LIMIT_MS) {
+    answerWhileClosed();
     this.timer = setTimeout(() => { if (this.readyState === 0) this.ended(1006, 'The company’s devices are not reachable right now.'); }, waitMs);
     let linked = false;
     this.offs.push(onNative('link.state', (msg) => {
@@ -37,6 +60,7 @@ export class NativeLinkSocket implements HostedSocket {
           if (!linked || this.readyState !== 0) return;
           clearTimeout(this.timer);
           this.readyState = 1;
+          current = this;
           this.onopen?.({});
         });
       } else if (!linked && this.readyState === 1) this.ended(1006, '');
@@ -55,6 +79,7 @@ export class NativeLinkSocket implements HostedSocket {
   private ended(code: number, reason: string): void {
     if (this.readyState === 3) return;
     this.readyState = 3;
+    if (current === this) current = null;
     clearTimeout(this.timer);
     for (const off of this.offs.splice(0)) off();
     this.onclose?.({ code, reason });
