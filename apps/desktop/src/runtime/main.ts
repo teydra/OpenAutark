@@ -30,6 +30,7 @@ import { wakeWhenBack } from './devices/back-wake.ts';
 import { startMoves } from './agents/move.ts'; // Umzug 21.11.2026
 import { endCallsLeftOpen } from './calls/wiring.ts';
 import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
+import { startPosixShellProbe } from './engines/posix-shell.ts'; // task_ss5jx8n6
 import { keepClisCurrent } from './engines/cli-update.ts'; // a provider's new model comes with a new Claude Code or Codex
 import { planFrom } from './devices/sync/employee.ts'; // 22.11.2026: a plan that came from the company this PC works for
 
@@ -66,6 +67,13 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const paths = ensurePaths(createPaths({ data: options.dataDir, resources: options.resourcesDir, workspace: options.workspaceDir, accounts: loginsFolder(options.host.app) }));
   const log = new FileLogger({ dir: paths.logs, clock: systemClock, console: options.consoleLog ?? false });
   log.info('runtime starting', { version: options.version, host: options.host.kind });
+  // task_ss5jx8n6: which bash works on this Windows PC (Git Bash, else WSL, else none – engines/posix-shell.ts), once per
+  // start and beside the start steps below, so the first turns' shell line and Settings already have the answer.
+  if (process.platform === 'win32' && !options.fakeEngine) {
+    void startPosixShellProbe().then((shell) => {
+      if (shell && shell.gitBash !== 'ok') log.info('bash on this PC', { kind: shell.kind, gitBash: shell.gitBash, distro: shell.distro });
+    });
+  }
   // A restore staged by system.restore replaces the data now – before createCore opens the
   // database; a v2 backup's skills go back into the workspace (MM8).
   await restoreAtStart(paths, log, options.host);

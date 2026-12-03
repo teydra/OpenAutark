@@ -4,6 +4,7 @@
 // cmd, and Git Bash in a non-UTF-8 locale when one is installed). B-080: Codex's rg last on PATH and PYTHONUTF8
 // (withTools, codexRgDir), also in the Codex app-server's env; wave 3: PYTHONUNBUFFERED and PowerShell 7 last on PATH
 // (pwshDir); review: POWERSHELL_TELEMETRY_OPTOUT, and a Store app's execution alias counts as a program (isProgram).
+// task_ss5jx8n6: a Git Bash that Smart App Control blocks (exit 0xC0E90002) is left out of the shim run, not a failure.
 // Owns: these assertions only. Never: writes outside its temp folder or starts the app.
 
 import { test } from 'node:test';
@@ -14,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { agentEnv, codexRgDir, isProgram, pwshDir, pwshUserDir, shimDir, shimFiles, wfEntry, withShim, withTools } from '../../../src/runtime/engines/wf-shim.ts';
 import { createEngineRegistry } from '../../../src/runtime/engines/registry.ts';
+import { isCodeIntegrityBlock } from '../../../src/runtime/engines/posix-shell.ts';
 import { CodexServer } from '../../../src/runtime/engines/codex/server.ts';
 import type { Executable } from '../../../src/runtime/accounts/executables.ts';
 import { account, acpAgent, fakeFinder, fakeSpawn, testSupervisor } from '../engines/fakes.ts';
@@ -287,8 +289,12 @@ test('the written shim runs wf.mjs with this node, its arguments and ELECTRON_RU
     : [spawnSync('/bin/sh', ['-c', 'wf call "two words"'], { env, encoding: 'utf8' })];
   // Git Bash (Claude Code's shell on Windows), from a folder under its /tmp mount.
   const bash = win ? gitBash() : undefined;
-  if (bash) {
-    runs.push(spawnSync(bash, ['-c', "wf call 'two words'"], { env, encoding: 'utf8' }));
+  const first = bash ? spawnSync(bash, ['-c', "wf call 'two words'"], { env, encoding: 'utf8' }) : undefined;
+  // task_ss5jx8n6 (teydra-server 02.12.2026): Smart App Control blocks PortableGit's bash.exe – exit 0xC0E90002, no output.
+  // Such a PC has no Git Bash to run the shim in (agents use PowerShell there, engines/posix-shell.ts); cmd above still runs.
+  if (bash && first && isCodeIntegrityBlock(first.status)) t.diagnostic(`Git Bash blocked by Smart App Control: ${bash}`);
+  else if (bash && first) {
+    runs.push(first);
     // A locale that is not UTF-8: the paths still reach node, since they come from the shim's folder, not the file
     // (MSYS itself hands on such a shell's non-ASCII env values mangled – AUTARK_DATA here, APPDATA alike).
     const latin = spawnSync(bash, ['-c', "wf call 'two words'"], { env: { ...env, LANG: 'de_DE' }, encoding: 'utf8' });
