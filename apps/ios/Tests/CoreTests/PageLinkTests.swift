@@ -10,6 +10,45 @@ import XCTest
 @testable import AutarkCore
 
 final class PageLinkTests: XCTestCase {
+    func testAReplyForAClosedChannelIsNotSentOnItsReplacement() throws {
+        let older = try makeLinkRig()
+        let newer = try makeLinkRig()
+        XCTAssertEqual(older.pc.publicKey, newer.pc.publicKey)
+        let active = Locked<PeerChannel?>(older.channel)
+        let link = PageLink(channels: { active.value })
+        let page = FakePage()
+        link.attach(page)
+        link.linked(older.channel, pc: "Synthetic PC", otherPc: true)
+        let oldReceipts = Locked([Int64]())
+        let newReceipts = Locked([Int64]())
+        older.pc.onMessage = { frame in
+            if let id = PageLink.id(frame["id"]) { oldReceipts.with { $0.append(id) } }
+        }
+        newer.pc.onMessage = { frame in
+            if let id = PageLink.id(frame["id"]) { newReceipts.with { $0.append(id) } }
+        }
+        let result: JSONObject = ["users": [Any](), "devices": [Any]()]
+        link.fromPc(older.channel, ["id": 810, "method": "sync.lists"])
+        link.fromPage(["id": 810, "result": result])
+        eventually(1, "initial sync.lists is answered") { oldReceipts.value == [810] }
+
+        link.fromPc(older.channel, ["id": 811, "method": "sync.lists"])
+        XCTAssertTrue(page.frames.contains { PageLink.id($0["id"]) == 811 })
+        active.value = newer.channel
+        link.linked(newer.channel, pc: "Synthetic PC", otherPc: false)
+        older.channel.close()
+        link.channelClosed(older.channel)
+        link.fromPage(["id": 811, "result": result])
+        link.fromPc(newer.channel, ["id": 812, "method": "sync.lists"])
+        XCTAssertTrue(page.frames.contains { PageLink.id($0["id"]) == 812 })
+        link.fromPage(["id": 812, "result": result])
+        // The output queue is serial: once 812 arrived, any stray 811 is observable, without a sleep.
+        eventually(1, "new sync.lists answered") { newReceipts.value.contains(812) }
+        XCTAssertEqual(oldReceipts.value, [810])
+        XCTAssertEqual(newReceipts.value, [812], "a late reply cannot follow the active channel")
+    }
+
+
     private func ids(_ frames: [JSONObject]) -> [Int64] { frames.compactMap { PageLink.id($0["id"]) } }
 
     func testThePagesCallGoesToTheDeviceAndItsAnswerComesBack() throws {
