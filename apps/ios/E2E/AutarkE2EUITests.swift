@@ -114,8 +114,10 @@ final class AutarkE2EUITests: XCTestCase {
             // The 6.9-inch App Store screenshot is not a function of the app (Konrad #418, run 47257828845): it is asked for here, where
             // the page shows the Devices settings, but its outcome only gets its own line and never stops the test, so the cold start
             // without a PC below is always checked.
-            try Data().write(to: URL(fileURLWithPath: shots + "/hires-5-geraete.req"), options: .atomic)
-            if wait(15, { FileManager.default.fileExists(atPath: self.shots + "/hires-5-geraete.done") }) {
+            // Even the request may fail to be written (Felix #229): then a fixed line, no wait, on to the cold start.
+            if (try? Data().write(to: URL(fileURLWithPath: shots + "/hires-5-geraete.req"), options: .atomic)) == nil {
+                print("AUTARK-E2E store screenshot request not written (not a test failure)")
+            } else if wait(15, { FileManager.default.fileExists(atPath: self.shots + "/hires-5-geraete.done") }) {
                 print("AUTARK-E2E store screenshot captured (store-5-geraete.png, native 1320x2868)")
             } else {
                 print("AUTARK-E2E store screenshot not captured (not a test failure)")

@@ -90,6 +90,7 @@ reached echo-visible (Store run: synthetic photo received before)|AUTARK-E2E ver
 reached store-devices-hint|AUTARK-E2E verified the native Devices hint
 store screenshot captured (not part of the function test)|AUTARK-E2E store screenshot captured
 store screenshot not captured (not part of the function test)|AUTARK-E2E store screenshot not captured
+store screenshot request not written (not part of the function test)|AUTARK-E2E store screenshot request not written
 reached cold-start-own-interface|AUTARK-E2E own interface after the PC was gone
 failed at config (APP_STORE flag)|but this is not the Store run
 failed at config (APP_STORE flag)|did not compile the test target with APP_STORE
