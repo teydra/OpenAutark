@@ -20,7 +20,11 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientScope } from '../../shared/api/protocol.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
-import { externalAgentSockets } from '../bridges/external-agents.ts';
+import { A2aCore } from '../a2a/core.ts';
+import { readConfig } from '../a2a/config.ts';
+import { A2A_PATH, A2aHttp, CARD_PATH } from '../a2a/http.ts';
+import { authenticateKey } from '../a2a/keys.ts';
+import { externalAgentSockets, externalTransportAllowed } from '../bridges/external-agents.ts';
 import { markSilent } from '../devices/channel.ts';
 import { sendError, sendJson } from './body.ts';
 import { serveFile } from './files.ts';
@@ -58,6 +62,8 @@ export class HttpServer {
   private readonly clients: ClientSockets;
   private readonly external: ExternalSocketAuth;
   private readonly streams: EventStreams;
+  /** A2A inbound (04.12.2026, runtime/a2a): the Card and POST /a2a – there only while settings a2a.inbound is on. */
+  private readonly a2a: A2aHttp;
   private readonly clientWss = new WebSocketServer({ noServer: true, maxPayload: CLIENT_MAX_PAYLOAD, perMessageDeflate: false, clientTracking: false });
   private readonly peerWss = new WebSocketServer({ noServer: true, maxPayload: PEER_MAX_PAYLOAD, perMessageDeflate: false, clientTracking: false });
   private readonly peers = new Set<WebSocket>();
@@ -95,6 +101,15 @@ export class HttpServer {
       helloTimeoutMs: deps.helloTimeoutMs,
     });
     this.streams = new EventStreams({ rpc: deps.rpc, services: deps.services, external: this.external, log: () => this.log() });
+    this.a2a = new A2aHttp({
+      core: new A2aCore({ services: deps.services, config: () => readConfig(this.dataDir()) }),
+      config: () => readConfig(this.dataDir()),
+      // The one door today: a key's bearer token, from this PC always, from another machine over a secure transport (the rule of external agents).
+      authenticate: (token, info) => (externalTransportAllowed(info.loopback, isSecureTransport(info.remote, info.local)) ? authenticateKey(deps.services(), token) : undefined),
+      enabled: () => { try { return deps.services().settings.get().a2a?.inbound === true; } catch { return false; } },
+      limiter: this.bearerLimiter,
+      log: () => this.log(),
+    });
   }
 
   /** The port actually listened on (0 before listen()). */
@@ -122,6 +137,7 @@ export class HttpServer {
     const sockets = this.keepalive.all();
     this.clients.closeAll();
     this.streams.closeAll();
+    this.a2a.closeAll();
     for (const ws of this.peers) ws.close(1001, 'server closing');
     // Give close frames a moment, then cut whatever is left.
     await Promise.race([Promise.all(sockets.map(closedSocket)), delay(500, undefined, { ref: false })]);
@@ -286,6 +302,10 @@ export class HttpServer {
     const log = () => this.log();
     if (path === '/rpc') return handleBearerRpc(req, res, info, { rpc: this.deps.rpc, limiter: this.bearerLimiter, log, scope: (token) => this.bearerScope(token, info) });
     if (path === '/events') return this.streams.serve(req, res, info, (token) => this.bearerScope(token, info), this.bearerLimiter);
+    if (path === CARD_PATH || path === A2A_PATH) { // 04.12.2026: A2A inbound – off, these paths are not there
+      if (!this.a2a.handles(path)) return sendError(res, 404, 'not_found', 'Not found.');
+      return path === CARD_PATH ? this.a2a.card(req, res) : this.a2a.rpc(req, res, info);
+    }
     const mcp = MCP_PATH.exec(path);
     if (mcp) return handleMcp(req, res, info, { mcp: this.deps.mcp, log }, mcp[1]);
     const file = FILE_PATH.exec(path);
@@ -395,6 +415,10 @@ export class HttpServer {
       this.log().error('bearer token check failed', { error: errorText(error) });
     }
     return undefined;
+  }
+
+  private dataDir(): string | undefined {
+    try { return this.deps.services().paths.data; } catch { return undefined; }
   }
 
   /** The in-memory person token (absent: this runtime has none – the Electron window and main use their own ports). */

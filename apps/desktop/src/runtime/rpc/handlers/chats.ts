@@ -28,6 +28,7 @@ import { register as registerBlocks } from './blocks.ts';
 import { registerMessages } from './messages.ts';
 import { rememberConversation } from './system.ts';
 import { registerExternalAgents } from '../../bridges/external-rpc.ts'; // C8
+import { registerA2a } from '../../a2a/rpc.ts'; // 04.12.2026: A2A keys
 
 export { attachmentsOf } from './messages.ts'; // people/rpc-tasks.ts (the tasks rebuild's) still imports it from here
 
@@ -211,6 +212,7 @@ export function register(table: HandlerTable): void {
   });
 
   registerMessages(table); // messages.* (messages.ts)
+  registerA2a(table); // 04.12.2026: a2a.keys.* (the person makes a key for a foreign agent)
   registerExternalAgents(table); // C8: chats.connectExternal ('manage', secure) and the external agents' variants
   registerBlocks(table);
 }
