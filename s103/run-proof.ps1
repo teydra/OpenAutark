@@ -62,7 +62,7 @@ try {
   $head = (git -C $Src rev-parse HEAD).Trim()
   if ($head -ne $expected.source_sha) { Stop-Proof "source checkout is $head, expected $($expected.source_sha)" }
   Write-Fact "- source commit ``$head`` (no tag), node ``$((& $nodeExe --version).Trim())``, time zone ``$([TimeZoneInfo]::Local.Id)``"
-  foreach ($file in 'build-profile.mjs', 'run-migration.mjs', 'seed-s103.sql', 'paired-identity.mjs', 'baseline-content.mjs', 'start-compare.mjs') {
+  foreach ($file in 'build-profile.mjs', 'run-migration.mjs', 'seed-s103.sql', 'paired-identity.mjs', 'baseline-content.mjs', 'start-compare.mjs', 'stop-latch.mjs') {
     $sha = Get-Sha256 (Join-Path $Orch "recipe\$file")
     if ($sha -ne $expected.recipe_sha256.$file) { Stop-Proof "recipe file changed: $file" }
   }
@@ -85,6 +85,12 @@ try {
     default { Stop-Proof 'synthetic baseline DB failed integrity, foreign-key or read checks' }
   }
   & $nodeExe (Join-Path $Orch 'recipe\paired-identity.mjs') prepare $Src $profile *> $null; Assert-Exit 'paired-identity'
+  # The one explicit synthetic precondition (recipe/stop-latch.mjs): the stored "all agent work stopped" row the product itself writes on Stop.
+  # Without it the migrated seed's overdue agent reminder makes the package run a turn before it is ready, and no flag or variable stops that.
+  # The step proves the prepared profile is typed-identical except for that one kv row; it goes into the profile BEFORE the copy, so the
+  # product's pre-upgrade backup holds it too (the backup-equals-profile check stays exact).
+  & $nodeExe (Join-Path $Orch 'recipe\stop-latch.mjs') apply $profile *> $null; Assert-Exit 'stop-latch'
+  Write-Fact '- stop latch injected (the product''s own stored Stop row, work/stop); every other table and kv row of the prepared profile typed-identical; SCOPE: the package starts with agent work stopped'
   Copy-Item -LiteralPath $profile -Destination $data -Recurse
   $profileKey = Join-Path $profile 'runtime.key'
   $dataKey = Join-Path $data 'runtime.key'
@@ -196,10 +202,21 @@ try {
   $stamp = { ($watched | ForEach-Object { if (Test-Path -LiteralPath $_) { $i = Get-Item -LiteralPath $_; "$($i.Length)/$($i.LastWriteTimeUtc.Ticks)" } else { '-' } }) -join ';' }
   $deadline = [DateTime]::UtcNow.AddSeconds(150)
   $last = & $stamp; $stableSince = [DateTime]::UtcNow; $quiet = $false; $rdy = 'unknown'; $reasons = -1
+  # The driver's own, independent confirmation of the stop (a hard gate): every answer of the running package's work.state RPC is counted
+  # valid (stopped true, working false, real booleans) or invalid (anything else, including a failed call). Nothing of a reply is printed.
+  $stopValid = 0; $stopInvalid = 0
+  $pollStop = {
+    try {
+      $r = Invoke-RestMethod -Uri "http://127.0.0.1:$port/rpc" -Method Post -ContentType 'application/json' -TimeoutSec 10 `
+        -Headers @{ Authorization = "Bearer $secret" } -Body '{"id":2,"method":"work.state","params":{}}'
+      if (Test-StopState $r) { $script:stopValid++ } else { $script:stopInvalid++ }
+    } catch { $script:stopInvalid++ }
+  }
   while ([DateTime]::UtcNow -lt $deadline) {
     Start-Sleep -Seconds 2
     Sample-Children
     if ($runtime.HasExited) { Stop-Proof "runtime exited with $($runtime.ExitCode) while settling (stderr $(Read-StderrFacts))" }
+    & $pollStop
     try {
       $reply = Invoke-RestMethod -Uri "http://127.0.0.1:$port/rpc" -Method Post -ContentType 'application/json' -TimeoutSec 10 `
         -Headers @{ Authorization = "Bearer $secret" } -Body '{"id":1,"method":"system.restartReadiness","params":{}}'
@@ -212,7 +229,9 @@ try {
     if (([DateTime]::UtcNow - $stableSince).TotalSeconds -ge 12) { $quiet = $true; break }
   }
   if (-not $quiet) { Stop-Proof 'database kept changing for 150 s; not quiet, nothing compared' }
+  & $pollStop   # one more answer after the quiet moment, immediately before the runtime is ended
   Write-Fact "- settled: database files unchanged for 12 s; runtime's own restartReadiness ready=$rdy, reasons=$reasons (information, not a gate)"
+  Write-Fact "- runtime's own work.state answers while settling: $stopValid valid (stopped, nothing working), $stopInvalid invalid or failed (gate: at least 2 valid, none invalid)"
 }
 catch {
   $failures.Add((Get-SafeReason $_))
@@ -276,7 +295,7 @@ if (-not $failures.Count) {
     Write-Fact "- files added to memory/ or workspace/ beside the profile's 7: $($added.Count)$(if ($added.Count) { ' (' + ((@($added | Select-Object -First 12 | ForEach-Object { if ($_ -match '^[A-Za-z0-9._/-]{1,80}$') { $_ } else { 'other' } })) -join ', ') + ')' })"
 
     $run = Join-Path $root 'compare-run'
-    $log = & $nodeExe (Join-Path $Orch 'recipe\run-migration.mjs') --src $Src --profile $profile --post $view --expect-schema $expected.expected_schema --run $run --paired-start --start-scope package 2>&1
+    $log = & $nodeExe (Join-Path $Orch 'recipe\run-migration.mjs') --src $Src --profile $profile --post $view --expect-schema $expected.expected_schema --run $run --paired-start --start-scope package --stop-latch --stop-rpc-valid $stopValid --stop-rpc-invalid $stopInvalid 2>&1
     $code = $LASTEXITCODE
     $lines = @($log | ForEach-Object { "$_" } | ForEach-Object { $_ -split "`r?`n" })
     $sum = $lines | Where-Object { $_ -match '^(\d+)/(\d+) checks passed; (\d+) failed\.' } | Select-Object -Last 1

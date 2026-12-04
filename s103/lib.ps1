@@ -238,6 +238,23 @@ function Remove-BlockRules {
   $rules.Count
 }
 
+# True only for a well-formed answer of the runtime's own `work.state` RPC that says agent work is stopped and nothing is working:
+# an object (optionally wrapped in `result`) with `stopped` and `working` both real JSON booleans, stopped true, working false.
+# Errors, null, strings ("true"), missing fields, numbers and arrays are all invalid. Pure: no output, never throws.
+function Test-StopState {
+  param($Reply)
+  try {
+    if ($null -eq $Reply -or $Reply -isnot [pscustomobject]) { return $false }
+    $names = @($Reply.PSObject.Properties.Name)
+    if ($names -contains 'error') { return $false }
+    $res = if ($names -contains 'result') { $Reply.result } else { $Reply }
+    if ($null -eq $res -or $res -isnot [pscustomobject]) { return $false }
+    $fields = @($res.PSObject.Properties.Name)
+    if ($fields -notcontains 'stopped' -or $fields -notcontains 'working') { return $false }
+    return ($res.stopped -is [bool]) -and ($res.working -is [bool]) -and ($res.stopped -eq $true) -and ($res.working -eq $false)
+  } catch { return $false }
+}
+
 # True when a process path lies inside a folder (no wildcard matching).
 function Test-UnderFolder {
   param([string]$Path, [string]$Folder)

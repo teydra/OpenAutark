@@ -10,9 +10,17 @@
 //                  - calendar_sources: status/error of the one source go ok/NULL → error/fixed text (4 s timer, no stored link)
 //                  - people: one new owner row 'human'
 //                  - engine_sessions: nothing new unless an independent turn record names the row (see sessionChecks)
+//   stopLatch=true (only with startup): the package started with the person's stored "all agent work stopped" latch (kv work/stop,
+//                  recipe/stop-latch.mjs, the one explicit synthetic precondition). Then NO agent turn may exist, and there is no
+//                  "independent turn record" path: a new engine_sessions row, a run, a run item or a claimed wake is red even when a
+//                  record is supplied. The scheduler still fires the overdue reminder before the dispatcher starts; that is not waived
+//                  but compared exactly against the source-migrated reference (ctx.reference, see schedulerChecks): one reminder row
+//                  moves (next_at, last_at, runs, lease) and exactly one unclaimed wake belongs to it. The runtime's own work.state
+//                  answers (ctx.stopRpc) must have confirmed the stop; without them this is red.
 // Diagnostics hold fixed words, column names and counts only: never ids, values, references or payloads.
 import { Buffer } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
+import { LATCH_ROW } from './stop-latch.mjs';
 
 export const CALENDAR_ERROR_TEXT = 'The calendar link is no longer stored. Remove the calendar and add it again.';
 export const OWNER_ID = 'human';
@@ -22,7 +30,8 @@ export const S103_FIXTURE = Object.freeze({
   migrationChats: Object.freeze(['ch_thread_a', 'ch_thread_b']),
   startupDirects: Object.freeze({ ch_garden: 'ag_ida', ch_office: 'ag_bo' }),
 });
-export const STATE_TABLES = Object.freeze(['calendar_sources', 'calendar_events', 'people', 'engine_sessions', 'conversations', 'members', 'messages']);
+export const STATE_TABLES = Object.freeze(['calendar_sources', 'calendar_events', 'people', 'engine_sessions', 'conversations', 'members', 'messages',
+  'kv', 'schedules', 'wakes', 'runs', 'run_items']);
 
 const bytes = (v) => v instanceof Uint8Array;
 export const sameValue = (a, b) => (bytes(a) || bytes(b) ? bytes(a) && bytes(b) && Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0 : typeof a === typeof b && Object.is(a, b));
@@ -141,6 +150,11 @@ function sessionChecks(before, after, ctx) {
   rule(g, 'engine_sessions: every prior row identical in all prior columns, none missing', 'engine_sessions: a prior row changed or is missing',
     !d.dup && !d.missing.length && !d.changed.size && before.engine_sessions.length >= 1, `${before.engine_sessions.length} prior, ${d.changed.size} changed, ${d.missing.length} missing`);
   const records = ctx.evidence?.sessions ?? [];
+  if (ctx.stopLatch) { // no turn can have run: nothing may be added, and no turn record may be offered to explain a row
+    rule(g, 'engine_sessions: no row added although a start-up ran with agent work stopped', 'engine_sessions: a row appeared although agent work was stopped by the latch', d.added.length === 0, `${d.added.length} added`);
+    rule(g, 'engine_sessions: no turn record is offered in the stopped scope', 'engine_sessions: a turn record was offered in the stopped scope (no turn may have run)', records.length === 0, `${records.length} records`);
+    return;
+  }
   if (d.added.length === 0 && (!ctx.startup || records.length === 0)) { rule(g, 'engine_sessions: no row added', '', true); return; }
   if (!ctx.startup) { rule(g, '', 'engine_sessions: row added although no start-up ran', false, `${d.added.length} added`); return; }
   if (!records.length || !records.every(validEvidence)) {
@@ -231,17 +245,88 @@ function conversationChecks(before, after, ctx) {
   }
 }
 
+// ------------------------------------------------------------------------------------------ stop latch: no turn, scheduler explained
+const LATCH_COLS = ['ns', 'key', 'value', 'updated_at'];
+const isLatchRow = (r) => r.ns === LATCH_ROW.ns && r.key === LATCH_ROW.key;
+const sameRow = (a, b) => Boolean(a) && Object.keys(a).length === LATCH_COLS.length && LATCH_COLS.every((c) => sameValue(a[c], b[c]));
+/** The one change the scheduler makes to a due reminder: next_at moves on, last_at is the start, runs +1, a lease marker "<id>:<last_at>". */
+const FIRE_COLUMNS = ['last_at', 'lease', 'next_at', 'runs'];
+function explainedFire(old, now, cols, window) {
+  if (cols.slice().sort().join(',') !== FIRE_COLUMNS.join(',')) return false;
+  const lease = typeof now.lease === 'string' ? /^[A-Za-z0-9_-]{4,16}:(\d{10,16})$/.exec(now.lease) : null;
+  return old.kind === 'reminder' && old.owner_id !== OWNER_ID && sameValue(old.active, 1n) && sameValue(now.active, 1n) && old.last_at !== undefined
+    && typeof old.next_at === 'bigint' && typeof now.next_at === 'bigint' && Boolean(window) && Number(old.next_at) <= window.to && now.next_at > old.next_at
+    && typeof now.runs === 'bigint' && typeof old.runs === 'bigint' && now.runs === old.runs + 1n
+    && inWindow(now.last_at, window) && now.next_at > now.last_at && Boolean(lease) && BigInt(lease[1]) === now.last_at;
+}
+/** The wake a fired reminder leaves: unclaimed (nothing may claim it while the latch holds), the reminder's own note, due at the fire. */
+function wakeProblems(wake, schedule, window) {
+  const bad = [];
+  const note = parseObject(schedule.payload)?.note;
+  const exact = { agent_id: schedule.owner_id, conversation_id: schedule.conversation_id ?? null, task_id: schedule.task_id ?? null, reason: 'schedule',
+    claimed_at: null, attempts: 0n, source: `schedule:${schedule.id}`, source_label: 'Reminder', mail_origin: null };
+  for (const [c, v] of Object.entries(exact)) if (!sameValue(wake[c], v)) bad.push(c);
+  if (typeof wake.id !== 'string' || !wake.id) bad.push('id');
+  if (typeof note !== 'string' || !note || !sameValue(wake.note, note)) bad.push('note');
+  if (!inWindow(wake.due_at, window) || !sameValue(wake.due_at, wake.created_at) || !sameValue(wake.due_at, schedule.last_at)) bad.push('times');
+  for (const c of Object.keys(wake)) if (!(c in exact) && !['id', 'note', 'due_at', 'created_at'].includes(c)) bad.push(c);
+  return bad;
+}
+function latchChecks(before, after, ctx) {
+  const g = 'stop-latch';
+  const b = before.kv.filter(isLatchRow), a = after.kv.filter(isLatchRow);
+  rule(g, 'kv: the profile held exactly the one injected latch row before the start', 'kv: the injected latch row is missing, doubled or not the exact one before the start', b.length === 1 && sameRow(b[0], LATCH_ROW));
+  rule(g, 'kv: the latch row is unchanged after the start (typed, every column)', 'kv: the latch row is missing or changed after the start', a.length === 1 && sameRow(a[0], LATCH_ROW));
+  const rpc = ctx.stopRpc;
+  rule(g, 'work.state: the runtime itself reported stopped=true and working=false at every poll, at least twice, never anything else',
+    'work.state: the runtime did not confirm the stop (no, too few or invalid answers)', Boolean(rpc) && Number.isSafeInteger(rpc.valid) && Number.isSafeInteger(rpc.invalid) && rpc.valid >= 2 && rpc.invalid === 0,
+    rpc ? `${rpc.valid} valid, ${rpc.invalid} invalid` : 'none');
+  for (const t of ['runs', 'run_items']) {
+    rule(g, `${t}: none before and none after (no agent turn ran)`, `${t}: a row exists although agent work was stopped`, before[t].length === 0 && after[t].length === 0, `${before[t].length} → ${after[t].length}`);
+  }
+  rule(g, 'wakes: none in the profile', 'wakes: the profile already held wakes', before.wakes.length === 0);
+  rule(g, 'wakes: no wake is claimed (the dispatcher claimed nothing)', 'wakes: a wake was claimed although agent work was stopped', after.wakes.every((w) => w.claimed_at === null), `${after.wakes.length} wakes`);
+
+  const ref = ctx.reference?.schedules;
+  if (!Array.isArray(ref)) { rule(g, '', 'schedules: no source-migrated reference was supplied, the scheduler effect cannot be compared', false); return; }
+  const d = diffRows(ref, after.schedules, ['id']);
+  rule(g, 'schedules: the same schedules as after the source migration, none added, removed or duplicated', 'schedules: schedules added, removed or duplicated',
+    !d.dup && !d.missing.length && !d.added.length && ref.length >= 1, `${ref.length} → ${after.schedules.length}`);
+  const fired = [], bad = [];
+  for (const [k, cols] of d.changed) {
+    const old = d.before.get(k), now = d.after.get(k);
+    if (explainedFire(old, now, cols, ctx.window)) fired.push(now); else bad.push(...cols);
+  }
+  rule(g, 'schedules: every column identical to the source-migrated reference, except next_at/last_at/runs/lease of a due agent reminder that fired once',
+    'schedules: a column changed that is not the explained reminder fire', bad.length === 0, namesOf(bad));
+  const wakeBad = [];
+  const wakes = after.wakes.slice();
+  for (const schedule of fired) {
+    const i = wakes.findIndex((w) => sameValue(w.source, `schedule:${schedule.id}`));
+    if (i < 0) { wakeBad.push('missing'); continue; }
+    wakeBad.push(...wakeProblems(wakes[i], schedule, ctx.window));
+    wakes.splice(i, 1);
+  }
+  if (wakes.length) wakeBad.push('unexplained');
+  rule(g, 'wakes: exactly one unclaimed wake per fired reminder with the reminder values, no other wake', 'wakes: wakes do not match the explained reminder fires', wakeBad.length === 0,
+    `${fired.length} fired, ${after.wakes.length} wakes${wakeBad.length ? `, fields: ${namesOf(wakeBad)}` : ''}`);
+}
+
 /**
  * before, after: readState() results (before from the untouched profile, after from the data folder under test).
- * ctx: { startup: boolean, window: { from, to } ms (start-up measuring window, needed when startup), evidence?: { sessions: [...] }, fixture? }
+ * ctx: { startup: boolean, window: { from, to } ms (start-up measuring window, needed when startup), evidence?: { sessions: [...] }, fixture?,
+ *        stopLatch?: boolean (the stopped scope, needs startup), reference?: { schedules } (readState of the source-migrated profile),
+ *        stopRpc?: { valid, invalid } (the driver's own count of work.state answers) }
  * Returns [{ group, id, pass, detail }]; a failing id is the actionable fixed diagnostic.
  */
 export function compareStart(before, after, ctx) {
   out.length = 0;
-  const full = { fixture: S103_FIXTURE, ...ctx, startup: Boolean(ctx.startup) };
+  const full = { fixture: S103_FIXTURE, ...ctx, startup: Boolean(ctx.startup), stopLatch: Boolean(ctx.stopLatch) };
+  if (full.stopLatch && !full.startup) throw new Error('stopLatch needs the start-up scope');
   calendarChecks(before, after, full);
   peopleChecks(before, after, full);
   sessionChecks(before, after, full);
   conversationChecks(before, after, full);
+  if (full.stopLatch) latchChecks(before, after, full);
   return out.splice(0);
 }

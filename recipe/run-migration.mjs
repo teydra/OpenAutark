@@ -12,6 +12,11 @@
 //                      table comparison (recipe/start-compare.mjs) allows no start-up effect; package = the packaged runtime started: only
 //                      the documented start-up effects are allowed, each exact (owner row, two direct chats, calendar status/error pair).
 //                      A new engine_sessions row stays red until an independent turn record names it (not available from a data folder).
+//   --stop-latch --stop-rpc-valid N --stop-rpc-invalid M : (only with --paired-start --start-scope package) the profile carried the stored
+//                      "agent work stopped" row (recipe/stop-latch.mjs) so the package started WITHOUT a turn. Then ANY new engine_sessions row,
+//                      run, run item or claimed wake is red; the one scheduler fire of the overdue agent reminder and its single unclaimed
+//                      wake are compared exactly against a source-migrated copy of the same profile (not waived); and N/M, the driver's own
+//                      count of valid/invalid answers of the running package's work.state RPC, must be >= 2 / 0.
 //   --tamper         : after the migration, damage one thing on purpose; the comparison MUST then report a failure
 //                      (proves the comparison can fail). Exit code 0 only if the expected outcome came true.
 import { createHash } from 'node:crypto';
@@ -38,6 +43,13 @@ if (paired && !external) { console.error('--paired-start requires --post'); proc
 const startScope = arg('start-scope');
 if (paired ? !['pairing', 'package'].includes(startScope) : startScope !== undefined) { console.error('--start-scope pairing|package is required with --paired-start and allowed only there'); process.exit(2); }
 const startupRan = startScope === 'package';
+// --stop-latch --stop-rpc-valid N --stop-rpc-invalid M: the package started with the stored "agent work stopped" latch (recipe/stop-latch.mjs,
+// injected into the profile before the copy). N / M are the driver's own count of valid / invalid work.state answers of the running package.
+const stopLatch = process.argv.includes('--stop-latch');
+if (stopLatch && !(paired && startupRan)) { console.error('--stop-latch is allowed only with --paired-start --start-scope package'); process.exit(2); }
+const rpcCount = (name) => { const v = arg(name); return typeof v === 'string' && /^\d{1,6}$/.test(v) ? Number(v) : undefined; };
+const stopRpc = stopLatch ? { valid: rpcCount('stop-rpc-valid'), invalid: rpcCount('stop-rpc-invalid') } : undefined;
+if (stopLatch && (stopRpc.valid === undefined || stopRpc.invalid === undefined)) { console.error('--stop-latch requires --stop-rpc-valid N and --stop-rpc-invalid M (the driver\'s own work.state counts)'); process.exit(2); }
 const deviceStartupColumns = new Set(['status', 'last_seen_at', 'caps']);
 const keyOutsideView = (rel) => paired && rel === 'runtime.key';
 const expectSchema = Number(arg('expect-schema', 0));
@@ -234,7 +246,16 @@ for (const table of keepWhole) {
 {
   const migratedAt = Number(info?.migratedAt);
   const window = startupRan && Number.isSafeInteger(migratedAt) ? { from: migratedAt, to: Date.now() } : undefined;
-  for (const r of compareStart(preState, readState(post), { startup: startupRan, window })) check(r.group, r.id, r.pass, r.detail);
+  // The stopped scope compares the scheduler's one explained fire against the source-migrated state of the same profile: a COPY of the
+  // profile (latch row included) is upgraded by the product's own code in a scratch folder next to the run; nothing there is started.
+  let reference;
+  if (stopLatch) {
+    const refDir = path.join(runDir, 'reference');
+    cpSync(profile, refDir, { recursive: true, filter: (f) => path.resolve(f) !== path.resolve(profile, 'runtime.key') });
+    const refDb = openDatabase({ file: path.join(refDir, 'workforce.db'), dataDir: refDir, version: 's103-source-only', freeBytes: () => Infinity });
+    try { reference = readState(refDb.raw); } finally { refDb.close(); }
+  }
+  for (const r of compareStart(preState, readState(post), { startup: startupRan, window, stopLatch, reference, stopRpc })) check(r.group, r.id, r.pass, r.detail);
 }
 check('unchanged', 'messages_fts content equal', before.fts.messages_fts.sha === after.fts.messages_fts.sha, `${after.fts.messages_fts.n} rows`);
 check('unchanged', 'knowledge_fts content equal', before.fts.knowledge_fts.sha === after.fts.knowledge_fts.sha, `${after.fts.knowledge_fts.n} rows`);

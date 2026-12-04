@@ -5,7 +5,8 @@
 // Negatives: altered prior rows, unexpected additions, missing/unexplained start-up effects, wrong scope, wrong evidence, wrong types.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { register } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -14,7 +15,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const recipe = path.resolve(here, '..', 'recipe');
 const srcRoot = path.resolve(process.argv[2] ?? '');
-if (!process.argv[2]) { console.error('usage: node s103/test-start-compare.mjs <82eb4db5 source root>'); process.exit(2); }
+const cronerDir = process.argv[3] ? path.resolve(process.argv[3]) : '';
+if (!process.argv[2] || !cronerDir) { console.error('usage: node s103/test-start-compare.mjs <82eb4db5 source root> <croner 10.0.1 package dir>'); process.exit(2); }
+// The source export has no node_modules; the scheduler needs croner (the version the source pins). Only that one module is redirected.
+assert.equal(JSON.parse(readFileSync(path.join(cronerDir, 'package.json'), 'utf8')).version, '10.0.1', 'croner must be the version the source pins');
+register('data:text/javascript,' + encodeURIComponent('export async function initialize(d){globalThis.__c=d.url} export async function resolve(s,c,n){if(s===\'croner\')return{url:globalThis.__c,shortCircuit:true};return n(s,c)}'),
+  { data: { url: pathToFileURL(path.join(cronerDir, 'dist/croner.js')).href } });
 const load = (rel) => import(pathToFileURL(path.join(srcRoot, 'apps/desktop/src', rel)).href);
 const { compareStart, readState, S103_FIXTURE, CALENDAR_ERROR_TEXT, ownerRowProblems, validEvidence, sameValue, diffRows } =
   await import(pathToFileURL(path.join(recipe, 'start-compare.mjs')).href);
@@ -27,6 +33,11 @@ const { keepOwnerDirects } = await load('runtime/chat/direct.ts');
 const { ChatServiceImpl } = await load('runtime/chat/service.ts');
 const { CalendarSourcesImpl } = await load('runtime/calendar/sources/index.ts');
 const { Bus } = await load('runtime/bus.ts');
+const { WakeQueueImpl } = await load('runtime/wakes/queue.ts');
+const { SchedulerImpl } = await load('runtime/schedules/scheduler.ts');
+const { DispatcherImpl } = await load('runtime/agents/dispatcher.ts');
+const { WorkStop, bindWorkStop } = await load('runtime/agents/work-stop.ts');
+const latch = await import(pathToFileURL(path.join(recipe, 'stop-latch.mjs')).href);
 
 const NOW = Date.UTC(2026, 11, 4, 4, 20);
 const window = { from: NOW, to: NOW + 60_000 };
@@ -191,6 +202,114 @@ try {
     badStart('third chat turned direct', (s) => { const c = rowOf(s, 'conversations', 'id', 'ch_dm'); c.settings = '{"direct":true,"directPair":["ag_ida","human"]}'; c.updated_at = BigInt(NOW); }, 'conversations: a column other');
     badStart('direct chat title also changed', (s) => { rowOf(s, 'conversations', 'id', 'ch_office').title = 'Bo'; }, 'conversations: a column other');
     rejected('no measuring window in package scope', compareStart(old, started, { startup: true, evidence }), 'people: added rows are not', 'conversations: a start-up direct', 'engine_sessions: added rows do not match');
+
+    // =========================================================================== stopped scope: package start with the stop latch
+    // A second real profile: the prepared one plus the exact latch row, opened by the product's own upgrade code, then the real start
+    // steps in the start order (WorkStop.restore, the scheduler's start tick, dispatcher.start) and the same documented effects as above.
+    {
+      const latchedDir = path.join(tmp, 'latched');
+      const built2 = spawnSync(process.execPath, [path.join(recipe, 'build-profile.mjs'), path.join(srcRoot, 'apps/desktop/test/fixtures/schema-0.3.9.sql'), latchedDir], { stdio: 'ignore' });
+      assert.equal(built2.status, 0, 'second synthetic fixture build');
+      latch.applyLatch(path.join(latchedDir, 'workforce.db'));
+      const roL = new DatabaseSync(path.join(latchedDir, 'workforce.db'), { readOnly: true });
+      const oldL = readState(roL); roL.close();
+      const dbL = openDatabase({ file: path.join(latchedDir, 'workforce.db'), dataDir: latchedDir, version: 's103-compare-test', freeBytes: () => Infinity });
+      let calendarL;
+      try {
+        const reference = readState(dbL.raw); // the source-migrated profile, before any start-up step
+        const agentsL = dbL.all('SELECT id, name FROM agents ORDER BY id').map((r) => ({ id: r.id, name: r.name, status: 'idle' }));
+        const orgL = { get: (id) => agentsL.find((a) => a.id === id), list: () => agentsL };
+        const busL = new Bus(); const clockL = { now: () => NOW };
+        const chatsL = new ChatServiceImpl({ db: dbL, bus: busL, clock: clockL, org: orgL }, { liveGapMs: 0 });
+        keepOwnerDirects({ db: dbL, bus: busL, clock: clockL, org: orgL, chats: chatsL, log: { warn() { throw new Error('start-up hook warned'); } } })();
+        createPeople({ db: dbL, bus: { on() {}, emit() {} }, clock: clockL, log: {}, settings: { get: () => ({ profile: { name: 'Synthetische Inhaberin' } }) } });
+        const timersL = { pending: [], set(fn, ms) { this.pending.push({ fn, ms }); return Symbol(); }, clear() {} };
+        const forbidL = () => { throw new Error('forbidden'); };
+        calendarL = new CalendarSourcesImpl({ db: dbL, clock: clockL, settings: { get: () => ({ profile: { timezone: 'UTC' } }) }, bus: { emit() {} }, secrets: { use: forbidL } }, { timers: timersL, fetch: forbidL, env: {} });
+        const realSyncL = calendarL.sync.bind(calendarL); let syncingL;
+        calendarL.sync = (...a) => (syncingL = realSyncL(...a));
+        calendarL.start(); timersL.pending[0].fn(); await syncingL;
+        // the scheduler, the wake queue, the dispatcher and the product's own stop latch, as main.ts / compose/services.ts start them
+        const logL = { info() {}, warn() {}, error() {} };
+        const sL = { db: dbL, bus: busL, clock: clockL, log: logL, wakes: new WakeQueueImpl({ db: dbL, clock: clockL }), org: orgL,
+          chats: new Proxy({}, { get: (_t, k) => { throw new Error(`chats.${String(k)} used`); } }), tasks: { get: () => undefined } };
+        sL.scheduler = new SchedulerImpl(sL);
+        const dispatcherL = new DispatcherImpl({ services: () => sL, executor: { execute: () => { throw new Error('executor used'); } } });
+        const startedTurns = [];
+        dispatcherL.runs.start = (_s, agent) => { startedTurns.push(agent.id); };
+        sL.dispatcher = dispatcherL;
+        const workStopL = new WorkStop({ services: () => sL }); bindWorkStop(sL, workStopL);
+        workStopL.restore(); sL.scheduler.start(); dispatcherL.start();
+        assert.deepEqual(startedTurns, [], 'the real dispatcher started no turn');
+        const stoppedState = readState(dbL.raw);
+        dispatcherL.stop(); sL.scheduler.stop();
+
+        // sanity: the real start changed what the comparator is about to explain (not an empty difference)
+        assert.equal(stoppedState.engine_sessions.length, 1); assert.equal(stoppedState.runs.length, 0); assert.equal(stoppedState.run_items.length, 0);
+        assert.equal(stoppedState.wakes.length, 1); assert.equal(stoppedState.wakes[0].claimed_at, null);
+        const firedRow = rowOf(stoppedState, 'schedules', 'id', 'sch_agent');
+        assert.equal(firedRow.runs, rowOf(reference, 'schedules', 'id', 'sch_agent').runs + 1n);
+        assert.equal(stoppedState.kv.filter((r) => r.ns === 'work').length, 1);
+
+        const pkgL = (before, after, extra = {}) => run(before, after, { startup: true, stopLatch: true, reference, stopRpc: { valid: 3, invalid: 0 }, ...extra });
+        const fakeSession = started.engine_sessions.find((r) => r.engine === 'fake');
+        accepted('stopped package scope: migration + start-up effects + latch + exactly the explained scheduler fire and its unclaimed wake', pkgL(oldL, stoppedState));
+        accepted('stopped package scope: the scheduler did not fire at all (no schedule change, no wake)', pkgL(oldL, mutate(stoppedState, (s) => {
+          s.schedules = s.schedules.map((r) => (r.id === 'sch_agent' ? { ...rowOf(reference, 'schedules', 'id', 'sch_agent') } : r)); s.wakes = [];
+        })));
+
+        // ---- a session appears: rejected, with and without a turn record, and a record without a row
+        const withSession = mutate(stoppedState, (s) => { s.engine_sessions.push({ ...fakeSession }); });
+        rejected('stopped scope: a new engine session row appears (no record)', pkgL(oldL, withSession), 'engine_sessions: a row appeared although agent work was stopped');
+        rejected('stopped scope: a new engine session row appears WITH a valid independent turn record (no turn can have run)', pkgL(oldL, withSession, { evidence }),
+          'engine_sessions: a row appeared although agent work was stopped', 'engine_sessions: a turn record was offered');
+        rejected('stopped scope: a turn record is offered but no row appeared', pkgL(oldL, stoppedState, { evidence }), 'engine_sessions: a turn record was offered');
+        rejected('stopped scope: a prior session row altered', pkgL(oldL, mutate(stoppedState, (s) => { s.engine_sessions.find((r) => r.engine !== 'fake').generation += 1n; })), 'engine_sessions: a prior row changed');
+        // ---- the other places a turn leaves a trace
+        rejected('stopped scope: a run row appears', pkgL(oldL, mutate(stoppedState, (s) => { s.runs.push({ id: 'run_x' }); })), 'runs: a row exists');
+        rejected('stopped scope: a run item appears', pkgL(oldL, mutate(stoppedState, (s) => { s.run_items.push({ id: 'ri_x' }); })), 'run_items: a row exists');
+        rejected('stopped scope: the wake was claimed (a turn started)', pkgL(oldL, mutate(stoppedState, (s) => { s.wakes[0].claimed_at = BigInt(NOW); })), 'wakes: a wake was claimed', 'wakes: wakes do not match');
+        rejected('stopped scope: the wake of the fire disappeared (taken and done)', pkgL(oldL, mutate(stoppedState, (s) => { s.wakes = []; })), 'wakes: wakes do not match');
+        rejected('stopped scope: an unexplained second wake', pkgL(oldL, mutate(stoppedState, (s) => { s.wakes.push({ ...s.wakes[0], id: 'wk_other', source: 'schedule:sch_x' }); })), 'wakes: wakes do not match');
+        rejected('stopped scope: the profile already held a wake', pkgL(mutate(oldL, (s) => { s.wakes.push({ id: 'wk_old' }); }), stoppedState), 'wakes: the profile already held wakes');
+        // ---- the latch itself
+        rejected('stopped scope: latch row missing after the start', pkgL(oldL, mutate(stoppedState, (s) => { s.kv = s.kv.filter((r) => r.ns !== 'work'); })), 'kv: the latch row is missing or changed after');
+        rejected('stopped scope: latch row changed after the start (stopped=false)', pkgL(oldL, mutate(stoppedState, (s) => { s.kv.find((r) => r.ns === 'work').value = '{"stopped":false}'; })), 'kv: the latch row is missing or changed after');
+        rejected('stopped scope: latch row time changed after the start', pkgL(oldL, mutate(stoppedState, (s) => { s.kv.find((r) => r.ns === 'work').updated_at += 1n; })), 'kv: the latch row is missing or changed after');
+        rejected('stopped scope: latch row doubled-typed (time as real)', pkgL(oldL, mutate(stoppedState, (s) => { const r = s.kv.find((x) => x.ns === 'work'); r.updated_at = Number(r.updated_at); })), 'kv: the latch row is missing or changed after');
+        rejected('stopped scope: the profile before the start had no latch row', pkgL(mutate(oldL, (s) => { s.kv = s.kv.filter((r) => r.ns !== 'work'); }), stoppedState), 'kv: the injected latch row is missing');
+        rejected('stopped scope: the profile before the start had another latch row', pkgL(mutate(oldL, (s) => { s.kv.find((r) => r.ns === 'work').value = '{"stopped":true}'; }), stoppedState), 'kv: the injected latch row is missing');
+        // ---- the runtime's own answers (work.state)
+        rejected('stopped scope: no work.state evidence at all', pkgL(oldL, stoppedState, { stopRpc: undefined }), 'work.state: the runtime did not confirm the stop');
+        rejected('stopped scope: only one valid work.state answer', pkgL(oldL, stoppedState, { stopRpc: { valid: 1, invalid: 0 } }), 'work.state: the runtime did not confirm the stop');
+        rejected('stopped scope: one invalid work.state answer among valid ones', pkgL(oldL, stoppedState, { stopRpc: { valid: 5, invalid: 1 } }), 'work.state: the runtime did not confirm the stop');
+        rejected('stopped scope: work.state counts of the wrong type', pkgL(oldL, stoppedState, { stopRpc: { valid: '5', invalid: 0 } }), 'work.state: the runtime did not confirm the stop');
+        // ---- the scheduler: not waived, compared
+        const schedBad = (name, fn, ...fragments) => rejected(`stopped scope, scheduler: ${name}`, pkgL(oldL, mutate(stoppedState, fn)), ...fragments);
+        schedBad('the person\'s message schedule fired too', (s) => { const r = rowOf(s, 'schedules', 'id', 'sch_human'); r.runs += 1n; r.last_at = BigInt(NOW); r.next_at += 1000n; }, 'schedules: a column changed that is not the explained reminder fire');
+        schedBad('the fire also changed the payload', (s) => { rowOf(s, 'schedules', 'id', 'sch_agent').payload = '{"note":"x"}'; }, 'schedules: a column changed that is not', 'wakes: wakes do not match');
+        schedBad('the fire ran twice', (s) => { rowOf(s, 'schedules', 'id', 'sch_agent').runs += 1n; }, 'schedules: a column changed that is not', 'wakes: wakes do not match');
+        schedBad('the fire switched the reminder off', (s) => { rowOf(s, 'schedules', 'id', 'sch_agent').active = 0n; }, 'schedules: a column changed that is not', 'wakes: wakes do not match');
+        schedBad('the reminder time went backwards', (s) => { rowOf(s, 'schedules', 'id', 'sch_agent').next_at = 1n; }, 'schedules: a column changed that is not', 'wakes: wakes do not match');
+        schedBad('a lease marker that does not name the fire', (s) => { rowOf(s, 'schedules', 'id', 'sch_agent').lease = 'abcd1234:1'; }, 'schedules: a column changed that is not', 'wakes: wakes do not match');
+        schedBad('a schedule added', (s) => { s.schedules.push({ ...rowOf(s, 'schedules', 'id', 'sch_human'), id: 'sch_new' }); }, 'schedules: schedules added');
+        schedBad('a schedule removed', (s) => { s.schedules = s.schedules.filter((r) => r.id !== 'sch_human'); }, 'schedules: schedules added');
+        schedBad('the wake belongs to another agent', (s) => { s.wakes[0].agent_id = 'ag_bo'; }, 'wakes: wakes do not match');
+        schedBad('the wake carries another reason', (s) => { s.wakes[0].reason = 'message'; }, 'wakes: wakes do not match');
+        schedBad('the wake note is not the reminder\'s', (s) => { s.wakes[0].note = 'anders'; }, 'wakes: wakes do not match');
+        schedBad('the wake time is outside the window', (s) => { s.wakes[0].due_at = 1n; }, 'wakes: wakes do not match');
+        rejected('stopped scope: no source-migrated reference supplied', pkgL(oldL, stoppedState, { reference: undefined }), 'schedules: no source-migrated reference');
+        rejected('stopped scope: no measuring window', compareStart(oldL, stoppedState, { startup: true, stopLatch: true, reference, stopRpc: { valid: 3, invalid: 0 } }),
+          'people: added rows are not', 'conversations: a start-up direct', 'schedules: a column changed that is not', 'wakes: wakes do not match');
+        assert.throws(() => compareStart(oldL, stoppedState, { startup: false, window, stopLatch: true, reference, stopRpc: { valid: 3, invalid: 0 } }), /needs the start-up scope/);
+        passed++; console.log('PASS stopped scope without a start-up scope is refused');
+        // the other groups still bite in the stopped scope
+        rejected('stopped scope: an altered prior message', pkgL(oldL, mutate(stoppedState, (s) => { rowOf(s, 'messages', 'id', 'msg_g1').body = 'anders'; })), 'messages: a row changed');
+        rejected('stopped scope: calendar error changed', pkgL(oldL, mutate(stoppedState, (s) => { rowOf(s, 'calendar_sources', 'id', 'cs_ics').error = 'x'; })), 'calendar_sources: status or error');
+        // the existing (turn) scope is unaffected by the new tables
+        accepted('package scope with a turn record still accepted as before', pkg(old, started));
+      } finally { calendarL?.stop(); dbL.close(); }
+    }
 
     // ----------------------------------------------------------------------------------------------- diagnostics hygiene
     const text = seenText.join('\n');
