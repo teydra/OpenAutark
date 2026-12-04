@@ -5,8 +5,14 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing release tag (vX.Y.Z)
-        required: true
+        description: Existing release tag (vX.Y.Z); leave empty only for the tagless product_sha mode
+        required: false
+        default: ''
+        type: string
+      product_sha:
+        description: Tagless mode only - the full pinned product commit (no tag; signed_test only)
+        required: false
+        default: ''
         type: string
       signed_test:
         description: Explicit one-off signed CI test (never publishes)
@@ -24,21 +30,65 @@ on:
         type: string
 permissions:
   contents: read
+env:
+  # Tagless mode: permanent pins. The product commit is checked out separately from the
+  # workflow commit, so a later workflow PR changes github.sha but never these values.
+  MAC_TAGLESS_PRODUCT_SHA: 82eb4db5a9433fed885d0bd3b68792202129995d
+  MAC_TAGLESS_VERSION: 0.3.29
+  # The only private handoff: this unpublished draft, never an Actions artifact.
+  MAC_STAGING_DRAFT_ID: '468868113'
+  MAC_STAGING_DRAFT_TAG: v0.3.29-mac-k1
+  MAC_STAGING_WRITERS: teydra
+  # Fail closed. The one-day unsigned Actions artifact is approved (Konrad, 4 Dec 2026), but no tagless run
+  # starts until the existing runner token's access to the private draft is checked read-only. Opening the
+  # mode is then a one-line change of this value to the one named in mac-tagless-preflight.py.
+  MAC_TAGLESS_UNSIGNED_HANDOFF: blocked
 jobs:
   preflight:
     if: github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      tag_sha: ${{ steps.resolve.outputs.tag_sha }}
+      # tag_sha is the resolved source commit: the tag's commit, or the pinned product commit.
+      tag_sha: ${{ steps.resolve.outputs.tag_sha || steps.tagless.outputs.tag_sha }}
+      mode: ${{ steps.mode.outputs.mode }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
+      - name: Select exactly one mode (release tag or pinned product commit)
+        id: mode
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          PRODUCT_SHA: ${{ inputs.product_sha }}
+          SIGNED_TEST: ${{ inputs.signed_test }}
+          EXTRACTION_TEST: ${{ inputs.extraction_test }}
+          NEGATIVE_ID: ${{ inputs.negative_wrong_run_artifact_id }}
+          UNSIGNED_HANDOFF: ${{ env.MAC_TAGLESS_UNSIGNED_HANDOFF }}
+        run: python3 .github/release-ci/mac-tagless-preflight.py mode | tee -a "$GITHUB_OUTPUT"
+      - name: Require protected main and the pinned product commit (tagless)
+        id: tagless
+        if: steps.mode.outputs.mode == 'tagless'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCT_SHA: ${{ inputs.product_sha }}
+          PINNED_PRODUCT_SHA: ${{ env.MAC_TAGLESS_PRODUCT_SHA }}
+          PINNED_VERSION: ${{ env.MAC_TAGLESS_VERSION }}
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          protected=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.protected')
+          test "$protected" = true || { echo 'main is not protected' >&2; exit 1; }
+          python3 .github/release-ci/mac-tagless-preflight.py resolve | tee "$RUNNER_TEMP/mac-preflight.txt"
+          cat "$RUNNER_TEMP/mac-preflight.txt" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/mac-preflight.txt" >> "$GITHUB_OUTPUT"
       - name: Require protected main and resolve the exact release commit
         id: resolve
+        if: steps.mode.outputs.mode == 'tagged'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -54,7 +104,7 @@ jobs:
 
   package:
     needs: preflight
-    if: github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    if: needs.preflight.outputs.mode == 'tagged' && github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
     runs-on: macos-15
     timeout-minutes: 30
     permissions:
@@ -119,8 +169,226 @@ jobs:
           overwrite: false
           compression-level: 0
           retention-days: 7
+  # Tagless mode (signed_test only). No tag. The write token and the build never share a job:
+  #   guard (write, no build code) -> package (read only, runs npm) -> verify (read) -> sign and store (write + secrets,
+  #   no dependency code). Signed outputs reach only the pinned unpublished draft, never an Actions artifact.
+  tagless-draft-guard:
+    needs: preflight
+    if: needs.preflight.outputs.mode == 'tagless' && github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Draft visibility needs push-level rights; this job runs no build code and holds no signing credentials.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Read-only guard - pinned draft, public 200, anonymous 404, tags, writers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          PINNED_PRODUCT_SHA: ${{ env.MAC_TAGLESS_PRODUCT_SHA }}
+          PINNED_VERSION: ${{ env.MAC_TAGLESS_VERSION }}
+          STAGING_DRAFT_ID: ${{ env.MAC_STAGING_DRAFT_ID }}
+          STAGING_DRAFT_TAG: ${{ env.MAC_STAGING_DRAFT_TAG }}
+          STAGING_WRITERS: ${{ env.MAC_STAGING_WRITERS }}
+        run: python3 .github/release-ci/mac-tagless-handoff.py guard
+
+  tagless-package:
+    needs: [preflight, tagless-draft-guard]
+    if: needs.preflight.outputs.mode == 'tagless' && github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: macos-15
+    timeout-minutes: 30
+    # npm and the build run here, so this job gets no write token at all.
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
+    steps:
+      - name: Check out the trusted visibility guard before product code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require this packaging runner to see public 200 and draft and asset list 404
+        run: python3 .github/release-ci/mac_tagless_visibility.py "$MAC_STAGING_DRAFT_ID"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.preflight.outputs.tag_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.22.2'
+      - name: Confirm the pinned product commit and name the artifact
+        id: source
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$SOURCE_SHA" = "$MAC_TAGLESS_PRODUCT_SHA"
+          test "$(git rev-parse --verify HEAD)" = "$SOURCE_SHA"
+          # The name carries the warning: any repository reader can fetch this artifact. The verifier in tagless
+          # mode (MAC_ARTIFACT_MODE) accepts exactly this name and nothing else.
+          printf 'artifact_name=UNSIGNED-CI-ONLY-NICHT-INSTALLIEREN-mac-staging-%s-%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+      - name: Build only the unsigned universal ZIP (no launch or DMG)
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set -euo pipefail
+          unset AUTARK_MAC_SIGNING AUTARK_WINDOWS_SIGNING
+          node -e 'const b=require("./package.json").build; if (b.mac?.identity !== null || b.forceCodeSigning || b.mac?.forceCodeSigning || b.mac?.notarize || b.mac?.sign) throw Error("expected unsigned package config")'
+          npm ci --no-fund --no-audit
+          node scripts/prepare-macos-addons.mjs
+          npm run package -- --mac zip --universal
+      - name: Select exactly one unsigned Mac ZIP
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse --verify HEAD)" = "$SOURCE_SHA"
+          test -f apps/desktop/dist/mac-universal/Autark.app/Contents/Info.plist
+          test ! -e apps/desktop/dist/mac-universal/Autark.app/Contents/_CodeSignature/CodeResources
+          shopt -s nullglob
+          files=(apps/desktop/dist/*.zip)
+          dmgs=(apps/desktop/dist/*.dmg)
+          test "${#files[@]}" -eq 1
+          test "${#dmgs[@]}" -eq 0
+          test -f "${files[0]}" && test ! -L "${files[0]}"
+          cp -- "${files[0]}" "$RUNNER_TEMP/autark-staging.zip"
+      # One-time exception (Konrad, 4 Dec 2026): unsigned bytes of public source, one day, as the only thing that
+      # crosses to the signing job outside the private draft. No logs, no signed file and no secret ever go into an artifact.
+      - name: Upload a single one-day unsigned CI-only Actions artifact (not for installation)
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.source.outputs.artifact_name }}
+          path: ${{ runner.temp }}/autark-staging.zip
+          if-no-files-found: error
+          overwrite: false
+          compression-level: 0
+          retention-days: 1
+
+  tagless-verify:
+    needs: [preflight, tagless-package]
+    if: needs.preflight.outputs.mode == 'tagless' && github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      artifact-id: ${{ steps.gate.outputs.artifact_id }}
+      artifact-digest: ${{ steps.gate.outputs.artifact_digest }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Authenticate metadata and verify the downloaded archive
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+          UPLOAD_ID: ${{ needs.tagless-package.outputs.artifact-id }}
+          UPLOAD_DIGEST: ${{ needs.tagless-package.outputs.artifact-digest }}
+          MAC_ARTIFACT_MODE: tagless
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/release-ci/mac-artifact-caller.py
+          printf 'artifact_id=%s\nartifact_digest=%s\n' "$UPLOAD_ID" "$UPLOAD_DIGEST" >> "$GITHUB_OUTPUT"
+          printf 'Verified artifact ID: %s\n\nArchive SHA-256: %s\n' "$UPLOAD_ID" "$UPLOAD_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
+  tagless-sign-test:
+    needs: [preflight, tagless-verify]
+    if: needs.tagless-verify.result == 'success' && needs.preflight.outputs.mode == 'tagless' && inputs.signed_test && !inputs.extraction_test && inputs.negative_wrong_run_artifact_id == '' && github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    environment: mac-release
+    runs-on: macos-15
+    # App and DMG each have a separate, bounded 30-minute notary wait.
+    timeout-minutes: 75
+    # Only trusted workflow code runs here (no npm, the app is never executed). The write token is passed to the
+    # draft steps alone; the secrets are passed to the signing step alone.
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Independently reverify and retain exact archive
+        id: archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+          UPLOAD_ID: ${{ needs.tagless-verify.outputs.artifact-id }}
+          UPLOAD_DIGEST: ${{ needs.tagless-verify.outputs.artifact-digest }}
+          MAC_ARTIFACT_MODE: tagless
+          RETAIN_VERIFIED_ARCHIVE: '1'
+        run: python3 .github/release-ci/mac-artifact-caller.py
+      - name: Extract verified archive without execution
+        env:
+          VERIFIED_ARCHIVE: ${{ steps.archive.outputs.verified_archive }}
+          UPLOAD_DIGEST: ${{ needs.tagless-verify.outputs.artifact-digest }}
+        run: python3 .github/release-ci/mac_verified_extract.py "$VERIFIED_ARCHIVE" "$UPLOAD_DIGEST"
+      - name: Recheck pinned product source immediately before signing
+        env:
+          PRODUCT_SHA: ${{ inputs.product_sha }}
+          PINNED_PRODUCT_SHA: ${{ env.MAC_TAGLESS_PRODUCT_SHA }}
+          PINNED_VERSION: ${{ env.MAC_TAGLESS_VERSION }}
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: python3 .github/release-ci/mac-tagless-preflight.py recheck
+      - name: Guard the staging draft again before signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          PINNED_PRODUCT_SHA: ${{ env.MAC_TAGLESS_PRODUCT_SHA }}
+          PINNED_VERSION: ${{ env.MAC_TAGLESS_VERSION }}
+          STAGING_DRAFT_ID: ${{ env.MAC_STAGING_DRAFT_ID }}
+          STAGING_DRAFT_TAG: ${{ env.MAC_STAGING_DRAFT_TAG }}
+          STAGING_WRITERS: ${{ env.MAC_STAGING_WRITERS }}
+        run: python3 .github/release-ci/mac-tagless-handoff.py guard
+      - name: Sign and notarize one test DMG and the update ZIP from the same stapled app (no publication)
+        env:
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          MAC_TAGLESS_OUTPUTS: '1'
+          MAC_TAGLESS_VERSION: ${{ env.MAC_TAGLESS_VERSION }}
+        run: bash .github/release-ci/mac-ci-sign.sh
+      - name: Name the signed files and write checksum list and feed metadata (no secrets, no token)
+        env:
+          PINNED_PRODUCT_SHA: ${{ env.MAC_TAGLESS_PRODUCT_SHA }}
+          PINNED_VERSION: ${{ env.MAC_TAGLESS_VERSION }}
+        run: |
+          set -euo pipefail
+          python3 .github/release-ci/mac-tagless-outputs.py build "$RUNNER_TEMP/mac-ci-sign/out" "$RUNNER_TEMP/mac-release-out"
+      - name: Store the signed outputs in the staging draft and confirm exact assets (never an Actions artifact)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          PINNED_PRODUCT_SHA: ${{ env.MAC_TAGLESS_PRODUCT_SHA }}
+          PINNED_VERSION: ${{ env.MAC_TAGLESS_VERSION }}
+          STAGING_DRAFT_ID: ${{ env.MAC_STAGING_DRAFT_ID }}
+          STAGING_DRAFT_TAG: ${{ env.MAC_STAGING_DRAFT_TAG }}
+          STAGING_WRITERS: ${{ env.MAC_STAGING_WRITERS }}
+        run: python3 .github/release-ci/mac-tagless-handoff.py put-signed "$RUNNER_TEMP/mac-release-out"
+
   verify:
     needs: [preflight, package]
+    if: needs.preflight.outputs.mode == 'tagged'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:

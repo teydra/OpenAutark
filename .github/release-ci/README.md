@@ -88,3 +88,77 @@ workflow head SHA is not necessarily the preflight source SHA. Missing or
 inconsistent evidence fails closed. This helper is not wired to a workflow, and
 fixture success does not establish release eligibility: real authenticated GitHub
 proof of the API fields, upload digest and downloaded archive is still required.
+
+## Tagless Mac staging (signed test only, no tag, signed outputs only in a private draft)
+
+Dispatch from current `main` with `product_sha` set to the pinned full commit and
+`release_tag` empty (exactly one of the two; tagged mode is otherwise unchanged):
+
+```sh
+gh workflow run mac-release-staging.yml --ref main -f product_sha=<pinned SHA> -f signed_test=true
+```
+
+**Shipped closed.** `MAC_TAGLESS_UNSIGNED_HANDOFF: blocked` makes the preflight refuse every tagless run.
+Reason: the build job (npm, dependency code) must not hold a write token, and GitHub offers no private way
+for a read-only job to pass bytes to a later job - only an Actions artifact (or cache), which any signed-in
+GitHub user with repository read access can fetch. Konrad approved that as a **one-time exception**
+(4 Dec 2026, #2037): only the **unsigned ZIP of public source**, retained **one day**, as an Actions artifact
+named `UNSIGNED-CI-ONLY-NICHT-INSTALLIEREN-mac-staging-<run>-<attempt>-<product sha>`. No logs, no secret and no
+signed file ever go into an artifact; signed outputs stay in the private draft only. The mode opens only when
+(1) the existing runner token's access to the private draft has been checked read-only (the `guard` calls
+below, no widened permission) and (2) `MAC_TAGLESS_UNSIGNED_HANDOFF` is changed on purpose, in its own reviewed
+change, to the value named in `mac-tagless-preflight.py`.
+
+The guard first requires anonymous HTTP 200 on the public repository, then exactly 404 on the
+pinned draft and its asset list. The packaging and signing jobs check on their own runners before
+their respective operations. A 403, 429, rate-limit signal, transport error or unexpected status
+stops that run, without retries or a different credential. The only output of the visibility probe
+is fixed codes; it never reads response bodies or follows redirects.
+
+Before handoff, the authenticated write response and fresh draft snapshot must agree on each of
+the four assets' positive ID, name, size, SHA-256 and canonical GitHub browser URL. Authenticated
+byte readback also verifies size and SHA-256. With the anonymous public control green again, every
+asset must then return 404 on its authenticatedly identified route tested without credentials:
+REST metadata, REST binary (octet-stream) and the canonical browser download route. Only a
+successful run with `MAC-HANDOFF-ASSETS-CONFIRMED` and `MAC-HANDOFF-OK` qualifies for a
+handoff. Resolve the matching run-bound names, IDs and SHA-256 privately from the pinned draft,
+never from public job logs. On failure, stop: the workflow has no publish, delete or retry path;
+any partially stored assets remain in the draft and must not be handed to the acceptance job.
+
+The artifact is bound to this run three independent ways: `tagless-verify` and `tagless-sign-test` each
+authenticate it through the GitHub API (`MAC_ARTIFACT_MODE=tagless`: exact name with the marker, ID, run,
+repository, workflow head, not expired, `created_at`/`expires_at` at most one day apart, SHA-256 digest from the
+upload step) and hash the downloaded bytes. Tagged runs set no mode and keep the plain legacy name unchanged;
+a tagless name is refused there and a plain name is refused here.
+
+Jobs: `tagless-draft-guard` (write, read-only guard, no build code) -> `tagless-package` (**contents: read**,
+runs npm, one unsigned ZIP artifact) -> `tagless-verify` (read, authenticates artifact metadata and bytes
+as in tagged mode) -> `tagless-sign-test` (environment `mac-release`, secrets only in the signing step,
+write token only in the guard and store steps, no npm and no app execution).
+
+The product commit and version are permanent pins in the workflow (`MAC_TAGLESS_*`); the workflow
+commit only has to be current `main` at start and may differ from the product commit. Source is
+checked secret-free (full SHA equals the pin, version matches, commit is in the history of the
+workflow commit, entitlements equal the signing checkout's) and again after approval, right
+before the signing step.
+
+`mac-ci-sign.sh` keeps its manual behavior. With `MAC_TAGLESS_OUTPUTS=1` (only the tagless job sets it) it also
+zips the **same stapled app** that goes into the DMG, extracts that ZIP and checks signature, staple,
+Gatekeeper, identical CDHash in app, ZIP and DMG, the pinned app version and both architectures.
+`mac-tagless-outputs.py` then names the final bytes with a run-bound prefix
+(`mac-signed-<run>-<attempt>-<product sha>-`) and writes `SHA256SUMS-mac.txt` and `latest-mac.yml`
+(electron-builder shape; the feed names the very file names stored in the draft, so a download folder is
+directly servable; no blockmaps, so updates download in full).
+
+`mac-tagless-handoff.py put-signed` runs the read-only guard (numeric ID, still a draft, exact title marker,
+staging tag name, target equals the product commit, only run-named signed assets, anonymous API requests for
+the draft and its assets return 404, neither the staging tag nor `v<version>` exists as a ref, push-level
+collaborators equal `MAC_STAGING_WRITERS`), checks the directory against itself (checksums, feed, ZIP shape),
+uploads by POST only under names that do not exist yet (ZIP, DMG, checksums, feed last), reads every stored
+asset back (`Api.download`: GitHub's direct 200 or a 302 to an allow-listed HTTPS storage host requested
+without the token; exact size and SHA-256) and guards again. It never overwrites, edits, deletes, tags or
+publishes. Anything unreadable or different fails the run.
+
+Local tests: `python .github/release-ci/test-mac-tagless.py`.
+
+For each stored asset, the handoff probes exactly the browser URL returned by the authenticated upload and confirmed unchanged in the fresh draft snapshot. The route must match this repository and exact file name, using the configured tag or a GitHub draft alias. An absent digest in the creation response never substitutes for the authenticated byte readback and matching digest in the fresh snapshot. A shared-IP rate limit may stop the workflow after an upload; in that case there is no handoff, the draft remains unpublished, and there is no automatic retry.

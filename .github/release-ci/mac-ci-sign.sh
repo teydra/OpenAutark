@@ -207,8 +207,41 @@ xattr -r -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");Safari;" "$F
 codesign --verify --deep --strict --verbose=2 "$FINAL_APP"
 xcrun stapler validate "$FINAL_APP"
 gatekeeper -a -vv "$FINAL_APP"
+# BEGIN tagless outputs (only with MAC_TAGLESS_OUTPUTS=1, set by the tagless staging job; the manual flow never sets it)
+ZIPFILE=
+if [ "${MAC_TAGLESS_OUTPUTS:-}" = 1 ]; then
+  : "${MAC_TAGLESS_VERSION:?}"
+  case "$MAC_TAGLESS_VERSION" in ''|*[!0-9.]*) echo 'Invalid MAC_TAGLESS_VERSION' >&2; exit 1 ;; esac
+  plist_version() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist"; }
+  cdhash() { codesign -dvv "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
+  # The update ZIP carries the very same stapled app that went into the DMG: never rebuilt, never re-signed.
+  ZIPFILE="$PRIVATE/autark-mac-universal.zip"
+  ditto -c -k --norsrc --keepParent "$APP" "$ZIPFILE"
+  mkdir "$PRIVATE/zip-check"
+  ditto -x -k "$ZIPFILE" "$PRIVATE/zip-check"
+  ZAPP="$PRIVATE/zip-check/Autark.app"
+  [ -d "$ZAPP" ] && [ ! -L "$ZAPP" ] || { echo 'Update ZIP does not hold exactly Autark.app' >&2; exit 1; }
+  [ "$(find "$PRIVATE/zip-check" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" = 1 ] || { echo 'Update ZIP holds more than Autark.app' >&2; exit 1; }
+  codesign --verify --deep --strict --verbose=2 "$ZAPP"
+  xcrun stapler validate "$ZAPP"
+  gatekeeper -a -vv "$ZAPP"
+  app_hash="$(cdhash "$APP")"
+  [ -n "$app_hash" ] && [ "$app_hash" = "$(cdhash "$ZAPP")" ] && [ "$app_hash" = "$(cdhash "$FINAL_APP")" ] || { echo 'ZIP and DMG do not hold the same signed app' >&2; exit 1; }
+  for checked in "$APP" "$ZAPP" "$FINAL_APP"; do
+    [ "$(plist_version "$checked")" = "$MAC_TAGLESS_VERSION" ] || { echo 'Unexpected app version' >&2; exit 1; }
+  done
+  archs="$(lipo -archs "$ZAPP/Contents/MacOS/Autark")"
+  case " $archs " in *' arm64 '*) ;; *) echo 'Missing arm64 slice' >&2; exit 1 ;; esac
+  case " $archs " in *' x86_64 '*) ;; *) echo 'Missing x86_64 slice' >&2; exit 1 ;; esac
+  rm -rf "$PRIVATE/zip-check"
+  shasum -a 256 "$ZIPFILE"
+fi
+# END tagless outputs
 # Do not expose a failed or unchecked image in out/.
 shasum -a 256 "$DMG"
 mkdir "$OUT"
 mv "$DMG" "$OUT/Autark.dmg"
+# BEGIN tagless outputs
+if [ -n "$ZIPFILE" ]; then mv "$ZIPFILE" "$OUT/autark-mac-universal.zip"; fi
+# END tagless outputs
 echo 'App and DMG checks passed; no release was made.'

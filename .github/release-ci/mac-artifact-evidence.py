@@ -3,6 +3,7 @@
 The caller authenticates the GitHub API response and supplies trusted context and
 upload step outputs independently. This module never selects a URL or extracts ZIPs.
 """
+import datetime
 import hashlib
 import os
 import re
@@ -12,10 +13,31 @@ SHA = re.compile(r'^[0-9a-f]{40}$')
 DIGEST = re.compile(r'^sha256:[0-9a-f]{64}$')
 REPOSITORY = 'teydra/OpenAutark'
 MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024
+# Tagless staging only (one-time exception): the unsigned package crosses as an Actions artifact that every reader
+# of the repository can fetch, so its name says so and it lives one day. Tagged runs keep the plain name.
+TAGLESS_MARKER = 'UNSIGNED-CI-ONLY-NICHT-INSTALLIEREN-'
+TAGLESS_MAX_LIFETIME = datetime.timedelta(hours=25)
+
+
+def expected_name(run_id, source_sha, tagless=False):
+    if type(tagless) is not bool:
+        raise ValueError('invalid artifact mode')
+    return (TAGLESS_MARKER if tagless else '') + f'mac-staging-{run_id}-1-{source_sha}'
+
+
+def one_day_lifetime(artifact):
+    """Tagless only: created_at and expires_at exist and the artifact lives at most one day (plus slack)."""
+    try:
+        created = datetime.datetime.fromisoformat(artifact['created_at'].replace('Z', '+00:00'))
+        expires = datetime.datetime.fromisoformat(artifact['expires_at'].replace('Z', '+00:00'))
+        return (created.tzinfo is not None and expires.tzinfo is not None
+                and datetime.timedelta(0) < expires - created <= TAGLESS_MAX_LIFETIME)
+    except (KeyError, AttributeError, TypeError, ValueError):
+        return False
 
 
 def verify(artifact, *, repository, repository_id, run_id, workflow_head_sha,
-           source_sha, upload_id, upload_digest, archive_path):
+           source_sha, upload_id, upload_digest, archive_path, tagless=False):
     """Verify one authenticated artifact API object against independent context.
 
     workflow_head_sha is this workflow run's main-branch head, NOT the checked-out
@@ -37,7 +59,8 @@ def verify(artifact, *, repository, repository_id, run_id, workflow_head_sha,
     run = artifact.get('workflow_run')
     require(isinstance(run, dict), 'missing artifact workflow run')
     require(type(artifact.get('id')) is int and artifact['id'] == upload_id, 'artifact id mismatch')
-    require(artifact.get('name') == f'mac-staging-{run_id}-1-{source_sha}', 'artifact name mismatch')
+    require(artifact.get('name') == expected_name(run_id, source_sha, tagless), 'artifact name mismatch')
+    require(not tagless or one_day_lifetime(artifact), 'artifact lifetime is not one day')
     require(artifact.get('expired') is False, 'artifact expired or expiration unknown')
     require(artifact.get('digest') == upload_digest, 'artifact digest mismatch')
     require(type(run.get('id')) is int and run['id'] == run_id
@@ -58,7 +81,7 @@ def verify(artifact, *, repository, repository_id, run_id, workflow_head_sha,
 
 
 def verify_metadata(artifact, *, repository, repository_id, run_id, workflow_head_sha,
-                    source_sha, upload_id, upload_digest):
+                    source_sha, upload_id, upload_digest, tagless=False):
     """Validate API evidence before any archive bytes are requested."""
     # Reuse the metadata portion of verify without touching a filesystem.
     def req(ok, message):
@@ -70,7 +93,8 @@ def verify_metadata(artifact, *, repository, repository_id, run_id, workflow_hea
     req(isinstance(artifact, dict) and type(artifact.get('size_in_bytes')) is int and 0 < artifact['size_in_bytes'] <= MAX_ARCHIVE_BYTES, 'invalid artifact size')
     run = artifact.get('workflow_run')
     req(isinstance(run, dict) and type(artifact.get('id')) is int and artifact['id'] == upload_id, 'artifact id mismatch')
-    req(artifact.get('name') == f'mac-staging-{run_id}-1-{source_sha}' and artifact.get('expired') is False and artifact.get('digest') == upload_digest, 'artifact metadata mismatch')
+    req(artifact.get('name') == expected_name(run_id, source_sha, tagless) and artifact.get('expired') is False and artifact.get('digest') == upload_digest, 'artifact metadata mismatch')
+    req(not tagless or one_day_lifetime(artifact), 'artifact lifetime is not one day')
     req(type(run.get('id')) is int and run['id'] == run_id and type(run.get('repository_id')) is int and run['repository_id'] == repository_id and type(run.get('head_repository_id')) is int and run['head_repository_id'] == repository_id and run.get('head_branch') == 'main' and run.get('head_sha') == workflow_head_sha, 'artifact workflow context mismatch')
 
 def authenticated_size(artifact):

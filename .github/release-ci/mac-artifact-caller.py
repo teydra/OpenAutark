@@ -52,12 +52,16 @@ def main():
         raise ValueError('invalid probe mode')
     if probe == '1':
         raise ValueError('negative probe did not identify a different workflow run')
+    # Only the tagless jobs of the workflow set this; tagged runs keep the exact legacy name and need nothing.
+    artifact_mode = e.get('MAC_ARTIFACT_MODE', '')
+    if artifact_mode not in ('', 'tagless'):
+        raise ValueError('invalid artifact mode')
     # Validate authenticated metadata and all independent context before requesting bytes.
     spec = importlib.util.spec_from_file_location('evidence', os.path.join(os.path.dirname(__file__), 'mac-artifact-evidence.py'))
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
     module.verify_metadata(artifact, repository=repo, repository_id=repo_id, run_id=run_id,
                   workflow_head_sha=e['GITHUB_SHA'], source_sha=e['SOURCE_SHA'], upload_id=upload_id,
-                  upload_digest='sha256:' + digest)
+                  upload_digest='sha256:' + digest, tagless=artifact_mode == 'tagless')
     # GitHub shuffles storage accounts. Trust only exact current hosts published by
     # GitHub's authenticated Meta API, never a shared Azure suffix or a naming pattern alone.
     with request('https://api.github.com/meta', headers) as response:
