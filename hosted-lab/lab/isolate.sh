@@ -25,15 +25,27 @@ isolated_run() {
   sudo ip netns exec "$NS" unshare --pid --fork --mount-proc --kill-child -- \
     sudo -u "$RUN_USER" -H env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 HOME="$S/home" \
       XDG_CONFIG_HOME="$S/cfg" XDG_DATA_HOME="$S/data" XDG_CACHE_HOME="$S/cache" XDG_STATE_HOME="$S/state" \
-      XDG_RUNTIME_DIR="$S/run" TMPDIR="$S/tmp" XDG_CURRENT_DESKTOP=GNOME DISPLAY=:99 \
+      XDG_RUNTIME_DIR="$S/run" TMPDIR="$S/tmp" XDG_CURRENT_DESKTOP=GNOME \
       WORKFORCE_TEST_DATA="$S/profile" WORKFORCE_TEST_LAN=0 WORKFORCE_FAKE_ENGINE=1 APPIMAGE_EXTRACT_AND_RUN=1 \
       timeout "$((READY + 90))" bash -c '
         S=$1
-        Xvfb :99 -screen 0 1280x800x24 -nolisten tcp >"$S/diag/xvfb.txt" 2>&1 & XV=$!
-        for _ in $(seq 1 30); do xdotool getdisplaygeometry >/dev/null 2>&1 && break; sleep 0.5; done
-        if ! xdotool getdisplaygeometry >/dev/null 2>&1; then echo "FAIL xvfb not ready on :99" | tee -a "$S/diag/readiness.txt"; kill "$XV" 2>/dev/null; exit 5; fi
+        # Xvfb picks the display atomically; use only the number returned on fd 3.
+        Xvfb -displayfd 3 -screen 0 1280x800x24 -nolisten tcp 3>"$S/diag/display-number.txt" >"$S/diag/xvfb.txt" 2>&1 & XV=$!
+        ready=0
+        for _ in $(seq 1 30); do
+          kill -0 "$XV" 2>/dev/null || break
+          if read -r n <"$S/diag/display-number.txt" && [[ "$n" =~ ^[0-9]{1,5}$ ]]; then
+            export DISPLAY=":$n"
+            if xdotool getdisplaygeometry >/dev/null 2>&1; then ready=1; break; fi
+          fi
+          sleep 0.5
+        done
+        if [ "$ready" != 1 ]; then
+          echo "FAIL automatically assigned Xvfb display not ready" | tee -a "$S/diag/readiness.txt"
+          kill "$XV" 2>/dev/null; wait "$XV" 2>/dev/null; exit 5
+        fi
         dbus-run-session -- "$S/inner-run.sh" "$S" "$2" "$3" "$4" "$5"; rc=$?
-        kill "$XV" 2>/dev/null; exit "$rc"' _ "$S" "$APP" "$READY" "$PROBE" "$KRPW"
+        kill "$XV" 2>/dev/null; wait "$XV" 2>/dev/null; exit "$rc"' _ "$S" "$APP" "$READY" "$PROBE" "$KRPW"
 }
 
 # sanitized diagnosis for a failed launch: measured readiness lines + last lines of app output (synthetic fixture, no secrets)
