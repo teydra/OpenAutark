@@ -284,6 +284,12 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** No device of the company confirmed phone.forget in time (or none was reached): what is left to do there. */
     static final String FORGET_NOT_ON_PC = "Forgotten on this phone. No device of the company confirmed it: remove this phone there too (Settings › Devices on a device of the company).";
 
+    /** N5: the phone could not write "this Forget began" to its storage, so nothing was done – the PC was not asked, nothing deleted, the company is still paired. */
+    static final String FORGET_NOT_STARTED = "Nothing was changed: this phone could not save that the company is being forgotten, so it is still paired here and its devices were not asked. Try again; if it fails again, restart Autark first.";
+
+    /** N5: an earlier Forget of another company has not finished on this phone; starting this one would lose what it still owes. */
+    static final String FORGET_BUSY = "Nothing was changed: an earlier Forget has not finished on this phone yet. Restart Autark (it finishes at the start), then try again.";
+
     /** How long Forget waits for the company to remove this phone's row; a device that is not reached never holds it up longer. */
     static final long FORGET_PC_MS = 3_000;
 
@@ -307,6 +313,16 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             @Override public void put(String key, String value) {
                 if (value == null) prefs.edit().remove(key).commit(); else prefs.edit().putString(key, value).commit();
             }
+            @Override public boolean putNow(java.util.Map<String, String> values) { // N5: ForgetJournal.begin – one commit for the whole entry
+                SharedPreferences.Editor edit = prefs.edit();
+                for (java.util.Map.Entry<String, String> entry : values.entrySet()) {
+                    if (entry.getValue() == null) edit.remove(entry.getKey()); else edit.putString(entry.getKey(), entry.getValue());
+                }
+                // a real change, so the whole memory state is written – also on a retry after a commit that failed (DiskCommit)
+                String sync = DiskCommit.next(prefs.getString(DiskCommit.KEY, null));
+                if (sync == null) edit.remove(DiskCommit.KEY); else edit.putString(DiskCommit.KEY, sync);
+                return edit.commit();
+            }
         });
     }
 
@@ -324,7 +340,15 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         String gone = Entrance.originOf(companies.portOf(company)); // from the record: known with the entrance closed too
         forgetting = company;
         forgettingOrigin = gone;
-        journal(this).begin(company, gone, companies.deviceIdOf(company)); // N5: the device id names its bubble target; the list will not once the pairing is gone
+        ForgetJournal owed = journal(this);
+        boolean busy = owed.blocks(company); // another company's Forget is still open: its journal is never overwritten
+        // N5, fail-closed: the journal is on the disk before the PC is asked or anything is deleted; the device id names its bubble target (the list will not once the pairing is gone)
+        if (busy || !owed.begin(company, gone, companies.deviceIdOf(company))) {
+            forgetting = null;
+            forgettingOrigin = null;
+            new AlertDialog.Builder(this).setMessage(busy ? FORGET_BUSY : FORGET_NOT_STARTED).setPositiveButton("OK", null).show();
+            return;
+        }
         android.content.Context app = getApplicationContext();
         CompanyLink leaving = link != null && company.equals(link.company) ? link : null;
         if (leaving == null) { pcAnswered(app, company, gone, false); return; }

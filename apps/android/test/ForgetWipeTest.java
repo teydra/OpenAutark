@@ -39,7 +39,15 @@ public final class ForgetWipeTest {
         check(start.contains("forgetting != null") && start.contains("forgetting = company"), "a second Forget while one runs does nothing");
         check(main.contains("private static String forgetting;"), "the running Forget is the process's, not one screen's (a recreated activity sees it)");
         check(start.contains("Entrance.originOf(companies.portOf(company))"), "the origin comes from the company's record, known with the entrance closed too");
-        check(start.indexOf("journal(this).begin(company, gone, companies.deviceIdOf(company))") > 0 && start.indexOf("journal(this).begin(") < start.indexOf("forgetOnPc("), "the journal holds the Forget before the PC is asked, with this phone's device id in that company (N5: its bubble target is keyed by it; the list will no longer name it)");
+        check(start.indexOf("owed.begin(company, gone, companies.deviceIdOf(company))") > 0 && start.indexOf("owed.begin(") < start.indexOf("forgetOnPc(") && start.indexOf("owed.begin(") < start.indexOf("pcAnswered(app"), "the journal holds the Forget before the PC is asked, with this phone's device id in that company (N5: its bubble target is keyed by it; the list will no longer name it)");
+        String refused = between(start, "if (busy || !owed.begin(", "android.content.Context app");
+        check(start.contains("ForgetJournal owed = journal(this);") && start.contains("boolean busy = owed.blocks(company)") && refused.contains("forgetting = null;") && refused.contains("forgettingOrigin = null;")
+                && refused.contains("busy ? FORGET_BUSY : FORGET_NOT_STARTED") && refused.contains("return;"),
+                "N5 fail-closed: a journal that is not on the disk (or another company's open one) stops the Forget before the PC is asked or anything is deleted, and says so; the next Forget may run");
+        check(between(main, "static final String FORGET_NOT_STARTED", ";\n").contains("Nothing was changed") && between(main, "static final String FORGET_BUSY", ";\n").contains("Nothing was changed"), "the refusal is honest: nothing changed");
+        String journalStore = between(main, "static ForgetJournal journal(", "private void forgetConfirmed()");
+        check(journalStore.contains("public boolean putNow(") && journalStore.contains("DiskCommit.next(prefs.getString(DiskCommit.KEY, null))") && journalStore.contains("edit.putString(DiskCommit.KEY, sync)") && journalStore.contains("return edit.commit();") && !journalStore.contains(".apply()"),
+                "N5: the journal's begin is one commit that carries DiskCommit's change – its result is the proof the Forget may start");
         check(start.contains("company.equals(link.company)"), "the revoke goes over the forgotten company's own link only");
         check(start.contains("if (leaving == null) { pcAnswered(app, company, gone, false); return; }"), "no link: local Forget at once");
         check(start.contains("forgetOnPc(FORGET_PC_MS, (revoked) -> MAIN.post(() -> pcAnswered(app, company, gone, revoked)))"), "the local Forget follows the PC's answer on the main thread, whatever screen is open then");

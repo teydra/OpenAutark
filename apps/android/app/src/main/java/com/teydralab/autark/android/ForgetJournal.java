@@ -9,7 +9,9 @@ package com.teydralab.autark.android;
 import com.teydralab.autark.android.relay.Json;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 final class ForgetJournal {
     static final String COMPANY = "forget.company";
@@ -29,12 +31,39 @@ final class ForgetJournal {
 
     /** The person confirmed: from now on the company is forgotten, also when the screen or the process goes before the end.
      *  `device` is this phone's device id in that company (the key of its bubble target): once its pairing is off the disk the
-     *  list no longer names it, and a Forget finished at a later start must still drop that company's target and no other. */
-    void begin(String company, String origin, String device) {
-        addWipe(origin); // first: an origin is never left unlisted while its company is already gone
-        store.put(ORIGIN, origin);
-        store.put(DEVICE, device == null || device.isEmpty() ? null : device);
-        store.put(COMPANY, company);
+     *  list no longer names it, and a Forget finished at a later start must still drop that company's target and no other.
+     *  N5, fail-closed: true only once the whole entry is on the disk (one commit that carries DiskCommit's change, so it is written
+     *  also on a retry after a commit that failed). False – a commit that failed, or another company's Forget still open – leaves
+     *  the journal as it was and the caller changes nothing else (no PC sign-out, no deletion) and says so. */
+    boolean begin(String company, String origin, String device) {
+        if (company == null || company.isEmpty() || blocks(company)) return false;
+        boolean again = company.equals(store.get(COMPANY)); // the same Forget once more (a screen came back): keep what it began with
+        String known = again ? store.get(DEVICE) : null;
+        String kept = device == null || device.isEmpty() ? known : device;
+        String firstOrigin = again && store.get(ORIGIN) != null ? store.get(ORIGIN) : origin;
+        Map<String, String> before = new LinkedHashMap<>();
+        before.put(WIPE, store.get(WIPE));
+        before.put(ORIGIN, store.get(ORIGIN));
+        before.put(DEVICE, store.get(DEVICE));
+        before.put(COMPANY, store.get(COMPANY));
+        List<String> origins = wipes();
+        if (origin != null && !origin.isEmpty() && !origins.contains(origin)) origins.add(origin);
+        Map<String, String> all = new LinkedHashMap<>(); // one commit, the origin listed and the company marked together
+        all.put(WIPE, origins.isEmpty() ? null : Json.write(origins));
+        all.put(ORIGIN, firstOrigin);
+        all.put(DEVICE, kept == null || kept.isEmpty() ? null : kept);
+        all.put(COMPANY, company);
+        if (store.putNow(all)) return true;
+        store.putNow(before); // the commit changed memory before it failed: memory goes back, so no Forget that was refused is left to finish at a later write
+        return false;
+    }
+
+    /** True while a Forget of another company is open: its journal is never overwritten (it still owes that company's device id
+     *  and origin to the next start). A journal that was ended in memory but not on the disk is no such Forget – it ended only
+     *  after the pairing and the bubble's recipient were on the disk, so overwriting its leftover loses nothing. */
+    boolean blocks(String company) {
+        String open = store.get(COMPANY);
+        return open != null && !open.equals(company);
     }
 
     /** The device id the running or half-done Forget of `company` began with, or null (another company's, or none known). */
@@ -107,14 +136,6 @@ final class ForgetJournal {
         String note = store.get(NOTE);
         if (note == null || note.isEmpty()) store.put(NOTE, what);
         else if (!(',' + note + ',').contains(',' + what + ',')) store.put(NOTE, note + ',' + what);
-    }
-
-    private void addWipe(String origin) {
-        if (origin == null || origin.isEmpty()) return;
-        List<String> left = wipes();
-        if (left.contains(origin)) return;
-        left.add(origin);
-        store.put(WIPE, Json.write(left));
     }
 
     private static Object parse(String text) {
