@@ -1,0 +1,309 @@
+# ENTWURF, nicht gepusht, nicht gestartet (Felix, 04.12.2026, Konrad #2070).
+# Windows broker-only diagnosis for the exact 0.3.29 product 82eb4db5. Compiles ONLY the two broker executables
+# (resources/broker/build.ps1) in several invocation forms and reports FIXED public codes.
+# Raw child output stays under RUNNER_TEMP on the ephemeral runner and is never printed.
+# No package, no NSIS, no signing, no artifact, no cache, no release, no tag, no upload, no transfer.
+# Target path when approved: .github/workflows/windows-broker-diagnosis.yml (workflow_dispatch on main, one run).
+name: Windows staging - broker diagnosis only
+run-name: Windows staging - broker diagnosis 82eb4db5
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: windows-broker-diagnosis
+  cancel-in-progress: false
+
+jobs:
+  diagnose:
+    if: >-
+      github.repository == 'teydra/OpenAutark' && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: windows-2025
+    timeout-minutes: 12
+    env:
+      PINNED_SHA: '82eb4db5a9433fed885d0bd3b68792202129995d'
+      PINNED_VERSION: '0.3.29'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - id: source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 82eb4db5a9433fed885d0bd3b68792202129995d
+          fetch-depth: 0
+          persist-credentials: false
+      - id: node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Broker-only diagnosis (fixed codes, raw output on runner only)
+        shell: pwsh
+        working-directory: apps/desktop
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $rawRoot = Join-Path $env:RUNNER_TEMP 'autark-broker-diag-raw'
+          try { $null = New-Item -ItemType Directory -Path $rawRoot } catch { [Console]::Error.WriteLine('WBD-001'); exit 1 }
+          $desktop = $PWD.Path
+          $brokerDir = Join-Path $desktop 'resources/broker'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          function Say([string]$Line) { Write-Host $Line }
+
+          # ---- same helpers as the measure workflow (windows-staging-measure.yml, 6e826426) ----
+          function Get-UsedBytes {
+            $d = [IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady }
+            [long](($d | ForEach-Object { $_.TotalSize - $_.AvailableFreeSpace } | Measure-Object -Sum).Sum)
+          }
+          function Get-MemoryUsed {
+            $o = Get-CimInstance Win32_OperatingSystem
+            [long](($o.TotalVisibleMemorySize - $o.FreePhysicalMemory) * 1KB)
+          }
+          function Test-Stripped([string]$key) {
+            $key -in 'GITHUB_ENV','GITHUB_OUTPUT','GITHUB_PATH','GITHUB_STATE','GITHUB_STEP_SUMMARY','GH_TOKEN','GITHUB_TOKEN' -or
+              $key -like 'ACTIONS_RUNTIME_*' -or $key -like 'ACTIONS_CACHE_*' -or $key -eq 'ACTIONS_RESULTS_URL'
+          }
+          function Get-FileBytes([string]$Path) {
+            try { if ([IO.File]::Exists($Path)) { return ([IO.FileInfo]::new($Path)).Length } } catch {}
+            -1L
+          }
+          function Clear-BrokerOutputs {
+            foreach ($n in 'AutarkDesktopBroker.exe','AutarkWakeHelper.exe') {
+              $f = Join-Path $brokerDir $n
+              if ([IO.File]::Exists($f)) { [IO.File]::Delete($f) }
+            }
+          }
+
+          function Test-FreshBrokerOutputs {
+            foreach ($exe in 'AutarkDesktopBroker.exe','AutarkWakeHelper.exe') {
+              $file = Join-Path $brokerDir $exe
+              if ((Get-FileBytes $file) -lt 64 -or
+                  ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+              $stream = [IO.File]::OpenRead($file)
+              try {
+                if ($stream.ReadByte() -ne 0x4d -or $stream.ReadByte() -ne 0x5a) { return $false }
+              } finally { $stream.Dispose() }
+            }
+            return $true
+          }
+
+          function Complete-BrokerVariant([string]$Id,[long]$Code) {
+            $fresh = Test-FreshBrokerOutputs
+            Say ('WBD-{0}-RESULT exit={1} both_fresh_exes={2}' -f $Id, $Code, [int]$fresh)
+            return ($Code -eq 0 -and $fresh)
+          }
+
+          # Fixed classification of raw output. Only the vocabulary below and numbers (exit codes, CSnnnn) are ever printed.
+          function Write-Result([string]$Id,[long]$Code,[long]$Ms,[string]$OutFile,[string]$ErrFile) {
+            $outText = ''; $errText = ''
+            try { $outText = [IO.File]::ReadAllText($OutFile) } catch {}
+            try { $errText = [IO.File]::ReadAllText($ErrFile) } catch {}
+            $all = $outText + "`n" + $errText
+            $hashLines = ([regex]::Matches($outText, '(?m)^[0-9a-f]{64}  \S+')).Count
+            $cs = (@([regex]::Matches($all, 'error (CS\d{4})') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique | Select-Object -First 8)) -join ','
+            $cscExit = ''
+            $m = [regex]::Match($all, 'csc failed (?:for AutarkWakeHelper\.exe )?with exit code (-?\d+)')
+            if ($m.Success) { $cscExit = $m.Groups[1].Value }
+            $cls = [Collections.Generic.List[string]]::new()
+            if ($all -match 'csc\.exe of \.NET Framework 4\.x not found') { $cls.Add('csc-missing') }
+            if ($all -match 'C# block of windows-helper\.ps1 was not found') { $cls.Add('helper-block') }
+            if ($all -match 'csc failed for AutarkWakeHelper\.exe') { $cls.Add('wake-compile') }
+            elseif ($all -match 'csc failed with exit code') { $cls.Add('broker-compile') }
+            if ($all -match 'error CS\d{4}') { $cls.Add('cs-error') }
+            if ($all -match 'Access to the path|being used by another process|UnauthorizedAccess') { $cls.Add('access') }
+            if ($all -match 'running scripts is disabled|is not digitally signed') { $cls.Add('policy') }
+            if ($all -match 'Cannot find path|Could not find|does not exist|FileNotFound') { $cls.Add('missing-file') }
+            if ($all -match 'OutOfMemory|not enough (memory|space)|There is not enough') { $cls.Add('resource') }
+            if ($cls.Count -eq 0 -and $Code -ne 0) { $cls.Add('unclassified') }
+            Say ('WBD-{0} exit={1} wall_ms={2} out_bytes={3} err_bytes={4} hash_lines={5} csc_exit=[{6}] cs=[{7}] class=[{8}] broker_exe_bytes={9} wake_exe_bytes={10}' -f
+              $Id, $Code, $Ms, (Get-FileBytes $OutFile), (Get-FileBytes $ErrFile), $hashLines, $cscExit, $cs, ($cls -join ','),
+              (Get-FileBytes (Join-Path $brokerDir 'AutarkDesktopBroker.exe')), (Get-FileBytes (Join-Path $brokerDir 'AutarkWakeHelper.exe')))
+          }
+
+          # Exactly the measure workflow's Invoke-QuietChild (ProcessStartInfo, redirected to files, async copy, 1 s wait loop),
+          # with switches to take one difference away at a time: -Strip (environment removal), -Sample (disk/memory sampling).
+          function Invoke-Wrapped([string]$Id,[string]$File,[string[]]$ChildArgs,[bool]$Strip,[bool]$Sample,[bool]$Quiet=$false) {
+            $si = [Diagnostics.ProcessStartInfo]::new()
+            $si.FileName = $File
+            $si.WorkingDirectory = $PWD.Path
+            $si.UseShellExecute = $false
+            $si.RedirectStandardOutput = $true
+            $si.RedirectStandardError = $true
+            foreach ($arg in $ChildArgs) { $si.ArgumentList.Add($arg) }
+            if ($Strip) {
+              foreach ($key in @($si.Environment.Keys)) { if (Test-Stripped $key) { $null = $si.Environment.Remove($key) } }
+            }
+            $outFile = Join-Path $rawRoot "$Id.stdout.txt"
+            $errFile = Join-Path $rawRoot "$Id.stderr.txt"
+            $stdout = $stderr = $p = $null
+            $code = -998L; $ms = 0L
+            try {
+              $stdout = [IO.File]::Create($outFile)
+              $stderr = [IO.File]::Create($errFile)
+              $baseDisk = $baseMem = 0L
+              if ($Sample) { $baseDisk = Get-UsedBytes; $baseMem = Get-MemoryUsed }
+              $sw = [Diagnostics.Stopwatch]::StartNew()
+              $p = [Diagnostics.Process]::Start($si)
+              $outCopy = $p.StandardOutput.BaseStream.CopyToAsync($stdout)
+              $errCopy = $p.StandardError.BaseStream.CopyToAsync($stderr)
+              do {
+                $done = $p.WaitForExit(1000)
+                if ($Sample) { $null = [Math]::Max(0L, ((Get-UsedBytes) - $baseDisk)); $null = [Math]::Max(0L, ((Get-MemoryUsed) - $baseMem)) }
+              } until ($done)
+              [Threading.Tasks.Task]::WhenAll([Threading.Tasks.Task[]]@($outCopy,$errCopy)).GetAwaiter().GetResult()
+              $code = [long]$p.ExitCode
+              $ms = $sw.ElapsedMilliseconds
+            } catch {
+              $code = -997L
+            } finally {
+              if ($p) { if (!$p.HasExited) { $p.Kill($true); $p.WaitForExit() }; $p.Dispose() }
+              if ($stdout) { $stdout.Dispose() }
+              if ($stderr) { $stderr.Dispose() }
+            }
+            if (-not $Quiet) { Write-Result $Id $code $ms $outFile $errFile }
+            else { Say ('WBD-{0} exit={1} wall_ms={2}' -f $Id, $code, $ms) }
+            $code
+          }
+
+          # The S103 form (green run 47268243798): a native call from pwsh with the full inherited environment.
+          # Output goes to a runner-only file instead of the public log.
+          function Invoke-Native([string]$Id) {
+            $outFile = Join-Path $rawRoot "$Id.stdout.txt"
+            $code = -996L; $ms = 0L
+            $saved = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+              $sw = [Diagnostics.Stopwatch]::StartNew()
+              & powershell.exe -NoProfile -ExecutionPolicy Bypass -File resources/broker/build.ps1 *> $outFile
+              $code = [long]$LASTEXITCODE
+              $ms = $sw.ElapsedMilliseconds
+            } catch { $code = -995L } finally { $ErrorActionPreference = $saved }
+            Write-Result $Id $code $ms $outFile (Join-Path $rawRoot "$Id.none.txt")
+            $code
+          }
+
+          try {
+            # ---- preflight (same checks as the measure workflow, fixed codes) ----
+            $phase = 'preflight'
+            $git = (Get-Command git.exe -CommandType Application -TotalCount 1).Source
+            $head = ((& $git rev-parse HEAD) | Out-String).Trim()
+            if ($head -cne $env:PINNED_SHA) { throw 'WBD-010' }
+            $package = Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json
+            if ($package.version -cne $env:PINNED_VERSION) { throw 'WBD-011' }
+            foreach ($setting in 'WIN_CSC_LINK','CSC_LINK','WIN_CSC_KEY_PASSWORD','CSC_KEY_PASSWORD','AUTARK_WINDOWS_SIGNING','AUTARK_MAC_SIGNING') {
+              if ([Environment]::GetEnvironmentVariable($setting)) { throw 'WBD-012' }
+            }
+            $node = (Get-Command node.exe -CommandType Application -TotalCount 1).Source
+            $npm = Join-Path (Split-Path -Parent $node) 'node_modules' 'npm' 'bin' 'npm-cli.js'
+
+            # ---- F: facts, read only ----
+            $phase = 'facts'
+            if (!(Test-Path -LiteralPath $npm -PathType Leaf)) { throw 'WBD-014' }
+            $ps5 = @(Get-Command powershell.exe -CommandType Application -All)
+            if ($ps5.Count -eq 0) { throw 'WBD-015' }
+            $ps5path = $ps5[0].Source
+            $sysPs = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            Say ('WBD-F01 powershell_matches={0} first_is_system32={1} pwsh_version={2} os_build={3}' -f $ps5.Count, ($ps5path -ieq $sysPs), $PSVersionTable.PSVersion, [Environment]::OSVersion.Version)
+            $cscOk = [IO.File]::Exists($csc)
+            $cscVer = ''
+            if ($cscOk) { $cscVer = [Diagnostics.FileVersionInfo]::GetVersionInfo($csc).FileVersion }
+            $rel = ''
+            try { $rel = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction Stop).Release } catch {}
+            Say ('WBD-F02 csc_present={0} csc_file_version={1} framework_release={2}' -f $cscOk, $cscVer, $rel)
+            $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+            $refs = @('System.dll','System.Core.dll','System.Drawing.dll','System.ServiceProcess.dll','System.Numerics.dll','WPF\UIAutomationClient.dll','WPF\UIAutomationTypes.dll','WPF\WindowsBase.dll')
+            $refMask = ($refs | ForEach-Object { if ([IO.File]::Exists((Join-Path $fw $_))) { '1' } else { '0' } }) -join ''
+            Say ('WBD-F03 references={0}' -f $refMask)
+            if (!$cscOk -or $refMask -cne '11111111') { throw 'WBD-016' }
+            $expected = [ordered]@{
+              'windows-helper.ps1' = @('resources/computer/windows-helper.ps1','80c529d504afb26944b6349e09edf0ca82c490fd708dc204d812ea6a5f99fca1')
+              'Broker.cs'          = @('resources/broker/Broker.cs','5f28d547d8f2b9a2fe678d23469a2950392ae420eb90d3d419cb268302afa13c')
+              'Worker.cs'          = @('resources/broker/Worker.cs','a153d7fdd612c79fc5d38637c9c2d7284c75670e938448f023f7009fbaf8fde7')
+              'SignIn.cs'          = @('resources/broker/SignIn.cs','6221eb2025bec9e6e2580c9d8646cd499f0d035763c8490622345a8a4b01f7d4')
+              'Waker.cs'           = @('resources/broker/Waker.cs','aca588f363a9ead062df8f026819607aa28b7b82e91b9eeec515cc23f21387cc')
+              'ShellJob.cs'        = @('resources/broker/ShellJob.cs','399b789da7f3c8ab0883efec69617cdabb6abd7e789e93de3ba2604f7830d4e1')
+              'WakeHelper.cs'      = @('resources/broker/WakeHelper.cs','eb177cff473a3fae3c7d17c9bc4497791d377796578c06d3462ff553054c1f90')
+            }
+            function Check-InputHashes {
+              $present = 0; $match = 0; $bad = @()
+              foreach ($name in $expected.Keys) {
+                $path = Join-Path $desktop $expected[$name][0]
+                if ([IO.File]::Exists($path)) {
+                  $present++
+                  if ((Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant() -ceq $expected[$name][1]) { $match++ } else { $bad += $name }
+                } else { $bad += $name }
+              }
+              Say ('WBD-F04 inputs_present={0}/7 hash_match_s103={1}/7 differing=[{2}]' -f $present, $match, ($bad -join ','))
+              if ($match -ne $expected.Count) { throw 'WBD-013' }
+            }
+            Check-InputHashes
+            $text = [IO.File]::ReadAllText((Join-Path $desktop 'resources/computer/windows-helper.ps1'))
+            $s = $text.IndexOf("`$source = @'")
+            $e = if ($s -ge 0) { $text.IndexOf("`n'@", $s) } else { -1 }
+            Say ('WBD-F05 helper_block_found={0} crlf_in_helper={1}' -f ($s -ge 0 -and $e -ge 0), $text.Contains("`r`n"))
+            $tmp = [IO.Path]::GetTempPath()
+            $tmpOk = $false
+            try { $t = Join-Path $tmp ('wbd-' + [Guid]::NewGuid().ToString('N')); [IO.File]::WriteAllText($t, 'x'); [IO.File]::Delete($t); $tmpOk = $true } catch {}
+            $tmpDrive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($tmp))
+            $wsDrive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($desktop))
+            Say ('WBD-F06 temp_writable={0} temp_free_bytes={1} workspace_free_bytes={2} temp_len={3} cwd_len={4}' -f $tmpOk, $tmpDrive.AvailableFreeSpace, $wsDrive.AvailableFreeSpace, $tmp.Length, $desktop.Length)
+            if (!$tmpOk) { throw 'WBD-017' }
+            $envKeys = @([Environment]::GetEnvironmentVariables().Keys)
+            $strippedN = @($envKeys | Where-Object { Test-Stripped $_ }).Count
+            $block = 0; foreach ($k in $envKeys) { $block += $k.Length + ([Environment]::GetEnvironmentVariable($k)).Length + 2 }
+            $has = ('TEMP','TMP','WINDIR','SystemRoot','PSModulePath','PATHEXT' | ForEach-Object { if ([Environment]::GetEnvironmentVariable($_)) { '1' } else { '0' } }) -join ''
+            Say ('WBD-F07 env_count={0} env_block_chars={1} stripped_count={2} has_TEMP_TMP_WINDIR_SystemRoot_PSModulePath_PATHEXT={3}' -f $envKeys.Count, $block, $strippedN, $has)
+            $defender = 'unknown'
+            try { $defender = (Get-MpComputerStatus -ErrorAction Stop).RealTimeProtectionEnabled } catch {}
+            Say ('WBD-F08 defender_realtime={0}' -f $defender)
+
+            # Match the failed measuring run: dependency install once, then two fresh Broker compiles.
+            $phase = 'npm-ci'
+            $npmExit = Invoke-Wrapped 'N0-npm-ci' $node @($npm,'ci','--no-fund','--no-audit') $true $true $true
+            if ($npmExit -ne 0) { throw 'WBD-020' }
+
+            $phase = 'broker-ab'
+            Check-InputHashes
+            $buildArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File','resources/broker/build.ps1')
+            Clear-BrokerOutputs
+            $wrapped = Invoke-Wrapped 'V2-wrapper' $ps5path $buildArgs $true $true
+            $wrappedOk = Complete-BrokerVariant 'V2' $wrapped
+            Check-InputHashes
+            Clear-BrokerOutputs
+            $native = Invoke-Native 'V1-native'
+            $nativeOk = Complete-BrokerVariant 'V1' $native
+            Check-InputHashes
+
+            if ($wrappedOk -and $nativeOk) {
+              Say 'WBD-NOT-REPRODUCED'
+              exit 0
+            }
+            if (-not $wrappedOk -and $nativeOk) {
+              $phase = 'broker-wrapper-controls'
+              Clear-BrokerOutputs
+              $redirectOnly = Invoke-Wrapped 'V3-redirect-only' $ps5path $buildArgs $false $false
+              $redirectOk = Complete-BrokerVariant 'V3' $redirectOnly
+              Check-InputHashes
+              if (-not $redirectOk) { throw 'WBD-031' }
+              Clear-BrokerOutputs
+              $stripNoSampling = Invoke-Wrapped 'V4-strip-nosample' $ps5path $buildArgs $true $false
+              $stripOk = Complete-BrokerVariant 'V4' $stripNoSampling
+              Check-InputHashes
+              if (-not $stripOk) { throw 'WBD-032' }
+              throw 'WBD-033'
+            }
+            throw 'WBD-034'
+          } catch {
+            try { [IO.File]::WriteAllText((Join-Path $rawRoot 'failure.txt'), $_.ToString()) } catch {}
+            $m = $_.ToString()
+            if ($m -match '^WBD-\d{3}$') { [Console]::Error.WriteLine($m) } else { [Console]::Error.WriteLine("WBD-900 phase=$phase; raw diagnostics retained on runner only") }
+            exit 1
+          }
+      - name: Report setup failure separately
+        if: failure() && (steps.source.outcome == 'failure' || steps.node.outcome == 'failure')
+        shell: pwsh
+        env:
+          CHECKOUT_OUTCOME: ${{ steps.source.outcome }}
+        run: |
+          if ($env:CHECKOUT_OUTCOME -eq 'failure') { Write-Output 'WBD-SETUP-CHECKOUT' }
+          else { Write-Output 'WBD-SETUP-NODE' }
