@@ -7,7 +7,7 @@ export function validateRelease(rel, plan = map, dmg = MAC_DMG) {
   for (const [id, file, facts] of [
     ['windows', files.windows, rel.windows],
     ['mac', macDownload.file, rel.mac],
-    ['mac-zip', files.macZip, rel.mac],
+    ['mac-zip', files.macZip, rel.macZip || rel.mac],
     ['linux', files.linux, rel.linux],
     ['android', files.android, rel.android],
     ['android-lite', files.android, rel.android],
@@ -28,7 +28,8 @@ export function validateRelease(rel, plan = map, dmg = MAC_DMG) {
   }
   // The DMG can be stored and listed in the checksums while /get/mac still serves the ZIP, but never only one of the two.
   const listed = rel.sums[files.macDmg];
-  const prefix = plan['mac-zip'].key.slice(0, -files.macZip.length);
+  // The DMG sits in the folder of its own version, which may be newer than the ZIP's.
+  const prefix = `v${rel.mac.version}/`;
   if (dmg ? dmg.name !== files.macDmg || ![prefix + files.macDmg, prefix + 'notarized-' + listed?.slice(0, 16) + '.dmg'].includes(dmg.key) || !Number.isSafeInteger(dmg.bytes) || dmg.bytes <= 0 || !/^[a-f0-9]{64}$/.test(listed || '') : listed !== undefined) {
     throw new Error('MAC_DMG in the R2 map and the DMG line in release-sums.json do not match');
   }
