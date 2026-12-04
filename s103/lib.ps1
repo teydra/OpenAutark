@@ -85,6 +85,15 @@ function New-ChildProcess {
 }
 
 # Runs a short child to its end. Returns @{ ExitCode; TimedOut; Out; Err } (Out/Err go to the caller only, they are never printed here).
+# With multiple Node installations, Get-Command filtered to Application can
+# return an array. Keep the first PATH match, as the workflow's build does.
+function Resolve-NodeExecutable {
+  $node = Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+  $exe = [string]$node.Source
+  if (-not $exe -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) { Stop-Proof 'Node executable could not be resolved' }
+  return $exe
+}
+
 function Invoke-Capture {
   param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string[]]$Arguments, [Parameter(Mandatory)][hashtable]$ChildEnv, [int]$TimeoutSec = 60)
   $p = New-ChildProcess -Exe $Exe -Arguments $Arguments -ChildEnv $ChildEnv

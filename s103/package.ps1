@@ -9,7 +9,7 @@ Set-StrictMode -Version Latest
 
 function Get-AsarFact {
   param([string]$Verb, [string]$Asar, [string]$Inside)
-  $r = Invoke-Capture -Exe (Get-Command node -CommandType Application).Source -Arguments @((Join-Path $PSScriptRoot 'asar-tool.mjs'), $Verb, $Asar, $Inside) -ChildEnv (New-ChildEnv -Root (Join-Path $env:RUNNER_TEMP 'asar-probe-home')) -TimeoutSec 60
+  $r = Invoke-Capture -Exe (Resolve-NodeExecutable) -Arguments @((Join-Path $PSScriptRoot 'asar-tool.mjs'), $Verb, $Asar, $Inside) -ChildEnv (New-ChildEnv -Root (Join-Path $env:RUNNER_TEMP 'asar-probe-home')) -TimeoutSec 60
   if ($r.ExitCode -ne 0 -and $r.ExitCode -ne 3) { Stop-Proof "asar-tool $Verb exited $($r.ExitCode)" }
   try { $r.Out | ConvertFrom-Json } catch { Stop-Proof "asar-tool $Verb printed no JSON (exit $($r.ExitCode))" }
 }

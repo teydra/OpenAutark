@@ -27,7 +27,7 @@ $profile = Join-Path $profileOut 's103-synthetic'
 $data = Join-Path $root 'data'
 $childHome = Join-Path $root 'child-home'
 $stderrLog = Join-Path $root 'runtime.stderr.log'
-$nodeExe = (Get-Command node -CommandType Application).Source
+$nodeExe = Resolve-NodeExecutable
 $failures = [System.Collections.Generic.List[string]]::new()
 $runtime = $null; $errStream = $null; $rulesAdded = $false; $secret = $null
 $seen = @{}   # descendants of the runtime seen while it ran: name -> package | outside | unknown
