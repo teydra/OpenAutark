@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- The app's privacy manifest. Required-reason APIs: UserDefaults.standard (App/Quick/QuickCenter keeps the last chat for the
-     quick actions; read and written by the app only = CA92.1). No tracking, no tracking domains. Collected data types (app-store/privacy-labels.md,
-     the same as the App Store Connect answers): only what the person sends on purpose with the feedback form of the interface
-     (the report, an attached screenshot, the redacted device diagnostics); not linked to identity, not used for tracking, purpose
-     app functionality. No audio: a dictated report goes as its transcript (ui/feedback/direct.ts). -->
+<!-- The app's privacy manifest (draft for variant A, Konrad #423, 04.12.2026; Vera checks it, App Store Connect stays as it is
+     until the meeting server's data flow is settled). Required-reason APIs: UserDefaults.standard (App/Quick/QuickCenter keeps the
+     last chat for the quick actions; read and written by the app only = CA92.1). No tracking, no tracking domains. Collected data
+     types: none (apps/ios/app-store/privacy-labels.md): the App Store build has no feedback form and no usage signal; chats, photos
+     and text go end-to-end encrypted to the person's own PC only; the meeting server holds connection data in memory while the
+     device is connected, which is real-time processing, not collection in Apple's sense. -->
 <plist version="1.0">
 <dict>
 	<key>NSPrivacyTracking</key>
@@ -12,44 +13,7 @@
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
 	<key>NSPrivacyCollectedDataTypes</key>
-	<array>
-		<dict>
-			<key>NSPrivacyCollectedDataType</key>
-			<string>NSPrivacyCollectedDataTypeCustomerSupport</string>
-			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<false/>
-			<key>NSPrivacyCollectedDataTypeTracking</key>
-			<false/>
-			<key>NSPrivacyCollectedDataTypePurposes</key>
-			<array>
-				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
-			</array>
-		</dict>
-		<dict>
-			<key>NSPrivacyCollectedDataType</key>
-			<string>NSPrivacyCollectedDataTypePhotosorVideos</string>
-			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<false/>
-			<key>NSPrivacyCollectedDataTypeTracking</key>
-			<false/>
-			<key>NSPrivacyCollectedDataTypePurposes</key>
-			<array>
-				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
-			</array>
-		</dict>
-		<dict>
-			<key>NSPrivacyCollectedDataType</key>
-			<string>NSPrivacyCollectedDataTypeOtherDiagnosticData</string>
-			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<false/>
-			<key>NSPrivacyCollectedDataTypeTracking</key>
-			<false/>
-			<key>NSPrivacyCollectedDataTypePurposes</key>
-			<array>
-				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
-			</array>
-		</dict>
-	</array>
+	<array/>
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
 		<dict>
