@@ -1,0 +1,67 @@
+# Owns: the evidence that an employee PC with a real schema-103 profile (published 0.3.9 schema) moves into its employer's company at its
+# first sync on v0.3.29 (8.1.12, Felix 04.12.2026): two headless runtimes of the tag's tree on one disposable runner, loopback discovery,
+# demo engine, invented content only (apps/desktop/test/e2e/runtime-s103-sync.test.mjs).
+# Never: builds a package, signs, tags, publishes, uses secrets, reaches a relay or a meeting server, or runs on any branch other than the test branch below. Not for main.
+name: Schema 103 employee sync on 0.3.29
+on:
+  push:
+    branches: [test/s103-sync-0329]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: s103-sync-0329-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TAG_COMMIT: 9c7ffa71
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+      - name: the tree under test is the tag's (v0.3.29 = 9c7ffa71) plus only the test, its seed and this workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          full=$(git rev-parse "${TAG_COMMIT}^{commit}")
+          echo "tag commit $full, head $(git rev-parse HEAD)"
+          git merge-base --is-ancestor "$full" HEAD
+          changed=$(git diff --name-only "$full" HEAD | sort)
+          echo "$changed"
+          want=$(printf '%s\n' .github/workflows/s103-sync-0329.yml apps/desktop/test/e2e/runtime-s103-sync.test.mjs apps/desktop/test/fixtures/schema-103-employee-seed.sql | sort)
+          [ "$changed" = "$want" ] || { echo "FAIL: the branch differs from the tag by more than the test files"; exit 1; }
+          echo "WORKFORCE_EXPECT_COMMIT=$full" >> "$GITHUB_ENV"
+      - name: install and build the headless runtime and its UI
+        working-directory: apps/desktop
+        run: |
+          npm ci --no-fund --no-audit --ignore-scripts
+          node scripts/build.mjs --only cli,ui
+      - name: the schema-103 employee PC moves into the employer's company at its first sync
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          WORKFORCE_E2E_LOGS: ${{ runner.temp }}/s103-logs
+        run: |
+          set -o pipefail
+          ip -4 -o addr show | awk '{print $2, $4}' | head -5
+          node --test --test-concurrency=1 --test-reporter=spec test/e2e/runtime-s103-sync.test.mjs 2>&1 | tee "$RUNNER_TEMP/s103-run.txt"
+          grep -qE '^ℹ pass 1$' "$RUNNER_TEMP/s103-run.txt" && grep -qE '^ℹ skipped 0$' "$RUNNER_TEMP/s103-run.txt" || { echo "FAIL: the test did not run (skipped or not passed)"; exit 1; }
+      - name: findings
+        if: always()
+        shell: bash
+        run: |
+          cat "$RUNNER_TEMP/s103-logs/findings.json" 2>/dev/null || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: s103-sync-logs
+          path: ${{ runner.temp }}/s103-logs
+          retention-days: 3
+          if-no-files-found: ignore
