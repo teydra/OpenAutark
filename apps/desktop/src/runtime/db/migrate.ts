@@ -25,12 +25,13 @@ import { sql as syncCursorsGone } from './migrations/123-sync-cursors-gone.ts';
 import { sql as recordCursorsGone } from './migrations/124-record-cursors-gone.ts';
 import { sql as syncUnitsOrder } from './migrations/125-sync-units-order.ts';
 import { run as oneCompany, sql as oneCompanyColumns } from './migrations/127-one-company.ts';
+import { sql as checkIn } from './migrations/128-check-in.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
  * shipped entry. Only the highest applied version is recorded (`meta.schema`), and a listed version
  * at or below a profile's recorded one is never applied there – so a new migration always takes a
- * number above the highest one used so far (127 now).
+ * number above the highest one used so far (128 now).
  */
 export interface Migration {
   version: number;
@@ -75,6 +76,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 124, name: 'record-cursors-gone', sql: recordCursorsGone }, // identity-sync P6c: the old record sync's cursors, owed rows and settled marks go
   { version: 125, name: 'sync-units-order', sql: syncUnitsOrder }, // identity-sync P6: the unit index in change order (a link-up's pages), the unused (src, c) index goes
   { version: 127, name: 'one-company', sql: oneCompanyColumns, run: oneCompany }, // one company 02.12.2026: users.facts (names where the record lives elsewhere), token-only browsers and person phones in the devices list
+  { version: 128, name: 'check-in', sql: checkIn }, // 04.12.2026: the check-in's wakes of its earlier source and the library's voter id go
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

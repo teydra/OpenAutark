@@ -1,8 +1,8 @@
 // F19 (owner 15.11.2026: secrets "wie als Memories" in the subconscious's word search, handed to the AI when it needs them):
 // secrets are one kind of the single find (find/secrets.ts) – a find naming a stored login gives a 'secret' candidate with its
 // fields' handles, at most three, none when other kinds are asked; knowledge.find shows the handles in its line; opening one
-// gives its catalog line and where a handle becomes the value, never a value; the look before a turn offers it and opens it
-// as the main AI's own knowledge.open.
+// gives its catalog line and where a handle becomes the value, never a value; the mind's line before a turn offers it as a
+// fresh numbered line and its pointer opens it with the handles.
 // Owns: these assertions. Never: a real keychain, model or network.
 
 import { test } from 'node:test';
@@ -13,8 +13,7 @@ import { ManualClock } from '../fakes.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { FindService } from '../../../src/runtime/find/service.ts';
 import { findTools } from '../../../src/runtime/tools/builtin/find.ts';
-import { routeTurn } from '../../../src/runtime/subconscious/route-turn.ts';
-import { ROUTE_WAIT_MS } from '../../../src/runtime/subconscious/service.ts';
+import { Minds, runnerOpener } from '../../../src/runtime/subconscious/mind.ts';
 import type { StructuredRunner } from '../../../src/runtime/decision/types.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
@@ -82,36 +81,41 @@ test('at most three secrets in a find, none when other kinds are asked; the tool
   assert.match(tool.description, /secrets \(names with their handles\)/);
 });
 
-/** A decision model whose answer is made from the call it gets (the ids it was offered). */
+/** A decision model whose answer is made from the line it gets (the numbers its line gave). */
 function answering(answer: (call: Parameters<StructuredRunner>[0]) => Record<string, unknown>) {
   const calls: Array<Parameters<StructuredRunner>[0]> = [];
   const runner: StructuredRunner = async (call) => {
     calls.push(call);
-    const structured = answer(call);
+    const structured = { hardest: 'a login', fixed: true, shows: true, together: false, effort: 'same', why: 'a login', keep: [], thought: '', ...answer(call) };
     return { text: JSON.stringify(structured), structured, by: 'fake' };
   };
   return { runner, calls };
 }
 
-test('the look before a turn offers a fitting login and hints it with its handles – never the value, never an open call', async () => {
+test('the mind\'s line before a turn offers a fitting login as a fresh numbered line and a pointer by that number opens with its handles – never the value, never an open call', async () => {
   const f = fixture();
   const vault = new SecretVault({ db: f.db, host, clock: f.clock });
   (f.services as unknown as { secrets: SecretVault }).secrets = vault;
+  const ida = f.org.add(agent('ag_ida', 'Ida', { role: 'Assistant' }));
+  const id = (group: string) => `secret:${group}`;
+  const brain = answering((call) => {
+    const offered = /^#(\d+) secret: Larsen Marine Portal/m.exec(call.prompt);
+    return { hints: offered ? [{ n: Number(offered[1]), line: `The portal login it signs in with (password ${PASSWORD}).` }] : [] };
+  });
+  const minds = new Minds({ services: () => f.services, opener: () => runnerOpener(brain.runner) });
+  await minds.look({ agent: ida, thread: 'main', said: 'Hallo Ida', from: 'person' }); // the mind opens first: no login stored yet
   const login = await vault.saveGroup({ label: 'Larsen Marine Portal', kind: 'login', description: 'The supplier portal where the invoices are downloaded.', fields: [
     { field: 'username', kind: 'text', value: 'lars.aune' }, { field: 'password', kind: 'password', value: PASSWORD },
   ] });
-  const ida = f.org.add(agent('ag_ida', 'Ida', { role: 'Assistant' }));
-  const id = `secret:${login.group.id}`;
-  type Schema = { properties: Record<string, { items?: { properties?: { id?: { enum?: string[] } } } }> };
-  const brain = answering((call) => ({ hints: ((call.schema as Schema).properties.hints?.items?.properties?.id?.enum ?? []).filter((entry) => entry === id).map((entry) => ({ id: entry, line: `The portal login it signs in with (password ${PASSWORD}).` })) }));
-  const look = await routeTurn(f.services, brain.runner, { agent: ida, said: 'Log in to the Larsen Marine Portal and download the invoices.', held: true, deadlineMs: ROUTE_WAIT_MS });
-  const [call] = brain.calls;
-  assert.match(call.prompt, new RegExp(`- ${id} · secret · Larsen Marine Portal – The supplier portal`));
-  assert.match(call.system, /the secrets catalog \(names and handles, never values\)/);
+  const look = await minds.look({ agent: ida, thread: 'main', said: 'Log in to the Larsen Marine Portal and download the invoices.', from: 'person', held: true });
+  const call = brain.calls[1];
+  assert.match(call.prompt, /The word search found for these words:\n#\d+ secret: Larsen Marine Portal – The supplier portal/, 'a fresh numbered line');
+  assert.match(call.system, /a secret value \(a password, key or code – I name the account instead\)/, 'the mind is told a value is never kept');
   assert.equal(look?.hints.length, 1);
   const [hint] = look!.hints;
-  assert.equal(hint.id, id);
+  assert.equal(hint.id, id(login.group.id));
   assert.match(hint.open, /username secret:\/\/\S+, password secret:\/\/\S+/, 'its handles instead of the open call');
   assert.doesNotMatch(hint.open, /knowledge\.open/);
-  assert.ok(!hint.line.includes(PASSWORD) && !hint.open.includes(PASSWORD) && !call.prompt.includes(PASSWORD));
+  assert.ok(!hint.line.includes(PASSWORD) && !hint.open.includes(PASSWORD), 'no value in the pointer');
+  assert.ok(brain.calls.every((item) => !item.prompt.includes(PASSWORD) && !item.system.includes(PASSWORD) && !item.prompt.includes('lars.aune')), 'no value, not even the username, reaches the mind');
 });

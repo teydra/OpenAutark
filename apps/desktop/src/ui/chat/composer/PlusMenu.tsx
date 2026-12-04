@@ -45,7 +45,7 @@ export function PlusMenu(props: { chat: ConversationSummary; actions: PlusAction
     { label: 'Record audio', onSelect: actions.recordAudio },
     { label: 'Record video', onSelect: actions.recordVideo },
     ...(can('secrets.capture') && actions.secret ? [{ label: 'Secret', onSelect: actions.secret }] : []),
-    ...(can('tasks.create') ? [{ label: 'Task', onSelect: actions.makeTask }] : []),
+    ...(can('tasks.addLine') ? [{ label: 'Task', onSelect: actions.makeTask }] : []), // 04.12.2026: the Task entry goes through tasks.addLine (slash.ts)
   ];
   const cancel = takeCancel(props.chat.id);
   return (

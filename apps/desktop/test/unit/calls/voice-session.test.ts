@@ -64,9 +64,9 @@ test('an engine that keeps no session: every line is its own turn, and the voice
   assert.equal(second.kept, false, 'no session carried it');
   const turns = engine.turns as EngineTurnInput[];
   assert.deepEqual(turns.map((turn) => turn.session), [undefined, undefined]);
-  const text = (turn: EngineTurnInput) => (turn.input[0] as { text: string }).text;
-  assert.equal(text(turns[0]), 'eins', 'the first line comes alone');
-  assert.equal(text(turns[1]), 'Earlier in this call, in order:\neins\nI answered: Echo: eins\n\nzwei', 'a later line brings the call so far as text');
+  const texts = (turn: EngineTurnInput) => turn.input.map((item) => (item as { text: string }).text);
+  assert.deepEqual(texts(turns[0]), ['eins'], 'the first line comes alone');
+  assert.deepEqual(texts(turns[1]), ['Earlier in this conversation, in order:', 'eins', 'I answered: Echo: eins', 'zwei'], 'a later line brings the call so far as separate items: the header, each earlier line, my answer to it, then the new line');
   chat.close();
 });
 
@@ -79,7 +79,7 @@ test('a line that fails drops the session; a closed voice answers nothing more; 
   const turns = engine.turns as EngineTurnInput[];
   assert.equal(turns[1].session?.ref, 'fake-session-1', 'the failed line still ran on the open session');
   assert.equal(turns[2].session, undefined, 'after it, the next line opens a new one');
-  assert.match((turns[2].input[0] as { text: string }).text, /^Earlier in this call, in order:\neins\n/, 'and the new one hears the call so far');
+  assert.deepEqual(turns[2].input.map((item) => (item as { text: string }).text).slice(0, 3), ['Earlier in this conversation, in order:', 'eins', 'I answered: Echo: eins'], 'and the new one hears the call so far, item by item');
   chat.close();
   await assert.rejects(chat.say({ input: 'vier' }), /closed/);
 
@@ -145,7 +145,7 @@ test('a kept process that is gone is noticed: the line runs once more on a new o
   const h = claudeSetup({ exit: false, turn: (_call, session) => [done('Hallo.', session)] });
   const sent: Array<{ text: string; session?: string }> = [];
   const engine = Object.assign(Object.create(h.engine), {
-    run: (input: EngineTurnInput) => { sent.push({ text: (input.input[0] as { text: string }).text, session: input.session?.ref }); return h.engine.run(input); },
+    run: (input: EngineTurnInput) => { sent.push({ text: input.input.map((item) => (item as { text: string }).text).join(' | '), session: input.session?.ref }); return h.engine.run(input); },
   });
   const d = claudeDeps(h);
   d.engines = { get: () => engine } as unknown as EngineRunnerDeps['engines'];
@@ -156,7 +156,7 @@ test('a kept process that is gone is noticed: the line runs once more on a new o
   const two = await chat.say({ input: 'und?' });
   assert.equal(two.kept, false, 'the new process did not have the call');
   assert.equal(h.cli.of('turn').length, 2, 'one new process, started by the line that ran again');
-  assert.deepEqual(sent.slice(1).map((one) => one.text), ['und?', 'Earlier in this call, in order:\neins\nI answered: Hallo.\n\nund?'], 'the gone session was noticed and the line ran again with the call so far');
+  assert.deepEqual(sent.slice(1).map((one) => one.text), ['und?', 'Earlier in this conversation, in order: | eins | I answered: Hallo. | und?'], 'the gone session was noticed and the line ran again with the call so far');
   assert.equal(sent[2].session, undefined);
   chat.close();
   h.cli.of('turn')[1].child.exit(0);

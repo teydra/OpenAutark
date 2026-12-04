@@ -1,11 +1,14 @@
 // The Tasks page's calls, each with its calm failure toast (Quests round 20.11.2026): the one field's tasks
 // (tasks.addLine – the one task door, Einfach-Runde 29.11.2026: the raw text goes there, the runtime makes each line stand
 // at once – rebuild tasks P5: as the person's assistant's task by default, as whom the receiver chip names, or with "Only
-// me" as the person's own to-do (their assistant sorts it) –, in the task they picked and at the time the line or a
-// calendar slot gave, with the files the field's + added), a new quest, a tick, "Later", "Repeat", "Can't do",
+// me" as the person's own to-do (their assistant sorts it) –, at the time the line or a calendar slot gave, with the files
+// the field's + added), a tick, "Later", "Repeat", "Can't do",
 // "Send to team", "Only me", "Important", "Undo last change", removing one's own to-do, a new title, a new time, moving
 // a to-do into a quest, and moving a to-do on the calendar (calendar.move: its `at`). A fresh view goes into the store
 // and the task cache at once; the events follow anyway.
+// 04.12.2026: no call makes a task with parts from the field any more (the owner removed the mode; the receiver decides);
+// a card's answer is WaitingOnYou.tsx's own call (it swaps to a changed card – shared/model/waiting-cards.ts changedCard).
+// 04.12.2026: the field adds no part to an open task any more – a part is added in the task's chat ("+ › Task").
 // Owns: these calls. Never: decides what the page shows, renders, or retries a refused call.
 
 import { signal } from '@preact/signals';
@@ -36,8 +39,8 @@ async function attempt<T>(call: () => Promise<T>, failed: string): Promise<T | u
 /** The assistant the line woke for the person's new to-do – its row says "<name> is sorting…" while its run is live. */
 export const told = signal<Told | null>(null);
 
-/** What goes with all of the line's tasks: the task they become parts of, whom they go to, "Only me", the files (on the first one). */
-export interface LineExtras { quest?: string; target?: QuickTaskTarget; private?: boolean; files?: readonly Attachment[] }
+/** What goes with all of the line's tasks: whom they go to, "Only me", the files (on the first one). */
+export interface LineExtras { target?: QuickTaskTarget; private?: boolean; files?: readonly Attachment[] }
 
 /**
  * The one field: the raw text goes to the one task door (tasks.addLine – it makes one task per line, the used time phrase
@@ -49,20 +52,13 @@ export async function sendLine(text: string, choice: PhraseChoice, extras: LineE
   const result = await attempt(() => rpc.call('tasks.addLine', {
     text, clientId: newId('up'), ...files, ...(slotAt !== undefined ? { slotAt } : {}),
     ...(choice.picked !== null ? { picked: choice.picked } : {}), ...(choice.dropped.size ? { dropped: [...choice.dropped] } : {}),
-    ...(extras.quest ? { quest: extras.quest } : {}), ...(extras.target ? { target: extras.target } : {}),
+    ...(extras.target ? { target: extras.target } : {}),
     ...(extras.private !== undefined ? { private: extras.private } : {}),
   }), 'Could not add it');
   if (!result) return undefined;
   for (const task of result.tasks) applyTask(task);
   if (result.assistantId) told.value = { agentId: result.assistantId, at: Date.now(), ids: result.tasks.map((task) => task.id) };
   return { tasks: result.tasks, failed: result.failed };
-}
-
-/** "+" in the quest column: a quest of the person's own, named by the line. */
-export async function addQuest(title: string): Promise<TaskView | undefined> {
-  const quest = await attempt(() => rpc.call('tasks.create', { kind: 'quest', title }), 'Could not start the quest');
-  if (quest) applyTask(quest);
-  return quest;
 }
 
 /** The row's check: finishes the to-do with the answer its widget takes. False when it failed or has no check. */
@@ -124,10 +120,10 @@ async function change(task: Task, patch: Patch, failed: string, guard = false): 
 export const setOnlyMe = (task: Task, only: boolean) => change(task, { private: only }, 'Could not change it');
 /** "Important": the person's to-do marked (priority 1) – or back. */
 export const setImportant = (task: Task, important: boolean) => change(task, { priority: important ? 1 : 0 }, 'Could not change it');
-/** The title, edited in place in the detail. */
+/** The title, from the rename dialog (task-menu.ts renameTask). */
 export const rename = (task: Task, title: string) => change(task, { title }, 'Could not rename it', true);
 export const setPlan = (task: Task, plan: string[]) => change(task, { plan }, 'Could not update the checklist', true);
-/** The time field in the detail: a new `at` (and length), or none. */
+/** The time field in the task's details: a new `at` (and length), or none. */
 export const setTime = (task: Task, time: { at: number | null; minutes: number | null }) => change(task, time, 'Could not set the time');
 /** "Move to quest": into that quest, or out of its quest (null). */
 export const moveToQuest = (task: Task, quest: string | null) => change(task, { parentId: quest }, 'Could not move it');
@@ -136,13 +132,6 @@ export const moveToQuest = (task: Task, quest: string | null) => change(task, { 
 export async function undoLast(task: Task): Promise<void> {
   const view = await attempt(() => rpc.call('tasks.undo', { id: task.id }), 'Nothing to undo');
   if (view) { applyTask(view); pushToast({ title: 'Undone' }, 3000); }
-}
-
-/** P7: one answer for a "Waiting on you" card – every task on it hears it and stops waiting. True when it stood. */
-export async function answerCard(ids: readonly string[], answer: { reply?: string; choice?: string; decline?: boolean } = {}): Promise<boolean> {
-  const views = await attempt(() => rpc.call('tasks.answerCard', { ids: [...ids], ...answer }), 'Could not send the answer');
-  for (const view of views ?? []) applyTask(view);
-  return Boolean(views);
 }
 
 /** P7 "Later": the card rests until its follow-up (tomorrow 09:00 local unless `until`). */

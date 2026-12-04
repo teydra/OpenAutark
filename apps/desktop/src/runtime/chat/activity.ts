@@ -1,5 +1,5 @@
 // Live "who is working" state derived from the bus event `agent.activity` (published by the
-// dispatcher). Used by task views (running spinner); a chat's working state comes from its rows (B-075, chat/summary.ts).
+// dispatcher). Used by tasks/service.ts for a task's `running` (its spinner in lists and chips); a chat's working state comes from its rows (B-075, chat/summary.ts).
 // Owns: the latest activity snapshot and change detection per conversation/task.
 // Never: invents activity from model text – only runtime state counts ("activity truth").
 

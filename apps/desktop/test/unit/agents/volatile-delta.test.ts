@@ -93,6 +93,10 @@ test('S2 fix: a change longer than the bound comes as the part itself, or names 
   const file = stableDelta([after], { 'system-md': before.text });
   assert.equal(file.text, `${STABLE_CHANGED}\n\n## My SYSTEM.md\nMore of this part changed than reads as lines; it is my SYSTEM.md, and the whole of it as it reads now stands there.`);
   assert.equal(file.stable['system-md'], after.text, 'the session holds the new text either way');
+  // KI-Texte 02.12.2026: a changed team standard ("# How I work" above my role) is no line of my file – it comes whole.
+  const standard = (line: string) => `# My SYSTEM.md\nMy whole standing text.\n# How I work\n${Array.from({ length: 400 }, (_, index) => `- rule ${index} ${line}`).join('\n')}\n## My role\nDesk.`;
+  const changedStandard = stableDelta([{ name: 'system-md', text: standard('new') }], { 'system-md': standard('old') });
+  assert.ok(changedStandard.text.includes('so it stands here as it reads now:\n# My SYSTEM.md'), 'the whole part, not a pointer to my file');
   // A part that is no file of mine comes whole as it reads now.
   const human = (line: string) => `## From Alex\n${Array.from({ length: 400 }, (_, index) => `- ${index} ${line}`).join('\n')}`;
   const whole = stableDelta([{ name: 'human', text: human('now') }], { human: human('before') });

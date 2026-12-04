@@ -4,8 +4,8 @@
 // (environment.ts), who works nearby (work-presence), the models line, "## My chats" (chat-overview.ts), my split groups
 // still at work, my home project and its skills (agent-core/prompt.ts), "## Pinned" – always-skills and pinned notes
 // with the day they were saved under one cap (knowledge/always.ts) –, "## My quests" (Quests round 20.11.2026: one line per
-// open quest of mine, no cap, then my lone to-dos – context/quest-text.ts), "## My calendar" (my "not done" check-in and my
-// schedules ahead, at most 6 lines – context/calendar.ts), the turn's own quest or to-do as it stands, and
+// open quest of mine, no cap, then my lone to-dos – context/quest-text.ts), "## My calendar" (my check-in and my schedules
+// ahead, at most 6 lines – context/calendar.ts), the turn's own quest or to-do as it stands, and
 // "## Related open work" when a person's new line is about the work of others. A section says real news only: no counters,
 // no previews of my own lines, times absolute in the person's zone (context/time.ts). One agent, one context: every section
 // reads the agent's own mode (the turn's mode is its own); only the current work and the related work depend on what woke
@@ -19,6 +19,8 @@
 // B-089: the models line is its own section, so a price refresh or a catalog relist re-sends only that section.
 // Runde „Halb“ 21.11.2026: last, "## From my memory" – the lines my subconscious gave this turn for the entries it picked from
 // the word search, each with how it opens (subconscious/hints.ts); none when it gave none, so the section leaves again.
+// 04.12.2026: after my split groups, "## My team now" for a lead – the reports by state, names only (idle/presence.ts); none
+// for an agent without reports or in a split's turn.
 // Owns: those renderings and their caps. A failing source is skipped (logged), never fatal.
 // Never: state reconstructed from memory similarity - tasks and schedules come from their services; any list of what
 // memory holds beyond my subconscious's picks for this turn.
@@ -44,6 +46,7 @@ import { foldSection } from './ledger/fold.ts'; // owner 29.11.2026: "## My cont
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { SessionStore } from '../agents/sessions.ts'; // Halb 21.11.2026: my context's size in "## Now"
 import { isSplitThread } from '../../shared/model/splits.ts';
+import { teamNowSection } from '../idle/presence.ts'; // 04.12.2026: "## My team now"
 
 export interface VolatileInput {
   agent: Agent;
@@ -142,6 +145,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['work-nearby', () => workNearbySection(services, { agent, taskId })], // B-055 G (Q11): at most 3 lines / 300 chars, '' when no one works nearby
     ['chats', () => chatOverview(services, agent.id, conversationId)],
     ['splits', () => (split ? '' : activeSplitsLine(services, agent.id, input.thread, conversationId))], // B-057 R1-4: its split groups still at work (B-080: from every chat, this thread's first)
+    ['team', () => (split ? '' : teamNowSection(services, agent))], // 04.12.2026: a lead's reports by state – working, open, idle, paused ('' without reports)
     ['home', () => homeSection(services, agent, mode?.key, ownFileTools(services, input.route?.engine))], // B-044: the home project turns start in and the skills found there
     ['pinned', () => pinnedSection(services, agent, zone, reach, mode)],
     ['quests', () => myQuestsSection(services, agent.id, zone)],

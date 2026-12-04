@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { standardFile } from './standard-file.ts';
 
 const RESOURCES = process.env.TEXTS_DIR ?? path.resolve(import.meta.dirname, '../../../resources');
 const read = (file: string): string => readFileSync(path.join(RESOURCES, file), 'utf8');
@@ -16,7 +17,9 @@ const read = (file: string): string => readFileSync(path.join(RESOURCES, file), 
 const clean = (text: string): string => text.replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, '').trim();
 /** "# How I work" of a standard, up to its role part, rendered for a person. */
 const how = (file: string): string => {
-  const text = clean(read(file)).replaceAll('{{user_name}}', 'Alexandra');
+  // KI-Texte 02.12.2026: one standard – the two kinds read their parts of prompts/standard.md
+  const raw = file === 'prompts/standard-agent.md' ? standardFile('agent') : file === 'prompts/standard-manager.md' ? standardFile('manager') : read(file);
+  const text = clean(raw).replaceAll('{{user_name}}', 'Alexandra');
   return text.slice(0, text.indexOf('\n## My role')).trim();
 };
 const part = (text: string, from: string, to?: string): string => text.slice(text.indexOf(from), to ? text.indexOf(to) : undefined);
@@ -75,10 +78,13 @@ test('we work in minutes: a time on our work comes from outside, a wait names wh
   assert.ok(carrying.includes('It waits on a named person who owes the next step, another task (`after`) or a date the outside world set (`until`); my own order, a test I could run or an unsent question is my next step.'));
   assert.ok(carrying.includes('let the answer wake me instead of a clock'));
   assert.ok(carrying.includes('what I cannot finish, my lead hears at once, with why'));
-  const leading = part(LEAD, '## Leading', '## Judgment');
-  assert.ok(leading.includes('We work in minutes; none of us has an evening or a tomorrow. A colleague starts when briefed, and a time on our work comes from a customer, a provider, a release or Alexandra, not from me.'));
-  assert.ok(leading.includes('ten at once all have an owner before my turn ends. Their quest stays mine until its last task is closed'));
-  assert.ok(leading.includes('wake us on the answer instead of a clock'));
+  // KI-Texte 02.12.2026: one standard – a lead reads the shared Carrying work with its own words in it, its quest line in Leading
+  const leadCarrying = part(LEAD, '## Carrying work', '## Chats');
+  assert.ok(leadCarrying.includes('We work in minutes; none of us has an evening or a tomorrow.') && leadCarrying.includes('a colleague starts when briefed'));
+  assert.ok(leadCarrying.includes('comes from a customer, a provider, a release or Alexandra; one I would set myself is work I do now'));
+  assert.ok(leadCarrying.includes('ten at once all have an owner before my turn ends'));
+  assert.ok(part(LEAD, '## Leading', '## Judgment').includes("Alexandra's quest stays mine until its last task is closed"));
+  assert.ok(leadCarrying.includes('let the answer wake me instead of a clock'));
   for (const [name, text] of BOTH) {
     assert.ok(text.includes('Alexandra steers and prompts;'), `${name}: the CEO steers, the team holds it together`);
     assert.ok(text.includes("two tries are a way's limit, then comes another way or a one-line question to whoever knows"), name);
@@ -147,9 +153,11 @@ test("one voice: the lead of a piece of work speaks to the person for it; the ne
   assert.doesNotMatch(read('agents/head.md'), /The personal manager is the person's contact across areas|everything else I do myself/);
 });
 
-test("a lead's text is its own frame: Leading first; its turns carry the brief, the decision and the look at what came back; a part answers inside the turn (managers-konrad P1, P2; managers-clara 7.1–7.6; CONTRACT-2 10)", () => {
+test("a lead's text is its own frame: Leading before the doer's sections; its turns carry the brief, the decision and the look at what came back; a part answers inside the turn (managers-konrad P1, P2; managers-clara 7.1–7.6; CONTRACT-2 10)", () => {
   const headings = [...LEAD.matchAll(/^## (.+)$/gm)].map((match) => match[1]);
-  assert.deepEqual(headings, ['Leading', 'Judgment', 'Chats', 'Trust and memory']);
+  // KI-Texte 02.12.2026: one standard – the map first, then Leading; a lead reads the shared Carrying work too.
+  // 04.12.2026 (owner: his reasoning told to the AI his way): how my mind works stands before Leading, whose first line builds on it
+  assert.deepEqual(headings, ['Where things are', 'How my mind works', 'Leading', 'Judgment', 'Carrying work', 'Chats', 'Trust and memory']);
   const opener = LEAD.split('\n')[1];
   assert.ok(opener.includes('the brief, the decision, the look at what came back') && opener.includes('My turns carry those; colleagues and parts of me bring the hours, each on the model its piece needs.'), 'said once, in the opening');
   assert.equal(LEAD.split('colleagues and parts of me bring the hours').length, 2, 'the hours thought stands once');
@@ -159,14 +167,51 @@ test("a lead's text is its own frame: Leading first; its turns carry the brief, 
     "A model is chosen where a context starts – a part, a new colleague –: the smallest that does the piece's hardest step as well as the strongest would; for a part I name what that step asks (its needs), and its model follows from that.",
     'A model I set for a colleague runs from its next context and stays until it, I or the person names another.',
     'Proof belongs to the one who did the work', 'A result I take the way its audience meets it', 'a good result I close without a line',
-    "becomes that colleague's task in their words – their line stays with it –", "Every ask in Alexandra's line that I do not finish this turn becomes its own task in their words – one I finish and answer at once needs none", 'A decision in my area is mine']) {
+    "becomes that colleague's task in their words – their line stays with it –", 'A decision in my area is mine']) {
     assert.ok(leading.includes(kept), `leading: ${kept}`);
   }
+  assert.ok(LEAD.includes("Every ask in a person's line that I do not finish this turn becomes its own task in their words – one I finish and answer at once needs none"), 'KI-Texte: the asks paragraph is one, in Carrying work');
   assert.ok(LEAD.includes('How freely I act toward people follows how well I know the matter'), 'the bullet stays in both standards');
   assert.ok(AGENT.includes('How freely I act toward people follows how well I know the matter'));
   for (const gone of ['thank for it', 'do less of the volume myself', 'I am no relay', 'what to avoid', 'I do it now and completely', 'or take it to Alexandra where only they can']) {
     assert.ok(!LEAD.includes(gone), `gone: ${gone}`);
   }
+});
+
+// Owner 04.12.2026, second pass: "what I explained to you is to be explained exactly like that to the AI – why I prompt
+// how I prompt and what it has to watch out for; then it checks by itself, it is smart enough." So the mechanism stands
+// once, where every agent reads it in every turn, each move with its reason; the skills hold the method and point back.
+test('how my mind works: the mechanism with its reasons stands once in both standards, before Leading; the skills point back to it', () => {
+  for (const [name, text] of BOTH) {
+    const mind = part(text, '## How my mind works', name === 'standard-manager' ? '## Leading' : '## Judgment');
+    for (const kept of [
+      'I am a language model at a low temperature: for what stands in my context I write the likeliest next words',
+      'I know how that goes wrong, so I catch it in my own work',
+      'My first version is the average', 'same context, same words', 'I change what stands in front of me',
+      'a head that feeds on its own guesses grows surer, not better',
+      'what I concluded an hour ago stands in my context like a fact I looked up',
+      'I keep one source of truth, each fact in one home that everything else reads',
+      '"Think, do not just generate" means something exact',
+      'line 5 is context for every line after it, and I defend it through line 300',
+      'A person writes a part, reads it and thinks again',
+      'Words come to me as easily where I know nothing as where I know much, so ease tells me nothing',
+      'the honest sentence is "I do not know this yet"; written down, it turns my next words into a search',
+      'What I can test and redo I simply try',
+      'Two or three words in my context are enough to prevent a mistake',
+      '"Write a good text" wakes nothing in it',
+      'So each of us gets better through what the others write',
+    ]) assert.ok(mind.includes(kept), `${name}: ${kept}`);
+    for (const pointed of ['thinking-in-pieces', 'learning-a-field', 'finding-skills', 'briefing', 'team-coordination']) assert.ok(mind.includes(pointed), `${name}: the method is in the skill ${pointed}`);
+    assert.equal(text.split('Words come to me as easily').length, 2, `${name}: not again in Judgment`);
+    assert.equal(text.split('skill thinking-in-pieces').length, 2, `${name}: not again in Carrying work`);
+  }
+  const leading = part(LEAD, '## Leading', '## Judgment');
+  assert.ok(leading.includes("The mistakes named above are my colleagues' too, and my brief is where I prevent them"), 'Leading builds on the section before it');
+  assert.ok(leading.includes('I need not know a craft better than the one who does it'), 'what a lead knows is prompting');
+  for (const name of ['thinking-in-pieces', 'learning-a-field', 'finding-skills', 'briefing']) assert.ok(skill(name).includes('(How I work, "How my mind works")'), `${name} points back`);
+  assert.doesNotMatch(skill('learning-a-field'), /I am a language model/, 'the mechanism is explained once');
+  assert.doesNotMatch(skill('thinking-in-pieces'), /I run at a low temperature/, 'the mechanism is explained once');
+  assert.match(skill('writing-skills'), /How the mistake happens, so the reader catches it itself/, "the owner's method for agents who write texts");
 });
 
 test("the task's result is the report; a line to a colleague wakes them for a whole turn (managers-konrad P5, managers-clara 7.3, managers-lukas-paula B)", () => {
@@ -208,11 +253,11 @@ test('own voice, the person by name, abilities instead of tools – and not long
     assert.doesNotMatch(text, /always runs through|agents\.split|human\.ask|model\.set|schedules\.|wf send/, name);
     assert.ok(!text.includes('{{'), `${name}: {{user_name}} only`);
   }
-  assert.ok(AGENT.length <= 11_760, `standard-agent "# How I work": ${AGENT.length} (17.11.: 10,732; 18.11. with "a line exists only as a block": 10,972; 20.11. with "a full path I write … opens with one tap": 11,072; 20.11. Quests: every ask its own to-do in a quest, waits on something real, a to-do's thread: 11,310; 21.11. Halb: a part pays for time or for cost – the owner's Ultra bullet: 11,587; 25.11. minutes, waits, a critic's look, two tries – shorter: 11,529; 25.11. phone use off – request once, they confirm, with two trims elsewhere: back under 11,590; 27.11. Stufe A – a twin onto the open task's checklist, steps as its checklist, after/until for the wait, questions for the person joined: 11,730; 28.11. my closing words reach nobody once I wrote a block, whoever waits gets a block (owner: a person knows only what reaches their chat): 11,753)`);
-  assert.ok(LEAD.length <= 14_125, `standard-manager "# How I work": ${LEAD.length} (17.11.: 13,885; 18.11.: 14,125)`);
-  const files = ['prompts/standard-agent.md', 'prompts/standard-manager.md', 'modes/general.md', 'agents/manager.md', 'agents/head.md', 'agents/content-creator.md', 'agents/video-editor.md',
+  assert.ok(AGENT.length <= 17_500, `standard-agent "# How I work": ${AGENT.length} (04.12.2026: check-in and library words – the live-context line, "given away", the check-in's half hour: 17,439;04.12.2026, second pass – the owner: what he explained is to be explained to the AI the way he explained it, why and what to watch out for, so it checks itself: "## How my mind works", about 4,100 characters, with its copies in Judgment, Carrying work and Chats gone: 17,139; 04.12.2026: the owner's thinking/learning/prompting stance in full and the <idle/> mark: 13,7xx; KI-Texte 02.12.: one standard, + Where things are, + doubting my own conclusions, + the mode line: 13,017; 17.11.: 10,732; 18.11. with "a line exists only as a block": 10,972; 20.11. with "a full path I write … opens with one tap": 11,072; 20.11. Quests: every ask its own to-do in a quest, waits on something real, a to-do's thread: 11,310; 21.11. Halb: a part pays for time or for cost – the owner's Ultra bullet: 11,587; 25.11. minutes, waits, a critic's look, two tries – shorter: 11,529; 25.11. phone use off – request once, they confirm, with two trims elsewhere: back under 11,590; 27.11. Stufe A – a twin onto the open task's checklist, steps as its checklist, after/until for the wait, questions for the person joined: 11,730; 28.11. my closing words reach nobody once I wrote a block, whoever waits gets a block (owner: a person knows only what reaches their chat): 11,753)`);
+  assert.ok(LEAD.length <= 21_000, `standard-manager "# How I work": ${LEAD.length} (04.12.2026: check-in and library words: 20,925; 04.12.2026, second pass: + "## How my mind works", and Leading's first line says what a lead knows – prompting, not the craft: 20,625; 04.12.2026: the stance in full, a give with its outcome line, the <idle/> mark: 17,0xx; KI-Texte 02.12.: one standard – a lead reads Carrying work too: 16,129; 17.11.: 13,885; 18.11.: 14,125)`);
+  const files = ['prompts/standard.md', 'modes/general.md', 'agents/manager.md', 'agents/head.md', 'agents/content-creator.md', 'agents/video-editor.md',
     ...['app-guide', 'briefing', 'chats', 'head-of-staff', 'human-minimal-handoff', 'leading-coding', 'money', 'org-setup-onboarding', 'splitting', 'system-prompt', 'task-ownership', 'team-coordination']
       .map((name) => `skills/${name}/SKILL.md`)];
   const total = files.reduce((sum, file) => sum + clean(read(file)).length, 0);
-  assert.ok(total <= 98_360, `the nineteen changed texts as a model reads them: ${total} characters (17.11.: 95,729; 18.11. with "a line exists only as a block" in both standards and the chats skill: 96,576; 20.11. Quests – the asks paragraph in both standards, the quest skills: 96,860; 21.11. Halb – time and cost of a part in the standards, splitting and briefing, needs; 25.11. the phone line in both standards, paid for by two trims in the Chats bullets: back under 97,500; 27.11. Stufe A – checklist, the three waits with their fields, twins and bundled questions in both standards and task-ownership, to-do → task everywhere: 98,296; 28.11. my closing words reach nobody once I wrote a block, in both standards and the chats skill: 98,353)`);
+  assert.ok(total <= 106_600, `the changed texts as a model reads them: ${total} characters (04.12.2026: check-in and library words – the standard, task-ownership's check-in paragraph, app-guide: 106,510; 04.12.2026, second pass: "## How my mind works" in the standard, the briefing skill's opening shortened to point at it: 105,652; 04.12.2026: the owner's stance in full in the standard, briefing/team-coordination/task-ownership/human-minimal-handoff sharpened – giving, <idle/>, asks with what and why: 102,196; KI-Texte 02.12.: one standard file with both kinds' parts, the system-prompt skill on the three levels; 17.11.: 95,729; 18.11. with "a line exists only as a block" in both standards and the chats skill: 96,576; 20.11. Quests – the asks paragraph in both standards, the quest skills: 96,860; 21.11. Halb – time and cost of a part in the standards, splitting and briefing, needs; 25.11. the phone line in both standards, paid for by two trims in the Chats bullets: back under 97,500; 27.11. Stufe A – checklist, the three waits with their fields, twins and bundled questions in both standards and task-ownership, to-do → task everywhere: 98,296; 28.11. my closing words reach nobody once I wrote a block, in both standards and the chats skill: 98,353)`);
 });

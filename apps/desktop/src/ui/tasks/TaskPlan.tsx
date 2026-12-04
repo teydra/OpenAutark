@@ -1,6 +1,7 @@
-// A task's checklist in its detail (P4/P5): each item a 44-px row to tick, an item handed over shows its owner's avatar
-// and ticks by itself when its own task is done (its tick here stays the person's to set too). The list is written as
-// lines through the guarded update; the runtime keeps each item's id, owner and task by its words (task-plan.ts).
+// A task's checklist in its details (P4/P5): each item a 44-px row to tick, an item handed over shows its owner's avatar
+// and ticks by itself when its own task is done (its tick here stays the person's to set too); the avatar opens that task
+// (04.12.2026: jump.ts openTask). The list is written as lines through the guarded update; the runtime keeps each item's
+// id, owner and task by its words (task-plan.ts).
 // Owns: the checklist's rendering and the toggle. Never: marks the task itself done.
 import { useState } from 'preact/hooks';
 import type { Task } from '../../shared/model/tasks.ts';
@@ -10,8 +11,8 @@ import { agentName, agents } from '../lib/store.ts';
 import { handOverItem, setPlan } from './page-actions.ts';
 import { can } from '../lib/session.ts';
 import { recipientGroups } from './center-model.ts';
+import { openTask } from './jump.ts';
 import { recipientPeople } from './RecipientMenu.tsx';
-import { openDetail, type PageScope } from './page-state.ts';
 
 export function PlanSummary(props: { task: Task }) {
   const { done, total, next } = planProgress(props.task.ledger.plan);
@@ -19,7 +20,7 @@ export function PlanSummary(props: { task: Task }) {
   return <span class="task-plan-summary" title={next ? `Next step: ${next}` : undefined}>☑ {done}/{total}{next ? ` · ${next}` : ''}</span>;
 }
 
-export function TaskPlan(props: { task: Task; scope?: PageScope }) {
+export function TaskPlan(props: { task: Task }) {
   const { task } = props;
   const [busy, setBusy] = useState(false);
   const plan = readChecklist(task.ledger);
@@ -66,7 +67,7 @@ export function TaskPlan(props: { task: Task; scope?: PageScope }) {
             {item.owner && (
               <button type="button" class="task-plan-owner" title={item.taskId ? `Owner: ${agentName(item.owner)} · open their task` : `Owner: ${agentName(item.owner)}`}
                 aria-label={item.taskId ? `Handed to ${agentName(item.owner)} – open their task` : `Handed to ${agentName(item.owner)}`}
-                disabled={!item.taskId} onClick={() => { if (item.taskId) openDetail(props.scope ?? 'main', item.taskId); }}>
+                disabled={!item.taskId} onClick={() => { if (item.taskId) openTask(item.taskId); }}>
                 <AgentAvatar agentId={item.owner} size={24} />
               </button>
             )}

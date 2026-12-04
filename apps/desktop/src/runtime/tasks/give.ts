@@ -12,6 +12,8 @@
 //    P2 (30.11.2026): nothing moves into a chat or a 1:1 – the new owner works in the task's room (agents/turn-prepare.ts);
 //  - tell: an agent hears by a wake on the task (its turn runs in the task's room), the person by a notification, a
 //    colleague by a push – each opens the task, never a chat.
+// 04.12.2026 (A4, one owner): a give keeps the chain of who handed the task on (`ledger.givers`, giversAfter) – each of them
+// hears how it ends (tasks/lifecycle.ts tellGiver), not only the last.
 // Owns: those. Never: gives finished work, gives to an archived or unknown agent, or leaves a task without an owner.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
@@ -137,6 +139,23 @@ export interface GiveInput {
   fact?: string;
 }
 
+/** How many givers a task keeps (the nearest ones). */
+export const GIVERS_KEPT = 5;
+
+/**
+ * The givers of `task` after `by` hands it on (A4 chains, 04.12.2026): the chain so far – on a task given for the first
+ * time, its first giver (who gave it, else who made it – not when that is its owner: work made for oneself was given by
+ * nobody) – then `by`, each once, the nearest last, the last GIVERS_KEPT. The runtime (SYSTEM_ID: a successor, the
+ * watcher's pick) hands nothing on.
+ */
+export function giversAfter(task: Pick<Task, 'createdBy' | 'assignedBy' | 'ledger' | 'assigneeKind' | 'assigneeId'>, by: string): string[] {
+  const owner = task.assigneeKind === 'agent' ? task.assigneeId : task.assigneeId ?? HUMAN_ID;
+  const first = task.assignedBy ?? task.createdBy;
+  const known = task.ledger.givers?.length ? task.ledger.givers : first === owner ? [] : [first];
+  const chain = [...known, by].filter((id) => id && id !== SYSTEM_ID);
+  return chain.filter((id, index) => chain.lastIndexOf(id) === index).slice(-GIVERS_KEPT);
+}
+
 /** Gives task `id` to `to` (resolved – "team" goes through pickOwner first); see the header. */
 export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: string, input: GiveInput = {}): TaskView {
   if (to.kind === 'team') throw new WorkforceError('bad_request', 'Pick the owner first (pickOwner).');
@@ -157,6 +176,8 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
     draft.assigneeKind = to.kind;
     if (to.kind === 'human' && !to.id) delete draft.assigneeId; else draft.assigneeId = receiver;
     draft.assignedBy = by;
+    const givers = giversAfter(before, by);
+    if (givers.length) draft.ledger = { ...draft.ledger, givers };
     if (isPaused(draft)) { draft.status = 'open'; delete draft.waitingOn; } // giving paused work moves it on
     if (toAgentFromPerson) { delete draft.widget; delete draft.private; } // an agent's work has no "Done" button of the person's
     if (to.kind === 'human' && before.assigneeKind === 'agent' && !draft.widget) draft.widget = { type: 'confirm', instructions: draft.title }; // the person's "Done"

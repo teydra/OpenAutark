@@ -2,6 +2,7 @@
 // chat.send any more – ChatService.send under the agent's member rules, no self-wake) with its level, mentions and reply,
 // under the agent's running main turn (else none), and returns the stored message; a chat it is no member of, an archived
 // agent and the person's own extras (model, pin, speech …) are refused; a plain owner socket still writes as the person.
+// 04.12.2026: an ask block that became nothing comes back as `repair` notes.
 // Owns: these assertions only. Never: real engines.
 
 import { test } from 'node:test';
@@ -35,6 +36,19 @@ test("an agent's wf send posts as the agent: its level and mentions, under its r
   f.dispatcher.active = [];
   const idle = await f.ava.call<Message>('messages.send', { conversationId: chat.id, body: 'Idle' });
   assert.equal(idle.runId, undefined, 'no running turn: no run');
+});
+
+test("04.12.2026: an ask block that would become the person's to-do without question and context comes back as a repair note", async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
+  const thin = '```ui\n{"type":"choice","id":"go","question":"Ok?","options":["Yes","No"],"todo":true}\n```';
+  const sent = await f.ava.call<Message & { repair?: string[] }>('messages.send', { conversationId: chat.id, body: thin });
+  assert.equal(sent.repair?.length, 1, JSON.stringify(sent.repair));
+  assert.match(sent.repair![0], /"go"/);
+  const full = 'The invoice run for October is ready: 14 invoices, 3 of them to new customers. With a yes I send them today; with a no I hold them until you looked.\n\n```ui\n{"type":"choice","id":"send","question":"Shall I send the October invoices today?","options":["Yes","No"],"todo":true}\n```';
+  const fine = await f.ava.call<Message & { repair?: string[] }>('messages.send', { conversationId: chat.id, body: full });
+  assert.equal(fine.repair, undefined, 'a whole ask needs no note');
 });
 
 test("refusals: a chat it is not in, an archived agent, the person's extras; a plain owner socket writes as the person", async (t) => {

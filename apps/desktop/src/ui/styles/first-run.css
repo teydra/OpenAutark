@@ -101,3 +101,5 @@
 .mobile-shell .first-run-actions::before {
   content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 12px; background: var(--fade-above); pointer-events: none;
 }
+/* 02.12.2026: the usage count's line (no tick) sits a little below the ticks */
+.first-run-note.first-run-usage { margin-top: 8px; }

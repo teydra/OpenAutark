@@ -48,7 +48,8 @@ test('a condensed or hidden item never breaks a call from its output in a rebuil
 
 test('live 01.11., q-r 03.11., 13.11.: How I work names abilities, no tool and no order of steps – the vector tools say what they do themselves', () => {
   const prompts = new PromptTemplates(() => path.join(RESOURCES, 'prompts'));
-  const how = `${prompts.text('standard-agent')}\n${prompts.text('standard-manager')}`;
+  const how = prompts.text('standard');
+  assert.match(how, /^# How I work/);
   assert.doesNotMatch(how, /vector\.|grep only/, 'no tool, no order of steps (owner\'s rule (f))');
 });
 

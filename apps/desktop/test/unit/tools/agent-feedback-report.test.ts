@@ -16,12 +16,14 @@ import { generateReceiverKeys, openReport } from '../../../src/runtime/feedback/
 import { coveredPng, fillBlack } from '../../../src/runtime/tools/builtin/feedback-cover.ts';
 import { blockRefusal } from '../../../src/runtime/tools/builtin/feedback-images.ts';
 import { needsOf } from '../../../src/runtime/security/tool-gate.ts';
+import { decide } from '../../../src/runtime/security/policy.ts';
+import { feedbackOutbox } from '../../../src/runtime/feedback/outbox.ts';
 import { FEEDBACK_TOOL, feedbackReport, feedbackTools, resetFiled } from '../../../src/runtime/tools/builtin/feedback.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { agreementsSection } from '../../../src/runtime/security/agreements.ts';
 import { decodePng, encodePng, type RawImage } from '../../../src/runtime/computer/png.ts';
 import { imageBudget, reportNumber } from '../../../src/shared/model/feedback-delivery.ts';
-import { securityDefaults, type SecurityMode, type SecurityTopic } from '../../../src/shared/model/security-settings.ts';
+import { effective, feedbackOf, securityDefaults, type SecurityMode, type SecurityTopic } from '../../../src/shared/model/security-settings.ts';
 import type { ImageRegion, NormalizedImage } from '../../../src/shared/api/host-bridge.ts';
 import type { FileRef } from '../../../src/shared/model/system.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -234,12 +236,24 @@ test('the same text within 24 h is counted, not sent again; at most 5 new report
   assert.match(sixth.content[0].type === 'text' ? sixth.content[0].text : '', /already filed 5 feedback reports/);
 });
 
-test('the person\'s "messages" switch gates it, as it gates the RPC path for the same report', () => {
+test('its own switch: yes / ask / no; never chosen it follows messages, Secure mode sends none', () => {
+  const trust = securityDefaults('trust');
+  assert.equal(feedbackOf(trust), 'yes');
+  assert.equal(feedbackOf({ ...trust, message: 'ask' }), 'ask');
+  assert.equal(feedbackOf({ ...trust, message: 'ask', feedback: 'yes' }), 'yes');
+  assert.equal(feedbackOf({ ...trust, feedback: 'no' }), 'no');
+  assert.equal(feedbackOf({ ...securityDefaults('secure'), feedback: 'yes' }), 'no');
+  const places = { data: '/d', workspace: '/w', resources: '/r', temp: [] };
+  const verdict = (feedback: 'yes' | 'ask' | 'no') => decide(effective({ ...trust, feedback }), places, { agentId: 'ag_1', capability: 'feedback' }).verdict;
+  assert.deepEqual([verdict('yes'), verdict('ask'), verdict('no')], ['open', 'ask', 'closed']);
+});
+
+test('the feedback switch gates the tool', () => {
   const tool = feedbackTools[0];
   assert.equal(tool.category, 'communicate');
   const action = tool.describe!({ kind: 'bug', text: 'Something is off' }, {} as ToolContext);
-  assert.deepEqual(needsOf(tool, { kind: 'bug', text: 'Something is off' }, action, { agentId: 'ag_1' }), [{ capability: 'message' }]);
-  assert.deepEqual(needsOf(tool, { kind: 'bug', text: 'x', paths: ['C:/shots/a.png'] }, action, { agentId: 'ag_1' }).map((need) => need.capability), ['message', 'read'], 'and a path is read');
+  assert.deepEqual(needsOf(tool, { kind: 'bug', text: 'Something is off' }, action, { agentId: 'ag_1' }), [{ capability: 'feedback' }]);
+  assert.deepEqual(needsOf(tool, { kind: 'bug', text: 'x', paths: ['C:/shots/a.png'] }, action, { agentId: 'ag_1' }).map((need) => need.capability), ['feedback', 'read'], 'and a path is read');
 });
 
 test('the agent\'s tool writes through the same one command: a letter the page\'s builder reads alike, ONE new row, nothing kept, not sent when the mailbox is away', async () => {
@@ -254,9 +268,21 @@ test('the agent\'s tool writes through the same one command: a letter the page\'
   assert.ok(t.box.docs.has(direct.id));
   const away = feedbackReport(async (services, row) => sendFeedback(services, row, t.config, (async () => { throw new TypeError('offline'); }) as unknown as typeof fetch));
   const failed = result(await away.run({ kind: 'bug', text: 'Another problem, offline' }, t.ctx));
-  assert.equal(failed.ok, false);
-  assert.match(String(failed.note), /Not sent yet.*try again later/);
-  assert.equal(t.box.docs.size, 2, 'no row; and no list of reports on this side to resend from');
+  assert.equal(failed.ok, true, JSON.stringify(failed));
+  assert.equal(failed.queued, true);
+  assert.match(String(failed.note), /goes by itself/);
+  assert.equal(t.box.docs.size, 2, 'no row yet');
+  const box = feedbackOutbox(t.s, t.config, t.box.fetch);
+  assert.equal(box.waiting().length, 1, 'kept sealed on disk');
+  await box.flush();
+  assert.equal(t.box.docs.size, 3, 'it goes later, once');
+  assert.equal(box.waiting().length, 0);
+  await away.run({ kind: 'bug', text: 'A third problem, offline' }, t.ctx);
+  t.setMode('secure');
+  await feedbackOutbox(t.s, t.config, t.box.fetch).flush();
+  assert.equal(t.box.docs.size, 3, 'switched off: nothing waiting goes');
+  assert.equal(box.waiting().length, 0);
+  box.stop();
   assert.doesNotMatch(String(failed.note), /\b(the|your) PC\b/i);
   const description = feedbackTools[0].description;
   assert.match(description, /^I read this when something in Autark does not work/);

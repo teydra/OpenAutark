@@ -4,6 +4,7 @@
 // chat: every line stands in a task's room – one log per task (P4): a part's turn, lines and asks are in its top task's
 // room, no part has a room of its own. P5: a line that names nobody goes to the person's assistant and stands as the task's
 // first log line (A); a chip that names someone sends it to them (B). Quiet progress: tasks/quiet-progress.test.ts.
+// 04.12.2026: an ask says what it is about and stands as its asker's line in the task's room (A3); a give carries doneWhen (A4).
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
@@ -117,9 +118,9 @@ test('walk-through B (§2.9): a bigger job to the manager, split into parts – 
   const max = await h.turn('ag_max', task.id);
   assert.equal(max.plan.conversationId, task.id);
   await h.run(max.ctx, 'tasks.update', { plan: [{ text: 'Certificate', done: false }, { text: 'Sign', done: false }, { text: 'Test on a clean VM', done: false }] });
-  const pick = await h.run(max.ctx, 'tasks.add', { title: 'Pick and buy the certificate', for: 'person', ask: { type: 'choice', question: 'Which certificate?', options: ['A: Sectigo OV', 'B: DigiCert EV'] } });
-  const sign = await h.run(max.ctx, 'tasks.add', { title: 'Sign the build', for: 'ag_ida', after: [pick.taskId] });
-  const test = await h.run(max.ctx, 'tasks.add', { title: 'Test the installer on a clean VM', for: 'ag_tom2', after: [sign.taskId] });
+  const pick = await h.run(max.ctx, 'tasks.add', { title: 'Pick and buy the certificate', for: 'person', notes: 'Windows warns on every unsigned installer; I buy the certificate you pick and sign with it.', ask: { type: 'choice', question: 'Which certificate?', options: ['A: Sectigo OV', 'B: DigiCert EV'] } });
+  const sign = await h.run(max.ctx, 'tasks.add', { title: 'Sign the build', for: 'ag_ida', doneWhen: 'The Windows build is signed with the new certificate.', after: [pick.taskId] });
+  const test = await h.run(max.ctx, 'tasks.add', { title: 'Test the installer on a clean VM', for: 'ag_tom2', doneWhen: 'The signed installer runs on a clean Windows 11 VM.', after: [sign.taskId] });
   assert.deepEqual(h.newChats(), [], 'no chat, no 1:1 between Max and Ida');
   assert.equal(h.notices(pick.taskId, 'todo').length, 1, 'the person hears the ask once: Needs you');
   // 3: the person picks B; the part ends and Ida is woken on hers – on the task, in no chat.
@@ -132,11 +133,13 @@ test('walk-through B (§2.9): a bigger job to the manager, split into parts – 
   assert.equal(ida.plan.conversationId, task.id, 'a part\'s turn runs in its task\'s room');
   assert.ok(h.chats.members(task.id).some((member) => member.memberId === 'ag_ida' && member.role !== 'lead'), 'Ida is in it; Max leads it');
   assert.equal(h.chats.lead(task.id), 'ag_max');
-  const host = await h.run(ida.ctx, 'tasks.add', { title: 'Which build server signs?', for: 'person', ask: { type: 'form', fields: [{ name: 'host', label: 'Build server' }] } });
+  const host = await h.run(ida.ctx, 'tasks.add', { title: 'Which build server signs?', for: 'person', notes: 'I sign the build on the server you name; the signing tool runs there.', ask: { type: 'form', fields: [{ name: 'host', label: 'Build server' }] } });
   assert.equal(h.tasks.get(host.taskId)!.parentId, task.id, 'the ask goes into the task');
   assert.equal(h.notices(host.taskId, 'todo').length, 1);
   h.tasks.answer({ taskId: host.taskId, answer: { values: { host: 'build-02' } }, by: HUMAN_ID });
-  assert.ok(h.wakeRows().some((row) => row.agent_id === 'ag_ida' && row.reason === 'answer' && row.conversation_id === null && row.task_id === sign.taskId && /build-02/.test(String(row.note))), 'the answer reaches the asker, on her own part');
+  // A3 rule 1 (04.12.2026): her ask is her line in the task's room, the person's answer their line there – it wakes her as a line does.
+  assert.ok(h.chats.messages(task.id, { limit: 200 }).some((line) => line.kind === 'answer' && line.authorId === HUMAN_ID && /build-02/.test(line.body)), 'the answer stands in the task\'s room');
+  assert.ok(h.wakeRows().some((row) => row.agent_id === 'ag_ida' && row.reason === 'message' && row.conversation_id === task.id && row.task_id === sign.taskId), 'the answer reaches the asker, on her own part');
   // 5: Ida hands her part to Leo – he is woken on it; nobody gets a 1:1.
   h.db.run('DELETE FROM wakes');
   await h.run(ida.ctx, 'tasks.update', { id: sign.taskId, for: 'ag_leo' });

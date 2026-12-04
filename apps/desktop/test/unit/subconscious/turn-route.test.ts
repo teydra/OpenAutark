@@ -1,9 +1,9 @@
-// B-083 track R – the subconscious sets the coming turn's effort (v1 14.11.2026: service.ts lookFirst → route-turn.ts, one call;
+// B-083 track R – the subconscious sets the coming turn's effort (v1 14.11.2026: service.ts lookFirst, one call – since 03.12.2026 one line on the agent's mind, mind.ts;
 // agents/next-route.ts `by: 'subconscious'`, agents/turn-prepare.ts reading the request after the look, routing/router.ts
 // "my subconscious: <why>"). 17.11.2026 – the model settles: planTurn of the same turn runs at the effort the call set, on the model
 // I am on – a model in the call's answer changes nothing; a turn it set nothing for – a wake without anyone's words and without a
-// task – runs at my settled effort, never at the one set for another message; a task's effort from its giver holds its turns, costs
-// no call and names whose it is; a person's line keeps the effort at high or above; a request read that fails after the look puts
+// task – runs at my settled effort, never at the one set for another message; a task's effort from its giver holds its turns (the line still runs and says so),
+// takes no effort from it and names whose it is; a person's line keeps the effort at high or above; a request read that fails after the look puts
 // the trace back; the call reads one line about how the turn runs (route-turn.ts turnFacts).
 // Owns: these assertions only. Never: real engines, accounts, timers or network.
 
@@ -19,8 +19,9 @@ import { RouterImpl } from '../../../src/runtime/routing/router.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
+import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { SubconsciousImpl } from '../../../src/runtime/subconscious/service.ts';
-import { turnFacts } from '../../../src/runtime/subconscious/route-turn.ts';
+import { HELD_LINE, turnFacts, WAKE_LABEL } from '../../../src/runtime/subconscious/route-turn.ts';
 import { planTurn, routeRequest } from '../../../src/runtime/agents/turn-prepare.ts';
 import { setTaskRoute, takeNextRoute } from '../../../src/runtime/agents/next-route.ts';
 import type { StructuredRunner } from '../../../src/runtime/decision/types.ts';
@@ -44,7 +45,7 @@ const PRIORS = Priors.parse({
   ],
 });
 
-/** What the call before a turn answers (route-turn.ts schema); an empty effort sets nothing, a model is no part of it. */
+/** What the mind answers on its line before a turn (mind.ts MIND_SCHEMA – only the weighing is read here); an empty effort sets nothing, a model is no part of it. */
 type RoutePick = { model?: string; effort?: string; why: string };
 
 /** A decision model answering one routing call after another; after its script it sets nothing. */
@@ -76,7 +77,7 @@ async function world(picks: RoutePick[]) {
   const runs = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
   const modes = { coding: mode('coding'), chat: mode('chat') };
   Object.assign(h.services, {
-    settings: { get: () => settings }, accounts, runs, secrets: { redact: (text: string) => text, use: async () => { throw new Error('no secret'); } },
+    settings: { get: () => settings }, accounts, runs, knowledge: new KnowledgeStore({ db: h.db, clock: h.clock }), secrets: { redact: (text: string) => text, use: async () => { throw new Error('no secret'); } },
     engines: { get: (id: EngineId) => engines.get(id)!, all: () => [...engines.values()] },
     modes: { get: (key: string) => { const found = modes[key as keyof typeof modes]; if (!found) throw new Error(`unknown mode ${key}`); return found; }, list: () => Object.values(modes) },
     prompts: new PromptTemplates(() => path.join(RESOURCES, 'prompts')),
@@ -122,13 +123,13 @@ test('the call sets the coming turn\'s effort: planTurn of that turn runs at it 
   assert.deepEqual([set.route.modelId, set.route.effort, set.route.by, set.temperature], [SOL, 'xhigh', 'request', undefined]);
   assert.equal(set.route.reason, 'continues on my model · coding · my subconscious: a contract the customer signs');
   assert.ok(w.decision.prompts[0].includes("The main AI's coming turn: its last turn ran on GPT-6.1 Sol at effort low."), w.decision.prompts[0]);
-  assert.equal(w.decision.prompts.length, 1, 'one call, no steps');
+  assert.equal(w.decision.prompts.length, 1, 'one line, no steps');
 
-  // the same message is still unread: the call runs again; Runde „Halb“ 21.11.2026: its medium stands – no floor for a person's line
+  // the same message is still unread: the line runs again on the same mind; Runde „Halb“ 21.11.2026: its medium stands – no floor for a person's line
   const on = await w.turn();
   assert.deepEqual([on.route.modelId, on.route.effort, on.route.by], [SOL, 'medium', 'request']);
   assert.equal(on.route.reason, 'continues on my model · coding · my subconscious: going on with the checked clauses');
-  assert.ok(w.decision.prompts.at(-1)!.includes('its last turn ran on GPT-6.1 Sol at effort xhigh'), 'the next call reads what ran');
+  assert.ok(w.decision.prompts.at(-1)!.includes('its last turn ran on GPT-6.1 Sol at effort xhigh'), 'the next line reads what ran');
 });
 
 test('a wake without anyone\'s words and without a task: no call, and it runs at my settled effort – never at the one the call set for another message', async () => {
@@ -148,12 +149,13 @@ test('a task wake without chat lines is weighed on its task: its title and the w
   w.finish({ engine: 'codex', model: SOL, effort: 'low', route: { reason: 'seed', by: 'rules', category: 'coding' } });
   const task = w.tasks.create({ title: 'Monatsabschluss Oktober', notes: 'Belege liegen in belege/10.', assigneeKind: 'agent', assigneeId: AGENT, createdBy: 'human' });
   const routed = await w.turn(undefined, { conversationId: undefined, taskId: task.id, reason: 'review', notes: [{ text: 'Konrad hat die Buchungen geprüft, zwei fehlen noch.', at: w.clock.now() }] });
-  assert.ok(w.decision.prompts[0].includes('The task that wakes the main AI:\nMonatsabschluss Oktober\nKonrad hat die Buchungen geprüft, zwei fehlen noch.'), w.decision.prompts[0]);
+  assert.ok(w.decision.prompts[0].includes(` Monatsabschluss Oktober Konrad hat die Buchungen geprüft, zwei fehlen noch.`), w.decision.prompts[0]);
   assert.deepEqual([routed.route.modelId, routed.route.effort, routed.route.by], [SOL, 'high', 'request']);
 });
 
-test('a task\'s effort from its giver holds its turns – the call is not asked, the reason names whose effort it is; off the task the call sets the effort again', async () => {
-  const w = await world([{ effort: 'medium', why: 'a receipt to take note of' }]);
+test('a task\'s effort from its giver holds its turns – the line says so and its effort is not taken, the reason names whose effort it is; off the task the mind sets the effort again', async () => {
+  // the first answer belongs to the held wake and is not taken; the second sets the receipt's effort
+  const w = await world([{ effort: 'xhigh', why: 'not taken: the effort is decided' }, { effort: 'medium', why: 'a receipt to take note of' }]);
   w.finish({ engine: 'codex', model: SOL, effort: 'low', route: { reason: 'seed', by: 'rules', category: 'coding' } });
   const task = w.tasks.create({ title: 'Quartalsbericht schreiben', notes: 'Zahlen aus reports/q3.md.', assigneeKind: 'agent', assigneeId: AGENT, createdBy: 'human' });
   setTaskRoute(w.db, AGENT, task.id, { effort: 'high', reason: 'given by Lead', at: w.clock.now() });
@@ -162,14 +164,16 @@ test('a task\'s effort from its giver holds its turns – the call is not asked,
   assert.deepEqual([first.route.modelId, first.route.effort, first.route.by], [SOL, 'high', 'request']);
   // On the code before 17.11.2026 such a route read "effort requested by the agent".
   assert.match(first.route.reason, /effort from my task \(given by Lead\)$/);
-  assert.equal(w.decision.prompts.length, 0, 'the task\'s effort holds its turns: no call');
+  assert.equal(w.decision.prompts.length, 1, 'the mind still hears the wake (it keeps what is said) …');
+  assert.ok(w.decision.prompts[0].includes(HELD_LINE), '… and is told the effort is decided already');
   w.org.add(agent('ag_bo', 'Bo'));
   const quiet = w.chats.create({ agentIds: [AGENT, 'ag_bo'], createdBy: 'human' });
   w.chats.send({ conversationId: quiet.id, authorId: 'ag_bo', body: 'Die Rechnung ist angekommen und liegt in belege/10 – zur Kenntnis.' });
   const receipt = await w.turn(undefined, { conversationId: quiet.id });
-  assert.deepEqual([receipt.route.modelId, receipt.route.effort], [SOL, 'medium'], 'the call weighs the colleague\'s receipt');
+  assert.deepEqual([receipt.route.modelId, receipt.route.effort], [SOL, 'medium'], 'the mind weighs the colleague\'s receipt');
   const next = await wake();
-  assert.equal(w.decision.prompts.length, 1);
+  assert.equal(w.decision.prompts.length, 3, 'a line on every wake with content');
+  assert.ok(w.decision.prompts[2].includes(HELD_LINE));
   assert.deepEqual([next.route.modelId, next.route.effort], [SOL, 'high'], 'the task\'s effort again');
 });
 

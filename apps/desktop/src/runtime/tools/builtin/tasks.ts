@@ -19,25 +19,32 @@
 // close it, nor its quest while it is open (tasks/service.ts onlyMeLine, refused here before anything changes).
 // 02.12.2026 (task_52zcqqxn): done or dropped on a task someone else already ended is an error naming who ended it and
 // why (tasks/taken.ts endedLine) – no silent success.
+// 04.12.2026: (A3) an ask says what and why – its question as the title, its context in notes (catalog.ts askProblem,
+// refused here) – and stands as my line in its room, the to-do anchored to it (tasks/human.ts postAsk); (A4) a give to a
+// colleague carries doneWhen (GIVE_NEEDS_DONE_WHEN); (A5) a stamp in a wait line is a task only when one has that id;
+// (C2) a closing tasks.update answers with `rate` – one line per public skill I used and have not rated, once each; (Q2) a give answers with `given` – who owns it now and that it left my quests.
 // Owns: these two tool definitions, the wait line's reading and the dedupe of an ask. Never: an alias of an old argument
 // name, or a model or a mode on a task (both are the agent's own).
 
 import type { ToolContext, ToolDef } from '../types.ts';
 import { EFFORT_PROPERTY, WHEN_PROPERTY, failure, json } from '../types.ts';
 import { HUMAN_ID, TASK_REF } from '../../../shared/ids.ts';
-import type { UiBlock } from '../../../shared/blocks/catalog.ts';
+import { askProblem, type UiBlock } from '../../../shared/blocks/catalog.ts';
 import { isFinished, type Evidence, type Task, type TaskResult, type TaskWait } from '../../../shared/model/tasks.ts';
 import { readChecklist, settleItems, type PlanItem } from '../../../shared/model/task-plan.ts';
 import { askBackLine, droppedAsk } from '../../tasks/cards.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { onlyMeLine, type TaskPatch } from '../../tasks/service.ts';
 import { approveNotes, normalizeAskWidget } from '../../tasks/widgets.ts';
+import { postAsk } from '../../tasks/human.ts';
+import { rateLine } from '../../library/used.ts'; // 04.12.2026: the closing answer asks for a rating of a public skill used
 import { askTarget } from '../../people/ask-target.ts';
 import { chatIfAny, clip, defineTool, internal } from './util.ts';
 import { isQuest, ownerOf } from '../../context/quest-text.ts';
 import { AGENT_TIME, DAY_LENGTH, QUEST_TIME, answer, isPerson, keepPersonLine, personTimeRefused, questOf, receiverOf, requireTask, startedBy, timeOf, turnTask } from './tasks-util.ts';
 import { isDayOnly } from '../../../shared/model/day-settings.ts';
 import { namesFor } from '../../tasks/names.ts';
+import { nameOf } from '../../tasks/give.ts';
 import { similarOpen } from '../../tasks/related.ts';
 import { nextFollowUp } from '../../tasks/follow-up.ts';
 import { profileZone } from '../../context/time.ts';
@@ -46,6 +53,12 @@ import { remindTool } from './tasks-remind.ts';
 import { endedLine } from '../../tasks/taken.ts';
 
 const ASK_TYPES_TEXT = 'record, upload, choice, form, confirm, checklist, review or app';
+
+/** A4 (04.12.2026): the refusal of a give to a colleague without the outcome in one line. */
+export const GIVE_NEEDS_DONE_WHEN = 'A task I give needs doneWhen: the outcome in one line – what exists or changed when it is done.';
+
+/** A give to `to` needs doneWhen: it goes to another agent (a colleague, or "team" – Autark picks one) – a person's line needs none. */
+const givesToColleague = (ctx: ToolContext, to: string): boolean => to !== ctx.agent.id && !isPerson(to);
 
 /** My still open ask to the same person with the same title, ask type and quest (one is enough). */
 function openAsk(ctx: ToolContext, title: string, at: { owner: string; parentId?: string; type?: string }) {
@@ -56,20 +69,35 @@ function openAsk(ctx: ToolContext, title: string, at: { owner: string; parentId?
   return row ? ctx.services.tasks.get(row.id) : undefined;
 }
 
-/** The ask block as stored, with the title as its question where it has none; a string says why not. */
+/**
+ * The ask block as stored, carrying the title as its question where it has none – the person reads it where the block
+ * stands (its room line, its card; 04.12.2026: a block without a question field gets the title as its title); a string
+ * says why not.
+ */
 function askOf(raw: Record<string, unknown>, title: string): UiBlock | string {
   const normal = normalizeAskWidget(raw);
   if (typeof normal === 'string') return normal;
-  if (normal.type === 'choice' && !normal.question) normal.question = title;
-  if (normal.type === 'confirm' && !normal.instructions) normal.instructions = title;
+  const has = (value: unknown) => typeof value === 'string' && value.trim() !== '';
+  if (normal.type === 'choice' || normal.type === 'review') { if (!has(normal.question)) normal.question = title; }
+  else if (normal.type === 'confirm' && !has(normal.instructions)) normal.instructions = title;
+  else if (!has(normal.title) && normal.instructions !== title) normal.title = title;
   return normal;
 }
 
-/** The wait a line names: task ids → after them; "<name>: …" of a member → on them; else something outside. */
+/** A task with this id exists (a failing lookup is none). */
+function exists(ctx: ToolContext, id: string): boolean {
+  try { return Boolean(ctx.services.tasks.get(id)); } catch { return false; }
+}
+
+/**
+ * The wait a line names: task ids → after them; "<name>: …" of a member → on them; else something outside. A5
+ * (04.12.2026): a stamp ("1.3.58") counts only when a task has that id – "2.1.332" in a wait line stays text; a `task_…` id
+ * must still exist.
+ */
 export function waitOf(ctx: ToolContext, line: string): Omit<TaskWait, 'since'> | string {
   const why = line.trim();
   if (!why) return 'A wait names what it waits on, in one line.';
-  const ids = [...new Set(why.match(TASK_REF) ?? [])]; // shared/ids.ts: the one rule for a task id in text
+  const ids = [...new Set(why.match(TASK_REF) ?? [])].filter((id) => id.startsWith('task_') || exists(ctx, id)); // shared/ids.ts: the one rule for a task id in text
   if (ids.length) {
     for (const id of ids) requireTask(ctx, id);
     return { on: 'task', ids, why };
@@ -165,18 +193,18 @@ const addTool = defineTool<AddArgs>({
   inputSchema: {
     type: 'object',
     properties: {
-      title: { type: 'string', minLength: 1, maxLength: 300, description: 'What is to be done, in the words of whoever asked for it.' },
-      for: { type: 'string', description: '"me" (default; with ask: the person of this chat), "person", a colleague or a person by name or id, or "team" – Autark picks one owner now.' },
+      title: { type: 'string', minLength: 1, maxLength: 300, description: 'What is to be done, in the words of whoever asked for it. With ask: the question, one sentence that stands alone.' },
+      for: { type: 'string', description: '"me" (default; with ask: the person of this chat), "person", a colleague or a person by name or id, or "team" – Autark picks one owner now. A colleague owns it from then on and I hear how it ends; a task I give a colleague carries doneWhen.' },
       quest: { type: 'string', description: 'The quest it goes into (a to-do\'s id means its quest), or "none". "new" makes this item itself the quest: its title is the goal, not a step, it holds no time, and its to-dos follow with further tasks.add {quest: <its id>}. Default: the quest my turn is about when it began in that quest\'s thread or from a note or wake on it; a line in a chat names none.' },
       at: { ...WHEN_PROPERTY, description: `When the person does it, as their own words or their assistant set it; work among agents starts now. ${String(WHEN_PROPERTY.description)}` },
       minutes: { type: 'integer', minimum: 1, maximum: 1440, description: 'How long the person needs; their calendar shows it.' },
-      notes: { type: 'string', maxLength: 20_000, description: "What is to be done now and what whoever takes it on cannot find without me: the person's words, the facts, what good looks like." },
-      ask: { type: 'object', properties: { type: { type: 'string' } }, required: ['type'], description: `How the person answers: an ask block – ${ASK_TYPES_TEXT} – with its fields (ui.help shows them).` },
+      notes: { type: 'string', maxLength: 20_000, description: "What is to be done now and what whoever takes it on cannot find without me: the person's words, the facts, what good looks like. With ask: what it is about, what I do with the answer and what each option leads to." },
+      ask: { type: 'object', properties: { type: { type: 'string' } }, required: ['type'], description: `How the person answers: an ask block – ${ASK_TYPES_TEXT} – with its fields (ui.help shows them). It stands as my line in the task's room, notes above it; their answer comes back as their line there.` },
       after: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'The to-dos it comes after; it waits until the last of them ends.' },
       waiting: WAIT_PROPERTY,
       until: UNTIL_PROPERTY,
       plan: PLAN_PROPERTY,
-      doneWhen: { type: 'string', maxLength: 2000, description: 'The outcome in one line – what exists or changed when it is done.' },
+      doneWhen: { type: 'string', maxLength: 2000, description: 'The outcome in one line – what exists or changed when it is done. A task I give a colleague needs it.' },
       effort: { ...EFFORT_PROPERTY, description: "The effort a colleague's work runs at from its first turn." },
       priority: PRIORITY_PROPERTY,
       again: { type: 'string', description: 'Run again: a finished task\'s id – it comes back as a new one under title, with its notes, done-when, owner and checklist, every point unchecked and handed-over points with the same owners. Other fields are not read then.' },
@@ -206,6 +234,8 @@ const addTool = defineTool<AddArgs>({
       notes = [notes, approveNotes(args.ask)].filter(Boolean).join('\n\n');
       const block = askOf(args.ask, args.title);
       if (typeof block === 'string') return failure(block);
+      const problem = askProblem(block, notes); // A3 rule 3: what and why, refused here where I can still fix it
+      if (problem) return failure(problem);
       widget = block;
     }
     // An ask without `for` goes to the person of this chat (who wrote last), else the person who owns the organisation.
@@ -223,6 +253,7 @@ const addTool = defineTool<AddArgs>({
       if (refused) return failure(refused);
     }
     if (time.day && args.minutes !== undefined) return failure(DAY_LENGTH);
+    if (givesToColleague(ctx, to) && !args.doneWhen?.trim()) return failure(GIVE_NEEDS_DONE_WHEN); // A4: the outcome travels with the work
     for (const after of args.after ?? []) requireTask(ctx, after);
     const task = await ctx.services.tasks.createTo({
       ...(conversationId ? { conversationId } : {}), ...(ctx.origin ? { origin: ctx.origin } : {}), ...(quest ? { kind: 'quest' as const } : {}),
@@ -231,10 +262,12 @@ const addTool = defineTool<AddArgs>({
       ...(args.priority ? { priority: priorityOf(args.priority) } : {}), ...(startedBy(ctx) ? { assignedBy: startedBy(ctx) } : {}),
     }, to, to !== ctx.agent.id && !isPerson(to) && args.effort ? { route: { effort: args.effort } } : {});
     keepPersonLine(ctx, task.id);
+    const line = widget ? postAsk(ctx.services, task.id, ctx.agent.id, ctx.runId) : undefined; // A3 rule 1: my ask stands as my line in its room
     const notHanded = args.plan ? await handOver(ctx, task.id, args.plan) : [];
     const hit = similarOpen(ctx.services, task);
     const owner = hit?.assigneeId ? namesFor(ctx.services, profileZone(ctx.services)).nameOf(hit.assigneeId) : 'unassigned';
     return json(answer(ctx, ctx.services.tasks.get(task.id) ?? task, {
+      ...(line ? { room: line.conversationId } : {}),
       ...(wait?.followUp ? { followUp: wait.followUp } : {}), ...(notHanded.length ? { notHandedOver: notHanded } : {}),
       ...(hit ? { similar: `Similar open: ${hit.id} ‘${clip(hit.title, 120)}’ (${owner}). Consider adding a checklist point there if it is the same work.` } : {}),
     }));
@@ -257,7 +290,7 @@ const updateTool = defineTool<UpdateArgs>({
       title: { type: 'string', minLength: 1, maxLength: 300 },
       notes: { type: 'string', maxLength: 20_000, description: 'What is to be done now; it replaces the notes.' },
       doneWhen: { type: 'string', maxLength: 2000 },
-      for: { type: 'string', description: 'A new owner: "me", "person", a colleague or a person by name or id, or "team". They hear of it at once, and I hear how it ends.' },
+      for: { type: 'string', description: 'A new owner: "me", "person", a colleague or a person by name or id, or "team". They hear of it at once, and I hear how it ends; it leaves my quests (tasks.list {given: true} shows it). To a colleague only with doneWhen on the task.' },
       at: { ...WHEN_PROPERTY, description: `When the person does it, as their own words or their assistant set it; work among agents starts now. ${String(WHEN_PROPERTY.description)}` },
       minutes: { type: 'integer', minimum: 1, maximum: 1440 },
       effort: { ...EFFORT_PROPERTY, description: "With for: the effort the new owner's work runs at from its first turn." },
@@ -308,6 +341,9 @@ const updateTool = defineTool<UpdateArgs>({
     if (current.private && ((typeof to === 'string' && !isPerson(to)) || ending)) return failure(onlyMeLine());
     const held = ending ? current.steps?.find((todo) => todo.private && !isFinished(todo.status)) : undefined;
     if (held) return failure(onlyMeLine(held.title));
+    // A4: a give to a colleague carries the outcome in one line – this call's doneWhen or the one the task has.
+    const doneWhen = args.doneWhen !== undefined ? args.doneWhen.trim() : current.doneWhen?.trim();
+    if (typeof to === 'string' && to !== ownerOf(current) && givesToColleague(ctx, to) && !doneWhen) return failure(GIVE_NEEDS_DONE_WHEN);
     const patch: TaskPatch = {};
     if (args.plan !== undefined) patch.checklist = itemsOf(args.plan);
     if (args.title !== undefined) patch.title = args.title;
@@ -335,12 +371,17 @@ const updateTool = defineTool<UpdateArgs>({
       followUp = wait.followUp;
     } else if (args.status === 'open') patch.status = 'open';
     if (Object.keys(patch).length) current = ctx.services.tasks.update(current.id, patch, ctx.agent.id);
+    let given: string | undefined;
     if (typeof to === 'string' && to !== ownerOf(current)) {
       current = await ctx.services.tasks.give(current.id, to, ctx.agent.id, args.effort ? { effort: args.effort } : {});
+      // 04.12.2026 (Q2): inside this turn only the answer says the task left my quests (the next turn's list is whole and fresh)
+      const receiver = ownerOf(current);
+      if (receiver && receiver !== ctx.agent.id) given = `${nameOf(ctx.services, receiver)} owns it now – it left my quests (a list further up in this session is older). I hear how it ends; tasks.list {given: true} shows it.`;
     }
     const notHanded = args.plan && !ending ? await handOver(ctx, current.id, args.plan) : [];
     if (args.plan?.some((item) => item.for) && !ending) current = requireTask(ctx, current.id); // the items now name their tasks
     let askBack: string | undefined;
+    let rate: string | undefined;
     if (ending) {
       const alsoHandled = (args.alsoHandled ?? []).map((line) => line.trim()).filter(Boolean);
       const followUps = followUpsOf(ctx, current);
@@ -350,8 +391,10 @@ const updateTool = defineTool<UpdateArgs>({
       }, ctx.agent.id);
       // P7: my own ask to the person dropped without their word asks me back here (cards.ts askDropped asks the others)
       if (droppedAsk(current, ctx.agent.id) && current.createdBy === ctx.agent.id) askBack = askBackLine(ctx.services, current, ctx.agent.id);
+      // 04.12.2026 (C2): a public skill I used and have not rated is asked about here, once – the answer exists now (library/used.ts)
+      rate = rateLine(ctx.services, ctx.agent.id) || undefined;
     }
-    return json(answer(ctx, current, { ...(followUp ? { followUp } : {}), ...(notHanded.length ? { notHandedOver: notHanded } : {}), ...(askBack ? { askBack } : {}) }));
+    return json(answer(ctx, current, { ...(followUp ? { followUp } : {}), ...(notHanded.length ? { notHandedOver: notHanded } : {}), ...(askBack ? { askBack } : {}), ...(rate ? { rate } : {}), ...(given ? { given } : {}) }));
   },
 });
 

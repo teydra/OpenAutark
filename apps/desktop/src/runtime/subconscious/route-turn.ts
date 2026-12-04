@@ -1,43 +1,27 @@
-// Unterbewusstsein v1 (14.11.2026, owner 13.11.: "wie schwierig ist diese Anfrage … vordenken"): the look before a turn is one
-// call, not a run. The cheap model reads who the agent is, the person's standing words about how to work ("What I have here" of
-// its SYSTEM.md – review 14.11.: the person's word outweighs the call's weighing only when the call sees it), what wakes the turn
-// (the person's message, a colleague's, else its task) and the chat before it, and sets the coming turn's effort – never 'none':
-// thinking stays on (owner 09.11.) – as the subconscious's step for that one turn (agents/next-route.ts, by 'subconscious').
-// 17.11.2026 (the model settles; measured 15.–17.11.: the call caused 77 model switches, 64 on a live cache, 36 onto the small
-// tier inside contexts of 100k–880k tokens, its reasons repeating the prompt's own tier list; its 418 effort-only changes held –
-// a receipt took 9 s at low against 27 s at high): the call names no model. Its text has no tier list, no model list and no
-// stay-or-switch weighing; its answer has one question per field – its own weighing before it names the effort – and the
-// effort with its why is what code takes. The model is the router's
-// (routing/router.ts: the model the session is on, changed at a boundary).
-// The caller's signal is the turn's stop and its wait (service.ts): an answer that comes after it sets nothing, so it never
-// shapes a later turn. requestHolds runs first on every turn: a step this call set for an earlier message ends (a turn that
-// never reached its engine leaves it stored), and an effort already decided – the agent's own request (model.set), its task's
-// or its fixed effort – holds (review 14.11.: the call replaced such a request) – the call then leaves the effort out.
-// v2 (owner 15.11.2026: "Es gibt nur das Unterbewusstsein", one call with its own system prompt; 13:27: the three-hits rule goes,
-// no hand-off to a bigger model): the call the turn waits for also reads the word search's hits for what wakes the turn.
-// Runde „Halb“ 21.11.2026 (measured 19.–20.11.: 461 of 493 efforts it set were high or xhigh, and code lifted every line of a
-// person to high): ROUTE_SYSTEM weighs the hardest step over the whole scale – the least it needs – by three questions that are
-// the answer's own fields (is its way fixed, would a miss show by itself, must several things fit together); who wrote the
-// message weighs nothing. A hit it picks reaches the turn as its own one-line hint (look.ts hintsOf, hints.ts – the live block's
-// "## From my memory"), not as an opened entry: that stood whole in the context, read again on every later model call.
-// On a slow lane the call runs beside a turn that started already (`beside`, service.ts): it sets no effort and only picks
-// hits for the next turn, and a `probe` runs it with none, so the lane is measured.
-// The condense call beside each turn went (its marks only took effect at a rebuild); a forked part's first start no longer asks it
-// either – the part's own selection does (context/ledger/fold.ts foldCopy).
+// The subconscious's weighing of a turn (Unterbewusstsein v1 14.11.2026, owner 13.11.: "wie schwierig ist diese Anfrage …
+// vordenken"; v2 15.11.; Runde „Halb“ 21.11.): the parts the mind (mind.ts, 03.12.2026 – one kept conversation per agent in
+// place of a one-shot call before each turn) reads and takes. The mind names the coming turn's effort – never 'none': thinking
+// stays on (owner 09.11.) – as the subconscious's step for that one turn (agents/next-route.ts, by 'subconscious'); it names
+// no model (17.11.2026, measured 15.–17.11.: the call caused 77 model switches, 64 on a live cache): the model is the router's.
+// EFFORT_TEXT weighs the hardest step over the whole scale – the least it needs – by three questions that are the answer's own
+// fields (is its way fixed, would a miss show by itself, must several things fit together); who wrote the message weighs nothing
+// (measured 19.–20.11.: 461 of 493 efforts set were high or xhigh before).
+// requestHolds runs first on every turn: a step the mind set for an earlier message ends (a turn that never reached its engine
+// leaves it stored), and an effort already decided – the agent's own request (model.set), its task's or its fixed effort –
+// holds (review 14.11.: the call replaced such a request): the mind's line then says so (HELD_LINE). A turn that does not wait
+// for the answer hears BESIDE_LINE: an effort that comes late would be another message's.
 // What another effort costs (effortCost): measured, an effort change keeps the cache on Claude Code and Codex, whose cache
 // lives an hour; on our own API engines the effort shapes the rendered prompt, so while their five-minute cache lives
 // (cacheLife) another effort writes the context into it again – the line says so with the price table's write and read
-// price (models/pricing.ts cachePrices), and only there.
-// Each call hands back the model that answered and its tokens for the log line (service.ts).
-// FIXES-3 D1: the why on the run's route is for the person – in their language (routeSystem) and about how heavy the turn is;
-// my text says what wakes a turn is asked of the main AI, which does the work with its own tools.
-// Owns: these two calls, their prompts (routeSystem, PART_SYSTEM, turnFacts, standingWords, effortCost) and the step. Never: waits longer than the caller
-// allows, names or sets a model, sets the effort 'none', or replaces an effort the agent, its task or its fixed setting decided.
+// price (models/pricing.ts cachePrices), and only there. cacheLife is also how long a mind lives without a line.
+// FIXES-3 D1: the why on the run's route is for the person – in their language (languageLine) and about how heavy the turn is.
+// Owns: these texts and lines (EFFORT_TEXT, languageLine, turnFacts, standingWords, effortCost, HELD_LINE, BESIDE_LINE), requestHolds
+// and the step (takeEffort). Never: names or sets a model, sets the effort 'none', or replaces an effort the agent, its task or
+// its fixed setting decided.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Effort } from '../../shared/model/providers.ts';
-import type { StructuredRunner } from '../decision/types.ts';
 import { EFFORT_ORDER } from '../models/efforts.ts';
 import { pendingRoute, setNextRoute, takeNextRoute } from '../agents/next-route.ts';
 import { CACHE_COLD_MS } from '../agents/compaction-policy.ts';
@@ -48,34 +32,22 @@ import { priorFor } from '../models/catalog-merge.ts';
 import { cachePrices } from '../models/pricing.ts';
 import { Priors } from '../models/priors.ts';
 import { languageName } from '../context/environment.ts';
-import { askContext } from './exchange.ts';
-import { hintsOf, hitLines, searchHits } from './look.ts';
-import { HINT_CHARS, type MemoryHint } from './hints.ts';
-import { MAIN_THREAD } from '../../shared/model/origin.ts';
 
-export const ROUTE_SYSTEM = `I am the main AI's subconscious. I set the effort a turn runs at and hand it what it will need from its knowledge. What wakes a turn is asked of the main AI, which does the work with its own tools; I do none of it and weigh how heavy it is. The fields I am asked for are the ones that still hold for this turn, and the line about the coming turn says how it runs. A turn runs at one effort from what wakes it – the person's message, a colleague's or its task – to its reply, so I set it before it starts, by the hardest part the turn will meet: the work it sets going, not its length. Effort is how long the main AI thinks before each step: too little sends it down a wrong path that later turns follow, too much costs time and money on every step and changes nothing in the result – so I look for the least the hardest step needs.
+/**
+ * How the mind weighs a turn's effort (mind.ts MIND_SYSTEM; Runde „Halb“ 21.11.2026: the hardest step over the whole scale – the
+ * least it needs – by three questions that are the answer's own fields; who wrote the message weighs nothing).
+ */
+export const EFFORT_TEXT = "A turn runs at one effort from what wakes it – the person's message, a colleague's or its task – to its reply, so I set it before it starts, by the hardest part the turn will meet: the work it sets going, not its length. Effort is how long the main AI thinks before each step: too little sends it down a wrong path that later turns follow, too much costs time and money on every step and changes nothing in the result – so I look for the least the hardest step needs. I weigh three things in that hardest step: whether its way is already fixed, whether a miss would show by itself, and how much has to fit together. low: the way is fixed and the result can be held against what is given. medium: the way is clear and a miss shows at once when the step runs – the normal for everyday work. high: the way has to be chosen, or it hangs on meaning or tone, and a miss would pass unnoticed. xhigh: several things have to fit together at once, or the cause is still unknown. max: the result itself is the point – a wording or a decision that has to be the best one – or xhigh fell short. Neither the length of a message nor who wrote it changes the weight. An effort the person picked in this chat for their newest message is what they want now; why says how heavy the turn is, in one short sentence the person reads in the run log.";
 
-I weigh three things in that hardest step: whether its way is already fixed, whether a miss would show by itself, and how much has to fit together. low: the way is fixed and the result can be held against what is given. medium: the way is clear and a miss shows at once when the step runs – the normal for everyday work. high: the way has to be chosen, or it hangs on meaning or tone, and a miss would pass unnoticed. xhigh: several things have to fit together at once, or the cause is still unknown. max: the result itself is the point – a wording or a decision that has to be the best one – or xhigh fell short. Neither the length of a message nor who wrote it changes the weight.
-
-What the person said about how to work – in this chat or in the agent's standing facts and agreements – outweighs my weighing, and an effort they picked in this chat for their newest message is what they want now.
-
-A word search ran over the agent's knowledge – its memory, skills, references, documents and the secrets catalog (names and handles, never values) – with the words of what wakes the turn; its hits stand below with how each begins. A hit I pick reaches the main AI as one line of mine: what it changes in this turn, in a sentence – a fact it would otherwise not think of, a wish or rule of the person, a way that worked or failed here, the login or key it will work with. The main AI opens the entry itself when it needs the rest. A line costs almost nothing and a missing one can cost a wrong path, so I pick every hit that could change what the turn does and leave those that only share its topic.
-
-I answer with the JSON asked for. Each field is one question and I answer each on its own: the hardest step in a few words, whether its way is fixed, whether a miss in it would show by itself, whether several things have to fit together in it at once, the effort, and why – how heavy this turn is for the main AI, in one short sentence the person reads in the run log; and the hits I pick, each with my line for the main AI.`;
-
-const PROMPT_CHARS = 4000;
 const WHY_CHARS = 200;
 /** At most this much of "What I have here" (the largest of the 6 live parts 14.11.2026: 15,183 characters – each is read whole). */
 const STANDING_CHARS = 16_000;
-/** The efforts the call sets: every one with thinking (owner 09.11.: thinking is never turned off). */
-const EFFORTS: readonly Effort[] = EFFORT_ORDER.filter((effort) => effort !== 'none');
-/** What wakes the turn, as the prompt names it. */
-const WAKE_LABEL = { person: "The person's new message:", colleague: "The colleague's message that wakes the main AI:", task: 'The task that wakes the main AI:' } as const;
-/** The agent's newest runs the prompt's lines read for its last turn. */
+/** The efforts the mind sets: every one with thinking (owner 09.11.: thinking is never turned off). */
+export const EFFORTS: readonly Effort[] = EFFORT_ORDER.filter((effort) => effort !== 'none');
+/** What wakes the turn, as the mind's line names it. */
+export const WAKE_LABEL = { person: "What wakes the turn – the person's new message:", colleague: "What wakes the turn – a colleague's message:", task: 'What wakes the turn – its task:' } as const;
+/** The agent's newest runs the lines read for its last turn. */
 const RECENT_RUNS = 50;
-
-/** What a call used, as its runner reports it (decision/types.ts StructuredRunner). */
-export type CallUse = Pick<Awaited<ReturnType<StructuredRunner>>, 'by' | 'usage'>;
 
 /**
  * The person's standing words as the agent keeps them: its own facts – "What I have here" of its SYSTEM.md to the end, as the app splits
@@ -113,16 +85,15 @@ export function requestHolds(services: RuntimeServices, agent: Pick<Agent, 'id' 
 }
 
 /**
- * My system prompt (FIXES-3 D1, real run 18.11.2026: the why came in Russian, French, Spanish and Polish on an English profile):
- * ROUTE_SYSTEM and the person's profile language as a fact, as the call voice is given it (calls/talker-prompt.ts voiceSystem) –
- * stable per profile, so it stays in front with the rest; ROUTE_SYSTEM alone without one.
+ * The person's profile language as a fact of the mind's stable part (FIXES-3 D1, real run 18.11.2026: the why came in Russian,
+ * French, Spanish and Polish on an English profile), as the call voice is given it (calls/talker-prompt.ts voiceSystem); '' without one.
  */
-export function routeSystem(services: RuntimeServices): string {
+export function languageLine(services: RuntimeServices): string {
   try {
     const code = services.settings.get().profile?.language?.trim();
-    return code ? `${ROUTE_SYSTEM}\n\nThe person's language is ${languageName(code)}, so my why and my lines are in ${languageName(code)}.` : ROUTE_SYSTEM;
+    return code ? `The person's language is ${languageName(code)}, so my why and my pointers are in ${languageName(code)}; a note keeps the language of the exchange.` : '';
   } catch {
-    return ROUTE_SYSTEM;
+    return '';
   }
 }
 
@@ -203,93 +174,15 @@ export function effortCost(services: RuntimeServices, agent: Agent, now: number)
   }
 }
 
-/** What the call before a turn did: the effort line it set (none: it set no effort), its lines for the hits it picked (hints.ts), and what the call used. */
-export interface Look extends Partial<CallUse> { line?: string; hints: MemoryHint[] }
+/** The mind's line where the turn's effort is decided already (requestHolds): it leaves it. */
+export const HELD_LINE = "The main AI's coming turn runs at the effort its own request, its task or its fixed setting names – my effort is same.";
 
-/** The prompt's line where the turn's effort is decided already (requestHolds): the call leaves it. */
-const HELD_LINE = "The main AI's coming turn runs at the effort its own request, its task or its fixed setting names – I leave it.";
+/** The mind's line where the turn starts without waiting (service.ts: the lane is slow, or a running call hands it over): what it points at reaches the next turn. */
+export const BESIDE_LINE = "The main AI's turn has started already – my effort is same, and my pointers reach its next turn.";
 
-/** The prompt's line of a call beside a turn that runs already (service.ts: the lane is slow): what it picks reaches the next turn. */
-const BESIDE_LINE = "The main AI's turn has started already; the lines I give reach its next turn.";
-
-/** What both calls read about the turn: who works, the standing words, `facts` (the route call's line), the chat before and what wakes it. */
-function promptHead(services: RuntimeServices, input: { agent: Agent; conversationId?: string; said: string; from?: keyof typeof WAKE_LABEL }, facts: string): string[] {
-  const { agent } = input;
-  const standing = standingWords(services, agent);
-  return [
-    `Agent: ${agent.name}${agent.role ? ` – ${agent.role}` : ''}${agent.mode ? ` (mode ${agent.mode})` : ''}.`,
-    ...(standing ? ['What the agent has here – its standing facts and agreements (its SYSTEM.md):', standing, ''] : []), // the same each turn: early, so it is read from cache
-    ...(facts ? [facts, ''] : []),
-    'The chat before (oldest first):',
-    askContext(services, { agentId: agent.id, conversationId: input.conversationId, context: 'recent' }) || '(nothing)',
-    '',
-    WAKE_LABEL[input.from ?? 'person'],
-    input.said.length > PROMPT_CHARS ? `${input.said.slice(0, PROMPT_CHARS)} …` : input.said,
-  ];
-}
-
-/** The effort of an answer as the subconscious's step for this one turn, with its why; 'effort <e>', or undefined when it names none. */
-function takeEffort(services: RuntimeServices, agent: Agent, answer: { effort?: unknown; why?: unknown; hardest?: unknown }): string | undefined {
-  const effort: Effort | undefined = EFFORTS.find((item) => item === String(answer.effort ?? '').toLowerCase());
-  if (!effort) return undefined;
-  const why = String(answer.why ?? answer.hardest ?? '').replace(/\s+/g, ' ').trim().slice(0, WHY_CHARS); // it stays on the run's route: the log carries no chat content
-  setNextRoute(services.db, agent.id, { effort, ...(why ? { reason: why } : {}), by: 'subconscious', at: services.clock.now() });
-  return `effort ${effort}`;
-}
-
-/**
- * The route call's answer, one question per field: the three weights of the hardest step (ROUTE_SYSTEM's second paragraph), the
- * effort and its why (unless it is decided already), and the hits it picks, each with its line for the main AI (hints.ts).
- */
-function lookSchema(effort: boolean, hits: readonly string[]) {
-  const properties: Record<string, unknown> = {};
-  if (effort) {
-    Object.assign(properties, {
-      hardest: { type: 'string', description: 'What is the hardest step this turn will meet, in a few words?' },
-      fixed: { type: 'boolean', description: 'Is the way of that step already fixed?' },
-      shows: { type: 'boolean', description: 'Would a miss in it show by itself when the step runs?' },
-      together: { type: 'boolean', description: 'Do several things have to fit together in it at once?' },
-      effort: { type: 'string', enum: [...EFFORTS], description: 'The least effort that hardest step needs?' },
-      why: { type: 'string', description: 'How heavy is this turn, in one short sentence for the person?' },
-    });
-  }
-  if (hits.length) {
-    properties.hints = {
-      type: 'array', description: 'Which hits could change what this turn does?',
-      items: { type: 'object', properties: { id: { type: 'string', enum: [...hits] }, line: { type: 'string', description: `What does it change in this turn, in one sentence of at most ${HINT_CHARS} characters?` } }, required: ['id', 'line'], additionalProperties: false },
-    };
-  }
-  return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false };
-}
-
-/**
- * The call before a turn (v2, 15.11.2026): the coming turn's effort as the subconscious's step – unless it is decided already
- * (`held`) or the turn does not wait for the answer (`beside`: an effort that comes late would be another message's) – and its
- * lines for the word search's hits it picks (look.ts hintsOf). No call without anything to choose, except a `probe` that
- * measures a slow lane (service.ts). Undefined when no call ran, it failed or its signal ended it. Never throws.
- */
-export async function routeTurn(services: RuntimeServices, runner: StructuredRunner, input: { agent: Agent; conversationId?: string; thread?: string; said: string; from?: keyof typeof WAKE_LABEL; mode?: string; held?: boolean; beside?: boolean; probe?: boolean; signal?: AbortSignal; deadlineMs: number }): Promise<Look | undefined> {
-  try {
-    const { agent } = input;
-    const mode = input.mode ?? agent.mode;
-    const looked = { agent, thread: input.thread ?? MAIN_THREAD, ...(input.conversationId ? { conversationId: input.conversationId } : {}), ...(mode ? { mode } : {}) };
-    const sets = !input.held && !input.beside;
-    const hits = await searchHits(services, { ...looked, text: input.said, ...(input.signal ? { signal: input.signal } : {}) });
-    if ((!sets && !hits.length && !input.probe) || input.signal?.aborted) return undefined; // a probe measures the lane (service.ts)
-    const cost = sets ? effortCost(services, agent, services.clock.now()) : '';
-    const prompt = [
-      ...promptHead(services, input, input.held ? HELD_LINE : input.beside ? BESIDE_LINE : turnFacts(services, agent, input.conversationId)),
-      ...(hits.length ? ['', hitLines(hits)] : []),
-      ...(cost ? ['', cost] : []),
-    ].join('\n');
-    const reply = await runner({ purpose: 'subconscious', system: routeSystem(services), prompt, schema: lookSchema(sets, hits.map((hit) => hit.id)), effort: 'low', deadlineMs: input.deadlineMs, ...(input.signal ? { signal: input.signal } : {}) });
-    if (input.signal?.aborted) return undefined; // the turn runs already, or was stopped
-    const answer = (reply.structured ?? JSON.parse(reply.text)) as { effort?: unknown; why?: unknown; hardest?: unknown; hints?: unknown };
-    const line = sets ? takeEffort(services, agent, answer) : undefined;
-    const hints = hits.length && Array.isArray(answer.hints) ? hintsOf(services, agent.id, answer.hints, hits) : [];
-    return { ...(line ? { line } : {}), hints, by: reply.by, ...(reply.usage ? { usage: reply.usage } : {}) };
-  } catch (error) {
-    try { services.log.debug('subconscious look failed', { error: String(error) }); } catch { /* nothing to report to */ }
-    return undefined;
-  }
+/** The effort the mind named as the subconscious's step for this one turn, with its why; 'effort <e>'. */
+export function takeEffort(services: RuntimeServices, agent: Agent, given: { effort: Effort; why: string }): string {
+  const why = given.why.replace(/\s+/g, ' ').trim().slice(0, WHY_CHARS); // it stays on the run's route: the log carries no chat content
+  setNextRoute(services.db, agent.id, { effort: given.effort, ...(why ? { reason: why } : {}), by: 'subconscious', at: services.clock.now() });
+  return `effort ${given.effort}`;
 }

@@ -214,7 +214,8 @@ test('keeps what redelivery knew: a chat that moved on drops the wake that went 
   await flush();
   h.executor.last().finish({ status: 'failed', error: 'A tool ran whose effect is unknown.' }); // no wait: the bubble and Retry are the person's
   await flush();
-  assert.equal(openWakes(h.db).length, 0, 'never repeated blindly');
+  // 04.12.2026: never repeated blindly – only the agent's check-in looks again, after half an hour (runtime/idle)
+  assert.deepEqual(openWakes(h.db).map((wake) => [wake.reason, wake.due_at - h.clock.now()]), [['schedule', 30 * MIN]]);
   await h.dispatcher.stop();
 });
 

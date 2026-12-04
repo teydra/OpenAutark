@@ -22,7 +22,7 @@ function askFixture(t: { after: (fn: () => void) => void }) {
   f.org.add(agent('ag_ava', 'Ava'));
   const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
   const ask = (block: string) => {
-    const body = `For you:\n\`\`\`ui\n${block}\n\`\`\``;
+    const body = `For you – I need these before the course recording on Friday:\n\`\`\`ui\n${block}\n\`\`\``; // A3 (04.12.2026): what the ask is about
     const message = f.chats.postAgentMessage(chat.id, 'ag_ava', `run_${Math.random().toString(36).slice(2)}`, { body, state: 'final' });
     const blocks = uiBlocksOf(body);
     const [todo] = f.tasks.ingestBlocks(message, blocks.map((item) => item.block), blocks.map((item) => item.index));
@@ -35,7 +35,7 @@ function askFixture(t: { after: (fn: () => void) => void }) {
 
 test('todos.decline: cancelled with the reason, the person\'s line "I can\'t do this: …", the author woken – once', async (t) => {
   const { f, chat, ask, receipts, answerWakes, phone } = askFixture(t);
-  const { message, todo } = ask('{"important":true,"type":"record","mode":"audio","script":"Welcome to the course"}');
+  const { message, todo } = ask('{"important":true,"type":"record","mode":"audio","instructions":"Read the welcome aloud, please.","script":"Welcome to the course"}');
   f.db.run('DELETE FROM wakes');
 
   const view = await phone.call<TaskView>('todos.decline', { id: todo.id, reason: '  I prefer an AI voice  ', clientId: 'dec-1' });

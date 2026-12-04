@@ -17,7 +17,7 @@ export interface Profile {
 
 /** B-078 (D13): the public skill library (runtime/knowledge, track T3). */
 export interface LibrarySettings {
-  /** Skills and notes worth sharing go to the public library at library.openautark.com, after the checks (default on). */
+  /** Skills and notes worth sharing go to the public library on GitHub for everyone (public, CC0), after the checks (default on). */
   publish: boolean;
 }
 
@@ -135,6 +135,25 @@ export interface Settings {
   security?: SecuritySettings;
   /** Company-local opt-in for explicitly configured MCP connector result projections. */
   apps?: { resultProjection: boolean };
+  /** KI-Texte 02.12.2026: how the AI works – Settings › AI (read it with aiOf); absent in settings read before it existed. */
+  ai?: AiSettings;
+}
+
+/**
+ * The language agreement's standard (prompts/language.md and its variants): 'same' = the team writes in the person's
+ * language too; 'english' = inside the team (notes, tasks, briefs, code) English, with the person their language. A
+ * company's own text (<data>/prompts/language.md) stands whatever this says.
+ */
+export type TeamLanguage = 'same' | 'english';
+export const TEAM_LANGUAGES: readonly TeamLanguage[] = ['same', 'english'];
+
+export interface AiSettings {
+  language?: TeamLanguage;
+}
+
+/** Settings › AI with its defaults (the team writes in the person's language). */
+export function aiOf(settings: Pick<Settings, 'ai'> | undefined): Required<AiSettings> {
+  return { language: settings?.ai?.language === 'english' ? 'english' : 'same' };
 }
 
 /** The company's security settings: the stored section, or Trust AI mode's defaults when a file has none yet. */

@@ -1,5 +1,5 @@
 // Hire seed (org/hire.ts): every new agent starts from the team's standard SYSTEM.md of its kind (org/standard.ts:
-// standard-manager.md for one who leads, else standard-agent.md), rendered with the person's name and the hire's role –
+// standard.md with its parts for one who leads or not), rendered with the person's name and the hire's role –
 // "## My role" with its template's or creator's instructions right below the role lines, then "## What I have here"; the
 // standard's "# How I work" is not copied (the prompt reads it). A text that begins with "# How I work" is a whole SYSTEM.md;
 // one that begins with "## My role" is the whole own part. Without the standard (no prompt, a fake) a hire is unchanged.
@@ -11,7 +11,7 @@ import path from 'node:path';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { systemMdValues, withSystemMd } from '../../../src/runtime/org/hire.ts';
-import { standardName, type StandardKind } from '../../../src/runtime/org/standard.ts';
+import { STANDARD, standardValues, type StandardKind } from '../../../src/runtime/org/standard.ts';
 import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { clock, memoryDb, recordingBus, RESOURCES } from '../store/helpers.ts';
@@ -19,7 +19,7 @@ import { clock, memoryDb, recordingBus, RESOURCES } from '../store/helpers.ts';
 const settings = defaultSettings({ locale: 'en-US', timezone: 'UTC' });
 settings.profile.name = 'Ada';
 const prompts = new PromptTemplates(() => path.join(RESOURCES, 'prompts'));
-const systemMd = (values: Readonly<Record<string, string>>, kind: StandardKind = 'worker') => prompts.renderText(standardName(kind), { ...systemMdValues(settings), ...values });
+const systemMd = (values: Readonly<Record<string, string>>, kind: StandardKind = 'worker') => prompts.renderText(STANDARD, { ...systemMdValues(settings), ...values, ...standardValues(kind) });
 const HAVE = /\n\n## What I have here\n- This PC is my workplace: its files and apps, [^\n]*Ada's logins[^\n]*\n- Money: how I handle it stands in what Ada and I agreed; within that I weigh a purchase the way my skill money does\.\n- Under Ada's name: [^\n]*\n- Agreements with Ada: none yet\.$/;
 const START = 'I start from the team\'s standard text. In my first turn I take my name';
 

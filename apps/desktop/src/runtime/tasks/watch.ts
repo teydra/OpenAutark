@@ -5,7 +5,8 @@
 //  - the follow-up of an owner's turn on its task (afterTurn): the person's Stop pauses it; a cut-off turn goes on now; an
 //    outage (a usage limit, no model or account) plans nothing here – Einfach-Runde 2 point 3: the turn's own wake goes
 //    back and the dispatcher's gate holds it until an account can run it (agents/dispatch-runs.ts, agents/dispatch-gate.ts);
-//  - at start (recover): the tasks and chats whose turn was cut off woken, the install receipt;
+//  - at start (recover): the tasks and chats whose turn was cut off woken, the install receipt, and (04.12.2026, Q4) every
+//    open ask of an agent that has no line given its line, quiet (human.ts postAsk) – an ask always has one;
 //  - the person's ring: a person's to-do whose time is reached and that has not rung pushes them once – all that fall due
 //    together in ONE due notice per person (notify/due.ts; a timer rings with its own words; a day without a time at the
 //    start of that working day). Rebuild tasks P8 (30.11.2026): the ring is stored once – `ledger.ringedAt` on the synced
@@ -44,6 +45,8 @@ import { nextWorkStart, ringAt } from '../../shared/model/day-settings.ts';
 import { dayZone, daySettings } from '../day/clock.ts';
 import { DueNotices, type DueItem } from '../notify/due.ts';
 import { SETTLE_MS } from '../schedules/scheduler.ts';
+import { postAsk } from './human.ts';
+import { approvalIdOf } from './approval-todo.ts';
 
 const HOUR_MS = 3600_000;
 
@@ -117,6 +120,7 @@ export class TaskWatcher implements OwnershipService {
         continued++;
       }
     }
+    this.giveAsksTheirLine();
     this.pass();
     this.checkWaits();
     this.escalate();
@@ -124,6 +128,24 @@ export class TaskWatcher implements OwnershipService {
     try { receipt = installReceipt(this.s); } catch (error) { this.s.log?.warn('install receipt not read', { error: String(error) }); }
     if (receipt) wakeInstaller(this.s, receipt);
     return continued;
+  }
+
+  /**
+   * 04.12.2026 (Q4): an ask always has a line. Every open ask of an agent that has none (made before asks stood as lines, or
+   * its line could not be posted) gets it now – quiet, no push – so no view needs a case for an ask without one. Once: the
+   * line anchors the row. Only the asker's own PC does it; a security request has no line (the service answers it).
+   */
+  private giveAsksTheirLine(): void {
+    try {
+      for (const task of this.t.repo.list({ status: ['open', 'waiting'], assigneeKind: 'human', includeSteps: true, limit: 500 })) {
+        if (!task.widget || task.messageId || isFinished(task.status)) continue;
+        const asker = task.createdBy !== HUMAN_ID && task.createdBy !== SYSTEM_ID ? task.createdBy : undefined;
+        if (!asker || !this.active(asker) || homeElsewhere(this.s, asker) || approvalIdOf(this.s.db, task.id)) continue;
+        postAsk(this.s, task.id, asker, undefined, { quiet: true });
+      }
+    } catch (error) {
+      this.s.log?.warn('asks without a line were not given one', { error: String(error) });
+    }
   }
 
   /** The hourly pass, rows that arrive or change, the end of outages, the rings and the morning pass. Idempotent; returns the stop. */

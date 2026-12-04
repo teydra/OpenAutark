@@ -23,7 +23,8 @@ import { keepOwnerDirects } from './chat/direct.ts';
 import { recordStart } from './tasks/recover-notes.ts';
 import { sendUpdateNote } from './system/update-note.ts';
 import { recoveryRuns } from './splits/reconcile.ts'; // B-057
-import { reviewPromptOverrides } from './context/prompt-updates.ts';
+import { reviewTexts } from './context/prompt-updates.ts';
+import { giveFeedTasks } from './texts/tasks.ts';
 import { loginsFolder } from './root/companies.ts';
 import { startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
@@ -33,6 +34,9 @@ import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
 import { startPosixShellProbe } from './engines/posix-shell.ts'; // task_ss5jx8n6
 import { keepClisCurrent } from './engines/cli-update.ts'; // a provider's new model comes with a new Claude Code or Codex
 import { planFrom } from './devices/sync/employee.ts'; // 22.11.2026: a plan that came from the company this PC works for
+import { warmCatalog } from './library/catalog.ts'; // 04.12.2026: the public library's local catalogue
+import { armIfOpen } from './idle/turn-end.ts';
+import { PACE } from '../shared/flow/again.ts';
 
 export interface RuntimeOptions {
   host: Host;
@@ -99,6 +103,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   log.info('reconciled', { streaming: stopped, calls, interruptedRuns: runs.interrupted, unknownEffects: runs.unknownEffects, wakes });
   // C3: human/external messages a crash left without a wake (e.g. during the responder decision) are delivered once more.
   try { log.info('redelivered unanswered messages', { messages: s.delivery.recover?.() ?? 0 }); } catch (error) { log.warn('message redelivery failed', { error: String(error) }); }
+  // 04.12.2026: an agent with work open and nothing queued (an app closed mid-turn) gets its check-in, 30 minutes on (idle/turn-end.ts).
+  for (const agent of s.org.list()) armIfOpen(s, agent.id, s.clock.now() + PACE.quiet.first);
   // First run: the Manager. B-050 K1 (Nachtrag Runde 4): the owner's default 1:1 with every active agent – the Manager's
   // is the first chat (untitled: named after the agent), so the person can start talking right away – is made now for
   // those without one (one transaction; empty, unread nothing, wakes nobody), and for a hire as the org announces it.
@@ -106,8 +112,10 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // of its own (a later start without the flag still seeds an empty company).
   if (options.host.app.start !== 'join') s.org.ensureSeed();
   const offDirects = keepOwnerDirects(s);
-  reviewPromptOverrides(s); // an own prompt file follows the release while untouched; an edited one gets one review
+  reviewTexts(s); // KI-Texte: an untouched copy follows its standard (release or feed); an edited one gets one review with the changed lines
   s.prompts?.invalidate();
+  giveFeedTasks(s); // a task from Autark the feed brought earlier and not yet given (the Manager was not here)
+  s.texts?.start(); // the text feed: 30 s after the start, then every 6 h, and before each fold
   // Demo/test mode: one account served by the deterministic fake engine, so the app works offline.
   if (options.fakeEngine && !s.accounts.list().some((account) => account.provider === 'compatible')) {
     await s.accounts.add({ provider: 'compatible', label: 'Demo engine', baseUrl: 'http://127.0.0.1:9/v1', demoEngine: true });
@@ -132,6 +140,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // The peer listener (re)opened: linked PCs may reach this PC again – dial them now.
   const offPeerOpened = network.peer.onOpened(() => core.mesh.reconnect());
   core.catalog.start();
+  // 04.12.2026: the public library's catalogue opens now and, when a day old, syncs in the background (library/catalog.ts) –
+  // so an agent's first find already sees public skills; not in the offline demo
+  if (!options.fakeEngine) warmCatalog(s);
   network.bridges.start(); // chat bridges resume once the HTTP server listens
   void network.announceCaps().catch((error: unknown) => log.warn('device caps not announced', { error: String(error) }));
   // Detection runs CLI status commands – in the background, then the model catalog follows.
@@ -162,6 +173,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       log.info('runtime stopping', { reason });
       powerOff();
       offCliUpdate();
+      s.texts?.stop();
       offDirects();
       offPeerOpened();
       sync.stop();

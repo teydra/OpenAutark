@@ -17,7 +17,7 @@ import { useContextMenu } from '../lib/context-menu.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { toastError } from '../lib/toasts.ts';
-import { activeConversationId, agents, conversations, isMobile } from '../lib/store.ts';
+import { shownConversationId, agents, conversations, isMobile } from '../lib/store.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { AgentAvatar, EmptyState, Icon, type IconName } from '../lib/ui.tsx';
 import { canOpenChat } from '../tasks/jump.ts';
@@ -107,7 +107,7 @@ export function NewTabPage(props: { id: string }) {
   }
   const open = (tab: AppTab) => openPanel(tab, id, space);
   const notes = () => {
-    const chat = activeConversationId.peek();
+    const chat = shownConversationId.peek();
     if (chat) open({ kind: 'notes', conversationId: chat }); else setPick('notes');
   };
   const files = () => { rpc.call('system.root').then((root) => openFolderTab(root.path, id, space), (error: unknown) => toastError(error, 'Could not open the folder')); };

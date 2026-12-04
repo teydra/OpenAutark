@@ -5,6 +5,7 @@
 // blockers held for the runtime, badge, and handing media jobs to the hidden media analyzer (media-analyzer.ts) and
 // a company switch to companies.ts (B-072), a watched side tab's ops to main/side-driver/caster.ts (B-076), and (B-080) the
 // install of a build from a file to updates-wiring.ts installFile – answered first, run on the next tick.
+// 04.12.2026: a notification's `taskId` may be a stamp (new tasks are numbered like chats); a bare stamp tag stays a chat id.
 // Never: restarts the runtime (runtime.restart/booting are RuntimeHost's), imports electron
 // (objects are injected so tests use fakes), logs secrets or cipher bytes, opens anything but
 // http(s)/mailto links, keeps a blocker after the runtime is gone.
@@ -108,10 +109,10 @@ function text(value: unknown, name: string, max: number): string {
 export function navigateTarget(args: { conversationId?: unknown; taskId?: unknown; tag?: unknown }): NavigateRequest | null {
   const request: NavigateRequest = {};
   if (isId(args.conversationId, 'ch') || isStamp(args.conversationId)) request.conversationId = args.conversationId; // identity-sync P4: a new chat's id is a stamp
-  if (isId(args.taskId, 'task')) request.taskId = args.taskId;
+  if (isId(args.taskId, 'task') || isStamp(args.taskId)) request.taskId = args.taskId; // 04.12.2026: a new task's id is a stamp too
   if (!request.conversationId && !request.taskId) {
     if (isId(args.tag, 'task')) request.taskId = args.tag;
-    else if (isId(args.tag, 'ch') || isStamp(args.tag)) request.conversationId = args.tag; // tasks keep task_ ids until the tasks lane
+    else if (isId(args.tag, 'ch') || isStamp(args.tag)) request.conversationId = args.tag; // a bare stamp stays a chat id: a task's room opened as a chat opens its task (ui/lib/router.ts roomOpensTask)
   }
   return request.conversationId || request.taskId ? request : null;
 }

@@ -1,7 +1,8 @@
 // tasks.remind (tools/builtin/tasks-remind.ts, Quests round 20.11.2026) against the real chat/schedule services: a note to
 // myself once (at) or repeating (repeat – a routine), in the profile zone, about this turn's work by default; the answer
 // echoes the rule and the next runs; nothing is posted; list shows mine and my reports' (with posts), cancel ends my own
-// or a report's – never the person's; a note fires as a wake with its words and its task.
+// or a report's – never the person's; a note fires as a wake with its words and its task; it sets notes only and arms no
+// check-in (04.12.2026).
 // Owns: these assertions only. Never: real timers, network or a real engine.
 
 import { test } from 'node:test';
@@ -11,6 +12,7 @@ import { rpcFixture } from '../rpc/s1-helpers.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 import { validate } from '../../../src/runtime/tools/validate.ts';
 import { fireSchedule } from '../../../src/runtime/schedules/fire.ts';
+import { isCheckInWake } from '../../../src/runtime/idle/check-in.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 
 const H = 3_600_000;
@@ -103,20 +105,14 @@ test('a note fires as a wake with its words and the work it is about; a note onc
   assert.ok(f.services.wakes.list('ag_ava').some((item) => item.note === 'Morning round.'), 'a repeating note is its words');
 });
 
-test('notDone: one check-in per agent, default in 30 minutes, moved by the next notDone; a part cannot say it', async (t) => {
-  const { f, chat, call } = setup(t);
-  const checkIns = () => f.services.wakes.list('ag_ava').filter((item) => item.origin?.source === 'not-done');
-  const first = await call({ notDone: 'Waiting for Bob\'s numbers.' });
-  assert.ok(!first.isError, textOf(first));
-  assert.equal(checkIns().length, 1);
-  assert.equal(checkIns()[0].dueAt, f.clock.now() + 30 * 60_000, 'default: in 30 minutes');
-  assert.equal(checkIns()[0].note, 'I said I was not done: Waiting for Bob\'s numbers. Nothing woke me since – I check where things stand.');
-  assert.equal(checkIns()[0].conversationId, chat.id, 'it wakes me where I said it');
-  await call({ notDone: 'Still waiting for Bob.', at: '+2h' });
-  assert.deepEqual(checkIns().map((item) => item.dueAt), [f.clock.now() + 2 * H], 'one check-in: the new one replaces the old');
-  assert.match(textOf(await call({ notDone: 'x', text: 'y' })), /notDone takes only/);
-  assert.match(textOf(await call({ notDone: 'x', at: 'whenever' })), /Cannot read/);
-  const ctx = { agent: f.org.get('ag_ava'), runId: 'run_2', mode: 'general', services: f.services, signal: new AbortController().signal, status() {}, split: { splitId: 'spl_1' } } as unknown as ToolContext;
+// 04.12.2026: the check-in after a turn that left work open comes by itself (test/unit/idle/turn-end.test.ts); tasks.remind
+// only sets notes.
+test('notes only: the schema refuses other fields, the description offers notes, and the tool arms no check-in', async (t) => {
+  const { f } = setup(t);
   const remind = taskTools.find((entry) => entry.name === 'tasks.remind')!;
-  assert.equal((await remind.run({ notDone: 'part' }, ctx)).isError, true, 'a part ends with its result');
+  assert.notDeepEqual(validate({ checkIn: 'Waiting for Bob.' }, remind.inputSchema), [], 'additionalProperties: false refuses it');
+  assert.doesNotMatch(remind.description, /check-in/);
+  assert.match(remind.description, /a note once, then I end my turn/);
+  assert.match(remind.description, /<idle\/>/, 'a promised "later" stands as a note before the mark');
+  assert.equal(f.services.wakes.list('ag_ava').filter(isCheckInWake).length, 0);
 });

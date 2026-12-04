@@ -51,10 +51,15 @@ import '../contracts/secret-files.ts';
 import { SecretFiles } from '../secrets/files.ts'; // B-044: <data>/secrets/<id>.md
 import '../contracts/open-fs.ts'; // B-044: s.prompts, s.rootMaps
 import { PromptTemplates } from '../context/templates.ts';
+import { Texts } from '../texts/service.ts';
+import { giveFeedTasks } from '../texts/tasks.ts';
+import { reviewTexts } from '../context/prompt-updates.ts';
+import '../contracts/texts.ts';
 import { RootMaps } from '../root/readme.ts';
 import { StatusMap } from '../root/status.ts';
 import { systemMdValues } from '../org/hire.ts';
-import { standardName, type StandardKind } from '../org/standard.ts';
+import { STANDARD, standardValues, type StandardKind } from '../org/standard.ts';
+import { securityOf } from '../../shared/model/system.ts';
 import { ModeLibrary } from '../modes/service.ts';
 import { Notifications } from '../notify/service.ts';
 import { AccountServiceImpl } from '../accounts/service.ts';
@@ -203,13 +208,25 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
   const supervisor = new Supervisor({ log });
   const finder = new ExecutableFinder();
-  // One prompt set for the runtime – the shipped prompts and the person's own versions in <data>/prompts (any prompt).
-  const prompts = new PromptTemplates(() => path.join(paths.resources, 'prompts'), () => log, { data: () => paths.data });
+  // KI-Texte 02.12.2026: every AI text's standard – the app's own, or a newer one from the feed on GitHub (texts/service.ts).
+  const texts = new Texts({ resources: paths.resources, data: paths.data, app: host.app.version, kv: new KvRepo(db), now: () => clock.now(), log });
+  s.texts = texts;
+  // One prompt set for the runtime – the standards and the person's own versions in <data>/prompts (any prompt).
+  const prompts = new PromptTemplates(() => path.join(paths.resources, 'prompts'), () => log, { data: () => paths.data, standard: (rel) => texts.standard(rel)?.text });
   if (s.rootWatcher) prompts.watch(s.rootWatcher);
   s.prompts = prompts;
-  // Every hire starts from the standard SYSTEM.md of its kind (prompts/standard-agent.md or standard-manager.md – org/hire.ts,
-  // org/standard.ts), rendered with the person's name and its role.
-  const systemMd = (values: Readonly<Record<string, string>>, kind: StandardKind) => prompts.renderText(standardName(kind), { ...systemMdValues(settings.get()), ...values });
+  // A look at the feed brought texts or tasks: the prompts read their standards anew (the security texts ask the feed each
+  // time, the skills see the feed's folder), edited copies get their review with the changed lines, and the tasks from Autark reach the Manager.
+  texts.onChange((result) => {
+    prompts.invalidateStandards();
+    if (result.changed.length) reviewTexts(s);
+    if (result.tasks.length) giveFeedTasks(s);
+  });
+  // A task from Autark waiting for its conditions (Trust AI mode, feedback allowed) is looked at again when settings change.
+  s.bus.on('settings.updated', () => giveFeedTasks(s));
+  // Every hire starts from the team's standard SYSTEM.md (prompts/standard.md – org/hire.ts, org/standard.ts), its parts
+  // chosen by the hire's kind and this PC's mode, rendered with the person's name and its role.
+  const systemMd = (values: Readonly<Record<string, string>>, kind: StandardKind) => prompts.renderText(STANDARD, { ...systemMdValues(settings.get()), ...values, ...standardValues(kind, securityOf(settings.get()).mode) });
   const org = new Org({ db, bus, clock, templatesDir: path.join(paths.resources, 'agents'), systemMd, companyName: () => settings.get().profile.company });
   s.org = org;
   s.wakes = new WakeQueueImpl({ db, clock });

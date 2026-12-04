@@ -4,6 +4,7 @@
 // keep `<prefix>_<time><random>`, lexicographically time-sortable. 8 random characters keep two PCs that create offline
 // from colliding (32^8 ≈ 10^12).
 // Never: depends on Node, DOM or Electron APIs other than the global Web Crypto.
+// 04.12.2026: TASK_REF also finds a task's stamp (new tasks get `user.device.counter` ids, A5).
 
 export type IdPrefix =
   | 'sp' // space (company, brand, private …)
@@ -79,10 +80,11 @@ export function isId(value: unknown, prefix?: IdPrefix): value is string {
 /**
  * A task's id written in text (rebuild tasks P6): "I started task_ab12cd34", a wait "after task_…". It finds candidates only –
  * whether one is a task is the task store's answer (the chat draws a chip only for a task that exists, ui/tasks/task-refs.ts;
- * a wait checks each). The stamps `u.d.c` of the identity plan join here when tasks get them: one place. Global: use it
- * with match/matchAll/replace only.
+ * a wait checks each). 04.12.2026 (A5, tasks take stamps): a stamp `u.d.c` standing alone ("1.3.58") is a candidate too – not
+ * inside a longer dotted run ("1.2.3.4", "v1.2.3"), a sentence's closing period allowed; a version number like "2.1.332" is
+ * one as well, so every reader keeps it text unless a task has that id. Global: use it with match/matchAll/replace only.
  */
-export const TASK_REF = /\btask_[0-9a-z]{8,40}\b/g;
+export const TASK_REF = /\btask_[0-9a-z]{8,40}\b|(?<![\w.])[1-9]\d{0,8}\.\d{1,9}\.[1-9]\d{0,14}(?!\w|\.\d)/g;
 
 /** The fixed member id of the human owner (the CEO). */
 export const HUMAN_ID = 'human';

@@ -46,7 +46,8 @@ mine or a colleague's (skill `browser-accounts`).
 ## Prepared so it takes seconds
 - Finished content: the script, the text to paste, the filled form, the exact link.
 - One action per item. I split "record and upload and approve" into what is really needed.
-- I say why in one line (in the notes), and what happens after ("I edit and publish the rest").
+- The question is one sentence that stands alone (the title). In the notes I say what it is about, what I do with
+  the answer ("I edit and publish the rest") and what each option leads to; an ask without these is refused.
 - A time goes on only where their day or the world outside sets one. A question for them is a line in our chat – a button question
   as a quick reply, an ask block with `important:true` when it should stand on their list; their own
   work for later is a task for them (`tasks.add` for the person, with `ask` for how they

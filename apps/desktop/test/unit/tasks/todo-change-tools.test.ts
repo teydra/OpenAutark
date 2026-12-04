@@ -13,7 +13,7 @@ function setup() {
   const h = center();
   company(h); // Mara manages Tom and Lea
   const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_lea', 'ag_mara'], createdBy: HUMAN_ID });
-  const body = '```ui\n' + JSON.stringify({ type: 'choice', important: true, id: 'pick-cut', question: 'Which cut for the trailer?', options: [{ label: 'Short' }, { label: 'Long' }] }) + '\n```';
+  const body = '```ui\n' + JSON.stringify({ type: 'choice', important: true, id: 'pick-cut', question: 'Which cut for the trailer?', options: [{ label: 'Short' }, { label: 'Long' }], why: 'The trailer goes to the festival on Monday.' }) + '\n```';
   const message = h.chats.send({ conversationId: chat.id, body, authorId: 'ag_tom', authorKind: 'agent' });
   const todo = h.tasks.ingestBlocks(message, uiBlocksOf(body).map((entry) => entry.block))[0]!;
   return { ...h, chat, todo };

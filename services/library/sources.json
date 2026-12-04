@@ -1,0 +1,13 @@
+{
+  "sources": [
+    { "repo": "anthropics/skills", "tier": "curated", "note": "Anthropic's own Agent Skills; each skill names its licence in its front matter, and the index shows it (04.12.2026: listed whatever the licence)" },
+    { "repo": "huggingface/skills", "tier": "curated" },
+    { "repo": "openai/skills", "tier": "curated", "note": "deprecated by OpenAI, still online with skills/.curated; the crawler keeps what is there" },
+    { "repo": "openai/plugins", "tier": "curated", "note": "OpenAI's plugin repository: skills/ folders sit inside plugins/<name>/ and in .agents/" },
+    { "repo": "K-Dense-AI/scientific-agent-skills", "tier": "curated", "was": ["K-Dense-AI/claude-scientific-skills"], "note": "renamed from claude-scientific-skills; the library already holds its first entries under the old name and keeps their ids" },
+    { "repo": "vercel-labs/agent-skills", "tier": "curated" },
+    { "repo": "teydra/OpenAutark", "path": "library", "tier": "curated", "note": "this repository's own library/ folder (skill/ and note/ entries by pull request)" },
+    { "repo": "VoltAgent/awesome-agent-skills", "tier": "list", "note": "a README of links: the repositories it links are read at crawl time and counted as curated-but-not-trusted" }
+  ],
+  "excluded": []
+}

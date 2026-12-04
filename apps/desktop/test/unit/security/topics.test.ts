@@ -67,13 +67,14 @@ test('the shipped Trust texts act with a line of report; an irreversible guess i
   } finally { h.done(); }
 });
 
-// Owner 24.11.2026 (task_nkrfq0dt): the bot-check text reads word for word as he wrote it, in both modes; every topic a
-// mode shows has its default, short (at most three sentences), and the hard limits stay in it.
+// Owner 24.11.2026 (task_nkrfq0dt): the bot-check text reads word for word as he wrote it, in both modes – KI-Texte
+// 02.12.2026: with the other human checks named ("so Menschenprüfungen, so Slider … aber es trotzdem so simpel wie möglich
+// halten"); every topic a mode shows has its default, short (at most three sentences), and the hard limits stay in it.
 test('the shipped texts: the bot check word for word, every shown topic present and short, the hard limits kept', () => {
   const h = rig();
   try {
     const topics = h.make();
-    const BOT = 'I don\'t solve checks like "I\'m not a robot"';
+    const BOT = 'I don\'t solve checks like "I\'m not a robot", picture puzzles or sliders to drag – anything that tests whether I am human.';
     assert.equal(topics.text('trust', 'captcha'), BOT);
     assert.equal(topics.text('secure', 'captcha'), BOT);
     for (const mode of ['trust', 'secure'] as const) {

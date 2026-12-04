@@ -14,6 +14,8 @@ import { answerText } from '../../../src/shared/blocks/answer-text.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { agent, harness } from '../chat/harness.ts';
 
+/** A3 rule 3 (04.12.2026): an ask that becomes a to-do says what it is about. */
+const WHY = 'Danach richte ich die Werkzeuge für deine Arbeit ein.';
 const LONG = 'Voller Zugriff: ich öffne, installiere und richte auf diesem PC alles ein, was die Arbeit braucht';
 
 function setup() {
@@ -35,7 +37,7 @@ function setup() {
 test('a click on a choice: the person\'s line in full as a reply, no "Done:" line, one wake on the task, read like a typed line', () => {
   const h = setup();
   const work = h.tasks.create({ conversationId: h.chat.id, title: 'Set up this PC', assigneeKind: 'agent', assigneeId: 'ag_konrad', createdBy: HUMAN_ID });
-  const block = JSON.stringify({ type: 'choice', important: true, id: 'zugang', question: 'Wie weit darf ich auf diesem PC gehen?', options: [LONG, 'Nur lesen'] });
+  const block = JSON.stringify({ type: 'choice', important: true, id: 'zugang', question: 'Wie weit darf ich auf diesem PC gehen?', options: [LONG, 'Nur lesen'], why: WHY });
   const { message, todos: [todo] } = h.ask(`Hallo, eine Frage:\n\`\`\`ui\n${block}\n\`\`\``, work.id);
   assert.equal(todo.parentId, work.id, 'the to-do is a step of the open task');
   h.db.run('DELETE FROM wakes');
@@ -57,12 +59,12 @@ test('a click on a choice: the person\'s line in full as a reply, no "Done:" lin
 
 test('review fixes: two asks in one message are told apart; a typed secret never shows; a person who left the chat still reaches the agent', () => {
   const h = setup();
-  const one = JSON.stringify({ type: 'choice', important: true, id: 'zugang', question: 'Wie weit darf ich gehen?', options: ['Ganz', 'Wenig'] });
-  const two = JSON.stringify({ type: 'choice', important: true, id: 'zuerst', question: 'Was zuerst?', options: ['Buch', 'Website'] });
+  const one = JSON.stringify({ type: 'choice', important: true, id: 'zugang', question: 'Wie weit darf ich gehen?', options: ['Ganz', 'Wenig'], why: WHY });
+  const two = JSON.stringify({ type: 'choice', important: true, id: 'zuerst', question: 'Was mache ich zuerst?', options: ['Buch', 'Website'], why: WHY });
   const { message } = h.ask(`Zwei Fragen:\n\`\`\`ui\n${one}\n\`\`\`\n\`\`\`ui\n${two}\n\`\`\``);
   h.tasks.answer({ messageId: message.id, blockIndex: 1, answer: { choice: 'Buch' }, by: HUMAN_ID });
   const seen = h.render(message.seq);
-  assert.match(seen, /\(answer to my ask "Was zuerst\?"\)\nBuch/, seen);
+  assert.match(seen, /\(answer to my ask "Was mache ich zuerst\?"\)\nBuch/, seen);
   assert.doesNotMatch(seen, /Wie weit darf ich gehen/, 'the other ask is not quoted');
 
   // An answer with no asking message (a to-do on a task) still names its ask.
@@ -72,7 +74,7 @@ test('review fixes: two asks in one message are told apart; a typed secret never
   const form = { type: 'form', fields: [{ name: 'key', label: 'API key', kind: 'secret' }] };
   assert.equal(answerText(form, { values: { key: 'sk-live-typed' } }), 'API key: saved', 'the optimistic receipt never prints a typed secret');
 
-  const gone = h.ask(`Noch eine:\n\`\`\`ui\n${JSON.stringify({ type: 'choice', important: true, id: 'spaeter', question: 'Heute oder morgen?', options: ['Heute', 'Morgen'] })}\n\`\`\``);
+  const gone = h.ask(`Noch eine:\n\`\`\`ui\n${JSON.stringify({ type: 'choice', important: true, id: 'spaeter', question: 'Heute oder morgen?', options: ['Heute', 'Morgen'], why: WHY })}\n\`\`\``);
   h.db.run('DELETE FROM wakes');
   const send = h.chats.send.bind(h.chats);
   h.chats.send = () => { throw new Error('not a member'); };
@@ -86,7 +88,7 @@ test('review fixes: two asks in one message are told apart; a typed secret never
 test('a block without a to-do ("todo": false) and a form read as the person\'s line too', () => {
   const h = setup();
   const inline = JSON.stringify({ type: 'choice', question: 'Welches Buch zuerst?', todo: false, options: [{ label: 'Buch „Vom Modell zum Produkt“', value: 'modell' }, { label: 'Kurs', value: 'kurs' }] });
-  const form = JSON.stringify({ type: 'form', important: true, id: 'firma', fields: [{ name: 'name', label: 'Firmenname' }, { name: 'seats', label: 'Plätze', kind: 'number' }, { name: 'news', label: 'Newsletter', kind: 'toggle' }] });
+  const form = JSON.stringify({ type: 'form', important: true, id: 'firma', title: 'Wie heißt die Firma, für die ich arbeite?', why: WHY, fields: [{ name: 'name', label: 'Firmenname' }, { name: 'seats', label: 'Plätze', kind: 'number' }, { name: 'news', label: 'Newsletter', kind: 'toggle' }] });
   const { message, todos } = h.ask(`Zwei Dinge:\n\`\`\`ui\n${inline}\n\`\`\`\n\`\`\`ui\n${form}\n\`\`\``);
   assert.equal(todos.length, 1, 'only the form is a to-do');
   h.tasks.answer({ messageId: message.id, blockIndex: 0, answer: { choice: 'modell' }, by: HUMAN_ID });

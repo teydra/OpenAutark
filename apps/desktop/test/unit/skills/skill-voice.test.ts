@@ -58,7 +58,7 @@ test('lines the app and other tests rely on stay in the skills', () => {
 
 test('B-080: no shipped text holds a send gate, and no passage about a captcha puts it on the person\'s day', () => {
   const md = (dir: string) => readdirSync(path.join(RESOURCES, dir)).filter((name) => name.endsWith('.md')).map((name) => path.join(RESOURCES, dir, name));
-  const files = [...md('modes'), ...md('agents'), path.join(RESOURCES, 'prompts', 'standard-agent.md'), path.join(RESOURCES, 'prompts', 'standard-manager.md'), ...SKILLS.map((name) => path.join(RESOURCES, 'skills', name, 'SKILL.md'))];
+  const files = [...md('modes'), ...md('agents'), path.join(RESOURCES, 'prompts', 'standard.md'), ...SKILLS.map((name) => path.join(RESOURCES, 'skills', name, 'SKILL.md'))];
   assert.ok(files.length > 40, String(files.length));
   for (const file of files) {
     const text = readFileSync(file, 'utf8');

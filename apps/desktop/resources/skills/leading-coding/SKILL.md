@@ -21,6 +21,10 @@ layer and reports done after a green test. My brief is where that changes.
 - **Clean code as the standard:** the simplest thing that works; one name for each thing; small parts with one job; no
   translation layers, flags or fallbacks nobody needs; delete before adding; readable to the next agent without a word
   of explanation. The project's own rules (its AGENTS.md, its skills) come first – I name them.
+- **An open system, in so many words:** each fact lives in one place and every view reads it from there; the next kind
+  of thing joins by adding a piece, not by changing the pieces that exist. I name the changes I expect – a second
+  provider, a new field, another device – so the agent builds for those and for no imagined ones. Left unsaid, it
+  builds what works today, closed around today's case.
 - **Where, and what has to keep working:** the folders, what depends on it, data that has to survive, who else changes the
   same code right now.
 - **How it proves it:** the check that shows the outcome – a test of the behaviour, a real run, the installed app – and
@@ -30,6 +34,9 @@ layer and reports done after a green test. My brief is where that changes.
 
 ## How I prompt it
 - I give the why and the person's own words; an agent that knows why makes the small decisions I did not foresee.
+- I need not know the code better than the one who writes it. I know what the person needs, what simple and open look
+  like, and which questions make an agent look where it would not have: "what else reads this value?", "what happens
+  when there are two?", "what could go?". A question in the brief costs a line and moves its whole answer.
 - I leave the how to the agent unless a decision is really mine – architecture, what the person sees –; then I make it
   in the brief instead of asking for a plan.
 - Big work goes into pieces that move on alone – parts or colleagues, fresh from a brief, each in its own worktree with

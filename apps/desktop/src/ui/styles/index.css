@@ -29,10 +29,11 @@
 @import "./tour.css"; /* B-055 Q5: the feedback tour's replay dialog; B-085: the spotlight tour */
 @import "./tasks.css";
 @import "./tasks-page.css"; /* Quests round 20.11.2026: the Tasks page */
-@import "./tasks-detail.css"; /* the Tasks page's detail of a to-do or quest */
+@import "./tasks-detail.css"; /* a task's facts (TaskFacts) and the Tasks page's quest detail */
 @import "./team.css";
 @import "./agent-work.css"; /* F12: an agent's Work page – Now cards, active tasks, Jump to now */
 @import "./people.css"; /* F-52: people of the organisation */
+@import "./ai-texts.css"; /* KI-Texte: Settings › AI and an agent's system prompt view */
 @import "./app.css";
 @import "./details.css";
 @import "./workspace.css";

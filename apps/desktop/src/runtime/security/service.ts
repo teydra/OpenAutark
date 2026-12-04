@@ -9,7 +9,7 @@
 // from its run (an engine's own tool), so the late answer wakes the agent where it was working; folders handed to the
 // engines are real paths (policy.ts realPath).
 // 25.11.2026 (Andrea Griffiths' test: a declined command, and the agent still said it was done): every refusal the agent
-// reads starts with BLOCKED and ends with notDone() – nothing ran, never report it as done –, and a declined or closed
+// reads starts with BLOCKED and ends with neverReportDone() – nothing ran, never report it as done –, and a declined or closed
 // step stands as a quiet "Blocked: …" line in the chat it was asked from, whatever the engine tells its model.
 // Owns: SecurityService, the requests' life (approvals.ts), the wake after a late answer, the refusal texts, the
 // "Blocked" line, the apps a "once" opened for the computer helper a moment and the text a model may see (redact: the
@@ -126,7 +126,7 @@ export class Security implements SecurityService {
     if (decision.verdict === 'closed') {
       const where = this.whereFrom(req);
       this.blockedLine(where.chatId, req.agentId, req.summary, `${SECURITY_LABELS[decision.capability]} is closed on ${this.pcName()}`, req.agentName);
-      return { ok: false, text: `${BLOCKED} ${closedText(decision.why ?? 'security', name, this.pcName())} ${notDone(name)}` };
+      return { ok: false, text: `${BLOCKED} ${closedText(decision.why ?? 'security', name, this.pcName())} ${neverReportDone(name)}` };
     }
     const store = this.approvals();
     if (store.take(req.agentId, req.fingerprint)) return { ok: true };
@@ -300,13 +300,13 @@ export function answerLabel(request: Pick<ApprovalRequest, 'capability' | 'place
 export const BLOCKED = 'BLOCKED – not executed.';
 
 /** What every refusal ends with: a step that did not run is never reported as done. */
-export function notDone(name: string): string {
+export function neverReportDone(name: string): string {
   return `Nothing of this step happened. I must not report it, or the work that needed it, as done: my answer tells ${name} plainly that it was blocked and what is still missing because of it.`;
 }
 
 /** The person declined the step (at once or after the call gave up waiting). */
 export function declinedText(summary: string, name: string): string {
-  return `${BLOCKED} ${name} declined "${summary}". ${notDone(name)} Then I go on with what is still open, without working around it.`;
+  return `${BLOCKED} ${name} declined "${summary}". ${neverReportDone(name)} Then I go on with what is still open, without working around it.`;
 }
 
 /** The call gave up waiting; the request stays and the answer wakes me. */

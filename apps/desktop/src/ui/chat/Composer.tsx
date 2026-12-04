@@ -4,8 +4,10 @@
 // is transcribed counts (feedback FCMWNZ0H 20.11.2026: Send stops it, waits for its words and sends them, an empty field too);
 // while it runs the + is an × that cancels it (composer/PlusCancel.tsx), the mic cell only shows its state.
 // Action row, fixed cells: [+] [spacer] [Model] [Mic] [Send] – nothing in it moves on a click (B-083: no Ultra cell –
-// the agent splits itself when it pays, owner 08.11.). `slim` (a task's thread in its detail, the mockup's line "Write to
-// Clara about this…"): one row [+] [field] [Mic] [Send] without the big frame and the model cell (composer.css .slim).
+// the agent splits itself when it pays, owner 08.11.).
+// 04.12.2026 (A2): one composer, no variant – a task's room gets this whole composer with its frame, "+" menu and model
+// cell (the pick reaches the room's agent: its line carries the model hint, runtime/chat/service.ts); "+ › Task" there
+// makes a part of the task (composer/slash.ts). Only the first caret differs: a task's room never takes it from its view.
 // How a message goes out: /important, /silent, or the Plus menu's and the Send button's right-click menu's "Send as important",
 // "Send silently" (with nothing to send yet: the draft's level) and "Schedule…": that switches the composer into schedule
 // mode (composer/ScheduleBar.tsx above the text, the field taller, Send = Schedule; Esc or × leaves; text only – a draft
@@ -38,6 +40,7 @@ import { ComposerAttachments } from './Attachments.tsx';
 import { SecretAttachments } from './SecretAttachments.tsx';
 import { ChatSecretBar } from '../settings/SecretRows.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
+import { isTaskRoom } from './threads.ts';
 import { draftFor, flushDraft, setReply, updateDraft } from './composer/draft.ts';
 import { sendDraft } from './composer/send.ts';
 import { addPending, isTranscribing, removePending } from './pending-sends.ts';
@@ -82,7 +85,7 @@ function dictationPreview(chatId: string): (() => string) | undefined {
   return preview;
 }
 
-export function Composer(props: { chat: ConversationSummary; slim?: boolean }) {
+export function Composer(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const draft = draftFor(chat.id);
   const { text, attachments, level, replyTo, secrets = [], marks } = draft.value;
@@ -111,7 +114,7 @@ export function Composer(props: { chat: ConversationSummary; slim?: boolean }) {
   useEffect(() => { if (scheduling) fieldRef.current?.focus(); }, [scheduling]); // opened from a menu: write the message
 
   useEffect(() => {
-    if (!isMobile.value && !props.slim) fieldRef.current?.focus(); // a task's thread line never takes the caret from its detail
+    if (!isMobile.value && !isTaskRoom(chat)) fieldRef.current?.focus(); // a task's room never takes the caret from its view
     return () => flushDraft(chat.id);
   }, [chat.id]);
   useEffect(() => { if (replyTo) fieldRef.current?.focus(); }, [replyTo]); // Reply on a message: write it here
@@ -271,7 +274,7 @@ export function Composer(props: { chat: ConversationSummary; slim?: boolean }) {
   const makeTask = async () => {
     const body = draft.value.text.trim();
     if (!body) composerFill.value = { conversationId: chat.id, text: '/task ' }; // an empty field: write the task there
-    else if (await createTaskFromText(chat.id, body)) updateDraft(chat.id, { text: '', replyTo: undefined });
+    else if (await createTaskFromText(chat, body)) updateDraft(chat.id, { text: '', replyTo: undefined }); // in a task's room: a part of it
   };
 
   const agentId = targetAgent(text, chat, replyTo);
@@ -297,7 +300,7 @@ export function Composer(props: { chat: ConversationSummary; slim?: boolean }) {
     onClick={() => void (scheduling ? scheduleNow() : send())}><Icon name={scheduling ? 'clock' : 'arrow-up'} size={19} /></button>;
 
   return (
-    <div class={`composer-area${props.slim ? ' slim' : ''}`}>
+    <div class="composer-area">
       <div class={`composer${dragOver ? ' drag-over' : ''}${level === 'important' ? ' important' : ''}${scheduling ? ' scheduling' : ''}`}
         onDragOver={(event) => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); setDragOver(true); } }}
         onDragLeave={() => setDragOver(false)} onDrop={onDrop}>
@@ -344,7 +347,7 @@ export function Composer(props: { chat: ConversationSummary; slim?: boolean }) {
             ...sendActions,
           }} />
           <div class="composer-spacer"><Wave state={waveState(chat.id)} look={WAVE_FIELD} class="dictation-wave" /></div>
-          {!props.slim && <ModelChip chat={chat} agentId={agentId} openSignal={modelSignal} />}
+          <ModelChip chat={chat} agentId={agentId} openSignal={modelSignal} />
           <MicCell draftKey={chat.id} onToggle={() => void (dictating.peek() === chat.id ? dictateIntoDraft() : startDictation(chat.id, targetOf(fieldRef.current)))} />
           {primary}
         </div>

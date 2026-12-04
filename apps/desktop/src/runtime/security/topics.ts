@@ -22,8 +22,10 @@ import { rmSync } from 'node:fs';
 import path from 'node:path';
 import type { Clock, Logger, RuntimeServices } from '../contracts.ts';
 import '../contracts/root.ts'; // RuntimeServices.rootWatcher
+import '../contracts/texts.ts'; // RuntimeServices.texts
 import type { RootWatcher } from '../root/watcher.ts';
-import { MAX_TOPIC_TEXT, SECURITY_DIR, SECURITY_MODES, SECURITY_TOPICS, topicPath, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
+import { MAX_TOPIC_TEXT, SECURITY_DIR, SECURITY_MODES, SECURITY_TOPICS, topicPath, topicVariant, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
+import { agentFolder, isCoreFolderName } from '../agent-core/layout.ts';
 import type { TopicText } from '../../shared/api/methods-security-mode.ts';
 import type { SecurityActor, SecurityChange, SecurityField } from '../../shared/model/security-log.ts';
 import { securityOf, type Settings } from '../../shared/model/system.ts';
@@ -47,6 +49,8 @@ export interface TopicsDeps {
   clock: Clock;
   log: Logger;
   root?: Pick<RootWatcher, 'register' | 'wrote'>;
+  /** KI-Texte 02.12.2026: a text's standard by its path below the resources (texts/service.ts); absent: the shipped file. */
+  standard?: (rel: string) => string | undefined;
 }
 
 /** The text as files and the accepted record keep it: LF, no white space around it. */
@@ -64,17 +68,26 @@ export function topicOfRel(rel: string): { mode: SecurityMode; topic: SecurityTo
   return { mode: match[1] as SecurityMode, topic: match[2] as SecurityTopic };
 }
 
-/** The shipped defaults, read once per file (resources never change while the app runs). */
+/** The shipped defaults, read once per file (resources never change while the app runs) – where no feed is wired (tests). */
 const DEFAULTS = new Map<string, string>();
-function shippedDefault(resourcesDir: string, mode: SecurityMode, topic: SecurityTopic): string {
-  const file = path.join(resourcesDir, SECURITY_DIR, mode, `${topic}.md`);
-  let text = DEFAULTS.get(file);
-  if (text === undefined) {
-    const read = readText(file, LIMITS);
-    text = read.kind === 'ok' ? norm(read.text) : '';
-    DEFAULTS.set(file, text);
-  }
-  return text;
+/**
+ * A topic's standard (KI-Texte 02.12.2026): `standard` (the app's own text or a newer one from the feed, texts/service.ts)
+ * when wired, else the shipped file; the variant's text (`<topic>.<variant>.md`) when the settings choose one and it exists.
+ */
+function shippedDefault(resourcesDir: string, mode: SecurityMode, topic: SecurityTopic, variant?: string, standard?: (rel: string) => string | undefined): string {
+  const read = (name: string): string => {
+    const rel = `${SECURITY_DIR}/${mode}/${name}.md`;
+    if (standard) return norm(standard(rel) ?? '');
+    const file = path.join(resourcesDir, ...rel.split('/'));
+    let text = DEFAULTS.get(file);
+    if (text === undefined) {
+      const got = readText(file, LIMITS);
+      text = got.kind === 'ok' ? norm(got.text) : '';
+      DEFAULTS.set(file, text);
+    }
+    return text;
+  };
+  return (variant ? read(`${topic}.${variant}`) : '') || read(topic);
 }
 
 export class SecurityTopics {
@@ -98,16 +111,58 @@ export class SecurityTopics {
     return read.kind === 'ok' ? norm(read.text) : null;
   }
 
-  /** The shipped default with {{name}} filled ('' when the topic has none). */
+  /** The standard with {{name}} filled ('' when the topic has none): the variant the settings choose (pcUse), else the plain text. */
   defaultText(mode: SecurityMode, topic: SecurityTopic): string {
-    return fillName(shippedDefault(this.deps.resourcesDir, mode, topic), this.name());
+    return fillName(this.standardOf(mode, topic), this.name());
   }
 
-  /** What the team reads for the topic: its file or the default, {{name}} filled, at most MAX_TOPIC_TEXT characters. */
-  text(mode: SecurityMode, topic: SecurityTopic): string {
-    const own = this.fileText(mode, topic);
+  /**
+   * What an agent reads for the topic: its own copy (KI-Texte 02.12.2026: <data>/agents/<id>/security/trust/<topic>.md, only
+   * while this PC runs in Trust AI mode – owner: "wenn da sicherer Modus an ist, dann geht da gar nichts"), else the company's
+   * file, else the standard; {{name}} filled, at most MAX_TOPIC_TEXT characters.
+   */
+  text(mode: SecurityMode, topic: SecurityTopic, agentId?: string): string {
+    const mine = agentId ? this.agentText(mode, topic, agentId) : null;
+    const own = mine ?? this.fileText(mode, topic);
     const text = own === null ? this.defaultText(mode, topic) : fillName(own, this.name());
     return text.length > MAX_TOPIC_TEXT ? text.slice(0, MAX_TOPIC_TEXT).trimEnd() : text;
+  }
+
+  /** Where an agent's own copy of a Trust AI text lies (undefined for an id no folder can hold). */
+  agentFile(topic: SecurityTopic, agentId: string): string | undefined {
+    return isCoreFolderName(agentId) ? path.join(agentFolder(this.deps.dataDir, agentId), SECURITY_DIR, 'trust', `${topic}.md`) : undefined;
+  }
+
+  /** An agent's own copy of a topic (null: none, unusable, a Secure text, or this PC runs in Secure mode). */
+  agentText(mode: SecurityMode, topic: SecurityTopic, agentId: string): string | null {
+    if (mode !== 'trust' || securityOf(this.deps.settings.get()).mode !== 'trust') return null;
+    const file = this.agentFile(topic, agentId);
+    if (!file) return null;
+    let doc = this.docs.get(file);
+    if (!doc) { doc = new TextDoc({ file, limits: LIMITS, clock: this.deps.clock, writes: this.deps.root }); this.docs.set(file, doc); }
+    const read = doc.safeCheck();
+    return read.kind === 'ok' && norm(read.text) ? norm(read.text) : null;
+  }
+
+  /**
+   * An agent's own copy of a Trust AI text: `text` becomes it; null, or a text that says what the company reads, removes it
+   * (the company's text stands for this agent again). Only in Trust AI mode.
+   */
+  saveAgent(topic: SecurityTopic, agentId: string, text: string | null): TopicText {
+    if (securityOf(this.deps.settings.get()).mode !== 'trust') throw new WorkforceError('forbidden', 'In Secure mode every agent reads the company\'s security texts; an agent\'s own copy needs Trust AI mode.');
+    if (text !== null && (text.length > MAX_TOPIC_TEXT || CONTROL.test(text))) {
+      throw new WorkforceError('bad_request', `A security text is plain text of at most ${MAX_TOPIC_TEXT} characters.`, { details: { topic } });
+    }
+    const file = this.agentFile(topic, agentId);
+    if (!file) throw new WorkforceError('bad_request', 'Invalid agent folder.');
+    const company = this.text('trust', topic);
+    const clean = text === null ? null : norm(text);
+    const doc = this.docs.get(file) ?? new TextDoc({ file, limits: LIMITS, clock: this.deps.clock, writes: this.deps.root });
+    this.docs.set(file, doc);
+    if (clean === null || clean === norm(company)) { rmSync(file, { force: true }); doc.forget(); this.deps.root?.wrote(file, null); }
+    else doc.write(`${clean}\n`);
+    const mine = this.agentText('trust', topic, agentId);
+    return { topic, text: mine ?? company, isDefault: mine === null };
   }
 
   /** Every topic of a mode as Settings › Security shows it. */
@@ -126,7 +181,7 @@ export class SecurityTopics {
     this.reconcile();
     const before = this.fileText(mode, topic);
     const clean = text === null ? null : norm(text);
-    const next = clean === null || clean === norm(this.defaultText(mode, topic)) || clean === shippedDefault(this.deps.resourcesDir, mode, topic) ? null : clean;
+    const next = clean === null || clean === norm(this.defaultText(mode, topic)) || clean === this.standardOf(mode, topic) ? null : clean;
     const actor = typeof by === 'function' ? by() : by; // recheck after reconcile, synchronously at commit
     if (next !== before) {
       if (typeof by === 'function') {
@@ -197,6 +252,13 @@ export class SecurityTopics {
 
   private name(): string {
     try { return this.deps.settings.get().profile.name ?? ''; } catch { return ''; }
+  }
+
+  /** The topic's standard as stored ({{name}} unfilled): the variant this PC's settings choose, else the plain text. */
+  private standardOf(mode: SecurityMode, topic: SecurityTopic): string {
+    let variant: string | undefined;
+    try { variant = topicVariant(securityOf(this.deps.settings.get()), topic); } catch { variant = undefined; }
+    return shippedDefault(this.deps.resourcesDir, mode, topic, variant, this.deps.standard);
   }
 
   private entry(mode: SecurityMode, topic: SecurityTopic): TopicText {
@@ -270,14 +332,18 @@ export class SecurityTopics {
   }
 }
 
-type TopicServices = Pick<RuntimeServices, 'paths' | 'settings' | 'db' | 'clock' | 'log'> & { rootWatcher?: RootWatcher };
+type TopicServices = Pick<RuntimeServices, 'paths' | 'settings' | 'db' | 'clock' | 'log'> & { rootWatcher?: RootWatcher; texts?: RuntimeServices['texts'] };
 const BY_RUNTIME = new WeakMap<object, SecurityTopics>();
 
 /** This runtime's topics: made, registered on the data folder watcher and reconciled on first use (see the header). */
 export function securityTopics(s: TopicServices): SecurityTopics {
   let topics = BY_RUNTIME.get(s);
   if (!topics) {
-    topics = new SecurityTopics({ dataDir: s.paths.data, resourcesDir: s.paths.resources, settings: s.settings, kv: new KvRepo(s.db), transaction: (run) => s.db.tx(run), clock: s.clock, log: s.log, root: s.rootWatcher });
+    const texts = s.texts;
+    topics = new SecurityTopics({
+      dataDir: s.paths.data, resourcesDir: s.paths.resources, settings: s.settings, kv: new KvRepo(s.db), transaction: (run) => s.db.tx(run), clock: s.clock, log: s.log, root: s.rootWatcher,
+      ...(texts ? { standard: (rel: string) => texts.standard(rel)?.text } : {}),
+    });
     BY_RUNTIME.set(s, topics);
   }
   return topics;

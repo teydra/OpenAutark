@@ -43,6 +43,7 @@ import { AUTO } from '../lib/route-preview.ts';
 import { ownRun, ownRuns } from '../lib/working.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
+import { go } from '../lib/router.ts';
 import { openFileTab, pathMenu } from '../workspace/file-tabs.ts';
 import { plainPreview } from '../lib/format.ts';
 import { toastError } from '../lib/toasts.ts';
@@ -207,6 +208,27 @@ function HumanSection(props: { agentId: string; text: string; readOnly: boolean 
   );
 }
 
+/** "System prompt": the first lines of what the agent reads, faded out, and Open for the whole view with its texts. */
+function PromptSection(props: { agentId: string }) {
+  const [text, setText] = useState<string | undefined>();
+  useLoad(() => {
+    let alive = true;
+    setText(undefined);
+    const load = () => { rpc.call('agents.prompt', { agentId: props.agentId }).then((view) => { if (alive) setText(view.parts.map((part) => part.text).join('\n\n')); }).catch(() => undefined); };
+    load();
+    const off = rpc.on('agentCore.changed', (event) => { if (event.agentId === props.agentId) load(); });
+    return () => { alive = false; off(); };
+  }, [props.agentId]);
+  if (text === undefined) return null;
+  return (
+    <Section title="System prompt" action={<button type="button" class="text-button" onClick={() => go.prompt(props.agentId)}>Open</button>}>
+      <button type="button" class="prompt-preview" aria-label="Open the system prompt" onClick={() => go.prompt(props.agentId)}>
+        <pre class="prompt-pre">{text.split('\n').slice(0, 8).join('\n')}</pre>
+      </button>
+    </Section>
+  );
+}
+
 function FolderSection(props: { agent: Agent }) {
   const { agent } = props;
   const [info, setInfo] = useState<AgentCoreInfo | null>(null);
@@ -282,6 +304,7 @@ export function AgentDetails(props: { agent: Agent }) {
   return (
     <>
       <ModelSection agent={agent} readOnly={!live} />
+      {can('agents.prompt') && <PromptSection agentId={agent.id} />}
       <FolderSection agent={agent} />
       <SchedulesSection agentId={agent.id} />
     </>

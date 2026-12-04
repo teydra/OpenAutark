@@ -6,7 +6,8 @@
 // nothing here skips a runtime rule.
 // B-080: `wf call` reads its params as JSON or in the shapes Windows shells deliver (parseParams).
 // B-085: run by an agent (discover.ts agentOf), `send` writes as that agent – the runtime's messages.send does that;
-// its --wait then skips that agent's own later lines (withoutAuthor).
+// its --wait then skips that agent's own later lines (withoutAuthor). 04.12.2026: `send` prints the repair notes of an ask
+// block that became nothing (the runtime's answer carries them).
 // wf sender (01.12.2026): without an agent's shell, `send` (and `call messages.send`) posts as the person only from their
 // terminal or with --as-me; a script sends with --sender <file> as its own automatic member (sender.ts).
 // Owns: what each command calls and prints. Never: marks chats as read, retries a call, or
@@ -242,11 +243,14 @@ const send: Command = {
     }) as Message;
     if (message.authorKind === 'agent') sender = message.authorId;
     const sent = `Sent to ${title} (#${message.seq}, ${message.id}${attachments.length ? `, ${attachments.length} file${attachments.length === 1 ? '' : 's'}` : ''})`;
+    // 04.12.2026: an ask block that became nothing comes back as repair notes (rpc/handlers/messages.ts) – printed under the line
+    const repair = (message as Message & { repair?: string[] }).repair ?? [];
     if (!waiter) {
       if (ctx.json) ctx.out.json(message);
-      else ctx.out.line(`${sent}.`);
+      else ctx.out.lines([`${sent}.`, ...repair]);
       return;
     }
+    if (!ctx.json && repair.length) ctx.out.lines(repair);
     ctx.out.note(`${sent}. Waiting for a reply…`);
     const reply = await waiter.after(message.seq);
     if (ctx.json) ctx.out.json({ message, reply });

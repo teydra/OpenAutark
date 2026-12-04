@@ -8,7 +8,7 @@
 import { draftFor, updateDraft } from '../chat/composer/draft.ts';
 import { uploadFile } from '../lib/files.ts';
 import { bridge } from '../lib/platform.ts';
-import { activeConversationId } from '../lib/store.ts';
+import { shownConversationId } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { hostOf } from './browser-model.ts';
 import { browserPages } from './pages.ts';
@@ -23,7 +23,7 @@ function jpeg(dataUrl: string): Blob {
 /** The page of tab `id` into the open chat's message field. */
 export async function sendPageToChat(id: string): Promise<void> {
   const page = browserPages.peek().find((item) => item.id === id);
-  const chatId = activeConversationId.peek();
+  const chatId = shownConversationId.peek();
   if (!page?.url) return;
   if (!chatId) { pushToast({ title: 'Open a chat to send the page to', tone: 'info' }); return; }
   let attachment;

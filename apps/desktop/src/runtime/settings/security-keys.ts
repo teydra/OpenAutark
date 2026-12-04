@@ -6,7 +6,7 @@
 // equals the file's (settings/service.ts keepSecurity) and no upgrade reads as a disk edit.
 // Owns: these key definitions. Never: reads files, decides a call (runtime/security/policy.ts).
 
-import { MAX_SCOPE_ITEMS, OTHER_PCS, SECURITY_MODES, securityDefaults, siteOf, type SecuritySettings } from '../../shared/model/security-settings.ts';
+import { FEEDBACK_CHOICES, MAX_SCOPE_ITEMS, OTHER_PCS, PC_USES, SECURITY_MODES, securityDefaults, siteOf, type SecuritySettings } from '../../shared/model/security-settings.ts';
 import type { KeyDef, SectionDef } from './schema.ts';
 
 /** Longest folder path or app name in a list. */
@@ -29,7 +29,7 @@ export const SECURITY_SECTION: SectionDef = {
   notes: [
     'This section is this PC\'s own: each of your PCs keeps its own mode and switches.',
     'The texts the team reads about each topic are files: security/trust/<topic>.md and security/secure/<topic>.md beside this file.',
-    'In Trust AI mode only money, publish, message and otherPcs count below; in Secure mode every key counts and spending money stays closed.',
+    'In Trust AI mode only money, publish, message, feedback and otherPcs count below; in Secure mode every key counts and spending money stays closed.',
   ],
   keys: [
     pick('mode', 'trust = Trust AI mode: the team works everywhere and follows the texts in security/trust/; secure = Secure mode: the switches below hold closed what they close, and the app asks you when an agent needs it', SECURITY_MODES),
@@ -50,6 +50,8 @@ export const SECURITY_SECTION: SectionDef = {
     allow('team', 'Hiring, changing and archiving agents'),
     allow('money', 'Spending money (closed in Secure mode whatever this says)', true),
     { key: 'otherPcs', about: 'Calls from agents on other PCs: yes = they run here like this PC\'s own agents\' calls, ask = the app asks you before each one, no = this PC refuses them (both modes)', type: 'string', options: OTHER_PCS, allowed: 'yes | ask | no, or null (yes)' },
+    { key: 'pcUse', about: 'Who uses this PC: shared = you work on it too, your files and apps stay yours; team = it is the AI team\'s own machine (chooses the standard texts of computer and write, both modes)', type: 'string', options: PC_USES, allowed: 'shared | team, or null (shared)' },
+    { key: 'feedback', about: 'Feedback from agents to Autark\'s maker (Trust AI mode; Secure mode sends none): yes = an agent sends it on its own, ask = the app asks you before each one, no = nothing is sent and nothing waits; your own Feedback button is separate', type: 'string', options: FEEDBACK_CHOICES, allowed: 'yes | ask | no, or null (as message says)' },
   ],
 };
 
@@ -81,7 +83,7 @@ export function validateSecurity(value: SecuritySettings, bad: (path: string, ex
     const path = `security.${def.key}`;
     const item = record[def.key];
     if (def.type === 'string') {
-      if (item === undefined && def.default === undefined) continue; // otherPcs: absent = yes
+      if ((item === undefined || (item === null && (def.key === 'pcUse' || def.key === 'feedback'))) && def.default === undefined) { if (item === null) delete record[def.key]; continue; } // otherPcs: absent = yes; pcUse: absent = shared; feedback: absent = as message
       if (!def.options!.includes(item as string)) bad(path, def.options!.join(' | '));
       continue;
     }

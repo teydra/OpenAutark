@@ -9,8 +9,11 @@
 // and an optional note under each (security-switches.tsx), money fixed closed; then the two remaining agreements. The
 // texts security-model.ts needsDoubleConfirm names are read-only until Edit and "Yes, change it", every time.
 // Umzug 21.11.2026 (PCSEC): the head names this PC ("This PC – <name>") with one line that each PC keeps its own mode, and
-// holds, under the mode in both modes, what calls from agents on the person's other PCs get here (otherPcs).
-// (4) Public library and (5) Changes (security-changes.tsx). A session that may not change the company's settings sees
+// holds, under the mode in both modes, what calls from agents on the person's other PCs get here (otherPcs) and, right
+// under it, who uses this PC (pcUse: "You too" | "Only the team" – it chooses the standard texts of two topics, the texts
+// reload after a change, a text the person wrote stays; 02.12.2026).
+// (4) Public library and (5) Changes, collapsed until "Show history" (security-changes.tsx). The anonymous usage count has
+// no switch any more (02.12.2026: always on; README › What Autark counts). A session that may not change the company's settings sees
 // everything read-only (canEditOwnerSettings, as on General).
 // Owns: the page's order and the topic texts it shows. Never: holds a switch's value of its own, edits an agent's text,
 // or decides what a switch does at run time.
@@ -28,12 +31,11 @@ import { rpc } from '../lib/rpc.ts';
 import { canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { Group } from './controls.tsx';
-import { ChangesGroup, LibraryGroup, UsageGroup } from './security-changes.tsx';
+import { ChangesGroup, LibraryGroup } from './security-changes.tsx';
 import { ModeRow, TopicField } from './security-fields.tsx';
 import { plainNote } from './security-model.ts';
 import { RequestsGroup } from './security-requests.tsx';
 import { ScopeList, SwitchRow } from './security-switches.tsx';
-import { usageOn } from './usage-count.ts';
 
 /** The note of a session that may not change the company's settings (as on General). */
 function lockNote(): string {
@@ -130,10 +132,11 @@ function SecurityBody(props: { settings: Settings }) {
       <Group title={pc ? `This PC – ${pc}` : 'This PC'} hint="Each of your PCs keeps its own security mode and switches; these count for everything agents do on this PC">
         <ModeRow mode={security.mode} editable={editable} lockNote={note} />
         <SwitchRow mode={security.mode} name="otherPcs" settings={security} editable={editable} />
+        <SwitchRow mode={security.mode} name="pcUse" settings={security} editable={editable} />
+        {security.mode === 'trust' && <SwitchRow mode={security.mode} name="feedback" settings={security} editable={editable} />}
       </Group>
       {security.mode === 'trust' ? <TrustGroups {...shown} /> : <SecureGroups {...shown} />}
       <LibraryGroup share={share} locked={!editable} lockNote={note} />
-      <UsageGroup on={usageOn(props.settings)} locked={!editable} lockNote={note} />
       <ChangesGroup token={`${JSON.stringify(security)}|${share}`} topics={topics} />
       <RequestsGroup /> {/* last: answering one changes only the page's end, nothing above it moves (review M5) */}
     </>

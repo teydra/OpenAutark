@@ -2,25 +2,26 @@
 // to Autark's maker right away – its text and kind, the current screen of this PC and further images, each with the
 // agent's covering blocks painted solid black before anything leaves the PC (feedback-images.ts). Einfach-Runde 29.11.2026:
 // feedback goes one way – the tool writes ONE new row straight into the team's mailbox through the runtime's one command
-// (feedback/report.ts sendFeedback, the same letter a page writes); there is no kept report list and no resend: the answer
-// is the report number, or why it did not go (the agent may try again). Text is redacted (pattern and vault); the same text
+// (feedback/report.ts sendFeedback, the same letter a page writes); there is no kept report list: the answer is the report
+// number – `queued` when there is no connection, and the outbox sends it later (04.12.2026) – or why it did not go. Text is redacted (pattern and vault); the same text
 // within 24 h is counted, not sent again, and at most 5 new reports per agent per day go – then a short refusal (kept in
 // memory only: a restart starts the count again). When something in Autark does not work, or the person says Autark cannot do
 // something, I send feedback myself – anonymous, only what failed and how (the tool's description says so).
-// Trust AI mode only (owner: "Nicht im Secure-Modus"): feedbackOpen decides – the tool's worksWhen, so the registry offers
+// Trust AI mode only (owner: "Nicht im Secure-Modus") and the person's own feedback switch (04.12.2026; the gate asks or
+// refuses): feedbackOpen decides – the tool's worksWhen, so the registry offers
 // it nowhere else –, and a call that still arrives – another company of this PC forwarding it – is refused.
 // Review 21.11.2026: blocks are fractions 0..1 of their image (the size an agent sees an image at differs by engine); the
 // screen is taken fresh when the report goes, so its blocks are fractions of the screen as it is then. The category is
-// `communicate` – the person's "messages" switch gates it (its `needs` declare 'message', as feedback.context does).
+// `communicate`; its `needs` declare the 'feedback' switch.
 // Owns: the agent-facing tool and its texts (feedbackOpen: feedback/service.ts). Never: sends an image whose blocks were not painted, or
 // pushes a notification to the person.
-import type { ToolDef, WorksWhen } from '../types.ts';
+import type { ToolContext, ToolDef, WorksWhen } from '../types.ts';
 import { failure, json } from '../types.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { FeedbackKind } from '../../../shared/model/system.ts';
 import { FEEDBACK_IMAGES_MAX, reportNumber } from '../../../shared/model/feedback-delivery.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { companySlot, feedbackOpen, passing } from '../../feedback/service.ts';
+import { companySlot, feedbackOpen } from '../../feedback/service.ts';
 import { sendFeedback, type FeedbackRow } from '../../feedback/report.ts';
 import { IMAGE_COVER_MAX } from '../../../shared/api/host-bridge.ts';
 import { reclaimerOf } from '../../files/cleanup.ts';
@@ -30,13 +31,13 @@ import { askedImages, blockRefusal, prepareImages, SCREEN, type ImageAsk } from 
 export const FEEDBACK_TOOL = 'feedback.report';
 const KINDS: FeedbackKind[] = ['bug', 'idea', 'change', 'praise'];
 
-/** The tool is offered only while this company runs in Trust AI mode. */
+/** The tool is offered only in Trust AI mode with the feedback switch not 'no'. */
 const TRUST_ONLY: WorksWhen = Object.freeze({ here: (services: RuntimeServices) => feedbackOpen(services) });
 
 type Args = ImageAsk & { kind: FeedbackKind; text: string };
 
 /** What the tool writes its row with (tests pass one with their own mailbox). */
-export type FeedbackSend = (services: RuntimeServices, row: FeedbackRow) => Promise<{ id: string }>;
+export type FeedbackSend = (services: RuntimeServices, row: FeedbackRow) => Promise<{ id: string; queued?: true }>;
 
 /** New reports one agent files per 24 h (repeats of the same text are counted instead). */
 export const AGENT_REPORTS_PER_DAY = 5;
@@ -58,6 +59,15 @@ function counted(agent: string, text: string, now: number): { id: string } | und
 
 /** Forgets the day's count (tests). */
 export function resetFiled(): void { filed.clear(); }
+
+/** The feed path of the task from Autark the agent works on (its client id "feed:<path>"), if it is one. */
+function feedTask(ctx: ToolContext): string | undefined {
+  if (!ctx.taskId) return undefined;
+  try {
+    const key = ctx.services.db.get<{ client_id: string | null }>('SELECT client_id FROM tasks WHERE id = ?', [ctx.taskId])?.client_id;
+    return key?.startsWith('feed:') ? key.slice('feed:'.length) : undefined;
+  } catch { return undefined; }
+}
 
 function remember(agent: string, text: string, id: string, now: number): void {
   filed.set(agent, [...(filed.get(agent) ?? []), { at: now, key: sameKey(text), id, count: 1 }]);
@@ -93,11 +103,11 @@ export function feedbackReport(send: FeedbackSend = (services, row) => sendFeedb
       required: ['kind', 'text'], additionalProperties: false,
     },
     category: 'communicate', // it leaves the company: the "messages" switch decides, as for the RPC path
-    needs: { gate: 'message', files: ['paths'] },
+    needs: { gate: 'feedback', files: ['paths'] },
     worksWhen: TRUST_ONLY,
     describe: (args) => ({ summary: `Feedback to Autark's maker (${args.kind}): ${clip(args.text, 60)}`, resource: 'Autark\'s maker', reversible: false, external: true }),
     async run(args, ctx) {
-      if (!feedbackOpen(ctx.services)) return failure('This company runs in Secure mode, so nothing goes to Autark\'s maker from here.');
+      if (!feedbackOpen(ctx.services)) return failure('Feedback to Autark\'s maker is off here (Secure mode, or switched off), so nothing goes to the maker.');
       const count = askedImages(args).length;
       if (count > FEEDBACK_IMAGES_MAX) return failure(`A report carries at most ${FEEDBACK_IMAGES_MAX} images; I send ${count}.`);
       const refused = blockRefusal(args);
@@ -114,24 +124,22 @@ export function feedbackReport(send: FeedbackSend = (services, row) => sendFeedb
       if (count) ctx.status('preparing the images');
       const images = count ? await prepareImages(ctx, args) : { ids: [], dropped: [] };
       ctx.status('sending the report');
-      let sent: { id: string };
+      let sent: { id: string; queued?: true };
+      const task = feedTask(ctx);
       try {
         sent = await send(ctx.services, {
-          kind: args.kind, text: args.text, imageFileIds: images.ids, company: companySlot(ctx.services),
+          kind: args.kind, text: args.text, imageFileIds: images.ids, company: companySlot(ctx.services), ...(task ? { task } : {}),
         });
       } catch (error) {
         unused(images.ids);
         const why = error instanceof Error ? error.message : String(error);
-        return json({
-          ok: false,
-          note: passing(error) ? `Not sent yet; there is no connection or no answer now – I try again later (${why})` : `Not sent: ${why}`,
-          ...(images.dropped.length ? { notSent: images.dropped } : {}),
-        });
+        return json({ ok: false, note: `Not sent: ${why}`, ...(images.dropped.length ? { notSent: images.dropped } : {}) });
       }
       unused(images.ids); // the originals and covered copies were only for this row
       remember(ctx.agent.id, args.text, sent.id, ctx.services.clock.now());
       return json({
         ok: true, number: reportNumber(sent.id), images: images.ids.length,
+        ...(sent.queued ? { queued: true, note: 'No connection now: it is kept and goes by itself – I do not send it again.' } : {}),
         ...(images.dropped.length ? { notSent: images.dropped } : {}),
       });
     },

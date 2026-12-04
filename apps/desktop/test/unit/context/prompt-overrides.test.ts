@@ -64,9 +64,9 @@ test('an own identity.md replaces the shipped one; an unusable own file falls ba
   p.changed();
   assert.equal(p.templates.get('identity'), '# Who we are here');
   assert.equal(p.templates.get('skills'), shipped.skills);
-  p.write('standard-agent.md', '# How I work\nOur way.\n\n## My role\n{{role}}.\n');
-  p.changed('standard-agent.md');
-  assert.equal(p.templates.renderText('standard-agent', { role: 'Editor' }), '# How I work\nOur way.\n\n## My role\nEditor.');
+  p.write('standard.md', '# How I work\nOur way.\n\n## My role\n{{role}}.\n');
+  p.changed('standard.md');
+  assert.equal(p.templates.renderText('standard', { role: 'Editor' }), '# How I work\nOur way.\n\n## My role\nEditor.');
 });
 
 test('text() gives the own onboarding text cleaned (comments dropped), else the shipped one', (t) => {

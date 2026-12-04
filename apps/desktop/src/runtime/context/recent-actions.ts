@@ -109,7 +109,7 @@ function actionsOf(s: Services, run: Run): RecentAction[] {
   });
 }
 
-/** Tool calls of the not-done runs since the agent's last done run in this scope, oldest first. */
+/** Tool calls of the unfinished runs since the agent's last done run in this scope, oldest first. */
 export function recentActions(s: Services, scope: RecapScope, currentRunId?: string): RecentAction[] {
   return unfinishedRuns(s, scope, currentRunId).reverse().flatMap((run) => actionsOf(s, run));
 }
