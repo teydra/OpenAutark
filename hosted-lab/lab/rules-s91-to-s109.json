@@ -1,0 +1,11 @@
+{
+  "name": "s91 -> s109 (bridge step, Autark 0.3.14 openDatabase). Observed on the synthetic fixture 03.12.2026; only schema marker and ADDED columns change.",
+  "maxFkViolationsAfter": 0,
+  "columnsMayChange": { "meta": { "value": { "when": { "col": "key", "eq": "schema" } } } },
+  "tablesMayAppear": [],
+  "rowsMayAppear": [],
+  "notes": [
+    "Data tables must be byte-identical by row hash. New columns (accounts.credits, runs.cached_tokens, tasks.files/next_at, ...) are not compared: only columns present in both snapshots are.",
+    "The runtime bridges of 0.3.14 (task status old->four states, SYSTEM.md rebuild, login folders, prices) run only on a real app start and are NOT in this rule set: after a real start, status values may legitimately change - then extend this file from the observed diff, never first."
+  ]
+}

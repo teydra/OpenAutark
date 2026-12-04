@@ -1,9 +1,8 @@
-# REVIEW DRAFT (not pushed, not run). Hosted s91 migration proof on a GitHub-hosted runner.
-# Owns: preflight, build of the exact source commit, one isolated launch chain against a SYNTHETIC fixture.
-# Never: publishes, signs, tags, uses secrets, uploads any binary or database (no upload-artifact, no cache of ours).
-# Trigger: push to ONE dedicated test branch only (workflow_dispatch is not used: it only works for workflows already on the
-# default branch). The stage (A|B|C) is read from lab/STAGE of the pushed commit; the job re-checks branch and repository.
-name: s91 hosted isolation preflight
+# Stage B only (legacy). Hosted s91 migration proof on a GitHub-hosted runner.
+# Does: preflight (placeholder, green in run 47234818314), regenerate the SYNTHETIC schema-91 fixture from the exact v0.3.5 source,
+# run the hash-pinned v0.3.14 AppImage on it (netns loopback only, Chromium sandbox on), strict 91->109 inventory diff.
+# Never: candidate checkout/build/package, release, tag, signing, secrets, upload-artifact, cache, committed DB blobs, sysctl/AppArmor change.
+name: s91 hosted migration proof
 on:
   push:
     branches: ['s91-hosted-proof-20261204-82eb4db5']
@@ -12,22 +11,42 @@ permissions:
   contents: read
 concurrency: { group: s91-hosted-proof, cancel-in-progress: false }
 env:
-  SRC_SHA: 82eb4db5a9433fed885d0bd3b68792202129995d
+  SRC_SHA: 45aba5bc0acd2f4761ff3d304c2d536cecf33335   # v0.3.5 commit (git rev-parse v0.3.5^{commit}); fixture source only
   SHA_0314: fc17839973d0a98039b4b3310fb3dcff6abd50a419763e8189cffbe9793fc686
-  SHA_0320: 42442ee574c9afb01542be39b3f3df34f4ff0da7a5bbb6e437624ad71e01dde3
   FX_DB_SHA: 8f240ef2f0945779d8e3c205ca776d5e32ce951abc7627becf0b39045e4382fa
+  EMPTY_DB_SHA: 72039efa56642946fc289fbd9d9bf5c319d26a12c15f6d86f3265b300a8b0b8a
 jobs:
   proof:
     if: github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/s91-hosted-proof-20261204-82eb4db5'
     runs-on: ubuntu-22.04
-    timeout-minutes: 75
+    timeout-minutes: 30
     steps:
-      # 1 lab scripts only (sparse), the commit of this branch - NOT the build source
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (same pin as appimage-type2.yml)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (same pin as before)
         with:
           path: lab-src
           sparse-checkout: hosted-lab
           persist-credentials: false
-      # 2 cheapest check first: inputs, tools, fixture hash, Xvfb + dbus + keyring + userns + loopback-only netns (placeholder, no app)
-      - name: Preflight (fails closed with diagnosis, before any build)
+      - name: Preflight (fails closed with diagnosis, before anything else)
         run: bash lab-src/hosted-lab/lab/preflight.sh
+      # the only source needed: the DB layer of v0.3.5 (database.ts, migrate.ts, migrations/) + apps/desktop/package.json ("type":"module")
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.SRC_SHA }}
+          path: src035
+          sparse-checkout: |
+            apps/desktop/package.json
+            apps/desktop/src/runtime/db
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Fail closed unless HEAD is the exact v0.3.5 commit
+        working-directory: src035
+        run: test "$(git rev-parse HEAD)" = "$SRC_SHA"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6 (same pin as before)
+        with:
+          node-version: '24.18.0'   # measured locally with this exact version; node:sqlite needs no flag
+      - name: Regenerate synthetic fixture (no npm install, no build)
+        env: { SRC_DIR: '${{ github.workspace }}/src035' }
+        run: bash lab-src/hosted-lab/lab/regen-fixture.sh
+      - name: Stage B - v0.3.14 on the fixture, strict 91->109 diff
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: bash lab-src/hosted-lab/lab/hosted-proof-b.sh

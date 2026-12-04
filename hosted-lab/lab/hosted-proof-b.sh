@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# hosted-proof-b.sh - legacy-only stage B: hash-pinned release v0.3.14 on the regenerated SYNTHETIC schema-91 fixture, then the strict 91->109 diff.
+# No candidate build, no release, no signing. Isolation = lab/isolate.sh (netns loopback only, own pid ns, Chromium sandbox ON, no --no-sandbox).
+# Fail closed. On a diff failure only sanitized table/count diagnostics are printed (lab/diag-counts.py); the rules are NOT broadened here.
+# A green run means: this build of 0.3.14 moved this fixture 91->109 with no unexpected data-row change. It does not prove runtime bridges.
+set -euo pipefail
+: "${STAGE:?}" "${SHA_0314:?}" "${FX_DB:?}" "${SNAP91:?}" "${RUNNER_TEMP:?}" "${GITHUB_STEP_SUMMARY:?}" "${GITHUB_REPOSITORY:?}"
+[ "$STAGE" = B ] || { echo "stage B only (got '$STAGE')" >&2; exit 2; }
+LAB=$(cd "$(dirname "$0")" && pwd); W=$RUNNER_TEMP/s91; OUT=$W/outcome; mkdir -p "$OUT"
+EXPECT_SCHEMA_0314=109
+. "$LAB/isolate.sh"
+sha() { sha256sum -- "$1" | cut -d' ' -f1; }
+fail() { echo "FAIL-CLOSED: $*" | tee -a "$OUT/outcome.txt" >&2
+  { echo "### FAILED: $*"; echo '```'; cat "$OUT/outcome.txt"; [ -f "$OUT/diag-91-109.txt" ] && cat "$OUT/diag-91-109.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+trap ns_down EXIT
+[ -f "$FX_DB" ] && [ -f "$SNAP91" ] || fail "regenerated fixture/snapshot missing"
+python3 -I -X utf8 -c 'import json,sys;sys.exit(0 if json.load(open(sys.argv[1]))["schema"]==91 else 1)' "$SNAP91" || fail "fixture meta.schema is not 91"
+
+# 1 old asset: read-only token, accepted only by the pinned sha256 (fresh mktemp dir, never reused)
+D=$(mktemp -d "$W/dl-0314.XXXXXX")
+gh release download v0.3.14 --repo "$GITHUB_REPOSITORY" --pattern '*.AppImage' --dir "$D" >&2 || fail "download of v0.3.14 failed"
+files=("$D"/*.AppImage); [ "${#files[@]}" = 1 ] && [ -f "${files[0]}" ] || fail "expected exactly one .AppImage asset in v0.3.14"
+A14=${files[0]}; [ "$(sha "$A14")" = "$SHA_0314" ] || fail "hash mismatch for v0.3.14 (got $(sha "$A14"))"
+echo "asset v0.3.14 sha256 ok $SHA_0314" >> "$OUT/outcome.txt"
+
+# 2 one launch: fresh scratch + fresh namespaces; the output DB is a SQLite backup-API snapshot taken only after the app stopped
+ns_up || fail "cannot create network namespace"
+S=$(new_scratch old14) || fail "no scratch dir"
+cp -- "$A14" "$S/app.AppImage"; chmod 700 "$S/app.AppImage"; [ "$(sha "$S/app.AppImage")" = "$SHA_0314" ] || fail "copy hash"
+cp -- "$FX_DB" "$S/profile/workforce.db"
+if ! isolated_run "$S" "$S/app.AppImage" 90 0 >"$S/diag/run.txt" 2>&1; then grep -E '^(external_connect|userns_for_sandbox|no_sandbox_processes|app_stopped_after_sigterm)=[a-z0-9_]+$' "$S/diag/readiness.txt" >&2 || true; fail "old14: launch not ready/clean (readiness lines above)"; fi
+R=$S/diag/readiness.txt
+grep -q 'external_connect=blocked' "$R" || fail "old14: network not isolated"
+grep -q 'userns_for_sandbox=works' "$R" || fail "old14: userns/sandbox"
+grep -q 'READY=1 ' "$R" && grep -q 'no_sandbox_processes=0' "$R" || fail "old14: readiness/sandbox"
+grep -q 'app_stopped_after_sigterm=yes' "$R" || fail "old14: app still running, DB not snapshotted"
+facts=$(python3 -I -X utf8 "$LAB/db-harvest.py" "$S/profile/workforce.db" "$W/after14.db") || fail "old14: db snapshot failed"
+grep -q "schema=$EXPECT_SCHEMA_0314 " <<<"$facts" || fail "old14: meta.schema expected $EXPECT_SCHEMA_0314, measured: $facts"
+echo "old14: ready, sandbox on, network blocked, app stopped; db $facts" >> "$OUT/outcome.txt"
+
+# 3 strict inventory diff 91 -> 109 with the UNCHANGED rules file
+node "$LAB/inventory.mjs" snapshot "$W/after14.db" "$OUT/snap-109.json" >/dev/null || fail "snapshot of after14.db"
+if node "$LAB/inventory.mjs" diff "$SNAP91" "$OUT/snap-109.json" "$LAB/rules-s91-to-s109.json" "$OUT/diff-91-109" >/dev/null; then
+  echo "diff 91->109: NO_UNEXPECTED_CHANGES (rules-s91-to-s109.json, unchanged)" >> "$OUT/outcome.txt"
+else
+  python3 -I -X utf8 "$LAB/diag-counts.py" "$OUT/diff-91-109.json" | tee "$OUT/diag-91-109.txt" >&2 || true
+  fail "unexpected change in 91->109 (sanitized table/count diagnosis above; rules not broadened)"
+fi
+{ echo "### s91 hosted proof, stage B (legacy only)"; echo "- fixture regenerated on this runner from v0.3.5 source $SRC_SHA (synthetic, not committed)"; echo "- v0.3.14 asset $SHA_0314"
+  sed 's/^/- /' "$OUT/outcome.txt"
+  echo "- Scope: data-state diff of read-only snapshots + measured startup readiness of 0.3.14. Bridge behaviour beyond the observed diff, secrets, file bridges and real engine traffic are NOT covered. No candidate, no release."; } >> "$GITHUB_STEP_SUMMARY"
