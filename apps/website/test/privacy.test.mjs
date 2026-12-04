@@ -31,6 +31,13 @@ test('website separates desktop 0.3.28 (automatic log excerpt) from 0.3.29 (none
     assert.ok(!text.includes('enabled diagnostic sharing'));
   }
 });
+test('meeting server section names Render/Cloudflare as own controllers without region or deadline promise, and the address hand-over (04.12.2026)', () => {
+  const html = privacy(release.fallback);
+  for (const term of ['as a controller in its own right', 'Cloudflare processes it under its own terms', 'no fixed deletion period', 'cannot delete them', 'passes the address it sees for a device on to the devices of the same company']) assert.ok(html.includes(term), term);
+  const section = html.slice(html.indexOf('id="meeting-server"'), html.indexOf('id="calendars"'));
+  assert.ok(!/Frankfurt|europe-west|EU region/i.test(section), 'no region statement until Render answers');
+});
+
 test('the meeting server section says what it processes, that content stays end to end, and how to run your own (18.11.2026)', () => {
   const html = privacy(release.fallback);
   for (const term of ['id="meeting-server"', 'IP address', 'in memory only', 'cannot read or change', 'stun.cloudflare.com', 'services/remote-relay', 'Settings › Devices › Connection', 'Article 6(1)(b) GDPR']) assert.ok(html.includes(term), term);
