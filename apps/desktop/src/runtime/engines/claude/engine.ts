@@ -111,7 +111,7 @@ export interface ClaudeEngineDeps {
 
 export class ClaudeEngine implements Engine {
   readonly id: EngineId = 'claude';
-  readonly caps: EngineCaps = { sessions: true, dynamicTools: false, mcp: true, images: true, rebase: true, structured: true, ownTools: true, fork: true, rebuild: true, trace: true };
+  readonly caps: EngineCaps = { sessions: true, dynamicTools: false, mcp: true, images: true, rebase: true, structured: true, ownTools: true, fork: true, rebuild: true, trace: true, fence: true };
   private readonly deps: ClaudeEngineDeps;
   private readonly files: FileOps;
   private readonly rebuilds: ClaudeRebuilder; // session refs, CLI version, delete (rebuilder.ts)
@@ -206,7 +206,7 @@ export class ClaudeEngine implements Engine {
       // The stable prompt only: Claude Code replays a session's first system prompt on resume, and all sessions of an agent share it in the cache.
       if (promptFile) await this.files.writeFile(promptFile, input.system.stable);
       const args = [...exe.prefixArgs, '-p', ...USER_SETTINGS_ONLY, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-        '--model', cliModel(input.model), ...(this.noEffort.has(input.model) ? [] : ['--effort', input.effort === 'none' ? 'low' : input.effort]), ...promptArgs(promptFile, agentTurn ? coreTools() : [], secure?.settings),
+        '--model', cliModel(input.model), ...(this.noEffort.has(input.model) ? [] : ['--effort', input.effort === 'none' ? 'low' : input.effort]), ...promptArgs(promptFile, agentTurn && !input.fenced ? coreTools() : [], secure?.settings),
         ...(agentTurn && this.rebuilds.thinkingDisplay() ? ['--thinking-display', 'summarized'] : []), // B-048: reasoning text to show
         ...(agentTurn ? this.ceiling.args() : [])]; // Runde "Halb": the session compacts near the run ceiling where the CLI can (lean.ts)
       if (input.mcp) {

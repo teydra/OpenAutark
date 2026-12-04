@@ -19,6 +19,7 @@ export interface EngineCaps {
   rebuild?: boolean; // can start a native session from the context ledger (Engine.rebuild)
   revert?: boolean; // rebuild can keep the session, cut its history before a recorded turn and add the tail (EngineRebuildInput.revert)
   trace?: boolean; // shows EngineTurnInput.trace as real tool calls itself (else the executor puts a tool-call-shaped block into the input)
+  fence?: boolean; // can start a turn without any tool of its own (EngineTurnInput.fenced) – only our gated tools
 }
 
 // ---- B-057: native fork of a session (a split starts as its parent with the context it had) ----
@@ -179,6 +180,8 @@ export interface EngineTurnInput {
   signal: AbortSignal;
   /** A turn that changes nothing (helpers): Codex opens a read-only sandbox, ACP rejects permission requests. */
   readOnly?: boolean;
+  /** A2A (04.12.2026): the engine starts with no tool of its own – every step goes through our registry and its gate. */
+  fenced?: true;
   /**
    * KI-Runde 17.11.2026: the caller keeps this lean, tool-less conversation for more turns – a call's voice, which says one
    * line at a time for as long as the call runs (decision/engine-runner.ts createChatOpener). The engine answers with its

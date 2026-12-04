@@ -24,6 +24,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { siteOfUrl } from '../../shared/model/security-settings.ts';
 import { fingerprintOf, isPayment } from './policy.ts';
 import { defaultNeeds, type Need, type NeedContext, type ToolNeeds, type WebReach } from './needs.ts';
+import { blockedNeed, intakeCallRefusal, intakeRefusal, isIntakeAgent } from '../a2a/intake.ts';
 
 export type { Need, NeedContext } from './needs.ts';
 
@@ -122,6 +123,8 @@ export function needFingerprint(tool: Pick<ToolDef, 'name' | 'needs'>, need: Nee
  * the calling agent (a stand-in for a linked PC's or another company's agent); this runtime's settings decide.
  */
 export async function gateToolCall(security: SecurityService | undefined, tool: ToolDef, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): Promise<string | undefined> {
+  const fenced = intakeLimit(tool, args, action, ctx); // A2A (04.12.2026): the intake agent's fixed limit comes before every mode and switch
+  if (fenced) return fenced;
   if (!security) return undefined;
   const personal = declared(tool, action).personal;
   if (personal && modeOf(security) !== 'trust') return personal(personName(ctx));
@@ -138,6 +141,23 @@ export async function gateToolCall(security: SecurityService | undefined, tool: 
     if (!result.ok) return result.text;
   }
   return undefined;
+}
+
+/**
+ * The A2A intake agent (runtime/a2a/intake.ts) has a fixed list of tools and may only read: every other call is refused
+ * here, in code – in Trust AI mode too and whatever the person's switches say. Undefined for every other agent. A check
+ * that cannot be made refuses.
+ */
+export function intakeLimit(tool: ToolDef, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): string | undefined {
+  if (!ctx.services.db || !isIntakeAgent(ctx.services, ctx.agent.id)) return undefined;
+  let refused: string | undefined;
+  try { refused = intakeCallRefusal(ctx.services, ctx.agent.id, ctx.taskId, tool.name, args); } catch { refused = intakeRefusal('the check of this call failed'); }
+  if (refused) return refused;
+  let data: string | undefined;
+  try { data = ctx.services.paths.data; } catch { data = undefined; }
+  const needs = needsOf(tool, args, action, { agentId: ctx.agent.id, deviceId: ctx.deviceId, data }, () => { try { return ctx.services.secrets.list(); } catch { return []; } });
+  const blocked = blockedNeed(needs);
+  return blocked ? intakeRefusal(`this step needs "${blocked.capability}"`) : undefined;
 }
 
 /** The company's mode; undefined when it cannot be read (then the stricter rule holds). */
