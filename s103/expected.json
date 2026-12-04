@@ -14,10 +14,11 @@
   "baseline_tables_sha256": "aa105a55e0caf63ae6f7852770d7d8049c16e68b81d2b44979b0a74324326d7f",
   "recipe_sha256": {
     "build-profile.mjs": "b054c2bb7e1a24627e317dd53c30bc0e63bc971e9349f409aa3b99d2b7d7cfc1",
-    "run-migration.mjs": "53bedf628bb47b58a72f12dd272384c2d270b29dcce4283b04132b9df4558552",
+    "run-migration.mjs": "4a7e6012cf348e1a98a9ab5c8f2bd24693742b040981b859d3832a182217d068",
     "seed-s103.sql": "711ba4f2e8e22449b2f244c52d1392b230981a3055e78ed411c916065bc62ac6",
-    "paired-identity.mjs": "e4f176aa01f0bda3f6af55820e414a2060397f41b408c00d852c00af9b1aa4b0",
-    "baseline-content.mjs": "e4b91fec5af638b81508986f3167bdc8bff4112c1d328a056261b357f7eebbdd"
+    "paired-identity.mjs": "3c0153a27250d3971a7dd579483225faf8e2c3bba809daa81cb2efe417c17805",
+    "baseline-content.mjs": "e4b91fec5af638b81508986f3167bdc8bff4112c1d328a056261b357f7eebbdd",
+    "start-compare.mjs": "30658803feefa3558c74e24fef1f0d8351f5348fcb0aabe689b1fc19d2feec73"
   },
   "fixture_sha256": "fda63a79f11e886ea81578c68bf4c47c32185f0ccc8636181da8565218c1c13e"
 }

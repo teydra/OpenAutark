@@ -85,7 +85,7 @@ async function verify() {
       } finally { db.close(); }
       if (label === 'paired') {
         const compare = spawnSync(process.execPath, [path.join(here, 'run-migration.mjs'), '--src', src, '--profile', baseline,
-          '--post', dir, '--expect-schema', '127', '--run', path.join(tmp, 'compare'), '--paired-start'], { encoding: 'utf8' });
+          '--post', dir, '--expect-schema', '127', '--run', path.join(tmp, 'compare'), '--paired-start', '--start-scope', 'pairing'], { encoding: 'utf8' });
         const counts = /^(\d+)\/(\d+) checks passed; (\d+) failed\./m.exec(compare.stdout ?? '');
         if (counts) console.log('S103-IDENTITY paired_compare checks=' + counts[2] + ' failed=' + counts[3]);
         require(compare.status === 0 && counts !== null && counts[3] === '0');

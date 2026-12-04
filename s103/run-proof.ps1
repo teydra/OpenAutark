@@ -62,7 +62,7 @@ try {
   $head = (git -C $Src rev-parse HEAD).Trim()
   if ($head -ne $expected.source_sha) { Stop-Proof "source checkout is $head, expected $($expected.source_sha)" }
   Write-Fact "- source commit ``$head`` (no tag), node ``$((& $nodeExe --version).Trim())``, time zone ``$([TimeZoneInfo]::Local.Id)``"
-  foreach ($file in 'build-profile.mjs', 'run-migration.mjs', 'seed-s103.sql', 'paired-identity.mjs', 'baseline-content.mjs') {
+  foreach ($file in 'build-profile.mjs', 'run-migration.mjs', 'seed-s103.sql', 'paired-identity.mjs', 'baseline-content.mjs', 'start-compare.mjs') {
     $sha = Get-Sha256 (Join-Path $Orch "recipe\$file")
     if ($sha -ne $expected.recipe_sha256.$file) { Stop-Proof "recipe file changed: $file" }
   }
@@ -276,7 +276,7 @@ if (-not $failures.Count) {
     Write-Fact "- files added to memory/ or workspace/ beside the profile's 7: $($added.Count)$(if ($added.Count) { ' (' + ((@($added | Select-Object -First 12 | ForEach-Object { if ($_ -match '^[A-Za-z0-9._/-]{1,80}$') { $_ } else { 'other' } })) -join ', ') + ')' })"
 
     $run = Join-Path $root 'compare-run'
-    $log = & $nodeExe (Join-Path $Orch 'recipe\run-migration.mjs') --src $Src --profile $profile --post $view --expect-schema $expected.expected_schema --run $run --paired-start 2>&1
+    $log = & $nodeExe (Join-Path $Orch 'recipe\run-migration.mjs') --src $Src --profile $profile --post $view --expect-schema $expected.expected_schema --run $run --paired-start --start-scope package 2>&1
     $code = $LASTEXITCODE
     $lines = @($log | ForEach-Object { "$_" } | ForEach-Object { $_ -split "`r?`n" })
     $sum = $lines | Where-Object { $_ -match '^(\d+)/(\d+) checks passed; (\d+) failed\.' } | Select-Object -Last 1

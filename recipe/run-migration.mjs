@@ -4,8 +4,14 @@
 //
 // Usage: node run-migration.mjs --src <extracted-src-root> --profile <profile-dir> --run <empty-run-dir> [--real-clock]
 //          [--case migrate|s91|newer] [--tamper none|file|message|task]
+//          (paired runs: --post <dir> --paired-start --start-scope pairing|package)
 //   --case s91|newer : negative cases (data below the floor / newer than the app) – the run must refuse and touch nothing.
 //   --post <dir>     : compare-only: <dir> is a data folder an app already migrated (copied, not touched); add --expect-schema N.
+//   --paired-start   : the data folder came from a paired profile (device identity loaded by the product). --start-scope says what ran:
+//                      pairing = migration and identity loading only, no product service (recipe/paired-identity.mjs verify): the strict
+//                      table comparison (recipe/start-compare.mjs) allows no start-up effect; package = the packaged runtime started: only
+//                      the documented start-up effects are allowed, each exact (owner row, two direct chats, calendar status/error pair).
+//                      A new engine_sessions row stays red until an independent turn record names it (not available from a data folder).
 //   --tamper         : after the migration, damage one thing on purpose; the comparison MUST then report a failure
 //                      (proves the comparison can fail). Exit code 0 only if the expected outcome came true.
 import { createHash } from 'node:crypto';
@@ -14,6 +20,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { deepStrictEqual } from 'node:assert';
+import { compareStart, readState } from './start-compare.mjs';
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? fallback : (process.argv[i + 1]?.startsWith('--') || process.argv[i + 1] === undefined ? true : process.argv[i + 1]); };
 const src = arg('src'), profile = arg('profile'), runDir = arg('run');
@@ -28,6 +35,9 @@ if (existsSync(runDir) && readdirSync(runDir).length) { console.error(`refusing:
 const external = arg('post');
 const paired = process.argv.includes('--paired-start');
 if (paired && !external) { console.error('--paired-start requires --post'); process.exit(2); }
+const startScope = arg('start-scope');
+if (paired ? !['pairing', 'package'].includes(startScope) : startScope !== undefined) { console.error('--start-scope pairing|package is required with --paired-start and allowed only there'); process.exit(2); }
+const startupRan = startScope === 'package';
 const deviceStartupColumns = new Set(['status', 'last_seen_at', 'caps']);
 const keyOutsideView = (rel) => paired && rel === 'runtime.key';
 const expectSchema = Number(arg('expect-schema', 0));
@@ -81,6 +91,7 @@ const pre = open(path.join(profile, 'workforce.db'));
 const before = snapshot(pre);
 const preTasks = all(pre, 'SELECT * FROM tasks ORDER BY id');
 const preTaskCols = columns(pre, 'tasks');
+const preState = readState(pre); // typed rows of the strictly compared tables, from the untouched profile
 pre.close();
 check('setup', 'profile-is-schema-103', before.schema === 103, `schema=${before.schema}`);
 check('setup', 'profile-integrity-ok-and-no-fk-violations', same(before.integrity, ['ok']) && before.fk.length === 0, '');
@@ -169,9 +180,10 @@ for (const rel of assetRels) check('files', `sha256-unchanged:${rel}`, filesBefo
 check('files', 'no-extra-files-outside-backups-and-db', extraFiles.length === 0, extraFiles.join(','));
 
 // tables that must not change in the columns they had (new columns may appear; their content is not compared here)
-const keepWhole = ['members', 'spaces', 'knowledge', 'people', 'settings', 'calendar_sources', 'files', 'devices', 'tokens', 'engine_sessions', 'agents', 'messages', 'conversations'];
+// people, engine_sessions, calendar_sources and conversations are NOT in this list: they are compared field by field further down
+// (recipe/start-compare.mjs), where only the explained changes are allowed instead of a whole-table or column exemption.
+const keepWhole = ['members', 'spaces', 'knowledge', 'settings', 'files', 'devices', 'tokens', 'agents', 'messages'];
 const restrictions = {
-  conversations: { cols: (c) => c.filter((n) => n !== 'settings'), where: '' }, // settings of the two thread chats change on purpose (119)
   devices: { cols: (c) => c, where: '' },
 };
 // (the "before" content comes from the pre-upgrade backup copy, which is a VACUUM INTO of the 103 database taken by the product
@@ -217,6 +229,12 @@ for (const table of keepWhole) {
   const rowsAfter = tableHash(post, table, cols, table === 'devices' ? "WHERE id IN ('dev_laptop','dev_employer','dev_phone')" : '');
   const rowsBeforeScoped = table === 'devices' ? tableHash(b, table, cols, "WHERE id IN ('dev_laptop','dev_employer','dev_phone')") : rowsBefore;
   check('unchanged', `${table}: content hash over ${cols.length} pre-existing columns`, rowsBeforeScoped.sha === rowsAfter.sha && rowsBeforeScoped.n === rowsAfter.n, `${rowsBeforeScoped.n} rows → ${rowsAfter.n}; sha ${rowsAfter.sha.slice(0, 12)}`);
+}
+// strict field-by-field comparison of the four tables whose start-up effects were explained (before = the untouched profile)
+{
+  const migratedAt = Number(info?.migratedAt);
+  const window = startupRan && Number.isSafeInteger(migratedAt) ? { from: migratedAt, to: Date.now() } : undefined;
+  for (const r of compareStart(preState, readState(post), { startup: startupRan, window })) check(r.group, r.id, r.pass, r.detail);
 }
 check('unchanged', 'messages_fts content equal', before.fts.messages_fts.sha === after.fts.messages_fts.sha, `${after.fts.messages_fts.n} rows`);
 check('unchanged', 'knowledge_fts content equal', before.fts.knowledge_fts.sha === after.fts.knowledge_fts.sha, `${after.fts.knowledge_fts.n} rows`);
