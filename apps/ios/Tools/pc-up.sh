@@ -20,7 +20,7 @@ echo $! > "$OUT/pc.pid"
 for i in $(seq 1 180); do
   [ -f "$OUT/pc.json" ] && break
   # The run log is public (Konrad #403): status markers only, none of the PC's output (it may hold its IDs before they are masked).
-  kill -0 "$(cat "$OUT/pc.pid")" 2>/dev/null || { echo "AUTARK-E2E-STATUS pc stopped early (its output stays in $OUT on the runner)"; exit 1; }
+  kill -0 "$(cat "$OUT/pc.pid")" 2>/dev/null || { echo "AUTARK-E2E-STATUS pc stopped early"; exit 1; }
   sleep 1
 done
 [ -f "$OUT/pc.json" ] || { echo "AUTARK-E2E-STATUS pc not up after 3 minutes"; exit 1; }

@@ -58,8 +58,11 @@ xcodebuild test-without-building \
   -derivedDataPath "$DD" \
   -only-testing:AutarkE2EUITests/AutarkE2EUITests/testPairOpenChatSendAndEcho \
   CODE_SIGNING_ALLOWED=NO \
-  2>&1 | tee "$SHOTS/xcodebuild-test.log" | grep -E "^Test Case '-\[[A-Za-z0-9_. ]+\]' (started|passed|failed)|^\*\* TEST [A-Z ]+\*\*$" | sed -E 's/ \([0-9.]+ seconds\)\.$//' | tail -n 80
-# Only the test's name and outcome reach the public log (Konrad #403); its own lines and error texts stay in the file on the runner.
+  2>&1 | tee "$SHOTS/xcodebuild-test.log" | sed -nE \
+    -e "s/^Test Case '-\[([A-Za-z0-9_]+)\.([A-Za-z0-9_]+) ([A-Za-z0-9_]+)\]' (started|passed|failed).*$/AUTARK-E2E-STATUS test \2 \3 \4/p" \
+    -e 's/^\*\* (TEST|TEST EXECUTE) (SUCCEEDED|FAILED) \*\*$/AUTARK-E2E-STATUS xcodebuild \1 \2/p'
+# Only the test's name and outcome reach the public log (Konrad #403, Felix #217): sed prints its own fixed line from the recognised
+# fields, never an input line; the test's own lines and error texts stay in the file on the runner.
 STATUS=${PIPESTATUS[0]}
 if [[ -n "$SAMPLER" ]]; then kill "$SAMPLER" 2>/dev/null || true; fi
 if [[ -n "$WATCHER" ]]; then

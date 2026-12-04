@@ -147,15 +147,18 @@ jobs:
       - name: Build the app and the end-to-end test for the Simulator
         working-directory: apps/ios
         run: |
-          set -o pipefail
           CONDITIONS="DEBUG AUTARK_SIM_E2E"
           if [ "${{ inputs.store }}" = "true" ]; then CONDITIONS="$CONDITIONS APP_STORE"; fi
+          # The run log is public (Felix #217): the build's own output stays in build.log on the runner; only its exit code reaches the log.
+          STATUS=0
           xcodebuild build-for-testing \
             -project Autark.xcodeproj -scheme AutarkE2E \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS="$CONDITIONS" \
-            2>&1 | tee "$RUNNER_TEMP/build.log" | tail -n 40
+            > "$RUNNER_TEMP/build.log" 2>&1 || STATUS=$?
+          echo "AUTARK-E2E-STATUS build exit $STATUS"
+          exit "$STATUS"
 
       - name: Start the PC (its own copy of the phone interface is replaced by a marker)
         env:
