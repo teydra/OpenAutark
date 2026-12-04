@@ -29,13 +29,20 @@ $childHome = Join-Path $root 'child-home'
 $stderrLog = Join-Path $root 'runtime.stderr.log'
 $nodeExe = Resolve-NodeExecutable
 $failures = [System.Collections.Generic.List[string]]::new()
-$runtime = $null; $errStream = $null; $rulesAdded = $false; $secret = $null
+$runtime = $null; $errStream = $null; $errDrain = $null; $ownRoot = $false; $rulesAdded = $false; $secret = $null
 $seen = @{}   # descendants of the runtime seen while it ran: name -> package | outside | unknown
 
 function Read-StderrFacts {
   try {
+    if (-not $runtime.HasExited -or -not $errDrain -or -not $errDrain.Wait(3000)) { return 'capture pending' }
+    $errStream.Flush()
     $fs = [IO.File]::Open($stderrLog, 'Open', 'Read', 'ReadWrite')
-    try { Get-ErrorFacts ([IO.StreamReader]::new($fs).ReadToEnd()) } finally { $fs.Dispose() }
+    try {
+      $body = [IO.StreamReader]::new($fs).ReadToEnd()
+      $facts = Get-ErrorFacts $body
+      if ($body.Contains('The device identity key is not available in system secure storage.')) { return "$facts; device_key_unavailable" }
+      return $facts
+    } finally { $fs.Dispose() }
   } catch { 'unreadable' }
 }
 function Sample-Children {
@@ -55,7 +62,7 @@ try {
   $head = (git -C $Src rev-parse HEAD).Trim()
   if ($head -ne $expected.source_sha) { Stop-Proof "source checkout is $head, expected $($expected.source_sha)" }
   Write-Fact "- source commit ``$head`` (no tag), node ``$((& $nodeExe --version).Trim())``, time zone ``$([TimeZoneInfo]::Local.Id)``"
-  foreach ($file in 'build-profile.mjs', 'run-migration.mjs', 'seed-s103.sql') {
+  foreach ($file in 'build-profile.mjs', 'run-migration.mjs', 'seed-s103.sql', 'paired-identity.mjs') {
     $sha = Get-Sha256 (Join-Path $Orch "recipe\$file")
     if ($sha -ne $expected.recipe_sha256.$file) { Stop-Proof "recipe file changed: $file" }
   }
@@ -63,14 +70,24 @@ try {
   # ---- 1. synthetic profile, built here; the seven asset files must hash as in the reviewed run
   $fixture = Join-Path $Src 'apps\desktop\test\fixtures\schema-0.3.9.sql'
   if ((Get-Sha256 $fixture) -ne $expected.fixture_sha256) { Stop-Proof 'fixture schema-0.3.9.sql differs from the pinned one' }
+  $null = New-Item -ItemType Directory -Path $root
+  $ownRoot = $true
   & $nodeExe (Join-Path $Orch 'recipe\build-profile.mjs') $fixture $profile *> $null; Assert-Exit 'build-profile'
   foreach ($prop in $expected.profile_assets.PSObject.Properties) {
     $got = Get-Sha256 (Join-Path $profile ($prop.Name -replace '/', '\'))
     if ($got -ne $prop.Value) { Stop-Proof "profile asset differs: $($prop.Name)" }
   }
-  $dbSha = Get-Sha256 (Join-Path $profile 'workforce.db')
-  Write-Fact "- profile built: 7 asset files hash-equal to the reviewed profile; workforce.db sha256 ``$dbSha`` ($(if ($dbSha -eq $expected.profile_db_sha256_informational) { 'same as reviewed' } else { 'differs from the reviewed build – informative, content is compared by the recipe' }))"
+  if ((Get-Sha256 (Join-Path $profile 'workforce.db')) -ne $expected.profile_db_sha256_informational) {
+    Stop-Proof 'synthetic baseline DB differs from the reviewed unmodified fixture'
+  }
+  & $nodeExe (Join-Path $Orch 'recipe\paired-identity.mjs') prepare $Src $profile *> $null; Assert-Exit 'paired-identity'
   Copy-Item -LiteralPath $profile -Destination $data -Recurse
+  $profileKey = Join-Path $profile 'runtime.key'
+  $dataKey = Join-Path $data 'runtime.key'
+  $expectedKeyHash = Get-Sha256 $profileKey
+  if ((Get-Sha256 $dataKey) -cne $expectedKeyHash) { Stop-Proof 'test file key not copied to the runtime profile' }
+  Remove-Item -LiteralPath $profileKey -ErrorAction Stop
+  Write-Fact '- paired synthetic profile prepared; seven checked assets; matching test file key present in runtime data folder only'
   $workspace = Join-Path $data 'workspace'
 
   # ---- 2. network isolation, verified before the runtime exists
@@ -148,7 +165,7 @@ try {
   }
   $errStream = [IO.File]::Open($stderrLog, 'Create', 'Write', 'ReadWrite')
   $runtime = New-ChildProcess -Exe $pkg.exe -ChildEnv $childEnv -WorkingDirectory $emptyPath -Arguments @($entry, '--data', $data, '--workspace', $workspace, '--peer', 'off', '--fake')
-  $null = $runtime.StandardError.BaseStream.CopyToAsync($errStream)
+  $errDrain = $runtime.StandardError.BaseStream.CopyToAsync($errStream)
   $line = $runtime.StandardOutput.ReadLineAsync()
   $readyBy = [DateTime]::UtcNow.AddSeconds(120)
   while (-not $line.IsCompleted -and [DateTime]::UtcNow -lt $readyBy) { try { $null = $line.Wait(2000) } catch { }; Sample-Children }
@@ -201,7 +218,9 @@ finally {
   try {
     Sample-Children
     if ($runtime -and -not $runtime.HasExited) { try { $runtime.Kill($true) } catch { } ; $null = $runtime.WaitForExit(30000) }
-    if ($errStream) { try { $errStream.Dispose() } catch { } }
+    if ($errStream) {
+      try { if ($errDrain) { $null = $errDrain.Wait(3000) }; $errStream.Flush() } catch { } finally { $errStream.Dispose() }
+    }
     $left = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { try { Test-UnderFolder $_.Path $pkg.dir } catch { $false } })
     foreach ($p in $left) { try { $p.Kill($true) } catch { } }
     Start-Sleep -Seconds 1
@@ -225,6 +244,8 @@ if ($runtime) {
 # ---- 6. compare (needs the runtime to be gone and the rules removed; the recipe is offline anyway)
 if (-not $failures.Count) {
   try {
+    if ((Get-Sha256 $dataKey) -cne $expectedKeyHash) { Stop-Proof 'test file key missing or changed after start' }
+    Write-Fact '- test file key remained byte-identical after start (no bytes or digest reported)'
     $view = Join-Path $root 'compare-view'
     $null = New-Item -ItemType Directory -Path $view
     foreach ($name in 'workforce.db', 'workforce.db-wal', 'workforce.db-shm') { if (Test-Path -LiteralPath (Join-Path $data $name)) { Copy-Item -LiteralPath (Join-Path $data $name) -Destination $view } }
@@ -251,7 +272,7 @@ if (-not $failures.Count) {
     Write-Fact "- files added to memory/ or workspace/ beside the profile's 7: $($added.Count)$(if ($added.Count) { ' (' + ((@($added | Select-Object -First 12 | ForEach-Object { if ($_ -match '^[A-Za-z0-9._/-]{1,80}$') { $_ } else { 'other' } })) -join ', ') + ')' })"
 
     $run = Join-Path $root 'compare-run'
-    $log = & $nodeExe (Join-Path $Orch 'recipe\run-migration.mjs') --src $Src --profile $profile --post $view --expect-schema $expected.expected_schema --run $run 2>&1
+    $log = & $nodeExe (Join-Path $Orch 'recipe\run-migration.mjs') --src $Src --profile $profile --post $view --expect-schema $expected.expected_schema --run $run --paired-start 2>&1
     $code = $LASTEXITCODE
     $lines = @($log | ForEach-Object { "$_" } | ForEach-Object { $_ -split "`r?`n" })
     $sum = $lines | Where-Object { $_ -match '^(\d+)/(\d+) checks passed; (\d+) failed\.' } | Select-Object -Last 1
@@ -289,6 +310,10 @@ if (-not $failures.Count) {
   } catch { $failures.Add("compare: $(Get-SafeReason $_)") }
 }
 
+if ($ownRoot) {
+  try { [IO.Directory]::Delete($root, $true) }
+  catch { $failures.Add('disposable test profile cleanup failed') }
+}
 if ($failures.Count) {
   Write-Fact '### Result: NOT PROVEN'
   foreach ($f in $failures) { Write-Fact "- $f" }

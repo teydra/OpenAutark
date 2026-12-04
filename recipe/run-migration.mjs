@@ -26,11 +26,15 @@ if (existsSync(runDir) && readdirSync(runDir).length) { console.error(`refusing:
 // migrated here; the given data folder is COPIED into the run dir and compared against the profile, like the source-only run does.
 // Then the seed's "recent inactive schedule" check also depends on the day the app ran (kept 7 days from 2026-12-03).
 const external = arg('post');
+const paired = process.argv.includes('--paired-start');
+if (paired && !external) { console.error('--paired-start requires --post'); process.exit(2); }
+const deviceStartupColumns = new Set(['status', 'last_seen_at', 'caps']);
+const keyOutsideView = (rel) => paired && rel === 'runtime.key';
 const expectSchema = Number(arg('expect-schema', 0));
 const FIXED_NOW = Date.UTC(2026, 11, 4); // 2026-12-04T00:00:00Z – the seeds' "recent inactive schedule" is 1 day before it
 const dataDir = path.join(runDir, 'data');
 mkdirSync(runDir, { recursive: true });
-cpSync(external ?? profile, dataDir, { recursive: true });
+cpSync(external ?? profile, dataDir, { recursive: true, filter: (file) => !paired || path.resolve(file) !== path.resolve(external, 'runtime.key') });
 const file = path.join(dataDir, 'workforce.db');
 const mod = (rel) => import(pathToFileURL(path.join(src, 'apps', 'desktop', 'src', 'runtime', rel)).href);
 
@@ -70,7 +74,7 @@ const all = (db, sql, params = []) => db.prepare(sql).all(...params).map((r) => 
 const get = (db, sql, params = []) => { const r = db.prepare(sql).get(...params); return r ? { ...r } : undefined; };
 
 // ---------------------------------------------------------------------------------------------------------------- before
-const assetRels = walk(profile).filter((r) => !r.startsWith('backups/') && !/^workforce\.db(-wal|-shm)?$/.test(r));
+const assetRels = walk(profile).filter((r) => !keyOutsideView(r) && !r.startsWith('backups/') && !/^workforce\.db(-wal|-shm)?$/.test(r));
 const filesBefore = Object.fromEntries(assetRels.map((r) => [r, fileSha(path.join(profile, r))]));
 const dbShaBefore = fileSha(path.join(profile, 'workforce.db'));
 const pre = open(path.join(profile, 'workforce.db'));
@@ -151,7 +155,7 @@ const post = open(file);
 after = snapshot(post);
 const postTasks = all(post, 'SELECT * FROM tasks ORDER BY id');
 filesAfter = Object.fromEntries(assetRels.map((r) => [r, existsSync(path.join(dataDir, r)) ? fileSha(path.join(dataDir, r)) : 'MISSING']));
-const extraFiles = walk(dataDir).filter((r) => !r.startsWith('backups/') && !/^workforce\.db(-wal|-shm)?$/.test(r) && !(r in filesBefore));
+const extraFiles = walk(dataDir).filter((r) => !keyOutsideView(r) && !r.startsWith('backups/') && !/^workforce\.db(-wal|-shm)?$/.test(r) && !(r in filesBefore));
 check('integrity', 'post-integrity-ok', same(after.integrity, ['ok']), after.integrity.join(','));
 check('integrity', 'post-foreign-key-check-empty', after.fk.length === 0, `${after.fk.length} rows`);
 for (const fts of ['messages_fts', 'tasks_fts', 'knowledge_fts']) {
@@ -190,6 +194,24 @@ const backupHeld = (sql, params = []) => (bak ? get(bak, sql, params) : undefine
 
 for (const table of keepWhole) {
   const cols = (restrictions[table]?.cols ?? ((c) => c))(before.cols[table]).filter((c) => after.cols[table].includes(c));
+  if (paired && table === 'devices') {
+    // The identity loader refreshes only the self row's live fields. Peers still use the full strict comparison.
+    const peerRows = "WHERE id IN ('dev_employer','dev_phone')";
+    const selfRow = "WHERE id='dev_laptop' AND self=1";
+    const stableCols = cols.filter((name) => !deviceStartupColumns.has(name));
+    const peersBefore = bak && tableHash(bak, table, cols, peerRows);
+    const peersAfter = tableHash(post, table, cols, peerRows);
+    const selfBefore = bak && get(bak, "SELECT * FROM devices " + selfRow);
+    const selfAfter = get(post, "SELECT * FROM devices " + selfRow);
+    const oldCaps = JSON.parse(selfBefore?.caps ?? '{}');
+    const newCaps = JSON.parse(selfAfter?.caps ?? '{}');
+    check('unchanged', 'devices: both paired peers preserved', peersBefore?.n === 2 && same(peersBefore, peersAfter), '');
+    check('unchanged', 'devices: self durable fields preserved', Boolean(selfBefore && selfAfter && tableHash(bak, table, stableCols, selfRow).sha === tableHash(post, table, stableCols, selfRow).sha), '');
+    check('startup', 'devices: self live fields refreshed', selfAfter?.status === 'online' && Number.isSafeInteger(selfAfter?.last_seen_at) &&
+      selfAfter.last_seen_at >= (selfBefore?.last_seen_at ?? selfBefore?.paired_at ?? Infinity) && newCaps.os === (oldCaps.os ?? process.platform) &&
+      Object.entries(oldCaps).every(([key, value]) => same(value, newCaps[key])), '');
+    continue;
+  }
   const b = bak ?? post; // content "before" read from the product's own copy; equality with the profile is asserted above
   const rowsBefore = tableHash(b, table, cols);
   const rowsAfter = tableHash(post, table, cols, table === 'devices' ? "WHERE id IN ('dev_laptop','dev_employer','dev_phone')" : '');
@@ -199,10 +221,27 @@ for (const table of keepWhole) {
 check('unchanged', 'messages_fts content equal', before.fts.messages_fts.sha === after.fts.messages_fts.sha, `${after.fts.messages_fts.n} rows`);
 check('unchanged', 'knowledge_fts content equal', before.fts.knowledge_fts.sha === after.fts.knowledge_fts.sha, `${after.fts.knowledge_fts.n} rows`);
 check('unchanged', 'calendar_events: appointments (kind event) kept byte-equal', tableHash(post, 'calendar_events', before.cols.calendar_events, "WHERE kind = 'event'").sha === tableHash(bak ?? post, 'calendar_events', before.cols.calendar_events, "WHERE kind = 'event'").sha, 'ev_fest');
-const keptKv = ["('device','identity')", "('app','lang')", "('day','note')"].map((k) => get(post, `SELECT ns, key, value FROM kv WHERE (ns, key) = ${k}`));
-const keptKvBefore = ["('device','identity')", "('app','lang')", "('day','note')"].map((k) => backupHeld(`SELECT ns, key, value FROM kv WHERE (ns, key) = ${k}`));
-check('unchanged', 'kv: device identity, app lang, day note kept', same(keptKv, keptKvBefore) && keptKv.every(Boolean), canon(keptKv.map((r) => r?.key)));
-check('users', 'device identity and self fingerprint kept', get(post, "SELECT fingerprint FROM devices WHERE id='dev_laptop' AND self=1")?.fingerprint === 'synthetic-fingerprint', '');
+const unchangedKv = paired ? ["('app','lang')", "('day','note')"] : ["('device','identity')", "('app','lang')", "('day','note')"];
+const keptKv = unchangedKv.map((k) => get(post, `SELECT ns, key, value FROM kv WHERE (ns, key) = ${k}`));
+const keptKvBefore = unchangedKv.map((k) => backupHeld(`SELECT ns, key, value FROM kv WHERE (ns, key) = ${k}`));
+check('unchanged', 'kv: expected rows kept', same(keptKv, keptKvBefore) && keptKv.every(Boolean), '');
+const identityRow = "SELECT value FROM kv WHERE ns='device' AND key='identity'";
+const selfKeys = "SELECT fingerprint, public_key FROM devices WHERE id='dev_laptop' AND self=1";
+if (paired) {
+  const prior = JSON.parse(backupHeld(identityRow)?.value ?? 'null');
+  const current = JSON.parse(get(post, identityRow)?.value ?? 'null');
+  const oldSelf = backupHeld(selfKeys);
+  const newSelf = get(post, selfKeys);
+  check('unchanged', 'device identity: same key and ciphertext plus Node host marker',
+    prior?.deviceId === 'dev_laptop' && typeof prior.publicKey === 'string' && typeof prior.privateCipher === 'string' &&
+    prior.keyHost === undefined && current?.keyHost === 'node' && same(current, { ...prior, keyHost: 'node' }) &&
+    !get(post, "SELECT 1 FROM kv WHERE ns='device' AND key='identity-before-recovery'"), '');
+  check('unchanged', 'device identity: matching self public key and fingerprint',
+    Boolean(oldSelf && newSelf && same(oldSelf, newSelf) && prior?.publicKey === newSelf.public_key &&
+      sha(Buffer.from(newSelf.public_key, 'base64url')) === newSelf.fingerprint), '');
+} else {
+  check('users', 'device identity and self fingerprint kept', get(post, selfKeys)?.fingerprint === 'synthetic-fingerprint', '');
+}
 
 // context_items: 109 rescales tokens (x3/2)
 const ctx = Object.fromEntries(all(post, 'SELECT item_id, tokens FROM context_items').map((r) => [r.item_id, r.tokens]));
