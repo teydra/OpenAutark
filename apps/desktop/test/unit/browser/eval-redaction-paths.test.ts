@@ -113,3 +113,10 @@ test('short learned value next to ordinary digits: the collision stays masked, a
     assert.equal(text, `cvc ${MASK} card ${MASK} ref ${control} order 1${MASK}9 total 3${MASK} plain 98765`);
   }
 });
+
+test('own error text with a learned multi-line value: the whole value is masked before the first line is cut', async () => {
+  const multi = '6200300\n4000'; // invented multi-line field value; its first line is a prefix of the value
+  const o = await own([multi], [], { throws: new Error(`ref ${multi} end\nsecond line`) }, 'throw new Error("x")');
+  assert.ok(!o.text.includes('6200300'), `no part of the multi-line value survives in the first line: ${o.text}`);
+  assert.equal(o.text, `Error: ref ${MASK} end`);
+});

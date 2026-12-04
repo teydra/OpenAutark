@@ -65,7 +65,8 @@ export async function evaluate(browser: BrowserService, key: string, input: { ta
     text = value === undefined ? 'undefined' : typeof value === 'string' ? value : JSON.stringify(value) ?? String(value);
   } catch (error) {
     failed = true;
-    text = `Error: ${(error instanceof Error ? error.message : String(error)).split('\n')[0]}`;
+    // Mask the whole message before the first line is cut: a learned multi-line value would otherwise lose its match.
+    text = `Error: ${session.hidden.redact(error instanceof Error ? error.message : String(error)).split('\n')[0]}`;
   }
   await browser.refreshHidden(session, page);
   text = session.hidden.redact(text);
