@@ -37,7 +37,7 @@ function setupSteps(rel) {
   const short = featureById['short-start'].status === 'available';
   return [
     { name: 'Download the installer', text: `Get the free download from the download page: Windows (about ${rel.windows.sizeMb} MB), macOS or Linux. No account needed.` },
-    { name: 'Install it', text: "The Windows installer is signed, but Windows may show a blue box once: choose “More info”, check that the publisher is Open Source Developer Meral Anna Hees, and only then choose “Run anyway”. Otherwise choose “Don’t run”. The Mac DMG is notarized; the older ZIP is not." },
+    { name: 'Install it', text: "The Windows installer is signed, but Windows may show a blue box once: choose “More info”, check that the publisher is Open Source Developer Meral Anna Hees, and only then choose “Run anyway”. Otherwise choose “Don’t run”. The Mac DMG is notarized; the ZIP is not." },
     { name: 'Connect one AI', text: 'Sign in through the provider’s official tool: Codex for a ChatGPT plan, Claude Code for a paid Claude plan. The app can install either for you and tests it with a real answer. An API key or a local model works too.' },
     { name: 'Type your name and company', text: "Choose the mode (Trust AI or Secure) and press Start. The manager’s first message then asks a few questions, among them how independently to work." },
     { name: 'Answer, then hand over work', text: "Answer what matters to you, tell the AI what you want off your plate, and type or dictate tasks into the inbox or simply into the chat." },

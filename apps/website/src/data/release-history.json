@@ -1,10 +1,10 @@
 [
   {
-    "tag": "v0.3.28",
-    "version": "0.3.28",
-    "date": "2026-12-02",
-    "title": "Version 0.3.28",
-    "summary": "<p>Autark 0.3.28 for Windows, macOS, Linux and Android.</p><p>What's new</p><ul><li>Leaner sync between PCs and phones, with a new link protocol (3). People and devices get short numbers; chats, tasks, messages, agents and people keep their ids. A first sync between two PCs of one company compares checksums instead of sending everything.</li><li>One company spans all its PCs; project folders and browser logins sync. An employee’s PC switches into the employer’s company on its first sync.</li><li>Sync: a message a person writes on the company’s PC now also wakes the agent it is meant for when that agent runs on a member’s PC.</li><li>Android: the phone reads only its own storage, works without WebRTC (smaller APK), saves files over the link and resumes a large download after a short break.</li><li>Devices: pairing a phone again offers to replace its old entry, and Settings › Devices can remove phones and browsers not seen for 30 days.</li><li>Windows: before Windows asks, Autark says in its own dialog what the desktop broker is for (“Set up now” or “Later”). The update helper holds off restarts during setup and reports a failed setup. Uninstalling keeps a broker another Windows user still needs.</li><li>Tasks: when a task is dropped, finished or handed to someone else while an agent works on it, the agent is told at once, further outside steps are blocked, and after two minutes the turn is interrupted.</li><li>Phone use: when a step was sent and no answer came back, the agent is told that the step may have run.</li><li>API credits: Remove and Replace also delete the key from the secrets catalog; an account whose key is gone reads as signed out.</li><li>Scheduled scripts post as their own “Automatic” member (<code>wf sender</code>), <code>agents.list</code> with <code>includeArchived</code> names <code>archivedAt</code>, and the removed folder of an archived agent stays gone.</li></ul><p>Update the PC and its phones together. A phone with an older app gets no data from a 0.3.28 PC, and a 0.3.28 phone hears “please update” from an older PC. Update the PC first, then its phones (Android 0.3.28, website shell). Update all your PCs; until then they don’t exchange messages. This shows as a paired phone that stays empty, or a PC marked “update” in the device list; nothing in the database needs repairing. Your Company ID and My ID change with this update; pairing codes made before the update must be made again. Devices that are already paired stay paired; don’t remove or re-pair them because of the new IDs. If the phone shows “not reachable” or a line stays on “Sending” right after the update, close Autark and open it again; nothing is lost.</p><p>Platforms</p><ul><li>Windows 0.3.28, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS 0.3.28 (universal): the website DMG is notarized; the older ZIP is ad-hoc signed and not notarized. Built on a macOS 15 runner; not yet run on an Intel Mac.</li><li>Linux 0.3.28 (AppImage).</li><li>Android 0.3.28 (full and lite APK, versionCode 31), same signer as 0.3.27.</li></ul>",
+    "tag": "v0.3.29",
+    "version": "0.3.29",
+    "date": "2026-12-04",
+    "title": "Version 0.3.29",
+    "summary": "<p>Autark 0.3.29 for Windows, macOS, Linux and Android.</p><p>What's new</p><ul><li>Data from an older Autark no longer stops the start. When this version cannot open a profile (data from an Autark before 0.3.9, an unreadable database, or a migration that failed), it renames the whole folder to <code>Autark-old-&lt;date and time&gt;</code> beside it and starts like a first run. One line in the first-run window says where the earlier data lies. Nothing is deleted. This works for an in-app update and for a fresh download alike.</li><li>Data from 0.3.9 onwards (schema 103 and later) is upgraded directly.</li><li>First start: the first-run window explains what Autark does and lets you choose its access mode.</li><li>Windows: the desktop broker shows when it belongs to another Windows account instead of offering a second setup, gives the reason when its setup fails, and an update clears the leftovers of the old broker. Autark finds another installed Bash when Smart App Control blocks Git Bash.</li><li>Phones: sync starts the link-up again whenever there is no live link to the phone, and waits for the real link after pairing. An old phone app connected to a new PC shows “please update”. Android sweeps stale partial downloads, takes fewer steps to update from the update bar, and reports a lost call connection honestly.</li><li>Feedback from the desktop no longer attaches diagnostic files on its own.</li><li>The profile menu shows company names, and sign-in URLs with credentials in them are masked in agent output.</li></ul><p>Update the PC and its phones together, as with 0.3.28: update the PC first, then its phones (Android 0.3.29, website shell).</p><p>Platforms</p><ul><li>Windows 0.3.29, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS: the ZIP is 0.3.29 (universal, ad-hoc signed, not notarized: open it once with right-click &gt; Open or “Open Anyway”). The notarized DMG offered on this site stays at 0.3.28 until a notarized 0.3.29 DMG is checked and published.</li><li>Linux 0.3.29 (AppImage).</li><li>Android 0.3.29 (full and lite APK, versionCode 32), same signer as 0.3.28.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 146 MB",
@@ -33,6 +33,46 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.29",
+      "link": "https://openautark.com/changelog/#v0.3.29",
+      "published": "2026-12-04T20:02:19+00:00",
+      "description": "Autark 0.3.29 for Windows, macOS, Linux and Android: data from an older Autark no longer stops the start (it is set aside in a dated folder, nothing is deleted), a first-run window and fixes for the Windows desktop broker and phone sync. Update the PC and its phones together. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-04",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.28",
+    "version": "0.3.28",
+    "date": "2026-12-02",
+    "title": "Version 0.3.28",
+    "summary": "<p>Autark 0.3.28 for Windows, macOS, Linux and Android.</p><p>What's new</p><ul><li>Leaner sync between PCs and phones, with a new link protocol (3). People and devices get short numbers; chats, tasks, messages, agents and people keep their ids. A first sync between two PCs of one company compares checksums instead of sending everything.</li><li>One company spans all its PCs; project folders and browser logins sync. An employee’s PC switches into the employer’s company on its first sync.</li><li>Sync: a message a person writes on the company’s PC now also wakes the agent it is meant for when that agent runs on a member’s PC.</li><li>Android: the phone reads only its own storage, works without WebRTC (smaller APK), saves files over the link and resumes a large download after a short break.</li><li>Devices: pairing a phone again offers to replace its old entry, and Settings › Devices can remove phones and browsers not seen for 30 days.</li><li>Windows: before Windows asks, Autark says in its own dialog what the desktop broker is for (“Set up now” or “Later”). The update helper holds off restarts during setup and reports a failed setup. Uninstalling keeps a broker another Windows user still needs.</li><li>Tasks: when a task is dropped, finished or handed to someone else while an agent works on it, the agent is told at once, further outside steps are blocked, and after two minutes the turn is interrupted.</li><li>Phone use: when a step was sent and no answer came back, the agent is told that the step may have run.</li><li>API credits: Remove and Replace also delete the key from the secrets catalog; an account whose key is gone reads as signed out.</li><li>Scheduled scripts post as their own “Automatic” member (<code>wf sender</code>), <code>agents.list</code> with <code>includeArchived</code> names <code>archivedAt</code>, and the removed folder of an archived agent stays gone.</li></ul><p>Update the PC and its phones together. A phone with an older app gets no data from a 0.3.28 PC, and a 0.3.28 phone hears “please update” from an older PC. Update the PC first, then its phones (Android 0.3.28, website shell). Update all your PCs; until then they don’t exchange messages. This shows as a paired phone that stays empty, or a PC marked “update” in the device list; nothing in the database needs repairing. Your Company ID and My ID change with this update; pairing codes made before the update must be made again. Devices that are already paired stay paired; don’t remove or re-pair them because of the new IDs. If the phone shows “not reachable” or a line stays on “Sending” right after the update, close Autark and open it again; nothing is lost.</p><p>Platforms</p><ul><li>Windows 0.3.28, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS 0.3.28 (universal): the website DMG is notarized; the older ZIP is ad-hoc signed and not notarized. Built on a macOS 15 runner; not yet run on an Intel Mac.</li><li>Linux 0.3.28 (AppImage).</li><li>Android 0.3.28 (full and lite APK, versionCode 31), same signer as 0.3.27.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 146 MB"
+      },
+      {
+        "label": "Autark-0.3.28-mac-universal-notarized.dmg · 272 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 272 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 153 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {
