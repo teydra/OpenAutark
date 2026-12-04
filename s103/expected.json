@@ -13,9 +13,9 @@
   "profile_db_sha256_informational": "bcefddd83753f98645710e0c08c6e6d0a6b42f47aacec230fa2b84b0a23a59be",
   "recipe_sha256": {
     "build-profile.mjs": "b054c2bb7e1a24627e317dd53c30bc0e63bc971e9349f409aa3b99d2b7d7cfc1",
-    "run-migration.mjs": "3b6016e4b115da44c19c7f72c763cc55d3497df60b5906918a4d554a681ba798",
+    "run-migration.mjs": "53bedf628bb47b58a72f12dd272384c2d270b29dcce4283b04132b9df4558552",
     "seed-s103.sql": "711ba4f2e8e22449b2f244c52d1392b230981a3055e78ed411c916065bc62ac6",
-    "paired-identity.mjs": "7781a9209034c37a9abf71ba2f7c7742f17351ce6a18a6e25e5dc83cb058f058"
+    "paired-identity.mjs": "e4f176aa01f0bda3f6af55820e414a2060397f41b408c00d852c00af9b1aa4b0"
   },
   "fixture_sha256": "fda63a79f11e886ea81578c68bf4c47c32185f0ccc8636181da8565218c1c13e"
 }
