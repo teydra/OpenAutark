@@ -79,10 +79,8 @@ function conversation(): PageConversation {
   return made;
 }
 
-/**
- * Starts (or focuses) the conversation in `conversationId`; false when it could not start (shown as a toast). Call from
- * the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device).
- */
+/** Starts (or focuses) the conversation in `conversationId`; false when it could not start (shown as a toast; always in the iPhone
+ *  Store build, which has no voice). Call from the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device). */
 export async function startVoice(conversationId: string, callId?: string): Promise<boolean> {
   if (iosStoreTextOnly()) return false;
   primeSpeech();
@@ -136,9 +134,8 @@ let carets = 0;
  * (a field without chips): a piece held while the link is down is offered as a toast once uploaded, not as a chip.
  */
 export async function startDictation(conversationId: string, at?: DictationTarget, options: StopDictationOptions = {}): Promise<void> {
-  if (iosStoreTextOnly()) return;
-  // A take of this chat still being transcribed comes first: its text lands in the draft before a new one.
-  if (dictating.value || dictationStarting.value || transcribing.value.has(conversationId)) return;
+  // A take of this chat still being transcribed comes first: its text lands in the draft before a new one (the iPhone Store build has no dictation).
+  if (iosStoreTextOnly() || dictating.value || dictationStarting.value || transcribing.value.has(conversationId)) return;
   dictationStarting.value = conversationId;
   try {
     page?.stopAll(); // one microphone at a time

@@ -1,4 +1,3 @@
-import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // The page's feedback outbox (feedback 16.11.2026, F15/F22: nothing written on a phone may be lost to a reload, a crash,
 // a company switch or a dead connection). Two things live in the page's one outbox (lib/outbox.ts):
 // - the draft (draft.ts) under 'feedback-draft', kept DRAFT_SAVE_MS after each change and restored on the next start;
@@ -20,6 +19,7 @@ import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // Owns: the outbox entries, the kept draft and their delivery. Never: sends a report without the person's Send, or keeps an
 // entry after the mailbox holds its row.
 
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { effect } from '@preact/signals';
 import type { FeedbackContext } from '../../shared/model/feedback-delivery.ts';
 import { errorText, rpc } from '../lib/rpc.ts';

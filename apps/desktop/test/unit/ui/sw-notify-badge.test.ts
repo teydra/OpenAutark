@@ -47,7 +47,9 @@ test('the PC worker names /badge.png, the build copies it, and it is a 96 px PNG
   const sw = await readFile(path.join(root, 'src/ui/pwa/sw.ts'), 'utf8');
   assert.match(sw, /badge: '\/badge\.png'/);
   const build = await readFile(path.join(root, 'scripts/build.mjs'), 'utf8');
-  assert.match(build, /cp\('assets\/badge\.png', 'app\/ui\/badge\.png'\)/);
+  // output() is app/ui in the regular build (the iPhone Store build alone writes its own folder).
+  assert.match(build, /const uiOutput = iosStore \? 'app\/ios-store-ui' : 'app\/ui';/);
+  assert.match(build, /cp\('assets\/badge\.png', output\('badge\.png'\)\)/);
   const png = await readFile(path.join(root, 'assets/badge.png'));
   assert.equal(png.subarray(1, 4).toString('latin1'), 'PNG');
   assert.equal(png.readUInt32BE(16), 96, 'width');

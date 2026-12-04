@@ -1,4 +1,8 @@
-// Set before page scripts by the iOS Store WK bridge; other clients are unchanged.
+// The iPhone Store build's text-only mode: its WKWebView bridge (apps/ios PageBridge.swift) sets
+// window.__AUTARK_IOS_STORE_TEXT_ONLY__ before any page script runs, and it never changes for the page's life; dictation,
+// voice and feedback check it and stay off there. Every other client (desktop, Android, browsers) is unchanged.
+// Owns: reading that flag, and telling an audio upload from a photo or document. Never: sets the flag.
+
 export function iosStoreTextOnly(): boolean {
   return typeof window !== 'undefined' && (window as Window & { __AUTARK_IOS_STORE_TEXT_ONLY__?: boolean }).__AUTARK_IOS_STORE_TEXT_ONLY__ === true;
 }

@@ -1,4 +1,3 @@
-import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // Making a report from what the person has (Einfach-Runde 29.11.2026: feedback goes one way – each device writes its own row):
 // the form's draft or a chat's "/feedback text" becomes ONE outbox entry (outbox.ts) – the text, and the images each flattened
 // with the person's black marks painted in (paint-image.ts flatten: the original never goes beside a painted one) – and
@@ -6,6 +5,7 @@ import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // Owns: the draft → entry step and "put it in the outbox, send it". Never: sends without the person's Send, reaches the
 // mailbox itself (direct.ts) or keeps a list of reports (the outbox holds only what has not gone).
 
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { settings } from '../lib/store.ts';
 import { imageBudget } from '../../shared/model/feedback-delivery.ts';
 import { currentClient } from './client.ts';

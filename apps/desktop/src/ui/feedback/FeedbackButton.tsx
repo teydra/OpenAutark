@@ -1,4 +1,3 @@
-import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // B-055 Q4: the feedback cell's button (megaphone, tooltip "Feedback – Ctrl+Shift+F, hold to talk") – the same in every
 // view: the desktop frame's cell right before the caption controls (shell/WindowBar.tsx) and, on the phone, the last cell
 // of every row (cell.tsx: the frame's row before Profile, a chat's, an agent's, a person's).
@@ -17,6 +16,7 @@ import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // Owns: the button, the press of every cell, of the shortcut and of the phone's keys, and the talk's pill. Never:
 // the overlay, the form, the microphone or sending.
 
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { FEEDBACK_COMBO } from '../../shared/api/workspace-browser-keys.ts';

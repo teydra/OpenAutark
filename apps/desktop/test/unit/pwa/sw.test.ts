@@ -183,7 +183,9 @@ test('scripts/build.mjs builds sw.js with the precache defines of the UI build i
   assert.match(source, /import \{ swPrecacheDefines \} from '\.\/sw-precache\.mjs';/);
   const ui = source.slice(source.indexOf('ui: async'));
   assert.match(ui, /const app = await build\(\{[^}]*?entryPoints: \{ main: 'src\/ui\/main\.tsx' \}[\s\S]*?metafile: true[\s\S]*?\}\);/);
-  assert.match(ui, /const precache = await swPrecacheDefines\(\{ metafile: app\.metafile \}\);/);
+  // The regular build writes app/ui; only the iPhone Store's text-only build (--ios-store) writes its own folder.
+  assert.match(ui, /const uiOutput = iosStore \? 'app\/ios-store-ui' : 'app\/ui';/);
+  assert.match(ui, /const precache = await swPrecacheDefines\(\{ metafile: app\.metafile, outdir: uiOutput \}\);/);
   assert.match(ui, /build\(\{ \.\.\.common, define: \{ \.\.\.common\.define, \.\.\.precache \}, entryPoints: \['src\/ui\/pwa\/sw\.ts'\]/);
 });
 

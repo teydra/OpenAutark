@@ -1,4 +1,3 @@
-import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // B-055: opening and closing feedback from anywhere (the cell itself, the command palette, /feedback, Settings ›
 // Feedback, the Android app's crash report). lib/shell-state.ts `feedbackOpen` stays the request ("open, from this
 // place"); `overlayShown` is whether the snapshot overlay (FeedbackOverlay.tsx) is drawn.
@@ -14,6 +13,7 @@ import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // Owns: the open/close helpers, the overlay's visibility, the snapshot and the cell registry. Never: the overlay, the
 // form or sending.
 
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
 import { feedbackOpen } from '../lib/shell-state.ts';
 import { formatRoute, route } from '../lib/router.ts';

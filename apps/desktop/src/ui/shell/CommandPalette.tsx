@@ -1,4 +1,3 @@
-import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // Command palette (Ctrl/Cmd+K; search icon on mobile): chats (main chats and Team activity rooms, never
 // the app-owned system chats), agents, Settings (F20: also the pages a query finds by their keywords or what they hold –
 // settings/settings-words.ts –, opened with the settings search set to it) and actions (new chat, new task in this chat, Tasks, feedback, the
@@ -10,6 +9,7 @@ import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // Phone: full screen with Back at the start of the search row.
 // Owns: the palette dialog, ranking and keyboard navigation. Never: implements the actions' business logic.
 
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon, IconButton, Dialog } from '../lib/ui.tsx';
 import type { IconName } from '../lib/ui.tsx';

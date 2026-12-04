@@ -1,4 +1,3 @@
-import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // B-055 Q4: the feedback host, mounted once by the shell's overlays. Feedback 16.11.2026 (F11, F13, F15): it draws the snapshot overlay (FeedbackOverlay.tsx – it replaced
 // the menu popover and "Paint over"), the privacy details and the team's inbox, and installs once per page what
 // feedback needs: the openings from anywhere (popover-state.ts watchFeedbackOpen: the snapshot first, then the overlay),
@@ -8,6 +7,7 @@ import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // {t:'crash'}, once per report): it joins the draft and the overlay opens with "Crash report attached".
 // Owns: the feedback host. Never: the overlay's or the form's content, or sending (FeedbackPanel.tsx).
 
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { setDialogSlot } from '../lib/dialog.tsx';
@@ -34,12 +34,16 @@ function takeCrashReport(message: Record<string, unknown>): void {
   void startFeedbackOutbox().then(() => { attachCrashReport(text); openFeedback(); });
 }
 
+/** The host, or nothing in the iPhone Store build (its flag is set before the page runs and never changes). */
 export function FeedbackMenu() {
-  useEffect(() => iosStoreTextOnly() ? undefined : watchFeedbackOpen(), []);
-  useEffect(() => { if (iosStoreTextOnly()) return; void startFeedbackOutbox(); return onNative('crash', takeCrashReport); }, []);
-  useEffect(() => iosStoreTextOnly() ? undefined : setDialogSlot(cellSlot), []);
-  useEffect(() => iosStoreTextOnly() ? undefined : listenFeedbackKey(), []);
-  if (iosStoreTextOnly()) return null;
+  return iosStoreTextOnly() ? null : <FeedbackHost />;
+}
+
+function FeedbackHost() {
+  useEffect(() => watchFeedbackOpen(), []);
+  useEffect(() => { void startFeedbackOutbox(); return onNative('crash', takeCrashReport); }, []);
+  useEffect(() => setDialogSlot(cellSlot), []);
+  useEffect(() => listenFeedbackKey(), []);
   return (
     <>
       <FeedbackOverlay onInbox={() => { closeFeedback(); inboxOpen.value = true; }} />

@@ -1,4 +1,3 @@
-import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // The one command that sends a page's feedback (owner 18.11.2026: "das soll doch einfach direkt zu uns gehen"; owner
 // 29.11.2026: "es gibt nicht den PC" – a company is a set of equal devices, so a device sends its own feedback and never
 // through another one). A phone, a browser and the desktop window seal their report themselves and create ONE new row in
@@ -20,6 +19,7 @@ import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 // Owns: the payload, the seal and the create request of a page. Never: sends without a Send, sends anything but the sealed
 // bytes, reaches a host other than the mailbox, or goes through another device.
 
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { FEEDBACK_IMAGE_TYPES } from '../../shared/model/feedback-delivery.ts';
 import type { FeedbackContext, FeedbackImageType } from '../../shared/model/feedback-delivery.ts';
 import { letterJson, REPORT_TOO_LARGE } from '../../shared/feedback/payload.ts';

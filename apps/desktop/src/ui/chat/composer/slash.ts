@@ -1,4 +1,3 @@
-import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 // Slash commands typed into the composer: /task /model /important /silent /todo /feedback (/important and
 // /silent set the level of the next message, or send their text at that level; a schedule is "Schedule…" in the Plus
 // menu). Parsing is pure; execution calls the same RPCs as the menus. A command whose RPC this
@@ -13,6 +12,7 @@ import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 // the task and who got it (message-task.ts receiverName), Open shows it.
 // Owns: the command list, their effects and the level entries. Never: free-text interpretation (agents do).
 
+import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import type { MethodName } from '../../../shared/api/methods.ts';
 import { newId } from '../../../shared/ids.ts';
 import type { ConversationSummary, MessageLevel } from '../../../shared/model/chat.ts';
