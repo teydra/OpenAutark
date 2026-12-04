@@ -1,0 +1,107 @@
+# One authorized Windows proof with the paired fixture (#1937). Changes only orchestration; the package and test code are pinned independently.
+name: s103 Windows proof (unsigned, isolated, single push run)
+on:
+  push:
+    branches: ['proof/s103-windows-d3e9c09']
+permissions:
+  contents: read
+concurrency:
+  group: s103-windows-proof
+  cancel-in-progress: false
+env:
+  SOURCE_SHA: 82eb4db5a9433fed885d0bd3b68792202129995d
+  TEST_SHA: d3e9c0924c5568f1fc6b14c051b069a009b86e42
+  PROOF_REF: refs/heads/proof/s103-windows-d3e9c09
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+jobs:
+  proof:
+    if: >-
+      github.repository == 'teydra/OpenAutark' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/proof/s103-windows-d3e9c09' &&
+      github.run_attempt == 1 &&
+      github.event.created == true &&
+      github.event.before == '0000000000000000000000000000000000000000'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Orchestration branch (this orphan root)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: orchestration
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Test scripts, pinned to the reviewed fix
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.TEST_SHA }}
+          path: orch
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Source, pinned to the commit under test
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          path: src
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Guard (first run of the creation push, orphan root, one commit, one workflow, exact source)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_EVENT_NAME -cne 'push') { throw "Event is not a push: $($env:GITHUB_EVENT_NAME)" }
+          if ($env:GITHUB_RUN_ATTEMPT -cne '1') { throw "Run attempt $($env:GITHUB_RUN_ATTEMPT): only the first attempt may run" }
+          if ($env:GITHUB_REF -cne $env:PROOF_REF) { throw "Must run from $($env:PROOF_REF), not $($env:GITHUB_REF)" }
+          $push = Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json
+          if (-not $push.created) { throw 'Not the creation push of the branch' }
+          if ($push.before -cne ('0' * 40)) { throw 'The push updates an existing branch' }
+          if ($push.after -cne $env:GITHUB_SHA) { throw 'Push event and dispatched commit differ' }
+          if (@($push.commits).Count -ne 1) { throw "Expected one pushed commit, found $(@($push.commits).Count)" }
+          if ((git -C orchestration rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Orchestration checkout is not the pushed commit' }
+          $roots = @(git -C orchestration rev-list --max-parents=0 HEAD)
+          if ($roots.Count -ne 1) { throw "Expected one root commit, found $($roots.Count)" }
+          if ([int](git -C orchestration rev-list --count HEAD) -ne 1) { throw 'The proof branch must consist of exactly one commit' }
+          if (@(git -C orchestration log --format=%H) -contains $env:SOURCE_SHA) { throw 'The proof branch must not contain the source commit (not an orphan root)' }
+          $workflows = @(git -C orchestration ls-files -- '.github')
+          if ($workflows.Count -ne 1 -or $workflows[0] -cne '.github/workflows/s103-windows-proof.yml') { throw "Expected exactly one workflow file, found $($workflows.Count) entries under .github" }
+          if ((git -C orch rev-parse HEAD) -cne $env:TEST_SHA) { throw 'Test-script checkout is not the pinned commit' }
+          Write-Host ('Test script commit: ' + $env:TEST_SHA)
+          Write-Host ('Build source commit: ' + $env:SOURCE_SHA)
+          if ((git -C src rev-parse HEAD) -cne $env:SOURCE_SHA) { throw 'Source checkout is not the pinned commit' }
+          foreach ($name in 'WIN_CSC_LINK','CSC_LINK','WIN_CSC_KEY_PASSWORD','CSC_KEY_PASSWORD','AUTARK_WINDOWS_SIGNING') {
+            if ([Environment]::GetEnvironmentVariable($name)) { throw "Unexpected signing setting: $name" }
+          }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+      - name: Build the unsigned package
+        working-directory: src/apps/desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm ci --no-fund --no-audit
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File resources/broker/build.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop broker compilation failed' }
+          npm run build
+          # NSIS target writes app-update.yml and elevate.exe; the unpacked folder next to the installer is what runs.
+          npx --no-install electron-builder --win nsis --x64 --publish never
+      - name: Identify the package, prove unsigned, record hashes
+        shell: pwsh
+        run: pwsh -NoProfile -File orch/s103/package.ps1 -Desktop "$env:GITHUB_WORKSPACE/src/apps/desktop" -State "$env:RUNNER_TEMP/s103-state"
+      - name: Isolated run of the packaged runtime and comparison
+        shell: pwsh
+        run: pwsh -NoProfile -File orch/s103/run-proof.ps1 -Src "$env:GITHUB_WORKSPACE/src" -Orch "$env:GITHUB_WORKSPACE/orch" -State "$env:RUNNER_TEMP/s103-state"
+      - name: Cleanup backstop (firewall rules, package processes)
+        if: always()
+        shell: pwsh
+        run: pwsh -NoProfile -File orch/s103/cleanup.ps1 -Desktop "$env:GITHUB_WORKSPACE/src/apps/desktop"
+      - name: Verify the disposable profile was removed
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path -LiteralPath (Join-Path $env:RUNNER_TEMP 's103-isolated')) {
+            Write-Host 'Disposable profile root: still present'
+            exit 1
+          }
+          Write-Host 'Disposable profile root: absent'
