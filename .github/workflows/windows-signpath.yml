@@ -98,7 +98,9 @@ jobs:
           $md += $rows | ForEach-Object { "| ``$($_.file)`` | $($_.status) | $($_.signer) |" }
           $md | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
           $own = $rows | Where-Object { $_.file -eq 'Autark.exe' }
-          if (!$own -or $own.status -eq 'NotSigned' -or $own.signer -notmatch 'SignPath') { throw 'Autark.exe is not signed with a SignPath certificate' }
+          # The test policy signs with SignPath's self-signed "Test certificate for 'OpenAutark [OSS]'" (status UnknownError is
+          # expected: it is not trusted by Windows); the release policy will show "SignPath Foundation" and status Valid.
+          if (!$own -or $own.status -eq 'NotSigned' -or $own.signer -notmatch "Test certificate for 'OpenAutark \[OSS\]'|SignPath Foundation") { throw 'Autark.exe is not signed with a SignPath certificate' }
         env:
           SIGNING_REQUEST_URL: ${{ steps.signpath.outputs.signing-request-web-url }}
       - name: Upload the signature report
