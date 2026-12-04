@@ -61,6 +61,7 @@ import { kindDefault, kindTier } from './kind.ts';
 import { isManager } from '../../shared/model/agent-kind.ts';
 import { companyPlansOnly } from './company-plans.ts';
 import { PAID_SETTING, lockedWhy } from '../accounts/paid-lock.ts';
+import { fenceable, isIntakeAgent } from '../a2a/intake.ts';
 
 /** The agents that may report to someone (an org that cannot list them: none, so nobody leads by reports). */
 function managedBy(org: Pick<RuntimeServices['org'], 'list'>): ReturnType<RuntimeServices['org']['list']> {
@@ -109,7 +110,9 @@ export class RouterImpl implements Router {
     const workPlan = runtime ? undefined : workPlanOf(s); // agent work prefers that plan; helpers stay on the helper default
     const minTier = tierRank(request.needs?.tier) > tierRank(request.mode.minTier) ? request.needs?.tier : request.mode.minTier;
 
-    const candidates = buildPool({ s, models, category, policy, needs: request.needs, minTier, exclude: new Set(request.exclude ?? []) });
+    // A2A (04.12.2026): the intake agent runs only on engines whose own tools can be switched off (a2a/intake.ts).
+    const unfenced = s.db && isIntakeAgent(s, request.agent.id) ? models.filter((model) => !fenceable(s, model.engine)).map((model) => model.id) : [];
+    const candidates = buildPool({ s, models, category, policy, needs: request.needs, minTier, exclude: new Set([...(request.exclude ?? []), ...unfenced]) });
     const { accountsFor, unusable, inBand } = candidates;
     let pool = candidates.entries;
     const prefer = new Set(policy.prefer);
