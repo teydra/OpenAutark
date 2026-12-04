@@ -37,9 +37,10 @@ jobs:
         working-directory: apps/desktop
         run: |
           $ErrorActionPreference = 'Stop'
-          $logRoot = Join-Path $env:RUNNER_TEMP 'autark-windows-measure-local-logs'
-          try { $null = New-Item -ItemType Directory -Path $logRoot }
-          catch { [Console]::Error.WriteLine('measurement log setup failed'); exit 1 }
+          try {
+            $logRoot = Join-Path $env:RUNNER_TEMP 'autark-windows-measure-local-logs'
+            $null = New-Item -ItemType Directory -Path $logRoot
+          } catch { [Console]::Error.WriteLine('WSM-PRE-001'); exit 1 }
 
           function Get-UsedBytes {
             $d = [IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady }
@@ -55,7 +56,7 @@ jobs:
           }
           function Invoke-QuietChild([string]$Name,[string]$Command,[string[]]$Arguments,[bool]$Measure=$false) {
             $si = [Diagnostics.ProcessStartInfo]::new()
-            $si.FileName = (Get-Command $Command -CommandType Application).Source
+            $si.FileName = (Get-Command $Command -CommandType Application -TotalCount 1).Source
             $si.WorkingDirectory = $PWD.Path
             $si.UseShellExecute = $false
             $si.RedirectStandardOutput = $true
@@ -98,19 +99,33 @@ jobs:
           }
 
           $phase = 'preflight'
+          $preflightCode = 'WSM-PRE-900'
           try {
-            Invoke-QuietChild 'source-head' 'git.exe' @('rev-parse','HEAD')
+            $preflightCode = 'WSM-PRE-011'
+            $git = (Get-Command git.exe -CommandType Application -TotalCount 1).Source
+            $preflightCode = 'WSM-PRE-030'
+            Invoke-QuietChild 'source-head' $git @('rev-parse','HEAD')
+            $preflightCode = 'WSM-PRE-032'
             $head = (Get-Content -Raw -LiteralPath (Join-Path $logRoot 'source-head.stdout.txt')).Trim()
+            $preflightCode = 'WSM-PRE-031'
             if ($head -cne $env:PINNED_SHA) { throw 'Source mismatch.' }
-            Invoke-QuietChild 'main-fetch' 'git.exe' @('fetch','--no-tags','--quiet','origin','+refs/heads/main:refs/preflight/main')
-            Invoke-QuietChild 'main-ancestry' 'git.exe' @('merge-base','--is-ancestor',$env:PINNED_SHA,'refs/preflight/main')
+            $preflightCode = 'WSM-PRE-040'
+            Invoke-QuietChild 'main-fetch' $git @('fetch','--no-tags','--quiet','origin','+refs/heads/main:refs/preflight/main')
+            $preflightCode = 'WSM-PRE-041'
+            Invoke-QuietChild 'main-ancestry' $git @('merge-base','--is-ancestor',$env:PINNED_SHA,'refs/preflight/main')
+            $preflightCode = 'WSM-PRE-050'
             $package = Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json
+            $preflightCode = 'WSM-PRE-051'
             if ($package.version -cne $env:PINNED_VERSION) { throw 'Package version mismatch.' }
+            $preflightCode = 'WSM-PRE-060'
             foreach ($setting in 'WIN_CSC_LINK','CSC_LINK','WIN_CSC_KEY_PASSWORD','CSC_KEY_PASSWORD','AUTARK_WINDOWS_SIGNING','AUTARK_MAC_SIGNING') {
               if ([Environment]::GetEnvironmentVariable($setting)) { throw 'Unexpected signing configuration.' }
             }
-            $node = (Get-Command node.exe -CommandType Application).Source
+            $preflightCode = 'WSM-PRE-070'
+            $node = (Get-Command node.exe -CommandType Application -TotalCount 1).Source
+            $preflightCode = 'WSM-PRE-072'
             $npm = Join-Path (Split-Path -Parent $node) 'node_modules' 'npm' 'bin' 'npm-cli.js'
+            $preflightCode = 'WSM-PRE-073'
             Invoke-QuietChild 'update-notes' $node @('scripts/update-note.mjs','--check')
             $phase = 'npm-ci'
             Invoke-QuietChild 'npm-ci' $node @($npm,'ci','--no-fund','--no-audit') $true
@@ -142,6 +157,7 @@ jobs:
             Write-Host ("nsis_proxy_output_bytes={0} nsis_proxy_cache_bytes={1} nsis_proxy_tmp_remaining_bytes={2}" -f (Get-TreeBytes 'dist-measure-nsis'),(Get-TreeBytes $env:ELECTRON_BUILDER_CACHE),(Get-TreeBytes $env:TEMP))
           } catch {
             try { [IO.File]::WriteAllText((Join-Path $logRoot 'failure.txt'),$_.ToString()) } catch {}
-            [Console]::Error.WriteLine("$phase failed; raw diagnostics retained on runner only")
+            if ($phase -eq 'preflight') { [Console]::Error.WriteLine($preflightCode) }
+            else { [Console]::Error.WriteLine("$phase failed; raw diagnostics retained on runner only") }
             exit 1
           }
