@@ -284,8 +284,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** No device of the company confirmed phone.forget in time (or none was reached): what is left to do there. */
     static final String FORGET_NOT_ON_PC = "Forgotten on this phone. No device of the company confirmed it: remove this phone there too (Settings › Devices on a device of the company).";
 
-    /** N5: the phone could not write "this Forget began" to its storage, so nothing was done – the PC was not asked, nothing deleted, the company is still paired. */
-    static final String FORGET_NOT_STARTED = "Nothing was changed: this phone could not save that the company is being forgotten, so it is still paired here and its devices were not asked. Try again; if it fails again, restart Autark first.";
+    /** N5: the phone could not confirm it wrote "this Forget began", so it stopped – the PC was not asked, nothing deleted. A commit
+     *  can say false after its write reached the disk (Konrad #371): then the next start finishes the Forget, so this never promises it stays paired. */
+    static final String FORGET_NOT_STARTED = "Forget stopped: this phone could not confirm that it saved the start of it. The company's devices were not asked and nothing was deleted; the company is still paired here for now. If the start was saved after all, Autark finishes this Forget the next time it opens and tells you. Try again; if it fails again, restart Autark first.";
 
     /** N5: an earlier Forget of another company has not finished on this phone; starting this one would lose what it still owes. */
     static final String FORGET_BUSY = "Nothing was changed: an earlier Forget has not finished on this phone yet. Restart Autark (it finishes at the start), then try again.";

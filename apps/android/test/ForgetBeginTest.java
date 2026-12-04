@@ -2,7 +2,8 @@
 // is deleted, and a commit that returns false stops the Forget (fail-closed). The prefs keep memory and disk apart as
 // SharedPreferencesImpl does (memory changes first, the disk only on a write that succeeds), in both ways of writing:
 // `generations` (Android 8+) and without. Covered: a false begin and a crash, the retry in the same process, another company's
-// open journal that must not be overwritten, a leftover entry whose end was never written, and – as the red case – the old
+// open journal that must not be overwritten, a leftover entry whose end was never written, a false commit whose write reached
+// the disk anyway (Konrad #371: rollback written, rollback failed, process ended before it), and – as the red case – the old
 // begin that ignored its commits. Stores mirror MainActivity.journal, CompanyLink.store and forgetKept; ForgetWipeTest pins
 // that the app uses the same calls. Synthetic companies and chats only; no device.
 // Never: claims what a phone did – it models the order of memory and disk and nothing more.
@@ -31,6 +32,8 @@ public final class ForgetBeginTest {
         Map<String, String> disk = new TreeMap<>();
         long memory, written;
         int fail; // how many writes from now on fail (commit false, the disk unchanged)
+        String script = ""; // Konrad #371: the next writes, one letter each – 'x' fails, 'w' reaches the disk and still says false; then `fail`
+        boolean die; // the process ends right after a putNow that said false (before begin's rollback)
 
         Prefs(boolean generations) { this.generations = generations; }
 
@@ -42,8 +45,11 @@ public final class ForgetBeginTest {
             }
             if (changed) memory++;
             if (!(generations ? written < memory : changed)) return true;
-            if (fail > 0) { fail--; return false; }
+            char next = script.isEmpty() ? (fail > 0 ? 'x' : 'k') : script.charAt(0);
+            if (!script.isEmpty()) script = script.substring(1); else if (fail > 0) fail--;
+            if (next == 'x') return false;
             disk = new TreeMap<>(ram);
+            if (next == 'w') return false; // written, but the process could not confirm it: memory's generation stays unwritten
             written = memory;
             return true;
         }
@@ -65,10 +71,15 @@ public final class ForgetBeginTest {
             @Override public boolean putNow(Map<String, String> values) {
                 Map<String, String> edit = new LinkedHashMap<>(values);
                 edit.put(DiskCommit.KEY, DiskCommit.next(prefs.ram.get(DiskCommit.KEY)));
-                return prefs.commit(edit);
+                boolean ok = prefs.commit(edit);
+                if (!ok && prefs.die) throw new Died();
+                return ok;
             }
         };
     }
+
+    /** The process ends here: nothing after this line of the app runs. */
+    private static final class Died extends RuntimeException {}
 
     private static ForgetTargets.Bubble bubble(Prefs prefs) {
         return new ForgetTargets.Bubble() {
@@ -132,18 +143,23 @@ public final class ForgetBeginTest {
         }
 
         /** MainActivity.forgetNative / forgetCurrent: what it kept, the pairing, then the journal may end. */
-        boolean finish(String company) {
+        boolean finish(String company) { return finish(company, true); }
+
+        boolean finish(String company, boolean confirmed) {
             ForgetJournal owed = owed();
             Companies rows = rows();
             boolean kept = ForgetTargets.dropNow(bubble(targets), owed, rows, company);
             boolean saved = rows.removeNow(company);
-            return owed.endedWhen(saved, kept, company, origin(company), true, true);
+            return owed.endedWhen(saved, kept, company, origin(company), confirmed, confirmed);
         }
 
         void crash() { companies.crash(); targets.crash(); journal.crash(); }
 
-        /** The next start: a journal left open repeats the Forget. */
-        boolean restart() { String left = owed().leftover(); return left != null && finish(left); }
+        /** The next start: a journal left open repeats the Forget – as MainActivity.onCreate, without the PC's word (revoked, wiped false). */
+        boolean restart() { String left = owed().leftover(); return left != null && finish(left, false); }
+
+        /** What the person hears at that start's forgetNote: the PC did not confirm it. */
+        boolean toldNotOnPc() { String note = owed().takeNote(); return note != null && note.contains(ForgetJournal.NOTE_PC); }
 
         boolean open(String company) { return company.equals(owed().leftover()); }
 
@@ -239,6 +255,42 @@ public final class ForgetBeginTest {
             stale.crash();
             check(stale.open(stale.b) && stale.owed().deviceOf(stale.a) == null && "devB".equals(stale.owed().deviceOf(stale.b)) && stale.gone(stale.a), "B's journal replaced A's finished one: nothing of A is owed" + way);
             check(stale.restart() && stale.gone(stale.b) && stale.owed().leftover() == null, "the start finishes B" + way);
+
+            // GREEN 6 – Konrad #371 / Felix #434: a commit can say false after its write reached the disk. begin says false, the PC
+            // is not asked and nothing is deleted now – but whether A stays paired depends on what the disk keeps, so
+            // FORGET_NOT_STARTED must not promise it (ForgetWipeTest pins the text).
+            // a) the begin lands and says false, its rollback is written: nothing is owed, A and B whole.
+            Phone landed = new Phone(generations);
+            landed.journal.script = "w";
+            check(!landed.confirm(landed.a) && !landed.asked && landed.owed().leftover() == null && landed.journal.disk.get(ForgetJournal.COMPANY) == null,
+                    "begin lands but says false, rollback written" + way + ": refused, the PC not asked, the disk owes nothing");
+            landed.crash();
+            check(landed.owed().leftover() == null && landed.untouched(landed.a) && landed.untouched(landed.b) && !landed.restart(), "…after a crash A is still paired, no Forget is owed" + way);
+            // b) the begin lands and says false, the rollback's write fails: the refusal shows, yet the disk holds A's journal.
+            Phone stuck = new Phone(generations);
+            stuck.journal.script = "wx";
+            check(!stuck.confirm(stuck.a) && !stuck.asked && stuck.owed().leftover() == null, "begin lands, rollback fails" + way + ": refused in memory, the PC not asked");
+            check(stuck.a.equals(stuck.journal.disk.get(ForgetJournal.COMPANY)) && "devA".equals(stuck.journal.disk.get(ForgetJournal.DEVICE)) && stuck.untouched(stuck.a),
+                    "…but A's journal is on the disk while A is still whole" + way);
+            stuck.crash();
+            check(stuck.open(stuck.a) && stuck.restart() && stuck.gone(stuck.a) && stuck.otherKept(stuck.a) && stuck.owed().leftover() == null && stuck.toldNotOnPc(),
+                    "…the next start finishes A's Forget (B's pairing and recipient kept) and says the PC did not confirm it – 'still paired' was only true for now" + way);
+            // b') the same, the person tries again in the same process as the refusal says: the Forget begins.
+            Phone again2 = new Phone(generations);
+            again2.journal.script = "wx";
+            check(!again2.confirm(again2.a) && again2.confirm(again2.a) && again2.asked && again2.a.equals(again2.journal.disk.get(ForgetJournal.COMPANY)), "…a retry in the same process begins it" + way);
+            // c) the begin lands and says false, the process ends before the rollback runs (no dialog, nothing asked).
+            Phone died = new Phone(generations);
+            died.journal.script = "w";
+            died.journal.die = true;
+            boolean ended = false;
+            try { died.confirm(died.a); } catch (Died process) { ended = true; }
+            died.journal.die = false;
+            check(ended && !died.asked, "begin lands, the process ends before the rollback" + way + ": the PC was not asked");
+            died.crash();
+            check(died.open(died.a) && "devA".equals(died.owed().deviceOf(died.a)) && died.untouched(died.a) && died.untouched(died.b), "…the start finds A's Forget owed, A and B still whole" + way);
+            check(died.restart() && died.gone(died.a) && died.otherKept(died.a) && died.owed().leftover() == null && died.toldNotOnPc(),
+                    "…and finishes it: A gone by the journal's device, B kept, journal closed, the person hears the PC did not confirm it" + way);
         }
 
         // Without a device id (nothing to name) and without an origin the begin still commits; an empty company never begins.

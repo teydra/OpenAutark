@@ -44,7 +44,11 @@ public final class ForgetWipeTest {
         check(start.contains("ForgetJournal owed = journal(this);") && start.contains("boolean busy = owed.blocks(company)") && refused.contains("forgetting = null;") && refused.contains("forgettingOrigin = null;")
                 && refused.contains("busy ? FORGET_BUSY : FORGET_NOT_STARTED") && refused.contains("return;"),
                 "N5 fail-closed: a journal that is not on the disk (or another company's open one) stops the Forget before the PC is asked or anything is deleted, and says so; the next Forget may run");
-        check(between(main, "static final String FORGET_NOT_STARTED", ";\n").contains("Nothing was changed") && between(main, "static final String FORGET_BUSY", ";\n").contains("Nothing was changed"), "the refusal is honest: nothing changed");
+        String notStarted = between(main, "static final String FORGET_NOT_STARTED", ";\n");
+        check(notStarted.contains("devices were not asked") && notStarted.contains("nothing was deleted") && notStarted.contains("the next time it opens")
+                && !notStarted.contains("Nothing was changed") && notStarted.contains("still paired here for now"),
+                "the refusal is honest (Konrad #371): nothing asked or deleted now, but a begin that reached the disk anyway is finished at the next start – it never promises the company stays paired");
+        check(between(main, "static final String FORGET_BUSY", ";\n").contains("Nothing was changed"), "the busy refusal writes nothing: nothing changed");
         String journalStore = between(main, "static ForgetJournal journal(", "private void forgetConfirmed()");
         check(journalStore.contains("public boolean putNow(") && journalStore.contains("DiskCommit.next(prefs.getString(DiskCommit.KEY, null))") && journalStore.contains("edit.putString(DiskCommit.KEY, sync)") && journalStore.contains("return edit.commit();") && !journalStore.contains(".apply()"),
                 "N5: the journal's begin is one commit that carries DiskCommit's change – its result is the proof the Forget may start");

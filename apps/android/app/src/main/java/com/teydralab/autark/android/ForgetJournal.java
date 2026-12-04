@@ -34,7 +34,10 @@ final class ForgetJournal {
      *  list no longer names it, and a Forget finished at a later start must still drop that company's target and no other.
      *  N5, fail-closed: true only once the whole entry is on the disk (one commit that carries DiskCommit's change, so it is written
      *  also on a retry after a commit that failed). False – a commit that failed, or another company's Forget still open – leaves
-     *  the journal as it was and the caller changes nothing else (no PC sign-out, no deletion) and says so. */
+     *  the journal in memory as it was and the caller changes nothing else (no PC sign-out, no deletion) and says so. A false
+     *  commit may still have reached the disk (Konrad #371), and the process may end before the rollback or the rollback's own
+     *  write may fail: then the disk holds this entry and the next start finishes the Forget the person confirmed (PC not
+     *  confirmed, said then) – a false is "not proven", never "not written". */
     boolean begin(String company, String origin, String device) {
         if (company == null || company.isEmpty() || blocks(company)) return false;
         boolean again = company.equals(store.get(COMPANY)); // the same Forget once more (a screen came back): keep what it began with
@@ -85,7 +88,10 @@ final class ForgetJournal {
 
     /** `ended` only once everything this Forget puts on the disk is there – the pairing's removal (`saved`) and the bubble's
      *  recipient removal (`kept`, ForgetTargets.dropNow). False: nothing changes, the journal stays open with its device id, and the
-     *  next start repeats the Forget (every step of it is repeatable). */
+     *  next start repeats the Forget (every step of it is repeatable). Limit (Felix #434): true proves the pairing and the
+     *  recipient on the disk, not the journal's own end – ended() writes with put() and looks at no commit. An end that stays
+     *  in memory only leaves the entry on the disk: the next start repeats the already finished Forget (says once more that
+     *  the PC did not confirm it), or the next begin overwrites it (ForgetBeginTest GREEN 5). */
     boolean endedWhen(boolean saved, boolean kept, String company, String origin, boolean revoked, boolean wiped) {
         if (!saved || !kept) return false;
         ended(company, origin, revoked, wiped);
