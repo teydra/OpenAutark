@@ -2,8 +2,9 @@
 # the real meeting server run on the same runner; the app pairs with them in the Simulator (the person's My ID through the meeting server, the PC
 # accepts; the page's data then goes as frames over the link) and shows the phone UI it carries ITSELF (Tools/build-ui.sh puts apps/desktop's UI build into the app; the PC's own copy of
 # the UI is replaced by a marker, AUTARK_POISON_UI=1, so no interface request may reach it) with an open chat. Then the PC is stopped,
-# the app is quit and started cold, and its own interface must come up without any PC. Screenshots land in the artifact. The Simulator is
-# a pre-test, not a proof on a device.
+# the app is quit and started cold, and its own interface must come up without any PC. The repo and its run logs are public: the run
+# uploads no artifact and prints none of its files – the log shows fixed AUTARK-E2E-STATUS markers, test names and exit codes
+# (Konrad #403). The Simulator is a pre-test, not a proof on a device.
 #   job `pc`  (ubuntu, 1x minutes): installs, builds and starts the PC, sends "Hallo" into its chat and waits for the fake engine's answer.
 #   job `app` (macOS, 10x minutes): the same PC, plus the unsigned Simulator build of apps/ios and the UI test E2E/AutarkE2EUITests.swift,
 #   which pairs, waits for the page's chat, types "Hallo" into it, sends and waits for the Echo answer on screen (red if it cannot see them).
@@ -52,24 +53,14 @@ jobs:
           OUT="$RUNNER_TEMP/pc-out"
           echo "Hallo" > "$OUT/send.txt"
           for _ in $(seq 1 60); do grep -q 'Echo: ' "$OUT/pc.log" && break; sleep 1; done
-          node apps/ios/Tools/e2e-mask.mjs "$OUT/pc.json" --print "$OUT/pc.log"
-          grep -q 'Echo: .*Hallo' "$OUT/pc.log"
+          # The repo and its run logs are public (Konrad 03.12.2026, #403): this workflow uploads no artifact and prints none of
+          # the run's files – the log carries fixed status markers and exit codes only.
+          if grep -q 'Echo: .*Hallo' "$OUT/pc.log"; then echo "AUTARK-E2E-STATUS echo-answer ok"; else echo "AUTARK-E2E-STATUS echo-answer missing"; exit 1; fi
       - name: Stop the PC
-        id: stop
         if: always()
         run: |
-          OUT="$RUNNER_TEMP/pc-out"
-          touch "$OUT/stop"; sleep 3
-          echo "--- pc.stderr"; tail -40 "$OUT/pc.stderr" || true
-          # this PC's My ID and Company ID: "…" in the artifact; a failed mask or a hit in the check fails this step and uploads nothing
-          node apps/ios/Tools/e2e-mask.mjs "$OUT/pc.json" "$OUT"/pc.*
-          node apps/ios/Tools/e2e-upload-check.mjs "$OUT/pc.json" "$OUT"/pc.*
-      - uses: actions/upload-artifact@v4
-        if: always() && steps.stop.outcome == 'success'
-        with:
-          name: ios-e2e-pc-linux
-          path: ${{ runner.temp }}/pc-out/pc.*
-          retention-days: 2
+          touch "$RUNNER_TEMP/pc-out/stop"; sleep 3
+          echo "AUTARK-E2E-STATUS pc stopped"
 
   syntax:
     name: Swift syntax of the files the macOS run builds (Linux, 1x minutes)
@@ -178,62 +169,10 @@ jobs:
         run: |
           bash Tools/e2e-sim.sh "${{ steps.sim.outputs.udid }}" "$RUNNER_TEMP/dd" "$RUNNER_TEMP/pc-out" "$GITHUB_WORKSPACE/screens"
 
-      - name: Logs
-        id: logs
+      - name: Stop the PC
         if: always()
         run: |
-          OUT="$RUNNER_TEMP/pc-out"
-          echo "--- pc.log"; node apps/ios/Tools/e2e-mask.mjs "$OUT/pc.json" --print "$OUT/pc.log"
-          echo "--- pc.stderr"; tail -40 "$OUT/pc.stderr" || true
-          touch "$OUT/stop"
-          # the harness keeps the sync/link lines of the runtime's own log (pc.runtime-sync.log) as it stops; give it up to 15 s
-          for _ in $(seq 1 30); do grep -q -E '"runtime-log-(kept|withheld|not-kept)"' "$OUT/pc.log" 2>/dev/null && break; sleep 0.5; done
-          # The repo is public and so are its artifacts (Konrad 03.12.2026): nothing of that file is printed or uploaded before this
-          # scan; a hit removes it and fails the run. Scanned for: this run's pairing code and Company ID, key/token/secret fields,
-          # private-key blocks, 9-digit runs (codes; "code"/"key" fields are left out: sync lines carry error codes and unit keys) and long base64/hex runs (tokens, keys).
-          if grep -q '"runtime-log-withheld"' "$OUT/pc.log" 2>/dev/null; then echo "scan=hit" >> "$GITHUB_OUTPUT"; echo "::error::the harness withheld the runtime log (it held this run's token, code or Company ID)"; exit 1; fi
-          # The registration's steps (Konrad 03.12.2026, run 47128866125): the meeting server's side from the harness's pass-through
-          # (pc.relay.log) and the app's side, its relay steps with ms since connect (RelayLink.swift RelayTrace, category "relay").
-          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 15m --style compact --predicate 'subsystem == "com.teydralab.autark" AND category == "relay"' 2>&1 | grep -E 'relay [a-z ]+ \+[0-9]+ ms' | tail -n 100 > "$OUT/app-relay.log" || true
-          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 15m --style compact --predicate 'subsystem == "com.teydralab.autark" AND category == "rpc-socket"' 2>&1 | grep -E 'rpc socket (open|unavailable)$' | tail -n 100 > "$OUT/app-rpc-socket.log" || true
-          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 15m --style compact --predicate 'subsystem == "com.teydralab.autark" AND category == "lists-trace"' 2>&1 | grep -E 'e2e sync lists L[0-9]{1,5} app-(receive|no-page|page-queue|page-reply|reply-handoff|reply-drop|channel-end)$' | tail -n 150 > "$OUT/app-lists-trace.log" || true
-          # Each of these is scanned before anything of it is printed or uploaded; a hit removes it and fails the run.
-          PATTERN='"(token|secret|password|privateKey|apiKey|accessToken)"[[:space:]]*:|BEGIN [A-Z ]*PRIVATE KEY|(^|[^0-9])[0-9]{9}([^0-9]|$)|[A-Za-z0-9+/_=-]{40,}'
-          VALUES=$(node -e 'try{const p=require(process.argv[1]);for(const v of [p.code,p.companyId])if(typeof v==="string"&&v.length>=6)console.log(v)}catch{}' "$OUT/pc.json")
-          for FILE in "$OUT/pc.runtime-sync.log" "$OUT/pc.relay.log" "$OUT/app-relay.log" "$OUT/app-rpc-socket.log" "$OUT/app-lists-trace.log"; do
-            NAME=$(basename "$FILE")
-            if [ ! -f "$FILE" ]; then echo "--- no $NAME"; continue; fi
-            HITS=0
-            for value in $VALUES; do grep -q -F -- "$value" "$FILE" && HITS=1; done
-            grep -q -i -E "$PATTERN" "$FILE" && HITS=1
-            if [ "$HITS" = 1 ]; then
-              echo "::error::pattern scan hit in $NAME – file removed, nothing printed or uploaded (line numbers only):"
-              grep -n -i -E "$PATTERN" "$FILE" | cut -d: -f1 | head -20 | tr '\n' ' '; echo
-              rm -f "$FILE"; echo "scan=hit" >> "$GITHUB_OUTPUT"; exit 1
-            fi
-            echo "--- $NAME (scan clean)"; tail -n 60 "$FILE"
-          done
-          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 15m --style compact --predicate 'process == "Autark"' 2>&1 | grep -v -E 'ProcessSuspension|CFNetwork|com.apple.network|WebKit:Process|Connection refused|FrontBoard|BoardServices|runningboard|com.apple.xpc|UIKit:|xctest|Accessibility|WebKit:Layers|WebKit:Media|WebKit:MemoryPressure' | tail -n 300 > "$OUT/app.log" || true
-          cp "$OUT"/pc.* "$GITHUB_WORKSPACE/screens/" 2>/dev/null || true
-          cp "$OUT/app.log" "$OUT/app-relay.log" "$OUT/app-rpc-socket.log" "$OUT/app-lists-trace.log" "$GITHUB_WORKSPACE/screens/" 2>/dev/null || true
-          # pc.json, pc.log and the test's own log name this run's My ID and Company ID: "…" in the uploaded copies. No "|| true":
-          # a failed mask, or anything the check still finds in a file the upload takes, fails this step, and then nothing is uploaded.
-          node apps/ios/Tools/e2e-mask.mjs "$OUT/pc.json" "$GITHUB_WORKSPACE"/screens/*.log "$GITHUB_WORKSPACE"/screens/*.json "$GITHUB_WORKSPACE"/screens/*.txt "$GITHUB_WORKSPACE"/screens/pc.*
-          if ! node apps/ios/Tools/e2e-upload-check.mjs "$OUT/pc.json" "$GITHUB_WORKSPACE"/screens/*; then echo "scan=hit" >> "$GITHUB_OUTPUT"; exit 1; fi
-
-      - uses: actions/upload-artifact@v4
-        if: always() && steps.logs.outcome == 'success' && steps.logs.outputs.scan != 'hit' # a scan hit uploads nothing (Konrad 03.12.2026)
-        with:
-          name: ios-e2e-screens
-          path: |
-            screens/*.png
-            screens/*.txt
-            screens/app-status.json
-            screens/xcodebuild-test.log
-            screens/pc.*
-            screens/app.log
-            screens/app-relay.log
-            screens/app-rpc-socket.log
-            screens/app-lists-trace.log
-          if-no-files-found: warn
-          retention-days: 3
+          # No artifact and none of the run's files in the log (Konrad #403): the screenshots, the PC's and the app's logs stay on
+          # the runner and go with it.
+          touch "$RUNNER_TEMP/pc-out/stop"; sleep 3
+          echo "AUTARK-E2E-STATUS pc stopped"

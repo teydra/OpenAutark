@@ -7,7 +7,7 @@
 UDID=$1; DD=$2; OUT=$3; SHOTS=$4
 mkdir -p "$SHOTS"
 stamp() { echo "[$(date +%H:%M:%S)] $*"; }
-stamp "PC: $(cat "$OUT/pc.json")"
+stamp "AUTARK-E2E-STATUS simulator run starts" # the run log is public: nothing of pc.json (Konrad #403)
 
 # the UI test finds the PC's folder and the screenshot folder through these (a fallback file for the case the variables do not arrive)
 printf '{"out":"%s","shots":"%s"}' "$OUT" "$SHOTS" > /tmp/autark-e2e-config.json
@@ -58,7 +58,8 @@ xcodebuild test-without-building \
   -derivedDataPath "$DD" \
   -only-testing:AutarkE2EUITests/AutarkE2EUITests/testPairOpenChatSendAndEcho \
   CODE_SIGNING_ALLOWED=NO \
-  2>&1 | tee "$SHOTS/xcodebuild-test.log" | grep -E 'AUTARK-E2E|Test Case|error:|failed|passed|Executed|\*\* TEST' | tail -n 80
+  2>&1 | tee "$SHOTS/xcodebuild-test.log" | grep -E "^Test Case '-\[[A-Za-z0-9_. ]+\]' (started|passed|failed)|^\*\* TEST [A-Z ]+\*\*$" | sed -E 's/ \([0-9.]+ seconds\)\.$//' | tail -n 80
+# Only the test's name and outcome reach the public log (Konrad #403); its own lines and error texts stay in the file on the runner.
 STATUS=${PIPESTATUS[0]}
 stamp "xcodebuild test exit status $STATUS"
 if [[ -n "$SAMPLER" ]]; then kill "$SAMPLER" 2>/dev/null || true; fi
@@ -72,5 +73,5 @@ fi
 if [[ "$STATUS" == 0 ]]; then
   xcrun simctl io "$UDID" screenshot "$SHOTS/99-simulator-ende.png" || true
 fi
-ls -l "$SHOTS" || true
+echo "AUTARK-E2E-STATUS simulator test exit $STATUS"
 exit "$STATUS"

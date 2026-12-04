@@ -10,9 +10,15 @@ public enum StoreVoicePolicy {
 
     public static let unavailable = "Audio and dictation are unavailable in this iPhone build."
 
-    /// The page's calls that take or start voice: transcription and the call itself (start/join, its signalling and turns).
-    /// The same line as the bundled UI (CallHeader.tsx callable, voice.ts): ending or declining a call stays possible.
-    static let voiceMethods: Set<String> = ["voice.transcribe", "voice.retranscribe", "calls.start", "calls.signal", "calls.turn"]
+    /// The page's calls that take or start voice: transcription, the call itself (start/join, its signalling and turns)
+    /// and the realtime voice session, which opens on its own (calls.realtimeOpen) and carries microphone audio out
+    /// (realtimeSend) and the model's audio in (realtimePull).
+    /// The same line as the bundled UI (CallHeader.tsx callable, voice.ts): cleanup stays possible – ending or declining
+    /// a call, interrupting or closing a realtime session.
+    static let voiceMethods: Set<String> = [
+        "voice.transcribe", "voice.retranscribe", "calls.start", "calls.signal", "calls.turn",
+        "calls.realtimeOpen", "calls.realtimeSend", "calls.realtimePull",
+    ]
 
     /// Match App-generated audio and user-selected audio declared by MIME or extension.
     public static func isAudio(name: String, mime: String) -> Bool {

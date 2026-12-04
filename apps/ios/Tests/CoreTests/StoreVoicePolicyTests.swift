@@ -40,6 +40,25 @@ final class StoreVoicePolicyTests: XCTestCase {
         }
     }
 
+    /// Felix's review of e99bde9d: the realtime session opens on its own, without calls.start. Its start and its audio
+    /// in both directions are refused natively; interrupting and closing a session still go through.
+    func testRealtimeStartAndAudioAreRefusedButCleanupIsNot() {
+        let blocked: [(String, JSONObject)] = [
+            ("calls.realtimeOpen", ["conversationId": "c1"]),
+            ("calls.realtimeOpen", ["conversationId": "c1", "callId": "k1"]),
+            ("calls.realtimeSend", ["sessionId": "s1", "audio": "AAAA"]),
+            ("calls.realtimePull", ["sessionId": "s1", "after": 0]),
+        ]
+        for (method, params) in blocked {
+            let refusal = StoreVoicePolicy.refusal(for: ["id": 11, "method": method, "params": params])
+            XCTAssertEqual(refusal?["id"] as? Int, 11, method)
+            XCTAssertEqual((refusal?["error"] as? JSONObject)?["code"] as? String, "forbidden", method)
+        }
+        for (method, params) in [("calls.realtimeClose", ["sessionId": "s1"]), ("calls.realtimeInterrupt", ["sessionId": "s1", "playedMs": 120])] as [(String, JSONObject)] {
+            XCTAssertNil(StoreVoicePolicy.refusal(for: ["id": 11, "method": method, "params": params]), method)
+        }
+    }
+
     func testFeedbackCallsAndNativeEntriesAreBlocked() {
         for method in ["feedback.context", "feedback.create", "feedback.send", "feedback.inboxList"] {
             let frame: JSONObject = ["id": 7, "method": method]

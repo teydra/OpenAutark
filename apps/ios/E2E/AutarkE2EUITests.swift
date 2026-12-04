@@ -25,7 +25,7 @@ final class AutarkE2EUITests: XCTestCase {
         #else
         XCTAssertFalse(expectedStore, "the Store run did not compile the test target with APP_STORE")
         #endif
-        print("AUTARK-E2E PC relay \(relay) code \(code) chat \(chatId)")
+        print("AUTARK-E2E PC ready (relay, code and chat read; values not printed)")
         let statusFile = shots + "/app-status.json"
         try? FileManager.default.removeItem(atPath: statusFile)
         try? FileManager.default.removeItem(atPath: statusFile + ".go")
