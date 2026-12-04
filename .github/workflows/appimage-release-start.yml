@@ -66,7 +66,7 @@ jobs:
             export XDG_CURRENT_DESKTOP=GNOME
             openssl rand -hex 32 | tr -d "\n" | gnome-keyring-daemon --daemonize --replace --unlock --components=secrets >/dev/null
             gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets --method org.freedesktop.Secret.Service.SetAlias default /org/freedesktop/secrets/collection/login >/dev/null
-            timeout 240 node ../../.github/appimage-release-start/start.mjs
+            timeout 240 node test/ui/release-appimage-start.mjs
           '
           echo "--- main.log of the disposable profile (last 40 lines)"
           find "$PROFILE" -maxdepth 3 -name 'main*.log' -exec tail -n 40 {} \; 2>/dev/null | cut -c1-240 || true

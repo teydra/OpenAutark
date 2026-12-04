@@ -1,13 +1,13 @@
 // Starts the PUBLISHED release AppImage once, fully, in a disposable profile on a CI runner (task: Konrad #2117, item 1).
 // env: IMAGE = the downloaded AppImage, EXPECT_VERSION, PROFILE = empty disposable folder, SHOTS = screenshot folder.
 // Owns: proving packaged start -> window -> shell -> runtime RPC answers. Never: real profiles, real secrets, network updates.
-import { testNetworkEnv } from '../../apps/desktop/scripts/test-network-env.mjs';
+import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { _electron as electron } from 'playwright-core';
-import { connect } from '../../apps/desktop/test/e2e/lib/runtime-client.mjs';
+import { connect } from '../e2e/lib/runtime-client.mjs';
 
 const exe = path.resolve(process.env.IMAGE);
 const profile = path.resolve(process.env.PROFILE);
