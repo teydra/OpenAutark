@@ -22,7 +22,8 @@ final class Companies {
     interface Store {
         String get(String key);
         void put(String key, String value);
-        /** Writes all of `values` in one step and at once (SharedPreferences.commit); true once they are on the disk.
+        /** Writes all of `values` in one step and at once (SharedPreferences.commit) with one real change of its own
+         *  (DiskCommit), so the whole memory state is written also after a commit that failed; true once on the disk.
          *  A map in host tests writes at once. */
         default boolean putNow(Map<String, String> values) {
             for (Map.Entry<String, String> entry : values.entrySet()) put(entry.getKey(), entry.getValue());

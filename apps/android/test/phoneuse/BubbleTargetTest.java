@@ -115,8 +115,8 @@ public final class BubbleTargetTest {
         String main = source("app/src/main/java/com/teydralab/autark/android/MainActivity.java");
         String visited = method(main, "@Override public void visited(String url)");
         check(visited.contains("BubbleTarget.openedChat(url)") && visited.contains("BubbleTarget.idKey(paired.deviceId)") && visited.contains("putString(key, chat)"), "the activity stores a chat opened here as this company's target");
-        String kept = method(main, "private static void forgetKept(");
-        check(kept.contains("ForgetTargets.drop(bubble.getAll().keySet(), journal, rows, company)") && !kept.contains("isTargetKey"), "a Forget drops the forgotten company's recipient only, never every target key (N5)");
+        String kept = method(main, "private static boolean forgetKept(");
+        check(kept.contains("ForgetTargets.dropNow(new ForgetTargets.Bubble()") && kept.contains("bubble.getAll().keySet()") && kept.contains("}, journal, rows, company)") && !kept.contains("isTargetKey"), "a Forget drops the forgotten company's recipient only, never every target key (N5)");
         String button = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
         String target = method(button, "private String[] chatTarget(UseLink link, String to)");
         check(!target.contains("ui.state") && !target.contains("lastChatId") && target.contains("BubbleTarget.sendTo(to, answer(link, \"chats.get\", Json.map(\"id\", to)))"), "a call asks the PC about the pinned chat only, never for its last chat");

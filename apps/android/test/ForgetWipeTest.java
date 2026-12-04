@@ -115,6 +115,11 @@ public final class ForgetWipeTest {
         check(kept.contains("ForgetTargets.dropNow(new ForgetTargets.Bubble()") && kept.contains("bubble.getAll().keySet()") && kept.contains("}, journal, rows, company)") && !kept.contains("isTargetKey"), "N5: the bubble's recipients of the forgotten company only – another company's target stays");
 
         check(kept.contains("private static boolean forgetKept(") && kept.contains("return drop.commit();") && !kept.contains("drop.apply()") && !kept.contains(".apply()"), "N5 commit order: the bubble's recipient removal is a commit, never an apply – the journal ends only after it");
+        check(kept.contains("DiskCommit.next(bubble.getString(DiskCommit.KEY, null))") && kept.indexOf("DiskCommit.KEY, sync)") < kept.indexOf("return drop.commit();"),
+                "N5 retry: the bubble's commit carries DiskCommit's real change, so memory a failed commit left reaches the disk (ForgetRetryTest)");
+        String putNow = between(link, "public boolean putNow(", "return edit.commit();");
+        check(putNow.contains("DiskCommit.next(prefs.getString(DiskCommit.KEY, null))") && putNow.contains("edit.putString(DiskCommit.KEY, sync)"),
+                "N5 retry: the pairing's commit carries DiskCommit's real change as well");
         String detached = between(main, "private static void forgetNative(", "private void forgetNote()");
         check(detached.contains("company.equals(link.company)) { link.stop(app); link = null; }"), "without a screen: the company's link ends");
         check(detached.contains("boolean kept = forgetKept(app, gone, journal(app), rows, company);") && detached.contains("boolean saved = rows.removeNow(company);") && detached.indexOf("Companies rows =") < detached.indexOf("forgetKept("), "without a screen: what it kept and its pairing go (the list is read first: the other companies' devices decide what stays)");

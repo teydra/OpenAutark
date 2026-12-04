@@ -25,15 +25,17 @@ final class ForgetTargets {
     /** The bubble's recipient prefs (SharedPreferences "todo_button" in the app, a map in host tests). */
     interface Bubble {
         Collection<String> keys();
-        /** Removes `keys` in one step and at once (SharedPreferences.commit); true once they are off the disk. */
+        /** Removes `keys` (none is fine) and toggles DiskCommit.KEY in one step and at once (SharedPreferences.commit), so the
+         *  whole in-memory state is written; true once it is on the disk. */
         boolean removeNow(List<String> keys);
     }
 
     /** N5 commit order: the forgotten company's recipient leaves the disk, and only a true here lets the Forget's journal end
      *  (ForgetJournal.endedWhen) – an apply() could be lost with the process after the journal was already closed, and nothing would
-     *  ever drop the key again. Nothing to drop is saved. Repeatable: a journal left open finds the same keys at the next start. */
+     *  ever drop the key again. Always a commit, also with nothing left to drop: after a commit that failed, the keys are gone
+     *  from memory but not from the disk, and only a write of the memory state (DiskCommit) proves them gone. Repeatable: a journal
+     *  left open finds the same keys at the next start. */
     static boolean dropNow(Bubble bubble, ForgetJournal journal, Companies rows, String company) {
-        List<String> keys = drop(bubble.keys(), journal, rows, company);
-        return keys.isEmpty() || bubble.removeNow(keys);
+        return bubble.removeNow(drop(bubble.keys(), journal, rows, company));
     }
 }

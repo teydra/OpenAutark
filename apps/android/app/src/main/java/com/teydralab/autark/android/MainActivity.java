@@ -409,6 +409,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             @Override public boolean removeNow(List<String> keys) {
                 SharedPreferences.Editor drop = bubble.edit();
                 for (String key : keys) drop.remove(key);
+                String sync = DiskCommit.next(bubble.getString(DiskCommit.KEY, null)); // a real change: the memory state reaches the disk
+                if (sync == null) drop.remove(DiskCommit.KEY); else drop.putString(DiskCommit.KEY, sync);
                 return drop.commit();
             }
         }, journal, rows, company);

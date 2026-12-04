@@ -184,14 +184,18 @@ public final class ForgetEndTest {
             check(phone.restart() && phone.aGone() && phone.bUntouched(), "and ends at a start that can write");
         }
 
-        // Nothing to drop (no target saved for A) counts as saved: the Forget does not hang on it.
+        // Nothing to drop (no target of A in memory) is still a commit: memory may hold a removal a failed commit never wrote
+        // (ForgetRetryTest), so only a commit that reached the disk ends the Forget.
         {
             Phone phone = new Phone();
             phone.bubble.remove("target.devA");
             phone.bubble.remove("target_name.devA");
             phone.journalStore().begin(phone.a, ORIGIN, "devA");
-            phone.failTargets = true; // never asked: nothing to remove
-            check(phone.forget(phone.a, false, true, true) && phone.closed() && indexOf(phone.log, "targets.commit") < 0, "no target of A: no commit needed, the Forget ends");
+            phone.failTargets = true;
+            check(!phone.forget(phone.a, false, true, true) && indexOf(phone.log, "targets.commit failed") >= 0 && phone.a.equals(phone.journalStore().leftover()),
+                    "no target of A in memory and the commit fails: the Forget stays owed");
+            phone.failTargets = false;
+            check(phone.forget(phone.a, false, true, true) && phone.closed() && phone.bUntouched(), "no target of A, the commit is written: the Forget ends");
         }
 
         System.out.println("ForgetEndTest: " + checks + " checks passed");
