@@ -10,12 +10,14 @@
     "workspace/garden/data/seed.bin": "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880",
     "workspace/garden/empty.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
-  "profile_db_sha256_informational": "bcefddd83753f98645710e0c08c6e6d0a6b42f47aacec230fa2b84b0a23a59be",
+  "baseline_schema_sha256": "11aa5d77d5ce641382452d28056f7e5c0b8ec4e622445126fb53b1e1324ee63a",
+  "baseline_tables_sha256": "aa105a55e0caf63ae6f7852770d7d8049c16e68b81d2b44979b0a74324326d7f",
   "recipe_sha256": {
     "build-profile.mjs": "b054c2bb7e1a24627e317dd53c30bc0e63bc971e9349f409aa3b99d2b7d7cfc1",
     "run-migration.mjs": "53bedf628bb47b58a72f12dd272384c2d270b29dcce4283b04132b9df4558552",
     "seed-s103.sql": "711ba4f2e8e22449b2f244c52d1392b230981a3055e78ed411c916065bc62ac6",
-    "paired-identity.mjs": "e4f176aa01f0bda3f6af55820e414a2060397f41b408c00d852c00af9b1aa4b0"
+    "paired-identity.mjs": "e4f176aa01f0bda3f6af55820e414a2060397f41b408c00d852c00af9b1aa4b0",
+    "baseline-content.mjs": "e4b91fec5af638b81508986f3167bdc8bff4112c1d328a056261b357f7eebbdd"
   },
   "fixture_sha256": "fda63a79f11e886ea81578c68bf4c47c32185f0ccc8636181da8565218c1c13e"
 }

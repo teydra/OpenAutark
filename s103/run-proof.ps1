@@ -62,7 +62,7 @@ try {
   $head = (git -C $Src rev-parse HEAD).Trim()
   if ($head -ne $expected.source_sha) { Stop-Proof "source checkout is $head, expected $($expected.source_sha)" }
   Write-Fact "- source commit ``$head`` (no tag), node ``$((& $nodeExe --version).Trim())``, time zone ``$([TimeZoneInfo]::Local.Id)``"
-  foreach ($file in 'build-profile.mjs', 'run-migration.mjs', 'seed-s103.sql', 'paired-identity.mjs') {
+  foreach ($file in 'build-profile.mjs', 'run-migration.mjs', 'seed-s103.sql', 'paired-identity.mjs', 'baseline-content.mjs') {
     $sha = Get-Sha256 (Join-Path $Orch "recipe\$file")
     if ($sha -ne $expected.recipe_sha256.$file) { Stop-Proof "recipe file changed: $file" }
   }
@@ -77,8 +77,12 @@ try {
     $got = Get-Sha256 (Join-Path $profile ($prop.Name -replace '/', '\'))
     if ($got -ne $prop.Value) { Stop-Proof "profile asset differs: $($prop.Name)" }
   }
-  if ((Get-Sha256 (Join-Path $profile 'workforce.db')) -ne $expected.profile_db_sha256_informational) {
-    Stop-Proof 'synthetic baseline DB differs from the reviewed unmodified fixture'
+  & $nodeExe (Join-Path $Orch 'recipe/baseline-content.mjs') (Join-Path $profile 'workforce.db') $expected.baseline_schema_sha256 $expected.baseline_tables_sha256 *> $null
+  switch ($LASTEXITCODE) {
+    0 { Write-Fact '- synthetic baseline verified: exact schema and typed rows, integrity OK, no foreign-key violations' }
+    3 { Stop-Proof 'synthetic baseline DB schema differs from the reviewed fixture' }
+    4 { Stop-Proof 'synthetic baseline DB table content differs from the reviewed fixture' }
+    default { Stop-Proof 'synthetic baseline DB failed integrity, foreign-key or read checks' }
   }
   & $nodeExe (Join-Path $Orch 'recipe\paired-identity.mjs') prepare $Src $profile *> $null; Assert-Exit 'paired-identity'
   Copy-Item -LiteralPath $profile -Destination $data -Recurse
