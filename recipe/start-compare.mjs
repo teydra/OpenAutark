@@ -259,6 +259,8 @@ function explainedFire(old, now, cols, window) {
     && typeof now.runs === 'bigint' && typeof old.runs === 'bigint' && now.runs === old.runs + 1n
     && inWindow(now.last_at, window) && now.next_at > now.last_at && Boolean(lease) && BigInt(lease[1]) === now.last_at;
 }
+/** Most the real clock may advance between the scheduler tick's read (last_at) and the wake's own read (synchronous code; measured 0..5 ms locally). */
+export const WAKE_SKEW_MS = 1000n;
 /** The wake a fired reminder leaves: unclaimed (nothing may claim it while the latch holds), the reminder's own note, due at the fire. */
 function wakeProblems(wake, schedule, window) {
   const bad = [];
@@ -268,7 +270,10 @@ function wakeProblems(wake, schedule, window) {
   for (const [c, v] of Object.entries(exact)) if (!sameValue(wake[c], v)) bad.push(c);
   if (typeof wake.id !== 'string' || !wake.id) bad.push('id');
   if (typeof note !== 'string' || !note || !sameValue(wake.note, note)) bad.push('note');
-  if (!inWindow(wake.due_at, window) || !sameValue(wake.due_at, wake.created_at) || !sameValue(wake.due_at, schedule.last_at)) bad.push('times');
+  // The scheduler reads the clock once for the tick (schedule.last_at, lease) and again inside wake() (due_at = created_at, one read), so on the
+  // real clock the wake is due 0..few ms AFTER last_at, never before. Exact: due_at = created_at, last_at <= due_at <= last_at + WAKE_SKEW_MS, both in the window.
+  const skew = typeof wake.due_at === 'bigint' && typeof schedule.last_at === 'bigint' ? wake.due_at - schedule.last_at : -1n;
+  if (!inWindow(wake.due_at, window) || !sameValue(wake.due_at, wake.created_at) || skew < 0n || skew > WAKE_SKEW_MS) bad.push('times');
   for (const c of Object.keys(wake)) if (!(c in exact) && !['id', 'note', 'due_at', 'created_at'].includes(c)) bad.push(c);
   return bad;
 }

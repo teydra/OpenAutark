@@ -18,7 +18,7 @@
     "seed-s103.sql": "711ba4f2e8e22449b2f244c52d1392b230981a3055e78ed411c916065bc62ac6",
     "paired-identity.mjs": "3c0153a27250d3971a7dd579483225faf8e2c3bba809daa81cb2efe417c17805",
     "baseline-content.mjs": "e4b91fec5af638b81508986f3167bdc8bff4112c1d328a056261b357f7eebbdd",
-    "start-compare.mjs": "39fc074b324736f1c429f7f7cb9bb52ed3791b9b8384e173b6ccf819ced04874",
+    "start-compare.mjs": "81851e83c95e294900ca4da2c8260f9cd33c241198a16f245fd16d9e647ede00",
     "stop-latch.mjs": "8f6a3a2fd51eed903f68145f5fb4d1d424f7d68ff331eea6f30a1d56397dc349"
   },
   "fixture_sha256": "fda63a79f11e886ea81578c68bf4c47c32185f0ccc8636181da8565218c1c13e"

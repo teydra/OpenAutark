@@ -298,6 +298,24 @@ try {
         schedBad('the wake carries another reason', (s) => { s.wakes[0].reason = 'message'; }, 'wakes: wakes do not match');
         schedBad('the wake note is not the reminder\'s', (s) => { s.wakes[0].note = 'anders'; }, 'wakes: wakes do not match');
         schedBad('the wake time is outside the window', (s) => { s.wakes[0].due_at = 1n; }, 'wakes: wakes do not match');
+        // ---- the real clock: the tick reads it once (last_at, lease), wake() reads it again (due_at = created_at), so the wake is due 0..few ms later
+        // (reproduced 15 of 30 times with the product's own systemClock, s103-wake-repro-felix/repro.mjs; the frozen test clock hid it).
+        const wakeAt = (s, dueAt, createdAt = dueAt) => { s.wakes[0].due_at = BigInt(dueAt); s.wakes[0].created_at = BigInt(createdAt); };
+        const lastAt = (s, at) => { const r = rowOf(s, 'schedules', 'id', 'sch_agent'); r.last_at = BigInt(at); r.lease = r.lease.replace(/:\d+$/, `:${at}`); };
+        for (const ms of [0, 1, 5, 1000]) accepted(`stopped scope, real clock: the wake is due ${ms} ms after the fire`, pkgL(oldL, mutate(stoppedState, (s) => { wakeAt(s, NOW + ms); })));
+        accepted('stopped scope, real clock: fire and wake both a few ms into the window', pkgL(oldL, mutate(stoppedState, (s) => { lastAt(s, NOW + 7); wakeAt(s, NOW + 9); })));
+        schedBad('the wake is due 1001 ms after the fire', (s) => { wakeAt(s, NOW + 1001); }, 'wakes: wakes do not match');
+        schedBad('the wake is due 1 ms BEFORE the fire (both inside the window)', (s) => { lastAt(s, NOW + 5); wakeAt(s, NOW + 4); }, 'wakes: wakes do not match');
+        schedBad('the wake created_at is 1 ms later than its due_at', (s) => { wakeAt(s, NOW + 1, NOW + 2); }, 'wakes: wakes do not match');
+        schedBad('the wake created_at is 1 ms earlier than its due_at', (s) => { wakeAt(s, NOW + 2, NOW + 1); }, 'wakes: wakes do not match');
+        schedBad('the wake due_at is a real, not an integer', (s) => { s.wakes[0].due_at = Number(s.wakes[0].due_at); }, 'wakes: wakes do not match');
+        schedBad('the wake is due after the window closed', (s) => { wakeAt(s, window.to + 1); }, 'wakes: wakes do not match');
+        schedBad('a skewed wake with another note is still rejected', (s) => { wakeAt(s, NOW + 3); s.wakes[0].note = 'anders'; }, 'wakes: wakes do not match');
+        schedBad('a skewed wake that is claimed is still rejected', (s) => { wakeAt(s, NOW + 3); s.wakes[0].claimed_at = BigInt(NOW + 3); }, 'wakes: a wake was claimed', 'wakes: wakes do not match');
+        schedBad('a skewed wake with an extra attempt is still rejected', (s) => { wakeAt(s, NOW + 3); s.wakes[0].attempts = 1n; }, 'wakes: wakes do not match');
+        schedBad('a skewed wake duplicated under the same source', (s) => { wakeAt(s, NOW + 3); s.wakes.push({ ...s.wakes[0], id: 'wk_dup' }); }, 'wakes: wakes do not match');
+        schedBad('a duplicate of the exact wake', (s) => { s.wakes.push({ ...s.wakes[0], id: 'wk_dup' }); }, 'wakes: wakes do not match');
+        schedBad('a wake with no source link to the fired reminder', (s) => { wakeAt(s, NOW + 3); s.wakes[0].source = 'schedule:sch_other'; }, 'wakes: wakes do not match');
         rejected('stopped scope: no source-migrated reference supplied', pkgL(oldL, stoppedState, { reference: undefined }), 'schedules: no source-migrated reference');
         rejected('stopped scope: no measuring window', compareStart(oldL, stoppedState, { startup: true, stopLatch: true, reference, stopRpc: { valid: 3, invalid: 0 } }),
           'people: added rows are not', 'conversations: a start-up direct', 'schedules: a column changed that is not', 'wakes: wakes do not match');
