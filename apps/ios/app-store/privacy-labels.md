@@ -45,7 +45,7 @@ Variante A ist damit **nicht belegt**; diese Datei und das Manifest sind ein Ent
    bestätigt): Die Anwendungslogs der letzten zwei Tage zeigen keine Client-IPs, kein Log-Stream-Ziel ist eingerichtet, der Tarif hält
    Dienstlogs 7 Tage und hat keine HTTP-Request-Logs; Render-interne Edge-Protokolle sind über unseren Zugang nicht einsehbar. Das
    Dashboard nennt die Instanz „Free“, nicht „Hobby“. Belegt ist (Vera): Render hält IP-Daten ohne feste Frist und als eigener
-   Verantwortlicher. Eine Anfrage an Render ist in Vorbereitung (Vera an Konrad).
+   Verantwortlicher. Anfrage an Render am 04.12. gesendet, Antwort offen.
 3. Cloudflare: Zugriffs- oder Edge-Protokolle, die wir einsehen könnten.
 4. Region: Das Einstellungsfeld zeigt „Frankfurt (EU Central)“, der DNS-Name führt auf `gcp-us-west1-1.origin.onrender.com`. Ungeklärt.
 5. Archivbericht des freigegebenen Archivs: alle `*.xcprivacy` per `plutil -p`; erwartet genau dieses eine Manifest mit leeren
