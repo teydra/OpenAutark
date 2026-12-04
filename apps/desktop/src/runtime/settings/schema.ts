@@ -219,6 +219,10 @@ export const SECTIONS: readonly SectionDef[] = [
   { key: 'usage', title: 'Anonymous usage count', keys: [
     flag('count', 'Unused since 02.12.2026: the count is always on – README › What Autark counts', true),
   ] },
+  // 04.12.2026: A2A inbound (runtime/a2a) – off until the person turns it on; each PC has its own switch.
+  { key: 'a2a', title: 'A2A – other agents send this PC tasks (Agent2Agent protocol)', keys: [
+    flag('inbound', 'Foreign agents may send tasks to this PC: GET /.well-known/agent-card.json and POST /a2a on the runtime port (this PC and the tailnet only, a key per agent, never the open internet)', false),
+  ] },
   { key: 'onboarding', title: 'First run', keys: [
     flag('completed', 'Whether the first run is finished', false),
     choice('step', 'The first-run card on screen (done = finished)', ONBOARDING_STEPS, 'tour'),
