@@ -78,12 +78,12 @@ jobs:
         run: node apps/desktop/test/installer/mac-accept.mjs preflight
 
   download:
-    name: Download path - DMG, Gatekeeper, first start (macOS, 10x minutes)
+    name: Download path - DMG, Gatekeeper, control 0.3.28, direct start (macOS, 10x minutes)
     needs: preflight
     # "Re-run failed jobs" would reuse the first attempt's preflight outputs: attempt 1 only, as preflight (Felix #237).
     if: github.repository == 'teydra/OpenAutark' && github.run_attempt == '1'
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -99,7 +99,7 @@ jobs:
           EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
           WORK: ${{ runner.temp }}/mac-accept-download
         run: node apps/desktop/test/installer/mac-accept.mjs fetch
-      - name: Install from the DMG and start once
+      - name: Control with the 0.3.28 DMG of /get/mac, then 0.3.29 copied from its DMG and started directly
         env:
           EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
           WORK: ${{ runner.temp }}/mac-accept-download
