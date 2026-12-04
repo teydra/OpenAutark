@@ -110,7 +110,7 @@ jobs:
               if ([Environment]::GetEnvironmentVariable($setting)) { throw 'Unexpected signing configuration.' }
             }
             $node = (Get-Command node.exe -CommandType Application).Source
-            $npm = Join-Path (Split-Path -Parent $node) 'node_modules/npm/bin/npm-cli.js'
+            $npm = Join-Path (Split-Path -Parent $node) 'node_modules' 'npm' 'bin' 'npm-cli.js'
             Invoke-QuietChild 'update-notes' $node @('scripts/update-note.mjs','--check')
             $phase = 'npm-ci'
             Invoke-QuietChild 'npm-ci' $node @($npm,'ci','--no-fund','--no-audit') $true
@@ -119,7 +119,8 @@ jobs:
             $phase = 'app-build'
             Invoke-QuietChild 'app-build' $node @($npm,'run','build') $true
             $phase = 'unsigned-unpacked'
-            Invoke-QuietChild 'unsigned-unpacked' $node @('node_modules/electron-builder/cli.js','--win','nsis','--x64','--publish','never') $true
+            $builder = Join-Path $PWD.Path 'node_modules' 'electron-builder' 'cli.js'
+            Invoke-QuietChild 'unsigned-unpacked' $node @($builder,'--win','nsis','--x64','--publish','never') $true
             foreach ($file in 'Autark.exe','resources/app.asar','resources/elevate.exe','resources/app-update.yml','resources/app.asar.unpacked/resources/broker/AutarkDesktopBroker.exe','resources/app.asar.unpacked/resources/broker/AutarkWakeHelper.exe') {
               if (!(Test-Path -LiteralPath (Join-Path 'dist/win-unpacked' $file) -PathType Leaf)) { throw 'Missing package component.' }
             }
