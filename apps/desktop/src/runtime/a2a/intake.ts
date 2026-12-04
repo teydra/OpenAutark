@@ -148,6 +148,6 @@ const markLabel = (label: string): string => label.replace(/[^A-Za-z0-9 ._-]/g, 
 
 /** The sender's text as quoted data: every line behind "> " between a marker and its end – never bare text next to my own. */
 export function quoteUntrusted(label: string, text: string): string {
-  const quoted = text.replace(/\r\n?/g, '\n').split('\n').map((line) => `> ${line}`).join('\n');
+  const quoted = text.replace(/\r\n?|[\u0085\u2028\u2029]/g, '\n').split('\n').map((line) => `> ${line}`).join('\n');
   return `[untrusted content from a2a agent ${markLabel(label)}]\n${quoted}\n[end of untrusted content]`;
 }
