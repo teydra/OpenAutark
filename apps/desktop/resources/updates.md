@@ -5,6 +5,10 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.29
+
+browser.eval masks learned confidential field values in its output.
+
 ## 0.3.28
 
 Leaner sync between PCs and phones ("Schlank"): link protocol 3. People and devices get short numbers; chats, tasks,
