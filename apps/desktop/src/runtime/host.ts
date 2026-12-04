@@ -49,7 +49,8 @@ export interface Host {
   kind: 'electron' | 'node';
   /** Encrypts small secrets with the OS keychain (Electron safeStorage / DPAPI). */
   encrypt(plain: string): Promise<Uint8Array>;
-  decrypt(cipher: Uint8Array): Promise<string>;
+  /** `deadlineMs`: how long to wait for the keychain (Electron host; default 15 s) – a timeout rejects with WorkforceError 'timeout'. */
+  decrypt(cipher: Uint8Array, options?: { deadlineMs?: number }): Promise<string>;
   /** Native notification; resolves true when clicked. */
   notify(input: { title: string; body: string; silent?: boolean; tag?: string }): Promise<boolean>;
   openExternal(url: string): Promise<void>;
