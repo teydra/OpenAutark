@@ -50,6 +50,17 @@ if [ -f "$APP/PrivacyInfo.xcprivacy" ]; then
   plutil -lint "$APP/PrivacyInfo.xcprivacy" >/dev/null || bad "PrivacyInfo.xcprivacy is not a valid plist"
   out "- privacy manifest: valid plist; disclosure values require a separate release review"
 else bad "PrivacyInfo.xcprivacy is not in the app"; fi
+# Privacy report: every manifest the archive ships (app, extensions, frameworks) with its values, for the release review.
+out ""
+out "Privacy manifests in the archive ($(find "$ARCHIVE" -name '*.xcprivacy' | wc -l | tr -d ' ')):"
+while IFS= read -r -d '' manifest; do
+  out ""
+  out "${manifest#"$ARCHIVE/"}"
+  out '```'
+  plutil -p "$manifest" 2>&1 | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" || bad "could not read $manifest"
+  out '```'
+done < <(find "$ARCHIVE" -name '*.xcprivacy' -print0 | sort -z)
+out ""
 # App Store build: the interface is never fetched (APP_STORE, Guideline 2.5.2) - neither the update address nor a key of the interface is in any binary
 hits=$(for b in "$APP/Autark" "$APP/Frameworks/AutarkCore.framework/AutarkCore"; do [ -f "$b" ] && strings -a "$b" | grep -E 'releases/latest/download|LdtLJGLSC54dj8bV|Haes-56_0BQE7NuB' ; done)
 [ -z "$hits" ] && out "- interface updates: none in this build (no update address, no interface key in the binaries)" || bad "the binaries still carry the interface update (APP_STORE not set for Release?): $(echo "$hits" | head -3 | tr '\n' ' ')"
@@ -70,7 +81,8 @@ while IFS= read -r -d '' binary; do
     if grep -Eq 'DictationView|Dictate(Control)?Intent|AutarkDictateControl|com[.]teydralab[.]autark[.]control[.]dictate' "$TMPDIR/autark-archive-strings-$$"; then
       bad "the Store archive still includes native dictation in $binary"
     fi
-    if grep -F -e 'firestore.googleapis.com' -e 'autark-feedback-7' "$TMPDIR/autark-archive-strings-$$" >/dev/null; then
+    if grep -F -e 'firestore.googleapis.com' -e 'autark-feedback-7' -e 'firebaseio.com' -e 'identitytoolkit.googleapis.com' \
+         -e 'securetoken.googleapis.com' -e 'firebaseinstallations.googleapis.com' "$TMPDIR/autark-archive-strings-$$" >/dev/null; then
       bad "the Store archive still embeds a Firebase feedback endpoint or receiver in $binary"
     fi
   fi
