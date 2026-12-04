@@ -1,0 +1,20 @@
+{
+  "source_sha": "82eb4db5a9433fed885d0bd3b68792202129995d",
+  "expected_schema": 127,
+  "profile_assets": {
+    "memory/seed.md": "68a00ae641587b7593e8f814d9592a7f6a890511b1cbbacd278069bf8dd74a8a",
+    "memory/company/garten.md": "46259d983c3eb23760d19235e328b8efd4e81b6471db1c004f4547887878f4ab",
+    "memory/agents/ag_ida/profil.md": "20934ea5fe04f5ff54218dadc214299abeb523c3a27a97f311af023b64639d04",
+    "workspace/garden/plot.txt": "8dd95bce183c5ed70709f8d89969ba503e7b78e57580fb45805d21a6d1455e5c",
+    "workspace/garden/notes/übersicht.md": "c5a56e39d463fe549d752af0bab34796e4709f711c07113082d114fb0870f2c4",
+    "workspace/garden/data/seed.bin": "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880",
+    "workspace/garden/empty.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "profile_db_sha256_informational": "bcefddd83753f98645710e0c08c6e6d0a6b42f47aacec230fa2b84b0a23a59be",
+  "recipe_sha256": {
+    "build-profile.mjs": "b054c2bb7e1a24627e317dd53c30bc0e63bc971e9349f409aa3b99d2b7d7cfc1",
+    "run-migration.mjs": "2217352b96af7ada4cd60775c4bda8d7abb974532d93af4a8a0add139e0b80bc",
+    "seed-s103.sql": "711ba4f2e8e22449b2f244c52d1392b230981a3055e78ed411c916065bc62ac6"
+  },
+  "fixture_sha256": "fda63a79f11e886ea81578c68bf4c47c32185f0ccc8636181da8565218c1c13e"
+}
