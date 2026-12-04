@@ -120,3 +120,20 @@ test('own error text with a learned multi-line value: the whole value is masked 
   assert.ok(!o.text.includes('6200300'), `no part of the multi-line value survives in the first line: ${o.text}`);
   assert.equal(o.text, `Error: ref ${MASK} end`);
 });
+
+test('own error text: a multi-line value learned only by the second refresh is masked before the first line is cut', async () => {
+  const multi = '6200300\n4000'; // invented; learned after the error was caught, so the first line alone is a prefix
+  const o = await own([], [multi], { throws: new Error(`ref ${multi} end\nsecond line`) }, 'throw new Error("x")');
+  assert.equal(o.text, `Error: ref ${MASK} end`, `late multi-line value masked on the first line: ${o.text}`);
+  assert.ok(!o.text.includes('6200300') && !o.text.includes('second line'));
+});
+
+test('side error text: a multi-line value learned only by the second refresh is masked before the four-line cap', async () => {
+  const multi = '6200300\n4000'; // invented; the value crosses from line 4 into line 5 of the exception
+  const lines = ['Error: first', '  at one 14829', `  at two ${control}`, `  at three ${multi}`, 'tail five 98765', 'six'];
+  const s = await side([], [multi], { exceptionDetails: { exception: { description: lines.join('\n') } } }, 'throw new Error("x")');
+  assert.ok('error' in s, 'side rejects');
+  const message = (s as { error: Error }).error.message;
+  assert.equal(message, `The expression threw: Error: first\n  at one 14829\n  at two ${control}\n  at three ${MASK}`, 'four lines, late value masked, ordinary digits and look-alike kept');
+  assert.ok(!message.includes('6200300') && !message.includes('tail five'));
+});

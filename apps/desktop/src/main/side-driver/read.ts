@@ -132,7 +132,11 @@ export async function evaluate(tab: SideTab, expression: string): Promise<string
   }
   void tab.cdp.send('Runtime.releaseObjectGroup', { objectGroup: 'wf-side-eval' }).catch(() => {});
   await tab.refreshHidden();
-  if (out.exceptionDetails) throw new SideError(`The expression threw: ${tab.hidden.redact((out.exceptionDetails.exception?.description ?? out.exceptionDetails.text ?? 'error').split('\n').slice(0, 4).join('\n')).slice(0, 1000)}`);
+  if (out.exceptionDetails) {
+    // Mask the whole description (after the second refresh above) before the four-line and 1000-character cuts.
+    const described = tab.hidden.redact(out.exceptionDetails.exception?.description ?? out.exceptionDetails.text ?? 'error');
+    throw new SideError(`The expression threw: ${described.split('\n').slice(0, 4).join('\n').slice(0, 1000)}`);
+  }
   const result = out.result ?? {};
   let text: string;
   if (result.unserializableValue) text = result.unserializableValue;

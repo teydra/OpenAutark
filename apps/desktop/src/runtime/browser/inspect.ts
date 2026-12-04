@@ -58,19 +58,21 @@ export async function evaluate(browser: BrowserService, key: string, input: { ta
   const { session, page, tab } = await browser.tabOf(key, input.tab, input.use);
   await browser.refreshHidden(session, page);
   if (!page.evaluate) throw new WorkforceError('unavailable', 'This browser cannot evaluate scripts.');
-  let text: string;
+  let text = '';
   let failed = false;
+  let message = '';
   try {
     const value = await page.evaluate(input.expression);
     text = value === undefined ? 'undefined' : typeof value === 'string' ? value : JSON.stringify(value) ?? String(value);
   } catch (error) {
     failed = true;
-    // Mask the whole message before the first line is cut: a learned multi-line value would otherwise lose its match.
-    text = `Error: ${session.hidden.redact(error instanceof Error ? error.message : String(error)).split('\n')[0]}`;
+    message = error instanceof Error ? error.message : String(error);
   }
   await browser.refreshHidden(session, page);
-  text = session.hidden.redact(text);
-  if (failed) text = text.slice(0, 307); // the former 300-character error limit, after masking
+  // Mask after the second refresh (a value learned there counts too): the whole message first, then the first line is cut.
+  text = failed
+    ? `Error: ${session.hidden.redact(message).split('\n')[0]}`.slice(0, 307) // the former 300-character error limit, after masking
+    : session.hidden.redact(text);
   return { tab, url: session.hidden.redact(page.url()), text: text.slice(0, EVAL_MAX), truncated: text.length > EVAL_MAX };
 }
 
