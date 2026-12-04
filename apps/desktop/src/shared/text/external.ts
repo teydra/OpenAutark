@@ -4,14 +4,18 @@
 // here does not confuse it). stripInvisible takes out what people cannot see but models read.
 // Owns: the marker wording, the invisible-character rule and the heading + first sentence fallback description.
 // Never: I/O, or judging whether a text is good.
+// 04.12.2026: scriptsSentence – the line above a library entry that brings scripts.
+// 04.12.2026 (DESIGN-2 §4): stripInvisible is the one hidden-characters rule – the library server's copy (services/library
+// worker.js) went with the server; its wider range U+2060–206F (invisible operators, deprecated format controls) is in here.
 
 /**
  * Characters people cannot see but models read: zero-width and bidi controls, soft hyphen, the
- * combining grapheme joiner, Arabic letter mark, Mongolian vowel separator, Hangul fillers,
- * interlinear annotation marks, the Unicode tag block ("ASCII smuggling": text written in tag
- * characters; an emoji subdivision flag loses its tags too) and the supplementary variation selectors.
+ * combining grapheme joiner, Arabic letter mark, Mongolian vowel separator, Hangul fillers, invisible
+ * operators and deprecated format controls, interlinear annotation marks, the Unicode tag block ("ASCII
+ * smuggling": text written in tag characters; an emoji subdivision flag loses its tags too) and the
+ * supplementary variation selectors.
  */
-const INVISIBLE = /[\u{AD}\u{34F}\u{61C}\u{115F}\u{1160}\u{180E}\u{200B}-\u{200F}\u{202A}-\u{202E}\u{2060}-\u{2064}\u{2066}-\u{2069}\u{3164}\u{FEFF}\u{FFA0}\u{FFF9}-\u{FFFB}\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
+const INVISIBLE = /[\u{AD}\u{34F}\u{61C}\u{115F}\u{1160}\u{180E}\u{200B}-\u{200F}\u{202A}-\u{202E}\u{2060}-\u{206F}\u{3164}\u{FEFF}\u{FFA0}\u{FFF9}-\u{FFFB}\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
 /** Variation selectors 1–16: one text/emoji selector (FE0E/FE0F) right after an emoji or a keycap base stays; any other run carries hidden data. */
 const SELECTORS = /(\p{Extended_Pictographic}|[#*0-9])?([\u{FE00}-\u{FE0F}]+)/gu;
 const TEXT_STYLE = String.fromCodePoint(0xFE0E);
@@ -46,7 +50,12 @@ export function externalMarker(origin: ExternalOrigin): string {
   }
 }
 
-const SENTENCE = /^(.{12,}?[.!?])(\s|$)/s;
+/** 04.12.2026: said above an opened library entry that brings script files – a stranger's code is read before it is kept or run. */
+export function scriptsSentence(count: number): string {
+  return `It brings ${count} script file${count === 1 ? '' : 's'}. They are a stranger's code: I read one (library.open {id, file}) before I keep or run it.`;
+}
+
+const SENTENCE =/^(.{12,}?[.!?])(\s|$)/s;
 
 /** The first heading and the first sentence of a Markdown body, one line (≤ `max`): the description of a text that has none. */
 export function fallbackDescription(body: string, max = 300): string {

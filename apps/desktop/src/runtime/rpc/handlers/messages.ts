@@ -9,6 +9,7 @@
 // only what the owner wrote; nobody changes what a person wrote but that person) and messages.stop (in a chat the caller
 // reads). A person's and a connector's messages.send follow their own rules at nearly every step and stay variants
 // (people/rpc-chats.ts, bridges/external-rpc.ts).
+// 04.12.2026: an agent's wf send answers with `repair` – the notes for an ask block that became nothing (parse.ts repairNotesOf).
 // Owns: param checks, scope rules and the human side of these flows. Never: business logic – it delegates to the chat
 // service, dispatcher, wake queue and scheduler.
 
@@ -32,6 +33,7 @@ import { addKeysSaved } from '../../secrets/text-capture.ts';
 import { callLogOf, talkerOf } from '../../calls/wiring.ts';
 import { callDevice } from './calls.ts';
 import { todos } from '../../agents/chat-out.ts';
+import { repairNotesOf } from '../../../shared/blocks/parse.ts'; // 04.12.2026: an agent's wf hears of an ask block that became nothing
 
 const EFFORTS: readonly Effort[] = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
 const MAX_BODY = 100_000;
@@ -157,7 +159,10 @@ function sendAsAgent(ctx: HandlerContext, agentId: string, conversationId: strin
     ...(mentions?.length ? { mentions } : {}), ...(optId(o, 'replyTo') ? { replyTo: optId(o, 'replyTo') } : {}), ...(runId ? { runId } : {}),
   });
   todos(services, message);
-  return message;
+  // 04.12.2026 (A3 rule 3): an ask block that became nothing (invalid, or a to-do without its question and context) is said
+  // in the answer – the agent's wf prints it – as a turn's text gets it in its next turn (shared/blocks/parse.ts)
+  const repair = repairNotesOf(body);
+  return repair.length ? { ...message, repair } as Message : message;
 }
 
 export function registerMessages(table: HandlerTable): void {

@@ -1,6 +1,7 @@
 // The static "waiting on … since" line of a task bubble: who or what the work waits on, since when and why – "Paused
 // by you since …" for work the person stopped (shared isPaused) – the detail's one sentence of state (stateLine) and
 // whether the detail offers Resume, and the work's age ("Created on …", "Stuck since …") for At work and the detail.
+// 04.12.2026: a task room's resting line in the chat header (roomLine – the task opens as its room's chat).
 // Owns: those texts and the Resume rule (unit-tested in test/unit/ui/task-waiting.test.ts).
 // Never: imports the store, rpc or the DOM – names come in from the caller.
 
@@ -69,6 +70,18 @@ export function stateLine(task: Stated, nameOf: (id: string) => string, now = Da
   const owner = task.assigneeId ? nameOf(task.assigneeId) : '';
   if (task.running) return `${owner || 'An agent'} is on it`;
   return owner ? `${owner} has it` : 'Open';
+}
+
+type Roomed = Stated & Pick<TaskView, 'kind' | 'createdBy'>;
+
+/**
+ * A task room's resting line under the chat header's title (04.12.2026): the person's own open to-do is "Yours" ("Yours ·
+ * from Mara" when someone else made it), every other task its stateLine.
+ */
+export function roomLine(task: Roomed, nameOf: (id: string) => string, now = Date.now(), zone?: string): string {
+  const own = task.assigneeKind === 'human' && (!task.assigneeId || task.assigneeId === 'human') && task.kind !== 'quest';
+  if (!own || task.status === 'done' || task.status === 'dropped') return stateLine(task, nameOf, now, zone);
+  return task.createdBy === 'human' ? 'Yours' : `Yours · from ${nameOf(task.createdBy)}`;
 }
 
 /** Resume in the task detail: only for work the person paused – tasks.update status 'open' ends the pause and its owner goes on. */

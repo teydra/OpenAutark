@@ -44,7 +44,7 @@ export const ROOT_ENTRIES: readonly string[] = [ROOT_README, ROOT_STATUS, ROOT_S
 /** App-managed entries: never reported, never registered ('db' = workforce.db and its journal files). */
 export const EXCLUDED: ReadonlySet<string> = new Set([
   'workforce.db', 'workforce.db-wal', 'workforce.db-shm', 'workforce.db-journal',
-  'blobs', 'logs', 'tmp', 'accounts', 'browser-profiles', 'backups', 'exports', 'engine-cwd', 'engine-transcripts',
+  'blobs', 'logs', 'tmp', 'accounts', 'browser-profiles', 'backups', 'exports', 'engine-cwd', 'engine-transcripts', 'feedback-outbox',
 ]);
 
 /** The path a watcher event names, split at either separator (empty parts dropped). */

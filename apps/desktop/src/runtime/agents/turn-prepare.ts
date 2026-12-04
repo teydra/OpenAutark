@@ -70,6 +70,8 @@ import { fitLimit } from './compaction-policy.ts';
 import { engineUnit } from '../../shared/model/context-ledger.ts';
 import { historyText } from './history-text.ts';
 import { chooseSession, type SeedContext } from './session-choice.ts';
+import { foldPending } from './rebuild.ts';
+import '../contracts/texts.ts'; // RuntimeServices.texts
 import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn only while that call runs
 import { carriedCalls, marksCall, marksOf } from '../context/ledger/marks.ts';
 import type { RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
@@ -249,13 +251,13 @@ export function routeRequest(plan: TurnPlan, exclude?: string[]): RouteRequest {
 
 /**
  * Each note under the one label (note-label.ts) with its own subject: the turn's task (a reminder about a quest or to-do
- * names it), else my schedule for a schedule's note ("my check-in" for my "not done" one). `snapshot` – the task's quest as it stands now – follows the last
+ * names it), else my schedule for a schedule's note ("my check-in" for my check-in's). `snapshot` – the task's quest as it stands now – follows the last
  * schedule's note (a reminder's), in the note's own text – buildTurn gives it when this turn's live block leaves the
  * quest's "## Current quest" out (a resumed session whose section did not change; FIXREAL 5), so it comes once.
  */
 export function noteLines(request: Pick<TurnRequest, 'reason' | 'notes' | 'origin'>, timezone: string | undefined, task?: Pick<TaskView, 'id' | 'title'>, scheduleTitle?: string, snapshot?: string): string[] {
   const id = request.origin?.source.startsWith('schedule:') ? request.origin.source.slice('schedule:'.length) : undefined;
-  const schedule = request.origin?.source === ORIGINS.notDone.source ? 'my check-in' : scheduleSubject(id, scheduleTitle);
+  const schedule = request.origin?.source === ORIGINS.checkIn.source ? 'my check-in' : scheduleSubject(id, scheduleTitle);
   const reminder = task && snapshot ? request.notes.findLastIndex((note) => (note.reason ?? request.reason) === 'schedule') : -1;
   return request.notes.map((note, index) => {
     const subject = task ? taskSubject(task) : (note.reason ?? request.reason) === 'schedule' ? schedule : undefined;
@@ -309,6 +311,8 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const info = services.catalog.get(route.modelId);
   const model = info?.model ?? route.modelId.slice(route.modelId.indexOf(':') + 1);
   const promptInput = { agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, thread: plan.thread, mode: plan.mode, route };
+  // KI-Texte 02.12.2026: a fold rebuilds the session on the current prompt – the text feed is looked at first (at most 5 s).
+  if (services.texts && foldPending(services, plan.agent.id, plan.thread)) await services.texts.beforeFold();
   let prompt = services.context.prompt(promptInput);
   let offer = offeredTools(services, plan, engine.caps); // B-049 F4: may grow by learned tools below (fresh session only); a part gets its agent's, like its parent
   let key = promptKey(prompt.stable, offer.names);

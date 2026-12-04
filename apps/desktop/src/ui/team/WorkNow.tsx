@@ -26,7 +26,7 @@ import { can } from '../lib/session.ts';
 import { chatTitle } from '../lib/chat-naming.ts';
 import { relative, time } from '../lib/format.ts';
 import { modelShortName, nameWithSource } from '../lib/model-name.ts';
-import { canOpenChat, openTaskDetail } from '../tasks/jump.ts';
+import { canOpenChat, openTask } from '../tasks/jump.ts';
 import { waitingLine } from '../tasks/waiting.ts';
 import { StopRun } from '../chat/StopRun.tsx';
 import { sinceText } from '../chat/LiveBar.tsx';
@@ -73,7 +73,7 @@ function Card(props: { card: NowCard; agentId: string; onJump: (runId: string) =
           ? <button type="button" class="work-link" onClick={() => go.chat(chat.id)}><Icon name="chat-circle" size={14} /><span>{chatTitle(chat)}</span></button>
           : <span class="work-link static"><Icon name="chat-circle" size={14} /><span>{chatTitle(chat)}</span></span>)}
         {run?.taskId && (can('tasks.get')
-          ? <button type="button" class="work-link" onClick={() => openTaskDetail(run.taskId!)}><Icon name="list-checks" size={14} /><span>{task?.title ?? 'Task'}</span></button>
+          ? <button type="button" class="work-link" onClick={() => openTask(run.taskId!)}><Icon name="list-checks" size={14} /><span>{task?.title ?? 'Task'}</span></button>
           : <span class="work-link static"><Icon name="list-checks" size={14} /><span>{task?.title ?? 'Task'}</span></span>)}
         {run && !chat && !run.taskId && run.origin?.label && <span class="work-link static">{run.origin.label}</span>}
         {model && <span class="work-card-model tabular" title={model}>{model}</span>}
@@ -123,7 +123,7 @@ type Listed = Task & { running: boolean };
 function TaskLine(props: { task: Listed; detail: string }) {
   const { task } = props;
   const title = can('tasks.get')
-    ? <button type="button" class="work-task-title" onClick={() => openTaskDetail(task.id)}>{task.title}</button>
+    ? <button type="button" class="work-task-title" onClick={() => openTask(task.id)}>{task.title}</button>
     : <span class="work-task-title">{task.title}</span>;
   return (
     <li class="work-task" data-task-id={task.id}>

@@ -1,5 +1,4 @@
-// Task ownership and filtering shared by the task surfaces, a row of the Tasks page's index as a view, and the target of
-// a result’s evidence chip (B-080).
+// Task ownership and filtering shared by the task surfaces, and a row of the Tasks page's index as a view.
 // Owns: these rules. Never: imports the store, rpc or the DOM, or reads a clock – callers pass data and the time in.
 
 import { isFinished, type Task, type TaskView } from '../../shared/model/tasks.ts';
@@ -25,14 +24,3 @@ export function ownedBy(task: Pick<Task, 'assigneeKind' | 'assigneeId'>, owner: 
   return !owner || (owner === 'team' ? task.assigneeKind === 'team' : task.assigneeId === owner);
 }
 
-const WEB = /^https?:\/\//i;
-const ABSOLUTE = /^(?:[a-z]:[\\/]|\/|\\\\)/i; // C:\… or C:/…, /…, \\server\…
-const IMAGE = /\.(?:png|jpe?g|gif|webp|bmp|avif|svg)$/i;
-
-/** B-080: what a result's evidence chip opens (ResultView.tsx) – a link, an image path, another path – or nothing (a static chip). */
-export function evidenceTarget(ref: string | undefined): { kind: 'link' | 'image' | 'path'; ref: string } | undefined {
-  const value = ref?.trim() ?? '';
-  if (WEB.test(value)) return { kind: 'link', ref: value };
-  if (!ABSOLUTE.test(value)) return undefined;
-  return { kind: IMAGE.test(value) ? 'image' : 'path', ref: value };
-}

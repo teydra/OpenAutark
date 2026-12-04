@@ -11,16 +11,19 @@
 // phone-local 02.12.2026: inside a phone app (lib/local-store.ts) a chat, a line, a task and an agent are its local store's – their
 // stored-data events change nothing there (the same change arrives as a unit, pwa/local-page.ts), and only the open chat's topic is
 // held (its notes, files and mentions); what is live only (who works, notices, calls, settings, accounts) still comes as events.
+// 04.12.2026: "the open chat" is the chat on screen (store.ts shownConversationId) – an open task's room too: its topic is held
+// here (no view holds one of its own) and a toast from it counts as seen.
 // Never: fetches big snapshots on every event (only on reconnect, see store.loadAll).
 
 import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
 import {
-  accounts, activeConversationId, activity, allAgents, conversationMap, conversations, dropMessage, forgetChat, loadAll, models,
-  putMessage, removeById, route, settings, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, usage,
+  accounts, activity, allAgents, conversationMap, conversations, dropMessage, forgetChat, loadAll, models,
+  putMessage, removeById, roomOf, route, settings, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, usage,
 } from './store.ts';
-import { dropTask, putTask } from './task-map.ts';
+import { dropTask, putTask, taskViews } from './task-map.ts';
+import { openWork } from './working.ts';
 import { nextListChange } from '../tasks/todo-time.ts';
 import type { Topic } from '../../shared/api/protocol.ts';
 import { navigate, roomOpensTask, type Route } from './router.ts';
@@ -49,12 +52,17 @@ function rememberNotice(id: string): void {
 /** The person is where a toast's Open leads (shell/StatusLine.tsx) or sees what it is about: its chat, or the Tasks page
  *  (#/tasks) for a to-do outside a chat and – 17.11.2026, a second line
  *  over the page said the list's rows again – for any to-do its For-you list shows. The route and the list default to
- *  the store's. */
+ *  the store's. An open task shows its room's chat: a line there is seen. */
 export function atToastTarget(
   item: { conversationId?: string; taskId?: string }, at: Route = route.peek(), list: ReadonlyArray<Pick<TaskView, 'id'>> = todos.peek(),
 ): boolean {
   if (at.view === 'chat') return item.conversationId === at.id;
-  return at.view === 'tasks' && item.taskId !== undefined && (!item.conversationId || list.some((task) => task.id === item.taskId));
+  if (at.view !== 'tasks') return false;
+  if (at.task && item.conversationId !== undefined) {
+    const task = taskViews.peek().get(at.task);
+    if (item.conversationId === (task ? roomOf(task) : at.task)) return true;
+  }
+  return item.taskId !== undefined && (!item.conversationId || list.some((task) => task.id === item.taskId));
 }
 
 /** setTimeout's longest reliable delay is ~24.8 days; the clock re-arms after a day at most. */
@@ -84,7 +92,7 @@ function wireTodoClock(): void {
 
 export function wireEvents(): void {
   rpc.subscribe(['chats', 'tasks', 'org', 'providers', 'system']);
-  rpc.onOpen(() => { void loadAll(); });
+  rpc.onOpen(() => { openWork.value = []; void loadAll(); }); // who has work open is heard again after each connect (runtime/rpc/server.ts)
 
   // chats / messages – a phone app's are its local store's (pwa/local-page.ts)
   const stored = (): boolean => !readsLocal();
@@ -108,7 +116,7 @@ export function wireEvents(): void {
   // org
   rpc.on('agent.upserted', (agent) => { if (stored()) upsertById(allAgents, agent); }); // one list: archived or restored is its `archivedAt`
   rpc.on('agent.removed', ({ id }) => { if (stored()) removeById(allAgents, id); });
-  rpc.on('agent.activity', ({ active }) => { activity.value = active; });
+  rpc.on('agent.activity', ({ active, open }) => { activity.value = active; openWork.value = open ?? []; }); // 04.12.2026: who has work open (lib/working.ts)
   wirePeople(); // F-52: person.upserted
   wireSplits(); // B-057: split.upserted, and an agent's groups read again when its split runs start or end
 
@@ -144,7 +152,7 @@ export function wireEvents(): void {
   // counts too (a chat the list leaves out). Newest activity first, at most CHAT_TOPICS (the PC takes 256 per connection).
   const held = new Set<Topic>();
   effect(() => {
-    const open = activeConversationId.value;
+    const open = shownConversationId.value;
     const wanted = new Set<Topic>();
     if (open) wanted.add(`chat:${open}`);
     const newest = readsLocal() ? [] : conversations.value.slice().sort((a, b) => (b.lastMessageAt ?? b.updatedAt) - (a.lastMessageAt ?? a.updatedAt)); // a phone app's lines come as units

@@ -59,7 +59,12 @@ export const SECTIONS: readonly SectionInfo[] = [
     'security', 'trust ai', 'trust', 'secure', 'secure mode', 'mode', 'access', 'full access', 'careful', 'permissions', 'sandbox',
     'folders', 'files', 'commands', 'computer use', 'apps', 'phone', 'money', 'spending', 'publish', 'messages', 'accounts',
     'agreements', 'requests', 'approve', 'robot', 'captcha', 'not a robot', 'every agent', 'all agents', 'library',
-    'usage', 'usage count', 'anonymous', 'counter', 'count', 'telemetry', 'analytics', 'privacy', 'statistics', // 25.11.2026: UsageGroup
+    'who uses this pc', 'shared pc', 'team pc', 'history', 'changes', // 02.12.2026: pcUse row, Changes group (the usage count has no switch any more)
+  ] },
+  // KI-Texte 02.12.2026: how the AI works – the team's "How I work", the language, the updates of these texts (AiPage.tsx).
+  { id: 'ai', title: 'AI', icon: 'sparkle', file: SETTINGS_FILE, requires: ['texts.company'], keywords: [
+    'ai', 'prompt', 'system prompt', 'how i work', 'how the ai works', 'instructions', 'language', 'english', 'same language', 'agreement',
+    'texts', 'standard', 'updates', 'github', 'check now', 'tasks from autark', 'team language',
   ] },
   { id: 'apps', title: 'Apps', icon: 'squares-four', file: { path: 'connectors/mcp.json', label: 'Open mcp.json' }, requires: ['apps.list'], keywords: [
     'apps', 'connected apps', 'connections', 'integrations', 'mcp', 'mcp servers', 'notion', 'linear', 'github', 'zapier', 'mail', 'mailbox', 'email', 'reconnect', 'sign in', 'tools', 'add by address', 'token', 'test',

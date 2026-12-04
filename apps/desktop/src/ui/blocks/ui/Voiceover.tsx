@@ -16,7 +16,7 @@ import { encodeWav } from '../../../shared/voice/wav.ts';
 import { openMicrophone } from '../../lib/microphone.ts';
 import type { Microphone } from '../../lib/microphone.ts';
 import { learnKinds, videoFacts } from '../../lib/media-kinds.ts';
-import { activeConversationId } from '../../lib/store.ts';
+import { shownConversationId } from '../../lib/store.ts';
 import { Button } from '../../lib/ui.tsx';
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { toastError } from '../../lib/toasts.ts';
@@ -86,7 +86,7 @@ export function VoiceoverWidget(props: AskWidgetProps) {
   const fileId = isFileId(s(block.fileId)) ? s(block.fileId) : undefined;
   const source = s(block.video) || fileId || '';
   const stored = fileId ?? (isFileId(source) ? source : undefined);
-  const conversationId = activeConversationId.value;
+  const conversationId = shownConversationId.value;
   useEffect(() => { if (stored) learnKinds(conversationId ?? undefined); }, [stored, conversationId]); // 17.11.2026: a heavy video plays its light copy, as in a media block
   const copy = stored ? videoFacts.value.get(stored)?.previewFileId : undefined;
   const media = useMediaUrl(source, copy ?? stored, { stream: true });

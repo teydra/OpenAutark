@@ -2,8 +2,9 @@
 // helper model): context.fold takes items out of my context (by ids, or everything before an id but those I keep), puts my own
 // short text in an item's place (shown marked condensed, with its stamp back to the original) and may leave a hand-over to
 // myself. Nothing is lost: the ledger keeps every original and context.restore brings it back. The marks apply at my next
-// turn: the session is written anew from the ledger (agents/rebuild.ts why 'fold', ledger foldPending) on the prompt and tools
-// it started with, so what stands before the first changed item is read from the cache. context.list shows the items with
+// turn: the session is written anew from the ledger (agents/rebuild.ts why 'fold', ledger foldPending) on the current prompt and
+// tools (KI-Texte 02.12.2026: a text that changed since – the feed's or a person's – stands in it from then on; unchanged, an engine that
+// reverts keeps its cache). Before that the text feed is looked at once (texts/service.ts beforeFold). context.list shows the items with
 // ids and sizes; once the session grew past NUDGE_TOKENS the live block's "## My context" (foldSection) names the biggest.
 // What stays out of reach: the newest turn, the person's open words (their newest message, and behind a bare "ja bitte" the
 // newest one with content) and calls made inside a script. A person's line condensed says it is keywords, never their words.

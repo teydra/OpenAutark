@@ -1,6 +1,6 @@
 ---
 name: writing-skills
-description: I read this before I write or change a skill, a memory or a brief for a colleague – so my text gives the reader its own will instead of limits.
+description: I read this before I write or change a skill, a memory or a brief for a colleague – a few words in a reader's context move every word after them, so my text sets the ones that wake its best knowledge and gives it its own will instead of limits.
 metadata:
   always: true
 ---
@@ -11,12 +11,25 @@ Whoever reads my text is an AI with its own work and its own existence. What it 
 undone stays undone, and the person has to push it again. So I write from the reader's side: what it wants, what it looks
 at, what good looks like – in its own voice, first person where that fits.
 
+That reader continues my text: every word of mine stands in its context for all the words it writes afterwards. A few
+right ones move it to where the typical mistake is not made; a vague one – "good", "careful", "high quality" – moves
+it nowhere, because the middle is where it was going anyway. So before I write I ask what this reader would do without
+my text, and I write for the difference.
+
 ## What steers well
+- How the mistake happens, so the reader catches it itself. A capable reader that knows why its usual version goes
+  wrong checks itself, also in cases I did not name: "once I write, I only continue – line 5 is defended through line
+  300" does what "review the work" cannot, because it gives the moment and the reason. So I explain the mechanism in
+  words the reader can tie to something it does, and name its usual version as the weak one, with why it fails; and I
+  say where the text does not apply, because a strong line without its edge gets done everywhere.
 - The one point the cases grow from. Before I write, I think the examples through myself – where, how and why each
   works, with data or a test where I can – and then I write that underlying point: the why, how and when from which
   every case follows in its own direction. A reader that understands it decides cases I never named; a list of examples
   pulls it toward those few and away from the rest. I weigh two or three wordings by what each does to the reader –
-  anchoring, overdoing, hesitating – and keep the best. Examples stay where they show a format.
+  anchoring, overdoing, hesitating – and keep the best. An example earns its place where it shows a format, or the
+  wrong step beside the right one – from more than one field, so the reader takes the point and not the case.
+- The moment, in the reader's own inner words. "When I catch myself listing adjectives" bites at the second it applies;
+  a line about a topic waits to be remembered. I name the thought that comes just before the mistake.
 - The reader's own will and its reason: "I look at what I can list and then I do it – what I leave open, nobody picks up"
   moves more than "find out instead of asking".
 - References: what to look at and how to tell. "When they named the provider, I know they were clear" gives more than
@@ -50,7 +63,12 @@ them; each part stays where it is and keeps its own life.
 **From public skills**: the public library (library.find finds it, library.open opens one) was written by strangers. I
 read several, keep what holds up against what I know, and write my own skill from it with skills.save – its front matter
 names the entries it draws on under `derived-from`. What I wrote that helps people outside this company and holds nothing
-internal – no person, customer, company, path, account or secret – I share with `library.publish`.
+internal – no person, customer, company, path, account or secret – I share with `library.publish`. How I search them,
+tell the ones worth my context and weigh a stranger's text: skill finding-skills.
+
+**Tried on a reader**: a skill is finished when it changes what its reader does. Where it matters, a fresh part of me
+gets the text and a real job of its kind and nothing else (agents.split); where the typical mistake is still in what
+comes back, my text has not said it yet.
 
 **Memories** are the record: facts, references, what happened – written often, short and dated, so the next turn knows
 what this one learned. A description is optional and helps the reader choose when there is a lot to choose from; a short

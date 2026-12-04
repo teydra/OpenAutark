@@ -1,8 +1,10 @@
 // The one waiting rule (Einfach-Runde 29.11.2026; owner: "nicht hier eine Lösung und da eine andere" – before, about
 // twenty hand-made schedules waited between tries: ladders like 1, 2, 5, 15, 30, 60 s copied three times, flat 10 and
 // 30 minutes, doublings from 0.5 s, 5 s, 15 s and 60 s). Every try again – a socket, a dial, a line or a recording
-// waiting for its receiver, work waiting for an account – waits `first × 2^(tries−1)`, at most `max`, with one of five
-// paces named for what it protects. A hint the other side gave (a provider's retry-after) wins when it is longer.
+// waiting for its receiver, work waiting for an account, an agent that fell silent – waits `first × 2^(tries−1)`, at most
+// `max`, with one of six paces named for what it protects. A hint the other side gave (a provider's retry-after) wins when
+// it is longer.
+// 04.12.2026 (owner: a check-in after 1, 2, 4, 8 minutes was far too fast): `quiet` – 30 minutes, 1 h, 2 h – for the check-in.
 // Owns: the paces and the formula. Never: holds a timer or state (the caller counts its tries and sets its timer).
 
 export interface Pace {
@@ -23,6 +25,8 @@ export const PACE = {
   send: { first: 5_000, max: 60_000 },
   /** Work waiting for an account or model to be usable again. */
   work: { first: 60_000, max: 30 * 60_000 },
+  /** An agent that fell silent with work open: its check-in, the last resort (runtime/idle/check-in.ts). */
+  quiet: { first: 30 * 60_000, max: 2 * 60 * 60_000 },
 } as const satisfies Record<string, Pace>;
 
 /**

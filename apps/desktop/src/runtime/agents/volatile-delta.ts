@@ -137,11 +137,22 @@ const stableTitle = (name: string, text: string): string => (text.split('\n', 1)
 /** A stable section that is one file of mine: past the bound its name stands here instead of the text (context/prompt-stable.ts). */
 const SECTION_FILE: Readonly<Record<string, string>> = { 'system-md': 'my SYSTEM.md' };
 
-/** What a part whose change is longer than the bound says instead of its lines. */
-function wholeInstead(name: string, after: string): string {
+/** The "# How I work" of a SYSTEM.md part, up to its role ('' without one). */
+function howPart(text: string): string {
+  const at = text.indexOf('# How I work');
+  if (at < 0) return '';
+  const end = text.indexOf('\n## My role', at);
+  return text.slice(at, end < 0 ? undefined : end);
+}
+
+/**
+ * What a part whose change is longer than the bound says instead of its lines. KI-Texte 02.12.2026: my SYSTEM.md's part is
+ * named by its file only when its "# How I work" stayed – a changed team standard is no line of my file, so it comes whole.
+ */
+function wholeInstead(name: string, before: string, after: string): string {
   if (!after) return 'This part is not in my standing text any more.';
   const file = SECTION_FILE[name];
-  return file ? `More of this part changed than reads as lines; it is ${file}, and the whole of it as it reads now stands there.`
+  return file && howPart(before) === howPart(after) ? `More of this part changed than reads as lines; it is ${file}, and the whole of it as it reads now stands there.`
     : `More of this part changed than reads as lines, so it stands here as it reads now:\n${after}`;
 }
 
@@ -161,7 +172,7 @@ export function stableDelta(current: readonly StableSection[], held: Readonly<Re
     const lines = changedLines(before, after);
     if (!lines.length) continue;
     const text = lines.join('\n');
-    parts.push([`## ${stableTitle(name, after || before)}`, text.length > CHANGED_MAX ? wholeInstead(name, after) : text].join('\n'));
+    parts.push([`## ${stableTitle(name, after || before)}`, text.length > CHANGED_MAX ? wholeInstead(name, before, after) : text].join('\n'));
   }
   return { text: parts.length ? [STABLE_CHANGED, ...parts].join('\n\n') : '', stable };
 }

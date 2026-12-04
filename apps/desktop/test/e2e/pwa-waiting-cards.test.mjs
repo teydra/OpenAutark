@@ -51,7 +51,9 @@ test('Waiting on you and checklist controls fit and work at 390 px', { timeout: 
 
   const holder = await rpc.call('tasks.create', { title: 'Package the release', plan: ['Upload the installers'] });
   await view.locator('.todo-row', { hasText: holder.title }).locator('.todo-open').click();
-  const detail = view;
+  // 04.12.2026 (a task opens as the normal chat): its checklist is in its details – the sheet under the chat's title
+  await page.locator('.mobile-shell .chat-view .chat-title-button').click();
+  const detail = page.locator('.mobile-shell .chat-panel.sheet .task-facts');
   const hand = detail.getByRole('combobox', { name: 'Hand over: Upload the installers' });
   await hand.waitFor();
   assert.ok((await hand.boundingBox()).height >= 44);

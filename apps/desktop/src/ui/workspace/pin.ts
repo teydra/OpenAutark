@@ -12,7 +12,7 @@ import { draftFor, updateDraft } from '../chat/composer/draft.ts';
 import { addToCall } from '../chat/composer/voice.ts';
 import { rpc } from '../lib/rpc.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
-import { activeConversationId } from '../lib/store.ts';
+import { shownConversationId } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { browserPages } from './pages.ts';
 import { withLine } from './send-page.ts';
@@ -33,7 +33,7 @@ export function pinTarget(tab: { space?: string }, state: PinState): PinRoute | 
 /** A pin from tab `tabId` into its chat (see the header). */
 export function pinToChat(tabId: string, pick: PagePick): void {
   const space = browserPages.peek().find((page) => page.id === tabId)?.space;
-  const route = pinTarget({ space }, { open: activeConversationId.peek(), talking: voiceSessions.peek().map((chat) => chat.conversationId), realtime: realtimeChat.peek() });
+  const route = pinTarget({ space }, { open: shownConversationId.peek(), talking: voiceSessions.peek().map((chat) => chat.conversationId), realtime: realtimeChat.peek() });
   if (!route) { pushToast({ title: 'Open a chat to pin into', tone: 'info' }); return; }
   const text = pickText(pick);
   if (route.via === 'call' && addToCall(route.chatId, text)) return;

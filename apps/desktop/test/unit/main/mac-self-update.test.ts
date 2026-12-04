@@ -62,7 +62,7 @@ test('the real provider of the pinned library resolves the address the wrapper a
 const ZIP = Buffer.from('zip bytes of the update');
 const SHA = createHash('sha512').update(ZIP).digest('base64');
 
-function bench(script: { sha?: string; ok?: boolean; fail?: string; id?: string; version?: string; apps?: readonly string[]; zipUrl?: string } = {}) {
+function bench(script: { sha?: string; ok?: boolean; fail?: string; signer?: "other-team" | "no-identity" | "unavailable"; id?: string; version?: string; apps?: readonly string[]; zipUrl?: string } = {}) {
   const parent = fresh('apps');
   const bundle = path.join(parent, 'Autark.app');
   mkdirSync(bundle);
@@ -77,6 +77,10 @@ function bench(script: { sha?: string; ok?: boolean; fail?: string; id?: string;
     fetch: async () => (script.ok === false ? new Response('nope', { status: 503 }) : new Response(ZIP, { headers: { 'content-length': String(ZIP.length) } })),
     run: async (command, args) => {
       commands.push([command, ...args]);
+      if (command === '/usr/bin/codesign' && args.includes('--test-requirement')) {
+        if (script.signer === 'unavailable') throw new Error('codesign unavailable');
+        if (script.signer) return { code: 1, stdout: '', stderr: script.signer };
+      }
       if (script.fail === command) return { code: 1, stdout: '', stderr: `${command} refused` };
       if (command === 'ditto') for (const name of script.apps ?? ['Autark.app']) mkdirSync(path.join(args[3], name), { recursive: true });
       if (command.endsWith('PlistBuddy')) {
@@ -113,8 +117,15 @@ test('download: checksum, unpack beside the app, signature, bundle id and versio
   assert.equal(b.calls.download, 0, 'never the Squirrel path');
   const staged = path.join(b.parent, STAGING_DIR, 'Autark.app');
   assert.ok(existsSync(staged));
-  assert.deepEqual(b.commands.map(c => path.basename(c[0])), ['ditto', 'codesign', 'PlistBuddy', 'PlistBuddy', 'PlistBuddy', 'xattr']);
+  assert.deepEqual(b.commands.map(c => path.basename(c[0])), ['ditto', 'codesign', 'PlistBuddy', 'PlistBuddy', 'PlistBuddy', 'codesign', 'xattr']);
   assert.deepEqual(b.commands[1], ['codesign', '--verify', '--deep', '--strict', staged]);
+  const requirement = b.commands[5];
+  assert.deepEqual(requirement.slice(0, 4), ['/usr/bin/codesign', '--verify', '--strict', '--test-requirement']);
+  assert.match(requirement[4], /^=anchor apple generic and /);
+  assert.match(requirement[4], /certificate 1\[field\.1\.2\.840\.113635\.100\.6\.2\.6\] exists/);
+  assert.match(requirement[4], /certificate leaf\[field\.1\.2\.840\.113635\.100\.6\.1\.13\] exists/);
+  assert.match(requirement[4], /certificate leaf\[subject\.OU\] = "PGVX9NCJ29"$/);
+  assert.equal(requirement[5], staged);
   assert.deepEqual(b.named('update-downloaded'), [{ version: '1.1.0' }]);
   assert.equal((b.named('download-progress').at(-1) as { percent: number }).percent, 100);
   assert.ok(!existsSync(path.join(b.cacheDir, 'update.zip')), 'the zip does not stay');
@@ -151,6 +162,22 @@ for (const [name, script, message] of [
     assert.equal(b.named('manual-only').length, 1);
     assert.equal(readFileSync(path.join(b.cacheDir, FAILED_FILE), 'utf8').trim(), '1.0.0');
     assert.equal(macSelfUpdater(b.inner, b.deps), null, 'the next start keeps the plain updater');
+  });
+}
+
+for (const signer of ['other-team', 'no-identity', 'unavailable'] as const) {
+  test('release signer gate fails closed: ' + signer, async () => {
+    const b = bench({ signer });
+    await assert.rejects(b.updater.downloadUpdate(), signer === 'unavailable' ? /codesign unavailable/ : /expected Autark developer/);
+    assert.ok(b.commands.some(c => c[0] === '/usr/bin/codesign'));
+    assert.ok(!b.commands.some(c => c[0] === 'xattr'));
+    assert.equal(b.named('update-downloaded').length, 0);
+    assert.equal(b.named('manual-only').length, 1);
+    assert.ok(!existsSync(path.join(b.parent, STAGING_DIR)));
+    assert.ok(existsSync(b.bundle));
+    b.updater.quitAndInstall();
+    assert.equal(b.spawned.length, 0);
+    assert.equal(b.quits(), 0);
   });
 }
 

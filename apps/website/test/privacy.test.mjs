@@ -31,6 +31,13 @@ test('website separates desktop 0.3.28 (automatic log excerpt) from 0.3.29 (none
     assert.ok(!text.includes('enabled diagnostic sharing'));
   }
 });
+test('meeting server section names Render/Cloudflare as own controllers without region or deadline promise, and the address hand-over (04.12.2026)', () => {
+  const html = privacy(release.fallback);
+  for (const term of ['as a controller in its own right', 'Cloudflare processes it under its own terms', 'no fixed deletion period', 'cannot delete them', 'passes the address it sees for a device on to the devices of the same company']) assert.ok(html.includes(term), term);
+  const section = html.slice(html.indexOf('id="meeting-server"'), html.indexOf('id="calendars"'));
+  assert.ok(!/Frankfurt|europe-west|EU region/i.test(section), 'no region statement until Render answers');
+});
+
 test('the meeting server section says what it processes, that content stays end to end, and how to run your own (18.11.2026)', () => {
   const html = privacy(release.fallback);
   for (const term of ['id="meeting-server"', 'IP address', 'in memory only', 'cannot read or change', 'stun.cloudflare.com', 'services/remote-relay', 'Settings › Devices › Connection', 'Article 6(1)(b) GDPR']) assert.ok(html.includes(term), term);
@@ -50,15 +57,10 @@ test('the device sends feedback directly and keeps temporary delivery failures i
   assert.doesNotMatch(html, /passes it to your computer|report sent from your computer is also saved there/);
 });
 
-test('usage counting keeps desktop and Android controls separate and excludes the iPhone app', () => {
+test('usage counting is always on on a computer, the phone has its own switch, the iPhone app sends none', () => {
   const html = privacy(release.fallback);
-  const section = html.slice(html.indexOf('We count two things'), html.indexOf('<h2 id="website">'));
-  assert.ok(section.includes('(Windows, macOS, Linux or Android)'));
-  assert.ok(section.includes('The iPhone app does not send its own usage signal'));
-  assert.ok(section.includes('may still count as use of that computer if its usage count is enabled'));
-  assert.ok(section.includes('On a computer, you can turn off its usage signal under Settings › Security › Anonymous usage count'));
-  assert.ok(section.includes("labelled This phone, which controls only that phone's signal"));
-  assert.doesNotMatch(section, /Always on|Linux, Android or iPhone/);
+  for (const phrase of ['iPhone app does not send its own usage signal', 'phone has its own switch', 'Always on']) assert.ok(html.includes(phrase), phrase);
+  assert.ok(!html.includes('Linux, Android or iPhone'));
 });
 
 test('quick dictation discloses native-app scope and the recording path to the linked computer', () => {

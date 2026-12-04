@@ -1,0 +1,55 @@
+// An old profile this version cannot open is moved aside at start (04.12.2026, Konrad/Stanislaus: no repair screen, no
+// button): main/old-profile.ts renames the whole data folder to "<name>-old-<time>" beside it before anything opens a
+// file in it, and the fresh folder holds a small note (OLD_PROFILE_FILE) that the first run shows once in a line. The
+// plain-data shapes, the constants main and runtime share, the note's line and the RPC shape of onboarding.movedData,
+// merged into Methods by module augmentation.
+// Owns: these shapes, the support floor and the old folder name. Never: behaviour (main/old-profile.ts, db/upgrade.ts).
+
+/** Schema of v0.3.9, the oldest data this app upgrades directly (db/migrate.ts re-exports it). */
+export const MIN_UPGRADE_SCHEMA = 103;
+/** The data folder of the product's old name. Releases up to 0.3.17 moved it to "Autark" once – only while "Autark" held no database yet. */
+export const OLD_FOLDER = 'Proactive Agent Workforce';
+/** SQLite's words for a file that is damaged or no database (db/upgrade.ts data_unreadable). */
+export const UNREADABLE = /malformed|not a database|file is encrypted|SQLITE_(?:CORRUPT|NOTADB)/i;
+/** The note in the fresh data folder: where the earlier data lies. */
+export const OLD_PROFILE_FILE = 'old-profile.json';
+
+/**
+ * Why the earlier data was set aside: older than MIN_UPGRADE_SCHEMA, still only in the folder of the old name,
+ * unreadable, or this version's migration of it failed (the start before showed the repair screen).
+ */
+export type OldProfileReason = 'older_schema' | 'old_folder' | 'unreadable' | 'migration_failed';
+
+export interface OldProfileNote {
+  reason: OldProfileReason;
+  /** The schema the earlier data had, where it was read. */
+  schema?: number;
+  /** Full path of the folder that holds the earlier data now (shown to the person only, never logged). */
+  path: string;
+  at: number;
+}
+
+/** The first run's one line about it (English, as the first-run cards). */
+export function oldProfileLine(note: Pick<OldProfileNote, 'path' | 'reason'>): string {
+  return note.reason === 'old_folder'
+    ? `Your earlier Autark data stays in ${note.path} – nothing was deleted.`
+    : `Your earlier Autark data was moved to ${note.path} – nothing was deleted.`;
+}
+
+/** The note as read from its file; undefined when it is missing or not one. */
+export function parseOldProfileNote(text: string): OldProfileNote | undefined {
+  try {
+    const value = JSON.parse(text) as Partial<OldProfileNote>;
+    if (typeof value.path !== 'string' || !value.path || typeof value.reason !== 'string' || typeof value.at !== 'number') return undefined;
+    return { reason: value.reason as OldProfileReason, path: value.path, at: value.at, ...(typeof value.schema === 'number' ? { schema: value.schema } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+declare module '../api/methods.ts' {
+  interface Methods {
+    /** Owner: where the earlier data lies when this start set an old profile aside (null: nothing was moved). */
+    'onboarding.movedData': { params: void; result: { moved: OldProfileNote | null } };
+  }
+}

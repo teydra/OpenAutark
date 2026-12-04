@@ -2,6 +2,7 @@
 // in-process bus). Owns: event names → payload types and which topic carries them.
 // Never: sends full state snapshots for small changes – events are deltas. Who works for a chat travels in its
 // summary (ConversationSummary.live, conversation.upserted – runtime/chat/live.ts).
+// 04.12.2026: agent.activity also carries `open` – who stopped with work open (OpenWork, derived in runtime/idle/presence.ts).
 
 import type { Agent, Space } from '../model/org.ts';
 import type { ConversationSummary, Message } from '../model/chat.ts';
@@ -20,6 +21,9 @@ import type { PointerState } from '../model/pointers.ts'; // B-055
 import type { CalendarEvent } from '../model/calendar.ts';
 import type { LiveCall } from '../model/call.ts'; // B-081
 import type { Topic } from './protocol.ts';
+
+/** An agent not running that has work open (04.12.2026): `open` its open tasks, `nextLookAt` when its check-in comes, `stuck` since when (epoch ms). */
+export interface OpenWork { agentId: string; open: number; nextLookAt?: number; stuck?: number }
 
 export interface EventMap {
   // chats / messages
@@ -53,7 +57,9 @@ export interface EventMap {
    *  note alone is no agent.upserted. */
   'agent.upserted': Agent;
   'agent.removed': { id: string };
-  'agent.activity': { active: AgentActivity[] };
+  /** `open` (04.12.2026): the agents stopped with work open – not running, with open tasks, a check-in waiting or stuck
+   *  (runtime/idle/presence.ts; only the owner's windows and phones get it). */
+  'agent.activity': { active: AgentActivity[]; open?: OpenWork[] };
   'space.upserted': Space;
   'run.upserted': Run;
   'run.item': RunItem;

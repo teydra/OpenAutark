@@ -92,6 +92,8 @@ export interface FeedbackInboxItem {
   diagnostics?: string;
   /** The writing device's own diagnostics (an Android crash report), apart from the person's words. */
   clientDiagnostics?: string;
+  /** The task from Autark the sending agent worked on (its feed path). */
+  task?: string;
   /** The report's images in order (files: inboxImageFile); an item stored by an older build has its `screenshot` read as the first. */
   images?: { mime: FeedbackImageType; size: number }[];
   /** Feedback 16.11.2026: marked by the team – done (built) or not relevant; removed FEEDBACK_HANDLED_KEEP_MS after `at`. */

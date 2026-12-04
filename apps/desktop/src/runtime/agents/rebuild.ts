@@ -320,9 +320,13 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
     system: start.prompt, generation: (previous?.generation ?? 0) + 1, probe,
   };
   // B-049 F7: on an engine that can revert, a session that only sheds work keeps itself and its prompt cache (rebuild-revert.ts);
-  // any refusal starts a new one.
+  // any refusal starts a new one. KI-Texte 02.12.2026 (owner: "beim nächsten Zusammenfalten … einfach ausgewechselt"): the
+  // agent's own fold reverts only while its prompt and tools are still what it started with – after a changed text the
+  // session starts anew on the current prompt, so the changed lines it was told about stand in its system text from then on
+  // (as on Claude Code). A rebuild the runtime makes by itself (fit, cold) keeps the session as before.
   const turnKey = { agentId, conversationId, engine: engine.id };
-  const revert = (why === 'fold' || why === 'fit' || why === 'cold') && session && engine.caps.revert ? revertPlan(services, turnKey, session.ref, since, entries, split.items) : undefined;
+  const keeps = why === 'fold' ? session?.promptKey === input.promptKey : why === 'fit' || why === 'cold';
+  const revert = keeps && session && engine.caps.revert ? revertPlan(services, turnKey, session.ref, since, entries, split.items) : undefined;
   if (revert && session) {
     try { result = await engine.rebuild({ ...base, items: withMarks(revert.items, marks), revert: { ref: session.ref, beforeTurn: revert.turn } }); } catch (error) {
       note(services, request.runId, { rebuild: 'revert_fallback', reason: error instanceof Error ? error.message.slice(0, 200) : 'failed' });

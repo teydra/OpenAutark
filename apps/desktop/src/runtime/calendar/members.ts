@@ -152,8 +152,8 @@ export async function availability(s: MemberServices, member: Member, from: numb
   if (member.where === 'none') throw new WorkforceError('not_found', member.reason);
   if (member.where === 'here') return localAvailability(s, member.ownerId, from, to, member.room === true);
   if (member.where === 'address') return addressAvailability(s, member.address, from, to);
-  const answer: AskAnswer = await askPeer(s, member.deviceId, { op, from, to }, { name: member.name, pc: member.pc }, signal);
-  return { tz: answer.tz, hours: answer.hours, bufferMin: answer.bufferMin, busy: answer.busy, fixed: answer.fixed, ...(answer.entries ? { entries: answer.entries } : {}) };
+  const reply: AskAnswer = await askPeer(s, member.deviceId, { op, from, to }, { name: member.name, pc: member.pc }, signal);
+  return { tz: reply.tz, hours: reply.hours, bufferMin: reply.bufferMin, busy: reply.busy, fixed: reply.fixed, ...(reply.entries ? { entries: reply.entries } : {}) };
 }
 
 /** The member's working window on `date` (their own zone; a room: the whole day in `tz`). */

@@ -82,7 +82,7 @@ test('the platforms the site counts are exactly the ones the Firestore rules acc
 
 test('the privacy notice says what is counted, what is not, why, and how to avoid it', () => {
   const html = privacy(rel);
-  for (const term of ['id="counts"', 'Download clicks', 'at most one signal per hour', 'No device or installation ID', 'we store no IP address', 'Article 6(1)(f) GDPR', 'Turning it off', 'europe-west3']) assert.ok(html.includes(term), term);
+  for (const term of ['id="counts"', 'Download clicks', 'at most one signal per hour', 'No device or installation ID', 'we store no IP address', 'Article 6(1)(f) GDPR', 'Always on', 'europe-west3']) assert.ok(html.includes(term), term);
   assert.match(html, /It sets no cookies/);
   assert.match(html, /download count described above is sent only/);
 });

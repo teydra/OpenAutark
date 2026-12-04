@@ -234,6 +234,17 @@ function startHelper(s: Session, extra: string[] = ['--company=company-9'], app?
 const wakeBody = (signer: Key, at = Date.now(), nonce = b64url(randomBytes(18))) => (box: string, wakeFp: string) =>
   signWake((data) => signEd25519(signer.privateKey, data), wakeFp, box, at, nonce);
 
+function assertNoWakeKeyInLog(log: string, key: string): void {
+  assert.equal(log.includes(key), false, 'no key in the log');
+}
+
+test('the log check treats a Base64 wake key as literal text', () => {
+  const key = 'AA++/w==';
+  assert.doesNotThrow(() => assertNoWakeKeyInLog('AAxx/w==', key));
+  assert.throws(() => assertNoWakeKeyInLog('prefix ' + key + ' suffix', key), { code: 'ERR_ASSERTION', message: /^no key in the log/ });
+});
+
+
 test('a real wake starts the registered app – with the registered arguments only – and is answered; the helper then ends and removes its mark', { skip: !windows }, async (t) => {
   const s = await session(t);
   startHelper(s);
@@ -261,7 +272,9 @@ test('a real wake starts the registered app – with the registered arguments on
   assert.equal(existsSync(path.join(s.data, 'sleeper.json')), false, 'its mark is gone');
   const log = readFileSync(path.join(s.data, 'logs', 'sleeper.log'), 'utf8');
   assert.match(log, /woken by a linked PC/);
-  assert.doesNotMatch(log, new RegExp(readFileSync(path.join(s.data, 'wake.json'), 'utf8').match(/"pkcs8":"([^"]+)"/)![1]!), 'no key in the log');
+  const wakeKey = readFileSync(path.join(s.data, 'wake.json'), 'utf8').match(/"pkcs8":"([^"]+)"/)?.[1];
+  assert.ok(wakeKey, 'a persisted wake key is required to check its absence from the log');
+  assertNoWakeKeyInLog(log, wakeKey);
   assert.equal(s.stubLog().length, 1, 'once');
   const closed = s.relay.closes;
   t.diagnostic(`socket closes: ${closed.join(',')}`);

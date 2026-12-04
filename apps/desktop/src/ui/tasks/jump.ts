@@ -1,42 +1,21 @@
-// Navigation helpers shared by every task surface: jump to the anchor message of a task in its chat (paging older
-// history in, bounded, when the message is not loaded yet), and open a task in the Tasks page's detail (Quests round
-// 20.11.2026: #/tasks/<id> – the to-do's or quest's detail where the calendar was, its own thread in it). B-054: a task
-// without a chat (made on the Tasks page, by a mail run, a reminder …) always opens the detail.
-// Owns: the jump flow and where a task opens. Never: copies tasks – the overview always returns to the original chat
-// and message – or opens an anchor chat (the old To-do chat, the old Inbox) as a chat.
+// Where a task opens, and the jump to one message. 04.12.2026 (owner: a task opens as the normal chat): `openTask(id)` is
+// the one door every surface uses – list rows, waiting cards, chips, status lines, the calendar, toasts, the side pane –
+// and shows #/tasks/<id>, the task's room as a chat (views.ts TaskChat; from the page a new history entry, from one task to
+// another a replace, so Back returns to where the person was). An open ask whose line stands in another chat opens that
+// chat at its line instead; an ask or a part opens with its line in view (focusMessage). `jumpToMessage` only names the
+// line and the chat: MessageList pages older lines in until it is there (bounded) – one copy of that, for every jump.
+// Owns: openTask, closeTask, jumpToMessage, "Open in chat" and which chats may open. Never: loads lines, copies tasks, or
+// opens an anchor chat (the old To-do chat, the old Inbox) as a chat.
 
-import { effect } from '@preact/signals';
-import type { Signal } from '@preact/signals';
 import type { SystemChat } from '../../shared/model/chat.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
-import { navigate } from '../lib/router.ts';
+import { isAskTask } from '../blocks/ask.ts';
+import { back, formatRoute, navigate, route } from '../lib/router.ts';
 import { focusMessage } from '../lib/shell-state.ts';
-import { activeConversationId, conversationMap, historyComplete, loadOlder, messagesFor } from '../lib/store.ts';
-import { toastError } from '../lib/toasts.ts';
-import { openDetail } from './page-state.ts';
-
-// ------------------------------------------------------------------ jumping to the chat
-
-const MAX_PAGES = 15;
-const LOAD_WAIT_MS = 8000;
-
-/** Resolves on the next change of a signal (or after the timeout). No polling. */
-function nextChange<T>(source: Signal<T>, timeoutMs: number): Promise<void> {
-  return new Promise((resolve) => {
-    const initial = source.peek();
-    let done = false;
-    let dispose: (() => void) | null = null;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      queueMicrotask(() => dispose?.());
-      resolve();
-    };
-    const timer = setTimeout(finish, timeoutMs);
-    dispose = effect(() => { if (source.value !== initial) finish(); });
-  });
-}
+import { conversationMap, messagesFor, roomOf, shownConversationId } from '../lib/store.ts';
+import { taskViews } from '../lib/task-map.ts';
+import { lineRoomOf } from './ask-strip-model.ts';
+import { declining } from './page-state.ts';
 
 /**
  * App-owned anchor chats that held task records before B-054 (the To-do chat, the task center's
@@ -52,48 +31,65 @@ export function canOpenChat(conversationId: string | undefined): boolean {
   return chat !== undefined && !(chat.settings.system !== undefined && ANCHOR_CHATS.has(chat.settings.system));
 }
 
-/** Opens the chat and scrolls to (and highlights) one message. */
-export async function jumpToMessage(conversationId: string, messageId: string): Promise<void> {
-  const list = messagesFor(conversationId);
-  const wasOpen = activeConversationId.peek() === conversationId;
+/** Shows one message, flashed: the chat opens when another is on screen; MessageList pages back to it. */
+export function jumpToMessage(conversationId: string, messageId: string): void {
   focusMessage.value = { conversationId, messageId };
-  if (!wasOpen) {
-    const loaded = nextChange(list, LOAD_WAIT_MS); // ChatView loads the newest page on open
-    navigate({ view: 'chat', id: conversationId });
-    await loaded;
-  }
-  // Older than the loaded page: page back (bounded) – MessageList scrolls once it is there.
-  try {
-    for (let page = 0; page < MAX_PAGES; page++) {
-      if (list.peek().some((message) => message.id === messageId)) return;
-      if (historyComplete.has(conversationId) || activeConversationId.peek() !== conversationId) break;
-      if (!(await loadOlder(conversationId))) break;
-    }
-  } catch (error) {
-    toastError(error, 'Messages could not be loaded');
-  }
-  if (!list.peek().some((message) => message.id === messageId) && focusMessage.peek()?.messageId === messageId) focusMessage.value = null;
+  if (shownConversationId.peek() !== conversationId) navigate({ view: 'chat', id: conversationId });
 }
 
 /** "Open in chat" for a task: its anchor message, else just the chat. */
 export function openTaskInChat(task: Pick<TaskView, 'conversationId' | 'messageId'>): void {
   const chatId = task.conversationId;
   if (!chatId || !canOpenChat(chatId)) return;
-  if (task.messageId) void jumpToMessage(chatId, task.messageId);
+  if (task.messageId) jumpToMessage(chatId, task.messageId);
   else navigate({ view: 'chat', id: chatId });
 }
 
-/** Shows a task in the Tasks page's detail (from the page itself a new history entry: Back closes it). */
-export function openTaskDetail(taskId: string): void {
-  openDetail('main', taskId);
+/** The task entry openTask pushed from the page (switching to another task replaces it; closing it goes back). */
+let pushed: string | null = null;
+
+/** #/tasks/<id>: from elsewhere a new entry (closing shows the page), from the page a pushed one, from a task a replace. */
+function showTask(id: string): void {
+  const current = route.peek();
+  if (current.view !== 'tasks') { pushed = null; navigate({ view: 'tasks', task: id }); return; }
+  if (current.task === id) return;
+  const next = { ...current, task: id };
+  const switched = !!current.task;
+  if (switched && pushed !== formatRoute(current)) pushed = null;
+  else pushed = formatRoute(next);
+  navigate(next, { replace: switched });
 }
 
-/**
- * Row click on an overview (the Tasks page, follow-up chips, a chat's task card): the original message in
- * its chat; tasks without a chat or in chats the human cannot open (agent-only rooms) open the
- * detail.
- */
-export function openTask(task: Pick<TaskView, 'id' | 'conversationId' | 'messageId'>): void {
-  if (canOpenChat(task.conversationId)) openTaskInChat(task);
-  else openTaskDetail(task.id);
+/** The line a task opens at in its room: an ask's own line, else a part's "Part: …" line once loaded; none for the rest. */
+function lineOf(task: TaskView): { conversationId: string; messageId: string } | undefined {
+  const room = roomOf(task);
+  const part = room !== task.id;
+  if ((part || isAskTask(task)) && task.messageId && lineRoomOf(task) === room) return { conversationId: room, messageId: task.messageId };
+  if (!part) return undefined;
+  const line = messagesFor(room).peek().find((message) => message.meta?.status?.details?.taskId === task.id && message.meta.status.text.startsWith('Part: '));
+  return line ? { conversationId: room, messageId: line.id } : undefined;
+}
+
+/** Opens a task – the one door (see the header). */
+export function openTask(id: string): void {
+  const task = taskViews.peek().get(id);
+  const elsewhere = task?.messageId && task.conversationId && task.conversationId !== roomOf(task) ? task.conversationId : undefined;
+  // An open ask in another chat: that chat at its line – unless "Can't do…" opened it for the reason line (its start).
+  if (task && elsewhere && isAskTask(task) && declining.peek() !== id && canOpenChat(elsewhere)) {
+    jumpToMessage(elsewhere, task.messageId!);
+    return;
+  }
+  showTask(id);
+  const line = task ? lineOf(task) : undefined;
+  if (line) focusMessage.value = line;
+}
+
+/** Back from a task's chat: Back when it was pushed from the page, else the Tasks page in its place. */
+export function closeTask(): void {
+  const current = route.peek();
+  if (current.view !== 'tasks' || !current.task) return;
+  const wasPushed = pushed === formatRoute(current);
+  pushed = null;
+  if (wasPushed) back();
+  else { const { task: _closed, ...rest } = current; navigate(rest, { replace: true }); }
 }

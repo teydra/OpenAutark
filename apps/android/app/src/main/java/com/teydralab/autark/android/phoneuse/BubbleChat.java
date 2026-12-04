@@ -200,6 +200,7 @@ final class BubbleChat {
         if (chatId == null || !(summary instanceof Map)) return null;
         Map<?, ?> chat = (Map<?, ?>) summary;
         if (!chatId.equals(chat.get("id")) || chat.get("archivedAt") != null) return null;
+        if (Boolean.TRUE.equals(chat.get("task"))) return null; // 04.12.2026: a task's room is no chat to send to (a stamp id looks like a chat's)
         Object members = chat.get("members");
         if (!(members instanceof List)) return null;
         String first = null;

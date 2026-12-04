@@ -1,36 +1,26 @@
-/* A task's view on the Tasks page, where the calendar was (ui/tasks/TaskView.tsx, TodoWidget.tsx, TaskEdit.tsx): the
-   top row (the task it is a part of, ⋯, ×), the head – title 15 px (edited where it stands: the caret shows as a ring
-   around it, the box never changes), chips (a person's time chip opens the time field under it), notes, the tool, the
-   parts – which scrolls by itself, and under it the task's log (chat/TaskThread.tsx) filling the rest with the same
-   field at the bottom ("Write in this task…"). Notes' headings are never larger than
-   the title (markdown.css .task-notes). The record widget's big teleprompter shows only while it records; before, its
-   script reads like the notes.
-   Owns: task-detail, detail-*, todo-tool, time-field, quest-* of the detail. Never: the thread's own rules
-   (chat-tree.css), the widgets' internals (widgets.css), colours outside tokens.css. */
+/* A task's facts, first in its room's details panel (ui/tasks/TaskFacts.tsx), and the person's own tool (TodoWidget.tsx,
+   the time field of TaskEdit.tsx) wherever it stands – under the task's start message (chat.css .task-start-tool), in the
+   facts, in a part's fold. Notes' headings are never larger than the title (markdown.css .task-notes). The record
+   widget's big teleprompter shows only while it records; before, its script reads like the notes. An ask away from its
+   line is one card wherever it stands (blocks/AskCard.tsx: a list row, a waiting card – tasks.css .wcard frames both).
+   04.12.2026 (owner: a task opens as the normal chat): the Tasks page's own task view and its rules went – a task is its
+   room's chat (chat.css); its facts are the first rows of the details panel, above the chat's own sections.
+   Owns: task-facts, facts-*, detail-age, detail-label, detail-created, time-field, todo-tool, quest-* of the facts,
+   ask-card*, the list's ask-row. Never: the chat's own rules (chat.css, details.css), the widgets' internals (widgets.css),
+   colours outside tokens.css. */
 
-.task-detail { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
-.detail-top { display: flex; flex: none; align-items: center; gap: 8px; min-height: 44px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--line); color: var(--secondary); font-size: calc(12.5px * var(--ui-text, 1)); }
-.detail-quest { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-left: -6px; padding: 3px 6px; overflow: hidden; border-radius: var(--r-sm); color: var(--text); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.detail-quest:hover:not(.plain) { background: var(--hover); }
-.detail-quest-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.detail-gap { flex: 1 1 auto; }
-/* rebuild tasks P5: the log is the task's place – on a computer the head scrolls by itself in at most about half the view
-   (more for the person's own to-do, whose tool is its work, and for a task with parts, for its list), the log fills the rest */
-.detail-body { display: flex; flex-direction: column; flex: 0 1 auto; gap: 12px; max-height: 45%; padding: 14px 16px 12px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.task-detail.quest .detail-body { max-height: 55%; }
-.task-detail.own .detail-body { max-height: 58%; }
-/* on a phone the scroll area takes all the height the log under it does not need: a fixed cap left the rest as empty space between the notes and the log (Mika, S9 27.11.2026) */
-.mobile-shell .task-detail .detail-body, .mobile-shell .task-detail.quest .detail-body { flex: 1 1 0; max-height: none; }
-.mobile-shell .task-detail > .task-thread { flex: 0 1 auto; min-height: 0; max-height: 45%; } /* its 260 px floor is the desktop's: here the log is as high as its lines and the field need */
-.detail-missing { display: grid; flex: 1 1 auto; place-items: center; }
-.detail-title { margin: 0; color: var(--text); font-size: calc(15px * var(--ui-text, 1)); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
-.detail-title[contenteditable] { border-radius: 4px; outline: none; cursor: text; }
-.detail-title[contenteditable]:hover { box-shadow: 0 0 0 3px var(--hover); background: var(--hover); }
-.detail-title[contenteditable]:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 45%, transparent); background: none; }
-.detail-meta { display: flex; flex-wrap: wrap; gap: 6px; }
-.detail-meta .task-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-/* the state chip holds a whole wait ("Waiting since … · why" with IDs and paths): it wraps inside the screen (Mika, S9 27.11.2026) */
-.detail-meta .task-chip.state { flex: 0 1 auto; min-width: 0; height: auto; min-height: 24px; padding-block: 3px; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.task-facts { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+/* Done · Give to… · ⋯ – the task's menu as buttons, the ⋯ at the row's end */
+.facts-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.facts-act { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--text); font-size: calc(13px * var(--ui-text, 1)); }
+.facts-act:hover { background: var(--hover); }
+.facts-actions > .icon-button { margin-left: auto; }
+.facts-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.facts-chips:empty { display: none; }
+.facts-chips .task-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* a part folded open: what its own view held, under its row */
+.facts-part-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 6px 6px 12px 30px; overflow-wrap: anywhere; }
+.facts-earlier { display: flex; flex-direction: column; max-height: 320px; overflow: auto; } /* a part's lines from before one log, read only */
 .detail-age { margin: 0; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); overflow-wrap: anywhere; }
 .detail-age .late { color: var(--warn); }
 button.task-chip.time:hover { border-color: var(--line); }
@@ -39,11 +29,9 @@ button.task-chip.time[aria-expanded=true] { border-color: var(--focus); }
 .time-field { display: flex; flex-direction: column; gap: 8px; }
 .time-field-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 24px; }
 body:has(.mobile-shell) .time-field .input { font-size: calc(16px * var(--ui-text, 1)); } /* 16 px: no iOS zoom on focus */
-.detail-label { flex: none; margin: 0; padding: 8px 16px 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: calc(11.5px * var(--ui-text, 1)); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
-.detail-body .detail-label { padding: 0; border-top: 0; }
-.detail-created { margin-left: 8px; color: var(--muted); font-weight: 400; letter-spacing: 0; text-transform: none; }
-.task-detail > .task-thread { flex: 1 1 260px; min-height: 0; }
-.task-detail .task-notes { color: var(--secondary); font-size: calc(13.5px * var(--ui-text, 1)); line-height: 1.55; }
+.detail-label { flex: none; margin: 0; color: var(--muted); font-size: calc(11.5px * var(--ui-text, 1)); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+.detail-created { margin: 0; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+.task-facts .task-notes { color: var(--secondary); font-size: calc(13.5px * var(--ui-text, 1)); line-height: 1.55; }
 
 /* ---------------------------------------------------------------- the tool */
 .todo-tool { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--sidebar); }
@@ -56,7 +44,7 @@ body:has(.mobile-shell) .time-field .input { font-size: calc(16px * var(--ui-tex
   min-height: 0; padding: 8px 12px; font-size: calc(14.5px * var(--ui-text, 1)); font-weight: 400; line-height: 1.5; letter-spacing: 0;
 }
 
-/* ---------------------------------------------------------------- a quest */
+/* ---------------------------------------------------------------- a task with parts */
 .quest-done-when { margin: 0; color: var(--secondary); font-size: calc(13.5px * var(--ui-text, 1)); line-height: 1.5; }
 .quest-done-when b { color: var(--text); font-weight: 600; }
 .quest-progress { display: flex; flex-direction: column; gap: 4px; }
@@ -67,7 +55,7 @@ body:has(.mobile-shell) .time-field .input { font-size: calc(16px * var(--ui-tex
 .quest-bar i { display: block; height: 100%; background: var(--qc); }
 .quest-rows { margin: 0; padding: 0; list-style: none; }
 .quest-row { display: grid; grid-template-columns: 18px 64px minmax(0, 1fr); align-items: start; gap: 6px; width: 100%; padding: 4px 6px; border-radius: 8px; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); text-align: left; }
-.quest-row:hover { background: var(--hover); }
+.quest-row:hover, .quest-row[aria-expanded=true] { background: var(--hover); }
 .quest-ck { width: 14px; height: 14px; margin-top: 2px; border: 1.5px solid var(--field); border-radius: 50%; }
 .quest-row.you:not(.done) .quest-ck { border-color: var(--warn); }
 .quest-row.done .quest-ck { border-color: var(--success); background: var(--success); }
@@ -76,3 +64,22 @@ body:has(.mobile-shell) .time-field .input { font-size: calc(16px * var(--ui-tex
 .quest-title { overflow-wrap: anywhere; }
 .quest-row.done .quest-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--field); }
 .quest-sub { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+
+/* ---------------------------------------------------------------- an ask away from its line (blocks/AskCard.tsx) */
+/* who asks with the chat's avatar, the whole question, its context three lines high, then the block as in the chat */
+.ask-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ask-card-by { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 20px; }
+.ask-card-who { color: var(--text); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; }
+.ask-card-about { min-width: 0; max-width: 100%; overflow: hidden; color: var(--secondary); text-overflow: ellipsis; white-space: nowrap; }
+.ask-card-about:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.ask-card-by > .icon-button:last-child { margin-left: auto; }
+.ask-card-q { margin: 0; padding: 0; color: var(--text); font: inherit; font-size: calc(15px * var(--ui-text, 1)); font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; text-align: left; }
+button.ask-card-q:hover { text-decoration: underline; text-decoration-color: var(--field); text-underline-offset: 3px; }
+.ask-card-context { color: var(--secondary); font-size: calc(13.5px * var(--ui-text, 1)); }
+.ask-card-context.folded { max-height: 4.8em; overflow: hidden; } /* three lines of .md's 1.6 */
+.ask-card-more { width: fit-content; padding: 0; }
+.ask-card-notice { margin: 0; padding: 6px 10px; border-radius: 8px; background: var(--hover); color: var(--text); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.45; }
+.ask-card > .ask-block, .ask-card > .ask-receipt { margin: 4px 0 0; }
+.ask-card > .wcard-actions, .ask-card > .wcard-reply { margin-top: 4px; }
+.todo-rows > .ask-row { margin: 6px 0; list-style: none; }
+.todo-rows > .ask-row.on { background: var(--selected); } /* its task is open – as a row's */

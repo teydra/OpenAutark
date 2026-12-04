@@ -4,7 +4,8 @@
 // index that finds a to-do's quest); `done` what ended in the last two weeks; with an id one quest or to-do whole – its
 // notes and plan (context/task-text.ts), its quest's next note (anyone's, as on every quest line), every to-do in its quest with who, when and since when, the finished ones, and
 // its thread (context/render.ts) – a to-do of a quest its quest's room, one log per task (P4), and its own earlier lines. No
-// time is printed on agent work.
+// time is printed on agent work. 04.12.2026 (A4, one owner): `given` – what I gave away that is still open (it left
+// "## My quests"; context/quest-text.ts givenWork), a quest as its line, a to-do with its owner and state.
 // Owns: this tool and its line format for a lone to-do. Never: writes anything.
 
 import type { ToolContext } from '../types.ts';
@@ -16,7 +17,7 @@ import { isPersonId } from '../../../shared/model/people.ts';
 import { profileZone, dueText } from '../../context/time.ts';
 import { humanLabel, renderMessages } from '../../context/render.ts';
 import { checklistSuffix, renderTask, taskAge } from '../../context/task-text.ts';
-import { isQuest, myQuestsSection, nextNoteOn, nextNoteWords, noteIdsOf, ownerOf, questLine, questSnapshot, todoState } from '../../context/quest-text.ts';
+import { givenWork, isQuest, myQuestsSection, nextNoteOn, nextNoteWords, noteIdsOf, ownerOf, questLine, questSnapshot, todoState } from '../../context/quest-text.ts';
 import { namesFor, type NoteNames } from '../../tasks/names.ts';
 import { relatedWork } from '../../tasks/related.ts';
 import { defineTool, internal } from './util.ts';
@@ -90,9 +91,15 @@ function openLines(ctx: ToolContext, found: TaskView[], ownerId: string | undefi
   return lines;
 }
 
-export const listTool = defineTool<{ id?: string; who?: string; search?: string; done?: boolean }>({
+/** What I gave away that is still open, one line each – a quest as its quest line, a to-do with its owner and state (A4). */
+function givenLines(ctx: ToolContext, names: NoteNames, now: number): string[] {
+  const s = ctx.services;
+  return givenWork(s, ctx.agent.id).map((task) => (isQuest(task) ? questLine(task, ctx.agent.id, names, now, nextNoteOn(s, noteIdsOf(task))) : todoLine(task, ctx.agent.id, names, now)));
+}
+
+export const listTool = defineTool<{ id?: string; who?: string; search?: string; done?: boolean; given?: boolean }>({
   name: 'tasks.list',
-  description: 'Shows the work as it stands: my quests one line each, or one quest or to-do whole. With an id I see every to-do in it for me, my colleagues and the person, with who, when and since when, and its thread.',
+  description: 'Shows the work as it stands: my quests one line each, or one quest or to-do whole. With an id I see every to-do in it for me, my colleagues and the person, with who, when and since when, and its thread. What I gave away is no longer mine: given shows it, with who has it and how it stands.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -100,18 +107,20 @@ export const listTool = defineTool<{ id?: string; who?: string; search?: string;
       who: { type: 'string', description: '"me" (default), a colleague or a person by name or id, "person", or "all".' },
       search: { type: 'string', maxLength: 2000, description: 'Words – a line, a title – whose open work I want to find.' },
       done: { type: 'boolean', description: `What ended in the last ${DONE_DAYS} days.` },
+      given: { type: 'boolean', description: 'What I gave away that is still open – its owner hears it is theirs, I hear how it ends.' },
     },
     additionalProperties: false,
   },
   category: 'read',
   needs: {},
-  describe: (args) => internal(args.id ? `Read ${args.id}` : 'List the work', args.id),
+  describe: (args) => internal(args.id ? `Read ${args.id}` : args.given ? 'List what I gave away' : 'List the work', args.id),
   async run(args, ctx) {
     if (args.id?.trim()) return text(whole(ctx, args.id.trim()));
     const s = ctx.services;
     const zone = profileZone(s);
     const now = s.clock.now();
     const names = namesFor(s, zone);
+    if (args.given) { const lines = givenLines(ctx, names, now); return text(lines.length ? lines.join('\n') : 'I gave away nothing that is still open.'); }
     const who = args.who?.trim() || (args.search ? 'all' : 'me');
     const owner = ownerFilter(ctx, who);
     if (typeof owner === 'string') return failure(owner);

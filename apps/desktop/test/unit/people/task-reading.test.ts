@@ -89,7 +89,7 @@ test('P3 + §2.7: an agent starting a task from a colleague\'s chat line records
     agent: r.org.get('ag_research')!, runId: 'run_r', conversationId: group.id, mode: 'general', services: s,
     signal: new AbortController().signal, status: () => {},
   };
-  const out = await taskTools.find((tool) => tool.name === 'tasks.add')!.run({ title: 'Price the mugs', for: 'ag_manager' } as never, ctx);
+  const out = await taskTools.find((tool) => tool.name === 'tasks.add')!.run({ title: 'Price the mugs', for: 'ag_manager', doneWhen: 'The mug prices are in the shop sheet.' } as never, ctx);
   const id = (JSON.parse(String((out.content[0] as { text: string }).text)) as { taskId: string }).taskId;
   const task = r.tasks.get(id)!;
   assert.deepEqual([task.assignedBy, task.conversationId, task.origin?.source], [anna, undefined, `chat:${group.id}`]);

@@ -14,6 +14,13 @@ test('any other address opens the Tasks page; an agent’s Work page stays its o
   assert.equal(formatRoute(parseRoute('#/team/ag_1/work')), '#/team/ag_1/work');
 });
 
+test('KI-Texte: an agent\'s whole system prompt is #/team/<id>/prompt, and Settings › AI is a page', () => {
+  assert.deepEqual(parseRoute('#/team/ag_1/prompt'), { view: 'team', agentId: 'ag_1', prompt: true });
+  assert.equal(formatRoute(parseRoute('#/team/ag_1/prompt')), '#/team/ag_1/prompt');
+  assert.deepEqual(parseRoute('#/settings/ai'), { view: 'settings', section: 'ai' });
+  assert.ok((SETTINGS_PAGES as readonly string[]).includes('ai'));
+});
+
 test('#/tasks/<id>: the open to-do or quest; an older ?task= opens it too; an old Work filter is no task', () => {
   assert.deepEqual(parseRoute(`#/tasks/${TASK}`), { view: 'tasks', task: TASK });
   assert.deepEqual(parseRoute(`#/tasks?task=${TASK}`), { view: 'tasks', task: TASK });

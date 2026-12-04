@@ -1,17 +1,17 @@
-// The Tasks page's view state (Quests round 20.11.2026): what is open – a to-do's or quest's detail (in the main zone
-// the route's #/tasks/<id>, so Back closes it and a notification or search hit opens it; in the side pane a selection
-// of its own, so the pane never moves the main zone), the day shown (the route's ?date=, else the day the person chose
-// last – kept across a switch to the chats and back, and in the app's storage for the rest of that day; owner 23.11.2026),
-// where the day line's arrows left it, Day | Week, Tasks | Calendar of a one-column page (kept the same way), "Done today"
-// open or closed, "Other" only, the one the route's ?owner= narrows the others' work to, the to-do whose task view opens on
-// its "Can't do" reason line, the task whose title takes the caret ("Rename…"), and each page's one field (its text,
-// files and receiver survive a switch to another view; a calendar slot click reads it).
-// Owns: these signals and the selection rule. Never: data (page-data.ts, lib/store.ts), renders, or decides lists.
+// The Tasks page's view state (Quests round 20.11.2026): the day shown (the route's ?date=, else the day the person chose
+// last – kept across a switch to the chats and back, and in the app's storage for the rest of that day; owner 23.11.2026;
+// the side pane's own), where the day line's arrows left it, Day | Week, Tasks | Calendar of a one-column page (kept the
+// same way), "Done today" open or closed, "Other" only, the one the route's ?owner= narrows the others' work to, the to-do
+// whose chat opens on its "Can't do" reason line, and each page's one field (its text, files and receiver survive a switch
+// to another view; a calendar slot click reads it).
+// 04.12.2026: the field has no "task with parts" mode any more (the owner removed it; the receiver decides). An open task is
+// the route's alone (#/tasks/<id>, jump.ts openTask – its room's chat, also from the side pane); "Rename…" is a dialog.
+// Owns: these signals. Never: data (page-data.ts, lib/store.ts), renders, opens a task, or decides lists.
 
 import { signal, type Signal } from '@preact/signals';
 import type { Attachment } from '../../shared/model/chat.ts';
 import type { QuickTaskTarget } from '../../shared/model/task-center.ts';
-import { back, formatRoute, navigate, route } from '../lib/router.ts';
+import { navigate, route } from '../lib/router.ts';
 import { restoreView, type KeptView } from './day-strip.ts';
 import { NO_CHOICE, type PhraseChoice } from '../../shared/model/task-line.ts';
 
@@ -26,12 +26,9 @@ export const otherOnly = signal(false);
 export const oneColumn = signal<'list' | 'calendar'>('list');
 /** Where the day line's arrows left it (its first day), else null: around the chosen day (day-strip.ts). */
 export const linePaged: Record<PageScope, Signal<string | null>> = { main: signal(null), pane: signal(null) };
-/** The to-do whose detail shows the "Can't do" reason line (the menu's "Can't do…" opens it so). */
+/** The to-do whose chat shows the "Can't do" reason line (the menu's "Can't do…" opens it so). */
 export const declining = signal<string | null>(null);
-/** The task whose detail puts the caret into its title (the menu's "Rename…"). */
-export const renaming = signal<string | null>(null);
-/** The side pane's own selection and day. */
-const paneSelected = signal<string | null>(null);
+/** The side pane's own day. */
 const paneDate = signal<string | null>(null);
 /** The main zone's chosen day when the route names none (a tab switch drops ?date=; the page keeps the day). */
 const mainDate = signal<string | null>(null);
@@ -40,38 +37,6 @@ const mainDate = signal<string | null>(null);
 export function routePart(): { task?: string; date?: string; owner?: string } {
   const current = route.value;
   return current.view === 'tasks' ? { task: current.task, date: current.date, owner: current.owner } : {};
-}
-
-/** The id whose detail is open (a to-do or a quest), or null. */
-export function selected(scope: PageScope): string | null {
-  return scope === 'pane' ? paneSelected.value : routePart().task ?? null;
-}
-
-/** The detail entry openTask pushed (switching to another task replaces it; closing it goes back). */
-let pushed: string | null = null;
-
-/** Opens a to-do's or quest's detail – where the calendar was; the list stays where it is. */
-export function openDetail(scope: PageScope, id: string): void {
-  if (scope === 'pane') { paneSelected.value = id; return; }
-  const current = route.peek();
-  if (current.view !== 'tasks') { pushed = null; navigate({ view: 'tasks', task: id }); return; } // from elsewhere: closing shows the page
-  if (current.task === id) return;
-  const next = { ...current, task: id };
-  const switched = !!current.task;
-  if (switched && pushed !== formatRoute(current)) pushed = null;
-  else pushed = formatRoute(next);
-  navigate(next, { replace: switched });
-}
-
-/** Closes the detail: the calendar again (Back when the detail was pushed from the page). */
-export function closeDetail(scope: PageScope): void {
-  if (scope === 'pane') { paneSelected.value = null; return; }
-  const current = route.peek();
-  if (current.view !== 'tasks' || !current.task) return;
-  const wasPushed = pushed === formatRoute(current);
-  pushed = null;
-  if (wasPushed) back();
-  else { const { task: _closed, ...rest } = current; navigate(rest, { replace: true }); }
 }
 
 /** The day shown (YYYY-MM-DD), else null for today. */
@@ -140,8 +105,8 @@ export function clearOwner(): void {
 export function toggle(flag: Signal<boolean>): void { flag.value = !flag.value; }
 
 /**
- * The one field of a page: its text, what the person did with its time phrases, its field, whether "+" in the quest
- * column made it name a quest, the files its + added for the new task, and whom it goes to – the receiver chip
+ * The one field of a page: its text, what the person did with its time phrases, its field, the files its + added for the
+ * new task, and whom it goes to – the receiver chip (no mode: the receiver decides whether a line needs parts, 04.12.2026)
  * (undefined: the default – the person's assistant, or "Only me" while the settings' "AI helps" is off; {kind: 'me'}:
  * "Only me"; else an agent, a branch, a team or a colleague).
  */
@@ -149,13 +114,12 @@ export interface Line {
   text: Signal<string>;
   choice: Signal<PhraseChoice>;
   field: { current: HTMLTextAreaElement | null };
-  questMode: Signal<boolean>;
   files: Signal<Attachment[]>;
   receiver: Signal<QuickTaskTarget | undefined>;
 }
 
 const newLine = (): Line => ({
-  text: signal(''), choice: signal(NO_CHOICE), field: { current: null }, questMode: signal(false),
+  text: signal(''), choice: signal(NO_CHOICE), field: { current: null },
   files: signal([]), receiver: signal(undefined),
 });
 

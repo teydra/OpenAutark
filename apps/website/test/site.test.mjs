@@ -228,7 +228,8 @@ test('after a version switch the built site names the previous release only in i
   execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, stdio: 'pipe' });
   const history = JSON.parse(readFileSync(join(root, 'src/data/release-history.json'), 'utf8'));
   const [current, previous] = history;
-  for (const os of ['windows', 'mac', 'linux', 'android']) assert.equal(release.fallback[os].version, current.version, os);
+  // The notarized Mac DMG may stay on its own, older version until a notarized DMG of the newest release is checked.
+  for (const os of ['windows', 'macZip', 'linux', 'android']) assert.equal(release.fallback[os].version, current.version, os);
   assert.ok(current.assets.every((a) => a.href?.startsWith('/get/')), 'the newest entry links the stable download addresses');
   assert.ok(history.slice(1).every((r) => (r.assets || []).every((a) => !a.href?.startsWith('/get/'))), 'older entries are plain labels');
   const siteDir = join(root, 'dist', ...BASE.split('/').filter(Boolean));
@@ -238,6 +239,10 @@ test('after a version switch the built site names the previous release only in i
     let t = readFileSync(join(root, 'dist', f), 'utf8');
     assert.ok(!/next[ _-]release/i.test(t), `${f}: nothing is announced as "next release"`);
     if (f.replaceAll('\\', '/').includes('changelog/')) continue;
+    // The notarized DMG keeps its own version while it differs: the Mac pages, the download overview and the privacy text name it on purpose.
+    const dmgOwn = release.fallback.mac.version !== current.version;
+    if (dmgOwn && /^(download\/mac\/|download\/index|privacy\/)/.test(f.replaceAll('\\', '/'))) continue;
+    if (dmgOwn) t = t.replaceAll(release.files.macDmg, '').replace(/"mac":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"macos": \{\s*"version": "[^"]+"/, '').replace(/DMG \(version [\d.]+/, '');
     t = t.replaceAll(`- v${previous.version} (${previous.llms?.date}): ${previous.llms?.url}`, '');
     assert.ok(!t.includes(previous.version), `${f}: still names ${previous.version}`);
   }
@@ -324,7 +329,7 @@ test('Mac page: the version reads "<version> (macOS preview)" with the not-notar
     const r = { ...rel, mac: { ...rel.mac, version }, sums: { ...rel.sums, [macFile]: 'a'.repeat(64) } }; // the overview table lists only files with a published SHA-256
     const pages = Object.fromEntries(platformPages(r).map((p) => [p.slug, p.html]));
     assert.ok(pages['download/mac'].includes(`<dd>${version} (macOS preview)</dd>`), `Mac version row for ${version}`);
-    assert.match(pages['download/mac'], /<\/dl>\s*<p[^>]*><strong>The DMG is notarized by Apple\. The older ZIP is ad-hoc signed and not notarized\.<\/strong><\/p>/);
+    assert.match(pages['download/mac'], /<\/dl>\s*<p[^>]*><strong>The DMG is notarized by Apple\. The ZIP is ad-hoc signed and not notarized\.<\/strong><\/p>/);
     const dl = await download(r);
     assert.ok(dl.includes(`<td>${version} (macOS preview)</td>`), 'download overview table');
   }

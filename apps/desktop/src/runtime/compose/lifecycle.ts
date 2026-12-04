@@ -14,6 +14,7 @@ import { applyPendingRestore, restorePending } from '../portability/restore.ts';
 import type { Network } from './network.ts';
 import { stopCalls } from '../calls/wiring.ts';
 import { stopCalendar } from './calendar.ts';
+import { closeCatalogs } from '../library/catalog.ts';
 import type { Core } from './services.ts';
 
 /**
@@ -68,6 +69,7 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'mcp', run: () => core.mcp.close() },
     { name: 'scheduler', run: () => core.scheduler.stop() }, // B-044: awaits the last next-due.json write (no temp file left)
     { name: 'catalog', run: () => core.catalog.stop() },
+    { name: 'public library', run: () => closeCatalogs() }, // 04.12.2026: the catalogue file and its retry timer (library/catalog.ts)
     { name: 'bridges', run: () => network.bridges.stop() },
     { name: 'browser', run: () => network.browser.close?.() },
     { name: 'computer', run: () => network.computer.dispose?.() },

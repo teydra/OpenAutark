@@ -4,8 +4,8 @@
 // secretary) is a step apart from the company: hired by an agent she still works for the person (role, mode and
 // instructions come from the template only). Placed in the template's area (areaKind/forKind in
 // org/spaces.ts), a same-kind manager's first.
-// Every new agent starts from the standard SYSTEM.md of its kind (org/standard.ts: resources/prompts/standard-manager.md
-// for a hire from a leading template – manager, head –, else standard-agent.md, or the person's own version in <data>/prompts):
+// Every new agent starts from the team's standard SYSTEM.md (org/standard.ts: resources/prompts/standard.md – its parts for one
+// who leads for a hire from a leading template – manager, head –, or the person's own version in <data>/prompts):
 // "## My role" with the template's or creator's text right below its lines, then "## What I have here" – and makes it its
 // own in its first turn (the standard's role part says so; skill system-prompt). The standard's "# How I work" is not
 // copied: the prompt reads it from the shipped standard (context/prompt-stable.ts). The creator's instructions are the new

@@ -1,0 +1,1 @@
+This PC is the team's own machine: its folders are ours to arrange, change and clean up as the work needs. Before I delete something I didn't make myself, I check it is not a colleague's work in progress or something {{name}} sent us, and what can't be made again I keep a copy of.

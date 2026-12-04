@@ -2,24 +2,23 @@
 // or repeating (a routine is a repeating note), about a quest or to-do (default the task my turn is about – tasks-util.ts
 // turnTask; a chat line's turn tied to a task names it, or "none"; a turn without a task: none). A note once is how I wait:
 // set it and end my turn, and it wakes me then ("I am awake again …", schedules/fire.ts), with the quest as it stands now
-// (context/quest-text.ts). `notDone` says my work is not done when I end a turn – the heartbeat of wakes/not-done.ts: a
-// check-in at `at` (default in 30 minutes) unless something wakes me first; a turn of mine that ends without saying it
-// again ends it. `list` shows my notes and posts and those of agents I manage – a scheduled post the person or an older
+// (context/quest-text.ts). `list` shows my notes and posts and those of agents I manage – a scheduled post the person or an older
 // build set up among them – that still run; `all` adds the paused and ended ones (owner 21.11.2026: what no longer runs
 // reaches me only when I ask for it – the one rule shared/model/tasks.ts `stillRuns`). `cancel` ends one (a new time is a
 // new note). Times in the person's zone (schedules/when.ts); my next ones stand in "## My calendar" (context/calendar.ts).
+// 04.12.2026: this tool only sets notes – the check-in after a turn that left work open comes by itself (runtime/idle), and
+// the schema refuses any other field.
 // Owns: this tool. Never: changes or cancels a schedule of the person's or of an agent I do not manage, or makes hidden
 // recurring work (every note is listed and the person sees it).
 
-import type { ToolContext, ToolOutput } from '../types.ts';
+import type { ToolContext } from '../types.ts';
 import { WHEN_PROPERTY, failure, json, text } from '../types.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { stillRuns, type Schedule } from '../../../shared/model/tasks.ts';
 import { profileZone } from '../../context/time.ts';
 import { previewTimes } from '../../schedules/preview.ts';
 import { WHEN_SCHEMA, isoIn, ruleWords, specFromWhen, type RepeatArgs } from '../../schedules/when.ts';
-import { CHECK_IN_MS, sayNotDone } from '../../wakes/not-done.ts';
-import { clip, defineTool, internal, parseWhen } from './util.ts';
+import { clip, defineTool, internal } from './util.ts';
 import { askForId, requireTask, turnTask } from './tasks-util.ts';
 
 /** My own schedules or those of agents I manage – never the person's. */
@@ -45,26 +44,14 @@ function made(schedule: Schedule, ctx: ToolContext): Record<string, unknown> {
   return { ok: true, noteId: schedule.id, rule: ruleWords(schedule.spec), next, ...(schedule.taskId ? { about: schedule.taskId } : {}) };
 }
 
-/** notDone: the check-in time (`at`, default CHECK_IN_MS from now) and the heartbeat armed on it. */
-function notDone(reason: string, at: string | undefined, ctx: ToolContext): ToolOutput {
-  if (ctx.split) return failure('A part ends with its result; my main turn says when I am not done.');
-  const now = ctx.services.clock.now();
-  const dueAt = at === undefined || at.trim() === '' ? now + CHECK_IN_MS : parseWhen(at, now, profileZone(ctx.services));
-  if (dueAt === undefined) return failure(`Cannot read the time "${at}".`);
-  if (dueAt <= now) return failure('The check-in is a time after now.');
-  sayNotDone(ctx.services.wakes, { agentId: ctx.agent.id, reason, dueAt, conversationId: ctx.conversationId, taskId: ctx.taskId });
-  return json({ ok: true, checkIn: isoIn(dueAt, profileZone(ctx.services)), note: 'Something that wakes me first comes first; a turn of mine that ends without notDone ends the check-ins.' });
-}
-
-export const remindTool = defineTool<{ text?: string; at?: string; repeat?: RepeatArgs; about?: string; list?: boolean; all?: boolean; cancel?: string; notDone?: string }>({
+export const remindTool = defineTool<{ text?: string; at?: string; repeat?: RepeatArgs; about?: string; list?: boolean; all?: boolean; cancel?: string }>({
   name: 'tasks.remind',
-  description: 'Sends me my own note at a time, once or repeating, in the words I want to read then. It arrives with the quest\'s open to-dos under it. To wait until a moment: a note once, then I end my turn – it wakes me then. When I leave no note for an open quest or a standalone to-do, the next morning brings it up (except standalone to-dos that are paused or waiting on another task). notDone: I end a turn before my work is done – after handing work on, while I wait on colleagues or my parts – and get a check-in at `at` (default in 30 minutes) unless their result or a line wakes me first; I say it again in every turn that still leaves work open, as a turn that ends without it ends the check-ins.',
+  description: 'Sends me my own note at a time, once or repeating, in the words I want to read then. It arrives with the quest\'s open to-dos under it. To wait until a moment: a note once, then I end my turn – it wakes me then; every "later" I promise stands as a note before I end with <idle/>. When I leave no note for an open quest or a standalone to-do, the next morning brings it up (except standalone to-dos that are paused or waiting on another task).',
   inputSchema: {
     type: 'object',
     properties: {
       text: { type: 'string', minLength: 1, maxLength: 4000, description: 'The note, in my words.' },
-      notDone: { type: 'string', minLength: 1, maxLength: 300, description: 'Why my work is not done yet (what I wait for); the check-in comes at `at`, default in 30 minutes.' },
-      at: { ...WHEN_PROPERTY, description: `Once, at this time (with notDone: the check-in). ${String(WHEN_PROPERTY.description)}` },
+      at: { ...WHEN_PROPERTY, description: `Once, at this time. ${String(WHEN_PROPERTY.description)}` },
       repeat: WHEN_SCHEMA.properties.repeat,
       about: { type: 'string', description: 'The quest or to-do it is about, or "none"; default the one my turn is about when it began in its thread or from a note or wake on it.' },
       list: { type: 'boolean', description: 'My notes and posts that still run, and those of agents I manage.' },
@@ -75,7 +62,7 @@ export const remindTool = defineTool<{ text?: string; at?: string; repeat?: Repe
   },
   category: 'think',
   needs: {},
-  describe: (args) => internal(args.list ? 'List my notes' : args.cancel ? `Cancel note ${args.cancel}` : args.notDone ? `Not done: ${clip(args.notDone, 60)}` : `Note: ${clip(args.text ?? '', 60)}`, args.cancel),
+  describe: (args) => internal(args.list ? 'List my notes' : args.cancel ? `Cancel note ${args.cancel}` : `Note: ${clip(args.text ?? '', 60)}`, args.cancel),
   async run(args, ctx) {
     const scheduler = ctx.services.scheduler;
     if (args.list) {
@@ -88,11 +75,6 @@ export const remindTool = defineTool<{ text?: string; at?: string; repeat?: Repe
       if (!mayChange(schedule, ctx)) return failure('This one belongs to someone I do not manage; it stays.');
       scheduler.remove(schedule.id);
       return json({ ok: true, cancelled: schedule.id });
-    }
-    if (args.notDone !== undefined) {
-      if (args.text !== undefined || args.repeat !== undefined) return failure('notDone takes only `at` (the check-in); a note is a call of its own.');
-      if (!args.notDone.trim()) return failure('notDone says why my work is not done yet.');
-      return notDone(args.notDone, args.at, ctx);
     }
     if (!args.text?.trim()) return failure('A note says in text what I want to read then.');
     if ((args.at === undefined) === (args.repeat === undefined)) return failure('A note has one time: at, or repeat with every, times or cron.');

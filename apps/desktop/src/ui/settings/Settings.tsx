@@ -15,6 +15,7 @@ import { isPersonSession } from '../lib/people.ts';
 import { can } from '../lib/session.ts';
 import { accounts, isMobile } from '../lib/store.ts';
 import { AboutPage } from './AboutPage.tsx';
+import { AiPage } from './AiPage.tsx';
 import { AccountRow } from './AccountRow.tsx';
 import { AppsPage } from './AppsPage.tsx';
 import { DayGroup } from './calendar-day.tsx';
@@ -82,6 +83,7 @@ const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
   scheduled: ScheduledPage,
   secrets: SecretsPage,
   security: SecurityPage,
+  ai: AiPage,
   apps: AppsPage,
   skills: SkillsPage,
   devices: DevicesGroup,

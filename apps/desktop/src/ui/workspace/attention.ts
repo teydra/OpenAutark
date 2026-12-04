@@ -11,7 +11,7 @@
 import { effect, signal } from '@preact/signals';
 import { GLOBAL_SPACE, chatSpace } from '../../shared/api/workspace-browser.ts';
 import { isChatAreaOpen, setChatArea } from '../lib/shell-state.ts';
-import { activeConversationId, isMobile, preferences, updatePreferences } from '../lib/store.ts';
+import { shownConversationId, isMobile, preferences, updatePreferences } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { browserPages, pagesListed, setOpener, watchPersonalBrowser } from './pages.ts';
 import { phonePaneOpen } from './phone-pane.ts';
@@ -29,14 +29,14 @@ export function watchWorkspaceAttention(): () => void {
   started = true;
   watchPersonalBrowser();
   setOpener((space) => {
-    const open = activeConversationId.peek();
+    const open = shownConversationId.peek();
     if (space === GLOBAL_SPACE) {
       if (isMobile.peek()) phonePaneOpen.value = true;
       else if (!preferences.peek().workspaceOpen) updatePreferences({ workspaceOpen: true }).catch((error) => toastError(error));
     }
     else if (open && space === chatSpace(open)) setChatArea(open, true);
   }, () => {
-    const open = activeConversationId.peek();
+    const open = shownConversationId.peek();
     return isMobile.peek() && open ? chatSpace(open) : GLOBAL_SPACE;
   });
   let known: ReadonlySet<string> | null = null;
@@ -45,7 +45,7 @@ export function watchWorkspaceAttention(): () => void {
     effect(() => { const id = chatAttention.value; if (id && isChatAreaOpen(id)) chatAttention.value = null; }),
     effect(() => {
       if (!pagesListed.value) return; // the first list is the baseline
-      const open = activeConversationId.peek();
+      const open = shownConversationId.peek();
       const fresh = browserPages.value.filter((page) => page.opener && known !== null && !known.has(page.id));
       known = new Set(browserPages.value.filter((page) => page.opener).map((page) => page.id));
       const globalShown = isMobile.peek() ? phonePaneOpen.peek() : preferences.peek().workspaceOpen;

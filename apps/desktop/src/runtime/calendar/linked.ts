@@ -89,19 +89,19 @@ export async function askPeer(s: Pick<RuntimeServices, 'devices'>, deviceId: str
   let online = false;
   try { online = s.devices.online(deviceId); } catch { online = false; }
   if (!online) throw new WorkforceError('unavailable', `${who.name} is offline (${who.pc}).`, { details: { deviceId, reachable: false } });
-  const answer = await s.devices.call(deviceId, ASK_METHOD, params, signal);
-  if (!plain(answer)) throw new WorkforceError('unavailable', `${who.pc} sent no calendar answer.`);
-  const hours = plain(answer.hours) && typeof answer.hours.start === 'string' && typeof answer.hours.end === 'string' ? { start: answer.hours.start, end: answer.hours.end } : undefined;
-  const entries = Array.isArray(answer.entries)
-    ? answer.entries.filter((entry): entry is PeerEntry => plain(entry) && typeof entry.title === 'string' && time(entry.startAt) && time(entry.endAt)).slice(0, MAX_ENTRIES)
+  const reply = await s.devices.call(deviceId, ASK_METHOD, params, signal);
+  if (!plain(reply)) throw new WorkforceError('unavailable', `${who.pc} sent no calendar reply.`);
+  const hours = plain(reply.hours) && typeof reply.hours.start === 'string' && typeof reply.hours.end === 'string' ? { start: reply.hours.start, end: reply.hours.end } : undefined;
+  const entries = Array.isArray(reply.entries)
+    ? reply.entries.filter((entry): entry is PeerEntry => plain(entry) && typeof entry.title === 'string' && time(entry.startAt) && time(entry.endAt)).slice(0, MAX_ENTRIES)
       .map((entry) => ({ title: excerpt(entry.title, 120), startAt: entry.startAt, endAt: entry.endAt, kind: entry.kind === 'to-do' ? 'to-do' as const : 'event' as const, ...(entry.allDay === true ? { allDay: true as const } : {}) }))
     : undefined;
-  const event = plain(answer.event) && typeof answer.event.id === 'string' && time(answer.event.startAt) && time(answer.event.endAt)
-    ? { id: answer.event.id, startAt: answer.event.startAt, endAt: answer.event.endAt } : undefined;
+  const event = plain(reply.event) && typeof reply.event.id === 'string' && time(reply.event.startAt) && time(reply.event.endAt)
+    ? { id: reply.event.id, startAt: reply.event.startAt, endAt: reply.event.endAt } : undefined;
   return {
-    tz: typeof answer.tz === 'string' && answer.tz ? answer.tz : 'UTC', ...(hours ? { hours } : {}),
-    bufferMin: typeof answer.bufferMin === 'number' && answer.bufferMin >= 0 && answer.bufferMin <= 120 ? answer.bufferMin : 0,
-    busy: spans(answer.busy), fixed: spans(answer.fixed), ...(entries ? { entries } : {}), ...(event ? { event } : {}),
+    tz: typeof reply.tz === 'string' && reply.tz ? reply.tz : 'UTC', ...(hours ? { hours } : {}),
+    bufferMin: typeof reply.bufferMin === 'number' && reply.bufferMin >= 0 && reply.bufferMin <= 120 ? reply.bufferMin : 0,
+    busy: spans(reply.busy), fixed: spans(reply.fixed), ...(entries ? { entries } : {}), ...(event ? { event } : {}),
   };
 }
 

@@ -10,13 +10,13 @@
 // 17.11.2026 (owner 06.11.: sharing stays on by default; it must be seen and easy to turn off): under the mode rows one
 // ticked box, "Public library" – unticked, Start writes settings.library.publish false (Settings › Security has the switch).
 // The typed name, company, the mode choice and the tick survive a remount (desktop ↔ phone shell) and Back until Start.
-// 25.11.2026: below it a second ticked box, "Anonymous usage count" (settings.usage.count, runtime/usage; README › What Autark
-// counts) with what is sent – unticked, Start writes usage.count false (Settings › Security has the switch).
+// 25.11.2026: below it the anonymous usage count; since 02.12.2026 it has no tick – one line says what is counted
+// (settings/usage-count.ts; README › What Autark counts).
 // 30.11.2026 (Felix, Konrad's decision on Mika's first-minute finding, task_mp9q72bg): the mode choice comes first, above
 // the name and well before the two ticks, under the question "How far may your team go?" – the welcome card points here
 // ("in step 2 you choose how much it may do without asking"). Trust AI stays the default (owner 19.11.2026); its row says
 // concretely what it does without asking, with Secure right beside it (MODE_ROWS).
-// Owns: this card. Never: creates agents, changes a setting other than the profile, security, library.publish and usage.count, or
+// Owns: this card. Never: creates agents, changes a setting other than the profile, security and library.publish, or
 // draws the tour.
 
 import { useState } from 'preact/hooks';
@@ -25,7 +25,7 @@ import { settings, updateSettings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { firstRunSecurity, MODE_ROWS } from '../settings/security-model.ts';
-import { USAGE_TEXT, USAGE_TITLE, usageOn, usagePatch } from '../settings/usage-count.ts';
+import { USAGE_LINE } from '../settings/usage-count.ts';
 import { startSpotlight } from '../tour/Spotlight.tsx';
 import { hasCompany, libraryPatch, previousStep, profilePatch } from './first-run-model.ts';
 import { finishFirstRun, goStep } from './first-run.ts';
@@ -34,7 +34,7 @@ import { Card, StatusLine } from './parts.tsx';
 const value = (event: Event) => (event.currentTarget as HTMLInputElement).value;
 
 /** What the person typed and chose outlives a remount (the window switching between desktop and phone shell) until Start. */
-const draft: { name?: string; company?: string; mode?: SecurityMode; share?: boolean; usage?: boolean } = {};
+const draft: { name?: string; company?: string; mode?: SecurityMode; share?: boolean } = {};
 
 /** The mode choice's heading (the website's words) and where it can be changed later. */
 export const MODE_QUESTION = 'How far may your team go?';
@@ -54,8 +54,6 @@ export function AboutCard() {
   const setMode = (next: SecurityMode) => { draft.mode = next; setModeState(next); };
   const [share, setShareState] = useState(draft.share ?? settings.value?.library?.publish !== false);
   const setShare = (next: boolean) => { draft.share = next; setShareState(next); };
-  const [usage, setUsageState] = useState(draft.usage ?? usageOn(settings.value)); // 25.11.2026: the anonymous usage count, on unless unticked
-  const setUsage = (next: boolean) => { draft.usage = next; setUsageState(next); };
   const [busy, setBusy] = useState<'start' | 'back' | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
 
@@ -68,10 +66,9 @@ export function AboutCard() {
       const patch = profilePatch(settings.value?.profile, name, company);
       const library = libraryPatch(settings.value?.library, share);
       const security = firstRunSecurity(settings.value?.security, mode);
-      const count = usagePatch(settings.value?.usage, usage);
-      if (patch || library || security || count) await updateSettings({ ...(patch ? { profile: patch } : {}), ...(library ? { library } : {}), ...(security ? { security } : {}), ...(count ? { usage: count } : {}) });
+      if (patch || library || security) await updateSettings({ ...(patch ? { profile: patch } : {}), ...(library ? { library } : {}), ...(security ? { security } : {}) });
       await finishFirstRun();
-      delete draft.name; delete draft.company; delete draft.mode; delete draft.share; delete draft.usage; // saved: a later "Set up again" starts from the settings
+      delete draft.name; delete draft.company; delete draft.mode; delete draft.share; // saved: a later "Set up again" starts from the settings
       startSpotlight(); // B-085: the short tour over the Manager's chat the first run just opened
     } catch (failure) { toastError(failure, 'Could not start'); setError('Could not start – try again.'); } finally { setBusy(null); }
   };
@@ -111,10 +108,7 @@ export function AboutCard() {
         <input type="checkbox" checked={share} onChange={(event) => setShare(event.currentTarget.checked)} />
         <span class="first-run-access-text"><span class="first-run-access-title">{SHARE_TITLE}</span> – {SHARE_TEXT}</span>
       </label>
-      <label class={`first-run-access-row first-run-share${usage ? ' chosen' : ''}`}>
-        <input type="checkbox" checked={usage} onChange={(event) => setUsage(event.currentTarget.checked)} />
-        <span class="first-run-access-text"><span class="first-run-access-title">{USAGE_TITLE}</span> – {USAGE_TEXT}</span>
-      </label>
+      <p class="first-run-note first-run-usage">{USAGE_LINE}</p>
       <StatusLine text={error} tone="error" />
     </Card>
   );
