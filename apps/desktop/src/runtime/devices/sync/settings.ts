@@ -37,7 +37,7 @@ const BASE: Readonly<Record<string, readonly string[]>> = {
 export const KEPT = 'sync.settings';
 export const MAX_KEPT = 100;
 export const MAX_KEPT_CHARS = 64 * 1024;
-const LOCAL_SECTIONS: ReadonlySet<string> = new Set(['devices', 'pwa', 'security', 'usage']); // usage (25.11.2026): each PC counts itself, with its own switch
+const LOCAL_SECTIONS: ReadonlySet<string> = new Set(['devices', 'pwa', 'security', 'usage', 'a2a']); // usage (25.11.2026): each PC counts itself, with its own switch; a2a (04.12.2026): each PC opens its own door
 const LAYOUT: ReadonlySet<string> = new Set(['sidebarOpen', 'sidebarWidth', 'workspaceOpen', 'workspaceWidth']);
 export const FREE: ReadonlySet<string> = new Set(SECTIONS.filter((section) => section.free).map((section) => section.key));
 const KEYS: ReadonlyMap<string, readonly string[]> = new Map(SECTIONS.map((section) => [section.key, section.keys.map((key) => key.key)]));

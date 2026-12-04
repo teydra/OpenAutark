@@ -27,6 +27,12 @@ export interface UsageSettings {
   count: boolean;
 }
 
+/** A2A (Agent2Agent, 04.12.2026): this PC answers other agents' tasks (runtime/a2a). Each PC keeps its own switch. */
+export interface A2aSettings {
+  /** Foreign agents may send tasks to this PC over A2A (GET /.well-known/agent-card.json, POST /a2a) – default off. */
+  inbound: boolean;
+}
+
 export interface Preferences {
   theme: 'system' | 'light' | 'dark';
   sidebarOpen: boolean;
@@ -129,6 +135,8 @@ export interface Settings {
   pointer?: { pace?: number };
   /** 25.11.2026: the anonymous usage count; absent in settings read before it existed (then it counts as on). */
   usage?: UsageSettings;
+  /** A2A inbound switch (runtime/a2a); absent counts as off. */
+  a2a?: A2aSettings;
   /** The API connections, by id (shared/model/provider-entries.ts); absent while there are none. */
   providers?: Record<string, ProviderEntry>;
   /** Owner 19.11.2026: the security mode and its switches (shared/model/security-settings.ts); read it with securityOf. */
