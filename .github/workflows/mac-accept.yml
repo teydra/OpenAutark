@@ -1,0 +1,124 @@
+# Acceptance of the signed Mac DMG of a release candidate before it is published. The candidate comes from the approved
+# tagless signing route (Felix's v4 of mac-release-staging.yml): the pinned unpublished draft 468868113 holds the run's
+# signed outputs under mac-signed-<run>-<attempt>-<product sha>-... This run proves, on a fresh GitHub macOS runner, the
+# customer's download path:
+#   preflight (Linux): the pinned draft and its target commit; the signing run (approved workflow, workflow_dispatch on main,
+#             attempt 1, success); its marked unsigned build artifact by exact name; the four signed uploads by exact name
+#             with GitHub's sha256, uploaded by Actions inside the run; SHA256SUMS-mac.txt and latest-mac.yml name exactly
+#             that ZIP and DMG.
+#   download: fetch (the only step with the token) brings that DMG; then, without a token, the unchanged DMG as a browser
+#             leaves it (quarantined) - Gatekeeper and stapled ticket of DMG and app, signature, Team ID, hardened runtime
+#             and secure timestamp, version, first start up to a running runtime, Gatekeeper's log naming the app, clean quit.
+#             A missing proof never passes.
+# Felix's private handoff (asset IDs and sha256) is checked against the authenticated draft before the push, locally
+# (mac-accept.mjs handoff); it is never committed or printed (Konrad #439/#440). Only its checksum goes into the inputs file;
+# preflight and fetch recompute it from the authenticated draft and stop on any difference (Konrad #442).
+# The in-app update is not part of this run: no update job, no change to any bundle, to the runner's name resolution or to
+# its trust store (Konrad #433, Felix #234, 04.12.2026). It is tested separately.
+# Isolation: the checked-out branch must be the tested commit plus this workflow, its script and its inputs file only
+# (preflight checks it); version and team come from the tested commit. macOS minutes count 10x: it starts only from a marked
+# push (see on:). Public repository, public log: no artifact is uploaded, nothing of the app's files, logs, tokens or paths
+# is printed – only fixed `AUTARK-MAC-ACCEPT <path> <step> ok|failed|not-proven` lines with verdict words, the version,
+# Team ID, the tested commit, exit codes and counts (apps/desktop/test/installer/mac-accept.mjs). Nothing creates a tag, edits a release
+# or writes to the repository.
+# permissions: a draft release and its assets are only readable with write access to contents, so the jobs that read the
+# draft get `contents: write` for their GITHUB_TOKEN; nothing in them writes (the script only issues GET requests).
+name: Mac acceptance (signed DMG of a release candidate)
+
+on:
+  # workflow_dispatch only reaches a workflow on the default branch, and main stays the tested commit; so the run starts from
+  # a push to ci/mac-accept-* whose head commit message carries [mac-accept-run] and which adds
+  # apps/desktop/test/installer/mac-accept-inputs.env (signing_run and handoff_sha256, the checksum of Felix's whole private handoff; single IDs and hashes stay private; the
+  # script reads and checks it). Any other push to such a branch starts no job here. Precedent: mac-steuerung.yml.
+  push:
+    branches: ['ci/mac-accept-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-accept
+  cancel-in-progress: false
+
+env:
+  TESTED_COMMIT: 82eb4db5a9433fed885d0bd3b68792202129995d
+  TEAM_ID: PGVX9NCJ29
+  NODE_NO_WARNINGS: '1'
+
+jobs:
+  preflight:
+    name: Draft, pinned assets, feed and isolation (Linux, 1x minutes)
+    if: >-
+      github.repository == 'teydra/OpenAutark' && github.run_attempt == '1' &&
+      contains(github.event.head_commit.message, '[mac-accept-run]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # read the draft release (see header); nothing writes
+      actions: read # the signing run and its artifact names (source commit), checked against the pinned inputs
+    outputs:
+      version: ${{ steps.isolation.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v4
+        with:
+          node-version: '24.22.2'
+      - name: The branch is the tested commit plus this run's own files, the inputs file added by the head commit
+        id: isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$TESTED_COMMIT" HEAD || { echo "AUTARK-MAC-ACCEPT preflight isolation failed reason=not-on-tested-commit"; exit 1; }
+          while IFS= read -r changed; do
+            case "$changed" in
+              .github/workflows/mac-accept.yml|apps/desktop/test/installer/mac-accept.mjs|apps/desktop/test/installer/mac-accept-inputs.env) ;;
+              *) echo "AUTARK-MAC-ACCEPT preflight isolation failed reason=other-files-changed"; exit 1 ;;
+            esac
+          done < <(git diff --name-only "$TESTED_COMMIT" HEAD)
+          git diff --name-only --diff-filter=A HEAD~1 HEAD | grep -qx 'apps/desktop/test/installer/mac-accept-inputs.env' || { echo "AUTARK-MAC-ACCEPT preflight isolation failed reason=inputs-not-added-by-head"; exit 1; }
+          version=$(git show "$TESTED_COMMIT:apps/desktop/package.json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).version))')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "AUTARK-MAC-ACCEPT preflight isolation failed reason=version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "AUTARK-MAC-ACCEPT preflight isolation ok commit=${TESTED_COMMIT:0:12} version=$version"
+      - name: Draft release, pinned assets and feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_VERSION: ${{ steps.isolation.outputs.version }}
+        run: node apps/desktop/test/installer/mac-accept.mjs preflight
+
+  download:
+    name: Download path - DMG, Gatekeeper, first start (macOS, 10x minutes)
+    needs: preflight
+    # "Re-run failed jobs" would reuse the first attempt's preflight outputs: attempt 1 only, as preflight (Felix #237).
+    if: github.repository == 'teydra/OpenAutark' && github.run_attempt == '1'
+    runs-on: macos-15
+    timeout-minutes: 25
+    permissions:
+      contents: write # read the draft's assets (see header); nothing writes
+      actions: read # fetch re-checks the signing run and its build artifact before the download
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: apps/desktop/test/installer
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v4
+        with:
+          node-version: '24.22.2'
+      # The token is in this step only: it fetches the pinned DMG and starts nothing (Konrad #435).
+      - name: Fetch the pinned DMG from the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          WORK: ${{ runner.temp }}/mac-accept-download
+        run: node apps/desktop/test/installer/mac-accept.mjs fetch
+      # No token from here on: the app is installed and started without one (the script refuses to run with one).
+      - name: Install from the DMG and start once
+        env:
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          WORK: ${{ runner.temp }}/mac-accept-download
+        run: node apps/desktop/test/installer/mac-accept.mjs download
