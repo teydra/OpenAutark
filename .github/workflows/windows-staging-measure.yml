@@ -130,7 +130,59 @@ jobs:
             $phase = 'npm-ci'
             Invoke-QuietChild 'npm-ci' $node @($npm,'ci','--no-fund','--no-audit') $true
             $phase = 'broker-build'
-            Invoke-QuietChild 'broker-build' 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File','resources/broker/build.ps1') $true
+            # Native PowerShell invocation as in S103 (WBD V1). Its private redirection is not the .NET launcher.
+            Write-Host 'broker-build sampling=not_sampled'
+            try {
+              $brokerPs = (Get-Command powershell.exe -CommandType Application -TotalCount 1).Source
+              $brokerOutputs = @('AutarkDesktopBroker.exe','AutarkWakeHelper.exe') |
+                ForEach-Object { Join-Path $PWD.Path "resources/broker/$_" }
+              foreach ($file in $brokerOutputs) {
+                if (Test-Path -LiteralPath $file -PathType Leaf) { [IO.File]::Delete($file) }
+                if (Test-Path -LiteralPath $file) { throw 'WSM-BROKER-010' }
+              }
+              $brokerLog = Join-Path $logRoot 'broker-build.native.txt'
+            } catch { throw 'WSM-BROKER-010' }
+
+            $brokerExit = & {
+              # The native child inherits the parent environment, so remove exactly the keys the old launcher stripped.
+              $savedBrokerEnv = @{}
+              try {
+                foreach ($entry in @(Get-ChildItem Env:)) {
+                  $key = $entry.Name
+                  if ($key -in 'GITHUB_ENV','GITHUB_OUTPUT','GITHUB_PATH','GITHUB_STATE','GITHUB_STEP_SUMMARY','GH_TOKEN','GITHUB_TOKEN' -or
+                      $key -like 'ACTIONS_RUNTIME_*' -or $key -like 'ACTIONS_CACHE_*' -or $key -eq 'ACTIONS_RESULTS_URL') {
+                    $savedBrokerEnv[$key] = $entry.Value
+                    Remove-Item -LiteralPath "Env:$key" -ErrorAction Stop
+                  }
+                }
+                $PSNativeCommandUseErrorActionPreference = $false
+                $global:LASTEXITCODE = $null
+                & $brokerPs -NoProfile -ExecutionPolicy Bypass -File resources/broker/build.ps1 *> $brokerLog
+                if ($null -eq $global:LASTEXITCODE) { throw 'WSM-BROKER-020' }
+                [int]$global:LASTEXITCODE
+              } catch { throw 'WSM-BROKER-020' }
+              finally {
+                foreach ($key in $savedBrokerEnv.Keys) {
+                  [Environment]::SetEnvironmentVariable($key,$savedBrokerEnv[$key],'Process')
+                }
+              }
+            }
+            Write-Host ("broker-build exit_code={0}" -f $brokerExit)
+            if ($brokerExit -ne 0) { throw 'WSM-BROKER-030' }
+            try {
+              foreach ($file in $brokerOutputs) {
+                $item = Get-Item -LiteralPath $file -ErrorAction Stop
+                if ($item.PSIsContainer -or $item.Length -lt 64 -or
+                    ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                  throw 'WSM-BROKER-040'
+                }
+                $exe = [IO.File]::OpenRead($file)
+                try {
+                  if ($exe.ReadByte() -ne 0x4d -or $exe.ReadByte() -ne 0x5a) { throw 'WSM-BROKER-040' }
+                } finally { $exe.Dispose() }
+              }
+            } catch { throw 'WSM-BROKER-040' }
+            Write-Host 'broker-build both_fresh_exes=1'
             $phase = 'app-build'
             Invoke-QuietChild 'app-build' $node @($npm,'run','build') $true
             $phase = 'unsigned-unpacked'
@@ -158,6 +210,7 @@ jobs:
           } catch {
             try { [IO.File]::WriteAllText((Join-Path $logRoot 'failure.txt'),$_.ToString()) } catch {}
             if ($phase -eq 'preflight') { [Console]::Error.WriteLine($preflightCode) }
+            elseif ($phase -eq 'broker-build' -and $_.Exception.Message -cmatch '^WSM-BROKER-(010|020|030|040)$') { [Console]::Error.WriteLine($_.Exception.Message) }
             else { [Console]::Error.WriteLine("$phase failed; raw diagnostics retained on runner only") }
             exit 1
           }
