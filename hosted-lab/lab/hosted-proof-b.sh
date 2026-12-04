@@ -10,8 +10,16 @@ LAB=$(cd "$(dirname "$0")" && pwd); W=$RUNNER_TEMP/s91; OUT=$W/outcome; mkdir -p
 EXPECT_SCHEMA_0314=109
 . "$LAB/isolate.sh"
 sha() { sha256sum -- "$1" | cut -d' ' -f1; }
+# stage diagnosis (instrumentation only): static allowlisted stage ids + numeric status, nothing else. Outer marks go to $OUT/stages-outer.txt,
+# the isolated launch writes its own to <scratch>/diag/stages.txt; emit_stages re-validates EVERY line against the allowlist before printing.
+STAGE_IDS='inner_start|preflight_uid|preflight_network|preflight_userns|preflight_keyring|process_start|readiness_runtime_json|readiness_rpc_port|readiness_window|process_early_exit|readiness_timeout|readiness_result|stop_result|no_sandbox_processes|inner_exit|outer_fixture_ok|outer_asset_sha_ok|outer_netns_ok|outer_isolated_run_start|outer_isolated_run_rc'
+mark() { printf 'stage=%s status=%d\n' "$1" "${2:-0}" >> "$OUT/stages-outer.txt"; }
+emit_stages() { # prints only lines of the exact form stage=<allowlisted id> status=<0-255>
+  local f; for f in "$OUT/stages-outer.txt" "${LAST_SCRATCH:+$LAST_SCRATCH/diag/stages.txt}"; do
+    [ -n "$f" ] && [ -f "$f" ] && grep -E "^stage=($STAGE_IDS) status=[0-9]{1,3}\$" "$f" || true; done; }
 fail() { echo "FAIL-CLOSED: $*" | tee -a "$OUT/outcome.txt" >&2
-  { echo "### FAILED: $*"; echo '```'; cat "$OUT/outcome.txt"; [ -f "$OUT/diag-91-109.txt" ] && cat "$OUT/diag-91-109.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+  echo "--- stages (allowlisted ids, numeric status)" >&2; emit_stages >&2
+  { echo "### FAILED: $*"; echo '```'; cat "$OUT/outcome.txt"; echo '--- stages'; emit_stages; [ -f "$OUT/diag-91-109.txt" ] && cat "$OUT/diag-91-109.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; exit 1; }
 trap ns_down EXIT
 [ -f "$FX_DB" ] && [ -f "$SNAP91" ] || fail "regenerated fixture/snapshot missing"
 python3 -I -X utf8 -c 'import json,sys;sys.exit(0 if json.load(open(sys.argv[1]))["schema"]==91 else 1)' "$SNAP91" || fail "fixture meta.schema is not 91"
@@ -22,13 +30,19 @@ gh release download v0.3.14 --repo "$GITHUB_REPOSITORY" --pattern '*.AppImage' -
 files=("$D"/*.AppImage); [ "${#files[@]}" = 1 ] && [ -f "${files[0]}" ] || fail "expected exactly one .AppImage asset in v0.3.14"
 A14=${files[0]}; [ "$(sha "$A14")" = "$SHA_0314" ] || fail "hash mismatch for v0.3.14 (got $(sha "$A14"))"
 echo "asset v0.3.14 sha256 ok $SHA_0314" >> "$OUT/outcome.txt"
+mark outer_fixture_ok 0; mark outer_asset_sha_ok 0
 
 # 2 one launch: fresh scratch + fresh namespaces; the output DB is a SQLite backup-API snapshot taken only after the app stopped
 ns_up || fail "cannot create network namespace"
+mark outer_netns_ok 0
 S=$(new_scratch old14) || fail "no scratch dir"
+LAST_SCRATCH=$S
 cp -- "$A14" "$S/app.AppImage"; chmod 700 "$S/app.AppImage"; [ "$(sha "$S/app.AppImage")" = "$SHA_0314" ] || fail "copy hash"
 cp -- "$FX_DB" "$S/profile/workforce.db"
-if ! isolated_run "$S" "$S/app.AppImage" 90 0 >"$S/diag/run.txt" 2>&1; then grep -E '^(external_connect|userns_for_sandbox|no_sandbox_processes|app_stopped_after_sigterm)=[a-z0-9_]+$' "$S/diag/readiness.txt" >&2 || true; fail "old14: launch not ready/clean (readiness lines above)"; fi
+mark outer_isolated_run_start 0
+if isolated_run "$S" "$S/app.AppImage" 90 0 >"$S/diag/run.txt" 2>&1; then run_rc=0; else run_rc=$?; fi
+mark outer_isolated_run_rc "$run_rc"
+if [ "$run_rc" != 0 ]; then grep -E '^(external_connect|userns_for_sandbox|no_sandbox_processes|app_stopped_after_sigterm)=[a-z0-9_]+$' "$S/diag/readiness.txt" >&2 || true; fail "old14: launch not ready/clean (readiness lines above)"; fi
 R=$S/diag/readiness.txt
 grep -q 'external_connect=blocked' "$R" || fail "old14: network not isolated"
 grep -q 'userns_for_sandbox=works' "$R" || fail "old14: userns/sandbox"
