@@ -20,6 +20,14 @@ rules_version = '2';
 // Counters may only grow by exactly 1 per write, only for today (UTC) and – for `use` – only the current hour, only on
 // the listed platforms, only the fields named here. Nobody reads them anonymously: the owner reads them signed in with
 // a verified Google account listed in admin/owners (the private stats page of openautark.com).
+//
+// libsig/{id}, libshare/{id}  (04.12.2026, DESIGN-2: the public skill library with no server of ours): what Autarks send to
+//   the library – a rating or a use of an entry (libsig), an entry a team shares (libshare). Create only, one new row per
+//   write, no sign-in; everyone may read them (they become public in the index anyway); nobody changes or deletes a row.
+//   Each row is signed by its Autark's own Ed25519 key (`pub` 44, `sig` 88 base64 characters); the daily Action
+//   (.github/workflows/library.yml, services/library/intake.mjs) checks the signature, so these rules check only the shape:
+//   the fields named here, `ts` (the signed time, ms) at most 10 minutes ahead of and 1 day behind the server, `at` the
+//   server's own time (a request-time transform), ids as random as the feedback drop's.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -78,6 +86,61 @@ service cloud.firestore {
         && request.resource.data.get('dev', 0) - before('dev') in [0, 1];
       allow read: if owner();
       allow delete: if false;
+    }
+
+    // The parts every library row shares: its key and signature, the signed time and the server's time.
+    function librarySigned(data) {
+      return data.pub is string && data.pub.matches('^[A-Za-z0-9+/]{43}=$')
+        && data.sig is string && data.sig.matches('^[A-Za-z0-9+/]{86}==$')
+        && data.ts is int
+        && data.ts <= request.time.toMillis() + 600000
+        && data.ts >= request.time.toMillis() - 86400000
+        && data.at == request.time;
+    }
+
+    // Library: a rating (1–5 stars, an optional note) or a use of one entry. libsig/<random id> { v, t, entry, stars?, note?, pub, sig, ts, at }.
+    match /libsig/{id} {
+      allow create: if request.auth == null
+        && id.matches('^[A-Za-z0-9_-]{16,64}$')
+        && request.resource.data.keys().hasOnly(['v', 't', 'entry', 'stars', 'note', 'pub', 'sig', 'ts', 'at'])
+        && request.resource.data.keys().hasAll(['v', 't', 'entry', 'pub', 'sig', 'ts', 'at'])
+        && request.resource.data.v == 1
+        && request.resource.data.entry is string
+        && request.resource.data.entry.matches('^[A-Za-z0-9._-]{1,80}$')
+        && ((request.resource.data.t == 'rate'
+            && request.resource.data.stars is int
+            && request.resource.data.stars >= 1
+            && request.resource.data.stars <= 5
+            && (!('note' in request.resource.data)
+              || (request.resource.data.note is string && request.resource.data.note.size() <= 300)))
+          || (request.resource.data.t == 'use'
+            && !('stars' in request.resource.data)
+            && !('note' in request.resource.data)))
+        && librarySigned(request.resource.data);
+      allow get, list: if true;
+      allow update, delete: if false;
+    }
+
+    // Library: an entry a team shares. libshare/<random id> { v, kind, name, description, body, files?, pub, sig, ts, at }.
+    match /libshare/{id} {
+      allow create: if request.auth == null
+        && id.matches('^[A-Za-z0-9_-]{16,64}$')
+        && request.resource.data.keys().hasOnly(['v', 'kind', 'name', 'description', 'body', 'files', 'pub', 'sig', 'ts', 'at'])
+        && request.resource.data.keys().hasAll(['v', 'kind', 'name', 'description', 'body', 'pub', 'sig', 'ts', 'at'])
+        && request.resource.data.v == 1
+        && request.resource.data.kind in ['skill', 'note']
+        && request.resource.data.name is string
+        && request.resource.data.name.matches('^[a-z0-9][a-z0-9-]{0,63}$')
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 1000
+        && request.resource.data.body is string
+        && request.resource.data.body.size() >= 20
+        && request.resource.data.body.size() <= 60000
+        && (!('files' in request.resource.data)
+          || (request.resource.data.files is map && request.resource.data.files.size() <= 30))
+        && librarySigned(request.resource.data);
+      allow get, list: if true;
+      allow update, delete: if false;
     }
 
     match /{document=**} {

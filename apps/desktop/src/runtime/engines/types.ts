@@ -236,8 +236,12 @@ export interface AccountCheck {
   message?: string;
 }
 
-/** What a kept conversation opens with (Engine.keepOpen): the account, model and effort, its stable part and its folder. */
-export type KeepOpenInput = Pick<EngineTurnInput, 'account' | 'model' | 'effort' | 'system' | 'cwd'>;
+/**
+ * What a kept conversation opens with (Engine.keepOpen): the account, model and effort, its stable part and its folder; and the
+ * answer form every line of it has (03.12.2026, the subconscious's kept conversation per agent) – Claude Code takes it once, at
+ * its process's start; an engine that takes it per turn reads it from each line's own outputSchema.
+ */
+export type KeepOpenInput = Pick<EngineTurnInput, 'account' | 'model' | 'effort' | 'system' | 'cwd' | 'outputSchema'>;
 
 export interface Engine {
   readonly id: EngineId;

@@ -11,6 +11,7 @@
 // Owns: these assertions only. Never: real engines, accounts, timers or network.
 
 import { test } from 'node:test';
+import { standardFile } from '../context/standard-file.ts'; // KI-Texte 02.12.2026: the one standard, read for a kind
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -332,7 +333,7 @@ test('B-047 D6 / B-048 E8: How I work names another model as another way in ever
   Object.assign(f.services, { tools: { get: () => undefined, specsFor: () => [{ name: 'model.set', description: '', inputSchema: {} }] } });
   const offered = f.context.prompt({ agent: f.vid, mode: VIDEO_MODE, route: route() }).stable;
   // 14.11.: How I work stands in each agent's SYSTEM.md, starting from the standard – the same text for every mode.
-  const standard = readFileSync(path.join(RESOURCES, 'prompts', 'standard-agent.md'), 'utf8');
+  const standard = standardFile('agent');
   assert.ok(standard.includes('I take another – tool, source, mode, colleague or model – and fix the broken path'), 'a model is another way; how to pick one is the Routing CORE');
   // 17.11.2026 (contract 3): the model settles where a context starts, the subconscious sets only the effort; How I work keeps one line.
   assert.ok(standard.includes('\n- My model is settled for my kind of work'), 'the model line says the model is settled');

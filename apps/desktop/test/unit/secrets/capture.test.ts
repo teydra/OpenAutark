@@ -4,6 +4,8 @@
 // the To-do tier, as long as the connection is secure; plain LAN http is refused before anything
 // is stored. The value appears nowhere in the database (tasks, messages, wakes, journal …).
 // Retries, second devices and failed answers leave no extra copies in the vault.
+// 04.12.2026 (A3 rule 3): a secret form that becomes a to-do says what and why too – its title is its question (≥ 12
+// characters), the message's text its context; a thinner one stays a quick reply in its message (still captured safely).
 // Owns: these assertions only. Never: a real keychain or network.
 
 import { test } from 'node:test';
@@ -21,7 +23,7 @@ const host = {
 };
 
 const SECURE_PHONE: ClientScope = { ...TODO_ONLY, secure: true } as ClientScope;
-const FORM = '```ui\n{"type":"form","title":"Shop login","fields":[{"name":"user","label":"User"},{"name":"password","label":"Password","kind":"secret","domain":"https://login.shop.example/"},{"name":"apiKey","label":"API key","kind":"secret"}]}\n```';
+const FORM = '```ui\n{"type":"form","title":"Login for the shop","fields":[{"name":"user","label":"User"},{"name":"password","label":"Password","kind":"secret","domain":"https://login.shop.example/"},{"name":"apiKey","label":"API key","kind":"secret"}]}\n```';
 
 function setup() {
   const f = rpcFixture();
@@ -30,7 +32,7 @@ function setup() {
   Object.assign(f.services, { secrets: vault });
   const ask = () => {
     const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
-    const message = f.chats.postAgentMessage(chat.id, 'ag_ava', 'run_1', { body: `Please log me in:\n${FORM}`, state: 'final' });
+    const message = f.chats.postAgentMessage(chat.id, 'ag_ava', 'run_1', { body: `Please log me in – I check your open orders in the shop:\n${FORM}`, state: 'final' });
     const [todo] = f.tasks.ingestBlocks(message, uiBlocksOf(message.body).map((entry) => entry.block));
     return { chat, message, todo };
   };
@@ -52,8 +54,8 @@ test('blocks.answer from a To-do-only phone over HTTPS: stored for the asking ag
   const stored = f.vault.list();
   const password = stored.find((info) => info.kind === 'password')!;
   const key = stored.find((info) => info.kind === 'api_key')!;
-  assert.deepEqual([password.label, password.source, password.route], ['Shop login · Password', 'shop.example', 'logins'], 'owner 29.10.2026: the form\'s domain is provenance, the entry is for every agent');
-  assert.deepEqual([key.label, key.route], ['Shop login · API key', 'keys']);
+  assert.deepEqual([password.label, password.source, password.route], ['Login for the shop · Password', 'shop.example', 'logins'], 'owner 29.10.2026: the form\'s domain is provenance, the entry is for every agent');
+  assert.deepEqual([key.label, key.route], ['Login for the shop · API key', 'keys']);
   const db = f.everything();
   for (const value of ['Tr0ub4dor&3-shop', 'sk-live-77aa']) assert.ok(!db.includes(value), `${value} is nowhere in the database`);
   assert.ok(db.includes(`secret://${password.id}`) && db.includes(`secret://${key.id}`), 'the handles are');

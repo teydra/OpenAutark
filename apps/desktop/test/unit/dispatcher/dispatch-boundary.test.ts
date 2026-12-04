@@ -237,6 +237,9 @@ test('a task turn cut at its boundary by an urgent message resumes exactly once:
   await flush();
   const resume = h.executor.last();
   assert.equal(resume.request.taskId, task.id, 'the task resumes');
+  // 04.12.2026 (idle mark): the resumed turn finishes the release – a turn that ended with <idle/> over the open task would
+  // leave its check-in on it (test/unit/idle/turn-end.test.ts), which is not what this test is about.
+  h.tasks.finish(task.id, { status: 'done', summary: 'Published.' }, 'ag_tom');
   resume.finish();
   await flush();
   assert.equal(h.executor.calls.filter((call) => call.request.taskId === task.id).length, 2, 'cut once, resumed once');

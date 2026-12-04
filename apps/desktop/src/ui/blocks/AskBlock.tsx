@@ -1,6 +1,8 @@
 // The calm shell around every ask widget (chat, "For you", PWA): optional title and a
 // collapsed "why", the widget, and – once answered – a one-line receipt instead of the widget: in the
-// chat what the block asked (the person's own line below carries what they picked, B-076), in lists the answer.
+// chat what the block asked (the person's own line below carries what they picked, B-076).
+// 04.12.2026 (A3 rule 4): no `bare` variant – an ask away from its message is drawn by AskCard.tsx (who asks, the whole
+// question, its context), which hands this shell the block without what the card already says and words its own receipt.
 // Owns: submit flow (busy, error toast, receipt), the answered state per block, Snooze only
 // where a to-do stands behind the widget (blocks/snooze.ts).
 // Never: more than one subtle surface.
@@ -20,8 +22,6 @@ import { canSnooze } from './snooze.ts';
 export interface AskBlockProps {
   block: UiBlock;
   target: AskTarget;
-  /** Hide the title row (the To-do list already shows the title in its row). */
-  bare?: boolean;
   onAnswered?: (summary: string) => void;
   /** Who asked (a to-do's creator), handed to the widget (AskWidgetProps.authorId). */
   authorId?: string;
@@ -37,7 +37,7 @@ export function AskBlock(props: AskBlockProps) {
 
   if (receipt) {
     // In the chat the person's own line below says what they picked: the block keeps what it asked (B-076).
-    const shown = props.bare ? receipt : askedText(block) ?? receipt;
+    const shown = askedText(block) ?? receipt;
     return (
       <div class="ask-receipt" role="status" title={shown === receipt ? undefined : receipt}>
         <Icon name="check-circle" size={16} />
@@ -82,7 +82,7 @@ export function AskBlock(props: AskBlockProps) {
 
   return (
     <section class={`ask-block type-${block.type}`} aria-label={block.title ?? block.type}>
-      {!props.bare && (block.title || block.why) && (
+      {(block.title || block.why) && (
         <header class="ask-head">
           {block.title && <span class="ask-title">{block.title}</span>}
           {block.why && (

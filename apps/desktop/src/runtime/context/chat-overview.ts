@@ -1,12 +1,12 @@
 // "## My chats" of the live part (owner 13.11.2026: "wo sie einfach die ganzen Chats sieht"): every chat the agent is in,
-// one stable line each – `ch_… · <title as I see it>` (archived ones marked; KI-Runde 17.11.2026: a chat a person is in
-// marked ` · <their name> reads here`, so the list says at a glance where my lines reach someone), in a fixed order
-// (newest chat first), so the section changes only on a join, a leave or a rename. A chat with lines I have not seen yet (after my cursor in it,
+// one stable line each – `ch_… · <what it is and who is in it>` (KI-Texte 02.12.2026, owner: "was gibt's da für welche, in
+// welchen ist es drin, mit welchen Leuten": "1:1 with Gerd (person)", "group "Title": Gerd (person), Lena – leads, me",
+// "agents only "…"", "task thread "…""; archived ones marked), in a fixed order (newest chat first), so the section
+// changes only on a join, a leave, a lead or a rename. A chat with lines I have not seen yet (after my cursor in it,
 // never a line of mine, no status line) gets ` · N new · newest <author> <time>: "<preview>"`; the chat whose new lines
 // come in this very input gets no mark. At most MAX_CHATS lines – chats with news always among them.
 // Every line the agent receives carries the same chat id (context/render.ts lineLabel); a <chat to="…"> block names it.
 // Owns: that section's lines and caps. Never: message text beyond the one preview line, or chats the agent is not in.
-
 import type { RuntimeServices } from '../contracts.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -34,16 +34,39 @@ export function newsMark(services: Services, chat: ConversationSummary, agentId:
   return ` · ${count} new · newest ${author} ${dueText(newest.createdAt, zone, now)}: "${excerpt(newest.body, PREVIEW_CHARS) || '(no text)'}"`;
 }
 
-/** " · Gerd reads here" for the people in the chat – the owner, a person of the organisation ('' for a room of agents). */
-export function readerMark(services: Services, chat: Pick<ConversationSummary, 'members'>): string {
-  const names = chat.members.filter((member) => member.kind === 'human' && !member.leftAt).map((member) => memberName(services, member.memberId) ?? 'a person');
-  return names.length ? ` · ${names.join(', ')} ${names.length === 1 ? 'reads' : 'read'} here` : '';
+/** Members named in a chat's line; beyond, "+N more". */
+export const MAX_MEMBERS = 6;
+
+/** A member as its line names it: "Gerd (person)" for a person, the agent's name, "me". */
+function who(services: Services, member: Pick<ConversationSummary['members'][number], 'memberId' | 'kind' | 'role'>, agentId: string): string {
+  if (member.memberId === agentId) return 'me';
+  const name = memberName(services, member.memberId);
+  const shown = name ? `${name}${member.kind === 'human' ? ' (person)' : ''}` : member.kind === 'human' ? 'a person' : 'an agent';
+  return `${shown}${member.role === 'lead' ? ' – leads' : ''}`;
+}
+
+/**
+ * KI-Texte 02.12.2026 (owner: "was gibt's da für welche, in welchen ist es drin, mit welchen Leuten"): what the chat is and
+ * who is in it – "1:1 with Gerd (person)", "group "Title": Gerd (person), Lena – leads, me", "agents only "Title": …",
+ * "task thread "Title": …". A person is marked (person); the others are agents.
+ */
+export function whatChat(services: Services, chat: ConversationSummary, agentId: string): string {
+  const active = chat.members.filter((member) => !member.leftAt);
+  const others = active.filter((member) => member.memberId !== agentId);
+  const title = excerpt(chatTitleFor(services, chat.id, agentId) || 'Untitled chat', 80);
+  if (!chat.task && others.length === 1) {
+    const other = who(services, others[0], agentId).replace(/ – leads$/, '');
+    return chat.titleNamed && !title.startsWith(memberName(services, others[0].memberId) ?? '\u0000') ? `1:1 with ${other} "${title}"` : `1:1 with ${other}`;
+  }
+  const kind = chat.task ? 'task thread' : active.some((member) => member.kind === 'human') ? 'group' : 'agents only';
+  const names = [...others.slice(0, MAX_MEMBERS).map((member) => who(services, member, agentId)), 'me'];
+  const more = others.length > MAX_MEMBERS ? `, +${others.length - MAX_MEMBERS} more` : '';
+  return `${kind} "${title}": ${names.join(', ')}${more}`;
 }
 
 /** The stable line of one chat for `agentId`. */
 export function overviewLine(services: Services, chat: ConversationSummary, agentId: string): string {
-  const title = excerpt(chatTitleFor(services, chat.id, agentId) || 'Untitled chat', 80);
-  return `${chat.id} · ${title}${readerMark(services, chat)}${chat.archivedAt !== undefined ? ' · archived' : ''}`;
+  return `${chat.id} · ${whatChat(services, chat, agentId)}${chat.archivedAt !== undefined ? ' · archived' : ''}`;
 }
 
 /** The section, '' when the agent is in no chat. `current`: the chat whose new lines this input carries (no mark). */

@@ -9,6 +9,7 @@
 // Owns: the migration list, the `meta.schema` version, the oldest data this app updates and that runner flag. Never: data
 // imports or one-time conversions of rows (bridges, runtime/bridge/*).
 
+import { MIN_UPGRADE_SCHEMA, OLD_FOLDER } from '../../shared/model/old-profile.ts';
 import type { Db } from './database.ts';
 import { LEGACY_MIGRATIONS } from './legacy-migrations.ts';
 import { sql as baseline } from './migrations/113-baseline.ts';
@@ -25,12 +26,13 @@ import { sql as syncCursorsGone } from './migrations/123-sync-cursors-gone.ts';
 import { sql as recordCursorsGone } from './migrations/124-record-cursors-gone.ts';
 import { sql as syncUnitsOrder } from './migrations/125-sync-units-order.ts';
 import { run as oneCompany, sql as oneCompanyColumns } from './migrations/127-one-company.ts';
+import { sql as checkIn } from './migrations/128-check-in.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
  * shipped entry. Only the highest applied version is recorded (`meta.schema`), and a listed version
  * at or below a profile's recorded one is never applied there – so a new migration always takes a
- * number above the highest one used so far (127 now).
+ * number above the highest one used so far (128 now).
  */
 export interface Migration {
   version: number;
@@ -44,8 +46,8 @@ export interface Migration {
 
 /** The compact baseline used only for a fresh database. */
 export const BASELINE = 113;
-/** Schema of v0.3.9, the oldest data this app upgrades directly. */
-export const MIN_UPGRADE_SCHEMA = 103;
+/** Schema of v0.3.9, the oldest data this app upgrades directly (shared: main sets older data aside, main/old-profile.ts). */
+export { MIN_UPGRADE_SCHEMA, OLD_FOLDER };
 const SAVE_ORIGINAL = 'Do not delete or overwrite the original data. Back up the entire data folder before trying to recover it.';
 
 /** Why data below the supported floor is not updated here. */
@@ -53,8 +55,6 @@ export function olderData(schema: number): string {
   return `This data is from an older Autark (schema ${schema}). This version cannot open it. ${SAVE_ORIGINAL}`;
 }
 
-/** The data folder of the product's old name. Releases up to 0.3.17 moved it to "Autark" once – only while "Autark" held no database yet. */
-export const OLD_FOLDER = 'Proactive Agent Workforce';
 /** Why a data folder that never moved from the old name is not opened here. */
 export function olderFolder(): string {
   return `Your data is still in the folder of the old name "${OLD_FOLDER}". This version cannot open it there. ${SAVE_ORIGINAL}`;
@@ -75,6 +75,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 124, name: 'record-cursors-gone', sql: recordCursorsGone }, // identity-sync P6c: the old record sync's cursors, owed rows and settled marks go
   { version: 125, name: 'sync-units-order', sql: syncUnitsOrder }, // identity-sync P6: the unit index in change order (a link-up's pages), the unused (src, c) index goes
   { version: 127, name: 'one-company', sql: oneCompanyColumns, run: oneCompany }, // one company 02.12.2026: users.facts (names where the record lives elsewhere), token-only browsers and person phones in the devices list
+  { version: 128, name: 'check-in', sql: checkIn }, // 04.12.2026: the check-in's wakes of its earlier source and the library's voter id go
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

@@ -50,7 +50,7 @@ test('tasks waiting on the person continue as soon as the person acts', { timeou
   await t.test('the last human step done: the task works again and its owner continues', async () => {
     // Its owner asks the person (a piece of the task with a widget) and waits on them.
     // Quests round 20.11.2026: the piece is a to-do in the task's quest (tasks.add quest: the task – a lone to-do that gets one becomes a quest).
-    const ask = { title: 'Log in to the portal', for: 'person', quest: task.id, ask: { type: 'confirm', instructions: 'Log in, then confirm here' } };
+    const ask = { title: 'Log in to the portal', for: 'person', quest: task.id, notes: 'The portal sign-up needs your own login; I go on with the form once you are in.', ask: { type: 'confirm', instructions: 'Log in, then confirm here' } }; // 04.12.2026 (A3): an ask says what it is about
     await client.call('messages.send', { conversationId: chat.id, body: `Please log in [[tool:tasks.add ${JSON.stringify(ask)}]]` });
     const step = await client.waitFor('task.upserted', (item) => item.title === 'Log in to the portal' && item.parentId === task.id, 90_000);
     assert.equal(step.assigneeKind, 'human');

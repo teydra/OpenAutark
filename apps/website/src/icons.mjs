@@ -64,9 +64,10 @@ export function icon(name, cls = '') {
 }
 
 // The Autark mark: an A without its crossbar (Λ) and a dot where the bar would be.
-// The dot is the agent that starts on its own.
+// The dot is the agent that starts on its own. It sits exactly in the middle of the A's opening: as far from each leg
+// as from the line between the feet (owner 03.12.2026; before, at 39.5, it sat a little high).
 export const MARK_PATH = 'M12 50 28.5 12h7L52 50h-7.5L32 20.5 19.5 50Z';
-export const MARK_DOT = { cx: 32, cy: 39.5, r: 4.3 };
+export const MARK_DOT = { cx: 32, cy: 41.7, r: 4.3 };
 
 export function mark(cls = '', { dot = 'var(--signal)', ink = 'currentColor', title } = {}) {
   const t = title ? `<title>${title}</title>` : '';

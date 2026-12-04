@@ -84,6 +84,7 @@ function showLines(item: FeedbackInboxItem, dir: string, now: number): string[] 
     ...(item.client ? [`Sending PC: ${[item.appVersion, item.os].filter(Boolean).join(' · ') || 'unknown'}`] : []),
     ...(item.company ? [`Company folder: ${item.company}`] : []),
     ...(item.view ? [`View: ${item.view}`] : []),
+    ...(item.task ? [`Task from Autark: ${item.task}`] : []),
     ...(item.kind ? [`Kind: ${item.kind}`] : []),
     ...(item.fromAgent ? ['Filed by one of the sender\'s agents (unverified).'] : []),
     ...(item.dictated ? ['Dictated: the words are a transcript – read them for what was meant.'] : []),

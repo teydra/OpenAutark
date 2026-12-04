@@ -1,7 +1,7 @@
 // Electron window check of mini-app to-dos handing files back (X03, wf.upload) with the demo
 // engine and Chromium's fake capture devices in an isolated profile:
-//   * a mini-app opened from the Tasks page (its row → its view, the tool beside the list or in
-//     its place at phone width) builds a WAV in the frame and hands it back: the to-do leaves For
+//   * a mini-app opened from the Tasks page (its row → its chat, the tool under the start message –
+//     04.12.2026, also at phone width) builds a WAV in the frame and hands it back: the to-do leaves For
 //     you, the chat's "Done in mini-app" receipt plays take.wav inline, and the frame's
 //     Activity list says "Stored a file for the agent" (wf_upload);
 //   * a permissions="microphone" app opens the host recorder after Allow; only Start, Record
@@ -80,13 +80,15 @@ test('mini-app to-dos hand a generated WAV and a fake-microphone take back to th
   };
   const tasksPage = page.locator('.tasks-page:not(.in-pane)');
   const forYouRow = (todo) => tasksPage.locator(`.tasks-list .todo-row[data-task-id="${todo.id}"]`);
-  /** Opens the to-do from the Tasks page's lists and returns its view's tool (the frame is inside). */
+  /** Opens the to-do from the Tasks page's lists and returns its tool (the frame is inside). */
   const openOnTasks = async (todo) => {
     await go('#/tasks');
     const row = forYouRow(todo);
     await row.waitFor({ timeout: 20_000 });
     await row.locator('.todo-open').click();
-    const tool = tasksPage.locator('.task-detail .todo-tool');
+    // 04.12.2026 (a task opens as the normal chat): a mini-app to-do is not an ask – its tool is the person's own, under
+    // its chat's start message
+    const tool = page.locator('.chat-view .task-start-tool .todo-tool');
     await tool.waitFor({ timeout: 20_000 });
     return tool;
   };
@@ -104,7 +106,7 @@ test('mini-app to-dos hand a generated WAV and a fake-microphone take back to th
   await wavItem.frameLocator('iframe.app-frame-iframe').locator('#make').click();
   await rpc.waitFor('task.upserted', (item) => item.id === wavTodo.id && item.status === 'done', 30_000);
   await forYouRow(wavTodo).waitFor({ state: 'detached', timeout: 20_000 });
-  await tasksPage.locator('iframe.app-frame-iframe').waitFor({ state: 'detached', timeout: 20_000 }); // the answered app leaves its slot
+  await page.locator('.chat-view .task-start-tool iframe.app-frame-iframe').waitFor({ state: 'detached', timeout: 20_000 }); // the answered app leaves its slot
   const wavReceipt = await receiptOf(wavTodo);
   assert.deepEqual(wavReceipt?.attachments.map((attachment) => [attachment.name, attachment.mime]), [['take.wav', 'audio/wav']]);
   assert.equal(wavReceipt.body, 'Done in mini-app\ntake: take.wav'); // answer-text.ts appText: the data the app handed back, the file by name

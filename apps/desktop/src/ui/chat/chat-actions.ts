@@ -2,6 +2,8 @@
 // (lib/context-menu.tsx): Open, Pin/Unpin, Mark read, Mute/Unmute, Rename, Change image, Export, Leave
 // (a person's device), Archive/Unarchive, Delete. Entries this connection may not call are left out. B-078: Put under…
 // (a second menu at the same spot lists the chats of its list section it can go under) and Top level for a sub-chat.
+// 04.12.2026 (a task opens as the normal chat): a task's room offers the task's own menu (tasks/TodoWidget.tsx
+// menuOfTask) and of the chat's only Mark read, Mute/Unmute and Export – it lives and goes with its task.
 // Owns: these entries and their handlers. Never: renders a menu itself.
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
@@ -21,6 +23,9 @@ import { openContextMenu } from '../lib/context-menu.tsx';
 import { orderChats } from './list-order.ts';
 import { leaveChat, leaveShown, type LeaveEnv } from './leave.ts';
 import { isTaskRoom } from './threads.ts';
+import { taskViews } from '../lib/task-map.ts';
+import { openTask } from '../tasks/jump.ts';
+import { menuOfTask } from '../tasks/TodoWidget.tsx';
 
 type Patch = { title?: string; pinned?: boolean; settings?: Partial<ConversationSummary['settings']> };
 
@@ -110,8 +115,24 @@ const leaveEnv: LeaveEnv = {
   failed: (error) => toastError(error, 'Could not leave the chat'),
 };
 
+/** A task's room: the task's menu, then Mark read, Mute/Unmute and Export (no pin, image, parent, archive, leave or delete). */
+function roomMenu(chat: ConversationSummary, open: boolean): MenuSection[] {
+  const task = taskViews.peek().get(chat.id);
+  const muted = chat.settings.notifications === 'off';
+  return [
+    ...(open ? [{ items: [{ label: 'Open', onSelect: () => openTask(chat.id) }] }] : []),
+    ...(task ? menuOfTask(task) : []),
+    { items: [
+      ...(chat.unread > 0 ? [{ label: 'Mark read', onSelect: () => void markRead(chat.id, chat.lastSeq).catch((error: unknown) => toastError(error)) }] : []),
+      ...(can('chats.update') ? [{ label: muted ? 'Unmute' : 'Mute', onSelect: () => void update(chat, { settings: { notifications: muted ? 'default' : 'off' } }) }] : []),
+      ...(can('chats.export') ? [{ label: 'Export', onSelect: () => void exportChat(chat) }] : []),
+    ] },
+  ];
+}
+
 /** The chat's menu; `open` adds "Open" first (the chat row). */
 export function chatMenu(chat: ConversationSummary, options: { open?: boolean } = {}): MenuSection[] {
+  if (isTaskRoom(chat)) return roomMenu(chat, options.open === true);
   const editable = can('chats.update');
   const muted = chat.settings.notifications === 'off';
   const archived = chat.archivedAt !== undefined;

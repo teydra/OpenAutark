@@ -1,12 +1,12 @@
 // Hints from my memory (Runde „Halb“ 21.11.2026, owner: "Memories … geben einfach einen kurzen Einstieg da rein, das nicht zu
-// vergessen"): the call before a turn (route-turn.ts) picks word-search hits and says in one line of its own what each changes in
-// this turn; the turn's live block shows them as "## From my memory" (context/prompt-volatile.ts), one line each with how to
+// vergessen"): the mind before a turn (mind.ts) points at entries by their numbers and says in one line of its own what each
+// changes in this turn; the turn's live block shows them as "## From my memory" (context/prompt-volatile.ts), one line each with how to
 // open the entry – knowledge.open "<id>", or a secret's handles (never a value). Nothing goes in as a tool pair: the main AI
 // opens an entry itself when it needs the rest. Before, every opened entry stood whole in the context and was read again on
 // every later model call.
 // Store: kv, per agent and thread – `now` the hints of the turn being built (beforeTurn writes them on every turn, so a turn
 // without hints shows none), `next` what a call beside a started turn picked; the next turn takes it into its `now`.
-// The lines themselves are made from the call's picks in look.ts (hintsOf).
+// The lines themselves are made from the mind's pointers in mind.ts (hintsOf).
 // Owns: the hint shape, its caps, its section text and that store. Never: holds a secret's value, or more than HINTS lines.
 
 import type { RuntimeServices } from '../contracts.ts';

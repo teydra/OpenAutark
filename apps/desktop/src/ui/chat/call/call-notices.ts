@@ -11,6 +11,7 @@
 // only timer is one armed for the ring's end, so the line goes even before the runtime's next list.
 // It rings whatever the chat's notification level says: the call is the agent's own decision.
 // Team-Call 21.11.2026: registering also starts people audio (people-call.ts watchPeopleAudio) for the calls this window talks in.
+// 04.12.2026: the chat on screen is shownConversationId – an open task's room counts as open like any chat.
 // Owns: that signal, the provider, the tone. Never: decides a call's state (runtime/calls/ring.ts) or starts audio input.
 
 import { effect, signal } from '@preact/signals';
@@ -18,7 +19,7 @@ import { AI_VOICE_NOTICE, type LiveCall } from '../../../shared/model/call.ts';
 import { navigate } from '../../lib/router.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { liveList } from '../../lib/use-load.ts';
-import { activeConversationId } from '../../lib/store.ts';
+import { shownConversationId } from '../../lib/store.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { watchPeopleAudio } from './people-call.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice, type NoticeAction } from '../../shell/notices.ts';
@@ -139,6 +140,6 @@ export function registerCallNotices(header: { answer: CallNoticeActions['answer'
   };
   return registerNotice(() => {
     void ringClock.value;
-    return callNotices(liveCalls.value, { now: Date.now(), open: activeConversationId.value, talking: header.talking }, actions);
+    return callNotices(liveCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking }, actions);
   });
 }

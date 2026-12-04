@@ -1,5 +1,6 @@
 // Entry of the Electron main process (bundled to app/main.cjs). Everything that must happen
-// before `ready`: test-data profile, another company's data folder (`--company=<id>`, B-072: companies.ts), the keyring
+// before `ready`: test-data profile, another company's data folder (`--company=<id>`, B-072: companies.ts), an old profile
+// this version cannot open set aside (old-profile.ts, 04.12.2026), the keyring
 // name of a folder from the old product name (keyring-name.ts), no application menu, privileged schemes, single instance (per
 // company: the lock lives in its folder), the run state (B-044 "Keep agents running", launcher.ts). A `--launcher` start decides cheaply – the
 // single-instance lock and the two small state files, before the composition root (desktop.ts and all
@@ -25,6 +26,7 @@ import type { Desktop } from './desktop.ts';
 import { applyKeyringName } from './keyring-name.ts';
 import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, installHoldOff, installLockTime, launchSource, readRunState, type LaunchNotice } from './launcher.ts';
 import { LAUNCHER_PEER_FLAG, launchWindowsCompanies } from './launcher-companies.ts';
+import { moveAsideOldProfile } from './old-profile.ts';
 import { PRIVILEGED_SCHEMES } from './protocols/handlers.ts';
 import { WAKE_FILE, sleeperAtLaunch, sleeperScript, startSleeper, wakeHelperExe } from './sleeper.ts';
 
@@ -40,6 +42,8 @@ const firstData = app.getPath('userData');
 const picked = brokerRun ? undefined : testData ? null : startingCompany(companyFlag(process.argv), { first: firstData, dir: companiesDir(firstData) });
 const company = picked ?? null;
 if (company) app.setPath('userData', companyDir(firstData, company));
+// 04.12.2026: data this version cannot open goes aside as a whole folder before anything opens a file in it (old-profile.ts).
+if (picked !== undefined) moveAsideOldProfile({ dataDir: app.getPath('userData'), version: app.getVersion() });
 applyKeyringName(app); // before anything reads safeStorage
 const companies = testData ? null : { first: company ? firstData : app.getPath('userData'), dir: companiesDir(firstData) };
 

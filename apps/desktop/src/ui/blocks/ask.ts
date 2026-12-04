@@ -2,13 +2,21 @@
 // whether a block is already answered, and the one-line receipt text. An 'approve' answer is a plain
 // answer like any other ({approved, note?}) – nothing is binding. B-076: a click is the person's own line
 // (shared/blocks/answer-text.ts); an answered block in the chat shows what it asked, their line below what they picked.
-// Owns: AskTarget, submitAnswer(), submitSnooze(), useAnswered(), receipt summaries and the asked text.
+// 04.12.2026 (A3 rule 4): which to-do is an ask (isAskTask – drawn by AskCard.tsx away from its line, by its message in
+// the room), the block as a card draws it under its own question and context (shownBlock) and the card's receipt words
+// ("You answered: …"). The scroll to an ask's line is the one jump of every surface (tasks/jump.ts openTask,
+// jumpToMessage – MessageList pages back to it).
+// Owns: AskTarget, submitAnswer(), submitSnooze(), useAnswered(), receipt summaries, the asked text and those readings.
+// Never: draws anything, scrolls, or decides where an ask stands on a page.
 
 import { useEffect, useState } from 'preact/hooks';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
+import { appWidgetOf } from '../../shared/blocks/app-todo.ts';
 import { answerText, oneLine } from '../../shared/blocks/answer-text.ts';
 import { blockKey } from '../../shared/blocks/parse.ts';
-import { newId } from '../../shared/ids.ts';
+import { HUMAN_ID, newId } from '../../shared/ids.ts';
+import type { AskView } from '../../shared/model/ask-view.ts';
+import { isFinished, type Task } from '../../shared/model/tasks.ts';
 import { rpc } from '../lib/rpc.ts';
 
 export type AskTarget =
@@ -61,6 +69,9 @@ export function noteAnswered(target: AskTarget, summary: string): void {
   markAnswered(targetKey(target), summary);
 }
 
+/** The receipt held for a target now (no subscription – useAnswered reads it and redraws on a change). */
+export const answeredOf = (target: AskTarget): string | undefined => answered.get(targetKey(target));
+
 /**
  * Receipt text if the block is answered (undefined while open). Block targets ask the runtime
  * once (`blocks.state`); task targets are open by definition (answered tasks leave the list).
@@ -80,7 +91,7 @@ export function useAnswered(target: AskTarget): string | undefined {
     }
     return () => { listeners.delete(fn); };
   }, [key]);
-  return answered.get(key);
+  return answeredOf(target);
 }
 
 /**
@@ -101,6 +112,49 @@ export function askedText(block: UiBlock): string | undefined {
     if (line) return line.length > 120 ? `${line.slice(0, 119)}…` : line;
   }
   return undefined;
+}
+
+/** The receipt a card turns into after the person's answer. */
+export const youAnswered = (summary: string): string => `You answered: ${summary}`;
+
+/**
+ * An ask: someone else's open to-do for `person` with a widget to answer it by – not a timer (the person's own reminder),
+ * not a mini-app (its own work surface). The room draws it by its message; AskCard.tsx wherever it stands away from it.
+ */
+export function isAskTask(task: Pick<Task, 'kind' | 'assigneeKind' | 'assigneeId' | 'createdBy' | 'status' | 'widget'>, person: string = HUMAN_ID): boolean {
+  const widget = task.widget;
+  return Boolean(widget) && widget!.type !== 'timer' && !appWidgetOf(widget) && task.kind !== 'quest' && task.assigneeKind === 'human'
+    && (task.assigneeId ?? HUMAN_ID) === person && task.createdBy !== person && !isFinished(task.status);
+}
+
+/** A block a list row answers in place (a few buttons); anything richer (a recording, files, a form …) opens at its line. */
+export const answersInPlace = (block: Pick<UiBlock, 'type'> | undefined): boolean => block !== undefined && ['choice', 'confirm', 'approve'].includes(block.type);
+
+/**
+ * The block as a card draws it under its own question and context: without the title, question or confirm instructions
+ * that repeat the card's question and without a `why` its context already holds, so nothing stands twice.
+ */
+export function shownBlock(block: UiBlock, view: Pick<AskView, 'question' | 'context'>): UiBlock {
+  const repeats = (value: unknown) => typeof value === 'string' && value.trim() === view.question.trim();
+  const said = (value: unknown) => typeof value === 'string' && value.trim() !== '' && view.context.includes(value.trim());
+  const shown: UiBlock = { ...block };
+  if (repeats(shown.title)) delete shown.title;
+  if (repeats(shown.question)) delete shown.question;
+  if (repeats(shown.instructions)) shown.instructions = ''; // a confirm's Done stands alone then
+  if (said(shown.why)) delete shown.why;
+  return shown;
+}
+
+/**
+ * A list of asks with the ones answered (or changed) here back in the place they had: a receipt stays where the person
+ * clicked until the list is left – nothing moves on a click. `held` maps a slot's key to what it shows now and its index;
+ * an item of `next` that a held slot already shows (the same key) is left out.
+ */
+export function keepInPlace<T>(next: readonly T[], held: ReadonlyMap<string, { item: T; at: number }>, keyOf: (item: T) => string): Array<{ key: string; item: T }> {
+  const shown = new Set([...held.values()].map((entry) => keyOf(entry.item)));
+  const out = next.filter((item) => !held.has(keyOf(item)) && !shown.has(keyOf(item))).map((item) => ({ key: keyOf(item), item }));
+  for (const [key, entry] of [...held].sort((a, b) => a[1].at - b[1].at)) out.splice(Math.min(entry.at, out.length), 0, { key, item: entry.item });
+  return out;
 }
 
 export function duration(seconds: number): string {

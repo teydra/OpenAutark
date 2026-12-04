@@ -8,6 +8,8 @@
 // `conversationId`). Four stored states – open, waiting (on whom or what, why, since), done, dropped; "working" is only a
 // live run on it (TaskView.running). Rebuild tasks P8 (30.11.2026): a pause is a kind of wait (`on: 'paused'`), the ring is
 // stored once (ledger.ringedAt), and a repeat has one form (a ScheduleSpec; daily · weekdays · weekly are presets).
+// 04.12.2026 (A3/A4): a to-do made by tasks.add {ask} points to its line in its room too (`messageId`, `conversationId`); a
+// task given on keeps the chain of its givers (`ledger.givers`).
 // Owns: shapes for tasks, results/evidence, schedules, the pause (pausedWait, isPaused) and the repeat presets (presetOf).
 // Never: a second task world – the Tasks page, the PWA and the phone are queries over these rows.
 
@@ -76,6 +78,7 @@ export interface TaskLedger {
   ringedAt?: number; // rung up to this moment – the one record of the person's ring, synced with the row (tasks/watch.ts): a ring is due when its time is reached and lies after it
   escalated?: { since: number; level: number }; // the stuck escalation told up to this step (1 manager, 2 head) for the standstill since (tasks/stuck-escalation.ts)
   changes?: TaskChange[]; // the last logged changes within 24 hours (the undo's source; runtime/tasks/changes.ts)
+  givers?: string[]; // A4 (04.12.2026): who handed it on, oldest first, each once, the last 5 (runtime/tasks/give.ts) – each hears how it ends
 }
 
 /**
@@ -96,8 +99,8 @@ export interface TaskWait {
 export interface Task {
   id: string;
   kind: TaskKind;
-  conversationId?: string; // the chat of the message it points to (messageId) – a to-do made from an ask block; no other task has one
-  messageId?: string; // the ask block's message a to-do was made from (tasks/human.ts); an older row's card no task points to any more
+  conversationId?: string; // the chat of the message it points to (messageId) – a to-do made from an ask block or an ask's room line; no other task has one
+  messageId?: string; // the ask block's message a to-do was made from, or its asker's line in its room (tasks/human.ts); an older row's card no task points to any more
   parentId?: string; // a to-do's quest
   title: string; // the goal, short
   notes: string; // what is to be done now (markdown)

@@ -17,7 +17,7 @@ import { UNKNOWN_TASK, taskTitle } from '../lib/chat-naming.ts';
 import { can } from '../lib/session.ts';
 import { RunItemList, useRunItems } from '../team/run-items.tsx';
 import { SplitGroupRows } from '../splits/SplitRows.tsx';
-import { openTaskDetail } from '../tasks/jump.ts';
+import { openTask } from '../tasks/jump.ts';
 import { openAgentBrowser } from '../workspace/pages.ts';
 import { useDevices } from '../lib/devices.ts';
 import { pcLabel } from '../team/runs-on.ts';
@@ -60,7 +60,7 @@ export function LiveBarMore(props: { run: AgentActivity; name: string }) {
             </button>
           )}
           {task && (
-            <button type="button" class="live-bar-task text-button" onClick={() => openTaskDetail(task)}>
+            <button type="button" class="live-bar-task text-button" onClick={() => openTask(task)}>
               <Icon name="list-checks" size={14} /><span>{taskTitle(task) ?? UNKNOWN_TASK}</span>{/* a to-do in a quest too */}
             </button>
           )}

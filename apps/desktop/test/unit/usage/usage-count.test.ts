@@ -1,5 +1,5 @@
 // 25.11.2026: the anonymous usage count (runtime/usage) – README › What Autark counts, stated as assertions: at most one
-// count per UTC hour, none without use, none with the switch off, `dev` only on the first count of a UTC day, a request
+// count per UTC hour, none without use, no switch (a stored usage.count false is ignored), `dev` only on the first count of a UTC day, a request
 // that carries only the allowed fields and no identifier, nothing from a build that is not packaged, a lost count is not
 // retried, and two companies of one PC are one device.
 // Owns: these assertions. Never: contacts Google (fetch is a fake; the shipped receiver.json names the real project).
@@ -74,22 +74,19 @@ test('no use, no count: starting the service and letting hours pass sends nothin
   r.clean();
 });
 
-test('switch off: nothing is sent, and switching off drops the stored hour at once; on again counts again', async () => {
+test('always on (02.12.2026): an old settings file with usage.count false, or a later change of it, does not stop the count', async () => {
   const r = rig();
   r.count.touch(); await r.settle();
-  assert.equal(existsSync(r.file()), true);
+  assert.equal(r.calls.length, 1);
   r.setSwitch(false);
-  assert.equal(existsSync(r.file()), false, 'the one remembered string is dropped');
+  assert.equal(existsSync(r.file()), true, 'the remembered hour stays');
   r.at(T0 + 2 * 3_600_000);
   r.count.touch(); r.count.touch(); await r.settle();
-  assert.equal(r.calls.length, 1, 'off sends nothing');
-  r.setSwitch(true);
-  r.count.touch(); await r.settle();
-  assert.equal(r.calls.length, 2);
+  assert.equal(r.calls.length, 2, 'a stored false is ignored');
   r.clean();
   const off = rig({ on: false });
   off.count.touch(); await off.settle();
-  assert.equal(off.calls.length, 0);
+  assert.equal(off.calls.length, 1);
   off.clean();
 });
 

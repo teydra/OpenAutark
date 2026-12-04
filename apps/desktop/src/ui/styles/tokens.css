@@ -31,6 +31,7 @@
   --disabled-opacity: .55; --field-disabled: #d1d3d6;
   --update: #009fe3;
   --update-hover: #008ecb;
+  --signal: #ff4f00; /* the logo's orange dot (the loader, base.css .spinner) – the website's and the films' one orange */
   --danger: #bc5252;
   /* a filled destructive button (Delete in a confirm): white text needs a deep red in both themes (≥ 4.5:1) */
   --danger-fill: #bc5252; --danger-fill-fg: #fff;

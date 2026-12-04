@@ -295,9 +295,9 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await page.waitForFunction(() => document.querySelector('.browser-strip-tab.selected .browser-strip-title')?.textContent === 'SKILL.md');
   await readPage.waitFor();
   assert.equal(await readPage.locator('.file-doc > :first-child').evaluate((node) => node.tagName), 'PRE', 'the skill\'s front matter is a box');
-  const tree = page.locator('#settings-memory .file-tree-row');
-  await tree.filter({ hasText: 'company' }).click();
-  await tree.filter({ hasText: 'supplier.md' }).click();
+  // the overview: the small Company group stands open, its row shows the entry's title
+  await page.locator('#settings-memory .memory-group-head', { hasText: 'Company' }).waitFor();
+  await page.locator('#settings-memory .memory-entry', { hasText: 'Supplier' }).click();
   await page.waitForFunction(() => document.querySelector('.browser-strip-tab.selected .browser-strip-title')?.textContent === 'supplier.md');
   await page.waitForFunction(() => /Fridays/.test(document.querySelector('.pane-file .file-read')?.textContent ?? ''));
   await shot('14-memory-open-light');

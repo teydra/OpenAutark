@@ -13,7 +13,7 @@ import { realTool } from '../security/declared.ts';
 import {
   addTo, answerOptions, changeOrigin, changeValues, choiceLabel, cleanApp, cleanFolder, cleanSite, COMMANDS_OPEN_HINT, confirmText, fieldName, firstRunSecurity, listInForce, listKey,
   lockedState, LOCK_WORD, MODE_ROWS, MONEY_CLOSED_HINT, MODE_TEXT, modeTitle, needsDoubleConfirm, nextLock, opensToTexts, placeName, plainNote,
-  SWITCH_HINT, switchChoices, switchHint, switchMode, topicWrite,
+  SWITCH_HINT, PC_USE_HINT, switchChoices, switchHint, switchMode, topicWrite,
 } from '../../../src/ui/settings/security-model.ts';
 
 test('the two modes: Trust AI and Secure, one or two plain sentences each, and the page\'s two-line text', () => {
@@ -206,4 +206,15 @@ test('unattributed changes show the known source, not when they happened', () =>
   ]) {
     assert.deepEqual(changeOrigin({ kind: 'other', name }), { kind: 'source', name: display });
   }
+});
+
+test('Who uses this PC (02.12.2026): two choices, a hint per value that names the texts it chooses, labels in the log', () => {
+  assert.deepEqual(switchChoices('pcUse').map((choice) => [choice.value, choice.label]), [['shared', 'You too'], ['team', 'Only the team']]);
+  assert.equal(choiceLabel('pcUse', 'team'), 'Only the team');
+  assert.equal(switchHint('trust', 'pcUse', 'shared'), PC_USE_HINT.shared);
+  assert.equal(switchHint('secure', 'pcUse', 'team'), PC_USE_HINT.team);
+  assert.notEqual(PC_USE_HINT.shared, PC_USE_HINT.team);
+  for (const hint of Object.values(PC_USE_HINT)) for (const word of ['Operating apps on this PC', 'Changing and deleting files', 'a text you wrote yourself stays']) assert.ok(hint.includes(word), word);
+  assert.equal(fieldName('pcUse'), 'Who uses this PC');
+  assert.equal(changeValues({ from: 'shared', to: 'team' }), 'You too → Only the team');
 });

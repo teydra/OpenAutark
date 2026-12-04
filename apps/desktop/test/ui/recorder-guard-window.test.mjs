@@ -1,12 +1,12 @@
 // Electron window check of the recorder's device choice and take guard (F07) with Chromium's
 // fake capture devices (four fake cameras) and the demo engine in an isolated profile:
-//   * a video record to-do on the Tasks page (its row → its view, the tool beside the list):
+//   * a video record to-do on the Tasks page (its row → its chat, the tool under its start message – 04.12.2026):
 //     "Start camera" shows the preview and a "Camera" select with every camera;
 //     picking another colour camera is remembered and the preview reopens;
 //   * Record → (time shows once the recorder really records) → Stop gives a take; five more to-dos
-//     arriving leave the detail and the take on screen (the list never moves the detail);
-//   * closing the detail asks "Discard recording?" – Cancel keeps the take;
-//   * after another to-do's detail, another view, at phone width and after a reload the to-do offers
+//     arriving leave the chat and the take on screen;
+//   * Back from the chat asks "Discard recording?" – Cancel keeps the take;
+//   * after another to-do's chat, another view, at phone width and after a reload the to-do offers
 //     "Resume unsent recording", which brings the take back; "Discard" in the dialog drops it for good;
 //   * leaving the view while still recording keeps the part recorded so far (offered with its
 //     duration, resumable); Retake drops the stored copy.
@@ -104,18 +104,20 @@ async function recorderCheck(run) {
   const go = (hash) => page.evaluate((target) => { location.hash = target; }, hash);
   const tasksPage = page.locator('.tasks-page:not(.in-pane)');
   const row = (task) => tasksPage.locator(`.tasks-list .todo-row[data-task-id="${task.id}"]`);
-  const detail = tasksPage.locator('.task-detail');
-  // The record widget is the detail's tool; its own buttons are looked up there (the thread below has a composer).
-  const item = detail.locator('.todo-tool');
+  // 04.12.2026 (a task opens as the normal chat): the task's chat; the person's own tool stands under its start message
+  // (its own buttons are looked up there – the composer below has its own).
+  const detail = page.locator('.chat-view');
+  const item = detail.locator('.task-start-tool .todo-tool');
   const playback = item.locator('video.w-record-playback');
-  /** The Tasks page, then a click on the to-do's row: its view. */
+  /** The Tasks page, then a click on the to-do's row: its chat. */
   const open = async (task) => {
     await go('#/tasks');
     await row(task).waitFor({ timeout: 15_000 });
     await row(task).locator('.todo-open').click();
-    await detail.locator('.detail-title', { hasText: task.title }).waitFor({ timeout: 15_000 });
+    await detail.locator('.chat-title', { hasText: task.title }).waitFor({ timeout: 15_000 });
   };
-  const closeDetail = () => detail.locator('.detail-top').getByRole('button', { name: 'Close' }).click();
+  /** Back from the task's chat – the guard asks first while a take is not sent. */
+  const closeDetail = () => detail.locator('.chat-header').getByRole('button', { name: 'Back' }).click();
 
   // Device choice: four fake cameras → the select appears in the preview's row.
   await open(recording);
@@ -153,10 +155,10 @@ async function recorderCheck(run) {
   await item.getByRole('button', { name: 'Stop', exact: true }).click();
   await playback.waitFor({ timeout: 15_000 });
 
-  // Five more to-dos arrive on the lists; the view beside the list keeps the take on screen.
+  // Five more to-dos arrive; the task's chat keeps the take on screen.
   const more = [];
   for (let i = 1; i <= 5; i++) more.push(await rpc.call('tasks.create', { conversationId: recording.conversationId, title: `Check invoice ${i}`, priority: 2 }));
-  await tasksPage.locator('.todo-row', { hasText: 'Check invoice 5' }).waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(1500);
   assert.ok(await playback.isVisible(), 'still on screen');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('recorder-02-pinned-dark');
@@ -172,12 +174,11 @@ async function recorderCheck(run) {
   await dialog.waitFor({ state: 'detached' });
   assert.ok(await playback.isVisible(), 'Cancel keeps the take');
 
-  // Another to-do's detail and back: the take waits in IndexedDB.
+  // Another to-do's chat and back: the take waits in IndexedDB.
   const resume = item.getByRole('button', { name: 'Resume unsent recording' });
-  await row(other).locator('.todo-open').click();
-  await detail.locator('.detail-title', { hasText: other.title }).waitFor({ timeout: 15_000 });
+  await open(other);
   await playback.waitFor({ state: 'detached', timeout: 10_000 });
-  await row(recording).locator('.todo-open').click();
+  await open(recording);
   await resume.waitFor({ timeout: 10_000 });
 
   // Another view and back: the take still waits.
@@ -187,9 +188,9 @@ async function recorderCheck(run) {
   await resume.waitFor({ timeout: 10_000 });
   await shot('recorder-04-resume-light');
 
-  // Phone width (one column: the detail in the list's place, mounted again): the offer is still there and fits.
+  // Phone width (the task's chat pushed, mounted again): the offer is still there and fits.
   await size(420, 860);
-  await page.locator('.mobile-shell .tasks-page .task-detail').waitFor({ timeout: 15_000 });
+  await page.locator('.mobile-shell .chat-view').waitFor({ timeout: 15_000 });
   await resume.waitFor({ timeout: 10_000 });
   assert.ok(await resume.evaluate((el) => el.getBoundingClientRect().right <= innerWidth + 1), 'the offer fits the phone width');
   await shot('recorder-05-phone');
@@ -209,7 +210,7 @@ async function recorderCheck(run) {
   await dialog.locator('.dialog-actions button', { hasText: 'Discard' }).click();
   await dialog.waitFor({ state: 'detached' });
   await playback.waitFor({ state: 'detached', timeout: 10_000 });
-  await detail.waitFor({ state: 'detached', timeout: 10_000 }); // the detail closed: the calendar again
+  await detail.waitFor({ state: 'detached', timeout: 10_000 }); // the chat closed: the Tasks page again
   await open(recording);
   await item.getByRole('button', { name: 'Start camera' }).waitFor({ timeout: 10_000 });
   assert.equal(await resume.count(), 0, 'nothing is left to resume');

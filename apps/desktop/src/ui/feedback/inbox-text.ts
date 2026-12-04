@@ -24,6 +24,7 @@ export function metaLine(item: FeedbackInboxItem): string {
     item.os,
     item.company,
     item.dictated ? 'dictated' : undefined,
+    item.task,
     item.fromAgent ? `Agent report${item.kind ? ` (${item.kind})` : ''}` : undefined,
     item.handled ? handledText(item.handled) : undefined,
   ];

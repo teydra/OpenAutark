@@ -8,19 +8,20 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { standardFile } from '../context/standard-file.ts'; // KI-Texte 02.12.2026: the one standard, read for a kind
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const read = (relative: string) => readFile(path.join(root, relative), 'utf8');
 
-for (const file of ['resources/prompts/standard-agent.md', 'resources/prompts/standard-manager.md']) {
-  test(`${file}: a line to someone exists only as a <chat> block in the answer text`, async () => {
-    const text = await read(file);
+for (const kind of ['agent', 'manager'] as const) {
+  test(`the standard for one who ${kind === 'manager' ? 'leads' : 'does not lead'}: a line to someone exists only as a <chat> block in the answer text`, async () => {
+    const text = standardFile(kind);
     assert.match(text, /A line to someone exists only as a `<chat>` block in the text I answer with/);
     assert.match(text, /what I only think, even as a finished draft, reaches nobody, and the one waiting for it keeps waiting/);
     assert.match(text, /when I catch myself composing "I tell Lena: …", that is the moment to write the block/);
     // The old wording that let "thinking" read as the place to word a message is gone.
     assert.doesNotMatch(text, /What I write is my thinking and stays in my run log/);
-    assert.match(text, /a chat or a task's thread \(`task_…`\) gets only `<chat to="ch_…">text<\/chat>`/);
+    assert.match(text, /a chat or a task's thread \(the task's id\) gets only `<chat to="ch_…">text<\/chat>`/); // 04.12.2026: new tasks take stamps – the id, not one form of it
   });
 }
 

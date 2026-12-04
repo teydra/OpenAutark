@@ -1,5 +1,5 @@
 // The team's standard SYSTEM.md (org/standard.ts): SYSTEM.md holds only the agent's own text.
-// - the kind picks the prompt file: standard-manager.md for one who leads, standard-agent.md for everyone else;
+// - one prompt file, standard.md (KI-Texte 02.12.2026): the kind picks its {{#leads}} parts, the mode its {{#trust}} / {{#secure}} parts;
 // - standardHow is the rendered "# How I work" of a kind, read from the shipped standard (the person's own version wins);
 // - a hire's file has the role and what-I-have-here parts, no How I work and no comment;
 // - the old "<!-- Autark standard: … -->" block of an older file is dropped by the next write of the text; a text of nothing
@@ -13,7 +13,7 @@ import path from 'node:path';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { systemMdValues } from '../../../src/runtime/org/hire.ts';
-import { standardHow, standardName, withoutOldStandard } from '../../../src/runtime/org/standard.ts';
+import { STANDARD, standardHow, standardValues, withoutOldStandard, type StandardKind } from '../../../src/runtime/org/standard.ts';
 import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { clock, memoryDb, recordingBus, RESOURCES } from '../store/helpers.ts';
@@ -24,13 +24,17 @@ const prompts = new PromptTemplates(() => path.join(RESOURCES, 'prompts'));
 const OLD = '<!-- Autark standard: agent · 0123abcd\nThe team\'s standard SYSTEM.md for this kind of agent.\n\n# How I work\nA -- > B\n-->';
 
 function org() {
-  const systemMd = (values: Readonly<Record<string, string>>, kind: Parameters<typeof standardName>[0]) => prompts.renderText(standardName(kind), { ...systemMdValues(settings), ...values });
+  const systemMd = (values: Readonly<Record<string, string>>, kind: StandardKind) => prompts.renderText(STANDARD, { ...systemMdValues(settings), ...values, ...standardValues(kind) });
   return new Org({ db: memoryDb(), bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents'), systemMd });
 }
 
-test('the kind picks the file, and standardHow is the rendered "# How I work" of it', () => {
-  assert.deepEqual(['manager', 'assistant', 'worker'].map((kind) => standardName(kind as 'manager')), ['standard-manager', 'standard-agent', 'standard-agent']);
+test('one standard: the kind picks its parts for those who lead, the mode its mode line; standardHow is the rendered "# How I work"', () => {
+  assert.deepEqual(['manager', 'assistant', 'worker'].map((kind) => standardValues(kind as StandardKind).leads), ['yes', '', '']);
   const values = { user_name: 'Ada' };
+  const secure = standardHow(prompts, 'worker', values, 'secure');
+  assert.ok(secure.includes('runs this PC in Secure mode') && !secure.includes('Trust AI mode'), 'the mode chooses its line');
+  assert.ok(standardHow(prompts, 'worker', values, 'trust').includes('runs this PC in Trust AI mode'));
+  assert.doesNotMatch(secure, /\{\{|\n\n\n/, 'no placeholder or empty line is left by a hidden part');
   const worker = standardHow(prompts, 'worker', values);
   const lead = standardHow(prompts, 'manager', values);
   assert.match(worker, /^# How I work\nThis company is my own work – Ada,/);

@@ -1,7 +1,8 @@
 /* Chats: sidebar chat list rows, the chat view (column + side panel), chat header,
    message list, messages (agent byline, own bubble, quiet status lines, failure markers,
    streaming caret), attachments, the "+ Chat" dialog and the reply quote line – also its variant
-   above the composer field (C6, one component: ReplyQuote.tsx).
+   above the composer field (C6, one component: ReplyQuote.tsx). 04.12.2026: a task opens as this chat – its start
+   message's tool and the strip's "more" in a task's room.
    Owns: these components. Never: the composer itself (composer.css), block/markdown content
    (blocks.css, widgets.css), task bubbles (tasks.css), colors outside tokens.css. */
 
@@ -233,6 +234,11 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .message-failure .text-button:hover { color: var(--text); }
 .message.human:has(.message-failure) .message-failure { justify-content: flex-end; }
 .task-message { margin: 0 0 var(--msg-gap); }
+/* 04.12.2026: a task's room starts with its start message (TaskStart.tsx, a message like any other); the person's own
+   open to-do's tool stands under it at the column's width (tasks-detail.css .todo-tool) */
+.task-start-tool { margin: calc(var(--msg-gap) * -0.5) 0 var(--msg-gap); }
+/* the ask strip in a task's room: "· 2 more" asks of the task wait after this one (AskStrip.tsx) */
+.ask-strip-more { flex: none; color: var(--muted); }
 /* Owner 24.11.2026: ticks of an own message (Receipt.tsx) – a clock on its way, one tick sent, two delivered */
 .receipt { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--muted); }
 .receipt svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

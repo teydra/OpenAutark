@@ -197,7 +197,7 @@ test('a timer\'s wall time and a block\'s due time are read in the person\'s zon
   assert.equal(prepareWidget({ type: 'timer', label: 'Tea', duration: 'PT10M' }, from, HUMAN_ID, 'Asia/Tokyo').at, from + 10 * M);
   const h = setup();
   (h.services as { settings?: unknown }).settings = { get: () => ({ profile: { timezone: 'Asia/Tokyo' } }) };
-  const body = '```ui\n' + JSON.stringify({ type: 'confirm', instructions: 'Sign the lease', important: true, due: '2026-10-25T09:00' }) + '\n```';
+  const body = '```ui\n' + JSON.stringify({ type: 'confirm', instructions: 'Sign the lease', important: true, due: '2026-10-25T09:00', why: 'The landlord hands over the keys once it is signed.' }) + '\n```';
   const message = h.chats.send({ conversationId: h.chat.id, body, authorId: 'ag_ava', authorKind: 'agent' });
   const blocks = uiBlocksOf(body);
   const [todo] = h.tasks.ingestBlocks(message, blocks.map((entry) => entry.block), blocks.map((entry) => entry.index));

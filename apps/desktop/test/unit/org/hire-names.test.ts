@@ -12,7 +12,7 @@ import path from 'node:path';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { systemMdValues } from '../../../src/runtime/org/hire.ts';
-import { standardName, type StandardKind } from '../../../src/runtime/org/standard.ts';
+import { STANDARD, standardValues, type StandardKind } from '../../../src/runtime/org/standard.ts';
 import { FIRST_NAMES, freeFirstName } from '../../../src/runtime/org/first-names.ts';
 import { agentOrgTools } from '../../../src/runtime/tools/builtin/agents-org.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
@@ -27,7 +27,7 @@ settings.profile.name = 'Ada';
 const prompts = new PromptTemplates(() => path.join(RESOURCES, 'prompts'));
 
 function setup(core = true) {
-  const systemMd = (values: Readonly<Record<string, string>>, kind: StandardKind = 'worker') => prompts.renderText(standardName(kind), { ...systemMdValues(settings), ...values });
+  const systemMd = (values: Readonly<Record<string, string>>, kind: StandardKind = 'worker') => prompts.renderText(STANDARD, { ...systemMdValues(settings), ...values, ...standardValues(kind) });
   const org = new Org({ db: memoryDb(), bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents'), systemMd });
   const agentCore = core ? { folder: (id: string) => path.join('/data', 'agents', id) } : undefined;
   const services = { org, settings: { get: () => settings }, modes: { list: () => [{ key: 'research', name: 'Research' }] }, agentCore } as unknown as RuntimeServices;

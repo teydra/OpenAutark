@@ -1,5 +1,6 @@
-// A Claude Code conversation kept open for a call's voice (KI-Runde 17.11.2026, decision 7.1): one `claude -p` stream-json
-// process that takes one user message per spoken line and answers each with one result, for as long as the call runs.
+// A Claude Code conversation kept open for a call's voice (KI-Runde 17.11.2026, decision 7.1) and for an agent's subconscious
+// (its mind, 03.12.2026 – subconscious/mind.ts): one `claude -p` stream-json process that takes one user message per line and
+// answers each with one result, for as long as the call runs or the mind lives (a mind's answer form is its --json-schema).
 // The engine (engine.ts keepOpen at the call's start, or run with `keep`) starts it like a helper turn – our system prompt only, no tools, no MCP, no
 // transcript on disk (--no-session-persistence) – and its session ref is the id it was started with; a later line with that
 // ref is written into the same process, so the CLI and the cached prompt are already there. Lines on one process run one
@@ -20,6 +21,12 @@ import { ClaudeStreamParser } from './stream.ts';
 export const STOP_MS = 3000;
 /** A kept process nobody spoke to for this long is closed (the call's end normally closes it first). */
 export const IDLE_MS = 10 * 60_000;
+/**
+ * At most this many kept processes live at once (03.12.2026: the subconscious keeps one conversation per active agent; each
+ * Claude Code process holds its own memory, and turns already wait for memory headroom on a loaded PC). Starting one more closes
+ * the one whose last line is oldest and that runs none – its owner's next line hears KEPT_GONE and starts anew.
+ */
+export const MAX_KEPT = 4;
 
 /** A line for a kept process that is gone: the caller says it again on a new one, with the call so far in front. */
 export const KEPT_GONE: WorkforceErrorData = { code: 'conflict', message: 'The kept Claude Code process of this call has ended.' };
@@ -38,6 +45,8 @@ interface Proc {
   idle: IdleStop;
   /** Runs once when the first line ended or the process did (the prompt file is read by then). */
   read?: () => void;
+  /** When its last line began (or it started): the oldest idle one goes first past MAX_KEPT. */
+  usedAt: number;
 }
 
 export class ClaudeKept {
@@ -56,9 +65,10 @@ export class ClaudeKept {
 
   /** Starts the process of a new conversation; `ref` is the session id it was started with, `read` runs once its prompt is read. */
   start(ref: string, accountId: string, spawn: { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv }, read?: () => void): void {
+    this.makeRoom();
     const lease = this.deps.supervisor.spawn({ ...spawn, owner: `claude:kept:${ref}`, kind: 'heavy', turn: true, stdio: ['pipe', 'pipe', 'ignore'] });
     const proc: Proc = {
-      ref, accountId, lease, queue: Promise.resolve(), dead: false, read,
+      ref, accountId, lease, queue: Promise.resolve(), dead: false, read, usedAt: this.deps.now(),
       idle: idleShutdown(IDLE_MS, () => { if (this.procs.get(ref) === proc) this.close(ref); }),
     };
     this.procs.set(ref, proc);
@@ -99,6 +109,14 @@ export class ClaudeKept {
     this.end(proc);
   }
 
+  /** Below MAX_KEPT before a new process starts: the idle process whose last line is oldest is closed (one running a line stays). */
+  private makeRoom(): void {
+    const live = [...this.procs.values()].filter((proc) => !proc.dead);
+    if (live.length < MAX_KEPT) return;
+    const idle = live.filter((proc) => !proc.line).sort((a, b) => a.usedAt - b.usedAt);
+    for (const proc of idle.slice(0, live.length - MAX_KEPT + 1)) this.close(proc.ref);
+  }
+
   /** Every kept process of an account (its histories are purged) or of the app (shutdown). */
   closeAll(accountId?: string): void {
     for (const proc of [...this.procs.values()]) if (!accountId || proc.accountId === accountId) this.close(proc.ref);
@@ -108,6 +126,7 @@ export class ClaudeKept {
     if (proc.dead) return { parser, interrupted: false, broken: true };
     if (signal.aborted) return { parser, interrupted: true, broken: false };
     beforeDispatch?.();
+    proc.usedAt = this.deps.now();
     const held = proc.idle.hold();
     let interrupted = false;
     let stopTimer: ReturnType<typeof setTimeout> | undefined;

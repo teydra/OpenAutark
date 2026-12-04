@@ -1,36 +1,32 @@
-// SubconsciousImpl: one service around the agents' turns, on the cheap decision model (the Decisions use); the good model
-// is the main AI itself. Unterbewusstsein v1 (14.11.2026, measured .local/unterbewusstsein-20261113), v2 (15.11.2026): the job
-// before a turn is one call (route-turn.ts routeTurn) – on a person's message, on a colleague's when only colleagues woke the
-// turn, else on the turn's task (a task, schedule, retry, review or handoff wake), each with content (the cheap check, wake.ts):
-// it sets the turn's effort – not while that is decided already (route-turn.ts requestHolds, which first ends a step the call set
-// for an earlier message) – and gives a line for each hit of the word search it picks (Runde „Halb“ 21.11.2026: hints.ts, the
-// turn's "## From my memory" – no longer opened entries in the turn's trace).
-// 17.11.2026 (measured 15.–17.11.: 1,367 calls held their turns 9.5 s on average, 30 % were cut at the wait and gave the turn
-// nothing; the cause is the lane – 3.9 s on Luna through the running Codex app-server, 10.8 s on Haiku through a process per
-// call): the turn waits for the call, at most ROUTE_WAIT_MS, only while the recent median of the lane that answers (the last
-// RECENT_CALLS calls of that model, kept in process memory) is under FAST_MS; otherwise it starts at once at its settled
-// effort, and the call runs beside it only to pick hits – those reach the thread's next turn (hints.ts keepHints). A slow lane is measured again by itself: on every PROBE_TURNS-th turn the call beside it runs even with
-// nothing to open, its time is the lane's, and one answer under FAST_MS – a recovered lane, or another model answering –
-// ends the slow stretch; no turn waits for a slow lane. The model stays the router's.
+// SubconsciousImpl: one service around the agents' turns, on the cheap decision model (the Decisions use – Settings › Models: Luna,
+// Haiku or any connected chat model); the good model is the main AI itself. Unterbewusstsein v1 (14.11.2026), v2 (15.11.2026),
+// v3 (03.12.2026, owner: it should keep what is said, point the main AI at what it knows, and use the cache): the job before a
+// turn is one line on the agent's mind (mind.ts – one kept conversation per agent) – on a person's message, on a colleague's when
+// only colleagues woke the turn, else on the turn's task (a task, schedule, retry, review or handoff wake), each with content
+// (the cheap check, wake.ts). Its answer keeps notes in memory, gives the turn's "## From my memory" (hints.ts) and sets the
+// turn's effort – not while that is decided already (route-turn.ts requestHolds, which first ends a step set for an earlier message).
+// 17.11.2026 (measured 15.–17.11.: 1,367 calls held their turns 9.5 s on average, 30 % were cut at the wait): the turn waits for
+// the line, at most ROUTE_WAIT_MS, only while the recent median of the lane that answers (the last RECENT_CALLS lines of that
+// model, kept in process memory) is under FAST_MS; otherwise it starts at once at its settled effort and the line runs beside
+// it. A line the turn did not wait for, or whose wait ran out, still keeps its notes; its pointers reach the thread's next turn
+// (hints.ts keepHints) and its effort is dropped – it would be another message's. Every turn with content runs its line, so the
+// lane is measured on every turn and one answer under FAST_MS – a recovered lane, or another model answering – ends a slow
+// stretch. The model stays the router's.
 // 24.11.2026 (Konrad #390 "Der Fallback darf nicht still auf ein langsames Modell springen": from 13:10 "auto" ran on Haiku, 22 s instead of
 // 6 s, because the Codex weekly window stood at 91 %): while the router has put the helper calls past the helper default (the log
 // says why, routing/helper-default.ts), the lane is the model it chose, a lane nobody measured is not known fast and runs beside
 // the turns (pace()), and each median measured here goes to the router, whose fallback prefers a model measured fast.
 // FIXES-3 D2 (real calls 18.11.2026: a line the call voice handed over waited 2.2–5.9 s for the call): a turn of a running
 // call (BeforeTurn.callId, agents/turn-prepare.ts – a task's turn too) starts at once the same way, whatever the lane's pace.
-// Runde „Halb“ 21.11.2026: the second call beside each turn that condensed its context items went – code sets old output aside
-// (context/ledger/window.ts leanText); 29.11.2026: a forked part's condense call (condensePart) went too – the agent's own
-// selection does it (context/ledger/fold.ts foldCopy, splits/fork.ts).
-// Each call leaves one info event with the model that answered and its tokens. Nothing runs after a turn. ask() – the main AI's own call (the subconscious tool):
-// the loop (flow.ts), its answer is the tool output. A trace kept in kv – put back by a turn that never reached its engine,
-// the timeout decisions a native turn could not take in (agents/native-timeout.ts), or left by runs before v1 – is handed to
-// the agent's next turn on that thread by beforeTurn() (a note or hit older than a day goes). Also verify() (a task result
-// against its done-condition) and toolTimeout() (the decision hub directly, for a tool call past its deadline). The model
-// is the engines' structured runner, one per call, its use booked on the agent it works for (a check of a person's task on
-// the subconscious itself) – none while no model is connected.
-// Owns: which call happens with which budget, whether a turn waits for it, the kept trace and failure isolation. Never: makes
-// a turn wait longer than ROUTE_WAIT_MS, judges an agent's answer, or turns memory into
-// instructions.
+// Each line leaves one info event 'subconscious route' with what it did, the model that answered and its tokens. Nothing runs
+// after a turn: the next line reads what the turn answered. ask() – the main AI's own call (the subconscious tool): the loop
+// (flow.ts), its answer is the tool output. A trace kept in kv – put back by a turn that never reached its engine, or the timeout
+// decisions a native turn could not take in (agents/native-timeout.ts) – is handed to the agent's next turn on that thread by
+// beforeTurn() (a note or hit older than a day goes). Also verify() (a task result against its done-condition) and toolTimeout()
+// (the decision hub directly, for a tool call past its deadline). The model use of a mind, a run and a check is booked on the
+// agent it works for (a check of a person's task on the subconscious itself) – none while no model is connected.
+// Owns: which line or call happens with which budget, whether a turn waits for it, the kept trace and failure isolation. Never:
+// makes a turn wait longer than ROUTE_WAIT_MS, judges an agent's answer, or turns memory into instructions.
 
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import type { RuntimeServices, Subconscious } from '../contracts.ts';
@@ -43,9 +39,11 @@ import '../contracts/vectors.ts';
 import type { StructuredRunner } from '../decision/types.ts';
 import { askContext, type AskContext } from './exchange.ts';
 import { runFlow, type FlowInput } from './flow.ts';
-import { requestHolds, routeTurn, type CallUse } from './route-turn.ts';
+import { requestHolds, takeEffort } from './route-turn.ts';
+import { Minds, runnerOpener, type MindLook } from './mind.ts';
 import { forgetHints, keepHints, startHints, turnHints, type MemoryHint } from './hints.ts';
 import { cachedInput } from '../engines/shared.ts';
+import { createChatOpener, type ChatOpener } from '../decision/engine-runner.ts';
 import { SUBCONSCIOUS_ID } from './tools.ts';
 import { verifyResult, type Verdict } from './verify.ts';
 import { hasContent } from './wake.ts';
@@ -69,15 +67,6 @@ export const ROUTE_WAIT_MS = 12_000;
 export const FAST_MS = HELPER_FAST_MS;
 /** The lane's calls the median is taken over, per model that answers. */
 export const RECENT_CALLS = 20;
-/**
- * On a slow lane the call beside every PROBE_TURNS-th turn runs even with nothing to open, so the lane is measured by itself:
- * a turn with no hits runs no call at all, so a lane that recovered would otherwise never be measured again (review
- * 17.11.2026). The turn does not wait for it (review 2: a probe that waited cost the lane's full time on every fifth turn).
- * A probe that answers under FAST_MS ends the slow stretch – the lane's earlier times were another lane's speed.
- */
-export const PROBE_TURNS = 5;
-/** The limit of a call beside a started turn (15.11. in codex exec up to ~28 s with 12 items). */
-export const LOOK_MS = 60_000;
 const PENDING_NS = 'subconscious_trace';
 /** A kept note or hit older than this is about something else by now: it is dropped, not shown. */
 const KEPT_MS = 24 * 60 * 60_000;
@@ -88,6 +77,11 @@ export interface SubconsciousDeps {
   services: () => RuntimeServices;
   /** The decision model, also of widget fills (tests); false = none; absent = the engines' runner. */
   runner?: StructuredRunner | false;
+  /**
+   * The minds' kept conversations (tests); absent = the engines' (decision/engine-runner.ts createChatOpener) – or, with a
+   * `runner` given, each line one call on it with the conversation so far as text (runnerOpener).
+   */
+  opener?: ChatOpener | false;
 }
 
 type BeforeTurn = Parameters<NonNullable<Subconscious['beforeTurn']>>[0];
@@ -108,13 +102,27 @@ export class SubconsciousImpl implements Subconscious {
   private readonly recent = new Map<string, number[]>();
   /** The model that answered the newest call: the lane whose times decide whether a turn waits. */
   private lane = '';
-  /** Turns since the last call on a slow lane, for the probe that measures it again. */
-  private waited = 0;
   /** The traces beforeTurn handed to a turn with hints: put back, they carry those hints to the next turn. */
   private readonly withHints = new WeakSet<SubconsciousTrace>();
+  /** One kept conversation per agent (mind.ts): the line before each turn. */
+  private readonly minds: Minds;
 
   constructor(deps: SubconsciousDeps) {
     this.deps = deps;
+    this.minds = new Minds({ services: deps.services, opener: (agentId) => this.chatOpener(agentId) });
+  }
+
+  /**
+   * The kept conversation of `agentId`'s mind: the tests' own, one call per line on a given runner, else the engines' with its use
+   * booked on that agent – none while no model is connected.
+   */
+  private chatOpener(agentId: string): ChatOpener | undefined {
+    if (this.deps.opener === false || this.deps.runner === false) return undefined;
+    if (this.deps.opener) return this.deps.opener;
+    if (this.deps.runner) return runnerOpener(this.deps.runner);
+    const services = this.deps.services();
+    if (!this.connected(services)) return undefined;
+    return createChatOpener(this.runnerDeps(this.deps.services, agentId));
   }
 
   /** A task result against its done-condition, on the decision model, its use booked on the agent whose result it is. */
@@ -147,28 +155,18 @@ export class SubconsciousImpl implements Subconscious {
   }
 
   /**
-   * How the call before a turn runs: 'wait' while the median of the last RECENT_CALLS calls the answering lane took is under
-   * FAST_MS (none measured yet, or a model nobody measured yet: it waits), else 'beside' – on every PROBE_TURNS-th such turn
-   * 'probe', a call beside the turn that runs even with nothing to open, so the lane is measured.
+   * How the line before a turn runs: 'wait' while the median of the last RECENT_CALLS lines the answering lane took is under
+   * FAST_MS (none measured yet: it waits), else 'beside'. Every turn with content runs its line (03.12.2026: the mind keeps what
+   * was said), so a slow lane is measured on every turn and a recovered one is noticed without a probe.
    */
-  private pace(services: RuntimeServices): 'wait' | 'beside' | 'probe' {
+  private pace(services: RuntimeServices): 'wait' | 'beside' {
     // 24.11.2026 (Konrad #390): while "auto" runs past the helper default (the router's log line says why) the lane is the model it
-    // was put on – a lane nobody measured is not known fast, so the call runs beside the turn until one of its own times shows it is.
+    // was put on – a lane nobody measured is not known fast, so the line runs beside the turn until one of its own times shows it is.
     const away = helperAway(services);
     const times = this.recent.get(away ?? this.lane);
-    if (!times?.length) {
-      if (away === undefined) return 'wait';
-      this.waited += 1;
-      if (this.waited < PROBE_TURNS) return 'beside';
-      this.waited = 0;
-      return 'probe';
-    }
+    if (!times?.length) return away === undefined ? 'wait' : 'beside';
     const sorted = [...times].sort((a, b) => a - b);
-    if (sorted[Math.floor(sorted.length / 2)] < FAST_MS) return 'wait';
-    this.waited += 1;
-    if (this.waited < PROBE_TURNS) return 'beside';
-    this.waited = 0;
-    return 'probe';
+    return sorted[Math.floor(sorted.length / 2)] < FAST_MS ? 'wait' : 'beside';
   }
 
   /** One more call took `ms` on the lane of the model that answered it (`by`; a cut call: the lane it was sent on). */
@@ -186,13 +184,13 @@ export class SubconsciousImpl implements Subconscious {
   }
 
   /**
-   * The call before a turn (route-turn.ts routeTurn), with the effort left out while it is decided already. While the lane
-   * answers fast (pace()) the turn waits for it: the turn's stop or ROUTE_WAIT_MS ends the wait and the call, and a late answer
-   * sets and hands over nothing. While it is slow the turn starts at once at its settled effort and the call runs beside it
-   * (LOOK_MS, the turn's stop ends it) only to pick hits – those reach the thread's next turn (hints.ts keepHints); on the
-   * probe turn it runs with nothing to pick too, and its time measures the lane. Each call leaves one info event: agent, what
-   * woke the turn, the effort it set (or 'same effort', 'held by request', 'beside', cut / failed) with how many hints it gave,
-   * the model that answered with its tokens, and its time in ms (runtime.log). Returns the hints for this turn. Never throws.
+   * The line before a turn on the agent's mind (mind.ts), saying so when the effort is decided already. While the lane
+   * answers fast (pace()) the turn waits for it, at most ROUTE_WAIT_MS; its stop ends the wait and the line. While it is slow the
+   * turn starts at once at its settled effort and the line runs beside it. A line the turn no longer waits for still keeps its
+   * notes (mind.ts); its pointers reach the thread's next turn (hints.ts keepHints) and its effort is dropped. Each line leaves one
+   * info event: agent, what woke the turn, the effort it set (or 'same effort', 'held by request', 'beside', cut / failed) with
+   * how many hints it gave and notes it kept, whether the mind was new, the model that answered with its tokens, and its time in
+   * ms (runtime.log). Returns the hints for this turn. Never throws.
    */
   private async lookFirst(input: BeforeTurn): Promise<MemoryHint[]> {
     try {
@@ -201,36 +199,41 @@ export class SubconsciousImpl implements Subconscious {
       const held = requestHolds(services, input.agent, input.taskId); // first on every turn: it ends a step set for an earlier message
       const wake = wakeOf(input);
       if (!wake) return []; // re-review 14.11.: no wait on a tool call in the chat – the main lane runs one turn at a time, only my parts' calls showed there
-      const runner = this.decisionRunner(services, input.agent.id);
-      if (!runner) return [];
+      if (!this.minds.ready(input.agent.id)) return [];
       const started = Date.now();
-      const asked = { agent: input.agent, conversationId: input.conversationId, thread: input.thread, ...wake, ...(input.mode ? { mode: input.mode } : {}), ...(held ? { held: true } : {}) };
       const pace = input.callId ? 'beside' : this.pace(services); // FIXES-3 D2: a turn a running call hands over starts at once, as on a slow lane
-      if (pace !== 'wait') {
-        const beside = routeTurn(services, runner, { ...asked, beside: true, ...(pace === 'probe' ? { probe: true } : {}), ...(input.signal ? { signal: input.signal } : {}), deadlineMs: LOOK_MS });
-        this.track(beside);
-        void beside.then((look) => {
-          if (!look) return; // nothing to pick, or it failed
-          const ms = Date.now() - started;
-          this.took(ms, look.by);
-          if (!input.signal?.aborted) keepHints(services, input.agent.id, input.thread, look.hints);
-          this.logRoute(input.agent.id, wake.from, 'beside', ms, { hints: look.hints.length }, look);
-        });
+      const line = this.minds.look({
+        agent: input.agent, ...(input.conversationId ? { conversationId: input.conversationId } : {}), thread: input.thread, said: wake.said, from: wake.from,
+        ...(input.mode ? { mode: input.mode } : {}), ...(held ? { held: true } : {}), ...(pace === 'beside' ? { beside: true } : {}), ...(input.signal ? { signal: input.signal } : {}),
+      });
+      this.track(line);
+      // A line the turn does not wait for (or whose wait ran out) still keeps its notes; its pointers reach the thread's next turn and its effort is dropped.
+      const late = (look: MindLook | undefined, outcome: string) => {
+        if (!look) { this.logRoute(input.agent.id, wake.from, 'failed', Date.now() - started, {}, {}); return; }
+        const ms = Date.now() - started;
+        this.took(ms, look.by);
+        if (!input.signal?.aborted) keepHints(services, input.agent.id, input.thread, look.hints);
+        this.logRoute(input.agent.id, wake.from, outcome, ms, { hints: look.hints.length, kept: look.kept, fresh: look.fresh }, look);
+      };
+      if (pace === 'beside') {
+        void line.then((look) => late(look, 'beside'));
         return [];
       }
-      const wait = new AbortController();
-      const timer = setTimeout(() => wait.abort(), ROUTE_WAIT_MS);
-      (timer as { unref?: () => void }).unref?.();
-      const signal = input.signal ? AbortSignal.any([input.signal, wait.signal]) : wait.signal;
-      const call = routeTurn(services, runner, { ...asked, signal, deadlineMs: ROUTE_WAIT_MS });
-      this.track(call);
-      const cut = new Promise<'cut'>((resolve) => signal.addEventListener('abort', () => resolve('cut'), { once: true }));
-      const look = await Promise.race([call.then((done) => done ?? (signal.aborted ? 'cut' as const : held ? 'held by request' as const : 'failed' as const)), cut]).finally(() => clearTimeout(timer));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const waited = new Promise<'cut'>((resolve) => { timer = setTimeout(() => resolve('cut'), ROUTE_WAIT_MS); (timer as { unref?: () => void }).unref?.(); });
+      const stopped = new Promise<'cut'>((resolve) => input.signal?.addEventListener('abort', () => resolve('cut'), { once: true }));
+      const look = await Promise.race([line, waited, stopped]).finally(() => clearTimeout(timer));
+      if (look === 'cut') {
+        if (!input.signal?.aborted) void line.then((answer) => late(answer, 'cut'));
+        else this.logRoute(input.agent.id, wake.from, 'cut', Date.now() - started, {}, {});
+        return [];
+      }
       const ms = Date.now() - started;
-      if (typeof look !== 'string' || (look === 'cut' && wait.signal.aborted)) this.took(ms, typeof look === 'string' ? undefined : look.by); // an answer, or a call the wait cut: how the lane runs now
-      const outcome = typeof look === 'string' ? look : look.line ?? (held ? 'held by request' : 'same effort');
-      this.logRoute(input.agent.id, wake.from, outcome, ms, typeof look === 'string' ? {} : { hints: look.hints.length }, typeof look === 'string' ? {} : look);
-      return typeof look === 'string' ? [] : look.hints;
+      if (!look) { this.logRoute(input.agent.id, wake.from, held ? 'held by request' : 'failed', ms, {}, {}); return []; }
+      this.took(ms, look.by);
+      const effort = !held && look.effort ? takeEffort(services, input.agent, look.effort) : undefined;
+      this.logRoute(input.agent.id, wake.from, effort ?? (held ? 'held by request' : 'same effort'), ms, { hints: look.hints.length, kept: look.kept, fresh: look.fresh }, look);
+      return look.hints;
     } catch (error) {
       this.log('subconscious look failed', error);
       return [];
@@ -248,7 +251,7 @@ export class SubconsciousImpl implements Subconscious {
    * The counts sit under `use` with keys the log's safety net leaves alone: a key with "token" in its name is written as
    * '[redacted]' (system/log.ts → shared/secrets/secret-names.ts) – measured 18.11.2026 on the first real run, every count of this line was.
    */
-  private logRoute(agentId: string, wake: string, outcome: string, ms: number, did: { hints?: number }, use: Partial<CallUse>): void {
+  private logRoute(agentId: string, wake: string, outcome: string, ms: number, did: { hints?: number; kept?: number; fresh?: boolean }, use: Partial<Pick<MindLook, 'by' | 'usage'>>): void {
     const tokens = use.usage ? { use: { input: use.usage.inputTokens, cached: cachedInput(use.usage), output: use.usage.outputTokens } } : {};
     try { this.deps.services().log.info('subconscious route', { agentId, wake, outcome, ...did, ...(use.by ? { model: use.by } : {}), ...tokens, ms }); } catch { /* nothing to report to */ }
   }
@@ -264,6 +267,7 @@ export class SubconsciousImpl implements Subconscious {
   /** The person's Forget: a kept trace that mentions it never reaches the main AI. Never throws. */
   forget(match: (text: string) => boolean): void {
     try {
+      this.minds.forgetAll(); // a mind may hold what was forgotten: each opens anew from memory as it is now
       forgetHints(this.deps.services(), match);
       const kv = new KvRepo(this.deps.services().db);
       for (const row of kv.list<SubconsciousTrace>(PENDING_NS)) if (match(JSON.stringify(row.value))) kv.delete(PENDING_NS, row.key);

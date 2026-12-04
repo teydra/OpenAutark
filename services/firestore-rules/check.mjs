@@ -1,8 +1,13 @@
 // Runs the Firestore rules of the feedback project (apps/desktop/resources/feedback/firestore.rules) against the
 // Firestore emulator: the feedback mailbox must behave as before and the anonymous counters (dl/, use/) must accept
 // exactly "+1 on a field named in the rules, for today and – for use/ – the current UTC hour" and nothing else.
+// 04.12.2026 (DESIGN-2): the library's two collections libsig/ and libshare/ – a signed row is created (with the server's
+// time as `at`), read and listed by anyone, never changed or deleted; a wrong or extra field, a time out of range, a client's
+// own `at`, a short id or a signed-in writer is refused. The rows carry the shapes of services/library/test/fixtures/signal.json.
 // Needs Java 21+ and the Firebase CLI; run it through `node services/firestore-rules/run.mjs`.
 // Prints one PASS/FAIL line per case.
+import { readFileSync } from 'node:fs';
+
 const PORT = process.env.FIRESTORE_EMULATOR_PORT || '18080';
 const project = process.env.GCLOUD_PROJECT || 'demo-autark';
 const docs = `projects/${project}/databases/(default)/documents`;
@@ -46,6 +51,30 @@ const del = async (path) => (await fetch(`${base}/${path}`, { method: 'DELETE' }
 const dl = (platform, day = today) => `dl/${day}_${platform}`;
 const use = (platform, hh = HH, day = today) => `use/${day}-${platform}-${hh}`;
 const as = (claims) => ({ authorization: `Bearer ${unsigned(claims)}` });
+
+// The library's rows: written as the app writes them – one commit that creates the document (it must not exist yet) and sets
+// `at` to the server's time. `serverAt: false` leaves the transform out (the row then carries `at` itself, or none).
+const fixture = JSON.parse(readFileSync(new URL('../library/test/fixtures/signal.json', import.meta.url), 'utf8'));
+const toValue = (value) => (typeof value === 'number' ? (Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value })
+  : typeof value === 'string' ? { stringValue: value }
+    : value instanceof Date ? { timestampValue: value.toISOString() }
+      : { mapValue: { fields: Object.fromEntries(Object.entries(value).map(([key, item]) => [key, toValue(item)])) } });
+const libWrite = async (path, row, { serverAt = true, create = true, headers = {} } = {}) => (await fetch(`${base}:commit`, {
+  method: 'POST', headers: { ...json, ...headers },
+  body: JSON.stringify({ writes: [{
+    update: { name: `${docs}/${path}`, fields: Object.fromEntries(Object.entries(row).map(([key, value]) => [key, toValue(value)])) },
+    ...(serverAt ? { updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }] } : {}),
+    ...(create ? { currentDocument: { exists: false } } : {}),
+  }] }),
+})).status;
+let rows = 0;
+const rowId = () => `libraryrow${String(++rows).padStart(8, '0')}`;
+const rateRow = (over = {}) => ({ v: 1, t: 'rate', entry: 'pdf', stars: 4, note: 'Fine.', pub: fixture.pub, sig: fixture.rate.row.sig, ts: Date.now(), ...over });
+const useRow = (over = {}) => ({ v: 1, t: 'use', entry: 'pdf', pub: fixture.pub, sig: fixture.use.row.sig, ts: Date.now(), ...over });
+const shareRow = (over = {}) => ({ v: 1, kind: 'skill', name: 'csv-cleanup', description: fixture.share.row.description, body: fixture.share.row.body, files: fixture.share.row.files, pub: fixture.pub, sig: fixture.share.row.sig, ts: Date.now(), ...over });
+const without = (row, field) => Object.fromEntries(Object.entries(row).filter(([key]) => key !== field));
+const SIG_ROW = 'libraryrow-sig-kept-1';
+const SHARE_ROW = 'libraryrow-share-kept-1';
 
 // The owner list the rules read (admin/owners); in the live project the service account writes it.
 const seed = await fetch(`${base}/admin/owners?updateMask.fieldPaths=emails`, { method: 'PATCH', headers: { ...json, authorization: 'Bearer owner' }, body: JSON.stringify({ fields: { emails: { arrayValue: { values: [{ stringValue: OWNER }] } } } }) });
@@ -114,6 +143,46 @@ const cases = [
   ['admin: the owner cannot read the list', () => get('admin/owners', { authorization: `Bearer ${ownerToken}` }), 403],
   ['admin: the owner cannot change the list', () => patch('admin/owners', { emails: { arrayValue: { values: [{ stringValue: 'x@example.test' }] } } }, { authorization: `Bearer ${ownerToken}` }), 403],
   ['admin: anonymous cannot read the list', () => get('admin/owners'), 403],
+
+  // ── library: ratings and uses (create only, public read) ──
+  ['libsig: a rating is created', () => libWrite(`libsig/${SIG_ROW}`, rateRow()), 200],
+  ['libsig: a rating without a note', () => libWrite(`libsig/${rowId()}`, without(rateRow(), 'note')), 200],
+  ['libsig: a use is created', () => libWrite(`libsig/${rowId()}`, useRow()), 200],
+  ['libsig: anyone reads a row', () => get(`libsig/${SIG_ROW}`), 200],
+  ['libsig: anyone lists the rows', () => get('libsig'), 200],
+  ['libsig: a row is never changed', () => libWrite(`libsig/${SIG_ROW}`, rateRow({ stars: 1 }), { create: false }), 403],
+  ['libsig: a row is never deleted', () => del(`libsig/${SIG_ROW}`), 403],
+  ['libsig: an extra field is refused', () => libWrite(`libsig/${rowId()}`, rateRow({ place: 'x' })), 403],
+  ['libsig: stars 6 are refused', () => libWrite(`libsig/${rowId()}`, rateRow({ stars: 6 })), 403],
+  ['libsig: a rating without stars is refused', () => libWrite(`libsig/${rowId()}`, without(rateRow(), 'stars')), 403],
+  ['libsig: a use with stars is refused', () => libWrite(`libsig/${rowId()}`, useRow({ stars: 3 })), 403],
+  ['libsig: another t is refused', () => libWrite(`libsig/${rowId()}`, useRow({ t: 'vote' })), 403],
+  ['libsig: a note of 301 characters is refused', () => libWrite(`libsig/${rowId()}`, rateRow({ note: 'x'.repeat(301) })), 403],
+  ['libsig: an entry with a slash is refused', () => libWrite(`libsig/${rowId()}`, rateRow({ entry: 'a/b' })), 403],
+  ['libsig: a key of 43 characters is refused', () => libWrite(`libsig/${rowId()}`, rateRow({ pub: fixture.pub.slice(1) })), 403],
+  ['libsig: a short signature is refused', () => libWrite(`libsig/${rowId()}`, rateRow({ sig: fixture.pub })), 403],
+  ['libsig: ts 20 minutes ahead is refused', () => libWrite(`libsig/${rowId()}`, rateRow({ ts: Date.now() + 20 * 60_000 })), 403],
+  ['libsig: ts 2 days behind is refused', () => libWrite(`libsig/${rowId()}`, rateRow({ ts: Date.now() - 2 * 864e5 })), 403],
+  ['libsig: an `at` of the client is refused', () => libWrite(`libsig/${rowId()}`, { ...rateRow(), at: new Date() }, { serverAt: false }), 403],
+  ['libsig: a row without `at` is refused', () => libWrite(`libsig/${rowId()}`, rateRow(), { serverAt: false }), 403],
+  ['libsig: an id of 8 characters is refused', () => libWrite('libsig/short-id', rateRow()), 403],
+  ['libsig: a signed-in writer is refused', () => libWrite(`libsig/${rowId()}`, rateRow(), { headers: as({ email: 'someone@example.com', email_verified: true }) }), 403],
+
+  // ── library: shared entries (create only, public read) ──
+  ['libshare: an entry is created', () => libWrite(`libshare/${SHARE_ROW}`, shareRow()), 200],
+  ['libshare: an entry without files', () => libWrite(`libshare/${rowId()}`, without(shareRow(), 'files')), 200],
+  ['libshare: anyone reads a row', () => get(`libshare/${SHARE_ROW}`), 200],
+  ['libshare: anyone lists the rows', () => get('libshare'), 200],
+  ['libshare: a row is never changed', () => libWrite(`libshare/${SHARE_ROW}`, shareRow({ body: 'x'.repeat(40) }), { create: false }), 403],
+  ['libshare: a row is never deleted', () => del(`libshare/${SHARE_ROW}`), 403],
+  ['libshare: an extra field is refused', () => libWrite(`libshare/${rowId()}`, shareRow({ license: 'MIT' })), 403],
+  ['libshare: a name with capitals is refused', () => libWrite(`libshare/${rowId()}`, shareRow({ name: 'CSV-cleanup' })), 403],
+  ['libshare: another kind is refused', () => libWrite(`libshare/${rowId()}`, shareRow({ kind: 'tool' })), 403],
+  ['libshare: a body of 19 characters is refused', () => libWrite(`libshare/${rowId()}`, shareRow({ body: 'x'.repeat(19) })), 403],
+  ['libshare: a description of 1001 characters is refused', () => libWrite(`libshare/${rowId()}`, shareRow({ description: 'x'.repeat(1001) })), 403],
+  ['libshare: 31 files are refused', () => libWrite(`libshare/${rowId()}`, shareRow({ files: Object.fromEntries(Array.from({ length: 31 }, (_, i) => [`f${i}.md`, 'x'])) })), 403],
+  ['libshare: ts 2 days behind is refused', () => libWrite(`libshare/${rowId()}`, shareRow({ ts: Date.now() - 2 * 864e5 })), 403],
+  ['libshare: an `at` of the client is refused', () => libWrite(`libshare/${rowId()}`, { ...shareRow(), at: new Date() }, { serverAt: false }), 403],
 
   // ── nothing else ──
   ['other collection: write is refused', () => add('other/x', ['n']), 403],

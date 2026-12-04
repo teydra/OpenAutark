@@ -98,7 +98,7 @@ const calls = [];
 const note = (name, value) => calls.push(value === undefined ? [name] : [name, value]);
 globalThis.stand = {
   app: {
-    isPackaged: false, getAppPath: () => ${JSON.stringify(dir)}, getPath: () => ${JSON.stringify(dir)}, getName: () => 'Autark',
+    isPackaged: false, getAppPath: () => ${JSON.stringify(dir)}, getPath: () => ${JSON.stringify(dir)}, getName: () => 'Autark', getVersion: () => '0.0.0',
     setPath: () => note('setPath'), setName: () => {}, exit: (code) => note('exit', code), quit: () => note('quit'),
     requestSingleInstanceLock: () => { note('requestSingleInstanceLock'); return false; }, releaseSingleInstanceLock: () => {},
     whenReady: () => { note('whenReady'); return new Promise(() => {}); }, on: (event) => note('on', event),

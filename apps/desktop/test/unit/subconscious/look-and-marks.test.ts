@@ -1,4 +1,4 @@
-// The look before a turn (subconscious/service.ts lookFirst, v1: one routing call): a message with content – else, findings 14.11., the
+// The look before a turn (subconscious/service.ts lookFirst: one line on the agent's mind, mind.ts): a message with content – else, findings 14.11., the
 // turn's task with content (re-review 14.11.: also while one of my parts has a tool call in that chat). A kept output of an engine's own
 // tool stays whole in a rebuild. (29.11.2026: the helper's marks on the main AI's context went – context/fold.test.ts.)
 // Owns: these assertions only. Never: real models or engines.
@@ -7,12 +7,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ledgerSetup } from '../context/ledger-fixture.ts';
 import { SubconsciousImpl } from '../../../src/runtime/subconscious/service.ts';
+import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import type { StructuredRunner } from '../../../src/runtime/decision/types.ts';
 
 /** The service with a routing model that answers every call with the same pick; one connected work model. */
 function look(t: ReturnType<typeof ledgerSetup>, brain: StructuredRunner) {
   const plan = { id: 'acc_1', provider: 'codex', auth: 'cli', state: 'ok', enabled: true };
   Object.assign(t.services, {
+    knowledge: new KnowledgeStore({ db: t.db, clock: t.clock }), // the mind opens with what memory holds
     dispatcher: { activity: () => [] },
     catalog: { list: () => [{ id: 'codex:luna', provider: 'codex', engine: 'codex', model: 'luna', name: 'Luna', tier: 'small', caps: {}, efforts: ['low'], available: true, strengths: {}, accounts: [] }], get: () => undefined },
     accounts: { list: () => [plan], candidates: () => [plan] },

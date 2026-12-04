@@ -1,0 +1,138 @@
+# Owns: the public library's index – the branch library-index of this repository, which every Autark reads from
+# raw.githubusercontent.com, and its catalogue, an asset of the rolling release library-catalog (DESIGN-2 04.12.2026
+# section 4; owner: "I don't want a library server, and if we need anything, we do it with Firebase"). Once a day, on a
+# checkout of that branch (made as an orphan branch when it is missing):
+#   1. services/library/intake.mjs – the ratings, uses and shares Autarks wrote to the two create-only Firestore collections
+#      since the last run, each checked by its signature; first commit (shared/, state/signals.json)
+#   2. services/library/crawl.mjs – on the scheduled run (or "crawl" ticked by hand): the open skills of GitHub into
+#      state/repos.json, oldest-checked repositories first, stopping near the token's 1,000 requests an hour
+#   3. services/library/build.mjs – catalog.json.gz (outside the checkout), catalog-meta.json and notes/, and which entries
+#      ratings hide; when the meta changed (or the asset is missing), the gz is uploaded to the release first, then the
+#      second commit and one push – so a meta never names an asset that is not there yet.
+# No secret of any kind: Firestore's rows are public (the web API key in apps/desktop/resources/feedback/receiver.json),
+# GitHub is read with this run's own token, and the branch and the release asset are written with it. Pushes and releases
+# made with that token start no other workflow, and the branch holds no workflow files.
+# Never: writes to main or another branch, puts the catalogue itself into the branch, marks its release as the latest (every
+# app's update reads releases/latest), runs code of a crawled repository (the crawler only reads files; a clone runs no
+# hook), or hands the token to anything but the crawler's API reads, the upload and the push.
+# If the first run cannot push (403): Settings > Actions > General > Workflow permissions > Read and write.
+# By hand: gh workflow run library.yml --repo teydra/OpenAutark [-f crawl=true] [-f dry=true]
+# 04.12.2026: replaces library-crawl.yml (which wrote to the library service with an admin key).
+# 04.12.2026 (owner asked about 100,000 skills – a 60 MB catalog.json in the repository, downloaded by every Autark each
+# day, is "significantly excessive" bandwidth by GitHub's terms): once a day instead of hourly; the catalogue is a gzipped
+# release asset (release assets have no bandwidth limit) named by catalog-meta.json in the branch; catalog.json is no longer
+# committed. The release has a tag of its own: one named library-index would make the branch name ambiguous for git.
+name: Library index
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      crawl:
+        description: 'Read GitHub now (a scheduled run always does)'
+        type: boolean
+        default: false
+      dry:
+        description: 'Dry run: do every step, upload and push nothing'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: library-index
+  cancel-in-progress: false
+
+jobs:
+  index:
+    if: github.repository == 'teydra/OpenAutark'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+
+      - name: Check out the index branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch --quiet --depth=1 origin library-index; then
+            git worktree add --quiet -B library-index index FETCH_HEAD
+          else
+            echo "No branch library-index yet: it starts as an orphan branch."
+            git worktree add --quiet --orphan -b library-index index
+          fi
+
+      - name: Take in what Autarks sent
+        id: intake
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          node services/library/intake.mjs --index index > "$RUNNER_TEMP/intake.txt"
+          cat "$RUNNER_TEMP/intake.txt"
+          git -C index add -A
+          if ! git -C index diff --cached --quiet; then git -C index commit --quiet -F "$RUNNER_TEMP/intake.txt"; fi
+
+      - name: Read GitHub
+        id: crawl
+        if: ${{ github.event_name == 'schedule' || inputs.crawl }}
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node services/library/crawl.mjs --index index
+
+      - name: Build the catalogue
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          node services/library/build.mjs --index index --asset "$RUNNER_TEMP/catalog.json.gz" > "$RUNNER_TEMP/build.txt"
+          cat "$RUNNER_TEMP/build.txt"
+          git -C index add -A
+          # a new or changed meta names a new catalogue; an unchanged one names the asset that is up already
+          if git -C index diff --cached --quiet -- catalog-meta.json; then echo "asset=same" >> "$GITHUB_OUTPUT"; else echo "asset=new" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Upload the catalogue
+        if: ${{ !inputs.dry }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: ${{ steps.build.outputs.asset }}
+        run: |
+          set -euo pipefail
+          # an unchanged catalogue is uploaded again only when its asset is missing (a deleted release heals itself)
+          names=$(gh release view library-catalog --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2> /dev/null || echo none)
+          if [ "$ASSET" = same ] && grep -qx catalog.json.gz <<< "$names"; then echo "The catalogue did not change."; exit 0; fi
+          if [ "$names" = none ]; then
+            gh release create library-catalog --repo "$GITHUB_REPOSITORY" --prerelease --latest=false --title "Library catalogue" \
+              --notes "The public library's catalogue, rebuilt once a day by library.yml – its meta lies in the branch library-index. Not an app release."
+          fi
+          gh release upload library-catalog "$RUNNER_TEMP/catalog.json.gz" --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Commit and push
+        if: ${{ !inputs.dry }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! git -C index diff --cached --quiet; then git -C index commit --quiet -F "$RUNNER_TEMP/build.txt"; fi
+          if ! git -C index rev-parse --verify --quiet HEAD > /dev/null; then echo "Nothing to push yet."; exit 0; fi
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git -C index -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push --quiet origin library-index
+
+      # The index was pushed with what did work; a failed intake or crawl still shows as a failed run.
+      - name: Fail when a step failed
+        if: ${{ steps.intake.outcome == 'failure' || steps.crawl.outcome == 'failure' }}
+        run: |
+          echo "::error::intake: ${{ steps.intake.outcome }}, crawl: ${{ steps.crawl.outcome }} – see their logs above."
+          exit 1

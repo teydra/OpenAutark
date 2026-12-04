@@ -243,7 +243,7 @@ export async function loadOlder(conversationId: string): Promise<number> {
 }
 
 /**
- * The one door for "the person has read this chat" (ChatView, ThreadPanel, the chat's menu): up to its newest stored line – by
+ * The one door for "the person has read this chat" (ChatView, the chat's menu): up to its newest stored line – by
  * that line's id in a phone app (its seqs are its own), else by the seq (`atLeast`: the summary's lastSeq, silent lines too).
  */
 export function markRead(conversationId: string, atLeast = 0): Promise<unknown> {

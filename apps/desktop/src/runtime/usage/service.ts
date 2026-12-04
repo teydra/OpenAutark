@@ -10,12 +10,13 @@
 // data, no cookie, no header of ours (README › What Autark counts; signal.ts is the whole request). Google sees the
 // connection's address as with any request; we store none.
 // What is kept: one string, the last UTC hour counted ('2026-11-25T15'), in one small file beside the companies of this
-// PC (so two companies on one PC are still one device); settings.usage.count off drops it. A build that is not packaged
+// PC (so two companies on one PC are still one device). Always on since 02.12.2026 (owner: no switch; settings.usage.count
+// is still accepted in an old settings file but ignored, a stored false too). A build that is not packaged
 // (a developer's, a test, headless) never reaches Google: only a loopback receiver of a test is answered.
 // A failed count is dropped: no retry in the same hour, no queue, never awaited by the app, nothing logged.
 // Owns: when a count is due, the state file and the request. Never: blocks a turn or a send, retries, or reads what it sends.
 
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import { documentsUrl } from '../feedback/drop.ts';
@@ -39,12 +40,12 @@ export class UsageCount {
     this.platform = deps.platform ?? process.platform;
   }
 
-  /** Listens for the switch going off, to drop the stored hour at once; returns the stop. */
+  /** Nothing to listen for any more (there is no switch); kept so the caller's start/stop stays one shape. */
   start(): () => void {
-    return this.services().bus.on('settings.updated', (settings) => { if (settings.usage?.count === false) this.drop(); });
+    return () => undefined;
   }
 
-  /** The person sent a line or an agent's turn started here: counts this hour once, if the switch is on. Never throws, never waits. */
+  /** The person sent a line or an agent's turn started here: counts this hour once. Never throws, never waits. */
   touch(): void {
     try { this.count(); } catch { /* a count never disturbs the app */ }
   }
@@ -54,15 +55,10 @@ export class UsageCount {
     return path.join(s.host.app.companies?.dir ?? s.paths.data, USAGE_FILE);
   }
 
-  private drop(): void {
-    try { rmSync(this.file(), { force: true }); } catch { /* nothing kept is nothing to drop */ }
-  }
-
   private count(): void {
     const s = this.services();
     const hour = hourKey(s.clock.now());
     if (hour === this.tried) return;
-    if (s.settings.get().usage?.count === false) { this.drop(); return; }
     const platform = platformOf(this.platform);
     const receiver = readReceiver(s);
     if (!platform || !receiver) return;

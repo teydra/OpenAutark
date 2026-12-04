@@ -32,6 +32,16 @@ export type WebScope = 'yes' | 'chosen' | 'ask';
 /** Calls from agents on other PCs (the person's own, and a firm's PC this one joined as an employee): 'yes' run like this PC's own agents' calls, 'ask' each time, 'no' refused. */
 export type OtherPcs = 'yes' | 'ask' | 'no';
 export const OTHER_PCS: readonly OtherPcs[] = ['yes', 'ask', 'no'];
+/**
+ * Who uses this PC (KI-Texte 02.12.2026, owner: "ob der PC der KI komplett gehört oder ob … der auch dem Menschen [gehört]"):
+ * 'shared' = the person works on it too, their files and apps are theirs (the default); 'team' = it is the AI team's own
+ * machine. It chooses the standard text of the topics in PC_USE_TOPICS (security/<mode>/<topic>.team.md); a company's own
+ * text of such a topic stands whatever it says.
+ */
+export type PcUse = 'shared' | 'team';
+export const PC_USES: readonly PcUse[] = ['shared', 'team'];
+/** The topics whose standard text follows pcUse. */
+export const PC_USE_TOPICS: readonly string[] = ['computer', 'write'];
 
 export interface SecuritySettings {
   mode: SecurityMode;
@@ -70,12 +80,36 @@ export interface SecuritySettings {
   money: Allow;
   /** Calls from agents on other PCs, in both modes (absent = 'yes'; read it with otherPcsOf). */
   otherPcs?: OtherPcs;
+  /** Who uses this PC, in both modes (absent = 'shared'; read it with pcUseOf). */
+  pcUse?: PcUse;
+  /** Agents' feedback to Autark's maker, Trust AI mode only (absent = as `message` says; read it with feedbackOf). */
+  feedback?: Feedback;
+}
+
+/** 04.12.2026 (owner: an own switch, so nothing goes out against the person's will): send / ask before each / never. */
+export type Feedback = 'yes' | 'ask' | 'no';
+export const FEEDBACK_CHOICES: readonly Feedback[] = ['yes', 'ask', 'no'];
+
+/** What agents' feedback may do. Secure mode and unreadable settings: nothing. Never chosen: follows the messages switch. */
+export function feedbackOf(settings: Pick<SecuritySettings, 'mode' | 'message' | 'feedback'> | undefined): Feedback {
+  if (settings?.mode !== 'trust') return 'no';
+  return settings.feedback ?? (settings.message === 'ask' ? 'ask' : 'yes');
+}
+
+/** Who uses this PC (absent: the person too). */
+export function pcUseOf(settings: Pick<SecuritySettings, 'pcUse'> | undefined): PcUse {
+  return settings?.pcUse === 'team' ? 'team' : 'shared';
+}
+
+/** The variant of a topic's standard text the settings choose ('team' for a PC_USE_TOPICS topic on a team PC; undefined: the plain text). */
+export function topicVariant(settings: Pick<SecuritySettings, 'pcUse'> | undefined, topic: string): string | undefined {
+  return pcUseOf(settings) === 'team' && PC_USE_TOPICS.includes(topic) ? 'team' : undefined;
 }
 
 /** The switches of a mode in the order Settings › Security shows them (each has its topic text). */
 export const SECURITY_SWITCHES = ['read', 'write', 'commands', 'web', 'computer', 'phone', 'message', 'publish', 'accounts', 'setup', 'team', 'money'] as const;
-/** Every switch the gate knows: a mode's switches and `otherPcs` (both modes, no topic text; the page's head shows it). */
-export type SecuritySwitch = typeof SECURITY_SWITCHES[number] | 'otherPcs';
+/** Every switch the gate knows: a mode's switches, `otherPcs` (both modes) and `feedback` (Trust AI mode) – the two without a topic text, shown in the page's head. */
+export type SecuritySwitch = typeof SECURITY_SWITCHES[number] | 'otherPcs' | 'feedback';
 
 /** What calls from agents on other PCs get here. */
 export function otherPcsOf(settings: Pick<SecuritySettings, 'otherPcs'> | undefined): OtherPcs {
@@ -138,7 +172,7 @@ export const CRITICAL_TOPICS: Readonly<Record<SecurityMode, readonly SecurityTop
 };
 
 /** Words for the UI and the prompt. */
-export const SECURITY_LABELS: Readonly<Record<SecurityTopic | SecuritySwitch, string>> = {
+export const SECURITY_LABELS: Readonly<Record<SecurityTopic | SecuritySwitch | 'pcUse', string>> = {
   general: 'When to check with you',
   captcha: 'Bot checks ("I\'m not a robot")',
   read: 'Reading files',
@@ -154,6 +188,8 @@ export const SECURITY_LABELS: Readonly<Record<SecurityTopic | SecuritySwitch, st
   team: 'Hiring and changing agents',
   money: 'Spending money',
   otherPcs: 'Calls from agents on other PCs',
+  pcUse: 'Who uses this PC',
+  feedback: 'Feedback from agents to Autark\'s maker',
 };
 
 /** A topic file's folder and name below <data>. */
@@ -191,6 +227,7 @@ export function effective(settings: SecuritySettings): SecuritySettings {
   const open = securityDefaults('trust');
   for (const key of TRUST_SWITCHES) (open as unknown as Record<string, unknown>)[key] = settings[key];
   if (settings.otherPcs) open.otherPcs = settings.otherPcs;
+  open.feedback = feedbackOf(settings);
   return open;
 }
 

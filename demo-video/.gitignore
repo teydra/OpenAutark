@@ -1,0 +1,6 @@
+out/
+.remotion/
+node_modules/
+public/recordings/*
+!public/recordings/.gitkeep
+*.tsbuildinfo

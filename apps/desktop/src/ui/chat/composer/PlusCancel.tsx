@@ -5,6 +5,7 @@
 // element in both states, so the turn is one CSS transition (composer.css .plus-cancel; none with reduced motion) and
 // nothing beside it moves. Any dictation can use it: `cancel` is what the × does right now (voice.ts takeCancel for
 // the composers' takes; the feedback panel passes its own).
+// 04.12.2026: the `mark` variant (a quiet plus beside the Tasks page's quest-mode field) went with that mode.
 // Owns: that button. Never: dictation itself (voice.ts) or the cell's menu.
 
 import type { Ref } from 'preact';
@@ -17,8 +18,6 @@ export interface PlusCancelProps {
   /** The plus's own label and click. */
   label: string;
   onClick?: () => void;
-  /** Without a take the plus is only a mark beside a field (the Tasks page): no tab stop, not read out; a click still runs onClick. */
-  mark?: boolean;
   /** The plus's menu state (Add menus). */
   expanded?: boolean;
   iconSize?: number;
@@ -29,13 +28,11 @@ export interface PlusCancelProps {
 
 export function PlusCancel(props: PlusCancelProps) {
   const { cancel } = props;
-  const quiet = !cancel && props.mark === true;
   return (
     <button ref={props.buttonRef} type="button" disabled={props.disabled} class={`icon-button plus-cancel${cancel ? ' is-cancel' : ''}${props.class ? ` ${props.class}` : ''}`}
       aria-label={cancel ? cancel.label : props.label} title={cancel ? cancel.label : props.label}
       aria-haspopup={!cancel && props.expanded !== undefined ? 'menu' : undefined}
       aria-expanded={!cancel && props.expanded !== undefined ? props.expanded : undefined}
-      aria-hidden={quiet ? true : undefined} tabIndex={quiet ? -1 : undefined}
       onMouseDown={(event) => event.preventDefault()} // a field keeps its focus and caret
       onClick={() => (cancel ? cancel.run() : props.onClick?.())}>
       <Icon name="plus" size={props.iconSize ?? 20} />

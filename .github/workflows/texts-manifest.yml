@@ -1,0 +1,51 @@
+# Owns: keeping apps/desktop/resources/texts.json current on main (KI-Texte 02.12.2026). Every installed Autark reads that
+# manifest from main (the text feed, apps/desktop/src/runtime/texts/feed.ts) and takes a text only when its version there
+# is higher and its sha256 matches – so a text edited on main (in the web editor, by an agent, in a pull request) reaches
+# every app only once the manifest names its new sum and version. This job writes it with the same script the unit test
+# checks (apps/desktop/scripts/texts-manifest.mjs) and commits it when it changed.
+# Never: changes a text, or runs on anything but a push to main that touched an AI text.
+name: Text manifest
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/desktop/resources/prompts/**'
+      - 'apps/desktop/resources/security/**'
+      - 'apps/desktop/resources/skills/**'
+      - 'apps/desktop/resources/tasks/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: texts-manifest
+  cancel-in-progress: false
+
+jobs:
+  manifest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Write the manifest
+        working-directory: apps/desktop
+        run: node scripts/texts-manifest.mjs
+      - name: Commit it when it changed
+        shell: bash
+        run: |
+          if git diff --quiet -- apps/desktop/resources/texts.json; then
+            echo "texts.json is current"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/desktop/resources/texts.json
+          git commit -m "texts: manifest for the changed AI texts"
+          git push

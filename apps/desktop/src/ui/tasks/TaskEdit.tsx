@@ -1,59 +1,19 @@
-// What the person edits in a task's detail (Quests round 20.11.2026; review R2.6): the title in place – the heading
-// itself takes the caret (15 px, the same box, nothing moves): Enter or leaving it saves, Esc puts the title back, an
-// empty one stays as it was; "Rename…" in a menu opens the detail with the title selected – and the time chip, which
-// opens a small field under it (on the phone too): typed words go through the input line's rule (shared/text/when.ts
-// findTimes, input-model.ts) – a single phrase with a clock time is used at once (blue, ×) and Enter sets it, a day alone
-// or two phrases are offered outlined and one click sets that one; "No time" clears it.
-// Owns: the title's editing and the time field. Never: the view's frame (TaskView.tsx) or the
-// calls (page-actions.ts).
+// The task's time chip in its details (Quests round 20.11.2026; review R2.6), which opens a small field under it (on the
+// phone too): typed words go through the input line's rule (shared/text/when.ts findTimes, input-model.ts) – a single
+// phrase with a clock time is used at once (blue, ×) and Enter sets it, a day alone or two phrases are offered outlined and
+// one click sets that one; "No time" clears it.
+// 04.12.2026: the title is renamed in a dialog (task-menu.ts renameTask) – no title edited in place any more.
+// Owns: the time chip and its field. Never: the details' frame (TaskFacts.tsx) or the calls (page-actions.ts).
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import type { Task } from '../../shared/model/tasks.ts';
 import { findTimes, type TimePhrase } from '../../shared/text/when.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { Button, Popover } from '../lib/ui.tsx';
 import { NO_CHOICE, drop, usedPhrase } from '../../shared/model/task-line.ts';
 import { timePatch } from './input-model.ts';
-import { rename, setTime } from './page-actions.ts';
-import { renaming } from './page-state.ts';
+import { setTime } from './page-actions.ts';
 import { phraseText, whenOf } from './when-text.ts';
-
-/** The detail's title, edited where it stands (`label`: what the page calls the task – todoLabel). */
-export function TitleEdit(props: { task: Task; label: string }) {
-  const { task, label } = props;
-  const ref = useRef<HTMLHeadingElement>(null);
-  const cancelled = useRef(false);
-  const [version, setVersion] = useState(0); // a new key puts the stored title back into the heading
-  const editable = label === task.title; // a join request's own sentence is no title to edit
-  useEffect(() => {
-    const el = ref.current;
-    if (renaming.value !== task.id || !el) return;
-    renaming.value = null;
-    el.focus();
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    getSelection()?.removeAllRanges();
-    getSelection()?.addRange(range);
-  }, [renaming.value, task.id]);
-  const commit = () => {
-    const typed = (ref.current?.textContent ?? '').replace(/\s+/g, ' ').trim();
-    const back = () => setVersion((count) => count + 1);
-    if (cancelled.current || !typed || typed === task.title) { cancelled.current = false; if (ref.current?.textContent !== task.title) back(); return; }
-    void rename(task, typed).then((ok) => { if (!ok) back(); });
-  };
-  if (!editable) return <h3 class="detail-title">{label}</h3>;
-  return (
-    <h3 key={`${task.title}:${version}`} ref={ref} class="detail-title" contentEditable="plaintext-only" role="textbox" aria-label="Title" title="Click to rename"
-      onBlur={commit}
-      onKeyDown={(event) => {
-        const el = event.currentTarget as HTMLElement;
-        if (event.key === 'Enter') { event.preventDefault(); el.blur(); }
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelled.current = true; el.blur(); }
-      }}>
-      {task.title}
-    </h3>
-  );
-}
 
 function hintOf(text: string, phrases: readonly TimePhrase[], used: TimePhrase | undefined): string {
   if (!text.trim()) return 'Type a day or a time';

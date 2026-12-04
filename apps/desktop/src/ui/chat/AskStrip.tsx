@@ -5,21 +5,24 @@
 // answer button fills the composer with that answer as a reply to the message (setReply + composerFill – only into an
 // empty field; the person sends, and runtime/tasks/reply-answer.ts completes the to-do with their line); "Reply"
 // only sets the reply. The buttons inside the message itself still answer directly. Nothing shown: no line at all.
+// 04.12.2026 (a task opens as the normal chat): in a task's room it shows what of this task waits on the person – the
+// oldest ask of the task or its parts (roomAsk), "· 2 more" when more wait – in place of the task view's "Needs you".
 // Owns: the strip's markup. Never: answers for the person, or sends anything itself.
 
 import { AgentAvatar } from '../lib/avatar.tsx';
 import { navigate } from '../lib/router.ts';
 import { composerFill } from '../lib/shell-state.ts';
-import { agentName, todos } from '../lib/store.ts';
+import { agentName, conversationMap, todos } from '../lib/store.ts';
 import { plainPreview } from '../lib/format.ts';
 import { jumpToMessage } from '../tasks/jump.ts';
-import { stripAnswers, stripAsk } from '../tasks/ask-strip-model.ts';
+import { lineRoomOf, roomAsk, stripAnswers, stripAsk } from '../tasks/ask-strip-model.ts';
 import { draftFor, setReply } from './composer/draft.ts';
 
 export function AskStrip(props: { conversationId: string }) {
-  const todo = stripAsk(todos.value, props.conversationId);
-  if (!todo || !todo.messageId || !todo.conversationId) return null;
-  const chatId = todo.conversationId;
+  const room = conversationMap.value.get(props.conversationId)?.task ? roomAsk(todos.value, props.conversationId) : undefined;
+  const todo = room?.todo ?? stripAsk(todos.value, props.conversationId);
+  if (!todo?.messageId || (!room && !todo.conversationId)) return null;
+  const chatId = lineRoomOf(todo);
   const messageId = todo.messageId;
   const here = chatId === props.conversationId;
   const reply = (text?: string) => {
@@ -30,12 +33,13 @@ export function AskStrip(props: { conversationId: string }) {
   const answers = stripAnswers(todo.widget);
   const who = todo.createdBy && todo.createdBy !== 'human' && todo.createdBy !== 'system' ? todo.createdBy : undefined;
   return (
-    <div class="ask-strip" role="region" aria-label="Important question">
+    <div class="ask-strip" role="region" aria-label={room ? 'Needs you' : 'Important question'}>
       {who ? <AgentAvatar agentId={who} size={22} /> : <span class="ask-strip-dot" aria-hidden="true" />}
       <button type="button" class="ask-strip-text" title={here ? 'Show the question' : `Show the question in ${todo.conversationTitle || 'its chat'}`}
-        onClick={() => void jumpToMessage(chatId, messageId)}>
+        onClick={() => jumpToMessage(chatId, messageId)}>
         {who && <span class="ask-strip-who">{agentName(who)}</span>}
         <span class="ask-strip-question">{plainPreview(todo.title, 160)}</span>
+        {room && room.more > 0 && <span class="ask-strip-more">· {room.more} more</span>}
       </button>
       <span class="ask-strip-answers">
         {answers.map((answer) => (

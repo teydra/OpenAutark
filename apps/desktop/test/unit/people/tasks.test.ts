@@ -3,6 +3,7 @@
 // finish their work (as themselves); they delegate to agents of their spaces and hand work to the
 // owner; agents hand work to them and hear back; an agent's ask goes to the person who wrote last;
 // agents read a person's message as a colleague's, never as the CEO's.
+// 04.12.2026: an ask says what it is about (A3 rule 3).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,8 +22,8 @@ test('an agent\'s ask goes to the person who wrote last; agents read people as c
   const anna = await r.join('Anna Berg', { title: 'Designer' });
   const chat = r.chats.create({ agentIds: ['ag_research'], people: [anna.person.id], createdBy: 'human', title: 'Logo' });
   await anna.client.call('messages.send', { conversationId: chat.id, body: '@Research which logo?', mentions: ['ag_research'] });
-  const answer = r.chats.postAgentMessage(chat.id, 'ag_research', 'run_1', { body: 'Pick one:\n```ui\n{"type":"choice","question":"Which logo?","options":[{"label":"A"},{"label":"B"}]}\n```', state: 'final' });
-  r.tasks.ingestBlocks(r.chats.message(answer.id)!, [{ type: 'choice', question: 'Which logo?', important: true, options: [{ label: 'A' }, { label: 'B' }] }]);
+  const answer = r.chats.postAgentMessage(chat.id, 'ag_research', 'run_1', { body: 'Pick one – the print shop needs the logo for the mugs by Friday:\n```ui\n{"type":"choice","question":"Which logo do you like?","options":[{"label":"A"},{"label":"B"}]}\n```', state: 'final' });
+  r.tasks.ingestBlocks(r.chats.message(answer.id)!, [{ type: 'choice', question: 'Which logo do you like?', important: true, options: [{ label: 'A' }, { label: 'B' }] }]);
   const asks = await anna.client.call<TaskView[]>('todos.list');
   assert.equal(asks.length, 1, 'the ask is on Anna\'s For you');
   assert.ok(!(await r.owner.call<TaskView[]>('todos.list')).some((entry) => entry.id === asks[0].id));

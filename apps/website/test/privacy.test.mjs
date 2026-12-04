@@ -50,15 +50,10 @@ test('the device sends feedback directly and keeps temporary delivery failures i
   assert.doesNotMatch(html, /passes it to your computer|report sent from your computer is also saved there/);
 });
 
-test('usage counting keeps desktop and Android controls separate and excludes the iPhone app', () => {
+test('usage counting is always on on a computer, the phone has its own switch, the iPhone app sends none', () => {
   const html = privacy(release.fallback);
-  const section = html.slice(html.indexOf('We count two things'), html.indexOf('<h2 id="website">'));
-  assert.ok(section.includes('(Windows, macOS, Linux or Android)'));
-  assert.ok(section.includes('The iPhone app does not send its own usage signal'));
-  assert.ok(section.includes('may still count as use of that computer if its usage count is enabled'));
-  assert.ok(section.includes('On a computer, you can turn off its usage signal under Settings › Security › Anonymous usage count'));
-  assert.ok(section.includes("labelled This phone, which controls only that phone's signal"));
-  assert.doesNotMatch(section, /Always on|Linux, Android or iPhone/);
+  for (const phrase of ['iPhone app does not send its own usage signal', 'phone has its own switch', 'Always on']) assert.ok(html.includes(phrase), phrase);
+  assert.ok(!html.includes('Linux, Android or iPhone'));
 });
 
 test('quick dictation discloses native-app scope and the recording path to the linked computer', () => {

@@ -2,7 +2,8 @@
 // I own, hold a to-do in or gave, without a cap, a time only on the person's to-dos, my next note, then "Other:" –; the
 // quest as it stands (done-when, every owner's open to-dos with their waits, the person's done ones counted, thread lines
 // since my last line there) – also under a reminder's note (FIXREAL 5); the person's lines a turn takes and "## Related
-// open work" about others' work.
+// open work" about others' work. 04.12.2026 (A4, one owner): what I gave leaves "## My quests" – one count line with at most
+// three stuck ones –, and work given to me says from whom.
 // Owns: these assertions only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,20 +36,39 @@ test('"## My quests": one line per quest – the person\'s next to-do with its t
   const text = myQuestsSection(h.s, 'ag_ida', 'UTC');
   const lines = text.split('\n');
   assert.equal(lines[0], '## My quests');
-  assert.equal(lines[1], `- Windows signing · ${h.quest.id} · person: 1 open (next: Sign on the phone, Sun 18 Oct 11:00) · me: 1 (1 waits, on Felix since Sat 17 Oct) · Felix 2 · next note Sun 18 Oct 09:00`);
+  assert.equal(lines[1], `- Windows signing · ${h.quest.id} · from the person · person: 1 open (next: Sign on the phone, Sun 18 Oct 11:00) · me: 1 (1 waits, on Felix since Sat 17 Oct) · Felix 2 · next note Sun 18 Oct 09:00`, 'a quest given to me says from whom (A4)');
   assert.equal(lines[2], 'Other:');
-  assert.equal(lines[3], `- ${lone.id} · open since Sat 17 Oct · Answer the bank`);
-  assert.match(lines[4], /^- task_\S+ · Felix · open since Sat 17 Oct · Draft the blog post$/, 'a lone to-do I gave stands with its owner');
+  assert.equal(lines[3], `- ${lone.id} · open since Sat 17 Oct · Answer the bank · from the person`);
+  assert.equal(lines[4], 'Given away: 1 open (tasks.list {given: true}).', 'a lone to-do I gave leaves my quests: one count line (A4)');
+  assert.equal(lines.length, 5);
+  assert.doesNotMatch(text, /Draft the blog post/, 'given work costs no line of its own');
   assert.doesNotMatch(text, /Mon 19 Oct/, 'my own to-do\'s time is not printed');
 });
 
-test('"## My quests" has no cap: thirty quests are thirty lines; a quest I gave stands with its owner', () => {
+test('"## My quests" has no cap: thirty quests are thirty lines; a quest I gave leaves them, counted once', () => {
   const h = setup();
   for (let i = 0; i < 30; i++) h.tasks.create({ kind: 'quest', title: `Quest ${i}`, assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
-  const given = h.tasks.create({ kind: 'quest', title: 'Blog relaunch', assigneeKind: 'agent', assigneeId: 'ag_felix', createdBy: 'ag_ida' });
+  h.tasks.create({ kind: 'quest', title: 'Blog relaunch', assigneeKind: 'agent', assigneeId: 'ag_felix', createdBy: 'ag_ida' });
   const text = myQuestsSection(h.s, 'ag_ida', 'UTC');
-  assert.equal(text.split('\n').filter((line) => line.startsWith('- ')).length, 32);
-  assert.ok(text.includes(`- Blog relaunch · ${given.id} · Felix's · no open to-dos · no next note`), text);
+  assert.equal(text.split('\n').filter((line) => line.startsWith('- ')).length, 31);
+  assert.doesNotMatch(text, /Blog relaunch/, text);
+  assert.ok(text.endsWith('Given away: 1 open (tasks.list {given: true}).'), text);
+});
+
+test('A4: given work stuck for days is named under the count – at most three, the longest first; work inside my own quest is no "Given away"', () => {
+  const h = setup();
+  const ids = ['Blog post', 'Newsletter', 'Landing page', 'Press kit'].map((title) => h.tasks.create({ title, assigneeKind: 'agent', assigneeId: 'ag_felix', createdBy: 'ag_ida' }).id);
+  h.clock.advance(3 * 24 * HOUR);
+  h.tasks.update(ids[3], { notes: 'moved' }, 'ag_felix'); // the press kit moved: not stuck
+  const lines = myQuestsSection(h.s, 'ag_ida', 'UTC').split('\n');
+  const at = lines.indexOf('Given away: 4 open (tasks.list {given: true}).');
+  assert.ok(at > 0, lines.join('\n'));
+  const stuck = lines.slice(at + 1);
+  assert.equal(stuck.length, 3);
+  assert.match(stuck[0], new RegExp(`^- ${ids[0]} "Blog post" – Felix, stuck since Sat 17 Oct$`));
+  assert.ok(!stuck.some((line) => line.includes('Press kit')));
+  // The parts Ida gave inside her own quest (Felix's two) stay in its line ("Felix 2") and are not counted again.
+  assert.doesNotMatch(lines.join('\n'), /Given away: [5-9]/);
 });
 
 test('the snapshot\'s done-when ends with one period when it was written with one (real run 20.11.: "…ist abgegeben..")', () => {

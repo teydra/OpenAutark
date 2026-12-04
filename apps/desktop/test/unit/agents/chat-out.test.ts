@@ -91,9 +91,10 @@ test('a push line in a group reaches every other agent there at once', async () 
 test('"## My chats": a stable line per chat; unseen lines of others get one news mark, never in the waking chat; each line names its chat', () => {
   const h = room();
   const before = chatOverview(h.services, 'ag_tom');
-  assert.ok(before.startsWith('## My chats\n') && before.includes(`\n${h.mine.id} · Rechnungen`), before);
+  assert.ok(before.startsWith('## My chats\n') && before.includes(`\n${h.mine.id} · `), before);
   const line = before.split('\n').find((entry) => entry.startsWith(h.mine.id))!;
-  assert.match(line, / · .+ reads here$/, 'KI-Runde 17.11.2026: a chat the person is in says so');
+  assert.match(line, /Rechnungen/, line);
+  assert.match(line, /^ch_\w+ · 1:1 with .*person.* "Rechnungen"/, 'KI-Texte 02.12.2026: the line says what the chat is and who is in it, a person marked');
   h.chats.send({ conversationId: h.mine.id, authorId: HUMAN_ID, body: `Bitte prüfen: ${'x'.repeat(200)}` });
   const summary = h.chats.list({ forMember: 'ag_tom', includeHidden: true }).find((chat) => chat.id === h.mine.id)!;
   assert.equal(overviewLine(h.services, summary, 'ag_tom'), line, 'the line itself never changes with a post');

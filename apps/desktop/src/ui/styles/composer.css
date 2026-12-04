@@ -2,6 +2,7 @@
    surface and one action row of fixed cells – [+] [spacer: the dictation waveform] [model chip]
    [mic] [send] –, the model menu (Auto, a searchable list, effort row), @/slash suggestions and the
    attachment chips. Nothing in the row changes size on a click (schedule mode: the Send cell stays round, a clock).
+   04.12.2026 (A2): one composer, no variant – a task's room shows this same one (the slim line's rules went).
    Owns: these components. Never: message rendering (chat.css), generic menu/popover chrome
    (base.css), colors outside tokens.css. */
 
@@ -15,21 +16,6 @@
 .composer:focus-within { border-color: color-mix(in srgb, var(--focus) 55%, var(--line)); }
 .composer.drag-over { border-color: var(--focus); border-style: dashed; background: color-mix(in srgb, var(--hover) 45%, var(--surface)); }
 .composer.important { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
-
-/* slim (Composer `slim`: a task's thread in its detail – the mockup's line "Write to Clara about this…"): one row
-   [+] [round field] [mic] [send] on a line at the column's foot instead of the framed box; what stands above the field
-   (record bar, schedule bar, reply quote, files) keeps the full width over the row. The cells keep their boxes. */
-.composer-area.slim { width: auto; margin: 0; padding: 8px 10px 10px; border-top: 1px solid var(--line); }
-.mobile-shell .composer-area.slim { margin: 0; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
-.composer-area.slim .composer { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
-.composer-area.slim .composer > * { flex: 1 0 100%; min-width: 0; }
-.composer-area.slim .composer-actions { display: contents; }
-.composer-area.slim .composer-actions > * { flex: none; order: 3; }
-.composer-area.slim .composer-actions > .composer-plus { order: 1; }
-.composer-area.slim .composer-spacer { display: none; }
-.composer-area.slim .composer-field { flex: 1 1 0; order: 2; padding: 4px 12px; border: 1px solid var(--line); border-radius: 17px; background: var(--surface); }
-.composer-area.slim .composer-field:focus-within { border-color: color-mix(in srgb, var(--focus) 55%, var(--line)); }
-.composer-area.slim .composer-input { font-size: calc(13.5px * var(--ui-text, 1)); }
 
 .composer-input {
   display: block; width: 100%; min-height: 24px; padding: 0 2px; overflow-y: auto; resize: none;

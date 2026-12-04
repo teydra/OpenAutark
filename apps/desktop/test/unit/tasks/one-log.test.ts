@@ -85,7 +85,7 @@ test('<chat to="<part id>"> lands in the task\'s room and carries the part; a pe
 
 test('an ask in a part\'s line is a part of the task, in its room; the answer stands there and wakes the asker on its own part', async () => {
   const h = setup();
-  const block = JSON.stringify({ type: 'choice', important: true, question: 'Which certificate?', options: ['OV', 'EV'] });
+  const block = JSON.stringify({ type: 'choice', important: true, question: 'Which certificate?', options: ['OV', 'EV'], why: 'The Windows build is signed with it tonight.' });
   await h.say('ag_ida', `<chat to="${h.sign.id}">One question:\n\`\`\`ui\n${block}\n\`\`\`</chat>`);
   const ask = h.tasks.list({ assigneeKind: 'human', includeSteps: true }).find((task) => task.title === 'Which certificate?');
   assert.ok(ask, 'the ask became the person\'s to-do');
@@ -105,12 +105,12 @@ test('tasks.add {ask} from a part\'s turn: its answer wakes the asker on its own
     agent: h.org.get('ag_ida')!, runId: 'run_ida', mode: 'general', taskId: h.sign.id, conversationId: h.job.id,
     services: h.s, signal: new AbortController().signal, status: () => {},
   };
-  const out = await taskTools.find((tool) => tool.name === 'tasks.add')!.run({ title: 'Which build server?', for: 'person', ask: { type: 'form', fields: [{ name: 'host', label: 'Server' }] } } as never, ctx);
+  const out = await taskTools.find((tool) => tool.name === 'tasks.add')!.run({ title: 'Which build server?', for: 'person', notes: 'I deploy the signed build there tonight; the old server is gone.', ask: { type: 'form', fields: [{ name: 'host', label: 'Server' }] } } as never, ctx);
   const added = JSON.parse(String((out.content[0] as { text?: string }).text)) as { taskId: string };
   assert.equal(h.tasks.get(added.taskId)!.parentId, h.job.id);
   h.clear();
   h.tasks.answer({ taskId: added.taskId, answer: { values: { host: 'build-02' } }, by: HUMAN_ID });
-  assert.deepEqual(h.wakeRows().filter((row) => row.agent_id === 'ag_ida').map((row) => [row.reason, row.task_id]), [['answer', h.sign.id]]);
+  assert.deepEqual(h.wakeRows().filter((row) => row.agent_id === 'ag_ida').map((row) => [row.reason, row.task_id]), [['message', h.sign.id]], 'A3 rule 1: the answer is the person\'s line in the room');
 });
 
 test('a part\'s thread from before one log stays as its earlier lines: nothing is moved, new lines go to the task\'s room, the agents read both', async () => {

@@ -78,6 +78,7 @@
 .first-run-note { margin: 0; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); line-height: max(19px, calc(19px * var(--ui-text, 1))); }
 .first-run-note + .first-run-note { margin-top: -4px; }
 .first-run-note-head { color: var(--text); }
+.first-run-moved { overflow-wrap: anywhere; } /* 04.12.2026: a long data folder path at phone width */
 
 @media (max-width: 640px) {
   .first-run-card { padding: 16px; }
@@ -101,3 +102,5 @@
 .mobile-shell .first-run-actions::before {
   content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 12px; background: var(--fade-above); pointer-events: none;
 }
+/* 02.12.2026: the usage count's line (no tick) sits a little below the ticks */
+.first-run-note.first-run-usage { margin-top: 8px; }

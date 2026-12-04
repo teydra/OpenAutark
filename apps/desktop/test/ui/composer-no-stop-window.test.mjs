@@ -2,7 +2,7 @@
 // isolated profile. The agent's turn hangs on a native tool ([[hang:bash …]]), so it keeps working:
 //   * the composer always sends, disabled without content; its Plus menu greys nothing out (04.11.2026); no conversation toggle. A 1:1 preview
 //     omits the sender and is named after the agent (B-050 K2: "<agent> · Release"). The header's live line opens the
-//     live bar's line, whose task link opens its detail;
+//     live bar's line, whose task link opens the task (its chat – 04.12.2026);
 //   * a normal message sent while the agent works goes out and reaches the running turn (journal note
 //     'steered'), the turn is not interrupted;
 //   * the Send button's right-click menu › "Send as important" sends the draft as 'important' at once and it is
@@ -57,7 +57,7 @@ test('Chat without Stop: compose, talk and steer while an agent works; the emerg
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
-  await rpc.call('settings.update', { onboarding: { step: 'done' } }); // the task's detail is on the Tasks page, which the first-run layer covers
+  await rpc.call('settings.update', { onboarding: { step: 'done' } }); // an open task is a Tasks route, which the first-run layer covers
 
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   const chat = await rpc.call('chats.create', { title: 'Release', agentIds: [manager.id] });
@@ -84,10 +84,10 @@ test('Chat without Stop: compose, talk and steer while an agent works; the emerg
   const taskLink = page.locator('.live-bar .live-bar-task', { hasText: task.title });
   await taskLink.waitFor();
   await taskLink.click();
-  // the Tasks page opens the task's detail where the calendar was (Quests round 20.11.2026)
-  const detail = page.locator('.main-slot .tasks-page .task-detail');
-  await detail.waitFor();
-  assert.equal((await detail.locator('.detail-title').textContent())?.trim(), task.title, 'the task link opens its detail');
+  // the task opens as the normal chat (04.12.2026): its name in the chat header
+  const detail = page.locator('.main-slot .chat-view');
+  await detail.locator('.chat-title', { hasText: task.title }).waitFor();
+  assert.match(await page.evaluate(() => location.hash), new RegExp(`^#/tasks/${task.id.replace(/\./g, '\\.')}`), 'the task link opens the task');
   await page.evaluate(id => { location.hash = `#/chat/${id}`; }, chat.id);
   await page.locator('.live-bar .live-bar-line').waitFor();
   await shot('no-stop-00-task-link');

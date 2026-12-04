@@ -16,7 +16,7 @@ import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { callRequest, navigate, route } from '../lib/router.ts';
 import { feedbackOpen, focusMessage, newChatOpen, paletteOpen, voiceSession, voiceSessions } from '../lib/shell-state.ts';
-import { activeConversationId, conversationMap, tasks, todos, updateState } from '../lib/store.ts';
+import { shownConversationId, conversationMap, tasks, todos, updateState } from '../lib/store.ts';
 import { draftFor, flushAllDrafts, hasRestartDraft } from '../chat/composer/draft.ts';
 import { attachingIn } from '../chat/composer/record-take.ts';
 import { heldTakes } from '../blocks/ui/media-devices.ts';
@@ -67,7 +67,7 @@ export async function openTarget(request: NavigateRequest): Promise<void> {
  */
 export async function saveDraftsNow(): Promise<void> {
   flushAllDrafts();
-  const id = activeConversationId.value;
+  const id = shownConversationId.value;
   if (!id) return;
   const draft = draftFor(id).value;
   if (!draft.text && !draft.attachments.length) return;
@@ -80,7 +80,7 @@ function watchRestartReadiness(setReady: (ready: boolean) => void): void {
   watchDialogs();
   const notify = changeNotifier(setReady);
   effect(() => {
-    const id = activeConversationId.value;
+    const id = shownConversationId.value;
     const draft = id ? draftFor(id).value : undefined;
     notify(isRestartReady({
       view: route.value.view,

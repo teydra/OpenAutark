@@ -61,5 +61,5 @@ test('wiring: the live line is a button for everyone that opens the chat\'s live
   assert.match(source('LiveBar.tsx'), /export function toggleLines\(runIds: readonly string\[\]\): void/);
   const more = source('LiveBarMore.tsx');
   assert.match(more, /run\.taskId && can\('tasks\.get'\)/, 'the task link for whoever may read tasks');
-  assert.match(more, /onClick=\{\(\) => openTaskDetail\(task\)\}/);
+  assert.match(more, /onClick=\{\(\) => openTask\(task\)\}/);
 });

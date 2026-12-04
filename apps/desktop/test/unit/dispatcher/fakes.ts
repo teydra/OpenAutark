@@ -1,6 +1,8 @@
 // Test setup for the dispatcher: the chat harness (real chats, delivery, wakes, scheduler on
 // fake timers) plus a controllable fake turn executor and fake runs/settings/host. Owns: nothing in production. Never
 // imported by src/.
+// 04.12.2026 (idle mark, DESIGN B1): a fake turn ends with <idle/> (outcome idle) unless the test says otherwise – a turn
+// without it is not done and arms its check-in (runtime/idle/turn-end.ts, test/unit/idle/turn-end.test.ts).
 
 import { harness, tick } from '../chat/harness.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
@@ -9,7 +11,7 @@ import type { RunJournal, SettingsService } from '../../../src/runtime/contracts
 
 export interface FakeCall {
   request: TurnRequest;
-  /** Ends the turn (default status 'done'). Idempotent. */
+  /** Ends the turn (default status 'done', with <idle/>: `idle: false` ends it without the mark). Idempotent. */
   finish(outcome?: Partial<TurnOutcome>): void;
   done: boolean;
 }
@@ -33,7 +35,7 @@ export class FakeExecutor {
           if (call.done) return;
           call.done = true;
           this.running--;
-          resolve({ runId: request.runId, status: 'done', ...outcome });
+          resolve({ runId: request.runId, status: 'done', idle: true, ...outcome });
         },
       };
       this.calls.push(call);

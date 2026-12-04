@@ -3,8 +3,8 @@
 // others work on), its title – the colour dot of a task with parts, a dot while its room holds lines the person has not
 // read –, one line of state (running now – whose part –, what it waits on and since when, "after …", done), its parts
 // done of all, its checklist, when it was made and since when it is stuck, and the next note its agents left themselves.
-// A click opens its task view where the calendar was; the right-click (a long press, the phone's ⋯) the task's menu
-// (task-menu.ts: Give to…, Resume, Done, Drop, Delete).
+// A click opens the task (04.12.2026: its chat – jump.ts openTask); the right-click (a long press, the phone's ⋯) the
+// task's menu (task-menu.ts: Give to…, Resume, Done, Drop, Delete).
 // Owns: the row's markup and how a doer is named. Never: which rows exist (page-model.ts pageLists) or a call.
 
 import type { Schedule, Task } from '../../shared/model/tasks.ts';
@@ -17,7 +17,7 @@ import { dayZone } from '../lib/day-store.ts';
 import { agentName } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { doerOf, isMine, isOpen, questHue, questProgress, type WorkRow as Row } from './page-model.ts';
-import { openDetail, type PageScope } from './page-state.ts';
+import { openTask } from './jump.ts';
 import { MoreButton } from './parts.tsx';
 import { taskMenu } from './task-menu.ts';
 import { ageOf, waitingLine } from './waiting.ts';
@@ -78,16 +78,16 @@ function noteLine(note: Schedule, now: number): string {
   return `${agentName(note.ownerId)} · next note${when ? ` ${when}` : ''}: ${note.payload.note ?? note.title}`;
 }
 
-export function WorkRow(props: { scope: PageScope; row: Row; index: ReadonlyMap<string, Task>; now: number; selected: boolean }) {
+export function WorkRow(props: { row: Row; index: ReadonlyMap<string, Task>; now: number; selected: boolean }) {
   const { row, now } = props;
   const { task } = row;
-  const build = () => taskMenu(asView(task), props.scope);
+  const build = () => taskMenu(asView(task));
   const menu = useContextMenu(build);
   const news = hasThreadNews(task.id);
   const done = task.status === 'done';
   return (
     <li class={`work-row${done ? ' done' : ''}${props.selected ? ' on' : ''}`} data-task-id={task.id} {...menu}>
-      <button type="button" class="ai-line work-open" aria-current={props.selected ? 'true' : undefined} onClick={() => openDetail(props.scope, task.id)}>
+      <button type="button" class="ai-line work-open" aria-current={props.selected ? 'true' : undefined} onClick={() => openTask(task.id)}>
         <span class="ai-who">{doerName(row.who)}</span>
         <span class="ai-what">
           <span class="ai-title">

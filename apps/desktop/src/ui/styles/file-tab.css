@@ -49,9 +49,14 @@
 .file-open-row:hover { background: var(--hover); }
 .file-open-row:active { background: var(--selected); }
 
-.file-tree { list-style: none; margin: 0; padding: 0; }
-.file-tree-row { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 30px; padding: 0 8px 0 calc(8px + var(--depth, 0) * 18px); border-radius: 6px; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); text-align: start; }
-.file-tree-row:hover { background: var(--hover); }
-.file-tree-row:active { background: var(--selected); }
-.file-tree-icon { display: inline-grid; flex: none; place-items: center; width: 16px; height: 16px; color: var(--secondary); }
-.file-tree-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Settings memory overview (MemoryTree.tsx): quiet group heads over settings rows that open their file */
+.memory-filter { box-sizing: border-box; width: 100%; margin: 4px 0 8px; }
+.memory-group { border-top: 1px solid var(--line); }
+.memory-group-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 4px; border-radius: 6px; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; text-align: start; }
+.memory-group-head:hover { background: var(--hover); }
+.memory-caret { display: inline-grid; flex: none; place-items: center; width: 16px; height: 16px; color: var(--secondary); }
+.memory-group-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.memory-count { flex: none; color: var(--muted); font-weight: 400; }
+.memory-group > .memory-entry { padding-left: 28px; }
+.memory-pin { display: inline-grid; place-items: center; color: var(--secondary); }
+.memory-meta { flex: 0 1 auto; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

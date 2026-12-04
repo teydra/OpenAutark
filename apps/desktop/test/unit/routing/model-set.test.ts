@@ -545,7 +545,7 @@ test('tasks.add for a colleague with an effort: the task request exists before i
   const ctx = { agent: h.org.get(AGENT)!, runId: 'run_d', conversationId: h.chat.id, mode: 'coding', services: h.services, signal: new AbortController().signal, status() {} } as unknown as ToolContext;
   const create = taskTools.find((tool) => tool.name === 'tasks.add')!;
   const textOf = (result: { content: unknown[] }) => String((result.content[0] as { text?: string }).text);
-  const out = JSON.parse(textOf(await create.run({ title: 'Compare the parsers', for: 'ag_bo', effort: 'xhigh' } as never, ctx)));
+  const out = JSON.parse(textOf(await create.run({ title: 'Compare the parsers', for: 'ag_bo', doneWhen: 'A table of the parsers is in the notes.', effort: 'xhigh' } as never, ctx)));
   const row = h.db.get<{ value: string }>("SELECT value FROM kv WHERE ns = 'next_route_task' AND key = ?", [`ag_bo:${out.taskId}`]);
   assert.equal(JSON.parse(row!.value).effort, 'xhigh', 'stored before anything claims the wake');
   assert.match(JSON.parse(row!.value).reason, /^given by Ada$/, 'with who gave it – the route\'s reason names it');
