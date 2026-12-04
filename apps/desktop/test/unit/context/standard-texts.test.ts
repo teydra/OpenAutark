@@ -101,7 +101,7 @@ test('Stufe A (task system wave A, Konrad 27.11.2026): one word, task; its steps
   assert.ok(AGENT.includes('Its steps are its checklist (`plan`), true as I go.'));
   const leading = part(LEAD, '## Leading', '## Judgment');
   assert.ok(leading.includes('its checklist (`plan`) kept true'));
-  assert.ok(leading.includes("one standing still a day gets a new approach, model, owner or a split, and after three days its area's lead decides"), 'stuck: a day to the manager, three days to the area lead – no central lead');
+  assert.ok(leading.includes("and for stuck work the system wakes me on day one to change approach, model or owner or split it, and the area lead on day three to decide"), 'stuck: a day to the manager, three days to the area lead – no central lead');
   assert.match(owning, /gets it as a checklist point instead/);
   assert.match(owning, /Steps stand as a checklist \(`plan`; an update replaces the whole list\)/, 'as tasks.add/update say of plan');
   assert.match(owning, /A task waits on one of three, its `waiting` line naming it first/, 'as the waiting field says: a name or task id first');
