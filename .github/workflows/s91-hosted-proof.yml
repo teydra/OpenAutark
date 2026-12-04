@@ -19,7 +19,7 @@ env:
 jobs:
   proof:
     if: github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/s91-hosted-proof-20261204-82eb4db5'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 75
     steps:
       # 1 lab scripts only (sparse), the commit of this branch - NOT the build source
