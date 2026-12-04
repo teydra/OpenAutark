@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { handler } from '../worker/worker.mjs';
 import liveMap from '../worker/release-map.mjs';
@@ -20,10 +21,19 @@ test('dummy DMG: only /get/mac, the checksums file and the Mac facts change; eve
   const dir = copy();
   try {
     const dmg = join(dir, 'dummy.dmg');
-    writeFileSync(dmg, Buffer.alloc(1_200_000, 7)); // dummy bytes, lives only in this temp folder
-    const out = execFileSync(process.execPath, ['scripts/set_mac_dmg.mjs', '--dmg', dmg, '--version', '0.3.29', '--date', '2026-12-05', '--out', join(dir, 'out')], { cwd: join(dir, 'site'), encoding: 'utf8' });
+    const bytes = Buffer.alloc(1_200_000, 7);
+    writeFileSync(dmg, bytes); // dummy bytes, lives only in this temp folder
+    const sha = createHash('sha256').update(bytes).digest('hex');
+    // wrong expected hash: refused, map untouched
+    assert.throws(() => execFileSync(process.execPath, ['scripts/set_mac_dmg.mjs', '--dmg', dmg, '--version', '0.3.29', '--date', '2026-12-05', '--expect-sha256', '0'.repeat(64)], { cwd: join(dir, 'site'), stdio: 'pipe' }), /does not match/);
+    assert.equal(readFileSync(join(dir, 'site/worker/release-map.mjs'), 'utf8'), readFileSync(join(site, 'worker/release-map.mjs'), 'utf8'));
+    const out = execFileSync(process.execPath, ['scripts/set_mac_dmg.mjs', '--dmg', dmg, '--version', '0.3.29', '--date', '2026-12-05', '--expect-sha256', sha, '--out', join(dir, 'out')], { cwd: join(dir, 'site'), encoding: 'utf8' });
     const r = JSON.parse(out);
     assert.match(r.key, /^v0\.3\.29\/notarized-[a-f0-9]{16}\.dmg$/);
+    // the checksum file's key follows the hash of its own text, not the DMG's: a later change to any line gives a new key
+    const sumsText = Object.entries(JSON.parse(readFileSync(join(dir, 'site/src/data/release-sums.json'), 'utf8'))).map(([n, s]) => s + '  ' + n + '\n').join('');
+    assert.equal(r.sumsKey, `v0.3.29/SHA256SUMS-${createHash('sha256').update(sumsText).digest('hex').slice(0, 16)}-filename-v3.txt`);
+    assert.notEqual(r.sumsKey, 'v0.3.28/SHA256SUMS-notarized-9dc3606520f97380-filename-v2.txt');
     const next = (await import(new URL('file:///' + join(dir, 'site/worker/release-map.mjs').replaceAll('\\', '/')).href)).default;
     for (const id of Object.keys(liveMap)) {
       if (id === 'mac' || id === 'checksums') assert.notDeepEqual(next[id], liveMap[id], id);
