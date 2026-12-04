@@ -78,6 +78,7 @@
 .first-run-note { margin: 0; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); line-height: max(19px, calc(19px * var(--ui-text, 1))); }
 .first-run-note + .first-run-note { margin-top: -4px; }
 .first-run-note-head { color: var(--text); }
+.first-run-moved { overflow-wrap: anywhere; } /* 04.12.2026: a long data folder path at phone width */
 
 @media (max-width: 640px) {
   .first-run-card { padding: 16px; }
