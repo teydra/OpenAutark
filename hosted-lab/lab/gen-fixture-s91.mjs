@@ -87,7 +87,7 @@ ins('schedules', { id: 'sch_demo_routine_human', owner_id: 'human', conversation
 ins('schedules', { id: 'sch_demo_timer', owner_id: 'human', task_id: 'task_demo_timer', kind: 'timer', title: 'Rückruf', spec: J({ at: T0 + 4 * D }), payload: '{}', next_at: T0 + 4 * D, active: 1, created_at: T0 - D });
 ins('schedules', { id: 'sch_demo_ended', owner_id: 'ag_demo_ops', kind: 'routine', title: 'Beendete Routine', spec: J({ everyMs: 86_400_000 }), payload: '{}', last_at: T0 - 20 * D, runs: 5, active: 0, created_at: T0 - 28 * D });
 for (const [ns, k, v] of [['day', 'planned:2026-11-07', '1'], ['day', 'stale-asks', '2026-11-06'], ['app', 'first-run', '"done"'], ['ui', 'sidebar', J({ width: 280 })]]) ins('kv', { ns, key: k, value: v, updated_at: T0 - D });
-ins('settings', { key: 'language', value: '"de"', updated_at: T0 - 30 * D });
+ins('settings', { key: 'profile', value: J({ name: 'S91 Brueckenprofil (erfunden)', language: 'de' }), updated_at: T0 - 30 * D });
 // --- runs / run_items / wakes / splits / knowledge / files / media / spend
 ins('runs', { id: 'run_demo_1', agent_id: 'ag_demo_lead', conversation_id: 'conv_demo_dm', task_id: 'task_demo_quest', trigger: 'message', engine: 'demo', model: 'demo-model', status: 'ok', started_at: T0 - D, ended_at: T0 - D + MIN, input_tokens: 100, output_tokens: 40, cost_usd: 0.001, summary: 'Plan angelegt (erfunden)' });
 ins('runs', { id: 'run_demo_2', agent_id: 'ag_demo_dev', conversation_id: 'conv_demo_group', task_id: 'task_demo_agent', trigger: 'message', engine: 'demo', model: 'demo-model', status: 'ok', started_at: T0 - D, ended_at: T0 - D + 2 * MIN, input_tokens: 80, output_tokens: 30, cost_usd: 0.001 });
@@ -96,7 +96,7 @@ ins('run_items', { id: 'ri_demo_2', run_id: 'run_demo_1', seq: 2, kind: 'tool', 
 ins('wakes', { id: 'wake_demo_1', agent_id: 'ag_demo_ops', conversation_id: 'conv_demo_group', task_id: 'task_demo_p3', reason: 'depends', note: 'warte auf Regal B', due_at: T0 + D, created_at: T0 - D });
 ins('split_groups', { id: 'sg_demo_1', agent_id: 'ag_demo_dev', parent_run_id: 'run_demo_2', conversation_id: 'conv_demo_group', task_id: 'task_demo_agent', thread: 'conv_demo_group', goal: 'Prüfstand (erfunden)', status: 'done', created_at: T0 - D });
 ins('splits', { id: 'sp_demo_s1', group_id: 'sg_demo_1', agent_id: 'ag_demo_dev', idx: 1, title: 'Teil 1', brief: 'Erfundener Teil', status: 'done', created_at: T0 - D });
-ins('knowledge', { id: 'kn_demo_1', scope: 'company', kind: 'fact', source: 'human', title: 'Öffnungszeiten (erfunden)', body: 'Werkstatt offen Mo–Fr 8–16 Uhr.', recorded_at: T0 - 10 * D, created_by: 'human' });
+ins('knowledge', { id: 'kn_demo_1', scope: 'global', kind: 'fact', source: 'human', title: 'Öffnungszeiten (erfunden)', body: 'Werkstatt offen Mo–Fr 8–16 Uhr.', recorded_at: T0 - 10 * D, created_by: 'human' });
 ins('files', { id: 'file_demo_1', name: 'beispiel.txt', mime: 'text/plain', size: 24, created_at: T0 - 5 * D, text_preview: 'Beispieltext (erfunden)' });
 ins('media', { file_id: 'file_demo_1', conversation_id: 'conv_demo_group', kind: 'document', mime: 'text/plain', name: 'beispiel.txt', created_at: T0 - 5 * D, updated_at: T0 - 5 * D });
 ins('spend', { id: 'sp_demo_x1', agent_id: 'ag_demo_ops', amount: 1.5, currency: 'EUR', kind: 'run', ref: 'run_demo_1', created_at: T0 - D });

@@ -13,7 +13,7 @@ concurrency: { group: s91-hosted-proof, cancel-in-progress: false }
 env:
   SRC_SHA: 45aba5bc0acd2f4761ff3d304c2d536cecf33335   # v0.3.5 commit (git rev-parse v0.3.5^{commit}); fixture source only
   SHA_0314: fc17839973d0a98039b4b3310fb3dcff6abd50a419763e8189cffbe9793fc686
-  FX_DB_SHA: 8f240ef2f0945779d8e3c205ca776d5e32ce951abc7627becf0b39045e4382fa
+  FX_DB_SHA: 27bca0d5be5a5f147492f1862ff7bd852dc002b502da8c13ff4c280376fe2ade
   EMPTY_DB_SHA: 72039efa56642946fc289fbd9d9bf5c319d26a12c15f6d86f3265b300a8b0b8a
 jobs:
   proof:

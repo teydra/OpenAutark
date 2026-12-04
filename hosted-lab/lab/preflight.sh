@@ -20,7 +20,7 @@ hex() { [[ $2 =~ ^[0-9a-f]{$1}$ ]]; }
 hex 40 "$SRC_SHA" || fail "SRC_SHA is not a full 40-hex commit id"
 for v in SHA_0314 FX_DB_SHA EMPTY_DB_SHA; do hex 64 "${!v}" || fail "$v is not 64 hex"; done
 STAGE=$(tr -d ' \r\n' < "$LAB/STAGE"); case $STAGE in B) ;; *) fail "this staged workflow is stage B only (lab/STAGE = '${STAGE:0:10}')";; esac
-for f in inner-run.sh isolate.sh db-harvest.py inventory.mjs rules-s91-to-s109.json make-empty-s91.mjs gen-fixture-s91.mjs regen-fixture.sh inv-digest.py fx-expected-inventory.json diag-counts.py hosted-proof-b.sh; do
+for f in inner-run.sh isolate.sh db-harvest.py inventory.mjs rules-s91-to-s109.json check-bridges.py make-empty-s91.mjs gen-fixture-s91.mjs regen-fixture.sh inv-digest.py fx-expected-inventory.json diag-counts.py hosted-proof-b.sh; do
   [ -s "$LAB/$f" ] || fail "missing lab file $f"; done
 echo "STAGE=$STAGE" >> "$GITHUB_ENV"
 
@@ -38,9 +38,9 @@ unshare -Ur true 2>/dev/null || fail "unprivileged user namespaces unavailable o
 ns_up || fail "cannot create network namespace"
 S=$(new_scratch preflight); PH=$S/placeholder.sh
 printf '#!/usr/bin/env bash\necho placeholder-not-an-app\n' > "$PH"; chmod 700 "$PH"
-if ! isolated_run "$S" "$PH" 10 1 >"$S/diag/run.txt" 2>&1; then diag_dump "$S" >&2; fail "isolation placeholder run failed (see readiness lines above)"; fi
+if ! isolated_run "$S" "$PH" 10 1 >"$S/diag/run.txt" 2>&1; then fail "isolation placeholder run failed"; fi
 R=$S/diag/readiness.txt
 for need in 'keyring_secret_service_roundtrip=ok' 'external_connect=blocked' 'userns_for_sandbox=works' 'probe_exit=0'; do
-  grep -q -- "$need" "$R" || { diag_dump "$S" >&2; fail "preflight check not satisfied: $need"; }; done
+  grep -q -- "$need" "$R" || fail "preflight check not satisfied: $need"; done
 echo "stage=B preflight: xvfb+dbus+keyring+userns+netns(loopback only)+uid!=0 OK (placeholder, no app started; legacy-only stage B, no candidate)" | tee -a "$OUT/outcome.txt"
-{ echo "### s91 preflight OK (stage $STAGE, source $SRC_SHA)"; echo '```'; cat "$R"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+echo "### s91 preflight OK (placeholder only)" >> "$GITHUB_STEP_SUMMARY"

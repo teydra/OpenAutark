@@ -76,7 +76,7 @@
   "knowledge": {
    "columns": 20,
    "count": 1,
-   "rows_sha256": "9249c7ab7402ae7482a390f62b0ba45328b61991d93b20ce838a205b88729373"
+   "rows_sha256": "25b1595451c10328c4f48321a75623bac5e6ad69cf0dcb23feae1ff21b7c5445"
   },
   "knowledge_fts": {
    "columns": 3,
@@ -171,7 +171,7 @@
   "settings": {
    "columns": 3,
    "count": 1,
-   "rows_sha256": "e2fd8bc60b29ca2c4a1c464746bcf97783f5183fde4bacb4aef9f545de1a0edb"
+   "rows_sha256": "6e8b608cfdde838dea15eaf09605a992a97d2e856a30f0ab3212849827ecbb10"
   },
   "spaces": {
    "columns": 7,
