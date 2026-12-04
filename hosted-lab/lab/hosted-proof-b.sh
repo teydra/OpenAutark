@@ -19,8 +19,19 @@ emit_stages() { # prints only lines of the exact form stage=<allowlisted id> sta
     [ -n "$f" ] && [ -f "$f" ] && grep -E "^stage=($STAGE_IDS) status=[0-9]{1,3}\$" "$f" || true; done; }
 fail() { echo "FAIL-CLOSED: $*" | tee -a "$OUT/outcome.txt" >&2
   echo "--- stages (allowlisted ids, numeric status)" >&2; emit_stages >&2
-  { echo "### FAILED: $*"; echo '```'; cat "$OUT/outcome.txt"; echo '--- stages'; emit_stages; [ -f "$OUT/diag-91-109.txt" ] && cat "$OUT/diag-91-109.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; exit 1; }
-trap ns_down EXIT
+  exit 1; }
+# The finalizer also runs after fail-closed checks and unexpected shell errors.
+# It never publishes outcome.txt or raw scratch/DB output.
+db_verdict=NOT_RUN
+finish() {
+  local rc=$? summary_rc=0
+  trap - EXIT
+  ns_down
+  python3 -I -X utf8 "$LAB/bridge-summary.py" "$OUT/outcome.txt" "$db_verdict" >> "$GITHUB_STEP_SUMMARY" || summary_rc=$?
+  if [ "$rc" = 0 ] && [ "$summary_rc" != 0 ]; then rc=$summary_rc; fi
+  exit "$rc"
+}
+trap finish EXIT
 [ -f "$FX_DB" ] && [ -f "$SNAP91" ] || fail "regenerated fixture/snapshot missing"
 python3 -I -X utf8 -c 'import json,sys;sys.exit(0 if json.load(open(sys.argv[1]))["schema"]==91 else 1)' "$SNAP91" || fail "fixture meta.schema is not 91"
 
@@ -63,14 +74,15 @@ grep -E '^check=(memory_content|settings_content|wake_retained|wake_run_evidence
 echo "bridge_checks_exit=$bridge_rc" >> "$OUT/outcome.txt"
 
 # 3 strict inventory diff 91 -> 109 with the UNCHANGED rules file
+db_verdict=ERROR
 node "$LAB/inventory.mjs" snapshot "$W/after14.db" "$OUT/snap-109.json" >/dev/null 2>"$S/diag/inventory.err" || fail "snapshot of after14.db"
 if node "$LAB/inventory.mjs" diff "$SNAP91" "$OUT/snap-109.json" "$LAB/rules-s91-to-s109.json" "$OUT/diff-91-109" >/dev/null 2>"$S/diag/diff.err"; then
+  db_verdict=PASS
   echo "diff 91->109: NO_UNEXPECTED_CHANGES (rules-s91-to-s109.json, unchanged)" >> "$OUT/outcome.txt"
 else
+  diff_rc=$?
+  if [ "$diff_rc" = 1 ]; then db_verdict=FAIL; fi
   python3 -I -X utf8 "$LAB/diag-counts.py" "$OUT/diff-91-109.json" "$LAB/fx-expected-inventory.json" 2>"$S/diag/diag-counts.err" | tee "$OUT/diag-91-109.txt" >&2 || true
   fail "unexpected change in 91->109 (sanitized table/count diagnosis above; rules not broadened)"
 fi
 [ "$bridge_rc" = 0 ] || fail "old14: bridge checks incomplete; strict DB diff remains independent"
-{ echo "### s91 hosted proof, stage B (legacy only)"; echo "- fixture regenerated on this runner from v0.3.5 source $SRC_SHA (synthetic, not committed)"; echo "- v0.3.14 asset $SHA_0314"
-  sed 's/^/- /' "$OUT/outcome.txt"
-  echo "- Scope: data-state diff of read-only snapshots + measured startup readiness of 0.3.14. The separate checks cover one Memory file, one settings row and one wake; other bridges, secrets and real engine traffic are NOT covered. No candidate, no release."; } >> "$GITHUB_STEP_SUMMARY"
