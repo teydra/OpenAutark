@@ -221,12 +221,14 @@ export class Company {
     if (this.keys.has()) return;
     // 5.1.7 (04.12.2026): a stored key the keychain has not opened (yet) is loaded again, never replaced by a new one –
     // a new key here is a new Company ID for every device and every code handed out.
-    if (this.keys.stored()) { void this.keys.ready(); return; }
+    if (this.keys.hasStoredRow()) { void this.keys.ready(); return; }
     if (!this.deps.setUp() || seat(this.deps.db)) return;
     const numbers = this.deps.numbers();
     const self = this.self();
     if (!numbers || !self || !isCeo(numbers.user(self.user))) return; // a member's device waits for the company's key
-    try { await this.keys.make(0); } catch (error) { this.deps.log.warn('company key not made', { error: errorText(error) }); }
+    try {
+      if (!await this.keys.makeInitial()) void this.keys.ready();
+    } catch (error) { this.deps.log.warn('company key not made', { error: errorText(error) }); }
   }
 
   private keyOf(deviceId: string): string | undefined { return new DevicesRepo(this.deps.db).get(deviceId)?.publicKey; }

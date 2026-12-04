@@ -97,7 +97,9 @@ export class CompanyKeys {
   storedCompanyId(): string | undefined { const stored = this.storedRow(); return stored ? companyIdOfKey(stored.pub) : undefined; }
   gen(): number { return this.key?.gen ?? -1; }
   has(): boolean { return Boolean(this.key); }
-  /** True while a company key is stored here – loaded or not (5.1.7: then no new key is made). */
+  /** For automatic creation the row itself counts, even when its value is unusable. */
+  hasStoredRow(): boolean { return new KvRepo(this.deps.db).has(NS, KEY); }
+  /** True while a company key with a readable envelope is stored here, loaded or not. */
   stored(): boolean { return Boolean(this.storedRow()); }
 
   /** The company key's signature (base64url) over `text`; throws while this device holds no key. */
@@ -113,10 +115,20 @@ export class CompanyKeys {
 
   /** A new company key: generation 0 for a company that has none, one more than now for a new Company ID. */
   async make(gen = this.key ? this.key.gen + 1 : (this.storedRow()?.gen ?? -1) + 1): Promise<KeyGrant> {
-    const { privateKey } = generateEd25519();
-    const grant: KeyGrant = { pub: b64url(rawPublic(createPublicKey(privateKey))), pkcs8: exportPrivate(privateKey), gen, madeAt: this.deps.clock.now() };
+    const grant = this.generate(gen);
     await this.keep(grant);
     return grant;
+  }
+
+  /** Automatic first-run creation; the insert also guards against a grant arriving during encryption. */
+  async makeInitial(): Promise<boolean> {
+    if (this.has() || this.hasStoredRow()) return false;
+    return this.keep(this.generate(0), true);
+  }
+
+  private generate(gen: number): KeyGrant {
+    const { privateKey } = generateEd25519();
+    return { pub: b64url(rawPublic(createPublicKey(privateKey))), pkcs8: exportPrivate(privateKey), gen, madeAt: this.deps.clock.now() };
   }
 
   /**
@@ -147,12 +159,20 @@ export class CompanyKeys {
     return () => { this.listeners.delete(listener); };
   }
 
-  private async keep(grant: KeyGrant): Promise<void> {
+  private async keep(grant: KeyGrant, onlyIfMissing = false): Promise<boolean> {
     const opened = publicOf(grant.pkcs8);
     if (!opened) throw new Error('not an Ed25519 key');
     const cipher = Buffer.from(await this.deps.host.encrypt(grant.pkcs8)).toString('base64');
-    new KvRepo(this.deps.db).set(NS, KEY, { pub: grant.pub, cipher, gen: grant.gen, madeAt: grant.madeAt } satisfies Stored, this.deps.clock.now());
+    const row: Stored = { pub: grant.pub, cipher, gen: grant.gen, madeAt: grant.madeAt };
+    const kv = new KvRepo(this.deps.db);
+    const at = this.deps.clock.now();
+    if (onlyIfMissing) {
+      if (!kv.insert(NS, KEY, row, at)) return false;
+    } else {
+      kv.set(NS, KEY, row, at);
+    }
     this.hold(opened, grant.pkcs8, grant.gen, grant.madeAt, 'company key kept');
+    return true;
   }
 
   /** The stored key row, when one holds a cipher. */

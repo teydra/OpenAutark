@@ -44,6 +44,37 @@ function recordingLog(): { log: Logger; lines: string[] } {
 
 const storedPub = (db: ReturnType<typeof memoryDb>) => new KvRepo(db).get<{ pub: string }>('company', 'key')?.pub;
 
+test('5.1.7 bootstrap preserves a company key row even when its value is unusable', async () => {
+  const db = memoryDb();
+  const kv = new KvRepo(db);
+  const existing = { pub: '', cipher: '', gen: 0 };
+  kv.set('company', 'key', existing, 1);
+  const dev = await new World().add('Alpha', 'http://10.0.0.1:47812', { db });
+  assert.equal(dev.company.keys.has(), false);
+  assert.deepEqual(kv.get('company', 'key'), existing);
+});
+
+test('5.1.7 bootstrap never overwrites a key that arrived while its encryption was pending', async () => {
+  const db = memoryDb();
+  const host = fakeHost();
+  let started!: () => void;
+  let finish!: () => void;
+  const entered = new Promise<void>((resolve) => { started = resolve; });
+  const pending = new Promise<void>((resolve) => { finish = resolve; });
+  const start = new World().add('Alpha', 'http://10.0.0.1:47812', {
+    db,
+    companyHost: { decrypt: host.decrypt, encrypt: async (plain) => { started(); await pending; return host.encrypt(plain); } },
+  });
+  await entered;
+  const arriving = new CompanyKeys({ db, host, clock: new ManualClock(), log: silentLog });
+  const peer = await arriving.make(0);
+  finish();
+  const dev = await start;
+  assert.equal(storedPub(db), peer.pub);
+  assert.equal(await dev.company.keys.ready(), true);
+  assert.equal(dev.company.keys.pub(), peer.pub);
+});
+
 test('5.1.7 ensureKey: a restart whose first decrypt times out keeps the stored key – no new key, the same Company ID', async () => {
   const first = await new World().add('Alpha', 'http://10.0.0.1:47812');
   const before = first.company.ids().companyId!;

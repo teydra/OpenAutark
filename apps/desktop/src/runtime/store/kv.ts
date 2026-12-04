@@ -7,6 +7,10 @@ export class KvRepo {
   private readonly db: Db;
   constructor(db: Db) { this.db = db; }
 
+  has(ns: string, key: string): boolean {
+    return Boolean(this.db.get('SELECT 1 FROM kv WHERE ns = ? AND key = ?', [ns, key]));
+  }
+
   get<T>(ns: string, key: string): T | undefined {
     const row = this.db.get<{ value: string }>('SELECT value FROM kv WHERE ns = ? AND key = ?', [ns, key]);
     return row ? json<T | undefined>(row.value, undefined) : undefined;
@@ -18,6 +22,14 @@ export class KvRepo {
        ON CONFLICT(ns, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
       [ns, key, toJson(value), at],
     );
+  }
+
+  /** Inserts a value only when the row does not already exist. */
+  insert(ns: string, key: string, value: unknown, at: number): boolean {
+    return this.db.run(
+      `INSERT INTO kv (ns, key, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(ns, key) DO NOTHING`,
+      [ns, key, toJson(value), at],
+    ).changes > 0;
   }
 
   delete(ns: string, key: string): boolean {
