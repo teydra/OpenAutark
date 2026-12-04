@@ -54,6 +54,15 @@ final class ForgetJournal {
         if (!wiped) note(NOTE_WIPE);
     }
 
+    /** `ended` only once everything this Forget puts on the disk is there – the pairing's removal (`saved`) and the bubble's
+     *  recipient removal (`kept`, ForgetTargets.dropNow). False: nothing changes, the journal stays open with its device id, and the
+     *  next start repeats the Forget (every step of it is repeatable). */
+    boolean endedWhen(boolean saved, boolean kept, String company, String origin, boolean revoked, boolean wiped) {
+        if (!saved || !kept) return false;
+        ended(company, origin, revoked, wiped);
+        return true;
+    }
+
     /** Every origin whose page storage is still to be wiped. */
     List<String> wipes() {
         List<String> out = new ArrayList<>();
