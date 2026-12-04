@@ -45,7 +45,8 @@ import { noteLearned } from './learned.ts';
 import { callRefusal, callTarget, cannotWork } from './builtin/tools-meta.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
 import { missed } from '../devices/back-wake.ts'; // B-080
-import { gateToolCall, intakeLimit } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
+import { gateToolCall } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
+import { intakeRefusal, isIntakeAgent } from '../a2a/intake.ts'; // A2A 04.12.2026
 import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
 import '../contracts/vectors.ts';
 
@@ -240,8 +241,8 @@ export class Registry implements ToolRegistry {
     // Sicher-Runde: the security gate; a wait counts as the call running. A call for a linked PC is gated there (the same
     // company's settings); a call into another company of this PC passes this company's gate for its own agent here and that
     // company's gate there (devices/tools.ts, builtin/companies.ts).
-    // A2A (04.12.2026): the intake agent's fixed limit also holds for a call aimed at a linked PC – only this PC knows who it is.
-    const fenced = target ? intakeLimit(tool, input, asked, ctx) : undefined;
+    // A2A (04.12.2026): the intake agent reaches no linked PC at all – only this PC knows who it is.
+    const fenced = target && isIntakeAgent(services, ctx.agent.id) ? intakeRefusal('no other PCs') : undefined;
     if (fenced) { report(false); return refuse(fenced); }
     if (!target) {
       const refused = await gateToolCall(services.security, tool, input, { ...asked, summary: action.summary }, ctx).catch((error: unknown) => toErrorData(error).message);
