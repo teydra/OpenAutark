@@ -1,37 +1,28 @@
 # Signed APK + genuine app pairing with a disposable headless PC.
-name: Evidence Android paired runner
+name: Android API 34 Lite self-update A only
 
 on:
   push:
     branches: [anton/beleg-runner-0328]
+    paths: ['.github/workflows/beleg-runner.yml']
 
 permissions:
   contents: read
 
 concurrency:
-  group: beleg-runner-0328
+  group: beleg-runner-0328-lite-update-a
   cancel-in-progress: false
 
 env:
+  APK_URL: https://github.com/teydra/OpenAutark/releases/download/v0.3.27/autark-android-lite.apk
+  APK_SHA256: 5b35df52b86b9743d08a8890b8a293e95038809d2adffa626f2d6e9cb42e78c0
   SIGNER_SHA256: 2132acbbdef9e40be07647b82c2d2282f3ae04ef51e99633bb9c8d3fe2001c95
 
 jobs:
   emulator:
+    if: github.run_attempt == 1 && github.event.before == '8298aac05e5d2215c2cb491d9d3dd8813b9a1a22'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - stage: bubble
-            pc: c5089cf60bb60d6984540e11748d5a366d8637d2
-            asset: v0.3.28/autark-android.apk
-            sha: f330df31d4f3fda6ad083426d29630b50859729d45e98c2c5a7005c8fa5296b1
-    env:
-      DISPLAY: ':92'
-      STAGE: ${{ matrix.stage }}
-      APK_URL: https://github.com/teydra/OpenAutark/releases/download/${{ matrix.asset }}
-      APK_SHA256: ${{ matrix.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -40,36 +31,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Gate - public Lite feed before setup
+        run: node .github/beleg-runner/lite-feed.mjs before
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ matrix.pc }}
+          ref: 9a8b1e34e1ab1999f08e8cac940008b8783f5443
           path: before
           persist-credentials: false
           sparse-checkout: apps/desktop
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        if: matrix.stage == 'floor'
-        with:
-          ref: 939be52892e187461519188f9f96888d9aa180b5
-          path: after
-          persist-credentials: false
-          sparse-checkout: apps/desktop
-      - name: Build exact PC cores; set up OCR
+      - name: Build exact 0.3.27 PC core (no tests)
         run: |
           set -euo pipefail
-          mkdir -p out
-          if [[ "$STAGE" == floor ]]; then
-            command -v tesseract >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr)
-          fi
-          for dir in before after; do
-            [[ -d "$dir/apps/desktop" ]] || continue
-            (
-              cd "$dir/apps/desktop"
-              git rev-parse HEAD | tee -a ../../../out/pc.txt
-              ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund
-              node scripts/build.mjs --only cli,ui
-              sha256sum app/runtime-cli.mjs | tee -a ../../../out/pc.txt
-            )
-          done
+          mkdir -p "$RUNNER_TEMP/public-evidence"
+          cd before/apps/desktop
+          git rev-parse HEAD > "$RUNNER_TEMP/public-evidence/pc.txt"
+          ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund
+          node scripts/build.mjs --only cli,ui
+          sha256sum app/runtime-cli.mjs >> "$RUNNER_TEMP/public-evidence/pc.txt"
       - name: Allow KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -79,7 +57,7 @@ jobs:
       - name: Fetch the release APK, check digest and signer
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/apk" out
+          mkdir -p "$RUNNER_TEMP/apk"
           curl -fsSL "$APK_URL" -o "$RUNNER_TEMP/apk/autark-android.apk"
           echo "$APK_SHA256  $RUNNER_TEMP/apk/autark-android.apk" | sha256sum -c -
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
@@ -87,15 +65,8 @@ jobs:
             echo "apk sha256 $(sha256sum "$RUNNER_TEMP/apk/autark-android.apk" | cut -d' ' -f1) ($APK_URL)"
             "$tools/aapt2" dump badging "$RUNNER_TEMP/apk/autark-android.apk" | sed -n '/^package:/p'
             "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/apk/autark-android.apk"
-          } | tee out/apk.txt
-          grep -Eq "Signer.*certificate SHA-256 digest: $SIGNER_SHA256" out/apk.txt
-      - name: Set up a real emulator GUI in Xvfb
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xvfb xdotool scrot python3-opencv x11-utils libpulse0 pulseaudio pulseaudio-utils libasound2t64 libnss3 libxkbcommon-x11-0 libxcb-cursor0
-          nohup Xvfb "$DISPLAY" -screen 0 1700x2450x24 -nolisten tcp -ac > "$RUNNER_TEMP/xvfb.log" 2>&1 &
-          for i in $(seq 1 25); do xdpyinfo >/dev/null 2>&1 && break; sleep 1; done
-          xdpyinfo >/dev/null
+          } | tee "$RUNNER_TEMP/public-evidence/apk.txt"
+          grep -Eq "Signer.*certificate SHA-256 digest: $SIGNER_SHA256" "$RUNNER_TEMP/public-evidence/apk.txt"
       - name: Start the emulator (API 34, google_apis)
         run: |
           set -euo pipefail
@@ -104,17 +75,7 @@ jobs:
           (yes || true) | "$sdk/sdkmanager" --licenses > /dev/null
           "$sdk/sdkmanager" platform-tools emulator 'system-images;android-34;google_apis;x86_64' > /dev/null
           echo no | "$sdk/avdmanager" create avd --force -n evidence -k 'system-images;android-34;google_apis;x86_64' -d pixel_5 > /dev/null
-          # The app opens the emulated mic during a hold. Use a silent virtual source only.
-          pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=evidence >/dev/null
-          pactl set-default-sink evidence
-          pactl set-default-source evidence.monitor
-          export QEMU_AUDIO_DRV=pa PULSE_SINK=evidence PULSE_SOURCE=evidence.monitor
-          # Fail with missing dependencies rather than wait for a non-started emulator.
-          qemu="$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64"
-          LD_LIBRARY_PATH="$ANDROID_HOME/emulator/lib64/qt/lib:$ANDROID_HOME/emulator/lib64" ldd "$qemu" > "$RUNNER_TEMP/emulator-ldd.txt"
-          if grep 'not found' "$RUNNER_TEMP/emulator-ldd.txt"; then exit 1; fi
-          nohup "$ANDROID_HOME/emulator/emulator" -avd evidence -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd evidence -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           adb="$ANDROID_HOME/platform-tools/adb"
           timeout 240 "$adb" wait-for-device
           for i in $(seq 1 120); do [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
@@ -122,22 +83,31 @@ jobs:
           "$adb" root; sleep 4; timeout 60 "$adb" wait-for-device
           for k in window_animation_scale transition_animation_scale animator_duration_scale; do "$adb" shell settings put global $k 0; done
           "$adb" shell settings put system screen_off_timeout 600000
-          { echo "Android $("$adb" shell getprop ro.build.version.release) API $("$adb" shell getprop ro.build.version.sdk) $("$adb" shell getprop ro.build.fingerprint)"; echo "Play Store packages: $("$adb" shell pm list packages com.android.vending | wc -l)"; } | tr -d '\r' | tee out/device.txt
+          { echo "Android $("$adb" shell getprop ro.build.version.release) API $("$adb" shell getprop ro.build.version.sdk) $("$adb" shell getprop ro.build.fingerprint)"; echo "Play Store packages: $("$adb" shell pm list packages com.android.vending | wc -l)"; } | tr -d '\r' | tee "$RUNNER_TEMP/public-evidence/device.txt"
           sleep 20
-      - name: Install read-only emulator overlay observer
-        if: env.STAGE == 'bubble'
-        run: bash .github/beleg-runner/build-window-probe.sh
-      - name: Pair release app and run selected device proof
-        run: PATH="$ANDROID_HOME/platform-tools:$PATH" node .github/beleg-runner/floor.mjs before after "$RUNNER_TEMP/apk/autark-android.apk" out "$STAGE"
-      - name: Record non-sensitive emulator startup diagnostics
-        if: always()
+      - name: Pair a disposable company and observe Lite update A
         run: |
-          if [ -f "$RUNNER_TEMP/emulator.log" ]; then
-            grep -Ei 'Android emulator version|error while loading shared libraries|could not load the Qt platform plugin|boot.*completed|^ERROR.*audio' "$RUNNER_TEMP/emulator.log" > out/emulator.log || true
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          if ! node .github/beleg-runner/paired-update-a.mjs before "$RUNNER_TEMP/apk/autark-android.apk" "$RUNNER_TEMP/public-evidence" > "$RUNNER_TEMP/private-pairing-diagnostics" 2>&1; then
+            grep -E '^\[FAIL\] phase=(old-pc|relay|pair|update)$' "$RUNNER_TEMP/private-pairing-diagnostics" || true
+            echo "Pairing/update observation failed; no private diagnostics published."
+            exit 1
           fi
+          echo "Observation complete; inspect structured evidence."
+      - name: Check public Lite feed after the observation
+        if: always()
+        run: node .github/beleg-runner/lite-feed.mjs after
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: evidence-${{ matrix.stage }}
-          path: out/
+          name: api34-lite-update-a
+          path: |
+            ${{ runner.temp }}/public-evidence/feed-before.json
+            ${{ runner.temp }}/public-evidence/feed-measurement.json
+            ${{ runner.temp }}/public-evidence/feed-after.json
+            ${{ runner.temp }}/public-evidence/result.json
+            ${{ runner.temp }}/public-evidence/pc.txt
+            ${{ runner.temp }}/public-evidence/apk.txt
+            ${{ runner.temp }}/public-evidence/device.txt
           retention-days: 7

@@ -5,6 +5,7 @@ name: Build from source
 
 on:
   push:
+    branches-ignore: [anton/beleg-runner-0328]
   pull_request:
   workflow_dispatch:
 
