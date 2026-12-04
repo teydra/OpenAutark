@@ -1,0 +1,143 @@
+# Isolated test of the Mac self-update of Autark: does the self-updater of the published 0.3.28 put the exact signed 0.3.29 ZIP
+# of a release candidate in place? The candidate comes from the approved tagless signing route (Felix's v4 of
+# mac-release-staging.yml): the pinned unpublished draft 468868113 holds the run's signed outputs under
+# mac-signed-<run>-<attempt>-<product sha>-... Three proofs, reported separately (Konrad #433/#435, Felix #234): swap, restart, data.
+#   preflight (Linux): the pinned draft and its target commit; the signing run (approved workflow, workflow_dispatch on main,
+#             attempt 1, success); its marked unsigned build artifact by exact name; the signed uploads by exact name with
+#             GitHub's sha256, uploaded by Actions inside the run; the checksum of Felix's handoff recomputed from the draft;
+#             SHA256SUMS-mac.txt and latest-mac.yml name exactly the run's ZIP (size, sha512); the updater's two source files of
+#             0.3.28 equal the tested commit's (git diff --quiet); the data schema the tested commit expects.
+#   update (macOS, 10x minutes, attempt 1 only): fetch (the only step with the token) brings the run's ZIP and latest-mac.yml;
+#             then, without a token, 0.3.28 as the customer downloaded it (the public notarized DMG, hash fixed in the script), a
+#             synthetic old profile (invented content), then the product's own MacSelfUpdater of 0.3.28 (second checkout, imported
+#             without a build) installs the ZIP: real run, spawnHelper and quit. Two stand-ins only: the inner updater (offers the
+#             version of the run's feed) and fetch (serves the ZIP from a local file under https://local-test-feed.invalid/, a
+#             name that never resolves). Nothing changes a bundle, app-update.yml, the runner's name resolution, Gatekeeper, TLS,
+#             the trust store or a quarantine flag (Konrad #431/#433/#442, Felix #234): where 0.3.28 runs translocated and its own
+#             capability check turns the updater off, that is `updater-ready not-proven reason=translocated` and the run fails.
+# A missing proof never passes (Konrad #440, Felix #237). Not proven by this run, printed as such: `update-ui-button` (the button
+# in the UI) and `github-feed-download` (the real GitHub path); they have their own proof.
+# Felix's private handoff (asset IDs and sha256) is checked against the authenticated draft before the push, locally
+# (mac-accept.mjs handoff); it is never committed or printed. Only its checksum goes into the inputs file; preflight and fetch
+# recompute it from the authenticated draft and stop on any difference (Konrad #442).
+# Isolation: the checked-out branch must be the tested commit plus this workflow, its script and its inputs file only
+# (preflight checks it); version and team come from the tested commit. macOS minutes count 10x: it starts only from a marked
+# push (see on:). Public repository, public log: no artifact is uploaded, nothing of the app's files, logs, tokens or paths
+# is printed – only fixed `AUTARK-MAC-UPDATE <path> <step> ok|failed|not-proven` lines with verdict words, the version, Team ID,
+# the tested commit, exit codes, counts and the schema version (apps/desktop/test/installer/mac-update-accept.mjs). No asset,
+# release or run IDs, file names, hashes or sizes. Nothing creates a tag, edits a release or writes to the repository.
+# permissions: a draft release and its assets are only readable with write access to contents, so the jobs that read the
+# draft get `contents: write` for their GITHUB_TOKEN; nothing in them writes (the script only issues GET requests).
+name: Mac update acceptance (self-update 0.3.28 to the signed ZIP of a release candidate)
+
+on:
+  # workflow_dispatch only reaches a workflow on the default branch, and main stays the tested commit; so the run starts from
+  # a push to ci/mac-update-* whose head commit message carries [mac-update-run] and which adds
+  # apps/desktop/test/installer/mac-update-inputs.env (signing_run and handoff_sha256, the checksum of Felix's whole private
+  # handoff; single IDs and hashes stay private; the script reads and checks it). Any other push to such a branch starts no job here. Precedent: mac-steuerung.yml, mac-accept.yml.
+  push:
+    branches: ['ci/mac-update-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-update-accept
+  cancel-in-progress: false
+
+env:
+  TESTED_COMMIT: 82eb4db5a9433fed885d0bd3b68792202129995d
+  OLD_COMMIT: 6e0df48a1a93c93b75f7b5bfc19a6b85838b0ad8 # the source of the published 0.3.28
+  TEAM_ID: PGVX9NCJ29
+  NODE_NO_WARNINGS: '1'
+
+jobs:
+  preflight:
+    name: Draft, signing run, assets, feed, updater source and isolation (Linux, 1x minutes)
+    if: >-
+      github.repository == 'teydra/OpenAutark' && github.run_attempt == '1' &&
+      contains(github.event.head_commit.message, '[mac-update-run]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # read the draft release (see header); nothing writes
+      actions: read # the signing run and its artifact names (source commit)
+    outputs:
+      version: ${{ steps.isolation.outputs.version }}
+      schema: ${{ steps.draft.outputs.schema }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v4
+        with:
+          node-version: '24.22.2'
+      - name: The branch is the tested commit plus this run's own files, the inputs file added by the head commit
+        id: isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$TESTED_COMMIT" HEAD || { echo "AUTARK-MAC-UPDATE preflight isolation failed reason=not-on-tested-commit"; exit 1; }
+          while IFS= read -r changed; do
+            case "$changed" in
+              .github/workflows/mac-update-accept.yml|apps/desktop/test/installer/mac-update-accept.mjs|apps/desktop/test/installer/mac-update-inputs.env) ;;
+              *) echo "AUTARK-MAC-UPDATE preflight isolation failed reason=other-files-changed"; exit 1 ;;
+            esac
+          done < <(git diff --name-only "$TESTED_COMMIT" HEAD)
+          git diff --name-only --diff-filter=A HEAD~1 HEAD | grep -qx 'apps/desktop/test/installer/mac-update-inputs.env' || { echo "AUTARK-MAC-UPDATE preflight isolation failed reason=inputs-not-added-by-head"; exit 1; }
+          version=$(git show "$TESTED_COMMIT:apps/desktop/package.json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).version))')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "AUTARK-MAC-UPDATE preflight isolation failed reason=version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "AUTARK-MAC-UPDATE preflight isolation ok commit=${TESTED_COMMIT:0:12} version=$version"
+      - name: Draft release, signing run, assets, feed, updater source
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_VERSION: ${{ steps.isolation.outputs.version }}
+        run: node apps/desktop/test/installer/mac-update-accept.mjs preflight
+
+  update:
+    name: Self-update 0.3.28 to the run's ZIP (macOS, 10x minutes)
+    needs: preflight
+    # "Re-run failed jobs" would reuse the first attempt's preflight outputs: attempt 1 only, as preflight (Felix #237).
+    if: github.repository == 'teydra/OpenAutark' && github.run_attempt == '1'
+    runs-on: macos-15
+    timeout-minutes: 40
+    permissions:
+      contents: write # read the draft's assets (see header); nothing writes
+      actions: read # fetch re-checks the signing run and its build artifact before the download
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: apps/desktop/test/installer
+      # The updater code of the published 0.3.28: the product's own source, imported without a build (Node type stripping).
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.OLD_COMMIT }}
+          path: old-src
+          persist-credentials: false
+          sparse-checkout: |
+            apps/desktop/src/main
+            apps/desktop/src/shared
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v4
+        with:
+          node-version: '24.22.2'
+      # The token is in this step only: it fetches the run's ZIP and latest-mac.yml and starts nothing (Konrad #435).
+      - name: Fetch the run's ZIP and feed from the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          WORK: ${{ runner.temp }}/mac-update
+        run: node apps/desktop/test/installer/mac-update-accept.mjs fetch
+      # No token from here on: apps are installed and started without one (the script refuses to run with one).
+      - name: Install 0.3.28, make the old profile, update, check swap, restart and data
+        env:
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          EXPECTED_SCHEMA: ${{ needs.preflight.outputs.schema }}
+          OLD_SRC: ${{ github.workspace }}/old-src
+          WORK: ${{ runner.temp }}/mac-update
+        run: node apps/desktop/test/installer/mac-update-accept.mjs run
