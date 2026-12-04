@@ -13,18 +13,18 @@ stamp "AUTARK-E2E-STATUS simulator run starts" # the run log is public: nothing 
 printf '{"out":"%s","shots":"%s"}' "$OUT" "$SHOTS" > /tmp/autark-e2e-config.json
 export TEST_RUNNER_AUTARK_E2E_OUT="$OUT" TEST_RUNNER_AUTARK_E2E_SHOTS="$SHOTS"
 
-xcrun simctl ui "$UDID" appearance light || true
+xcrun simctl ui "$UDID" appearance light > /dev/null 2>&1 || true
 
 # Store-only: XCTest verifies the page before asking simctl for the native-pixel screenshot.
 WATCHER=
 if [[ "${AUTARK_E2E_STORE:-0}" == 1 ]]; then
-  xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularMode active --cellularBars 4 --wifiMode active --wifiBars 3 || true
+  xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularMode active --cellularBars 4 --wifiMode active --wifiBars 3 > /dev/null 2>&1 || true
   rm -f "$SHOTS/hires-5-geraete.req" "$SHOTS/hires-5-geraete.done" "$SHOTS/store-5-geraete.png"
   (
     until [[ -f "$SHOTS/hires-5-geraete.req" ]]; do sleep 0.5; done
     image="$SHOTS/store-5-geraete.png"
-    xcrun simctl io "$UDID" screenshot --type=png "$image" &&
-      python3 -c 'import struct,sys; f=open(sys.argv[1],"rb"); h=f.read(24); assert h[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II",h[16:24]) == (1320,2868), "expected native 1320x2868 PNG"' "$image" &&
+    xcrun simctl io "$UDID" screenshot --type=png "$image" > /dev/null 2>&1 &&
+      python3 -c 'import struct,sys; f=open(sys.argv[1],"rb"); h=f.read(24); assert h[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II",h[16:24]) == (1320,2868), "expected native 1320x2868 PNG"' "$image" > /dev/null 2>&1 &&
       touch "$SHOTS/hires-5-geraete.done"
   ) &
   WATCHER=$!
@@ -61,7 +61,6 @@ xcodebuild test-without-building \
   2>&1 | tee "$SHOTS/xcodebuild-test.log" | grep -E "^Test Case '-\[[A-Za-z0-9_. ]+\]' (started|passed|failed)|^\*\* TEST [A-Z ]+\*\*$" | sed -E 's/ \([0-9.]+ seconds\)\.$//' | tail -n 80
 # Only the test's name and outcome reach the public log (Konrad #403); its own lines and error texts stay in the file on the runner.
 STATUS=${PIPESTATUS[0]}
-stamp "xcodebuild test exit status $STATUS"
 if [[ -n "$SAMPLER" ]]; then kill "$SAMPLER" 2>/dev/null || true; fi
 if [[ -n "$WATCHER" ]]; then
   kill "$WATCHER" 2>/dev/null || true
@@ -71,7 +70,7 @@ fi
 
 # Do not risk a public screenshot showing the pairing code if the test stopped on that screen.
 if [[ "$STATUS" == 0 ]]; then
-  xcrun simctl io "$UDID" screenshot "$SHOTS/99-simulator-ende.png" || true
+  xcrun simctl io "$UDID" screenshot "$SHOTS/99-simulator-ende.png" > /dev/null 2>&1 || true
 fi
 echo "AUTARK-E2E-STATUS simulator test exit $STATUS"
 exit "$STATUS"
