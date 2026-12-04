@@ -4,19 +4,19 @@
 // stays at the time it was done (the logbook, faded); to-dos of a day without a time sit in the strip above the hours.
 // A slim lane on the right shows the notes the agents left themselves and what they finished, at that time (never a time
 // for open agent work; rebuild tasks P5: the others' work is always on the list now, so the lane always shows). A click into a free time with text in the input line adds that line
-// there; without text it puts the caret into the line. A click on a block opens its detail – where this calendar was.
+// there; without text it puts the caret into the line. A click on a block opens its task (04.12.2026: its chat – jump.ts openTask).
 // A week's block shows its title whole words at a time (a long word is cut at the column's edge, never split letter by
 // letter; its tooltip has it all). The day's head names it ("Monday, November 23"; the page's head is the day line
 // now); a past day is only read (no slot clicks, no drags). On one column another day's head carries "Today" beside its note; at 360 px the head wraps (the note takes a second line) – nothing leaves the screen.
 // Owns: the grid's markup, the drag and the slot click. Never: what a day shows (calendar-model.ts) or the calls.
 
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { Task } from '../../shared/model/tasks.ts';
 import { calendarWindow, dayZone } from '../lib/day-store.ts';
 import { agentName } from '../lib/store.ts';
 import { DAY_MINUTES, HOUR_PX, aiPlaced, atMinute, clickSpan, dayView, dragged, spanClock, weekOf, type AiPlaced, type CalItem, type Laned, type Lookup } from './calendar-model.ts';
+import { openTask } from './jump.ts';
 import { moveRow } from './page-actions.ts';
-import { backToToday, lineOf, openDetail, type PageScope } from './page-state.ts';
+import { backToToday, lineOf, type PageScope } from './page-state.ts';
 import { submitLine } from './TaskInput.tsx';
 import { KindMark } from './DayPreview.tsx';
 import { dayWord, headTitle, weekdayOf } from './when-text.ts';
@@ -33,15 +33,13 @@ export interface CalendarProps {
   lookup: Lookup;
   hidden: ReadonlySet<string>;
   now: number;
-  /** The quest a slot's to-do goes into (its detail is open). */
-  quest?: Task;
   /** A past day: only to read – a click into the hours adds nothing, a block does not move. */
   readOnly?: boolean;
   /** One column (the list is not beside it): on another day its head carries "Today" (Mika's review 23.11.2026). */
   todayButton?: boolean;
 }
 
-function Block(props: { entry: Laned; scope: PageScope; date: string; readOnly: boolean; drag: { id: string; dy: number } | null; onDrag: (id: string | null, dy: number) => void }) {
+function Block(props: { entry: Laned; date: string; readOnly: boolean; drag: { id: string; dy: number } | null; onDrag: (id: string | null, dy: number) => void }) {
   const { item, lane, lanes } = props.entry;
   const start = useRef<{ y: number; moved: boolean } | null>(null);
   const dy = props.drag?.id === item.id ? props.drag.dy : 0;
@@ -50,7 +48,7 @@ function Block(props: { entry: Laned; scope: PageScope; date: string; readOnly: 
     '--qc': item.hue ? `var(--wf-c${item.hue})` : 'var(--muted)', top: `${px(item.span.start) + dy}px`, height: `${height}px`,
     left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)`,
   };
-  const open = () => { if (item.taskId) openDetail(props.scope, item.taskId); };
+  const open = () => { if (item.taskId) openTask(item.taskId); };
   const movable = Boolean(item.row) && !props.readOnly;
   return (
     <div class={`cal-block ${item.kind}${dy ? ' dragging' : ''}`} style={style} role={item.taskId ? 'button' : undefined} tabIndex={item.taskId ? 0 : undefined}
@@ -87,11 +85,11 @@ function Block(props: { entry: Laned; scope: PageScope; date: string; readOnly: 
   );
 }
 
-function AiMark(props: { placed: AiPlaced; scope: PageScope }) {
+function AiMark(props: { placed: AiPlaced }) {
   const { item, top } = props.placed;
   return (
     <button type="button" class={`cal-ai${item.done ? ' done' : ''}`} style={{ top: `${top}px`, '--qc': item.hue ? `var(--wf-c${item.hue})` : 'var(--muted)' }}
-      title={`${spanClock(item.span)} ${item.who ? agentName(item.who) : ''} · ${item.title}`} onClick={() => { if (item.taskId) openDetail(props.scope, item.taskId); }}>
+      title={`${spanClock(item.span)} ${item.who ? agentName(item.who) : ''} · ${item.title}`} onClick={() => { if (item.taskId) openTask(item.taskId); }}>
       <i aria-hidden="true" /><span class="cal-ai-name">{item.who ? agentName(item.who) : item.title}</span>
     </button>
   );
@@ -114,7 +112,7 @@ function DayGrid(props: CalendarProps) {
     if (!target) return;
     const at = atMinute(props.date, clickSpan(Number(target.dataset.minute)).start, zone);
     const line = lineOf(props.scope);
-    if (line.text.peek().trim()) void submitLine(props.scope, props.quest?.id, at);
+    if (line.text.peek().trim()) void submitLine(props.scope, at);
     else line.field.current?.focus();
   };
   return (
@@ -122,7 +120,7 @@ function DayGrid(props: CalendarProps) {
       <div class="cal-allday" aria-label="Without a time">
         {view.allDay.map((item) => (
           <button key={item.id} type="button" class={`cal-chip ${item.kind}`} style={{ '--qc': item.hue ? `var(--wf-c${item.hue})` : 'var(--muted)' }}
-            onClick={() => { if (item.taskId) openDetail(props.scope, item.taskId); }}><KindMark kind={item.kind} size={12} />{item.title}</button>
+            onClick={() => { if (item.taskId) openTask(item.taskId); }}><KindMark kind={item.kind} size={12} />{item.title}</button>
         ))}
       </div>
       <div class="cal-scroll" ref={scroller}>
@@ -134,9 +132,9 @@ function DayGrid(props: CalendarProps) {
             <div key={`s${half}`} class="cal-slot" data-minute={half * 30} style={{ top: `${half * HOUR_PX / 2}px`, height: `${HOUR_PX / 2}px` }} />
           ))}
           <div class="cal-blocks">
-            {view.blocks.map((entry) => <Block key={entry.item.id} entry={entry} scope={props.scope} date={props.date} readOnly={!!props.readOnly} drag={drag} onDrag={(id, dy) => setDrag(id ? { id, dy } : null)} />)}
+            {view.blocks.map((entry) => <Block key={entry.item.id} entry={entry} date={props.date} readOnly={!!props.readOnly} drag={drag} onDrag={(id, dy) => setDrag(id ? { id, dy } : null)} />)}
           </div>
-          {aiPlaced(view.ai).map((placed) => <AiMark key={placed.item.id} placed={placed} scope={props.scope} />)}
+          {aiPlaced(view.ai).map((placed) => <AiMark key={placed.item.id} placed={placed} />)}
           {today && <div class="cal-now" style={{ top: `${px(nowMinute)}px` }} aria-hidden="true" />}
         </div>
       </div>
@@ -144,11 +142,11 @@ function DayGrid(props: CalendarProps) {
   );
 }
 
-function WeekItem(props: { item: CalItem; scope: PageScope; timed: boolean }) {
+function WeekItem(props: { item: CalItem; timed: boolean }) {
   const { item } = props;
   return (
     <button type="button" class={`cal-wb ${item.kind}`} style={{ '--qc': item.hue ? `var(--wf-c${item.hue})` : 'var(--muted)' }}
-      title={`${props.timed ? `${spanClock(item.span)} ` : ''}${item.title}`} onClick={() => { if (item.taskId) openDetail(props.scope, item.taskId); }}>
+      title={`${props.timed ? `${spanClock(item.span)} ` : ''}${item.title}`} onClick={() => { if (item.taskId) openTask(item.taskId); }}>
       {props.timed && <span class="cal-wb-time">{spanClock(item.span)}</span>}
       <span class="cal-wb-title">{item.kind === 'done' ? '✓ ' : ''}{item.title}</span>
     </button>
@@ -167,8 +165,8 @@ function WeekGrid(props: CalendarProps) {
           return (
             <div key={date} class={`cal-wd${date === props.today ? ' today' : ''}`}>
               <div class="cal-wd-head">{WEEKDAYS[weekdayOf(date)]} {Number(date.slice(8))}</div>
-              {view.allDay.map((item) => <WeekItem key={item.id} item={item} scope={props.scope} timed={false} />)}
-              {timed.map((item) => <WeekItem key={item.id} item={item} scope={props.scope} timed />)}
+              {view.allDay.map((item) => <WeekItem key={item.id} item={item} timed={false} />)}
+              {timed.map((item) => <WeekItem key={item.id} item={item} timed />)}
             </div>
           );
         })}

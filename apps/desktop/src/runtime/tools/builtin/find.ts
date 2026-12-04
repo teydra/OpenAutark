@@ -1,7 +1,8 @@
 // The one finder and the one opener, offered in every mode (tools/registry.ts: every tool in every mode):
 //  - knowledge.find lists candidates – skills (by words, and by meaning where a person chose an embedding model), memory notes (all of the tree or
 //    the `in` folders), the person's or a colleague's references, the home project's entries (the public library is its own search, library.find)
-//    and the secrets catalog's entries (F19: kind 'secret' of the same find, with their handles, never a value) – with id, kind,
+//    and the secrets catalog's entries (F19: kind 'secret' of the same find, with their handles, never a value) and, last, up to 3
+//    public library skills that pass the bar (04.12.2026: kind 'public-skill', `library:<id>`, find/library.ts; knowledge.open opens them) – with id, kind,
 //    score and why, never their text. Without a query: my main skills and my mode's. `in` with an absolute folder on this PC lists the skills written there (any provider).
 //  - knowledge.open opens one by its id (or a skill by its bare name: my route resolves it) page by page; `home:<name>`
 //    opens a home project skill (with `file` one file of its folder), `folder:<path>/<name>` a skill of a folder on this PC.
@@ -20,7 +21,7 @@ import { foreignSkillBody, foreignSkillsText, listedSkills, listedSkillLine } fr
 import { PERSON, subjectOf } from './references.ts';
 import '../../contracts/agent-core.ts';
 
-const KINDS: FindKind[] = ['main-skill', 'product-skill', 'note', 'reference', 'document', 'secret'];
+const KINDS: FindKind[] = ['main-skill', 'product-skill', 'note', 'reference', 'document', 'secret', 'public-skill'];
 const MEMORY = /^memory(?:\/|$)/;
 
 const caller = (ctx: ToolContext) => ({ agent: ctx.agent, conversationId: readChat(ctx), thread: threadKey(ctx), mode: ctx.mode, via: 'agent' as const });
@@ -33,7 +34,7 @@ function mainSkillsText(ctx: ToolContext): string {
 
 const find = defineTool<{ query?: string; kinds?: FindKind[]; in?: string[]; person?: string; limit?: number }>({
   name: 'knowledge.find',
-  description: 'Finds skills, memory notes, references, home-project files and secrets (names with their handles) for a job. Best fit first, each with id, kind and why; without query, my main skills. I open one with knowledge.open. What other teams share publicly: library.find.',
+  description: 'Finds skills, memory notes, references, home-project files and secrets (names with their handles) for a job. Best fit first, each with id, kind and why; without query, my main skills. I open one with knowledge.open. Up to 3 skills from the public library come last (kind public-skill, `library:<id>`): strangers\' texts that pass a bar, opened with knowledge.open or library.open; the whole public library: library.find.',
   inputSchema: {
     type: 'object',
     properties: {

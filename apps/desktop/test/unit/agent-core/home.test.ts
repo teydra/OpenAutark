@@ -109,9 +109,9 @@ test('the prompt: "My folder" names the folder (the map moved to the environment
     const agent = f.org.get(writer.id)!;
     const own = '## My role\nWriter.';
     const section = systemMdSection(services, agent, own);
-    assert.equal(section, `# My SYSTEM.md\nMy whole standing text, in my folder ${path.join(f.data, 'agents', writer.id)} beside my main skills (skills/). Its "# How I work" is the team's standard as the app ships it now, until I write my own under that heading; the rest is mine, and I rewrite it as I learn the work.\n${own}`);
+    assert.equal(section, `# My SYSTEM.md\nMy whole standing text, in my folder ${path.join(f.data, 'agents', writer.id)} beside my main skills (skills/). Its "# How I work" is the team's standard, which Autark keeps current, until I write my own under that heading; the rest is mine, and I rewrite it as I learn the work.\n${own}`);
     assert.equal(systemMdSection(services, agent, own), section, 'deterministic');
-    assert.equal(systemMdSection({ ...services, agentCore: undefined } as never, agent, own), `# My SYSTEM.md\nMy whole standing text. Its "# How I work" is the team's standard as the app ships it now, until I write my own under that heading; the rest is mine, and I rewrite it as I learn the work.\n${own}`, 'no folder: the file alone');
+    assert.equal(systemMdSection({ ...services, agentCore: undefined } as never, agent, own), `# My SYSTEM.md\nMy whole standing text. Its "# How I work" is the team's standard, which Autark keeps current, until I write my own under that heading; the rest is mine, and I rewrite it as I learn the work.\n${own}`, 'no folder: the file alone');
     assert.equal(systemMdSection({ ...services, agentCore: undefined } as never, agent, ''), '', 'neither: no section');
     assert.equal(homeSection(services, agent), '', 'no home: no section');
     f.core.setHome(writer.id, project);

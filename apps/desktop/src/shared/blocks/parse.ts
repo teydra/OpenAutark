@@ -6,6 +6,8 @@
 // size limits.
 // Never: renders anything, touches the DOM, or treats ```html / ```json as live UI; never
 // words a human answer (the person's line for it is shared/blocks/answer-text.ts).
+// 04.12.2026 (A3): textOutsideBlocks – a message's text around its blocks (an ask's context); repairNotesOf also names an
+// ask that would become a to-do without its question and context (catalog.ts askProblem).
 //
 // Block indexes: every ```ui object (each element of a ```ui array counts separately) and
 // every ```app fence gets the next index, in document order, starting at 0. Mermaid and code
@@ -13,7 +15,7 @@
 // assigned only to *closed* fences, an index never changes once assigned. The host's block
 // key is `b_<messageId>_<index>` (see blockKey).
 
-import { LIMITS, specFor } from './catalog.ts';
+import { LIMITS, askProblem, becomesTodo, specFor } from './catalog.ts';
 import type { UiBlock } from './catalog.ts';
 import { LenientJsonError, parseLenientJson } from './lenient-json.ts';
 import { validateBlock } from './validate.ts';
@@ -218,18 +220,80 @@ export function appHtmlOf(body: string, index: number): string | undefined {
   return undefined;
 }
 
+/** A code part as it was written. */
+const fenced = (lang: string, text: string): string => `\`\`\`${lang}\n${text}\n\`\`\``;
+
+/** A part's readable text: Markdown and code as written; blocks and diagrams none. */
+const prose = (part: Part): string => (part.kind === 'markdown' ? part.text.trim() : part.kind === 'code' ? fenced(part.lang, part.text) : '');
+
+/**
+ * The text of a message outside its ```ui and ```app blocks – its Markdown and code as written, diagrams left out: what
+ * an ask block's to-do keeps as its context (runtime/tasks/human.ts ingestBlocks, A3 rule 2, 04.12.2026).
+ */
+export function textOutsideBlocks(body: string): string {
+  return parseMessage(body).map(prose).filter(Boolean).join('\n\n').trim();
+}
+
+/** An opening or closing tag of an agent's `<chat to="…">` block (runtime/agents/chat-out.ts posts each block on its own). */
+const CHAT_TAG = /<chat\b[^>]*>|<\/chat>/gi;
+
+interface AskGroup { text: string[]; asks: IndexedBlock[] }
+
+/**
+ * The valid ```ui blocks of a closing text grouped as they are posted: each `<chat>` block's text on its own, the text
+ * outside them together – each group with its text around the blocks (the context textOutsideBlocks gives the posted message).
+ */
+function askGroups(body: string): AskGroup[] {
+  const outside: AskGroup = { text: [], asks: [] };
+  const groups = [outside];
+  let current = outside;
+  for (const part of parseMessage(body)) {
+    if (part.kind === 'ui') { if (part.result.ok) current.asks.push({ index: part.index, block: part.result.block }); continue; }
+    if (part.kind !== 'markdown') { current.text.push(prose(part)); continue; }
+    let from = 0;
+    for (const tag of part.text.matchAll(CHAT_TAG)) {
+      const at = tag.index ?? 0;
+      current.text.push(part.text.slice(from, at));
+      from = at + tag[0].length;
+      if (tag[0].startsWith('</')) current = outside;
+      else { current = { text: [], asks: [] }; groups.push(current); }
+    }
+    current.text.push(part.text.slice(from));
+  }
+  return groups;
+}
+
+/** The repair note for block number `index` (from 0), named by `name` when it has one. */
+function repairNote(name: string | undefined, index: number, type: string | undefined, error: string): string {
+  return `[ui-error block ${name ? `${name} ` : ''}(${ordinal(index + 1)} block${name ? '' : `, ${type ?? 'ask'}`}): ${error}] I send that block again, fixed.`;
+}
+
+/** A valid block's "id", else its question or title, quoted. */
+function nameOf(block: UiBlock): string | undefined {
+  const value = [block.id, block.question, block.title].find((item) => typeof item === 'string' && item.trim()) as string | undefined;
+  return value ? `"${value.trim().length > 60 ? `${value.trim().slice(0, 59)}…` : value.trim()}"` : undefined;
+}
+
 /**
  * Repair notes for invalid ask blocks (web-genui §7.5): a human task would otherwise be lost,
  * so the host appends e.g. `[ui-error block "thumb" (2nd block): "options" missing in choice] I send that block again, fixed.`
  * to the agent's next turn. B-076: the block is named by its "id" (else its question or title) and counted from 1
  * – a bare 0-based index made an agent resend the wrong block. Display-block errors produce no note.
+ * 04.12.2026 (A3 rule 3): an ask block that would become the person's to-do without its question and context
+ * (catalog.ts askProblem, read against the text around it where it is posted) is invalid too – no to-do is made of it
+ * (runtime/tasks/human.ts ingestBlocks), and this note says what it lacks.
  */
 export function repairNotesOf(body: string): string[] {
   const notes: string[] = [];
   for (const part of parseMessage(body)) {
-    if (part.kind === 'ui' && !part.result.ok && part.result.ask) {
-      const name = blockName(part.result.source);
-      notes.push(`[ui-error block ${name ? `${name} ` : ''}(${ordinal(part.index + 1)} block${name ? '' : `, ${part.result.type ?? 'ask'}`}): ${part.result.error}] I send that block again, fixed.`);
+    if (part.kind === 'ui' && !part.result.ok && part.result.ask) notes.push(repairNote(blockName(part.result.source), part.index, part.result.type, part.result.error));
+  }
+  for (const group of askGroups(body)) {
+    const context = group.text.join('\n\n');
+    for (const { index, block } of group.asks) {
+      if (specFor(block.type)?.kind !== 'ask' || !becomesTodo(block)) continue;
+      const problem = askProblem(block, context);
+      if (problem) notes.push(repairNote(nameOf(block), index, block.type, problem));
     }
   }
   return notes;

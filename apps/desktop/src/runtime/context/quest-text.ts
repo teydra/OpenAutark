@@ -1,7 +1,7 @@
 // Quests as the agent reads them (Quests round 20.11.2026, CONTRACT "AI" and "Against forgetting and invented dates"):
-// "## My quests" – one line per open quest I own, hold an open to-do in or gave, without a cap (title · id · the person's
+// "## My quests" – one line per open quest I own or hold an open to-do in, without a cap (title · id · the person's
 // open to-dos with the next one · mine · each colleague's count · the next note on it, whoever set it), then "Other:" my
-// open to-dos without a quest and the lone ones I gave (five and a count) – my notes and posts with their times stand in
+// open to-dos without a quest (five and a count), then the count of what I gave away – my notes and posts with their times stand in
 // "## My calendar" (calendar.ts); the quest as it
 // stands now (the snapshot: done-when, every owner's open to-dos with their waits and since when, the person's done ones
 // counted, the thread lines since my last line there) – for the turn's own work, the morning pass, tasks.list and under a
@@ -9,16 +9,20 @@
 // the open work of others the newest is about (tasks/related.ts). A time is printed only on the person's to-dos: work
 // among agents starts now (VERGESSEN.md finding 1).
 // An "Only me" to-do reads "only me" in its state: the person does it themselves; I see it and help around it.
+// 04.12.2026 (A4, one owner): work I gave away leaves "## My quests" – one closing line counts it ("Given away: 4 open
+// (tasks.list {given: true}).") with at most 3 stuck ones; work given to me says " · from <giver>". The giver still hears
+// the end (tasks/lifecycle.ts) and a stall.
 // Owns: those renderings and which work counts as mine here. Never: writes a task, caps the quest list, or prints a time
 // on agent work.
 
 import type { RuntimeServices } from '../contracts.ts';
-import { HUMAN_ID } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { isFinished, isPaused, stillRuns, type Schedule, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { stuckOf, type Stuck } from '../../shared/model/task-stuck.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
+import { giverOf, namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
 import { relatedWork } from '../tasks/related.ts';
 import { dayName, dueText, todoWhen } from './time.ts';
 import { checklistSuffix, taskAge, renderTask } from './task-text.ts';
@@ -40,13 +44,14 @@ export function ownerOf(task: Pick<Task, 'assigneeKind' | 'assigneeId'>): string
 /** A quest – also an older top-level row that holds to-dos. */
 export const isQuest = (task: Pick<TaskView, 'kind' | 'steps'>): boolean => task.kind === 'quest' || (task.steps?.length ?? 0) > 0;
 
-/** My open work: the quests I own, hold an open to-do in or gave (open ones, oldest first), and my lone to-dos and the lone ones I gave. */
+/**
+ * My open work: the quests I own or hold an open to-do in (open ones, oldest first), and my lone to-dos. A4 (04.12.2026,
+ * one owner): work I gave away is no longer mine here – the closing line of "## My quests" counts it (givenAway).
+ */
 export function myWork(s: QuestDeps, agentId: string): { quests: TaskView[]; other: TaskView[] } {
-  const own = s.tasks.openFor(agentId);
-  const given = s.tasks.list({ givenBy: agentId, includeSteps: true, limit: 200 });
   const ids = new Set<string>();
   const other: TaskView[] = [];
-  for (const task of [...own, ...given]) {
+  for (const task of s.tasks.openFor(agentId)) {
     if (isQuest(task)) ids.add(task.id);
     else if (task.parentId) ids.add(task.parentId);
     else if (!other.some((item) => item.id === task.id)) other.push(task);
@@ -54,6 +59,43 @@ export function myWork(s: QuestDeps, agentId: string): { quests: TaskView[]; oth
   const quests = [...ids].map((id) => s.tasks.get(id)).filter((quest): quest is TaskView => !!quest && !isFinished(quest.status))
     .sort((a, b) => b.priority - a.priority || a.createdAt - b.createdAt);
   return { quests, other };
+}
+
+/**
+ * The unfinished work I gave that someone else owns (TaskFilter.givenBy) and that left my quests – what tasks.list
+ * {given: true} shows. A part I gave inside a quest of mine (or a quest I gave that I still hold a to-do in) stays in
+ * that quest's line, so it is not counted twice. `mine`: the ids of my quests when the caller has them (myWork).
+ */
+export function givenWork(s: QuestDeps, agentId: string, mine?: ReadonlySet<string>): TaskView[] {
+  const quests = mine ?? new Set(myWork(s, agentId).quests.map((quest) => quest.id));
+  return s.tasks.list({ givenBy: agentId, includeSteps: true, limit: GIVEN_READ }).filter((task) => !quests.has(task.id) && !(task.parentId && quests.has(task.parentId)));
+}
+
+/** Given work stuck the longest that the closing line names: at most this many. */
+const STUCK_SHOWN = 3;
+/** Given work read for the closing line. */
+const GIVEN_READ = 500;
+
+/**
+ * The closing line of "## My quests" for a giver (A4): "Given away: 4 open (tasks.list {given: true})." and at most
+ * STUCK_SHOWN of them that are stuck (shared/model/task-stuck.ts, the one rule), the longest first –
+ * `<id> "<title>" – Lea, stuck since Tue 13 Oct`. Nothing else of given work costs tokens; none when I gave nothing.
+ */
+export function givenAway(s: QuestDeps, agentId: string, names: NoteNames, now: number, mine?: ReadonlySet<string>): string[] {
+  const given = givenWork(s, agentId, mine);
+  if (!given.length) return [];
+  const stuck = given.map((task) => ({ task, stuck: stuckOf(task, now) })).filter((item): item is { task: TaskView; stuck: Stuck } => item.stuck !== null)
+    .sort((a, b) => a.stuck.since - b.stuck.since).slice(0, STUCK_SHOWN);
+  return [
+    `Given away: ${given.length}${given.length >= GIVEN_READ ? '+' : ''} open (tasks.list {given: true}).`,
+    ...stuck.map(({ task, stuck: item }) => `- ${task.id} "${excerpt(task.title, 80)}" – ${names.nameOf(ownerOf(task))}, stuck since ${dayName(item.since, names.zone, now)}`),
+  ];
+}
+
+/** " · from <giver>" on work given to me (A4: the receiver knows it is its job now, and whose); '' for work I made myself. */
+function fromWords(task: Pick<Task, 'createdBy' | 'assignedBy'>, me: string, names: NoteNames): string {
+  const giver = giverOf(task);
+  return giver === me || giver === SYSTEM_ID ? '' : ` · from ${names.nameOf(giver)}`;
 }
 
 /** A quest's next note: when it fires and whose it is. */
@@ -100,6 +142,7 @@ export function questLine(quest: TaskView, me: string, names: NoteNames, now: nu
   if (checklist) parts.push(checklist.slice(3));
   const owner = ownerOf(quest);
   if (owner !== me) parts.push(`${names.nameOf(owner)}'s`);
+  else { const from = fromWords(quest, me, names); if (from) parts.push(from.slice(3)); } // a quest given to me says from whom (A4)
   const person = quest.steps.filter((todo) => ownerOf(todo) === HUMAN_ID);
   const personOpen = open.filter((todo) => ownerOf(todo) === HUMAN_ID);
   if (personOpen.length) parts.push(`person: ${personOpen.length} open (next: ${nextOfPerson(personOpen, names.zone, now)})`);
@@ -149,12 +192,12 @@ export function myQuestsSection(s: QuestDeps, agentId: string, zone: string, sho
   if (other.length) {
     lines.push('Other:');
     for (const task of other.slice(0, OTHER_MAX)) {
-      const owner = ownerOf(task);
-      lines.push(`- ${task.id} · ${owner === agentId ? '' : `${names.nameOf(owner)} · `}${todoState(task, names, now)} · ${excerpt(task.title, 100)}${showAge ? ` · ${taskAge(task, zone, now)}` : ''}${checklistSuffix(task)}`);
+      lines.push(`- ${task.id} · ${todoState(task, names, now)} · ${excerpt(task.title, 100)}${fromWords(task, agentId, names)}${showAge ? ` · ${taskAge(task, zone, now)}` : ''}${checklistSuffix(task)}`);
     }
     if (other.length > OTHER_MAX) lines.push(`(+${other.length - OTHER_MAX} more – tasks.list)`);
   }
-  return ['## My quests', ...(lines.length ? lines : ['Nothing open of mine.'])].join('\n');
+  const given = givenAway(s, agentId, names, now, new Set(quests.map((quest) => quest.id)));
+  return ['## My quests', ...(lines.length ? lines : ['Nothing open of mine.']), ...given].join('\n');
 }
 
 /**

@@ -7,6 +7,9 @@
 // recipient before any send and a tap on it changes it; a draft (words, shots, files) keeps the recipient it was shown
 // with; a send goes only to the chat the head showed when Send was tapped or the hold began – never to a newer target –
 // and a chat that is gone, archived or without an agent sends nothing (no other chat is guessed).
+// 04.12.2026: a task's room may have a stamp id now, so the id alone no longer tells it from a chat: the list and the summary
+// say it (`task: true`) – pickable and BubbleChat.target skip those; openedChat keeps skipping old task_ ids (a stamp opened
+// from a page address is taken as a chat; target() then refuses it when the summary says task).
 // Pure, so a host test pins it. Never: Android classes.
 package com.teydralab.autark.android.phoneuse;
 
@@ -100,7 +103,7 @@ public final class BubbleTarget {
                 if (!(entry instanceof Map)) continue;
                 Map<?, ?> chat = (Map<?, ?>) entry;
                 Object id = chat.get("id");
-                if (!(id instanceof String) || ((String) id).startsWith("task_")) continue;
+                if (!(id instanceof String) || ((String) id).startsWith("task_") || Boolean.TRUE.equals(chat.get("task"))) continue; // 04.12.2026: a stamped task room carries task: true
                 if (BubbleChat.target((String) id, chat) == null) continue;
                 found.add(chat);
             }

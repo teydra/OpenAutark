@@ -280,6 +280,7 @@ export class ClaudeEngine implements Engine {
     const s = line.parser.state;
     this.rememberWindows(input.account.id, s.contextWindows);
     const result: EngineTurnResult = { text: line.parser.answer(), stop: 'done', usage: s.usage, contextTokens: s.contextTokens, session: { ref, generation: input.session?.generation ?? 1 } };
+    if (input.outputSchema && s.structured !== undefined) result.structured = s.structured; // 03.12.2026: the subconscious's lines have an answer form
     if (line.interrupted || input.signal.aborted) return { ...result, stop: 'interrupted', error: ERR.cancelled() };
     if (line.parser.limited()) { this.kept.close(ref); return { ...result, stop: 'limit', error: ERR.limit(s.resetsAt ? Math.max(0, s.resetsAt - this.now()) : undefined) }; }
     if (line.parser.signedOut()) { this.kept.close(ref); return { ...result, stop: 'error', error: ERR.unavailable('Claude Code is not signed in for this account.') }; }
@@ -296,7 +297,12 @@ export class ClaudeEngine implements Engine {
     return { ref: await this.startKept(exe, input), generation: 1 };
   }
 
-  /** A new kept process (kept.ts) as a helper turn starts (our prompt only, no tools, nothing on disk); its ref is its session id. */
+  /**
+   * A new kept process (kept.ts) as a helper turn starts (our prompt only, no tools, nothing on disk); its ref is its session id.
+   * 03.12.2026: a kept conversation's answer form goes in at the start (Claude Code takes --json-schema once, for every result of
+   * the process), and its prompt cache is asked for an hour like an agent session's – a kept conversation is read again on every
+   * line (the subconscious's lines of an agent come minutes apart: 66 % within 10 min, 92 % within an hour, measured 23.11.–03.12.).
+   */
   private async startKept(exe: NonNullable<Awaited<ReturnType<ExecutableFinder['find']>>>, input: KeepOpenInput): Promise<string> {
     for (let purge = this.purging.get(input.account.id); purge; purge = this.purging.get(input.account.id)) await purge.catch(() => undefined);
     const ref = this.uuid();
@@ -305,10 +311,11 @@ export class ClaudeEngine implements Engine {
     if (promptFile) await this.files.writeFile(promptFile, input.system.stable);
     const args = [...exe.prefixArgs, '-p', ...USER_SETTINGS_ONLY, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
       '--model', cliModel(input.model), ...(this.noEffort.has(input.model) ? [] : ['--effort', input.effort === 'none' ? 'low' : input.effort]), ...promptArgs(promptFile, []),
-      '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--permission-prompts', 'none', '--no-session-persistence', '--session-id', ref];
+      '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--permission-prompts', 'none', '--no-session-persistence', '--session-id', ref,
+      ...(input.outputSchema ? ['--json-schema', JSON.stringify(input.outputSchema)] : [])];
     // the CLI has read the prompt file once its first line ended (or it ended)
     const read = promptFile ? () => { void this.files.rm(promptFile).catch(() => {}); } : undefined;
-    this.kept.start(ref, input.account.id, { command: exe.command, args, cwd: input.cwd, env: asAgent({ ...this.status.envFor(input.account), ...LEAN_ENV }, undefined) }, read);
+    this.kept.start(ref, input.account.id, { command: exe.command, args, cwd: input.cwd, env: asAgent({ ...this.status.envFor(input.account), ...LEAN_ENV, ...AGENT_ENV }, undefined) }, read);
     return ref;
   }
 

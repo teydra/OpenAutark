@@ -25,7 +25,7 @@ export function KeptLine(props: { message: Message; quote: Kept }) {
         <span>{who} wrote</span>
         <time class="tabular">{time(quote.at ?? message.createdAt)}</time>
         {chat && quote.messageId && (
-          <button type="button" class="text-button kept-line-link" onClick={() => void jumpToMessage(chat.id, quote.messageId!)}>In {chatTitle(chat)}</button>
+          <button type="button" class="text-button kept-line-link" onClick={() => jumpToMessage(chat.id, quote.messageId!)}>In {chatTitle(chat)}</button>
         )}
       </figcaption>
       <blockquote class={`kept-line-text${folds && !open ? ' folded' : ''}`}>{quote.text}</blockquote>

@@ -1,5 +1,6 @@
-// What a call of the subconscious is told about the chat: as much of it as the main AI's own call asked for, or its recent
-// lines before a turn's routing call (route-turn.ts). All of it redacted, every line whole (B-080, live 07.11.2026: a cut at
+// What a call of the subconscious is told about the chat: as much of it as the main AI's own call asked for (askContext), and
+// what the mind before a turn reads of it (chatSince, mind.ts: the recent lines once, then only the lines after the last it read,
+// the agent's own replies named as its). All of it redacted; for askContext every line whole (B-080, live 07.11.2026: a cut at
 // 1,500 characters hid 35% of the owner's words); the window keeps the newest agent lines within its cap and every line of
 // the person's. The person's lines carry a neutral label: a name in front of every line read as something the message names
 // and went into the queries (live 02.11.2026: 14 of 23).
@@ -46,6 +47,39 @@ function linesOf(services: RuntimeServices, messages: readonly Message[], max: n
     used += line.length;
   }
   return lines;
+}
+
+/** A line of the agent's own (or a colleague's) beyond this many characters is cut in the mind's lines; a person's line stays whole up to PERSON_CHARS. */
+const MIND_LINE_CHARS = 1500;
+const PERSON_CHARS = 4000;
+const SINCE_LIMIT = 40;
+const SINCE_CHARS = 9000;
+
+/**
+ * What the mind (mind.ts) reads of a chat: the lines after `afterSeq`, oldest first – or, the first time it reads this chat, its
+ * recent lines (RECENT_LINES) – as "Name: text", the agent's own lines named as its, each cut at MIND_LINE_CHARS (a person's at
+ * PERSON_CHARS), within SINCE_CHARS (the person's lines always go along); and the newest seq read. Redacted.
+ */
+export function chatSince(services: RuntimeServices, input: { agentId: string; conversationId: string; afterSeq?: number }): { lines: string[]; seq?: number } {
+  const redact = redactor(services);
+  const messages = input.afterSeq === undefined
+    ? services.chats.messages(input.conversationId, { limit: RECENT_LINES })
+    : services.chats.messages(input.conversationId, { afterSeq: input.afterSeq, limit: SINCE_LIMIT });
+  const lines: string[] = [];
+  let used = 0;
+  for (const message of [...messages].reverse()) {
+    if (message.kind === 'status' || !message.body.trim()) continue;
+    const person = fromPerson(message, input.agentId);
+    const max = person ? PERSON_CHARS : MIND_LINE_CHARS;
+    const body = redact(message.body).trim();
+    const name = message.authorId === input.agentId ? `${nameOf(services, message.authorId)} (the agent)` : nameOf(services, message.authorId);
+    const line = `${name}: ${body.length > max ? `${body.slice(0, max)} …` : body}`;
+    if (lines.length > 0 && used + line.length > SINCE_CHARS && !person) continue;
+    lines.unshift(line);
+    used += line.length;
+  }
+  const seq = messages.reduce<number | undefined>((top, message) => (top === undefined || message.seq > top ? message.seq : top), input.afterSeq);
+  return { lines, ...(seq !== undefined ? { seq } : {}) };
 }
 
 /** The chat that goes along with the main AI's own call ('recent' also before a turn's routing call). */

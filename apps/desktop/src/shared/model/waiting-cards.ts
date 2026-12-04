@@ -1,13 +1,17 @@
 // "Waiting on you" (Mika's task system, P7): what hangs on the person, bundled into cards – one question, one card. Work
 // that waits on the person (`waitingOn` on 'who' = them) and the person's own asks that other work waits on (a wait on
 // that task, an order after it, or its quest waiting on them) become cards: the same ask, or the same question in
-// other words only by case, punctuation or a leading "<name>:", is one card. Each card says the question in one sentence,
+// other words only by case, punctuation or a leading "<name>:", is one card. Each card says the question and its context,
 // who asks, since when and how many tasks hang on it, and which answers fit (Yes, ready · Accept / Decline · the options
 // of a short choice · Open for anything richer). A card the person put off ("Later") rests until its follow-up.
 // One rule for the Tasks page and the runtime (runtime/tasks/cards.ts answers a card by the ids it lists).
+// 04.12.2026 (A3): a card says the whole question – never one sentence cut at 160 characters – and its context: an ask's
+// notes (shared/model/ask-view.ts, the one reading of an ask), a wait's words after its question. A card that changed
+// before the person's answer arrived comes back with the conflict (CARD_CHANGED, changedCard): the UI swaps to it.
 // Owns: the bundling, the card's words and its answer kind. Never: reads a clock or the store – callers pass both in.
 
 import { HUMAN_ID } from '../ids.ts';
+import { askContext, fullQuestion } from './ask-view.ts';
 import { isFinished, isPaused, type Task } from './tasks.ts';
 
 /** How a card is answered: Yes, ready · Accept / Decline · one of up to 3 options · in the task itself. */
@@ -15,7 +19,8 @@ export type CardKind = 'ready' | 'accept' | 'choice' | 'open';
 
 export interface WaitingCard {
   key: string; // 'ask:<task id>' or 'q:<the question, normalised>'
-  question: string; // one sentence
+  question: string; // the whole question, never cut
+  context: string; // what it is about and what the answer is for (Markdown; '' when it has none)
   askId?: string; // the person's own to-do the card is about, when there is one
   waiting: string[]; // the work that waits on the answer (not the ask itself)
   taskIds: string[]; // every task the card answers: the ask first, then the waiting work
@@ -32,12 +37,21 @@ export const CARDS_SHOWN = 3;
 
 const CHOICE_MAX = 3;
 
-/** A wait's line without "<name>:" in front, its first sentence, cut at 160 characters. */
+/** A wait's line without "<name>:" in front. */
+const bareWhy = (why: string): string => why.replace(/^\s*[^:–\n?]{1,40}\s*[:–]\s*/, '').trim() || why.trim();
+
+/** A wait's line without "<name>:" in front, its first sentence, whole. */
 export function questionOf(why: string): string {
-  const bare = why.replace(/^\s*[^:–\n?]{1,40}\s*[:–]\s*/, '').trim() || why.trim();
+  const bare = bareWhy(why);
   const first = /^(.+?[.?!])(\s|$)/.exec(bare)?.[1] ?? bare;
-  const cut = first.length > 160 ? `${first.slice(0, 159).trimEnd()}…` : first;
-  return cut ? `${cut[0].toUpperCase()}${cut.slice(1)}` : cut;
+  return first ? `${first[0].toUpperCase()}${first.slice(1)}` : first;
+}
+
+/** A wait's words after its question (questionOf) – its context; '' when the line is one sentence. */
+export function contextOf(why: string): string {
+  const bare = bareWhy(why);
+  const first = /^(.+?[.?!])(\s|$)/.exec(bare)?.[1] ?? bare;
+  return bare.slice(first.length).trim();
 }
 
 /** The words that make two questions the same one. */
@@ -69,12 +83,25 @@ function kindOf(ask: Task | undefined): Pick<WaitingCard, 'kind' | 'options'> {
   return { kind: 'open' };
 }
 
-/** An ask's question in one sentence: its widget's question, else its title. */
-export const askQuestion = (ask: Task): string => {
-  const widget = ask.widget as { question?: unknown; instructions?: unknown } | undefined;
-  const words = typeof widget?.question === 'string' && widget.question.trim() ? widget.question : ask.title;
-  return questionOf(words);
-};
+/** An ask's whole question: its widget's question or title, else its title (shared/model/ask-view.ts). */
+export const askQuestion = (ask: Task): string => fullQuestion(ask);
+
+/** The message of a card's conflict when another card now stands for its tasks (the UI shows it in the card). */
+export const CARD_CHANGED = 'This question changed. Here is the current one.';
+/** The message of a card's conflict when nothing waits on that answer any more. */
+export const CARD_GONE = 'Nothing waits on this answer any more.';
+
+/**
+ * The card an answer's conflict carries (runtime/tasks/cards.ts: error code 'conflict', details.card): the card that now
+ * stands for those tasks, null when none does; undefined for any other error. Reads a runtime error and the UI's RpcError.
+ */
+export function changedCard(error: unknown): WaitingCard | null | undefined {
+  const e = error as { code?: unknown; details?: { card?: unknown }; data?: { code?: unknown; details?: { card?: unknown } } } | null;
+  const code = e?.code ?? e?.data?.code;
+  const details = e?.details ?? e?.data?.details;
+  if (code !== 'conflict' || !details || !('card' in details)) return undefined;
+  return (details.card ?? null) as WaitingCard | null;
+}
 
 /**
  * The cards of what waits on `person` among `tasks` (open work of every owner and the person's to-dos), the ones to
@@ -117,7 +144,8 @@ export function waitingCards(tasks: Iterable<Task>, now: number, person: string 
     const until = untils.length ? Math.min(...untils) : undefined;
     const resting = waiting.length > 0 && waiting.every((task) => task.waitingOn?.later && (task.waitingOn.until ?? 0) > now) && (!ask || (ask.at ?? 0) > now);
     cards.push({
-      key, question: ask ? askQuestion(ask) : questionOf(waiting[0].waitingOn!.why), ...(ask ? { askId: ask.id } : {}),
+      key, question: ask ? askQuestion(ask) : questionOf(waiting[0].waitingOn!.why),
+      context: ask ? askContext(ask) : contextOf(waiting[0].waitingOn!.why), ...(ask ? { askId: ask.id } : {}),
       waiting: waiting.map((task) => task.id), taskIds: [...(ask ? [ask.id] : []), ...waiting.map((task) => task.id)],
       from, since, ...kindOf(ask), later: resting, ...(until !== undefined ? { until } : {}),
     });

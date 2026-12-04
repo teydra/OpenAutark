@@ -161,9 +161,9 @@ test('PWA on a phone-sized browser: the own token, the task lists, chat, badge, 
     const { forbidden } = await socketLog(page);
     assert.deepEqual(forbidden, [], `no call is refused while the phone boots (${when})`);
   };
-  /** A task's row on the Tasks page (Needs you or Yours); a tap opens its view in the list's place (`detail`, Close goes back). */
+  /** A task's row on the Tasks page (Needs you or Yours); a tap opens the task as its chat, pushed (`detail`, Back goes back). */
   const item = (task) => page.locator(`.mobile-shell .tasks-list .todo-row[data-task-id="${task.id}"]`);
-  const detail = page.locator('.mobile-shell .tasks-page .task-detail');
+  const detail = page.locator('.mobile-shell .chat-view');
   const badgeMatches = async () => {
     const open = countNow(await owner.call('todos.list'), Date.now()); // B-041: the badge counts Needs you
     const want = open === 0 ? '' : open > 99 ? '99+' : String(open);
@@ -199,12 +199,14 @@ test('PWA on a phone-sized browser: the own token, the task lists, chat, badge, 
   await shoot('01-for-you', 'dark');
   await page.emulateMedia({ colorScheme: 'light' });
 
-  // 3. Needs you: answering a choice in its view resolves the task for the owner too; back on the list it is gone.
+  // 3. Needs you: answering a choice in its chat resolves the task for the owner too; back on the list it is gone.
+  // 04.12.2026 (a task opens as the normal chat): this is the person's own to-do (made by the owner for 'me'), so its tool
+  // stands under its chat's start message
   await item(choice).locator('.todo-open').tap();
-  await detail.locator('.todo-tool .w-option', { hasText: 'Dark' }).tap();
+  await detail.locator('.task-start-tool .todo-tool .w-option', { hasText: 'Dark' }).tap({ timeout: 15_000 });
   const done = await owner.waitFor('task.upserted', (task) => task.id === choice.id && task.status === 'done', 30_000);
   assert.deepEqual(done.result?.answer, { choice: 'Dark' }, 'the owner sees the phone\'s answer');
-  await detail.locator('.detail-top').getByRole('button', { name: 'Close' }).tap();
+  await detail.locator('.chat-header').getByRole('button', { name: 'Back' }).tap();
   await item(note).waitFor({ timeout: 15_000 });
   assert.equal(await item(choice).count(), 0, 'answered, it left the lists');
   assert.equal(await badgeMatches(), '', 'answered, it leaves the badge');

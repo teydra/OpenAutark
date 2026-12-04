@@ -110,7 +110,7 @@ test('the patch: a later copy makes the section equal; at the first sync the joi
   const notes = { profile: { name: 'Stan', notes: 'du' } } as unknown as Settings;
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': '' }, true), {}, 'at the first sync an empty notes text never replaces one');
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': 'Sie' }), { profile: { notes: 'Sie' } });
-  assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.notes': 'du', 'pointer.pace': null }, 'B-078: the notes are a unit of their own, the profile looks as before (main 266c38ee: a section added after BASE travels as null while unset)');
+  assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.notes': 'du', 'pointer.pace': null, 'ai.language': null }, 'B-078: the notes are a unit of their own, the profile looks as before (main 266c38ee: a section added after BASE travels as null while unset)');
 });
 
 test('the security section stays on each PC; units of an older PC for it change nothing here and travel on as they came', async () => {

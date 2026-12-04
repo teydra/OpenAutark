@@ -24,7 +24,7 @@ function setup() {
   return { ...h, chat, post };
 }
 
-const choice = (question: string) => ({ type: 'choice', important: true, id: 'pick-color', question, options: [{ label: 'Red' }, { label: 'Blue' }] });
+const choice = (question: string) => ({ type: 'choice', important: true, id: 'pick-color', question, options: [{ label: 'Red' }, { label: 'Blue' }], why: 'The print shop needs the colours by Friday.' }); // A3: what it is about
 
 test('another agent\'s block with the same id makes its own to-do and leaves the first one untouched', () => {
   const h = setup();

@@ -2,14 +2,26 @@
 // square, a person round – AgentAvatar), else the initials of its title. The names, the partner and the
 // second line are lib/chat-naming.ts (plain data; re-exported here for the views that draw a face too). Its working ring:
 // a running run works for the chat (lib/working.ts).
-// Owns: the chat's picture. Never: stores or derives stored titles (the runtime does).
+// 04.12.2026: a task's room is its task's chat – its second line is the task's state (tasks/waiting.ts roomLine: "Yours ·
+// from Mara", "Waiting on Ben since 10:14", "Done 09:12"), not its members.
+// Owns: the chat's picture and the second line a header shows. Never: stores or derives stored titles (the runtime does).
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
+import { roomLine } from '../tasks/waiting.ts';
 import { AgentAvatar, Avatar } from './avatar.tsx';
-import { chatPartner, chatTitle } from './chat-naming.ts';
+import { chatPartner, chatTitle, chatSubtitle as membersLine } from './chat-naming.ts';
+import { dayZone } from './day-store.ts';
+import { agentName } from './store.ts';
+import { taskViews } from './task-map.ts';
 import { runsIn } from './working.ts';
 
-export { chatPartner, chatSubtitle, chatTitle, memberName, partnerPage } from './chat-naming.ts';
+export { chatPartner, chatTitle, memberName, partnerPage } from './chat-naming.ts';
+
+/** The header's resting line: a task room's task state, else the chat's members (chat-naming.ts). */
+export function chatSubtitle(chat: ConversationSummary): string {
+  const task = chat.task ? taskViews.value.get(chat.id) : undefined;
+  return task ? roomLine(task, agentName, Date.now(), dayZone.value) : membersLine(chat);
+}
 
 /** The chat's picture: custom image or emoji, else its partner's avatar, else its title's initials; with `onClick` a button. */
 export function ChatFace(props: { chat: ConversationSummary; size?: number; onClick?: (event: MouseEvent) => void }) {

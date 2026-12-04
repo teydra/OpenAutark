@@ -33,7 +33,7 @@ export function ReplyQuote(props: { conversationId: string; messageId: string; o
   return (
     <div class={`reply-quote${onCancel ? ' in-composer' : ''}${gone ? ' gone' : ''}`}>
       <button type="button" class="reply-quote-jump" disabled={gone} title={gone ? undefined : 'Show the quoted message'}
-        onClick={() => void jumpToMessage(conversationId, messageId)}>
+        onClick={() => jumpToMessage(conversationId, messageId)}>
         {(onCancel || who) && <span class="reply-quote-author">{onCancel ? `Replying to ${replying}` : who}</span>}
         <span class="reply-quote-text">{text}</span>
       </button>

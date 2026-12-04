@@ -157,6 +157,8 @@ test('navigateTarget prefers explicit ids and ignores malformed ones', () => {
   assert.deepEqual(navigateTarget({ tag: 'ch_01jab3k9z7mx2c4q' }), { conversationId: 'ch_01jab3k9z7mx2c4q' });
   assert.deepEqual(navigateTarget({ conversationId: 'ch_01jab3k9z7mx2c4q', tag: 'task_01jab3k9z7mx2c4q' }), { conversationId: 'ch_01jab3k9z7mx2c4q' });
   assert.equal(navigateTarget({ conversationId: '../etc', tag: 'whatever' }), null);
+  assert.deepEqual(navigateTarget({ taskId: '2.1.332', tag: 'x' }), { taskId: '2.1.332' }, '04.12.2026: a new task\'s id is a stamp');
+  assert.deepEqual(navigateTarget({ tag: '2.1.332' }), { conversationId: '2.1.332' }, 'a bare stamp tag stays a chat id');
 });
 
 test('openPath opens or reveals absolute paths only', async () => {

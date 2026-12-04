@@ -4,9 +4,10 @@
 // device. The row is the same letter a page writes (ui/feedback/direct.ts): shared/feedback/payload.ts builds the JSON (every
 // text redacted – here also with the vault's values), seal.ts seals it for the team's key, drop.ts creates feedback/<id>
 // (document id = a fresh id; the rules allow only this create). Images arrive as stored file ids, already covered by the
-// agent's blocks (feedback-images.ts) – only those bytes go. A send that does not go throws a WorkforceError (details.reason:
-// offline | timeout | server | refused | not_set_up); the caller says so – the runtime keeps nothing to try again.
-// Owns: building, sealing and sending one row. Never: reads or lists letters (inbox.ts, team only), keeps a report, sends
+// agent's blocks (feedback-images.ts) – only those bytes go. 04.12.2026 (owner: "dass es dann später wirklich noch einmal
+// probiert wird"): the sealed letter goes through the outbox (outbox.ts) – kept on disk first, then sent; without a
+// connection it stays and goes by itself (`queued`). A refusal throws a WorkforceError (details.reason: refused | not_set_up).
+// Owns: building and sealing one row. Never: reads or lists letters (inbox.ts, team only), keeps a readable report, sends
 // an image whose blocks were not painted, or reaches a host other than the mailbox.
 
 import { randomUUID } from 'node:crypto';
@@ -17,7 +18,8 @@ import { FEEDBACK_IMAGE_TYPES, FEEDBACK_SEALED_LIMIT, type FeedbackImageType } f
 import { letterJson, REPORT_TOO_LARGE } from '../../shared/feedback/payload.ts';
 import { redactText } from '../../shared/secrets/redact-text.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { dropSealed, NOT_SET_UP } from './drop.ts';
+import { NOT_SET_UP } from './drop.ts';
+import { feedbackOutbox } from './outbox.ts';
 import { readReceiver, type ReceiverConfig } from './receiver.ts';
 import { sealReport } from './seal.ts';
 
@@ -32,6 +34,8 @@ export interface FeedbackRow {
   /** Redacted log lines the sender may add (optional). */
   diagnostics?: string;
   company?: string;
+  /** The task from Autark this report belongs to (its feed path), set by the app, never by the model. */
+  task?: string;
   /** Tests: the OS label. */
   os?: string;
 }
@@ -51,10 +55,11 @@ async function imagesOf(s: RuntimeServices, ids: readonly string[]): Promise<{ m
 }
 
 /**
- * Writes one agent report as one new row; answers its id (the row's document id – reportNumber() of it is the short number).
+ * Writes one agent report as one new row; answers its id (the row's document id – reportNumber() of it is the short number)
+ * and `queued` when there is no connection now (the outbox sends it later).
  * `config`/`run`: the receiver and fetch (default: the shipped receiver, global fetch; tests pass their own).
  */
-export async function sendFeedback(s: RuntimeServices, row: FeedbackRow, config: ReceiverConfig | undefined = readReceiver(s), run?: typeof fetch): Promise<{ id: string }> {
+export async function sendFeedback(s: RuntimeServices, row: FeedbackRow, config: ReceiverConfig | undefined = readReceiver(s), run?: typeof fetch): Promise<{ id: string; queued?: true }> {
   if (!config) throw new WorkforceError('unavailable', NOT_SET_UP, { details: { reason: 'not_set_up' } });
   const clean = (value: string) => { let out = value; try { out = s.secrets.redact(out); } catch { /* pattern redaction still runs */ } return redactText(out); };
   const id = randomUUID();
@@ -63,7 +68,7 @@ export async function sendFeedback(s: RuntimeServices, row: FeedbackRow, config:
     json = letterJson({
       id, createdAt: s.clock.now(), kind: row.kind, text: row.text, fromAgent: true, appVersion: s.host.app.version,
       os: row.os ?? `${process.platform} ${os.release()} ${process.arch}`,
-      ...(row.view ? { view: row.view } : {}), ...(row.company ? { company: row.company } : {}), ...(row.diagnostics ? { diagnostics: row.diagnostics } : {}),
+      ...(row.view ? { view: row.view } : {}), ...(row.company ? { company: row.company } : {}), ...(row.diagnostics ? { diagnostics: row.diagnostics } : {}), ...(row.task ? { task: row.task } : {}),
       images: await imagesOf(s, row.imageFileIds ?? []),
     }, clean);
   } catch (error) {
@@ -72,6 +77,5 @@ export async function sendFeedback(s: RuntimeServices, row: FeedbackRow, config:
   }
   const sealed = sealReport(config.publicKey, Buffer.from(json, 'utf8'));
   if (sealed.length > FEEDBACK_SEALED_LIMIT) throw new WorkforceError('bad_request', row.imageFileIds?.length ? IMAGES_TOO_LARGE : REPORT_TOO_LARGE);
-  await dropSealed(config, id, sealed, run, () => s.clock.now());
-  return { id };
+  return (await feedbackOutbox(s, config, run).send(id, sealed)) === 'queued' ? { id, queued: true } : { id };
 }

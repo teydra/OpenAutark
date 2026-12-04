@@ -9,7 +9,7 @@
 import { stripJsonc } from '../../shared/jsonc.ts';
 export { stripJsonc } from '../../shared/jsonc.ts';
 import type { Settings } from '../../shared/model/system.ts';
-import { ONBOARDING_STEPS } from '../../shared/model/system.ts';
+import { ONBOARDING_STEPS, TEAM_LANGUAGES } from '../../shared/model/system.ts';
 import { DEFAULT_DAY_SETTINGS, MAX_BUFFER_MIN } from '../../shared/model/day-settings.ts';
 import { DEFAULT_RETENTION, MAX_RETENTION_DAYS } from '../../shared/model/lifecycle.ts';
 import { DEFAULT_TTS_STEPS, TTS_STEPS, localSpeechIds } from '../../shared/model/local-speech-models.ts';
@@ -205,15 +205,19 @@ export const SECTIONS: readonly SectionDef[] = [
     flag('includeDiagnostics', 'Unused since B-078: every report carries the end of the app\'s log, redacted', true),
   ] },
   SECURITY_SECTION, // owner 19.11.2026: Trust AI mode or Secure mode (security-keys.ts)
-  { key: 'library', title: 'Public skill library (library.openautark.com)', keys: [
+  { key: 'library', title: 'Public skill library', keys: [ // 04.12.2026: no server of ours – an index on GitHub (runtime/library/hub.ts)
     flag('publish', 'Skills and notes worth sharing go to the public library (free for everyone, no sign-in), after the checks find nothing internal or secret', true),
+  ] },
+  // KI-Texte 02.12.2026: how the AI works (Settings › AI); the texts themselves are files (prompts/language.md beside this file).
+  { key: 'ai', title: 'How the AI works (Settings › AI)', optional: true, keys: [
+    choice('language', 'The language agreement every agent reads: same = the team writes in your language too, english = inside the team (notes, tasks, briefs, code) English and with you your language; a file prompts/language.md beside this one stands whatever this says', TEAM_LANGUAGES, 'same'),
   ] },
   { key: 'pointer', title: 'Pointer – how fast the agents move the mouse in your style', optional: true, keys: [
     num('pace', "Speed of the agents' pointer: 1 = as fast as the recorded hand, 0.5 = twice as fast; every way has its own default (side browser and own browser 1, computer use 0.5)", PACE_MIN, PACE_MAX, "null = each way's default"),
   ] },
-  // 25.11.2026: the anonymous usage count (runtime/usage/service.ts; README › What Autark counts). Every PC its own switch.
+  // 25.11.2026: the anonymous usage count (runtime/usage/service.ts; README › What Autark counts).
   { key: 'usage', title: 'Anonymous usage count', keys: [
-    flag('count', 'When this PC is used, it adds 1 to an hourly counter of ours at Google Firestore – at most once an hour, only the platform and the UTC hour, no ID, no version, no content (false: nothing is sent)', true),
+    flag('count', 'Unused since 02.12.2026: the count is always on – README › What Autark counts', true),
   ] },
   { key: 'onboarding', title: 'First run', keys: [
     flag('completed', 'Whether the first run is finished', false),

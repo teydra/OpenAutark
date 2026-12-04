@@ -14,6 +14,11 @@
 .team-nav .agent-status-dot { border-color: var(--sidebar); }
 .agent-status-avatar.status-waiting .agent-status-dot { background: var(--warn); }
 .agent-status-avatar.status-error .agent-status-dot { background: var(--danger); }
+/* 04.12.2026: stopped with work open – amber (Not finished), red (Stuck) */
+.agent-status-avatar.status-open .agent-status-dot { background: var(--warn); }
+.agent-status-avatar.status-stuck .agent-status-dot { background: var(--danger); }
+.agent-status-line.status-open .agent-status-label { color: var(--warn); }
+.agent-status-line.status-stuck .agent-status-label { color: var(--danger); }
 
 /* ---------------------------------------------------------------- sidebar */
 .team-nav { padding: 12px 0 18px; }

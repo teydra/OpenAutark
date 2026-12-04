@@ -1,10 +1,11 @@
 // P7 "Waiting on you": four waits on one question are one card, one answer frees all four (each thread holds it, each
 // owner hears it once), "Later" sets the follow-up (tomorrow 09:00 local) and the card rests until then, and an ask to
 // the person dropped without their word asks back instead of vanishing.
+// 04.12.2026: a card says its question whole with its context; a stale card's refusal carries the current card.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { CARDS_SHOWN, cardAsks, questionOf, waitingCards } from '../../../src/shared/model/waiting-cards.ts';
+import { CARDS_SHOWN, CARD_CHANGED, CARD_GONE, cardAsks, changedCard, questionOf, waitingCards } from '../../../src/shared/model/waiting-cards.ts';
 import { addDays, wallOf, wallTime } from '../../../src/shared/text/when.ts';
 import { dayZone } from '../../../src/runtime/day/clock.ts';
 import { center, company } from '../task-center/fixture.ts';
@@ -103,10 +104,32 @@ test('a stale or mixed card cannot answer or move a different wait', () => {
   const h = setup();
   const one = h.wait('Build', 'ag_tom', 'Is the signing stick ready?');
   const two = h.wait('Publish', 'ag_lea', 'Is the approval in?');
-  assert.throws(() => h.tasks.answerCard({ ids: [one, two] }, HUMAN_ID), /This card changed/);
-  assert.throws(() => h.tasks.laterCard([one, two], h.tomorrow, HUMAN_ID), /This card changed/);
+  assert.throws(() => h.tasks.answerCard({ ids: [one, two] }, HUMAN_ID), new RegExp(CARD_CHANGED.replace(/\./g, '\\.')));
+  assert.throws(() => h.tasks.laterCard([one, two], h.tomorrow, HUMAN_ID), new RegExp(CARD_CHANGED.replace(/\./g, '\\.')));
   assert.equal(h.tasks.get(one)?.status, 'waiting');
   assert.equal(h.tasks.get(two)?.waitingOn?.later, undefined);
+  // 04.12.2026: the refusal carries the card that stands now, so the screen swaps to it (shared/model/waiting-cards.ts changedCard).
+  let caught: unknown;
+  try { h.tasks.answerCard({ ids: [one, two] }, HUMAN_ID); } catch (error) { caught = error; }
+  const current = changedCard(caught);
+  assert.ok(current && current.taskIds.length === 1 && [one, two].includes(current.taskIds[0]), JSON.stringify(current));
+  // Nothing waits any more: no card to swap to.
+  h.tasks.update(one, { status: 'open' }, 'ag_tom');
+  h.tasks.update(two, { status: 'open' }, 'ag_lea');
+  try { h.tasks.answerCard({ ids: [one] }, HUMAN_ID); caught = undefined; } catch (error) { caught = error; }
+  assert.equal((caught as Error | undefined)?.message, CARD_GONE);
+  assert.equal(changedCard(caught), null);
+});
+
+test('a card says its question whole and the rest of the wait line as its context (A3 rule 4, 04.12.2026)', () => {
+  const h = setup();
+  const question = `May I move the shop to the new host tonight, ${'with every product page and the checkout, '.repeat(4)}while the shop is quiet?`;
+  assert.ok(question.length > 160);
+  h.wait('Move the shop', 'ag_tom', `Tom: ${question} The old host ends on Friday. I keep a copy of the old shop.`);
+  const [card] = waitingCards(h.all(), h.now());
+  assert.equal(card.question, question, 'never cut');
+  assert.equal(card.context, 'The old host ends on Friday. I keep a copy of the old shop.');
+  assert.equal(questionOf(`Tom: ${question}`), question);
 });
 
 test('an answer leaves independent task blockers in place', () => {

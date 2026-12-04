@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { Dialog, DialogActions } from '../lib/dialog.tsx';
 import { bridge } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
-import { activeConversationId } from '../lib/store.ts';
+import { shownConversationId } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { hostOf } from './browser-model.ts';
@@ -22,7 +22,7 @@ const regionAsk = signal<RegionAsk | null>(null);
 
 /** Only with a chat open: that is where the region goes. */
 function chatOpen(): boolean {
-  if (activeConversationId.peek()) return true;
+  if (shownConversationId.peek()) return true;
   pushToast({ title: 'Open a chat to add a region to', tone: 'info' });
   return false;
 }
@@ -69,7 +69,7 @@ export function RegionDialog() {
   const close = () => { regionAsk.value = null; };
   const at = (event: PointerEvent) => regionPoint(event.clientX, event.clientY, image.current!.getBoundingClientRect());
   const add = () => {
-    const chatId = activeConversationId.peek();
+    const chatId = shownConversationId.peek();
     if (!ask || !box || !image.current || !chatId || saving) return;
     setSaving(true);
     cut(image.current, box).then((blob) => putIntoDraft(chatId, blob, ask.name, ask.address)).then(close, (failed: unknown) => setError(errorText(failed))).finally(() => setSaving(false));

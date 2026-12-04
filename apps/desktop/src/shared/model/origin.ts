@@ -2,6 +2,7 @@
 // A chat is only one possible origin; a task, a mail, a schedule, a connector or the To-do area are others, and
 // nothing downstream asks "which chat?" – a new event source needs no special code. Rebuild tasks P2 (30.11.2026): a task
 // started from a chat has that chat as its origin (`chat:<id>`) – a fact, never where the task lives (its room does).
+// 04.12.2026: an agent's check-in is ORIGINS.checkIn ('check-in'; migration 128 removed the rows of its earlier name).
 // Owns: the Origin shape, the well-known source keys and the thread key (13.11.2026: one context per agent – the
 // main thread; a split's part has its own). Never: written by an agent – runtime code sets the origin; never a person, a secret or message text.
 
@@ -9,7 +10,7 @@ import { splitThread } from './splits.ts'; // B-057: a split's own thread
 
 /** Why a wake, run or task exists. Always written by runtime code, never by an agent. */
 export interface Origin {
-  /** 'app:<appId>' | 'schedule:<id>' | 'chat:<id>' | 'news' | 'approvals' | 'todo-list' | 'intake' | 'phone' | 'float' | 'system' | 'not-done' (open: new sources add keys). */
+  /** 'app:<appId>' | 'schedule:<id>' | 'chat:<id>' | 'news' | 'approvals' | 'todo-list' | 'intake' | 'phone' | 'float' | 'system' | 'check-in' (open: new sources add keys). */
   source: string;
   /** Short human label ("New mail in office@…", "To-do area", "Routine \"Morning check\""). */
   label: string;
@@ -28,7 +29,7 @@ export const ORIGINS = {
   news: { source: 'news', label: 'Task news' },
   approvals: { source: 'approvals', label: 'Approval to review' },
   system: { source: 'system', label: 'System' },
-  notDone: { source: 'not-done', label: 'Check-in: not done yet' }, // the agent's own heartbeat (runtime/wakes/not-done.ts)
+  checkIn: { source: 'check-in', label: 'Check-in' }, // an agent's last resort after it fell silent with work open (runtime/idle/check-in.ts, 04.12.2026)
   quiet: { source: 'quiet', label: 'Quiet lines' }, // a quiet pickup (runtime/chat/quiet-pickup.ts) – known by this, never by its note
 } as const satisfies Record<string, Origin>;
 

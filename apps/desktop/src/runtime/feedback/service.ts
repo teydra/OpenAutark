@@ -3,8 +3,8 @@
 // (`context`: its words with the vault's values blacked out, the runtime log's last warnings, this company's folder), the
 // team side on the PC holding the team's key (inbox.ts, setup.ts), and the feedback log line at start (B-085).
 // Einfach-Runde 29.11.2026: feedback goes one way – each device writes its own row straight into the team's mailbox; an agent
-// through its tool (report.ts). This service no longer creates, keeps, lists, sends, dismisses or resends reports: there is no
-// runtime-kept report list and no timer (the page's outbox is the only place a report waits).
+// through its tool (report.ts). This service creates, lists and dismisses no report. 04.12.2026: it only starts the
+// outbox of the agents' reports that did not go yet (outbox.ts); a page's report waits in the page's own outbox.
 // Never: opens an issue form, publishes anything, claims delivery, polls, or logs a report's text.
 
 import { openSync, readSync, closeSync, statSync } from 'node:fs';
@@ -15,13 +15,11 @@ import type { FeedbackContext, FeedbackSetupResult, FeedbackStatus } from '../..
 import { FIRST_FOLDER } from '../../shared/model/companies.ts';
 import { redactText } from '../../shared/secrets/redact-text.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import type { DropReason } from './drop.ts';
+import { feedbackOf } from '../../shared/model/security-settings.ts';
+import { feedbackOutbox } from './outbox.ts';
 import { FeedbackInbox } from './inbox.ts';
 import { readReceiver, receiverPath, type ReceiverConfig } from './receiver.ts';
 import { setupReceiver, type SetupInput } from './setup.ts';
-
-/** Why a send may go by itself later; 'refused' and 'not_set_up' wait for a person. */
-const PASSING: readonly DropReason[] = ['offline', 'timeout', 'server'];
 
 /** This company's data folder on this PC: 'first' (the app's own folder) or its id ('company-2'); undefined without companies (tests, headless). */
 export function companySlot(s: Pick<RuntimeServices, 'host' | 'paths'>): string | undefined {
@@ -31,15 +29,11 @@ export function companySlot(s: Pick<RuntimeServices, 'host' | 'paths'>): string 
 }
 
 /**
- * True when this company runs in Trust AI mode – the only mode with feedback.report; unreadable counts as not.
+ * True when agents' feedback may go: Trust AI mode and the person's feedback switch not 'no' (feedbackOf); unreadable
+ * counts as not. The tool is offered only then, and a waiting report goes only then.
  */
 export function feedbackOpen(services: Pick<RuntimeServices, 'security'>): boolean {
-  try { return services.security?.current().mode === 'trust'; } catch { return false; }
-}
-
-/** A failed send that may go later (no connection, no answer in time, a server error). */
-export function passing(error: unknown): boolean {
-  return error instanceof WorkforceError && PASSING.includes(error.details?.reason as DropReason);
+  try { return feedbackOf(services.security?.current()) !== 'no'; } catch { return false; }
 }
 
 /** Delay of the start's one inbox fetch (receiving PCs only), so it does not compete with the start itself. */
@@ -69,6 +63,7 @@ export class FeedbackService implements FeedbackApi {
   start(): void {
     const s = this.deps.services();
     const receiver = this.receiver(s);
+    if (receiver) feedbackOutbox(s, receiver, this.deps.fetch).start(); // an agent's report that did not go yet
     if (receiver) s.log.info('feedback sending set up', { project: receiver.project });
     else s.log.warn('feedback sending not set up: this build sends no feedback', { receiverFile: receiverPath(s) });
     const timer = setTimeout(() => {

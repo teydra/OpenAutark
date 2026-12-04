@@ -118,7 +118,7 @@ test('blocks.answer answers an agent ask block: to-do done, receipt posted, auth
   const f = setup();
   t.after(f.cleanup);
   const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
-  const body = 'Need your OK:\n```ui\n{"type":"approve","id":"pay-canva","action":"Buy Canva Pro","important":true}\n```';
+  const body = 'Need your OK:\n```ui\n{"type":"approve","id":"pay-canva","action":"Buy Canva Pro","important":true,"why":"The launch posts need its brand kit this week."}\n```';
   const message = f.chats.postAgentMessage(chat.id, 'ag_ava', 'run_1', { body, state: 'final' });
   const [todo] = f.tasks.ingestBlocks(message, uiBlocksOf(body).map((entry) => entry.block));
   assert.equal(todo.assigneeKind, 'human');

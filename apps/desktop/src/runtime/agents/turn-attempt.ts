@@ -15,7 +15,7 @@
 // call arriving after a cut never starts (B-059: nor a callTool call). The dynamic tool
 // list comes with the routed turn (buildTurn computes the offer the prompt key covers).
 // The engine's folder is the task's active worktree (git/records.ts turnCwd), else the agent's home project (B-044), else the workspace.
-// B-044 stall watchdog (stall-watch.ts): an engine quiet for 10 min (45 min while a tool call runs) is cut
+// B-044 stall watchdog (stall-watch.ts): an engine quiet for 10 min (65 min while a tool call runs – the longest command plus 5, 04.12.2026) is cut
 // and the attempt ends 'unavailable' ("The
 // engine stopped responding."), so turn.ts's failover applies (B-080: no account cools for it); a run note records the cut
 // with how long the engine was silent (quietMs) and how long the attempt ran (afterMs).

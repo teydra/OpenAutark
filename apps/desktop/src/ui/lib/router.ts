@@ -1,18 +1,18 @@
 // Hash router for the single shell. Views:
 //   #/tasks[/<taskId>][?date=<YYYY-MM-DD>][&owner=<agentId>] (the default) · #/chats · #/chat/<id>
-//   · #/team[/<agentId>] · #/team/<agentId>/work · #/team/<agentId>/split/<splitId> · #/team/person/<personId>
+//   · #/team[/<agentId>] · #/team/<agentId>/work · #/team/<agentId>/prompt · #/team/<agentId>/split/<splitId> · #/team/person/<personId>
 //   · #/team/person/new (F13: Add person – a page, person ids are 'per_…')
 //   · #/settings[/<page>]  (a split's page under its agent; a Settings page, or an older name mapped to the page that
 //     holds those rows, see settingsPage)
-// The Tasks page: `task` is the to-do or quest open in its detail (a task id in the path; an older ?task= still opens
-// it), `date` the calendar's day (none: today), `owner` narrows "AI at work" to one agent (an agent's "All tasks"). Any
-// other address opens the Tasks page.
+// The Tasks page: `task` is the open task – its room's chat in the main zone, 04.12.2026 (a task id in the path; an older
+// ?task= still opens it), `date` the calendar's day (none: today), `owner` narrows "AI at work" to one agent (an agent's
+// "All tasks"). Any other address opens the Tasks page.
 // 'chats' is the phone list view; on desktop it shows the last chat or the empty main slot. F11 16.11.2026: an agent's
 // `work` page – what it does now, its active tasks and its log. An in-app `<a href="#/…">` navigates through routeLink.
 // '#/chat/<id>?call=1' (owner 18.11.2026, the floating to-do button) also asks for that chat's call (callRequest).
-// A chat route to a task's own thread ('#/chat/<task id>' – a search hit, a notification tap) opens the task, since the
-// thread lives in the task's detail: as soon as the store knows the chat is a task's room (ConversationSummary.task – the
-// runtime's mark, rebuild tasks P1; never the id's form) – roomOpensTask, applied by lib/store-events.ts.
+// A chat route to a task's room ('#/chat/<task id>' – a search hit, a notification tap) opens the task, its one address
+// (so the sidebar and tab stay on Tasks): as soon as the store knows the chat is a task's room (ConversationSummary.task –
+// the runtime's mark, rebuild tasks P1; never the id's form) – roomOpensTask, applied by lib/store-events.ts.
 // Owns: the current route signal, parsing/formatting, navigation, in-app link clicks and back.
 // Never: loads data – views react to the route themselves.
 
@@ -24,13 +24,13 @@ export type Route =
   | { view: 'chats' }
   | { view: 'chat'; id: string }
   | { view: 'tasks'; task?: string; date?: string; owner?: string }
-  | { view: 'team'; agentId?: string; personId?: string; splitId?: string; work?: true; addPerson?: true }
+  | { view: 'team'; agentId?: string; personId?: string; splitId?: string; work?: true; prompt?: true; addPerson?: true }
   | { view: 'settings'; section?: string };
 
 export type RouteView = Route['view'];
 
 /** The Settings pages (settings/sections.ts holds their titles and keywords), in nav order. */
-export const SETTINGS_PAGES = ['general', 'models', 'calendar', 'scheduled', 'secrets', 'security', 'apps', 'skills', 'devices', 'feedback', 'about'] as const;
+export const SETTINGS_PAGES = ['general', 'models', 'calendar', 'scheduled', 'secrets', 'security', 'ai', 'apps', 'skills', 'devices', 'feedback', 'about'] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 export const DEFAULT_SETTINGS_PAGE: SettingsPage = 'general';
 
@@ -77,6 +77,7 @@ export function parseRoute(hash: string): Route {
       if (parts[1] === 'person') return parts[2] === 'new' ? { view: 'team', addPerson: true } : parts[2] ? { view: 'team', personId: parts[2] } : { view: 'team' };
       if (parts[1] && parts[2] === 'split' && parts[3]) return { view: 'team', agentId: parts[1], splitId: parts[3] }; // B-057
       if (parts[1] && parts[2] === 'work') return { view: 'team', agentId: parts[1], work: true }; // F11
+      if (parts[1] && parts[2] === 'prompt') return { view: 'team', agentId: parts[1], prompt: true }; // KI-Texte: the agent's whole system prompt
       return parts[1] ? { view: 'team', agentId: parts[1] } : { view: 'team' };
     case 'settings':
       if (parts[1] === 'agents') return { view: 'team' }; // B-044: Settings › Agents went; its agents are on Team
@@ -98,6 +99,7 @@ export function formatRoute(route: Route): string {
       if (route.personId) return `#/team/person/${enc(route.personId)}`;
       if (route.agentId && route.splitId) return `#/team/${enc(route.agentId)}/split/${enc(route.splitId)}`;
       if (route.agentId && route.work) return `#/team/${enc(route.agentId)}/work`;
+      if (route.agentId && route.prompt) return `#/team/${enc(route.agentId)}/prompt`;
       return route.agentId ? `#/team/${enc(route.agentId)}` : '#/team';
     case 'settings': return route.section ? `#/settings/${enc(route.section)}` : '#/settings';
     default: return `#/${route.view}`;
@@ -176,6 +178,8 @@ export const go = {
   split: (agentId: string, splitId: string) => navigate({ view: 'team', agentId, splitId }),
   /** F11: an agent's Work page – what it does now, its active tasks, its activity log. */
   work: (agentId: string) => navigate({ view: 'team', agentId, work: true }),
+  /** An agent's whole system prompt with its editable texts. */
+  prompt: (agentId: string) => navigate({ view: 'team', agentId, prompt: true }),
   /** A person's page in Team (F-52 people: 'per_…'). */
   person: (personId: string) => navigate({ view: 'team', personId }),
   /** F13: Team › Add person, a page. */

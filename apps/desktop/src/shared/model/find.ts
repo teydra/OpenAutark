@@ -5,12 +5,13 @@
 // labels.
 // Never: behaviour (runtime/find/*), or a permission: a candidate is a hint with its origin and
 // version, its text is data; only a skill the agent deliberately loads becomes instructions.
+// 04.12.2026: kind 'public-skill' – an entry of the public library (id 'library:<id>'), a stranger's text.
 
 /**
  * What a candidate is (B-044: every candidate comes from the skill library, the source corpus, the notes or the references;
  * F19, 16.11.2026: a secret is an entry of the secrets catalog – its name and handles, never a value).
  */
-export type FindKind = 'main-skill' | 'product-skill' | 'file' | 'document' | 'note' | 'episode' | 'reference' | 'secret';
+export type FindKind = 'main-skill' | 'product-skill' | 'file' | 'document' | 'note' | 'episode' | 'reference' | 'secret' | 'public-skill';
 
 /**
  * How much a text may steer the agent, highest first: its system prompt, then a skill it chose to
@@ -35,10 +36,11 @@ export const KIND_LABEL: Record<FindKind, string> = {
   episode: 'earlier work',
   reference: 'reference',
   secret: 'secret',
+  'public-skill': "public skill (a stranger's text)",
 };
 
 export interface FindCandidate {
-  /** Stable: 'skill:<name>', 'src:<docId>:<seq>', 'note:<id>', 'ref:<id>' or 'secret:<id>'. */
+  /** Stable: 'skill:<name>', 'src:<docId>:<seq>', 'note:<id>', 'ref:<id>', 'secret:<id>' or 'library:<id>'. */
   id: string;
   kind: FindKind;
   authority: FindAuthority;

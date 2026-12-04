@@ -12,7 +12,7 @@
 
 import { useState } from 'preact/hooks';
 import { rpc } from '../lib/rpc.ts';
-import { activeConversationId, conversationMap, loadError, loaded } from '../lib/store.ts';
+import { shownConversationId, conversationMap, loadError, loaded } from '../lib/store.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { navigate, parseRoute } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
@@ -20,7 +20,7 @@ import { voicePhase, voiceSessions } from '../lib/shell-state.ts';
 import { dismissToast, toasts } from '../lib/toasts.ts';
 import { IconButton, Spinner } from '../lib/ui.tsx';
 import { focusVoice, stopVoice } from '../chat/composer/voice.ts';
-import { openTaskDetail } from '../tasks/jump.ts';
+import { openTask } from '../tasks/jump.ts';
 import { realtimeChat, stopRealtime } from '../chat/call/realtime-call.ts';
 import { answerCall, talking } from '../chat/call/CallHeader.tsx';
 import { registerCallNotices } from '../chat/call/call-notices.ts';
@@ -48,7 +48,7 @@ function workStopNotice(): Notice | null {
 function voiceNotices(): Notice[] {
   const sessions = voiceSessions.value;
   const several = sessions.length > 1;
-  const open = activeConversationId.value;
+  const open = shownConversationId.value;
   // B-085: the open chat's call shows on its call card (chat/call/CallCard.tsx); the line stays only while it needs "Talk".
   return sessions.filter((session) => !(session.conversationId === open && session.listening !== false)).map((session) => {
     const id = session.conversationId;
@@ -63,7 +63,7 @@ function voiceNotices(): Notice[] {
 
 function realtimeNotice(): Notice | null {
   const id = realtimeChat.value;
-  if (!id || activeConversationId.value === id) return null; // B-085: the open chat's call card shows it
+  if (!id || shownConversationId.value === id) return null; // B-085: the open chat's call card shows it
   const actions: NoticeAction[] = [{ label: 'Open', run: () => navigate({ view: 'chat', id }) }];
   actions.push({ label: 'End', run: () => stopRealtime() });
   return { id: `realtime:${id}`, tone: 'info', text: `${chatName(id)} · realtime voice`, actions, priority: NOTICE_PRIORITY.call };
@@ -76,7 +76,7 @@ function toastNotices(): Notice[] {
     const task = toast.taskId;
     const place = toast.route;
     const open = chat ? () => navigate({ view: 'chat', id: chat })
-      : task ? () => openTaskDetail(task) : place ? () => navigate(parseRoute(place)) : undefined;
+      : task ? () => openTask(task) : place ? () => navigate(parseRoute(place)) : undefined;
     const own = toast.action; // B-082: the toast's own button (a kept recording's "Transcribe again")
     const actions = [...(own ? [{ label: own.label, run: () => { own.run(); dismissToast(toast.id); } }] : []),
       ...(open ? [{ label: 'Open', run: () => { open(); dismissToast(toast.id); } }] : [])];

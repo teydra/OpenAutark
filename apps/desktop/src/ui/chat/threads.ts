@@ -1,11 +1,12 @@
 // Task rooms in the window (Quests 20.11.2026, owner: "pro einzelnen Task einen Chat …, also einen Verlauf"): a task's room is
 // the conversation whose id is the task's (runtime/tasks/thread.ts; the runtime marks it: ConversationSummary.task – rebuild
-// tasks P1, never the id's form); it lives in the task's view (TaskThread.tsx), never in a chat list – isTaskRoom is the one
-// check every list filter uses – and its unread lines are a dot on the task (hasThreadNews), not a count in the chat list.
-// Rebuild tasks P6 (30.11.2026): message threads are gone ("New task from this message" took "Start thread"'s place; the
-// threads that existed are plain sub-chats now, rows of the list like any other).
-// Owns: what counts as a task's room in the lists, and which tasks' rooms hold news. Never: renders (TaskThread.tsx,
-// ThreadPanel.tsx) or decides members (the runtime does).
+// tasks P1, never the id's form); it opens as the task (#/tasks/<id>, tasks/TaskChat.tsx), never in a chat list – isTaskRoom
+// is the one check every list filter uses – and its unread lines are a dot on the task (hasThreadNews), not a count in the
+// chat list. Rebuild tasks P6 (30.11.2026): message threads are gone ("New task from this message" took "Start thread"'s
+// place; the threads that existed are plain sub-chats now, rows of the list like any other).
+// 04.12.2026: a task opens as the normal chat – the room is drawn by chat/ChatView.tsx like any chat.
+// Owns: what counts as a task's room in the lists, and which tasks' rooms hold news. Never: renders (tasks/TaskChat.tsx,
+// chat/ChatView.tsx) or decides members (the runtime does).
 
 import { signal } from '@preact/signals';
 import type { ConversationSummary } from '../../shared/model/chat.ts';

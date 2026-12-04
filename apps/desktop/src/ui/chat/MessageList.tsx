@@ -10,25 +10,32 @@
 // gets its ticks (receipts.ts, read from the chat's members, agent placement and – identity-sync P6 – the devices whose
 // version vector holds the line, line-receipts.ts). Einfach-Runde 29.11.2026: a line on its
 // way is an ordinary message of the list (state 'sending', store.ts) that MessageItem draws with the clock – no second renderer.
-// Owns: windowing, scroll anchoring, the divider's place and the pill count.
+// 04.12.2026: a jump to a line (focusMessage – search hits, task links, the ask strip, tasks/jump.ts) pages older lines in
+// here, bounded, once the chat's own page is loaded – the one copy of that; a jump that finds no line ends quietly. A task's
+// room starts with its start message (TaskStart.tsx) once its first line is loaded; a short room that cannot scroll up asks
+// for its older lines by itself.
+// Owns: windowing, scroll anchoring, paging to a jump's line, the divider's place and the pill count.
 // Never: message markup (MessageItem), the grouping into rows (message-rows.ts) or what counts as new (catch-up.ts).
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { VNode } from 'preact';
-import { agentMap, conversationMap, historyComplete, isSending, loadOlder, messagesFor, systemInfo } from '../lib/store.ts';
+import { agentMap, conversationMap, historyComplete, isSending, listIsLive, loadOlder, messagesFor, systemInfo } from '../lib/store.ts';
 import { receiptFor } from './receipts.ts';
 import { useLineReceipts } from './line-receipts.ts';
 import { focusMessage } from '../lib/shell-state.ts';
+import { toastError } from '../lib/toasts.ts';
 import { Spinner } from '../lib/ui.tsx';
 import { MessageItem, StatusGroup } from './MessageItem.tsx';
 import { catchUp, isNew, type CatchUpStart } from './catch-up.ts';
 import { burstLineFor, groupRows, rowHas, type Row } from './message-rows.ts';
 import { NewPill, UnreadDivider } from './UnreadDivider.tsx';
 import { CallTranscript } from './call/CallTranscript.tsx';
+import { TaskStart } from './TaskStart.tsx';
 
 const WINDOW = 80; // rendered messages initially
 const STEP = 40; // widened by this when scrolling up
 const MAX_WINDOW = 400; // trimmed back when the user returns to the bottom
+const MAX_PAGES = 15; // a jump pages back this far at most
 
 /** The element a message is found under: its own, or its collapsed status burst's (message-rows.ts). */
 function elementFor(root: HTMLElement, rows: Row[], messageId: string): Element | null {
@@ -52,6 +59,13 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const [below, setBelow] = useState(0);
   const [windowSize, setWindowSize] = useState(WINDOW);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  /** The jump being paged to and the pages it took; the list length a short room last asked for older lines at. */
+  const paging = useRef<{ id: string; pages: number } | null>(null);
+  const filled = useRef(-1);
+  const room = conversationMap.value.get(conversationId)?.task === true;
+  const live = listIsLive(conversationId);
+  /** The room's first line is here: its history ended, or it holds none (a phone's own copy never says it ended). */
+  const complete = historyComplete.has(conversationId) || (live && !list.some((message) => !isSending(message)));
   const start = Math.max(0, list.length - windowSize);
   const visible = list.slice(start);
   const rows = groupRows(visible);
@@ -120,12 +134,34 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     return () => observer.disconnect();
   }, []);
 
-  // Jump to a message requested by search/task links.
+  /** One older page into the list; the window grows by what came. */
+  const older = async (): Promise<number> => {
+    setLoadingOlder(true);
+    try {
+      const added = await loadOlder(conversationId);
+      if (added) setWindowSize((size) => size + added);
+      return added;
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  /** A jump's line is older than the loaded lines: one more page once the chat's own page is here – the jump ends when none is left. */
+  const pageTo = (messageId: string) => {
+    if (loadingOlder || props.loading || !live) return;
+    const pages = paging.current?.id === messageId ? paging.current.pages : 0;
+    if (historyComplete.has(conversationId) || pages >= MAX_PAGES) { paging.current = null; focusMessage.value = null; return; }
+    paging.current = { id: messageId, pages: pages + 1 };
+    older().catch((error: unknown) => { paging.current = null; focusMessage.value = null; toastError(error, 'Messages could not be loaded'); });
+  };
+
+  // Jump to a message requested by search hits, task links and the ask strip.
   useEffect(() => {
     const target = focusMessage.value;
-    if (!target || target.conversationId !== conversationId || !list.length) return;
+    if (!target || target.conversationId !== conversationId) return;
     const index = list.findIndex((message) => message.id === target.messageId);
-    if (index === -1) return;
+    if (index === -1) { pageTo(target.messageId); return; }
+    paging.current = null;
     if (index < start) { setWindowSize(list.length - index + 10); return; }
     requestAnimationFrame(() => {
       const root = scroller.current;
@@ -136,7 +172,15 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
       atBottom.current = false;
       focusMessage.value = null;
     });
-  }, [focusMessage.value, list.length, start]);
+  }, [focusMessage.value, list.length, start, loadingOlder, live]);
+
+  // A task's room starts with its start message: a short room that cannot scroll up asks for its older lines by itself.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!room || complete || start > 0 || loadingOlder || !live || filled.current === list.length || !el || el.scrollHeight > el.clientHeight) return;
+    filled.current = list.length;
+    older().catch(() => undefined);
+  }, [room, complete, start, loadingOlder, live, list.length]);
 
   const widen = async () => {
     const el = scroller.current;
@@ -144,15 +188,10 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     anchor.current = { height: el.scrollHeight, top: el.scrollTop };
     if (start > 0) { setWindowSize(windowSize + STEP); return; }
     if (historyComplete.has(conversationId)) { anchor.current = null; return; }
-    setLoadingOlder(true);
     try {
-      const added = await loadOlder(conversationId);
-      if (added) setWindowSize(windowSize + added);
-      else anchor.current = null;
+      if (!(await older())) anchor.current = null;
     } catch {
       anchor.current = null;
-    } finally {
-      setLoadingOlder(false);
     }
   };
 
@@ -203,6 +242,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
       <div class="message-column" role="log" aria-live="polite" aria-relevant="additions">
         {loadingOlder && <div class="older-loading"><Spinner size={14} /></div>}
         {props.loading && <div class="older-loading"><Spinner size={16} /></div>}
+        {room && start === 0 && complete && <TaskStart roomId={conversationId} />}
         {nodes}
         <NewPill count={below} onClick={toNewest} />
       </div>

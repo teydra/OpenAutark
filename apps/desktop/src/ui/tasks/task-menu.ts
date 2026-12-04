@@ -1,25 +1,26 @@
-// The ONE menu of a task (a quest on the Tasks page – its detail and its row in the quest column –, the task bubble in a
-// chat): Open (not where it is open already) · Open in chat · Rename… (its detail with the caret in the title) · Give
-// to… (me, "Team – Autark picks", the agents and – in the owner's session – the people; tasks.give) · Resume · Done ·
-// Reopen · Drop · Delete. Closing a task with parts (Done or Drop) ends its open parts with it – the confirmation says how
-// many. Owner 19.11.2026: "zum Erstellen, zum Löschen"; rebuild tasks P5: also an open task's own menu on the Tasks page's
-// lists and in its view, "task" and "parts" on screen. Text only.
+// The ONE menu of a task (its chat's title and start message, its row in the quest column, a quest chip, the task
+// bubble in a chat): Open in chat · Rename… (a dialog) · Give to… (me, "Team – Autark picks", the agents and – in the
+// owner's session – the people; tasks.give) · Resume · Done · Reopen · Drop · Delete. Closing a task with parts (Done or
+// Drop) ends its open parts with it – the confirmation says how many. Owner 19.11.2026: "zum Erstellen, zum Löschen";
+// rebuild tasks P5: "task" and "parts" on screen. Text only.
+// 04.12.2026 (a task opens as the normal chat): no "Open" – a click opens it; Rename… is a dialog like a chat's rename;
+// deleting the task on screen goes back from its chat. The task's details (TaskFacts.tsx) use the same Give to… and Done.
 // Owns: which items a task offers and what each one sends. Never: draws the menu (lib/context-menu.tsx) or settles an
 // agent's to-do as verified (Done is the person's own work, or closing a quest).
 
 import type { MenuSection } from '../lib/popover.tsx';
-import type { TaskView } from '../../shared/model/tasks.ts';
+import type { Task, TaskView } from '../../shared/model/tasks.ts';
 import { newId } from '../../shared/ids.ts';
-import { confirm } from '../lib/dialog.tsx';
+import { askText, confirm } from '../lib/dialog.tsx';
+import { route } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { agents } from '../lib/store.ts';
 import { dropTask } from '../lib/task-map.ts';
 import { toastError } from '../lib/toasts.ts';
 import { recipientGroups } from './center-model.ts';
 import { recipientPeople } from './RecipientMenu.tsx';
-import { canOpenChat, openTaskDetail, openTaskInChat } from './jump.ts';
-import { applyTask } from './page-actions.ts';
-import { closeDetail, openDetail, renaming, selected, type PageScope } from './page-state.ts';
+import { canOpenChat, closeTask, openTaskInChat } from './jump.ts';
+import { applyTask, rename } from './page-actions.ts';
 import { isFinished, ownerOf } from './work-model.ts';
 import { canResume } from './waiting.ts';
 
@@ -45,23 +46,35 @@ async function finishTask(task: TaskView, status: 'done' | 'dropped'): Promise<v
   await run(() => rpc.call('tasks.finish', { id: task.id, ...(status === 'dropped' ? { status } : {}), clientId: newId('up') }), status === 'done' ? 'Could not complete' : 'Could not drop it');
 }
 
+/** The task – or one of its parts – is the one on screen. */
+function onScreen(task: TaskView): boolean {
+  const at = route.peek();
+  return at.view === 'tasks' && !!at.task && (at.task === task.id || (task.steps ?? []).some((step) => step.id === at.task));
+}
+
 async function deleteTask(task: TaskView): Promise<void> {
   const body = task.kind === 'quest' ? 'The task and its parts are removed.' : 'The task is removed.'; // no chat holds it (rebuild tasks P2)
   if (!(await confirm({ title: 'Delete this task?', body, confirmLabel: 'Delete', danger: true }))) return;
   await run(async () => {
     await rpc.call('tasks.delete', { id: task.id });
+    if (onScreen(task)) closeTask();
     dropTask(task.id);
-    for (const scope of ['main', 'pane'] as const) if (selected(scope) === task.id) closeDetail(scope);
   }, 'Could not delete');
+}
+
+/** "Rename…": the title in a dialog (guarded by the task's rev – a change meanwhile is never overwritten). */
+export async function renameTask(task: Task): Promise<void> {
+  const title = (await askText({ title: 'Rename task', label: 'Task name', value: task.title }))?.trim();
+  if (title && title !== task.title) await rename(task, title);
 }
 
 const give = (task: TaskView, to: string) => run(() => rpc.call('tasks.give', { id: task.id, to }), 'Could not give it');
 
 /**
  * "Give to…" for every unfinished task: me, "Team – Autark picks" one owner now, then the agents and – in the owner's
- * session – the active people; the current owner is left out.
+ * session – the active people; the current owner is left out. None for a finished task.
  */
-function giveTo(task: TaskView): MenuSection[] {
+export function giveTo(task: TaskView): MenuSection[] {
   if (isFinished(task.status)) return [];
   const owner = ownerOf(task);
   const mine = owner.kind === 'human';
@@ -82,22 +95,25 @@ function giveTo(task: TaskView): MenuSection[] {
   return sections.filter((section) => section.items.length > 0);
 }
 
-/** `scope`: the Tasks page the menu opens on (its detail opens there; "Open" is left out – a click opens it). */
-export function taskMenu(task: TaskView, scope?: PageScope): MenuSection[] {
-  const finished = isFinished(task.status);
+/** The menu's Done: a task with parts or the person's own task without a tool, while unfinished; else undefined. */
+export function doneOf(task: TaskView): (() => void) | undefined {
   const mine = ownerOf(task).kind === 'human';
-  const open = (id: string) => (scope ? openDetail(scope, id) : openTaskDetail(id));
+  return !isFinished(task.status) && (task.kind === 'quest' || (mine && !task.widget)) ? () => void finishTask(task, 'done') : undefined;
+}
+
+export function taskMenu(task: TaskView): MenuSection[] {
+  const finished = isFinished(task.status);
+  const done = doneOf(task);
   const reopen = () => void run(() => rpc.call('tasks.update', { id: task.id, patch: { status: 'open' } }), 'Could not reopen');
   return [
     { items: [
-      ...(scope ? [] : [{ label: 'Open', onSelect: () => openTaskDetail(task.id) }]),
       ...(canOpenChat(task.conversationId) ? [{ label: 'Open in chat', onSelect: () => openTaskInChat(task) }] : []),
-      { label: 'Rename…', onSelect: () => { renaming.value = task.id; open(task.id); } },
+      { label: 'Rename…', onSelect: () => void renameTask(task) },
     ] },
     ...giveTo(task),
     { items: [
       ...(canResume(task) ? [{ label: 'Resume', onSelect: () => void run(() => rpc.call('tasks.update', { id: task.id, patch: { status: 'open' } }), 'Could not resume') }] : []),
-      ...(!finished && (task.kind === 'quest' || (mine && !task.widget)) ? [{ label: 'Done', onSelect: () => void finishTask(task, 'done') }] : []),
+      ...(done ? [{ label: 'Done', onSelect: done }] : []),
       ...(finished ? [{ label: 'Reopen', onSelect: reopen }] : [{ label: 'Drop', onSelect: () => void finishTask(task, 'dropped') }]),
       { label: 'Delete', danger: true, onSelect: () => void deleteTask(task) },
     ] },

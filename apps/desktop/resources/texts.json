@@ -1,0 +1,401 @@
+{
+ "format": 1,
+ "texts": {
+  "prompts/identity.md": {
+   "v": 1,
+   "sha256": "eeb4680faabb27f6c35959af9a7ce59dc566803cdcf4f17d07a666ec24dae4ac",
+   "minApp": "0.3.27"
+  },
+  "prompts/language.english.md": {
+   "v": 1,
+   "sha256": "e8939509961fe76064ca274fab66d26573de1fcc8caadb0524c072d6656dbd07",
+   "minApp": "0.3.27"
+  },
+  "prompts/language.md": {
+   "v": 1,
+   "sha256": "352248eb0b278622cac6a46a4d0a2643b59b0cbee1d843ab826d63a498041b58",
+   "minApp": "0.3.27"
+  },
+  "prompts/onboarding.md": {
+   "v": 1,
+   "sha256": "ef4fcc5d0253ec2ba29512a002da67c15741f844b17be96b0346272f00ed21c2",
+   "minApp": "0.3.27"
+  },
+  "prompts/skills.md": {
+   "v": 3,
+   "sha256": "a5fa1c3a6d30b83a14b735ea3de36f8f88207997b6db13e55dde5881a827a290",
+   "minApp": "0.3.27"
+  },
+  "prompts/standard.md": {
+   "v": 13,
+   "sha256": "c6088757e6a32fe2dcd29ca06adec684439a6b9544c2b89a78408963c49dd03e",
+   "minApp": "0.3.27"
+  },
+  "prompts/subconscious.md": {
+   "v": 1,
+   "sha256": "9847a8117d85f54030a63fa99e66de59b2938cc557dc49a5b141ef1f394720ab",
+   "minApp": "0.3.27"
+  },
+  "security/secure/accounts.md": {
+   "v": 1,
+   "sha256": "d1482a3c51d96e56b37868edbb64e9af8729f4a9813df4e1e3afa7c7fb2666dd",
+   "minApp": "0.3.27"
+  },
+  "security/secure/captcha.md": {
+   "v": 2,
+   "sha256": "2ea20f654a3560c93581fe5d147c83f8f14f66194d2858aa25d5cc1eab2dd981",
+   "minApp": "0.3.27"
+  },
+  "security/secure/computer.md": {
+   "v": 1,
+   "sha256": "de256098b74e3097de993ffa9b5e150270a158eefa37e10016d08aec30915ec3",
+   "minApp": "0.3.27"
+  },
+  "security/secure/general.md": {
+   "v": 1,
+   "sha256": "ee62ea47dc7723bcde0c931875037fa2aca8fdd230d799f3218728792a23d4aa",
+   "minApp": "0.3.27"
+  },
+  "security/secure/money.md": {
+   "v": 1,
+   "sha256": "508598494643b7bdb34782fce66bb9cebe7866fd4fe487ebba5f86b60065a0ae",
+   "minApp": "0.3.27"
+  },
+  "security/secure/setup.md": {
+   "v": 1,
+   "sha256": "4e92dc5327a1165b3c8a5deaeb091dd327b5d96481c7a0dbedad86f3888d46de",
+   "minApp": "0.3.27"
+  },
+  "security/trust/accounts.md": {
+   "v": 2,
+   "sha256": "2dab2bb023e9ed6f3897d28fc32486c773447321edb526e3beab578b2c3fc837",
+   "minApp": "0.3.27"
+  },
+  "security/trust/captcha.md": {
+   "v": 2,
+   "sha256": "2ea20f654a3560c93581fe5d147c83f8f14f66194d2858aa25d5cc1eab2dd981",
+   "minApp": "0.3.27"
+  },
+  "security/trust/computer.md": {
+   "v": 1,
+   "sha256": "ae3d4bc0b5d5362f63a92f85df9f0c122ab73172ce6c2bda78da0186ab3bac7a",
+   "minApp": "0.3.27"
+  },
+  "security/trust/computer.team.md": {
+   "v": 1,
+   "sha256": "13b0872416dc9019e9245c4afefb186fe94797cabb54159208851c3cf8702456",
+   "minApp": "0.3.27"
+  },
+  "security/trust/general.md": {
+   "v": 1,
+   "sha256": "3b3b97cfd672900e21a94a75a16f0465f5bf65afc86bacd4d88f5ad751db4432",
+   "minApp": "0.3.27"
+  },
+  "security/trust/message.md": {
+   "v": 1,
+   "sha256": "0f84ea8792707afcad3acbbd3d066c780787b04415473126368ef20372cfbd20",
+   "minApp": "0.3.27"
+  },
+  "security/trust/money.md": {
+   "v": 1,
+   "sha256": "3313f86c2701c3400810a4e40f72349eebba152992a40052a700ed1a8b1fbe3d",
+   "minApp": "0.3.27"
+  },
+  "security/trust/phone.md": {
+   "v": 1,
+   "sha256": "5db18f8312469a544cb9e3974f2040ef964884b9a5ecea2eca4a4a8c1c84b16c",
+   "minApp": "0.3.27"
+  },
+  "security/trust/publish.md": {
+   "v": 1,
+   "sha256": "0d42861ea7d9a7c1af5835563bb30b9ef8e20c851f683c1cf448c33e4e3bda5b",
+   "minApp": "0.3.27"
+  },
+  "security/trust/setup.md": {
+   "v": 2,
+   "sha256": "af884a8ae33e77312e09245bec34ae6148cf506b033d4ec8ba373cbe342b60b4",
+   "minApp": "0.3.27"
+  },
+  "security/trust/write.md": {
+   "v": 2,
+   "sha256": "12baf7a97144bbc72e4d071d0da65b116d51381a7be9fbacec17c7e91225d866",
+   "minApp": "0.3.27"
+  },
+  "security/trust/write.team.md": {
+   "v": 1,
+   "sha256": "33f0ad3f3f819e6bb02d5d68ec515d09cdfa26918fabc1b18a29c7ed3bb76777",
+   "minApp": "0.3.27"
+  },
+  "skills/agent-duplicate/SKILL.md": {
+   "v": 1,
+   "sha256": "b0bd949ad337ee88b261834d19f41a9b15e4052de8e43a42132ccfea23c8b374",
+   "minApp": "0.3.27"
+  },
+  "skills/agent-from-folder/SKILL.md": {
+   "v": 1,
+   "sha256": "02ac64ae052a28bdc9faa65a4ab31bb0d6545bd65a3c294030e77df83b98f617",
+   "minApp": "0.3.27"
+  },
+  "skills/agent-portrait/SKILL.md": {
+   "v": 1,
+   "sha256": "17c6491c03fc40afdf62a463537f00ff1974ffd130698ff6573966ef19814aff",
+   "minApp": "0.3.27"
+  },
+  "skills/ai-providers/SKILL.md": {
+   "v": 1,
+   "sha256": "4d1d61caf4f546885feea4d88d788ada3e49476cc5e08ef4a807c346d37f4c0c",
+   "minApp": "0.3.27"
+  },
+  "skills/app-data-model/SKILL.md": {
+   "v": 1,
+   "sha256": "57c0b23540d11c5271ced74420133ad8c5e774da2423138eb5971040c008ffb6",
+   "minApp": "0.3.27"
+  },
+  "skills/app-guide/SKILL.md": {
+   "v": 2,
+   "sha256": "c8e91a41173fd8ca4d2e7b4a5f95dd3820c16546c580a27c51ef3d988d48e46d",
+   "minApp": "0.3.27"
+  },
+  "skills/app-look/SKILL.md": {
+   "v": 1,
+   "sha256": "538adc2adaec236513552b8373d02eb450721e72116c521fa242a5c77d585199",
+   "minApp": "0.3.27"
+  },
+  "skills/app-settings/SKILL.md": {
+   "v": 2,
+   "sha256": "8c9e5237855e63e0f6682cc3a42a0668c73a7f876d087fc1398d06780353050d",
+   "minApp": "0.3.27"
+  },
+  "skills/bookkeeping-basics/SKILL.md": {
+   "v": 1,
+   "sha256": "d1cfefaf88a152ac2eef95f4bec6332d9f26db2300f812fa6801d248b5cdec63",
+   "minApp": "0.3.27"
+  },
+  "skills/briefing/SKILL.md": {
+   "v": 3,
+   "sha256": "a14dfdc06c49a4367b2498fd3ac5f81273d7511a560928fd8f7abf9c695f1d9f",
+   "minApp": "0.3.27"
+  },
+  "skills/browser-accounts/SKILL.md": {
+   "v": 1,
+   "sha256": "740fac3edeea13eea6faf43ed02ba4227b99de35507ba7ddd00488c26efe1120",
+   "minApp": "0.3.27"
+  },
+  "skills/ceo-assistant/SKILL.md": {
+   "v": 1,
+   "sha256": "bc2b9d6aa756de8f0bc21f43201f7a73b767138b8cfb834697295a1cafbd2c3d",
+   "minApp": "0.3.27"
+  },
+  "skills/chat-bridge/SKILL.md": {
+   "v": 1,
+   "sha256": "f5933d6fa787e986d113ddd30f0f78628954700932855ecc8cbc590a38ab740e",
+   "minApp": "0.3.27"
+  },
+  "skills/chats/SKILL.md": {
+   "v": 1,
+   "sha256": "f5a0b900976e497b1f83e8f6aa49017f61242a9241f32a11577e3bc1d1a5900d",
+   "minApp": "0.3.27"
+  },
+  "skills/competing-attempts/SKILL.md": {
+   "v": 2,
+   "sha256": "eab25f686dab5544d7e5dafd4db0f8e824cb63060aa26c1e069f89aaaa2b2025",
+   "minApp": "0.3.27"
+  },
+  "skills/computer-use-windows/SKILL.md": {
+   "v": 1,
+   "sha256": "f97d7e8a3d9ba5ec37d080322aad346cc5e1db2b2a46b648103c1be19fd266dd",
+   "minApp": "0.3.27"
+  },
+  "skills/connect-apps/SKILL.md": {
+   "v": 1,
+   "sha256": "8c4dc37777cdcb7be0662404fdced8e668f5eead9d83fc1a39f9adfd018ac420",
+   "minApp": "0.3.27"
+  },
+  "skills/counter-role/SKILL.md": {
+   "v": 1,
+   "sha256": "e91b40fe6c45564d2502b9cb1db1ec26c5cacc3c7c6fe6b8cc1db57a76ea2e31",
+   "minApp": "0.3.27"
+  },
+  "skills/day/SKILL.md": {
+   "v": 1,
+   "sha256": "65bd3957763f43201c4bf7582602788a4ffe2e0e6aafcecf50086646c39517fe",
+   "minApp": "0.3.27"
+  },
+  "skills/design-together/SKILL.md": {
+   "v": 1,
+   "sha256": "5d3dfe0edef1521e1208ff6c131f16874a70503bf71aa59eff423f47ce0b8577",
+   "minApp": "0.3.27"
+  },
+  "skills/ffmpeg-editing/SKILL.md": {
+   "v": 1,
+   "sha256": "773d2f02ddfcdba7c91734208e709d32399f05fd8103518fcc739dbf60cafdf2",
+   "minApp": "0.3.27"
+  },
+  "skills/finding-skills/SKILL.md": {
+   "v": 2,
+   "sha256": "baa0cd06013c2b87149cee1cf519cc3b7c2edb53d72dc29a1cddb595503d4504",
+   "minApp": "0.3.27"
+  },
+  "skills/head-of-staff/SKILL.md": {
+   "v": 1,
+   "sha256": "d3f6cd9f18e1b6fd18e296b5021916dc9b19001dd72344cb8210946be0f9d4f7",
+   "minApp": "0.3.27"
+  },
+  "skills/human-minimal-handoff/SKILL.md": {
+   "v": 2,
+   "sha256": "da63659de2ce3cd77d43e19c32e7fbca31f1be8f5c5d7a2f2d94099af0ec22a0",
+   "minApp": "0.3.27"
+  },
+  "skills/import-agent-system/SKILL.md": {
+   "v": 1,
+   "sha256": "b9a0faa0249964302d67a911dbb85745610779bbf6d096dd1e10f5f4611ee341",
+   "minApp": "0.3.27"
+  },
+  "skills/leading-coding/SKILL.md": {
+   "v": 2,
+   "sha256": "afd96f5ef98feaa0502fa0b910fe6f1887696fd355db27baf3b951373bd3f2ea",
+   "minApp": "0.3.27"
+  },
+  "skills/leading-outreach/SKILL.md": {
+   "v": 1,
+   "sha256": "4872cdb4b35ecd6f65ab0731df653646cb451aa5034ab93abce93a3e8a5b75d2",
+   "minApp": "0.3.27"
+  },
+  "skills/leading-social-media/SKILL.md": {
+   "v": 2,
+   "sha256": "5d5c04030ce2403ca96a8b0e39392a532c90c5059774e3d197f7d6ffd58e02da",
+   "minApp": "0.3.27"
+  },
+  "skills/learning-a-field/SKILL.md": {
+   "v": 2,
+   "sha256": "8cbbac09f86c4e78ab7d9c2f6ebdfb3b0c31cbe45656b6f10112357ee2ae5625",
+   "minApp": "0.3.27"
+  },
+  "skills/memory/SKILL.md": {
+   "v": 2,
+   "sha256": "c3cc955dca69364ad6fd056a3c33142a3e31ec61f23b8a98711519bfd11375be",
+   "minApp": "0.3.27"
+  },
+  "skills/memory-hygiene/SKILL.md": {
+   "v": 1,
+   "sha256": "0edf45d54de76eb670b0a619a6448d7776cb9a0565188493b02fe04f144bfa79",
+   "minApp": "0.3.27"
+  },
+  "skills/money/SKILL.md": {
+   "v": 1,
+   "sha256": "7219c0858616c818e7e164af2cc61d277bf174cda75b07a068257d0158ab3b2d",
+   "minApp": "0.3.27"
+  },
+  "skills/org-setup-onboarding/SKILL.md": {
+   "v": 1,
+   "sha256": "cf706bcd6e4e97b790dd6554ea45dd3fbe45d70bec602ece2738938a7605a44c",
+   "minApp": "0.3.27"
+  },
+  "skills/phone-access/SKILL.md": {
+   "v": 1,
+   "sha256": "90ffccceef30199a4589bf9cee0bb6f05a98bb6455507cebd169f1db07a87ad6",
+   "minApp": "0.3.27"
+  },
+  "skills/phone-adb/SKILL.md": {
+   "v": 1,
+   "sha256": "dcae80ffc3bf27c111f3dea32039de0b480df88739bd8799df09d0a6682b6015",
+   "minApp": "0.3.27"
+  },
+  "skills/proactive-follow-ups/SKILL.md": {
+   "v": 1,
+   "sha256": "48659e6f90bafe1d08f5ab4d7950a3c1b83a3c60bfa81c29928d96a4e4e045ba",
+   "minApp": "0.3.27"
+  },
+  "skills/reference-curator/SKILL.md": {
+   "v": 1,
+   "sha256": "d997eb62c8d4af4352c823fe1a047602c236b31bff3565ff09ccb88b36553a2e",
+   "minApp": "0.3.27"
+  },
+  "skills/remotion-video/SKILL.md": {
+   "v": 1,
+   "sha256": "b4ee9780650eabd15e720c027cff2a3b1d6c45a94a75e34a048710dd9be5bec8",
+   "minApp": "0.3.27"
+  },
+  "skills/representation/SKILL.md": {
+   "v": 1,
+   "sha256": "7613ca51b613cc99397c5f0f332cec1bfa0d5309734f427ee5b99824d9380d56",
+   "minApp": "0.3.27"
+  },
+  "skills/research-report/SKILL.md": {
+   "v": 1,
+   "sha256": "129a115fb9416f2359cbd3191fd4a2d327ee3915b40d96de78f492c7643813c7",
+   "minApp": "0.3.27"
+  },
+  "skills/rich-answers/SKILL.md": {
+   "v": 1,
+   "sha256": "d8aa7f63236fe05da588ba577fd94951214091e4e69ba3ac40c9f6f5ce33609c",
+   "minApp": "0.3.27"
+  },
+  "skills/social-posting/SKILL.md": {
+   "v": 1,
+   "sha256": "e7a2e089d136608776e4303f3eff137087d8d9d67592e39b7eff245dd3fa2a31",
+   "minApp": "0.3.27"
+  },
+  "skills/splitting/SKILL.md": {
+   "v": 1,
+   "sha256": "6e0d3924db7604a7e599e03ff39dfa66aa3cb7d083c7635d6d5dbbb595f2b4ed",
+   "minApp": "0.3.27"
+  },
+  "skills/system-doctor/SKILL.md": {
+   "v": 1,
+   "sha256": "99740d1243fd534a6a8bab4e0bcb1e9125dcea9175d590f31df9bd974de6c75e",
+   "minApp": "0.3.27"
+  },
+  "skills/system-prompt/SKILL.md": {
+   "v": 1,
+   "sha256": "3026214a40a733b2842bf5bc14f173e34476226d0fd9a0949c4d0c348ae51354",
+   "minApp": "0.3.27"
+  },
+  "skills/task-ownership/SKILL.md": {
+   "v": 3,
+   "sha256": "0f8f77a46e61586306459293632165b13c25ac71978d163a1bb249ab3ebc39f8",
+   "minApp": "0.3.27"
+  },
+  "skills/team-coordination/SKILL.md": {
+   "v": 2,
+   "sha256": "9087dc20890d76bc0f13a102811d747bb0220a75b30103f6e96e99871c31dd0e",
+   "minApp": "0.3.27"
+  },
+  "skills/telegram-setup/SKILL.md": {
+   "v": 1,
+   "sha256": "c668bae63e3412c4ee1c37916cb2198a5122b64d93e062b014f33a8d9f86a288",
+   "minApp": "0.3.27"
+  },
+  "skills/thinking-in-pieces/SKILL.md": {
+   "v": 3,
+   "sha256": "f0d15c11ff01800052d6e0e5317d5c4a1aadc1f67161573392e5810be35657f4",
+   "minApp": "0.3.27"
+  },
+  "skills/web-dev-workflow/SKILL.md": {
+   "v": 1,
+   "sha256": "a13358ce74a09aed90ee95a0c7437e2e803424903b80a286bf03b72225ee31fd",
+   "minApp": "0.3.27"
+  },
+  "skills/whatsapp-bridge/SKILL.md": {
+   "v": 1,
+   "sha256": "4463d9198b5bb5833f9fbca9e65ec7eacb5930de26e098da03fd6e1d7b0aab01",
+   "minApp": "0.3.27"
+  },
+  "skills/writing-skills/SKILL.md": {
+   "v": 3,
+   "sha256": "3ca050d17bb22a6b395a2dd1dc864ce6e3405132f022854ae0c7bffbccaf5510",
+   "minApp": "0.3.27"
+  },
+  "skills/writing-style/SKILL.md": {
+   "v": 1,
+   "sha256": "6cd85f609ea43e9c1ba73fb3be5df1897450cedfcfdf985a59c895fbf28dfe77",
+   "minApp": "0.3.27"
+  },
+  "skills/youtube-publishing/SKILL.md": {
+   "v": 1,
+   "sha256": "991098e58642266b498937678fa98926c3ae6313d1600ad98062a924ee43c53a",
+   "minApp": "0.3.27"
+  }
+ },
+ "tasks": {}
+}

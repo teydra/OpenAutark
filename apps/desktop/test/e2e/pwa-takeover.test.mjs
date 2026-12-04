@@ -1,7 +1,7 @@
 // X02 end to end: a phone-width page (390 × 844, touch, loopback = a secure transport; one tier) takes over
 // an agent's own browser from its sign-in to-do. The demo engine runs (agents may do everything)
 // browser.open on a local test page and human.ask with a confirm widget; the phone opens Tasks (Needs you) →
-// the to-do → Open browser; the picture arrives; a tap on the page's button reaches the test server; Type
+// the to-do (its chat, 04.12.2026) → Task details → Open browser; the picture arrives; a tap on the page's button reaches the test server; Type
 // plus text reaches the focused field; Hand back ends the takeover and wakes the agent; the typed text is in
 // neither the runtime log nor the run journal. Light and dark screenshots land in test-results/<date>-pwa.
 // (No check of browser.pull any more: an owner-scope page subscribes like the desktop, ui/workspace/BrowserLive.tsx
@@ -118,12 +118,15 @@ test('X02: the phone takes over the agent browser from its to-do, taps, types an
   phone.on('pageerror', (error) => errors.push(error.message));
   phone.on('console', (message) => { if (message.type() === 'error' && !/^Banner not shown/.test(message.text())) errors.push(message.text()); });
   await phone.goto(ownPageUrl(runtime)); // localhost: a secure context, as over adb reverse
-  // Tasks (Needs you): a tap on the to-do's row opens its view in the list's place; its tool holds "Open browser".
+  // Tasks (Needs you): a tap on the to-do's question opens the task as its chat (04.12.2026), the ask's line in it; the
+  // task's details (the sheet under the chat's title) hold "Open browser" – the person's tool beside a line asked in the room.
   await phone.evaluate(() => { location.hash = '#/tasks'; });
-  const row = phone.locator(`.mobile-shell .tasks-list .todo-row[data-task-id="${todo.id}"]`);
+  const row = phone.locator(`.mobile-shell .tasks-list li.ask-row[data-task-id="${todo.id}"]`);
   await row.waitFor({ timeout: 60_000 });
-  await row.locator('.todo-open').tap();
-  const item = phone.locator('.mobile-shell .tasks-page .task-detail .todo-tool');
+  await row.locator('.ask-card-q').tap();
+  const room = phone.locator('.mobile-shell .chat-view');
+  await room.locator('.chat-title-button').tap({ timeout: 30_000 });
+  const item = phone.locator('.mobile-shell .chat-panel.sheet .task-facts');
   await item.getByRole('button', { name: 'Open browser' }).tap({ timeout: 30_000 });
   const picture = item.locator('.browser-touch img');
   await picture.waitFor({ timeout: 60_000 });

@@ -1,11 +1,11 @@
 // The quest column of the Tasks page (the sidebar on a computer; owner 19.11.2026: "dann wären das verschiedene To-dos
-// drin gewesen"; rebuild tasks P5, 30.11.2026: "task" and "parts" on screen): its header – "Tasks" with + (the field then
-// names a new task with parts the person leads) – then "With you": the open tasks with parts that hold the person's open
+// drin gewesen"; rebuild tasks P5, 30.11.2026: "task" and "parts" on screen): its header – "Tasks" – then "With you": the open tasks with parts that hold the person's open
 // parts, with their count; "Other": the person's tasks that are no part of another (a click narrows Needs you and Yours
 // to them, again shows all); "AI only": tasks with parts where only agents or colleagues have open parts, with theirs.
-// Each has its colour from its id; a click opens it where the calendar is, a right-click its menu (task-menu.ts:
-// Rename…, Give to…, Done, Drop, Delete). At the end the connected calendars (on/off each) and "Connect a calendar…" (the
+// Each has its colour from its id; a click opens it (04.12.2026: its chat – jump.ts openTask; marked while it or one of its
+// parts is open), a right-click its menu (task-menu.ts: Rename…, Give to…, Done, Drop, Delete). At the end the connected calendars (on/off each) and "Connect a calendar…" (the
 // AI connects it). The header's "Tasks" has the page's title size (tasks-page.css .quest-nav-head).
+// 04.12.2026: the owner removed the "+" and the "New task with parts" menu item; the receiver decides whether a line needs parts.
 // Owns: this column. Never: the lists' rules (page-model.ts) or header markup (lib/header.tsx).
 
 import { useEffect } from 'preact/hooks';
@@ -13,25 +13,20 @@ import type { CalendarSource } from '../../shared/model/calendar.ts';
 import type { HeaderProps } from '../lib/header.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import type { MenuSection } from '../lib/popover.tsx';
+import { shownConversationId } from '../lib/store.ts';
 import { Toggle } from '../settings/controls.tsx';
 import { connectCalendarRequest, setUpWithAi } from '../team/set-up-with-ai.ts';
 import { setSourceVisible, sources, watchSources } from './calendar-sources.ts';
+import { openTask } from './jump.ts';
 import { taskIndex } from './page-data.ts';
 import { questLines, type QuestLine } from './page-model.ts';
-import { lineOf, openDetail, otherOnly, selected, type PageScope } from './page-state.ts';
+import { otherOnly } from './page-state.ts';
 import { taskMenu } from './task-menu.ts';
 import { asView } from './work-model.ts';
 
-/** "+": the main page's input line names a new quest. */
-export function startQuest(scope: PageScope): void {
-  const line = lineOf(scope);
-  line.questMode.value = true;
-  line.field.current?.focus();
-}
-
-/** The quest column's header data: "Tasks" and its +. */
+/** The quest column's header data: "Tasks". */
 export function questNavHeader(): HeaderProps {
-  return { title: 'Tasks', class: 'quest-nav-head', cells: [{ id: 'new-quest', icon: 'plus', label: 'New task with parts', onClick: () => startQuest('main') }] };
+  return { title: 'Tasks', class: 'quest-nav-head' };
 }
 
 const connect = () => void setUpWithAi(connectCalendarRequest());
@@ -58,10 +53,10 @@ function SourceRow(props: { source: CalendarSource }) {
 
 function QuestItem(props: { line: QuestLine; mine: boolean; open: boolean }) {
   const { line } = props;
-  const menu = useContextMenu(() => taskMenu(asView(line.quest), 'main'));
+  const menu = useContextMenu(() => taskMenu(asView(line.quest)));
   return (
     <button type="button" class={`quest-item${props.mine ? '' : ' ai'}`} aria-current={props.open ? 'page' : undefined}
-      style={{ '--qc': `var(--wf-c${line.hue})` }} onClick={() => openDetail('main', line.quest.id)} {...menu}>
+      style={{ '--qc': `var(--wf-c${line.hue})` }} onClick={() => openTask(line.quest.id)} {...menu}>
       <span class="task-dot" aria-hidden="true" />
       <span class="quest-name">{line.quest.title}</span>
       <span class={`quest-count tabular${props.mine ? ' you' : ''}`}>{props.mine ? line.mine : line.open}</span>
@@ -72,8 +67,8 @@ function QuestItem(props: { line: QuestLine; mine: boolean; open: boolean }) {
 export function QuestNav() {
   useEffect(() => watchSources(), []);
   const lists = questLines(taskIndex.value);
-  const open = selected('main');
-  const menu = useContextMenu(() => [{ items: [{ label: 'New task with parts', onSelect: () => startQuest('main') }, connectItem] }]);
+  const open = shownConversationId.value; // the open task's room: the quest itself or the task of an open part
+  const menu = useContextMenu(() => [{ items: [connectItem] }]);
   return (
     <div class="sidebar-section quest-nav" {...menu}>
       <h3 class="quest-label">With you</h3>

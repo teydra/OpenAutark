@@ -6,8 +6,12 @@
 // while visible. Chats the list leaves out (agent-only rooms, the To-do chat) are
 // fetched on demand. Before the first markRead it captures the person's read cursor (catch-up.ts), so
 // the list can show the "New messages" divider.
+// 04.12.2026 (owner: a task opens as the normal chat): a task's room is this view too (tasks/TaskChat.tsx – the same
+// header, list, ask strip, live bar, composer and details panel; no second layout); ChatPlaceholder is the frame while
+// a chat is not there yet or is gone.
 // Owns: chat layout, read marking and the catch-up start. Never: message rendering details (MessageList/Item).
 
+import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { chatSpace } from '../../shared/api/workspace-browser.ts';
 import { conversationMap, ensureConversation, listIsLive, loadMessages, markRead, messagesFor } from '../lib/store.ts';
@@ -15,7 +19,7 @@ import { rpc } from '../lib/rpc.ts';
 import { chatAreaOpen, chatPanel, setChatPanel } from '../lib/shell-state.ts';
 import { fullView } from '../workspace/full-view.ts';
 import { EmptyState, Spinner } from '../lib/ui.tsx';
-import { Header } from '../lib/header.tsx';
+import { Header, type HeaderCell } from '../lib/header.tsx';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { toastError } from '../lib/toasts.ts';
 import { ChatHeader, chatLead } from './ChatHeader.tsx';
@@ -27,6 +31,16 @@ import { ChatArea } from './ChatArea.tsx';
 import { ChatSidePanel } from './ChatSidePanel.tsx';
 import { captureStart, type CatchUpStart } from './catch-up.ts';
 import { useSignal } from '@preact/signals';
+
+/** The chat's frame without a chat: its header's lead (Back) and, in the column, a spinner or why it is not there. */
+export function ChatPlaceholder(props: { lead?: HeaderCell; children: ComponentChildren }) {
+  return (
+    <div class="chat-view">
+      <Header zone="main" class="chat-header" lead={props.lead} title="" />
+      <div class="chat-body"><div class="chat-column"><div class="chat-missing">{props.children}</div></div></div>
+    </div>
+  );
+}
 
 export function ChatView(props: { conversationId: string }) {
   const { conversationId } = props;
@@ -77,14 +91,7 @@ export function ChatView(props: { conversationId: string }) {
     return () => document.removeEventListener('visibilitychange', shown);
   }, [conversationId, lastSeq, chat?.unread, live]);
 
-  if (!chat) {
-    return (
-      <div class="chat-view">
-        <Header zone="main" class="chat-header" lead={chatLead()} title="" />
-        <div class="chat-body"><div class="chat-column"><div class="chat-missing">{gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />}</div></div></div>
-      </div>
-    );
-  }
+  if (!chat) return <ChatPlaceholder lead={chatLead()}>{gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />}</ChatPlaceholder>;
 
   return (
     <div class={`chat-view${panel ? ' with-panel' : ''}`}>

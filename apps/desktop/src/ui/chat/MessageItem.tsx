@@ -1,8 +1,8 @@
 // One message. Agent: byline (avatar + name → agent view), body, small time below. The caller's own words:
 // right-aligned bubble without a name. Another human's words (a colleague) sit on the left like an agent's,
 // with name and round avatar (→ their page). An older task card is the task's live chip (TaskChip, rebuild tasks P6); quiet
-// status lines through StatusGroup (collapsible bursts; B-080: a task's line – "Done: …", "Mara took: …" – opens that task's
-// detail in Work, same text and time; KI-Runde 17.11.2026: an agent's quiet line is a row there too – "<name>: <first
+// status lines through StatusGroup (collapsible bursts; B-080: a task's line – "Done: …", "Mara took: …" – opens that task
+// (tasks/jump.ts openTask), same text and time; KI-Runde 17.11.2026: an agent's quiet line is a row there too – "<name>: <first
 // sentence>", a click shows the whole line under it, the row stays; a burst has one shape for one line and many, and its next
 // line comes below, so nothing above an opened line moves – message-rows.ts burstView). Failed/stopped messages show
 // their short error and Retry. A person's line kept whole in a task's thread (a status line with details.quote) is a
@@ -42,7 +42,7 @@ import { toastError } from '../lib/toasts.ts';
 import { messageSide } from '../team/people-model.ts';
 import { MessageBody } from '../blocks/MessageBody.tsx';
 import { TaskChip } from '../tasks/TaskChip.tsx';
-import { openTaskDetail } from '../tasks/jump.ts';
+import { openTask } from '../tasks/jump.ts';
 import { AttachmentList } from './Attachments.tsx';
 import { SecretAttachments } from './SecretAttachments.tsx';
 import { InlineEdit, MessageTools, messageMenu } from './MessageActions.tsx';
@@ -215,7 +215,7 @@ function StatusLineRow(props: { message: Message; text: string }) {
   const who = message.meta.status?.details?.taskId === message.conversationId && message.authorKind === 'agent' ? agentName(message.authorId) : '';
   const parts = <><span>{who ? `${who} · ${props.text}` : props.text}</span><time class="tabular">{time(message.createdAt)}</time></>;
   if (!taskId) return <div class={kind} data-message-id={message.id}>{parts}</div>;
-  return <button type="button" class={`${kind} open`} data-message-id={message.id} title="Open the task" onClick={() => openTaskDetail(taskId)}>{parts}</button>;
+  return <button type="button" class={`${kind} open`} data-message-id={message.id} title="Open the task" onClick={() => openTask(taskId)}>{parts}</button>;
 }
 
 /** An agent's quiet line in a burst: its first sentence; a click shows the whole line under it (the row stays where it

@@ -55,6 +55,8 @@ export function itemOf(id: string, value: unknown, receivedAt: number): { item: 
   if (diagnostics) item.diagnostics = diagnostics;
   const clientDiagnostics = str(o.clientDiagnostics, FEEDBACK_CLIENT_DIAGNOSTICS_MAX);
   if (clientDiagnostics) item.clientDiagnostics = clientDiagnostics;
+  const task = str(o.task, 200);
+  if (task && /^tasks\/[a-z0-9][a-z0-9._-]*\.md$/i.test(task)) item.task = task;
   const sent = Array.isArray(o.images) ? o.images.slice(0, FEEDBACK_IMAGES_MAX) : [o.screenshot];
   const images = sent.map(imageOf).filter((image) => image !== undefined);
   if (images.length) item.images = images.map(({ mime, bytes }) => ({ mime, size: bytes.length }));

@@ -30,6 +30,11 @@
 // text reaches the caller as the model writes it (calls/talker.ts). A stopped line keeps the session; a session that is
 // gone, and an engine that keeps none, get the call so far as text. A lane that runs out goes once to another account.
 // What each line used (model, kept, time to the first text, tokens) is one 'call voice line' in the log.
+// 03.12.2026 (measured 23.11.–03.12.: the subconscious's one-shot calls before a turn read 99.5 % of their input fresh on Luna,
+// 6,100 tokens a call, 13 s median): the subconscious keeps such a conversation per agent too (subconscious/mind.ts) – with an
+// answer form for every line (`schema`), its own replay size (`history`) and log name (`label`); a line hands back its parsed
+// answer and what it used, and a line without a kept session brings the conversation so far as items that only grow at
+// their end, so an API's prompt cache carries them.
 // 30.11.2026 (feedback 3EF84743): every such turn is checked right before it runs against the cost lock
 // (accounts/paid-lock.ts, with the setting as it is then), stopped when a reading shows paid extra usage, and a kept
 // conversation leaves a lane the lock holds now.
@@ -224,8 +229,11 @@ export function createEngineRunner(deps: EngineRunnerDeps): StructuredRunner {
  */
 export interface ChatLine { input: string; signal?: AbortSignal; deadlineMs?: number; onText?: (delta: string) => void; onRestart?: () => void }
 
-/** What one line answered: the whole text, the model that said it, and whether the session carried the earlier lines. */
-export interface ChatSaid { text: string; by: string; kept: boolean }
+/**
+ * What one line answered: the whole text, the model that said it, and whether the session carried the earlier lines; with an
+ * answer form (`schema` at the opening) its parsed answer, and what the line used (all input, its cached part, output).
+ */
+export interface ChatSaid { text: string; by: string; kept: boolean; structured?: unknown; usage?: EngineTurnResult['usage'] }
 
 /** A small model's conversation that lives as long as a call (calls/talker.ts): opened once with its stable part, one input per spoken line. */
 export interface KeptChat {
@@ -237,11 +245,21 @@ export interface KeptChat {
   close(): void;
 }
 
-/** Opens such a conversation: its purpose for the route, its stable part as the system prompt and the effort it runs at. */
-export type ChatOpener = (open: { purpose: string; system: string; effort?: Effort }) => KeptChat;
+/**
+ * Opens such a conversation: its purpose for the route, its stable part as the system prompt and the effort it runs at.
+ * 03.12.2026 (the subconscious's conversation per agent, subconscious/mind.ts): `schema` – the answer form of every line;
+ * `history` – how much of it a line without a kept session brings along (default EARLIER_LINES / EARLIER_CHARS, the call's
+ * voice); `label` – the log line's name ('call voice').
+ */
+export type ChatOpener = (open: { purpose: string; system: string; effort?: Effort; schema?: Record<string, unknown>; history?: { lines: number; chars: number }; label?: string }) => KeptChat;
 
-/** How the call so far opens a line that has no kept session to carry it. */
-const EARLIER = 'Earlier in this call, in order:';
+/**
+ * How the conversation so far opens a line that has no kept session to carry it: the header, then each earlier line and my
+ * answer to it as items of their own, then the new line. 03.12.2026: items, not one text – each grows only at its end, so the
+ * provider's prompt cache holds them from one line to the next (the Messages API looks back for the last line's own block; a
+ * line merged with its answer into one block was never seen before and missed it).
+ */
+const EARLIER = 'Earlier in this conversation, in order:';
 const ANSWERED = 'I answered:';
 const EARLIER_LINES = 24;
 const EARLIER_CHARS = 8000;
@@ -262,11 +280,13 @@ interface Ran { on: Held; kept: boolean; result: EngineTurnResult }
  * first, so its text starts anew. Nothing it opened outlives `close`.
  */
 export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
-  return ({ purpose, system, effort }) => {
+  return ({ purpose, system, effort, schema, history, label = 'call voice' }) => {
     let held: Held | undefined;
     let closed = false;
     let queue: Promise<unknown> = Promise.resolve();
-    const earlier: string[] = []; // the lines of this call and what I answered, for a turn that has no kept session
+    const earlier: Array<{ said: string; answered: string }> = []; // the lines so far and what I answered, for a turn that has no kept session
+    const keepLines = history?.lines ?? EARLIER_LINES;
+    const keepChars = history?.chars ?? EARLIER_CHARS;
     const drop = (on: Held, ref: string | undefined) => {
       if (!ref) return;
       try { void deps.engines.get(on.route.engine).unload?.(on.account, ref)?.catch?.(() => undefined); } catch { /* the session idles out by itself */ }
@@ -290,8 +310,11 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
       held ??= await lane();
       const on = held;
       const kept = on.session !== undefined;
-      // Without a kept session (an engine that keeps none, or a session that is gone) the call so far comes as text first.
-      const before = kept || !earlier.length ? '' : `${EARLIER}\n${earlier.join('\n\n')}\n\n`;
+      // Without a kept session (an engine that keeps none, or a session that is gone) the conversation so far comes first, item by item.
+      const before: TurnInputItem[] = kept || !earlier.length ? [] : [
+        { type: 'text', text: EARLIER },
+        ...earlier.flatMap((one): TurnInputItem[] => [{ type: 'text', text: one.said }, { type: 'text', text: `${ANSWERED} ${one.answered}` }]),
+      ];
       const began = Date.now();
       let firstMs: number | undefined;
       const other: Record<string, number> = {}; // what else the model did: a commentary, a reach for a tool (the log line names it)
@@ -302,11 +325,11 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
         try { deps.accounts.updateLimits(on.account.id, event.limits); } catch { /* bookkeeping only */ }
       };
       const result = await runOnce(deps, on.route.engine, { account: on.account, model: on.model, effort: on.route.effort },
-        { system, input: [{ type: 'text', text: `${before}${line.input}` }], signal: cut, onEvent, keep: true, ...(on.session ? { session: on.session } : {}) });
+        { system, input: [...before, { type: 'text', text: line.input }], signal: cut, onEvent, keep: true, ...(schema ? { schema } : {}), ...(on.session ? { session: on.session } : {}) });
       if (result.usage) { try { deps.onUsage?.({ account: on.account, route: on.route, usage: result.usage }); } catch { /* bookkeeping only */ } }
       // Real run 18.11.2026: what each line of the voice used is seen nowhere else (no run, no transcript) – one line in the log.
       const use = result.usage ? { use: { input: result.usage.inputTokens, cached: cachedInput(result.usage), write: result.usage.cacheWriteTokens, output: result.usage.outputTokens } } : {};
-      try { deps.log?.info('call voice line', { model: on.route.modelId, kept, stop: result.stop, ms: Date.now() - began, ...(firstMs !== undefined ? { firstMs } : {}), ...(Object.keys(other).length ? { other } : {}), ...use }); } catch { /* log only */ }
+      try { deps.log?.info(`${label} line`, { model: on.route.modelId, kept, stop: result.stop, ms: Date.now() - began, ...(firstMs !== undefined ? { firstMs } : {}), ...(Object.keys(other).length ? { other } : {}), ...use }); } catch { /* log only */ }
       const failed = accountFailure(result);
       if (failed) {
         for (const one of [on.account, ...sameKey(deps, on.account)]) { try { recordAccountFailure(deps, one, on.model, result); } catch { /* the call's own error reaches the caller */ } }
@@ -336,10 +359,13 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
         if (accountFailure(ran.result)) throw new WorkforceError('unavailable', `No account can run the call voice now (${ran.on.route.modelId}).`);
       }
       const { on, kept, result } = ran;
-      if (result.stop !== 'done') throw new WorkforceError(result.error?.code ?? 'internal', result.error?.message ?? `The call voice could not answer (${on.route.modelId}).`);
-      earlier.push(`${line.input}\n${ANSWERED} ${result.text.trim() || '(nothing)'}`);
-      while (earlier.length > EARLIER_LINES || earlier.join('').length > EARLIER_CHARS) earlier.shift();
-      return { text: result.text, by: on.route.modelId, kept };
+      if (result.stop !== 'done') throw new WorkforceError(result.error?.code ?? 'internal', result.error?.message ?? `The ${label} could not answer (${on.route.modelId}).`);
+      // an answer form's answer may come only parsed (Claude Code's structured_output): the replay carries it as its JSON
+      const answered = result.text.trim() || (result.structured !== undefined ? JSON.stringify(result.structured) : '');
+      earlier.push({ said: line.input, answered: answered || '(nothing)' });
+      const size = () => earlier.reduce((sum, one) => sum + one.said.length + one.answered.length, 0);
+      while (earlier.length > keepLines || size() > keepChars) earlier.shift();
+      return { text: result.text, by: on.route.modelId, kept, ...(result.structured !== undefined ? { structured: result.structured } : {}), ...(result.usage ? { usage: result.usage } : {}) };
     };
     const opening = async () => {
       if (closed || held) return;
@@ -351,7 +377,7 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
       if (!engine.keepOpen) { await engine.prewarm?.(on.account); return; }
       const cwd = path.join(deps.paths.temp, HELPER_DIR);
       await mkdir(cwd, { recursive: true, mode: 0o700 });
-      const session = await engine.keepOpen({ account: on.account, model: on.model, effort: on.route.effort, system: { stable: system, volatile: '' }, cwd });
+      const session = await engine.keepOpen({ account: on.account, model: on.model, effort: on.route.effort, system: { stable: system, volatile: '' }, cwd, ...(schema ? { outputSchema: schema } : {}) });
       if (closed || held !== on || on.session) drop(on, session.ref);
       else on.session = session;
     };

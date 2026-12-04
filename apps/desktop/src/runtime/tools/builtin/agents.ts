@@ -1,7 +1,8 @@
 // Org tools: who is in the company and editing agents (hiring, templates and archiving: agents-org.ts; giving work to a
 // colleague is tasks.add / tasks.update for).
 // Owns: agents.list (each agent with its avatar kind and palette colour, B-044, and its status: paused, working while it
-// has a running run – chat/live.ts allActivity –, else idle),
+// has a running run – chat/live.ts allActivity –, open while it is not running but has work left, else idle – 04.12.2026:
+// idle/presence.ts presenceOf, with `open` (tasks), `nextLook` and `stuck`),
 // agents.update (including the PC an agent works on, `device`, B-044 its home project – `home`, agent-home.ts –, who a report reports to, its space,
 // its avatar colour, emoji or – B-044 – a portrait its own run made (rules: agent-avatar.ts), its speaking voice – MM3 – and a start model (`model`) checked against the
 // catalog: exact id, bare provider model id or name, stored as the catalog id, a model several
@@ -31,6 +32,8 @@ import { paletteIndex } from '../../org/avatar.ts';
 import { homeElsewhere, isCeoPc, liveHomes, selfId } from '../../devices/sync/home.ts'; // Umzug 21.11.2026: where its turns run, the person's own PCs
 import { moveRefused, movingMyself } from '../../agents/move.ts';
 import { allActivity } from '../../chat/live.ts';
+import { presenceOf } from '../../idle/presence.ts';
+import { profileZone, stampText } from '../../context/time.ts';
 
 /** Review L3: what agents.update says when a part of my work tries to change my own PC. */
 export const OWN_MOVE_IN_PART = 'I change my own PC from my main turn, not from a part of my work – this part goes on where it is.';
@@ -47,7 +50,7 @@ import { checkModeSwitch } from '../../modes/strategy.ts';
 
 const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
   name: 'agents.list',
-  description: 'Lists my colleagues with id, name, role, team, manager, space, PC and status. What one of them or I really did lately is in agents.log.',
+  description: 'Lists my colleagues with id, name, role, team, manager, space, PC and status: working, open (not running, with work left: how many tasks, when its check-in looks again, stuck since when), idle or paused. What one of them or I really did lately is in agents.log.',
   inputSchema: { type: 'object', properties: { team: { type: 'string' }, includeArchived: { type: 'boolean' } }, additionalProperties: false },
   category: 'read',
   needs: {},
@@ -57,13 +60,24 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
     const spaceNames = new Map(ctx.services.org.spaces().map((space) => [space.id, space.name]));
     const severalPcs = otherPcs(ctx); // 21.11.2026: with another PC linked, every colleague names its PC – the same rule as the app's "Runs on"
     const working = new Set(allActivity(ctx.services.bus, ctx.services.dispatcher.activity()).map((run) => run.agentId)); // a running run, here or on another own PC
-    const local = agents.map((agent) => ({
-      id: agent.id, name: agent.name, role: agent.role, team: agent.team, managerId: agent.managerId,
-      spaceId: agent.spaceId, space: agent.spaceId ? spaceNames.get(agent.spaceId) : undefined,
-      mode: agent.mode, status: agent.status === 'paused' ? 'paused' : working.has(agent.id) ? 'working' : 'idle', me: agent.id === ctx.agent.id || undefined,
-      worksOn: severalPcs || agent.deviceId ? deviceName(ctx, agent.deviceId) : undefined,
-      avatar: agent.avatar.kind, color: agent.avatar.color ?? paletteIndex(agent.id), // B-044: skill agent-portrait
-    }));
+    const zone = profileZone(ctx.services);
+    const now = ctx.services.clock.now();
+    const local = agents.map((agent) => {
+      const presence = presenceOf(ctx.services, agent, working.has(agent.id)); // derived each time (idle/presence.ts), never stored
+      return {
+        id: agent.id, name: agent.name, role: agent.role, team: agent.team, managerId: agent.managerId,
+        spaceId: agent.spaceId, space: agent.spaceId ? spaceNames.get(agent.spaceId) : undefined,
+        mode: agent.mode, status: presence.state, me: agent.id === ctx.agent.id || undefined,
+        // 04.12.2026: open = not running, with work left (its open tasks, when its check-in looks again, since when it is stuck)
+        ...(presence.state === 'open' ? {
+          open: presence.open,
+          ...(presence.nextLookAt !== undefined ? { nextLook: stampText(presence.nextLookAt, zone, now) } : {}),
+          ...(presence.stuck !== undefined ? { stuck: `since ${stampText(presence.stuck, zone, now)}` } : {}),
+        } : {}),
+        worksOn: severalPcs || agent.deviceId ? deviceName(ctx, agent.deviceId) : undefined,
+        avatar: agent.avatar.kind, color: agent.avatar.color ?? paletteIndex(agent.id), // B-044: skill agent-portrait
+      };
+    });
     return json(local);
   },
 });

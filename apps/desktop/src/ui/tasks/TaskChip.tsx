@@ -1,6 +1,6 @@
 // A task as a live chip in a chat (rebuild tasks P6, 30.11.2026 – a task never lives in a chat, it is named there): its
 // glyph, title and the state the person sees (task-state.ts: Working, Needs you, Paused, Waiting, Open, Done, Dropped), read
-// live from the task cache; a click opens the task (the Tasks page's view of it). Two places draw it: a task id written in a
+// live from the task cache; a click opens the task (jump.ts openTask – its chat). Two places draw it: a task id written in a
 // line (task-refs.ts marks the spot, useTaskChips draws into it – an id no task has stays the plain id) and an older task
 // card (a 'task' message from before P2: the chip in the card's place, its words while the task loads, "Removed" once gone).
 // Owns: the chip and drawing chips into a rendered text's spots. Never: finds ids in text (task-refs.ts) or changes a task.
@@ -11,7 +11,7 @@ import type { RefObject } from 'preact';
 import { plainPreview } from '../lib/format.ts';
 import { StatusGlyph } from './parts.tsx';
 import { useTask } from './task-cache.ts';
-import { openTaskDetail } from './jump.ts';
+import { openTask } from './jump.ts';
 import { todoLabel } from './todo-model.ts';
 import { TASK_STATE_WORDS, taskState } from './task-state.ts';
 
@@ -27,7 +27,7 @@ export function TaskChip(props: { id: string; text: string; card?: boolean }) {
   }
   const state = taskState(task, Date.now()); // the cache's next change of the task draws it again
   return (
-    <button type="button" class="task-chip" data-state={state} title="Open the task" aria-busy={task.running || undefined} onClick={() => openTaskDetail(task.id)}>
+    <button type="button" class="task-chip" data-state={state} title="Open the task" aria-busy={task.running || undefined} onClick={() => openTask(task.id)}>
       <StatusGlyph status={task.status} running={task.running} size={14} />
       <span class="task-chip-title">{todoLabel(task)}</span>
       <span class="task-chip-state">{TASK_STATE_WORDS[state]}</span>

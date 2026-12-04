@@ -27,8 +27,8 @@ import { subjectOf } from './references.ts';
 const KINDS = ['fact', 'preference', 'experience', 'procedure', 'plan', 'note'] as const;
 const REFERENCES = /^references(?:\/([^/]+))?\/?$/;
 
-/** The current note a new one would only repeat in other words: same title, else clearly the same content. */
-function twinOf(current: readonly KnowledgeItem[], title: string, body: string): KnowledgeItem | undefined {
+/** The current note a new one would only repeat in other words: same title, else clearly the same content (also the subconscious's notes, subconscious/mind.ts). */
+export function twinOf(current: readonly KnowledgeItem[], title: string, body: string): KnowledgeItem | undefined {
   const key = foldText(title);
   const text = `${title} ${body}`;
   let best: { item: KnowledgeItem; score: number } | undefined;
@@ -50,11 +50,13 @@ function placeOf(folder: string): string {
 }
 
 /** The notes of `folder` itself (and its pinned/), the twin check's candidates. */
-async function notesIn(ctx: ToolContext, folder: string): Promise<KnowledgeItem[]> {
-  const items = await ctx.services.knowledge.list({ ...scopeOfPath(`${folder}/x.md`), limit: 500 }).catch(() => []);
+export async function notesOf(services: Pick<ToolContext['services'], 'knowledge'>, folder: string): Promise<KnowledgeItem[]> {
+  const items = await services.knowledge.list({ ...scopeOfPath(`${folder}/x.md`), limit: 500 }).catch(() => []);
   return items.filter((item) => item.kind !== 'reference'
     && item.id.split(':').slice(0, -1).filter((part) => part !== 'pinned').join('/') === folder);
 }
+
+const notesIn = (ctx: ToolContext, folder: string): Promise<KnowledgeItem[]> => notesOf(ctx.services, folder);
 
 /** memory.write into references/<person>: the person's own words with a reference kind. */
 function writeReference(ctx: ToolContext, person: string | undefined, args: { title: string; text: string; kind?: string; source?: string; audience?: string }) {

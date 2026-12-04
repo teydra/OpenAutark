@@ -35,3 +35,10 @@ test('the meeting server section says what it processes, that content stays end 
   const html = privacy(release.fallback);
   for (const term of ['id="meeting-server"', 'IP address', 'in memory only', 'cannot read or change', 'stun.cloudflare.com', 'services/remote-relay', 'Settings › Devices › Connection', 'Article 6(1)(b) GDPR']) assert.ok(html.includes(term), term);
 });
+
+ test('feedback delivery and iPhone counts match the current interface', () => {
+  const html = privacy(release.fallback);
+  for (const phrase of ['dictated feedback is sent as text', 'not through another computer', 'iPhone app does not send its own usage signal', 'phone has its own switch']) assert.ok(html.includes(phrase), phrase);
+  assert.ok(!html.includes('passes it to your computer'));
+  assert.ok(!html.includes('Linux, Android or iPhone'));
+});

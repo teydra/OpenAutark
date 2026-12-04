@@ -2,12 +2,13 @@
 // Mode"; tested in test/unit/ui/security-model.test.ts): the words of both modes, the choices each switch offers, which
 // fields need the double confirm ("muss doppelt auf den Bestätigungsbutton klicken … jedes Mal"), what a mode switch
 // writes, the answers a waiting request offers, how a folder or app typed by the person is cleaned, and the Changes
-// group's line for any field the change log holds (fields it does not know are shown by their name).
+// group's line for any field the change log holds (fields it does not know are shown by their name). 02.12.2026: the
+// "Who uses this PC" row's choices and one-sentence hints (pcUse).
 // Owns: these words and rules. Never: reads signals, calls the runtime or renders.
 
 import {
   CRITICAL_TOPICS, MAX_SCOPE_ITEMS, SECURE_EXTRA_TOPICS, SECURITY_LABELS, SECURITY_SWITCHES, TRUST_SWITCHES, securityDefaults, siteOfUrl,
-  type ApprovalAnswer, type SecurityMode, type SecuritySettings, type SecuritySwitch, type SecurityTopic,
+  type ApprovalAnswer, type PcUse, type SecurityMode, type SecuritySettings, type SecuritySwitch, type SecurityTopic,
 } from '../../shared/model/security-settings.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 import type { SecurityActor } from '../../shared/model/security-log.ts';
@@ -42,6 +43,7 @@ export const SWITCH_HINT: Readonly<Record<SecuritySwitch, string>> = {
   team: 'Hiring, changing and archiving agents',
   money: 'Payments, subscriptions and stored cards',
   otherPcs: 'Tools and files that agents on other PCs use on this PC',
+  feedback: 'An agent reports what fails in Autark, sometimes with a screenshot (private parts blacked out); only the maker reads it. No = nothing is sent. Your Feedback button is separate.',
 };
 
 /**
@@ -50,8 +52,18 @@ export const SWITCH_HINT: Readonly<Record<SecuritySwitch, string>> = {
  */
 export const COMMANDS_OPEN_HINT = 'Open: commands run without asking and can read any file or send data anywhere this user can, including keys';
 
+/** A row of the page's head: a switch of the gate, or `pcUse` (who uses this PC – it chooses standard texts, it gates nothing). */
+export type RowKey = SecuritySwitch | 'pcUse';
+
+/** 02.12.2026: the line under "Who uses this PC", by value; both end with what the choice does to the standard texts. */
+export const PC_USE_HINT: Readonly<Record<PcUse, string>> = {
+  shared: 'You work on this PC too: the team treats your files, apps and windows as yours. This chooses the standard texts of "Operating apps on this PC" and "Changing and deleting files"; a text you wrote yourself stays.',
+  team: 'This PC is the team\'s own machine: it sets it up and cleans it as it needs. This chooses the standard texts of "Operating apps on this PC" and "Changing and deleting files"; a text you wrote yourself stays.',
+};
+
 /** The line under a switch in this mode with this value. */
-export function switchHint(mode: SecurityMode, key: SecuritySwitch, value: string): string {
+export function switchHint(mode: SecurityMode, key: RowKey, value: string): string {
+  if (key === 'pcUse') return PC_USE_HINT[value === 'team' ? 'team' : 'shared'];
   return mode === 'secure' && key === 'commands' && value === 'yes' ? COMMANDS_OPEN_HINT : SWITCH_HINT[key];
 }
 
@@ -65,16 +77,17 @@ const YES_ASK: readonly Choice[] = [{ value: 'yes', label: 'Yes' }, { value: 'as
 const YES_ASK_NO: readonly Choice[] = [...YES_ASK, { value: 'no', label: 'No' }];
 
 /** The choices a switch offers in Secure mode (files: everywhere or chosen folders; apps: all, chosen or ask). */
-export function switchChoices(key: SecuritySwitch): readonly Choice[] {
+export function switchChoices(key: RowKey): readonly Choice[] {
+  if (key === 'pcUse') return [{ value: 'shared', label: 'You too' }, { value: 'team', label: 'Only the team' }];
   if (key === 'read' || key === 'write') return [{ value: 'all', label: 'Everywhere' }, { value: 'chosen', label: 'Chosen folders' }];
   if (key === 'computer') return [{ value: 'yes', label: 'All apps' }, { value: 'chosen', label: 'Chosen apps' }, { value: 'ask', label: 'Ask' }];
   // 25.11.2026: searching stays open; a new site asks once and joins the list
   if (key === 'web') return [{ value: 'yes', label: 'All sites' }, { value: 'chosen', label: 'Chosen sites' }, { value: 'ask', label: 'Ask' }];
-  return key === 'otherPcs' ? YES_ASK_NO : YES_ASK;
+  return key === 'otherPcs' || key === 'feedback' ? YES_ASK_NO : YES_ASK;
 }
 
 /** The value's word ("Ask", "Chosen folders"), for a read-only row and the Changes group. */
-export function choiceLabel(key: SecuritySwitch, value: string): string {
+export function choiceLabel(key: RowKey, value: string): string {
   return switchChoices(key).find((choice) => choice.value === value)?.label ?? value;
 }
 
@@ -141,7 +154,7 @@ export function switchMode(current: SecuritySettings, to: SecurityMode): Securit
   const open = securityDefaults('trust');
   const untouched = SECURITY_SWITCHES.every((key) => TRUST_SWITCHES.includes(key) || current[key] === open[key])
     && !current.readFolders.length && !current.writeFolders.length && !current.computerApps.length && !current.webDomains?.length;
-  return untouched ? { ...securityDefaults('secure'), ...(current.otherPcs ? { otherPcs: current.otherPcs } : {}) } : { ...current, mode: 'secure' }; // otherPcs: both modes
+  return untouched ? { ...securityDefaults('secure'), ...(current.otherPcs ? { otherPcs: current.otherPcs } : {}), ...(current.feedback ? { feedback: current.feedback } : {}) } : { ...current, mode: 'secure' }; // otherPcs: both modes
 }
 
 /** The first run's write: that mode's defaults, unless the company already is in that mode (Set up again keeps it). */
@@ -210,7 +223,7 @@ const FIELD_NAMES: Readonly<Record<string, string>> = {
 };
 const VALUE_WORDS: Readonly<Record<string, string>> = {
   trust: 'Trust AI', secure: 'Secure', yes: 'Yes', ask: 'Ask', all: 'Everywhere', chosen: 'Chosen', on: 'On', off: 'Off',
-  whole: 'Full access', careful: 'Careful',
+  whole: 'Full access', careful: 'Careful', shared: 'You too', team: 'Only the team',
 };
 
 /** The name of a logged field: the switch's or topic's label (with or without a "security." / "topic." prefix), else the field. */

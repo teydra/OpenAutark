@@ -1,12 +1,13 @@
 // The main AI's own call (tools/builtin/subconscious.ts → SubconsciousImpl.ask): ask and context reach the flow, the answer
-// is the tool's output, the spec stays short; the tool's mode reaches the run's skill list, and the routing call before a turn
-// (v1, route-turn.ts) runs no loop.
+// is the tool's output, the spec stays short; the tool's mode reaches the run's skill list, and the line before a turn on the
+// agent's mind (mind.ts: its opening is the system, the wake the line) runs no loop.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { RESOURCES, fixture, model } from '../context/fixture.ts';
-import { routeSystem } from '../../../src/runtime/subconscious/route-turn.ts';
+import { WAKE_LABEL } from '../../../src/runtime/subconscious/route-turn.ts';
+import { MIND_SYSTEM } from '../../../src/runtime/subconscious/mind.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { SubconsciousImpl } from '../../../src/runtime/subconscious/service.ts';
 import { subconsciousTools, SUBCONSCIOUS_TOOL } from '../../../src/runtime/tools/builtin/subconscious.ts';
@@ -72,7 +73,7 @@ test('what it told and picked is part of the answer; with nothing it says so pla
   assert.equal(textOf(await tool.run({ ask: 'Wer bekommt die Mahnungen?' }, empty.ctx())), 'The subconscious has nothing to add.');
 });
 
-test('the turn\'s mode reaches the run\'s card: the tool\'s (a split turn\'s); neither the run nor the routing call before a turn opens a skill list', async () => {
+test('the turn\'s mode reaches the run\'s card: the tool\'s (a split turn\'s); neither the run nor the line before a turn opens a skill list', async () => {
   const asked = setup([]);
   await tool.run({ ask: 'Welcher Schnitt passt?' }, asked.ctx('video'));
   assert.match(asked.calls[0].system, /; it works in the mode Video\./, `the tool's mode, not the agent's own (${asked.f.vid.mode})`);
@@ -82,9 +83,12 @@ test('the turn\'s mode reaches the run\'s card: the tool\'s (a split turn\'s); n
   asked.calls.length = 0;
   routable(asked.f.services, [model('codex:luna', 'small', 'Luna')]); // one connected work model the router runs
   await impl.beforeTurn({ agent: asked.f.vid, thread: 'main', conversationId: asked.chat.id, mode: 'video', said: 'Mein Steuerberater heißt Jonas Weber.' });
-  assert.equal(asked.calls.length, 1, 'one routing call');
-  assert.equal(asked.calls[0].system, routeSystem(asked.f.services)); // FIXES-3 D1: with the person's language
-  assert.ok(asked.calls[0].prompt.includes("The person's new message:\nMein Steuerberater heißt Jonas Weber."), asked.calls[0].prompt);
+  assert.equal(asked.calls.length, 1, 'one line on the mind');
+  const [line] = asked.calls;
+  assert.ok(line.system.startsWith(MIND_SYSTEM), 'the mind\'s own opening, not the run\'s prompt');
+  assert.ok(line.system.includes("The person's language is German, so my why and my pointers are in German"), 'FIXES-3 D1: with the person\'s language');
+  assert.match(line.system, /; it works in the mode Video\./, 'the card of the turn\'s mode');
+  assert.ok(line.prompt.includes(`${WAKE_LABEL.person} Mein Steuerberater heißt Jonas Weber.`), line.prompt);
   assert.deepEqual(asked.modes, [], 'no loop: no skill list is built');
 });
 

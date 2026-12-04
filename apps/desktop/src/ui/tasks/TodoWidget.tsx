@@ -1,17 +1,23 @@
-// A to-do's tool in its detail (owner 19.11.2026: "direkt in den Task arbeiten"): the widget the asker chose from the
+// A to-do's tool (owner 19.11.2026: "direkt in den Task arbeiten"): the widget the asker chose from the
 // catalog – record audio or video (the big teleprompter only while recording, tasks.css), upload, choice, form,
 // confirm, checklist, review, timer – through the chat's own AskBlock, an agent's mini-app (AppTodo.tsx), "Open
 // browser" for a browser agent's confirm (BrowserTodo.tsx), else one "Done"; a finished one says when. "Can't do…"
 // replaces it with one line why (the asker hears it). F07 take guard: while its recorder records or holds an unsent
-// take, closing the detail, declining or removing asks "Discard recording?" first.
-// Owns: the tool's body, the reason line, the take guard and the menu's handlers. Never: the detail's frame.
+// take, leaving its chat, declining or removing asks "Discard recording?" first.
+// 04.12.2026 (A3 rule 4): only the person's own tools draw here (a timer, their own recording, a mini-app, Done …), with
+// the block's own header – no bare variant. An ask someone else made is never drawn here: its line is the drawing;
+// "Open browser" stays. The take guard also sees a recording made at the ask's line in the room.
+// 04.12.2026 (a task opens as the normal chat): it stands under the task's start message (chat/TaskStart.tsx), or in the
+// task's details (TaskFacts.tsx) when an ask's line is the start; one menu for a task wherever it is drawn (menuOfTask).
+// Owns: the tool's body, the reason line, the take guard, the menu's handlers and which menu a task gets. Never: the
+// frame around it or an ask.
 
 import { useEffect, useState } from 'preact/hooks';
 import type { Task, TaskView } from '../../shared/model/tasks.ts';
 import { appWidgetOf } from '../../shared/blocks/app-todo.ts';
 import { newId } from '../../shared/ids.ts';
 import { AskBlock } from '../blocks/AskBlock.tsx';
-import { targetKey } from '../blocks/ask.ts';
+import { isAskTask, shownBlock, targetKey } from '../blocks/ask.ts';
 import { discardTake, heldTakes } from '../blocks/ui/media-devices.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -19,46 +25,68 @@ import { toastError } from '../lib/toasts.ts';
 import { Button, confirm } from '../lib/ui.tsx';
 import { AppTodoBody } from './AppTodo.tsx';
 import { BrowserTodo, BrowserTodoNote, handBackQuietly, useBrowserTodo } from './BrowserTodo.tsx';
+import type { MenuSection } from '../lib/popover.tsx';
+import { openTask } from './jump.ts';
 import { applyTask, decline, removeOwn } from './page-actions.ts';
-import { declining, openDetail, renaming, type PageScope } from './page-state.ts';
+import { taskIndex } from './page-data.ts';
+import { isMine, questChoices } from './page-model.ts';
+import { declining } from './page-state.ts';
 import { withoutRepeat } from './repeats-title.ts';
+import { renameTask, taskMenu } from './task-menu.ts';
 import { askTargetOf, todoLabel } from './todo-model.ts';
-import type { TodoMenuHandlers } from './todo-menu.ts';
+import { todoMenu, type TodoMenuHandlers } from './todo-menu.ts';
 import { doneText } from './when-text.ts';
+import { asView } from './work-model.ts';
 
 /** The record widget's draft key behind a to-do (AskBlock keys its widget by the target). */
 export function takeKeyOf(task: Pick<Task, 'id'>): string {
   return targetKey(askTargetOf(task));
 }
 
+type TakeTask = Pick<Task, 'id' | 'widget'> & { messageId?: string };
+
+/** The key under which this to-do's recorder holds a take: its own tool's, or its line's block in the room. */
+function heldKeyOf(task: TakeTask, held: ReadonlySet<string>): string | undefined {
+  if (task.widget?.type !== 'record') return undefined;
+  if (held.has(takeKeyOf(task))) return takeKeyOf(task);
+  const line = task.messageId ? `b_${task.messageId}_` : undefined;
+  return line ? [...held].find((key) => key.startsWith(line) && /^\d+$/.test(key.slice(line.length))) : undefined;
+}
+
 /** F07: this to-do's recorder is recording or holds an unsent take. */
-export function holdsTake(task: Pick<Task, 'id' | 'widget'>, held: ReadonlySet<string> = heldTakes.value): boolean {
-  return task.widget?.type === 'record' && held.has(takeKeyOf(task));
+export function holdsTake(task: TakeTask, held: ReadonlySet<string> = heldTakes.value): boolean {
+  return heldKeyOf(task, held) !== undefined;
 }
 
 const DISCARD_TAKE = { title: 'Discard recording?', body: 'It has not been sent yet.', confirmLabel: 'Discard', danger: true };
 
 /** Before a guarded to-do's detail closes, or it is declined or removed: "Discard recording?" – the take goes then. */
-export async function letGoOfTake(task: Pick<Task, 'id' | 'widget'>): Promise<boolean> {
-  if (!holdsTake(task)) return true;
+export async function letGoOfTake(task: TakeTask): Promise<boolean> {
+  const key = heldKeyOf(task, heldTakes.peek());
+  if (key === undefined) return true;
   const ok = await confirm(DISCARD_TAKE);
-  if (ok) discardTake(takeKeyOf(task));
+  if (ok) discardTake(key);
   return ok;
 }
 
 /** "Mark done" on a mini-app to-do: told apart from a real wf.complete result (the takes the app registered still go, X03). */
 const MARKED_DONE_ANSWER = { done: true, manual: true, note: 'Marked done by hand (not finished in the app)' };
 
-/** What the menu's settling items do for `task` on a page. */
-export function todoHandlers(task: Task, scope: PageScope): TodoMenuHandlers {
+/** What the own to-do menu's settling items do for `task`. */
+export function todoHandlers(task: Task): TodoMenuHandlers {
   return {
-    onDecline: () => { declining.value = task.id; openDetail(scope, task.id); },
+    onDecline: () => { declining.value = task.id; openTask(task.id); },
     onMarkDone: () => void (async () => {
       try { applyTask(await rpc.call('tasks.finish', { id: task.id, answer: MARKED_DONE_ANSWER, clientId: newId('up') })); handBackQuietly(task.id); } catch (error) { toastError(error, 'Could not complete'); }
     })(),
     onRemove: () => void letGoOfTake(task).then((ok) => (ok ? removeOwn(task) : undefined)),
-    onRename: () => { renaming.value = task.id; openDetail(scope, task.id); },
+    onRename: () => void renameTask(task),
   };
+}
+
+/** A task's one menu: the person's own to-do's (todo-menu.ts), any other task's (task-menu.ts). */
+export function menuOfTask(task: Task): MenuSection[] {
+  return isMine(task) && task.kind !== 'quest' ? todoMenu(task, todoHandlers(task), questChoices(taskIndex.peek())) : taskMenu(asView(task));
 }
 
 /** "Can't do…": one line why (optional), in place of the tool; the asker hears it. */
@@ -107,13 +135,15 @@ export function TodoWidget(props: { task: TaskView; now: number }) {
     return <p class="todo-tool todo-finished">{task.status === 'dropped' ? 'Dropped' : `${when[0].toUpperCase()}${when.slice(1)}`}{task.result?.summary ? ` · ${task.result.summary}` : ''}</p>;
   }
   if (reason) return <DeclineReason task={task} onClose={() => { declining.value = null; }} />;
+  if (isAskTask(task)) return browser ? <BrowserTodo task={task} target={browser} /> : <BrowserTodoNote task={task} />; // its line or the head's card draws the ask
   const app = appWidgetOf(task.widget);
+  const label = todoLabel(task);
   return (
     <div class={`todo-tool${!task.widget || task.widget.type === 'confirm' ? ' plain' : ''}`}>
       {browser ? <BrowserTodo task={task} target={browser} /> : <BrowserTodoNote task={task} />}
       {app ? <AppTodoBody task={task} widget={app} />
         : task.widget
-          ? <AskBlock block={withoutRepeat(task.widget, todoLabel(task))} target={askTargetOf(task)} bare authorId={task.createdBy} onAnswered={() => handBackQuietly(task.id)} />
+          ? <AskBlock block={shownBlock(withoutRepeat(task.widget, label), { question: label, context: task.notes })} target={askTargetOf(task)} authorId={task.createdBy} onAnswered={() => handBackQuietly(task.id)} />
           : <PlainDone task={task} />}
     </div>
   );

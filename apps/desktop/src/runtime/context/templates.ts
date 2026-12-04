@@ -1,13 +1,18 @@
 // Base prompt templates (`resources/prompts/*.md`) and the tiny template language they use.
-// Owns: loading the shipped files once (HTML comments stripped, CRLF normalized), the person's own versions (the open
-// file system: <data>/prompts/<name>.md replaces the shipped prompt of that name - every prompt), and rendering `{{key}}`,
-// `{{#key}}...{{/key}}` (only when the value is non-empty) and `{{^key}}...{{/key}}` (only when it is empty). Lines that
-// become empty because a value or section was empty are dropped, so optional lines leave no gaps. An own version is read
-// once and kept until the data folder watcher reports a change in prompts/ (watch()), so the stable prompt stays
-// byte-identical until the file changes; an unusable file (too large, not text) keeps its last good version in use (none
-// read yet: the shipped prompt) and is named in STATUS.md (root/open-file.ts).
-// A missing shipped file renders empty (a broken install; tests point at resources/).
-// Never: evaluates code, re-expands placeholders inside inserted values, or reads files per turn.
+// KI-Texte 02.12.2026: every prompt text has three levels, one rule for all of them – the standard (the app's own file or a
+// newer copy from the feed on GitHub: texts/standard.ts, `standard` option), the company's own copy at <data>/prompts/<name>.md
+// (the open file system: it replaces the standard for the whole team) and an agent's own copy at
+// <data>/agents/<id>/prompts/<name>.md (it replaces both for that agent). A text may have variants of its standard
+// (`<name>.<variant>.md`, e.g. language.english.md) that a setting chooses; an own copy has no variant in its name.
+// Owns: reading those levels (HTML comments stripped, CRLF normalized) and rendering `{{key}}`, `{{#key}}...{{/key}}` (only
+// when the value is non-empty) and `{{^key}}...{{/key}}` (only when it is empty). Lines that become empty because a value or
+// section was empty are dropped, so optional lines leave no gaps. A company copy is read once and kept until the data folder
+// watcher reports a change in prompts/ (watch()); an agent's copy is checked with one stat per read (root/open-file.ts), so
+// the stable prompt stays byte-identical until a file changes; an unusable file (too large, not text) keeps its last good
+// version in use (none read yet: the level below) and is named in STATUS.md. A changed standard (the feed brought one)
+// reaches the next read after invalidateStandards().
+// A missing standard renders empty (a broken install; tests point at resources/).
+// Never: evaluates code, re-expands placeholders inside inserted values, or reads the network.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -15,25 +20,39 @@ import type { Logger } from '../contracts.ts';
 import { ROOT_PROMPTS } from '../root/layout.ts';
 import { OpenFile } from '../root/open-file.ts';
 import type { RootWatcher } from '../root/watcher.ts';
+import { agentFolder, isCoreFolderName } from '../agent-core/layout.ts';
 
 /** The prompts the context renders as templates. */
 export type TemplateName = 'identity' | 'skills';
-const NAMES: readonly TemplateName[] = ['identity', 'skills'];
 const SECTION = /\{\{([#^])([a-z_]+)\}\}([\s\S]*?)\{\{\/\2\}\}/g;
 const VARIABLE = /\{\{([a-z_]+)\}\}/g;
 const GAP = '\u0000'; // marks text that rendered empty (dropped together with its line)
 
-/** Every shipped prompt by name: the templates plus the ones other modules read (onboarding, the two standards, subconscious). */
-export type PromptName = TemplateName | 'onboarding' | 'standard-agent' | 'standard-manager' | 'subconscious';
-/** The prompts an own file in <data>/prompts may replace: all of them. */
-export const OVERRIDABLE: ReadonlySet<PromptName> = new Set<PromptName>(['identity', 'onboarding', 'skills', 'standard-agent', 'standard-manager', 'subconscious']);
+/**
+ * Every prompt text by name: the templates, the team's standard "How I work" (standard), the language agreement
+ * (language, with its variants), the first chat's lines (onboarding) and the subconscious's own prompt.
+ */
+export type PromptName = TemplateName | 'standard' | 'language' | 'onboarding' | 'subconscious';
+/** The prompts an own copy may replace: all of them. */
+export const OVERRIDABLE: ReadonlySet<PromptName> = new Set<PromptName>(['identity', 'language', 'onboarding', 'skills', 'standard', 'subconscious']);
+/** The prompts an agent may have its own copy of (the others belong to the whole team or to no agent). */
+export const AGENT_LEVEL: ReadonlySet<PromptName> = new Set<PromptName>(['identity', 'language', 'skills', 'standard']);
 /** An own prompt file is never larger. */
 export const OVERRIDE_MAX_BYTES = 256 * 1024;
+
+/** Which copy of a text is in force for a reader. */
+export type TextLevel = 'standard' | 'company' | 'agent';
+
+/** Who reads: an agent (its own copy counts) and the variant of the standard a setting chose. */
+export interface TextFor { agentId?: string; variant?: string }
 
 /** Removes HTML comments, normalizes line ends and trims the result. */
 export function cleanTemplate(text: string): string {
   return text.replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, '').trim();
 }
+
+/** The standard's file name of a prompt and variant ("language", "english" → "language.english.md"). */
+export const standardFile = (name: PromptName, variant?: string): string => `${name}${variant ? `.${variant}` : ''}.md`;
 
 function renderSections(template: string, values: Readonly<Record<string, string>>): string {
   return template.replace(SECTION, (_all, kind: string, key: string, inner: string) => {
@@ -59,25 +78,39 @@ export function renderTemplate(template: string, values: Readonly<Record<string,
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** Loads every known template once; a missing or unreadable file renders empty (logged unless missing). */
-export function loadTemplates(dir: string | undefined, log?: Logger): Record<TemplateName, string> {
-  const out: Record<TemplateName, string> = { identity: '', skills: '' };
-  if (!dir) return out;
-  for (const name of NAMES) {
-    try {
-      const text = cleanTemplate(readFileSync(path.join(dir, `${name}.md`), 'utf8'));
-      if (text) out[name] = text;
-    } catch (error) {
-      const code = (error as { code?: string }).code;
-      log?.warn(code === 'ENOENT' ? 'prompt template missing' : 'prompt template unreadable', { name, error: String(error) });
-    }
+/**
+ * The template with only the sections of the keys in `choose` decided (e.g. the standard's {{#leads}} / {{#trust}} parts) –
+ * every other placeholder and section stays as written: the text as an editor or a reader of one kind sees it.
+ */
+export function chooseParts(template: string, choose: Readonly<Record<string, string>>): string {
+  const choosing = (key: string) => Object.hasOwn(choose, key);
+  const decided = template.replace(SECTION, function decide(all: string, kind: string, key: string, inner: string): string {
+    if (!choosing(key)) return all.replace(`${inner}`, inner.replace(SECTION, decide));
+    const present = Boolean(choose[key]?.trim());
+    return (kind === '#' ? present : !present) ? inner.replace(SECTION, decide) : GAP;
+  });
+  const lines: string[] = [];
+  for (const line of decided.split('\n')) {
+    if (line.includes(GAP) && !line.replaceAll(GAP, '').trim()) continue; // a line that held only a hidden part
+    lines.push(line.replaceAll(GAP, ''));
   }
-  return out;
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
+/** The templates of a prompts folder as files ('' for a missing one) – what tests compare with. */
+export function loadTemplates(dir: string | undefined): Record<TemplateName, string> {
+  const set = new PromptTemplates(() => dir);
+  return { identity: set.get('identity'), skills: set.get('skills') };
 }
 
 export interface PromptTemplatesOptions {
-  /** <data>: own versions live in <data>/prompts (absent: the shipped prompts only). */
+  /** <data>: own copies live in <data>/prompts and <data>/agents/<id>/prompts (absent: the standards only). */
   data?: () => string | undefined;
+  /**
+   * KI-Texte: a text's standard by its path below the resources ("prompts/identity.md") – the app's own file or a newer
+   * copy from the feed (texts/service.ts). Absent: the file in the prompts folder.
+   */
+  standard?: (rel: string) => string | undefined;
 }
 
 /** Lazily loaded template set (the resources path is only known once services are wired). */
@@ -85,13 +118,12 @@ export class PromptTemplates {
   private readonly dir: () => string | undefined;
   private readonly log: () => Logger | undefined;
   private readonly options: PromptTemplatesOptions;
-  private loaded?: Record<TemplateName, string>;
-  /** Shipped prompts that are no template (raw text; null: none shipped). */
-  private readonly shipped = new Map<PromptName, string | null>();
-  /** Own versions as read (null: none) until the watcher reports a change. */
+  /** Standards as read (cleaned; '' when none) until invalidateStandards(). */
+  private readonly standards = new Map<string, string>();
+  /** Company copies as read (null: none) until the watcher reports a change. */
   private readonly own = new Map<PromptName, string | null>();
-  /** The own version files with their last good state (root/open-file.ts). */
-  private readonly files = new Map<PromptName, OpenFile<string>>();
+  /** The own copy files – the company's and each agent's – with their last good state (root/open-file.ts). */
+  private readonly files = new Map<string, OpenFile<string>>();
 
   constructor(dir: () => string | undefined, log: () => Logger | undefined = () => undefined, options: PromptTemplatesOptions = {}) {
     this.dir = dir;
@@ -99,71 +131,100 @@ export class PromptTemplates {
     this.options = options;
   }
 
-  /** The template in force: the person's own version (cleaned) when there is a usable one, else the shipped text. */
-  get(name: TemplateName): string {
+  /** The template in force (an agent's own copy, the company's, else the standard). */
+  get(name: TemplateName, reader: TextFor = {}): string {
+    return this.text(name, reader);
+  }
+
+  render(name: TemplateName, values: Readonly<Record<string, string>>, reader: TextFor = {}): string {
+    return renderTemplate(this.get(name, reader), values);
+  }
+
+  /** Any prompt's text in force (cleaned; '' when no level has it). */
+  text(name: PromptName, reader: TextFor = {}): string {
+    return this.resolve(name, reader).text;
+  }
+
+  /** The text in force and which level it came from. */
+  resolve(name: PromptName, reader: TextFor = {}): { text: string; level: TextLevel } {
+    const mine = reader.agentId ? this.agentText(name, reader.agentId) : undefined;
+    if (mine) return { text: mine, level: 'agent' };
     const own = this.ownText(name);
-    if (own) return own;
-    this.loaded ??= loadTemplates(this.dir(), this.log());
-    return this.loaded[name];
+    if (own) return { text: own, level: 'company' };
+    return { text: this.standardText(name, reader.variant), level: 'standard' };
   }
 
-  render(name: TemplateName, values: Readonly<Record<string, string>>): string {
-    return renderTemplate(this.get(name), values);
+  /** The standard of a prompt and variant (cleaned; '' when none) – what a "back to the standard" brings. */
+  standardText(name: PromptName, variant?: string): string {
+    const file = standardFile(name, variant);
+    if (!this.standards.has(file)) this.standards.set(file, cleanTemplate(this.readStandard(file) ?? ''));
+    const text = this.standards.get(file) ?? '';
+    return text || (variant ? this.standardText(name) : ''); // a variant the standard lacks reads as the plain text
   }
 
-  /** Any prompt's text in force (cleaned; '' when neither an own version nor a shipped file exists). */
-  text(name: PromptName): string {
-    if ((NAMES as readonly string[]).includes(name)) return this.get(name as TemplateName);
-    return this.ownText(name) ?? cleanTemplate(this.shippedText(name) ?? '');
+  renderText(name: PromptName, values: Readonly<Record<string, string>>, reader: TextFor = {}): string {
+    return renderTemplate(this.text(name, reader), values);
   }
 
-  renderText(name: PromptName, values: Readonly<Record<string, string>>): string {
-    return renderTemplate(this.text(name), values);
-  }
-
-  /** Forgets the own versions read so far (all, or the one of `file`, e.g. 'identity.md'); the next use reads again. */
+  /** Forgets the company copies read so far (all, or the one of `file`, e.g. 'identity.md'); the next use reads again. */
   invalidate(file?: string): void {
     const match = file ? /^([a-z-]+)\.md$/i.exec(file) : null;
     if (!match) { this.own.clear(); return; }
     this.own.delete(match[1].toLowerCase() as PromptName);
   }
 
-  /** Makes this the data folder watcher's owner of prompts/ (a change there drops the cached own versions). */
+  /** Forgets the standards read so far (the feed brought newer ones). */
+  invalidateStandards(): void {
+    this.standards.clear();
+  }
+
+  /** Makes this the data folder watcher's owner of prompts/ (a change there drops the cached company copies). */
   watch(root: Pick<RootWatcher, 'register'>): () => void {
     return root.register(ROOT_PROMPTS, (event) => this.invalidate(event.parts?.length === 1 ? event.parts[0] : undefined));
   }
 
+  /** Where the company's own copy of a prompt lies (undefined without a data folder). */
+  companyFile(name: PromptName): string | undefined {
+    const data = this.options.data?.();
+    return data ? path.join(data, ROOT_PROMPTS, `${name}.md`) : undefined;
+  }
+
+  /** Where an agent's own copy of a prompt lies (undefined without a data folder or for an id no folder can hold). */
+  agentFile(name: PromptName, agentId: string): string | undefined {
+    const data = this.options.data?.();
+    return data && isCoreFolderName(agentId) ? path.join(agentFolder(data, agentId), ROOT_PROMPTS, `${name}.md`) : undefined;
+  }
+
   private ownText(name: PromptName): string | undefined {
     if (!OVERRIDABLE.has(name)) return undefined;
-    if (!this.own.has(name)) this.readOwn(name);
+    if (!this.own.has(name)) this.own.set(name, this.readFile(this.companyFile(name), `${ROOT_PROMPTS}/${name}.md`) || null);
     return this.own.get(name) ?? undefined;
   }
 
-  /** Einfach-Runde 2 point 10: an own version that cannot be used keeps the last good one in use (none yet: the shipped prompt). */
-  private readOwn(name: PromptName): void {
-    const data = this.options.data?.();
-    if (!data) { this.own.set(name, null); return; }
-    const file = path.join(data, ROOT_PROMPTS, `${name}.md`);
-    let open = this.files.get(name);
-    if (open?.file !== file) {
-      const log = this.log();
-      open = new OpenFile({ file, label: `${ROOT_PROMPTS}/${name}.md`, limits: { maxBytes: OVERRIDE_MAX_BYTES }, empty: '', parse: (text) => ({ value: cleanTemplate(text) }), ...(log ? { log } : {}) });
-      this.files.set(name, open);
-    }
-    this.own.set(name, open.read().value || null);
+  private agentText(name: PromptName, agentId: string): string | undefined {
+    if (!AGENT_LEVEL.has(name)) return undefined;
+    return this.readFile(this.agentFile(name, agentId), `agents/${agentId}/${ROOT_PROMPTS}/${name}.md`) || undefined;
   }
 
-  private shippedText(name: PromptName): string | undefined {
-    if (!this.shipped.has(name)) {
-      const dir = this.dir();
-      let text: string | null = null;
-      if (dir) {
-        try { text = readFileSync(path.join(dir, `${name}.md`), 'utf8'); } catch (error) {
-          if ((error as { code?: string }).code !== 'ENOENT') this.log()?.warn('prompt unreadable', { name, error: String(error) });
-        }
-      }
-      this.shipped.set(name, text);
+  /** Einfach-Runde 2 point 10: an own copy that cannot be used keeps the last good one in use (none yet: ''). */
+  private readFile(file: string | undefined, label: string): string {
+    if (!file) return '';
+    let open = this.files.get(label);
+    if (open?.file !== file) {
+      const log = this.log();
+      open = new OpenFile({ file, label, limits: { maxBytes: OVERRIDE_MAX_BYTES }, empty: '', parse: (text) => ({ value: cleanTemplate(text) }), ...(log ? { log } : {}) });
+      this.files.set(label, open);
     }
-    return this.shipped.get(name) ?? undefined;
+    return open.read().value;
+  }
+
+  private readStandard(file: string): string | undefined {
+    if (this.options.standard) return this.options.standard(`prompts/${file}`);
+    const dir = this.dir();
+    if (!dir) return undefined;
+    try { return readFileSync(path.join(dir, file), 'utf8'); } catch (error) {
+      if ((error as { code?: string }).code !== 'ENOENT') this.log()?.warn('prompt unreadable', { file, error: String(error) });
+      return undefined;
+    }
   }
 }

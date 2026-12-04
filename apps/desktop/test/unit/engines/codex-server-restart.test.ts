@@ -173,7 +173,8 @@ test('work arms the idle shutdown; a reading that cannot start the server warns 
     supervisor: testSupervisor(mute.spawn), cwd: '/data/engine-cwd', version: '0.2.0', env: { PATH: '/bin' }, log: (message) => logged.push(message),
   });
   const failed = silent.reading((rpc) => rpc.request('account/read'));
-  setImmediate(() => mute.calls[0].child.exit(1)); // it dies before it answers initialize
+  await until(() => mute.calls.length > 0); // the server spawns after its file checks – one tick was a race on a slow disk
+  mute.calls[0].child.exit(1); // it dies before it answers initialize
   await assert.rejects(failed);
   assert.deepEqual(logged, [], 'the monitor counts a failed reading; no warning');
 });

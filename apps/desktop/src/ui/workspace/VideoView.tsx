@@ -18,7 +18,7 @@ import { platform } from '../lib/platform.ts';
 import { go } from '../lib/router.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
-import { activeConversationId } from '../lib/store.ts';
+import { shownConversationId } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button, Spinner, type MenuSection } from '../lib/ui.tsx';
 import { mediaFacts } from './media-facts.ts';
@@ -30,7 +30,7 @@ import { pickAfter, playbackId, shownVideo, videoRenders } from './video-version
 /** Adds "[name @ 0:12.4] " to the chat's draft and brings the keyboard there. Never sends. */
 function commentAt(chatId: string, clip: PointerClip, ms: number, all: readonly PointerClip[]): void {
   updateDraft(chatId, { text: joinPointer(draftFor(chatId).peek().text, pointerText(clip, ms, all)) });
-  if (activeConversationId.peek() !== chatId) go.chat(chatId);
+  if (shownConversationId.peek() !== chatId) go.chat(chatId);
   focusComposer();
 }
 

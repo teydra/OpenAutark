@@ -5,12 +5,13 @@
 // folder dialog on the desktop (files.pickFolder 'security'); elsewhere (a phone, a browser) a PC path is typed. Apps come
 // from the apps with a window on the PC right now (security.apps, offered while typing) or are typed. Spending money in
 // Secure mode is a fixed "Closed in Secure mode". 25.11.2026: the web switch keeps its sites the same way (typed, each
-// removable; a site answered with "Always" joins by itself). Umzug 21.11.2026: the same row serves `otherPcs` (Yes / Ask / No) in the page's head.
+// removable; a site answered with "Always" joins by itself). Umzug 21.11.2026: the same row serves `otherPcs` (Yes / Ask / No) in the page's head;
+// 02.12.2026: and `pcUse` (You too / Only the team – who uses this PC; its hint changes with the value and says it chooses two standard texts).
 // Owns: these rows and lists. Never: decides what a switch means at run time (runtime/security/policy.ts).
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { SecurityMode, SecuritySettings, SecuritySwitch } from '../../shared/model/security-settings.ts';
-import { otherPcsOf, SECURITY_LABELS } from '../../shared/model/security-settings.ts';
+import { feedbackOf, otherPcsOf, pcUseOf, SECURITY_LABELS } from '../../shared/model/security-settings.ts';
 import { bridge } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
@@ -19,7 +20,7 @@ import { Button } from '../lib/ui.tsx';
 import { act, Note, Row } from './controls.tsx';
 import { LockButton, leftBox, useDoubleConfirm } from './security-fields.tsx';
 import {
-  addTo, choiceLabel, cleanApp, cleanFolder, cleanSite, confirmText, listInForce, listKey, MONEY_CLOSED, MONEY_CLOSED_HINT, switchChoices, switchHint,
+  addTo, choiceLabel, cleanApp, cleanFolder, cleanSite, confirmText, listInForce, listKey, MONEY_CLOSED, MONEY_CLOSED_HINT, type RowKey, switchChoices, switchHint,
 } from './security-model.ts';
 
 /** Writes the whole section with one change (lists are replaced whole). */
@@ -28,9 +29,9 @@ export function saveSecurity(current: SecuritySettings, change: Partial<Security
 }
 
 /** One switch: its choices, or the fixed money note in Secure mode; a read-only word where this session may not change it. */
-export function SwitchRow(props: { mode: SecurityMode; name: SecuritySwitch; settings: SecuritySettings; editable: boolean }) {
+export function SwitchRow(props: { mode: SecurityMode; name: RowKey; settings: SecuritySettings; editable: boolean }) {
   const { mode, name, settings } = props;
-  const value = (name === 'otherPcs' ? otherPcsOf(settings) : settings[name]) as string; // otherPcs: absent = yes
+  const value = (name === 'otherPcs' ? otherPcsOf(settings) : name === 'pcUse' ? pcUseOf(settings) : name === 'feedback' ? feedbackOf(settings) : settings[name]) as string; // otherPcs: absent = yes; pcUse: absent = shared
   const closed = mode === 'secure' && name === 'money';
   const choices = switchChoices(name);
   // Trust AI mode's money switch is one of the key agreements: Edit → "Yes, change it" every time (owner 19.11.2026).

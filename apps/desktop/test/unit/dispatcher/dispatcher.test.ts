@@ -256,7 +256,7 @@ test('a crashing executor closes the run, finishes the wakes and the agent conti
   h.chats.send({ conversationId: a.id, body: 'x', authorId: 'human' });
   await flush();
   assert.equal(h.executor.calls.length, 0);
-  assert.equal(openWakes(h.db).length, 0);
+  assert.deepEqual(openWakes(h.db).map((wake) => wake.reason), ['schedule'], 'its wakes are finished; only its check-in waits (04.12.2026, runtime/idle)');
   assert.equal(h.org.get('ag_tom')!.status, 'idle');
   h.chats.send({ conversationId: a.id, body: 'again', authorId: 'human' });
   await flush();

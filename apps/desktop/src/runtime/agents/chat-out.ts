@@ -9,7 +9,7 @@
 // A block to a chat the agent is no member of is not posted; the run log notes it in one line and the agent's next turn
 // reads it (its repair notes). A block posts once per run into each chat (by its addresses and text), however often it is
 // seen again; one that did not arrive gets another chance when it is written again after the text it came in (30.11.2026).
-// Owns: the block format (chatBlocks), the outbox of one run (ChatOutbox) and what it posted. Never: decides who is woken
+// Owns: the block format (chatBlocks), the idle mark's reading (stripIdle), the outbox of one run (ChatOutbox) and what it posted. Never: decides who is woken
 // or notified (delivery does), posts a block before its closing tag (but the final text's last open block, at the end).
 // 17.11.2026 (runtime fixes, BEFUND-RUNTIME-JAN §1): a whole text – a commentary segment before a tool call, or the final
 // text – ends its blocks: an open last block closes at its end, a block left open before the next opener closes there
@@ -31,6 +31,9 @@
 // turn is told to write a missing block again; only when it cannot be told, the next turn is (untold). Neither counts
 // as having addressed a chat, so the closing text still answers the person. Each chat of a block on its own: one that
 // fails never keeps the block from the others; a failed block may be written again (release).
+// 04.12.2026 (idle mark, DESIGN B1): chatBlocks also reads the mark – a line holding only `<idle/>` (`<idle>`, `<idle />`,
+// `<idle></idle>`), not inside a ``` fence, leaves `rest` and every block body (stripIdle), and `idle` is true for a whole
+// text – so the mark never reaches a chat, a spoken answer or the live bar; finishTurn puts it on the turn's outcome.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
@@ -56,6 +59,24 @@ function attributes(raw: string): Pick<ChatBlock, 'to' | 'level' | 'files'> {
   return { to, level, files };
 }
 
+/** 04.12.2026: a line that holds only the idle mark, and a ``` fence line (a mark inside a fence is quoted, not meant). */
+const IDLE_LINE = /^\s*<idle\s*\/?>(?:\s*<\/idle>)?\s*$/i;
+const FENCE_LINE = /^\s*```/;
+
+/** `text` without its idle-mark lines (outside ``` fences) and whether one was there; the text unchanged when none. */
+export function stripIdle(text: string): { text: string; idle: boolean } {
+  if (!/<idle/i.test(text)) return { text, idle: false };
+  let fenced = false;
+  let idle = false;
+  const kept = text.split('\n').filter((line) => {
+    if (FENCE_LINE.test(line)) { fenced = !fenced; return true; }
+    if (fenced || !IDLE_LINE.test(line)) return true;
+    idle = true;
+    return false;
+  });
+  return idle ? { text: kept.join('\n').trimEnd(), idle } : { text, idle: false }; // the blank line before the mark goes with it
+}
+
 /** An opener that addresses chats: it names to= and is no quote in prose (`<chat …>` right after a backtick). */
 const addressing = (text: string, match: RegExpMatchArray): boolean => /\bto\s*=/.test(match[1] ?? '') && text[(match.index ?? 0) - 1] !== '`';
 
@@ -64,13 +85,16 @@ const addressing = (text: string, match: RegExpMatchArray): boolean => /\bto\s*=
  * commentary segment or the final text) – an open block ends where the next opener begins, or at the end of the text.
  * Otherwise (a stream buffer) the last open block stays out of `blocks` (`open` is true), and an opener left open before
  * the next one is skipped: its own whole text posts it, it never takes a later block's closing tag.
+ * 04.12.2026: idle-mark lines leave `rest` and the bodies; `idle` – one was there – only for a whole text (`final`).
  */
-export function chatBlocks(text: string, options: { final?: boolean } = {}): { blocks: ChatBlock[]; rest: string; open: boolean } {
+export function chatBlocks(text: string, options: { final?: boolean } = {}): { blocks: ChatBlock[]; rest: string; open: boolean; idle: boolean } {
   const blocks: ChatBlock[] = [];
   const outside: string[] = [];
   const openers = [...text.matchAll(OPEN)].filter((match) => addressing(text, match));
   let at = 0;
   let open = false;
+  let marked = false;
+  const unmarked = (body: string): string => { const stripped = stripIdle(body); marked ||= stripped.idle; return stripped.text; };
   for (const [index, match] of openers.entries()) {
     const from = match.index ?? 0;
     if (from < at) continue; // inside an earlier block
@@ -84,11 +108,12 @@ export function chatBlocks(text: string, options: { final?: boolean } = {}): { b
     }
     const end = closed ? close : next >= 0 ? next : text.length;
     outside.push(text.slice(at, from));
-    blocks.push({ ...attributes(match[1] ?? ''), body: text.slice(start, end).trim() });
+    blocks.push({ ...attributes(match[1] ?? ''), body: unmarked(text.slice(start, end)).trim() });
     at = closed ? close + CLOSE.length : end;
   }
   outside.push(text.slice(at));
-  return { blocks, rest: outside.join('').replace(/\n{3,}/g, '\n\n').trim(), open };
+  const rest = unmarked(outside.join(''));
+  return { blocks, rest: rest.replace(/\n{3,}/g, '\n\n').trim(), open, idle: options.final === true && marked };
 }
 
 /** The repair note of a block to a chat I am no member of (the agent's next turn reads it). */

@@ -36,25 +36,32 @@ export function recentThoughts(services: RuntimeServices, agentId: string, count
   try { return lines(services.knowledge.memoryRead(thoughtsPath(agentId))?.text).slice(-count).join('\n'); } catch { return ''; }
 }
 
+/** Keeps keyword lines in the agent's thoughts file, each with its day, once each (also the mind's thought, mind.ts): how many were new, or undefined without text. */
+export function keepThought(services: RuntimeServices, agent: Pick<Agent, 'id' | 'name'>, given: string): number | undefined {
+  const redact = (value: string) => (services.secrets ? services.secrets.redact(value) : value);
+  let day = '';
+  try { day = dayText(services.clock.now(), profileZone(services)); } catch { day = ''; }
+  const fresh = given.split('\n').map((line) => redact(line.replace(/^[-*\s]+/, '').replace(/\s+/g, ' ').trim())).filter(Boolean).slice(0, LINES_PER_CALL);
+  if (!fresh.length) return undefined;
+  const file = thoughtsPath(agent.id);
+  const old = lines(services.knowledge.memoryRead(file)?.text);
+  const known = new Set(old.map((line) => line.replace(/^- (\d{4}-\d{2}-\d{2}: )?/, '')));
+  const added = fresh.filter((line) => !known.has(line));
+  if (!added.length) return 0;
+  const next = [...old, ...added.map((line) => `- ${day ? `${day}: ` : ''}${line}`)].slice(-MAX_LINES);
+  services.knowledge.memoryWrite({ path: file, title: `Thoughts of ${agent.name}'s subconscious`, text: next.join('\n'), description: 'My own keyword notes as the subconscious: what I noticed and want to look at again.', by: 'subconscious' });
+  return added.length;
+}
+
 export const thoughtTool: FlowTool = {
   name: 'thought.keep',
   args: '{text}',
   line: 'Keeps a thought of mine in keywords – what I noticed, suspect, want to look at again, how things hang together – in my own thoughts file, one line each (up to five). The newest open each of my runs; knowledge.find finds the file like any memory. Rough is fine; a secret value stays out.',
   run(args, run: FlowRun) {
     const given = typeof args.text === 'string' ? args.text : Array.isArray(args.text) ? args.text.join('\n') : '';
-    const redact = (value: string) => (run.services.secrets ? run.services.secrets.redact(value) : value);
-    let day = '';
-    try { day = dayText(run.services.clock.now(), profileZone(run.services)); } catch { day = ''; }
-    const fresh = given.split('\n').map((line) => redact(line.replace(/^[-*\s]+/, '').replace(/\s+/g, ' ').trim())).filter(Boolean).slice(0, LINES_PER_CALL);
-    if (!fresh.length) return 'thought.keep needs a text.';
-    const file = thoughtsPath(run.agent.id);
-    const old = lines(run.services.knowledge.memoryRead(file)?.text);
-    const known = new Set(old.map((line) => line.replace(/^- (\d{4}-\d{2}-\d{2}: )?/, '')));
-    const added = fresh.filter((line) => !known.has(line));
-    if (!added.length) return 'kept already';
-    const next = [...old, ...added.map((line) => `- ${day ? `${day}: ` : ''}${line}`)].slice(-MAX_LINES);
-    run.services.knowledge.memoryWrite({ path: file, title: `Thoughts of ${run.agent.name}'s subconscious`, text: next.join('\n'), description: 'My own keyword notes as the subconscious: what I noticed and want to look at again.', by: 'subconscious' });
-    return `kept: ${added.length}`;
+    const added = keepThought(run.services, run.agent, given);
+    if (added === undefined) return 'thought.keep needs a text.';
+    return added ? `kept: ${added}` : 'kept already';
   },
 };
 

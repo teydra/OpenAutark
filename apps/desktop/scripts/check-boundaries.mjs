@@ -59,9 +59,7 @@ export const ENTRIES = [
 
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */
 export const KNOWN_ORPHANS = {
-  // Rebuild tasks P6 (30.11.2026): the chat's task card that showed them is a chip now; the task's own view (P5, TaskView.tsx) takes them.
-  'src/ui/tasks/ResultView.tsx': 'a task\'s result with its evidence – for the task view (rebuild tasks P5)',
-  'src/ui/tasks/StepList.tsx': 'a task\'s parts as a checklist – for the task view (rebuild tasks P5)',
+  // none today (04.12.2026: StepList and ResultView were deleted with the task view)
 };
 
 const MODULE = /\.(?:ts|tsx|mjs|css)$/;

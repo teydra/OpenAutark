@@ -30,6 +30,8 @@ export interface FeedbackPayload {
   diagnostics?: string;
   /** The writing device's own diagnostics (an Android crash report), redacted. */
   clientDiagnostics?: string;
+  /** Written while working on this task from Autark (its feed path, e.g. "tasks/2026-12-05-check.md"). */
+  task?: string;
   /** The text was dictated: it is the transcript. */
   dictated?: true;
 }
@@ -50,6 +52,7 @@ export interface LetterInput {
   diagnostics?: string;
   clientDiagnostics?: string;
   dictated?: boolean;
+  task?: string;
   images?: { mime: FeedbackImageType; base64: string }[];
 }
 
@@ -77,6 +80,7 @@ export function letterJson(input: LetterInput, clean: (value: string) => string)
     ...(input.diagnostics ? { diagnostics: clean(input.diagnostics).slice(0, DIAGNOSTICS_MAX) } : {}),
     ...(input.clientDiagnostics ? { clientDiagnostics: clean(input.clientDiagnostics).slice(0, FEEDBACK_CLIENT_DIAGNOSTICS_MAX) } : {}),
     ...(input.dictated ? { dictated: true as const } : {}),
+    ...(input.task ? { task: input.task.slice(0, 200) } : {}),
     ...(input.images?.length ? { images: input.images } : {}),
   };
   const json = JSON.stringify(payload);

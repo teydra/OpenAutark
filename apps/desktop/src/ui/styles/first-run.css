@@ -68,6 +68,7 @@
 .first-run-access-row > input { flex: none; margin: 3px 0 0; }
 .first-run-access-title { color: var(--text); font-weight: 600; }
 .first-run-share { margin-top: 8px; } /* 17.11.2026: the public-library tick under the access rows (AboutCard.tsx) */
+.first-run-note { margin: 8px 0 0; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); line-height: max(19px, calc(19px * var(--ui-text, 1))); } /* 02.12.2026: the usage count's line (no tick) */
 
 @media (max-width: 640px) {
   .first-run-card { padding: 16px; }

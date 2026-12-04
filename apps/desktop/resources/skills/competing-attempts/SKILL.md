@@ -33,6 +33,7 @@ before the judge reads it all.
   overwrite each other, and merge the winner with `agents.split_merge`.
 - Work whose core is an outside effect (send, post, buy, book): the attempts prepare it, and I carry out the picked step myself.
 - A simple task: one good attempt is the better choice, and I recognise that from how clear the path already looks.
+  What I can do alone to get past my first idea stands in the skill thinking-in-pieces.
 
 ## Afterwards
 I own the result. I read the judge's pick against my own view, finish the task with the winning result and its evidence,

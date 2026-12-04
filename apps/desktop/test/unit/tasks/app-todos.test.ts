@@ -49,7 +49,7 @@ test('blocks.answer (the app\'s wf.complete) finishes the to-do with "Done in mi
   t.after(f.cleanup);
   f.org.add(agent('ag_ava', 'Ava'));
   const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
-  const body = 'Two things:\n```ui\n{"type":"confirm","important":true,"instructions":"Plug in the microphone"}\n```\n```app todo=true\n<button>Done</button>\n```';
+  const body = 'Two things:\n```ui\n{"type":"confirm","important":true,"instructions":"Plug in the microphone","why":"I record the voice-over through it in a minute."}\n```\n```app todo=true\n<button>Done</button>\n```';
   const message = f.chats.postAgentMessage(chat.id, 'ag_ava', 'run_1', { body, state: 'final' });
   const blocks = uiBlocksOf(body);
   const views = f.tasks.ingestBlocks(message, blocks.map((item) => item.block), blocks.map((item) => item.index));

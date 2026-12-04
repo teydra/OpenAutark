@@ -2,6 +2,8 @@
 // Owns: block types, their props, aliases, tiers. The parser/validator (parse.ts), the
 // agent prompt fragment (prompt.ts) and every renderer (desktop, PWA, phone) derive from it.
 // Never: allows raw HTML outside the sandboxed ```app fence.
+// 04.12.2026 (A3 rule 3): askProblem – the one rule what an ask must say (question and context), read by tasks.add {ask}
+// and, for a chat block that would become a to-do, by parse.ts repairNotesOf and tasks/human.ts ingestBlocks.
 //
 // Agents write normal Markdown. Inside it:
 //   ```mermaid  → diagram (rendered once on the PC, cached as SVG)
@@ -187,6 +189,29 @@ function asksSecret(block: { type?: unknown; fields?: unknown }): boolean {
 export function becomesTodo(block: { type?: unknown; todo?: unknown; important?: unknown; priority?: unknown; fields?: unknown }): boolean {
   if (block.todo === false) return false;
   return isImportantAsk(block) || block.todo === true || block.type === 'timer' || asksSecret(block);
+}
+
+/** What an ask must carry, in the agent's words (A3 rule 3, 04.12.2026) – the tool's refusal and the chat block's repair note. */
+export const ASK_NEEDS = 'An ask says what I need and why: the question as one sentence that stands alone, and what it is about, what I do with the answer and what each option leads to.';
+/** The shortest question that can stand alone ("Ship it?" cannot). */
+export const ASK_QUESTION_MIN = 12;
+/** The shortest context that says what an ask is about and what follows from the answer. */
+export const ASK_CONTEXT_MIN = 30;
+
+const words = (value: unknown): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
+
+/**
+ * A3 rule 3 (04.12.2026, owner: "May I do this? Yes / No / Maybe" with no "this"): an ask that becomes the person's to-do
+ * says what and why – its question (`question`, else `title`, else the field its type asks with and its to-do is titled
+ * by: an old approve's `action`, an upload's `label`, a confirm's or recording's `instructions`) has at least
+ * ASK_QUESTION_MIN characters, and its context (`why` plus `context`: the tool's notes, or the message text around the
+ * block) at least ASK_CONTEXT_MIN. A timer asks nothing and is exempt. ASK_NEEDS when it falls short, else undefined.
+ */
+export function askProblem(block: { type?: unknown; question?: unknown; title?: unknown; action?: unknown; label?: unknown; instructions?: unknown; why?: unknown }, context = ''): string | undefined {
+  if (block.type === 'timer') return undefined;
+  const question = [block.question, block.title, block.action, block.label, block.instructions].map(words).find(Boolean) ?? '';
+  const about = [words(block.why), words(context)].filter(Boolean).join(' ');
+  return question.length >= ASK_QUESTION_MIN && about.length >= ASK_CONTEXT_MIN ? undefined : ASK_NEEDS;
 }
 
 export function specFor(type: string): BlockSpec | undefined {

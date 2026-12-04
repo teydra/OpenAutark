@@ -23,7 +23,7 @@ import { searchSections, visibleSections } from '../settings/sections.ts';
 import { settingsWords, useSettingsWords } from '../settings/settings-words.ts';
 import { settingsSearch } from '../settings/SettingsNav.tsx';
 import { composerFill, newChatOpen, paletteOpen } from '../lib/shell-state.ts';
-import { activeConversationId } from '../lib/store.ts';
+import { shownConversationId } from '../lib/store.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { setupAgainAllowed, startSetupAgain } from '../onboarding/setup-again.ts';
 import { paletteActions } from './gates.ts';
@@ -44,7 +44,7 @@ interface Entry {
 }
 
 function buildEntries(): Entry[] {
-  const chatId = activeConversationId.value;
+  const chatId = shownConversationId.value;
   const allowed = paletteActions(chatId);
   const own: Array<Entry & { id: PaletteActionId }> = [
     { id: 'a:new-chat', group: 'Actions', label: 'New chat', icon: 'plus', run: () => { newChatOpen.value = {}; } },

@@ -84,7 +84,7 @@ test('every exception names a checked file and says why', () => {
 /** The main views' scroll areas (B-044 §2): a scrollbar that comes with more rows must not narrow the column. */
 const VIEW_SCROLLERS: Array<{ file: string; selector: string }> = [
   { file: 'chat.css', selector: '.message-scroller' }, { file: 'chat.css', selector: '.chat-panel-body' },
-  { file: 'tasks-page.css', selector: '.tasks-list' }, { file: 'tasks-page.css', selector: '.cal-scroll' }, { file: 'tasks-detail.css', selector: '.detail-body' },
+  { file: 'tasks-page.css', selector: '.tasks-list' }, { file: 'tasks-page.css', selector: '.cal-scroll' }, // a task's facts scroll in .chat-panel-body (04.12.2026)
   { file: 'team.css', selector: '.team-scroll, .agent-scroll' },
   { file: 'settings.css', selector: '.settings-body' },
   { file: 'first-run.css', selector: '.first-run-scroll' }, { file: 'shell.css', selector: '.sidebar-body' },

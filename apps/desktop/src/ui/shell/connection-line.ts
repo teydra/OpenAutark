@@ -26,7 +26,7 @@ import { logTime, time } from '../lib/format.ts';
 import { relayLimitText } from '../../shared/model/relay.ts';
 import { hostedLimit } from '../pwa/hosted.ts';
 import { platform } from '../lib/platform.ts';
-import { activeConversationId, cachedAt, loadError, loaded, systemInfo } from '../lib/store.ts';
+import { shownConversationId, cachedAt, loadError, loaded, systemInfo } from '../lib/store.ts';
 import { pushToast, unsent } from '../lib/toasts.ts';
 import { isPhoneApp, pairAgain } from '../pwa/native.ts';
 import { phoneCompanies, phoneStatus } from '../pwa/phone-companies.ts';
@@ -121,7 +121,7 @@ export function connectionFacts(state: Pick<ConnectionFacts, 'status' | 'loaded'
   return {
     limit: desktop ? null : phoneStatus.value?.limit ?? hostedLimit(now),
     ...state, refused: desktop ? null : rpc.refused.value, down: down.value, downSince: downSince.value, cachedAt: cachedAt.value,
-    pc: desktop ? '' : pcName(), outdated: desktop ? null : rpc.outdated.value, desktop, phoneApp: isPhoneApp(), chatOpen: activeConversationId.value !== null, lostText: LOST_TEXT, now,
+    pc: desktop ? '' : pcName(), outdated: desktop ? null : rpc.outdated.value, desktop, phoneApp: isPhoneApp(), chatOpen: shownConversationId.value !== null, lostText: LOST_TEXT, now,
   };
 }
 
