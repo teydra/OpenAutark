@@ -1,0 +1,87 @@
+# Owns: starting the PUBLISHED v0.3.29 Linux AppImage once, fully and isolated, on a disposable GitHub runner (Konrad #2117, item 1):
+# download from the public release, SHA-256 against the release's SHA256SUMS.txt, then window -> shell -> runtime RPC in an empty profile.
+# Never: builds, signs, tags, publishes, uses secrets, or runs on any branch other than the test branch below. Not for main.
+name: Release AppImage start check
+on:
+  push:
+    branches: [test/appimage-release-0329-start]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: appimage-release-start-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  start:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TAG: v0.3.29
+      EXPECT_VERSION: 0.3.29
+      VARIANT: type2
+      EXPECT_START: pass
+      IMAGE: ${{ github.workspace }}/rel/autark-linux-x64.AppImage
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+      - name: download the release AppImage and check SHA-256 against SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p rel && cd rel
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          curl -fsSL -o autark-linux-x64.AppImage "$base/autark-linux-x64.AppImage"
+          curl -fsSL -o SHA256SUMS.txt "$base/SHA256SUMS.txt"
+          want=$(grep -E '[ *]autark-linux-x64\.AppImage$' SHA256SUMS.txt | awk '{print $1}')
+          got=$(sha256sum autark-linux-x64.AppImage | awk '{print $1}')
+          echo "size $(stat -c %s autark-linux-x64.AppImage)  sha256 $got  release says $want"
+          [ -n "$want" ] && [ "$want" = "$got" ] || { echo "FAIL: SHA-256 differs from the release"; exit 1; }
+          chmod +x autark-linux-x64.AppImage
+      - name: a) runner without libfuse2, test dependencies
+        shell: bash
+        run: bash .github/appimage-type2/checks.sh a
+      - name: b) AppImage type 2 and runtime
+        shell: bash
+        run: bash .github/appimage-type2/checks.sh b
+      - name: c) bare start under xvfb, stays up
+        shell: bash
+        run: bash .github/appimage-type2/checks.sh c
+      - name: install the test dependencies (playwright-core, runtime client)
+        working-directory: apps/desktop
+        run: npm ci --no-fund --no-audit --ignore-scripts
+      - name: full start in an empty profile with a disposable keyring - window, shell, runtime RPC
+        shell: bash
+        run: |
+          export HOME; HOME=$(mktemp -d "$RUNNER_TEMP/autark-home.XXXXXXXX")
+          export XDG_RUNTIME_DIR="$HOME/run" XDG_DATA_HOME="$HOME/data" XDG_CONFIG_HOME="$HOME/config"
+          mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
+          export PROFILE="$HOME/profile" SHOTS="$RUNNER_TEMP/shots"
+          unset GNOME_KEYRING_CONTROL SSH_AUTH_SOCK
+          cd apps/desktop
+          xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bash -euo pipefail -c '
+            export XDG_CURRENT_DESKTOP=GNOME
+            openssl rand -hex 32 | tr -d "\n" | gnome-keyring-daemon --daemonize --replace --unlock --components=secrets >/dev/null
+            gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets --method org.freedesktop.Secret.Service.SetAlias default /org/freedesktop/secrets/collection/login >/dev/null
+            timeout 240 node ../../.github/appimage-release-start/start.mjs
+          '
+          echo "--- main.log of the disposable profile (last 40 lines)"
+          find "$PROFILE" -maxdepth 3 -name 'main*.log' -exec tail -n 40 {} \; 2>/dev/null | cut -c1-240 || true
+      - name: d) keyring behaviour of the release image (repository test)
+        if: always()
+        shell: bash
+        run: bash .github/appimage-type2/checks.sh d
+      - name: e) glibc minimum
+        if: always()
+        shell: bash
+        run: bash .github/appimage-type2/checks.sh e
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: release-appimage-shots
+          path: ${{ runner.temp }}/shots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
