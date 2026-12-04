@@ -4,8 +4,8 @@
      until the meeting server's data flow is settled). Required-reason APIs: UserDefaults.standard (App/Quick/QuickCenter keeps the
      last chat for the quick actions; read and written by the app only = CA92.1). No tracking, no tracking domains. Collected data
      types: none (apps/ios/app-store/privacy-labels.md): the App Store build has no feedback form and no usage signal; chats, photos
-     and text go end-to-end encrypted to the person's own PC only; the meeting server holds connection data in memory while the
-     device is connected, which is real-time processing, not collection in Apple's sense. -->
+     and text go end-to-end encrypted to the person's own PC only. Whether the meeting server's connection data (IP address,
+     public device key, held by its hosts Render and Cloudflare) counts as collected is open: see privacy-labels.md, "Offen". -->
 <plist version="1.0">
 <dict>
 	<key>NSPrivacyTracking</key>
