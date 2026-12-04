@@ -1,5 +1,6 @@
 import map, { MAC_DMG } from '../worker/release-map.mjs';
 import { release } from './config.mjs';
+import { createHash } from 'node:crypto';
 
 // Fail before writing anything if the R2 map and the facts that the site advertises diverge.
 export function validateRelease(rel, plan = map, dmg = MAC_DMG) {
@@ -20,7 +21,10 @@ export function validateRelease(rel, plan = map, dmg = MAC_DMG) {
     }
   }
   const sums = plan.checksums;
-  if (!(sums?.key.endsWith('/SHA256SUMS.txt') || sums?.key.endsWith('/SHA256SUMS-notarized-' + rel.sums?.[files.macDmg]?.slice(0, 16) + '-filename-v2.txt')) || sums.name !== 'SHA256SUMS.txt' || !Number.isSafeInteger(sums.bytes) || sums.bytes <= 0) {
+  // A new checksum file is keyed by the hash of its own text, so a change to any line gives a new key and never overwrites an old one.
+  const sumsText = Object.entries(rel.sums || {}).map(([n, s]) => `${s}  ${n}\n`).join('');
+  const ownHash = createHash('sha256').update(sumsText).digest('hex').slice(0, 16);
+  if (!(sums?.key.endsWith('/SHA256SUMS.txt') || sums?.key.endsWith('/SHA256SUMS-notarized-' + rel.sums?.[files.macDmg]?.slice(0, 16) + '-filename-v2.txt') || sums?.key.endsWith('/SHA256SUMS-' + ownHash + '-filename-v3.txt')) || sums.name !== 'SHA256SUMS.txt' || !Number.isSafeInteger(sums.bytes) || sums.bytes <= 0) {
     throw new Error('Invalid website release entry: checksums');
   }
   for (const [a, b] of [...(macDownload.file === files.macZip ? [['mac', 'mac-zip']] : []), ['android', 'android-lite']]) {
