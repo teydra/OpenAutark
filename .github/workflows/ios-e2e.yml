@@ -55,14 +55,17 @@ jobs:
           node apps/ios/Tools/e2e-mask.mjs "$OUT/pc.json" --print "$OUT/pc.log"
           grep -q 'Echo: .*Hallo' "$OUT/pc.log"
       - name: Stop the PC
+        id: stop
         if: always()
         run: |
           OUT="$RUNNER_TEMP/pc-out"
           touch "$OUT/stop"; sleep 3
           echo "--- pc.stderr"; tail -40 "$OUT/pc.stderr" || true
-          node apps/ios/Tools/e2e-mask.mjs "$OUT/pc.json" "$OUT"/pc.* || true # this PC's My ID and Company ID: "…" in the artifact
+          # this PC's My ID and Company ID: "…" in the artifact; a failed mask or a hit in the check fails this step and uploads nothing
+          node apps/ios/Tools/e2e-mask.mjs "$OUT/pc.json" "$OUT"/pc.*
+          node apps/ios/Tools/e2e-upload-check.mjs "$OUT/pc.json" "$OUT"/pc.*
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.stop.outcome == 'success'
         with:
           name: ios-e2e-pc-linux
           path: ${{ runner.temp }}/pc-out/pc.*
@@ -213,8 +216,10 @@ jobs:
           xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 15m --style compact --predicate 'process == "Autark"' 2>&1 | grep -v -E 'ProcessSuspension|CFNetwork|com.apple.network|WebKit:Process|Connection refused|FrontBoard|BoardServices|runningboard|com.apple.xpc|UIKit:|xctest|Accessibility|WebKit:Layers|WebKit:Media|WebKit:MemoryPressure' | tail -n 300 > "$OUT/app.log" || true
           cp "$OUT"/pc.* "$GITHUB_WORKSPACE/screens/" 2>/dev/null || true
           cp "$OUT/app.log" "$OUT/app-relay.log" "$OUT/app-rpc-socket.log" "$OUT/app-lists-trace.log" "$GITHUB_WORKSPACE/screens/" 2>/dev/null || true
-          # pc.json, pc.log and the test's own log name this run's My ID and Company ID: "…" in the uploaded copies
-          node apps/ios/Tools/e2e-mask.mjs "$OUT/pc.json" "$GITHUB_WORKSPACE"/screens/*.log "$GITHUB_WORKSPACE"/screens/*.json "$GITHUB_WORKSPACE"/screens/*.txt "$GITHUB_WORKSPACE"/screens/pc.* || true
+          # pc.json, pc.log and the test's own log name this run's My ID and Company ID: "…" in the uploaded copies. No "|| true":
+          # a failed mask, or anything the check still finds in a file the upload takes, fails this step, and then nothing is uploaded.
+          node apps/ios/Tools/e2e-mask.mjs "$OUT/pc.json" "$GITHUB_WORKSPACE"/screens/*.log "$GITHUB_WORKSPACE"/screens/*.json "$GITHUB_WORKSPACE"/screens/*.txt "$GITHUB_WORKSPACE"/screens/pc.*
+          if ! node apps/ios/Tools/e2e-upload-check.mjs "$OUT/pc.json" "$GITHUB_WORKSPACE"/screens/*; then echo "scan=hit" >> "$GITHUB_OUTPUT"; exit 1; fi
 
       - uses: actions/upload-artifact@v4
         if: always() && steps.logs.outcome == 'success' && steps.logs.outputs.scan != 'hit' # a scan hit uploads nothing (Konrad 03.12.2026)
