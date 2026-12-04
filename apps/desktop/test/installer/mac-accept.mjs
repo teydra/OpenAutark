@@ -51,10 +51,13 @@ async function report(step, verdict, fields = {}) {
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, '`' + line + '`  \n').catch(() => {});
 }
 
-// Node prints an uncaught error with its stack, paths and message – here only its name goes out.
+// Node prints an uncaught error with its stack, paths and message – here only its name, code, syscall and the step go out.
+let CURRENT_STEP = 'start';
 for (const event of ['uncaughtException', 'unhandledRejection']) {
   process.on(event, (error) => {
-    console.log(`AUTARK-MAC-ACCEPT ${MODE} path failed error=${event} name=${SAFE.test(String(error?.name)) ? error.name : 'redacted'}`);
+    const word = value => (SAFE.test(String(value)) ? String(value) : 'redacted');
+    const syscall = /^[a-z]{1,20}$/.test(String(error?.syscall ?? '')) ? error.syscall : 'none';
+    console.log(`AUTARK-MAC-ACCEPT ${MODE} path failed error=${event} name=${word(error?.name)} code=${word(error?.code ?? 'none')} syscall=${syscall} at=${word(CURRENT_STEP)}`);
     process.exit(1);
   });
 }
@@ -66,6 +69,7 @@ const codeOf = (error) => (error instanceof Fail ? error.code : SAFE.test(String
 
 /** One step: its fields on success; a failure ends the path (later steps show as not-run). */
 async function step(name, fn) {
+  CURRENT_STEP = name;
   try {
     const fields = (await fn()) ?? {};
     await report(name, 'ok', fields);
@@ -128,14 +132,19 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function run(command, args, { timeout = 180_000, input } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    // stdin only as a pipe when there is input: a pipe to a command that ends at once (xattr -p) can raise EPIPE on it, an
+    // 'error' event without a listener (Lauf 3, 04.12.2026: uncaughtException before the first step).
+    const child = spawn(command, args, { stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
+    child.stdin?.on('error', () => { /* the command ended before reading; its exit code tells */ });
+    child.stdout.on('error', () => {});
+    child.stderr.on('error', () => {});
     let stdout = '', stderr = '';
     child.stdout.on('data', chunk => { if (stdout.length < 4_000_000) stdout += chunk; });
     child.stderr.on('data', chunk => { if (stderr.length < 4_000_000) stderr += chunk; });
     const timer = setTimeout(() => child.kill('SIGKILL'), timeout);
     child.once('error', () => { clearTimeout(timer); resolve({ code: 127, stdout, stderr }); });
     child.once('close', code => { clearTimeout(timer); resolve({ code: code ?? 128, stdout, stderr }); });
-    child.stdin.end(input ?? '');
+    if (input !== undefined) child.stdin.end(input);
   });
 }
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
