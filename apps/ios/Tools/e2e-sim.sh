@@ -23,9 +23,17 @@ if [[ "${AUTARK_E2E_STORE:-0}" == 1 ]]; then
   (
     until [[ -f "$SHOTS/hires-5-geraete.req" ]]; do sleep 0.5; done
     image="$SHOTS/store-5-geraete.png"
-    xcrun simctl io "$UDID" screenshot --type=png "$image" > /dev/null 2>&1 &&
-      python3 -c 'import struct,sys; f=open(sys.argv[1],"rb"); h=f.read(24); assert h[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II",h[16:24]) == (1320,2868), "expected native 1320x2868 PNG"' "$image" > /dev/null 2>&1 &&
-      touch "$SHOTS/hires-5-geraete.done"
+    # Fixed markers only (run 47257828845 stopped here without telling why): the request seen, simctl's exit code, the PNG's
+    # pixel size as two integers computed here – never simctl's own output or a path.
+    stamp "AUTARK-E2E-STATUS devices screenshot requested"
+    xcrun simctl io "$UDID" screenshot --type=png "$image" > /dev/null 2>&1
+    shot=$?
+    stamp "AUTARK-E2E-STATUS devices screenshot simctl exit $shot"
+    [[ "$shot" == 0 ]] || exit 0
+    size=$(python3 -c 'import struct,sys; h=open(sys.argv[1],"rb").read(24); print("%dx%d" % struct.unpack(">II",h[16:24]) if h[:8] == b"\x89PNG\r\n\x1a\n" else "not-png")' "$image" 2>/dev/null)
+    [[ "$size" =~ ^([0-9]{1,5}x[0-9]{1,5}|not-png)$ ]] || size=unreadable
+    stamp "AUTARK-E2E-STATUS devices screenshot size $size (expected 1320x2868)"
+    [[ "$size" == 1320x2868 ]] && touch "$SHOTS/hires-5-geraete.done"
   ) &
   WATCHER=$!
 fi
