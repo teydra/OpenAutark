@@ -14,6 +14,7 @@ import java.util.List;
 final class ForgetJournal {
     static final String COMPANY = "forget.company";
     static final String ORIGIN = "forget.origin";
+    static final String DEVICE = "forget.device";
     static final String WIPE = "forget.wipe";
     static final String NOTE = "forget.note";
     /** The person still has to hear: the PC did not confirm the sign-out. */
@@ -26,12 +27,18 @@ final class ForgetJournal {
     /** The app hands a store that writes at once (SharedPreferences.commit): a process may end right after a step. */
     ForgetJournal(Companies.Store store) { this.store = store; }
 
-    /** The person confirmed: from now on the company is forgotten, also when the screen or the process goes before the end. */
-    void begin(String company, String origin) {
+    /** The person confirmed: from now on the company is forgotten, also when the screen or the process goes before the end.
+     *  `device` is this phone's device id in that company (the key of its bubble target): once its pairing is off the disk the
+     *  list no longer names it, and a Forget finished at a later start must still drop that company's target and no other. */
+    void begin(String company, String origin, String device) {
         addWipe(origin); // first: an origin is never left unlisted while its company is already gone
         store.put(ORIGIN, origin);
+        store.put(DEVICE, device == null || device.isEmpty() ? null : device);
         store.put(COMPANY, company);
     }
+
+    /** The device id the running or half-done Forget of `company` began with, or null (another company's, or none known). */
+    String deviceOf(String company) { return company != null && company.equals(store.get(COMPANY)) ? store.get(DEVICE) : null; }
 
     /** The company of a Forget that began and did not end (the process ended between), else null. */
     String leftover() { return store.get(COMPANY); }
@@ -41,7 +48,7 @@ final class ForgetJournal {
 
     /** The pairing is gone here: `revoked` the PC confirmed, `wiped` the page storage was proven empty (else it stays listed). */
     void ended(String company, String origin, boolean revoked, boolean wiped) {
-        if (company != null && company.equals(store.get(COMPANY))) { store.put(COMPANY, null); store.put(ORIGIN, null); }
+        if (company != null && company.equals(store.get(COMPANY))) { store.put(COMPANY, null); store.put(ORIGIN, null); store.put(DEVICE, null); }
         if (wiped) wiped(origin);
         if (!revoked) note(NOTE_PC);
         if (!wiped) note(NOTE_WIPE);

@@ -1,0 +1,24 @@
+// Owns: which of the bubble's stored recipients a Forget of one company drops (N5, 4.12.2026): that company's own target and
+// its title – found by the device id it began with (ForgetJournal, else its row) – and none of another company's. Pure: the
+// app removes the keys this names, a host test runs the same decision on a map.
+// Never: depends on Android, or names a key of a company that stays paired.
+package com.teydralab.autark.android;
+
+import com.teydralab.autark.android.phoneuse.BubbleTarget;
+import java.util.Collection;
+import java.util.List;
+
+final class ForgetTargets {
+    private ForgetTargets() {}
+
+    /** The device id of the forgotten `company`: the one its Forget began with (the list may no longer have it), else its row's, else null. */
+    static String deviceOf(ForgetJournal journal, Companies rows, String company) {
+        String begun = journal.deviceOf(company);
+        return begun != null ? begun : rows.deviceIdOf(company);
+    }
+
+    /** The keys of the bubble's prefs `keys` that go with `company`; the other companies' device ids are those still in `rows`. */
+    static List<String> drop(Collection<String> keys, ForgetJournal journal, Companies rows, String company) {
+        return BubbleTarget.forgetKeys(keys, deviceOf(journal, rows, company), rows.deviceIdsExcept(company));
+    }
+}

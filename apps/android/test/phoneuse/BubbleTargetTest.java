@@ -64,7 +64,14 @@ public final class BubbleTargetTest {
         check("ch_pc".equals(BubbleTarget.head(null, true, null, "ch_pc")), "the seed shows in the head before anything goes there");
         check(BubbleTarget.head(null, true, null, null) == null, "nothing known: no recipient (the head asks to choose)");
         check(!BubbleTarget.idKey("dev_a").equals(BubbleTarget.idKey("dev_b")) && BubbleTarget.idKey(null) == null && BubbleTarget.idKey("") == null, "one target per paired company");
-        check(BubbleTarget.isTargetKey(BubbleTarget.idKey("dev_a")) && BubbleTarget.isTargetKey(BubbleTarget.nameKey("dev_a")) && !BubbleTarget.isTargetKey("lock_screen") && !BubbleTarget.isTargetKey(null), "a Forget finds every recipient key and nothing else");
+        check(BubbleTarget.isTargetKey(BubbleTarget.idKey("dev_a")) && BubbleTarget.isTargetKey(BubbleTarget.nameKey("dev_a")) && !BubbleTarget.isTargetKey("lock_screen") && !BubbleTarget.isTargetKey(null), "the recipient keys are told from the rest");
+        // N5 · a Forget drops the forgotten company's recipient and no other company's
+        List<String> prefs = Arrays.asList(BubbleTarget.idKey("dev_a"), BubbleTarget.nameKey("dev_a"), BubbleTarget.idKey("dev_b"), BubbleTarget.nameKey("dev_b"), "lock_screen");
+        check(BubbleTarget.forgetKeys(prefs, "dev_a", Arrays.asList("dev_b")).equals(Arrays.asList(BubbleTarget.idKey("dev_a"), BubbleTarget.nameKey("dev_a"))), "Forget of company A drops A's target and title only");
+        check(BubbleTarget.forgetKeys(prefs, "dev_b", new ArrayList<String>()).equals(Arrays.asList(BubbleTarget.idKey("dev_b"), BubbleTarget.nameKey("dev_b"))), "and B's only when B is forgotten");
+        check(BubbleTarget.forgetKeys(prefs, "dev_a", Arrays.asList("dev_a", "dev_b")).isEmpty(), "a device id another paired company has keeps its keys");
+        check(BubbleTarget.forgetKeys(prefs, null, null).isEmpty() && BubbleTarget.forgetKeys(prefs, "", null).isEmpty() && BubbleTarget.forgetKeys(null, "dev_a", null).isEmpty(), "no device id or no prefs: nothing is dropped");
+        check(BubbleTarget.forgetKeys(prefs, "dev", null).isEmpty(), "a device id that only starts like another's drops nothing of it");
 
         // 3 · a send goes to the chat the head showed, and nowhere else
         check(Arrays.equals(new String[] { "ch_a", "ag_ch_a" }, BubbleTarget.sendTo("ch_a", chat("ch_a", "Anton", 5, true))), "the pinned chat with its agent");
@@ -108,7 +115,8 @@ public final class BubbleTargetTest {
         String main = source("app/src/main/java/com/teydralab/autark/android/MainActivity.java");
         String visited = method(main, "@Override public void visited(String url)");
         check(visited.contains("BubbleTarget.openedChat(url)") && visited.contains("BubbleTarget.idKey(paired.deviceId)") && visited.contains("putString(key, chat)"), "the activity stores a chat opened here as this company's target");
-        check(method(main, "private static void forgetKept(").contains("BubbleTarget.isTargetKey(key)"), "a Forget drops the recipients");
+        String kept = method(main, "private static void forgetKept(");
+        check(kept.contains("ForgetTargets.drop(bubble.getAll().keySet(), journal, rows, company)") && !kept.contains("isTargetKey"), "a Forget drops the forgotten company's recipient only, never every target key (N5)");
         String button = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
         String target = method(button, "private String[] chatTarget(UseLink link, String to)");
         check(!target.contains("ui.state") && !target.contains("lastChatId") && target.contains("BubbleTarget.sendTo(to, answer(link, \"chats.get\", Json.map(\"id\", to)))"), "a call asks the PC about the pinned chat only, never for its last chat");

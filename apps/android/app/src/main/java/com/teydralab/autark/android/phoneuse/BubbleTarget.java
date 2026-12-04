@@ -14,6 +14,7 @@
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -35,9 +36,22 @@ public final class BubbleTarget {
         return deviceId == null || deviceId.isEmpty() ? null : "target_name." + deviceId;
     }
 
-    /** Whether a key of PREFS is one of these (a Forget drops them all). */
+    /** Whether a key of PREFS is one of these targets (any company's). */
     public static boolean isTargetKey(String key) {
         return key != null && (key.startsWith("target.") || key.startsWith("target_name."));
+    }
+
+    /**
+     * The keys of `keys` (PREFS) a Forget of the company paired as `device` drops: that company's target and its title, and
+     * nothing of another company (N5, 4.12.2026: a Forget used to drop every company's target). `others` are the device ids of
+     * the companies that stay paired; a device id one of them shares keeps its keys. Without a device id nothing goes.
+     */
+    public static List<String> forgetKeys(Collection<String> keys, String device, Collection<String> others) {
+        List<String> out = new ArrayList<>();
+        String id = idKey(device), name = nameKey(device);
+        if (id == null || keys == null || (others != null && others.contains(device))) return out;
+        for (String key : keys) if (id.equals(key) || name.equals(key)) out.add(key);
+        return out;
     }
 
     /** The chat a page address shows (#/chat/<id>, a query left out), or null: any other place, or a task's own thread (task_…). */
