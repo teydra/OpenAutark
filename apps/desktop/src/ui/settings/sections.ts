@@ -9,6 +9,7 @@
 import type { MethodName } from '../../shared/api/methods.ts';
 import type { IconName } from '../lib/icons.tsx';
 import { DEFAULT_SETTINGS_PAGE, type SettingsPage } from '../lib/router.ts';
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 
 export interface SectionInfo {
   id: SettingsPage;
@@ -100,13 +101,18 @@ export function searchSections(text: string, sections: readonly SectionInfo[] = 
   });
 }
 
+/** A page this session may use; the iPhone Store build has no Feedback page (it sends no feedback). */
+function shown(section: SectionInfo, can: (method: MethodName) => boolean): boolean {
+  return section.requires.every(can) && !(section.id === 'feedback' && iosStoreTextOnly());
+}
+
 /** The pages this session may use, in order. */
 export function visibleSections(can: (method: MethodName) => boolean): SectionInfo[] {
-  return SECTIONS.filter((section) => section.requires.every(can));
+  return SECTIONS.filter((section) => shown(section, can));
 }
 
 /** The page #/settings/<id> shows on this connection: itself where the session may use it, else the first it may. */
 export function resolveVisibleSection(id: string | undefined, can: (method: MethodName) => boolean): SectionInfo {
   const wanted = sectionById(id);
-  return wanted.requires.every(can) ? wanted : visibleSections(can)[0] ?? wanted;
+  return shown(wanted, can) ? wanted : visibleSections(can)[0] ?? wanted;
 }

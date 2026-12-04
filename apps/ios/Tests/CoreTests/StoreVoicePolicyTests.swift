@@ -28,6 +28,18 @@ final class StoreVoicePolicyTests: XCTestCase {
         }
         XCTAssertNil(StoreVoicePolicy.refusal(for: ["id": 42, "result": ["ok": true]]))
     }
+
+    /// The same line as the bundled UI: no call is started, joined or carried; ending or declining one still goes through.
+    func testCallsAreRefusedButEndingOneIsNot() {
+        for method in ["calls.start", "calls.signal", "calls.turn", "voice.retranscribe"] {
+            let refusal = StoreVoicePolicy.refusal(for: ["id": 9, "method": method, "params": ["conversationId": "c1"]])
+            XCTAssertEqual((refusal?["error"] as? JSONObject)?["code"] as? String, "forbidden", method)
+        }
+        for method in ["calls.end", "calls.decline", "calls.peers"] {
+            XCTAssertNil(StoreVoicePolicy.refusal(for: ["id": 9, "method": method, "params": ["callId": "k1"]]), method)
+        }
+    }
+
     func testFeedbackCallsAndNativeEntriesAreBlocked() {
         for method in ["feedback.context", "feedback.create", "feedback.send", "feedback.inboxList"] {
             let frame: JSONObject = ["id": 7, "method": method]

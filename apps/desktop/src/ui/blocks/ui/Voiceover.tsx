@@ -18,6 +18,7 @@ import type { Microphone } from '../../lib/microphone.ts';
 import { learnKinds, videoFacts } from '../../lib/media-kinds.ts';
 import { activeConversationId } from '../../lib/store.ts';
 import { Button } from '../../lib/ui.tsx';
+import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { duration } from '../ask.ts';
 import { isFileId } from '../host.ts';
@@ -44,7 +45,7 @@ const BLOCK_MS = 20;
 
 /** This page can voice-over: a live microphone and an audio context (no MediaRecorder needed). */
 export function canVoiceover(): boolean {
-  return typeof AudioContext !== 'undefined' && typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function';
+  return !iosStoreTextOnly() && typeof AudioContext !== 'undefined' && typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function';
 }
 
 const mmss = (seconds: number): string => duration(Math.max(0, Math.round(seconds)));

@@ -38,9 +38,9 @@ import { discardRealtimeOutput, prepareRealtimeOutput, realtimeChat, startRealti
 /** The call cell's id (`.frame-header [data-cell="call"]`). */
 export const CALL_CELL = 'call';
 
-/** This chat may talk on this connection (no system chats). */
+/** This chat may talk on this connection (no system chats; never in the iPhone Store build, which has no voice). */
 export function callable(chat: ConversationSummary): boolean {
-  return !chat.settings.system && conversationAvailable();
+  return !iosStoreTextOnly() && !chat.settings.system && conversationAvailable();
 }
 
 /** Voice or realtime voice runs in this chat on this device. */

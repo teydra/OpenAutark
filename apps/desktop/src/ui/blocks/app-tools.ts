@@ -11,6 +11,7 @@ import { blockKey } from '../../shared/blocks/parse.ts';
 import { isMobile, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { toolError, toolResult } from './app-host.ts';
 import type { BridgeResult } from './app-host.ts';
 import { appUpload } from './app-upload.ts';
@@ -53,6 +54,7 @@ export async function callHostTool(block: { messageId: string; index: number; to
     }
     case APP_TOOLS.record:
       if (!block.todo) return toolError('This app is not a to-do.');
+      if (iosStoreTextOnly()) return toolError('Recording is unavailable in this iPhone app.');
       if (!can('files.uploadChunk') || !can('blocks.file')) return toolError('This device cannot store files for mini-apps.');
       return record ? record(args) : toolError('Recording is not available here.');
     case APP_TOOLS.upload:

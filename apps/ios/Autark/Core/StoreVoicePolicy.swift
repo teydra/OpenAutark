@@ -10,6 +10,10 @@ public enum StoreVoicePolicy {
 
     public static let unavailable = "Audio and dictation are unavailable in this iPhone build."
 
+    /// The page's calls that take or start voice: transcription and the call itself (start/join, its signalling and turns).
+    /// The same line as the bundled UI (CallHeader.tsx callable, voice.ts): ending or declining a call stays possible.
+    static let voiceMethods: Set<String> = ["voice.transcribe", "voice.retranscribe", "calls.start", "calls.signal", "calls.turn"]
+
     /// Match App-generated audio and user-selected audio declared by MIME or extension.
     public static func isAudio(name: String, mime: String) -> Bool {
         let type = mime.split(separator: ";", maxSplits: 1).first?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -32,7 +36,7 @@ public enum StoreVoicePolicy {
         let params = frame["params"] as? JSONObject ?? [:]
         let media = ["files.upload", "files.uploadChunk"].contains(method)
             && isAudio(name: Json.str(params, "name") ?? "", mime: Json.str(params, "mime") ?? "")
-        guard method == "voice.transcribe" || media || blocksFeedback(frame) else { return nil }
+        guard voiceMethods.contains(method) || media || blocksFeedback(frame) else { return nil }
         return ["id": id, "error": ["code": "forbidden", "message": blocksFeedback(frame) ? "Feedback is unavailable in this iPhone build." : unavailable] as JSONObject]
     }
 }

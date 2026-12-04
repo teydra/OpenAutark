@@ -139,6 +139,7 @@ export async function runSlash(command: { name: string; arg: string }, ctx: Slas
         return true;
       } catch (error) { toastError(error); return false; }
     case 'feedback':
+      if (iosStoreTextOnly()) return false; // typed by hand: the Store build has no feedback (the list leaves it out)
       if (!arg) { feedbackOpen.value = { view: 'chat', conversationId: chat.id }; return true; }
       return feedbackFromText(arg, chat.id);
     default:
