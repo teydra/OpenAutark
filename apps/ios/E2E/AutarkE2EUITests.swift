@@ -110,10 +110,16 @@ final class AutarkE2EUITests: XCTestCase {
             defer { try? FileManager.default.removeItem(atPath: devicesMarker) }
             guard require(wait(45) { self.status()?["deviceSettingsReady"] as? Bool == true },
                           "Devices settings lack the native notification hint or still show browser instructions: \(statusText())") else { return }
+            print("AUTARK-E2E verified the native Devices hint")
+            // The 6.9-inch App Store screenshot is not a function of the app (Konrad #418, run 47257828845): it is asked for here, where
+            // the page shows the Devices settings, but its outcome only gets its own line and never stops the test, so the cold start
+            // without a PC below is always checked.
             try Data().write(to: URL(fileURLWithPath: shots + "/hires-5-geraete.req"), options: .atomic)
-            guard require(wait(15) { FileManager.default.fileExists(atPath: self.shots + "/hires-5-geraete.done") },
-                          "the Simulator did not capture the 6.9-inch Devices screenshot") else { return }
-            print("AUTARK-E2E verified the native Devices hint and captured store-5-geraete.png")
+            if wait(15, { FileManager.default.fileExists(atPath: self.shots + "/hires-5-geraete.done") }) {
+                print("AUTARK-E2E store screenshot captured (store-5-geraete.png, native 1320x2868)")
+            } else {
+                print("AUTARK-E2E store screenshot not captured (not a test failure)")
+            }
         }
 
         // 6. The PC is gone (it and the meeting server stop), the app is quit and started cold: its own interface comes up at once,

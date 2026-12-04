@@ -33,7 +33,9 @@ if [[ "${AUTARK_E2E_STORE:-0}" == 1 ]]; then
     size=$(python3 -c 'import struct,sys; h=open(sys.argv[1],"rb").read(24); print("%dx%d" % struct.unpack(">II",h[16:24]) if h[:8] == b"\x89PNG\r\n\x1a\n" else "not-png")' "$image" 2>/dev/null)
     [[ "$size" =~ ^([0-9]{1,5}x[0-9]{1,5}|not-png)$ ]] || size=unreadable
     stamp "AUTARK-E2E-STATUS devices screenshot size $size (expected 1320x2868)"
-    [[ "$size" == 1320x2868 ]] && touch "$SHOTS/hires-5-geraete.done"
+    if [[ "$size" == 1320x2868 ]]; then
+      touch "$SHOTS/hires-5-geraete.done" > /dev/null 2>&1 || stamp "AUTARK-E2E-STATUS devices screenshot done-marker not written" # Felix #227
+    fi
   ) &
   WATCHER=$!
 fi
@@ -86,6 +88,8 @@ reached test-started|AUTARK-E2E PC ready
 reached paired-chat-visible|AUTARK-E2E input by Simulator WebView DOM
 reached echo-visible (Store run: synthetic photo received before)|AUTARK-E2E verified both visible messages
 reached store-devices-hint|AUTARK-E2E verified the native Devices hint
+store screenshot captured (not part of the function test)|AUTARK-E2E store screenshot captured
+store screenshot not captured (not part of the function test)|AUTARK-E2E store screenshot not captured
 reached cold-start-own-interface|AUTARK-E2E own interface after the PC was gone
 failed at config (APP_STORE flag)|but this is not the Store run
 failed at config (APP_STORE flag)|did not compile the test target with APP_STORE
@@ -104,7 +108,6 @@ failed at echo (not visible in the chat)|the written message and its Echo must b
 failed at own interface (no request answered by the app)|the app answered no interface request itself
 failed at own interface (PC marker page reached the phone)|the PC's marker page reached the phone
 failed at store devices hint|Devices settings lack the native notification hint
-failed at store devices screenshot|the Simulator did not capture the 6.9-inch Devices screenshot
 failed at cold start (PC did not stop)|the PC did not stop
 failed at cold start (own interface did not come up)|the app's own interface did not come up without a PC
 failed at cold start (page not answered by the app)|the cold-started page was not answered by the app
