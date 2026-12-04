@@ -60,6 +60,22 @@ while IFS= read -r -d '' manifest; do
   plutil -p "$manifest" 2>&1 | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" || bad "could not read $manifest"
   out '```'
 done < <(find "$ARCHIVE" -name '*.xcprivacy' -print0 | sort -z)
+# Variant B (apps/ios/app-store/privacy-labels.md, Vera 04.12.2026): exactly one manifest, the app's, declaring exactly one collected
+# data type - Device ID, not linked, no tracking, purpose App Functionality - and no tracking. Anything else needs a new privacy review.
+nman=$(find "$ARCHIVE" -name '*.xcprivacy' | wc -l | tr -d ' ')
+[ "$nman" = 1 ] || bad "expected exactly 1 privacy manifest in the archive (the app's), found $nman"
+M="$APP/PrivacyInfo.xcprivacy"
+if [ -f "$M" ]; then
+  pv() { /usr/libexec/PlistBuddy -c "Print :$1" "$M" 2>/dev/null || echo "<absent>"; }
+  [ "$(pv NSPrivacyTracking)" = false ] || bad "privacy manifest: NSPrivacyTracking is not false"
+  [ "$(pv NSPrivacyCollectedDataTypes:0:NSPrivacyCollectedDataType)" = NSPrivacyCollectedDataTypeDeviceID ] || bad "privacy manifest: the collected data type is not Device ID"
+  [ "$(pv NSPrivacyCollectedDataTypes:1)" = "<absent>" ] || bad "privacy manifest: more than one collected data type"
+  [ "$(pv NSPrivacyCollectedDataTypes:0:NSPrivacyCollectedDataTypeLinked)" = false ] || bad "privacy manifest: Device ID is not marked as not linked"
+  [ "$(pv NSPrivacyCollectedDataTypes:0:NSPrivacyCollectedDataTypeTracking)" = false ] || bad "privacy manifest: Device ID is not marked as no tracking"
+  [ "$(pv NSPrivacyCollectedDataTypes:0:NSPrivacyCollectedDataTypePurposes:0)" = NSPrivacyCollectedDataTypePurposeAppFunctionality ] || bad "privacy manifest: the purpose is not App Functionality"
+  [ "$(pv NSPrivacyCollectedDataTypes:0:NSPrivacyCollectedDataTypePurposes:1)" = "<absent>" ] || bad "privacy manifest: more than one purpose"
+  out "- privacy manifest matches variant B: Device ID, not linked, no tracking, App Functionality ($nman manifest in the archive)"
+fi
 out ""
 # App Store build: the interface is never fetched (APP_STORE, Guideline 2.5.2) - neither the update address nor a key of the interface is in any binary
 hits=$(for b in "$APP/Autark" "$APP/Frameworks/AutarkCore.framework/AutarkCore"; do [ -f "$b" ] && strings -a "$b" | grep -E 'releases/latest/download|LdtLJGLSC54dj8bV|Haes-56_0BQE7NuB' ; done)

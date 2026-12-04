@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- The app's privacy manifest (draft for variant A, Konrad #423, 04.12.2026; Vera checks it, App Store Connect stays as it is
-     until the meeting server's data flow is settled). Required-reason APIs: UserDefaults.standard (App/Quick/QuickCenter keeps the
-     last chat for the quick actions; read and written by the app only = CA92.1). No tracking, no tracking domains. Collected data
-     types: none (apps/ios/app-store/privacy-labels.md): the App Store build has no feedback form and no usage signal; chats, photos
-     and text go end-to-end encrypted to the person's own PC only. Whether the meeting server's connection data (IP address,
-     public device key, held by its hosts Render and Cloudflare) counts as collected is open: see privacy-labels.md, "Offen". -->
+<!-- The app's privacy manifest, variant B (Vera, STORE-PRIVACY-LABEL.md section 2, 04.12.2026; Konrad: when in doubt, declare
+     more). Required-reason APIs: UserDefaults.standard (App/Quick/QuickCenter keeps the last chat for the quick actions; read and
+     written by the app only = CA92.1). No tracking, no tracking domains. Collected data types: exactly one, Device ID, not linked
+     to the person, no tracking, purpose App Functionality: the meeting server wss://telecoding-relay.onrender.com sees the
+     phone's IP address, its public device key and the connection time to reach the person's own PC, and its hosts Render and
+     Cloudflare keep connection data under their own terms (apps/ios/app-store/privacy-labels.md). Chats, photos and text go
+     end-to-end encrypted to the person's own PC only; the App Store build has no feedback form, no usage signal and no push.
+     App Store Connect is set to the same single entry only after release approval. -->
 <plist version="1.0">
 <dict>
 	<key>NSPrivacyTracking</key>
@@ -13,7 +15,20 @@
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
 	<key>NSPrivacyCollectedDataTypes</key>
-	<array/>
+	<array>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeDeviceID</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
 		<dict>
