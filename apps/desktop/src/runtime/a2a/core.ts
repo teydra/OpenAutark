@@ -2,8 +2,9 @@
 // SendStreamingMessage, GetTask, ListTasks, CancelTask, SubscribeToTask – mapped onto Autark's own tasks and chats.
 // The core knows only an authenticated Principal; how it got in (a bearer token on loopback or the tailnet today, any later
 // door) is the transport's business (a2a/http.ts, an authenticator passed to it).
-// The mapping (answer to "may an external member join a task's room": no – bridges/external-agents.ts members are never task
-// room members, tasks/thread.ts isAgent/isPerson refuse 'ext:' ids – and it is not needed): an A2A task is an Autark task
+// The mapping. The foreign agent is no member of the task's room: Autark never puts an 'ext:' id there (tasks/thread.ts
+// threadOf takes people and agents only; adding one by hand would show it the team's own lines) and the core needs none,
+// since it reads the task and the room itself. An A2A task is an Autark task
 // owned by the intake agent (a2a/intake.ts), its id is the A2A taskId; an A2A context is one hidden chat (contextId = the chat
 // id) of the key's member and the intake agent – its lines are the record of the conversation, delivered to nobody (the task
 // carries the wake). The core watches the Autark task and the task's room (bus: task.upserted, message.created) and turns them
