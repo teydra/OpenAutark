@@ -16,7 +16,7 @@
 // Public log (the repository is public): only fixed lines `AUTARK-MAC-ACCEPT <path> <step> ok|failed|not-proven` with
 // verdict words, the version, Team ID, the tested commit, exit codes and counts. No file contents, tokens, paths, app logs
 // or raw tool output; nothing is uploaded; nothing is written to the repository or a release.
-// Owns: on the runner ~/Applications/Autark.app, ~/Library/Application Support/Autark and the files under WORK. Never:
+// Owns: on the runner /Applications/Autark.app, ~/Library/Application Support/Autark and the files under WORK. Never:
 // publishes, tags, edits a release, uploads an artifact, changes the runner's network or trust settings, prints what the app
 // or a tool wrote, or falls back silently to another way.
 // Run: node apps/desktop/test/installer/mac-accept.mjs preflight|fetch|download   (environment: see `need` below; no token
@@ -110,7 +110,7 @@ if (INPUTS.release_tag !== `v${VERSION}`) { console.log(`AUTARK-MAC-ACCEPT ${MOD
 const SUMS_ASSET = 'SHA256SUMS.txt';
 const RELEASE_DOWNLOAD = `https://github.com/${REPO}/releases/download/${INPUTS.release_tag}/`;
 const HOME = os.homedir();
-const APPS = path.join(HOME, 'Applications');
+const APPS = '/Applications'; // where a customer drags it (Konrad #454); the runner's user may write there
 const DATA = path.join(HOME, 'Library', 'Application Support', 'Autark'); // Electron userData of productName "Autark" (first company)
 const PLIST_BUDDY = '/usr/libexec/PlistBuddy';
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -253,13 +253,33 @@ async function plist(app, key) {
   if (out.code !== 0) throw fail('plist');
   return out.stdout.trim();
 }
-async function attach(dmg, mountpoint) {
+// hdiutil's error, reduced to one word of this fixed list (Konrad #454): its text holds paths and is never printed.
+const HDIUTIL_CLASSES = [
+  ['busy', /resource busy|\bbusy\b/i],
+  ['not-permitted', /operation not permitted|permission denied|not permitted/i],
+  ['canceled', /cancel/i],
+  ['auth', /authenticat|authoriz/i],
+  ['quarantine', /quarantin/i],
+  ['checksum', /checksum/i],
+  ['not-recognized', /not recognized/i],
+  ['no-filesystem', /no mountable file system/i],
+  ['device-not-configured', /device not configured/i],
+  ['no-such-file', /no such file/i],
+];
+function hdiutilClass(out) {
+  if (out.code === 127) return 'not-started';
+  if (out.code === 128 || out.code === 137) return 'timeout';
+  const text = `${out.stderr}\n${out.stdout}`;
+  return HDIUTIL_CLASSES.find(([, pattern]) => pattern.test(text))?.[0] ?? 'other';
+}
+/** Mounts the image read-only; { app } on success, { error: <class word>, exit } on a failed attach. */
+async function attach(dmg, mountpoint, extra = []) {
   await mkdir(mountpoint, { recursive: true });
-  const out = await run('hdiutil', ['attach', '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', mountpoint, dmg], { timeout: 300_000 });
-  if (out.code !== 0) throw Object.assign(fail('hdiutil-attach'), { fields: { exit: out.code } });
+  const out = await run('hdiutil', ['attach', '-nobrowse', '-readonly', '-noautoopen', ...extra, '-mountpoint', mountpoint, dmg], { timeout: 300_000 });
+  if (out.code !== 0) return { error: hdiutilClass(out), exit: out.code };
   const apps = (await readdir(mountpoint)).filter(name => name.endsWith('.app'));
   if (apps.length !== 1) throw fail('dmg-not-one-app');
-  return path.join(mountpoint, apps[0]);
+  return { app: path.join(mountpoint, apps[0]) };
 }
 async function detach(mountpoint) { await run('hdiutil', ['detach', mountpoint, '-force'], { timeout: 120_000 }); }
 /** Copies the app as Finder would: ditto keeps extended attributes (the quarantine among them). */
@@ -497,21 +517,62 @@ async function downloadPath() {
     return { verdict: result.verdict, source: result.source };
   });
   await step('dmg-stapler', () => stapled(dmg));
+  // Konrad #454: the quarantined image is mounted; on failure once more after 10 s (runners report an occasional "busy").
+  // Stays it red, the same file without its quarantine is mounted for diagnosis only, the app copied out with ditto and
+  // quarantined there as a browser download leaves it - so Gatekeeper still judges a quarantined app below. Which case it was
+  // is in the copy line (path=quarantined-dmg|diagnosis-unquarantined-dmg); an image that does not mount either way is red.
   const mount = path.join(WORK, 'mnt-candidate');
+  const diagMount = path.join(WORK, 'mnt-diagnosis');
+  const browserMark = await quarantineOf(dmg);
   let app;
   try {
     await step('copy', async () => {
-      const source = await attach(dmg, mount);
-      app = await install(source);
-      let quarantine = (await quarantineOf(app)) ? 'kept' : 'absent';
-      if (quarantine === 'absent') { // Finder keeps it on a copy from a quarantined image; set it the same way where ditto did not
-        await run('xattr', ['-w', 'com.apple.quarantine', (await quarantineOf(dmg)) ?? '', app]);
-        quarantine = (await quarantineOf(app)) ? 'set-like-finder' : 'absent';
+      let mounted = await attach(dmg, mount);
+      const tries = [];
+      if (!mounted.app) {
+        tries.push(mounted);
+        await detach(mount);
+        await pause(10_000);
+        mounted = await attach(dmg, mount);
+        if (!mounted.app) tries.push(mounted);
       }
-      if (quarantine === 'absent') throw fail('app-not-quarantined');
-      return { app: path.basename(app), quarantine };
+      if (mounted.app) {
+        app = await install(mounted.app);
+        let quarantine = (await quarantineOf(app)) ? 'kept' : 'absent';
+        if (quarantine === 'absent') { // Finder keeps it on a copy from a quarantined image; set it the same way where ditto did not
+          await run('xattr', ['-w', 'com.apple.quarantine', browserMark ?? '', app]);
+          quarantine = (await quarantineOf(app)) ? 'set-like-finder' : 'absent';
+        }
+        if (quarantine === 'absent') throw fail('app-not-quarantined');
+        return { path: 'quarantined-dmg', attempts: tries.length + 1, ...(tries[0] ? { attach1: tries[0].error } : {}), app: path.basename(app), quarantine };
+      }
+      await detach(mount);
+      const fields = { attach1: tries[0].error, exit1: tries[0].exit, attach2: tries[1].error, exit2: tries[1].exit };
+      // Diagnosis only, no verdict rests on it (Felix #247): the quarantined image with -noverify (his signing run's flags),
+      // and hdiutil verify of the image - which of quarantine and the checksum check on attach stops it.
+      const probeMount = path.join(WORK, 'mnt-probe');
+      const probe = await attach(dmg, probeMount, ['-noverify']);
+      await detach(probeMount);
+      const verified = await run('hdiutil', ['verify', dmg], { timeout: 300_000 });
+      await report('attach-quarantined', 'failed', { ...fields, attachNoverify: probe.app ? 'ok' : probe.error, verify: verified.code === 0 ? 'ok' : hdiutilClass(verified) });
+      // Diagnosis: the very same bytes (hashed again), without the quarantine.
+      const plain = path.join(WORK, 'candidate', 'diagnosis.dmg');
+      const cp = await run('cp', [dmg, plain], { timeout: 300_000 });
+      if (cp.code !== 0) throw Object.assign(fail('diagnosis-copy'), { fields });
+      await run('xattr', ['-d', 'com.apple.quarantine', plain]);
+      if (await quarantineOf(plain)) throw Object.assign(fail('diagnosis-still-quarantined'), { fields });
+      if (await hashFile(plain) !== await hashFile(dmg)) throw Object.assign(fail('diagnosis-not-same-bytes'), { fields });
+      const diag = await attach(plain, diagMount);
+      if (!diag.app) throw Object.assign(fail('hdiutil-attach'), { fields: { ...fields, attach3: diag.error, exit3: diag.exit } });
+      try {
+        app = await install(diag.app);
+      } finally { await detach(diagMount); }
+      if (await quarantineOf(app)) throw Object.assign(fail('app-unexpectedly-quarantined'), { fields });
+      const set = await run('xattr', ['-w', 'com.apple.quarantine', browserMark ?? '', app]);
+      if (set.code !== 0 || !browserMark || (await quarantineOf(app)) !== browserMark) throw Object.assign(fail('app-not-quarantined'), { fields });
+      return { path: 'diagnosis-unquarantined-dmg', ...fields, attach3: 'ok', app: path.basename(app), quarantine: 'set-like-browser' };
     });
-  } finally { await detach(mount); }
+  } finally { await detach(mount); await detach(diagMount); }
   await step('signature', () => signature(app));
   await step('app-gatekeeper', () => gatekeeperExec(app));
   await step('app-stapler', () => stapled(app));
