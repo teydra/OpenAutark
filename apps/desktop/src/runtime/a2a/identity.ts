@@ -8,11 +8,18 @@
 // task rows (settleRequestOwner, called by tasks/repo.ts insert/save – the give, the undo, the archive, every sync write,
 // first or later), and an agent that ever held a request stays fenced when it owns none any more (the row's synced ledger
 // `a2aHolders` and this PC's kv `held:<agent>`). Felix #420: a colleague reads a request only as withheld (requestWithheld).
-// Owns: the mark, the identity answer (fail-closed), marking, a run's kept answer, the move rule and its write boundary. Never: makes the agent (intake.ts ensureIntake) or fences a call.
+// Felix #433 (05.12.2026): three protections apart – a task whose lineage is unclear (its parent not here) is held back from
+// every colleague (withheldFrom: context, lists, searches, rooms, wakes); a part an older write left with a colleague is held
+// back by the same read, with no write first; a former holder is classified on its own synced row (marks.ts HELD_FLAG).
+// Owns: the mark, the identity answer (fail-closed), marking, a run's kept answer, the move rule and its write boundary, who a
+// task is held back from. Never: makes the agent (intake.ts ensureIntake) or fences a call; the kv records and the lineage query are marks.ts.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { isPersonId } from '../../shared/model/people.ts';
+import { heldHere, heldKey, HELD_FLAG, KV_NS, lineageOf, OBJECT_JSON } from './marks.ts'; // Felix #433: kv namespace, lineage, the former holder's flag
+
+export { KV_NS };
 
 /**
  * Delta review a5c0fd07 (Felix 05.12.2026, identity): who the intake agent is travels with its record. The kv entry
@@ -24,7 +31,6 @@ import { isPersonId } from '../../shared/model/people.ts';
  * in the row from the first save (Org.create `mark`), and the sync never takes it off (tables.ts agents write).
  */
 export const INTAKE_MARK = 'a2a-intake';
-export const KV_NS = 'a2a';
 const KV_KEY = 'intake';
 
 export const kvIntake = (s: Pick<RuntimeServices, 'db'>): string | undefined => s.db.get<{ value: string }>('SELECT value FROM kv WHERE ns = ? AND key = ?', [KV_NS, KV_KEY])?.value;
@@ -74,7 +80,7 @@ export function isRequest(task: RequestShape): boolean {
   return !task.parentId && task.createdBy === SYSTEM_ID && typeof task.source === 'string' && task.source.startsWith('a2a:');
 }
 
-type Reader = Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'org'>>;
+type Reader = Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'org' | 'bus'>>;
 
 /** Whether `agentId`'s synced row carries the intake agent's mark (the org's view of it, else the row) – one that cannot be read does not (fail-closed for a move). */
 function marked(s: Reader, agentId: string | undefined | null): boolean {
@@ -107,23 +113,16 @@ export function requestMoveRefusal(s: Reader, task: RequestShape & { assigneeKin
  * task of their own, outside the request.
  */
 const PART_REFUSAL = 'A part of a foreign agent\'s request (A2A) stays with the A2A intake agent (A2A-Annahme) or the person: a hand-over to a colleague is switched off until it can be released independently of the intake agent. To put a colleague on it, write them a task of your own outside the request.';
-const PART_DEPTH = 32;
-const UP_TREE = `WITH RECURSIVE up(id, parent_id, created_by, source, depth) AS (
-    SELECT id, parent_id, created_by, source, 0 FROM tasks WHERE id = ?
-    UNION ALL SELECT t.id, t.parent_id, t.created_by, t.source, up.depth + 1 FROM tasks t JOIN up ON t.id = up.parent_id WHERE up.depth < ${PART_DEPTH})
-  SELECT MAX(CASE WHEN parent_id IS NULL AND created_by = ? AND source LIKE 'a2a:%' THEN 1 ELSE 0 END) AS request,
-         MAX(CASE WHEN depth = ${PART_DEPTH} AND parent_id IS NOT NULL THEN 1 ELSE 0 END) AS deep FROM up`;
 
 /**
- * Whether the task `parentId` is a foreign agent's request or lies below one – so a task under it is a part of the request.
- * Fail-closed: a chain deeper than PART_DEPTH (or a loop) and a store that cannot be read count as a part. A parent this PC
- * has not got yet is none (the sync writes such a row top-level and again with its parent, devices/sync/tables.ts).
+ * Whether the task `parentId` is a foreign agent's request or lies below one – so a task under it is a part of the request
+ * (the write boundary's question). Fail-closed: a chain deeper than PART_DEPTH (or a loop) and a store that cannot be read
+ * count as a part. An unclear lineage (Felix #433: a parent not here) is no known part here – the write boundary leaves its
+ * owner until the lineage is clear (tables.ts adopts the task then); until that moment the read side holds it back from
+ * every colleague (withheldFrom), so "no part" never means "visible".
  */
 export function partOfRequest(s: Pick<RuntimeServices, 'db'>, parentId: string): boolean {
-  try {
-    const row = s.db.get<{ request: number | null; deep: number | null }>(UP_TREE, [parentId, SYSTEM_ID]);
-    return Boolean(row?.request) || Boolean(row?.deep);
-  } catch { return true; }
+  return lineageOf(s, parentId) === 'request';
 }
 
 /**
@@ -136,6 +135,9 @@ function settlePart(s: Reader, before: OwnedTask | undefined, next: OwnedTask): 
   const wasPart = Boolean(before?.parentId) && partOfRequest(s, before!.parentId!);
   if (wasPart && next.parentId !== before!.parentId) { next.parentId = before!.parentId; changed = true; }
   if (!next.parentId || !(wasPart || partOfRequest(s, next.parentId))) return changed;
+  // Felix #433 (requirement 3): an agent that owned a part here (an older write, or a task adopted into a request once its
+  // lineage cleared) may hold the stranger's words in its context – it is a former holder for good, like a request's.
+  if (before?.assigneeKind === 'agent' && before.assigneeId && !marked(s, before.assigneeId)) noteHeld(s, [before.assigneeId], next.updatedAt);
   if (mayHoldRequest(s, { kind: next.assigneeKind, id: next.assigneeId })) return changed;
   if (before && mayHoldRequest(s, { kind: before.assigneeKind, id: before.assigneeId })) {
     next.assigneeKind = before.assigneeKind;
@@ -165,18 +167,31 @@ export function mayHoldRequest(s: Reader, who: { kind?: string | null; id?: stri
 // word. Now it keeps every holder – the list only grows, by agent ids, and an id is kept only when it is one (a string of at
 // most HOLDER_ID_MAX characters); its size is bounded by the agents that ever owned the request on some PC.
 const HOLDER_ID_MAX = 200;
-const heldKey = (agentId: string) => `held:${agentId}`;
 const HELD_IN_LEDGER = `SELECT 1 FROM tasks t, json_each(CASE WHEN json_valid(t.ledger) THEN t.ledger ELSE '{}' END, '$.a2aHolders') h
   WHERE t.parent_id IS NULL AND t.created_by = ? AND t.source LIKE 'a2a:%' AND h.value = ? LIMIT 1`;
 
-/** Whether `agentId` ever held a request (the ledger of a request row, or this PC's kv). Throws when the store cannot be read. */
+/** Whether `agentId` ever held a request or a part of one (its row's flag, the ledger of a request row, or this PC's kv). Throws when the store cannot be read. */
 function heldRequest(s: Pick<RuntimeServices, 'db'>, agentId: string): boolean {
-  if (s.db.get('SELECT 1 FROM kv WHERE ns = ? AND key = ?', [KV_NS, heldKey(agentId)])) return true;
+  if (heldHere(s.db, agentId)) return true;
+  if (s.db.get(`SELECT 1 FROM agents WHERE id = ? AND json_extract(${OBJECT_JSON('permissions')}, '$.${HELD_FLAG}') = 1`, [agentId])) return true;
   return Boolean(s.db.get(HELD_IN_LEDGER, [SYSTEM_ID, agentId]));
 }
 
-function noteHeld(s: Pick<RuntimeServices, 'db'>, ids: readonly string[], now: number): void {
-  for (const id of ids) s.db.run('INSERT INTO kv (ns, key, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (ns, key) DO NOTHING', [KV_NS, heldKey(id), String(now), now]);
+/**
+ * Notes former holders for good: this PC's kv and the flag on each one's synced row (an agent not here yet gets it when its
+ * row arrives – tables.ts reads the kv). A row it flagged is announced after the write (agent.upserted), so the sync carries
+ * the flag at once; the intake agent itself needs none (its mark fences it).
+ */
+function noteHeld(s: Reader, ids: readonly string[], now: number): void {
+  const flagged: string[] = [];
+  for (const id of ids) {
+    s.db.run('INSERT INTO kv (ns, key, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (ns, key) DO NOTHING', [KV_NS, heldKey(id), String(now), now]);
+    const changes = s.db.run(`UPDATE agents SET permissions = json_set(${OBJECT_JSON('permissions')}, '$.${HELD_FLAG}', 1), updated_at = ?
+      WHERE id = ? AND template IS NOT ? AND json_extract(${OBJECT_JSON('permissions')}, '$.${HELD_FLAG}') IS NOT 1`, [now, id, INTAKE_MARK]).changes;
+    if (changes) flagged.push(id);
+  }
+  const { bus, org } = s;
+  if (flagged.length && bus && org) queueMicrotask(() => { for (const id of flagged) { const agent = org.get(id); if (agent) bus.emit('agent.upserted', agent); } });
 }
 
 /** The task fields the write boundary reads and corrects (a Task; loose so the repo and the sync pass theirs). */
@@ -253,11 +268,50 @@ export function requestWithheld(s: Partial<Pick<RuntimeServices, 'db' | 'org'>>,
 }
 
 /** What a colleague reads in place of a foreign agent's request (context/quest-text.ts, context/task-text.ts). */
-export const WITHHELD = 'A2A request of a foreign agent, or a part of one: its text, room and work are for the A2A intake agent and the person only – a hand-over to colleagues is switched off.';
+export const WITHHELD = 'Held back: an A2A request of a foreign agent, a part of one, or a task whose origin is not clear yet – its text, room and work are for the A2A intake agent and the person only; a hand-over to colleagues is switched off.';
 
-/** requestWithheld for a task view or row (its origin carries the source). */
-export function taskWithheld(s: Partial<Pick<RuntimeServices, 'db' | 'org'>>, task: { parentId?: string | null; createdBy?: string | null; origin?: { source?: string } }, readerId: string): boolean {
-  return requestWithheld(s, { parentId: task.parentId, createdBy: task.createdBy, source: task.origin?.source }, readerId);
+/** requestWithheld for a task view or row (its origin carries the source); with its id, also its whole lineage (withheldFrom). */
+export function taskWithheld(s: Partial<Pick<RuntimeServices, 'db' | 'org'>>, task: { id?: string; parentId?: string | null; createdBy?: string | null; origin?: { source?: string } }, readerId: string): boolean {
+  if (requestWithheld(s, { parentId: task.parentId, createdBy: task.createdBy, source: task.origin?.source }, readerId)) return true;
+  return Boolean(task.id && s.db) && withheldFrom(s as Reader, task.id!, readerId);
+}
+
+/** Whether the reader may see every task (the person, a person of the organisation, a marked intake agent). */
+function readsAll(s: Reader, readerId: string): boolean {
+  return readerId === HUMAN_ID || isPersonId(readerId) || mayHoldRequest(s, { kind: 'agent', id: readerId });
+}
+
+/**
+ * Felix #433 (05.12.2026, requirements 1 and 2 – the read side, whatever the rows say about their owner): task `taskId` is
+ * held back from `readerId` – not shown in its context, its lists or a search, not woken on – when the reader is an agent
+ * without the intake agent's mark and the task's lineage is not clear: it is a request or lies below one (also a part an
+ * older write left with a colleague, which no write has corrected yet), or a parent in its chain is not here (unclear). Read
+ * from the store at the moment it is asked – no write has to come first. A store that cannot be read holds it back.
+ */
+export function withheldFrom(s: Reader, taskId: string, readerId: string): boolean {
+  if (readsAll(s, readerId)) return false;
+  return lineageOf(s, taskId) !== 'clear';
+}
+
+/** withheldFrom for many tasks of one reader (a list, a search, a quest's to-dos): the answer per id, read once. */
+export function withheldFor(s: Partial<Pick<RuntimeServices, 'db' | 'org'>>, readerId: string): (taskId: string) => boolean {
+  if (!s.db) return () => false; // a runtime without a store has no A2A request (a test's partial services)
+  const reader = s as Reader;
+  if (readsAll(reader, readerId)) return () => false;
+  const seen = new Map<string, boolean>();
+  return (taskId: string) => {
+    let held = seen.get(taskId);
+    if (held === undefined) { held = lineageOf(reader, taskId) !== 'clear'; seen.set(taskId, held); }
+    return held;
+  };
+}
+
+/** Whether `conversationId` names a task here – a task id, or a task's room, whose id is its task's – held back from `readerId`. */
+export function roomWithheld(s: Partial<Pick<RuntimeServices, 'db' | 'org'>>, conversationId: string | undefined, readerId: string): boolean {
+  if (!conversationId || !s.db) return false;
+  let room = false;
+  try { room = Boolean(s.db.get('SELECT 1 FROM tasks WHERE id = ?', [conversationId])); } catch { room = true; }
+  return room && withheldFrom(s as Reader, conversationId, readerId);
 }
 
 /** The live intake agent other than `except` (an archived one's successor for its requests), or undefined. */
@@ -275,7 +329,7 @@ export function isIntakeAgent(s: Pick<RuntimeServices, 'db'> & Partial<Pick<Runt
   if (!s.db) return false; // a runtime without a store has no A2A server, no intake agent and no tasks (a test's partial services)
   try {
     if (s.org && s.org.get(agentId)?.template === INTAKE_MARK) return true;
-    return kvIntake(s) === agentId || ownsRequest(s, agentId) || heldRequest(s, agentId); // #419: held once, fenced for good
+    return kvIntake(s) === agentId || ownsRequest(s, agentId) || heldRequest(s, agentId); // #419: held once, fenced for good; #433: also by its own synced row
   } catch {
     return true;
   }
@@ -366,7 +420,16 @@ export function reconcileIntake(s: Pick<RuntimeServices, 'db' | 'org' | 'clock' 
     const holders = s.db.all<{ id: string }>(`SELECT DISTINCT h.value AS id FROM tasks t, json_each(CASE WHEN json_valid(t.ledger) THEN t.ledger ELSE '{}' END, '$.a2aHolders') h
       WHERE t.parent_id IS NULL AND t.created_by = ? AND t.source LIKE 'a2a:%' AND typeof(h.value) = 'text' ORDER BY 1`, [SYSTEM_ID]);
     for (const { id } of holders) if (!unclear.includes(id) && !marked.includes(id) && s.org.get(id)?.template !== INTAKE_MARK) unclear.push(id);
-    noteHeld(s, unclear, s.clock.now());
+    // Felix #433: an agent that owns a part of a request (any depth – an older write), and every agent this PC's kv names,
+    // is a former holder on its own synced row too (noteHeld), so a PC linked later knows it after the request is gone.
+    const partOwners = s.db.all<{ id: string }>(`WITH RECURSIVE down(id) AS (
+        SELECT id FROM tasks WHERE parent_id IS NULL AND created_by = ? AND source LIKE 'a2a:%'
+        UNION SELECT t.id FROM tasks t JOIN down ON t.parent_id = down.id)
+      SELECT DISTINCT t.assignee_id AS id FROM tasks t JOIN down ON t.id = down.id
+      WHERE t.parent_id IS NOT NULL AND t.assignee_kind = 'agent' AND t.assignee_id IS NOT NULL ORDER BY 1`, [SYSTEM_ID]);
+    for (const { id } of partOwners) if (!unclear.includes(id) && !marked.includes(id) && s.org.get(id)?.template !== INTAKE_MARK) unclear.push(id);
+    const noted = s.db.all<{ key: string }>(`SELECT key FROM kv WHERE ns = ? AND key LIKE 'held:%' ORDER BY key`, [KV_NS]).map((row) => row.key.slice('held:'.length));
+    noteHeld(s, [...new Set([...unclear, ...noted])], s.clock.now());
     if (marked.length || unclear.length) s.log.warn('A2A intake identity reconciled at start', { marked, fencedUnmarked: unclear });
   } catch (error) {
     s.log.warn('A2A intake identity not reconciled at start; every unclear agent is fenced', { error: String((error as Error)?.message ?? error) });

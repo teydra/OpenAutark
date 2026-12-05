@@ -18,6 +18,7 @@ import { isPersonId } from '../../../shared/model/people.ts';
 import { activePerson } from '../../people/repo.ts';
 import { memberName } from '../../chat/titles.ts';
 import '../../contracts/people.ts';
+import { roomWithheld } from '../../a2a/identity.ts'; // A2A Felix #433
 
 /**
  * B-057 S15: the chat a call READS in – its own, else (a split's call, which has no chat) its parent's. A split reads what
@@ -90,6 +91,9 @@ export function resolveChat(ctx: ToolContext, chatId: string | undefined, option
     // B-080 (live: a line meant for a colleague went to the wrong chat first): the refusal names the way that reaches them.
     throw new WorkforceError('forbidden', `I am not a member of chat ${id}. I reach its members in my 1:1 with each of them (chat.direct).`);
   }
+  // A2A Felix #433: a held-back task's room (a request, a part of one, a task whose origin is unclear) is closed to a
+  // colleague – also one an older write made a member of it.
+  if (roomWithheld(ctx.services, id, ctx.agent.id)) throw new WorkforceError('forbidden', `Chat ${id} is the room of a task held back from me (A2A): its lines are for the A2A intake agent and the person only.`);
   return id;
 }
 

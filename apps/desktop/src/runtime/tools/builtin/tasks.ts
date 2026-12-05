@@ -52,6 +52,7 @@ import { listTool } from './tasks-list.ts';
 import { remindTool } from './tasks-remind.ts';
 import { endedLine } from '../../tasks/taken.ts';
 import { refuseHandOver, turnFenced } from '../../a2a/intake.ts'; // A2A 04.12.2026; Felix #426: no hand-over
+import { withheldFor } from '../../a2a/identity.ts'; // A2A Felix #433
 
 const ASK_TYPES_TEXT = 'record, upload, choice, form, confirm, checklist, review or app';
 
@@ -266,7 +267,8 @@ const addTool = defineTool<AddArgs>({
     keepPersonLine(ctx, task.id);
     const line = widget ? postAsk(ctx.services, task.id, ctx.agent.id, ctx.runId) : undefined; // A3 rule 1: my ask stands as my line in its room
     const notHanded = args.plan ? await handOver(ctx, task.id, args.plan) : [];
-    const hit = similarOpen(ctx.services, task);
+    const similar = similarOpen(ctx.services, task);
+    const hit = similar && !withheldFor(ctx.services, ctx.agent.id)(similar.id) ? similar : undefined; // A2A Felix #433: no held-back title as a "similar" hint
     const owner = hit?.assigneeId ? namesFor(ctx.services, profileZone(ctx.services)).nameOf(hit.assigneeId) : 'unassigned';
     return json(answer(ctx, ctx.services.tasks.get(task.id) ?? task, {
       ...(line ? { room: line.conversationId } : {}),

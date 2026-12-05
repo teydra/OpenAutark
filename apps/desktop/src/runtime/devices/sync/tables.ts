@@ -41,6 +41,8 @@ import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
 import { INTAKE_MARK, settleRequestOwner } from '../../a2a/identity.ts'; // A2A NO-GO 98936b98: the intake agent's mark is never synced away; #419 the owner rule
+import { clearPendingParent, heldHere, notePendingParent, pendingParentOf, permissionsHeld, withHeldFlag } from '../../a2a/marks.ts'; // A2A Felix #433: lineage and former holders
+import { adoptWaiting } from './adopt.ts';
 
 /** A row as it travels: column → JSON value. */
 export type Wire = Record<string, unknown>;
@@ -211,10 +213,14 @@ const agents: Table = {
     // A2A NO-GO 98936b98 (Felix 05.12.2026): the intake agent's mark is for good – a row that comes without it (a version
     // from before the mark, an edit on a PC that had not seen it yet) never takes it off; the row is written with it, and it
     // goes back as this PC's change ('kept') so the sender has it too.
-    const marked = row.template !== INTAKE_MARK && s.db.get<{ template: string | null }>('SELECT template FROM agents WHERE id = ?', [sqlValue(row.id)])?.template === INTAKE_MARK;
-    upsert(s.db, 'agents', { ...row, status, ...(manager ? { manager_id: null } : {}), ...(space ? { space_id: null } : {}), ...(here ? { device_id: null } : {}), ...(marked ? { template: INTAKE_MARK } : {}) });
+    const local = s.db.get<{ template: string | null; permissions: string | null }>('SELECT template, permissions FROM agents WHERE id = ?', [sqlValue(row.id)]);
+    const marked = row.template !== INTAKE_MARK && local?.template === INTAKE_MARK;
+    // A2A Felix #433 (05.12.2026): a former holder's flag (permissions.a2aHeld, a2a/identity.ts) is for good the same way – kept
+    // on a row that comes without it, also for an agent this PC noted as a holder (kv) before its row was here.
+    const held = !permissionsHeld(row.permissions) && (permissionsHeld(local?.permissions) || heldHere(s.db, String(row.id)));
+    upsert(s.db, 'agents', { ...row, status, ...(manager ? { manager_id: null } : {}), ...(space ? { space_id: null } : {}), ...(here ? { device_id: null } : {}), ...(marked ? { template: INTAKE_MARK } : {}), ...(held ? { permissions: withHeldFlag(row.permissions ?? local?.permissions) } : {}) });
     if (manager || space) return true; // written again after the batch, still with the mark; a later change of it carries it
-    return marked ? 'kept' : undefined;
+    return marked || held ? 'kept' : undefined;
   },
   drop: () => {}, // agents are archived, never deleted
   emit: (id, { s }) => { const agent = s.org.get(id); if (agent) s.bus.emit('agent.upserted', agent); },
@@ -229,11 +235,21 @@ const approvalClient = (row: Wire): string | undefined => (typeof row.client_id 
 
 const tasks: Table = {
   name: 'tasks', soft: ['updated_at', 'client_id'], // client_id: no change on its own (a PC before this one never sends it)
-  view: (row) => { if (!approvalClient(row)) delete row.client_id; return row; }, // every other client id stays here
+  // A2A Felix #433: a row stored without the parent it came with (not here yet) leaves with that parent – the lineage
+  // another PC reads is never lost here, and the row is not sent back as a change.
+  view: (row, _self, s) => {
+    if (!approvalClient(row)) delete row.client_id;
+    if ((row.parent_id === null || row.parent_id === undefined) && s?.db) { const waiting = pendingParentOf(s.db, String(row.id)); if (waiting) row.parent_id = waiting; }
+    return row;
+  }, // every other client id stays here
   write: (row, { s }) => {
     const repo = new TaskRepo(s.db, s);
     const chat = row.conversation_id && !exists(s.db, 'conversations', row.conversation_id);
     const parent = row.parent_id && !exists(s.db, 'tasks', row.parent_id);
+    // A2A Felix #433 (requirement 1): the parent it names and this PC has not got is kept (kv), so its lineage reads unclear –
+    // no colleague sees it or is woken on it – until the parent comes (adopt.ts adoptWaiting) or a version names none.
+    if (parent) notePendingParent(s.db, String(row.id), String(row.parent_id), s.clock.now());
+    else clearPendingParent(s.db, String(row.id));
     // A2A NO-GO #417 (Felix 05.12.2026): a foreign agent's request moves only between the person and marked intake agents –
     // a PC on older code that gave it to a colleague does not move it here; the owner here is kept and goes back as this
     // PC's change ('kept').
@@ -243,12 +259,14 @@ const tasks: Table = {
     const task = toTask({ ...row, ...(chat ? { conversation_id: null } : {}), ...(parent ? { parent_id: null } : {}) });
     const held = settleRequestOwner(s, before, task);
     if (before) repo.save(task, before.rev); else repo.insert(task, approvalClient(row));
+    adoptWaiting(s, String(row.id));
     if (chat || parent) return true;
     return held ? 'kept' : false;
   },
   drop: (id, { s }) => {
     const repo = new TaskRepo(s.db);
     const task = repo.get(id);
+    clearPendingParent(s.db, id);
     repo.delete(id);
     s.bus.emit('task.removed', { id, ...(task?.conversationId ? { conversationId: task.conversationId } : {}) });
   },

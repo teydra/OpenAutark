@@ -13,11 +13,12 @@ import { isHumanActor } from '../../shared/model/people.ts';
 import { nextNoteOn } from '../context/quest-text.ts';
 import { nameOf } from '../tasks/give.ts';
 import { isCheckInWake } from './check-in.ts';
+import { withheldFor } from '../a2a/identity.ts';
 
 /** One open loop: a task of mine, or a person's line my last turn left unanswered. */
 export type Loop = { kind: 'task'; id: string; title: string } | { kind: 'line'; chatId: string; who: string };
 
-export type LoopDeps = Pick<RuntimeServices, 'tasks' | 'wakes' | 'clock'> & Partial<Pick<RuntimeServices, 'scheduler' | 'chats' | 'org' | 'settings' | 'people'>>;
+export type LoopDeps = Pick<RuntimeServices, 'tasks' | 'wakes' | 'clock'> & Partial<Pick<RuntimeServices, 'scheduler' | 'chats' | 'org' | 'settings' | 'people' | 'db'>>;
 
 /** The agent's open loops: the unanswered line first (when given), then its open tasks in openFor's order. */
 export function openLoops(s: LoopDeps, agentId: string, unanswered?: string): Loop[] {
@@ -29,7 +30,7 @@ export function openLoops(s: LoopDeps, agentId: string, unanswered?: string): Lo
 export function openTasks(s: LoopDeps, agentId: string): TaskView[] {
   let now: number;
   let owned: TaskView[];
-  try { now = s.clock.now(); owned = s.tasks.openFor(agentId); } catch { return []; }
+  try { now = s.clock.now(); const held = withheldFor(s, agentId); owned = s.tasks.openFor(agentId).filter((task) => !held(task.id)); } catch { return []; } // A2A Felix #433: a held-back task is no loop of mine – no check-in names or wakes on it
   const queued = new Set<string>();
   try {
     for (const wake of s.wakes.list(agentId)) if (wake.claimedAt === undefined && wake.taskId && !isCheckInWake(wake)) queued.add(wake.taskId);

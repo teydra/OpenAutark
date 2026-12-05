@@ -26,7 +26,7 @@ import { giverOf, namesFor, waitWords, type NoteNames } from '../tasks/names.ts'
 import { relatedWork } from '../tasks/related.ts';
 import { dayName, dueText, todoWhen } from './time.ts';
 import { checklistSuffix, taskAge, renderTask } from './task-text.ts';
-import { taskWithheld, WITHHELD } from '../a2a/identity.ts';
+import { isRequest, taskWithheld, withheldFor, WITHHELD } from '../a2a/identity.ts';
 
 export type QuestDeps = Pick<RuntimeServices, 'tasks' | 'clock' | 'org' | 'settings'> & Partial<Pick<RuntimeServices, 'chats' | 'people' | 'scheduler' | 'db'>>;
 
@@ -52,7 +52,9 @@ export const isQuest = (task: Pick<TaskView, 'kind' | 'steps'>): boolean => task
 export function myWork(s: QuestDeps, agentId: string): { quests: TaskView[]; other: TaskView[] } {
   const ids = new Set<string>();
   const other: TaskView[] = [];
+  const held = withheldFor(s, agentId); // A2A Felix #433: a held-back task is no work of mine here – no line, no title
   for (const task of s.tasks.openFor(agentId)) {
+    if (held(task.id)) continue;
     if (isQuest(task)) ids.add(task.id);
     else if (task.parentId) ids.add(task.parentId);
     else if (!other.some((item) => item.id === task.id)) other.push(task);
@@ -69,7 +71,8 @@ export function myWork(s: QuestDeps, agentId: string): { quests: TaskView[]; oth
  */
 export function givenWork(s: QuestDeps, agentId: string, mine?: ReadonlySet<string>): TaskView[] {
   const quests = mine ?? new Set(myWork(s, agentId).quests.map((quest) => quest.id));
-  return s.tasks.list({ givenBy: agentId, includeSteps: true, limit: GIVEN_READ }).filter((task) => !quests.has(task.id) && !(task.parentId && quests.has(task.parentId)));
+  const held = withheldFor(s, agentId); // A2A Felix #433
+  return s.tasks.list({ givenBy: agentId, includeSteps: true, limit: GIVEN_READ }).filter((task) => !held(task.id) && !quests.has(task.id) && !(task.parentId && quests.has(task.parentId)));
 }
 
 /** Given work stuck the longest that the closing line names: at most this many. */
@@ -235,7 +238,8 @@ export function questSnapshot(s: QuestDeps, task: TaskView, readerId: string, zo
   const owner = ownerOf(quest);
   const head = `${excerpt(quest.title, 120)} · ${quest.id}${owner === readerId ? '' : ` · ${names.nameOf(owner)}'s`}`;
   // A2A Konrad #2238 / Felix #420: a foreign agent's request shows a colleague only its title – no notes, to-dos or room.
-  if (taskWithheld(s, quest, readerId)) return [`${head} · ${WITHHELD}`];
+  // Felix #433: a part or a task whose origin is unclear shows not even its title (its words may be the stranger's).
+  if (taskWithheld(s, quest, readerId)) return [`${isRequest({ parentId: quest.parentId, createdBy: quest.createdBy, source: quest.origin?.source }) ? head : quest.id} · ${WITHHELD}`];
   if (!isQuest(quest)) {
     const news = threadSince(s, [quest.id], new Map([[quest.id, quest.title]]), readerId, names, now);
     return [`${head} · ${todoState(quest, names, now)}${checklistSuffix(quest)}`, `Thread since my last line: ${news.length ? '' : 'nothing new.'}`.trimEnd(), ...news];
@@ -307,7 +311,8 @@ export function relatedSection(s: QuestDeps & Pick<RuntimeServices, 'chats' | 'd
   if (!line) return '';
   const { quests, other } = myWork(s, agentId);
   const mine = new Set([...quests.map((quest) => quest.id), ...other.map((task) => task.id)]);
-  const hits = relatedWork(s, line.body, 3, (row) => row.assigneeId === agentId || mine.has(row.id));
+  const held = withheldFor(s, agentId); // A2A Felix #433: a held-back task is found by no colleague's line
+  const hits = relatedWork(s, line.body, 3, (row) => row.assigneeId === agentId || mine.has(row.id) || held(row.id));
   if (!hits.length) return '';
   const names = namesFor(s, zone);
   return ['## Related open work', ...hits.map((hit) => `- ${excerpt(hit.title, 100)} · ${hit.id} · ${hit.kind} of ${names.nameOf(ownerOf(hit))}`)].join('\n');

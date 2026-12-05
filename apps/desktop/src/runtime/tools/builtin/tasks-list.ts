@@ -23,7 +23,7 @@ import { relatedWork } from '../../tasks/related.ts';
 import { defineTool, internal } from './util.ts';
 import { receiverOf, requireTask } from './tasks-util.ts';
 import { roomIn } from '../../tasks/thread.ts';
-import { isRequest, taskWithheld, WITHHELD } from '../../a2a/identity.ts'; // A2A Konrad #2238: a request is the intake agent's alone
+import { isRequest, taskWithheld, withheldFor, WITHHELD } from '../../a2a/identity.ts'; // A2A Konrad #2238: a request is the intake agent's alone
 
 const DONE_DAYS = 14;
 const DAY = 24 * 60 * 60_000;
@@ -88,7 +88,9 @@ function openLines(ctx: ToolContext, found: TaskView[], ownerId: string | undefi
   const names = namesFor(s, zone);
   const ids = new Set<string>();
   const lone: TaskView[] = [];
+  const held = withheldFor(s, ctx.agent.id); // A2A Felix #433: a held-back task is in no colleague's list
   for (const task of found) {
+    if (held(task.id) || (task.parentId && held(task.parentId))) continue;
     if (ownerId !== undefined && ownerOf(task) !== ownerId) continue;
     if (isQuest(task)) ids.add(task.id);
     else if (task.parentId) ids.add(task.parentId);
@@ -135,13 +137,14 @@ export const listTool = defineTool<{ id?: string; who?: string; search?: string;
     const owner = ownerFilter(ctx, who);
     if (typeof owner === 'string') return failure(owner);
     const ownerId = owner ? owner.assigneeId ?? (owner.assigneeKind === 'human' ? HUMAN_ID : undefined) : undefined;
+    const held = withheldFor(s, ctx.agent.id); // A2A Felix #433: no held-back task in a colleague's lists or searches
     if (args.done) {
       const ended = s.tasks.list({ ...owner, completedSince: now - DONE_DAYS * DAY, ...(args.search ? { search: args.search } : {}), includeSteps: true, limit: 50 })
-        .filter((task) => ownerId === undefined || ownerOf(task) === ownerId);
+        .filter((task) => !held(task.id) && (ownerId === undefined || ownerOf(task) === ownerId));
       return text(ended.length ? ended.map((task) => `${todoLine(task, ctx.agent.id, names, now, false)}${task.result ? ` – ${excerpt(task.result.summary, 160)}` : ''} · ${taskAge(task, zone, now)}`).join('\n') : 'Nothing ended in that time.');
     }
     if (args.search?.trim()) {
-      const hits = relatedWork(s, args.search, 10, ownerId === undefined ? undefined : (row) => ownerOf(row) !== ownerId);
+      const hits = relatedWork(s, args.search, 10, (row) => held(row.id) || (ownerId !== undefined && ownerOf(row) !== ownerId));
       const found = hits.map((hit) => s.tasks.get(hit.id)).filter((task): task is TaskView => !!task);
       return text(found.length ? found.map((task) => (isQuest(task) ? questLine(task, ctx.agent.id, names, now, nextNoteOn(s, noteIdsOf(task))) : todoLine(task, ctx.agent.id, names, now))).join('\n') : 'No open work fits these words.');
     }

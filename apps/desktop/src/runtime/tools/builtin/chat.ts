@@ -23,6 +23,7 @@ import { chatMessageTools } from './chat-messages.ts';
 import { hitLines, readLines } from './chat-lines.ts';
 import { whole } from '../outputs.ts';
 import { CHAT_DAYS } from '../../context/ledger/window.ts';
+import { roomWithheld } from '../../a2a/identity.ts'; // A2A Felix #433
 
 /** What one read shows at most; the rest is named with where it goes on. */
 export const READ_CHARS = 12_000;
@@ -141,7 +142,9 @@ const searchChats = defineTool<{ query: string; chatId?: string; limit?: number 
   describe: (args) => internal(`Search chats for "${clip(args.query, 60)}"`),
   async run(args, ctx) {
     if (args.chatId) resolveChat(ctx, args.chatId, { read: true });
-    const hits = ctx.services.chats.search(args.query, { conversationId: args.chatId, memberId: ctx.agent.id, limit: args.limit ?? 10 });
+    // A2A Felix #433: no line of a held-back task's room is found by a colleague (it may still be a member from an older write).
+    const hits = ctx.services.chats.search(args.query, { conversationId: args.chatId, memberId: ctx.agent.id, limit: args.limit ?? 10 })
+      .filter((hit) => !roomWithheld(ctx.services, hit.message.conversationId, ctx.agent.id));
     if (!hits.length) return text('No matches.');
     return text(hitLines(ctx, hits).join('\n'));
   },
