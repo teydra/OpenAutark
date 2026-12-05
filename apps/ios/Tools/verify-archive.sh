@@ -17,8 +17,8 @@ out "### Release archive (Release, generic iOS device)"
 out ""
 out "| bundle | bundle ID | version (build) | min iOS | App Group | Push | non-exempt encryption |"
 out "|---|---|---|---|---|---|---|"
-check() { # dir, expected id, expects push (yes/no)
-  local dir=$1 want=$2 push=$3 id ver build minos ents grp aps
+check() { # dir, expected id
+  local dir=$1 want=$2 id ver build minos ents grp aps
   id=$(pl "$dir/Info.plist" CFBundleIdentifier); ver=$(pl "$dir/Info.plist" CFBundleShortVersionString)
   build=$(pl "$dir/Info.plist" CFBundleVersion); minos=$(pl "$dir/Info.plist" MinimumOSVersion)
   [ "$id" = "$want" ] || bad "$(basename "$dir"): bundle ID is '$id', expected '$want'"
@@ -31,14 +31,16 @@ check() { # dir, expected id, expects push (yes/no)
   enc=$(pl "$dir/Info.plist" ITSAppUsesNonExemptEncryption)
   [ "$enc" = false ] || bad "$(basename "$dir"): ITSAppUsesNonExemptEncryption is '$enc', expected false (else App Store Connect holds every build for the export question)"
   out "| $(basename "$dir") | $id | $ver ($build) | $minos | $grp | $aps | $enc |"
+  # No push entitlement anywhere (Konrad 05.12.2026): push is off and the Store build claims nothing it does not use.
+  [ "$aps" = no ] || bad "$(basename "$dir"): aps-environment is in the archive, but the Store build must claim no push entitlement"
   if [ "$REQUIRE" = "--require-entitlements" ]; then
     [ "$grp" = yes ] || bad "$(basename "$dir"): the App Group entitlement is missing in the archive"
-    if [ "$push" = yes ] && [ "$aps" != yes ]; then bad "$(basename "$dir"): aps-environment is missing in the archive"; fi
   fi
 }
-check "$APP" com.teydralab.autark yes
-[ -d "$APP/PlugIns/AutarkWidgets.appex" ] && check "$APP/PlugIns/AutarkWidgets.appex" com.teydralab.autark.widgets no || bad "the widgets extension (PlugIns/AutarkWidgets.appex) is not in the app"
-[ -d "$APP/PlugIns/AutarkShare.appex" ] && check "$APP/PlugIns/AutarkShare.appex" com.teydralab.autark.share no || bad "the share extension (PlugIns/AutarkShare.appex) is not in the app"
+check "$APP" com.teydralab.autark
+[ -d "$APP/PlugIns/AutarkWidgets.appex" ] && check "$APP/PlugIns/AutarkWidgets.appex" com.teydralab.autark.widgets || bad "the widgets extension (PlugIns/AutarkWidgets.appex) is not in the app"
+[ -d "$APP/PlugIns/AutarkShare.appex" ] && check "$APP/PlugIns/AutarkShare.appex" com.teydralab.autark.share || bad "the share extension (PlugIns/AutarkShare.appex) is not in the app"
+out "- push entitlement: none (no aps-environment in app, widgets or share)"
 out ""
 n=$(find "$APP/PlugIns" -maxdepth 1 -name '*.appex' | wc -l | tr -d ' ')
 [ "$n" = 2 ] || bad "expected exactly 2 extensions in PlugIns, found $n"

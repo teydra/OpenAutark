@@ -122,8 +122,9 @@ existing build. The macOS minutes count tenfold in a private repository (budget 
   encryption: app-store/compliance.md), so App Store Connect asks no export-compliance question per build. `verify-archive.sh` checks it.
 - Entitlements come from `project.yml`, and XcodeGen writes the `.entitlements` files:
   - app, widgets and share: App Group `group.com.teydralab.autark`;
-  - app only: `aps-environment` = `$(AUTARK_APS_ENVIRONMENT)` (`development` in Debug, `production` in Release, which is what the
-    App Store profile allows). Push stays off in the app (`AutarkPushEnabled: false`) until APNs has a sender.
+  - no `aps-environment` (Konrad 05.12.2026): push is off in the app (`AutarkPushEnabled: false`) until APNs has a sender, and the
+    app claims no entitlement it does not use. The App Store profile may still allow push; `verify-archive.sh` fails when the archive
+    claims it. Turning push on means the entitlement back in `project.yml` and a new privacy review before upload.
   - Live Activities need no entitlement, only `NSSupportsLiveActivities` in Info.plist.
 - `Autark/Resources/PrivacyInfo.xcprivacy` declares the one required-reason API the app uses, `UserDefaults` (reason `CA92.1`).
   Without it, App Store Connect reports ITMS-91053.
