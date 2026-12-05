@@ -43,9 +43,10 @@ const driverMoves = (from: number, to: number): Event[] => {
 };
 const wheel = (at: number): Event => ({ at, p: { e: 'scroll', x: 900, y: 40 } });
 
-test('the person’s wheel is reported although the driver’s moves arrive every 16 ms', () => {
+test('the person’s wheel is reported although the driver’s moves arrive every 16 ms', (t) => {
   const sent = run([...driverMoves(0, 450), wheel(55), wheel(140), wheel(230), wheel(333)], 700);
   const wheels = sent.filter((r) => r.e === 'scroll');
+  t.diagnostic(`${wheels.length} of 4 wheel events reached the binding`);
   // the 100 ms window holds one report: with 4 wheel events 90–100 ms apart at least 3 arrive (the old queue let 0–1 through)
   assert.ok(wheels.length >= 3, `${wheels.length} of 4 wheel events reached the binding`);
   assert.ok(wheels.every((r) => r.x === 900 && r.y === 40), 'a wheel report keeps the person’s own point');
