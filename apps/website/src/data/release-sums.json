@@ -1,8 +1,8 @@
 {
-  "autark-windows-x64.exe": "e596d4a4e8f13634ce642c9b61c1250513164610c0985e918a6bf475fcbebdd4",
+  "autark-windows-x64.exe": "dec2c3aec4aed3482c139e3d4154f19720aa41d098e7f7a2b433669747a9f7c4",
   "Autark-0.3.29-mac-universal-notarized.dmg": "bcf66024326401b750587e9985b2894ad6214dd3e7325578d5b8b50b52a79f4d",
-  "autark-mac-universal.zip": "261c36000e0790f5ae47022e0d5a5118cca7d00ec2b05d0bf00ca2349324b539",
-  "autark-linux-x64.AppImage": "ed60ae0b772f3000fe8b06a716d96da6f4ddb651930b58ddf932e32b0b73a1b2",
+  "autark-mac-universal.zip": "a202f76a3121c969c329b232aa8fbf15cfe892c1ed60c34b0a99470cffc7970e",
+  "autark-linux-x64.AppImage": "10460a7551afdec2013abe9c58bba64d7bdce4cca9dfd2322bfa4cee3a51af3a",
   "autark-android-lite.apk": "36668c409ec565589942269ee864d4616b034c2962a41fe2c10eb9cd1ba9061f",
   "autark-android.apk": "468f521c496043b5f662c9284dd901acc80875eaa1b2ff6382ede68edb9d2842"
 }
