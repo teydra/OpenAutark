@@ -41,8 +41,8 @@ import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
 import { INTAKE_MARK, settleRequestOwner } from '../../a2a/identity.ts'; // A2A NO-GO 98936b98: the intake agent's mark is never synced away; #419 the owner rule
-import { clearPendingParent, heldHere, notePendingParent, pendingParentOf, permissionsHeld, withHeldFlag } from '../../a2a/marks.ts'; // A2A Felix #433: lineage and former holders
-import { adoptWaiting } from './adopt.ts';
+import { clearPendingParent, heldHere, lineageOf, notePendingParent, pendingParentOf, permissionsHeld, withHeldFlag } from '../../a2a/marks.ts'; // A2A Felix #433: lineage and former holders
+import { adoptWaiting, reawake } from './adopt.ts';
 
 /** A row as it travels: column → JSON value. */
 export type Wire = Record<string, unknown>;
@@ -242,26 +242,35 @@ const tasks: Table = {
     if ((row.parent_id === null || row.parent_id === undefined) && s?.db) { const waiting = pendingParentOf(s.db, String(row.id)); if (waiting) row.parent_id = waiting; }
     return row;
   }, // every other client id stays here
-  write: (row, { s }) => {
+  write: (incoming, { s }) => {
     const repo = new TaskRepo(s.db, s);
+    const before = repo.get(String(incoming.id));
+    // Felix #435: an older PC's version that takes a task out from under a parent whose lineage is not clear (a request, or a
+    // chain with a parent that is not here) does not detach it here – the parent stays, and the row goes back as this PC's.
+    const detach = Boolean(before?.parentId) && !incoming.parent_id && lineageOf(s, before!.parentId!) !== 'clear';
+    const row: Wire = detach ? { ...incoming, parent_id: before!.parentId } : incoming;
     const chat = row.conversation_id && !exists(s.db, 'conversations', row.conversation_id);
     const parent = row.parent_id && !exists(s.db, 'tasks', row.parent_id);
     // A2A Felix #433 (requirement 1): the parent it names and this PC has not got is kept (kv), so its lineage reads unclear –
-    // no colleague sees it or is woken on it – until the parent comes (adopt.ts adoptWaiting) or a version names none.
+    // no colleague sees it or is woken on it – until the parent comes (adopt.ts adoptWaiting).
+    // Felix #435: only a version that names a parent which is here settles it; one with an empty parent column proves nothing
+    // (a PC on older code strips a parent it did not have and sends the row back so), so the marker stays until the parent
+    // arrives (adopt.ts) or the task is removed (drop). Whatever a settled marker held back is woken once (reawake).
+    const settled = !parent && Boolean(row.parent_id) && pendingParentOf(s.db, String(row.id)) !== undefined;
     if (parent) notePendingParent(s.db, String(row.id), String(row.parent_id), s.clock.now());
-    else clearPendingParent(s.db, String(row.id));
+    else if (row.parent_id) clearPendingParent(s.db, String(row.id));
     // A2A NO-GO #417 (Felix 05.12.2026): a foreign agent's request moves only between the person and marked intake agents –
     // a PC on older code that gave it to a colleague does not move it here; the owner here is kept and goes back as this
     // PC's change ('kept').
     // Felix #419: the rule is the repo's own (settleRequestOwner at insert and save) – a first sync and an unmarked old owner too;
     // asked here once more only to learn whether the row written differs from the one that came, so it goes back.
-    const before = repo.get(String(row.id));
     const task = toTask({ ...row, ...(chat ? { conversation_id: null } : {}), ...(parent ? { parent_id: null } : {}) });
     const held = settleRequestOwner(s, before, task);
     if (before) repo.save(task, before.rev); else repo.insert(task, approvalClient(row));
     adoptWaiting(s, String(row.id));
+    if (settled) reawake(s, [String(row.id)]);
     if (chat || parent) return true;
-    return held ? 'kept' : false;
+    return held || detach ? 'kept' : false;
   },
   drop: (id, { s }) => {
     const repo = new TaskRepo(s.db);

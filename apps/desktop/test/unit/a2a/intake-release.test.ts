@@ -135,7 +135,7 @@ test('#417 sync: a row from a PC on older code that gives a request to a colleag
   assert.equal(here?.assigneeId, id, 'the intake agent keeps it here');
   assert.equal(here?.title, 'A2A request from KeyA: ask (neu)', 'the rest of the newer row is taken');
   assert.equal(a.h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tasks WHERE assignee_id = ?', [tom])?.n, 0, 'Tom owns nothing');
-  assert.equal(intake.isIntakeAgent(sa, tom), true, '#419: the older PC\'s row says his context held the request there – fenced for good (fail-closed)');
+  assert.equal(intake.isIntakeAgent(sa, tom), false, 'Konrad #2273: the older PC\'s row only asked for him – a refused assignment is no takeover (a holder is named by a ledger or his earlier part)');
 
   const toPerson = await a.sync.receive({ units: [unit({ ...row, assignee_kind: 'human', assignee_id: null, assigned_by: id }, 7_200_000)] }, 'dev_b');
   assert.equal(toPerson.failed, undefined, JSON.stringify(toPerson.failed));

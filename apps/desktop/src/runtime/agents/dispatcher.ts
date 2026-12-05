@@ -70,7 +70,7 @@ import { fromEmployer } from '../devices/sync/employee.ts';
 import { noteAway } from './dispatch-wait-lines.ts'; // B-079: why a line waits, in its chat
 import { isArriving } from './move.ts'; // Umzug 21.11.2026
 import { commOnlyHere } from '../devices/comm-only.ts'; // identity-sync P9
-import { roomWithheld } from '../a2a/identity.ts'; // A2A Felix #433: no colleague is woken on a held-back task
+import { wakeHeldKind } from '../a2a/identity.ts'; // A2A Felix #433/#435: no colleague is woken on a request; an unclear task's wake waits
 
 export class DispatcherImpl implements Dispatcher {
   private readonly deps: TurnDeps;
@@ -329,12 +329,19 @@ export class DispatcherImpl implements Dispatcher {
     // A2A Felix #433 (requirements 1 and 2): a wake on a task held back from this agent – a foreign agent's request or a part
     // of one (also one an older write left with it), or a task whose parent is not here – or in such a task's room is done
     // unrun: the agent is not woken on it, whenever and by whomever the wake was queued.
-    const withheld = groups.filter((group) => roomWithheld(services, group.taskId, agentId) || roomWithheld(services, group.conversationId, agentId)); // a task (its id is its room's) that is here and held back
+    // Felix #435 (requirement 2): only a confirmed request (or a part of one) is done unrun. A task whose lineage is not settled
+    // yet (its parent is not here) may be an ordinary one of this agent's: its wake goes back unrun, with no due time, and
+    // devices/sync/adopt.ts reawake announces it once when the lineage is settled – then it runs once, or is done as a request.
+    const kind = (group: WakeGroup) => { const kinds = [wakeHeldKind(services, group.taskId, agentId), wakeHeldKind(services, group.conversationId, agentId)]; return kinds.includes('request') ? 'request' : kinds.includes('unclear') ? 'unclear' : undefined; };
+    const kinds = new Map(groups.map((group) => [group, kind(group)] as const));
+    const withheld = groups.filter((group) => kinds.get(group) === 'request');
+    const unsettled = groups.filter((group) => kinds.get(group) === 'unclear');
     if (withheld.length) {
       services.wakes.done(wakeIds(withheld));
       services.log.warn('wakes on a held-back task dropped (A2A)', { agentId, count: withheld.reduce((sum, group) => sum + group.wakes.length, 0) });
     }
-    const open = groups.filter((group) => !withheld.includes(group)); // everything below sees only what may wake this agent
+    if (unsettled.length) services.wakes.release(wakeIds(unsettled), undefined, true);
+    const open = groups.filter((group) => !withheld.includes(group) && !unsettled.includes(group)); // everything below sees only what may wake this agent now
     const stale = open.filter((group) => isStaleMessageGroup(services.chats, agentId, group) || isStaleHandOver(group, (id) => taskOf(services, id)?.status));
     if (stale.length) services.wakes.done(wakeIds(stale));
     const picks = this.urgentPick.get(agentId);

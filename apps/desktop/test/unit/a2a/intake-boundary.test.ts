@@ -62,8 +62,8 @@ test('#419 A: a PC\'s first sync of a request row that names a colleague as owne
   assert.deepEqual(ownerOf(p.db, id), { kind: 'human', id: null }, 'the first write of the row already follows the rule: the person, not Tom');
   assert.equal(p.a.h.tasks.get(id)?.title, 'A2A request from KeyQ: Lieferzeit', 'the rest of the row is taken');
   assert.equal(p.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tasks WHERE assignee_id = ?', [p.tom])?.n, 0, 'Tom owns nothing');
-  assert.ok(holdersOf(p.db, id).includes(p.tom), 'the row names Tom as a past holder (his context on the sender may hold it)');
-  assert.equal(intake.isIntakeAgent(p.sa, p.tom), true, 'Tom is fenced – fail-closed, without owning the request');
+  assert.ok(!holdersOf(p.db, id).includes(p.tom), 'Konrad #2273: the row only asked for Tom – he is no past holder');
+  assert.equal(intake.isIntakeAgent(p.sa, p.tom), false, 'Tom keeps his rights: a refused assignment is no takeover');
 
   const control = 'tsk_first_marked';
   const ok = await p.a.sync.receive({ units: [p.unit(control, { ...row, id: control, assignee_kind: 'agent', assignee_id: p.marked, assigned_by: SYSTEM_ID }, 3_600_000)] }, 'dev_b');
@@ -75,7 +75,7 @@ test('#419 A: a request made here for a colleague (a direct create) goes to the 
   const p = await pcs();
   const ask = requestFor(p.tasks, p.tom);
   assert.deepEqual(ownerOf(p.db, ask.id), { kind: 'human', id: null }, 'no colleague owns a request, not even at its first write');
-  assert.equal(intake.isIntakeAgent(p.sa, p.tom), true, 'and the one it was meant for counts as having held it');
+  assert.equal(intake.isIntakeAgent(p.sa, p.tom), false, 'Konrad #2273: the one it was meant for never held it – a refused assignment is no takeover');
 });
 
 // ------------------------------------------------------------------------------------------------ (B) an unmarked old owner
@@ -94,7 +94,7 @@ test('#419 B: a sync row against an unmarked old owner moves nothing – not to 
     assert.deepEqual(ownerOf(p.db, ask.id), { kind: 'agent', id: p.old }, `a row giving it to ${who ?? 'the person'}: the old record keeps it`);
   }
   assert.equal(intake.isIntakeAgent(p.sa, p.old), true, 'the old record stays fenced');
-  assert.equal(intake.isIntakeAgent(p.sa, p.tom), true, 'the colleague the row named is fenced too (fail-closed)');
+  assert.equal(intake.isIntakeAgent(p.sa, p.tom), false, 'Konrad #2273: the colleague the row only named keeps his rights');
 });
 
 // ------------------------------------------------------------------------------------------------ (C) undo and a direct write

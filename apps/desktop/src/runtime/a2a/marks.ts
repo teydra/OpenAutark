@@ -17,8 +17,11 @@ export const PART_DEPTH = 32;
 /**
  * Felix #433 (05.12.2026, requirement 1 – unclear lineage): a task the sync wrote before its parent was here is stored
  * top-level (the parent column references a row; devices/sync/tables.ts), so its row alone reads like work of its own. The
- * parent it named is kept in this PC's kv (`lineage:<task>` → parent id) until the parent arrives (tables.ts adopts it then,
- * through the write boundary) or a later version of the row names none. While a task or any task above it waits so, its
+ * parent it named is kept in this PC's kv (`lineage:<task>` → parent id) until the parent arrives (adopt.ts adopts it then,
+ * through the write boundary), a version of the row names a parent that is here, or the task is removed. A version that names
+ * NO parent clears nothing (Felix #435): a PC on older code stores such a task top-level too, and sends it back with an empty
+ * parent column after any edit – that is no statement that the task has no parent. The marker only counts while the row is
+ * top-level here (a row that has a parent here is judged by that parent). While a task or any task above it waits so, its
  * lineage is unclear: no colleague sees or is woken by it (identity.ts withheldFrom), and its owner is not settled yet – the
  * write boundary decides once the lineage is clear, so a colleague's ordinary subtask that merely came first is not taken away.
  */
@@ -56,7 +59,7 @@ const UP_TREE = `WITH RECURSIVE up(id, parent_id, created_by, source, depth) AS 
          MAX(CASE WHEN id IS NOT NULL AND parent_id IS NULL AND created_by = ? AND source LIKE 'a2a:%' THEN 1 ELSE 0 END) AS request,
          MAX(CASE WHEN depth = ${PART_DEPTH} AND parent_id IS NOT NULL THEN 1 ELSE 0 END) AS deep,
          MAX(CASE WHEN id IS NULL THEN 1 ELSE 0 END) AS missing,
-         MAX(CASE WHEN id IS NOT NULL AND EXISTS (SELECT 1 FROM kv WHERE kv.ns = '${KV_NS}' AND kv.key = 'lineage:' || up.id) THEN 1 ELSE 0 END) AS pending
+         MAX(CASE WHEN id IS NOT NULL AND parent_id IS NULL AND EXISTS (SELECT 1 FROM kv WHERE kv.ns = '${KV_NS}' AND kv.key = 'lineage:' || up.id) THEN 1 ELSE 0 END) AS pending
   FROM up`;
 
 /**

@@ -118,7 +118,7 @@ test('#433 R1: a part that arrives before its request is neither shown to nor ow
   assert.equal(parentOf(o.s, 'tsk_part_q'), rows.request.id, 'the request came: the part is put under it, without a new version from anyone');
   assert.equal(ownerOf(o.s, 'tsk_part_q'), 'human', 'and the write boundary gives it to the person – no colleague owns a part');
   await o.none(o.f.vid.id, HIDDEN, 'R1 after adoption');
-  assert.equal(intake.isIntakeAgent(o.s, o.f.vid.id), true, 'the colleague an older PC gave it to is a former holder (its context there may hold it)');
+  assert.equal(intake.isIntakeAgent(o.s, o.f.vid.id), false, 'Konrad #2273: the assignment that named the colleague is refused, not a takeover – it keeps its rights');
 });
 
 test('#433 R1 control: an ordinary to-do that arrives before its quest is held back only until the quest is here – then it is the colleague\'s, under its quest, unchanged', async () => {
@@ -152,6 +152,136 @@ test('#433 R1 wake: no colleague is woken on a task whose parent is not here', a
   assert.equal(h.executor.calls.length, 1, 'control: a wake on Tom\'s own task runs');
   assert.equal(h.executor.last().request.taskId, mine.id);
   h.executor.last().finish();
+  await flush();
+  h.dispatcher.stop?.();
+});
+
+// ------------------------------------------------------------------------------------------ #435 point 1: an older PC
+
+test('#435 P1: an older PC\'s version with an empty parent column does not settle an unclear lineage – held back, owner untouched, outgoing row keeps the parent, until the parent arrives', async () => {
+  const o = office();
+  const rows = senderRows(o.f.vid.id);
+  syncWrite(o.s, rows.part);
+  const later = rows.part.updated_at as number + 5_000;
+  // The older PC stored the part top-level too (its parent was never there) and sends it back after an edit: parent column empty.
+  syncWrite(o.s, { ...rows.part, parent_id: null, title: `${PART_TITLE} (bearbeitet)`, updated_at: later });
+  await o.none(o.f.vid.id, HIDDEN, 'P1 after the older PC\'s version, the colleague it names');
+  await o.none(KIM, HIDDEN, 'P1 after the older PC\'s version, another colleague');
+  assert.equal(ownerOf(o.s, 'tsk_part_q'), o.f.vid.id, 'owner untouched while unclear');
+  assert.equal(readRow(o.s, tasksTable, 'tsk_part_q', 'dev_here')?.parent_id, rows.request.id, 'the row still leaves with the parent it was given');
+  assert.equal(o.s.db.get<{ title: string }>('SELECT title FROM tasks WHERE id = ?', ['tsk_part_q'])?.title, `${PART_TITLE} (bearbeitet)`, 'the edit itself was taken');
+  syncWrite(o.s, { ...rows.part, parent_id: null, updated_at: later + 1_000 }); // and again: a second empty-column version settles nothing either
+  await o.none(o.f.vid.id, HIDDEN, 'P1 after a second empty-column version');
+
+  syncWrite(o.s, rows.request);
+  assert.equal(parentOf(o.s, 'tsk_part_q'), rows.request.id, 'the parent came: the part is under it');
+  assert.equal(ownerOf(o.s, 'tsk_part_q'), 'human', 'a part of a request goes to the person');
+  await o.none(o.f.vid.id, HIDDEN, 'P1 after adoption');
+});
+
+test('#435 P1 chain: an older PC cannot take a task out from under a parent whose own lineage is unclear', async () => {
+  const o = office();
+  const rows = senderRows(o.f.vid.id);
+  const mid: Row = { ...rows.part, id: 'tsk_mid_q', title: 'Zwischenschritt Kranichfeder', assignee_kind: 'human', assignee_id: null };
+  const leaf: Row = { ...rows.part, id: 'tsk_leaf_q', parent_id: 'tsk_mid_q', title: 'Blatt Kranichfeder' };
+  syncWrite(o.s, mid); // its parent (the request) is not here: unclear
+  syncWrite(o.s, leaf); // its parent is here, but the chain above it is unclear
+  await o.none(o.f.vid.id, HIDDEN, 'P1 chain before');
+  assert.equal(syncWrite(o.s, { ...leaf, parent_id: null, updated_at: leaf.updated_at as number + 5_000 }), 'kept', 'the empty-column version is sent back as this PC\'s');
+  assert.equal(parentOf(o.s, 'tsk_leaf_q'), 'tsk_mid_q', 'the leaf stays under its parent');
+  await o.none(o.f.vid.id, HIDDEN, 'P1 chain after the older PC\'s version');
+  syncWrite(o.s, rows.request);
+  assert.equal(parentOf(o.s, 'tsk_mid_q'), rows.request.id);
+  assert.equal(ownerOf(o.s, 'tsk_leaf_q'), 'human', 'the whole chain is settled as a part of the request');
+});
+
+test('#435 P1 control: an ordinary task – a version that names a parent which is here settles it at once, an empty column and the later parent leave it with its owner', async () => {
+  const o = office();
+  const rows = senderRows(o.f.vid.id);
+  const other = { ...rows.quest, id: 'tsk_quest_other', title: 'Andere Ablage' };
+  syncWrite(o.s, rows.normal); // its quest is not here
+  syncWrite(o.s, { ...rows.normal, parent_id: null, updated_at: rows.normal.updated_at as number + 1_000 });
+  await o.none(KIM, /Ordnerrücken/, 'P1 control while unclear');
+  syncWrite(o.s, other);
+  syncWrite(o.s, { ...rows.normal, parent_id: other.id, updated_at: rows.normal.updated_at as number + 2_000 });
+  assert.equal(parentOf(o.s, 'tsk_normal_n'), other.id);
+  assert.ok((await o.sees(KIM, 'Ordnerrücken')).map(([, text]) => text).join('\n').includes('Ordnerrücken'), 'a parent that is here settled it: Kim has it again');
+  syncWrite(o.s, rows.quest); // the quest it first named arrives later: nothing is pulled back
+  assert.equal(parentOf(o.s, 'tsk_normal_n'), other.id, 'it stays under the parent that was settled');
+  assert.equal(ownerOf(o.s, 'tsk_normal_n'), KIM);
+});
+
+// ------------------------------------------------------------------------ #435 point 2: wakes of an unclear task
+
+/** A dispatcher PC with Tom, the intake agent and a part (owned by Tom) that arrived before its parent, a wake for Tom on it. */
+function waking() {
+  const h = setup();
+  h.org.add(agent(INTAKE, 'A2A-Annahme', { template: 'a2a-intake' }));
+  h.org.add(agent('ag_tom', 'Tom'));
+  const rows = senderRows('ag_tom');
+  const s = h.services as RuntimeServices;
+  const announced: Array<{ agentId: string; dueAt?: number }> = [];
+  s.wakes.onChange((change) => announced.push(change));
+  const toms = () => h.executor.calls.filter((call) => call.request.agentId === 'ag_tom');
+  const waiting = () => h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM wakes WHERE agent_id = ? AND claimed_at IS NULL', ['ag_tom'])?.n;
+  return { h, s, rows, announced, toms, waiting };
+}
+
+test('#435 P2: an ordinary to-do whose parent is not here yet is not woken, its wake waits – and when the parent arrives it runs once', async () => {
+  const { h, s, rows, announced, toms, waiting } = waking();
+  const normal = { ...rows.normal, assignee_id: 'ag_tom' };
+  syncWrite(s, normal);
+  h.dispatcher.start();
+  s.wakes.wake({ agentId: 'ag_tom', reason: 'task', taskId: 'tsk_normal_n' });
+  h.dispatcher.pump('ag_tom');
+  await flush();
+  assert.equal(toms().length, 0, 'no turn while its origin is unclear');
+  assert.equal(waiting(), 1, 'the wake is not lost: it waits unrun');
+  h.dispatcher.pump('ag_tom'); h.dispatcher.pump('ag_tom');
+  await flush();
+  assert.equal(toms().length, 0, 'pumping again changes nothing');
+  assert.equal(waiting(), 1, 'still one wake – not multiplied, not done');
+
+  const before = announced.length;
+  syncWrite(s, rows.quest); // its quest arrives: the lineage is clear and ordinary
+  assert.equal(announced.slice(before).filter((change) => change.agentId === 'ag_tom' && change.dueAt !== undefined && change.dueAt <= s.clock.now()).length, 1, 'the queue announces Tom\'s wake once');
+  h.dispatcher.pump('ag_tom');
+  await flush();
+  assert.equal(toms().length, 1, 'exactly one turn');
+  assert.equal(toms()[0].request.taskId, 'tsk_normal_n');
+  toms()[0].finish();
+  await flush();
+  assert.equal(h.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM wakes WHERE agent_id = 'ag_tom' AND reason = 'task'`)?.n, 0, 'and the wake is done (what is left is the turn\'s own later check, not this wake)');
+  const turns = toms().length;
+  syncWrite(s, rows.quest); // the same row again, a second sync of it
+  h.dispatcher.pump('ag_tom');
+  await flush();
+  assert.equal(toms().length, turns, 'no second turn from the second sync');
+  h.dispatcher.stop?.();
+});
+
+test('#435 P2: a part of a foreign agent\'s request that waited as unclear is done unrun when the request arrives – no colleague is woken on it', async () => {
+  const { h, s, rows, toms, waiting } = waking();
+  syncWrite(s, rows.part); // owner Tom, its request is not here yet
+  h.dispatcher.start();
+  s.wakes.wake({ agentId: 'ag_tom', reason: 'task', taskId: 'tsk_part_q' });
+  h.dispatcher.pump('ag_tom');
+  await flush();
+  assert.equal(toms().length, 0);
+  assert.equal(waiting(), 1, 'while unclear the wake waits');
+  syncWrite(s, rows.request);
+  h.dispatcher.pump('ag_tom');
+  await flush();
+  assert.equal(toms().length, 0, 'confirmed as a part of the request: Tom is not woken');
+  assert.equal(waiting(), 0, 'the wake is done, not waiting');
+  assert.equal(intake.isIntakeAgent(s, 'ag_tom'), false, 'Tom was only named by the assignment – not classified (Konrad #2273)');
+  const mine = h.tasks.create({ title: 'Eigene Arbeit', createdBy: HUMAN_ID, assigneeKind: 'agent', assigneeId: 'ag_tom' } as never) as { id: string };
+  s.wakes.wake({ agentId: 'ag_tom', reason: 'task', taskId: mine.id });
+  h.dispatcher.pump('ag_tom');
+  await flush();
+  assert.equal(toms().length, 1, 'control: his own work wakes him as before');
+  assert.equal(toms()[0].request.taskId, mine.id);
+  toms()[0].finish();
   await flush();
   h.dispatcher.stop?.();
 });
@@ -227,13 +357,19 @@ test('#433 R3: a former holder stays classified on its own synced row – a PC l
   await settle();
   const seed = (a.h.tasks as unknown as { create: (input: never) => { id: string } }).create({ title: 'A2A request from KeyQ: Öffnungszeiten', createdBy: SYSTEM_ID, origin: { source: 'a2a:key_q', label: 'A2A agent KeyQ' }, assigneeKind: 'human' } as never);
   await settle();
-  // A PC on older code gave the request to Vid: refused here, and Vid is named as a holder (its context there may hold it).
+  // Konrad #2273 (#435): a give to Kim that is refused is no takeover – Kim is not classified. Vid, whom the ledger of the row
+  // names (the PC that wrote it ran Vid on the request: an earlier takeover that really happened), is.
   const row = { ...a.h.db.get<Row>('SELECT * FROM tasks WHERE id = ?', [seed.id])! };
   const later = a.h.clock.now() + 60_000;
-  const got = await a.sync.receive({ units: [{ k: 'tasks', id: seed.id, v: b.numbers.next(), at: later, s: { ...row, assignee_kind: 'agent', assignee_id: vid, updated_at: later } }] }, 'dev_b');
+  const refused = await a.sync.receive({ units: [{ k: 'tasks', id: seed.id, v: b.numbers.next(), at: later, s: { ...row, assignee_kind: 'agent', assignee_id: kim, updated_at: later } }] }, 'dev_b');
+  assert.equal(refused.failed, undefined, JSON.stringify(refused.failed));
+  await settle();
+  assert.equal(ownerOf(a.h, seed.id), 'human', 'the give to Kim is refused');
+  assert.equal(intake.isIntakeAgent(sa, kim), false, 'Kim only was asked for: not fenced, no flag on her row');
+  const evenLater = later + 60_000;
+  const got = await a.sync.receive({ units: [{ k: 'tasks', id: seed.id, v: b.numbers.next(), at: evenLater, s: { ...row, ledger: JSON.stringify({ a2aHolders: [vid] }), updated_at: evenLater } }] }, 'dev_b');
   assert.equal(got.failed, undefined, JSON.stringify(got.failed));
   await settle();
-  assert.equal(ownerOf(a.h, seed.id), 'human', 'the give to Vid is refused');
   assert.equal(intake.isIntakeAgent(sa, vid), true, 'Vid is fenced here');
 
   // The request is deleted – its row, and the ledger on it, are gone everywhere.

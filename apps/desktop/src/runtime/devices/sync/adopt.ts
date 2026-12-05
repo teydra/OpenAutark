@@ -38,5 +38,26 @@ export function adoptWaiting(s: RuntimeServices, parentId: string): string[] {
     }
   }
   if (changed.length) queueMicrotask(() => { for (const id of changed) { const view = s.tasks.get(id); if (view) s.bus.emit('task.upserted', view); } });
+  if (adopted.length) reawake(s, adopted);
   return adopted;
+}
+
+/**
+ * Felix #435 (requirement 2): wakes the dispatcher held back while a task's lineage was unclear (agents/dispatcher.ts hands
+ * them back unrun, with no due time) are due again the moment the lineage is settled – on the task, the tasks below it and
+ * their rooms. The dispatcher then decides on the settled lineage: an ordinary task wakes its owner (one turn – the held
+ * wakes are the same rows, merged by their key, so nothing is queued twice), a part of a foreign agent's request is done
+ * unrun. The queue is only asked to announce them; nothing here wakes anyone itself.
+ */
+export function reawake(s: RuntimeServices, taskIds: readonly string[]): void {
+  if (!taskIds.length || !s.wakes) return;
+  try {
+    const marks = taskIds.map(() => '?').join(',');
+    const now = s.clock.now();
+    const rows = s.db.all<{ id: string }>(`WITH RECURSIVE down(id) AS (SELECT id FROM tasks WHERE id IN (${marks}) UNION SELECT t.id FROM tasks t JOIN down ON t.parent_id = down.id)
+      SELECT w.id FROM wakes w WHERE w.claimed_at IS NULL AND w.due_at <= ? AND (w.task_id IN (SELECT id FROM down) OR w.conversation_id IN (SELECT id FROM down)) ORDER BY w.id`, [...taskIds, now]);
+    if (rows.length) s.wakes.release(rows.map((row) => row.id), now, true);
+  } catch (error) {
+    s.log?.warn('wakes of a settled task not announced', { error: String((error as Error)?.message ?? error) });
+  }
 }

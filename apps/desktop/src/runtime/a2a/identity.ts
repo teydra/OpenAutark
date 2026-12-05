@@ -135,9 +135,11 @@ function settlePart(s: Reader, before: OwnedTask | undefined, next: OwnedTask): 
   const wasPart = Boolean(before?.parentId) && partOfRequest(s, before!.parentId!);
   if (wasPart && next.parentId !== before!.parentId) { next.parentId = before!.parentId; changed = true; }
   if (!next.parentId || !(wasPart || partOfRequest(s, next.parentId))) return changed;
-  // Felix #433 (requirement 3): an agent that owned a part here (an older write, or a task adopted into a request once its
-  // lineage cleared) may hold the stranger's words in its context – it is a former holder for good, like a request's.
-  if (before?.assigneeKind === 'agent' && before.assigneeId && !marked(s, before.assigneeId)) noteHeld(s, [before.assigneeId], next.updatedAt);
+  // Felix #433 (requirement 3): an agent that owned a part here (an older write left it with it, below its request) may hold
+  // the stranger's words in its context – it is a former holder for good, like a request's. Konrad #2273 / Felix #436: a task
+  // that only now turns out to be a part (`before` was top-level – its lineage was unclear, so it was neither shown to nor woke
+  // anyone here) names an owner by assignment alone: that is a refused assignment, not a takeover, and classifies nobody.
+  if (wasPart && before?.assigneeKind === 'agent' && before.assigneeId && !marked(s, before.assigneeId)) noteHeld(s, [before.assigneeId], next.updatedAt);
   if (mayHoldRequest(s, { kind: next.assigneeKind, id: next.assigneeId })) return changed;
   if (before && mayHoldRequest(s, { kind: before.assigneeKind, id: before.assigneeId })) {
     next.assigneeKind = before.assigneeKind;
@@ -210,8 +212,8 @@ const shapeOf = (task: OwnedTask): RequestShape => ({ parentId: task.parentId, c
  *  - a new row (no `before`: made here, or a PC's first sync of it) whose owner may not hold one goes to the person – a
  *    colleague never owns a request, not even for the first write;
  *  - it stays top-level (a parent would make it no request, and the next write free to move it);
- *  - its ledger's `a2aHolders` only grows: every agent that owned it, before or in the incoming row (also one refused here –
- *    its context on the PC that wrote the row may hold the request), each noted in this PC's kv too.
+ *  - its ledger's `a2aHolders` only grows: every agent that owned it before this write and every one the incoming row's own
+ *    ledger names, each noted in this PC's kv too. An owner that was only asked for and refused is no holder (Konrad #2273).
  * Mutates `next`; true when it differs from what was asked (the sync sends the kept row back, devices/sync/tables.ts).
  * A store that cannot be read refuses the move (marked() answers no), so a request then stays where it was or with the person.
  */
@@ -240,7 +242,13 @@ export function settleRequestOwner(s: Reader, before: OwnedTask | undefined, nex
     }
   }
   const incoming = Array.isArray(next.ledger?.a2aHolders) ? next.ledger.a2aHolders.filter((id): id is string => typeof id === 'string') : [];
-  const owners = [before?.assigneeKind === 'agent' ? before.assigneeId : undefined, asked.kind === 'agent' ? asked.id : undefined, next.assigneeKind === 'agent' ? next.assigneeId : undefined];
+  // Konrad #2273 / Felix #436: a refused assignment is no takeover – the colleague it named never held the request, so it is
+  // not classified (it keeps its rights, and its ordinary tasks wake it as before). Only those that held it count: the owner
+  // before this write, the ledger that came with the row, and the owner the rule leaves (a marked intake agent or the person).
+  // The one exception is the agent this PC's kv names as the intake agent (an old record made before the mark): it is no
+  // colleague that was asked for – it is the intake agent itself, whose context made and held the request.
+  const intakeHere = asked.kind === 'agent' && asked.id && intakeAgentId(s) === asked.id ? asked.id : undefined;
+  const owners = [before?.assigneeKind === 'agent' ? before.assigneeId : undefined, next.assigneeKind === 'agent' ? next.assigneeId : undefined, intakeHere];
   const kept = Array.isArray(before?.ledger?.a2aHolders) ? before.ledger.a2aHolders : [];
   const all = [...kept, ...incoming, ...owners].filter((id): id is string => typeof id === 'string' && id !== '' && id.length <= HOLDER_ID_MAX);
   // Felix #427: every holder stays – no cap that would drop the oldest (a PC that joins later, without this PC's kv, reads them here only).
@@ -304,6 +312,22 @@ export function withheldFor(s: Partial<Pick<RuntimeServices, 'db' | 'org'>>, rea
     if (held === undefined) { held = lineageOf(reader, taskId) !== 'clear'; seen.set(taskId, held); }
     return held;
   };
+}
+
+/**
+ * Felix #435 (requirement 2): why a wake on `conversationId` (a task id, or its room's, which is the same) must not run for
+ * `readerId` now. 'request' – the task is a foreign agent's request or a part of one: the wake is void for good (an ordinary
+ * colleague is never woken on it). 'unclear' – its lineage is not settled yet (a parent not here): the wake waits, unrun,
+ * and runs once when the lineage is settled (devices/sync/adopt.ts reawake). undefined – nothing holds it (also: not a task here).
+ */
+export function wakeHeldKind(s: Partial<Pick<RuntimeServices, 'db' | 'org'>>, conversationId: string | undefined, readerId: string): 'request' | 'unclear' | undefined {
+  if (!conversationId || !s.db) return undefined;
+  const reader = s as Reader;
+  let room = false;
+  try { room = Boolean(s.db.get('SELECT 1 FROM tasks WHERE id = ?', [conversationId])); } catch { return 'request'; }
+  if (!room || readsAll(reader, readerId)) return undefined;
+  const lineage = lineageOf(reader, conversationId);
+  return lineage === 'clear' ? undefined : lineage;
 }
 
 /** Whether `conversationId` names a task here – a task id, or a task's room, whose id is its task's – held back from `readerId`. */
