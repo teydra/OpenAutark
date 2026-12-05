@@ -286,7 +286,7 @@ export class A2aCore {
     switch (view.status) {
       case 'done': return 'TASK_STATE_COMPLETED';
       case 'dropped': return rec.canceled ? 'TASK_STATE_CANCELED' : 'TASK_STATE_FAILED';
-      case 'waiting': return askOf(p, view)?.state ?? 'TASK_STATE_WORKING';
+      case 'waiting': return askOf(view)?.state ?? 'TASK_STATE_WORKING';
       default: return view.running || rec.worked ? 'TASK_STATE_WORKING' : 'TASK_STATE_SUBMITTED';
     }
   }
@@ -306,7 +306,7 @@ export class A2aCore {
 
   private statusOf(p: Principal, rec: Record_, view: TaskView | undefined, state: A2aState): A2aStatus {
     const at = rec.rejected ? rec.createdAt : view?.updatedAt ?? rec.createdAt;
-    const said = rec.rejected ?? (state === 'TASK_STATE_INPUT_REQUIRED' || state === 'TASK_STATE_AUTH_REQUIRED' ? (view ? askOf(p, view)?.question : undefined)
+    const said = rec.rejected ?? (state === 'TASK_STATE_INPUT_REQUIRED' || state === 'TASK_STATE_AUTH_REQUIRED' ? (view ? askOf(view)?.question : undefined)
       : state === 'TASK_STATE_COMPLETED' || state === 'TASK_STATE_FAILED' ? view?.result?.summary
       : state === 'TASK_STATE_CANCELED' ? 'Canceled.' : undefined);
     void p;
@@ -367,18 +367,22 @@ export class A2aCore {
 // ------------------------------------------------------------------------------------------------ helpers
 
 /**
- * A wait that asks the sender something: a question back (input-required: "Absender: …", or a wait on the key's member) or
- * a sign-in they owe (auth-required: "Anmeldung: …"). Every other wait is the team's own – the sender reads "working" and
- * never its words.
+ * A wait that asks the sender something: a question back (input-required: "Absender: …") or a sign-in they owe
+ * (auth-required: "Anmeldung: …") – a marked line on an outside wait, the one kind the intake gate lets a marked line be
+ * (intake.ts waitRefusal). Every other wait is the team's own – the sender reads "working" and never its words.
+ * Delta review a5c0fd07 (Felix 05.12.2026): a marked line on a wait for this request's own part ("Absender: warte noch
+ * auf task_…" is read as on 'task') is the team's wait and stays working – before, the marker alone made it input-required,
+ * its text went to the sender and the stream ended. The old branch "a wait on the key's member" (on 'who', who ===
+ * p.memberId) is gone: no wait line of the intake agent can name that id (it holds ':', and the gate refuses every 'who'),
+ * so only a colleague or the person could set it, in words written for the team – they too ask the sender with "Absender: …".
  */
-function askOf(p: Principal, view: TaskView): { state: A2aState; question: string } | undefined {
+function askOf(view: TaskView): { state: A2aState; question: string } | undefined {
   const wait = view.waitingOn;
-  if (!wait) return undefined;
+  if (!wait || wait.on !== 'outside') return undefined;
   const why = wait.why ?? '';
-  const marked = SENDER_WAIT.exec(why); // the same marks the intake gate lets a wait name (intake.ts waitRefusal)
-  if (marked) return { state: /^(anmeldung|auth)$/i.test(marked[1]) ? 'TASK_STATE_AUTH_REQUIRED' : 'TASK_STATE_INPUT_REQUIRED', question: why.slice(marked[0].length).trim() };
-  if (wait.on === 'who' && wait.who === p.memberId) return { state: 'TASK_STATE_INPUT_REQUIRED', question: why };
-  return undefined;
+  const marked = SENDER_WAIT.exec(why);
+  if (!marked) return undefined;
+  return { state: /^(anmeldung|auth)$/i.test(marked[1]) ? 'TASK_STATE_AUTH_REQUIRED' : 'TASK_STATE_INPUT_REQUIRED', question: why.slice(marked[0].length).trim() };
 }
 
 const randomId = (): string => Math.random().toString(16).slice(2, 12).padEnd(10, '0');

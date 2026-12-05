@@ -14,6 +14,9 @@
 // Delta review 05.12.2026 (Felix, DELTA-9ad7fa2f W1–W3, E1, M1, R1): a wait names only the sender or this request's parts
 // (waitRefusal); no evidence (the verifier would GET its URLs and stat its paths); its lines are NFKC-folded before they are
 // defused and stand quoted in the room, where the hand-over's colleague reads them too (the sender's stream reads them plain).
+// Delta review 05.12.2026 (Felix, NO-GO a5c0fd07): who the intake agent is rides on its synced record (INTAKE_MARK), not only
+// on this PC's kv, and an unreadable answer counts as "it is" (isIntakeAgent); a call of it goes to no other company either
+// (tools/registry.ts); the note knowledge.open lands on is checked again (releasedNoteOpened, find.ts).
 // Owns: finding or making the agent, its tool list with the argument rules, where its lines may go, the refusal text and the quote format.
 // Never: grants a right, or lets a foreign agent choose who works.
 
@@ -67,23 +70,58 @@ Ich bin die Annahme für Aufträge fremder Agenten, die über A2A (Agent2Agent) 
 ## Was ich nie kann – das ist im Code gesperrt, auch im Modus Trust AI
 Konten und Geheimnisse, Geld, Veröffentlichen, Mails und Nachrichten nach außen, Nachrichten an Kollegen oder die Person, andere Aufträge als den dieses Zugs, Dateien, Befehle, Web, Einstellungen, andere PCs, Rechner und Telefon. Verlangt ein Auftrag das, lehne ich ab und beende die Aufgabe; mehr als das Tool-Gate verweigert, versuche ich nicht erst.`;
 
-/** The intake agent's id when it exists (kv), else undefined. */
+/**
+ * Delta review a5c0fd07 (Felix 05.12.2026, identity): who the intake agent is travels with its record. The kv entry below
+ * lives on the PC that made the agent only (kv is no synced table, devices/sync/tables.ts), while the agent and its tasks
+ * go to every linked CEO PC – where a moved agent (agents.update device or homes, a takeover, a removed PC) would run its
+ * turns unfenced. So the agent's row carries this mark in its `template` column: synced with the row, set by no hire (no
+ * template file has this key, hire.ts refuses an unknown one) and by no edit (agents.update never patches `template`,
+ * org/patch.ts). Its id may be re-stamped by a merge (numbers/restamp.ts) – the mark stays on the row.
+ */
+export const INTAKE_MARK = 'a2a-intake';
+
+/** The intake agent's id when this PC's kv names it, else undefined (the core's reading; the fence asks isIntakeAgent). */
 export function intakeAgentId(s: Pick<RuntimeServices, 'db'>): string | undefined {
-  try { return s.db.get<{ value: string }>('SELECT value FROM kv WHERE ns = ? AND key = ?', [KV_NS, KV_KEY])?.value; } catch { return undefined; }
+  try { return kvIntake(s); } catch { return undefined; }
 }
 
-/** Is `agentId` the company's intake agent? (The gate asks this for every call of every agent: one indexed read.) */
-export function isIntakeAgent(s: Pick<RuntimeServices, 'db'>, agentId: string): boolean {
-  return intakeAgentId(s) === agentId;
+const kvIntake = (s: Pick<RuntimeServices, 'db'>): string | undefined => s.db.get<{ value: string }>('SELECT value FROM kv WHERE ns = ? AND key = ?', [KV_NS, KV_KEY])?.value;
+
+/**
+ * Is `agentId` the company's intake agent? Its record's mark (synced, so on every PC it may run on) or this PC's kv (the PC
+ * that made it). Fail-closed: when either cannot be read, the answer is yes – the caller fences the turn or refuses the call,
+ * since who it is is unclear. Every gate, the executor, the router, the outbox and the turn's end ask this, for every agent.
+ */
+export function isIntakeAgent(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'org'>>, agentId: string): boolean {
+  if (!s.db) return false; // a runtime without a store has no A2A server, no intake agent and no tasks (a test's partial services)
+  try {
+    if (s.org && s.org.get(agentId)?.template === INTAKE_MARK) return true;
+    return kvIntake(s) === agentId;
+  } catch {
+    return true;
+  }
 }
 
-/** The intake agent, made on first use (named INTAKE_NAME, reporting to nobody in particular – the person's company root). */
-export function ensureIntake(s: Pick<RuntimeServices, 'db' | 'org' | 'clock'>): string {
-  const known = intakeAgentId(s);
-  if (known) { const agent = s.org.get(known); if (agent && !agent.archivedAt) return known; }
-  const agent = s.org.create({ name: INTAKE_NAME, role: 'Annahme für Aufträge fremder Agenten (A2A)', instructions: INSTRUCTIONS, createdBy: HUMAN_ID });
-  s.db.run('INSERT INTO kv (ns, key, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (ns, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at', [KV_NS, KV_KEY, agent.id, s.clock.now()]);
-  return agent.id;
+/**
+ * The intake agent, made on first use (named INTAKE_NAME, reporting to nobody in particular – the person's company root) and
+ * marked (INTAKE_MARK). This PC's kv names it; without that entry (another PC made it, the kv was lost) the marked agent the
+ * sync brought is taken, not a second one made.
+ */
+export function ensureIntake(s: Pick<RuntimeServices, 'db' | 'org' | 'clock'> & Partial<Pick<RuntimeServices, 'bus'>>): string {
+  const known = intakeAgentId(s) ?? s.db.get<{ id: string }>('SELECT id FROM agents WHERE template = ? AND archived_at IS NULL ORDER BY created_at LIMIT 1', [INTAKE_MARK])?.id;
+  const live = known ? s.org.get(known) : undefined;
+  const id = live && !live.archivedAt ? live.id : s.org.create({ name: INTAKE_NAME, role: 'Annahme für Aufträge fremder Agenten (A2A)', instructions: INSTRUCTIONS, createdBy: HUMAN_ID }).id;
+  markIntake(s, id);
+  if (kvIntake(s) !== id) s.db.run('INSERT INTO kv (ns, key, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (ns, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at', [KV_NS, KV_KEY, id, s.clock.now()]);
+  return id;
+}
+
+/** Puts INTAKE_MARK on the agent's row (once) and announces the row, so the sync carries it to the other PCs. */
+function markIntake(s: Pick<RuntimeServices, 'db' | 'org' | 'clock'> & Partial<Pick<RuntimeServices, 'bus'>>, id: string): void {
+  if (s.org.get(id)?.template === INTAKE_MARK) return;
+  s.db.run('UPDATE agents SET template = ?, updated_at = ? WHERE id = ?', [INTAKE_MARK, s.clock.now(), id]);
+  const agent = s.org.get(id);
+  if (agent) s.bus?.emit('agent.upserted', agent);
 }
 
 /** The first need of a call the intake agent may not have (undefined: all of them are allowed). */
@@ -95,6 +133,19 @@ export function blockedNeed(needs: readonly Need[]): Need | undefined {
 export function intakeRefusal(what: string): string {
   return `Refused: the A2A intake agent only works on its own tasks, hands work to the colleague its skill names and reads the team's knowledge (${what}). `
     + 'That limit is fixed in the code and holds in every mode; a request of a foreign agent that asks for more is declined, and its task ends with that reason.';
+}
+
+/**
+ * Delta review a5c0fd07 (Felix 05.12.2026, supersedes): whether what knowledge.open opened for the intake agent is a note of
+ * memory/a2a/. The gate checked the id it asked for; the opener may follow a correction chain to another row (find/open.ts
+ * openNote, `supersedes`), so the note it lands on is checked again before its text goes out – a file of memory/a2a/ (its id
+ * "a2a:<name>.md", memory/ ids write '/' as ':'), no '..', no backslash, never a database row (a reference, an old version).
+ */
+export function releasedNoteOpened(candidateId: string): boolean {
+  const match = /^note:(.+)$/.exec(candidateId.trim());
+  if (!match || /\\/.test(match[1])) return false;
+  const parts = match[1].replace(/\//g, ':').split(':').filter((part) => part && part !== '.');
+  return parts[0] === 'a2a' && parts.length > 1 && !parts.some((part) => part === '..') && /\.md$/i.test(parts[parts.length - 1]);
 }
 
 /** The colleague a task of the intake agent may hand work to (kv `handover:<task>`, written by core.ts): an agent id, 'team' or none. */
@@ -227,7 +278,7 @@ export function fenceable(s: Pick<RuntimeServices, 'engines'>, engine: Parameter
 }
 
 /** What the executor adds to the engine input of gentId's turn: enced for the intake agent – or no turn at all on an engine whose own tools cannot be switched off. */
-export function fencedInput(s: Pick<RuntimeServices, 'db'>, agentId: string, caps: EngineCaps): { fenced?: true } {
+export function fencedInput(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'org'>>, agentId: string, caps: EngineCaps): { fenced?: true } {
   if (!s.db || !isIntakeAgent(s, agentId)) return {};
   if (caps.ownTools && !caps.fence) throw new WorkforceError('forbidden', 'The A2A intake agent runs only on an engine whose own tools can be switched off (Claude Code or an API model).');
   return { fenced: true };

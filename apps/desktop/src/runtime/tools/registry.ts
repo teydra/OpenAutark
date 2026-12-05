@@ -241,8 +241,10 @@ export class Registry implements ToolRegistry {
     // Sicher-Runde: the security gate; a wait counts as the call running. A call for a linked PC is gated there (the same
     // company's settings); a call into another company of this PC passes this company's gate for its own agent here and that
     // company's gate there (devices/tools.ts, builtin/companies.ts).
-    // A2A (04.12.2026): the intake agent reaches no linked PC at all – only this PC knows who it is.
-    const fenced = target && isIntakeAgent(services, ctx.agent.id) ? intakeRefusal('no other PCs') : undefined;
+    // A2A (04.12.2026): the intake agent reaches no linked PC at all. Delta review a5c0fd07 (Felix 05.12.2026): and no other
+    // company of this PC – placeCompany (above) took `company` off the arguments before the gate reads them, so this asks the
+    // resolved place: a linked PC (`target`) or another company (`placedIn.target`, tools.call's own `company` too).
+    const fenced = (target || placedIn.target) && isIntakeAgent(services, ctx.agent.id) ? intakeRefusal('no other PCs or companies') : undefined;
     if (fenced) { report(false); return refuse(fenced); }
     if (!target) {
       const refused = await gateToolCall(services.security, tool, input, { ...asked, summary: action.summary }, ctx).catch((error: unknown) => toErrorData(error).message);
