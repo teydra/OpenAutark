@@ -30,6 +30,8 @@ import { SIDE_ACT_BUDGET_MS, type SideActStep } from '../../shared/model/side-br
 import type { ComputerService } from '../computer/service.ts';
 import { callerOf } from '../computer/lease.ts';
 import { POINTER_ACTIONS } from './motion.ts';
+import { commitAsks, ownBefore } from './commit-gate.ts';
+import { sideActAsking } from './side-commit.ts';
 import { SECRET, sideCall, sidePage, sideStep, type StepArgs } from './side.ts';
 import { maskSetupKeys, pageText, Places, sideOn, surfaceOf, tabLine, TAB_ID, TAB_PROP, UNTRUSTED, useOf, WHERE_PROP, type On, type Place } from './place.ts';
 import { openInOwnChrome, type OwnChromeOptions } from './own-chrome.ts';
@@ -111,7 +113,11 @@ async function runSteps(browser: BrowserService, places: Places, ctx: ToolContex
     const on = sideOn(ctx, place, args);
     const steps: SideActStep[] = [];
     for (const step of args.steps) steps.push(await sideStep(ctx, on, step)); // a step named by its words: one find there
-    const result = await sideCall(ctx, { action: 'act', steps, motion: args.motion ?? motion, pace: pointerPace(ctx), ...on }, true);
+    const how = { motion: args.motion ?? motion, pace: pointerPace(ctx) };
+    // Browser-Ask: while a switch for sending, posting or paying is not open, a step that could commit is described and asked first
+    const result = commitAsks(ctx)
+      ? await sideActAsking(ctx, steps, args.steps.map((step) => step.submit === true), on, how)
+      : await sideCall(ctx, { action: 'act', steps, ...how, ...on }, true);
     const done = result.done ?? (result.ok ? steps.length : 0);
     const page = sidePage(result);
     // 01.12.2026 (B1): the person's browser stopped this batch itself before its time ran out – the rest never started
@@ -128,6 +134,7 @@ async function runSteps(browser: BrowserService, places: Places, ctx: ToolContex
   const outcome: BatchOutcome = await browser.batch(ctx.agent.id, {
     tab: args.tab, steps: args.steps.map(ownStep), motion: args.motion ?? motion, pace: pointerPace(ctx), full: args.full, use: useOf(ctx),
     secret: (id, host) => ctx.services.secrets.use(id, ctx.agent.id, host),
+    ...(commitAsks(ctx) ? { before: ownBefore(ctx, args.steps) } : {}),
   });
   const pointed = args.steps.slice(0, outcome.done).filter((step) => POINTER_ACTIONS.has(step.action) && hasTarget(step));
   outcome.points.forEach((point, index) => {

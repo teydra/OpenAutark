@@ -26,7 +26,7 @@ import type { PageOpener } from '../../shared/api/workspace-browser.ts';
 import { SideError, type ContentsLike } from './cdp.ts';
 import { dialogError, evaluate, pageText, responseBody, screenshot, takeLook } from './read.ts';
 import { changeList, findLines, maskUrl, type Look } from './snapshot.ts';
-import { newStepGroup, release, runStep, type StepContext } from './steps.ts';
+import { describeStep, newStepGroup, release, runStep, type StepContext } from './steps.ts';
 import type { SideDriverDeps } from './surface.ts';
 import { SideTab, type PersonInput } from './tab.ts';
 import { checkCall } from './validate.ts';
@@ -226,6 +226,13 @@ export class SideDriver {
         return { ok: true, ...this.where(tab), text, ...(human ? { humanCheck: true } : {}) };
       }
       case 'act': return this.act(tab, call, key);
+      case 'describe': { // Browser-Ask: what the one step would act on – nothing runs
+        const group = newStepGroup();
+        try {
+          const read = await describeStep({ tab, group }, call.steps![0]!);
+          return { ok: true, ...this.where(tab), target: read && { ...read, name: tab.hidden.redact(read.name ?? ''), preview: tab.hidden.redact(read.preview ?? '') } };
+        } finally { release(tab, group); }
+      }
       case 'screenshot': return { ok: true, ...this.where(tab), ...(await screenshot(tab, call)) };
       case 'text': {
         await tab.refreshHidden();

@@ -66,7 +66,7 @@ export function boundedLogRecord(text: string): string {
   return text.length <= 16_384 ? text : '(oversized browser log entry omitted)';
 }
 
-const PAYMENT_FRAME = /(^|\.)(stripe\.com|stripe\.network|adyen\.com|adyenpayments\.com|braintreegateway\.com|braintree-api\.com|paypal\.com|paypalobjects\.com|mollie\.com|checkout\.com)$|^checkoutshopper-/i;
+export const PAYMENT_FRAME = /(^|\.)(stripe\.com|stripe\.network|adyen\.com|adyenpayments\.com|braintreegateway\.com|braintree-api\.com|paypal\.com|paypalobjects\.com|mollie\.com|checkout\.com)$|^checkoutshopper-/i;
 const SOURCE = [
   'const controls = "input, textarea, select";',
   'const labels = new RegExp(' + JSON.stringify(SECRET_LABEL.source) + ', "iu");',

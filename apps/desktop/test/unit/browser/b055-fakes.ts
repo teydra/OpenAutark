@@ -31,6 +31,8 @@ export class ScriptLocator implements LocatorLike {
   async hover() { await this.act('hover'); }
   async scrollIntoViewIfNeeded() { this.page.scrolled.push(this.selector); }
   async setInputFiles(files: string[]) { await this.act('upload', files); }
+  /** Browser-Ask: the in-page reader (shared/model/commit-target.ts) runs here – the test answers what the element reads as. */
+  async evaluate(expression: string) { this.page.locatorReads.push({ selector: this.selector, expression }); return this.page.onLocatorEvaluate(this.selector, expression); }
   async innerText() { return this.page.bodyText; }
   async boundingBox() { return this.page.boxes.get(this.selector) ?? null; }
   first() { return this; }
@@ -55,6 +57,9 @@ export class ScriptPage implements PageLike {
   /** evaluate(): the test decides (default: the expression's text back). */
   onEvaluate: (expression: string) => Promise<unknown> = async (expression) => expression;
   evaluated: string[] = [];
+  /** locator.evaluate(): what the page's element reads as for the Browser-Ask reader (default: nothing there). */
+  onLocatorEvaluate: (selector: string, expression: string) => Promise<unknown> | unknown = () => null;
+  locatorReads: Array<{ selector: string; expression: string }> = [];
   loadStates: string[] = [];
   onLoadState: (state: string) => Promise<void> = async () => {};
   /** B-080: the headers of the navigation answer goto() gives (a Playwright Response), when the test sets them. */

@@ -7,6 +7,8 @@ import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { PointerMove } from './motion.ts';
 import { hostOf, locate, perform, translateError, type BrowserAction, type BrowserTarget, type PageLike } from './page.ts';
+import { expectTarget } from './target.ts';
+import type { ExpectedTarget } from '../../shared/model/commit-target.ts';
 
 /** One step of browser.batch (`secretId`: fill or type a stored secret). */
 export interface BatchStep { action: BrowserAction; target?: BrowserTarget; value?: string; secretId?: string; values?: string[]; key?: string; files?: string[]; amount?: number; offset?: { x: number; y: number } }
@@ -50,6 +52,11 @@ export interface StepOptions {
   secret?(id: string, host: string): Promise<string>;
   /** A reason to stop before the next step, if any. */
   stop(): string | undefined;
+  /**
+   * Browser-Ask (commit-gate.ts): runs right before step `index` – it may ask the person, and throws to stop the batch with its
+   * sentence. The target it returns was agreed to: it is read once more just before the step, which does nothing if it changed.
+   */
+  before?(index: number, step: BatchStep, page: PageLike, timeoutMs: number): Promise<ExpectedTarget | undefined>;
 }
 
 export async function runSteps(page: PageLike, steps: readonly BatchStep[], options: StepOptions): Promise<StepRun> {
@@ -60,6 +67,8 @@ export async function runSteps(page: PageLike, steps: readonly BatchStep[], opti
       const reason = options.stop();
       if (reason) throw new WorkforceError('conflict', reason);
       if (page.isClosed()) throw new WorkforceError('not_found', 'The tab closed.');
+      const agreed = await options.before?.(done, step, page, options.timeoutMs);
+      if (agreed) await expectTarget(page, step.target, agreed, options.timeoutMs);
       let value = step.value;
       if (step.secretId) {
         if (!options.secret) throw new WorkforceError('unavailable', 'Stored secrets cannot be filled here.');

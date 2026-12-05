@@ -9,6 +9,8 @@
 
 import { CHECK, EDITABLE, FOCUSED_EDITABLE, SELECT, SELECT_ALL, SET_VALUE } from './field-scripts.ts';
 import type { SideActStep } from '../../shared/model/side-browser.ts';
+import type { TargetRead } from '../../shared/model/commit-target.ts';
+import { expectTarget, readAt } from './describe.ts';
 import { dwellMs, freshSeed, planMotion, pressMs, type MotionStep, type MotionStyle, type Point } from '../../shared/model/pointer-motion.ts';
 import { resolvePace } from '../../shared/model/pointer-pace.ts';
 import { planDrag } from '../../shared/model/hold-human.ts';
@@ -39,7 +41,7 @@ const stale = (ref: string) => new SideError(`The element ${ref} is not on the p
 
 interface Node { objectId: string; backendNodeId: number }
 
-async function resolve(ctx: StepContext, ref: string): Promise<Node> {
+async function resolve(ctx: Pick<StepContext, 'tab' | 'group'>, ref: string): Promise<Node> {
   const backendNodeId = Number(ref.slice(1));
   let objectId: string | undefined;
   try {
@@ -295,7 +297,8 @@ export async function runStep(ctx: StepContext, step: SideActStep): Promise<void
   const cdp = tab.cdp;
   switch (step.action) {
     case 'click': case 'double_click': case 'right_click': {
-      const { point } = await target(ctx, step, 'click');
+      const { point, node } = await target(ctx, step, 'click');
+      if (step.expect) await expectTarget(cdp, step.expect, node ? { objectId: node.objectId } : { point: { x: step.x ?? 0, y: step.y ?? 0 } }); // Browser-Ask: just before the press
       await click(ctx, point, step.action === 'right_click' ? 'right' : 'left', step.action === 'double_click' ? 2 : 1);
       return;
     }
@@ -317,6 +320,7 @@ export async function runStep(ctx: StepContext, step: SideActStep): Promise<void
       // A text field takes the text at once; anything else (no text field, a date/time part, nothing focused that
       // takes text) gets real key presses – a stored secret too (fb_1m7mtty0aszywt5y0: "not a text field").
       const field = step.ref ? await focusForTyping(ctx, step.ref) : await cdp.inWorld<boolean>(FOCUSED_EDITABLE).catch(() => false);
+      if (step.expect) await expectTarget(cdp, step.expect, undefined); // the keys go to the focused element
       tab.agentKey();
       if (field) await cdp.send('Input.insertText', { text: step.value ?? '' });
       else await typeKeys(ctx, step.value ?? '');
@@ -324,6 +328,7 @@ export async function runStep(ctx: StepContext, step: SideActStep): Promise<void
     }
     case 'press':
       if (step.ref && !tab.dialog) { const node = await resolve(ctx, step.ref); await cdp.send('DOM.focus', { backendNodeId: node.backendNodeId }).catch(() => {}); }
+      if (step.expect && !tab.dialog) await expectTarget(cdp, step.expect, undefined); // the keys go to the focused element
       await press(ctx, step.key!);
       return;
     case 'select': {
@@ -364,6 +369,12 @@ export async function runStep(ctx: StepContext, step: SideActStep): Promise<void
     case 'forward': await history(ctx, 1); return;
     case 'reload': await cdp.send('Page.reload', {}); return;
   }
+}
+
+/** Browser-Ask: what `step` would act on, read without acting (its node, its point, else the focused element). */
+export async function describeStep(ctx: Pick<StepContext, 'tab' | 'group'>, step: SideActStep): Promise<TargetRead | null> {
+  if (step.ref) return readAt(ctx.tab.cdp, { objectId: (await resolve(ctx, step.ref)).objectId });
+  return readAt(ctx.tab.cdp, step.x !== undefined && step.y !== undefined && step.action !== 'press' && step.action !== 'type' ? { point: { x: step.x, y: step.y } } : undefined);
 }
 
 /** Lets go of the nodes this act resolved (its own group only – a parallel act on the tab keeps its own). */

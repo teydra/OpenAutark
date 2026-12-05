@@ -24,6 +24,8 @@ export interface LocatorLike {
   scrollIntoViewIfNeeded(options?: { timeout?: number }): Promise<void>;
   setInputFiles(files: string[], options?: { timeout?: number }): Promise<void>;
   innerText(options?: { timeout?: number }): Promise<string>;
+  /** Browser-Ask (target.ts): a function expression run in the page with the element (Playwright's own); absent in fakes. */
+  evaluate?(pageFunction: string, arg?: unknown, options?: { timeout?: number }): Promise<unknown>;
   first(): LocatorLike;
   nth(index: number): LocatorLike;
   boundingBox?(options?: { timeout?: number }): Promise<{ x: number; y: number; width: number; height: number } | null>;

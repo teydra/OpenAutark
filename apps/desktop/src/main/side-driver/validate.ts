@@ -8,7 +8,7 @@ import { isSpace } from '../../shared/api/workspace-browser.ts';
 
 export const TAB_ID = /^web-[a-zA-Z0-9-]{1,80}$/;
 export const REF = /^s\d{1,12}$/;
-const ACTIONS = ['tabs', 'open', 'close', 'snapshot', 'find', 'act', 'screenshot', 'text', 'console', 'network', 'eval', 'wait'];
+const ACTIONS = ['tabs', 'open', 'close', 'snapshot', 'find', 'act', 'describe', 'screenshot', 'text', 'console', 'network', 'eval', 'wait'];
 const STEPS: readonly SideStepAction[] = ['click', 'double_click', 'right_click', 'hover', 'fill', 'type', 'press', 'select', 'check', 'uncheck',
   'scroll', 'scroll_into_view', 'back', 'forward', 'reload', 'drag'];
 const POINT = ['click', 'double_click', 'right_click', 'hover', 'drag'];
@@ -84,6 +84,12 @@ function step(value: unknown, index: number): SideActStep {
   const dy = num(value.dy, `${at} dy`, -COORD_MAX, COORD_MAX);
   if (dx !== undefined) out.dx = dx;
   if (dy !== undefined) out.dy = dy;
+  if (value.expect !== undefined) {
+    const expect = value.expect;
+    if (!isObject(expect)) fail(`${at} expect must be { role, name }.`);
+    const given = expect as Fields;
+    out.expect = { role: text(given.role, `${at} expect.role`, 40) ?? '', name: text(given.name, `${at} expect.name`, 300) ?? '' };
+  }
   if (POINT.includes(action) && !out.ref && out.x === undefined) fail(`${at}: ${action} needs a ref or x and y.`);
   if (NEEDS_REF.includes(action) && !out.ref) fail(`${at}: ${action} needs a ref.`);
   if (action === 'fill' && out.value === undefined) fail(`${at}: fill needs a value ('' empties the field).`);
@@ -171,6 +177,7 @@ export function checkCall(raw: unknown): { call: SideBrowserCall } | { error: st
     if (action === 'close' && !call.tab) fail('close needs the tab to close.');
     if (action === 'find' && !call.query) fail('find needs a query (words of the role, name or value).');
     if (action === 'act' && !call.steps?.length) fail('act needs at least one step.');
+    if (action === 'describe' && call.steps?.length !== 1) fail('describe needs exactly one step.');
     if (action === 'eval' && !call.expression) fail('eval needs an expression.');
     if (action === 'wait' && !(call.wait && (call.wait.text || call.wait.url || call.wait.change || call.wait.idle))) fail('wait needs text, url, change or idle.');
     return { call };
