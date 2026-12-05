@@ -16,8 +16,7 @@
 // list comes with the routed turn (buildTurn computes the offer the prompt key covers).
 // The engine's folder is the task's active worktree (git/records.ts turnCwd), else the agent's home project (B-044), else the workspace.
 // B-044 stall watchdog (stall-watch.ts): an engine quiet for 10 min (65 min while a tool call runs – the longest command plus 5, 04.12.2026) is cut
-// and the attempt ends 'unavailable' ("The
-// engine stopped responding."), so turn.ts's failover applies (B-080: no account cools for it); a run note records the cut
+// and the attempt ends 'unavailable' ("The engine stopped responding."), so turn.ts's failover applies (B-080: no account cools for it); a run note records the cut
 // with how long the engine was silent (quietMs) and how long the attempt ran (afterMs).
 // B-048 E1 (LEDGER): the attempt names its run to the context ledger (services.ledger.capture – the chat lines its
 // input shows, then the run's journal items, become ledger items); an engine-native call's full output
@@ -81,7 +80,7 @@ import { runWithNativeTimeouts } from './native-timeout.ts';
 import { SessionStore } from './sessions.ts'; // B-080: a fresh native session bound at once
 import { tookInTurn } from './next-route.ts'; // FIXES-3 C1
 import { recordStart } from './session-key.ts'; // S2: with its start record
-import { isIntakeAgent } from '../a2a/intake.ts';
+import { fencedInput } from '../a2a/intake.ts'; // A2A: the intake agent's turn starts without tools of its own
 import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-089, package C
 import type { ChatOutbox } from './chat-out.ts';
 
@@ -364,12 +363,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     status('Working'); // D5: the reasoning headline or the running step replaces it as soon as there is one
     watch.start();
     watch.signal.throwIfAborted(); // an engine that subscribes on startup won't hear an earlier abort
-    // A2A (04.12.2026): the intake agent's engine starts without tools of its own – or its turn does not run at all.
-    const fenced = Boolean(services.db) && isIntakeAgent(services, plan.agent.id);
-    if (fenced && turn.engine.caps.ownTools && !turn.engine.caps.fence) throw new WorkforceError('forbidden', 'The A2A intake agent runs only on an engine whose own tools can be switched off (Claude Code or an API model).');
     result = await runWithNativeTimeouts(turn.engine, {
-      ...(fenced ? { fenced: true as const } : {}),
-      runId: request.runId, agentId: plan.agent.id, account: turn.account, model: turn.model, effort: turn.route.effort,
+      ...fencedInput(services, plan.agent.id, turn.engine.caps), runId: request.runId, agentId: plan.agent.id, account: turn.account, model: turn.model, effort: turn.route.effort,
       ...(temperature !== undefined ? { temperature } : {}), // B-078/B-083: the turn's temperature (engines whose model takes one send it)
       session: turn.session ? { ref: turn.session.ref, generation: turn.session.generation, ...(turn.session.contextTokens !== undefined ? { contextTokens: turn.session.contextTokens } : {}) } : undefined,
       system: turn.prompt, tools,

@@ -13,6 +13,8 @@ import type { SecuritySwitch } from '../../shared/model/security-settings.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Need } from '../security/needs.ts';
+import type { EngineCaps } from '../engines/types.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 
 export const INTAKE_NAME = 'A2A-Annahme';
 const KV_NS = 'a2a';
@@ -143,7 +145,14 @@ export function fenceable(s: Pick<RuntimeServices, 'engines'>, engine: Parameter
   try { const caps = s.engines.get(engine).caps; return !caps.ownTools || caps.fence === true; } catch { return false; }
 }
 
-/** An outsider's label inside a marker line: one short ASCII word, no brackets or line breaks. */
+/** What the executor adds to the engine input of gentId's turn: enced for the intake agent – or no turn at all on an engine whose own tools cannot be switched off. */
+export function fencedInput(s: Pick<RuntimeServices, 'db'>, agentId: string, caps: EngineCaps): { fenced?: true } {
+  if (!s.db || !isIntakeAgent(s, agentId)) return {};
+  if (caps.ownTools && !caps.fence) throw new WorkforceError('forbidden', 'The A2A intake agent runs only on an engine whose own tools can be switched off (Claude Code or an API model).');
+  return { fenced: true };
+}
+
+/** An outsider's label inside a marker line : one short ASCII word, no brackets or line breaks. */
 const markLabel = (label: string): string => label.replace(/[^A-Za-z0-9 ._-]/g, '').trim().slice(0, 40) || 'unknown';
 
 /** The sender's text as quoted data: every line behind "> " between a marker and its end – never bare text next to my own. */
