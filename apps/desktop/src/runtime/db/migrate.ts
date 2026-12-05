@@ -27,7 +27,7 @@ import { sql as recordCursorsGone } from './migrations/124-record-cursors-gone.t
 import { sql as syncUnitsOrder } from './migrations/125-sync-units-order.ts';
 import { run as oneCompany, sql as oneCompanyColumns } from './migrations/127-one-company.ts';
 import { sql as checkIn } from './migrations/128-check-in.ts';
-import { A2A_SCHEMA, holdsA2aData, markA2aData } from './a2a-schema.ts';
+import { A2A_SCHEMA, ensureA2aMarkerTriggers, holdsA2aData, markA2aData } from './a2a-schema.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
@@ -102,7 +102,10 @@ export function migrate(db: Db, options: { until?: number; more?: Migration[] } 
     if (migration.foreignKeysOff) withForeignKeysOff(db, () => apply(db, migration));
     else apply(db, migration);
   }
-  if (options.until === undefined && !options.more && holdsA2aData(db)) markA2aData(db); // A2A data found at an open: the Autark before A2A must not open it (db/a2a-schema.ts)
+  if (options.until === undefined && !options.more) {
+    ensureA2aMarkerTriggers(db); // the marker is written with the first A2A data, by whoever writes it (db/a2a-schema.ts)
+    if (holdsA2aData(db)) markA2aData(db); // A2A data found at an open: the Autark before A2A must not open it
+  }
   return { from, to: SCHEMA_VERSION };
 }
 

@@ -13,7 +13,6 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Clock, Logger } from '../contracts.ts';
-import { A2A_SCHEMA, markA2aData, schemaOf } from '../db/a2a-schema.ts';
 import type { Db } from '../db/database.ts';
 import { LINK_PROTOCOL } from '../../shared/api/protocol.ts';
 import { FLOOR_KV, FLOOR_METHOD, LINK_FLOOR, belowFloor, notConfirmedHere } from './floor.ts';
@@ -75,11 +74,10 @@ export class FloorGate {
     if (this.stored >= this.wanted) return true;
     try {
       let back = 0;
-      this.db.tx(() => { // the floor and the data file's A2A marker (db/a2a-schema.ts) are one write: both stand or neither – the read-back is part of it
+      this.db.tx(() => { // the floor is network state, not A2A data (db/a2a-schema.ts): it never touches the data file's schema number – the read-back is part of the write
         this.db.run('INSERT INTO kv (ns, key, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (ns, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at', [FLOOR_KV.ns, FLOOR_KV.key, String(this.wanted), this.clock.now()]);
-        markA2aData(this.db);
         back = Number(this.db.get<{ value: string }>('SELECT value FROM kv WHERE ns = ? AND key = ?', [FLOOR_KV.ns, FLOOR_KV.key])?.value);
-        if (back !== this.wanted || schemaOf(this.db) < A2A_SCHEMA) throw new Error(`the store reads back floor ${String(back)}, schema ${schemaOf(this.db)}`);
+        if (back !== this.wanted) throw new Error(`the store reads back floor ${String(back)}`);
       });
       this.stored = back; // after the commit
     } catch (error) {
