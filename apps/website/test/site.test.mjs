@@ -230,7 +230,9 @@ test('after a version switch the built site names the previous release only in i
   const [current, previous] = history;
   // The notarized Mac DMG may stay on its own, older version until a notarized DMG of the newest release is checked.
   // Android may stay on its own, older version while a release leaves the APKs byte-identical (0.3.30: PC-only hotfix).
-  for (const os of ['windows', 'macZip', 'linux']) assert.equal(release.fallback[os].version, current.version, os);
+  // The Mac downloads (DMG and ZIP) wait together for the notarized DMG of the newest release (0.3.30: Konrad 05.12.2026).
+  for (const os of ['windows', 'linux']) assert.equal(release.fallback[os].version, current.version, os);
+  assert.equal(release.fallback.macZip.version, release.fallback.mac.version, 'the Mac ZIP and DMG stay on one version');
   if (release.fallback.android.version !== current.version) assert.ok(previous && history.slice(1).some((r) => r.version === release.fallback.android.version), 'Android stays on a version that has its own changelog entry');
   assert.ok(current.assets.every((a) => a.href?.startsWith('/get/')), 'the newest entry links the stable download addresses');
   assert.ok(history.slice(1).every((r) => (r.assets || []).every((a) => !a.href?.startsWith('/get/'))), 'older entries are plain labels');
@@ -247,7 +249,7 @@ test('after a version switch the built site names the previous release only in i
     if (dmgOwn && /^(download\/mac\/|download\/index|privacy\/)/.test(f.replaceAll('\\', '/'))) continue;
     if (androidOwn && /^(download\/android\/|download\/index)/.test(f.replaceAll('\\', '/'))) continue;
     if (androidOwn) t = t.replace(/"android":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"android": \{\s*"version": "[^"]+"/, '').replace(/Android app [\d.]+ \(/, 'Android app (');
-    if (dmgOwn) t = t.replaceAll(release.files.macDmg, '').replace(/"mac":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"macos": \{\s*"version": "[^"]+"/, '').replace(/DMG \(version [\d.]+/, '');
+    if (dmgOwn) t = t.replaceAll('macOS stays at ' + release.fallback.mac.version, '').replaceAll('macOS ' + release.fallback.mac.version, '').replaceAll(release.files.macDmg, '').replace(/"mac":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"macos": \{\s*"version": "[^"]+"/, '').replace(/DMG \(version [\d.]+/, '').replace(/"macZip":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"zip": \{\s*"version": "[^"]+"/, '').replace(/ZIP \(version [\d.]+/, '');
     // The privacy notice names the previous desktop version on purpose: it still attaches a log excerpt until updated.
     t = t.replaceAll(`Desktop version ${previous.version} and earlier`, '');
     t = t.replaceAll(`- v${previous.version} (${previous.llms?.date}): ${previous.llms?.url}`, '');

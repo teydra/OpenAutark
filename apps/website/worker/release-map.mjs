@@ -11,9 +11,9 @@ export default {
     "bytes": 272635222
   },
   "mac-zip": {
-    "key": "v0.3.30/autark-mac-universal.zip",
+    "key": "v0.3.29/autark-mac-universal.zip",
     "name": "autark-mac-universal.zip",
-    "bytes": 272441191
+    "bytes": 272442886
   },
   "linux": {
     "key": "v0.3.30/autark-linux-x64.AppImage",
@@ -36,7 +36,7 @@ export default {
     "bytes": 6353668
   },
   "checksums": {
-    "key": "v0.3.30/SHA256SUMS-47e60f7800fbcfb8-filename-v3.txt",
+    "key": "v0.3.30/SHA256SUMS-1f7acd24e1fa2c07-filename-v3.txt",
     "name": "SHA256SUMS.txt",
     "bytes": 555
   }
