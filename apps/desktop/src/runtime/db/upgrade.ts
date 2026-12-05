@@ -25,7 +25,7 @@ import { OLD_PROFILE_FILE } from '../../shared/model/old-profile.ts';
 import type { UpgradeBackupInfo } from '../../shared/model/repair.ts';
 import type { Logger } from '../contracts.ts';
 import { Db } from './database.ts';
-import { MIN_UPGRADE_SCHEMA, migrate, OLD_FOLDER, olderData, olderFolder, SCHEMA_VERSION } from './migrate.ts';
+import { KNOWN_SCHEMA, MIN_UPGRADE_SCHEMA, migrate, OLD_FOLDER, olderData, olderFolder, SCHEMA_VERSION } from './migrate.ts';
 
 export type UpgradeStage = 'schema_newer' | 'migration_failed' | 'backup_failed' | 'data_unreadable';
 
@@ -111,9 +111,9 @@ export function openDatabase(options: OpenOptions): Db {
     if (UNREADABLE.test(message(error))) throw new UpgradeError('data_unreadable', `The data file cannot be read: ${message(error)}`, { cause: error });
     throw error;
   }
-  if (from > SCHEMA_VERSION) {
+  if (from > KNOWN_SCHEMA) {
     closeQuietly(db);
-    throw new UpgradeError('schema_newer', `The data was saved by a newer version of Autark (schema ${from}; this version knows ${SCHEMA_VERSION}).`, { dataSchema: from });
+    throw new UpgradeError('schema_newer', `The data was saved by a newer version of Autark (schema ${from}; this version knows ${KNOWN_SCHEMA}).`, { dataSchema: from });
   }
   if (from > 0 && from < MIN_UPGRADE_SCHEMA) { // older than this version updates: the release that updates it comes first, nothing is copied or changed here
     closeQuietly(db);

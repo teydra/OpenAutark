@@ -163,16 +163,18 @@ test('a2a/floor.ts: what counts as holding A2A, and the door stays closed when t
   assert.equal(floorOf(plain), 2);
 });
 
-test('installed back on its own data: an Autark from before A2A (schema 128, v0.3.29) finds data of this release newer than itself and opens nothing', async () => {
+test('installed back on its own data: an Autark from before A2A (schema 128, v0.3.29) finds data that holds A2A newer than itself and opens nothing – data without A2A it opens', async () => {
   const { migrate, SCHEMA_VERSION } = await import('../../../src/runtime/db/migrate.ts');
+  const { createKey } = await import('../../../src/runtime/a2a/keys.ts');
   const PRE_A2A_SCHEMA = 128; // git show v0.3.29:apps/desktop/src/runtime/db/migrate.ts – its check: from > SCHEMA_VERSION throws
-  assert.ok(SCHEMA_VERSION > PRE_A2A_SCHEMA, 'a schema step above the release before A2A');
+  const schema = (h: { db: { get<T>(sql: string): T | undefined } }) => Number(h.db.get<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema'`)?.value);
   const h = harness(); // migrated by this code, as a PC of this release is
-  const stored = Number(h.db.get<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema'`)?.value);
-  assert.ok(stored > PRE_A2A_SCHEMA, 'the data names a schema the release before refuses ("newer than this app") – also as a backup or repair copy');
-  assert.deepEqual(migrate(h.db), { from: SCHEMA_VERSION, to: SCHEMA_VERSION }, 'this release opens its own data again');
+  assert.equal(SCHEMA_VERSION, PRE_A2A_SCHEMA, 'no schema step for everyone: the data of a PC without A2A stays at 128 (a2a-downgrade.test.ts)');
+  assert.equal(schema(h), PRE_A2A_SCHEMA, 'no A2A data: the release before opens it');
+  createKey({ db: h.db, clock: { now: () => 1 } } as never, { label: 'Probe', skills: ['ask'] });
+  assert.ok(schema(h) > PRE_A2A_SCHEMA, 'A2A data: the data names a schema the release before refuses ("newer than this app") – also as a backup or repair copy');
+  assert.deepEqual(migrate(h.db), { from: 129, to: SCHEMA_VERSION }, 'this release opens its own data again');
 });
-
 test('core: no request is made – no task, no room, no intake agent – unless the floor stands; with a mesh it is raised before the first row', async () => {
   const P = { keyId: 'key_erfunden', memberId: 'ext:api:key_erfunden:Probe', label: 'Probe', skills: ['ask'] };
   const send = { message: { messageId: 'm1', role: 'ROLE_USER', parts: [{ text: 'Erfundene Testfrage' }] }, configuration: { returnImmediately: true } };

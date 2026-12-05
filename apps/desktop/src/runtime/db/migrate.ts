@@ -27,13 +27,13 @@ import { sql as recordCursorsGone } from './migrations/124-record-cursors-gone.t
 import { sql as syncUnitsOrder } from './migrations/125-sync-units-order.ts';
 import { run as oneCompany, sql as oneCompanyColumns } from './migrations/127-one-company.ts';
 import { sql as checkIn } from './migrations/128-check-in.ts';
-import { sql as a2aFloor } from './migrations/129-a2a-floor.ts';
+import { A2A_SCHEMA, holdsA2aData, markA2aData } from './a2a-schema.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
  * shipped entry. Only the highest applied version is recorded (`meta.schema`), and a listed version
  * at or below a profile's recorded one is never applied there – so a new migration always takes a
- * number above the highest one used so far (128 now).
+ * number above the highest one used so far (128 now; 129 is never a migration – it is the A2A data marker, db/a2a-schema.ts).
  */
 export interface Migration {
   version: number;
@@ -77,10 +77,11 @@ const AFTER_BASELINE: Migration[] = [
   { version: 125, name: 'sync-units-order', sql: syncUnitsOrder }, // identity-sync P6: the unit index in change order (a link-up's pages), the unused (src, c) index goes
   { version: 127, name: 'one-company', sql: oneCompanyColumns, run: oneCompany }, // one company 02.12.2026: users.facts (names where the record lives elsewhere), token-only browsers and person phones in the devices list
   { version: 128, name: 'check-in', sql: checkIn }, // 04.12.2026: the check-in's wakes of its earlier source and the library's voter id go
-  { version: 129, name: 'a2a-floor', sql: a2aFloor }, // A2A gate (Felix #441, 05.12.2026): no change – an Autark from before A2A refuses data of this release
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;
+/** The newest data this app opens: its last migration, or that with the A2A marker (db/a2a-schema.ts) – what is above is from a newer Autark. */
+export const KNOWN_SCHEMA = Math.max(SCHEMA_VERSION, A2A_SCHEMA);
 
 /**
  * `until` (tests): stop after that version, to build the schema an older app left behind (the baseline at least).
@@ -90,8 +91,8 @@ export function migrate(db: Db, options: { until?: number; more?: Migration[] } 
   db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;');
   const row = db.get<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema'`);
   const from = row ? Number(row.value) : 0;
-  if (from > SCHEMA_VERSION) {
-    throw new Error(`Database schema ${from} is newer than this app (${SCHEMA_VERSION}). Update the app.`);
+  if (from > KNOWN_SCHEMA) {
+    throw new Error(`Database schema ${from} is newer than this app (${KNOWN_SCHEMA}). Update the app.`);
   }
   if (from > 0 && from < MIN_UPGRADE_SCHEMA) throw new Error(olderData(from));
   const prefix = from === 0 ? [FRESH] : from < BASELINE ? LEGACY_MIGRATIONS : [];
@@ -101,6 +102,7 @@ export function migrate(db: Db, options: { until?: number; more?: Migration[] } 
     if (migration.foreignKeysOff) withForeignKeysOff(db, () => apply(db, migration));
     else apply(db, migration);
   }
+  if (options.until === undefined && !options.more && holdsA2aData(db)) markA2aData(db); // A2A data found at an open: the Autark before A2A must not open it (db/a2a-schema.ts)
   return { from, to: SCHEMA_VERSION };
 }
 

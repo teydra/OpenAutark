@@ -16,7 +16,7 @@ import type { DiagnosticsExport, RepairState, StartProblem } from '../../shared/
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
 import type { Host } from '../host.ts';
-import { SCHEMA_VERSION } from '../db/migrate.ts';
+import { KNOWN_SCHEMA, SCHEMA_VERSION } from '../db/migrate.ts';
 import { listUpgradeBackups, upgradeBackupFile } from '../db/upgrade.ts';
 import { stamp } from '../portability/backup.ts';
 import { writeDiagnostics } from './diagnostics.ts';
@@ -110,8 +110,8 @@ export class RepairService {
       const source = typeof id === 'string' ? upgradeBackupFile(this.deps.dataDir, id) : undefined;
       if (!source) throw new WorkforceError('not_found', 'This copy is no longer there.', { details: { id } });
       const copy = listUpgradeBackups(this.deps.dataDir).find((info) => info.id === id);
-      if (copy && copy.schema > SCHEMA_VERSION) {
-        throw new WorkforceError('conflict', 'This copy is from a newer version of Autark and cannot be opened here. Install that version to use it.', { details: { id, schema: copy.schema, appSchema: SCHEMA_VERSION } });
+      if (copy && copy.schema > KNOWN_SCHEMA) {
+        throw new WorkforceError('conflict', 'This copy is from a newer version of Autark and cannot be opened here. Install that version to use it.', { details: { id, schema: copy.schema, appSchema: KNOWN_SCHEMA } });
       }
       const kept = path.join(this.deps.dataDir, `${REPLACED_PREFIX}${stamp(this.now(), true)}`);
       mkdirSync(kept, { recursive: true, mode: 0o700 });

@@ -11,6 +11,7 @@ import { A2A_KEY_PREFIX, EXTERNAL_AGENT_PREFIX, type A2aKeyInfo } from '../../sh
 import type { RuntimeServices } from '../contracts.ts';
 import { externalLabel } from '../bridges/external-agents.ts';
 import { RateLimiter } from '../http/security.ts';
+import { markA2aData } from '../db/a2a-schema.ts';
 
 const TOKEN_KIND = 'a2a';
 const MINUTE = 60_000;
@@ -51,10 +52,13 @@ export function createKey(s: Services, input: { label: string; skills: readonly 
   const memberId = `${EXTERNAL_AGENT_PREFIX}${keyId}:${label}`;
   const token = `wfa_${randomBytes(32).toString('base64url')}`;
   const now = s.clock.now();
-  s.db.run(
-    'INSERT INTO tokens (id, device_id, kind, hash, scope, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [newId('tok', now), keyId, TOKEN_KIND, hashToken(token), JSON.stringify({ label, skills, memberId }), label, now],
-  );
+  s.db.tx(() => { // a key is A2A data: the data file is marked with it, so the Autark before A2A refuses it (db/a2a-schema.ts)
+    s.db.run(
+      'INSERT INTO tokens (id, device_id, kind, hash, scope, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [newId('tok', now), keyId, TOKEN_KIND, hashToken(token), JSON.stringify({ label, skills, memberId }), label, now],
+    );
+    markA2aData(s.db);
+  });
   return { keyId, memberId, token };
 }
 

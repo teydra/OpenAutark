@@ -22,7 +22,7 @@ import { REMOVED_FILE, RUNTIME_FILE } from '../../shared/model/companies.ts';
 import { isElectronProfileEntry } from '../../shared/model/electron-profile.ts';
 import type { Logger, Paths } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
-import { SCHEMA_VERSION } from '../db/migrate.ts';
+import { KNOWN_SCHEMA } from '../db/migrate.ts';
 
 export const BACKUP_FORMAT = 'workforce-backup';
 export const BACKUP_VERSION = 3;
@@ -113,7 +113,7 @@ export function checkBackup(folder: string): BackupManifest {
   }
   if (manifest?.format !== BACKUP_FORMAT || typeof manifest.createdAt !== 'number') throw new WorkforceError('bad_request', 'This is not an Autark backup.');
   if (!statSync(path.join(folder, DB_FILE), { throwIfNoEntry: false })?.isFile()) throw new WorkforceError('bad_request', 'The backup has no database.');
-  if (typeof manifest.schemaVersion === 'number' && manifest.schemaVersion > SCHEMA_VERSION) {
+  if (typeof manifest.schemaVersion === 'number' && manifest.schemaVersion > KNOWN_SCHEMA) {
     throw new WorkforceError('bad_request', 'This backup comes from a newer version of Autark. Update first, then restore it.');
   }
   return manifest as BackupManifest;
