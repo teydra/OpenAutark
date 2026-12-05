@@ -1,6 +1,8 @@
 // Preserve the original storage key for renamed profiles. A foreground signed Mac start can
 // copy it to the real name. Collision or failure keeps the old identifier and the original item.
 // Remove this compatibility path only once all supported profiles and restore copies use Autark.
+// Owns: the startup name and marker transition. Never reads key material.
+
 import { readFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 

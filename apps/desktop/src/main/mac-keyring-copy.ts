@@ -1,4 +1,5 @@
 // The packaged helper sees the key bytes; Node receives only a status.
+// Owns: launching the signed migration helper and interpreting its status. Never sees a password.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { appBundleOf, RELEASE_SIGNING_REQUIREMENT } from './updates/mac-self-update.ts';
