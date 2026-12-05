@@ -86,3 +86,8 @@ test('quick dictation distinguishes Local from external routing and covers failu
   assert.match(section, /receives no transcript \(for example, because the request fails\), the recording may be attached/);
   assert.match(section, /Your agents may later process the task, including any attached audio/);
 });
+
+test('meeting server section states that the iPhone App Store app uses the meeting server and sends no usage signal and has no feedback form (04.12.2026)', () => {
+  const html = privacy(release.fallback);
+  for (const term of ['iPhone app from the App Store', 'sends no usage signal and has no feedback form']) assert.ok(html.includes(term), term);
+});
