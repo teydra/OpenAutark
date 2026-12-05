@@ -80,7 +80,11 @@ export interface OrgService {
   require(id: string): Agent;
   /** The agent's instructions: its SYSTEM.md now ('' without one) – the one place they live (agent-core). */
   instructions(id: string): string;
-  create(input: { name?: string; template?: string; role?: string; managerId?: string; spaceId?: string; instructions?: string; mode?: string; createdBy: string }): Agent;
+  /**
+   * `options.mark` (A2A NO-GO 98936b98): the A2A intake agent's mark (a2a/intake.ts INTAKE_MARK) in the new row's `template`,
+   * so its first publication already carries it. Runtime code only – no tool or RPC passes a second argument.
+   */
+  create(input: { name?: string; template?: string; role?: string; managerId?: string; spaceId?: string; instructions?: string; mode?: string; createdBy: string }, options?: { mark?: 'a2a-intake' }): Agent;
   /** `patch.instructions`: the whole new SYSTEM.md, written before the row is saved. */
   update(id: string, patch: AgentPatch): Agent;
   archive(id: string): void;

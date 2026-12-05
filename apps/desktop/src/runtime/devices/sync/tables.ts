@@ -40,6 +40,7 @@ import { planFrom } from './employee.ts';
 import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
+import { INTAKE_MARK } from '../../a2a/identity.ts'; // A2A NO-GO 98936b98: the intake agent's mark is never synced away
 
 /** A row as it travels: column → JSON value. */
 export type Wire = Record<string, unknown>;
@@ -57,8 +58,11 @@ export interface Table {
   view?(row: Wire, self: string, s: RuntimeServices): Wire | undefined;
   /** A row that came to stay here after it travelled (`view` now says undefined) is a removal for the other PCs: they drop it. */
   retract?: true;
-  /** Writes an incoming row; true when a reference it named is not here yet (it was left out). */
-  write?(row: Wire, ctx: Apply, existed: boolean): boolean | void;
+  /**
+   * Writes an incoming row; true when a reference it named is not here yet (it was left out); 'kept' when the row written
+   * keeps something of this PC's (the A2A intake mark) and goes back as this PC's change (kinds/kind.ts Written).
+   */
+  write?(row: Wire, ctx: Apply, existed: boolean): boolean | void | 'kept';
   /** Removes a row the other PC removed (with its event). */
   drop(id: string, ctx: Apply): void;
   /** The service event after a write. */
@@ -204,8 +208,13 @@ const agents: Table = {
     const space = row.space_id && !exists(s.db, 'spaces', row.space_id);
     // Umzug 21.11.2026: one spelling for "this PC" – a row naming this PC's own id is stored without one (NULL = this PC).
     const here = row.device_id !== null && row.device_id !== undefined && row.device_id === selfId(s.db);
-    upsert(s.db, 'agents', { ...row, status, ...(manager ? { manager_id: null } : {}), ...(space ? { space_id: null } : {}), ...(here ? { device_id: null } : {}) });
-    return Boolean(manager || space);
+    // A2A NO-GO 98936b98 (Felix 05.12.2026): the intake agent's mark is for good – a row that comes without it (a version
+    // from before the mark, an edit on a PC that had not seen it yet) never takes it off; the row is written with it, and it
+    // goes back as this PC's change ('kept') so the sender has it too.
+    const marked = row.template !== INTAKE_MARK && s.db.get<{ template: string | null }>('SELECT template FROM agents WHERE id = ?', [sqlValue(row.id)])?.template === INTAKE_MARK;
+    upsert(s.db, 'agents', { ...row, status, ...(manager ? { manager_id: null } : {}), ...(space ? { space_id: null } : {}), ...(here ? { device_id: null } : {}), ...(marked ? { template: INTAKE_MARK } : {}) });
+    if (manager || space) return true; // written again after the batch, still with the mark; a later change of it carries it
+    return marked ? 'kept' : undefined;
   },
   drop: () => {}, // agents are archived, never deleted
   emit: (id, { s }) => { const agent = s.org.get(id); if (agent) s.bus.emit('agent.upserted', agent); },

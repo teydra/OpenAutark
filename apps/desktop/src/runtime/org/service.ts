@@ -152,7 +152,7 @@ export class Org implements OrgService {
     return this.templates().find((template) => template.key === key);
   }
 
-  create(input: CreateInput): Agent {
+  create(input: CreateInput, options: { mark?: 'a2a-intake' } = {}): Agent {
     const { agent, instructions } = hiredAgent(input, {
       template: (key) => this.template(key),
       checkRoom: () => this.checkRoom(),
@@ -167,6 +167,8 @@ export class Org implements OrgService {
     });
     const refused = placeRefusal(this.deps.db, undefined, agent); // identity-sync P9: it would run on this device
     if (refused) throw new WorkforceError('conflict', refused);
+    // A2A NO-GO 98936b98: the intake agent's mark is in the row it is saved with, before the event below publishes it.
+    if (options.mark === 'a2a-intake') agent.template = options.mark;
     this.deps.db.tx(() => {
       this.agents.save(agent);
       giveUser(this.deps.db, agent.id, 'ai', agent.createdAt); // and the agent is a user with the next free number

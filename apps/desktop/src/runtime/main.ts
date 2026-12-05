@@ -36,6 +36,7 @@ import { keepClisCurrent } from './engines/cli-update.ts'; // a provider's new m
 import { planFrom } from './devices/sync/employee.ts'; // 22.11.2026: a plan that came from the company this PC works for
 import { warmCatalog } from './library/catalog.ts'; // 04.12.2026: the public library's local catalogue
 import { armIfOpen } from './idle/turn-end.ts';
+import { reconcileIntake } from './a2a/identity.ts'; // A2A NO-GO 98936b98: the intake agent's old record at start
 import { PACE } from '../shared/flow/again.ts';
 
 export interface RuntimeOptions {
@@ -101,6 +102,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const runs = s.runs.reconcile(); // runs left 'running' end 'interrupted'; nobody works now – the dispatcher's map starts empty
   const wakes = s.wakes.reconcile();
   log.info('reconciled', { streaming: stopped, calls, interruptedRuns: runs.interrupted, unknownEffects: runs.unknownEffects, wakes });
+  // A2A NO-GO 98936b98: the intake agent's old record is marked (or, unclear, fenced) before a wake is recovered or runs.
+  reconcileIntake(s);
   // C3: human/external messages a crash left without a wake (e.g. during the responder decision) are delivered once more.
   try { log.info('redelivered unanswered messages', { messages: s.delivery.recover?.() ?? 0 }); } catch (error) { log.warn('message redelivery failed', { error: String(error) }); }
   // 04.12.2026: an agent with work open and nothing queued (an app closed mid-turn) gets its check-in, 30 minutes on (idle/turn-end.ts).
