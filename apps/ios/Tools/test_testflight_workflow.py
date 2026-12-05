@@ -205,12 +205,15 @@ class Rules(unittest.TestCase):
     def test_the_old_signing_code_is_gone(self):
         self.assertEqual(sorted(p.name for p in TOOLS.glob("*asc_signing*")), [])
 
-    def test_release_claims_the_production_push_environment(self):
+    def test_no_target_claims_push(self):
+        # Konrad 05.12.2026: push is off, so no target claims aps-environment; verify-archive.sh checks the signed archive too.
         spec = yaml.safe_load((TOOLS.parent / "project.yml").read_text(encoding="utf-8"))
-        configs = spec["settings"]["configs"]
-        self.assertEqual((configs["Debug"]["AUTARK_APS_ENVIRONMENT"], configs["Release"]["AUTARK_APS_ENVIRONMENT"]),
-                         ("development", "production"))
-        self.assertEqual(spec["targets"]["Autark"]["entitlements"]["properties"]["aps-environment"], "$(AUTARK_APS_ENVIRONMENT)")
+        for name, target in spec["targets"].items():
+            with self.subTest(target=name):
+                self.assertNotIn("aps-environment", (target.get("entitlements") or {}).get("properties", {}))
+        self.assertNotIn("AUTARK_APS_ENVIRONMENT", (TOOLS.parent / "project.yml").read_text(encoding="utf-8"))
+        info = spec["targets"]["Autark"]["info"]["properties"]
+        self.assertIs(info["AutarkPushEnabled"], False)
 
 
 class RulesCatch(unittest.TestCase):
