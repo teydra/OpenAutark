@@ -1,5 +1,4 @@
-// The keyring name of a data folder that came from the old product name ("Proactive Agent Workforce"; 0.3.0 moved the
-// folder to "Autark"). macOS and Linux derive the key that protects secrets and cookies from the app's name (Keychain item,
+// The keyring name of a data folder that came from the old product name. macOS and Linux derive the key that protects secrets and cookies from the app's name (Keychain item,
 // keyring entry), so a moved folder carries the old name in <data>/keyring-name: the app goes by it until `ready`
 // (Electron has read the keyring name by then) and by its own name afterwards, so titles and menus show the new name.
 // Windows keeps its key in `Local State` inside the folder; a fresh install has no marker.
