@@ -17,6 +17,8 @@ import { MemoryLogger } from '../fakes.ts';
 import { clock, memoryDb, tempDir } from '../store/helpers.ts';
 
 const APP_DIR = path.resolve(import.meta.dirname, '../../..');
+/** The feed is off until it is signed (texts/standard.ts FEED_TEXTS_APPLY, Felix #404; feed-lock.test.ts covers the off state): these describe how it looked and applied texts, for when it comes back signed. */
+const SIGNED_ONLY = 'text feed off until signed (Felix #404)';
 
 function setup(app = '0.3.28') {
   const { dir, cleanup } = tempDir('texts-');
@@ -82,7 +84,7 @@ test('the manifest: format 1 only, safe paths only, bad entries left out', () =>
   assert.equal(fitsApp({ maxApp: '0.3.40' }, '0.3.41'), false);
 });
 
-test('a newer matching text from the feed stands; a wrong sum, an older text or one for another app version is skipped', async () => {
+test('a newer matching text from the feed stands; a wrong sum, an older text or one for another app version is skipped', { skip: SIGNED_ONLY }, async () => {
   const t = setup();
   try {
     t.ship('prompts/standard.md', 'shipped standard', 2);
@@ -108,7 +110,7 @@ test('a newer matching text from the feed stands; a wrong sum, an older text or 
   } finally { t.cleanup(); }
 });
 
-test('a damaged feed copy falls back to the app\'s own text and is fetched again; an app update that catches up prunes it', async () => {
+test('a damaged feed copy falls back to the app\'s own text and is fetched again; an app update that catches up prunes it', { skip: SIGNED_ONLY }, async () => {
   const t = setup();
   try {
     t.ship('prompts/standard.md', 'shipped standard', 2);
@@ -129,7 +131,7 @@ test('a damaged feed copy falls back to the app\'s own text and is fetched again
   } finally { t.cleanup(); }
 });
 
-test('no network, a deleted manifest or one of another format changes nothing; the error is kept for Settings › AI', async () => {
+test('no network, a deleted manifest or one of another format changes nothing; the error is kept for Settings › AI', { skip: SIGNED_ONLY }, async () => {
   const t = setup();
   try {
     t.ship('prompts/standard.md', 'shipped standard', 2);
@@ -146,7 +148,7 @@ test('no network, a deleted manifest or one of another format changes nothing; t
   } finally { t.cleanup(); }
 });
 
-test('one look in 10 minutes (a forced one any time); listeners hear only a look that brought something', async () => {
+test('one look in 10 minutes (a forced one any time); listeners hear only a look that brought something', { skip: SIGNED_ONLY }, async () => {
   const t = setup();
   try {
     t.ship('prompts/standard.md', 'shipped standard', 2);

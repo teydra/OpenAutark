@@ -6,11 +6,13 @@
 // the tasks from Autark). A running session gets a changed standard as changed lines in its next turn (agents/volatile-delta.ts
 // stableDelta); a fold or a new session reads it whole.
 // Owns: the timing, the state's times and error, the listeners. Never: throws from a look, or blocks a turn longer than FOLD_WAIT_MS.
+// Off until signed (texts/standard.ts FEED_TEXTS_APPLY, Felix #404): no timer is set and refresh() makes no look – at the
+// start, on the timer, before a fold or by hand (texts.check) –, and status() says the feed is off and names nothing from it.
 
 import type { Logger } from '../contracts.ts';
 import type { KvRepo } from '../store/kv.ts';
 import { pullFeed, type FeedFetch, type PullResult } from './feed.ts';
-import { Standards, type StandardText } from './standard.ts';
+import { FEED_OFF, FEED_TEXTS_APPLY, Standards, type StandardText } from './standard.ts';
 
 export const FEED_EVERY_MS = 6 * 60 * 60_000;
 export const FEED_MIN_GAP_MS = 10 * 60_000;
@@ -64,6 +66,7 @@ export class Texts {
   }
 
   status(): FeedStatus {
+    if (!FEED_TEXTS_APPLY) return { error: FEED_OFF, texts: [], tasks: [] };
     const state = this.standards.state();
     return {
       ...(state.checkedAt !== undefined ? { checkedAt: state.checkedAt } : {}),
@@ -79,6 +82,7 @@ export class Texts {
    * that one is awaited. Never throws: a failure is kept in the state and logged.
    */
   refresh(why: FeedReason, options: { force?: boolean } = {}): Promise<void> {
+    if (!FEED_TEXTS_APPLY) return Promise.resolve(); // off until signed: no look at all
     if (this.running) return this.running;
     const state = this.standards.state();
     if (!options.force && state.checkedAt !== undefined && this.deps.now() - state.checkedAt < FEED_MIN_GAP_MS) return Promise.resolve();
@@ -95,6 +99,7 @@ export class Texts {
 
   /** The start: old feed copies go, the first look follows after FEED_FIRST_MS, then every FEED_EVERY_MS. */
   start(): void {
+    if (!FEED_TEXTS_APPLY) { this.deps.log.info('text feed off until signed', {}); return; } // no prune, no timers
     try { this.standards.prune(); } catch (error) { this.deps.log.warn('feed texts not pruned', { error: String(error) }); }
     const first = setTimeout(() => void this.refresh('start'), FEED_FIRST_MS);
     const every = setInterval(() => void this.refresh('timer'), FEED_EVERY_MS);
