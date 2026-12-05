@@ -1,4 +1,4 @@
-// Reviewed download mapping for v0.3.29.
+// Reviewed download mapping. The Mac DMG is manual and separate (0.3.29); every other id is unchanged.
 export default {
   "windows": {
     "key": "v0.3.29/autark-windows-x64.exe",
@@ -6,9 +6,9 @@ export default {
     "bytes": 145635088
   },
   "mac": {
-    "key": "v0.3.28/notarized-9dc3606520f97380.dmg",
-    "name": "Autark-0.3.28-mac-universal-notarized.dmg",
-    "bytes": 272574626
+    "key": "v0.3.29/notarized-bcf66024326401b7.dmg",
+    "name": "Autark-0.3.29-mac-universal-notarized.dmg",
+    "bytes": 272635222
   },
   "mac-zip": {
     "key": "v0.3.29/autark-mac-universal.zip",
@@ -36,7 +36,7 @@ export default {
     "bytes": 6353668
   },
   "checksums": {
-    "key": "v0.3.29/SHA256SUMS-c208c0063c70e8d9-filename-v3.txt",
+    "key": "v0.3.29/SHA256SUMS-5209dd017c383f6c-filename-v3.txt",
     "name": "SHA256SUMS.txt",
     "bytes": 555
   }
@@ -44,7 +44,7 @@ export default {
 
 // The Mac DMG of this release in R2, or null. It has no /get/ id of its own: only "mac" above can serve it.
 export const MAC_DMG = {
-  "key": "v0.3.28/notarized-9dc3606520f97380.dmg",
-  "name": "Autark-0.3.28-mac-universal-notarized.dmg",
-  "bytes": 272574626
+  "key": "v0.3.29/notarized-bcf66024326401b7.dmg",
+  "name": "Autark-0.3.29-mac-universal-notarized.dmg",
+  "bytes": 272635222
 };

@@ -13,6 +13,7 @@ import type { Clock, Logger } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { Host } from '../host.ts';
 import { KvRepo } from '../store/kv.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 import { b64url, exportPrivate, fingerprintOf, fromB64url, generateEd25519, rawPublic, signEd25519 } from '../devices/keys.ts';
 import { remoteIdOf } from '../remote/id.ts';
 
@@ -44,32 +45,62 @@ function publicOf(pkcs8: string): { priv: KeyObject; pub: string } | undefined {
   }
 }
 
+/**
+ * The deadlines of the asks after a first decrypt of the stored key timed out (5.1.7, 04.12.2026: under memory pressure the
+ * keychain answered after the default 15 s, and the old load counted that as "not readable").
+ */
+export const LOAD_RETRY_MS = [60_000, 180_000] as const;
+
 export class CompanyKeys {
   private readonly deps: { db: Db; host: Pick<Host, 'encrypt' | 'decrypt'>; clock: Clock; log: Logger };
   private key?: Loaded;
+  private loading?: Promise<boolean>;
   private readonly listeners = new Set<() => void>();
 
   constructor(deps: CompanyKeys['deps']) { this.deps = deps; }
 
-  /** Reads the stored key (a key the keychain no longer opens is logged and left: the next grant replaces it). */
+  /**
+   * Reads the stored key (a key the keychain no longer opens is logged and left: the next grant replaces it). 5.1.7
+   * (04.12.2026): a keychain that does not answer in time is no unreadable key – the load goes on in the background with
+   * the longer deadlines of LOAD_RETRY_MS (the first ask keeps the start quick); listeners hear when the key is here.
+   */
   async load(): Promise<void> {
-    const stored = new KvRepo(this.deps.db).get<Stored>(NS, KEY);
-    if (!stored?.cipher) return;
-    try {
-      const pkcs8 = await this.deps.host.decrypt(Buffer.from(stored.cipher, 'base64'));
-      const opened = publicOf(pkcs8);
-      if (!opened || opened.pub !== stored.pub) throw new Error('the stored company key does not match its public key');
-      this.key = { ...opened, pkcs8, gen: stored.gen ?? 0, madeAt: stored.madeAt ?? 0, id: companyIdOfKey(opened.pub) };
-    } catch (error) {
-      this.deps.log.warn('company key not readable here – the next linked device hands it over again', { error: String((error as Error)?.message ?? error) });
-    }
+    const stored = this.storedRow();
+    if (!stored) return;
+    if (await this.open(stored) === 'timeout') void this.ready();
+  }
+
+  /**
+   * True once this device holds the key. While a stored key is not loaded, loads it (again) – one load at a time, each
+   * timeout retried with a longer deadline (LOAD_RETRY_MS) – so `remote.qr`, pairing and a new Company ID never act as if
+   * this device had no key when only the keychain was slow.
+   */
+  ready(): Promise<boolean> {
+    if (this.key) return Promise.resolve(true);
+    if (!this.storedRow()) return Promise.resolve(false);
+    this.loading ??= (async () => {
+      try {
+        for (const deadlineMs of LOAD_RETRY_MS) {
+          const stored = this.storedRow();
+          if (this.key || !stored || await this.open(stored, deadlineMs) !== 'timeout') break;
+        }
+      } finally { this.loading = undefined; }
+      return Boolean(this.key);
+    })();
+    return this.loading;
   }
 
   pub(): string | undefined { return this.key?.pub; }
   /** The Company ID (9 digits), once this device holds the key. */
   companyId(): string | undefined { return this.key?.id; }
+  /** The Company ID of the key stored here, read from its public half – also while the keychain has not opened it (yet). */
+  storedCompanyId(): string | undefined { const stored = this.storedRow(); return stored ? companyIdOfKey(stored.pub) : undefined; }
   gen(): number { return this.key?.gen ?? -1; }
   has(): boolean { return Boolean(this.key); }
+  /** For automatic creation the row itself counts, even when its value is unusable. */
+  hasStoredRow(): boolean { return new KvRepo(this.deps.db).has(NS, KEY); }
+  /** True while a company key with a readable envelope is stored here, loaded or not. */
+  stored(): boolean { return Boolean(this.storedRow()); }
 
   /** The company key's signature (base64url) over `text`; throws while this device holds no key. */
   sign(text: string): string {
@@ -83,11 +114,21 @@ export class CompanyKeys {
   }
 
   /** A new company key: generation 0 for a company that has none, one more than now for a new Company ID. */
-  async make(gen = this.key ? this.key.gen + 1 : 0): Promise<KeyGrant> {
-    const { privateKey } = generateEd25519();
-    const grant: KeyGrant = { pub: b64url(rawPublic(createPublicKey(privateKey))), pkcs8: exportPrivate(privateKey), gen, madeAt: this.deps.clock.now() };
+  async make(gen = this.key ? this.key.gen + 1 : (this.storedRow()?.gen ?? -1) + 1): Promise<KeyGrant> {
+    const grant = this.generate(gen);
     await this.keep(grant);
     return grant;
+  }
+
+  /** Automatic first-run creation; the insert also guards against a grant arriving during encryption. */
+  async makeInitial(): Promise<boolean> {
+    if (this.has() || this.hasStoredRow()) return false;
+    return this.keep(this.generate(0), true);
+  }
+
+  private generate(gen: number): KeyGrant {
+    const { privateKey } = generateEd25519();
+    return { pub: b64url(rawPublic(createPublicKey(privateKey))), pkcs8: exportPrivate(privateKey), gen, madeAt: this.deps.clock.now() };
   }
 
   /**
@@ -102,6 +143,12 @@ export class CompanyKeys {
     const gen = Number.isSafeInteger(grant.gen) && (grant.gen as number) >= 0 ? grant.gen as number : 0;
     if (this.key?.pub === grant.pub) return false;
     if (this.key && !force && !wins({ pub: grant.pub, gen }, this.key)) return false;
+    const stored = this.key ? undefined : this.storedRow();
+    if (stored && stored.pub === grant.pub) { // 5.1.7: my own stored key came back while the keychain was slow – held, nothing written
+      this.hold(opened, grant.pkcs8, stored.gen ?? 0, stored.madeAt ?? 0, 'company key loaded');
+      return true;
+    }
+    if (stored && !force && !wins({ pub: grant.pub, gen }, { pub: stored.pub, gen: stored.gen ?? 0 })) return false; // the stored key counts, loaded or not
     await this.keep({ pub: grant.pub, pkcs8: grant.pkcs8, gen, madeAt: Number.isSafeInteger(grant.madeAt) ? grant.madeAt as number : this.deps.clock.now() });
     return true;
   }
@@ -112,13 +159,56 @@ export class CompanyKeys {
     return () => { this.listeners.delete(listener); };
   }
 
-  private async keep(grant: KeyGrant): Promise<void> {
+  private async keep(grant: KeyGrant, onlyIfMissing = false): Promise<boolean> {
     const opened = publicOf(grant.pkcs8);
     if (!opened) throw new Error('not an Ed25519 key');
     const cipher = Buffer.from(await this.deps.host.encrypt(grant.pkcs8)).toString('base64');
-    new KvRepo(this.deps.db).set(NS, KEY, { pub: grant.pub, cipher, gen: grant.gen, madeAt: grant.madeAt } satisfies Stored, this.deps.clock.now());
-    this.key = { ...opened, pkcs8: grant.pkcs8, gen: grant.gen, madeAt: grant.madeAt, id: companyIdOfKey(grant.pub) };
-    this.deps.log.info('company key kept', { companyId: this.key.id, gen: grant.gen });
+    const row: Stored = { pub: grant.pub, cipher, gen: grant.gen, madeAt: grant.madeAt };
+    const kv = new KvRepo(this.deps.db);
+    const at = this.deps.clock.now();
+    if (onlyIfMissing) {
+      if (!kv.insert(NS, KEY, row, at)) return false;
+    } else {
+      kv.set(NS, KEY, row, at);
+    }
+    this.hold(opened, grant.pkcs8, grant.gen, grant.madeAt, 'company key kept');
+    return true;
+  }
+
+  /** The stored key row, when one holds a cipher. */
+  private storedRow(): Stored | undefined {
+    const stored = new KvRepo(this.deps.db).get<Stored>(NS, KEY);
+    return stored?.cipher && typeof stored.pub === 'string' ? stored : undefined;
+  }
+
+  /**
+   * One ask to the keychain for the stored key: 'timeout' when it did not answer in time (5.1.7: asked again with a longer
+   * deadline), 'unreadable' when it answered but the key does not open here (another PC's keychain, a changed profile).
+   */
+  private async open(stored: Stored, deadlineMs?: number): Promise<'ok' | 'timeout' | 'unreadable'> {
+    try {
+      const pkcs8 = await this.deps.host.decrypt(Buffer.from(stored.cipher, 'base64'), deadlineMs ? { deadlineMs } : undefined);
+      const opened = publicOf(pkcs8);
+      if (!opened || opened.pub !== stored.pub) throw new Error('the stored company key does not match its public key');
+      if (!this.key && this.storedRow()?.pub === stored.pub) this.hold(opened, pkcs8, stored.gen ?? 0, stored.madeAt ?? 0, 'company key loaded');
+      return 'ok';
+    } catch (error) {
+      if (error instanceof WorkforceError && error.code === 'timeout') {
+        const next = LOAD_RETRY_MS.find((ms) => ms > (deadlineMs ?? 0));
+        this.deps.log.warn(next ? 'company key load timed out – asking the keychain again with a longer deadline' : 'company key load timed out – loaded again when it is needed', {
+          companyId: companyIdOfKey(stored.pub), ...(deadlineMs ? { deadlineMs } : {}), ...(next ? { nextMs: next } : {}),
+        });
+        return 'timeout';
+      }
+      this.deps.log.warn('company key not readable here – the next linked device hands it over again', { error: String((error as Error)?.message ?? error) });
+      return 'unreadable';
+    }
+  }
+
+  /** Holds the key in memory and tells the listeners. */
+  private hold(opened: { priv: KeyObject; pub: string }, pkcs8: string, gen: number, madeAt: number, what: string): void {
+    this.key = { ...opened, pkcs8, gen, madeAt, id: companyIdOfKey(opened.pub) };
+    this.deps.log.info(what, { companyId: this.key.id, gen });
     for (const listener of [...this.listeners]) { try { listener(); } catch { /* a listener's failure stays its own */ } }
   }
 }

@@ -49,8 +49,9 @@ export class HostBridgeClient {
     this.port = port;
   }
 
-  call<O extends HostOp>(op: O, args: HostOps[O]['args']): Promise<HostOps[O]['result']> {
-    return this.calls.call((id) => this.port.postMessage({ id, type: 'host', op, args }), { meta: op, deadline: TIMEOUTS[op] ?? 15_000 });
+  /** `deadlineMs`: this ask's own deadline instead of the op's (5.1.7: a second decrypt of the company key waits longer). */
+  call<O extends HostOp>(op: O, args: HostOps[O]['args'], deadlineMs?: number): Promise<HostOps[O]['result']> {
+    return this.calls.call((id) => this.port.postMessage({ id, type: 'host', op, args }), { meta: op, deadline: deadlineMs ?? TIMEOUTS[op] ?? 15_000 });
   }
 
   /** Feed a `host-result` message from main. */
@@ -85,7 +86,7 @@ export function createElectronHost(bridge: HostBridgeClient, app: AppInfo): Host
   return {
     kind: 'electron',
     encrypt: async (plain) => (await bridge.call('encrypt', { plain })).cipher,
-    decrypt: async (cipher) => (await bridge.call('decrypt', { cipher })).plain,
+    decrypt: async (cipher, options) => (await bridge.call('decrypt', { cipher }, options?.deadlineMs)).plain,
     notify: async (input) => (await bridge.call('notify', input)).clicked,
     openExternal: async (url) => { await bridge.call('openExternal', { url }); },
     openPath: async (target, reveal) => { await bridge.call('openPath', { path: target, reveal }); },

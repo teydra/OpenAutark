@@ -76,7 +76,9 @@ export function register(table: HandlerTable): void {
     description: 'Owner: the Company ID and My ID with their QR codes (absent until this device has them).',
     properties: {},
   } }, async (_params, ctx) => {
-    const { companyId, myId } = remoteOf(ctx).ids();
+    const remote = remoteOf(ctx);
+    await remote.keyReady?.(); // 5.1.7: no empty QR while only the keychain was slow – the stored key is loaded again first
+    const { companyId, myId } = remote.ids();
     const qr = ctx.extras.pwa;
     const of = async (code: string | undefined) => (code ? { code, url: codeLink(code), qrDataUrl: qr ? await qr.qr(codeLink(code)) : '' } : undefined);
     const [company, me] = await Promise.all([of(companyId), of(myId)]);
