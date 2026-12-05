@@ -20,7 +20,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import { isFinished, type TaskView } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { readConfig, type A2aConfig } from './config.ts';
-import { ensureIntake, intakeAgentId, quoteUntrusted } from './intake.ts';
+import { ensureIntake, intakeAgentId, intakeStreamText, quoteUntrusted, SENDER_WAIT } from './intake.ts';
 import { A2A_LIMITS, KeyLimits, type Principal } from './keys.ts';
 import { optText, paramsOf, skillOf, text, textOf } from './parse.ts';
 import {
@@ -353,7 +353,7 @@ export class A2aCore {
         if (over || line.conversationId !== rec.id || line.kind !== 'text' || line.authorKind !== 'agent' || line.authorId !== intakeAgentId(s) || !line.body.trim()) return;
         const state = this.snapshot(p, rec).status;
         if (state.state !== 'TASK_STATE_WORKING' && state.state !== 'TASK_STATE_SUBMITTED') return;
-        emit({ statusUpdate: { taskId: rec.id, contextId: rec.contextId, status: { state: 'TASK_STATE_WORKING', message: agentMessage(rec, cutText(line.body), `${rec.id}:progress:${line.id}`), timestamp: iso(line.createdAt) } } });
+        emit({ statusUpdate: { taskId: rec.id, contextId: rec.contextId, status: { state: 'TASK_STATE_WORKING', message: agentMessage(rec, cutText(intakeStreamText(line.body)), `${rec.id}:progress:${line.id}`), timestamp: iso(line.createdAt) } } });
       }));
       timer = setTimeout(end, this.deps.streamMs ?? DEFAULT_STREAM_MS);
       timer.unref?.();
@@ -375,7 +375,7 @@ function askOf(p: Principal, view: TaskView): { state: A2aState; question: strin
   const wait = view.waitingOn;
   if (!wait) return undefined;
   const why = wait.why ?? '';
-  const marked = /^\s*(Absender|Sender|Anmeldung|Auth)\s*[:–]\s*/i.exec(why);
+  const marked = SENDER_WAIT.exec(why); // the same marks the intake gate lets a wait name (intake.ts waitRefusal)
   if (marked) return { state: /^(anmeldung|auth)$/i.test(marked[1]) ? 'TASK_STATE_AUTH_REQUIRED' : 'TASK_STATE_INPUT_REQUIRED', question: why.slice(marked[0].length).trim() };
   if (wait.on === 'who' && wait.who === p.memberId) return { state: 'TASK_STATE_INPUT_REQUIRED', question: why };
   return undefined;

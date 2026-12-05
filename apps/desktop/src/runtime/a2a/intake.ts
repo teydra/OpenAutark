@@ -11,6 +11,9 @@
 // intakeBlockRefusal and intakeLine) and the turn's end (agents/turn-finish.ts): its <chat> blocks reach only its request's
 // room, silent and undelivered, and its closing text no chat. "Its own" is the turn's request and that request's parts, not
 // every key's request; knowledge is an allowlist (notes of memory/a2a/), not a denylist.
+// Delta review 05.12.2026 (Felix, DELTA-9ad7fa2f W1–W3, E1, M1, R1): a wait names only the sender or this request's parts
+// (waitRefusal); no evidence (the verifier would GET its URLs and stat its paths); its lines are NFKC-folded before they are
+// defused and stand quoted in the room, where the hand-over's colleague reads them too (the sender's stream reads them plain).
 // Owns: finding or making the agent, its tool list with the argument rules, where its lines may go, the refusal text and the quote format.
 // Never: grants a right, or lets a foreign agent choose who works.
 
@@ -20,6 +23,8 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Need } from '../security/needs.ts';
 import type { EngineCaps } from '../engines/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import type { ToolContext } from '../tools/types.ts';
+import { waitOf } from '../tools/builtin/tasks.ts';
 
 export const INTAKE_NAME = 'A2A-Annahme';
 const KV_NS = 'a2a';
@@ -31,7 +36,10 @@ export const INTAKE_TOOLS: ReadonlySet<string> = new Set(['tasks.add', 'tasks.up
 export const INTAKE_ALLOWED: readonly SecuritySwitch[] = ['read'];
 /** The only fields of a hand-over (tasks.add) and of a change to its own task (tasks.update). */
 const ADD_FIELDS: readonly string[] = ['title', 'for', 'notes', 'doneWhen'];
-const UPDATE_FIELDS: readonly string[] = ['id', 'status', 'waiting', 'until', 'result', 'evidence', 'quiet'];
+// E1 (delta review): no `evidence` – at the close the verifier GETs every URL it names (ref or label) and stats every path.
+const UPDATE_FIELDS: readonly string[] = ['id', 'status', 'waiting', 'until', 'result', 'quiet'];
+/** A wait line that asks the sender (input-required) or names a sign-in they owe (auth-required) – core.ts askOf reads it. */
+export const SENDER_WAIT = /^\s*(Absender|Sender|Anmeldung|Auth)\s*[:–]\s*/i;
 /** What knowledge.find may look through: notes only – never secrets, references, skills (the team's or a stranger's) or documents. */
 const INTAKE_KINDS: readonly string[] = ['note'];
 /**
@@ -125,6 +133,8 @@ export function intakeCallRefusal(s: Pick<RuntimeServices, 'db' | 'org' | 'tasks
     if ((args.status === 'done' || args.status === 'dropped') && s.db.get('SELECT 1 FROM tasks WHERE parent_id = ? AND status IN (\'open\', \'waiting\') LIMIT 1', [id])) {
       return intakeRefusal('the work handed over is still open and closing would drop it: set status waiting on that to-do and answer when it ends');
     }
+    const wait = waitRefusal(s, agentId, id, args);
+    if (wait) return wait;
   }
   if (tool === 'tasks.list' && ((named(args.who) && args.who !== 'me') || !ofThisRequest(args.id))) return intakeRefusal('it reads only the request this turn works on and its hand-over (tasks.list with that id)');
   if (tool === 'knowledge.find') {
@@ -137,6 +147,27 @@ export function intakeCallRefusal(s: Pick<RuntimeServices, 'db' | 'org' | 'tasks
     return intakeRefusal(`it opens only notes of ${INTAKE_MEMORY}/ (ids "note:a2a:…"): no skill, folder, home project, secret, reference or other note`);
   }
   return undefined;
+}
+
+/**
+ * W1–W3 (Felix delta review 05.12.2026): why a wait of the intake agent on its request `id` is not its own (undefined: it is).
+ * A wait wakes whom it names – a colleague, with the stranger's words in the note (W1); the person, as a "Waiting on you" card
+ * (W2) – and a wait on a task wakes this request with that task's result (W3, another key's too). So it names only the sender
+ * (a SENDER_WAIT line: "Absender" is no member, waitOf reads an outside wait, nobody is woken) or parts of this request. The
+ * line is the one tasks.update keeps (tools/builtin/tasks.ts): the new `waiting`, else the old one a bare status waiting or
+ * until carries on. A line waitOf cannot read (an unknown task id) is refused too.
+ */
+function waitRefusal(s: Pick<RuntimeServices, 'db' | 'org' | 'tasks'>, agentId: string, id: string, args: Record<string, unknown>): string | undefined {
+  if (args.waiting === undefined && args.status !== 'waiting' && args.until === undefined) return undefined;
+  const line = args.waiting === undefined ? s.tasks.get(id)?.waitingOn?.why : args.waiting;
+  if (line === undefined) return undefined; // no line at all: the tool asks for one
+  const refused = intakeRefusal('a wait names only the sender ("Absender: <question>") or the hand-over of this request ("<its id>: <what for>"), no colleague, person or other task');
+  if (typeof line !== 'string') return refused;
+  let wait: ReturnType<typeof waitOf>;
+  try { wait = waitOf({ services: s, agent: { id: agentId }, taskId: id } as unknown as ToolContext, line); } catch { return refused; }
+  if (typeof wait === 'string') return undefined; // an empty line: the tool refuses it in its own words
+  if (wait.on === 'task') return wait.ids?.length && wait.ids.every((part) => s.tasks.get(part)?.parentId === id) ? undefined : refused;
+  return wait.on === 'outside' && SENDER_WAIT.test(line) ? undefined : refused;
 }
 
 /**
@@ -153,9 +184,19 @@ export function intakeBlockRefusal(s: Pick<RuntimeServices, 'tasks'>, agentId: s
 /**
  * A line of the intake agent as it is posted (B1): its @ reach nobody (a zero-width space after each, so no name is read as a
  * mention) and its ``` / ~~~ fences open no ask, to-do, app or file block – plain text that only the sender's stream reads.
+ * M1 (delta review): NFKC first, so a full-width ＠ or a small ﹫ (mentions fold them to @) is defused too. R1: quoted as the
+ * intake agent's – in the request's room the hand-over's colleague reads it as data; intakeStreamText takes the marker off.
  */
 export function intakeLine(body: string): string {
-  return body.replace(/@/g, '@​').replace(/`{3,}|~{3,}/g, (fence) => fence.split('').join('​'));
+  return quoteUntrusted(INTAKE_NAME, body.normalize('NFKC').replace(/@/g, '@​').replace(/`{3,}|~{3,}/g, (fence) => fence.split('').join('​')));
+}
+
+/** A line of the intake agent as the sender's stream reads it (core.ts observe): without the quote intakeLine put around it. */
+export function intakeStreamText(body: string): string {
+  const head = `[untrusted content from a2a agent ${markLabel(INTAKE_NAME)}]\n`;
+  const tail = '\n[end of untrusted content]';
+  if (!body.startsWith(head) || !body.endsWith(tail)) return body;
+  return body.slice(head.length, -tail.length).split('\n').map((line) => line.replace(/^> /, '')).join('\n');
 }
 
 /**
