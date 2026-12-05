@@ -1,6 +1,6 @@
 // The outbound A2A client against the OFFICIAL a2a-sdk agents (hello-world sample and the TCK's reference SUT), on 127.0.0.1 only.
-// Skipped unless the address is given: A2A_LIVE_HELLO=http://127.0.0.1:9999  A2A_LIVE_SUT=http://127.0.0.1:9998 (how to start them: the
-// PR text). It shows what the in-process fake agent cannot: that the wire format, the A2A-Version header, the SSE framing and the error
+// Skipped unless the address is given: A2A_LIVE_HELLO=http://127.0.0.1:9999  A2A_LIVE_SUT=http://127.0.0.1:9996 (how to start them: the
+// PR text; the SUT also opens gRPC on its port + 1, which therefore must not be the sample's port). It shows what the in-process fake agent cannot: that the wire format, the A2A-Version header, the SSE framing and the error
 // shapes match a real SDK server. Texts are invented. Never run against a customer's or any foreign agent.
 // Owns: these assertions. Never: the internet.
 
