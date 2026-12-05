@@ -11,6 +11,7 @@ import { SILENT_CLOSE, type SocketLike } from '../../../src/runtime/devices/chan
 import { socketPair } from './socket-pair.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import type { Logger } from '../../../src/runtime/contracts.ts';
+import type { Bus } from '../../../src/runtime/bus.ts';
 import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from './fakes.ts';
 
 export type ManualTimers = Timers & { fire(upToMs?: number): void; count(): number; delays: number[] };
@@ -22,6 +23,8 @@ export interface Node {
   mesh: DeviceMesh;
   db: ReturnType<typeof memoryDb>;
   events: Array<{ event: string; data: unknown }>;
+  /** This PC's bus (the sync links up on its 'device.upserted' – a2a/a2a-floor.test.ts listens the same way). */
+  bus: Bus;
   timers: ManualTimers; clock: ManualClock;
   /** What each `accept` of a dial to this PC resolved to ('failed': it threw). */
   accepted: Array<string | undefined>;
@@ -35,6 +38,8 @@ export interface Node {
   silence?: () => void;
   /** identity-sync P2: this PC plays one from before the floor – its hello and welcome carry no `p` and no `app` (floor.test.ts). */
   old?: boolean;
+  /** A2A gate (Felix #441): this PC names this link protocol in its hello and welcome – 3 plays the release before A2A. */
+  protocol?: number;
 }
 
 /** Handshakes under way (an `accept` not settled yet) and when a frame last went over a pair: what `settle` waits for. */
@@ -46,9 +51,10 @@ function asSentBy(node: () => Node | undefined, socket: SocketLike): SocketLike 
     ...socket,
     send: (data) => {
       traffic.lastFrame = performance.now();
-      if (!node()?.old || typeof data !== 'string') { socket.send(data); return; }
+      const me = node();
+      if ((!me?.old && me?.protocol === undefined) || typeof data !== 'string') { socket.send(data); return; }
       const { p: _p, app: _app, ...rest } = JSON.parse(data) as Record<string, unknown>;
-      socket.send(JSON.stringify(rest));
+      socket.send(JSON.stringify(me.old ? rest : { ...rest, p: me.protocol }));
     },
   };
 }
@@ -115,7 +121,7 @@ export async function makeNode(name: string, address: string, log: Logger = sile
     },
   });
   mesh.updateSelf({ addresses: [address] });
-  const node: Node = { name, address, identity, mesh, db, events, timers, clock, accepted: [], down: false };
+  const node: Node = { name, address, identity, mesh, db, events, bus, timers, clock, accepted: [], down: false };
   nodes.set(address, node);
   return node;
 }

@@ -26,7 +26,7 @@ import type { DeviceIdentity } from './identity.ts';
 import { b64url, fingerprintOf, fromB64url } from './keys.ts';
 import { validAddress, type PeerInfo } from './pair-proof.ts';
 import { DevicesRepo, publicDevice, type DeviceRecord } from './repo.ts';
-import { MAX_ADDRESSES, addressesPatch, openChannel, firstOpen, seenText, type MeshCompany, type MeshMeeting } from './reach.ts';
+import { MAX_ADDRESSES, addressesPatch, directAddresses, openChannel, firstOpen, seenText, untilStopped, type MeshCompany, type MeshMeeting } from './reach.ts';
 import type { Timers } from '../schedules/scheduler.ts';
 import type { DeviceLoad } from './load.ts';
 import { withLink } from './link-quality.ts';
@@ -35,7 +35,8 @@ import { FRESH_MS, MeshRetries, TRIGGER_MS, TRIGGER_STEP, pairedWithin, realTime
 import { BYE_METHOD, awayOf, isLeft, sayBye, type ByeReason } from './away.ts';
 import { sendWake, wakeKey, type Waker } from './wake.ts';
 import { EVERY_LINK, MeshMethods, type LinkKind, type MethodOptions } from './mesh-methods.ts';
-import { belowFloor, outdatedError, tooOldHere } from './floor.ts';
+import { FLOOR_METHOD, belowFloor, outdatedError, tooOldHere } from './floor.ts';
+import { FloorGate } from './floor-gate.ts';
 
 export type { Timers };
 export { EVERY_LINK, type LinkKind } from './mesh-methods.ts';
@@ -59,15 +60,13 @@ const RACE_MS = 10_000;
 export const PROBE_MS = 5_000;
 export const ADDRESSES_METHOD = 'device.addresses';
 const kindOf = (record: DeviceRecord | undefined): LinkKind => (record?.personId || record?.joinedAs === 'colleague' ? 'employee' : record?.joinedAs === 'employee' ? 'employer' : 'ceo'); // a colleague's PC (never dialed) reaches only what every link does
-/** What a dial to a (valid) address reaches: scheme, host and port (compose/peer-dial.ts sets the path itself). */
-const originOf = (address: string): string => new URL(address).origin;
 
 /**
  * `raced`: this link already closed one dial of the other PC in the race window (B-087: a second one replaces it).
  * `triggeredAt`: when a trigger (resume, unlock, online) last found it live – a close within TRIGGER_MS gets one retry on
- * the larger id too (B-087). `outdated`: the other PC is below the version floor – an update-only link (floor.ts).
+ * the larger id too (B-087). Whether it is update-only is read against the floor now (`below`, floor.ts).
  */
-interface Link { peer: RpcPeer; dialer: string; at: number; raced?: boolean; triggeredAt?: number; outdated?: true }
+interface Link { peer: RpcPeer; dialer: string; at: number; raced?: boolean; triggeredAt?: number }
 
 /** Nothing was sent: the device is unknown, revoked, or the mesh is closed. */
 const notLinked = (deviceId: string) => new WorkforceError('not_found', 'This device is not linked.', { details: { deviceId, reachable: false } });
@@ -91,9 +90,11 @@ export class DeviceMesh implements DeviceService {
   /** The addresses and caps this PC last sent its links (a change goes out, sendAddresses). */
   private ownState = '';
   private closed = false;
+  private readonly gate: FloorGate; // A2A gate: this PC's version floor (floor-gate.ts)
 
   constructor(deps: MeshDeps) {
     this.deps = deps;
+    this.gate = new FloorGate(deps.db, deps.clock, deps.log);
     this.repo = new DevicesRepo(deps.db);
     this.timers = deps.timers ?? realTimers;
     this.retries = new MeshRetries(this.timers, (deviceId) => { void this.connect(deviceId).catch(() => undefined); });
@@ -102,7 +103,16 @@ export class DeviceMesh implements DeviceService {
     this.register('device.caps', async () => this.self().caps, EVERY_LINK, floor);
     this.register(ADDRESSES_METHOD, async (params, from) => this.received(params, from), EVERY_LINK, floor);
     this.register(BYE_METHOD, async (params, from) => { if (isLeft(params)) setTimeout(() => { try { this.revoke(from); } catch { /* gone already */ } }, 0); else { const away = awayOf(params, deps.clock.now()); if (away && this.repo.patch(from, { away })) this.emit(from); } return { ok: true }; }, EVERY_LINK, floor); // a PC that left: dropped after this answer
+    // A2A gate: synchronous on purpose – the floor is raised before the handler of the link's next frame runs (rpc-peer.ts serve).
+    this.register(FLOOR_METHOD, async (params) => { const told = Number((params as { floor?: unknown } | null)?.floor); return { ok: true, floor: Number.isInteger(told) ? this.raiseFloor(told, 'a linked PC raised its floor') : this.floor() }; }, EVERY_LINK);
   }
+
+  floor(): number { return this.gate.floor(); } // this PC's version floor now (A2A gate, floor-gate.ts)
+  /** A2A activation gate (Felix #441): raises this PC's floor for good; a PC below links for its update only (floor-gate.ts raiseOver). */
+  raiseFloor(floor: number, why: string): number {
+    return this.gate.raiseOver(floor, why, [...this.links].map(([id, link]) => [id, link.peer] as [string, RpcPeer]), (peer) => this.below(peer), (id) => this.markSeen(id, 'offline'));
+  }
+  private below(peer: RpcPeer): boolean { return belowFloor(peer.channel.peerVersion, this.floor()); } // update-only now
 
   // ---------------------------------------------------------------- DeviceService
 
@@ -117,7 +127,7 @@ export class DeviceMesh implements DeviceService {
   online(deviceId: string): boolean {
     if (deviceId === this.deps.identity.deviceId || this.phones?.online(deviceId)) return true;
     const link = this.links.get(deviceId);
-    return Boolean(link && !link.peer.channel.closed && !link.outdated); // an update-only link is not "online" (floor.ts)
+    return Boolean(link && !link.peer.channel.closed && !this.below(link.peer)); // an update-only link is not "online" (floor.ts) – read against the floor now
   }
 
   /** Runs `method` on a device; a linked PC without a live link is dialed first. A stop during the dial sends nothing. */
@@ -128,9 +138,9 @@ export class DeviceMesh implements DeviceService {
       return handler(params, deviceId, signal ?? new AbortController().signal);
     }
     if (this.phones?.online(deviceId)) return this.phones.call(deviceId, method, params, signal, timeoutMs); // P8: a linked phone
-    const peer = await this.connectUntil(deviceId, signal);
+    const peer = await untilStopped(() => this.connect(deviceId), signal, () => cancelled(deviceId));
     if (signal?.aborted) throw cancelled(deviceId);
-    if (belowFloor(peer.channel.peerVersion) && !this.methods.floor(method)) { const pc = this.repo.get(deviceId); throw outdatedError(deviceId, pc?.name ?? deviceId, pc?.caps.version); } // an update-only link (floor.ts)
+    if (this.below(peer) && !this.methods.floor(method)) { const pc = this.repo.get(deviceId); throw outdatedError(deviceId, pc?.name ?? deviceId, pc?.caps.version); } // an update-only link (floor.ts)
     return peer.call(method, params, { signal, timeoutMs, ...(method === 'tools.call' ? { timeoutMs: 2 ** 31 - 1 } : {}) }); // a tool's own limits and the turn's stop bound it
   }
 
@@ -289,16 +299,6 @@ export class DeviceMesh implements DeviceService {
     return attempt;
   }
 
-  private connectUntil(deviceId: string, signal?: AbortSignal): Promise<RpcPeer> {
-    if (!signal) return this.connect(deviceId);
-    if (signal.aborted) return Promise.reject(cancelled(deviceId));
-    return new Promise((resolve, reject) => {
-      const stop = () => reject(cancelled(deviceId));
-      signal.addEventListener('abort', stop, { once: true });
-      void this.connect(deviceId).then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
-    });
-  }
-
   /**
    * Direct first: every stored and meeting-seen address is opened at once and the first socket that
    * opens runs the handshake; else WebRTC agreed on through the meeting server; else a tunnel through it. `refused`: a socket opened and
@@ -306,10 +306,7 @@ export class DeviceMesh implements DeviceService {
    */
   private async dial(record: DeviceRecord): Promise<RpcPeer> {
     const deviceId = record.id;
-    // B-087: never this PC's own addresses – the same adapter address on both PCs (VirtualBox, a hotspot) or the router's
-    // mapped address would reach this PC itself first, and the real socket would close as the loser
-    const own = new Set((this.repo.get(this.deps.identity.deviceId)?.addresses ?? []).filter(validAddress).map(originOf));
-    const direct = [...new Set([...record.addresses, ...(this.meeting?.addresses(record) ?? [])])].filter((address) => validAddress(address) && !own.has(originOf(address)));
+    const direct = directAddresses(record.addresses, this.meeting?.addresses(record) ?? [], this.repo.get(this.deps.identity.deviceId)?.addresses ?? []); // never this PC's own (B-087)
     const routes: Array<() => Promise<SocketLike>> = [];
     if (direct.length) routes.push(() => firstOpen(direct.map((address) => () => this.deps.dial(address, record.fingerprint))));
     routes.push(() => this.meeting?.rtc?.(record) ?? Promise.reject(new Error('no direct path')), () => this.meeting?.tunnel(record) ?? Promise.reject(new Error('not at the meeting server')));
@@ -333,8 +330,8 @@ export class DeviceMesh implements DeviceService {
 
   /** An RpcPeer for `deviceId`: its link kind reaches the methods registered for that kind. */
   private peerOf(deviceId: string, channel: ConstructorParameters<typeof RpcPeer>[0]): RpcPeer {
-    const below = belowFloor(channel.peerVersion);
-    return new RpcPeer(channel, (method) => this.methods.resolve(method, kindOf(this.repo.get(deviceId)), below, () => tooOldHere(this.self().name, this.self().caps.version)));
+    // A2A gate: read for every incoming call against the floor now – a floor raised while the link is up refuses its next call.
+    return new RpcPeer(channel, (method) => this.methods.resolve(method, kindOf(this.repo.get(deviceId)), belowFloor(channel.peerVersion, this.floor()), () => tooOldHere(this.self().name, this.self().caps.version)));
   }
 
   private redial(deviceId: string): void {
@@ -362,11 +359,13 @@ export class DeviceMesh implements DeviceService {
       }
       current.peer.channel.close();
     }
-    const outdated = belowFloor(peer.channel.peerVersion);
-    const link: Link = { peer, dialer, at: now, ...(outdated ? { outdated: true as const } : {}) };
+    const outdated = this.below(peer);
+    const link: Link = { peer, dialer, at: now };
     this.links.set(deviceId, link);
     this.unreachable.delete(deviceId);
     this.cancelRetry(deviceId);
+    if (!outdated) this.gate.tell(peer); // A2A gate: a raised floor is this link's first frame, before 'online' and the sync's link-up
+
     this.markSeen(deviceId, outdated ? 'offline' : 'online'); // an update-only link is seen, never online (floor.ts)
     if (outdated) this.deps.log.info('peer below the version floor: update-only link', { deviceId, version: peer.channel.peerVersion.app ?? record.caps.version ?? 'unknown' });
     peer.channel.onClose((code, why) => {
@@ -434,7 +433,7 @@ export class DeviceMesh implements DeviceService {
   }
 
   /** The link to `deviceId` is up and update-only (the other PC is below the floor). */
-  private updateOnly(deviceId: string): boolean { const link = this.links.get(deviceId); return Boolean(link?.outdated && !link.peer.channel.closed); }
+  private updateOnly(deviceId: string): boolean { const link = this.links.get(deviceId); return Boolean(link && !link.peer.channel.closed && this.below(link.peer)); }
 
   private statusOf(record: DeviceRecord): Device['status'] {
     if (record.revokedAt) return 'revoked';

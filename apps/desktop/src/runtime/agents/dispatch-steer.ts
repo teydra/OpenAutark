@@ -66,7 +66,7 @@ import { isRecording } from '../context/attachments.ts';
 import { ultraNote } from '../context/split-section.ts'; // B-057 S17: a steered line that suggested Ultra keeps its note
 import type { EngineId } from '../../shared/model/providers.ts';
 import type { TurnControl } from './turn-types.ts';
-import { heldFromOpenTurn } from '../a2a/identity.ts'; // A2A NO-GO #417 (Felix 05.12.2026)
+import { heldFromOpenTurn } from '../a2a/turn-fence.ts'; // A2A NO-GO #417 (Felix 05.12.2026)
 
 const MAX_LINES = 50;
 const MAX_BODY = 2000;

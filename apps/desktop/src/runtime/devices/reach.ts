@@ -1,6 +1,6 @@
 // How a linked PC is reached: the address list a PC advertises (merge), the first socket of several
 // dials, and one handshake over the routes in order (direct addresses at once, then a tunnel).
-// Owns: seenText, mergeAddresses with addressesPatch (what a linked PC's device.addresses changes), firstOpen, openChannel, the MeshMeeting and MeshCompany shapes. Never: stores anything, retries, or knows
+// Owns: seenText, directAddresses, untilStopped, mergeAddresses with addressesPatch (what a linked PC's device.addresses changes), firstOpen, openChannel, the MeshMeeting and MeshCompany shapes. Never: stores anything, retries, or knows
 // the mesh's links – devices/mesh.ts decides what to do with the channel or the refusal.
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -33,6 +33,28 @@ export interface MeshCompany {
   rows(): readonly unknown[];
   /** True when the device with this key and id, unknown here, showed a row of a device in my list (now taken). */
   admit(rows: unknown[], key: string, claimedId: string): Promise<boolean>;
+}
+
+/**
+ * The addresses a dial opens at once: stored and meeting-seen, valid ones only. B-087: never this PC's own – the same adapter
+ * address on both PCs (VirtualBox, a hotspot) or the router's mapped address would reach this PC itself first, and the real
+ * socket would close as the loser.
+ */
+export function directAddresses(stored: readonly string[], seen: readonly string[], own: readonly string[]): string[] {
+  const originOf = (address: string): string => new URL(address).origin; // what a dial reaches: scheme, host and port
+  const mine = new Set(own.filter(validAddress).map(originOf));
+  return [...new Set([...stored, ...seen])].filter((address) => validAddress(address) && !mine.has(originOf(address)));
+}
+
+/** `start()` for a caller who may stop waiting: a stop rejects with `stopped()` at once (the dial itself goes on; a link it brings stays). */
+export function untilStopped<T>(start: () => Promise<T>, signal: AbortSignal | undefined, stopped: () => Error): Promise<T> {
+  if (!signal) return start();
+  if (signal.aborted) return Promise.reject(stopped());
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(stopped());
+    signal.addEventListener('abort', stop, { once: true });
+    void start().then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
 }
 
 /** "last seen 5 min ago" for the not-reachable message (agents and the status line read it). */

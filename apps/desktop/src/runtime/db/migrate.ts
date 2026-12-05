@@ -27,6 +27,7 @@ import { sql as recordCursorsGone } from './migrations/124-record-cursors-gone.t
 import { sql as syncUnitsOrder } from './migrations/125-sync-units-order.ts';
 import { run as oneCompany, sql as oneCompanyColumns } from './migrations/127-one-company.ts';
 import { sql as checkIn } from './migrations/128-check-in.ts';
+import { sql as a2aFloor } from './migrations/129-a2a-floor.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
@@ -76,6 +77,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 125, name: 'sync-units-order', sql: syncUnitsOrder }, // identity-sync P6: the unit index in change order (a link-up's pages), the unused (src, c) index goes
   { version: 127, name: 'one-company', sql: oneCompanyColumns, run: oneCompany }, // one company 02.12.2026: users.facts (names where the record lives elsewhere), token-only browsers and person phones in the devices list
   { version: 128, name: 'check-in', sql: checkIn }, // 04.12.2026: the check-in's wakes of its earlier source and the library's voter id go
+  { version: 129, name: 'a2a-floor', sql: a2aFloor }, // A2A gate (Felix #441, 05.12.2026): no change – an Autark from before A2A refuses data of this release
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

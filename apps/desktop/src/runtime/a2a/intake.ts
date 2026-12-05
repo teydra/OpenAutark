@@ -30,9 +30,11 @@ import type { EngineCaps } from '../engines/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { waitOf } from '../tools/builtin/tasks.ts';
-import { INTAKE_MARK, KV_NS, intakeAgentId, markIntake, setKvIntake, turnFenced } from './identity.ts';
+import { INTAKE_MARK, KV_NS, intakeAgentId, markIntake, setKvIntake } from './identity.ts';
+import { turnFenced } from './turn-fence.ts';
 
-export { INTAKE_MARK, beginTurnFence, endTurnFence, intakeAgentId, isIntakeAgent, reconcileIntake, turnBeganOpen, turnFenced } from './identity.ts';
+export { INTAKE_MARK, intakeAgentId, isIntakeAgent, reconcileIntake } from './identity.ts';
+export { beginTurnFence, endTurnFence, turnBeganOpen, turnFenced } from './turn-fence.ts';
 export const INTAKE_NAME = 'A2A-Annahme';
 
 /** The only tools the intake agent calls (tools.call passes its target through the same check). */

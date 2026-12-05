@@ -59,10 +59,17 @@ export function fixed(x25519Seeds: Uint8Array[], nonces: Uint8Array[] = []): Fre
   };
 }
 
+/**
+ * The link protocol both sides of the vectors name. The vectors pin the wire, not the number: 3 is what the phone apps send
+ * and read (apps/android PeerChannel.PROTOCOL, FrameVectorsTest; apps/ios), so a PC's own protocol rising (4 since A2A, Felix
+ * #441 – shared/api/protocol.ts) changes no vector and no phone test. The PC's protocol itself: test/unit/devices/floor.test.ts.
+ */
+export const VECTOR_PROTOCOL = 3;
+
 /** A runtime-style signer (node:crypto Ed25519 – deterministic, the same bytes as WebCrypto's and Android's). */
 export const signerOf = (seed: Buffer, deviceId: string, app?: string) => {
   const priv = edPrivate(seed);
-  return { deviceId, publicKey: rawPub(priv), sign: (d: Uint8Array) => keys.signEd25519(priv, d), ...(app ? { app } : {}) };
+  return { deviceId, publicKey: rawPub(priv), sign: (d: Uint8Array) => keys.signEd25519(priv, d), protocol: VECTOR_PROTOCOL, ...(app ? { app } : {}) };
 };
 
 /** The frames a SecureChannel with `sessionKeys` writes for `messages` (counters from 0). */

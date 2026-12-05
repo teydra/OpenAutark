@@ -24,6 +24,7 @@ import { A2aCore } from '../a2a/core.ts';
 import { offeredConfig, readConfig } from '../a2a/config.ts';
 import { A2A_PATH, A2aHttp, CARD_PATH } from '../a2a/http.ts';
 import { authenticateKey } from '../a2a/keys.ts';
+import { raiseA2aFloor } from '../a2a/floor.ts';
 import { externalAgentSockets, externalTransportAllowed } from '../bridges/external-agents.ts';
 import { markSilent } from '../devices/channel.ts';
 import { sendError, sendJson } from './body.ts';
@@ -108,7 +109,8 @@ export class HttpServer {
       config: offer,
       // The one door today: a key's bearer token, from this PC always, from another machine over a secure transport (the rule of external agents).
       authenticate: (token, info) => (externalTransportAllowed(info.loopback, isSecureTransport(info.remote, info.local)) ? authenticateKey(deps.services(), token) : undefined),
-      enabled: () => { try { return deps.services().settings.get().a2a?.inbound === true; } catch { return false; } },
+      // Felix #441: the door opens only once this PC's version floor stands (a2a/floor.ts) – no older Autark linked to it gets a request.
+      enabled: () => { try { const s = deps.services(); return s.settings.get().a2a?.inbound === true && raiseA2aFloor(s, 'A2A inbound is on'); } catch { return false; } },
       limiter: this.bearerLimiter,
       log: () => this.log(),
     });

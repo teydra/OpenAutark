@@ -12,8 +12,11 @@ export const PROTOCOL_VERSION = 1;
  * identity-sync rebuild (the release after 0.3.23); a side that sends none is 1. The floor: runtime/devices/floor.ts.
  * 3 since identity-sync P8: a phone link carries the one frame set (shared/link/frames.ts) – PCs at 2 still link with
  * PCs at 3 (the floor stays 2), a phone and a PC below 3 tell each other to update.
+ * 4 since A2A (05.12.2026, Felix #441): this code keeps a foreign agent's request fenced (runtime/a2a). A PC that holds or
+ * takes such requests raises its floor to 4 for good (runtime/devices/floor.ts A2A_FLOOR) – a PC below links with it only
+ * for its update. Without A2A the floor stays 2; phones compare with 3 (frames) and are not held to 4.
  */
-export const LINK_PROTOCOL = 3;
+export const LINK_PROTOCOL = 4;
 
 /**
  * Fest round 22.11.2026: a page's socket hears a frame from the PC at least every 15 s (its beat, runtime/http/keepalive.ts),

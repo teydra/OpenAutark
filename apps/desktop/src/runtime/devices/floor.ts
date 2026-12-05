@@ -17,8 +17,25 @@ import type { PeerVersion } from '../../shared/link/index.ts';
 /** A linked PC below this protocol links only for its update. 2: the identity-sync rebuild (the release after 0.3.23). */
 export const LINK_FLOOR = 2;
 
-/** True when the other side of a link is below the floor. */
-export const belowFloor = (peer: PeerVersion | undefined): boolean => (peer?.p ?? 1) < LINK_FLOOR;
+/**
+ * A2A activation gate (Felix #441, 05.12.2026): the floor a PC raises for good once it holds a foreign agent's request, or
+ * is about to (runtime/a2a/floor.ts). A PC that names a lower protocol – an older Autark, which would run such a request as
+ * ordinary work, or one that names none – then links only for its update: no unit of the sync, no tool, no takeover, in
+ * either direction. 4: the release with A2A (shared/api/protocol.ts LINK_PROTOCOL).
+ */
+export const A2A_FLOOR = 4;
+
+/**
+ * The raised floor, told along every link (A2A activation gate): this PC's floor rose, so the other one raises its own
+ * before anything this PC sends after it – the link's frames arrive in the order they were sent (shared/link/channel.ts).
+ * Never registered with `floor`: a PC below never hears it and never sends it.
+ */
+export const FLOOR_METHOD = 'device.floor';
+/** Where this PC keeps its raised floor (kv, per PC, never lowered). */
+export const FLOOR_KV = { ns: 'devices', key: 'floor' } as const;
+
+/** True when the other side of a link is below the floor (`floor`: this PC's floor now, LINK_FLOOR unless raised). */
+export const belowFloor = (peer: PeerVersion | undefined, floor: number = LINK_FLOOR): boolean => (peer?.p ?? 1) < floor;
 
 const versionText = (version: string | undefined) => (version ? `Autark ${version}` : 'an older Autark');
 

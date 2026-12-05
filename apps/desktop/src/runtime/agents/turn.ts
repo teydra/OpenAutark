@@ -45,7 +45,7 @@
 // effects are unknown, keeps a session that cannot continue, or swallows a failure silently
 // (run error; a failed message where the turn streams one or fails before the engine).
 // A2A (Felix #412, 05.12.2026): whether the turn is fenced is asked once, before it routes, and holds to the run's end
-// (a2a/identity.ts beginTurnFence/endTurnFence) – a failover keeps to engines that can be fenced, a finished or moved request
+// (a2a/turn-fence.ts beginTurnFence/endTurnFence) – a failover keeps to engines that can be fenced, a finished or moved request
 // does not open the rest of the turn; released in the finally, whatever ends the run.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -69,7 +69,7 @@ import { postRunLine, routeLine, type SwitchFrom } from './route-line.ts';
 import { takeNextModel, takeNextRoute } from './next-route.ts';
 import { splitTurnFailed } from './split-turn.ts'; // B-057
 import { addCache } from '../engines/shared.ts';
-import { beginTurnFence, endTurnFence } from '../a2a/identity.ts'; // A2A Felix #412: the fence holds for the whole turn
+import { beginTurnFence, endTurnFence } from '../a2a/turn-fence.ts'; // A2A Felix #412: the fence holds for the whole turn
 import type { AttemptResult, RoutedTurn, TurnOutcome, TurnPlan, TurnRequest } from './turn-types.ts';
 
 /** True when the agent is a current member of the chat. */

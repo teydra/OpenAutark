@@ -20,6 +20,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import { isFinished, type TaskView } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { readConfig, type A2aConfig } from './config.ts';
+import { raiseA2aFloor } from './floor.ts';
 import { ensureIntake, intakeAgentId, intakeStreamText, quoteUntrusted, SENDER_WAIT } from './intake.ts';
 import { A2A_LIMITS, KeyLimits, type Principal } from './keys.ts';
 import { optText, paramsOf, skillOf, text, textOf } from './parse.ts';
@@ -29,7 +30,7 @@ import {
   type A2aArtifact, type A2aEvent, type A2aMessage, type A2aMethod, type A2aState, type A2aStatus, type A2aTask,
 } from './protocol.ts';
 
-type Services = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'chats' | 'tasks' | 'org' | 'wakes'> & Partial<Pick<RuntimeServices, 'dispatcher' | 'paths' | 'log'>>;
+type Services = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'chats' | 'tasks' | 'org' | 'wakes'> & Partial<Pick<RuntimeServices, 'dispatcher' | 'paths' | 'log' | 'devices'>>;
 
 const KV = 'a2a';
 const TEXT_MAX = 20_000;
@@ -190,6 +191,8 @@ export class A2aCore {
     const entry = config.skills.find((one) => one.id === skill);
     const contextId = contextGiven ? this.ownContext(p, contextGiven) : undefined;
     if (!entry || !p.skills.includes(skill)) return this.rejected(p, messageId, contextGiven ?? contextId, skill, 'This agent does not take requests for that skill with this key.');
+    // Felix #441: no row of A2A on a PC whose version floor is not raised – no older Autark linked here ever gets one (floor.ts).
+    if (!raiseA2aFloor(s, 'an A2A request is made')) throw unsupportedOperation('This agent does not take requests right now.');
     const intakeId = ensureIntake(s);
     const chatId = contextId ?? this.newContext(p, intakeId);
     const line = quoteUntrusted(p.label, body);

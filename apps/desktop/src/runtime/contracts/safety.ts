@@ -120,6 +120,11 @@ export interface DeviceService {
    */
   call(deviceId: string, method: string, params: unknown, signal?: AbortSignal, timeoutMs?: number): Promise<unknown>;
   online(deviceId: string): boolean;
+  /**
+   * A2A activation gate (Felix #441, devices/floor.ts A2A_FLOOR): raises this PC's version floor for good and answers the
+   * floor now – a linked PC below it links for its update only. Absent (a service without linked PCs): nothing to raise.
+   */
+  raiseFloor?(floor: number, why: string): number;
 }
 
 export interface NotificationInput {

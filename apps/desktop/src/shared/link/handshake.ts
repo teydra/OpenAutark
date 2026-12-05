@@ -42,6 +42,8 @@ export interface Signer {
   app?: string;
   /** P5: this device's signed list rows for the hello (at most MAX_HELLO_ROWS go; absent or empty: none sent). */
   rows?: readonly unknown[];
+  /** The link protocol this side names (absent: LINK_PROTOCOL). Only the link vectors set it – they pin the wire at 3 (test/link-vectors/make.ts). */
+  protocol?: number;
 }
 
 /** Rows a hello carries at most (a hello is one text frame of at most 4 KiB). */
@@ -53,7 +55,7 @@ export function peerVersionOf(message: { p?: unknown; app?: unknown } | undefine
   const p = Number.isInteger(message?.p) && (message!.p as number) > 0 && (message!.p as number) < 1_000 ? message!.p as number : 1;
   return { p, ...(typeof message?.app === 'string' && APP_VERSION.test(message.app) ? { app: message.app } : {}) };
 }
-const own = (self: Signer) => ({ p: LINK_PROTOCOL, ...(self.app && APP_VERSION.test(self.app) ? { app: self.app } : {}) });
+const own = (self: Signer) => ({ p: self.protocol ?? LINK_PROTOCOL,...(self.app && APP_VERSION.test(self.app) ? { app: self.app } : {}) });
 
 const transcript = (pubC: Uint8Array, ephC: Uint8Array, n: Uint8Array, pubS: Uint8Array, ephS: Uint8Array): Promise<Bytes> =>
   sha256(concat(utf8('wf-peer-v1'), pubC, ephC, n, pubS, ephS));

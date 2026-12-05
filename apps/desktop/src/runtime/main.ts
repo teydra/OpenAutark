@@ -37,6 +37,7 @@ import { planFrom } from './devices/sync/employee.ts'; // 22.11.2026: a plan tha
 import { warmCatalog } from './library/catalog.ts'; // 04.12.2026: the public library's local catalogue
 import { armIfOpen } from './idle/turn-end.ts';
 import { reconcileIntake } from './a2a/identity.ts'; // A2A NO-GO 98936b98: the intake agent's old record at start
+import { raiseFloorAtStart } from './a2a/floor.ts'; // A2A Felix #441: the version floor before the mesh links
 import { PACE } from '../shared/flow/again.ts';
 
 export interface RuntimeOptions {
@@ -104,6 +105,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   log.info('reconciled', { streaming: stopped, calls, interruptedRuns: runs.interrupted, unknownEffects: runs.unknownEffects, wakes });
   // A2A NO-GO 98936b98: the intake agent's old record is marked (or, unclear, fenced) before a wake is recovered or runs.
   reconcileIntake(s);
+  // Felix #441: a PC that holds A2A raises its version floor before the mesh links (core.mesh.start below) – a2a/floor.ts.
+  raiseFloorAtStart(s);
   // C3: human/external messages a crash left without a wake (e.g. during the responder decision) are delivered once more.
   try { log.info('redelivered unanswered messages', { messages: s.delivery.recover?.() ?? 0 }); } catch (error) { log.warn('message redelivery failed', { error: String(error) }); }
   // 04.12.2026: an agent with work open and nothing queued (an app closed mid-turn) gets its check-in, 30 minutes on (idle/turn-end.ts).
