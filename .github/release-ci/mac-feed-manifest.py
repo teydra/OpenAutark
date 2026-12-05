@@ -6,7 +6,7 @@ import hashlib
 from pathlib import Path
 import re
 
-ASSET = "autark-mac-universal.zip"
+ASSET = "autark-mac-universal-notarized.zip"
 
 
 def manifest(version, zip_path, release_date):

@@ -212,6 +212,6 @@ tag="${RELEASE_TAG:?}"
 bash "$GITHUB_WORKSPACE/.github/release-ci/mac-signed-feed.sh" "$APP" "$PRIVATE/candidate" "$tag"
 dmg_name="Autark-${tag#v}-mac-universal-notarized.dmg"
 mv "$DMG" "$PRIVATE/candidate/$dmg_name"
-(cd "$PRIVATE/candidate" && shasum -a 256 "$dmg_name" autark-mac-universal.zip latest-mac.yml | tee SHA256SUMS)
+(cd "$PRIVATE/candidate" && shasum -a 256 "$dmg_name" autark-mac-universal-notarized.zip latest-mac.yml | tee SHA256SUMS)
 mv "$PRIVATE/candidate" "$OUT"
 echo 'DMG and updater ZIP checks passed; no release was published.'

@@ -12,7 +12,7 @@ requirement='anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d "${RUNNER_TEMP:?}/mac-feed.XXXXXXXX")"
 trap 'rm -rf "$work"' EXIT
-asset=autark-mac-universal.zip
+asset=autark-mac-universal-notarized.zip
 ditto -c -k --sequesterRsrc --keepParent "$app" "$work/$asset"
 ditto -x -k "$work/$asset" "$work/extracted"
 bundle="$work/extracted/Autark.app"

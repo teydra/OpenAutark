@@ -278,7 +278,7 @@ case "${1:?step}" in
 
   feedzip)
     bash "$GITHUB_WORKSPACE/.github/release-ci/mac-signed-feed.sh" "$APP" "$OUT" "$RELEASE_TAG" | tee "$LOG/feed-zip.txt"
-    (cd "$OUT" && shasum -a 256 autark-mac-universal.zip latest-mac.yml | tee -a SHA256SUMS) | tee -a "$LOG/summary.txt"
+    (cd "$OUT" && shasum -a 256 autark-mac-universal-notarized.zip latest-mac.yml | tee -a SHA256SUMS) | tee -a "$LOG/summary.txt"
     cp "$OUT/SHA256SUMS" "$LOG/SHA256SUMS"
     say "SUMMARY"
     cat "$LOG/summary.txt"

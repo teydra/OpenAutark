@@ -30,8 +30,8 @@ its `mac-signed-release-candidate` and check its `SHA256SUMS`. Both packages con
 the same Developer ID–signed, notarized app. The workflow reopens and checks the ZIP
 and creates `latest-mac.yml` from its final bytes.
 
-While the release is still a draft, replace `autark-mac-universal.zip` and `latest-mac.yml`
-together with the checked outputs. Remove the ad-hoc DMG and old Mac blockmaps; add
+While the release is still a draft, add `autark-mac-universal-notarized.zip` and replace `latest-mac.yml`
+with the matching checked output. Remove the ad-hoc ZIP, DMG and old Mac blockmaps; add
 the checked `Autark-X.Y.Z-mac-universal-notarized.dmg`. Rebuild the public checksum
 list from the actual assets, and update the website's release map using only the signed
 DMG and ZIP from this run. Verify the draft's re-downloaded ZIP hash and size against
