@@ -14,7 +14,7 @@ import { VoiceRow } from '../../../src/runtime/calls/voice-row.ts';
 import { Registry, maskedThrow } from '../../../src/runtime/tools/registry.ts';
 import { runRemoteTool } from '../../../src/runtime/devices/tools.ts';
 import { guestRunId } from '../../../src/runtime/tools/guest.ts';
-import { journalTrace } from '../../../src/runtime/agents/turn-attempt.ts';
+import { journalTrace } from '../../../src/runtime/agents/journal-trace.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { maskLinksInText } from '../../../src/shared/secrets/secret-names.ts';

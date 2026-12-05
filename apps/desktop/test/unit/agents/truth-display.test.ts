@@ -16,7 +16,7 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { shownTemperature, temperatureText, type AgentActivity, type Run } from '../../../src/shared/model/runs.ts';
 import type { LiveStatus } from '../../../src/runtime/agents/dispatch-live.ts';
 import type { TurnOutcome, TurnRequest, TurnRoute } from '../../../src/runtime/agents/turn-types.ts';
-import type { LiveRoute } from '../../../src/runtime/agents/turn-attempt.ts';
+import type { LiveRoute } from '../../../src/runtime/agents/attempt-route.ts';
 import type { RuntimeServices, Wake } from '../../../src/runtime/contracts.ts';
 import type { EngineTurnInput } from '../../../src/runtime/engines/types.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';

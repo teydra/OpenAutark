@@ -67,7 +67,7 @@ import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts'
 import { effectful, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 import { splitTurnEnded } from './split-turn.ts'; // B-057
 import { writeLastRun } from '../context/last-run.ts'; // B-076
-import { sendsTemperature, turnTemperature } from './turn-attempt.ts'; // B-083
+import { sendsTemperature, turnTemperature } from './attempt-route.ts'; // B-083
 
 const REPAIR_NS = 'repair_notes';
 import { KvRepo } from '../store/kv.ts';

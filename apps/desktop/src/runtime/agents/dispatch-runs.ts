@@ -36,7 +36,7 @@
 // Owns: the running map (from before routing and the subconscious to the run's end), RunEntry, abort kinds, settling a
 // turn's wakes (done, released, or released for a retry), closing a crashed run, live notes and the activity rows (with the route the turn reports,
 // B-048 E4.5 – B-080: also after a model switch inside the turn, setModelInTurn – and the origin, B-054; B-083: with the
-// turn's temperature and whether its engine sends it, turn-attempt.ts liveRoute).
+// turn's temperature and whether its engine sends it, attempt-route.ts liveRoute).
 // Never: decides which agent or group runs next, holds the slot FIFO or urgent picks (dispatcher.ts).
 
 import { mailMarker } from '../tools/mail-scope.ts';
@@ -50,7 +50,7 @@ import type { SplitTurn } from '../../shared/model/splits.ts'; // B-057
 import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { StopKind, TurnControl, TurnOutcome, TurnRequest } from './turn-types.ts';
-import type { LiveRoute } from './turn-attempt.ts'; // B-083: TurnRoute with the temperature
+import type { LiveRoute } from './attempt-route.ts'; // B-083: TurnRoute with the temperature
 import { notesOf, wakeIds, type WakeGroup } from './dispatch-groups.ts';
 import { ToolBoundary } from './dispatch-boundary.ts';
 import type { LiveStatus } from './dispatch-live.ts';

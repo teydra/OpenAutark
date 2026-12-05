@@ -58,7 +58,7 @@ import type { EngineEvent, EngineTurnResult } from '../engines/types.ts';
 import { addCache } from '../engines/shared.ts';
 import { WAKE_NOTE_MAX, failure, type ToolContext } from '../tools/types.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
-import { hideLinks, preview, safeRedact } from '../tools/outputs.ts';
+import { hideLinks, preview } from '../tools/outputs.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
 import { turnCwd } from '../git/records.ts';
 import { accountFailure } from '../accounts/failure.ts';
@@ -68,12 +68,12 @@ import { StallWatch } from './stall-watch.ts';
 import { ReasoningLog } from './reasoning-log.ts';
 import { stepLabel, stepText } from '../../shared/text/step-label.ts';
 import { calledTool } from '../tools/builtin/tools-meta.ts'; // B-049 F4 (TOOLS-CORE)
-import type { AttemptResult, RoutedTurn, ToolUse, TurnPlan, TurnRequest, TurnRoute } from './turn-types.ts';
-import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
+import type { AttemptResult, RoutedTurn, ToolUse, TurnPlan, TurnRequest } from './turn-types.ts';
+import { liveRoute, sendsTemperature, turnTemperature } from './attempt-route.ts'; // B-083 (moved out of this file, 05.12.2026)
 import { postRunLine } from './route-line.ts'; // B-083
 import { REQUESTED_WHY, switchText } from './switch-line.ts'; // B-083
 import { splitCwd } from './split-turn.ts'; // B-057
-import { traceCallId } from '../../shared/model/subconscious.ts';
+import { journalTrace } from './journal-trace.ts';
 import { traceInput } from '../engines/trace-text.ts';
 import { recordTurnInput } from './interruption-context.ts';
 import { runWithNativeTimeouts } from './native-timeout.ts';
@@ -94,40 +94,6 @@ export function wakeNoteOf(request: Pick<TurnRequest, 'origin' | 'originNote'>):
   const line = request.originNote.split('\n').map((part) => part.trim()).find(Boolean);
   if (!line) return {};
   return { wakeNote: line.length > WAKE_NOTE_MAX ? `${line.slice(0, WAKE_NOTE_MAX - 1)}…` : line };
-}
-
-/** B-083: the route fields a turn reports (TurnRoute), with its temperature and whether its engine sends it. */
-export type LiveRoute = TurnRoute;
-
-/** B-083: the temperature a turn runs with – the agent's own request (model.set, its subconscious), else the person's suggestion. */
-export function turnTemperature(plan: Pick<TurnPlan, 'temperature'>, turn: Pick<RoutedTurn, 'route'>): number | undefined {
-  return plan.temperature ?? turn.route.temperature;
-}
-
-/** B-083: the turn's engine puts a temperature on the wire for its model at its effort (else the model samples at its own setting). */
-export function sendsTemperature(turn: Pick<RoutedTurn, 'engine' | 'model' | 'route'>): boolean {
-  return takesTemperature(turn.engine.id, turn.model, turn.route.effort);
-}
-
-/** B-048 E4.5: what the turn runs on, as its activity row reports it (B-080: with its account; B-083: with its temperature). */
-export function liveRoute(turn: RoutedTurn, temperature: number | undefined): LiveRoute {
-  return {
-    model: turn.route.modelId, modelName: turn.modelName, effort: turn.route.effort, engine: turn.engine.id, accountId: turn.account.id,
-    ...(temperature !== undefined ? { temperature, temperatureSent: sendsTemperature(turn) } : {}),
-  };
-}
-
-/** The subconscious's calls in the run's journal, as the calls they are (once per run, also over a failover). Never throws. */
-export function journalTrace(services: RuntimeServices, plan: TurnPlan, runId: string): void {
-  try {
-    plan.trace?.calls.forEach((call, index) => {
-      const callId = traceCallId(runId, index);
-      services.runs.item(runId, { kind: 'tool_call', name: call.tool, idemKey: `${callId}:call`, effectStatus: 'none', data: { callId, args: preview(services.secrets, call.args), summary: `Subconscious: ${call.tool}`, subconscious: true } });
-      services.runs.item(runId, { kind: 'tool_result', name: call.tool, idemKey: `${callId}:result`, effectStatus: 'none', data: { callId, ok: true, summary: preview(services.secrets, call.output, 400), output: { content: [{ type: 'text', text: safeRedact(services.secrets, call.output) }] } } }); // the stored output is masked like its summary: never the raw text (a sign-in link's credential, a key's shape)
-    });
-  } catch (error) {
-    services.log.warn('journaling the subconscious calls failed', { runId, error: String(error) });
-  }
 }
 
 export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn: RoutedTurn, request: TurnRequest, out?: ChatOutbox): Promise<AttemptResult> {
