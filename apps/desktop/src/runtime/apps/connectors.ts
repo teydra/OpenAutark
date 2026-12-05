@@ -5,8 +5,9 @@
 //   mail.json  {"mailboxes": {"<name>": {"address": "me@x.com", "password": "secret://<id>", "agent": "<agent id or name>",
 //              "user"?, "imap"?: {"host", "port", "tls": "implicit"|"starttls"}, "smtp"?: {…}, "disabled"?: true}}}
 //   a2a.json   {"agents": {"<name>": {"url": "https://agent.example/" (its card, or the base address of its card), "headers"?: {"Authorization": "Bearer secret://<id>"},
-//              "agent"?, "allowPrivateNetwork"?: true (an agent on this PC or a private network), "interfaceOrigins"?: ["https://…"],
-//              "timeoutSeconds"?: 1-600, "disabled"?: true}}} – external A2A 1.0 agents (a2a/): tools app.<id>.send/stream/get/cancel/card.
+//              "allowPrivateNetwork"?: true (an agent on this PC or a private network), "interfaceOrigins"?: ["https://…"] (endpoints the card may name
+//              on other origins; the headers do NOT go there unless "sendHeadersToInterfaceOrigins": true), "timeoutSeconds"?: 1-600, "disabled"?: true}}}
+//              – external A2A 1.0 agents (a2a/): tools app.<id>.send/stream/get/cancel/card. No "agent" field: nothing wakes a colleague.
 // Any value may hold secret://<id> handles of the secrets catalog (resolved only when it connects; a plain value works
 // too). status.json is written by the runtime: each connector's state, tool count, error and open sign-in page.
 // Einfach-Runde 2 point 10: mcp.json and mail.json are open files (root/open-file.ts) – a file an edit broke (an extra
@@ -166,7 +167,7 @@ export function readConnectors(from: string | ConnectorFiles): { connectors: Con
   return { connectors, problems };
 }
 
-/** One entry of a2a.json: {"url": card or base address, "headers"?, "agent"?, "allowPrivateNetwork"?, "interfaceOrigins"?, "timeoutSeconds"?, "disabled"?}. */
+/** One entry of a2a.json: {"url": card or base address, "headers"?, "allowPrivateNetwork"?, "interfaceOrigins"?, "sendHeadersToInterfaceOrigins"?, "timeoutSeconds"?, "disabled"?}. */
 function a2aEntry(name: string, raw: unknown, taken: Set<string>, problems: string[]): Connector | undefined {
   if (!isRecord(raw)) { problems.push(`${A2A_FILE}: "${name}" must be an object.`); return undefined; }
   const url = text(raw.url) ?? text(raw.cardUrl);
@@ -178,12 +179,16 @@ function a2aEntry(name: string, raw: unknown, taken: Set<string>, problems: stri
   }
   const origins = Array.isArray(raw.interfaceOrigins) ? raw.interfaceOrigins.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map((item) => item.trim()) : undefined;
   const seconds = Number(raw.timeoutSeconds);
+  // "agent" (the colleague a mailbox wakes) has no meaning here: an A2A agent sends nothing by itself that Autark listens for.
+  // It is named instead of kept as a field that looks like it works.
+  if (raw.agent !== undefined) problems.push(`${A2A_FILE}: "${name}": "agent" has no function for A2A agents (nothing wakes a colleague) – it is ignored; remove it.`);
   return {
     id: freeId(name, taken), name, transport: 'a2a', enabled: raw.disabled !== true && raw.enabled !== false, fingerprint: fingerprint(raw), url: url!,
     ...(strings(raw.headers) ? { headers: strings(raw.headers) } : {}),
     a2a: {
       ...(raw.allowPrivateNetwork === true ? { allowPrivateNetwork: true } : {}), ...(origins?.length ? { interfaceOrigins: origins } : {}),
-      ...(Number.isInteger(seconds) && seconds >= 1 && seconds <= 600 ? { timeoutSeconds: seconds } : {}), ...(text(raw.agent) ? { agent: text(raw.agent) } : {}),
+      ...(raw.sendHeadersToInterfaceOrigins === true ? { sendHeadersToInterfaceOrigins: true } : {}),
+      ...(Number.isInteger(seconds) && seconds >= 1 && seconds <= 600 ? { timeoutSeconds: seconds } : {}),
     },
   };
 }

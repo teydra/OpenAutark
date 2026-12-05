@@ -5,9 +5,14 @@
 // * Host names are resolved by OUR lookup at connect time, and every returned address must be public (or, with
 //   allowPrivateNetwork, private for https and http; link-local/metadata/multicast never) – so a DNS rebinding answer cannot slip in between
 //   a check and the connection (the socket connects to exactly the address that was checked).
-// * Redirects: a GET follows at most MAX_REDIRECTS hops, each hop checked again; credentials never travel to another
-//   origin. A POST is never redirected (the body would go to an address nobody checked).
-// * Answers are read with a size and a time limit.
+// * Redirects: a GET follows at most MAX_REDIRECTS hops, each hop checked again. When a hop leaves the origin, NONE of the
+//   caller's headers go along (a key can be called anything, also "accept" or "user-agent"): the next request carries only
+//   CROSS_ORIGIN_HEADERS. They are not given back if a later hop returns to the first origin. A POST is never redirected
+//   (the body would go to an address nobody checked).
+// * Time: `timeoutMs` is ONE limit for the whole answer – connect, headers and body, over all redirect hops – and ends the
+//   socket when it runs out. A stream says `deadline: 'headers'`: then the limit ends with the headers and the stream's own
+//   deadline and idle limit (wire.ts) take over. A stop (signal) ends the socket at any point, also after the headers.
+// * Answers are read with a size limit.
 // Owns: address classification, the guarded lookup and the request. Never: logs a header value or a body.
 
 import dns from 'node:dns';
@@ -17,8 +22,8 @@ import net from 'node:net';
 import { McpTransportError } from '../types.ts';
 
 export const MAX_REDIRECTS = 3;
-/** Headers that carry credentials: dropped when a redirect leaves the origin. */
-const CREDENTIAL_HEADERS = /^(authorization|proxy-authorization|cookie|x-api-key|api-key|x-auth-token|x-.*-(key|token|secret))$/i;
+/** All that goes on when a redirect leaves the origin: fixed words of ours. No name or value of the caller's headers travels. */
+const CROSS_ORIGIN_HEADERS: Readonly<Record<string, string>> = { accept: 'application/json' };
 
 export interface NetPolicy {
   /** The entry says the agent lives on a private network or this PC ("allowPrivateNetwork": true). */
@@ -166,8 +171,10 @@ export interface NetRequest {
   headers: Record<string, string>;
   body?: string;
   signal?: AbortSignal;
-  /** Until the answer's headers are there (default 30 s). */
+  /** The time limit in ms (default 30 s): for the whole answer, or only until its headers with `deadline: 'headers'`. */
   timeoutMs?: number;
+  /** 'response' (default): the limit covers headers and body. 'headers': it ends when the headers are there (a stream sets its own limits). */
+  deadline?: 'response' | 'headers';
   policy: NetPolicy;
   resolver?: Resolver;
 }
@@ -183,14 +190,17 @@ export interface NetResponse {
   destroy(): void;
 }
 
+const DEFAULT_TIMEOUT_MS = 30_000;
 const sameOrigin = (a: URL, b: URL) => a.origin === b.origin;
+const stopped = () => Object.assign(new Error('The call was stopped.'), { name: 'AbortError' });
 
 /** The answer (any HTTP status); rejects with McpTransportError (`sent`: the body may have reached the server). */
 export async function send(request: NetRequest): Promise<NetResponse> {
   let url = checkUrl(request.url, request.policy);
   let headers = { ...request.headers };
+  const end = Date.now() + (request.timeoutMs ?? DEFAULT_TIMEOUT_MS); // one limit for all hops
   for (let hop = 0; ; hop++) {
-    const response = await once(url, { ...request, headers });
+    const response = await once(url, { ...request, headers, timeoutMs: Math.max(1, end - Date.now()) });
     const location = response.headers.location;
     if (response.status < 300 || response.status >= 400 || response.status === 304 || !location) return response;
     response.destroy();
@@ -199,7 +209,7 @@ export async function send(request: NetRequest): Promise<NetResponse> {
     let next: URL;
     try { next = new URL(location, url); } catch { throw new McpTransportError('The agent redirected to an invalid address.', false); }
     next = checkUrl(next.href, request.policy);
-    if (!sameOrigin(url, next)) headers = Object.fromEntries(Object.entries(headers).filter(([name]) => !CREDENTIAL_HEADERS.test(name)));
+    if (!sameOrigin(url, next)) headers = { ...CROSS_ORIGIN_HEADERS };
     url = next;
   }
 }
@@ -217,11 +227,18 @@ function once(url: URL, request: NetRequest & { headers: Record<string, string> 
       const code = (error as NodeJS.ErrnoException | undefined)?.code;
       if (error instanceof McpTransportError) reject(error);
       else if (code === 'A2A_ADDRESS_REFUSED') reject(new McpTransportError((error as Error).message, false));
-      else if (request.signal?.aborted) reject(Object.assign(new Error('The call was stopped.'), { name: 'AbortError' }));
+      else if (request.signal?.aborted) reject(stopped());
       else reject(new McpTransportError(code === 'ENOTFOUND' ? 'The agent address was not found.' : code === 'ETIMEDOUT' ? 'The agent did not answer in time.' : code === 'ECONNREFUSED' ? 'The agent refused the connection.' : code === 'ERR_INVALID_CHAR' || code === 'ERR_HTTP_INVALID_HEADER_VALUE' ? 'A header value is not valid.' : 'The agent could not be reached.', sent));
     };
+    let res: http.IncomingMessage | undefined;
     const onAbort = () => req.destroy(new Error('aborted'));
-    const timer = setTimeout(() => req.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })), request.timeoutMs ?? 30_000);
+    // Before the headers the timeout ends the request; after them (deadline 'response') it ends the answer's socket, so a
+    // body that stalls makes readText fail with ETIMEDOUT instead of hanging.
+    const timer = setTimeout(() => {
+      const error = Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' });
+      if (res) res.destroy(error);
+      req.destroy(error);
+    }, request.timeoutMs ?? DEFAULT_TIMEOUT_MS);
     if (request.signal?.aborted) { fail(new Error('aborted')); return; }
     const options: http.RequestOptions = {
       method: request.method, headers: { ...request.headers, host: url.host, ...(request.body !== undefined ? { 'content-length': String(Buffer.byteLength(request.body)) } : {}) },
@@ -233,17 +250,20 @@ function once(url: URL, request: NetRequest & { headers: Record<string, string> 
     request.signal?.addEventListener('abort', onAbort, { once: true });
     req.on('finish', () => { sent = true; });
     req.on('error', fail);
-    req.on('response', (res) => {
-      if (settled) { res.destroy(); return; }
+    req.on('response', (answer) => {
+      if (settled) { answer.destroy(); return; }
       settled = true;
-      clearTimeout(timer); // the stream's own idle limit is the caller's
+      res = answer;
+      if (request.deadline === 'headers') clearTimeout(timer); // a stream's own deadline and idle limit are the caller's
+      else answer.on('close', () => clearTimeout(timer));
       request.signal?.removeEventListener('abort', onAbort);
       const headers: Record<string, string> = {};
-      for (const [name, value] of Object.entries(res.headers)) if (value !== undefined) headers[name] = Array.isArray(value) ? value.join(', ') : String(value);
-      const destroy = () => { res.destroy(); req.destroy(); };
-      request.signal?.addEventListener('abort', destroy, { once: true });
-      res.on('close', () => request.signal?.removeEventListener('abort', destroy));
-      resolve({ status: res.statusCode ?? 0, headers, url: url.href, body: res, destroy });
+      for (const [name, value] of Object.entries(answer.headers)) if (value !== undefined) headers[name] = Array.isArray(value) ? value.join(', ') : String(value);
+      const destroy = () => { answer.destroy(); req.destroy(); };
+      const onStop = () => { answer.destroy(stopped()); req.destroy(); }; // the read ends as a stop, not as a broken connection
+      request.signal?.addEventListener('abort', onStop, { once: true });
+      answer.on('close', () => request.signal?.removeEventListener('abort', onStop));
+      resolve({ status: answer.statusCode ?? 0, headers, url: url.href, body: answer, destroy });
     });
     try { req.end(request.body); } catch (error) { fail(error); }
   });
@@ -262,6 +282,7 @@ export async function readText(response: NetResponse, maxBytes: number, sent = t
   } catch (error) {
     if (error instanceof McpTransportError) throw error;
     if ((error as Error)?.name === 'AbortError') throw error;
+    if ((error as NodeJS.ErrnoException)?.code === 'ETIMEDOUT') throw new McpTransportError('The agent did not answer in time.', sent);
     throw new McpTransportError('The connection to the agent broke.', sent);
   }
   return Buffer.concat(chunks).toString('utf8');

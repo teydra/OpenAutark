@@ -31,6 +31,8 @@ export async function fakeAgent(options: FakeAgentOptions = {}) {
   const tasks = new Map<string, Task>();
   const calls: Call[] = [];
   const cardFetches: Array<{ conditional: boolean }> = [];
+  /** The headers of every card request, in order (what reached the agent's card address). */
+  const cardRequests: http.IncomingHttpHeaders[] = [];
   const sockets = new Set<import('node:net').Socket>();
   let nextTask = 1;
   let nextContext = 1;
@@ -124,6 +126,7 @@ export async function fakeAgent(options: FakeAgentOptions = {}) {
       if (req.method === 'GET' && url.pathname === '/.well-known/agent-card.json') {
         const conditional = Boolean(req.headers['if-none-match']);
         cardFetches.push({ conditional });
+        cardRequests.push(req.headers);
         const headers: Record<string, string> = { 'content-type': 'application/json' };
         if (options.maxAge !== undefined) headers['cache-control'] = `max-age=${options.maxAge}`;
         if (options.etag) headers.etag = options.etag;
@@ -158,7 +161,7 @@ export async function fakeAgent(options: FakeAgentOptions = {}) {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
-    base, calls, cardFetches, tasks,
+    base, calls, cardFetches, cardRequests, tasks,
     cardUrl: `${base}/.well-known/agent-card.json`,
     async close() { for (const socket of sockets) socket.destroy(); await new Promise<void>((resolve) => server.close(() => resolve())); },
   };

@@ -12,7 +12,7 @@ export const hasAuthorization = (connector: Connector) => Object.keys(connector.
 /** What the AI reads when a connector needs a sign-in or a key. */
 export function signInText(connector: Connector): string {
   if (connector.transport === 'mail') return 'The mailbox refused the login – check address, "user" and "password" in mail.json (usually an app password).';
-  if (connector.transport === 'a2a') return 'The agent refused the key in the "headers" of its entry in a2a.json – check the secret it names (e.g. "Authorization": "Bearer secret://<id>").';
+  if (connector.transport === 'a2a') return 'The agent refused the key in the "headers" of its entry in a2a.json – check the secret it names (e.g. "Authorization": "Bearer secret://<id>"). The headers go only to the card\'s own address; an endpoint on another origin gets them only with "sendHeadersToInterfaceOrigins": true.';
   if (connector.transport === 'stdio') return 'The server wants a key – put it into its "env" in mcp.json (as secret://<id>).';
   if (hasAuthorization(connector)) return 'The server refused the key in its "headers" – check the secret it names.';
   return `It needs a sign-in: \`wf call apps.reconnect '{"id":"${connector.id}"}'\` (PowerShell: \`'{"id":"${connector.id}"}' | wf call apps.reconnect -\`) opens the page for the person (or put a key into "headers").`;

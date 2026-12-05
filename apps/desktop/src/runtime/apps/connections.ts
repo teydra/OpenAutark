@@ -152,7 +152,8 @@ export class AppConnections {
       if (slot?.fixed === fixed) slot.fixed = undefined; // read again by the next request
       throw error;
     }
-    if (!Object.keys(out).some((name) => name.toLowerCase() === 'authorization')) {
+    // A2A: only the entry's own headers. A stored MCP sign-in (OAuth grant) is a grant for an MCP server, never for an agent card's host.
+    if (connector.transport !== 'a2a' && !Object.keys(out).some((name) => name.toLowerCase() === 'authorization')) {
       for (const [name, value] of Object.entries(await this.d.oauth.authHeaders(appId, connector.url))) setHeader(out, name, value);
     }
     return out;
@@ -226,7 +227,8 @@ export class AppConnections {
       const a2a = connector.a2a;
       return this.d.connect({
         kind: 'a2a', url: connector.url, headers: () => this.headers(id, slot), allowPrivateNetwork: a2a?.allowPrivateNetwork === true,
-        ...(a2a?.interfaceOrigins ? { interfaceOrigins: a2a.interfaceOrigins } : {}), ...(a2a?.timeoutSeconds ? { timeoutMs: a2a.timeoutSeconds * 1000 } : {}),
+        ...(a2a?.interfaceOrigins ? { interfaceOrigins: a2a.interfaceOrigins } : {}), ...(a2a?.sendHeadersToInterfaceOrigins ? { sendHeadersToInterfaceOrigins: true } : {}),
+        ...(a2a?.timeoutSeconds ? { timeoutMs: a2a.timeoutSeconds * 1000 } : {}),
       }, options);
     }
     if (!connector.command) throw new McpTransportError('The connector has no "command".', false);

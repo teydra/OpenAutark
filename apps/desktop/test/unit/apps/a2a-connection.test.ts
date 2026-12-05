@@ -26,11 +26,11 @@ test('tools: send, stream, get, cancel and card; reads are marked read-only; the
     const tools = await connection.listTools();
     assert.deepEqual(tools.map((tool) => tool.name), ['send', 'stream', 'get', 'cancel', 'card']);
     assert.deepEqual(tools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name), ['get', 'card']);
-    assert.match(tools[0]!.description ?? '', /untrusted: Echo/);
+    assert.match(tools[0]!.description ?? '', /untrusted: "Echo"/);
     assert.equal(connection.info.name, 'Erfundener Testagent');
     const card = text(await connection.callTool('card', {}));
     assert.match(card, /Streaming: yes/);
-    assert.match(card, /Skill echo: Echo/);
+    assert.match(card, /^> skill echo: Echo/m); // the card's words are quoted lines
   });
 });
 

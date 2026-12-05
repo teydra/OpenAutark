@@ -119,16 +119,29 @@ export interface CardLoaderOptions {
   interfaceOrigins?: readonly string[];
   resolver?: Resolver;
   now?: () => number;
+  /** The time limit of one card request, headers and body (default 20 s). */
+  timeoutMs?: number;
+  /** The connection's life: when it ends, a running card request ends with it. */
+  signal?: AbortSignal;
 }
 
-/** Loads the card once and again after its cache time ("If-None-Match" first), shared by every call of a connection. */
+const stopped = () => Object.assign(new Error('The call was stopped.'), { name: 'AbortError' });
+
+/** The one running card request and who waits for it. */
+interface Pending { promise: Promise<AgentCardInfo>; control: AbortController; waiters: number }
+
+/**
+ * Loads the card once and again after its cache time ("If-None-Match" first), shared by every call of a connection.
+ * The request belongs to the connection, not to the caller that started it: a caller that stops leaves alone, the others
+ * still get the card; when the last one has left the request is cancelled (its socket closes).
+ */
 export class CardLoader {
   private readonly o: CardLoaderOptions;
   private readonly cardUrl: string;
   private card?: AgentCardInfo;
   private etag?: string;
   private expires = 0;
-  private pending?: Promise<AgentCardInfo>;
+  private pending?: Pending;
 
   constructor(options: CardLoaderOptions) {
     this.o = options;
@@ -138,19 +151,43 @@ export class CardLoader {
 
   get address(): string { return this.cardUrl; }
 
-  /** The current card (cached while fresh). */
+  /** The current card (cached while fresh); `signal` ends this caller's wait only. */
   load(signal?: AbortSignal): Promise<AgentCardInfo> {
     const now = (this.o.now ?? Date.now)();
     if (this.card && now < this.expires) return Promise.resolve(this.card);
-    this.pending ??= this.fetch(signal).finally(() => { this.pending = undefined; });
-    return this.pending;
+    if (signal?.aborted) return Promise.reject(stopped());
+    let entry = this.pending;
+    if (!entry) {
+      const control = new AbortController();
+      const lifetime = this.o.signal;
+      const link = () => control.abort();
+      if (lifetime?.aborted) link(); else lifetime?.addEventListener('abort', link, { once: true });
+      const made: Pending = {
+        control, waiters: 0,
+        promise: this.fetch(control.signal).finally(() => { lifetime?.removeEventListener('abort', link); if (this.pending === made) this.pending = undefined; }),
+      };
+      made.promise.catch(() => undefined); // every waiter has its own handling; this one only stops an unhandled rejection when none is left
+      entry = this.pending = made;
+    }
+    const running = entry;
+    running.waiters += 1;
+    return new Promise<AgentCardInfo>((resolve, reject) => {
+      const leave = () => { signal?.removeEventListener('abort', onStop); running.waiters -= 1; };
+      const onStop = () => {
+        leave();
+        if (running.waiters === 0) { if (this.pending === running) this.pending = undefined; running.control.abort(); }
+        reject(stopped());
+      };
+      signal?.addEventListener('abort', onStop, { once: true });
+      running.promise.then((card) => { leave(); resolve(card); }, (error: unknown) => { leave(); reject(error); });
+    });
   }
 
   private async fetch(signal?: AbortSignal): Promise<AgentCardInfo> {
     const now = this.o.now ?? Date.now;
     const headers: Record<string, string> = { accept: 'application/json', ...(await this.o.headers?.() ?? {}) };
     if (this.etag && this.card) headers['if-none-match'] = this.etag;
-    const response = await send({ method: 'GET', url: this.cardUrl, headers, ...(signal ? { signal } : {}), timeoutMs: 20_000, policy: this.o.policy, ...(this.o.resolver ? { resolver: this.o.resolver } : {}) });
+    const response = await send({ method: 'GET', url: this.cardUrl, headers, ...(signal ? { signal } : {}), timeoutMs: this.o.timeoutMs ?? 20_000, policy: this.o.policy, ...(this.o.resolver ? { resolver: this.o.resolver } : {}) });
     if (response.status === 304 && this.card) {
       response.destroy();
       this.expires = now() + maxAgeOf(response.headers) * 1000;
@@ -164,7 +201,7 @@ export class CardLoader {
       response.destroy();
       throw new McpTransportError(response.status === 404 ? 'No agent card was found at that address (404).' : `The agent card could not be loaded (HTTP ${response.status}).`, false);
     }
-    const text = await readText(response, CARD_MAX_BYTES, false);
+    const text = await readText(response, CARD_MAX_BYTES, false); // inside the request's one time limit
     let body: unknown;
     try { body = JSON.parse(text); } catch { throw new McpTransportError('The agent card is not valid JSON.', false); }
     const card = parseCard(body, this.cardUrl, this.o.policy, originsOf(this.o.interfaceOrigins));

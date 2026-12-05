@@ -328,7 +328,7 @@ export class Apps implements AppsService {
 
   /** A 401 with a stored grant: drops the access token once (true), so a refresh comes next. */
   private renewOnce(item: Item, error: unknown): boolean {
-    if (!(error instanceof McpAuthRequired) || error.status !== 401 || item.renewed) return false;
+    if (!(error instanceof McpAuthRequired) || error.status !== 401 || item.renewed || item.connector.transport === 'a2a') return false;
     if (!this.d.oauth.invalidate || !this.d.oauth.hasGrant(item.connector.id) || hasAuthorization(item.connector)) return false;
     item.renewed = true;
     this.d.oauth.invalidate(item.connector.id);

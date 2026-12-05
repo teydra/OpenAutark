@@ -64,7 +64,11 @@ them out; `agent` is the agent – id or name – that new mail wakes, default t
 
 External A2A agent (the address is its agent card or the base address that serves `/.well-known/agent-card.json`;
 `https://` only – an agent on this PC or a private network needs `"allowPrivateNetwork": true`, and a card that names an
-endpoint on another origin needs that origin in `interfaceOrigins`; `timeoutSeconds` is how long `send` waits, default 60):
+endpoint on another origin needs that origin in `interfaceOrigins`; `timeoutSeconds` is how long `send` waits, default 60).
+The `headers` (the key) go only to the card's own origin, never along a redirect to another origin; an endpoint on a listed
+`interfaceOrigins` origin gets them only with `"sendHeadersToInterfaceOrigins": true` – I set that only when the person says
+they trust that second address. A stored sign-in of an MCP server is never used for an agent; the key is always in `headers`.
+There is no `agent` field: nothing wakes a colleague when an A2A agent answers later – I check with `get`:
 ```json
 {"agents": {
   "wetter": {"url": "https://agent.example.com/", "headers": {"Authorization": "Bearer secret://wetter-key"}, "timeoutSeconds": 120}
