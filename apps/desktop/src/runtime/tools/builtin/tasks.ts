@@ -51,7 +51,7 @@ import { profileZone } from '../../context/time.ts';
 import { listTool } from './tasks-list.ts';
 import { remindTool } from './tasks-remind.ts';
 import { endedLine } from '../../tasks/taken.ts';
-import { handOverArgs, isIntakeAgent } from '../../a2a/intake.ts'; // A2A 04.12.2026
+import { handOverArgs, turnFenced } from '../../a2a/intake.ts'; // A2A 04.12.2026
 
 const ASK_TYPES_TEXT = 'record, upload, choice, form, confirm, checklist, review or app';
 
@@ -216,7 +216,7 @@ const addTool = defineTool<AddArgs>({
   needs: {},
   describe: (args, ctx) => internal(`${args.again ? 'Run again' : args.quest === 'new' ? 'Start quest' : 'Add to-do'} "${clip(args.title, 80)}"${args.for ? ` for ${args.for}` : ''}`, ctx.conversationId),
   async run(given, ctx) {
-    const args = isIntakeAgent(ctx.services, ctx.agent.id) ? handOverArgs(ctx.services, ctx.taskId, given) : given; // A2A: the code writes a hand-over's words
+    const args = turnFenced(ctx.services, ctx.agent.id, ctx.runId) ? handOverArgs(ctx.services, ctx.taskId, given) : given; // A2A: the code writes a hand-over's words
     if (args.again !== undefined) {
       const source = requireTask(ctx, args.again);
       const copy = await ctx.services.tasks.runAgain(source.id, ctx.agent.id, { title: args.title });

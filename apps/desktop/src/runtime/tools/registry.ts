@@ -46,7 +46,7 @@ import { callRefusal, callTarget, cannotWork } from './builtin/tools-meta.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
 import { missed } from '../devices/back-wake.ts'; // B-080
 import { gateToolCall } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
-import { intakeRefusal, isIntakeAgent } from '../a2a/intake.ts'; // A2A 04.12.2026
+import { intakeRefusal, turnFenced } from '../a2a/intake.ts'; // A2A 04.12.2026
 import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
 import '../contracts/vectors.ts';
 
@@ -244,7 +244,7 @@ export class Registry implements ToolRegistry {
     // A2A (04.12.2026): the intake agent reaches no linked PC at all. Delta review a5c0fd07 (Felix 05.12.2026): and no other
     // company of this PC – placeCompany (above) took `company` off the arguments before the gate reads them, so this asks the
     // resolved place: a linked PC (`target`) or another company (`placedIn.target`, tools.call's own `company` too).
-    const fenced = (target || placedIn.target) && isIntakeAgent(services, ctx.agent.id) ? intakeRefusal('no other PCs or companies') : undefined;
+    const fenced = (target || placedIn.target) && turnFenced(services, ctx.agent.id, ctx.runId) ? intakeRefusal('no other PCs or companies') : undefined;
     if (fenced) { report(false); return refuse(fenced); }
     if (!target) {
       const refused = await gateToolCall(services.security, tool, input, { ...asked, summary: action.summary }, ctx).catch((error: unknown) => toErrorData(error).message);

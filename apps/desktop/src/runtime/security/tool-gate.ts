@@ -24,7 +24,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { siteOfUrl } from '../../shared/model/security-settings.ts';
 import { fingerprintOf, isPayment } from './policy.ts';
 import { defaultNeeds, type Need, type NeedContext, type ToolNeeds, type WebReach } from './needs.ts';
-import { blockedNeed, intakeCallRefusal, intakeRefusal, isIntakeAgent } from '../a2a/intake.ts';
+import { blockedNeed, intakeCallRefusal, intakeRefusal, turnBeganOpen, turnFenced } from '../a2a/intake.ts';
 
 export type { Need, NeedContext } from './needs.ts';
 
@@ -149,7 +149,9 @@ export async function gateToolCall(security: SecurityService | undefined, tool: 
  * that cannot be made refuses.
  */
 export function intakeLimit(tool: ToolDef, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): string | undefined {
-  if (!ctx.services.db || !isIntakeAgent(ctx.services, ctx.agent.id)) return undefined;
+  if (!ctx.services.db || !turnFenced(ctx.services, ctx.agent.id, ctx.runId)) return undefined;
+  // Felix #412: a request given to this agent while its turn runs – that turn kept the engine's own tools, so none of its calls goes on.
+  if (turnBeganOpen(ctx.agent.id, ctx.runId)) return intakeRefusal('a foreign agent\'s request became mine while this turn ran with tools of its own; it waits for my next turn');
   let refused: string | undefined;
   try { refused = intakeCallRefusal(ctx.services, ctx.agent.id, ctx.taskId, tool.name, args); } catch { refused = intakeRefusal('the check of this call failed'); }
   if (refused) return refused;

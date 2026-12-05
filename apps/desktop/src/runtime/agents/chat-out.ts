@@ -45,7 +45,7 @@ import { appTodosOf, uiBlocksOf } from '../../shared/blocks/parse.ts';
 import { importFiles } from '../media/outputs.ts';
 import { imitatedCall } from '../engines/rebuild-text.ts';
 import { isTaskRoom, threadOf } from '../tasks/thread.ts';
-import { intakeBlockRefusal, intakeLine, isIntakeAgent } from '../a2a/intake.ts';
+import { intakeBlockRefusal, intakeLine, turnFenced } from '../a2a/intake.ts';
 
 export type ChatLevel = 'normal' | 'push' | 'quiet';
 
@@ -176,7 +176,8 @@ export class ChatOutbox {
 
   /** The A2A intake agent's blocks are fenced (B1). */
   private fenced(): boolean {
-    return this.intake ??= Boolean(this.services.db) && isIntakeAgent(this.services, this.agentId);
+    if (!this.intake) this.intake = Boolean(this.services.db) && turnFenced(this.services, this.agentId, this.runId); // Felix #412: once fenced, to the run's end
+    return this.intake;
   }
 
   /** Whether the run addressed any chat (posted, or tried to). */

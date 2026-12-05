@@ -30,9 +30,9 @@ import type { EngineCaps } from '../engines/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { waitOf } from '../tools/builtin/tasks.ts';
-import { INTAKE_MARK, KV_NS, intakeAgentId, isIntakeAgent, markIntake, setKvIntake } from './identity.ts';
+import { INTAKE_MARK, KV_NS, intakeAgentId, markIntake, setKvIntake, turnFenced } from './identity.ts';
 
-export { INTAKE_MARK, intakeAgentId, isIntakeAgent, reconcileIntake } from './identity.ts';
+export { INTAKE_MARK, beginTurnFence, endTurnFence, intakeAgentId, isIntakeAgent, reconcileIntake, turnBeganOpen, turnFenced } from './identity.ts';
 export const INTAKE_NAME = 'A2A-Annahme';
 
 /** The only tools the intake agent calls (tools.call passes its target through the same check). */
@@ -240,9 +240,9 @@ export function fenceable(s: Pick<RuntimeServices, 'engines'>, engine: Parameter
   try { const caps = s.engines.get(engine).caps; return !caps.ownTools || caps.fence === true; } catch { return false; }
 }
 
-/** What the executor adds to the engine input of gentId's turn: enced for the intake agent – or no turn at all on an engine whose own tools cannot be switched off. */
-export function fencedInput(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'org'>>, agentId: string, caps: EngineCaps): { fenced?: true } {
-  if (!s.db || !isIntakeAgent(s, agentId)) return {};
+/** What the executor adds to the engine input of `agentId`'s turn `runId`: `fenced` for the intake agent – or no turn at all on an engine whose own tools cannot be switched off. */
+export function fencedInput(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'org'>>, agentId: string, caps: EngineCaps, runId?: string): { fenced?: true } {
+  if (!s.db || !turnFenced(s, agentId, runId)) return {};
   if (caps.ownTools && !caps.fence) throw new WorkforceError('forbidden', 'The A2A intake agent runs only on an engine whose own tools can be switched off (Claude Code or an API model).');
   return { fenced: true };
 }

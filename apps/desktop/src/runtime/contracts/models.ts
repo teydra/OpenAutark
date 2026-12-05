@@ -110,6 +110,8 @@ export interface RouteRequest {
    *  origin's model, where it runs unless that is above what executing needs (routing/kind.ts). Halb 21.11.2026: `needs` –
    *  what a fresh part's hardest step asks; the cost mode the router picks its kind default with (routing/split-route.ts). */
   split?: { splitId: string; fresh?: true; needs?: SplitNeeds };
+  /** A2A (Felix #412): the turn began fenced (a2a/identity.ts beginTurnFence) – a failover keeps to engines that can be fenced too. */
+  fenced?: true;
 }
 
 export interface Router {

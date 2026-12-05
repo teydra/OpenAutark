@@ -19,7 +19,7 @@ import { threadKey } from '../../../shared/model/origin.ts';
 import { loadHomeSkill } from '../../agent-core/home-read.ts';
 import { foreignSkillBody, foreignSkillsText, listedSkills, listedSkillLine } from './skills-find.ts';
 import { PERSON, subjectOf } from './references.ts';
-import { INTAKE_MEMORY, intakeRefusal, isIntakeAgent, releasedNoteOpened } from '../../a2a/intake.ts'; // A2A delta review a5c0fd07
+import { INTAKE_MEMORY, intakeRefusal, releasedNoteOpened, turnFenced } from '../../a2a/intake.ts'; // A2A delta review a5c0fd07
 import '../../contracts/agent-core.ts';
 
 const KINDS: FindKind[] = ['main-skill', 'product-skill', 'note', 'reference', 'document', 'secret', 'public-skill'];
@@ -106,7 +106,7 @@ const open = defineTool<{ id: string; file?: string; version?: string; page?: nu
     try {
       const opened = await findService(ctx.services).open(caller(ctx), { id: id.includes(':') ? id : `skill:${id}`, version: args.version, page: args.page });
       // A2A delta review a5c0fd07: the note a correction chain led to passes the intake agent's folder check too (a2a/intake.ts)
-      if (isIntakeAgent(ctx.services, ctx.agent.id) && !releasedNoteOpened(opened.candidate.id)) return failure(intakeRefusal(`it opens only notes of ${INTAKE_MEMORY}/; this id leads to another note now`));
+      if (turnFenced(ctx.services, ctx.agent.id, ctx.runId) && !releasedNoteOpened(opened.candidate.id)) return failure(intakeRefusal(`it opens only notes of ${INTAKE_MEMORY}/; this id leads to another note now`));
       return text(openedText({ ...opened, candidate: publicCandidate(opened.candidate), follow: opened.follow.map(publicCandidate) }));
     } catch (error) {
       return failure((error as Error).message);

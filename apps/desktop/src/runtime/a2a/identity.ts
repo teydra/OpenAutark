@@ -1,7 +1,9 @@
 // Who the A2A intake agent is (split out of intake.ts, A2A NO-GO 98936b98): its mark on its synced row, this PC's kv entry,
 // and – for a record made before the mark – the foreign agent's request it owns; the start's reconcile of old records. Light
 // on purpose: the sync's table rules (devices/sync/tables.ts) read the mark here without the intake agent's tool and gate graph.
-// Owns: the mark, the identity answer (fail-closed), marking. Never: makes the agent (intake.ts ensureIntake) or fences a call.
+// Review #412 (Felix 05.12.2026): a colleague who took a request over is free again once it ends, and a turn keeps the answer
+// it began with (or a stricter one) to its end (beginTurnFence … endTurnFence, agents/turn.ts).
+// Owns: the mark, the identity answer (fail-closed), marking, a run's kept answer. Never: makes the agent (intake.ts ensureIntake) or fences a call.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
@@ -37,10 +39,21 @@ export function intakeAgentId(s: Pick<RuntimeServices, 'db'>): string | undefine
  * state. An intake agent made before the mark existed carries none, and a PC it moved to has no kv entry; but every intake
  * agent owns at least the request it was made for. So an unmarked owner of a request counts as one: its identity is unclear
  * and its turns are fenced. A hand-over is no request (it has a parent and the intake agent made it), so the colleague who
- * works one stays unfenced; a colleague the person gave a request to is fenced until it goes back to the intake agent.
+ * works one stays unfenced.
+ *
+ * Felix #412 (05.12.2026, the colleague who takes a request over): a request given to a colleague – by the person, or by the
+ * runtime to the successor of an archived intake agent (tasks/owners.ts handOver) – fences that colleague while the request
+ * is unfinished, and no longer once it is done or dropped: its normal work is free again (the running turn keeps its fence to
+ * its end, turnFenced below). Who stays fenced after the end is the agent the request was made for, or one that cannot be told
+ * apart from it, read from the synced row alone: a request it holds that was never given (`assigned_by` empty – core.ts makes
+ * it straight for the intake agent, every give writes its giver, tasks/give.ts), or one its change log shows it held before a
+ * give (it got it back by an undo, which restores the owner but not the giver, tasks/changes.ts). A row or log that cannot be
+ * read throws, and isIntakeAgent answers yes.
  */
 const REQUESTS = `t.assignee_kind = 'agent' AND t.parent_id IS NULL AND t.created_by = ? AND t.source LIKE 'a2a:%'`;
-const ownsRequest = (s: Pick<RuntimeServices, 'db'>, agentId: string): boolean => Boolean(s.db.get(`SELECT 1 FROM tasks t WHERE t.assignee_id = ? AND ${REQUESTS} LIMIT 1`, [agentId, SYSTEM_ID]));
+const UNCLEAR = `(t.status NOT IN ('done', 'dropped') OR t.assigned_by IS NULL
+  OR EXISTS (SELECT 1 FROM json_each(t.ledger, '$.changes') c WHERE json_extract(c.value, '$.before.assigneeId') = t.assignee_id))`;
+const ownsRequest = (s: Pick<RuntimeServices, 'db'>, agentId: string): boolean => Boolean(s.db.get(`SELECT 1 FROM tasks t WHERE t.assignee_id = ? AND ${REQUESTS} AND ${UNCLEAR} LIMIT 1`, [agentId, SYSTEM_ID]));
 
 /**
  * Is `agentId` the company's intake agent? Its record's mark (synced, so on every PC it may run on), this PC's kv (the PC
@@ -56,6 +69,48 @@ export function isIntakeAgent(s: Pick<RuntimeServices, 'db'> & Partial<Pick<Runt
   } catch {
     return true;
   }
+}
+
+/**
+ * Felix #412 (05.12.2026, turn-stable): the answer holds for a whole turn. The executor asks once, before it routes
+ * (agents/turn.ts beginTurnFence), and every later question of that run – the engine's fence, each gated call, the outbox, the
+ * turn's end – gets that answer or a stricter one: a run that began fenced stays fenced to its end, also when its request is
+ * finished, given away or its owner archived meanwhile; a run that began open and whose agent became the intake agent's
+ * equal on the way (a request given to it mid-turn) is fenced from then on, and the gate refuses all its calls, since the
+ * engine's own tools were not switched off at its start (turnBeganOpen). Released when the run ends (endTurnFence) – a run
+ * the executor did not begin (another caller, a part of the runtime) gets the current answer, as before.
+ */
+type TurnFence = { agentId: string; fenced: boolean; beganOpen: boolean };
+const turns = new Map<string, TurnFence>();
+
+/** The executor's question at the start of run `runId`: fenced or not, kept for the run. True: fenced. */
+export function beginTurnFence(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'org'>>, agentId: string, runId: string): boolean {
+  const fenced = isIntakeAgent(s, agentId);
+  const was = turns.get(runId);
+  const kept = fenced || (was?.agentId === agentId && was.fenced);
+  turns.set(runId, { agentId, fenced: kept, beganOpen: was?.agentId === agentId ? was.beganOpen : !kept });
+  return kept;
+}
+
+/** The run ended (the executor's finally): its answer goes, the agent's next run asks again. */
+export function endTurnFence(runId: string): void {
+  turns.delete(runId);
+}
+
+/** Is run `runId` of `agentId` fenced? Once yes in a run, yes to its end; without a begun run (no runId), the current answer. */
+export function turnFenced(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'org'>>, agentId: string, runId?: string): boolean {
+  const turn = runId ? turns.get(runId) : undefined;
+  const mine = turn?.agentId === agentId ? turn : undefined;
+  if (mine?.fenced) return true;
+  const now = isIntakeAgent(s, agentId);
+  if (now && mine) mine.fenced = true;
+  return now;
+}
+
+/** True while run `runId` of `agentId` is fenced but began open – its engine kept its own tools, so the gate refuses every call. */
+export function turnBeganOpen(agentId: string, runId?: string): boolean {
+  const turn = runId ? turns.get(runId) : undefined;
+  return Boolean(turn && turn.agentId === agentId && turn.fenced && turn.beganOpen);
 }
 
 /** Puts INTAKE_MARK on the agent's row (once) and announces the row, so the sync carries it to the other PCs. True: it marked. */
@@ -81,7 +136,7 @@ export function reconcileIntake(s: Pick<RuntimeServices, 'db' | 'org' | 'clock' 
   try {
     const known = kvIntake(s);
     if (known && markIntake(s, known)) marked.push(known);
-    const rows = s.db.all<{ id: string }>(`SELECT DISTINCT a.id FROM agents a JOIN tasks t ON t.assignee_id = a.id AND ${REQUESTS} WHERE a.template IS NOT ? ORDER BY a.id`, [SYSTEM_ID, INTAKE_MARK]);
+    const rows = s.db.all<{ id: string }>(`SELECT DISTINCT a.id FROM agents a JOIN tasks t ON t.assignee_id = a.id AND ${REQUESTS} AND ${UNCLEAR} WHERE a.template IS NOT ? ORDER BY a.id`, [SYSTEM_ID, INTAKE_MARK]);
     for (const { id } of rows) unclear.push(id);
     if (marked.length || unclear.length) s.log.warn('A2A intake identity reconciled at start', { marked, fencedUnmarked: unclear });
   } catch (error) {

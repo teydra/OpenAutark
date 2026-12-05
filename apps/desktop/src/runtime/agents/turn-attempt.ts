@@ -330,7 +330,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     watch.start();
     watch.signal.throwIfAborted(); // an engine that subscribes on startup won't hear an earlier abort
     result = await runWithNativeTimeouts(turn.engine, {
-      ...fencedInput(services, plan.agent.id, turn.engine.caps), runId: request.runId, agentId: plan.agent.id, account: turn.account, model: turn.model, effort: turn.route.effort,
+      ...fencedInput(services, plan.agent.id, turn.engine.caps, request.runId), runId: request.runId, agentId: plan.agent.id, account: turn.account, model: turn.model, effort: turn.route.effort,
       ...(temperature !== undefined ? { temperature } : {}), // B-078/B-083: the turn's temperature (engines whose model takes one send it)
       session: turn.session ? { ref: turn.session.ref, generation: turn.session.generation, ...(turn.session.contextTokens !== undefined ? { contextTokens: turn.session.contextTokens } : {}) } : undefined,
       system: turn.prompt, tools,

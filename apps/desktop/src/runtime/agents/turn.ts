@@ -44,6 +44,9 @@
 // Never: runs two turns on one lane (the dispatcher guarantees that), retries a turn whose tool
 // effects are unknown, keeps a session that cannot continue, or swallows a failure silently
 // (run error; a failed message where the turn streams one or fails before the engine).
+// A2A (Felix #412, 05.12.2026): whether the turn is fenced is asked once, before it routes, and holds to the run's end
+// (a2a/identity.ts beginTurnFence/endTurnFence) – a failover keeps to engines that can be fenced, a finished or moved request
+// does not open the rest of the turn; released in the finally, whatever ends the run.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Account, Effort, RouteDecision } from '../../shared/model/providers.ts';
@@ -66,6 +69,7 @@ import { postRunLine, routeLine, type SwitchFrom } from './route-line.ts';
 import { takeNextModel, takeNextRoute } from './next-route.ts';
 import { splitTurnFailed } from './split-turn.ts'; // B-057
 import { addCache } from '../engines/shared.ts';
+import { beginTurnFence, endTurnFence } from '../a2a/identity.ts'; // A2A Felix #412: the fence holds for the whole turn
 import type { AttemptResult, RoutedTurn, TurnOutcome, TurnPlan, TurnRequest } from './turn-types.ts';
 
 /** True when the agent is a current member of the chat. */
@@ -154,9 +158,15 @@ export class TurnExecutor {
 
   async execute(request: TurnRequest): Promise<TurnOutcome> {
     const services = this.services();
-    let plan = await planTurn(services, request);
-    if (!plan) return { runId: request.runId, status: 'skipped' };
+    const planned = await planTurn(services, request);
+    if (!planned) return { runId: request.runId, status: 'skipped' };
+    const fenced = beginTurnFence(services, planned.agent.id, request.runId);
+    try { return await this.executePlanned(services, planned, request, fenced); } finally { endTurnFence(request.runId); }
+  }
 
+  private async executePlanned(services: RuntimeServices, planned: TurnPlan, request: TurnRequest, fenced: boolean): Promise<TurnOutcome> {
+    let plan = planned;
+    const routeOf = (exclude?: string[]) => ({ ...routeRequest(plan, exclude), ...(fenced ? { fenced: true as const } : {}) });
     services.runs.start({
       // 13.11.2026: the chat of the turn's main wake – a part's: the chat its work is for (agents.split part `chat`)
       id: request.runId, agentId: plan.agent.id, conversationId: plan.conversationId ?? plan.split?.chat, taskId: plan.task?.id,
@@ -170,14 +180,14 @@ export class TurnExecutor {
     try {
       let route: RouteDecision;
       try {
-        route = await services.router.route(routeRequest(plan));
+        route = await services.router.route(routeOf());
       } catch (error) {
         // Images are a preference, not a requirement: without a model that can read them the
         // turn runs on the text and the agent is told. Failing instead would block the chat –
         // a failed turn keeps the image message unread, so every later turn would need vision.
         if (!plan.needsVision || !visionUnavailable(error)) throw error;
         plan = withoutImages(plan);
-        route = await services.router.route(routeRequest(plan));
+        route = await services.router.route(routeOf());
         services.runs.item(request.runId, { kind: 'note', data: { imagesHidden: true }, effectStatus: 'none' });
       }
       turn = await buildTurn(services, plan, request, turnRoute(plan, route), repairNotes);
@@ -227,7 +237,7 @@ export class TurnExecutor {
       const switchedOff = attempt.result.error?.details?.switchedOff === true; // 25.11.2026: the person switched the plan off while the turn ran on it
       const reason = attempt.result.error?.message ?? (limited ? 'Usage limit reached.' : 'The model was unavailable.');
       try {
-        const alternative = turnRoute(plan, await services.router.route(routeRequest(plan, [...failedAccounts])));
+        const alternative = turnRoute(plan, await services.router.route(routeOf([...failedAccounts])));
         if (failedAccounts.includes(alternative.accountId)) break; // routing has no other account
         // Einfach-Runde 29.11.2026: the retry's input says what went wrong and where it goes on (restart-note.ts, the one wording).
         const cause = limited ? 'limit' : switchedOff ? 'switched_off' : causeOf(attempt.result.error ?? { code: 'unavailable' });

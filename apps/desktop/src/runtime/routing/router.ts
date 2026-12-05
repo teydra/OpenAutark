@@ -111,7 +111,7 @@ export class RouterImpl implements Router {
     const minTier = tierRank(request.needs?.tier) > tierRank(request.mode.minTier) ? request.needs?.tier : request.mode.minTier;
 
     // A2A (04.12.2026): the intake agent runs only on engines whose own tools can be switched off (a2a/intake.ts).
-    const unfenced = s.db && isIntakeAgent(s, request.agent.id) ? models.filter((model) => !fenceable(s, model.engine)).map((model) => model.id) : [];
+    const unfenced = request.fenced || (s.db && isIntakeAgent(s, request.agent.id)) ? models.filter((model) => !fenceable(s, model.engine)).map((model) => model.id) : [];
     const candidates = buildPool({ s, models, category, policy, needs: request.needs, minTier, exclude: new Set([...(request.exclude ?? []), ...unfenced]) });
     const { accountsFor, unusable, inBand } = candidates;
     let pool = candidates.entries;

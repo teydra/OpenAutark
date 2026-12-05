@@ -68,7 +68,7 @@ import { effectful, type AttemptResult, type RoutedTurn, type StopKind, type Tur
 import { splitTurnEnded } from './split-turn.ts'; // B-057
 import { writeLastRun } from '../context/last-run.ts'; // B-076
 import { sendsTemperature, turnTemperature } from './attempt-route.ts'; // B-083
-import { isIntakeAgent } from '../a2a/intake.ts'; // A2A review B1 05.12.2026: the intake agent's closing text reaches no chat
+import { turnFenced } from '../a2a/intake.ts'; // A2A review B1 05.12.2026: the intake agent's closing text reaches no chat
 
 const REPAIR_NS = 'repair_notes';
 import { KvRepo } from '../store/kv.ts';
@@ -173,7 +173,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   const member = conversationId !== undefined && isMember(services, conversationId, agentId);
   // A2A review B1 (05.12.2026): the intake agent answers only through its task (result, wait) and its fenced blocks – its
   // closing text, a partial text and engine files post nowhere (no safety net, no call line, no stopped bubble).
-  const fenced = isIntakeAgent(services, agentId);
+  const fenced = turnFenced(services, agentId, request.runId); // Felix #412: the answer the turn began with, or a stricter one
   let answer = '';
   if (stop === 'done') {
     answer = result.text || attempt.streamed;
