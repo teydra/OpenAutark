@@ -13,19 +13,8 @@ export interface ProblemText { title: string; body: string[] }
 
 export function problemText(problem: StartProblem, backups: readonly UpgradeBackupInfo[]): ProblemText {
   const kept = backups.length > 0;
-  const [first, second] = problem.bridgeVersions ?? [];
-  if (first) {
-    return {
-      title: 'This data needs an older Autark first',
-      body: [
-        problem.legacyFolder ? 'Your data is still in the folder used by an older Autark.' : 'This version cannot open your old data directly.',
-        'Export a copy before installing a different version.',
-        second
-          ? `Install Autark ${first} and open it once. Then install ${second} and open it once before updating again.`
-          : `Install Autark ${first} and open it once before updating again.`,
-        `Use exactly ${first} for the first step. A newer version will not help.`,
-      ],
-    };
+  if (problem.bridgeVersions?.length) {
+    return { title: 'This data is from an older Autark', body: ['Nothing was deleted. Choose how to go on:'] };
   }
   switch (problem.code) {
     case 'migration_failed':
@@ -46,7 +35,7 @@ export function problemText(problem: StartProblem, backups: readonly UpgradeBack
     case 'data_unreadable':
       return {
         title: 'Your data could not be read',
-        body: [kept ? 'Restore a copy from before an update, or export your data before starting fresh.' : 'Export your data before starting fresh. Starting fresh keeps the old folder.'],
+        body: ['Nothing was deleted. Choose how to go on:'],
       };
     case 'device_key_unavailable':
       return {
@@ -115,10 +104,11 @@ export function screenStatus(last: LastAction | null, state: RepairState): Scree
 function nextStep(state: RepairState): string {
   const problem = state.problem;
   const needed = problem?.bridgeVersions?.[0];
-  if (needed) return `Choose “Get Autark ${needed}”.`;
+  if (needed) return 'Choose “Keep my old data” to get the version you need.';
   if (problem?.code === 'schema_newer') return 'Choose “Other version…” to get the newer Autark.';
   if (problem?.code === 'backup_failed') return 'Free some disk space, then choose “Try again”.';
   if (problem?.code === 'device_key_unavailable') return 'Unlock the original system key storage, then choose “Try again”.';
+  if (problem?.code === 'data_unreadable' && state.canExportData) return 'Choose “Export my data” or “Start fresh”.';
   if (state.backups.some(copy => restorable(copy, state.appSchema))) return 'Choose “Restore” next to a copy, or choose “Export my data”.';
   return state.canExportData ? 'Choose “Export my data”, then “Start fresh – keep my old data”.' : 'Choose “Export diagnostics”.';
 }

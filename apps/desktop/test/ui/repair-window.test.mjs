@@ -115,8 +115,8 @@ test('fallback repair screens offer the right escape routes when data could not 
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(parent, 'shots');
   await mkdir(shots, { recursive: true });
   for (const [name, title, action] of [
-    ['too-old-data', 'This data needs an older Autark first', 'Get Autark 0.3.20'],
-    ['too-old-folder', 'This data needs an older Autark first', 'Get Autark 0.3.14'],
+    ['too-old-data', 'This data is from an older Autark', 'Keep my old data'],
+    ['too-old-folder', 'This data is from an older Autark', 'Keep my old data'],
     ['data-unreadable', 'Your data could not be read', 'Export my data'],
     ['crash-loop', 'Autark stopped while starting', 'Try again'],
   ]) {
@@ -154,6 +154,13 @@ test('fallback repair screens offer the right escape routes when data could not 
       assert.equal(await recommended.isEnabled(), true);
       assert.equal(await recommended.evaluate(el => el.classList.contains('primary') || el.classList.contains('btn-primary')), true);
       assert.equal(await card.getByRole('button', { name: 'Other version…' }).isEnabled(), true);
+      if (name.startsWith('too-old')) {
+        const choices = card.locator('.repair-choices');
+        assert.equal(await choices.getByRole('button').count(), 2);
+        assert.equal(await choices.getByRole('button', { name: 'Start fresh' }).isEnabled(), true);
+        assert.match((await choices.textContent()) ?? '', name === 'too-old-folder' ? /Two steps:.*0\.3\.14.*0\.3\.20/ : /Install Autark 0\.3\.20/);
+        assert.equal(await card.getByRole('button', { name: 'Release page' }).count(), 0);
+      }
       await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(900, 690); });
       await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
       await page.screenshot({ path: path.join(shots, `${name}.png`) });
@@ -167,7 +174,7 @@ test('fallback repair screens offer the right escape routes when data could not 
         assert.equal(names.length, 1);
         assert.match(names[0], /.zip$/);
         assert.equal((await readFile(path.join(downloads, names[0]))).readUInt32LE(0), 0x04034b50);
-        await card.getByRole('button', { name: 'Start fresh – keep my old data' }).click();
+        await card.getByRole('button', { name: 'Start fresh', exact: true }).click();
         const confirm = page.getByRole('dialog');
         await confirm.waitFor();
         assert.ok((await confirm.textContent()).includes(profile));

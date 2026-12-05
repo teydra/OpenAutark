@@ -54,11 +54,15 @@ test('the screen never stays locked: retry or restore are busy only until the ru
 test('version bridges name the exact first step, with the old-folder sequence spelled out', () => {
   const oldData = problem('migration_failed', { bridgeVersions: ['0.3.20'] });
   const legacy = problem('migration_failed', { legacyFolder: true, bridgeVersions: ['0.3.14', '0.3.20'] });
-  assert.match(problemText(oldData, []).body.join(' '), /exactly 0\.3\.20.*newer version will not help/);
-  assert.match(problemText(legacy, []).body.join(' '), /older Autark.*Install Autark 0\.3\.14.*Then install 0\.3\.20/);
+  for (const needsBridge of [oldData, legacy]) {
+    assert.deepEqual(problemText(needsBridge, []), {
+      title: 'This data is from an older Autark',
+      body: ['Nothing was deleted. Choose how to go on:'],
+    });
+  }
   const first: RepairState = { active: true, problem: legacy, backups: [], appSchema: 118 };
   const last: LastAction = { kind: 'retry', state: first, done: false };
-  assert.match(screenStatus(last, { ...first }).note?.text ?? '', /Choose “Get Autark 0\.3\.14”/);
+  assert.match(screenStatus(last, { ...first }).note?.text ?? '', /Choose “Keep my old data”/);
   for (const [code, next] of [
     ['schema_newer', 'Other version'],
     ['backup_failed', 'Free some disk space'],
