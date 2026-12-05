@@ -192,7 +192,7 @@ export class TurnExecutor {
     if (!plan.split && plan.nextModelAt !== undefined) takeNextModel(services.db, plan.agent.id, plan.nextModelAt); // the model I asked for had its boundary (or ran at once)
 
     // 13.11.2026: what the run writes into chats – its <chat> blocks, posted as they arrive (agents/chat-out.ts)
-    const out = new ChatOutbox(services, { agentId: plan.agent.id, runId: request.runId, ...(plan.callId && plan.conversationId ? { skip: plan.conversationId } : {}) });
+    const out = new ChatOutbox(services, { agentId: plan.agent.id, runId: request.runId, ...(plan.task ? { taskId: plan.task.id } : {}), ...(plan.callId && plan.conversationId ? { skip: plan.conversationId } : {}) });
     let attempt = await runAttempt(services, plan, turn, request, out);
 
     // Renew once (compaction + fresh session with the full projection) in the same run – only when

@@ -68,6 +68,7 @@ import { effectful, type AttemptResult, type RoutedTurn, type StopKind, type Tur
 import { splitTurnEnded } from './split-turn.ts'; // B-057
 import { writeLastRun } from '../context/last-run.ts'; // B-076
 import { sendsTemperature, turnTemperature } from './attempt-route.ts'; // B-083
+import { isIntakeAgent } from '../a2a/intake.ts'; // A2A review B1 05.12.2026: the intake agent's closing text reaches no chat
 
 const REPAIR_NS = 'repair_notes';
 import { KvRepo } from '../store/kv.ts';
@@ -170,6 +171,9 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   const ended = chatBlocks(result.text || attempt.streamed, { final: true });
   const said = ended.rest || ended.blocks[0]?.body || '';
   const member = conversationId !== undefined && isMember(services, conversationId, agentId);
+  // A2A review B1 (05.12.2026): the intake agent answers only through its task (result, wait) and its fenced blocks – its
+  // closing text, a partial text and engine files post nowhere (no safety net, no call line, no stopped bubble).
+  const fenced = isIntakeAgent(services, agentId);
   let answer = '';
   if (stop === 'done') {
     answer = result.text || attempt.streamed;
@@ -182,14 +186,14 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     services.db.tx(() => {
       // A call's answer is spoken: the text outside blocks and the blocks to the call's chat (its outbox left those out).
       // KI-Runde 17.11.2026 (decision 8.3): only while that call still runs – a call that ended during the turn hears nothing more.
-      const call = plan.callId && member && conversationId && callRunning(services, conversationId, plan.callId) ? conversationId : undefined;
-      const person = call || out?.addressed ? undefined : personChat(services, plan, request, cursor);
+      const call = !fenced && plan.callId && member && conversationId && callRunning(services, conversationId, plan.callId) ? conversationId : undefined;
+      const person = call || out?.addressed || fenced ? undefined : personChat(services, plan, request, cursor);
       awaited = person;
       // 17.11.2026 (agents/net-repeat.ts): not into a chat this run already answered (wf send), never a rest of replayed-call records
       const net = person && !mimicked && !answeredAlready(services, { runId: request.runId, agentId, chatId: person, body: rest }) ? person : undefined;
       if (person && !net) services.log.info('unaddressed answer kept in the run log', { agentId, runId: request.runId, conversationId: person, mimicked });
       const body = call ? [rest, toCallChat(blocks, call, out)].filter(Boolean).join('\n\n') : net ? rest : '';
-      const where = call ?? net ?? (files.length && member ? conversationId : undefined);
+      const where = call ?? net ?? (files.length && member && !fenced ? conversationId : undefined);
       // Seen before the post, so the agent's own line moves its cursor along (ChatService advanceReadIfCaughtUp).
       const seen = Math.max(cursor, readTo);
       if (conversationId && member && seen > plan.memberCursor) services.chats.markRead(conversationId, agentId, seen);
@@ -205,7 +209,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
         if (net) services.log.info('unaddressed answer posted', { agentId, runId: request.runId, conversationId: net });
       }
       // A call turn whose call ended meanwhile: what it addressed to the call's chat (its outbox left that out) is a normal line there.
-      const late = plan.callId && !call && member && conversationId ? toCallChat(blocks, conversationId, out) : '';
+      const late = plan.callId && !call && !fenced && member && conversationId ? toCallChat(blocks, conversationId, out) : '';
       if (late) { const line = services.chats.postAgentMessage(conversationId!, agentId, request.runId, { body: late, meta }); todos(services, line); finalMessage ??= line; }
     });
     // 30.11.2026 (feedback 80A52336): a turn without any text while a person's line awaited it sends nothing – the next one is told.
@@ -232,7 +236,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     // no Paused line: its work goes on by itself, its partial text stays in the run journal. A task turn's failure stays
     // in the run journal.
     const stoppedByPerson = stop === 'interrupted' && request.control.stopKind === 'human';
-    const shown = member && !plan.task && !plan.split;
+    const shown = member && !plan.task && !plan.split && !fenced;
     const goes = !files.length && (stop === 'interrupted' ? !stoppedByPerson || !partial : paused);
     if (goes) {
       // nothing goes to the chat
@@ -244,7 +248,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       });
     }
     // A call turn that did not end done: the finished blocks it addressed to the call's chat (its outbox left those out) are a normal line there.
-    const late = plan.callId && member && conversationId ? toCallChat(chatBlocks(attempt.streamed, { final: true }).blocks, conversationId, out) : '';
+    const late = plan.callId && member && !fenced && conversationId ? toCallChat(chatBlocks(attempt.streamed, { final: true }).blocks, conversationId, out) : '';
     if (late) { const line = services.chats.postAgentMessage(conversationId!, agentId, request.runId, { body: late, meta }); todos(services, line); finalMessage ??= line; }
   }
   const visibility: AnswerVisibility = finalMessage || out?.posted.length ? 'notify' : 'internal';

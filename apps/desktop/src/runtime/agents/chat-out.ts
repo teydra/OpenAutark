@@ -34,6 +34,10 @@
 // 04.12.2026 (idle mark, DESIGN B1): chatBlocks also reads the mark – a line holding only `<idle/>` (`<idle>`, `<idle />`,
 // `<idle></idle>`), not inside a ``` fence, leaves `rest` and every block body (stripIdle), and `idle` is true for a whole
 // text – so the mark never reaches a chat, a spoken answer or the live bar; finishTurn puts it on the turn's outcome.
+// 05.12.2026 (A2A review B1, Felix): the A2A intake agent's blocks are fenced like its tool calls – only into the room of the
+// request its turn works on (`taskId`; a2a/intake.ts intakeBlockRefusal, asked before any room is joined), always silent and
+// never delivered (no wake, no push), its @ and ``` fences defused (intakeLine: no mention, no ask, to-do or file block), no
+// files= and no to-dos. Everyone else's blocks are unchanged.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
@@ -41,6 +45,7 @@ import { appTodosOf, uiBlocksOf } from '../../shared/blocks/parse.ts';
 import { importFiles } from '../media/outputs.ts';
 import { imitatedCall } from '../engines/rebuild-text.ts';
 import { isTaskRoom, threadOf } from '../tasks/thread.ts';
+import { intakeBlockRefusal, intakeLine, isIntakeAgent } from '../a2a/intake.ts';
 
 export type ChatLevel = 'normal' | 'push' | 'quiet';
 
@@ -152,16 +157,26 @@ export class ChatOutbox {
   private readonly runId: string;
   /** A call's chat: its blocks are spoken with the call's answer at the end, never posted on their own. */
   private readonly skip?: string;
+  /** The task the turn works on (the A2A intake agent writes only into its room). */
+  private readonly taskId?: string;
+  /** Whether the author is the A2A intake agent (read once per run). */
+  private intake?: boolean;
   /** Tells the running turn about a mid-turn block that was not posted (engine.steer; false: it takes no line); absent: the repair note only. */
   private tell?: (line: string) => unknown;
   /** Whether this attempt's turn was already told about a summary: once per attempt, the run log keeps each one. */
   private toldUnseen = false;
 
-  constructor(services: RuntimeServices, input: { agentId: string; runId: string; skip?: string }) {
+  constructor(services: RuntimeServices, input: { agentId: string; runId: string; skip?: string; taskId?: string }) {
     this.services = services;
     this.agentId = input.agentId;
     this.runId = input.runId;
     this.skip = input.skip;
+    this.taskId = input.taskId;
+  }
+
+  /** The A2A intake agent's blocks are fenced (B1). */
+  private fenced(): boolean {
+    return this.intake ??= Boolean(this.services.db) && isIntakeAgent(this.services, this.agentId);
   }
 
   /** Whether the run addressed any chat (posted, or tried to). */
@@ -264,6 +279,13 @@ export class ChatOutbox {
       if (to === this.skip || this.delivered.has(target)) continue;
       // Each chat on its own: one that fails never keeps the block from the others, and the note names only it.
       try {
+        const fenced = this.fenced();
+        const outside = fenced ? intakeBlockRefusal(this.services, this.agentId, this.taskId, to) : undefined; // before any room is joined
+        if (outside) {
+          this.failed.add(key);
+          this.note(outside, live);
+          continue;
+        }
         // A task's id is its room – a part's line goes into its top task's room and names the part (one log per task, P4).
         const joined = isTaskRoom(this.services, to) ? this.joinRoom(to) : undefined;
         const conversationId = joined && 'room' in joined ? joined.room : to;
@@ -273,19 +295,20 @@ export class ChatOutbox {
           this.note(refused, live);
           continue;
         }
-        const files = block.files.length ? await importFiles(this.services, this.agentId, block.files, conversationId) : undefined;
+        const files = block.files.length && !fenced ? await importFiles(this.services, this.agentId, block.files, conversationId) : undefined;
         if (files?.errors.length) this.note(`Files of my block to ${to}: ${files.errors.join(' ')} The text went out without them.`, live);
-        const quiet = block.level === 'quiet' || (joined !== undefined && block.level === 'normal' && !asks(block.body)); // a task's room: quiet by default
+        if (fenced && block.files.length) this.note(`Files of my block to ${to}: the A2A intake agent attaches no files. The text went out without them.`, live);
+        const quiet = fenced || block.level === 'quiet' || (joined !== undefined && block.level === 'normal' && !asks(block.body)); // a task's room: quiet by default
         const message = this.services.chats.send({
-          conversationId, body: block.body, authorId: this.agentId, authorKind: 'agent', runId: this.runId,
-          priority: block.level === 'push' ? 'important' : 'normal', silent: quiet,
+          conversationId, body: fenced ? intakeLine(block.body) : block.body, authorId: this.agentId, authorKind: 'agent', runId: this.runId,
+          priority: block.level === 'push' && !fenced ? 'important' : 'normal', silent: quiet, ...(fenced ? { deliver: false } : {}),
           ...(joined ? { taskId: to } : {}), ...(files?.attachments.length ? { attachments: files.attachments } : {}),
         });
         this.delivered.add(target);
         this.posted.push(conversationId);
         this.sent.set(key, [...(this.sent.get(key) ?? []), message.id]);
         // The message is out: a failing to-do step is only logged, never told as a block that did not arrive.
-        try { todos(this.services, message); }
+        try { if (!fenced) todos(this.services, message); }
         catch (error) { this.services.log.warn('chat block to-dos failed', { runId: this.runId, messageId: message.id, error: String(error) }); }
       } catch (error) {
         this.failed.add(key);

@@ -81,9 +81,9 @@ test('listed tools only with arguments inside the limit', () => {
     ['tasks.add', { title: 'x', for: 'Mara', notes: 'n', doneWhen: 'y' }],
     ['tasks.update', { status: 'done', result: 'ok' }],
     ['tasks.update', { status: 'waiting', waiting: 'Absender: Which year?' }],
-    ['tasks.list', {}],
-    ['knowledge.find', { query: 'q', kinds: ['note'] }],
-    ['knowledge.open', { id: 'memory/company/hours.md' }],
+    ['tasks.list', { id: 't1' }],
+    ['knowledge.find', { query: 'q', kinds: ['note'], in: ['memory/a2a'] }], // 05.12.2026 (review S2): the released folder only
+    ['knowledge.open', { id: 'note:a2a:hours.md' }],
     ['tools.find', { query: 'x' }],
   ];
   for (const [tool, args] of fine) assert.equal(refusal(tool, args), undefined, `${tool} ${JSON.stringify(args)}`);
@@ -102,6 +102,9 @@ test('listed tools only with arguments inside the limit', () => {
     ['tasks.update', { notes: 'Pay now' }],
     ['tasks.list', { who: 'all' }],
     ['tasks.list', { id: 't9' }],
+    ['tasks.list', {}], // 05.12.2026 (review B2): a list over every key's requests
+    ['knowledge.find', { query: 'q', kinds: ['note'] }], // review S2: the whole memory
+    ['knowledge.open', { id: 'memory/company/hours.md' }], // review S1: not a released note id
     ['knowledge.find', { query: 'q' }],
     ['knowledge.find', { query: 'q', kinds: ['secret'] }],
     ['knowledge.find', { query: 'q', kinds: ['reference'] }],
