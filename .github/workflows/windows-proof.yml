@@ -1,0 +1,63 @@
+name: One-off unsigned Windows package check 176
+on:
+  push:
+    branches: [ci/package-proof-176-c8225c18]
+permissions:
+  contents: read
+jobs:
+  package-check:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: probe
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c8225c18e980f8b120ffe54b23933067ba0932b9
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Unsigned package, hash and offline runtime verification
+        working-directory: source/apps/desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $stage = 'source'
+          try {
+            if ((git rev-parse HEAD) -cne 'c8225c18e980f8b120ffe54b23933067ba0932b9' -or
+                $env:GITHUB_REF -cne 'refs/heads/ci/package-proof-176-c8225c18' -or
+                $env:GITHUB_RUN_ATTEMPT -ne '1') { throw 'Unexpected source or trigger' }
+            foreach ($name in 'WIN_CSC_LINK','CSC_LINK','WIN_CSC_KEY_PASSWORD','CSC_KEY_PASSWORD','AUTARK_WINDOWS_SIGNING') {
+              if ([Environment]::GetEnvironmentVariable($name)) { throw 'Unexpected signing setting' }
+            }
+            $stage = 'install build dependencies'
+            npm ci --no-fund --no-audit *> "$env:RUNNER_TEMP/package176-deps.log"
+            $stage = 'compile broker and desktop'
+            powershell.exe -NoProfile -File resources/broker/build.ps1 *> "$env:RUNNER_TEMP/package176-broker.log"
+            npm run build *> "$env:RUNNER_TEMP/package176-build.log"
+            $stage = 'package'
+            npx --no-install electron-builder --dir --win --x64 --publish never --config.win.signAndEditExecutable=false *> "$env:RUNNER_TEMP/package176-pack.log"
+            $dir = (Resolve-Path -LiteralPath 'dist/win-unpacked').Path
+            $exe = Join-Path $dir 'Autark.exe'
+            if ((Get-AuthenticodeSignature -LiteralPath $exe).Status -ne 'NotSigned') { throw 'Unexpected signature' }
+            $zip = Join-Path $env:RUNNER_TEMP 'package176-win-unpacked.zip'
+            [IO.Compression.ZipFile]::CreateFromDirectory($dir, $zip)
+            Write-Output ('package-sha256=' + (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant())
+            $stage = 'offline packaged runtime'
+            # The probe owns egress isolation, synthetic fixtures, and cleanup. It prints no inputs.
+            pwsh -NoLogo -NoProfile -File "$env:GITHUB_WORKSPACE/probe/run-offline-proof.ps1" -Unpacked $dir -Repo "$env:GITHUB_WORKSPACE/source" *> "$env:RUNNER_TEMP/package176-probe.log"
+            Write-Output 'result=PASS Trust+Secure'
+          } catch {
+            Write-Output "result=FAIL stage=$stage"
+            exit 1
+          }
