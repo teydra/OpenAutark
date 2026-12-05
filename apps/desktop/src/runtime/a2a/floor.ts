@@ -42,8 +42,8 @@ export function raiseA2aFloor(s: Devices, why: string): boolean {
 
 /**
  * Whether this PC holds any trace of A2A: the switch on, or A2A data in its store – the one rule the schema marker reads too
- * (db/a2a-schema.ts SOURCES, Felix #456): a key, an agent with the intake mark or a former holder's flag, a task with an A2A
- * origin (a request, and its parts, which carry it), the A2A kv – but not the sync's `lineage:` note, which any task that came
+ * (db/a2a-schema.ts SOURCES, Felix #456/#460): a key, an agent with the intake mark or a former holder's flag, a task that carries
+ * A2A (a request by its origin, a part by the mark in its ledger – a2a/marks.ts a2aKeySql), the A2A kv – but not the sync's `lineage:` note, which any task that came
  * before its parent leaves. A store that cannot be read counts as a trace (fail-closed: the floor is raised).
  */
 export function holdsA2a(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'settings'>>): boolean {

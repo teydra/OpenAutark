@@ -79,6 +79,7 @@ export interface TaskLedger {
   escalated?: { since: number; level: number }; // the stuck escalation told up to this step (1 manager, 2 head) for the standstill since (tasks/stuck-escalation.ts)
   changes?: TaskChange[]; // the last logged changes within 24 hours (the undo's source; runtime/tasks/changes.ts)
   a2aHolders?: string[]; // A2A Felix #419 (05.12.2026): on a foreign agent's request only – every agent that ever owned it, kept for good (runtime/a2a/identity.ts)
+  a2aOf?: string; // A2A Felix #460 (05.12.2026): on a part of a foreign agent's request only – the key (`a2a:<key>`) of the request above, kept apart from its origin; it marks the data file (runtime/a2a/marks.ts, db/a2a-schema.ts)
   givers?: string[]; // A4 (04.12.2026): who handed it on, oldest first, each once, the last 5 (runtime/tasks/give.ts) – each hears how it ends
 }
 

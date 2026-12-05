@@ -14,7 +14,7 @@
 // reads a row of it.
 
 import type { Db } from './database.ts';
-import { HELD_FLAG, KV_NS, LINEAGE_PREFIX, OBJECT_JSON } from '../a2a/marks.ts';
+import { a2aKeySql, HELD_FLAG, KV_NS, LINEAGE_PREFIX, OBJECT_JSON } from '../a2a/marks.ts';
 
 export const A2A_SCHEMA = 129;
 
@@ -23,16 +23,18 @@ export const A2A_SCHEMA = 129;
  * an open both read (Felix #452): `is(r)` is the test of a row, `r` its prefix ('NEW.' in a trigger, '' in a search). The first
  * row of any makes the data file 129. Felix #452:
  *  - the kv's `lineage:<task>` note is no A2A data: the sync keeps it for ANY task that came before its parent, so an
- *    ordinary subtask would mark the file. A part of a foreign agent's request is told by its own row instead (Felix #456): the
- *    write boundary gives every task below a row with an A2A origin that origin (a2a/identity.ts settlePart), so a part that
- *    comes before its request marks with its `source` like the request. The same rule is the start's floor trace (a2a/floor.ts).
+ *    ordinary subtask would mark the file. A part of a foreign agent's request is told by its own row instead (Felix #456, #460):
+ *    the write boundary puts the key of the request above in the part's ledger (`ledger.a2aOf`, a2a/identity.ts settlePart) –
+ *    apart from its origin, which stays what its writer set –, so a part that comes before its request marks like the request,
+ *    by marks.ts a2aKeySql: its `source` a2a:<key> (a request) or that ledger mark (a part), on an insert and on an update of
+ *    either column. The same rule is the start's floor trace (a2a/floor.ts).
  *  - a former holder's flag on an agent's own row (`permissions.a2aHeld`, a2a/marks.ts) is A2A data, whatever the template: the
  *    row comes by the sync with no request and no kv here. Only the number 1 counts (as marks.ts permissionsHeld reads it).
  */
 interface Source { table: string; sample: string; columns: readonly string[]; is: (r: string) => string }
 const SOURCES: readonly Source[] = [
   { table: 'tokens', sample: 'key', columns: ['kind'], is: (r) => `${r}kind = 'a2a'` },
-  { table: 'tasks', sample: 'request', columns: ['source'], is: (r) => `${r}source LIKE 'a2a:%'` },
+  { table: 'tasks', sample: 'request', columns: ['source', 'ledger'], is: (r) => `${a2aKeySql(r)} IS NOT NULL` },
   { table: 'agents', sample: 'intake', columns: ['template'], is: (r) => `${r}template = 'a2a-intake'` },
   { table: 'agents', sample: 'held', columns: ['permissions'], is: (r) => `json_type(${OBJECT_JSON(`${r}permissions`)}, '$.${HELD_FLAG}') IN ('integer', 'real') AND json_extract(${OBJECT_JSON(`${r}permissions`)}, '$.${HELD_FLAG}') = 1` },
   { table: 'kv', sample: 'kv', columns: ['ns', 'key'], is: (r) => `${r}ns = '${KV_NS}' AND substr(${r}key, 1, ${LINEAGE_PREFIX.length}) <> '${LINEAGE_PREFIX}'` },

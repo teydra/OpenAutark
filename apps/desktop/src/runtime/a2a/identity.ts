@@ -11,15 +11,16 @@
 // Felix #433 (05.12.2026): three protections apart – a task whose lineage is unclear (its parent not here) is held back from
 // every colleague (withheldFrom: context, lists, searches, rooms, wakes); a part an older write left with a colleague is held
 // back by the same read, with no write first; a former holder is classified on its own synced row (marks.ts HELD_FLAG).
-// Felix #456 (05.12.2026): a task below a row with an A2A origin gets that origin in its own row at the write boundary, so a
-// part is A2A data by itself – also on a PC its request has not reached yet (db/a2a-schema.ts marker, a2a/floor.ts floor).
+// Felix #456 / #460 (05.12.2026): a task below a row that carries A2A gets the request's key in its own row at the write boundary
+// (`ledger.a2aOf`, apart from its origin, which stays what its writer set – the chat, the mail scope), so a part is A2A data by
+// itself – also on a PC its request has not reached yet (db/a2a-schema.ts marker, a2a/floor.ts floor).
 // Owns: the mark, the identity answer (fail-closed), marking, the move rule and its write boundary, who a
 // task is held back from. Never: makes the agent (intake.ts ensureIntake) or fences a call; the kv records and the lineage query are marks.ts.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { isPersonId } from '../../shared/model/people.ts';
-import { a2aOriginAbove, heldHere, heldKey, HELD_FLAG, KV_NS, lineageOf, OBJECT_JSON } from './marks.ts'; // Felix #433: kv namespace, lineage, the former holder's flag; #456 the origin above
+import { a2aKeyAbove, heldHere, heldKey, HELD_FLAG, KV_NS, lineageOf, OBJECT_JSON, partMarkOf, PART_KEY } from './marks.ts'; // Felix #433: kv namespace, lineage, the former holder's flag; #456/#460 the part's mark and the key above
 
 export { KV_NS };
 
@@ -136,10 +137,12 @@ function settlePart(s: Reader, before: OwnedTask | undefined, next: OwnedTask): 
   let changed = false;
   const wasPart = Boolean(before?.parentId) && partOfRequest(s, before!.parentId!);
   if (wasPart && next.parentId !== before!.parentId) { next.parentId = before!.parentId; changed = true; }
-  // Felix #456: a task below a row with an A2A origin carries that origin in its own row (one write with it) – so on a PC its
-  // request has not reached yet the row alone marks the data file (db/a2a-schema.ts tasks) and raises the floor (a2a/floor.ts).
-  const origin = next.parentId && !next.origin?.source?.startsWith('a2a:') ? a2aOriginAbove(s.db, next.parentId) : undefined;
-  if (origin) { next.origin = origin; changed = true; }
+  // Felix #456 / #460: a task below a row that carries A2A carries the request's key in its own row (`ledger.a2aOf`, one write with
+  // the task) – so on a PC its request has not reached yet the row alone marks the data file (db/a2a-schema.ts tasks) and raises the
+  // floor (a2a/floor.ts). The mark sits apart from the origin: `next.origin` (the chat it started from, the mail) is never touched.
+  // A mark the stored row has is never taken off by a row that comes without it (a PC before this rule sends its own ledger).
+  const mark = (next.parentId ? a2aKeyAbove(s.db, next.parentId) : undefined) ?? (before ? partMarkOf(before) : undefined);
+  if (mark && partMarkOf(next) !== mark) { next.ledger = { ...next.ledger, [PART_KEY]: mark }; changed = true; }
   if (!next.parentId || !(wasPart || partOfRequest(s, next.parentId))) return changed;
   // Felix #433 (requirement 3): an agent that owned a part here (an older write left it with it, below its request) may hold
   // the stranger's words in its context – it is a former holder for good, like a request's. Konrad #2273 / Felix #436: a task
@@ -205,7 +208,7 @@ function noteHeld(s: Reader, ids: readonly string[], now: number): void {
 /** The task fields the write boundary reads and corrects (a Task; loose so the repo and the sync pass theirs). */
 export type OwnedTask = {
   id: string; parentId?: string; createdBy: string; origin?: { source?: string; label?: string };
-  assigneeKind: string; assigneeId?: string; assignedBy?: string; updatedAt: number; ledger: { a2aHolders?: string[] };
+  assigneeKind: string; assigneeId?: string; assignedBy?: string; updatedAt: number; ledger: { a2aHolders?: string[]; a2aOf?: string };
 };
 const shapeOf = (task: OwnedTask): RequestShape => ({ parentId: task.parentId, createdBy: task.createdBy, source: task.origin?.source });
 

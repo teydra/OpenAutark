@@ -6,7 +6,7 @@
 import type { RuntimeServices } from '../../contracts.ts';
 import { TaskRepo } from '../../tasks/repo.ts';
 import { settleRequestOwner } from '../../a2a/identity.ts';
-import { clearPendingParent, waitingFor } from '../../a2a/marks.ts';
+import { clearPendingParent, partMarkOf, waitingFor } from '../../a2a/marks.ts';
 
 /**
  * The parent `parentId` is here now – every task that waited for it (kv `lineage:`) is put under it, and it and everything
@@ -28,7 +28,7 @@ export function adoptWaiting(s: RuntimeServices, parentId: string): string[] {
     repo.save({ ...child, parentId }, child.rev);
     adopted.push(id);
     const after = repo.get(id);
-    if (after && (after.assigneeKind !== child.assigneeKind || after.assigneeId !== child.assigneeId || after.origin?.source !== child.origin?.source)) changed.push(id); // #456: the A2A origin it got too
+    if (after && (after.assigneeKind !== child.assigneeKind || after.assigneeId !== child.assigneeId || partMarkOf(after) !== partMarkOf(child))) changed.push(id); // #456/#460: the part mark it got too
     const below = s.db.all<{ id: string }>(`WITH RECURSIVE down(id) AS (SELECT id FROM tasks WHERE parent_id = ? UNION SELECT t.id FROM tasks t JOIN down ON t.parent_id = down.id) SELECT id FROM down`, [id]);
     for (const { id: part } of below) {
       const was = repo.get(part);

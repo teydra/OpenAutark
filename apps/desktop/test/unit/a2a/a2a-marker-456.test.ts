@@ -2,9 +2,12 @@
 // must not read as an ordinary task for 0.3.29 even BEFORE its request has arrived on a PC, and the sync's bare `lineage:` note
 // raises neither the schema marker nor the version floor.
 //  - The part carries its proof itself: the PC that writes it (the write boundary, a2a/identity.ts settleRequestOwner → tasks/repo.ts
-//    insert/save) gives every task below a row with an A2A origin that origin (`source` a2a:<key>) in the same row, so the
+//    insert/save) gives every task below a row that carries A2A the request's key in the same row, so the
 //    tasks trigger (db/a2a-schema.ts) marks 129 in the very statement the receiving PC's sync writes it with, and the start's
 //    trace (a2a/floor.ts holdsA2a) raises the floor – whatever order the rows come in, and after a reopen.
+//    #460 (Felix, review of 700dde6a): the key is the ledger's `a2aOf`, NOT the part's origin – 700dde6a overwrote `source` with
+//    `a2a:<key>`, which lost a part's chat origin and its mail scope. These cases pinned that overwrite in three assertions
+//    (`source` equals the key); they now say the origin stays and the mark sits apart. Everything else here is unchanged.
 //  - An ordinary subtask whose parent comes later stays 128, the floor untouched; the `lineage:` note alone counts for neither.
 //  - A part from a PC that wrote no origin on it (code before this rule) is the open limit: it reads as ordinary until its
 //    request comes; the request marks with its own row then, and the adopted part gets the origin on its row.
@@ -55,6 +58,8 @@ function floorAtStart(db: Db): number[] {
   return raised;
 }
 const rowOf = (db: Db, id: string) => db.get<Row>('SELECT * FROM tasks WHERE id = ?', [id]);
+/** #460: the part's mark – the ledger's `a2aOf`, apart from its origin (a2a-marker-460.test.ts holds the cases of that split). */
+const markOf = (row: Row | undefined): unknown => { try { return (JSON.parse(String(row?.ledger)) as Record<string, unknown>).a2aOf; } catch { return undefined; } };
 const lineageRows = (db: Db) => db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM kv WHERE ns = 'a2a' AND key LIKE 'lineage:%'`)!.n;
 const INSERT_TASK = `INSERT INTO tasks (id, kind, title, notes, status, parent_id, assignee_kind, assignee_id, created_by, created_at, updated_at, source, source_label) VALUES (?, 'todo', 'Erfundene Teilaufgabe', '', 'open', ?, 'human', NULL, ?, ?, ?, ?, ?)`;
 
@@ -75,12 +80,14 @@ function senderRows() {
   return { request: row(request.id), fromChat: row(fromChat.id), inRoom: row(inRoom.id), quest: row(quest.id), normal: row(normal.id), old: row('tsk_teil_alt') };
 }
 
-test('the writing PC: every part of a request carries the request\'s origin in its own row, also one started from another chat', () => {
+test('the writing PC: every part of a request carries the request\'s key in its own row, also one started from another chat – which keeps that chat as its origin (#460)', () => {
   const rows = senderRows();
   assert.equal(rows.fromChat.parent_id, rows.request.id);
-  assert.equal(rows.fromChat.source, KEY, 'a part started from another chat carries the A2A origin, not the chat');
-  assert.equal(rows.inRoom.source, KEY, 'a part made in the request\'s room carries it too');
+  assert.equal(rows.fromChat.source, 'chat:ch_erfunden', '#460: a part started from another chat keeps that chat as its origin …');
+  assert.equal(markOf(rows.fromChat), KEY, '… and carries the A2A mark apart, in its ledger');
+  assert.equal(markOf(rows.inRoom), KEY, 'a part made in the request\'s room carries it too');
   assert.equal(rows.normal.source, 'chat:ch_erfunden', 'an ordinary subtask keeps its own origin');
+  assert.equal(markOf(rows.normal), undefined, 'and has no mark');
 });
 
 test('(a) a part with its proven origin before its request: 129 with the row, floor raised – and so after a reopen', () => {
@@ -163,7 +170,8 @@ test('(d, e) both orders stay consistent through reopens; cut off in the middle 
       syncWrite(p.h, second);
       const part = rowOf(p.db, String(rows.fromChat.id))!;
       assert.equal(part.parent_id, rows.request.id, `${order}: the part hangs under its request`);
-      assert.equal(part.source, KEY, `${order}: and carries its origin`);
+      assert.equal(part.source, 'chat:ch_erfunden', `${order}: its origin stays (#460)`);
+      assert.equal(markOf(part), KEY, `${order}: and carries the mark`);
       assert.equal(lineageRows(p.db), 0, `${order}: no note left`);
       assert.equal(schemaOf(p.db), 129);
       assert.equal(schemaOf(p.reopen()), 129, `${order}: reopened after both`);
@@ -198,7 +206,8 @@ test('the open limit: a part an older write left without the origin reads as ord
     assert.equal(schemaOf(p.db), 129, 'the request marks with its own row');
     const part = rowOf(p.db, 'tsk_teil_alt')!;
     assert.equal(part.parent_id, rows.request.id);
-    assert.equal(part.source, KEY, 'adopted under the request, the part carries its origin from now on (and sends it on)');
+    assert.equal(part.source, 'chat:ch_erfunden', 'adopted under the request, its origin stays (#460) …');
+    assert.equal(markOf(part), KEY, '… and the part carries the mark from now on (and sends it on)');
     assert.equal(schemaOf(p.reopen()), 129);
   } finally { p.cleanup(); }
 });

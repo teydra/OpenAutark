@@ -113,7 +113,7 @@ test('F1 regression – real A2A lineage still marks: the request, a part of it,
     try {
       if (order === 'request first') { syncWrite(p.h, 'tasks', rows.request); syncWrite(p.h, 'tasks', rows.part); }
       else {
-        syncWrite(p.h, 'tasks', rows.part); // a raw part row without the A2A origin (an older write; Felix #456: a part written now carries it, a2a-marker-456) …
+        syncWrite(p.h, 'tasks', rows.part); // a raw part row without the A2A origin (an older write; Felix #456/#460: a part written now carries the mark in its ledger, a2a-marker-456, -460) …
         assert.equal(lineageRows(p.db), 1);
         assert.equal(schemaOf(p.db), OLD_SCHEMA, '… is no A2A data by itself (the request marks in its own row when it arrives)');
         syncWrite(p.h, 'tasks', rows.request);

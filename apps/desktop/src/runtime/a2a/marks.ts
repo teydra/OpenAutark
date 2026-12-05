@@ -2,7 +2,8 @@
 // parent a synced task named before it was here (its lineage is unclear until then) with the query that reads a task's
 // lineage, and the former holder's flag on an agent's own synced row. Pure reads and small writes, no rule of who may hold
 // what – identity.ts decides that and reads these; the sync's table rules (devices/sync/tables.ts) write them.
-// Owns: the kv keys `lineage:<task>` and `held:<agent>`, the lineage query, the A2A origin above a task, the `permissions.a2aHeld` flag. Never: fences, moves or hides anything.
+// Owns: the kv keys `lineage:<task>` and `held:<agent>`, the lineage query, the A2A key a task row carries (a request's origin, a
+// part's ledger mark – Felix #460) and the key above a task, the `permissions.a2aHeld` flag. Never: fences, moves or hides anything.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
@@ -79,16 +80,52 @@ export function lineageOf(s: Pick<RuntimeServices, 'db'>, taskId: string): 'requ
 }
 
 /**
- * Felix #456 (05.12.2026, the part's own proof): the A2A origin (`source` a2a:<key>, with its label) of the nearest row from
- * task `parentId` up that carries one, PART_DEPTH steps at most – else undefined. The write boundary (identity.ts settlePart)
- * gives it to every task below, in the row it writes, so a part arriving on a PC before its request is A2A data by itself.
+ * Felix #456 / #460 (05.12.2026, the part's own proof, kept apart from its origin): a task below a row that carries A2A is a part
+ * of a foreign agent's request, and its own row says so – `ledger.a2aOf`, the key of the request above (`a2a:<key>`) – in the same
+ * write as the task. The ledger is the row's own JSON column (it travels with the row, no migration, no new table), and the
+ * trigger of db/a2a-schema.ts sees it in the very statement that writes the row, so a part arriving on a PC before its request is
+ * A2A data by itself. The task's ORIGIN (`source`, `source_label`: the chat it was started from, the mail) is never touched – a
+ * request has its real origin `a2a:<key>` as before, a part keeps the one its writer set.
  */
-export function a2aOriginAbove(db: Db, parentId: string): { source: string; label: string } | undefined {
-  const row = db.get<{ source: string; label: string | null }>(`WITH RECURSIVE up(id, parent_id, source, label, depth) AS (
-      SELECT id, parent_id, source, source_label, 0 FROM tasks WHERE id = ?
-      UNION ALL SELECT t.id, t.parent_id, t.source, t.source_label, up.depth + 1 FROM up JOIN tasks t ON t.id = up.parent_id WHERE up.depth < ${PART_DEPTH})
-    SELECT source, label FROM up WHERE source LIKE 'a2a:%' ORDER BY depth LIMIT 1`, [parentId]);
-  return row ? { source: row.source, label: row.label || row.source } : undefined;
+export const PART_KEY = 'a2aOf' as const;
+const KEY_PREFIX = 'a2a:';
+
+/**
+ * SQL (`r`: the alias prefix, '' / 'NEW.' / 't.'): the A2A key a task row carries – the request's own origin, or a part's mark in its
+ * ledger – else NULL. THE one rule of what "carries A2A" means for a task row: the schema triggers and the open's trace search
+ * (db/a2a-schema.ts SOURCES), the start's floor (a2a/floor.ts) and the key above (a2aKeyAbove) all read it. Only a text that begins
+ * with `a2a:` counts; any other ledger (a number, a list, a look-alike inside a text) carries nothing. The cheap LIKE keeps the JSON
+ * parse for the rows that name the key at all.
+ */
+export const a2aKeySql = (r: string): string => {
+  const ledger = OBJECT_JSON(`${r}ledger`);
+  const mark = `json_extract(${ledger}, '$.${PART_KEY}')`;
+  return `(CASE WHEN ${r}source LIKE '${KEY_PREFIX}%' THEN ${r}source
+    WHEN ${r}ledger LIKE '%"${PART_KEY}"%' AND json_type(${ledger}, '$.${PART_KEY}') = 'text' AND substr(${mark}, 1, ${KEY_PREFIX.length}) = '${KEY_PREFIX}' THEN ${mark} END)`;
+};
+
+/** The part mark of a task in memory (its ledger's `a2aOf`); a request has none. */
+export function partMarkOf(task: { ledger?: { a2aOf?: unknown } }): string | undefined {
+  const mark = task.ledger?.[PART_KEY];
+  return typeof mark === 'string' && mark.startsWith(KEY_PREFIX) ? mark : undefined;
+}
+
+/** The same rule for a task in memory: its request origin, else its part mark; undefined when it carries none. */
+export function a2aKeyOf(task: { origin?: { source?: string }; ledger?: { a2aOf?: unknown } }): string | undefined {
+  const source = task.origin?.source;
+  return typeof source === 'string' && source.startsWith(KEY_PREFIX) ? source : partMarkOf(task);
+}
+
+/**
+ * The A2A key of the nearest row from task `parentId` up that carries one (a request, or a part with its mark), PART_DEPTH steps
+ * at most – else undefined. The write boundary (identity.ts settlePart) puts it in the ledger of every task below, in the row it writes.
+ */
+export function a2aKeyAbove(db: Db, parentId: string): string | undefined {
+  const row = db.get<{ key: string }>(`WITH RECURSIVE up(id, parent_id, key, depth) AS (
+      SELECT id, parent_id, ${a2aKeySql('')}, 0 FROM tasks WHERE id = ?
+      UNION ALL SELECT t.id, t.parent_id, ${a2aKeySql('t.')}, up.depth + 1 FROM up JOIN tasks t ON t.id = up.parent_id WHERE up.depth < ${PART_DEPTH})
+    SELECT key FROM up WHERE key IS NOT NULL ORDER BY depth LIMIT 1`, [parentId]);
+  return row?.key;
 }
 
 /**
