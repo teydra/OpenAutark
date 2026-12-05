@@ -109,8 +109,9 @@ export class MainWindow {
   letGo(): void { this.voice.letGo(); }
 
   /** `listener` runs whenever the page is gone – the window closed or its renderer died (a call it held ended with it). */
-  onPageGone(listener: () => void): void {
+  onPageGone(listener: () => void): () => void {
     this.pageGone.add(listener);
+    return () => { this.pageGone.delete(listener); };
   }
 
   close(): void {

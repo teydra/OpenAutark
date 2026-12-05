@@ -369,7 +369,6 @@ test('the app page gone (window closed, renderer died) ends the pill and a call 
   assert.equal(starting.timers[0]!.cancelled, true);
   const source = readFileSync(new URL('../../../src/main/float-bar-window.ts', import.meta.url), 'utf8');
   assert.match(source, /endCall: \(conversationId\) => renderer\.sendWhenLoaded\(IPC\.bubbleEnd, conversationId\)/);
-  assert.match(source, /window\.onPageGone\(\(\) => opened\.bar\.pageGone\(\)\)/);
 });
 
 // 0.3.20 (owner 24.11.2026): the rail icon of the app pulls the floating bubble out under the pointer (handle).

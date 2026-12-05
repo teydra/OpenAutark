@@ -1,24 +1,7 @@
-// Owner 18.11.2026 ("To-Do-Button … überall auf dem Bildschirm, auch wenn unsere App gerade nicht geöffnet ist"): the
-// floating to-do button over the whole desktop. Three looks of one small always-on-top window: the dot (DOT px, drag it
-// anywhere, a tap opens the panel), the panel (icons only: one more screenshot, dictate, call, send, fold to the edge,
-// close; one text field; the shots as thumbnails, each removable) and the tab (TAB_W × TAB_H, glued to the nearest
-// screen edge; a tap brings the dot back). The first opening of a draft takes a screenshot of the display under the
-// button – the window is out of every capture (content protection), so the shot shows the screen, not us; closing and
-// opening again shows the draft as it was (owner 19.11.2026: one automatic shot per draft, the camera adds more). Send
-// uploads the shots (files.upload) and posts the words through the one task door (tasks.addLine from 'float' – the task's
-// origin, rebuild tasks P7 –, no target: the door's own default picks the owner; Einfach-Runde 29.11.2026: the same rule as the Tasks page's line – a time phrase gives the time). Call does the same and starts the call in the picked agent's 1:1 in the app's page without bringing the
-// window up (deps.call; owner 19.11.2026: "da kann ich direkt einfach sprechen"); a task without an agent opens the task.
-// While the page holds a call (setCall, from the page over IPC), the dot is the call pill: who, a live mark, the app
-// and End (one tap). A retried post keeps its clientId, so a lost answer never makes a second task. Dictation: the page
-// records a 16 kHz WAV, heard here through files.upload + voice.transcribe. Einfach-Runde 29.11.2026: a recording nobody
-// heard is kept, heard again by itself (float-held.ts, shared/flow/again.ts) and goes along as audio: Send attaches it as
-// dictation-<n>.wav (cleared after the post succeeded; a send may go without text then). The place, look and whether the
-// bubble is hidden are kept in float-bar.json. Hidden (right-click › Hide bubble, or the tray): nothing shows; the global
-// shortcut (FLOAT_KEYS) brings it back with the panel open, and otherwise opens or closes the panel.
-// Holding the dot is the quick task (owner 18.11.2026): the screen at the hold's start ('hold'), the words heard at
-// the release and posted at once ('quick', with held audio too); nothing heard or a failed post opens the panel with both.
-// Owns: the button's state, its actions and their RPC calls. Never: imports electron (the window comes from
-// float-bar-window.ts), keeps a shot after the post, runs the call (the app's page does) or decides who does the task.
+// The floating desktop bubble: dot, panel, folded tab, or call pill. It captures the screen on first open or hold,
+// keeps the draft on post failure (same clientId on retry), and sends through tasks.addLine. Calls live in the app page;
+// unheard recordings are retried or sent as audio (float-held.ts). The tray/rail can hide or pull the bubble out.
+// Owns: the bubble state, placement, actions and RPC calls. Never: imports Electron, runs the call or picks the task owner.
 
 import { randomUUID } from 'node:crypto';
 import type { BubbleCall, NavigateRequest } from '../shared/api/desktop.ts';
@@ -120,12 +103,13 @@ export class FloatBar {
   private done = false;
   private clientId = randomUUID();
   private busy = false;
+  private disposed = false;
   private holdShot: FloatShot | null = null; // the screen at a hold's start (until the release)
   /** Recordings nobody could hear yet, in order; heard again by itself, or sent along as audio. */
   private readonly held = new HeldAudio({
     later: (ms, fn) => this.later(ms, fn), hear: async (wav) => (await this.transcribe(wav)).trim(), busy: () => this.busy,
     heard: (words) => this.addWords(words), log: (line) => this.deps.log(line),
-    settled: (left) => { if (!left) this.note = undefined; if (!this.hidden) this.window.redraw(); },
+    settled: (left) => { if (this.disposed) return; if (!left) this.note = undefined; if (!this.hidden) this.window.redraw(); },
   });
   /** This draft had its automatic screenshot (the first opening); a sent draft starts again. */
   private autoShot = false;
@@ -140,11 +124,10 @@ export class FloatBar {
 
   private readonly deps: FloatDeps;
   private readonly window: FloatWindow;
-
   constructor(deps: FloatDeps, window: FloatWindow) {
-    this.deps = deps;
-    this.window = window;
-    const kept = deps.load();
+    this.deps = deps; this.window = window;
+    let kept: FloatPlace | null = null;
+    try { kept = deps.load(); } catch (error) { deps.log('float bar place not read: ' + message(error)); }
     const area = deps.primaryArea();
     const start: Rect = kept ? { x: kept.x, y: kept.y, width: DOT, height: DOT } : { x: area.x + area.width - DOT - 16, y: area.y + Math.round(area.height * 0.6), width: DOT, height: DOT };
     this.dot = inside(start, window.workArea(start));
@@ -163,9 +146,8 @@ export class FloatBar {
   }
 
   /** The bar closes for good: no timer stays behind. */
-  dispose(): void { this.held.dispose(); this.stopCalling(); }
+  dispose(): void { this.disposed = true; this.held.dispose(); this.stopCalling(); }
 
-  /** Whether the bubble shows (the tray's Show/Hide entry). */
   get shown(): boolean { return !this.hidden; }
 
   /** The shortcut: a hidden bubble comes back with the panel open; otherwise the panel opens or closes. */
@@ -175,10 +157,11 @@ export class FloatBar {
 
   /** The tray's Show/Hide bubble: hidden keeps the draft and the place; shown comes back as the dot (or the tab, the pill). */
   setHidden(hidden: boolean): FloatView {
-    if (hidden === this.hidden) return this.view();
+    if (this.disposed || hidden === this.hidden) return this.view();
     this.pulling = false;
     this.hidden = hidden;
     this.place(this.look === 'tab' ? 'tab' : 'dot', false);
+    this.keep();
     this.deps.shownChanged?.(!hidden);
     return this.view();
   }
@@ -189,6 +172,7 @@ export class FloatBar {
    * `park` (the drag ends on the icon's own place) hides it again; `press` (a click without a drag) brings a hidden bubble back to its last place. Main reads the pointer itself.
    */
   handle(step: 'pull' | 'move' | 'drop' | 'park' | 'press'): void {
+    if (this.disposed) return;
     if (step === 'park') { if (this.pulling) this.setHidden(true); return; } // lifted on the icon's own place (owner 26.11.2026): it clicks in, the bubble is off like with Hide
     if (step === 'press') { if (this.hidden) this.setHidden(false); return; }
     if (step === 'pull') {
@@ -215,14 +199,15 @@ export class FloatBar {
    * or a folded tab stays and only redraws (the tab takes the call's colour).
    */
   setCall(call: BubbleCall | null): void {
+    if (this.disposed) return;
     if (call && this.calling?.conversationId === call.conversationId) this.stopCalling();
     if (JSON.stringify(call) === JSON.stringify(this.call)) return;
     this.call = call;
     this.restyle();
   }
 
-  /** The app's page is gone (window closed, renderer died): its call – and one still starting – ended with it. */
   pageGone(): void {
+    if (this.disposed) return;
     if (this.pulling) { this.pulling = false; this.keep(); }
     if (!this.call && !this.calling) return;
     this.stopCalling();
@@ -231,21 +216,25 @@ export class FloatBar {
   }
 
   async act(action: FloatAction): Promise<FloatView> {
+    if (this.disposed) return this.view();
     this.done = false;
     switch (action.act) {
       case 'view': break;
-      case 'open':
+      case 'open': {
+        const changed = this.hidden || this.look === 'tab';
         if (this.hidden) { this.hidden = false; this.deps.shownChanged?.(true); }
         if (this.look === 'tab') this.dot = dotFromTab(this.window.bounds(), this.area());
         this.note = undefined;
         this.place('panel', true);
+        if (changed) this.keep();
         if (!this.autoShot) { this.autoShot = true; await this.takeShot(); } // one automatic shot per draft
         break;
+      }
       case 'close': this.place('dot', false); break;
-      case 'fold': this.place('tab', false); break;
-      case 'unfold': this.dot = dotFromTab(this.window.bounds(), this.area()); this.place('dot', false); break;
+      case 'fold': this.place('tab', false); this.keep(); break;
+      case 'unfold': this.dot = dotFromTab(this.window.bounds(), this.area()); this.place('dot', false); this.keep(); break;
       case 'menu': this.window.menu([
-        { label: 'Open Autark', run: () => this.deps.open(this.call ? { conversationId: this.call.conversationId } : {}) },
+        { label: 'Open Autark', run: () => { if (!this.disposed) this.deps.open(this.call ? { conversationId: this.call.conversationId } : {}); } },
         { label: 'Hide bubble (Ctrl+Alt+N brings it back)', run: () => { this.setHidden(true); } },
       ]); break;
       case 'hide': this.setHidden(true); break;
@@ -282,6 +271,7 @@ export class FloatBar {
 
   /** Shows `look` – the dot is the call pill while a call runs; a hidden bubble only keeps the look for later. */
   private place(asked: FloatLook, focus: boolean): void {
+    if (this.disposed) return;
     const look: FloatLook = asked === 'dot' && this.view().call ? 'call' : asked === 'call' && !this.view().call ? 'dot' : asked;
     this.look = this.hidden && look === 'panel' ? 'dot' : look;
     const area = this.area();
@@ -289,7 +279,6 @@ export class FloatBar {
     this.window.setBounds(rect);
     if (this.hidden) this.window.hide();
     else this.window.show(this.look, focus);
-    this.keep();
   }
 
   /** The call came, changed or went: the dot and the pill swap; the panel and the tab only redraw. */
@@ -298,7 +287,9 @@ export class FloatBar {
     else if (!this.hidden) this.window.redraw();
   }
 
+  /** Only a committed change writes; a default layout must not win over another company's legacy position. */
   private keep(): void {
+    if (this.disposed) return;
     const look = this.look === 'tab' ? 'tab' : 'dot';
     try { this.deps.save({ x: this.dot.x, y: this.dot.y, look, ...(this.hidden ? { hidden: true } : {}) }); } catch { /* the place is a convenience */ }
   }
@@ -313,14 +304,13 @@ export class FloatBar {
 
   private later(ms: number, fn: () => void): () => void {
     const after = this.deps.after ?? ((wait: number, run: () => void) => { const timer = setTimeout(run, wait); timer.unref?.(); return () => clearTimeout(timer); });
-    return after(ms, fn);
+    return after(ms, () => { if (!this.disposed) fn(); });
   }
 
   private addWords(words: string): void { this.text = this.text.trim() ? `${this.text.trimEnd()} ${words}` : words; }
 
   private stopCalling(): void {
-    this.calling?.cancel();
-    this.calling = null;
+    this.calling?.cancel(); this.calling = null;
   }
 
   /** End: the page ends the call (and one still starting); the pill goes at once. */
@@ -336,8 +326,10 @@ export class FloatBar {
     if (this.shots.length >= MAX_SHOTS) { this.note = `${MAX_SHOTS} screenshots at most.`; return; }
     try {
       const middle = { x: this.dot.x + DOT / 2, y: this.dot.y + DOT / 2 };
-      this.shots.push(await this.deps.shot(middle));
+      const shot = await this.deps.shot(middle);
+      if (!this.disposed) this.shots.push(shot);
     } catch (error) {
+      if (this.disposed) return;
       this.note = 'No screenshot: ' + message(error);
     }
   }
@@ -345,7 +337,8 @@ export class FloatBar {
   /** A hold on the dot began: the screen as it is now (the words follow at the release). */
   private async hold(): Promise<void> {
     try {
-      this.holdShot = await this.deps.shot({ x: this.dot.x + DOT / 2, y: this.dot.y + DOT / 2 });
+      const shot = await this.deps.shot({ x: this.dot.x + DOT / 2, y: this.dot.y + DOT / 2 });
+      if (!this.disposed) this.holdShot = shot;
     } catch (error) {
       this.holdShot = null;
       this.deps.log(`float bar hold shot failed: ${message(error)}`);
@@ -364,9 +357,11 @@ export class FloatBar {
     this.shots = shot ? [shot] : [];
     this.text = '';
     await this.hear(wav);
+    if (this.disposed) return;
     if (this.text.trim() || this.held.list.length) { // words, or a recording that goes along as audio
       this.clientId = randomUUID();
       await this.send(this.text, false);
+      if (this.disposed) return;
       if (this.done) { Object.assign(this, before); return; }
     } else {
       this.note ??= 'Nothing heard – say it again or type it.';
@@ -378,12 +373,13 @@ export class FloatBar {
   }
 
   private async upload(name: string, mime: string, data: Uint8Array): Promise<string> {
-    const ref = await this.deps.rpc.call('files.upload', { name, mime, dataBase64: Buffer.from(data).toString('base64') }, 60_000);
-    return ref.id;
+    if (this.disposed) throw new Error('float bar closed');
+    return (await this.deps.rpc.call('files.upload', { name, mime, dataBase64: Buffer.from(data).toString('base64') }, 60_000)).id;
   }
 
   private async transcribe(data: Uint8Array): Promise<string> {
     const fileId = await this.upload(`dictation-${Date.now()}.wav`, 'audio/wav', data);
+    if (this.disposed) throw new Error('float bar closed');
     return (await this.deps.rpc.call('voice.transcribe', { fileId }, 120_000)).text;
   }
 
@@ -392,11 +388,11 @@ export class FloatBar {
     if (data.length < 1000) return; // a tap, not a take
     try {
       const words = (await this.transcribe(data)).trim();
-      if (take !== this.hearing) return; // cancelled meanwhile
+      if (this.disposed || take !== this.hearing) return; // cancelled meanwhile
       if (words) this.addWords(words);
       this.note = undefined;
     } catch (error) {
-      if (take !== this.hearing) return;
+      if (this.disposed || take !== this.hearing) return;
       this.deps.log(`float bar hear failed: ${message(error)}`);
       this.held.add(data); // kept: its words come as soon as it is heard
       this.note = KEPT_NOTE;
@@ -404,7 +400,7 @@ export class FloatBar {
   }
 
   private async send(text: string, call: boolean): Promise<void> {
-    if (this.busy) return;
+    if (this.disposed || this.busy) return;
     this.text = text.slice(0, 8000);
     if (!this.text.trim() && !this.shots.length && !this.held.list.length) { this.note = 'Type or say what should be done.'; return; }
     this.busy = true;
@@ -419,9 +415,12 @@ export class FloatBar {
         const name = `dictation-${index + 1}.wav`;
         attachments.push({ fileId: await this.upload(name, 'audio/wav', wav), name });
       }
+      if (this.disposed) return;
       const { tasks: [task] } = await this.deps.rpc.call('tasks.addLine', { text: this.text.trim(), attachments, clientId: this.clientId, from: 'float' }, 60_000);
+      if (this.disposed) return;
       if (call && task.assigneeKind === 'agent' && task.assigneeId) {
         const chat = await this.deps.rpc.call('chats.direct', { memberId: task.assigneeId });
+        if (this.disposed) return;
         this.startCall(chat.id); // the window stays where it is: the pill shows the call
       } else if (call) {
         this.deps.open({ taskId: task.id });
@@ -435,6 +434,7 @@ export class FloatBar {
       this.place('dot', false);
       this.done = true;
     } catch (error) {
+      if (this.disposed) return;
       this.note = 'Not sent: ' + message(error);
       this.deps.log(`float bar post failed: ${message(error)}`);
     } finally {
