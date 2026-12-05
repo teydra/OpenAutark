@@ -8,6 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { CompanyKeys } from '../../../src/runtime/company/keys.ts';
+import { CompanyState } from '../../../src/runtime/company/state.ts';
+import type { Numbers } from '../../../src/runtime/numbers/types.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { register } from '../../../src/runtime/rpc/handlers/remote.ts';
 import type { Host } from '../../../src/runtime/host.ts';
@@ -201,3 +203,27 @@ test('5.1.7 pairing: a search for the Company ID loads the stored key again on a
   assert.equal(b.company.ids().companyId, before, 'the new device holds the stored company key');
   assert.equal(a.company.ids().companyId, before);
 });
+
+for (const kind of ['employee', 'ceo'] as const) {
+  test(`5.1.7 state: never forwards member input (link ${kind}) to key storage while the stored key is unloaded`, async (t) => {
+    const db = memoryDb();
+    const deps = { db, host: fakeHost(), clock: new ManualClock(), log: silentLog };
+    await new CompanyKeys(deps).make(0);
+    const keys = new CompanyKeys(deps);
+    assert.equal(keys.hasStoredRow(), true);
+    assert.equal(keys.has(), false);
+
+    const persist = t.mock.method(keys, 'take', async () => false);
+    const numbers = {
+      deviceByKey: (key: string) => key === 'member' ? { key, user: 2 } : undefined,
+      user: () => ({ n: 2, role: 'member', status: 'active' }),
+    } as unknown as Numbers;
+    const state = new CompanyState({
+      db, keys, log: silentLog, numbers: () => numbers,
+      selfKey: 'self', removeHere: () => {}, linkKind: () => kind,
+    });
+
+    assert.equal((await state.receive({ key: {} }, 'member')).key, false);
+    assert.equal(persist.mock.callCount(), 0, 'authorization must reject before calling key storage');
+  });
+}
