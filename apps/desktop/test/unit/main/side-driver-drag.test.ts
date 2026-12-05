@@ -141,6 +141,19 @@ test('drag: the person during the held drag – let go at once where the pointer
   assert.equal(out.error, `The person used this tab during the drag, so it was let go early at ${Math.round(last.x)},${Math.round(last.y)} – something may have been dropped there. Take a snapshot first.`);
 });
 
+test('drag: the person right after the press, before the first held move – let go where it was pressed, and say it may have been a click', async () => {
+  const { driver, dbg } = setup();
+  await driver.call({ action: 'snapshot', agent });
+  dbg.calls = [];
+  onMouse(dbg, (sent) => { if (sent.type === 'mousePressed') dbg.report(personMove); });
+  const out = await driver.call({ action: 'act', agent, steps: [{ action: 'drag', ref: 's20', toRef: 's24' }] });
+  assert.deepEqual([out.ok, out.personActive], [false, true], out.error);
+  const events = mouse(dbg).map((call) => call.params as Sent);
+  assert.equal(heldMoves(events).length, 0, 'no held move was sent');
+  assert.deepEqual([events.at(-1)!.type, events.at(-1)!.x, events.at(-1)!.y], ['mouseReleased', 140, 116], 'let go on the press point');
+  assert.equal(out.error, 'The person used this tab during the drag, so it was let go where it was pressed (140,116) – the page may have taken it as a click. Take a snapshot first.');
+});
+
 // The person's mouse wheel (the page reports it as 'scroll', trusted events only) is their input like a move: it stops the agent's pointer.
 const personWheel = { k: 'in', e: 'scroll', x: 900, y: 40 };
 

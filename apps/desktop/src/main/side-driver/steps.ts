@@ -215,8 +215,12 @@ async function drag(ctx: StepContext, step: SideActStep): Promise<void> {
     const person = error instanceof SideError && error.personActive === true;
     const why = person ? 'The person used this tab during the drag' : 'The drag broke off';
     const where = `${Math.round(at.x)},${Math.round(at.y)}`;
+    // 05.12.2026: before the first held move `at` is still the press point – press and release in one place is a click to the page
+    const atPress = !arrived && at.x === from.point.x && at.y === from.point.y;
     const text = released
-      ? `${why}, so it was let go ${arrived ? '' : 'early '}at ${where} – something may have been dropped there. Take a snapshot first.`
+      ? atPress
+        ? `${why}, so it was let go where it was pressed (${where}) – the page may have taken it as a click. Take a snapshot first.`
+        : `${why}, so it was let go ${arrived ? '' : 'early '}at ${where} – something may have been dropped there. Take a snapshot first.`
       : `${why} and letting go at ${where} failed – the button may still be down. Take a snapshot first.`;
     throw new SideError(person ? text : `${text} (${(error instanceof Error ? error.message : String(error)).slice(0, 60)})`, person ? { personActive: true } : {});
   } finally {
