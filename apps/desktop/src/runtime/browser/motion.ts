@@ -1,6 +1,6 @@
 // In an agent's own browser: before a click, double click, right click or hover on an
 // element the page's mouse travels there along shared/model/pointer-motion.ts planMotion – real
-// mouseMoved steps, so hover effects happen on the way and viewers animate the same path. `instant`
+// mouseMoved steps at their times (late ones left out), so hover effects happen on the way and viewers animate the same path. `instant`
 // (when the agent passes it) does not move first (Playwright's own click moves straight there); `glide`
 // (when the agent passes it) takes ≤ 300 ms; `human` (the default, browser.batch too) adds the dwell before the press and
 // the press hold. The point and the thinned path are returned for the named cursor (runtime/pointers/hub.ts, reported by the
@@ -50,16 +50,36 @@ export async function moveTo(page: PageLike, element: LocatorLike, style: Motion
   const seed = freshSeed(from, to);
   const path = planMotion(from, to, { style, targetSize: Math.min(box.width, box.height), seed, ...(style === 'human' ? { pace: resolvePace('agent-browser', pace) } : {}) });
   const move = page.mouse.move?.bind(page.mouse);
+  let sent = path;
   if (style !== 'instant' && move) {
-    const start = Date.now();
-    for (const step of path) {
-      const wait = step.t - (Date.now() - start);
-      if (wait > 1) await sleep(wait);
-      await move(step.x, step.y);
-    }
+    sent = await playMovePath(path, move, sleep, () => performance.now());
     const dwell = dwellMs(style, seed);
     if (dwell > 0) await sleep(dwell);
   }
   last.set(page, to); // Playwright's own action ends on the same centre
-  return { ...to, path, pressMs: pressMs(style, seed) };
+  return { ...to, path: sent, pressMs: pressMs(style, seed) };
+}
+
+/**
+ * Plays one move at a time (no browser input backlog). When a slow reply or timer overshoots a sample's
+ * successor, use the newer sample instead of replaying the past. Always send the exact destination.
+ * Report only the steps sent, on the planned timeline: the viewer replays the path after the move,
+ * so it must not replay the stall or hide the destination until the pointer expires.
+ */
+export async function playMovePath(
+  path: readonly MotionStep[], move: (x: number, y: number) => Promise<void>,
+  wait: (ms: number) => Promise<void>, now: () => number,
+): Promise<MotionStep[]> {
+  const start = now();
+  const sent: MotionStep[] = [];
+  for (let i = 0; i < path.length; i += 1) {
+    const step = path[i]!;
+    const pause = step.t - (now() - start);
+    if (pause > 1) await wait(pause);
+    const elapsed = now() - start;
+    if (i + 1 < path.length && elapsed >= path[i + 1]!.t) continue;
+    await move(step.x, step.y);
+    sent.push(step);
+  }
+  return sent;
 }
