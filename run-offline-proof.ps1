@@ -6,6 +6,7 @@
   eine Signier- oder Token-Variable gesetzt ist. Exit 0 nur bei OVERALL PASS.
 #>
 param(
+  [Parameter(Mandatory)] [ValidateSet('trust', 'secure')] [string] $Mode,
   [Parameter(Mandatory)] [string] $Unpacked,   # Ordner win-unpacked (Autark.exe, resources/app.asar)
   [string] $ExpectSha = 'c8225c18e980f8b120ffe54b23933067ba0932b9',
   [string] $Repo,                               # Checkout, dessen HEAD gleich ExpectSha sein muss (optional)
@@ -58,7 +59,7 @@ $env:ELECTRON_RUN_AS_NODE = '1'
 $env:NODE_NO_WARNINGS = '1'
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('autark-offline-proof-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 try {
-  $out = & $exe $driver --app (Resolve-Path -LiteralPath $asar).Path --work $tmp 2>&1 | ForEach-Object { "$_" }
+  $out = & $exe $driver --app (Resolve-Path -LiteralPath $asar).Path --work $tmp --mode $Mode 2>&1 | ForEach-Object { "$_" }
   $code = $LASTEXITCODE
   # only the driver's own verdict lines reach the log
   $out | Where-Object { $_ -match '^(PASS|FAIL) [a-z0-9][a-z0-9.-]*$' } | ForEach-Object { Write-Output $_ }

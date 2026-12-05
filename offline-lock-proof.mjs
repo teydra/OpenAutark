@@ -29,6 +29,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 const check = (name, ok) => { results.push([name, Boolean(ok)]); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`); return Boolean(ok); };
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i >= 0 ? process.argv[i + 1] : undefined; };
+const modes = [arg('mode')];
+if (!['trust', 'secure'].includes(modes[0])) process.exit(2);
 
 // ── Zaehl-Proxy: lehnt alles ab und zaehlt je Zielhost ───────────────────────────────────────────────────────────────
 function startProxy() {
@@ -190,14 +192,14 @@ async function main() {
     // Phase 1: ohne Cache – die Bezugswerte je Modus.
     rt = await startRuntime(paths);
     await rt.call('settings.update', { onboarding: { completed: true, step: 'done' } });
-    for (const mode of ['trust', 'secure']) {
+    for (const mode of modes) {
       const v = await viewIn(rt, mode);
       check(`${mode}.baseline-mode-active`, v.active);
       check(`${mode}.baseline-agent-present`, v.hasAgent);
       check(`${mode}.baseline-feed-off`, off(v.feed) && off(v.checked));
       clean1[mode] = clean(v);
     }
-    await rt.call('settings.update', { security: { mode: 'trust' } });
+    await rt.call('settings.update', { security: { mode: modes[0] } });
     await rt.stop(); rt = undefined;
 
     // Phase 2: Cache und Zustand seeden, neu starten, Wirkung pruefen.
@@ -205,7 +207,7 @@ async function main() {
     const before = snapshot(dataDir, cache.files);
     rt = await startRuntime(paths);
     await sleep(3_000);
-    for (const mode of ['trust', 'secure']) {
+    for (const mode of modes) {
       const v = await viewIn(rt, mode);
       check(`${mode}.mode-active`, v.active);
       check(`${mode}.feed-off-no-names`, off(v.feed) && off(v.checked));
@@ -216,7 +218,7 @@ async function main() {
       for (const key of Object.keys(mine.prompt ?? {})) if (key !== 'parts' && !same(mine.prompt[key], clean1[mode].prompt?.[key])) console.log(`INFO differs ${mode}.prompt.${key}`);
       check(`${mode}.no-cache-marker-in-views`, !JSON.stringify(v).includes(MARKER));
     }
-    await rt.call('settings.update', { security: { mode: 'trust' } });
+    await rt.call('settings.update', { security: { mode: modes[0] } });
     await sleep(2_000);
     await rt.stop(); rt = undefined;
 
