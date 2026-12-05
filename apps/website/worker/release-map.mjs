@@ -1,4 +1,4 @@
-// Reviewed download mapping. The Mac DMG is manual and separate (0.3.30); every other id is unchanged.
+// Reviewed download mapping. Both macOS downloads contain the notarized 0.3.30 app.
 export default {
   "windows": {
     "key": "v0.3.30/autark-windows-x64.exe",
@@ -11,9 +11,9 @@ export default {
     "bytes": 272638560
   },
   "mac-zip": {
-    "key": "v0.3.29/autark-mac-universal.zip",
-    "name": "autark-mac-universal.zip",
-    "bytes": 272442886
+    "key": "v0.3.30/autark-mac-universal-notarized.zip",
+    "name": "autark-mac-universal-notarized.zip",
+    "bytes": 272934839
   },
   "linux": {
     "key": "v0.3.30/autark-linux-x64.AppImage",
@@ -36,9 +36,9 @@ export default {
     "bytes": 6353668
   },
   "checksums": {
-    "key": "v0.3.30/SHA256SUMS-db0275b08c9a2f22-filename-v3.txt",
+    "key": "v0.3.30/SHA256SUMS-12a252a265eebd1c-filename-v3.txt",
     "name": "SHA256SUMS.txt",
-    "bytes": 555
+    "bytes": 565
   }
 };
 

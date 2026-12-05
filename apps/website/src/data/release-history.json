@@ -4,7 +4,7 @@
     "version": "0.3.30",
     "date": "2026-12-05",
     "title": "Version 0.3.30",
-    "summary": "<p>Autark 0.3.30 for Windows, Linux and the notarized macOS DMG – a hotfix for the Company ID.</p><p>What's new</p><ul><li>Autark keeps the current Company ID when the system keychain is slow during startup. It retries the stored key instead of generating a replacement. Opening a pairing QR or trying to pair again can retry loading the same key. No new key is created.</li><li>If a device still shows an older Company ID after reconnecting, check the IDs before pairing it again. Keep the existing profile and backups, and do not generate a new Company ID just to clear a temporary keychain error.</li></ul><p>Android is unchanged. The Android app stays at 0.3.29 (full and lite APK, versionCode 32); the APKs in this release are byte-identical to those of 0.3.29, so there is nothing to update on a phone. Update the PC; its phones keep working.</p><p>Platforms</p><ul><li>Windows 0.3.30, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS: the notarized 0.3.30 DMG (universal, notarized by Apple) is the Mac download on this site. The Mac ZIP stays at 0.3.29 (ad-hoc signed, not notarized: open it once with right-click &gt; Open or “Open Anyway”).</li><li>Linux 0.3.30 (AppImage).</li><li>Android 0.3.29 (unchanged; full and lite APK, versionCode 32), same signer as 0.3.28.</li></ul>",
+    "summary": "<p>Autark 0.3.30 for Windows, Linux and notarized macOS downloads – a hotfix for the Company ID.</p><p>What's new</p><ul><li>Autark keeps the current Company ID when the system keychain is slow during startup. It retries the stored key instead of generating a replacement. Opening a pairing QR or trying to pair again can retry loading the same key. No new key is created.</li><li>If a device still shows an older Company ID after reconnecting, check the IDs before pairing it again. Keep the existing profile and backups, and do not generate a new Company ID just to clear a temporary keychain error.</li></ul><p>Android is unchanged. The Android app stays at 0.3.29 (full and lite APK, versionCode 32); the APKs in this release are byte-identical to those of 0.3.29, so there is nothing to update on a phone. Update the PC; its phones keep working.</p><p>Platforms</p><ul><li>Windows 0.3.30, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS: the universal DMG and ZIP both contain the notarized Autark 0.3.30 app.</li><li>Linux 0.3.30 (AppImage).</li><li>Android 0.3.29 (unchanged; full and lite APK, versionCode 32), same signer as 0.3.28.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 146 MB",
@@ -15,7 +15,7 @@
         "href": "/get/mac"
       },
       {
-        "label": "autark-mac-universal.zip · 272 MB",
+        "label": "autark-mac-universal-notarized.zip · 273 MB",
         "href": "/get/mac-zip"
       },
       {
@@ -39,7 +39,7 @@
       "title": "Autark 0.3.30",
       "link": "https://openautark.com/changelog/#v0.3.30",
       "published": "2026-12-05T02:11:30+00:00",
-      "description": "Autark 0.3.30 for Windows, Linux and the notarized macOS DMG, a hotfix for the Company ID: Autark keeps the current Company ID when the system keychain is slow during startup and no longer generates a replacement. The Mac ZIP and Android stay at 0.3.29 on this site. Full notes: https://openautark.com/changelog/"
+      "description": "Autark 0.3.30 for Windows, Linux and notarized macOS downloads, a hotfix for the Company ID: Autark keeps the current Company ID when the system keychain is slow during startup and no longer generates a replacement. Android stays at 0.3.29 on this site. Full notes: https://openautark.com/changelog/"
     },
     "llms": {
       "date": "2026-12-05",
