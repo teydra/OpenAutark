@@ -28,7 +28,7 @@ test('file: a2a.json entries become connectors with their options; problems are 
   const data = dataFolder();
   data.write('mcp.json', { mcpServers: { wetter: { url: 'https://mcp.example.com/mcp' } } });
   data.write('a2a.json', { agents: {
-    Wetter: { url: 'https://agent.example.com/', headers: { Authorization: 'Bearer secret://agent-key' }, allowPrivateNetwork: true, interfaceOrigins: ['https://rpc.example.com'], timeoutSeconds: 90, agent: 'Secretary' },
+    Wetter: { url: 'https://agent.example.com/', headers: { Authorization: 'Bearer secret://agent-key' }, allowPrivateNetwork: true, interfaceOrigins: ['https://rpc.example.com'], timeoutSeconds: 90 },
     off: { url: 'https://off.example.com/', disabled: true },
     ftp: { url: 'ftp://agent.example.com/' },
     nothing: { note: 'no url' },
@@ -36,7 +36,7 @@ test('file: a2a.json entries become connectors with their options; problems are 
   const { connectors, problems } = readConnectors(data.dir);
   assert.deepEqual(connectors.map((c) => [c.id, c.transport, c.enabled]), [['wetter', 'http', true], ['wetter-2', 'a2a', true], ['off', 'a2a', false]]);
   const agent = connectors.find((c) => c.transport === 'a2a' && c.enabled)!;
-  assert.deepEqual(agent.a2a, { allowPrivateNetwork: true, interfaceOrigins: ['https://rpc.example.com'], timeoutSeconds: 90, agent: 'Secretary' });
+  assert.deepEqual(agent.a2a, { allowPrivateNetwork: true, interfaceOrigins: ['https://rpc.example.com'], timeoutSeconds: 90 });
   assert.deepEqual(agent.headers, { Authorization: 'Bearer secret://agent-key' });
   assert.equal(problems.length, 2);
   assert.ok(problems.every((problem) => problem.startsWith('a2a.json:')), problems.join('\n'));

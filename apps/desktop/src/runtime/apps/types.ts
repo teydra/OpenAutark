@@ -95,8 +95,10 @@ export interface MailMark { validity: number; next: number }
 export interface A2aTarget {
   kind: 'a2a';
   url: string;
-  /** Headers of every request to the agent (handles filled in by connections.ts; same origin as `url` only). */
+  /** Headers of every request to the agent (handles filled in by connections.ts). They go to the card's own origin; to a listed interface origin only with `sendHeadersToInterfaceOrigins`; never along a redirect to another origin. */
   headers?: () => Promise<Record<string, string>>;
+  /** The entry says its keys may also go to an endpoint on a listed interface origin (default: they stay with the card's origin). */
+  sendHeadersToInterfaceOrigins?: boolean;
   /** The entry says the agent lives on this PC or a private network (default: refused, a2a/net.ts). */
   allowPrivateNetwork?: boolean;
   /** Other origins the card may name for its endpoint (default: only the card's own origin). */
@@ -236,7 +238,7 @@ export interface Connector {
   cwd?: string;
   env?: Record<string, string>;
   /** a2a: `url` is the card address and `headers` go to the agent; the rest comes from a2a.json (a2a/, connectors.ts). */
-  a2a?: { allowPrivateNetwork?: boolean; interfaceOrigins?: string[]; timeoutSeconds?: number; agent?: string };
+  a2a?: { allowPrivateNetwork?: boolean; interfaceOrigins?: string[]; sendHeadersToInterfaceOrigins?: boolean; timeoutSeconds?: number };
   /** mail: the mailbox; servers are looked up from the address when not given; `agent` (id or name) is woken by new mail. */
   mail?: { contactStopFile?: string; address: string; user?: string; password: string; imap?: MailServer; smtp?: MailServer; agent?: string };
   /** Local allowlist by exact MCP tool name; null is an invalid declaration. */

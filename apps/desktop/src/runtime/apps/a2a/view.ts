@@ -34,7 +34,8 @@ export function stateName(raw: unknown): StateName {
 
 /** Remote text as quoted lines: cleaned, markup-free, lines and size bounded. */
 export function quote(text: string, max = ARTIFACT_MAX): string {
-  const clean = stripMarkup(cleanText(text)).replace(/\r\n?/g, '\n').trim();
+  // Every kind of line break starts a quoted line: also U+2028/U+2029, which cleanText keeps and a reader sees as a break.
+  const clean = stripMarkup(cleanText(text.replace(/\r\n?|[\u2028\u2029]/g, '\n'))).trim();
   if (!clean) return '> (empty)';
   const clipped = clean.length > max ? clean.slice(0, max) : clean;
   const lines = clipped.split('\n').map((line) => `> ${line.length > LINE_MAX ? `${line.slice(0, LINE_MAX)}…` : line}`);
@@ -68,11 +69,12 @@ const partsOf = (value: unknown): Part[] => (Array.isArray(value) ? value.slice(
 function renderParts(parts: readonly Part[], max: number): string[] {
   const out: string[] = [];
   for (const part of parts) {
+    // A file name, a type and a link are the agent's words too: they only ever stand inside a quoted line.
     const label = [part.filename ? `"${part.filename}"` : '', part.mediaType ?? ''].filter(Boolean).join(' ');
     if (part.text !== undefined) out.push(quote(part.text, max));
-    else if (part.fileText !== undefined) { out.push(`File ${label} (${part.bytes} bytes) as text:`); out.push(quote(part.fileText, max)); }
-    else if (part.bytes !== undefined) out.push(`[file ${label}, ${part.bytes} bytes – its content is not passed on]`);
-    else if (part.url !== undefined) out.push(`[link ${label} ${part.url.replace(/secret:\/\/\S*/gi, '')} – not opened]`.replace(/\s+/g, ' '));
+    else if (part.fileText !== undefined) { out.push(`A text file of the agent (${part.bytes} bytes), its label and content quoted:`); out.push(quote(`${label}\n${part.fileText}`, max)); }
+    else if (part.bytes !== undefined) out.push(quote(`[file ${label}, ${part.bytes} bytes – its content is not passed on]`, 400));
+    else if (part.url !== undefined) out.push(quote(`[link ${label} ${part.url.replace(/secret:\/\/\S*/gi, '')} – not opened]`.replace(/\s+/g, ' '), 600));
     else if (part.data !== undefined) { out.push('Data:'); out.push(quote(part.data, 4000)); }
   }
   return out;
@@ -195,11 +197,12 @@ export function renderView(view: TaskView, app: string, options: { timeline?: bo
     if (next) out.push(next);
     if (view.statusParts.length) { out.push('Status message of the agent:'); out.push(...renderParts(view.statusParts, 4000)); }
     if (view.messageParts.length) { out.push('Message of the agent:'); out.push(...renderParts(view.messageParts, ARTIFACT_MAX)); }
-    for (const artifact of view.artifacts) {
-      out.push(`Artifact ${artifact.name ? `"${artifact.name}" ` : ''}(${artifact.id}):`);
-      if (artifact.description) out.push(quote(artifact.description, 300));
+    view.artifacts.forEach((artifact, index) => {
+      // The id, name and description are the agent's own labels: ours is only the word "Artifact" and its number.
+      out.push(`Artifact ${index + 1} (the agent's own id, name and description are quoted data):`);
+      out.push(quote(`id: ${artifact.id}${artifact.name ? `\nname: ${artifact.name}` : ''}${artifact.description ? `\ndescription: ${artifact.description}` : ''}`, 600));
       out.push(...renderParts(artifact.parts, ARTIFACT_MAX));
-    }
+    });
   }
   if (options.note) out.push(options.note);
   if (options.timeline && view.timeline.length) out.push(`Events in order (${view.events}): ${view.timeline.map((line, index) => `${index + 1}. ${line}`).join(' | ')}`);
