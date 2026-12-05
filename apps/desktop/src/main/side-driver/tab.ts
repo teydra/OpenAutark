@@ -210,9 +210,9 @@ export class SideTab {
     return this.ownPoint(x, y, now);
   }
 
-  /** A point the driver dispatched within OWN_POINT_MS (3 px). */
+  /** A point the driver dispatched within OWN_POINT_MS (3 px) – during a drag, however long ago. */
   private ownPoint(x: number, y: number, now: number): boolean {
-    return this.ownPoints.some((p) => now - p.at < OWN_POINT_MS && Math.abs(p.x - x) <= 3 && Math.abs(p.y - y) <= 3);
+    return this.ownPoints.some((p) => (this.drags > 0 || now - p.at < OWN_POINT_MS) && Math.abs(p.x - x) <= 3 && Math.abs(p.y - y) <= 3);
   }
 
   /** The driver dispatches a mouse event at this point. */
@@ -221,7 +221,19 @@ export class SideTab {
     this.ownAt = now;
     this.ownLast = { x, y };
     this.ownPoints.push({ x, y, at: now });
-    if (this.ownPoints.length > 120) this.ownPoints = this.ownPoints.filter((p) => now - p.at < OWN_POINT_MS).slice(-120);
+    if (!this.drags && this.ownPoints.length > 120) this.ownPoints = this.ownPoints.filter((p) => now - p.at < OWN_POINT_MS).slice(-120);
+  }
+
+  private drags = 0;
+  /**
+   * A drag of the driver begins or ends (review #69): the person's input then cuts it, so every point it dispatches stays
+   * the driver's however late a slow page reports it, and for OWN_POINT_MS after its end.
+   */
+  agentDrag(on: boolean): void {
+    const now = this.now();
+    if (on && !this.drags) this.ownPoints = this.ownPoints.filter((p) => now - p.at < OWN_POINT_MS);
+    if (!on) for (const point of this.ownPoints) point.at = now;
+    this.drags = Math.max(0, this.drags + (on ? 1 : -1));
   }
 
   /** The driver dispatches a key. */

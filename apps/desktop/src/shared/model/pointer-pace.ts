@@ -1,7 +1,7 @@
 // How fast the agent's pointer moves in the person's own style: one factor, `pace`, that multiplies every duration of
 // the human motion model (pointer-motion.ts, hold-human.ts, scroll-human.ts). 1 = as fast as the
 // recorded hand; 0.5 = twice as fast; clamped to 0.25–4 like the planners do.
-// The factor comes from, in this order: the call itself, the person's setting `pointer.pace`, the default of the way
+// The factor is the one the caller hands in – the person's setting `pointer.pace` – else the default of the way
 // the pointer travels. The ways differ because the person watches them differently: the side browser is a shared view
 // (the person follows what the agent does, so the recorded speed), computer use drives the real PC many times per task
 // (a click per second at the recorded speed feels slow, so twice as fast: 01.12.2026, review of PR #69 – a click is as
@@ -27,9 +27,7 @@ export const DEFAULT_PACE: Readonly<Record<PointerWay, number>> = {
 const usable = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 export const clampPace = (value: number): number => Math.min(PACE_MAX, Math.max(PACE_MIN, value));
 
-/** The pace for one move: the call's, else the person's setting, else the way's default (never NaN, always 0.25–4). */
-export function resolvePace(way: PointerWay, call?: unknown, setting?: unknown): number {
-  if (usable(call)) return clampPace(call);
-  if (usable(setting)) return clampPace(setting);
-  return DEFAULT_PACE[way];
+/** The pace for one move: `pace` when it is a usable number, else the way's default (never NaN, always 0.25–4). */
+export function resolvePace(way: PointerWay, pace?: unknown): number {
+  return usable(pace) ? clampPace(pace) : DEFAULT_PACE[way];
 }

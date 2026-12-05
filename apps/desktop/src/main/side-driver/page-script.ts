@@ -38,6 +38,27 @@ export function isChallengeUrl(url: string): boolean {
   return CHALLENGE_URL.test(url) && !/[?&#](?:size=invisible|frame=checkbox-invisible)/i.test(url);
 }
 
+/**
+ * The person's-input queue of the page script (moves at most every 100 ms, clicks at once), kept as its own piece of script so a
+ * test runs the real code (it needs `send`, `top` and `target` in scope and uses the scope's Date and timer functions).
+ * 05.12.2026: a move never replaces a waiting wheel, click or key. The driver's held drag sends a move about every 16 ms, and
+ * each one used to wipe the person's wheel out of the 100 ms window before it was reported – so the wheel could not stop the drag.
+ */
+export function inputQueueScript(): string {
+  return `let last = 0, timer = 0, pending = null;
+  const flush = () => {
+    timer = 0; if (!pending) return;
+    const p = pending; pending = null; last = Date.now();
+    const out = { k: 'in', e: p.e };
+    if (top && p.x !== undefined) { out.x = Math.round(p.x); out.y = Math.round(p.y); }
+    if (!top) out.frame = 1;
+    if (p.key) out.key = p.key;
+    if (top && p.el) { const t = target(p.el); if (t) out.target = t; }
+    send(out);
+  };
+  const queue = (p, now) => { if (pending && pending.e !== 'move' && p.e === 'move') return; pending = p; const wait = 100 - (Date.now() - last); if (now || wait <= 0) { clearTimeout(timer); flush(); } else if (!timer) timer = setTimeout(flush, wait); };`;
+}
+
 export function pageScript(binding: string): string {
   return `(() => {
   if (globalThis.__wfSide) return;
@@ -72,18 +93,7 @@ export function pageScript(binding: string): string {
 ${pickScript()}
   // ---- the person's input (moves at most every 100 ms; clicks at once); the picker takes the left button and Escape first
   const act = { capture: true }; // not passive: the picker may cancel these
-  let last = 0, timer = 0, pending = null;
-  const flush = () => {
-    timer = 0; if (!pending) return;
-    const p = pending; pending = null; last = Date.now();
-    const out = { k: 'in', e: p.e };
-    if (top && p.x !== undefined) { out.x = Math.round(p.x); out.y = Math.round(p.y); }
-    if (!top) out.frame = 1;
-    if (p.key) out.key = p.key;
-    if (top && p.el) { const t = target(p.el); if (t) out.target = t; }
-    send(out);
-  };
-  const queue = (p, now) => { pending = p; const wait = 100 - (Date.now() - last); if (now || wait <= 0) { clearTimeout(timer); flush(); } else if (!timer) timer = setTimeout(flush, wait); };
+  ${inputQueueScript()}
   const opts = { capture: true, passive: true };
   addEventListener('mousemove', (e) => { if (e.isTrusted && picker.on) picker.move(e); if (e.isTrusted && (e.movementX || e.movementY)) queue({ e: 'move', x: e.clientX, y: e.clientY, el: e.target }); }, opts);
   addEventListener('mousedown', (e) => { if (picker.press(e)) return; if (e.isTrusted) queue({ e: 'click', x: e.clientX, y: e.clientY, el: e.target }, true); }, act);

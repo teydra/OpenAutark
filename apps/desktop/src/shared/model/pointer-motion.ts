@@ -67,7 +67,11 @@ const clamp = (value: number, low: number, high: number) => Math.min(high, Math.
 /** A finite number, else `fallback` (NaN and ±Infinity never reach a path). */
 const finiteOr = (value: number | undefined, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
 
-/** Duration of a move in ms by Fitts' law (a + b·log2(D/W + 1)), per style, after `pace`. */
+/**
+ * Duration of a move in ms by Fitts' law (a + b·log2(D/W + 1)) after `pace`. glide: how long planMotion's path takes.
+ * human: only the base for this distance and target – humanPath also multiplies in the speed of the recorded move it
+ * draws (and clamps again), so a planned hand path lasts shorter or longer; its last step's `t` is its real duration.
+ */
 export function motionDuration(distance: number, style: MotionStyle, targetSize = 24, pace = 1): number {
   if (style === 'instant' || !(distance >= 1) || !Number.isFinite(distance)) return 0;
   if (style === 'human') return Math.round(clamp(humanDuration(POINTING, distance, finiteOr(targetSize, 24)), 60, 8000) * clamp(finiteOr(pace, 1), 0.25, 4));

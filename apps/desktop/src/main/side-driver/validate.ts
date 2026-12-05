@@ -70,6 +70,7 @@ function step(value: unknown, index: number): SideActStep {
   if ((toX === undefined) !== (toY === undefined)) fail(`${at}: give both toX and toY.`);
   if (toX !== undefined && toY !== undefined) { out.toX = toX; out.toY = toY; }
   if (action === 'drag' && !out.toRef && out.toX === undefined) fail(`${at}: drag needs a place to let go: toRef, or toX and toY.`);
+  if (out.toRef !== undefined && out.toX !== undefined) fail(`${at}: let go at toRef (its centre) or at the page point toX and toY, not both.`);
   if (action !== 'drag' && (out.toRef !== undefined || out.toX !== undefined)) fail(`${at}: toRef, toX and toY belong to drag.`);
   const val = text(value.value, `${at} value`, 20_000);
   if (val !== undefined) out.value = val;
