@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { composedHow } from '../context/composed-standard.ts';
 import test from 'node:test';
 import { runFlow, type FlowInput } from '../../../src/runtime/subconscious/flow.ts';
 import { FLOW_TOOLS, type FlowRun } from '../../../src/runtime/subconscious/tools.ts';
@@ -15,7 +16,8 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources/prompts');
 const prompt = () => readFileSync(path.join(RESOURCES, 'subconscious.md'), 'utf8');
-const howIWork = () => readFileSync(path.join(RESOURCES, 'standard-agent.md'), 'utf8');
+// 05.12.2026: the composed offline standard, so moved work-style text is checked too (a raw read of standard-agent.md would not see it).
+const howIWork = () => composedHow('worker', { user_name: 'Alex' }, path.join(RESOURCES, '..'));
 
 function world(over: Partial<Record<string, unknown>> = {}) {
   const written: Array<{ title: string; text: string; path?: string }> = [];

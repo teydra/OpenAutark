@@ -13,9 +13,7 @@ import { TOLD_ORIGIN, splitThread } from '../../../src/shared/model/splits.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import { ACTIVE_HEADER, ACTIVE_TAIL, ULTRA_NOTE, activeSplitsLine, ultraNote } from '../../../src/runtime/context/split-section.ts';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { RESOURCES } from '../store/helpers.ts';
+import { composedHow } from '../context/composed-standard.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
 import { CHAT, part, splitAndEnd, world, type World } from './fixture.ts';
 
@@ -150,9 +148,11 @@ test('the volatile prompt: "My parts" in the agent\'s own turn while groups work
 
 test('Ultra is my own call, never a rule: How I work names my parts once, a short note on an older hinted message', () => {
   // Owner 08.11.2026: "Die soll es einfach selbst erkennen" – the composer's Ultra cell goes; the agent sees it for itself.
-  const how = readFileSync(path.join(RESOURCES, 'prompts', 'standard-agent.md'), 'utf8');
+  // 05.12.2026: the Ultra paragraph lives in the work-style fragment; read the composed offline standard, the text a model gets.
+  const how = composedHow('worker');
   const line = how.split('\n').find((text) => text.startsWith('- Parts of me (people call this Ultra) take pieces'))!; // 25.11.2026: opens with the parts, no longer with "I can work on several things at once and stay one"
   assert.ok(line, 'one bullet in How I work, the same in every mode');
+  assert.equal(how.split('people call this Ultra').length, 2, 'and it stands once');
   assert.match(line, /come back into me when they end/);
   assert.equal(ultraNote({ authorKind: 'human', meta: { ultra: true } }), ` ${ULTRA_NOTE}`);
   assert.equal(ULTRA_NOTE, '(the person thought splitting could help)');

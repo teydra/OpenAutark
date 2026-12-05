@@ -12,7 +12,7 @@ import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { rankTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { BASE_CORE, coreReason } from '../../../src/runtime/tools/core-sets.ts';
-import { readFileSync } from 'node:fs';
+import { composedHow } from '../context/composed-standard.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { ManualClock } from '../fakes.ts';
 import { agent } from '../chat/harness.ts';
@@ -44,6 +44,8 @@ test('agents.split and split_tell are direct in every shipped mode; split_result
   }
   const specs = tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
   assert.equal(rankTools(specs, 'split the work into parallel workers', 3)[0]?.name, 'agents.split');
-  const how = readFileSync(new URL('../../../resources/prompts/standard-agent.md', import.meta.url), 'utf8');
+  // 05.12.2026: the Ultra paragraph moved into the work-style fragment, so it is read where a model reads it – the offline standard with the shipped fragment composed in.
+  const how = composedHow('worker', { user_name: 'Alexandra' });
   assert.match(how, /Parts of me \(people call this Ultra\) take pieces/, 'How I work says what parts are');
+  assert.equal(how.split('people call this Ultra').length, 2, 'and says it once');
 });

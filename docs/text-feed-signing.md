@@ -23,9 +23,34 @@ Anything else is logged and skipped. The cache and the built-in texts stay in fo
 ## Scope: what the feed may bring (`FEED_TEXTS`, `standard.ts`)
 
 An **explicit allowlist of exact paths**, not folders (Konrad, 03.12.2026: skills with rules on accounts, money, phone or security, and
-`security/`, stay built in). Today it names only plain craft skills: `app-look`, `briefing`, `competing-attempts`, `day`, `design-together`,
-`ffmpeg-editing`, `remotion-video`, `writing-style`. Everything else – **all of `prompts/`** (the standard prompts carry the account, money,
-phone and security rules too), `security/`, `tasks/` and every other skill – is the app's own, whatever a signed manifest says.
+`security/`, stay built in). Today it names nine paths: eight plain craft skills – `app-look`, `briefing`, `competing-attempts`, `day`,
+`design-together`, `ffmpeg-editing`, `remotion-video`, `writing-style` – and **one prompt fragment, `prompts/work-style.md`**.
+Everything else – **the standard prompts themselves** (`standard-agent.md`, `standard-manager.md` and every other file of `prompts/`; they carry
+the account, money, phone, outbound and security rules too), `security/`, `tasks/` and every other skill – is the app's own, whatever a
+signed manifest says.
+
+### The one prompt text the feed may bring: `prompts/work-style.md` (05.12.2026)
+
+It is a flat text fragment, **not a security policy and not a replacement of a standard**. Its limits are checked by `texts/work-style.ts`:
+at most 9,000 characters; exactly the three sections `## Judgment`, `## Carrying work`, `## Chats` once each, in that order, each with at least one
+line; every body line is a single `- ` bullet (no other headings, nested blocks or continuation lines); no comments, control or format
+characters; no placeholder other than `{{user_name}}`. A copy that does not parse is not taken (`feed.ts`), not read from the cache
+(`standard.ts`) and not used by the prompt builder (`context/templates.ts`) – the shipped fragment stands.
+
+- **Where it enters:** a single `[[work-style]]` slot inside the standard's "# How I work" (`org/standard.ts`). A worker standard takes all three
+  sections; a manager standard takes only the `## Chats` bullets (its Leading and Judgment are its own fixed text).
+- **What stays fixed and built in:** everything else in both standards – the opening, the rules on what is theirs to know and on attention, steps
+  others see, what cannot be undone, the chat mechanics, trust and memory. A fragment taken from the feed gets one fixed line appended: where the
+  work-style text conflicts with the fixed instructions, the fixed text takes precedence. That line is an instruction to the model, **not enforcement**.
+- **Who does not get it from the feed:** an agent whose own SYSTEM.md has a "# How I work" section, and – per standard – the agents of a company that
+  replaced that standard (`standard-agent.md` or `standard-manager.md`) with its own copy (`<data>/prompts/`). Such a copy gets the **bundled** fragment
+  if it keeps the `[[work-style]]` slot (none without the slot); it does not opt into an online rewrite.
+- **Why only this:** it holds the style of working (how to read a request, carry work to its end, report in chats), which is what a text round
+  changes most often. The rules that cost something when they are wrong are not in it. It is still prompt text that every agent reads, so it is
+  reviewed like a standard (G2).
+- **Tests:** `test/unit/texts/work-style.test.ts` covers the grammar, the slot and the fallbacks. Tests that look for a sentence of "How I work" read the
+  composed offline standard (`test/unit/context/composed-standard.ts`: shipped standard plus shipped fragment, no feed), not the raw `standard-*.md`,
+  because a sentence may live in the fragment.
 
 - The match is exact and case-sensitive; the path must also pass the portable-path rules. A path outside the list is never asked for.
 - A copy the state names for a path that is *not* on the list (a cache an earlier build wrote under the folder rule) is **not applied any
@@ -45,7 +70,9 @@ phone and security rules too), `security/`, `tasks/` and every other skill – i
 - **S3 Revocation:** a leaked or wrong key is removed by an app release without it (until then the old app trusts it);
   there is no remote revocation list or key-expiry. A mis-signed manifest is superseded by signing a higher sequence.
 - **S4 Privilege-relevant standard prompts/skills:** the signature says *who* published a text, not that its content is safe.
-  The feed brings only the skills on the explicit allowlist (never `prompts/`, `security/` or tasks), and the content review before signing is the control.
+  The feed brings only the paths on the explicit allowlist: eight plain craft skills and the work-style fragment (never a standard prompt, `security/` or tasks).
+  Even that fragment is text every agent reads and weighs: its grammar and the fixed rules around it limit what it can say, but a signed fragment can still
+  change how agents work, and the model, not code, decides how it reads a conflict with the fixed text. The content review before signing is the control.
 - The shipped manifest/app installer is trusted as before (code signing of the release); local write access to the data folder
   or database is out of scope (a local attacker could also edit the state).
 - **Damaged watermark record:** a stored watermark that exists but is not well-formed (wrong shape, sequence below 1, a value that is not JSON)
@@ -64,7 +91,7 @@ never on teydra-server, never in GitHub Actions, never in a chat. This change **
 | Gate | What is open | Closed when |
 |---|---|---|
 | **G1 Vault handle** | The key entry (dedicated Ed25519 key, text feed only) does not exist yet; its handle is not named | the owner/Konrad creates it on teydra-notebook and the handle's name is recorded here; its public half (raw 32 bytes, base64) is pinned in `FEED_KEYS` by a reviewed PR |
-| **G2 Noah's review** | Every change of a standard prompt or skill (and of `FEED_TEXTS`) must be reviewed by Noah **before** it is signed | Noah's review of the exact `texts.json` and the text diff of the PR head is recorded on the PR before each signature |
+| **G2 Noah's review** | Every change of a standard prompt, of the work-style fragment or of a skill (and of `FEED_TEXTS`) must be reviewed by Noah **before** it is signed | Noah's review of the exact `texts.json` and the text diff of the PR head is recorded on the PR before each signature |
 | **G3 Signing entry** | `scripts/texts-sign.mjs` today **requires `--key <private.pem>`, a key file on disk** (outside the repository) and `--ledger <file>`. A vault handle (`secret://…`) resolves to a value only as an environment variable of a command; the script reads none, so the runbook below cannot be run as written | a signer entry exists that takes the key from the vault without leaving a key file behind (e.g. `--key-env NAME`, read once, with the variable removed from the environment of the child process the script starts for `texts-manifest.mjs --check`) – or the owner decides to use an encrypted PEM on the notebook; to be built and reviewed separately, with throw-away keys only |
 
 Runbook once G1–G3 are closed (on teydra-notebook only):

@@ -166,7 +166,7 @@ test('the bundled skill agent-portrait; the core rules no longer name it (B-047)
   assert.match(parsed.body, /agent turns on Codex have Codex's image generation/);
   assert.match(parsed.body, /`media\.image`/);
   // B-047 (D6): How I work (the standards) does not carry the portrait line; the skill is found through the skills index.
-  assert.ok(!['standard-agent.md', 'standard-manager.md'].some((name) => readFileSync(path.join(RESOURCES, 'prompts', name), 'utf8').includes('agent-portrait')));
+  assert.ok(!['standard-agent.md', 'standard-manager.md', 'work-style.md'].some((name) => readFileSync(path.join(RESOURCES, 'prompts', name), 'utf8').includes('agent-portrait')));
 });
 
 test('agents.list shows each agent\'s avatar kind and palette colour', async () => {
