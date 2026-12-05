@@ -159,7 +159,9 @@ test('fallback repair screens offer the right escape routes when data could not 
       await page.screenshot({ path: path.join(shots, `${name}.png`) });
       if (name === 'data-unreadable') {
         await recommended.click();
-        await card.getByRole('status').filter({ hasText: 'Saved to' }).waitFor({ timeout: 30_000 });
+        const report = card.locator('.repair-note');
+        await report.waitFor({ timeout: 30_000 });
+        assert.match((await report.textContent()) ?? '', /Saved to/, await readFile(path.join(profile, 'logs', 'runtime.log'), 'utf8'));
         const downloads = `${profile}-downloads`;
         const names = await readdir(downloads);
         assert.equal(names.length, 1);
