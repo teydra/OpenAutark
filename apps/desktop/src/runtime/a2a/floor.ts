@@ -19,8 +19,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import { A2A_FLOOR } from '../devices/floor.ts';
-import { INTAKE_MARK } from './identity.ts';
-import { KV_NS } from './marks.ts';
+import { holdsA2aData } from '../db/a2a-schema.ts';
 
 export { A2A_FLOOR };
 
@@ -42,21 +41,16 @@ export function raiseA2aFloor(s: Devices, why: string): boolean {
 }
 
 /**
- * Whether this PC holds any trace of A2A: the switch on, an agent with the intake mark, a foreign agent's request (in any
- * state, its parts below it) or anything in the A2A kv namespace (the intake agent's id, a pending lineage, a former holder).
- * A store that cannot be read counts as a trace (fail-closed: the floor is raised).
+ * Whether this PC holds any trace of A2A: the switch on, or A2A data in its store – the one rule the schema marker reads too
+ * (db/a2a-schema.ts SOURCES, Felix #456): a key, an agent with the intake mark or a former holder's flag, a task with an A2A
+ * origin (a request, and its parts, which carry it), the A2A kv – but not the sync's `lineage:` note, which any task that came
+ * before its parent leaves. A store that cannot be read counts as a trace (fail-closed: the floor is raised).
  */
 export function holdsA2a(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'settings'>>): boolean {
   try {
     if (s.settings?.get().a2a?.inbound === true) return true;
   } catch { return true; }
-  try {
-    return Boolean(
-      s.db.get('SELECT 1 FROM agents WHERE template = ? LIMIT 1', [INTAKE_MARK])
-      ?? s.db.get(`SELECT 1 FROM tasks WHERE source LIKE 'a2a:%' LIMIT 1`, [])
-      ?? s.db.get('SELECT 1 FROM kv WHERE ns = ? LIMIT 1', [KV_NS]),
-    );
-  } catch { return true; }
+  return holdsA2aData(s.db);
 }
 
 /** At a start, before the mesh links: a PC that holds A2A raises its floor (main.ts). Answers whether it did. */

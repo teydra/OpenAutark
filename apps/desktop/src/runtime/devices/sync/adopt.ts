@@ -28,7 +28,7 @@ export function adoptWaiting(s: RuntimeServices, parentId: string): string[] {
     repo.save({ ...child, parentId }, child.rev);
     adopted.push(id);
     const after = repo.get(id);
-    if (after && (after.assigneeKind !== child.assigneeKind || after.assigneeId !== child.assigneeId)) changed.push(id);
+    if (after && (after.assigneeKind !== child.assigneeKind || after.assigneeId !== child.assigneeId || after.origin?.source !== child.origin?.source)) changed.push(id); // #456: the A2A origin it got too
     const below = s.db.all<{ id: string }>(`WITH RECURSIVE down(id) AS (SELECT id FROM tasks WHERE parent_id = ? UNION SELECT t.id FROM tasks t JOIN down ON t.parent_id = down.id) SELECT id FROM down`, [id]);
     for (const { id: part } of below) {
       const was = repo.get(part);
@@ -37,7 +37,7 @@ export function adoptWaiting(s: RuntimeServices, parentId: string): string[] {
       if (settleRequestOwner(s, was, next)) { repo.save(next, was.rev); changed.push(part); }
     }
   }
-  if (changed.length) queueMicrotask(() => { for (const id of changed) { const view = s.tasks.get(id); if (view) s.bus.emit('task.upserted', view); } });
+  if (changed.length) queueMicrotask(() => { try { for (const id of changed) { const view = s.tasks.get(id); if (view) s.bus.emit('task.upserted', view); } } catch { /* the store closed meanwhile (shutdown): the next start sends the rows as they stand */ } });
   if (adopted.length) reawake(s, adopted);
   return adopted;
 }

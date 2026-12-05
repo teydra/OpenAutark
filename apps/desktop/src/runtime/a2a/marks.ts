@@ -2,7 +2,7 @@
 // parent a synced task named before it was here (its lineage is unclear until then) with the query that reads a task's
 // lineage, and the former holder's flag on an agent's own synced row. Pure reads and small writes, no rule of who may hold
 // what – identity.ts decides that and reads these; the sync's table rules (devices/sync/tables.ts) write them.
-// Owns: the kv keys `lineage:<task>` and `held:<agent>`, the lineage query, the `permissions.a2aHeld` flag. Never: fences, moves or hides anything.
+// Owns: the kv keys `lineage:<task>` and `held:<agent>`, the lineage query, the A2A origin above a task, the `permissions.a2aHeld` flag. Never: fences, moves or hides anything.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
@@ -76,6 +76,19 @@ export function lineageOf(s: Pick<RuntimeServices, 'db'>, taskId: string): 'requ
     if (!row?.n || row.missing || row.pending) return 'unclear';
     return 'clear';
   } catch { return 'request'; }
+}
+
+/**
+ * Felix #456 (05.12.2026, the part's own proof): the A2A origin (`source` a2a:<key>, with its label) of the nearest row from
+ * task `parentId` up that carries one, PART_DEPTH steps at most – else undefined. The write boundary (identity.ts settlePart)
+ * gives it to every task below, in the row it writes, so a part arriving on a PC before its request is A2A data by itself.
+ */
+export function a2aOriginAbove(db: Db, parentId: string): { source: string; label: string } | undefined {
+  const row = db.get<{ source: string; label: string | null }>(`WITH RECURSIVE up(id, parent_id, source, label, depth) AS (
+      SELECT id, parent_id, source, source_label, 0 FROM tasks WHERE id = ?
+      UNION ALL SELECT t.id, t.parent_id, t.source, t.source_label, up.depth + 1 FROM up JOIN tasks t ON t.id = up.parent_id WHERE up.depth < ${PART_DEPTH})
+    SELECT source, label FROM up WHERE source LIKE 'a2a:%' ORDER BY depth LIMIT 1`, [parentId]);
+  return row ? { source: row.source, label: row.label || row.source } : undefined;
 }
 
 /**

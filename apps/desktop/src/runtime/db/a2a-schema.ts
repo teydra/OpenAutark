@@ -23,8 +23,9 @@ export const A2A_SCHEMA = 129;
  * an open both read (Felix #452): `is(r)` is the test of a row, `r` its prefix ('NEW.' in a trigger, '' in a search). The first
  * row of any makes the data file 129. Felix #452:
  *  - the kv's `lineage:<task>` note is no A2A data: the sync keeps it for ANY task that came before its parent, so an
- *    ordinary subtask would mark the file. A part of a foreign agent's request that waits for its request is the same row; the
- *    request marks in its own row (tasks) when it arrives, the part is no A2A data before.
+ *    ordinary subtask would mark the file. A part of a foreign agent's request is told by its own row instead (Felix #456): the
+ *    write boundary gives every task below a row with an A2A origin that origin (a2a/identity.ts settlePart), so a part that
+ *    comes before its request marks with its `source` like the request. The same rule is the start's floor trace (a2a/floor.ts).
  *  - a former holder's flag on an agent's own row (`permissions.a2aHeld`, a2a/marks.ts) is A2A data, whatever the template: the
  *    row comes by the sync with no request and no kv here. Only the number 1 counts (as marks.ts permissionsHeld reads it).
  */
