@@ -4,7 +4,8 @@
 // * Offered in every mode to every agent while the connector is registered (the service registers a
 //   connector's tools while it is on and unregisters them when it goes); run() says why a call cannot go now.
 // * A secret://<id> handle in the arguments is filled in from the vault when the call goes out; whatever comes back
-//   has those values masked by their handles (secrets/handles.ts maskValues).
+//   has those values masked by their handles (secrets/handles.ts maskValues). Not for an A2A agent (a2a/): a message to a
+//   foreign agent never carries a filled-in secret; its key lives in the entry's headers.
 // * Every answer is outside content: it starts with "[untrusted content from app …]". Nothing is retried.
 // * B-059: a mailbox's call in a run a mail started gets mail/loops.ts AUTO_REPLY_ARG (in-process only).
 // Owns: turning a connector's tool list into ToolDefs and the call path around host.call. Never: opens connections
@@ -91,7 +92,8 @@ function toolDef(connector: Connector, tool: McpToolDef, name: string, host: App
       let result: McpCallResult;
       let sent = false;
       try {
-        const input = await filled(args ?? {}, ctx, plain) as Record<string, unknown>;
+        // An external agent is a stranger: a handle in a message to it is never filled in (its key lives in the entry's headers).
+        const input = (connector.transport === 'a2a' ? args ?? {} : await filled(args ?? {}, ctx, plain)) as Record<string, unknown>;
         if (protect ? current() !== connector || ctx.signal.aborted : protectedNow()) return protectedFailure('blocked');
         sent = true;
         // B-059: a mailbox's call in a run a mail started sends with Auto-Submitted (mail/loops.ts; in-process only).

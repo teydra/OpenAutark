@@ -1,7 +1,8 @@
 // Connectors – the seams between the parts of runtime/apps/:
-//   connectors.ts  the files <data>/connectors/mcp.json and mail.json → Connector entries
+//   connectors.ts  the files <data>/connectors/mcp.json, mail.json and a2a.json → Connector entries
 //   client/*       the MCP client (Streamable HTTP and stdio)            → connectMcp()
 //   mail/*         a mailbox as an in-process connection of the same shape
+//   a2a/*          an external A2A agent as a connection of the same shape (tools send/stream/get/cancel/card)
 //   oauth/*        MCP authorization (discovery, registration, PKCE)     → AppOAuth
 //   tools.ts       MCP tools → Workforce ToolDefs `app.<id>.<tool>`       → appToolDefs()
 //   service.ts     applies the files, connects, signs in, registers tools
@@ -90,7 +91,23 @@ export interface MailTarget {
 /** B-059: the INBOX's UIDVALIDITY and the next UID the IDLE watcher has not reported yet. */
 export interface MailMark { validity: number; next: number }
 
-export type McpTarget = HttpTarget | StdioTarget | MailTarget;
+/** An external agent that speaks A2A (runtime/apps/a2a/): `url` is its agent card (or the base address of its card). */
+export interface A2aTarget {
+  kind: 'a2a';
+  url: string;
+  /** Headers of every request to the agent (handles filled in by connections.ts; same origin as `url` only). */
+  headers?: () => Promise<Record<string, string>>;
+  /** The entry says the agent lives on this PC or a private network (default: refused, a2a/net.ts). */
+  allowPrivateNetwork?: boolean;
+  /** Other origins the card may name for its endpoint (default: only the card's own origin). */
+  interfaceOrigins?: string[];
+  /** Waiting time of one send, in ms (default 60 s). */
+  timeoutMs?: number;
+  /** Test seam: the resolver of the address guard. */
+  resolver?: import('./a2a/net.ts').Resolver;
+}
+
+export type McpTarget = HttpTarget | StdioTarget | MailTarget | A2aTarget;
 
 export interface McpConnectOptions {
   clientInfo: { name: string; version: string };
@@ -218,6 +235,8 @@ export interface Connector {
   args?: string[];
   cwd?: string;
   env?: Record<string, string>;
+  /** a2a: `url` is the card address and `headers` go to the agent; the rest comes from a2a.json (a2a/, connectors.ts). */
+  a2a?: { allowPrivateNetwork?: boolean; interfaceOrigins?: string[]; timeoutSeconds?: number; agent?: string };
   /** mail: the mailbox; servers are looked up from the address when not given; `agent` (id or name) is woken by new mail. */
   mail?: { contactStopFile?: string; address: string; user?: string; password: string; imap?: MailServer; smtp?: MailServer; agent?: string };
   /** Local allowlist by exact MCP tool name; null is an invalid declaration. */
@@ -246,7 +265,7 @@ export interface AppsService {
   list(): ConnectedApp[];
   mailGeneration?(id: string): string | undefined;
   /** Connects again; an MCP server that needs a sign-in opens it in the system browser. */
-  reconnect(id: string, expected?: { id: string; name: string; transport: 'http' | 'stdio' | 'mail' }): Promise<ConnectedApp>;
+  reconnect(id: string, expected?: { id: string; name: string; transport: 'http' | 'stdio' | 'mail' | 'a2a' }): Promise<ConnectedApp>;
     /** Checks a complete MCP add batch against the current files without writing or connecting. */
     validateAdd(entries: Array<{ name: string; entry: Record<string, unknown> }>): void;
   mutate(mutation: import('./connectors.ts').ConnectorMutation): void;

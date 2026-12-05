@@ -12,12 +12,12 @@ import type { AppsService } from '../../contracts/apps.ts';
 import { bad, input, onlyKeys } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
-type Transport = 'http' | 'stdio' | 'mail';
+type Transport = 'http' | 'stdio' | 'mail' | 'a2a';
 
 function target(o: Record<string, unknown>): { id: string; name: string; transport: Transport } {
   const { id, name, transport } = o;
   if (typeof id !== 'string' || !APP_ID_PATTERN.test(id) || typeof name !== 'string' || !name.trim() ||
-      (transport !== 'http' && transport !== 'stdio' && transport !== 'mail')) {
+      (transport !== 'http' && transport !== 'stdio' && transport !== 'mail' && transport !== 'a2a')) {
     bad('target', 'a connector id, name and transport');
   }
   return { id, name, transport };
@@ -62,7 +62,7 @@ export function register(table: HandlerTable): void {
     if (typeof o.id !== 'string' || !APP_ID_PATTERN.test(o.id)) bad('id', 'an app id');
     // A device must repeat the visible tuple; slug IDs can move when colliding connectors change.
     const expected = ctx.scope.kind === 'device' ? target(o)
-      : typeof o.name === 'string' && (o.transport === 'http' || o.transport === 'stdio' || o.transport === 'mail') ? target(o) : undefined;
+      : typeof o.name === 'string' && (o.transport === 'http' || o.transport === 'stdio' || o.transport === 'mail' || o.transport === 'a2a') ? target(o) : undefined;
     return appsOf(ctx).reconnect(o.id, expected);
   });
 

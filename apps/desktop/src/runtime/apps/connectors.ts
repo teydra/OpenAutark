@@ -4,6 +4,9 @@
 //              – the map Claude Code and Cursor use; "disabled": true turns one off.
 //   mail.json  {"mailboxes": {"<name>": {"address": "me@x.com", "password": "secret://<id>", "agent": "<agent id or name>",
 //              "user"?, "imap"?: {"host", "port", "tls": "implicit"|"starttls"}, "smtp"?: {…}, "disabled"?: true}}}
+//   a2a.json   {"agents": {"<name>": {"url": "https://agent.example/" (its card, or the base address of its card), "headers"?: {"Authorization": "Bearer secret://<id>"},
+//              "agent"?, "allowPrivateNetwork"?: true (an agent on this PC or a private network), "interfaceOrigins"?: ["https://…"],
+//              "timeoutSeconds"?: 1-600, "disabled"?: true}}} – external A2A 1.0 agents (a2a/): tools app.<id>.send/stream/get/cancel/card.
 // Any value may hold secret://<id> handles of the secrets catalog (resolved only when it connects; a plain value works
 // too). status.json is written by the runtime: each connector's state, tool count, error and open sign-in page.
 // Einfach-Runde 2 point 10: mcp.json and mail.json are open files (root/open-file.ts) – a file an edit broke (an extra
@@ -23,6 +26,7 @@ import type { Connector } from './types.ts';
 export const CONNECTORS_DIR = 'connectors';
 export const MCP_FILE = 'mcp.json';
 export const MAIL_FILE = 'mail.json';
+export const A2A_FILE = 'a2a.json';
 export const STATUS_FILE = 'status.json';
 /** A connector file is never larger. */
 const FILE_MAX_BYTES = 2 * 1024 * 1024;
@@ -91,7 +95,7 @@ function server(value: unknown): MailServer | undefined {
 type Root = Record<string, unknown>;
 
 /** The two connector files as open files: each keeps its last good state while an edit breaks it. */
-export interface ConnectorFiles { mcp: OpenFile<Root>; mail: OpenFile<Root>; writes?: OwnWrites }
+export interface ConnectorFiles { mcp: OpenFile<Root>; mail: OpenFile<Root>; a2a: OpenFile<Root>; writes?: OwnWrites }
 
 /** A connector file's top level, checked: an object whose `section` (absent = empty) is an object. */
 function rootOf(text: string, section: string): Parsed<Root> {
@@ -108,7 +112,7 @@ export function connectorFiles(dataDir: string, options: { writes?: OwnWrites; l
     file: path.join(connectorsDir(dataDir), name), label: `${CONNECTORS_DIR}/${name}`, limits: { maxBytes: FILE_MAX_BYTES }, empty: {},
     parse: (text) => rootOf(text, section), ...options,
   });
-  return { mcp: open(MCP_FILE, 'mcpServers'), mail: open(MAIL_FILE, 'mailboxes'), ...(options.writes ? { writes: options.writes } : {}) };
+  return { mcp: open(MCP_FILE, 'mcpServers'), mail: open(MAIL_FILE, 'mailboxes'), a2a: open(A2A_FILE, 'agents'), ...(options.writes ? { writes: options.writes } : {}) };
 }
 
 const filesOf = (from: string | ConnectorFiles): ConnectorFiles => (typeof from === 'string' ? connectorFiles(from, { oneOff: true }) : from);
@@ -153,13 +157,41 @@ export function readConnectors(from: string | ConnectorFiles): { connectors: Con
       mail: { address, password, ...(raw.contactStopFile !== undefined ? { contactStopFile: typeof raw.contactStopFile === 'string' ? raw.contactStopFile : '' } : {}), ...(text(raw.user) ? { user: text(raw.user) } : {}), ...(imap ? { imap } : {}), ...(smtp ? { smtp } : {}), ...(text(raw.agent) ? { agent: text(raw.agent) } : {}) },
     });
   }
+  const a2a = files.a2a.read();
+  if (a2a.problem) problems.push(`${A2A_FILE}: ${a2a.problem}.`);
+  for (const [name, raw] of Object.entries((a2a.value.agents ?? {}) as Root)) {
+    const entry = a2aEntry(name, raw, taken, problems);
+    if (entry) connectors.push(entry);
+  }
   return { connectors, problems };
+}
+
+/** One entry of a2a.json: {"url": card or base address, "headers"?, "agent"?, "allowPrivateNetwork"?, "interfaceOrigins"?, "timeoutSeconds"?, "disabled"?}. */
+function a2aEntry(name: string, raw: unknown, taken: Set<string>, problems: string[]): Connector | undefined {
+  if (!isRecord(raw)) { problems.push(`${A2A_FILE}: "${name}" must be an object.`); return undefined; }
+  const url = text(raw.url) ?? text(raw.cardUrl);
+  let parsed: URL | undefined;
+  try { parsed = url ? new URL(url) : undefined; } catch { parsed = undefined; }
+  if (!parsed || !['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+    problems.push(`${A2A_FILE}: "${name}" needs "url" – the agent's card or base address (https://…, no user name or password).`);
+    return undefined;
+  }
+  const origins = Array.isArray(raw.interfaceOrigins) ? raw.interfaceOrigins.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map((item) => item.trim()) : undefined;
+  const seconds = Number(raw.timeoutSeconds);
+  return {
+    id: freeId(name, taken), name, transport: 'a2a', enabled: raw.disabled !== true && raw.enabled !== false, fingerprint: fingerprint(raw), url: url!,
+    ...(strings(raw.headers) ? { headers: strings(raw.headers) } : {}),
+    a2a: {
+      ...(raw.allowPrivateNetwork === true ? { allowPrivateNetwork: true } : {}), ...(origins?.length ? { interfaceOrigins: origins } : {}),
+      ...(Number.isInteger(seconds) && seconds >= 1 && seconds <= 600 ? { timeoutSeconds: seconds } : {}), ...(text(raw.agent) ? { agent: text(raw.agent) } : {}),
+    },
+  };
 }
 
 export type ConnectorMutation =
   | { kind: 'add'; entries: Array<{ name: string; entry: Record<string, unknown> }> }
-  | { kind: 'setEnabled'; id: string; name: string; transport: 'http' | 'stdio' | 'mail'; enabled: boolean }
-  | { kind: 'remove'; id: string; name: string; transport: 'http' | 'stdio' | 'mail'; allowMailRemoval?: true }
+  | { kind: 'setEnabled'; id: string; name: string; transport: 'http' | 'stdio' | 'mail' | 'a2a'; enabled: boolean }
+  | { kind: 'remove'; id: string; name: string; transport: 'http' | 'stdio' | 'mail' | 'a2a'; allowMailRemoval?: true }
   | { kind: 'setToken'; id: string; name: string; transport: 'http'; secretId: string };
 
 /**
@@ -169,15 +201,16 @@ export type ConnectorMutation =
  */
 export function mutateConnectors(from: string | ConnectorFiles, mutation: ConnectorMutation, options: { validateOnly?: boolean } = {}): void {
   const files = filesOf(from);
-  const mailFile = mutation.kind !== 'add' && mutation.kind !== 'setToken' && mutation.transport === 'mail';
-  const [target, other] = mailFile ? [files.mail, files.mcp] : [files.mcp, files.mail];
-  const [file, otherFile] = mailFile ? [MAIL_FILE, MCP_FILE] : [MCP_FILE, MAIL_FILE];
-  const section = mailFile ? 'mailboxes' : 'mcpServers';
+  const which = mutation.kind === 'add' || mutation.kind === 'setToken' ? 'mcp' : mutation.transport === 'mail' ? 'mail' : mutation.transport === 'a2a' ? 'a2a' : 'mcp';
+  const names = { mcp: [MCP_FILE, 'mcpServers'], mail: [MAIL_FILE, 'mailboxes'], a2a: [A2A_FILE, 'agents'] } as const;
+  const target = files[which];
+  const [file, section] = names[which];
+  const others = (['mcp', 'mail', 'a2a'] as const).filter((key) => key !== which).map((key) => ({ open: files[key], file: names[key][0] }));
   const parsed = target.read();
   if (parsed.problem) throw new Error(`${file} is invalid.`);
   const before = parsed.text;
-  const otherRead = other.read();
-  if (otherRead.problem) throw new Error(`${otherFile} is invalid.`);
+  const otherReads = others.map((entry) => ({ ...entry, read: entry.open.read() }));
+  for (const entry of otherReads) if (entry.read.problem) throw new Error(`${entry.file} is invalid.`);
   const current = readConnectors(files);
   if (current.problems.length) throw new Error('Connector files have problems; fix them before changing apps.');
   const root = (before === undefined ? {} : JSON.parse(before)) as Root; // a fresh copy: the value in use stays as read
@@ -223,15 +256,15 @@ export function mutateConnectors(from: string | ConnectorFiles, mutation: Connec
       entries[name] = entry;
     }
     const after = [
-      ...current.connectors.filter((item) => item.transport !== 'mail').map((item) => ({ name: item.name, transport: item.transport })),
+      ...current.connectors.filter((item) => item.transport !== 'mail' && item.transport !== 'a2a').map((item) => ({ name: item.name, transport: item.transport })),
       ...addedNames.map((name) => ({ name, transport: 'http' as const })),
-      ...current.connectors.filter((item) => item.transport === 'mail').map((item) => ({ name: item.name, transport: item.transport })),
+      ...current.connectors.filter((item) => item.transport === 'mail' || item.transport === 'a2a').map((item) => ({ name: item.name, transport: item.transport })),
     ];
     assertStableExistingIds(current.connectors, after, 'Adding this name');
   } else {
     const raw = entries[mutation.name];
     if (!isRecord(raw)) throw new Error('Connector no longer exists.');
-    const actualTransport = section === 'mailboxes' ? 'mail' : typeof raw.url === 'string' || typeof raw.serverUrl === 'string' ? 'http' : typeof raw.command === 'string' ? 'stdio' : undefined;
+    const actualTransport = section === 'mailboxes' ? 'mail' : section === 'agents' ? 'a2a' : typeof raw.url === 'string' || typeof raw.serverUrl === 'string' ? 'http' : typeof raw.command === 'string' ? 'stdio' : undefined;
     const actualId = current.connectors.find((item) => item.name === mutation.name && item.transport === mutation.transport)?.id;
     if (actualId !== mutation.id || actualTransport !== mutation.transport) throw new Error('Connector changed; refresh the list.');
     if (mutation.kind === 'remove') {
@@ -254,7 +287,7 @@ export function mutateConnectors(from: string | ConnectorFiles, mutation: Connec
   if (options.validateOnly) return;
   target.write(`${JSON.stringify(root, null, 2)}\n`, () => {
     // Not an OS compare-and-swap: an outside writer in the last moment between this compare and the rename is not caught.
-    if (target.changedSince(before) || other.changedSince(otherRead.text)) throw new Error('Connector files changed; refresh the list and try again.');
+    if (target.changedSince(before) || otherReads.some((entry) => entry.open.changedSince(entry.read.text))) throw new Error('Connector files changed; refresh the list and try again.');
   });
 }
 
@@ -270,10 +303,10 @@ export function ensureFiles(files: ConnectorFiles): void {
 /** status.json: what the AI reads after a change (written by the runtime only, as its own write). */
 export function writeStatus(dataDir: string, apps: readonly ConnectedApp[], problems: readonly string[], now: number, writes?: OwnWrites): void {
   const connectors = Object.fromEntries(apps.map((app) => [app.name, {
-    id: app.id, type: app.transport === 'mail' ? 'mail' : 'mcp', status: app.status, tools: app.tools,
+    id: app.id, type: app.transport === 'mail' ? 'mail' : app.transport === 'a2a' ? 'a2a' : 'mcp', status: app.status, tools: app.tools,
     ...(app.error ? { error: app.error } : {}), ...(app.signInUrl ? { signInUrl: app.signInUrl } : {}),
     ...(app.toolNames.length ? { toolNames: app.toolNames } : {}),
   }]));
-  const body = { note: 'Written by the app – edit mcp.json / mail.json instead.', updatedAt: new Date(now).toISOString(), ...(problems.length ? { problems } : {}), connectors };
+  const body = { note: 'Written by the app – edit mcp.json / mail.json / a2a.json instead.', updatedAt: new Date(now).toISOString(), ...(problems.length ? { problems } : {}), connectors };
   try { writeAtomic(path.join(connectorsDir(dataDir), STATUS_FILE), `${JSON.stringify(body, null, 2)}\n`, writes); } catch { /* the next change writes it again */ }
 }

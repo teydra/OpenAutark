@@ -21,7 +21,7 @@ import { openInPcPane, opensInPcPane } from '../workspace/phone-tabs.ts';
 import { act, ActionButton, Group, Note, Row, Toggle, useBusy, useLive } from './controls.tsx';
 import { appList } from './settings-lists.ts';
 import { AddApps, TokenDialog } from './apps-add.tsx';
-import { appAction, appLine, toolCount } from './apps-files.ts';
+import { appAction, appLine, fileOf, toolCount } from './apps-files.ts';
 import { openInTab } from './open-file.ts';
 
 function AppRow(props: { app: ConnectedApp; onChanged: () => void; onTools: () => void; onToken: () => void }) {
@@ -49,7 +49,7 @@ function AppRow(props: { app: ConnectedApp; onChanged: () => void; onTools: () =
   const menu = () => {
     const items: MenuItem[] = [{ label: 'Show tools', onSelect: props.onTools }];
     if (canToken) items.push({ label: 'Add a token', onSelect: props.onToken });
-    if (can('files.writePath') && can('system.root')) { const file = app.transport === 'mail' ? 'mail.json' : 'mcp.json'; items.push({ label: `Open ${file}`, onSelect: () => void openInTab(`connectors/${file}`) }); }
+    if (can('files.writePath') && can('system.root')) { const file = fileOf(app); items.push({ label: `Open ${file}`, onSelect: () => void openInTab(`connectors/${file}`) }); }
     return [{ items }, ...(canRemove ? [{ items: [{ label: 'Remove', danger: true, onSelect: () => void remove() }] }] : [])];
   };
   return (

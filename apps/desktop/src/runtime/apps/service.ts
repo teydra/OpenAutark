@@ -8,7 +8,7 @@
 // the entry was just added or changed in the file or apps.reconnect asks for it – never on a plain start (then it says
 // 'signin' and how to start it). A server that allows no sign-in, a refused key or a refused mail login say so ('signin').
 // A call that meets an expired sign-in tries once more on a refreshed access token. Every change writes status.json
-// and emits 'apps.changed' {id}. Mailboxes are held open and wake their agent on new mail (mail-upkeep.ts, mail-wake.ts).
+// and emits 'apps.changed' {id}. An A2A agent (a2a.json) is a connection of the same shape (a2a/). Mailboxes are held open and wake their agent on new mail (mail-upkeep.ts, mail-wake.ts).
 // Einfach-Runde 2 point 10: a file an edit broke keeps its last good entries in use (connectors.ts, root/open-file.ts) –
 // nothing disconnects and no mail identity is dropped until a file that passes says so; STATUS.md names the problem.
 // Owns: the live state per connector, the tool host, sign-ins and the structured mutation apply step. Never: logs or returns a
@@ -104,6 +104,7 @@ export class Apps implements AppsService {
     this.unwatch = undefined;
     this.files.mcp.close();
     this.files.mail.close();
+    this.files.a2a.close();
     for (const handle of this.relistTimers.values()) this.timers.clear(handle);
     this.relistTimers.clear();
     this.mail.stop();
@@ -133,7 +134,7 @@ export class Apps implements AppsService {
     return [...this.items.values()].filter((item) => (item.status === 'ok' || item.status === 'connecting') && item.registered.length > 0).map((item) => item.connector.id);
   }
 
-  async reconnect(id: string, expected?: { id: string; name: string; transport: 'http'|'stdio'|'mail' }): Promise<ConnectedApp> {
+  async reconnect(id: string, expected?: { id: string; name: string; transport: 'http'|'stdio'|'mail'|'a2a' }): Promise<ConnectedApp> {
     const item = this.items.get(id);
     if (!item) throw new WorkforceError('not_found', `No connector "${id}" – see <data>/connectors/status.json for the ids.`, { details: { id } });
     const current = readConnectors(this.files);

@@ -1,11 +1,11 @@
 // Connectors (connected apps): the person's real services reached through MCP servers or a mailbox. They are plain
 // files – <data>/connectors/mcp.json (the usual "mcpServers" map) and mail.json ("mailboxes") – which the AI edits
-// (skill connect-apps); the runtime applies every change and agents use the tools as `app.<id>.<tool>`
+// (skill connect-apps) – a2a.json lists external A2A agents; the runtime applies every change and agents use the tools as `app.<id>.<tool>`
 // (runtime/apps). Public shapes only: never a token, header or env value.
 // Owns: these shapes and their small constant lists. Never: behaviour.
 
-/** How the runtime talks to the connector: an MCP server over http or stdio, or a mailbox over IMAP/SMTP. */
-export type AppTransport = 'http' | 'stdio' | 'mail';
+/** How the runtime talks to the connector: an MCP server over http or stdio, a mailbox over IMAP/SMTP, or an external agent over A2A. */
+export type AppTransport = 'http' | 'stdio' | 'mail' | 'a2a';
 /**
  * 'ok' connected (tools known) · 'connecting' a test or tool listing runs · 'waiting' the browser sign-in is open ·
  * 'signin' it needs a sign-in or a key (`error` says how) · 'error' the last attempt failed (`error` says why) ·
