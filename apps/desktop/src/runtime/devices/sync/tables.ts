@@ -40,22 +40,7 @@ import { planFrom } from './employee.ts';
 import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
-import { INTAKE_MARK, isRequest, mayHoldRequest } from '../../a2a/identity.ts'; // A2A NO-GO 98936b98: the intake agent's mark is never synced away
-import type { Task } from '../../../shared/model/tasks.ts';
-
-/**
- * A2A NO-GO #417: the owner columns to keep when an incoming row would give request `before` to someone who may not hold
- * one (a colleague, "team") – undefined: write it as it came. Only the destination is read, and only an owner here who may
- * hold it is kept: what goes back is then always an owner every PC takes, so two PCs never send a request to and fro.
- */
-function heldRequestOwner(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'org'>>, before: Task, row: Record<string, unknown>): Record<string, unknown> | undefined {
-  if (!isRequest({ parentId: before.parentId, createdBy: before.createdBy, source: before.origin?.source })) return undefined;
-  const kind = typeof row.assignee_kind === 'string' ? row.assignee_kind : '';
-  const id = typeof row.assignee_id === 'string' ? row.assignee_id : undefined;
-  if (kind === before.assigneeKind && id === (before.assigneeId ?? undefined)) return undefined;
-  if (mayHoldRequest(s, { kind, id }) || !mayHoldRequest(s, { kind: before.assigneeKind, id: before.assigneeId })) return undefined;
-  return { assignee_kind: before.assigneeKind, assignee_id: before.assigneeId ?? null, assigned_by: before.assignedBy ?? null };
-}
+import { INTAKE_MARK, settleRequestOwner } from '../../a2a/identity.ts'; // A2A NO-GO 98936b98: the intake agent's mark is never synced away; #419 the owner rule
 
 /** A row as it travels: column → JSON value. */
 export type Wire = Record<string, unknown>;
@@ -246,15 +231,17 @@ const tasks: Table = {
   name: 'tasks', soft: ['updated_at', 'client_id'], // client_id: no change on its own (a PC before this one never sends it)
   view: (row) => { if (!approvalClient(row)) delete row.client_id; return row; }, // every other client id stays here
   write: (row, { s }) => {
-    const repo = new TaskRepo(s.db);
+    const repo = new TaskRepo(s.db, s);
     const chat = row.conversation_id && !exists(s.db, 'conversations', row.conversation_id);
     const parent = row.parent_id && !exists(s.db, 'tasks', row.parent_id);
     // A2A NO-GO #417 (Felix 05.12.2026): a foreign agent's request moves only between the person and marked intake agents –
     // a PC on older code that gave it to a colleague does not move it here; the owner here is kept and goes back as this
-    // PC's change (heldRequestOwner).
+    // PC's change ('kept').
+    // Felix #419: the rule is the repo's own (settleRequestOwner at insert and save) – a first sync and an unmarked old owner too;
+    // asked here once more only to learn whether the row written differs from the one that came, so it goes back.
     const before = repo.get(String(row.id));
-    const held = before ? heldRequestOwner(s, before, row) : undefined;
-    const task = toTask({ ...row, ...(chat ? { conversation_id: null } : {}), ...(parent ? { parent_id: null } : {}), ...(held ?? {}) });
+    const task = toTask({ ...row, ...(chat ? { conversation_id: null } : {}), ...(parent ? { parent_id: null } : {}) });
+    const held = settleRequestOwner(s, before, task);
     if (before) repo.save(task, before.rev); else repo.insert(task, approvalClient(row));
     if (chat || parent) return true;
     return held ? 'kept' : false;

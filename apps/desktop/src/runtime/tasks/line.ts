@@ -31,7 +31,7 @@ import { chatTitleFor } from '../chat/titles.ts';
 import { dayZone } from '../day/clock.ts';
 import { chatAccess, mayReadMessage } from '../people/access.ts';
 import { quickCreate, type QuickInput } from './quick.ts';
-import { keepLine, roomOf, type KeptQuote } from './thread.ts';
+import { keepLine, roomIn, type KeptQuote } from './thread.ts';
 
 type Deps = Parameters<typeof quickCreate>[0];
 /** The send as the service gets it: the files already resolved to stored attachments. */
@@ -71,7 +71,7 @@ function sourceOf(s: Deps, from: LineFrom | undefined, by: string): { origin?: O
 /** Quotes `message` in task `taskId`'s room – unless that room already holds its quote (a retried send). */
 function quoteOnce(s: Deps, taskId: string, message: Message): void {
   const task = s.tasks.get(taskId);
-  const room = task ? s.chats.get(roomOf(task)) : undefined;
+  const room = task ? s.chats.get(roomIn(s, task)) : undefined;
   const kept = room ? s.chats.messages(room.id, { limit: 200 }).some((line) => (line.meta.status?.details?.quote as KeptQuote | undefined)?.messageId === message.id) : false;
   if (!kept) keepLine(s, taskId, message);
 }

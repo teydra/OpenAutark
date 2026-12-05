@@ -23,7 +23,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { StopKind, TurnOutcome } from '../agents/turn-types.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
-import { roomOf } from '../tasks/thread.ts';
+import { roomIn } from '../tasks/thread.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { openLoops } from './loops.ts';
 import { MAX_ASKS, MAX_CHAIN, armCheckIn, checkInNote, checkInWait, endCheckIn, isCheckInWake, readState, writeState, type IdleState } from './check-in.ts';
@@ -86,7 +86,7 @@ function counted(before: IdleState | undefined, turn: EndedTurn, moved: boolean)
 function placeOf(s: RuntimeServices, turn: EndedTurn): { conversationId?: string; taskId?: string } {
   if (!turn.taskId) return turn.conversationId ? { conversationId: turn.conversationId } : {};
   let room: string | undefined;
-  try { const task = s.tasks.get(turn.taskId); room = task ? roomOf(task) : undefined; } catch { room = undefined; }
+  try { const task = s.tasks.get(turn.taskId); room = task ? roomIn(s, task) : undefined; } catch { room = undefined; }
   return { taskId: turn.taskId, ...(turn.conversationId && turn.conversationId !== room ? { conversationId: turn.conversationId } : {}) };
 }
 

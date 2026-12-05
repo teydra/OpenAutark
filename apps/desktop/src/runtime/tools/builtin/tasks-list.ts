@@ -22,7 +22,8 @@ import { namesFor, type NoteNames } from '../../tasks/names.ts';
 import { relatedWork } from '../../tasks/related.ts';
 import { defineTool, internal } from './util.ts';
 import { receiverOf, requireTask } from './tasks-util.ts';
-import { roomOf } from '../../tasks/thread.ts';
+import { roomIn } from '../../tasks/thread.ts';
+import { taskWithheld, WITHHELD } from '../../a2a/identity.ts'; // A2A Konrad #2238: a request is the intake agent's alone
 
 const DONE_DAYS = 14;
 const DAY = 24 * 60 * 60_000;
@@ -43,6 +44,8 @@ function whole(ctx: ToolContext, id: string): string {
   const now = s.clock.now();
   const names = namesFor(s, zone);
   const quest = isQuest(task);
+  // A2A Konrad #2238 / Felix #420: a foreign agent's request reads to a colleague as its title only – no text, to-dos or room.
+  if (taskWithheld(s, task, ctx.agent.id)) return [`## Quest`, `${task.id} · ${excerpt(task.title, 120)}`, WITHHELD].join('\n');
   const lines = [renderTask(s, task, zone, quest ? '## Quest' : '## To-do'), quest ? 'Now:' : task.parentId ? 'Its quest now:' : 'Now:', ...questSnapshot(s, task, ctx.agent.id, zone, true)];
   const holder = quest ? task : task.parentId ? s.tasks.get(task.parentId) ?? task : task; // the quest its snapshot shows
   const note = nextNoteWords(nextNoteOn(s, noteIdsOf(holder)), ctx.agent.id, names, now);
@@ -51,7 +54,13 @@ function whole(ctx: ToolContext, id: string): string {
   if (ended.length) lines.push('Ended:', ...ended.map((todo) => `  - "${excerpt(todo.title, 100)}" · ${todo.id} · ${names.nameOf(ownerOf(todo))} · ${todo.status} ${dueText(todo.completedAt ?? todo.updatedAt, zone, now)}`));
   // One log per task (P4): a to-do of a quest reads its quest's room; its own thread from before stays readable.
   const render = (id: string) => (s.chats.get(id) ? renderMessages({ services: s, agentId: ctx.agent.id, humanName: humanLabel(s), zone, now }, s.chats.messages(id, { limit: THREAD_LINES }), { images: false }).lines : []);
-  const room = roomOf(task);
+  const room = roomIn(s, task);
+  const roomTask = room === task.id ? task : s.tasks.get(room);
+  if (roomTask && taskWithheld(s, roomTask, ctx.agent.id)) { // a hand-over's room is its request's: withheld (#420)
+    const earlier = render(task.id);
+    lines.push(`Thread of its quest ${room}: withheld – ${WITHHELD}`, ...(earlier.length ? ['Its own thread:', ...earlier] : []));
+    return lines.join('\n');
+  }
   const rendered = render(room);
   const where = room === task.id ? '' : ` of its quest ${room}`;
   lines.push(rendered.length ? `Thread${where} (<chat to="${task.id}"> writes there):` : `Thread${where}: nothing yet (<chat to="${task.id}"> writes there).`, ...rendered);

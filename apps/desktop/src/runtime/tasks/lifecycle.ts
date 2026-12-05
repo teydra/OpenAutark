@@ -42,7 +42,7 @@ import { closeTodos, openTodos, reopenTodos } from './quests.ts';
 import { isDayOnly } from '../../shared/model/day-settings.ts';
 import { dayZone } from '../day/clock.ts';
 import { dayName, dueText } from '../context/time.ts';
-import { roomOf, threadOf } from './thread.ts';
+import { roomIn, threadOf } from './thread.ts';
 import { itemEnded } from './checklist.ts';
 import { askDropped } from './cards.ts';
 
@@ -224,7 +224,7 @@ function ownLine(t: TaskServiceImpl, taskId: string, by: string): boolean {
 
 /** The task's newest status line in its room, when it is its wait line, goes – the line about the new reason stands for it (a change line between them counts as none). */
 function dropWaitLine(t: TaskServiceImpl, task: Task): void {
-  const room = roomOf(task);
+  const room = roomIn({ tasks: t }, task);
   if (!t.s.chats.get(room)) return;
   try {
     const last = t.s.chats.messages(room, { limit: 50 }).reverse()

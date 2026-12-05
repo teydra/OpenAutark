@@ -3,6 +3,8 @@
 // `at`) and of the morning pass, the FTS index. A task's chat (only a block to-do's: the chat of its message) changes only at
 // insert or through chat deletion. A save without files (an older PC's row) keeps the stored ones; its space and origin
 // too when it brings none. A row an older PC sends with only a chat reads that chat as its origin (rebuild tasks P2).
+// A2A Felix #419 (05.12.2026): insert and save are the one write boundary for a foreign agent's request – its owner, parent
+// and holders follow a2a/identity.ts settleRequestOwner whoever writes (service, undo, archive, sync).
 // Never: emits events, posts chat lines or wakes agents (tasks/service.ts does).
 
 import { toJson, type Db } from '../db/database.ts';
@@ -11,6 +13,8 @@ import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
 import { isPaused, type Task, type TaskFilter } from '../../shared/model/tasks.ts';
 import { toTask } from '../../shared/model/from-row.ts';
 import { readableTasksSql } from '../people/access.ts';
+import { SYSTEM_ID } from '../../shared/ids.ts';
+import { settleRequestOwner } from '../a2a/identity.ts'; // A2A Felix #419: the shared write boundary for a request's owner
 
 type Row = Record<string, unknown>;
 
@@ -27,9 +31,14 @@ const UNFINISHED_SQL = `status IN ('open', 'waiting')`;
 /** The person's own to-dos (the owner's have no assignee id). */
 const OWNERS_TODO = `assignee_kind = 'human' AND (assignee_id IS NULL OR assignee_id = 'human')`;
 
+/** Who the A2A write boundary asks (a2a/identity.ts settleRequestOwner): the store, and the org's view when there is one. */
+export type OwnerReader = Parameters<typeof settleRequestOwner>[0];
+
 export class TaskRepo {
   private readonly db: Db;
-  constructor(db: Db) { this.db = db; }
+  private readonly reader: OwnerReader;
+  /** `reader`: the services the A2A owner rule reads (default: this store alone – an agent's mark read from its row). */
+  constructor(db: Db, reader?: OwnerReader) { this.db = db; this.reader = reader ?? { db }; }
 
   get(id: string): Task | undefined {
     const row = this.db.get<Row>('SELECT * FROM tasks WHERE id = ?', [id]);
@@ -42,6 +51,7 @@ export class TaskRepo {
   }
 
   insert(t: Task, clientId?: string): void {
+    settleRequestOwner(this.reader, undefined, t); // A2A Felix #419: the owner rule at the one write boundary
     this.db.run(
       `INSERT INTO tasks (id, conversation_id, message_id, parent_id, kind, title, notes, status, assignee_kind, assignee_id, created_by,
          priority, "at", minutes, done_when, widget, waiting_on, result, ledger, sort, rev,
@@ -62,6 +72,9 @@ export class TaskRepo {
    * origin keeps the stored one.
    */
   save(t: Task, expectedRev: number): boolean {
+    // A2A Felix #419: a request's owner moves only as the rule allows – the give, the undo, the archive and the sync all write
+    // here. created_by never changes in a save, so only the system's rows are read again.
+    if (t.createdBy === SYSTEM_ID) settleRequestOwner(this.reader, this.get(t.id), t);
     const changes = this.db.run(
       `UPDATE tasks SET message_id = ?, parent_id = ?, kind = ?, title = ?, notes = ?, status = ?, assignee_kind = ?, assignee_id = ?,
          priority = ?, "at" = ?, minutes = ?, done_when = ?, widget = ?, waiting_on = ?, result = ?, ledger = ?,

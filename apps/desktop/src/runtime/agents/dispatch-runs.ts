@@ -40,7 +40,7 @@
 // Never: decides which agent or group runs next, holds the slot FIFO or urgent picks (dispatcher.ts).
 
 import { mailMarker } from '../tools/mail-scope.ts';
-import { roomOf } from '../tasks/thread.ts';
+import { roomIn } from '../tasks/thread.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { AgentActivity, WakeReason } from '../../shared/model/runs.ts';
@@ -189,7 +189,7 @@ export class RunningTurns {
   start(services: RuntimeServices, agent: Agent, group: WakeGroup, riders: WakeGroup[] = []): void {
     let conversationId = group.conversationId; // a task's run works in the task's room (agents/turn-prepare.ts makes it): its live bar shows there
     if (!mailMarker(group.origin) && !conversationId && group.taskId) {
-      try { const task = services.tasks.get(group.taskId); conversationId = task ? roomOf(task) : undefined; } catch { conversationId = undefined; }
+      try { const task = services.tasks.get(group.taskId); conversationId = task ? roomIn(services, task) : undefined; } catch { conversationId = undefined; }
     }
     const now = services.clock.now();
     const entry = runEntry({

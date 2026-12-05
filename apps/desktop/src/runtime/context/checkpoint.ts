@@ -12,7 +12,7 @@ import type { TaskView } from '../../shared/model/tasks.ts';
 import { uiBlocksOf } from '../../shared/blocks/parse.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { goalChain } from './task-text.ts';
-import { roomOf } from '../tasks/thread.ts';
+import { roomIn } from '../tasks/thread.ts';
 
 const RECENT = 20;
 const MAX_ARTIFACTS = 12;
@@ -50,7 +50,7 @@ function lastHumanRequest(recent: Message[], withTasks: boolean): Message | unde
 
 export function buildCheckpoint(services: RuntimeServices, input: { agentId: string; taskId?: string; conversationId?: string }): Handoff {
   const task = input.taskId ? services.tasks.get(input.taskId) : undefined;
-  const conversationId = input.conversationId ?? (task ? roomOf(task) : undefined); // a task's work: its room (rebuild tasks P2)
+  const conversationId = input.conversationId ?? (task ? roomIn(services, task) : undefined); // a task's work: its room (rebuild tasks P2)
   const conversation = conversationId ? services.chats.get(conversationId) : undefined;
   const recent = conversation ? services.chats.messages(conversation.id, { limit: RECENT }) : [];
   const human = lastHumanRequest(recent, !task);

@@ -4,11 +4,15 @@
 // Review #412 (Felix 05.12.2026): a turn keeps the answer it began with (or a stricter one) to its end (beginTurnFence …
 // endTurnFence, agents/turn.ts). NO-GO #417 (Felix 05.12.2026): a request moves only between the person and marked intake
 // agents (requestMoveRefusal), so its owner is fenced for good from the durable task row, and a turn that began open takes no
-// steered text once fenced (heldFromOpenTurn).
-// Owns: the mark, the identity answer (fail-closed), marking, a run's kept answer, the move rule. Never: makes the agent (intake.ts ensureIntake) or fences a call.
+// steered text once fenced (heldFromOpenTurn). Review #419 (Felix 05.12.2026): the rule sits at the one write boundary of
+// task rows (settleRequestOwner, called by tasks/repo.ts insert/save – the give, the undo, the archive, every sync write,
+// first or later), and an agent that ever held a request stays fenced when it owns none any more (the row's synced ledger
+// `a2aHolders` and this PC's kv `held:<agent>`). Felix #420: a colleague reads a request only as withheld (requestWithheld).
+// Owns: the mark, the identity answer (fail-closed), marking, a run's kept answer, the move rule and its write boundary. Never: makes the agent (intake.ts ensureIntake) or fences a call.
 
 import type { RuntimeServices } from '../contracts.ts';
-import { SYSTEM_ID } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import { isPersonId } from '../../shared/model/people.ts';
 
 /**
  * Delta review a5c0fd07 (Felix 05.12.2026, identity): who the intake agent is travels with its record. The kv entry
@@ -99,6 +103,105 @@ export function mayHoldRequest(s: Reader, who: { kind?: string | null; id?: stri
   return who.kind === 'human' || (who.kind === 'agent' && marked(s, who.id));
 }
 
+/**
+ * Felix #419 (05.12.2026): the agents whose context ever held request rows of this company – kept for good, in two places.
+ * The request's own ledger (`a2aHolders`, a column of the synced row, so every PC learns it with the row; the shared write
+ * boundary below only ever adds to it) and this PC's kv (`held:<agent>`, never removed, so a ledger an older PC wrote
+ * without the list takes nothing away here). An agent named in either stays fenced when it no longer owns any request –
+ * the unclear old intake agent's fence hangs on no current owner.
+ */
+const HOLDERS_KEPT = 200;
+const heldKey = (agentId: string) => `held:${agentId}`;
+const HELD_IN_LEDGER = `SELECT 1 FROM tasks t, json_each(CASE WHEN json_valid(t.ledger) THEN t.ledger ELSE '{}' END, '$.a2aHolders') h
+  WHERE t.parent_id IS NULL AND t.created_by = ? AND t.source LIKE 'a2a:%' AND h.value = ? LIMIT 1`;
+
+/** Whether `agentId` ever held a request (the ledger of a request row, or this PC's kv). Throws when the store cannot be read. */
+function heldRequest(s: Pick<RuntimeServices, 'db'>, agentId: string): boolean {
+  if (s.db.get('SELECT 1 FROM kv WHERE ns = ? AND key = ?', [KV_NS, heldKey(agentId)])) return true;
+  return Boolean(s.db.get(HELD_IN_LEDGER, [SYSTEM_ID, agentId]));
+}
+
+function noteHeld(s: Pick<RuntimeServices, 'db'>, ids: readonly string[], now: number): void {
+  for (const id of ids) s.db.run('INSERT INTO kv (ns, key, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (ns, key) DO NOTHING', [KV_NS, heldKey(id), String(now), now]);
+}
+
+/** The task fields the write boundary reads and corrects (a Task; loose so the repo and the sync pass theirs). */
+export type OwnedTask = {
+  id: string; parentId?: string; createdBy: string; origin?: { source?: string; label?: string };
+  assigneeKind: string; assigneeId?: string; assignedBy?: string; updatedAt: number; ledger: { a2aHolders?: string[] };
+};
+const shapeOf = (task: OwnedTask): RequestShape => ({ parentId: task.parentId, createdBy: task.createdBy, source: task.origin?.source });
+
+/**
+ * Felix #419 (05.12.2026, the shared write boundary): every write of a task row – a give, an undo, the archive's successor,
+ * a quick edit, an incoming sync row (first or later), a test's repo call – goes through tasks/repo.ts insert or save, and
+ * each of them puts `next` through this first. For a foreign agent's request (`before` or `next`, isRequest):
+ *  - the owner moves only as requestMoveRefusal allows (the same rule give.ts names to the person): a refused move keeps
+ *    `before`'s owner – also an unmarked old owner's, which keeps its request;
+ *  - a new row (no `before`: made here, or a PC's first sync of it) whose owner may not hold one goes to the person – a
+ *    colleague never owns a request, not even for the first write;
+ *  - it stays top-level (a parent would make it no request, and the next write free to move it);
+ *  - its ledger's `a2aHolders` only grows: every agent that owned it, before or in the incoming row (also one refused here –
+ *    its context on the PC that wrote the row may hold the request), each noted in this PC's kv too.
+ * Mutates `next`; true when it differs from what was asked (the sync sends the kept row back, devices/sync/tables.ts).
+ * A store that cannot be read refuses the move (marked() answers no), so a request then stays where it was or with the person.
+ */
+export function settleRequestOwner(s: Reader, before: OwnedTask | undefined, next: OwnedTask): boolean {
+  const was = before ? isRequest(shapeOf(before)) : false;
+  if (!was && !isRequest(shapeOf(next))) return false;
+  let changed = false;
+  if (was && next.parentId) { delete next.parentId; changed = true; }
+  const asked = { kind: next.assigneeKind, id: next.assigneeId ?? undefined };
+  const same = before && before.assigneeKind === asked.kind && (before.assigneeId ?? undefined) === asked.id;
+  if (!same) {
+    const refusal = before
+      ? requestMoveRefusal(s, { ...shapeOf(before), assigneeKind: before.assigneeKind, assigneeId: before.assigneeId }, asked)
+      : mayHoldRequest(s, asked) ? undefined : 'a new request goes to the intake agent or the person';
+    if (refusal) {
+      if (before) {
+        next.assigneeKind = before.assigneeKind;
+        if (before.assigneeId) next.assigneeId = before.assigneeId; else delete next.assigneeId;
+        if (before.assignedBy) next.assignedBy = before.assignedBy; else delete next.assignedBy;
+      } else {
+        next.assigneeKind = 'human';
+        delete next.assigneeId;
+        next.assignedBy = SYSTEM_ID;
+      }
+      changed = true;
+    }
+  }
+  const incoming = Array.isArray(next.ledger?.a2aHolders) ? next.ledger.a2aHolders.filter((id): id is string => typeof id === 'string') : [];
+  const owners = [before?.assigneeKind === 'agent' ? before.assigneeId : undefined, asked.kind === 'agent' ? asked.id : undefined, next.assigneeKind === 'agent' ? next.assigneeId : undefined];
+  const all = [...(before?.ledger?.a2aHolders ?? []), ...incoming, ...owners].filter((id): id is string => typeof id === 'string' && id !== '');
+  const holders = all.filter((id, index) => all.indexOf(id) === index).slice(-HOLDERS_KEPT);
+  if (holders.length !== incoming.length || holders.some((id, index) => incoming[index] !== id)) {
+    next.ledger = { ...next.ledger, a2aHolders: holders };
+    if (holders.some((id) => !incoming.includes(id))) changed = true;
+  }
+  noteHeld(s, holders, next.updatedAt);
+  return changed;
+}
+
+/**
+ * Konrad #2238 / Felix #420 (05.12.2026): whether a foreign agent's request is shown to `readerId` only as its title – its
+ * notes (the sender's original text), facts, result, checklist and room are for the person and marked intake agents. A
+ * colleague who works a hand-over sees its own checked work order and the request's title, never the stranger's words.
+ */
+export function requestWithheld(s: Partial<Pick<RuntimeServices, 'db' | 'org'>>, task: RequestShape, readerId: string): boolean {
+  if (!isRequest(task)) return false;
+  if (readerId === HUMAN_ID || isPersonId(readerId)) return false;
+  if (!s.db && !s.org) return true; // nothing to read who it is: withheld
+  return !mayHoldRequest(s as Reader, { kind: 'agent', id: readerId });
+}
+
+/** What a colleague reads in place of a foreign agent's request (context/quest-text.ts, context/task-text.ts). */
+export const WITHHELD = 'A2A request of a foreign agent: its text, room and work are for the A2A intake agent and the person only – my task holds the checked work order.';
+
+/** requestWithheld for a task view or row (its origin carries the source). */
+export function taskWithheld(s: Partial<Pick<RuntimeServices, 'db' | 'org'>>, task: { parentId?: string | null; createdBy?: string | null; origin?: { source?: string } }, readerId: string): boolean {
+  return requestWithheld(s, { parentId: task.parentId, createdBy: task.createdBy, source: task.origin?.source }, readerId);
+}
+
 /** The live intake agent other than `except` (an archived one's successor for its requests), or undefined. */
 export function liveIntakeAgent(s: Pick<RuntimeServices, 'db'>, except?: string): string | undefined {
   try { return s.db.get<{ id: string }>('SELECT id FROM agents WHERE template = ? AND archived_at IS NULL AND id IS NOT ? ORDER BY created_at, id LIMIT 1', [INTAKE_MARK, except ?? null])?.id; } catch { return undefined; }
@@ -114,7 +217,7 @@ export function isIntakeAgent(s: Pick<RuntimeServices, 'db'> & Partial<Pick<Runt
   if (!s.db) return false; // a runtime without a store has no A2A server, no intake agent and no tasks (a test's partial services)
   try {
     if (s.org && s.org.get(agentId)?.template === INTAKE_MARK) return true;
-    return kvIntake(s) === agentId || ownsRequest(s, agentId);
+    return kvIntake(s) === agentId || ownsRequest(s, agentId) || heldRequest(s, agentId); // #419: held once, fenced for good
   } catch {
     return true;
   }
@@ -201,6 +304,11 @@ export function reconcileIntake(s: Pick<RuntimeServices, 'db' | 'org' | 'clock' 
     if (known && markIntake(s, known)) marked.push(known);
     const rows = s.db.all<{ id: string }>(`SELECT DISTINCT a.id FROM agents a JOIN tasks t ON t.assignee_id = a.id AND ${REQUESTS} WHERE a.template IS NOT ? ORDER BY a.id`, [SYSTEM_ID, INTAKE_MARK]);
     for (const { id } of rows) unclear.push(id);
+    // #419: every agent a request row names as a past holder, and every unmarked owner, is noted in this PC's kv for good.
+    const holders = s.db.all<{ id: string }>(`SELECT DISTINCT h.value AS id FROM tasks t, json_each(CASE WHEN json_valid(t.ledger) THEN t.ledger ELSE '{}' END, '$.a2aHolders') h
+      WHERE t.parent_id IS NULL AND t.created_by = ? AND t.source LIKE 'a2a:%' AND typeof(h.value) = 'text' ORDER BY 1`, [SYSTEM_ID]);
+    for (const { id } of holders) if (!unclear.includes(id) && !marked.includes(id) && s.org.get(id)?.template !== INTAKE_MARK) unclear.push(id);
+    noteHeld(s, unclear, s.clock.now());
     if (marked.length || unclear.length) s.log.warn('A2A intake identity reconciled at start', { marked, fencedUnmarked: unclear });
   } catch (error) {
     s.log.warn('A2A intake identity not reconciled at start; every unclear agent is fenced', { error: String((error as Error)?.message ?? error) });

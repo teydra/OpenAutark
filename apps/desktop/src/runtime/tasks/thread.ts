@@ -36,6 +36,7 @@ import { chatAccess, readsTask } from '../people/access.ts';
 import { activePerson } from '../people/repo.ts';
 import { personalAssistant } from '../day/assistant.ts';
 import { taskSpace } from './space.ts';
+import { isRequest } from '../a2a/identity.ts'; // A2A #420: a request's hand-over has its own room (roomIn)
 
 type ThreadDeps = Pick<RuntimeServices, 'db' | 'chats' | 'tasks'> & Partial<Pick<RuntimeServices, 'org' | 'log'>>;
 
@@ -83,7 +84,7 @@ export function threadOf(s: ThreadDeps, taskId: string, by: string = SYSTEM_ID):
   if (!task) throw new WorkforceError('not_found', `Task ${taskId} not found.`, { details: { taskId } });
   const agentBy = isAgent(s, by) ? by : undefined;
   if (isPersonId(by) && !readsTask(s.db, by, task)) throw new WorkforceError('not_found', 'Task not found.', { details: { taskId } });
-  const roomId = roomOf(task);
+  const roomId = roomIn(s, task); // a hand-over under an A2A request: its own room (#420)
   const top = roomId === task.id ? task : s.tasks.get(roomId);
   if (!top) throw new WorkforceError('not_found', `Task ${roomId} not found.`, { details: { taskId: roomId } });
   const part = top === task ? undefined : task;
@@ -108,6 +109,21 @@ export function threadOf(s: ThreadDeps, taskId: string, by: string = SYSTEM_ID):
 /** The room a task's work happens in: a top task's own, a part's its top task's (one log per task, P4). */
 export function roomOf(task: Pick<Task, 'id' | 'parentId'>): string {
   return task.parentId ?? task.id;
+}
+
+/**
+ * roomOf with the one exception the store decides (A2A Konrad #2238 / Felix #420, 05.12.2026): a part of a foreign agent's
+ * request – the intake agent's hand-over – has a room of its own. The request's room is the intake agent's (its lines have
+ * read the stranger's text), so the colleague who works the hand-over neither joins it nor runs its turn there. A parent
+ * that cannot be read counts as a request (its own room); one not here (yet) as before.
+ */
+export function roomIn(s: Pick<RuntimeServices, 'tasks'>, task: Pick<Task, 'id' | 'parentId'>): string {
+  if (!task.parentId) return task.id;
+  try {
+    const top = s.tasks.get(task.parentId);
+    if (top && isRequest({ parentId: top.parentId, createdBy: top.createdBy, source: top.origin?.source })) return task.id;
+  } catch { return task.id; }
+  return task.parentId;
 }
 
 /**

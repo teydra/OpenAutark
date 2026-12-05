@@ -31,7 +31,8 @@ import { taskViews } from './views.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { applyDepends, checkDepends } from './depends.ts';
 import { answerByReply } from './reply-answer.ts';
-import { giveTask, nameOf, pickOwner, receiverOf, type GiveInput } from './give.ts';
+import { giveTask, nameOf, pickOwner, receiverOf, requestShape, type GiveInput } from './give.ts';
+import { requestMoveRefusal } from '../a2a/identity.ts'; // A2A Felix #419: the undo follows the move rule
 import { applyUndo, recordChange, undoable } from './changes.ts';
 import { checkKind, checkMove, checkReopen } from './quests.ts';
 import { dropThread, threadEvent } from './thread.ts';
@@ -89,7 +90,7 @@ export class TaskServiceImpl implements TaskService {
 
   constructor(deps: TaskDeps) {
     this.s = deps;
-    this.repo = new TaskRepo(deps.db);
+    this.repo = new TaskRepo(deps.db, deps); // the A2A owner rule reads the org's view of an agent's mark
     this.activity = new ActivityTracker(deps.bus, ({ tasks }) => {
       for (const id of tasks) { const task = this.repo.get(id); if (task) this.emit(task); } // "Working" follows the live run
     });
@@ -264,6 +265,12 @@ export class TaskServiceImpl implements TaskService {
     const entry = undoable(current, now, changeId);
     if (!entry) throw new WorkforceError('not_found', 'There is nothing to undo here (a change can be undone for 24 hours).', { details: { taskId: id } });
     if (isFinished(current.status) && entry.before.status !== undefined && !isFinished(entry.before.status as Task['status'])) checkReopen(this, current);
+    // A2A Felix #419: an undo that gives a foreign agent's request back follows the move rule like a give (the repo holds it too).
+    if ('assigneeKind' in entry.before || 'assigneeId' in entry.before) {
+      const to = { kind: String(entry.before.assigneeKind ?? current.assigneeKind), id: ('assigneeId' in entry.before ? entry.before.assigneeId : current.assigneeId) as string | undefined };
+      const refusal = requestMoveRefusal(this.s, requestShape(current), to);
+      if (refusal) throw new WorkforceError('forbidden', refusal, { details: { taskId: id } });
+    }
     const task = this.mutate(id, (draft) => applyUndo(draft, entry, by, this.nameOf(by), now));
     const view = this.emit(task);
     if (isFinished(current.status) && !isFinished(task.status)) this.life.changed(current, task, by); // the owner hears that it is open again

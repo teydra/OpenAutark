@@ -35,7 +35,7 @@ const STAYS = /stays with the A2A intake agent/;
 type Db = { run: (sql: string, params?: unknown[]) => unknown; get: <T>(sql: string, params?: unknown[]) => T | undefined };
 type Tasks = { create: (input: never) => { id: string }; give: (id: string, to: string, by: string) => Promise<unknown>; finish: (id: string, input: never, by: string) => unknown; get: (id: string) => { assigneeId?: string; assigneeKind?: string; assignedBy?: string; status?: string; waitingOn?: { who?: string } } | undefined };
 /** A foreign agent's request as core.ts make() writes it: top-level, by the system, origin a2a:<key>, straight to its owner. */
-const requestFor = (tasks: Tasks, owner: string) => tasks.create({ title: 'A2A request from KeyA: ask', createdBy: SYSTEM_ID, origin: { source: 'a2a:key_a', label: 'A2A agent KeyA' }, assigneeKind: 'agent', assigneeId: owner } as never);
+const requestFor = (tasks: Tasks, owner: string) => tasks.create({ title: 'A2A request from KeyA: ask', createdBy: SYSTEM_ID, origin: { source: 'a2a:key_a', label: 'A2A agent KeyA' }, ...(owner === HUMAN_ID ? { assigneeKind: 'human' } : { assigneeKind: 'agent', assigneeId: owner }) } as never);
 const finish = (tasks: Tasks, id: string, by: string, status: 'done' | 'dropped' = 'done') => tasks.finish(id, { status, summary: 'Wir haben werktags von 9 bis 17 Uhr offen.' } as never, by);
 /** Outside the move rule: a direct write, or a row a PC on older code wrote before this rule existed. */
 const moveRaw = (db: Db, id: string, to: string) => db.run('UPDATE tasks SET assignee_kind = ?, assignee_id = ?, assigned_by = ? WHERE id = ?', ['agent', to, HUMAN_ID, id]);
@@ -103,7 +103,8 @@ test('#417 archive: an archived intake agent\'s open request goes to a live inta
 
   const old = org.create({ name: 'A2A-Annahme Alt', role: 'Annahme für Aufträge fremder Agenten (A2A)', createdBy: HUMAN_ID }).id; // made before the mark
   org.create({ name: 'A2A-Annahme Drei', role: 'Annahme für Aufträge fremder Agenten (A2A)', createdBy: HUMAN_ID }, { mark: MARK });
-  const oldAsk = requestFor(tasks, old);
+  const oldAsk = requestFor(tasks, HUMAN_ID); // #419: a new request never goes to an unmarked agent; the old record's row is from before the rule
+  moveRaw(pc.h.db as unknown as Db, oldAsk.id, old);
   org.archive(old, { successorId: mara });
   assert.equal(tasks.get(oldAsk.id)?.assigneeId, old, 'an old record keeps its request even with a live intake agent (moving it would free it)');
   assert.equal(tasks.get(oldAsk.id)?.waitingOn?.who, HUMAN_ID, 'it waits on the person');
@@ -133,7 +134,8 @@ test('#417 sync: a row from a PC on older code that gives a request to a colleag
   const here = a.h.tasks.get(ask.id);
   assert.equal(here?.assigneeId, id, 'the intake agent keeps it here');
   assert.equal(here?.title, 'A2A request from KeyA: ask (neu)', 'the rest of the newer row is taken');
-  assert.equal(intake.isIntakeAgent(sa, tom), false, 'Tom owns nothing and is not fenced');
+  assert.equal(a.h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tasks WHERE assignee_id = ?', [tom])?.n, 0, 'Tom owns nothing');
+  assert.equal(intake.isIntakeAgent(sa, tom), true, '#419: the older PC\'s row says his context held the request there – fenced for good (fail-closed)');
 
   const toPerson = await a.sync.receive({ units: [unit({ ...row, assignee_kind: 'human', assignee_id: null, assigned_by: id }, 7_200_000)] }, 'dev_b');
   assert.equal(toPerson.failed, undefined, JSON.stringify(toPerson.failed));
@@ -154,7 +156,8 @@ test('#417 durable: an old record that got its request back is still fenced afte
   assert.equal(intake.isIntakeAgent(h.s, INTAKE), true, 'it owns a request: fenced, whatever the log still knows');
   refused(shell(ctxOf(h.s, INTAKE, undefined, 'run_old')), 'shell.exec');
   assert.deepEqual(intake.fencedInput(h.s, INTAKE, { ownTools: true, fence: true } as never, 'run_old'), { fenced: true }, 'its engine starts without its own tools');
-  const open = requestFor(h.tasks, INTAKE);
+  const open = requestFor(h.tasks, HUMAN_ID); // #419: made today it would go to the person; the old record's row is from before
+  moveRaw(h.db, open.id, INTAKE);
   await assert.rejects(h.tasks.give(open.id, HUMAN_ID, HUMAN_ID), /stays with its owner/, 'an old record\'s request does not move – not even to the person');
 });
 

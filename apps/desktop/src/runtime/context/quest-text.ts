@@ -26,6 +26,7 @@ import { giverOf, namesFor, waitWords, type NoteNames } from '../tasks/names.ts'
 import { relatedWork } from '../tasks/related.ts';
 import { dayName, dueText, todoWhen } from './time.ts';
 import { checklistSuffix, taskAge, renderTask } from './task-text.ts';
+import { taskWithheld, WITHHELD } from '../a2a/identity.ts';
 
 export type QuestDeps = Pick<RuntimeServices, 'tasks' | 'clock' | 'org' | 'settings'> & Partial<Pick<RuntimeServices, 'chats' | 'people' | 'scheduler' | 'db'>>;
 
@@ -233,6 +234,8 @@ export function questSnapshot(s: QuestDeps, task: TaskView, readerId: string, zo
   const quest = isQuest(task) ? task : task.parentId ? s.tasks.get(task.parentId) ?? task : task;
   const owner = ownerOf(quest);
   const head = `${excerpt(quest.title, 120)} · ${quest.id}${owner === readerId ? '' : ` · ${names.nameOf(owner)}'s`}`;
+  // A2A Konrad #2238 / Felix #420: a foreign agent's request shows a colleague only its title – no notes, to-dos or room.
+  if (taskWithheld(s, quest, readerId)) return [`${head} · ${WITHHELD}`];
   if (!isQuest(quest)) {
     const news = threadSince(s, [quest.id], new Map([[quest.id, quest.title]]), readerId, names, now);
     return [`${head} · ${todoState(quest, names, now)}${checklistSuffix(quest)}`, `Thread since my last line: ${news.length ? '' : 'nothing new.'}`.trimEnd(), ...news];

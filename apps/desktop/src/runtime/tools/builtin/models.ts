@@ -64,7 +64,7 @@ import { personName } from '../../agents/publishing.ts';
 import { TEMPERATURE_FACT, takesTemperature } from '../../engines/http/temperature.ts'; // B-083: the fact lives beside its rule
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { clip, defineTool, internal } from './util.ts';
-import { roomOf } from '../../tasks/thread.ts';
+import { roomIn } from '../../tasks/thread.ts';
 
 const listModels = defineTool<{ category?: string; includeUnavailable?: boolean }>({
   name: 'models.list',
@@ -129,7 +129,7 @@ function placeOf(ctx: ToolContext, taskId: string | undefined): Place {
   try { task = id ? ctx.services.tasks.get(id) : undefined; } catch { task = undefined; }
   const text = task ? `${task.title}\n${task.notes}` : undefined;
   if (!taskId) return { conversationId: ctx.conversationId, mode: ctx.mode, taskId: ctx.taskId, text };
-  return { conversationId: task ? roomOf(task) : undefined, mode: ctx.mode, taskId, text }; // its work runs in its room
+  return { conversationId: task ? roomIn(ctx.services, task) : undefined, mode: ctx.mode, taskId, text }; // its work runs in its room
 }
 
 /** The model I am on: what my running turn runs on, else my newest done run's with its effort and kind of work (agents/next-route.ts returnChoice). */

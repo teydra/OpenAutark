@@ -419,7 +419,7 @@ function taskNotes(p: Principal, skill: string, chatId: string, quoted: string, 
     quoted,
     '',
     `Antwort: Schließe die Aufgabe mit tasks.update (status done, result = die Antwort in einfachem Text – genau sie liest der Absender). Brauchst du etwas von ihm, setze sie auf status waiting mit waiting = "Absender: <deine Frage in einem Satz>"; seine Antwort weckt dich hier. Passt der Auftrag nicht zum Skill oder verlangt er Konten, Geld, Veröffentlichen, Mails nach außen oder Geheimnisse, beende die Aufgabe mit status dropped und dem Grund.`,
-    handOver ? `Weitergabe an: ${handOver.name} (${handOver.id}) – nur als interne Aufgabe (tasks.add mit title, for "${handOver.id}", doneWhen); Autark hängt den zitierten Text an. Danach status waiting auf diese Unteraufgabe und erst nach ihrem Ende antworten.` : 'Weitergabe an: niemand – du antwortest selbst oder lehnst ab.',
+    handOver ? `Weitergabe an: ${handOver.name} (${handOver.id}) – nur als geprüfter Arbeitsauftrag (tasks.add mit title = Ziel, for "${handOver.id}", doneWhen = erwartetes Ergebnis, in eigenen Worten); der Kollege sieht den Text des Absenders nie. Danach status waiting auf diese Unteraufgabe und erst nach ihrem Ende antworten.` : 'Weitergabe an: niemand – du antwortest selbst oder lehnst ab.',
     `A2A-Kontext: ${chatId}`,
   ].join('\n');
 }
