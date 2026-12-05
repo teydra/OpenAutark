@@ -1,7 +1,7 @@
 // Owns: /brand/, the name, marks, colours and type for press and partners.
 // Never: drawing the marks (brand.mjs).
 import { site, maker } from '../config.mjs';
-import { page, pageHero } from '../layout.mjs';
+import { page, pageHero, releaseLine } from '../layout.mjs';
 import { icon } from '../icons.mjs';
 import { wordmarkSvg, markSvg, appIconSvg, COLORS } from '../brand.mjs';
 
@@ -74,7 +74,7 @@ ${pageHero({ root, crumb: 'Brand', title: 'The mark that <em>starts on its own.<
       <table><tbody>
         <tr><th>Product</th><td>${site.name} (working name: Proactive Agent Workforce)</td></tr>
         <tr><th>Category</th><td>Desktop app · AI agents · productivity</td></tr>
-        <tr><th>Platforms</th><td>Windows, macOS and Linux, version ${rel.windows.version}</td></tr>
+        <tr><th>Platforms</th><td>${releaseLine(rel)}</td></tr>
         <tr><th>Price</th><td>Free download; AI usage billed by the user’s own providers</td></tr>
         <tr><th>Maker</th><td><a href="${maker.companyUrl}" rel="noopener">${maker.company}</a>, ${maker.location}</td></tr>
         <tr><th>Founder</th><td><a href="${maker.founderUrl}" rel="noopener">${maker.founder}</a></td></tr>

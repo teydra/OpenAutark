@@ -35,7 +35,7 @@ const NAMES = RENAMED ? {
   // The full APK is linked separately. Both variants use the same package name.
   repo: 'teydra/OpenAutark',
   app: 'Autark',
-  files: { windows: 'autark-windows-x64.exe', macDmg: 'Autark-0.3.29-mac-universal-notarized.dmg', macZip: 'autark-mac-universal.zip', linux: 'autark-linux-x64.AppImage', android: 'autark-android-lite.apk', androidFull: 'autark-android.apk' },
+  files: { windows: 'autark-windows-x64.exe', macDmg: 'Autark-0.3.30-mac-universal-notarized.dmg', macZip: 'autark-mac-universal.zip', linux: 'autark-linux-x64.AppImage', android: 'autark-android-lite.apk', androidFull: 'autark-android.apk' },
 } : {
   repo: OLD_REPO,
   app: 'Proactive Agent Workforce',
@@ -82,12 +82,12 @@ export const release = {
   // build from the GitHub API when the network is available.
   fallback: {
     "windows": {
-      "version": "0.3.29",
-      "date": "2026-12-04",
+      "version": "0.3.30",
+      "date": "2026-12-05",
       "sizeMb": 146
     },
     "mac": {
-      "version": "0.3.29",
+      "version": "0.3.30",
       "date": "2026-12-05",
       "sizeMb": 273
     },
@@ -97,8 +97,8 @@ export const release = {
       "sizeMb": 272
     },
     "linux": {
-      "version": "0.3.29",
-      "date": "2026-12-04",
+      "version": "0.3.30",
+      "date": "2026-12-05",
       "sizeMb": 153
     },
     "android": {

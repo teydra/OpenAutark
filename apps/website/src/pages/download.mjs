@@ -2,7 +2,7 @@
 // per-platform pages at /download/<id>/ (src/platform.mjs).
 // Never: install wording (data/install.mjs) or file names (config.mjs).
 import { site, release, downloads, platforms, maker } from '../config.mjs';
-import { page, pageHero, esc, downloadButton, platformRows, countNotice } from '../layout.mjs';
+import { page, pageHero, esc, downloadButton, platformRows, countNotice, releaseLineOr } from '../layout.mjs';
 import { icon } from '../icons.mjs';
 import { platformPages } from '../platform.mjs';
 
@@ -27,7 +27,7 @@ export default function downloadPage(rel) {
     slug: 'download',
     rel,
     title: `Download ${site.name}`,
-    description: `Download ${site.name} for Windows, macOS or Linux (${W.version}) and the Android app, free and without an account; on iPhone it is a web app on the Home Screen, no App Store needed. One page per platform with the install steps, plus requirements, checksums and permanent links.`,
+    description: `Download ${site.name} for Windows, macOS or Linux (${releaseLineOr(rel)}) and the Android app, free and without an account; on iPhone it is a web app on the Home Screen, no App Store needed. One page per platform with the install steps, plus requirements, checksums and permanent links.`,
     ld: [{
       '@type': 'ItemList', name: `${site.name} downloads`, numberOfItems: platforms.length,
       itemListElement: platforms.map((p, i) => ({ '@type': 'ListItem', position: i + 1, name: `${site.name} for ${p.os}`, url: `${site.url}/download/${p.id}/` })),

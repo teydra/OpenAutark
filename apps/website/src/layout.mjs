@@ -216,7 +216,10 @@ export const stOf = (where) => (id) => {
 };
 
 // The line above a text page that says how to read those pills.
-export const legend = (rel) => `<p class="small muted" style="margin-bottom:40px;max-width:44em">No label: in the current public release (Windows, macOS and Linux ${rel.windows.version}).${release.renamed ? '' : ` ${statusPill('next')} built in development, ships with the next release.`} ${statusPill('planned')} not built yet.</p>`;
+// "Windows, macOS and Linux 0.3.30" while all three are on one version; else each version is named (the Mac download may wait for its notarized DMG).
+export const releaseLine = (rel) => (rel.mac.version === rel.windows.version ? `Windows, macOS and Linux ${rel.windows.version}` : `Windows and Linux ${rel.windows.version}, macOS ${rel.mac.version}`);
+export const releaseLineOr = (rel) => (rel.mac.version === rel.windows.version ? rel.windows.version : `Windows and Linux ${rel.windows.version}, macOS ${rel.mac.version}`);
+export const legend = (rel) => `<p class="small muted" style="margin-bottom:40px;max-width:44em">No label: in the current public release (${releaseLine(rel)}).${release.renamed ? '' : ` ${statusPill('next')} built in development, ships with the next release.`} ${statusPill('planned')} not built yet.</p>`;
 
 export function pageHero({ root, crumb, trail = [], title, lead, actions = '', dark = false }) {
   const between = trail.map(([name, s]) => `<a href="${root}${s}/">${name}</a><span>/</span>`).join('');

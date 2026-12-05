@@ -83,6 +83,8 @@ jobs:
         run: bash .github/release-ci/mac-notarize.sh dmg
       - name: Gatekeeper and staple checks on the finished DMG and the app inside
         run: bash .github/release-ci/mac-notarize.sh verify
+      - name: The updater's zip of the same notarized app (checked like a 0.3.29+ Mac checks an update)
+        run: bash .github/release-ci/mac-notarize.sh feedzip
       - name: Remove key file and keychain
         if: always()
         run: bash .github/release-ci/mac-notarize.sh cleanup

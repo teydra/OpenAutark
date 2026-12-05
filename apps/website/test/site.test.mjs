@@ -229,7 +229,11 @@ test('after a version switch the built site names the previous release only in i
   const history = JSON.parse(readFileSync(join(root, 'src/data/release-history.json'), 'utf8'));
   const [current, previous] = history;
   // The notarized Mac DMG may stay on its own, older version until a notarized DMG of the newest release is checked.
-  for (const os of ['windows', 'macZip', 'linux', 'android']) assert.equal(release.fallback[os].version, current.version, os);
+  // Android may stay on its own, older version while a release leaves the APKs byte-identical (0.3.30: PC-only hotfix).
+  // The Mac ZIP is the update path (latest-mac.yml) and stays on its own, older version until a new ZIP is published; the notarized DMG of the newest release is the Mac download (0.3.30: Konrad 05.12.2026).
+  for (const os of ['windows', 'linux']) assert.equal(release.fallback[os].version, current.version, os);
+  if (release.fallback.macZip.version !== current.version) assert.ok(previous && history.slice(1).some((r) => r.version === release.fallback.macZip.version), 'the Mac ZIP stays on a version that has its own changelog entry');
+  if (release.fallback.android.version !== current.version) assert.ok(previous && history.slice(1).some((r) => r.version === release.fallback.android.version), 'Android stays on a version that has its own changelog entry');
   assert.ok(current.assets.every((a) => a.href?.startsWith('/get/')), 'the newest entry links the stable download addresses');
   assert.ok(history.slice(1).every((r) => (r.assets || []).every((a) => !a.href?.startsWith('/get/'))), 'older entries are plain labels');
   const siteDir = join(root, 'dist', ...BASE.split('/').filter(Boolean));
@@ -241,10 +245,16 @@ test('after a version switch the built site names the previous release only in i
     if (f.replaceAll('\\', '/').includes('changelog/')) continue;
     // The notarized DMG keeps its own version while it differs: the Mac pages, the download overview and the privacy text name it on purpose.
     const dmgOwn = release.fallback.mac.version !== current.version;
+    const androidOwn = release.fallback.android.version !== current.version; // the same for the unchanged Android APKs
+    const zipOwn = release.fallback.macZip.version !== current.version; // and for the Mac ZIP behind the update path
     if (dmgOwn && /^(download\/mac\/|download\/index|privacy\/)/.test(f.replaceAll('\\', '/'))) continue;
-    if (dmgOwn) t = t.replaceAll(release.files.macDmg, '').replace(/"mac":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"macos": \{\s*"version": "[^"]+"/, '').replace(/DMG \(version [\d.]+/, '');
+    if (androidOwn && /^(download\/android\/|download\/index)/.test(f.replaceAll('\\', '/'))) continue;
+    if (androidOwn) t = t.replace(/"android":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"android": \{\s*"version": "[^"]+"/, '').replace(/Android app [\d.]+ \(/, 'Android app (');
+    if (zipOwn) t = t.replace(/"macZip":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"zip": \{\s*"version": "[^"]+"/, '').replace(/ZIP \(version [\d.]+/, '').replace(/ZIP button downloads version [\d.]+ \(/, 'ZIP button downloads (').replace(/"macZip": \{\s*"version": "[^"]+"/, '');
+    if (dmgOwn) t = t.replaceAll('macOS stays at ' + release.fallback.mac.version, '').replaceAll('macOS ' + release.fallback.mac.version, '').replaceAll(release.files.macDmg, '').replace(/"mac":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"macos": \{\s*"version": "[^"]+"/, '').replace(/DMG \(version [\d.]+/, '').replace(/"macZip":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"zip": \{\s*"version": "[^"]+"/, '').replace(/ZIP \(version [\d.]+/, '');
     // The privacy notice names the previous desktop version on purpose: it still attaches a log excerpt until updated.
     t = t.replaceAll(`Desktop version ${previous.version} and earlier`, '');
+    t = t.replaceAll(`Desktop version ${previous.version} and later`, ''); // the same notice: 0.3.29 is where the automatic log excerpt ends
     t = t.replaceAll(`- v${previous.version} (${previous.llms?.date}): ${previous.llms?.url}`, '');
     assert.ok(!t.includes(previous.version), `${f}: still names ${previous.version}`);
   }
