@@ -46,7 +46,7 @@ test('the meeting server section says what it processes, that content stays end 
 test('feedback includes the transcript only where Autark feedback dictation is offered', () => {
   const html = privacy(release.fallback);
   assert.match(html, /In versions that offer Autark feedback dictation, the report includes the resulting text, not the voice recording/);
-  assert.match(html, /The first iPhone App Store release offers written feedback, not Autark feedback dictation/);
+  assert.match(html, /The first iPhone App Store release has no Autark feedback form and sends no feedback/);
   assert.match(html, /Older versions with a "Recording" option could include the recording/);
 });
 
