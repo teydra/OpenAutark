@@ -20,7 +20,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { isPersonId } from '../../shared/model/people.ts';
-import { a2aKeyAbove, heldHere, heldKey, HELD_FLAG, KV_NS, lineageOf, OBJECT_JSON, partMarkOf, PART_KEY } from './marks.ts'; // Felix #433: kv namespace, lineage, the former holder's flag; #456/#460 the part's mark and the key above
+import { a2aKeyAbove, a2aPartMarkSql, heldHere, heldKey, HELD_FLAG, KV_NS, lineageOf, OBJECT_JSON, partMarkOf, PART_KEY } from './marks.ts'; // Felix #433: kv namespace, lineage, the former holder's flag; #456/#460 the part's mark and the key above
 
 export { KV_NS };
 
@@ -76,7 +76,13 @@ const REQUESTS = `t.assignee_kind = 'agent' AND t.parent_id IS NULL AND t.create
 const ownsRequest = (s: Pick<RuntimeServices, 'db'>, agentId: string): boolean => Boolean(s.db.get(`SELECT 1 FROM tasks t WHERE t.assignee_id = ? AND ${REQUESTS} LIMIT 1`, [agentId, SYSTEM_ID]));
 
 /** The fields of a task (its view or its synced row, read alike) that say whether it is a foreign agent's request. */
-export type RequestShape = { parentId?: string | null; createdBy?: string | null; source?: string | null };
+export type RequestShape = { parentId?: string | null; createdBy?: string | null; source?: string | null; ledger?: { a2aOf?: unknown } | null };
+
+/**
+ * Felix #464: a task that carries a part's mark in its own ledger (`ledger.a2aOf`, marks.ts partMarkOf – the in-memory half of the one
+ * rule) is a part of a foreign agent's request by its own row, whether its parent row is here or not.
+ */
+const carriesPartMark = (task: RequestShape): boolean => Boolean(task.ledger) && partMarkOf({ ledger: task.ledger! }) !== undefined;
 
 /** A foreign agent's request: the top-level task the A2A core makes (created by the system, origin `a2a:<key>`). */
 export function isRequest(task: RequestShape): boolean {
@@ -101,7 +107,7 @@ function marked(s: Reader, agentId: string | undefined | null): boolean {
  * request (an old record: moving it would free it). The person reads this text when the give is refused.
  */
 export function requestMoveRefusal(s: Reader, task: RequestShape & { assigneeKind?: string | null; assigneeId?: string | null }, to: { kind: string; id?: string }): string | undefined {
-  if (!isRequest(task)) return task.parentId && partOfRequest(s, task.parentId) && !mayHoldRequest(s, to) ? PART_REFUSAL : undefined;
+  if (!isRequest(task)) return (carriesPartMark(task) || (task.parentId && partOfRequest(s, task.parentId))) && !mayHoldRequest(s, to) ? PART_REFUSAL : undefined; // #464: a marked part too, with no parent row
   if (task.assigneeKind === 'agent' && !marked(s, task.assigneeId)) return 'This request of a foreign agent (A2A) stays with its owner: it is an old record whose owner is fenced for good, so the request cannot move.';
   return mayHoldRequest(s, to) ? undefined
     : 'A request of a foreign agent (A2A) stays with the A2A intake agent (A2A-Annahme) or the person, so no colleague\'s own context ever holds the stranger\'s request (a hand-over to colleagues is switched off, Felix #426).';
@@ -143,12 +149,17 @@ function settlePart(s: Reader, before: OwnedTask | undefined, next: OwnedTask): 
   // A mark the stored row has is never taken off by a row that comes without it (a PC before this rule sends its own ledger).
   const mark = (next.parentId ? a2aKeyAbove(s.db, next.parentId) : undefined) ?? (before ? partMarkOf(before) : undefined);
   if (mark && partMarkOf(next) !== mark) { next.ledger = { ...next.ledger, [PART_KEY]: mark }; changed = true; }
-  if (!next.parentId || !(wasPart || partOfRequest(s, next.parentId))) return changed;
+  // Felix #464: a row that carries the mark is a part by its own row – also with no parent row here (stored top-level until its
+  // request comes) – so its owner is settled in this very write, like a part with a resolvable chain. An unmarked task whose parent
+  // is not here stays as it is (it may be an ordinary subtask that came first, #433).
+  const partByMark = partMarkOf(next) !== undefined;
+  if (!partByMark && (!next.parentId || !(wasPart || partOfRequest(s, next.parentId)))) return changed;
   // Felix #433 (requirement 3): an agent that owned a part here (an older write left it with it, below its request) may hold
   // the stranger's words in its context – it is a former holder for good, like a request's. Konrad #2273 / Felix #436: a task
   // that only now turns out to be a part (`before` was top-level – its lineage was unclear, so it was neither shown to nor woke
   // anyone here) names an owner by assignment alone: that is a refused assignment, not a takeover, and classifies nobody.
-  if (wasPart && before?.assigneeKind === 'agent' && before.assigneeId && !marked(s, before.assigneeId)) noteHeld(s, [before.assigneeId], next.updatedAt);
+  // #464: a stored row that already carried the mark was a part before this write – its owner (an older write left it) is a holder.
+  if ((wasPart || (before && partMarkOf(before) !== undefined)) && before?.assigneeKind === 'agent' && before.assigneeId && !marked(s, before.assigneeId)) noteHeld(s, [before.assigneeId], next.updatedAt);
   if (mayHoldRequest(s, { kind: next.assigneeKind, id: next.assigneeId })) return changed;
   if (before && mayHoldRequest(s, { kind: before.assigneeKind, id: before.assigneeId })) {
     next.assigneeKind = before.assigneeKind;
@@ -210,7 +221,7 @@ export type OwnedTask = {
   id: string; parentId?: string; createdBy: string; origin?: { source?: string; label?: string };
   assigneeKind: string; assigneeId?: string; assignedBy?: string; updatedAt: number; ledger: { a2aHolders?: string[]; a2aOf?: string };
 };
-const shapeOf = (task: OwnedTask): RequestShape => ({ parentId: task.parentId, createdBy: task.createdBy, source: task.origin?.source });
+const shapeOf = (task: OwnedTask): RequestShape => ({ parentId: task.parentId, createdBy: task.createdBy, source: task.origin?.source, ledger: task.ledger });
 
 /**
  * Felix #419 (05.12.2026, the shared write boundary): every write of a task row – a give, an undo, the archive's successor,
@@ -278,7 +289,8 @@ export function settleRequestOwner(s: Reader, before: OwnedTask | undefined, nex
  */
 export function requestWithheld(s: Partial<Pick<RuntimeServices, 'db' | 'org'>>, task: RequestShape, readerId: string): boolean {
   // Felix #426: a part of a request too – a colleague never owns one now, and one an older write left with it shows only as withheld.
-  if (!isRequest(task) && !(task.parentId && s.db && partOfRequest(s as Pick<RuntimeServices, 'db'>, task.parentId))) return false;
+  // Felix #464: and a task that carries the part mark in its own row, whether its parent row is here or not.
+  if (!isRequest(task) && !carriesPartMark(task) && !(task.parentId && s.db && partOfRequest(s as Pick<RuntimeServices, 'db'>, task.parentId))) return false;
   if (readerId === HUMAN_ID || isPersonId(readerId)) return false;
   if (!s.db && !s.org) return true; // nothing to read who it is: withheld
   return !mayHoldRequest(s as Reader, { kind: 'agent', id: readerId });
@@ -288,8 +300,8 @@ export function requestWithheld(s: Partial<Pick<RuntimeServices, 'db' | 'org'>>,
 export const WITHHELD = 'Held back: an A2A request of a foreign agent, a part of one, or a task whose origin is not clear yet – its text, room and work are for the A2A intake agent and the person only; a hand-over to colleagues is switched off.';
 
 /** requestWithheld for a task view or row (its origin carries the source); with its id, also its whole lineage (withheldFrom). */
-export function taskWithheld(s: Partial<Pick<RuntimeServices, 'db' | 'org'>>, task: { id?: string; parentId?: string | null; createdBy?: string | null; origin?: { source?: string } }, readerId: string): boolean {
-  if (requestWithheld(s, { parentId: task.parentId, createdBy: task.createdBy, source: task.origin?.source }, readerId)) return true;
+export function taskWithheld(s: Partial<Pick<RuntimeServices, 'db' | 'org'>>, task: { id?: string; parentId?: string | null; createdBy?: string | null; origin?: { source?: string }; ledger?: { a2aOf?: unknown } | null }, readerId: string): boolean {
+  if (requestWithheld(s, { parentId: task.parentId, createdBy: task.createdBy, source: task.origin?.source, ledger: task.ledger }, readerId)) return true;
   return Boolean(task.id && s.db) && withheldFrom(s as Reader, task.id!, readerId);
 }
 
@@ -400,10 +412,10 @@ export function reconcileIntake(s: Pick<RuntimeServices, 'db' | 'org' | 'clock' 
     // Felix #433: an agent that owns a part of a request (any depth – an older write), and every agent this PC's kv names,
     // is a former holder on its own synced row too (noteHeld), so a PC linked later knows it after the request is gone.
     const partOwners = s.db.all<{ id: string }>(`WITH RECURSIVE down(id) AS (
-        SELECT id FROM tasks WHERE parent_id IS NULL AND created_by = ? AND source LIKE 'a2a:%'
+        SELECT id FROM tasks WHERE (parent_id IS NULL AND created_by = ? AND source LIKE 'a2a:%') OR ${a2aPartMarkSql('')} IS NOT NULL
         UNION SELECT t.id FROM tasks t JOIN down ON t.parent_id = down.id)
       SELECT DISTINCT t.assignee_id AS id FROM tasks t JOIN down ON t.id = down.id
-      WHERE t.parent_id IS NOT NULL AND t.assignee_kind = 'agent' AND t.assignee_id IS NOT NULL ORDER BY 1`, [SYSTEM_ID]);
+      WHERE (t.parent_id IS NOT NULL OR ${a2aPartMarkSql('t.')} IS NOT NULL) AND t.assignee_kind = 'agent' AND t.assignee_id IS NOT NULL ORDER BY 1`, [SYSTEM_ID]);
     for (const { id } of partOwners) if (!unclear.includes(id) && !marked.includes(id) && s.org.get(id)?.template !== INTAKE_MARK) unclear.push(id);
     const noted = s.db.all<{ key: string }>(`SELECT key FROM kv WHERE ns = ? AND key LIKE 'held:%' ORDER BY key`, [KV_NS]).map((row) => row.key.slice('held:'.length));
     noteHeld(s, [...new Set([...unclear, ...noted])], s.clock.now());

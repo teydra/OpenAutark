@@ -35,8 +35,8 @@ import { requestMoveRefusal, type RequestShape } from '../a2a/identity.ts'; // A
 import '../contracts/people.ts';
 
 /** The fields of a task the A2A move rule reads (a2a/identity.ts). */
-export const requestShape = (task: Pick<Task, 'parentId' | 'createdBy' | 'origin' | 'assigneeKind' | 'assigneeId'>): RequestShape & { assigneeKind?: string; assigneeId?: string } =>
-  ({ parentId: task.parentId, createdBy: task.createdBy, source: task.origin?.source, assigneeKind: task.assigneeKind, assigneeId: task.assigneeId });
+export const requestShape = (task: Pick<Task, 'parentId' | 'createdBy' | 'origin' | 'assigneeKind' | 'assigneeId' | 'ledger'>): RequestShape & { assigneeKind?: string; assigneeId?: string } =>
+  ({ parentId: task.parentId, createdBy: task.createdBy, source: task.origin?.source, ledger: task.ledger, assigneeKind: task.assigneeKind, assigneeId: task.assigneeId }); // #464: the part mark of its own row
 
 /** Who receives work: an agent, the owner (no id) or a colleague (per_…), or "team" before the pick. */
 export type Receiver = { kind: 'agent'; id: string } | { kind: 'human'; id?: string } | { kind: 'team'; team?: string };

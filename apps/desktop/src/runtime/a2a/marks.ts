@@ -54,25 +54,31 @@ export function waitingFor(db: Db, parentId: string): string[] {
  * The chain from a task up: each row, a parent that is not here (id NULL), a row that waits for its synced parent (kv
  * `lineage:`), PART_DEPTH steps at most. The recursive table stands left of the LEFT JOIN, so a missing parent shows as a row.
  */
-const UP_TREE = `WITH RECURSIVE up(id, parent_id, created_by, source, depth) AS (
-    SELECT id, parent_id, created_by, source, 0 FROM tasks WHERE id = ?
-    UNION ALL SELECT t.id, t.parent_id, t.created_by, t.source, up.depth + 1 FROM up LEFT JOIN tasks t ON t.id = up.parent_id
+let upTree: string | undefined;
+/**
+ * Felix #464: a row in the chain counts as 'request' when it is a request itself (top-level, made by the system, origin a2a:<key>) OR
+ * carries a part's mark in its own ledger (a2aPartMarkSql – the one rule, marks.ts below) – so a marked part is A2A lineage straight
+ * from its own row, with no parent row here and no `lineage:` note. Built on first use: the rule's pieces are defined further down.
+ */
+const upTreeSql = (): string => upTree ??= `WITH RECURSIVE up(id, parent_id, created_by, source, ledger, depth) AS (
+    SELECT id, parent_id, created_by, source, ledger, 0 FROM tasks WHERE id = ?
+    UNION ALL SELECT t.id, t.parent_id, t.created_by, t.source, t.ledger, up.depth + 1 FROM up LEFT JOIN tasks t ON t.id = up.parent_id
       WHERE up.id IS NOT NULL AND up.parent_id IS NOT NULL AND up.depth < ${PART_DEPTH})
   SELECT COUNT(*) AS n,
-         MAX(CASE WHEN id IS NOT NULL AND parent_id IS NULL AND created_by = ? AND source LIKE 'a2a:%' THEN 1 ELSE 0 END) AS request,
+         MAX(CASE WHEN id IS NOT NULL AND ((parent_id IS NULL AND created_by = ? AND source LIKE '${KEY_PREFIX}%') OR ${a2aPartMarkSql('')} IS NOT NULL) THEN 1 ELSE 0 END) AS request,
          MAX(CASE WHEN depth = ${PART_DEPTH} AND parent_id IS NOT NULL THEN 1 ELSE 0 END) AS deep,
          MAX(CASE WHEN id IS NULL THEN 1 ELSE 0 END) AS missing,
          MAX(CASE WHEN id IS NOT NULL AND parent_id IS NULL AND EXISTS (SELECT 1 FROM kv WHERE kv.ns = '${KV_NS}' AND kv.key = '${LINEAGE_PREFIX}' || up.id) THEN 1 ELSE 0 END) AS pending
   FROM up`;
 
 /**
- * Where task `taskId` stands (itself and everything above it): 'request' – it is a foreign agent's request or lies below
- * one (also a chain deeper than PART_DEPTH or a loop, and a store that cannot be read: fail-closed); 'unclear' – it is not
+ * Where task `taskId` stands (itself and everything above it): 'request' – it is a foreign agent's request, carries a part's mark
+ * in its own ledger (Felix #464) or lies below either (also a chain deeper than PART_DEPTH or a loop, and a store that cannot be read: fail-closed); 'unclear' – it is not
  * here, a parent in its chain is not here, or a row in it waits for its synced parent; 'clear' – none of these.
  */
 export function lineageOf(s: Pick<RuntimeServices, 'db'>, taskId: string): 'request' | 'unclear' | 'clear' {
   try {
-    const row = s.db.get<{ n: number; request: number | null; deep: number | null; missing: number | null; pending: number | null }>(UP_TREE, [taskId, SYSTEM_ID]);
+    const row = s.db.get<{ n: number; request: number | null; deep: number | null; missing: number | null; pending: number | null }>(upTreeSql(), [taskId, SYSTEM_ID]);
     if (row?.request || row?.deep) return 'request';
     if (!row?.n || row.missing || row.pending) return 'unclear';
     return 'clear';
@@ -97,11 +103,17 @@ const KEY_PREFIX = 'a2a:';
  * with `a2a:` counts; any other ledger (a number, a list, a look-alike inside a text) carries nothing. The cheap LIKE keeps the JSON
  * parse for the rows that name the key at all.
  */
-export const a2aKeySql = (r: string): string => {
+export const a2aKeySql = (r: string): string => `(CASE WHEN ${r}source LIKE '${KEY_PREFIX}%' THEN ${r}source ELSE ${a2aPartMarkSql(r)} END)`;
+
+/**
+ * Felix #464: the ledger half of the rule on its own – the mark a PART carries (NULL for a row without one, a request's `source`
+ * does not count here). a2aKeySql is built from it, and so is the lineage query (UP_TREE): a row that carries this mark is a part of
+ * a foreign agent's request by its own row, whether its parent row is here or not.
+ */
+export const a2aPartMarkSql = (r: string): string => {
   const ledger = OBJECT_JSON(`${r}ledger`);
   const mark = `json_extract(${ledger}, '$.${PART_KEY}')`;
-  return `(CASE WHEN ${r}source LIKE '${KEY_PREFIX}%' THEN ${r}source
-    WHEN ${r}ledger LIKE '%"${PART_KEY}"%' AND json_type(${ledger}, '$.${PART_KEY}') = 'text' AND substr(${mark}, 1, ${KEY_PREFIX.length}) = '${KEY_PREFIX}' THEN ${mark} END)`;
+  return `(CASE WHEN ${r}ledger LIKE '%"${PART_KEY}"%' AND json_type(${ledger}, '$.${PART_KEY}') = 'text' AND substr(${mark}, 1, ${KEY_PREFIX.length}) = '${KEY_PREFIX}' THEN ${mark} END)`;
 };
 
 /** The part mark of a task in memory (its ledger's `a2aOf`); a request has none. */
