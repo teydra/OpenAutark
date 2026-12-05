@@ -2,7 +2,7 @@
 # Owns: signing the already released universal Mac app with Developer ID (inside out, hardened runtime, secure timestamp),
 #       notarizing and stapling the app and a DMG built on the released DMG's own layout, and checking both with Gatekeeper.
 # Never: rebuilds the app, uses the ad-hoc entitlements, prints a secret, or writes to a release.
-# Steps (one argument each, run in this order on a macOS runner): fetch | keychain | sign | smoke | app | dmg | verify | cleanup
+# Steps (one argument each, run in this order on a macOS runner): fetch | keychain | sign | smoke | app | dmg | verify | feedzip | cleanup
 # Written for the bash 3.2 of macOS.
 set -euo pipefail
 
@@ -274,6 +274,30 @@ case "${1:?step}" in
     staple_check app-from-dmg "$WORK/final/Autark.app"
     (cd "$OUT" && shasum -a 256 "$NEW_DMG" | tee SHA256SUMS && stat -f '%z %N' "$NEW_DMG") | tee -a "$LOG/summary.txt"
     cp "$OUT/SHA256SUMS" "$LOG/SHA256SUMS"
+    ;;
+
+  feedzip)
+    # The updater's zip of the same notarized, stapled app. Since 0.3.29 a Mac takes an update only when it carries the
+    # Developer ID of team PGVX9NCJ29 (apps/desktop/src/main/updates/mac-self-update.ts RELEASE_SIGNING_REQUIREMENT); the
+    # release build's zip is ad hoc signed. Checked the way the app checks it: unpack with ditto, one app, deep signature,
+    # the release requirement, the version. Writes only into $OUT (the artifact); latest-mac.yml is changed by a person.
+    zip="$OUT/autark-mac-universal-notarized.zip"
+    rm -f "$zip"
+    ditto -c -k --sequesterRsrc --keepParent "$APP" "$zip"
+    rm -rf "$WORK/feed" && mkdir -p "$WORK/feed" && ditto -x -k "$zip" "$WORK/feed"
+    [ "$(find "$WORK/feed" -maxdepth 1 -name '*.app' | wc -l | tr -d ' ')" = 1 ] || { echo 'the zip does not hold one app' >&2; exit 1; }
+    codesign --verify --deep --strict --verbose=2 "$WORK/feed/Autark.app" 2>&1 | tee "$LOG/codesign-feed-zip.txt"
+    codesign --verify --strict --test-requirement '=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "PGVX9NCJ29"' "$WORK/feed/Autark.app"
+    staple_check feed-zip-app "$WORK/feed/Autark.app"
+    version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$WORK/feed/Autark.app/Contents/Info.plist")"
+    [ "v$version" = "$RELEASE_TAG" ] || { echo "app version $version is not $RELEASE_TAG" >&2; exit 1; }
+    {
+      echo "== feed zip (version $version, release requirement ok)"
+      (cd "$OUT" && shasum -a 256 autark-mac-universal-notarized.zip | tee -a SHA256SUMS && stat -f '%z %N' autark-mac-universal-notarized.zip)
+      python3 -c 'import base64,hashlib,sys; print("sha512", base64.b64encode(hashlib.sha512(open(sys.argv[1],"rb").read()).digest()).decode())' "$zip"
+    } | tee -a "$LOG/summary.txt"
+    cp "$OUT/SHA256SUMS" "$LOG/SHA256SUMS"
+    rm -rf "$WORK/feed"
     say "SUMMARY"
     cat "$LOG/summary.txt"
     { echo '```'; cat "$LOG/summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
