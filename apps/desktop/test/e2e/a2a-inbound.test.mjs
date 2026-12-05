@@ -88,6 +88,9 @@ test('A2A inbound over the real runtime', { timeout: 600_000 }, async (t) => {
     assert.deepEqual([card.defaultInputModes, card.defaultOutputModes], [['text/plain'], ['text/plain']]);
     assert.deepEqual(card.skills.map((skill) => [skill.id, skill.name, skill.tags]), [['ask', 'Ask', ['question']], ['other', 'Other', ['other']]]);
     assert.ok(!JSON.stringify(card).includes(colleague.id), 'who works on a skill is not on the card');
+    const etag = response.headers.get('etag');
+    assert.match(etag ?? '', /^"[0-9a-f]{32}"$/, 'the card carries an ETag (TCK CARD-CACHE-002)');
+    assert.equal((await fetch(`${base}/.well-known/agent-card.json`, { headers: { 'If-None-Match': etag } })).status, 304, 'a client revalidates');
   });
 
   await t.test('A: no or a wrong token, a revoked key, a missing or old version', async () => {

@@ -8,6 +8,7 @@
 // 0.3 client and is refused with VersionNotSupported (spec §3.6.2).
 // Owns: routing, limits (size, rate, streams), JSON-RPC framing, SSE framing and heartbeat. Never: knows a task, a chat or a key's store.
 
+import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Logger } from '../contracts.ts';
 import { BASE_HEADERS, HttpError, readJson, sendError, sendJson } from '../http/body.ts';
@@ -64,7 +65,10 @@ export class A2aHttp {
     if (req.method !== 'GET' && req.method !== 'HEAD') return sendError(res, 405, 'bad_request', 'Use GET.', { Allow: 'GET, HEAD' });
     const host = header(req.headers.host) ?? 'localhost';
     const scheme = header(req.headers['x-forwarded-proto']) === 'https' ? 'https' : 'http';
-    sendJson(res, 200, agentCard(this.deps.config(), `${scheme}://${host}${A2A_PATH}`), { 'Cache-Control': 'public, max-age=60' });
+    const card = agentCard(this.deps.config(), `${scheme}://${host}${A2A_PATH}`);
+    const caching = { 'Cache-Control': 'public, max-age=60', ETag: `"${createHash('sha256').update(JSON.stringify(card)).digest('hex').slice(0, 32)}"` }; // spec §8.6.1: a client revalidates cheaply
+    if (header(req.headers['if-none-match']) === caching.ETag) { res.writeHead(304, { ...BASE_HEADERS, ...caching }); return void res.end(); }
+    sendJson(res, 200, card, caching);
   }
 
   async rpc(req: IncomingMessage, res: ServerResponse, info: RequestInfo & { local?: string }): Promise<void> {
