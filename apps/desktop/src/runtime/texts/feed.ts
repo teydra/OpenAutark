@@ -4,7 +4,7 @@
 // there than here. GitHub is not trusted by itself (texts/trust.ts): the manifest's exact bytes must carry an Ed25519 signature of a key pinned in the app, checked before the manifest is parsed;
 // its sequence must not be lower than the watermark of what this app shipped or accepted (also after a restart) nor equal with another digest; the watermark is stored before any text is taken, and the same signed manifest is accepted again to finish a look that stopped half way. With no key pinned nothing is taken.
 // A text counts only when ALL of this holds: its path is one the shipped manifest already knows and the
-// feed may bring (standard.ts FEED_TEXTS: an explicit short list of skills – no prompts, no security texts, no tasks, no skill on accounts, money, phone or security), its version is higher than
+// feed may bring (standard.ts FEED_TEXTS: an explicit list: skills and one work-style fragment, no full prompts, security texts or tasks), its version is higher than
 // the one in use, it is written for this app's version, its answer is a plain 200 from the feed's own address (no redirect),
 // it stays inside the byte limits, it is valid UTF-8 and its sha256 matches the manifest's.
 // Its bytes (normalised: no byte order mark, LF line ends) are put immutably under their own sum in <data>/feed/objects/
@@ -28,6 +28,8 @@ import { fitsApp, MANIFEST_FILE, MAX_MANIFEST_BYTES, MAX_TEXT_BYTES, parseManife
 import { strictText, type FeedState, type Standards, type StandardText } from './standard.ts';
 
 /** The feed: the resources folder of the app on GitHub main (public), where texts.json and every text lie. */
+import { parseWorkStyle, WORK_STYLE_PATH } from './work-style.ts';
+
 export const FEED_URL = 'https://raw.githubusercontent.com/teydra/OpenAutark/main/apps/desktop/resources/';
 
 export const FEED_LIMITS = {
@@ -266,6 +268,7 @@ export async function pullFeed(deps: FeedDeps): Promise<PullResult> {
       const text = strictText(bytes);
       if (text === undefined) throw new Error('its bytes are not valid UTF-8 text');
       if (!text.trim()) throw new Error('it is empty');
+      if (rel === WORK_STYLE_PATH && !parseWorkStyle(text)) throw new Error('invalid work-style format');
       if (sha256(bytes) !== entry.sha256) throw new Error('its bytes do not match the manifest');
       putObject(standards, entry.sha256, text.replace(/^﻿/, '').replace(/\r\n?/g, '\n'), fresh);
       fresh.add(entry.sha256);

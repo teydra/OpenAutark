@@ -1,6 +1,6 @@
 {
  "format": 1,
- "sequence": 1,
+ "sequence": 2,
  "texts": {
   "prompts/identity.md": {
    "v": 1,
@@ -18,18 +18,23 @@
    "minApp": "0.3.28"
   },
   "prompts/standard-agent.md": {
-   "v": 1,
-   "sha256": "dfd31e05d7f34edc9dba22f984f722828b0d3f583680a22f9fde11705ec1f3dd",
+   "v": 2,
+   "sha256": "2faa68a3b5ac4135b43e21224302ca93ba9d641ad555beef9d0e0412f5e3a3ee",
    "minApp": "0.3.28"
   },
   "prompts/standard-manager.md": {
-   "v": 1,
-   "sha256": "dff8218641c24acd3b308254cba9e8f2cf06992de2ddabca1fd67733c0f8953f",
+   "v": 2,
+   "sha256": "3d47f88927903490b1efa78ec57178aa596b614986d6dae2d377369907438be2",
    "minApp": "0.3.28"
   },
   "prompts/subconscious.md": {
    "v": 1,
    "sha256": "9847a8117d85f54030a63fa99e66de59b2938cc557dc49a5b141ef1f394720ab",
+   "minApp": "0.3.28"
+  },
+  "prompts/work-style.md": {
+   "v": 1,
+   "sha256": "3d5b8c8924a513a1ab38221f21da6ea85cd7a6874c6af14c8be215a2b4764ef6",
    "minApp": "0.3.28"
   },
   "security/secure/accounts.md": {

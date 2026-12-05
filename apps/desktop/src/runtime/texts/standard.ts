@@ -21,6 +21,8 @@ import type { KvRepo } from '../store/kv.ts';
 import { digestOf, watermarkOf, type Watermark } from './trust.ts';
 import { EMPTY_MANIFEST, fitsApp, isTextPath, MANIFEST_FILE, MAX_TEXT_BYTES, parseManifest, sha256, type Manifest, type TaskEntry, type TextEntry } from './manifest.ts';
 
+import { parseWorkStyle, WORK_STYLE_PATH } from './work-style.ts';
+
 export const FEED_DIR = 'feed';
 export const OBJECT_DIR = 'objects';
 export const FEED_NS = 'texts-feed';
@@ -29,15 +31,16 @@ const WATERMARK_KEY = 'watermark';
 const SHA = /^[0-9a-f]{64}$/;
 /**
  * The only texts the feed may bring a copy for – an explicit list, exact paths, nothing by folder (Konrad 03.12.2026: skills with
- * rules on accounts, money, phone or security, and security/, stay built in). All of prompts/ (the standard prompts carry those rules
- * too), security/ and tasks/ stay the app's own; so do these skills: ai-providers, app-data-model, app-guide, app-settings,
+ * rules on accounts, money, phone or security, and security/, stay built in). Except for the separate work-style fragment, prompts/ stays
+ * the app's own, as do security/ and tasks/; so do these skills: ai-providers, app-data-model, app-guide, app-settings,
  * bookkeeping-basics, browser-accounts, chats, computer-use-windows, connect-apps, human-minimal-handoff, money, phone-access,
  * phone-adb, representation, research-report, rich-answers, social-posting, system-doctor, system-prompt, telegram-setup,
- * whatsapp-bridge, writing-skills and every other not named below. Only plain craft skills are on it.
+ * whatsapp-bridge, writing-skills and every other not named below. Only plain craft skills and the work-style fragment are on it.
  * A path joins only by a reviewed change of this list (Noah reviews every change of a standard prompt or skill before it is signed).
  * The match is exact and case-sensitive: a path that differs only in case is not a feed path.
  */
 export const FEED_TEXTS: ReadonlySet<string> = new Set([
+  WORK_STYLE_PATH,
   'skills/app-look/SKILL.md',
   'skills/briefing/SKILL.md',
   'skills/competing-attempts/SKILL.md',
@@ -310,20 +313,26 @@ export class Standards {
     return bytes && strictText(bytes) !== undefined && sha256(bytes) === sha ? bytes : undefined;
   }
 
-  /** Whether the feed may bring a copy of el here. */
+  /** Whether the feed may bring a copy of rel here. */
   feedPath(rel: string): boolean {
     return isFeedPath(rel, this.deps.feedTexts);
   }
 
+  private textObject(rel: string, hash: string): Buffer | undefined {
+    const bytes = this.objectBytes(hash);
+    if (bytes && rel === WORK_STYLE_PATH && !parseWorkStyle(decode(bytes))) return undefined;
+    return bytes;
+  }
+
   private usable(rel: string, entry: TextEntry): boolean {
-    return this.feedPath(rel) && entry.v > (this.manifest().texts[rel]?.v ?? 0) && fitsApp(entry, this.deps.app) && this.objectBytes(entry.sha256) !== undefined;
+    return this.feedPath(rel) && entry.v > (this.manifest().texts[rel]?.v ?? 0) && fitsApp(entry, this.deps.app) && this.textObject(rel, entry.sha256) !== undefined;
   }
 
   private read(rel: string): StandardText | undefined {
     const shippedEntry = this.manifest().texts[rel];
     const fed = this.state().texts[rel];
     if (fed && this.feedPath(rel) && typeof fed.v === 'number' && fed.v > (shippedEntry?.v ?? 0) && fitsApp(fed, this.deps.app)) {
-      const bytes = this.objectBytes(fed.sha256);
+      const bytes = this.textObject(rel, fed.sha256);
       if (bytes) return { text: decode(bytes), v: fed.v, from: 'feed' };
       this.deps.log?.warn('feed text not usable, the app\'s own stands', { text: rel, sha256: fed.sha256 });
     }

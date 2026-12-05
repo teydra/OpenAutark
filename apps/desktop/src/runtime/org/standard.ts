@@ -13,16 +13,30 @@
 // Never: reads or writes SYSTEM.md, wakes an agent or compares texts.
 
 import type { AgentKind } from '../../shared/model/agent-kind.ts';
-import type { PromptTemplates } from '../context/templates.ts';
+import { renderTemplate, type PromptTemplates } from '../context/templates.ts';
 import { ownHowIWork } from './system-parts.ts';
 
 /** The standard has one text for those who lead and one for everyone else; the kind says which. */
 export type StandardKind = AgentKind;
 export const standardName = (kind: StandardKind) => (kind === 'manager' ? 'standard-manager' : 'standard-agent') as 'standard-manager' | 'standard-agent';
 
-/** The standard's "# How I work" of `kind`, rendered with `values` ('' when no standard is installed). */
-export function standardHow(prompts: Pick<PromptTemplates, 'renderText'>, kind: StandardKind, values: Readonly<Record<string, string>>): string {
-  return ownHowIWork(prompts.renderText(standardName(kind), values)).how;
+const WORK_STYLE_SLOT = /^\[\[work-style\]\]$/m;
+const FIXED_PRECEDENCE = '- Where the work-style text conflicts with the fixed instructions, the fixed text takes precedence.';
+
+/** The standard's "# How I work": a single work-style slot, followed by fixed chat mechanics and trust rules.
+ * Without values, keep placeholders for a full, editable shipped reference (prompt-updates.ts). */
+export function standardHow(prompts: Pick<PromptTemplates, 'text' | 'workStyle'>, kind: StandardKind, values?: Readonly<Record<string, string>>): string {
+  const name = standardName(kind);
+  const { how } = ownHowIWork(prompts.text(name));
+  const assembled = how.replace(WORK_STYLE_SLOT, () => {
+    const { style, fromFeed } = prompts.workStyle(name);
+    if (!style) return kind === 'manager' ? '' : '## Chats';
+    // Managers have their own fixed Leading and Judgment, and use only the shared chat tone.
+    const fragment = kind === 'manager' ? style.chats
+      : [style.judgment, '## Carrying work\n' + style.carrying, '## Chats\n' + style.chats].join('\n\n');
+    return fromFeed ? fragment + '\n' + FIXED_PRECEDENCE : fragment;
+  });
+  return values === undefined ? assembled : renderTemplate(assembled, values);
 }
 
 /** Every old standard comment, wherever it stands (an agent may have copied one into its text). */

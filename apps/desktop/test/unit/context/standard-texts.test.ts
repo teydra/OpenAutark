@@ -9,22 +9,23 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
+import { standardHow, type StandardKind } from '../../../src/runtime/org/standard.ts';
+import { ownHowIWork } from '../../../src/runtime/org/system-parts.ts';
 
 const RESOURCES = process.env.TEXTS_DIR ?? path.resolve(import.meta.dirname, '../../../resources');
 const read = (file: string): string => readFileSync(path.join(RESOURCES, file), 'utf8');
 /** What a model reads of a file: comments out, as cleanTemplate does. */
 const clean = (text: string): string => text.replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, '').trim();
 /** "# How I work" of a standard, up to its role part, rendered for a person. */
-const how = (file: string): string => {
-  const text = clean(read(file)).replaceAll('{{user_name}}', 'Alexandra');
-  return text.slice(0, text.indexOf('\n## My role')).trim();
-};
+const prompts = new PromptTemplates(() => path.join(RESOURCES, 'prompts'));
+const how = (kind: StandardKind, user = 'Alexandra'): string => standardHow(prompts, kind, { user_name: user });
 const part = (text: string, from: string, to?: string): string => text.slice(text.indexOf(from), to ? text.indexOf(to) : undefined);
 /** A skill with its line breaks folded, so a sentence is found across wrapped lines. */
 const skill = (name: string): string => read(`skills/${name}/SKILL.md`).replace(/\s+/g, ' ');
 
-const AGENT = how('prompts/standard-agent.md');
-const LEAD = how('prompts/standard-manager.md');
+const AGENT = how('worker');
+const LEAD = how('manager');
 const BOTH: Array<[string, string]> = [['standard-agent', AGENT], ['standard-manager', LEAD]];
 
 test('their world is theirs to know: what the person says about it is the fact, a risk is named once (employees-real §5.1)', () => {
@@ -210,9 +211,12 @@ test('own voice, the person by name, abilities instead of tools – and not long
   }
   assert.ok(AGENT.length <= 11_760, `standard-agent "# How I work": ${AGENT.length} (17.11.: 10,732; 18.11. with "a line exists only as a block": 10,972; 20.11. with "a full path I write … opens with one tap": 11,072; 20.11. Quests: every ask its own to-do in a quest, waits on something real, a to-do's thread: 11,310; 21.11. Halb: a part pays for time or for cost – the owner's Ultra bullet: 11,587; 25.11. minutes, waits, a critic's look, two tries – shorter: 11,529; 25.11. phone use off – request once, they confirm, with two trims elsewhere: back under 11,590; 27.11. Stufe A – a twin onto the open task's checklist, steps as its checklist, after/until for the wait, questions for the person joined: 11,730; 28.11. my closing words reach nobody once I wrote a block, whoever waits gets a block (owner: a person knows only what reaches their chat): 11,753)`);
   assert.ok(LEAD.length <= 14_125, `standard-manager "# How I work": ${LEAD.length} (17.11.: 13,885; 18.11.: 14,125)`);
-  const files = ['prompts/standard-agent.md', 'prompts/standard-manager.md', 'modes/general.md', 'agents/manager.md', 'agents/head.md', 'agents/content-creator.md', 'agents/video-editor.md',
+  const files = ['modes/general.md', 'agents/manager.md', 'agents/head.md', 'agents/content-creator.md', 'agents/video-editor.md',
     ...['app-guide', 'briefing', 'chats', 'head-of-staff', 'human-minimal-handoff', 'leading-coding', 'money', 'org-setup-onboarding', 'splitting', 'system-prompt', 'task-ownership', 'team-coordination']
       .map((name) => `skills/${name}/SKILL.md`)];
-  const total = files.reduce((sum, file) => sum + clean(read(file)).length, 0);
+  const standards = (['worker', 'manager'] as const).map((kind) =>
+    how(kind, '{{user_name}}') + '\n\n' + ownHowIWork(prompts.text(kind === 'worker' ? 'standard-agent' : 'standard-manager')).rest);
+  const total = files.reduce((sum, file) => sum + clean(read(file)).length, 0)
+    + standards.reduce((sum, standard) => sum + standard.length, 0);
   assert.ok(total <= 98_360, `the nineteen changed texts as a model reads them: ${total} characters (17.11.: 95,729; 18.11. with "a line exists only as a block" in both standards and the chats skill: 96,576; 20.11. Quests – the asks paragraph in both standards, the quest skills: 96,860; 21.11. Halb – time and cost of a part in the standards, splitting and briefing, needs; 25.11. the phone line in both standards, paid for by two trims in the Chats bullets: back under 97,500; 27.11. Stufe A – checklist, the three waits with their fields, twins and bundled questions in both standards and task-ownership, to-do → task everywhere: 98,296; 28.11. my closing words reach nobody once I wrote a block, in both standards and the chats skill: 98,353)`);
 });

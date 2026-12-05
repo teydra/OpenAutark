@@ -153,7 +153,7 @@ export function securitySection(services: RuntimeServices, name: string): string
  * shipped standard's "# How I work" of my kind (org/standard.ts, agent-kind.ts) on top, read now, so a new release
  * reaches me with my next turn.
  */
-export function systemMdText(services: RuntimeServices, templates: Pick<PromptTemplates, 'renderText'>, agent: Agent, values: Readonly<Record<string, string>>): string {
+export function systemMdText(services: RuntimeServices, templates: Pick<PromptTemplates, 'text' | 'workStyle'>, agent: Agent, values: Readonly<Record<string, string>>): string {
   const file = coreInstructions(services, agent);
   if (ownHowIWork(file).how) return file;
   const how = safe(() => standardHow(templates, kindOf(agent, safe(() => services.org.list(), [] as Agent[])), values), '');

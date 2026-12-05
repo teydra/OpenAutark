@@ -13,10 +13,10 @@ import type { Paths, RuntimeServices } from '../contracts.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { readText, writeAtomic } from '../root/text-doc.ts';
 import { KvRepo } from '../store/kv.ts';
-import { cleanTemplate, OVERRIDABLE, OVERRIDE_MAX_BYTES, type PromptName } from './templates.ts';
+import { cleanTemplate, OVERRIDABLE, OVERRIDE_MAX_BYTES, PromptTemplates, type PromptName } from './templates.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { kindOf } from '../../shared/model/agent-kind.ts';
-import { standardName } from '../org/standard.ts';
+import { standardHow, standardName } from '../org/standard.ts';
 import { ownHowIWork } from '../org/system-parts.ts';
 
 type Services = Pick<RuntimeServices, 'db' | 'clock' | 'paths' | 'org' | 'wakes' | 'log'>;
@@ -63,12 +63,18 @@ function tellOwnWays(s: Services, name: PromptName, before: string, after: strin
 /** Runtime start: ordinary defaults follow the release; edited global prompts go to the team's manager for review. */
 export function reviewPromptOverrides(s: Services): void {
   const state = new KvRepo(s.db);
+  const shippedPrompts = new PromptTemplates(() => path.join(s.paths.resources, 'prompts'), () => s.log);
   for (const name of OVERRIDABLE) {
     try {
       const shipped = readText(path.join(s.paths.resources, 'prompts', `${name}.md`), { maxBytes: OVERRIDE_MAX_BYTES });
       if (shipped.kind === 'missing') continue;
       if (shipped.kind !== 'ok') throw new Error(`Shipped prompt is ${shipped.problem}.`);
-      const text = cleanTemplate(shipped.text);
+      let text = cleanTemplate(shipped.text);
+      if (name === 'standard-agent' || name === 'standard-manager') {
+        const { how, rest } = ownHowIWork(text);
+        // Keep the references and migrated defaults complete and offline, with the original placeholders.
+        if (how) text = [standardHow(shippedPrompts, name === 'standard-manager' ? 'manager' : 'worker'), rest].filter(Boolean).join('\n\n');
+      }
       if (!text) continue;
       const previous = state.get<DefaultState>(NS, name);
       const ownFile = path.join(s.paths.data, 'prompts', `${name}.md`);

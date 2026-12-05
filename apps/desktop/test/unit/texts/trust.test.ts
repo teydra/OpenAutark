@@ -321,18 +321,21 @@ test('a store that cannot be read fails the look closed', async () => {
   await assert.rejects(pullFeed({ ...deps(i, remote(signedFiles(m, { 'prompts/a.md': 'A new' }))), standards: broken }), /db gone/);
 });
 
-// ── scope: only an explicit short list of plain skills may come from the feed ─────────────────────────────────────────────
+// ── scope: only the listed skills and a single work-style fragment may come from the feed ─────────────────────────────────────────────
 
 /** The real Standards of the app (no test list): what the production wiring (compose/texts.ts) builds. */
 const realStandards = (i: ReturnType<typeof install>) => new Standards({ resources: i.resources, data: i.data, app: APP, kv: i.kv, now: () => 1, log: i.log });
 
-test('scope: the allowlist is short and exact – no prompt, no security text, no task, no skill on accounts, money, phone or security, no case or dot trick', () => {
+test('scope: the allowlist is short and exact – work-style is the only prompt path; no security text, no task, no skill on accounts, money, phone or security, no case or dot trick', () => {
   const shippedPaths = Object.keys(JSON.parse(readFileSync(path.join(app, 'resources', 'texts.json'), 'utf8')).texts);
   assert.ok(FEED_TEXTS.size > 0 && FEED_TEXTS.size <= 12, 'a short list');
+  assert.deepEqual([...FEED_TEXTS].filter((rel) => rel.startsWith('prompts/')), ['prompts/work-style.md']);
   for (const rel of FEED_TEXTS) {
     assert.ok(shippedPaths.includes(rel), `${rel} is a text the app ships`);
-    assert.match(rel, /^skills\/[a-z0-9-]+\/SKILL\.md$/);
-    assert.doesNotMatch(rel, /money|account|phone|adb|secur|trust|password|login|secret|computer|provider|settings|system|prompt|connect|bridge|telegram|whatsapp|bookkeeping|representation|handoff|rich-answers|chats|data-model|guide/i, rel);
+    if (rel !== 'prompts/work-style.md') {
+      assert.match(rel, /^skills\/[a-z0-9-]+\/SKILL\.md$/);
+      assert.doesNotMatch(rel, /money|account|phone|adb|secur|trust|password|login|secret|computer|provider|settings|system|prompt|connect|bridge|telegram|whatsapp|bookkeeping|representation|handoff|rich-answers|chats|data-model|guide/i, rel);
+    }
     assert.equal(isFeedPath(rel), true, rel);
   }
   const refused = [
@@ -344,6 +347,7 @@ test('scope: the allowlist is short and exact – no prompt, no security text, n
     'skills/writing-skills/SKILL.md', 'skills/research-report/SKILL.md', 'skills/representation/SKILL.md', 'skills/chats/SKILL.md', 'skills/system-prompt/SKILL.md',
     // tricks around an allowed path
     'skills/Day/SKILL.md', 'skills/day/skill.md', 'SKILLS/day/SKILL.md', 'skills/day/SKILL.md ', 'skills/day/../money/SKILL.md', 'skills/day/./SKILL.md', 'skills/day//SKILL.md', 'skills/day/SKILL.md/', '/skills/day/SKILL.md', 'skills\\day\\SKILL.md',
+    'prompts/Work-Style.md', 'prompts/./work-style.md', 'prompts/work-style.md ',
     'skills/day/extra.md', 'skills/day.md', 'prompts/a.md', '',
   ];
   for (const rel of refused) assert.equal(isFeedPath(rel), false, JSON.stringify(rel));

@@ -174,3 +174,17 @@ test('every overridable shipped prompt has its own reference and review source',
   assert.equal(new Set(wakes.map((wake) => wake.origin?.source)).size, OVERRIDABLE.size);
   for (const name of OVERRIDABLE) assert.ok(wakes.some((wake) => wake.note!.includes(`${name}-`)));
 });
+
+test('a split standard migrates an untouched override to a complete offline reference, with placeholders', (t) => {
+  const f = setup(); t.after(f.done);
+  f.ship(DEFAULT);
+  f.own(DEFAULT);
+  reviewPromptOverrides(f.s);
+  f.ship('# How I work\n\n## Judgment\n[[work-style]]\n\n## Trust and memory\nFixed.\n\n## My role\n{{role}}');
+  writeFileSync(path.join(f.s.paths.resources, 'prompts', 'work-style.md'),
+    '## Judgment\n- Work for {{user_name}}.\n\n## Carrying work\n- Finish it.\n\n## Chats\n- Write plainly.\n');
+  reviewPromptOverrides(f.s);
+  const own = readFileSync(f.file('standard-agent'), 'utf8');
+  assert.match(own, /Work for \{\{user_name\}\}\.[\s\S]*Write plainly\.[\s\S]*Fixed\.[\s\S]*\{\{role\}\}/);
+  assert.doesNotMatch(own, /\[\[work-style\]\]/);
+});

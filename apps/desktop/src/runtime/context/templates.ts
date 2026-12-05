@@ -17,6 +17,7 @@ import type { Logger } from '../contracts.ts';
 import { ROOT_PROMPTS } from '../root/layout.ts';
 import { OpenFile } from '../root/open-file.ts';
 import type { RootWatcher } from '../root/watcher.ts';
+import { parseWorkStyle, WORK_STYLE_PATH, type WorkStyle } from '../texts/work-style.ts';
 
 /** The prompts the context renders as templates. */
 export type TemplateName = 'identity' | 'skills';
@@ -93,6 +94,8 @@ export class PromptTemplates {
   private readonly log: () => Logger | undefined;
   private readonly options: PromptTemplatesOptions;
   private loaded?: Record<TemplateName, string>;
+  private shippedWorkStyle: WorkStyle | null | undefined;
+  private fedWorkStyle: WorkStyle | null | undefined;
   /** Shipped prompts that are no template (raw text; null: none shipped). */
   private readonly shipped = new Map<PromptName, string | null>();
   /** Own versions as read (null: none) until the watcher reports a change. */
@@ -128,6 +131,26 @@ export class PromptTemplates {
     return renderTemplate(this.text(name), values);
   }
 
+  /** A company override may use the bundled fragment, but it does not opt into an online rewrite. */
+  workStyle(name: 'standard-agent' | 'standard-manager'): { style: WorkStyle | undefined; fromFeed: boolean } {
+    if (!this.ownText(name)) {
+      if (this.fedWorkStyle === undefined) this.fedWorkStyle = parseWorkStyle(this.options.feed?.(WORK_STYLE_PATH) ?? '') ?? null;
+      if (this.fedWorkStyle) return { style: this.fedWorkStyle, fromFeed: true };
+    }
+    if (this.shippedWorkStyle === undefined) {
+      this.shippedWorkStyle = null;
+      const dir = this.dir();
+      if (dir) {
+        try {
+          this.shippedWorkStyle = parseWorkStyle(readFileSync(path.join(dir, path.basename(WORK_STYLE_PATH)), 'utf8')) ?? null;
+        } catch (error) {
+          this.log()?.warn('bundled work style unreadable', { error: String(error) });
+        }
+      }
+    }
+    return { style: this.shippedWorkStyle ?? undefined, fromFeed: false };
+  }
+
   /** Forgets the own versions read so far (all, or the one of `file`, e.g. 'identity.md'); the next use reads again. */
   invalidate(file?: string): void {
     const match = file ? /^([a-z-]+)\.md$/i.exec(file) : null;
@@ -139,6 +162,7 @@ export class PromptTemplates {
   refreshStandards(): void {
     this.loaded = undefined;
     this.shipped.clear();
+    this.fedWorkStyle = undefined;
   }
 
   /** Makes this the data folder watcher's owner of prompts/ (a change there drops the cached own versions). */

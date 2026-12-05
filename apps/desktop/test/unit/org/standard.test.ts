@@ -37,8 +37,8 @@ test('the kind picks the file, and standardHow is the rendered "# How I work" of
   assert.ok(worker.includes('## Carrying work') && !worker.includes('## Leading'));
   assert.ok(lead.includes('\n## Leading\n') && !lead.includes('## My role'), 'the manager standard leads; its role part is not in it');
   assert.equal(standardHow(prompts, 'assistant', values), worker, 'an assistant reads the agent standard');
-  assert.equal(standardHow({ renderText: () => '' }, 'worker', values), '', 'no standard installed: nothing');
-  assert.equal(standardHow({ renderText: () => 'Not a standard.' }, 'worker', values), '', 'a text that does not begin with How I work is no standard');
+  assert.equal(standardHow({ text: () => '', workStyle: () => { throw Error('no work-style slot'); } }, 'worker', values), '', 'no standard installed: nothing');
+  assert.equal(standardHow({ text: () => 'Not a standard.', workStyle: () => { throw Error('no work-style slot'); } }, 'worker', values), '', 'a text that does not begin with How I work is no standard');
 });
 
 test('an old comment block goes with the next write; the rest of the text is untouched', () => {
