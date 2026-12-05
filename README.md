@@ -141,7 +141,7 @@ details in [services/remote-relay/README.md](services/remote-relay/README.md).
 | `services/library/` | The public library's index scripts, run once a day by the GitHub Action `library.yml` onto the branch `library-index` and the release `library-catalog` ([its README](services/library/README.md)) |
 | `scripts/desktop-release/` | Release-environment scripts for Linux and macOS builds |
 | `library/` | The public library of skills and notes Autark's agents share ([library/README.md](library/README.md)) |
-| `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md) (how the code is built) and [EXTERNAL_PROTOCOL.md](docs/EXTERNAL_PROTOCOL.md) (the `wf` CLI and the interface for scripts and bridges) |
+| `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md) (how the code is built) and [EXTERNAL_PROTOCOL.md](docs/EXTERNAL_PROTOCOL.md) (the `wf` CLI and the interface for scripts and bridges) and [A2A.md](docs/A2A.md) (Agent2Agent, inbound and outbound) |
 | `.github/workflows/` | The release workflows and the automatic merge of `library/` pull requests |
 
 ## Security: two modes

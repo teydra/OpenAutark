@@ -1825,7 +1825,8 @@ via Bing; DuckDuckGo, Mojeek, Startpage and Brave answered every query with a bo
   WhatsApp), `phone-access`, `import-agent-system`.
 * **Chat bridges** (`runtime/bridges`): a chat mirrored to a Telegram bot (one long poll per bot); `telegram.connect`
   lets an agent set it up; a private chat's user is the owner, groups link with a `/link` code. **External agents**
-  dock into one chat with a token (`bridges/external-agents.ts`; protocol: `docs/EXTERNAL_PROTOCOL.md`).
+  dock into one chat with a token (`bridges/external-agents.ts`; protocol: `docs/EXTERNAL_PROTOCOL.md`). **A2A** (`runtime/a2a/` inbound,
+  `runtime/apps/a2a/` outbound; `docs/A2A.md`): a foreign agent's task is owned by a narrow intake agent whose limits are code.
 
 ### 7.3 Skills are plain folders
 
