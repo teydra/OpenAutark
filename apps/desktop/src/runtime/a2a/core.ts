@@ -24,7 +24,7 @@ import { ensureIntake, intakeAgentId, quoteUntrusted } from './intake.ts';
 import { A2A_LIMITS, KeyLimits, type Principal } from './keys.ts';
 import { optText, paramsOf, skillOf, text, textOf } from './parse.ts';
 import {
-  A2aError, invalidParams, isInterruptedState, isTerminalState, methodNotFound, rateLimited,
+  A2aError, invalidParams, isInterruptedState, isTerminalState, methodNotFound, pushNotSupported, rateLimited,
   taskNotCancelable, taskNotFound, unsupportedOperation,
   type A2aArtifact, type A2aEvent, type A2aMessage, type A2aMethod, type A2aState, type A2aStatus, type A2aTask,
 } from './protocol.ts';
@@ -77,6 +77,8 @@ export class A2aCore {
       case 'GetTask': return this.getTask(p, o);
       case 'ListTasks': return this.listTasks(p, o);
       case 'CancelTask': return this.cancelTask(p, o);
+      case 'CreateTaskPushNotificationConfig': case 'GetTaskPushNotificationConfig': case 'ListTaskPushNotificationConfigs': case 'DeleteTaskPushNotificationConfig': throw pushNotSupported(); // the Card says pushNotifications: false (§3.3.4)
+      case 'GetExtendedAgentCard': throw unsupportedOperation('The extended agent card is not offered.');
       default: throw methodNotFound(String(method));
     }
   }

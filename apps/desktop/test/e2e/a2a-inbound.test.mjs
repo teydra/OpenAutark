@@ -106,7 +106,11 @@ test('A2A inbound over the real runtime', { timeout: 600_000 }, async (t) => {
       assert.equal(out.error.code, -32009, `version ${version}`);
     }
     assert.deepEqual((await ok(key.token, 'ListTasks', {})).tasks, []);
-    assert.equal((await call(key.token, 'GetExtendedAgentCard', {})).error.code, -32601);
+    assert.equal((await call(key.token, 'GetExtendedAgentCard', {})).error.code, -32004, 'the Card says extendedAgentCard: false (TCK CORE-CAP-003)');
+    for (const method of ['CreateTaskPushNotificationConfig', 'GetTaskPushNotificationConfig', 'ListTaskPushNotificationConfigs', 'DeleteTaskPushNotificationConfig']) {
+      assert.equal((await call(key.token, method, {})).error.code, -32003, `${method}: the Card says pushNotifications: false (TCK CORE-CAP-001)`);
+    }
+    assert.equal((await call(key.token, 'NoSuchMethod', {})).error.code, -32601);
     await owner.call('a2aKeys.revoke', { keyId: listed.find((one) => one.label === 'Card-Bot' || one.label === 'Card Bot').keyId });
     assert.equal((await post(key.token, { jsonrpc: '2.0', id: 1, method: 'ListTasks' })).status, 403);
   });
