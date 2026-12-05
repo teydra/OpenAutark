@@ -9,7 +9,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { isFinished, isPaused, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, waitCheckOf, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import { planProgress, readChecklist, type ChecklistItem } from '../../shared/model/task-plan.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { dueText, todoWhen } from './time.ts';
@@ -50,6 +50,19 @@ export function stateWords(task: Pick<Task, 'status' | 'waitingOn'>, names: Note
   if (task.status !== 'waiting' || !wait) return task.status;
   if (isPaused(task)) return `paused by ${names.nameOf(wait.who ?? HUMAN_ID)}`;
   return `waiting on ${waitWords(task, names)} since ${dueText(wait.since, names.zone, now)}${why ? `: ${excerpt(wait.why, 120)}` : ''}`;
+}
+
+/**
+ * bridge 0.3.31 (bridge/wait-text-1205.ts): what the one-time pass over old free-text waits left on a waiting task – it names
+ * no single person, task or date and stays as written ("Needs a check"), and/or its follow-up date had passed and was not moved.
+ */
+export function waitCheckLines(task: Pick<Task, 'status' | 'waitingOn' | 'ledger'>, zone: string, now: number): string[] {
+  const check = waitCheckOf(task);
+  if (!check) return [];
+  const lines: string[] = [];
+  if (check.review) lines.push(`Needs a check – it could not be tied to one person, task or date. Original text: "${excerpt(task.waitingOn!.why, 300)}"`);
+  if (check.expired) lines.push(`Follow-up date ${dueText(check.expired.until, check.expired.zone, now)} (${check.expired.zone}) had passed – not moved.`);
+  return lines;
 }
 
 /** Creation is immutable; task movement is not the same as a technical row update. */
@@ -94,6 +107,7 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
     lines.push(`${state[0].toUpperCase()}${state.slice(1)}`);
     const { until, followedUp } = task.waitingOn;
     if (until !== undefined) lines.push(`Follow-up: ${dueText(until, zone, now)}${followedUp ? ' (sent)' : ''}`);
+    lines.push(...waitCheckLines(task, zone, now));
   }
   if (task.dependsOn?.length) lines.push(`After: ${task.dependsOn.join(', ')}`);
   if (task.notes.trim()) lines.push(`Notes:\n${task.notes.trim()}`);

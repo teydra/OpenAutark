@@ -1,0 +1,159 @@
+{
+  "format": "synthetic-wait-migration-contract-v1",
+  "notDatabase": true,
+  "clock": "2026-12-04T06:00:00+01:00",
+  "people": [
+    {
+      "id": "ag_felix",
+      "name": "Felix"
+    },
+    {
+      "id": "ag_alex1",
+      "name": "Alex"
+    },
+    {
+      "id": "ag_alex2",
+      "name": "Alex"
+    }
+  ],
+  "existingTasks": [
+    "task_abc12345"
+  ],
+  "defaults": {
+    "on": "outside",
+    "who": null,
+    "ids": [],
+    "since": "2026-11-18T10:00:00+01:00",
+    "until": null,
+    "later": null,
+    "followedUp": null,
+    "rev": 4,
+    "updatedAt": "2026-11-19T13:00:00+01:00"
+  },
+  "cases": [
+    {
+      "id": "A",
+      "why": "Wartet auf Felix: Pairing-Vergleich",
+      "expected": {
+        "on": "who",
+        "who": "ag_felix"
+      }
+    },
+    {
+      "id": "A2",
+      "why": "Wartet auf task_abc12345",
+      "expected": {
+        "on": "task",
+        "ids": [
+          "task_abc12345"
+        ]
+      }
+    },
+    {
+      "id": "B1",
+      "why": "Wartet auf Rückmeldung von Alex",
+      "expected": {
+        "unchanged": true,
+        "review": true
+      }
+    },
+    {
+      "id": "B2",
+      "why": "wartet auf draußen",
+      "expected": {
+        "unchanged": true,
+        "review": true
+      }
+    },
+    {
+      "id": "B3",
+      "why": "Wartet auf task_deadbeef",
+      "expected": {
+        "unchanged": true,
+        "review": true
+      }
+    },
+    {
+      "id": "B4",
+      "why": "Antwort bis 2026-11-20 erwartet",
+      "expected": {
+        "unchanged": true,
+        "review": true
+      }
+    },
+    {
+      "id": "B5",
+      "why": "Wartet auf Felix oder task_abc12345",
+      "expected": {
+        "unchanged": true,
+        "review": true
+      }
+    },
+    {
+      "id": "C1",
+      "why": "Antwort bis 2026-11-20 erwartet",
+      "input": {
+        "until": "2026-11-20T09:00:00+01:00",
+        "later": "2026-12-05T09:00:00+01:00",
+        "followedUp": "2026-11-20T09:05:00+01:00"
+      },
+      "expected": {
+        "unchanged": true,
+        "expired": true
+      }
+    },
+    {
+      "id": "C2",
+      "why": "Antwort bis 2026-11-20T09:00:00+01:00 erwartet",
+      "expected": {
+        "until": "2026-11-20T09:00:00+01:00",
+        "expired": true
+      }
+    },
+    {
+      "id": "A3",
+      "why": "wartet auf felix",
+      "expected": {
+        "on": "who",
+        "who": "ag_felix"
+      }
+    },
+    {
+      "id": "B6",
+      "why": "Wartet auf Felixa",
+      "expected": {
+        "unchanged": true,
+        "review": true
+      }
+    },
+    {
+      "id": "B7",
+      "why": "Wartet auf Alexander",
+      "expected": {
+        "unchanged": true,
+        "review": true
+      }
+    },
+    {
+      "id": "C3",
+      "why": "Antwort bis 2026-12-10T09:00:00+01:00 erwartet",
+      "input": {
+        "until": "2026-11-20T09:00:00+01:00"
+      },
+      "expected": {
+        "unchanged": true,
+        "expired": true
+      }
+    }
+  ],
+  "invariants": [
+    "why byte-identical",
+    "second pass zero writes incl. rev and updatedAt",
+    "never overwrite an existing until, later, or followedUp",
+    "preserve all unrelated columns, rows, chats and messages",
+    "migration alone sends no notification or wake",
+    "verify rollback against strict pre-migration snapshot",
+    "evaluate followUpPass separately",
+    "timestamps for fixture shown as ISO strings; adapt to verified schema types in database harness"
+  ]
+}

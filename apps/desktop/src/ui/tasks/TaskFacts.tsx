@@ -39,7 +39,7 @@ import { doneOf, giveTo } from './task-menu.ts';
 import { TimeChip } from './TaskEdit.tsx';
 import { PlanSummary, TaskPlan } from './TaskPlan.tsx';
 import { menuOfTask, TodoWidget } from './TodoWidget.tsx';
-import { ageOf, waitingLine } from './waiting.ts';
+import { ageOf, waitCheckNote, waitingLine } from './waiting.ts';
 import { doneText, minutesText, momentText, whenOf } from './when-text.ts';
 import { asView, isFinished } from './work-model.ts';
 import { doerName } from './WorkRow.tsx';
@@ -116,6 +116,12 @@ function EarlierLines(props: { partId: string }) {
   );
 }
 
+/** bridge 0.3.31: the small note on a wait the one-time pass could not tie to one person, task or date (ui/tasks/waiting.ts). */
+function WaitCheckNote(props: { task: Task; now: number }) {
+  const note = waitCheckNote(props.task, props.now, dayZone.value);
+  return note ? <p class="quest-done-when wait-check" role="note"><Icon name="exclamation-mark" size={12} /> {note}</p> : null;
+}
+
 /** A part's second line: done when, dropped, its wait, else its time. */
 function partState(task: Task, now: number): string {
   const zone = dayZone.value;
@@ -143,6 +149,7 @@ function PartRow(props: { task: Task; roomId: string; open: boolean; onToggle: (
       {props.open && (
         <div class="facts-part-body">
           <TaskAge task={task} now={now} />
+          <WaitCheckNote task={task} now={now} />
           {task.notes.trim() && <Markdown text={task.notes} class="task-notes" />}
           {task.doneWhen && <p class="quest-done-when"><b>Done when:</b> {task.doneWhen}</p>}
           <TaskPlan task={task} />
@@ -186,6 +193,7 @@ export function TaskFacts(props: { roomId: string }) {
         {repeats && <span class="task-chip">repeats {repeats}</span>}
       </div>
       <TaskAge task={task} now={now} />
+      <WaitCheckNote task={task} now={now} />
       {task.doneWhen && <p class="quest-done-when"><b>Done when:</b> {task.doneWhen}</p>}
       {split && (
         <div class="quest-progress">

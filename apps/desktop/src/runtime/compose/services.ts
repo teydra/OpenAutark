@@ -36,6 +36,7 @@ import { ChatServiceImpl } from '../chat/service.ts';
 import { DeliveryServiceImpl } from '../chat/delivery.ts';
 import { TaskServiceImpl } from '../tasks/service.ts';
 import { TaskWatcher } from '../tasks/watch.ts';
+import { ROLLBACK_FLAG, rollbackWaitBridge, structureOldWaits } from '../bridge/wait-text-1205.ts';
 import { WakeQueueImpl } from '../wakes/queue.ts';
 import { SchedulerImpl } from '../schedules/scheduler.ts';
 import { NextDueFile } from '../schedules/next-due.ts'; // B-044: the launcher's next-due.json
@@ -367,6 +368,15 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   workStop.restore();
   createCalls(s); // realtime voice and the call talker in chats (stop: compose/lifecycle.ts 'calls')
   createCalendar(s); // B-041 the calendar (compose/calendar.ts; stopCalendar at shutdown)
+  // 05.12.2026 bridge 0.3.31: old free-text waits are structured once BEFORE the watcher's first pass (its follow-up pass
+  // would otherwise backfill their `until` first) – rows only, no event, no wake, no sync stamp; only with no other PC in
+  // device history. Before the first link, AUTARK_WAIT_BRIDGE_ROLLBACK=1 takes it back instead (and it stays off).
+  try {
+    if (process.env[ROLLBACK_FLAG] === '1') {
+      const back = rollbackWaitBridge(s.db, s.clock.now());
+      s.log.info('wait-text bridge rollback', { restored: back.restored.length, left: back.left.length, peerHistory: back.peerHistory ?? 0 });
+    } else structureOldWaits(s);
+  } catch (error) { s.log.warn('wait-text bridge failed', { error: String(error) }); }
   // The task watcher: hourly, at each planned look, on rows that change or arrive, and when an account or model comes
   // back (accounts and catalog exist now).
   if (s.ownership instanceof TaskWatcher) s.ownership.start();
