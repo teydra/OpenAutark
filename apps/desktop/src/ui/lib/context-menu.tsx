@@ -115,13 +115,6 @@ export function useContextMenu(build: (open: MenuOpen) => MenuSection[], options
 export function ContextMenuHost() {
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const open = current.value;
-  // Escape returns focus to "the anchor" (popover.tsx) – an invisible point here; for a menu a button opened, that is the button
-  const opener = open?.opener;
-  useEffect(() => {
-    if (!anchor || !opener) return;
-    anchor.focus = (options) => opener.focus(options);
-    return () => { delete (anchor as { focus?: unknown }).focus; };
-  }, [anchor, opener]);
   return (
     <>
       {createPortal(<div
@@ -133,6 +126,7 @@ export function ContextMenuHost() {
       <Menu
         key={open ? `${open.x},${open.y}` : 'closed'}
         anchor={anchor}
+        returnFocusTo={open?.opener ?? null}
         open={open !== null}
         onClose={closeContextMenu}
         placement="bottom-start"

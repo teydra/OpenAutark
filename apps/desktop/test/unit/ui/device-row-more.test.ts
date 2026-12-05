@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const code = readFileSync(path.join(here, '../../../src/ui/settings/DevicesGroup.tsx'), 'utf8');
 const menu = readFileSync(path.join(here, '../../../src/ui/lib/context-menu.tsx'), 'utf8');
+const popover = readFileSync(path.join(here, '../../../src/ui/lib/popover.tsx'), 'utf8');
 /** The device row alone (the unseen-devices clean-up further down has its own confirmation and must not count). */
 const row = code.slice(code.indexOf('function DeviceRow('), code.indexOf('// ----', code.indexOf('function DeviceRow(')));
 const count = (text: string, part: string) => text.split(part).length - 1;
@@ -56,6 +57,8 @@ test('Wake and Update stay where they were: the same slot, the same gates', () =
 test('keyboard: Escape returns the focus to the \u201c\u2026\u201d button that opened the menu (opt-in; the right click has no opener)', () => {
   assert.match(row, /openContextMenu\(box\.left, box\.bottom, sections\(\), event\.currentTarget\.closest<HTMLElement>\('dialog\[open\]'\), event\.currentTarget\)/);
   assert.match(menu, /export function openContextMenu\(x: number, y: number, sections: MenuSection\[\], host\?: HTMLElement \| null, opener\?: HTMLElement \| null\)/);
-  assert.match(menu, /anchor\.focus = \(options\) => opener\.focus\(options\)/);
-  assert.match(menu, /if \(!anchor \|\| !opener\) return;/); // no opener (right click, long press, other callers): nothing changes
+  assert.match(menu, /returnFocusTo=\{open\?\.opener \?\? null\}/); // no opener: skip focus restoration
+  assert.doesNotMatch(menu, /\.focus\s*=/);
+  assert.match(popover, /props\.returnFocusTo === undefined \? props\.anchor : props\.returnFocusTo/); // preserve the default for other popovers
+  assert.match(popover, /if \(target\?\.isConnected\) target\.focus\(\{ preventScroll: true \}\)/);
 });
