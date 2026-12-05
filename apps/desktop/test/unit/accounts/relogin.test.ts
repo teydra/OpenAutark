@@ -30,6 +30,7 @@ function rig(accounts: Account[], options: { manager?: boolean; agents?: boolean
   const h = harness();
   const store = new Map(accounts.map((item) => [item.id, item]));
   const logins: string[] = [];
+  const checks: string[] = [];
   const service = {
     list: () => [...store.values()],
     get: (id: string) => store.get(id),
@@ -42,6 +43,7 @@ function rig(accounts: Account[], options: { manager?: boolean; agents?: boolean
       h.bus.emit('account.upserted', next);
       return true;
     },
+    checkNow: async (id: string) => { checks.push(id); },
     login: async (id: string) => { logins.push(id); return { started: true }; },
   };
   const warnings: unknown[][] = [];
@@ -52,7 +54,7 @@ function rig(accounts: Account[], options: { manager?: boolean; agents?: boolean
   const unwatch = relogin.watch();
   const set = (id: string, patch: Partial<Account>) => { const next = { ...store.get(id)!, ...patch }; store.set(id, next); h.bus.emit('account.upserted', next); };
   const fail = (id: string, withRelogin = true) => recordAccountFailure({ accounts: service, clock: h.clock, notifications: h.services.notifications, ...(withRelogin ? { relogin } : {}) }, store.get(id)!, 'gpt-6.1-sol', SIGNED_OUT);
-  return { ...h, store, service, relogin, set, fail, logins, warnings, unwatch };
+  return { ...h, store, service, relogin, set, fail, logins, checks, warnings, unwatch };
 }
 
 test('failure.ts: a sign-out goes to the relogin service once; without it the old notification', () => {
@@ -105,13 +107,24 @@ test('another usable account: ONE task for the origin Manager with the way throu
   assert.equal(r.relogin.openWork('acc_a'), undefined);
 });
 
-test('B-091: a linked CEO PC already made the open sign-in task (it travelled here): no second one', () => {
+test('a linked PC’s sign-in task deduplicates new work but never becomes this PC’s task to check, finish or cancel', () => {
   const r = rig([account('acc_a'), account('acc_b', { provider: 'claude', label: 'Claude Max' })]);
-  r.tasks.create({ origin: RELOGIN_ORIGIN, title: 'Sign in to Codex work again', notes: 'from the notebook', assigneeKind: 'agent', assigneeId: 'ag_boss', createdBy: SYSTEM_ID });
-  r.fail('acc_a');
-  assert.equal(r.tasks.list({}).filter((task) => task.title === 'Sign in to Codex work again').length, 1);
-});
+  const task = r.tasks.create({ origin: RELOGIN_ORIGIN, title: 'Sign in to Codex work again', notes: 'from the notebook', assigneeKind: 'agent', assigneeId: 'ag_boss', createdBy: SYSTEM_ID });
+  assert.equal(r.tasks.get(task.id)!.status, 'open');
+  assert.deepEqual(r.checks, [], 'task arrival does not start a local check');
 
+  r.fail('acc_a');
+  assert.equal(r.tasks.list({}).filter((item) => item.title === task.title).length, 1, 'no duplicate');
+  assert.equal(r.relogin.openWork('acc_a'), undefined, 'no local KV association');
+
+  for (const patch of [{ state: 'ok' }, { state: 'cooling' }, { enabled: false }] as const) {
+    r.set('acc_a', patch);
+    assert.equal(r.tasks.get(task.id)!.status, 'open', 'a local account change must leave the task untouched');
+  }
+  r.store.delete('acc_a');
+  r.bus.emit('account.removed', { id: 'acc_a' });
+  assert.equal(r.tasks.get(task.id)!.status, 'open', 'local removal must not drop the task');
+});
 
 test('no agent to take it, or the day\'s cap of sign-in tasks reached: the person gets the to-do', () => {
   const lonely = rig([account('acc_a'), account('acc_b', { provider: 'claude' })], { manager: false, agents: false }); // 0.3.19: any active agent takes it, so only a team without agents leaves it to the person

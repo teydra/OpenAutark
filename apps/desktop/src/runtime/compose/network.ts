@@ -120,7 +120,9 @@ export function createNetwork(options: NetworkOptions): Network {
 
   const network = {} as Network;
   const restartPause = new RestartPause({
-    stop: () => core.dispatcher.stop(), start: () => core.dispatcher.start(), dropped: () => dropInstall(s),
+    // 5.1.17: the turns it cuts and the install after it record no sign-out; the pause's end (no restart came) lifts that again
+    stop: () => { s.accounts.stopping?.('restart'); return core.dispatcher.stop(); },
+    start: () => { s.accounts.stopping?.('restart', false); core.dispatcher.start(); }, dropped: () => dropInstall(s),
     log: (message, data) => s.log.info(message, data),
   });
   const cpuMark = { cpuMs: 0, uptimeMs: 0 }; // the previous system.resources read (MM9 runtime usage)

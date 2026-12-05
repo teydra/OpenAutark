@@ -36,7 +36,7 @@
 // deletes a plan's home, or rotates mid-turn.
 
 import os from 'node:os';
-import type { AccountService as AccountServiceContract } from '../contracts.ts';
+import type { AccountHold, AccountService as AccountServiceContract } from '../contracts.ts';
 import { DECISION_PROVIDER, MEDIA_ONLY_PROVIDERS, type Account, type AccountLimits, type DetectionReport, type EngineId, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
 import { AccountRepo } from './repo.ts';
 import { detect as scan } from './detect.ts';
@@ -90,6 +90,10 @@ export class AccountServiceImpl implements AccountServiceContract {
   /** Throwaway account id → the typed key while an endpoint test runs (endpoint-test.ts). */
   private readonly testKeys = new Map<string, string>();
   private disposed = false; // set by dispose(): a check that ends during shutdown stores nothing
+  /** 5.1.17: why this PC records no sign-out right now (stopping()): it quits, pauses for an install or sleeps. */
+  private readonly holds = new Set<AccountHold>();
+  /** A check started in an earlier generation may have crossed a hold that has since ended. */
+  private checkGeneration = 0;
   /** Accounts the person is signing out of right now (logout()). */
   private readonly signingOut = new Set<string>();
   /** Accounts that took the default home's newer login and wait for the check that reads it: their sign-out reports are stale. */
@@ -347,8 +351,9 @@ export class AccountServiceImpl implements AccountServiceContract {
     const account = this.repo.get(id);
     if (!account || !account.enabled || account.state === state) return false;
     // a stopping runtime (quit, update install) records no sign-out: its CLIs fail while the installer replaces files – on
-    // 23.11.2026 a quit that hung for minutes marked all four plans signed out and gave the person sign-in to-dos (0.3.19)
-    if (this.disposed) return false;
+    // 23.11.2026 a quit that hung for minutes marked all four plans signed out and gave the person sign-in to-dos (0.3.19);
+    // 5.1.17: from the first moment of the stop, the updater's restart pause or the PC's sleep on (stopping())
+    if (this.holding()) return false;
     if (state === 'needs_login' && this.retaking.has(id)) return false; // the newer login is in place; its check decides
     if (state === 'needs_login' && this.retake(account)) { this.retaking.add(id); void this.monitor.checkNow(id); return false; } // the default home's newer login
     this.save({ ...account, state });
@@ -373,19 +378,22 @@ export class AccountServiceImpl implements AccountServiceContract {
    */
   async check(id: string, background = false, details = false): Promise<Account> {
     const account = this.require(id);
+    if (this.holding()) return account;
+    const generation = this.checkGeneration;
     const env = account.auth === 'env' && account.enabled ? envKey(account, this.env()) !== undefined : undefined;
     if (env === false) return this.save({ ...account, state: 'needs_login', checkedAt: this.now() });
     const engine = this.deps.demo && account.provider === 'compatible' ? 'fake' : engineFor(account.provider);
     const mediaKey = account.enabled && account.auth === 'api_key' && Boolean(account.secretId) && MEDIA_ONLY_PROVIDERS.includes(account.provider); // B-058: no engine
     if (mediaKey) { // B-058 i1: one free authenticated GET of the provider (media/providers/key-check.ts); unknown keeps a rejected key rejected, else 'ok'
       const state = await mediaKeyState(account, () => this.deps.secrets.read(vaultId(account.secretId!)), this.deps.detectDeps?.fetch);
+      if (this.checkInterrupted(generation)) return this.repo.get(id) ?? account;
       const fresh = this.require(id);
-      return this.disposed ? fresh : this.save({ ...fresh, state: fresh.enabled ? state : 'disabled', checkedAt: this.now() });
+      return this.save({ ...fresh, state: fresh.enabled ? state : 'disabled', checkedAt: this.now() });
     }
     // no engine: a set environment key, or a decision connection (accounts.try asks it one question), reads as connected
     if (!engine) return env || (account.provider === DECISION_PROVIDER && account.enabled) ? this.save({ ...account, state: 'ok', checkedAt: this.now() }) : account;
     const result = await this.deps.engines().get(engine).checkAccount(account, { details, background });
-    if (this.disposed) return account; // shutdown: a check whose process was stopped stores nothing
+    if (this.checkInterrupted(generation)) return this.repo.get(id) ?? account;
     this.retaking.delete(id);
     const fresh = this.require(id);
     if (result.state === 'needs_login' && this.retake(fresh)) { this.retaking.add(id); void this.monitor.checkNow(id); return fresh; } // the default home's newer login, checked next
@@ -431,6 +439,17 @@ export class AccountServiceImpl implements AccountServiceContract {
     if (!account?.secretId) return undefined;
     return this.deps.secrets.read(vaultId(account.secretId));
   }
+
+  /** Hold local status checks and invalidate ones already running; ending a reason does not make their results valid. */
+  stopping(reason: AccountHold, on = true): void {
+    if (!on) { this.holds.delete(reason); return; }
+    if (this.holds.has(reason)) return;
+    this.holds.add(reason);
+    this.checkGeneration++;
+  }
+
+  private holding(): boolean { return this.disposed || this.holds.size > 0; }
+  private checkInterrupted(generation: number): boolean { return this.holding() || generation !== this.checkGeneration; }
 
   async dispose(): Promise<void> {
     this.disposed = true;

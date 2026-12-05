@@ -50,7 +50,7 @@ export interface StopStep {
 }
 
 /**
- * Stop order: the restart pause, the dispatcher (no new turns), the subconscious's calls in flight, then realtime calls and the calendar, sign-ins, timers,
+ * Stop order: account states held (no sign-out recorded from here on), the restart pause, the dispatcher (no new turns), the subconscious's calls in flight, then realtime calls and the calendar, sign-ins, timers,
  * watchers and bridges, the client-facing servers with the device connections (meeting server, LAN
  * answers) before the peer listener, the mesh, engines and child processes, the file owners of the data
  * folder before its watcher, and the database last.
@@ -58,6 +58,8 @@ export interface StopStep {
 export function stopSteps(core: Core, network: Network): StopStep[] {
   const s = core.services;
   return [
+    // 5.1.17: from the first step on, a failing CLI is no sign-out – the dispatcher's stop cuts turns, CLIs end (AccountServiceImpl.stopping)
+    { name: 'account states', run: () => s.accounts.stopping?.('quit') },
     { name: 'restart pause', run: () => network.restartPause?.close() }, // 16.11.2026: its timer ends; nothing starts the dispatcher again
     { name: 'dispatcher', run: () => core.dispatcher.stop() },
     { name: 'subconscious', run: () => settleSubconscious(s) }, // v1 14.11.2026: its routing calls end before the engines stop

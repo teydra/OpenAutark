@@ -98,14 +98,18 @@ test('parseCodexStatus: signed in only with exit 0 and "Logged in using/with …
   assert.deepEqual(parseCodexStatus(null, ''), { loggedIn: false, method: undefined });
 });
 
-test('parseClaudeStatus: the claude.ai login with e-mail and plan, an API key login, and anything else signed out', () => {
+test('parseClaudeStatus: the claude.ai login with e-mail and plan, an API key login, signed out only when the CLI says so', () => {
   const json = (value: unknown) => JSON.stringify(value);
   assert.deepEqual(parseClaudeStatus(0, json({ loggedIn: true, authMethod: 'claude.ai', email: 'person@example.test', subscriptionType: 'max' })),
     { loggedIn: true, method: 'claude', email: 'person@example.test', plan: 'max' });
   assert.deepEqual(parseClaudeStatus(0, json({ loggedIn: true, authMethod: 'api_key' })), { loggedIn: true, method: 'api', email: undefined, plan: undefined });
   assert.equal(parseClaudeStatus(0, json({ loggedIn: true, authMethod: 'claude.ai', email: 'x'.repeat(500) })).email?.length, 200);
   assert.deepEqual(parseClaudeStatus(0, json({ loggedIn: false })), { loggedIn: false });
-  assert.deepEqual(parseClaudeStatus(1, json({ loggedIn: true })), { loggedIn: false });
+  assert.deepEqual(parseClaudeStatus(1, json({ loggedIn: false, authMethod: 'none' })), { loggedIn: false }, 'the CLI\'s own "not signed in" (exit 1)');
+  // 5.1.17: an answer whose process was killed or crashed after it said "signed in" is no sign-out
+  assert.deepEqual(parseClaudeStatus(1, json({ loggedIn: true })), { loggedIn: false, unknown: true });
+  assert.deepEqual(parseClaudeStatus(null, json({ loggedIn: true })), { loggedIn: false, unknown: true });
+  assert.deepEqual(parseClaudeStatus(0, json({ authMethod: 'none' })), { loggedIn: false, unknown: true }, 'no loggedIn at all: unknown');
   assert.deepEqual(parseClaudeStatus(0, 'Error: not json'), { loggedIn: false, unknown: true });
   assert.deepEqual(parseClaudeStatus(null, ''), { loggedIn: false, unknown: true });
 });

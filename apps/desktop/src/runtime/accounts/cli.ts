@@ -109,7 +109,11 @@ export function planBlocked(check: { state: string; message?: string }): boolean
 export function parseClaudeStatus(code: number | null, stdout: string): { loggedIn: boolean; unknown?: boolean; method?: string; email?: string; plan?: string } {
   try {
     const value = JSON.parse(stdout) as Record<string, unknown>;
-    const loggedIn = code === 0 && value.loggedIn === true;
+    // 5.1.17 (05.12.2026): signed out only when the CLI says so ("loggedIn": false, exit 1 – checked against Claude Code 2.x);
+    // an answer of signed in whose process then did not end cleanly (killed or crashed while the PC quits, sleeps or updates)
+    // says nothing about the login – before, it read as signed out and gave the team sign-in work for a working plan
+    if (value.loggedIn !== false && (value.loggedIn !== true || code !== 0)) return { loggedIn: false, unknown: true };
+    const loggedIn = value.loggedIn === true;
     if (!loggedIn) return { loggedIn: false };
     const method = value.authMethod === 'claude.ai' ? 'claude' : 'api';
     const email = typeof value.email === 'string' ? value.email.slice(0, 200) : undefined;

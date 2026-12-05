@@ -159,7 +159,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   });
 
   const powerOff = options.host.onPower((event) => afterPower(event, {
-    scheduler: s.scheduler, mesh: core.mesh, monitor: core.accountMonitor, refreshPeer: () => void network.peer.refresh(),
+    scheduler: s.scheduler, mesh: core.mesh, monitor: core.accountMonitor, refreshPeer: () => void network.peer.refresh(), accounts: s.accounts,
   }));
 
   let closing: Promise<void> | undefined;
@@ -200,11 +200,15 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
 /**
  * What a host power event restarts: resume/unlock (the person is back) – the scheduler's timer, the links to
  * linked PCs, the peer listener and the plan readings; B-044 'online' (the app window's network came back) –
- * the links and the plan readings. Suspend and lock change nothing here.
+ * the links and the plan readings. 5.1.17: from suspend until the PC is awake again (resume, unlock or online) a failing
+ * CLI records no sign-out (accounts.stopping 'sleep'); lock changes nothing here.
  */
 export function afterPower(event: PowerEvent, parts: {
   scheduler: Pick<RuntimeServices['scheduler'], 'arm'>; mesh: Pick<Core['mesh'], 'reconnect'>; monitor: Pick<Core['accountMonitor'], 'resume'>; refreshPeer(): void;
+  accounts?: Pick<RuntimeServices['accounts'], 'stopping'>;
 }): void {
+  if (event === 'suspend') parts.accounts?.stopping?.('sleep');
+  if (event === 'resume' || event === 'unlock' || event === 'online') parts.accounts?.stopping?.('sleep', false); // awake: before the readings below
   if (event === 'resume' || event === 'unlock') { parts.scheduler.arm(); parts.mesh.reconnect(); parts.refreshPeer(); parts.monitor.resume(); }
   if (event === 'online') { parts.mesh.reconnect(); parts.monitor.resume(); }
 }

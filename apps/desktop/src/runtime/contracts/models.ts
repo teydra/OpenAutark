@@ -116,6 +116,9 @@ export interface Router {
   route(request: RouteRequest): Promise<RouteDecision>;
 }
 
+/** 5.1.17: why a PC records no sign-out for now – its runtime stops, the updater's restart pause, or the PC sleeps. */
+export type AccountHold = 'quit' | 'restart' | 'sleep';
+
 export interface AccountService {
   list(): Account[];
   get(id: string): Account | undefined;
@@ -141,6 +144,8 @@ export interface AccountService {
   apiKey(id: string): Promise<string | undefined>; // decrypted only for HTTP engines in-process
   /** Shutdown: ends the open sign-in processes and windows; later checks store nothing (optional so simple fakes stay valid). */
   dispose?(): Promise<void>;
+  /** 5.1.17: this PC quits, pauses for an install or sleeps – no sign-out is recorded while a reason holds; `on: false` ends it (optional for fakes). */
+  stopping?(reason: AccountHold, on?: boolean): void;
   /** Reads one account's state and limits now, in the monitor's queue (B-075: a login that came from another PC; optional so simple fakes stay valid). */
   checkNow?(id: string): Promise<void>;
 }

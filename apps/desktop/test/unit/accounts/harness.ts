@@ -30,6 +30,8 @@ export interface HarnessOptions {
   /** Executables the finder knows (null = not installed). */
   clis?: Record<string, string | null>;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
+  /** A scripted engine check, including ones whose reply is held until after a power event. */
+  checkAccount?: (account: Account) => Promise<AccountCheck>;
   /** Another service on the same database (a restart). */
   db?: Db;
   /** B-044: what an engine lists, with the key the service hands it in-process (accounts.test). */
@@ -88,6 +90,7 @@ export function harness(options: HarnessOptions = {}) {
     ...(id === 'codex' && options.consumeReset ? { consumeReset: options.consumeReset } : {}),
     checkAccount: async (account): Promise<AccountCheck> => {
       checks.push(account.id);
+      if (options.checkAccount) return options.checkAccount(account);
       if (answers.has(account.id)) return answers.get(account.id)!;
       if (id === 'codex' || id === 'claude') return { state: 'ok', plan: 'pro' };
       const key = await service!.apiKey(account.id); // like engines/http/base.ts: the key is read in-process
