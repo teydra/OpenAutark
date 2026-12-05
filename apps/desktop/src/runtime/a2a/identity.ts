@@ -60,8 +60,8 @@ const REQUESTS = `t.assignee_kind = 'agent' AND t.parent_id IS NULL AND t.create
  * colleague, and was freed. So nobody is freed by a request's state any more: the owner of a request, in any state, is
  * fenced, read from the request's own synced row, which is kept for good. That fences nobody who should work freely, because
  * a request moves only between the person and agents that carry the mark (requestMoveRefusal below – the give, the archive's
- * successor, and an incoming sync row from a PC on older code); its work reaches a colleague only as the intake agent's
- * hand-over, a part. An unmarked owner is an old record or a request moved before this rule: unclear, fenced, and its
+ * successor, and an incoming sync row from a PC on older code); its parts follow the same rule (Felix #426: no hand-over to
+ * a colleague). An unmarked owner is an old record or a request moved before this rule: unclear, fenced, and its
  * request stays with it (it can be finished, not moved – moving it would free the agent whose context held it).
  */
 const ownsRequest = (s: Pick<RuntimeServices, 'db'>, agentId: string): boolean => Boolean(s.db.get(`SELECT 1 FROM tasks t WHERE t.assignee_id = ? AND ${REQUESTS} LIMIT 1`, [agentId, SYSTEM_ID]));
@@ -92,10 +92,61 @@ function marked(s: Reader, agentId: string | undefined | null): boolean {
  * request (an old record: moving it would free it). The person reads this text when the give is refused.
  */
 export function requestMoveRefusal(s: Reader, task: RequestShape & { assigneeKind?: string | null; assigneeId?: string | null }, to: { kind: string; id?: string }): string | undefined {
-  if (!isRequest(task)) return undefined;
+  if (!isRequest(task)) return task.parentId && partOfRequest(s, task.parentId) && !mayHoldRequest(s, to) ? PART_REFUSAL : undefined;
   if (task.assigneeKind === 'agent' && !marked(s, task.assigneeId)) return 'This request of a foreign agent (A2A) stays with its owner: it is an old record whose owner is fenced for good, so the request cannot move.';
   return mayHoldRequest(s, to) ? undefined
-    : 'A request of a foreign agent (A2A) stays with the A2A intake agent (A2A-Annahme) or the person: its work reaches a colleague only as the intake agent\'s hand-over, so no colleague\'s own context ever holds the stranger\'s request.';
+    : 'A request of a foreign agent (A2A) stays with the A2A intake agent (A2A-Annahme) or the person, so no colleague\'s own context ever holds the stranger\'s request (a hand-over to colleagues is switched off, Felix #426).';
+}
+
+/**
+ * Felix #426 (05.12.2026): no unchecked hand-over reaches a colleague. A colleague's work order would need a release by
+ * someone independent of the intake agent, whose context held the stranger's words; this build has none (the text check of
+ * bdc732d9 is no release – a restated instruction passes it). So the hand-over is off, fail-closed: a part of a request – a
+ * task anywhere below one, made by the intake agent, the person, a direct write or a PC on older code – is owned only by the
+ * person or a marked intake agent, like the request itself. The person who wants a colleague on it writes that colleague a
+ * task of their own, outside the request.
+ */
+const PART_REFUSAL = 'A part of a foreign agent\'s request (A2A) stays with the A2A intake agent (A2A-Annahme) or the person: a hand-over to a colleague is switched off until it can be released independently of the intake agent. To put a colleague on it, write them a task of your own outside the request.';
+const PART_DEPTH = 32;
+const UP_TREE = `WITH RECURSIVE up(id, parent_id, created_by, source, depth) AS (
+    SELECT id, parent_id, created_by, source, 0 FROM tasks WHERE id = ?
+    UNION ALL SELECT t.id, t.parent_id, t.created_by, t.source, up.depth + 1 FROM tasks t JOIN up ON t.id = up.parent_id WHERE up.depth < ${PART_DEPTH})
+  SELECT MAX(CASE WHEN parent_id IS NULL AND created_by = ? AND source LIKE 'a2a:%' THEN 1 ELSE 0 END) AS request,
+         MAX(CASE WHEN depth = ${PART_DEPTH} AND parent_id IS NOT NULL THEN 1 ELSE 0 END) AS deep FROM up`;
+
+/**
+ * Whether the task `parentId` is a foreign agent's request or lies below one – so a task under it is a part of the request.
+ * Fail-closed: a chain deeper than PART_DEPTH (or a loop) and a store that cannot be read count as a part. A parent this PC
+ * has not got yet is none (the sync writes such a row top-level and again with its parent, devices/sync/tables.ts).
+ */
+export function partOfRequest(s: Pick<RuntimeServices, 'db'>, parentId: string): boolean {
+  try {
+    const row = s.db.get<{ request: number | null; deep: number | null }>(UP_TREE, [parentId, SYSTEM_ID]);
+    return Boolean(row?.request) || Boolean(row?.deep);
+  } catch { return true; }
+}
+
+/**
+ * Felix #426: the write boundary's rule for a part (settleRequestOwner hands every other row here). A part stays below its
+ * request (a write that takes it out keeps the old parent), and an owner that may not hold a request does not get it: the
+ * previous owner stays when it may, else the person. True when `next` differs from what was asked.
+ */
+function settlePart(s: Reader, before: OwnedTask | undefined, next: OwnedTask): boolean {
+  let changed = false;
+  const wasPart = Boolean(before?.parentId) && partOfRequest(s, before!.parentId!);
+  if (wasPart && next.parentId !== before!.parentId) { next.parentId = before!.parentId; changed = true; }
+  if (!next.parentId || !(wasPart || partOfRequest(s, next.parentId))) return changed;
+  if (mayHoldRequest(s, { kind: next.assigneeKind, id: next.assigneeId })) return changed;
+  if (before && mayHoldRequest(s, { kind: before.assigneeKind, id: before.assigneeId })) {
+    next.assigneeKind = before.assigneeKind;
+    if (before.assigneeId) next.assigneeId = before.assigneeId; else delete next.assigneeId;
+    if (before.assignedBy) next.assignedBy = before.assignedBy; else delete next.assignedBy;
+  } else {
+    next.assigneeKind = 'human';
+    delete next.assigneeId;
+    next.assignedBy = SYSTEM_ID;
+  }
+  return true;
 }
 
 /** The person, or an agent whose synced row carries the intake agent's mark. */
@@ -110,7 +161,10 @@ export function mayHoldRequest(s: Reader, who: { kind?: string | null; id?: stri
  * without the list takes nothing away here). An agent named in either stays fenced when it no longer owns any request –
  * the unclear old intake agent's fence hangs on no current owner.
  */
-const HOLDERS_KEPT = 200;
+// Felix #427 (05.12.2026): the ledger kept the last 200 holders, so a PC that joined later lost the older ones without a
+// word. Now it keeps every holder – the list only grows, by agent ids, and an id is kept only when it is one (a string of at
+// most HOLDER_ID_MAX characters); its size is bounded by the agents that ever owned the request on some PC.
+const HOLDER_ID_MAX = 200;
 const heldKey = (agentId: string) => `held:${agentId}`;
 const HELD_IN_LEDGER = `SELECT 1 FROM tasks t, json_each(CASE WHEN json_valid(t.ledger) THEN t.ledger ELSE '{}' END, '$.a2aHolders') h
   WHERE t.parent_id IS NULL AND t.created_by = ? AND t.source LIKE 'a2a:%' AND h.value = ? LIMIT 1`;
@@ -148,7 +202,7 @@ const shapeOf = (task: OwnedTask): RequestShape => ({ parentId: task.parentId, c
  */
 export function settleRequestOwner(s: Reader, before: OwnedTask | undefined, next: OwnedTask): boolean {
   const was = before ? isRequest(shapeOf(before)) : false;
-  if (!was && !isRequest(shapeOf(next))) return false;
+  if (!was && !isRequest(shapeOf(next))) return settlePart(s, before, next);
   let changed = false;
   if (was && next.parentId) { delete next.parentId; changed = true; }
   const asked = { kind: next.assigneeKind, id: next.assigneeId ?? undefined };
@@ -172,8 +226,11 @@ export function settleRequestOwner(s: Reader, before: OwnedTask | undefined, nex
   }
   const incoming = Array.isArray(next.ledger?.a2aHolders) ? next.ledger.a2aHolders.filter((id): id is string => typeof id === 'string') : [];
   const owners = [before?.assigneeKind === 'agent' ? before.assigneeId : undefined, asked.kind === 'agent' ? asked.id : undefined, next.assigneeKind === 'agent' ? next.assigneeId : undefined];
-  const all = [...(before?.ledger?.a2aHolders ?? []), ...incoming, ...owners].filter((id): id is string => typeof id === 'string' && id !== '');
-  const holders = all.filter((id, index) => all.indexOf(id) === index).slice(-HOLDERS_KEPT);
+  const kept = Array.isArray(before?.ledger?.a2aHolders) ? before.ledger.a2aHolders : [];
+  const all = [...kept, ...incoming, ...owners].filter((id): id is string => typeof id === 'string' && id !== '' && id.length <= HOLDER_ID_MAX);
+  // Felix #427: every holder stays – no cap that would drop the oldest (a PC that joins later, without this PC's kv, reads them here only).
+  const seen = new Set<string>();
+  const holders = all.filter((id) => (seen.has(id) ? false : (seen.add(id), true)));
   if (holders.length !== incoming.length || holders.some((id, index) => incoming[index] !== id)) {
     next.ledger = { ...next.ledger, a2aHolders: holders };
     if (holders.some((id) => !incoming.includes(id))) changed = true;
@@ -185,17 +242,18 @@ export function settleRequestOwner(s: Reader, before: OwnedTask | undefined, nex
 /**
  * Konrad #2238 / Felix #420 (05.12.2026): whether a foreign agent's request is shown to `readerId` only as its title – its
  * notes (the sender's original text), facts, result, checklist and room are for the person and marked intake agents. A
- * colleague who works a hand-over sees its own checked work order and the request's title, never the stranger's words.
+ * colleague sees the request and its parts only as withheld (Felix #426: no hand-over reaches a colleague), never the stranger's words.
  */
 export function requestWithheld(s: Partial<Pick<RuntimeServices, 'db' | 'org'>>, task: RequestShape, readerId: string): boolean {
-  if (!isRequest(task)) return false;
+  // Felix #426: a part of a request too – a colleague never owns one now, and one an older write left with it shows only as withheld.
+  if (!isRequest(task) && !(task.parentId && s.db && partOfRequest(s as Pick<RuntimeServices, 'db'>, task.parentId))) return false;
   if (readerId === HUMAN_ID || isPersonId(readerId)) return false;
   if (!s.db && !s.org) return true; // nothing to read who it is: withheld
   return !mayHoldRequest(s as Reader, { kind: 'agent', id: readerId });
 }
 
 /** What a colleague reads in place of a foreign agent's request (context/quest-text.ts, context/task-text.ts). */
-export const WITHHELD = 'A2A request of a foreign agent: its text, room and work are for the A2A intake agent and the person only – my task holds the checked work order.';
+export const WITHHELD = 'A2A request of a foreign agent, or a part of one: its text, room and work are for the A2A intake agent and the person only – a hand-over to colleagues is switched off.';
 
 /** requestWithheld for a task view or row (its origin carries the source). */
 export function taskWithheld(s: Partial<Pick<RuntimeServices, 'db' | 'org'>>, task: { parentId?: string | null; createdBy?: string | null; origin?: { source?: string } }, readerId: string): boolean {

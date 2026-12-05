@@ -74,7 +74,9 @@ export class TaskRepo {
   save(t: Task, expectedRev: number): boolean {
     // A2A Felix #419: a request's owner moves only as the rule allows – the give, the undo, the archive and the sync all write
     // here. created_by never changes in a save, so only the system's rows are read again.
-    if (t.createdBy === SYSTEM_ID) settleRequestOwner(this.reader, this.get(t.id), t);
+    // Felix #426: a part of a request (any author) follows the rule too, and a part leaving its request is read from the
+    // stored row – so every save reads it.
+    settleRequestOwner(this.reader, this.get(t.id), t);
     const changes = this.db.run(
       `UPDATE tasks SET message_id = ?, parent_id = ?, kind = ?, title = ?, notes = ?, status = ?, assignee_kind = ?, assignee_id = ?,
          priority = ?, "at" = ?, minutes = ?, done_when = ?, widget = ?, waiting_on = ?, result = ?, ledger = ?,

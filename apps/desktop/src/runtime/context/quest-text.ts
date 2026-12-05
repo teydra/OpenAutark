@@ -268,7 +268,10 @@ const nowLabel = (task: TaskView): string => (!isQuest(task) && task.parentId ? 
 export function currentWorkSection(s: RuntimeServices, taskId: string, readerId: string, zone: string): string {
   const task = s.tasks.get(taskId);
   if (!task) return '';
-  const whole = renderTask(s, task, zone, isQuest(task) ? '## Current quest' : '## Current to-do');
+  const heading = isQuest(task) ? '## Current quest' : '## Current to-do';
+  // A2A Felix #426: a request or a part of one that a colleague's turn is on (an older write) – its id only, never its text.
+  if (taskWithheld(s, task, readerId)) return [heading, `${task.id} · ${WITHHELD}`].join('\n');
+  const whole = renderTask(s, task, zone, heading);
   return [whole, nowLabel(task), ...questSnapshot(s, task, readerId, zone)].join('\n');
 }
 

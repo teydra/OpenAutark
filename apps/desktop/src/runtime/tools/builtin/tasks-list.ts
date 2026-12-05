@@ -23,7 +23,7 @@ import { relatedWork } from '../../tasks/related.ts';
 import { defineTool, internal } from './util.ts';
 import { receiverOf, requireTask } from './tasks-util.ts';
 import { roomIn } from '../../tasks/thread.ts';
-import { taskWithheld, WITHHELD } from '../../a2a/identity.ts'; // A2A Konrad #2238: a request is the intake agent's alone
+import { isRequest, taskWithheld, WITHHELD } from '../../a2a/identity.ts'; // A2A Konrad #2238: a request is the intake agent's alone
 
 const DONE_DAYS = 14;
 const DAY = 24 * 60 * 60_000;
@@ -45,7 +45,8 @@ function whole(ctx: ToolContext, id: string): string {
   const names = namesFor(s, zone);
   const quest = isQuest(task);
   // A2A Konrad #2238 / Felix #420: a foreign agent's request reads to a colleague as its title only – no text, to-dos or room.
-  if (taskWithheld(s, task, ctx.agent.id)) return [`## Quest`, `${task.id} · ${excerpt(task.title, 120)}`, WITHHELD].join('\n');
+  // Felix #426: a part of one too – and a part's title is no code's frame, so it shows its id alone.
+  if (taskWithheld(s, task, ctx.agent.id)) return [`## Quest`, isRequest({ parentId: task.parentId, createdBy: task.createdBy, source: task.origin?.source }) ? `${task.id} · ${excerpt(task.title, 120)}` : task.id, WITHHELD].join('\n');
   const lines = [renderTask(s, task, zone, quest ? '## Quest' : '## To-do'), quest ? 'Now:' : task.parentId ? 'Its quest now:' : 'Now:', ...questSnapshot(s, task, ctx.agent.id, zone, true)];
   const holder = quest ? task : task.parentId ? s.tasks.get(task.parentId) ?? task : task; // the quest its snapshot shows
   const note = nextNoteWords(nextNoteOn(s, noteIdsOf(holder)), ctx.agent.id, names, now);
