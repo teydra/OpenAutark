@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
+import { RunRepo } from '../../../src/runtime/store/runs.ts';
 import { homeElsewhere } from '../../../src/runtime/devices/sync/home.ts';
 import { receiveLedger } from '../../../src/runtime/devices/sync/ledger.ts';
 import { isArriving, noteMove, startMoves } from '../../../src/runtime/agents/move.ts';
@@ -84,9 +85,11 @@ async function miraHeldIt(a: Pc) {
   const now = a.h.clock.now();
   a.h.db.run(`INSERT INTO tasks (id, kind, title, notes, status, parent_id, assignee_kind, assignee_id, created_by, created_at, updated_at)
     VALUES ('tsk_part_m', 'todo', 'Auftrag Kranichfeder', '', 'open', ?, 'agent', ?, ?, ?, ?)`, [request.id, MIRA, INTAKE, now, now]);
+  // Felix #468: Mira really held it – the proof is a run of hers on the part (a stored assignee alone classifies nobody)
+  new RunRepo(a.h.db).save({ id: 'run_mira_teil', agentId: MIRA, taskId: 'tsk_part_m', trigger: 'task', status: 'done', startedAt: now, endedAt: now } as never);
   const repo = new TaskRepo(a.h.db, s);
   const part = repo.get('tsk_part_m')!;
-  repo.save({ ...part, title: 'Auftrag Kranichfeder (bearbeitet)' }, part.rev); // any write on it passes the boundary: Mira really held it
+  repo.save({ ...part, title: 'Auftrag Kranichfeder (bearbeitet)' }, part.rev); // any write on it passes the boundary: Mira ran on it, so she is classified
   await settle();
   return request;
 }

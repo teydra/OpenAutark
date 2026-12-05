@@ -159,7 +159,9 @@ function settlePart(s: Reader, before: OwnedTask | undefined, next: OwnedTask): 
   // that only now turns out to be a part (`before` was top-level – its lineage was unclear, so it was neither shown to nor woke
   // anyone here) names an owner by assignment alone: that is a refused assignment, not a takeover, and classifies nobody.
   // #464: a stored row that already carried the mark was a part before this write – its owner (an older write left it) is a holder.
-  if ((wasPart || (before && partMarkOf(before) !== undefined)) && before?.assigneeKind === 'agent' && before.assigneeId && !marked(s, before.assigneeId)) noteHeld(s, [before.assigneeId], next.updatedAt);
+  // Felix #468: ...but only when that agent really took the part over (tookOver: a run of its own on it) – a stored row that merely names it as the
+  // assignee proves where the task came from, not that its context ever held the stranger's words, and the flag costs it its rights for good.
+  if ((wasPart || (before && partMarkOf(before) !== undefined)) && before?.assigneeKind === 'agent' && before.assigneeId && !marked(s, before.assigneeId) && tookOver(s, before.assigneeId, before.id)) noteHeld(s, [before.assigneeId], next.updatedAt);
   if (mayHoldRequest(s, { kind: next.assigneeKind, id: next.assigneeId })) return changed;
   if (before && mayHoldRequest(s, { kind: before.assigneeKind, id: before.assigneeId })) {
     next.assigneeKind = before.assigneeKind;
@@ -173,7 +175,20 @@ function settlePart(s: Reader, before: OwnedTask | undefined, next: OwnedTask): 
   return true;
 }
 
+/**
+ * Felix #468 (05.12.2026, review of 5644f714): whether agent `agentId` really took the part `taskId` over – it ran on it. The run is the one record
+ * that its context held the stranger's words (the flag's reason: an agent whose context held them is fenced for good); the A2A mark and the
+ * assignee column only say where the task came from and whom a write named. The proof is a `runs` row of this PC (the agent's) with the task as
+ * its `task_id` or as its conversation (a task's room has the task's id; a run copied from a linked PC by the ledger sync carries the conversation).
+ * A PC that never ran the agent on it does not know – that PC learns the classification from the agent's own synced row (marks.ts HELD_FLAG),
+ * which the PC that ran it wrote. No new table, no new column. A store that cannot be read counts as a takeover (fail-closed, as before).
+ */
+function tookOver(s: Pick<RuntimeServices, 'db'>, agentId: string, taskId: string): boolean {
+  try { return Boolean(s.db.get('SELECT 1 FROM runs WHERE agent_id = ? AND (task_id = ? OR conversation_id = ?) LIMIT 1', [agentId, taskId, taskId])); } catch { return true; }
+}
+
 /** The person, or an agent whose synced row carries the intake agent's mark. */
+
 export function mayHoldRequest(s: Reader, who: { kind?: string | null; id?: string | null }): boolean {
   return who.kind === 'human' || (who.kind === 'agent' && marked(s, who.id));
 }
@@ -411,12 +426,13 @@ export function reconcileIntake(s: Pick<RuntimeServices, 'db' | 'org' | 'clock' 
     for (const { id } of holders) if (!unclear.includes(id) && !marked.includes(id) && s.org.get(id)?.template !== INTAKE_MARK) unclear.push(id);
     // Felix #433: an agent that owns a part of a request (any depth – an older write), and every agent this PC's kv names,
     // is a former holder on its own synced row too (noteHeld), so a PC linked later knows it after the request is gone.
-    const partOwners = s.db.all<{ id: string }>(`WITH RECURSIVE down(id) AS (
+    const partOwners = s.db.all<{ id: string; task: string }>(`WITH RECURSIVE down(id) AS (
         SELECT id FROM tasks WHERE (parent_id IS NULL AND created_by = ? AND source LIKE 'a2a:%') OR ${a2aPartMarkSql('')} IS NOT NULL
         UNION SELECT t.id FROM tasks t JOIN down ON t.parent_id = down.id)
-      SELECT DISTINCT t.assignee_id AS id FROM tasks t JOIN down ON t.id = down.id
+      SELECT DISTINCT t.assignee_id AS id, t.id AS task FROM tasks t JOIN down ON t.id = down.id
       WHERE (t.parent_id IS NOT NULL OR ${a2aPartMarkSql('t.')} IS NOT NULL) AND t.assignee_kind = 'agent' AND t.assignee_id IS NOT NULL ORDER BY 1`, [SYSTEM_ID]);
-    for (const { id } of partOwners) if (!unclear.includes(id) && !marked.includes(id) && s.org.get(id)?.template !== INTAKE_MARK) unclear.push(id);
+    // Felix #468: only an owner that ran on its part (tookOver) – a row that merely names a colleague as the assignee classifies nobody.
+    for (const { id, task } of partOwners) if (!unclear.includes(id) && !marked.includes(id) && s.org.get(id)?.template !== INTAKE_MARK && tookOver(s, id, task)) unclear.push(id);
     const noted = s.db.all<{ key: string }>(`SELECT key FROM kv WHERE ns = ? AND key LIKE 'held:%' ORDER BY key`, [KV_NS]).map((row) => row.key.slice('held:'.length));
     noteHeld(s, [...new Set([...unclear, ...noted])], s.clock.now());
     if (marked.length || unclear.length) s.log.warn('A2A intake identity reconciled at start', { marked, fencedUnmarked: unclear });

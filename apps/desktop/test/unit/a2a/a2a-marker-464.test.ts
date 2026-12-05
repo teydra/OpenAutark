@@ -33,6 +33,7 @@ import { lineageOf } from '../../../src/runtime/a2a/marks.ts';
 import { isIntakeAgent, reconcileIntake, roomWithheld, taskWithheld, wakeHeldKind, withheldFrom } from '../../../src/runtime/a2a/identity.ts';
 import { TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { TaskRepo } from '../../../src/runtime/tasks/repo.ts';
+import { RunRepo } from '../../../src/runtime/store/runs.ts';
 import { openLoops } from '../../../src/runtime/idle/loops.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
@@ -219,10 +220,12 @@ test('(4) assignment: no real path gives a marked part with no parent row to a c
   }
 });
 
-test('(4) the start\'s reconcile: a colleague an older write left a marked part with – no parent row, no request – is classified, an ordinary one is not', () => {
+test('(4) the start\'s reconcile: a colleague an older write left a marked part with – no parent row, no request – and who ran on it is classified, an ordinary one is not', () => {
   const marked = fixture();
   marked.db.run(INSERT_RAW, ['tsk_teil_alt', PART_TITLE, SENDER, null, 'agent', marked.vid.id, INTAKE, 1_000, 1_000, MARK]);
   assert.equal(isIntakeAgent(marked.services as RuntimeServices, marked.vid.id), false, 'before the start: nothing noted');
+  // Felix #468: the older write left it with him, and he ran on it – that is the proof the start classifies by (his stored assignment alone no longer does: a2a-marker-468)
+  new RunRepo(marked.db).save({ id: 'run_teil_alt', agentId: marked.vid.id, taskId: 'tsk_teil_alt', trigger: 'task', status: 'done', startedAt: 2_000, endedAt: 3_000 } as never);
   const result = reconcileIntake(marked.services as RuntimeServices);
   assert.deepEqual(result.unclear, [marked.vid.id], 'the colleague that owns a part of a request is named');
   assert.equal(isIntakeAgent(marked.services as RuntimeServices, marked.vid.id), true, 'and fenced for good');
