@@ -185,7 +185,7 @@ test('the triggers that write the marker come back at an open – a table rebuil
   const db = memoryDb();
   const names = () => db.all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'a2a_marker_%'`).map((row) => row.name);
   const standing = names();
-  assert.equal(standing.length, 8, 'one for an insert and one for an update on each of the four tables');
+  assert.equal(standing.length, 10, 'one for an insert and one for an update on each of the five ways (Felix #452: the agent\'s former-holder flag is the fifth)');
   for (const name of standing) db.exec(`DROP TRIGGER ${name}`);
   db.run(`INSERT INTO kv (ns, key, value, updated_at) VALUES ('a2a', 'held:ag_x', '1', 1)`);
   assert.equal(schemaOf(db), OLD_SCHEMA, 'without the triggers the row alone marks nothing …');

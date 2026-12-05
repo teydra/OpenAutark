@@ -25,7 +25,9 @@ export const PART_DEPTH = 32;
  * lineage is unclear: no colleague sees or is woken by it (identity.ts withheldFrom), and its owner is not settled yet – the
  * write boundary decides once the lineage is clear, so a colleague's ordinary subtask that merely came first is not taken away.
  */
-const LINEAGE_KEY = (taskId: string) => `lineage:${taskId}`;
+/** The kv key prefix of the pending-parent note. The note is bookkeeping for any synced task, no A2A data (db/a2a-schema.ts). */
+export const LINEAGE_PREFIX = 'lineage:';
+const LINEAGE_KEY = (taskId: string) => `${LINEAGE_PREFIX}${taskId}`;
 
 /** Notes that synced task `taskId` named `parentId`, which is not here yet. */
 export function notePendingParent(db: Db, taskId: string, parentId: string, now: number): void {
@@ -44,7 +46,7 @@ export function pendingParentOf(db: Db, taskId: string): string | undefined {
 
 /** The tasks that wait for `parentId` to arrive. */
 export function waitingFor(db: Db, parentId: string): string[] {
-  return db.all<{ key: string }>(`SELECT key FROM kv WHERE ns = ? AND key LIKE 'lineage:%' AND value = ? ORDER BY key`, [KV_NS, parentId]).map((row) => row.key.slice('lineage:'.length));
+  return db.all<{ key: string }>(`SELECT key FROM kv WHERE ns = ? AND key LIKE '${LINEAGE_PREFIX}%' AND value = ? ORDER BY key`, [KV_NS, parentId]).map((row) => row.key.slice(LINEAGE_PREFIX.length));
 }
 
 /**
@@ -59,7 +61,7 @@ const UP_TREE = `WITH RECURSIVE up(id, parent_id, created_by, source, depth) AS 
          MAX(CASE WHEN id IS NOT NULL AND parent_id IS NULL AND created_by = ? AND source LIKE 'a2a:%' THEN 1 ELSE 0 END) AS request,
          MAX(CASE WHEN depth = ${PART_DEPTH} AND parent_id IS NOT NULL THEN 1 ELSE 0 END) AS deep,
          MAX(CASE WHEN id IS NULL THEN 1 ELSE 0 END) AS missing,
-         MAX(CASE WHEN id IS NOT NULL AND parent_id IS NULL AND EXISTS (SELECT 1 FROM kv WHERE kv.ns = '${KV_NS}' AND kv.key = 'lineage:' || up.id) THEN 1 ELSE 0 END) AS pending
+         MAX(CASE WHEN id IS NOT NULL AND parent_id IS NULL AND EXISTS (SELECT 1 FROM kv WHERE kv.ns = '${KV_NS}' AND kv.key = '${LINEAGE_PREFIX}' || up.id) THEN 1 ELSE 0 END) AS pending
   FROM up`;
 
 /**
