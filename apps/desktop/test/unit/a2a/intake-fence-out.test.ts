@@ -145,7 +145,7 @@ function twoKeys() {
     ['tB', { id: 'tB', assigneeId: INTAKE, createdBy: 'system', origin: { source: 'a2a:a2a-keyB' } }],
     ['tB1', { id: 'tB1', parentId: 'tB', assigneeId: 'ag_mara', createdBy: INTAKE }],
   ]);
-  const s = { db, tasks: { get: (id: string) => tasks.get(id) }, org: { get: () => undefined } } as never;
+  const s = { db, tasks: { get: (id: string) => tasks.get(id) }, org: { get: () => undefined, list: () => [] } } as never;
   return (tool: string, args: Record<string, unknown>, taskId = 'tA') => intakeCallRefusal(s, INTAKE, taskId, tool, args);
 }
 

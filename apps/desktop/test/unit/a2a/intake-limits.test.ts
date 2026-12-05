@@ -31,6 +31,7 @@ function world() {
   const tasks = new Map<string, Record<string, unknown>>([
     ['t1', { id: 't1', title: 'A2A request from Probe: ask', assigneeId: INTAKE, createdBy: 'system', origin: { source: 'a2a:a2a-1', label: 'A2A agent Probe' } }],
     ['t9', { id: 't9', title: 'Someone else', assigneeId: COLLEAGUE, createdBy: 'human' }],
+    ['task_handover01', { id: 'task_handover01', title: 'A2A request from Probe: ask (hand-over)', parentId: 't1', assigneeId: COLLEAGUE, createdBy: INTAKE }],
   ]);
   const gated: GateRequest[] = [];
   const security = {
@@ -41,7 +42,7 @@ function world() {
   const services = {
     db,
     tasks: { get: (id: string) => tasks.get(id) },
-    org: { get: (id: string) => (id === COLLEAGUE ? { id, name: 'Mara' } : undefined) },
+    org: { get: (id: string) => (id === COLLEAGUE ? { id, name: 'Mara' } : undefined), list: () => [{ id: COLLEAGUE, name: 'Mara' }] },
     secrets: { list: () => [] },
     paths: { data: 'C:/invented/data' },
   };
@@ -119,9 +120,10 @@ test('listed tools only with arguments inside the limit', () => {
   assert.match(refusal('tasks.add', { title: 'x', for: COLLEAGUE }, 't9') ?? '', /^Refused:/, 'no hand-over from a task that is not its own');
   const row = 'INSERT INTO tasks (id, kind, title, status, parent_id, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)';
   w.db.run(row, ['t1', 'quest', 'request', 'open', null, 'system', 1, 1]);
-  w.db.run(row, ['t2', 'todo', 'sub', 'open', 't1', INTAKE, 1, 1]);
+  w.db.run(row, ['task_handover01', 'todo', 'sub', 'open', 't1', INTAKE, 1, 1]);
   assert.match(refusal('tasks.update', { status: 'done', result: 'x' }) ?? '', /still open/, 'closing would drop the handed work');
-  assert.equal(refusal('tasks.update', { status: 'waiting', waiting: 't2: the colleague' }), undefined);
+  // 05.12.2026 (delta review W3): a task id as waitOf reads one – "t2" was no id there but a name, so no wait on the part.
+  assert.equal(refusal('tasks.update', { status: 'waiting', waiting: 'task_handover01: the colleague' }), undefined);
 });
 
 test('a hand-over says what the code writes; the model\'s and the sender\'s words stay quoted', () => {
