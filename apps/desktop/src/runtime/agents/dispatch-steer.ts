@@ -66,6 +66,7 @@ import { isRecording } from '../context/attachments.ts';
 import { ultraNote } from '../context/split-section.ts'; // B-057 S17: a steered line that suggested Ultra keeps its note
 import type { EngineId } from '../../shared/model/providers.ts';
 import type { TurnControl } from './turn-types.ts';
+import { heldFromOpenTurn } from '../a2a/identity.ts'; // A2A NO-GO #417 (Felix 05.12.2026)
 
 const MAX_LINES = 50;
 const MAX_BODY = 2000;
@@ -193,8 +194,9 @@ export type SteerResult = 'all' | 'held' | 'refused';
 type SteeredRun = { agentId: string; runId: string; control: TurnControl };
 
 /** Why a running turn cannot take steered text now: 'refused' before it is bound to its engine (tried again), 'held' on an engine that never steers (ACP: the next turn). */
-function cannotSteer(run: SteeredRun): SteerResult | undefined {
+function cannotSteer(services: RuntimeServices, run: SteeredRun): SteerResult | undefined {
   if (!run.control.engine) return 'refused';
+  if (heldFromOpenTurn(services, run.agentId, run.runId)) return 'held'; // A2A NO-GO #417: a turn that began with its engine's tools takes no text once fenced
   return run.control.engine.steer ? undefined : 'held';
 }
 
@@ -214,7 +216,7 @@ async function push(services: RuntimeServices, run: SteeredRun, text: string, no
  * nothing was new). Advances `control.steeredSeq` only after a successful steer, and never past a held-back line.
  */
 export async function steerTurn(services: RuntimeServices, run: SteeredRun, conversationId: string, stillRunning: () => boolean): Promise<SteerResult> {
-  const not = cannotSteer(run);
+  const not = cannotSteer(services, run);
   if (not) return not;
   const from = Math.max(run.control.lastSeq, run.control.steeredSeq);
   let input: SteerInput | undefined;
@@ -245,7 +247,7 @@ export interface RunningWork {
  * chat it answered (agents/turn-finish.ts).
  */
 export async function steerOther(services: RuntimeServices, run: RunningWork, conversationId: string, stillRunning: () => boolean): Promise<SteerResult> {
-  const not = cannotSteer(run);
+  const not = cannotSteer(services, run);
   if (not) return not;
   const others = (run.control.others ??= new Map());
   let input: SteerInput | undefined;
@@ -281,7 +283,7 @@ export function hasPerson(services: Pick<RuntimeServices, 'chats'>, conversation
  * just ended – the dispatcher tries again while it runs); 'held': an engine that never steers.
  */
 export async function steerNote(services: RuntimeServices, run: SteeredRun, text: string, stillRunning: () => boolean): Promise<SteerResult> {
-  return cannotSteer(run) ?? push(services, run, text, { told: { chars: text.length } }, stillRunning);
+  return cannotSteer(services, run) ?? push(services, run, text, { told: { chars: text.length } }, stillRunning);
 }
 
 /** Engines whose steered text waits for the running turn's next model request (Codex turn/steer, Claude Code's queued stdin line, the HTTP loop) – a soft 'next' relay. */
@@ -295,6 +297,7 @@ export const LANDS_AT_NEXT_REQUEST: ReadonlySet<EngineId> = new Set<EngineId>(['
 export async function steerRelay(services: RuntimeServices, run: SteeredRun, text: string, mode: 'now' | 'next', stillRunning: () => boolean): Promise<boolean> {
   const engine = run.control.engine;
   if (!engine?.steer || !text.trim()) return false;
+  if (heldFromOpenTurn(services, run.agentId, run.runId)) return false; // A2A NO-GO #417 (see cannotSteer)
   if (mode === 'next' && !LANDS_AT_NEXT_REQUEST.has(engine.id)) return false;
   // journaled with its text: the ledger keeps it in my record, so a failover, rebuild or fold still has it (context/ledger/capture.ts)
   return await push(services, run, text, { relayed: { mode, chars: text.length }, text }, stillRunning) === 'all';

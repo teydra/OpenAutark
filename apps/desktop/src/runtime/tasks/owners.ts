@@ -13,6 +13,7 @@
 // 02.12.2026 (Konrad): a turn that has not ended 2 minutes after that note is interrupted hard, like a person's drop
 //   (TAKEN_GRACE_MS) – the engine's own bash bypasses the tool registry, and the block on the agent's other runs is
 //   limited to those 2 minutes.
+// A2A NO-GO #417 (Felix 05.12.2026): an archived agent's foreign-agent requests go to a live intake agent, else wait on the person.
 // Owns: picking the successor / responsible manager and the pause rules.
 // Never: archives agents (org/service.ts does, then emits 'agent.removed'), finishes a task, or hands work to an
 // archived agent.
@@ -26,7 +27,8 @@ import { isAssistant, isManager } from '../../shared/model/agent-kind.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { OrgService, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
-import { giveTask, nameOf, tell } from './give.ts';
+import { giveTask, nameOf, requestShape, tell } from './give.ts';
+import { isRequest, liveIntakeAgent, requestMoveRefusal } from '../a2a/identity.ts'; // A2A NO-GO #417 (Felix 05.12.2026)
 import { takenFrom, takenLine, type Taken } from './taken.ts';
 
 
@@ -86,6 +88,14 @@ export function handOver(t: TaskServiceImpl, agentId: string): void {
   for (const task of owned) {
     t.s.wakes.cancel(agentId, { taskId: task.id });
     try {
+      // A2A NO-GO #417 (Felix 05.12.2026): a foreign agent's request goes to a live intake agent, never to the colleague who
+      // succeeds; with none (or from an old unmarked record, whose request stays with it) it waits on the person.
+      if (isRequest(requestShape(task))) {
+        const intake = liveIntakeAgent(t.s, agentId);
+        if (intake && !requestMoveRefusal(t.s, requestShape(task), { kind: 'agent', id: intake })) giveTask(t, task.id, { kind: 'agent', id: intake }, SYSTEM_ID, { fact: `Taken over from ${gone.name} (archived).` });
+        else waitOnPerson(t, task, gone.name);
+        continue;
+      }
       if (!successor) { waitOnPerson(t, task, gone.name); continue; }
       giveTask(t, task.id, { kind: 'agent', id: successor.id }, SYSTEM_ID, { fact: `Taken over from ${gone.name} (archived).` });
     } catch (error) {

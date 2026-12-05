@@ -31,7 +31,12 @@ import { checkMayGive } from '../people/task-rules.ts';
 import { SURE_CONFIDENCE } from '../decision/service.ts';
 import { setTaskRoute, type NextRoute } from '../agents/next-route.ts';
 import { recordChange } from './changes.ts';
+import { requestMoveRefusal, type RequestShape } from '../a2a/identity.ts'; // A2A NO-GO #417: who may own a foreign agent's request
 import '../contracts/people.ts';
+
+/** The fields of a task the A2A move rule reads (a2a/identity.ts). */
+export const requestShape = (task: Pick<Task, 'parentId' | 'createdBy' | 'origin' | 'assigneeKind' | 'assigneeId'>): RequestShape & { assigneeKind?: string; assigneeId?: string } =>
+  ({ parentId: task.parentId, createdBy: task.createdBy, source: task.origin?.source, assigneeKind: task.assigneeKind, assigneeId: task.assigneeId });
 
 /** Who receives work: an agent, the owner (no id) or a colleague (per_…), or "team" before the pick. */
 export type Receiver = { kind: 'agent'; id: string } | { kind: 'human'; id?: string } | { kind: 'team'; team?: string };
@@ -162,6 +167,9 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
   const s = t.s;
   const before = t.require(id);
   if (isFinished(before.status)) throw new WorkforceError('conflict', 'This task is already finished.', { details: { taskId: id } });
+  // A2A NO-GO #417 (Felix 05.12.2026): a foreign agent's request moves only between the person and marked intake agents.
+  const a2a = requestMoveRefusal(s, requestShape(before), to);
+  if (a2a) throw new WorkforceError('forbidden', a2a, { details: { taskId: id } });
   if (to.kind === 'agent') {
     const agent = s.org?.get(to.id);
     if (s.org && (!agent || agent.archivedAt !== undefined)) throw new WorkforceError('not_found', 'Agent not found.', { details: { agentId: to.id } });

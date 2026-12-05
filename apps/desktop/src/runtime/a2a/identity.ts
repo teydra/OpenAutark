@@ -1,9 +1,11 @@
 // Who the A2A intake agent is (split out of intake.ts, A2A NO-GO 98936b98): its mark on its synced row, this PC's kv entry,
 // and – for a record made before the mark – the foreign agent's request it owns; the start's reconcile of old records. Light
 // on purpose: the sync's table rules (devices/sync/tables.ts) read the mark here without the intake agent's tool and gate graph.
-// Review #412 (Felix 05.12.2026): a colleague who took a request over is free again once it ends, and a turn keeps the answer
-// it began with (or a stricter one) to its end (beginTurnFence … endTurnFence, agents/turn.ts).
-// Owns: the mark, the identity answer (fail-closed), marking, a run's kept answer. Never: makes the agent (intake.ts ensureIntake) or fences a call.
+// Review #412 (Felix 05.12.2026): a turn keeps the answer it began with (or a stricter one) to its end (beginTurnFence …
+// endTurnFence, agents/turn.ts). NO-GO #417 (Felix 05.12.2026): a request moves only between the person and marked intake
+// agents (requestMoveRefusal), so its owner is fenced for good from the durable task row, and a turn that began open takes no
+// steered text once fenced (heldFromOpenTurn).
+// Owns: the mark, the identity answer (fail-closed), marking, a run's kept answer, the move rule. Never: makes the agent (intake.ts ensureIntake) or fences a call.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
@@ -41,19 +43,66 @@ export function intakeAgentId(s: Pick<RuntimeServices, 'db'>): string | undefine
  * and its turns are fenced. A hand-over is no request (it has a parent and the intake agent made it), so the colleague who
  * works one stays unfenced.
  *
- * Felix #412 (05.12.2026, the colleague who takes a request over): a request given to a colleague – by the person, or by the
- * runtime to the successor of an archived intake agent (tasks/owners.ts handOver) – fences that colleague while the request
- * is unfinished, and no longer once it is done or dropped: its normal work is free again (the running turn keeps its fence to
- * its end, turnFenced below). Who stays fenced after the end is the agent the request was made for, or one that cannot be told
- * apart from it, read from the synced row alone: a request it holds that was never given (`assigned_by` empty – core.ts makes
- * it straight for the intake agent, every give writes its giver, tasks/give.ts), or one its change log shows it held before a
- * give (it got it back by an undo, which restores the owner but not the giver, tasks/changes.ts). A row or log that cannot be
- * read throws, and isIntakeAgent answers yes.
+ * Felix #412 asked that a colleague who took a request over be free again once it ends; Felix #417 (05.12.2026) found the
+ * release rested on a 24-hour change log and would hand a later normal turn a context that held the stranger's request. Both
+ * are answered by one rule (below): no colleague takes a request over – it moves only between the person and marked intake
+ * agents (tasks/give.ts, tasks/owners.ts handOver, the sync's tasks write) –, so whoever owns one, in any state, is fenced for
+ * good, and the colleague's normal work is never fenced at all. A row that cannot be read throws, and isIntakeAgent answers yes.
  */
 const REQUESTS = `t.assignee_kind = 'agent' AND t.parent_id IS NULL AND t.created_by = ? AND t.source LIKE 'a2a:%'`;
-const UNCLEAR = `(t.status NOT IN ('done', 'dropped') OR t.assigned_by IS NULL
-  OR EXISTS (SELECT 1 FROM json_each(t.ledger, '$.changes') c WHERE json_extract(c.value, '$.before.assigneeId') = t.assignee_id))`;
-const ownsRequest = (s: Pick<RuntimeServices, 'db'>, agentId: string): boolean => Boolean(s.db.get(`SELECT 1 FROM tasks t WHERE t.assignee_id = ? AND ${REQUESTS} AND ${UNCLEAR} LIMIT 1`, [agentId, SYSTEM_ID]));
+/**
+ * Felix #417 (05.12.2026, provenance that lasts): #412's release once a request ended leaned on the change log, which keeps
+ * its entries 24 hours – after that an old record that got its request back by an undo could no longer be told from a
+ * colleague, and was freed. So nobody is freed by a request's state any more: the owner of a request, in any state, is
+ * fenced, read from the request's own synced row, which is kept for good. That fences nobody who should work freely, because
+ * a request moves only between the person and agents that carry the mark (requestMoveRefusal below – the give, the archive's
+ * successor, and an incoming sync row from a PC on older code); its work reaches a colleague only as the intake agent's
+ * hand-over, a part. An unmarked owner is an old record or a request moved before this rule: unclear, fenced, and its
+ * request stays with it (it can be finished, not moved – moving it would free the agent whose context held it).
+ */
+const ownsRequest = (s: Pick<RuntimeServices, 'db'>, agentId: string): boolean => Boolean(s.db.get(`SELECT 1 FROM tasks t WHERE t.assignee_id = ? AND ${REQUESTS} LIMIT 1`, [agentId, SYSTEM_ID]));
+
+/** The fields of a task (its view or its synced row, read alike) that say whether it is a foreign agent's request. */
+export type RequestShape = { parentId?: string | null; createdBy?: string | null; source?: string | null };
+
+/** A foreign agent's request: the top-level task the A2A core makes (created by the system, origin `a2a:<key>`). */
+export function isRequest(task: RequestShape): boolean {
+  return !task.parentId && task.createdBy === SYSTEM_ID && typeof task.source === 'string' && task.source.startsWith('a2a:');
+}
+
+type Reader = Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'org'>>;
+
+/** Whether `agentId`'s synced row carries the intake agent's mark (the org's view of it, else the row) – one that cannot be read does not (fail-closed for a move). */
+function marked(s: Reader, agentId: string | undefined | null): boolean {
+  if (!agentId) return false;
+  try {
+    if (s.org) return s.org.get(agentId)?.template === INTAKE_MARK;
+    return s.db.get<{ template: string | null }>('SELECT template FROM agents WHERE id = ?', [agentId])?.template === INTAKE_MARK;
+  } catch { return false; }
+}
+
+/**
+ * Felix #417: why request `task` may not move from its owner to `to` (undefined: it may). A request goes only to the person
+ * or to an agent that carries the intake agent's mark, and only from the person or such an agent: a colleague never owns one
+ * (so the fence never has to be lifted from a context that held a stranger's request), and an unmarked owner keeps its
+ * request (an old record: moving it would free it). The person reads this text when the give is refused.
+ */
+export function requestMoveRefusal(s: Reader, task: RequestShape & { assigneeKind?: string | null; assigneeId?: string | null }, to: { kind: string; id?: string }): string | undefined {
+  if (!isRequest(task)) return undefined;
+  if (task.assigneeKind === 'agent' && !marked(s, task.assigneeId)) return 'This request of a foreign agent (A2A) stays with its owner: it is an old record whose owner is fenced for good, so the request cannot move.';
+  return mayHoldRequest(s, to) ? undefined
+    : 'A request of a foreign agent (A2A) stays with the A2A intake agent (A2A-Annahme) or the person: its work reaches a colleague only as the intake agent\'s hand-over, so no colleague\'s own context ever holds the stranger\'s request.';
+}
+
+/** The person, or an agent whose synced row carries the intake agent's mark. */
+export function mayHoldRequest(s: Reader, who: { kind?: string | null; id?: string | null }): boolean {
+  return who.kind === 'human' || (who.kind === 'agent' && marked(s, who.id));
+}
+
+/** The live intake agent other than `except` (an archived one's successor for its requests), or undefined. */
+export function liveIntakeAgent(s: Pick<RuntimeServices, 'db'>, except?: string): string | undefined {
+  try { return s.db.get<{ id: string }>('SELECT id FROM agents WHERE template = ? AND archived_at IS NULL AND id IS NOT ? ORDER BY created_at, id LIMIT 1', [INTAKE_MARK, except ?? null])?.id; } catch { return undefined; }
+}
 
 /**
  * Is `agentId` the company's intake agent? Its record's mark (synced, so on every PC it may run on), this PC's kv (the PC
@@ -113,6 +162,20 @@ export function turnBeganOpen(agentId: string, runId?: string): boolean {
   return Boolean(turn && turn.agentId === agentId && turn.fenced && turn.beganOpen);
 }
 
+/**
+ * Felix #417 (05.12.2026, the engine's context): a turn that began with its engine's own tools takes no text into its
+ * context once its agent is fenced – a request reached it on the way (outside the move rule: a direct write, a record from
+ * before it). The gate already refuses its calls; this holds back every steered fold, note and relay too (agents/dispatch-
+ * steer.ts), so a stranger's words reach only a turn whose engine started without tools of its own: the next one, which
+ * begins fenced. Asks the current answer (turnFenced), so it holds from the first moment the request is there. A store that
+ * cannot be read counts as fenced.
+ */
+export function heldFromOpenTurn(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'org'>>, agentId: string, runId?: string): boolean {
+  const turn = runId ? turns.get(runId) : undefined;
+  if (!turn || turn.agentId !== agentId || !turn.beganOpen) return false;
+  return turnFenced(s, agentId, runId);
+}
+
 /** Puts INTAKE_MARK on the agent's row (once) and announces the row, so the sync carries it to the other PCs. True: it marked. */
 export function markIntake(s: Pick<RuntimeServices, 'db' | 'org' | 'clock'> & Partial<Pick<RuntimeServices, 'bus'>>, id: string): boolean {
   if (s.org.get(id)?.template === INTAKE_MARK) return false;
@@ -136,7 +199,7 @@ export function reconcileIntake(s: Pick<RuntimeServices, 'db' | 'org' | 'clock' 
   try {
     const known = kvIntake(s);
     if (known && markIntake(s, known)) marked.push(known);
-    const rows = s.db.all<{ id: string }>(`SELECT DISTINCT a.id FROM agents a JOIN tasks t ON t.assignee_id = a.id AND ${REQUESTS} AND ${UNCLEAR} WHERE a.template IS NOT ? ORDER BY a.id`, [SYSTEM_ID, INTAKE_MARK]);
+    const rows = s.db.all<{ id: string }>(`SELECT DISTINCT a.id FROM agents a JOIN tasks t ON t.assignee_id = a.id AND ${REQUESTS} WHERE a.template IS NOT ? ORDER BY a.id`, [SYSTEM_ID, INTAKE_MARK]);
     for (const { id } of rows) unclear.push(id);
     if (marked.length || unclear.length) s.log.warn('A2A intake identity reconciled at start', { marked, fencedUnmarked: unclear });
   } catch (error) {
