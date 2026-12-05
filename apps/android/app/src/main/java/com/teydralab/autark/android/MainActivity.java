@@ -284,6 +284,13 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** No device of the company confirmed phone.forget in time (or none was reached): what is left to do there. */
     static final String FORGET_NOT_ON_PC = "Forgotten on this phone. No device of the company confirmed it: remove this phone there too (Settings › Devices on a device of the company).";
 
+    /** N5: the phone could not confirm it wrote "this Forget began", so it stopped – the PC was not asked, nothing deleted. A commit
+     *  can say false after its write reached the disk (Konrad #371): then the next start finishes the Forget, so this never promises it stays paired. */
+    static final String FORGET_NOT_STARTED = "Forget stopped: this phone could not confirm that it saved the start of it. The company's devices were not asked and nothing was deleted; the company is still paired here for now. If the start was saved after all, Autark finishes this Forget the next time it opens and tells you. Try again; if it fails again, restart Autark first.";
+
+    /** N5: an earlier Forget of another company has not finished on this phone; starting this one would lose what it still owes. */
+    static final String FORGET_BUSY = "Nothing was changed: an earlier Forget has not finished on this phone yet. Restart Autark (it finishes at the start), then try again.";
+
     /** How long Forget waits for the company to remove this phone's row; a device that is not reached never holds it up longer. */
     static final long FORGET_PC_MS = 3_000;
 
@@ -307,6 +314,16 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             @Override public void put(String key, String value) {
                 if (value == null) prefs.edit().remove(key).commit(); else prefs.edit().putString(key, value).commit();
             }
+            @Override public boolean putNow(java.util.Map<String, String> values) { // N5: ForgetJournal.begin – one commit for the whole entry
+                SharedPreferences.Editor edit = prefs.edit();
+                for (java.util.Map.Entry<String, String> entry : values.entrySet()) {
+                    if (entry.getValue() == null) edit.remove(entry.getKey()); else edit.putString(entry.getKey(), entry.getValue());
+                }
+                // a real change, so the whole memory state is written – also on a retry after a commit that failed (DiskCommit)
+                String sync = DiskCommit.next(prefs.getString(DiskCommit.KEY, null));
+                if (sync == null) edit.remove(DiskCommit.KEY); else edit.putString(DiskCommit.KEY, sync);
+                return edit.commit();
+            }
         });
     }
 
@@ -324,7 +341,15 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         String gone = Entrance.originOf(companies.portOf(company)); // from the record: known with the entrance closed too
         forgetting = company;
         forgettingOrigin = gone;
-        journal(this).begin(company, gone);
+        ForgetJournal owed = journal(this);
+        boolean busy = owed.blocks(company); // another company's Forget is still open: its journal is never overwritten
+        // N5, fail-closed: the journal is on the disk before the PC is asked or anything is deleted; the device id names its bubble target (the list will not once the pairing is gone)
+        if (busy || !owed.begin(company, gone, companies.deviceIdOf(company))) {
+            forgetting = null;
+            forgettingOrigin = null;
+            new AlertDialog.Builder(this).setMessage(busy ? FORGET_BUSY : FORGET_NOT_STARTED).setPositiveButton("OK", null).show();
+            return;
+        }
         android.content.Context app = getApplicationContext();
         CompanyLink leaving = link != null && company.equals(link.company) ? link : null;
         if (leaving == null) { pcAnswered(app, company, gone, false); return; }
@@ -377,9 +402,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         PhoneWeb.forgetOrigin(web, gone, companies.size() == 0); // B1: the shared gate cookie only with the last company
         origin = null;
         pendingShare = null;
-        forgetKept(this, gone);
-        if (saved) journal(this).ended(company, gone, revoked, wiped);
-        else Log.w("Autark", "forget: the company list was not written; the next start finishes the Forget");
+        boolean kept = forgetKept(this, gone, journal(this), companies, company);
+        if (!journal(this).endedWhen(saved, kept, company, gone, revoked, wiped)) Log.w("Autark", "forget: the company list or the bubble's recipient was not written; the next start finishes the Forget");
         forgetting = null;
         forgettingOrigin = null;
         reopen();
@@ -394,17 +418,27 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         showPair(null, false);
     }
 
-    /** What the phone kept for the company on screen besides its web storage. */
-    private static void forgetKept(android.content.Context context, String gone) {
+    /** What the phone kept for the forgotten company besides its web storage; `rows` are the companies (the forgotten one may be off
+     *  the list already), `journal` still holds this Forget's device id. True once the bubble's recipient removal is on the disk. */
+    private static boolean forgetKept(android.content.Context context, String gone, ForgetJournal journal, Companies rows, String company) {
         ShareIn.clear();
         com.teydralab.autark.android.phoneuse.UseService.forgetDraft(context, gone); // written for this company (its outbox entries too): never to go out to the next one
         CaptureFiles.clear(context); // camera files the page or bubble asked for, not uploaded yet
         AppNotices.clear(context); // its message notices and a ringing call's notice
-        // task_244tjyzf: the bubble's recipients (chat ids and titles) are the companies' own – none stays after a Forget
+        // task_244tjyzf: the bubble's recipient (chat id and title) is the company's own and goes with it. N5: only this
+        // company's – another company's target stays (ForgetTargets: by the device id the Forget began with, never by prefix).
         SharedPreferences bubble = context.getSharedPreferences(com.teydralab.autark.android.phoneuse.BubbleTarget.PREFS, android.content.Context.MODE_PRIVATE);
-        SharedPreferences.Editor drop = bubble.edit();
-        for (String key : bubble.getAll().keySet()) if (com.teydralab.autark.android.phoneuse.BubbleTarget.isTargetKey(key)) drop.remove(key);
-        drop.apply();
+        // N5 commit order: the removal is on the disk (commit, never apply) before the journal may end; false keeps it open.
+        return ForgetTargets.dropNow(new ForgetTargets.Bubble() {
+            @Override public java.util.Collection<String> keys() { return bubble.getAll().keySet(); }
+            @Override public boolean removeNow(List<String> keys) {
+                SharedPreferences.Editor drop = bubble.edit();
+                for (String key : keys) drop.remove(key);
+                String sync = DiskCommit.next(bubble.getString(DiskCommit.KEY, null)); // a real change: the memory state reaches the disk
+                if (sync == null) drop.remove(DiskCommit.KEY); else drop.putString(DiskCommit.KEY, sync);
+                return drop.commit();
+            }
+        }, journal, rows, company);
     }
 
     /**
@@ -415,13 +449,12 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      */
     private static void forgetNative(android.content.Context app, Companies list, String company, String gone, boolean revoked, boolean wiped) {
         if (link != null && company.equals(link.company)) { link.stop(app); link = null; }
-        forgetKept(app, gone);
         SharedPreferences pairing = app.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE);
         Companies rows = list != null ? list : CompanyLink.companies(app, pairing);
+        boolean kept = forgetKept(app, gone, journal(app), rows, company);
         boolean saved = rows.removeNow(company); // B2: the pairing is off the disk before the journal ends
         PhoneWeb.forgetOriginStorage(gone, rows.size() == 0); // B1: another company's living page keeps the shared gate cookie
-        if (saved) journal(app).ended(company, gone, revoked, wiped);
-        else Log.w("Autark", "forget: the company list was not written; the next start finishes the Forget"); // the journal still names it
+        if (!journal(app).endedWhen(saved, kept, company, gone, revoked, wiped)) Log.w("Autark", "forget: the company list or the bubble's recipient was not written; the next start finishes the Forget"); // the journal still names it
         if (company.equals(forgetting)) { forgetting = null; forgettingOrigin = null; }
         if (link == null) optional(() -> KeepAlive.stop(app));
         if (rows.size() == 0) pairing.edit().remove("gate").apply();

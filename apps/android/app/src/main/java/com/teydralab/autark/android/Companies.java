@@ -22,7 +22,8 @@ final class Companies {
     interface Store {
         String get(String key);
         void put(String key, String value);
-        /** Writes all of `values` in one step and at once (SharedPreferences.commit); true once they are on the disk.
+        /** Writes all of `values` in one step and at once (SharedPreferences.commit) with one real change of its own
+         *  (DiskCommit), so the whole memory state is written also after a commit that failed; true once on the disk.
          *  A map in host tests writes at once. */
         default boolean putNow(Map<String, String> values) {
             for (Map.Entry<String, String> entry : values.entrySet()) put(entry.getKey(), entry.getValue());
@@ -85,6 +86,23 @@ final class Companies {
     }
 
     int size() { return list.size(); }
+
+    /** The device id this phone has in company `id` (its bubble target is keyed by it), or null: no such company or none. */
+    String deviceIdOf(String id) {
+        Map<String, Object> row = byId(id);
+        String device = row == null ? null : Json.str(row, "deviceId");
+        return device == null || device.isEmpty() ? null : device;
+    }
+
+    /** The device ids of every company except `id` (what stays paired while `id` is forgotten). */
+    List<String> deviceIdsExcept(String id) {
+        List<String> out = new ArrayList<>();
+        for (Map<String, Object> row : list) {
+            String device = Json.str(row, "deviceId");
+            if (!row.get("id").equals(id) && device != null && !device.isEmpty()) out.add(device);
+        }
+        return out;
+    }
 
     /** A finished pairing: the same company (its key, or a shared PC fingerprint) gets the new keys (same id, port, card), else a new one. Becomes current; returns its id. */
     String add(PhoneConnection.Paired paired) {
