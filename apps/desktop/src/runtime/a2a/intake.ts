@@ -152,7 +152,7 @@ export function fencedInput(s: Pick<RuntimeServices, 'db'>, agentId: string, cap
   return { fenced: true };
 }
 
-/** An outsider's label inside a marker line : one short ASCII word, no brackets or line breaks. */
+/** An outsider's label inside a marker line: one short ASCII word, no brackets or line breaks. */
 const markLabel = (label: string): string => label.replace(/[^A-Za-z0-9 ._-]/g, '').trim().slice(0, 40) || 'unknown';
 
 /** The sender's text as quoted data: every line behind "> " between a marker and its end – never bare text next to my own. */

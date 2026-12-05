@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { access, writeFile } from 'node:fs/promises';
+import { access, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { startRuntime } from './lib/runtime-client.mjs';
 
@@ -124,6 +124,24 @@ test('A2A inbound over the real runtime', { timeout: 600_000 }, async (t) => {
     assert.equal(response.status, 200);
     assert.deepEqual((await response.json()).result.tasks, []);
     assert.equal((await fetch(`${base}/a2a//`, { method: 'POST' })).status, 405, 'only the one trailing slash');
+  });
+
+  await t.test('A (S2a): a skill whose colleague is archived or unknown is not on the Card and takes no request; a live one and team stay', async () => {
+    const hired = await owner.call('agents.create', { name: 'Gone Colleague' });
+    await owner.call('agents.archive', { id: hired.id });
+    const file = path.join(live.dataDir, 'a2a.json');
+    const before = await readFile(file, 'utf8');
+    const skill = (id, agent) => ({ id, name: id, description: `Skill ${id}.`, tags: [id], ...(agent ? { agent } : {}) });
+    try {
+      await writeFile(file, JSON.stringify({ name: 'Example team', skills: [skill('ask', colleague.id), skill('crew', 'team'), skill('lost', hired.id), skill('ghost', 'ag_does_not_exist')] }));
+      const card = await (await fetch(`${base}/.well-known/agent-card.json`)).json();
+      assert.deepEqual(card.skills.map((one) => one.id), ['ask', 'crew'], 'the Card names only skills someone can be handed work for');
+      const key = await keyFor('Offer Bot', ['ask', 'lost', 'ghost']);
+      for (const wanted of ['lost', 'ghost']) {
+        const { task } = await ok(key.token, 'SendMessage', { message: message('hello', { metadata: { skill: wanted } }) });
+        assert.equal(task.status.state, 'TASK_STATE_REJECTED', `${wanted}: not offered, so declined like any unknown skill`);
+      }
+    } finally { await writeFile(file, before); }
   });
 
   await t.test('B: SendMessage blocks until completed; GetTask, ListTasks with pages, a repeated messageId, another key', async () => {

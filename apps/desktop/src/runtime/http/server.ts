@@ -21,7 +21,7 @@ import type { ClientScope } from '../../shared/api/protocol.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
 import { A2aCore } from '../a2a/core.ts';
-import { readConfig } from '../a2a/config.ts';
+import { offeredConfig, readConfig } from '../a2a/config.ts';
 import { A2A_PATH, A2aHttp, CARD_PATH } from '../a2a/http.ts';
 import { authenticateKey } from '../a2a/keys.ts';
 import { externalAgentSockets, externalTransportAllowed } from '../bridges/external-agents.ts';
@@ -101,9 +101,11 @@ export class HttpServer {
       helloTimeoutMs: deps.helloTimeoutMs,
     });
     this.streams = new EventStreams({ rpc: deps.rpc, services: deps.services, external: this.external, log: () => this.log() });
+    // S2(a): one offer for the Card and the core – a skill whose colleague is unknown or archived is in neither.
+    const offer = offeredConfig(() => readConfig(this.dataDir()), (id) => { try { const agent = deps.services().org.get(id); return Boolean(agent && agent.archivedAt === undefined); } catch { return false; } }, () => this.log());
     this.a2a = new A2aHttp({
-      core: new A2aCore({ services: deps.services, config: () => readConfig(this.dataDir()) }),
-      config: () => readConfig(this.dataDir()),
+      core: new A2aCore({ services: deps.services, config: offer }),
+      config: offer,
       // The one door today: a key's bearer token, from this PC always, from another machine over a secure transport (the rule of external agents).
       authenticate: (token, info) => (externalTransportAllowed(info.loopback, isSecureTransport(info.remote, info.local)) ? authenticateKey(deps.services(), token) : undefined),
       enabled: () => { try { return deps.services().settings.get().a2a?.inbound === true; } catch { return false; } },
