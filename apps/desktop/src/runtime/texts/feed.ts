@@ -12,7 +12,7 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Logger } from '../contracts.ts';
 import { fitsApp, MANIFEST_FILE, MAX_MANIFEST_BYTES, MAX_TEXT_BYTES, parseManifest, sha256, type Manifest } from './manifest.ts';
-import type { FeedState, Standards, StandardText } from './standard.ts';
+import { FEED_OFF, FEED_TEXTS_APPLY, type FeedState, type Standards, type StandardText } from './standard.ts';
 
 /** The feed: the resources folder of the app on GitHub main (public), where texts.json and every text lie. */
 export const FEED_URL = 'https://raw.githubusercontent.com/teydra/OpenAutark/main/apps/desktop/resources/';
@@ -41,6 +41,8 @@ export interface PullResult {
 }
 
 async function get(deps: FeedDeps, rel: string, max: number): Promise<Buffer> {
+  // The feed's one GET – off until signed (texts/standard.ts), whoever calls: pullFeed fails at the manifest, nothing is written.
+  if (!FEED_TEXTS_APPLY) throw new Error(FEED_OFF);
   const fetcher = deps.fetch ?? ((url, init) => fetch(url, init));
   const response = await fetcher(`${deps.url ?? FEED_URL}${rel}`, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { 'Cache-Control': 'no-cache' } });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);

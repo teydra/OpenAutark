@@ -21,7 +21,7 @@ import { homeElsewhere } from '../devices/sync/home.ts';
 import { KvRepo } from '../store/kv.ts';
 import { fitsApp, sha256, type TaskEntry, type TaskNeed } from './manifest.ts';
 import { feedbackOf } from '../../shared/model/security-settings.ts';
-import { decode, FEED_NS } from './standard.ts';
+import { decode, FEED_NS, FEED_TEXTS_APPLY } from './standard.ts';
 import '../contracts/texts.ts';
 
 const GIVEN_KEY = 'given';
@@ -71,12 +71,16 @@ function knownTasks(s: Services): Array<{ rel: string; entry: TaskEntry; file: s
   if (!standards) return [];
   const out = new Map<string, { rel: string; entry: TaskEntry; file: string }>();
   for (const [rel, entry] of Object.entries(standards.manifest().tasks)) out.set(rel, { rel, entry, file: path.join(s.paths.resources, ...rel.split('/')) });
+  if (!FEED_TEXTS_APPLY) return sortedTasks(out); // off until signed (texts/standard.ts): only the tasks the app ships
   for (const [rel, entry] of Object.entries(standards.state().tasks)) {
     const shipped = out.get(rel);
     if (!shipped || entry.v > shipped.entry.v) out.set(rel, { rel, entry, file: standards.feedFile(rel) });
   }
-  return [...out.values()].sort((a, b) => a.entry.date.localeCompare(b.entry.date) || a.rel.localeCompare(b.rel));
+  return sortedTasks(out);
 }
+
+const sortedTasks = (tasks: Map<string, { rel: string; entry: TaskEntry; file: string }>) =>
+  [...tasks.values()].sort((a, b) => a.entry.date.localeCompare(b.entry.date) || a.rel.localeCompare(b.rel));
 
 /**
  * Gives every due task from Autark to the Manager (see the header); the first call records the day this company began. Never throws: a task that cannot be given now is tried at the next call.
