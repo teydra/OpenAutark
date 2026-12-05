@@ -32,7 +32,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { parseFrontMatter } from './frontmatter.ts';
 import { derivedFromOf, mergeDerived, modeKeys, oneLine, skillAlways, skillModes, skillText } from './skill-file.ts';
 import { fallbackDescription } from '../../shared/text/external.ts';
-import { FEED_DIR } from '../texts/standard.ts';
+import { FEED_DIR, FEED_TEXTS_APPLY } from '../texts/standard.ts';
 
 export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const INDEX_CAP = 30; // skill descriptions per prompt (beyond: knowledge.find)
@@ -262,8 +262,9 @@ export class SkillLibrary implements SkillService {
       roots.push({ dir: path.join(home, '.codex', 'skills'), source: 'user', readOnly: true });
       roots.push({ dir: path.join(home, '.claude', 'skills'), source: 'user', readOnly: true });
     }
-    // KI-Texte 02.12.2026: a built-in skill the text feed brought newer (texts/feed.ts) stands for the shipped one of its name.
-    if (this.options.paths.data) roots.push({ dir: path.join(this.options.paths.data, FEED_DIR, 'skills'), source: 'builtin', readOnly: true });
+    // KI-Texte 02.12.2026: a built-in skill the text feed brought newer (texts/feed.ts) stands for the shipped one of its name –
+    // not while the feed is off until signed (Felix #404, texts/standard.ts FEED_TEXTS_APPLY): then its folder is not read.
+    if (FEED_TEXTS_APPLY && this.options.paths.data) roots.push({ dir: path.join(this.options.paths.data, FEED_DIR, 'skills'), source: 'builtin', readOnly: true });
     roots.push({ dir: path.join(this.options.paths.resources, 'skills'), source: 'builtin', readOnly: true });
     return roots;
   }

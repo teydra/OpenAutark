@@ -8,12 +8,25 @@
 // tasks. prune() removes feed copies an app update made old (the shipped one is as new or newer).
 // Owns: the shipped manifest, the choice between shipped and feed copy, the state record. Never: fetches, or reads a company's
 // or an agent's own copy.
+//
+// Off until signed (Felix #404, 05.12.2026): the feed's texts.json only names sha256 sums from the same unsigned source as the
+// texts, so whoever can write to GitHub main could change every installation's prompts, security agreements, skills and the
+// Manager's tasks. Until the feed carries a signature this app checks, FEED_TEXTS_APPLY is false and is the one switch every
+// reader asks: no look at the feed (texts/service.ts, texts/feed.ts), the shipped text is the standard (read() below), the
+// feed's skill folder is not read (skills/service.ts) and no task from the feed is given (texts/tasks.ts). Copies an earlier
+// version already brought stay in <data>/feed with their state, untouched – prune() deletes nothing while the switch is off.
+// A company's or an agent's own copy is not the feed's and stands as before.
 
 import { readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { Logger } from '../contracts.ts';
 import type { KvRepo } from '../store/kv.ts';
 import { EMPTY_MANIFEST, fitsApp, isTextPath, MANIFEST_FILE, MAX_TEXT_BYTES, parseManifest, sha256, type Manifest, type TaskEntry, type TextEntry } from './manifest.ts';
+
+/** Whether texts from the feed may be fetched and applied – false until the feed is signed (see the header). */
+export const FEED_TEXTS_APPLY: boolean = false;
+/** Why the feed is off, for Settings › AI and for a call that would look at it. */
+export const FEED_OFF = 'Text feed off until its signature can be checked; the app\'s own texts stand.';
 
 export const FEED_DIR = 'feed';
 export const FEED_NS = 'texts-feed';
@@ -122,6 +135,7 @@ export class Standards {
    * version is not written for any more and those whose bytes no longer match; returns their paths.
    */
   prune(): string[] {
+    if (!FEED_TEXTS_APPLY) return []; // off until signed: what an earlier version brought stays as it lies
     const state = this.state();
     const gone: string[] = [];
     for (const [rel, entry] of Object.entries(state.texts)) {
@@ -141,7 +155,7 @@ export class Standards {
 
   private read(rel: string): StandardText | undefined {
     const shippedEntry = this.manifest().texts[rel];
-    const fed = this.state().texts[rel];
+    const fed = FEED_TEXTS_APPLY ? this.state().texts[rel] : undefined; // off until signed: a feed copy is never read
     if (fed && fed.v > (shippedEntry?.v ?? 0) && fitsApp(fed, this.deps.app)) {
       const bytes = bytesOf(this.feedFile(rel));
       if (bytes && sha256(bytes) === fed.sha256) return { text: decode(bytes), v: fed.v, from: 'feed' };
