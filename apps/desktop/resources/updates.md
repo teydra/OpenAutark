@@ -5,6 +5,14 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.30
+
+Autark keeps the current Company ID when the system keychain is slow during startup. It retries the stored key instead
+of generating a replacement. Opening a pairing QR or trying to pair again can retry loading the same key.
+
+If a device still shows an older Company ID after reconnecting, check the IDs before pairing it again. Keep the existing
+profile and backups. Do not generate a new Company ID just to clear a temporary keychain error.
+
 ## 0.3.29
 
 The first-run window explains what Autark does and lets you choose its access mode. On Windows, the desktop broker
