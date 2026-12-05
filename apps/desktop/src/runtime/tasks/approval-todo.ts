@@ -43,6 +43,17 @@ export function questionOf(request: Pick<ApprovalRequest, 'agentName' | 'summary
   return `${request.agentName}: ${request.summary}`;
 }
 
+/** Browser-Ask (Konrad 05.12.2026): the card of a browser step the app held itself, and on a payment the limit the person must know (#251). */
+export const BROWSER_COMMIT_NOTE = 'This step looks like sending, publishing or paying. Autark held it. Check the target and the content before you agree.';
+export const BROWSER_MONEY_LIMIT = 'Not every purchase with a saved card is recognised. The agent is instructed to ask first.';
+
+/** The card's context: a held browser step's words first, then which switch holds it. */
+export function approvalNotes(request: Pick<ApprovalRequest, 'capability' | 'kind'>, pc: string): string {
+  const closed = `${SECURITY_LABELS[request.capability]} is closed on ${pc} until you answer.`;
+  if (request.kind !== 'browser-commit') return closed;
+  return [BROWSER_COMMIT_NOTE, ...(request.capability === 'money' ? [BROWSER_MONEY_LIMIT] : []), closed].join('\n\n');
+}
+
 /** Makes the to-do; its id, or undefined where there is no task service (tests, a headless start before it). */
 export function openApprovalTodo(s: TodoServices, request: ApprovalRequest): string | undefined {
   if (!s.tasks) return undefined;
@@ -50,7 +61,7 @@ export function openApprovalTodo(s: TodoServices, request: ApprovalRequest): str
   const options = { clientId: `${PREFIX}${request.id}`, runtimeWidget: true };
   const view = s.tasks.create({
     title: (request.place?.kind === 'site' && request.capability === 'web' ? questionOf(request) : `${request.agentName} asks: ${request.summary}`).slice(0, 200), assigneeKind: 'human', widget: approvalWidget(request),
-    notes: `${SECURITY_LABELS[request.capability]} is closed on ${pcName(s)} until you answer.`, createdBy: SYSTEM_ID, priority: 1,
+    notes: approvalNotes(request, pcName(s)), createdBy: SYSTEM_ID, priority: 1,
     origin: { source: 'security', label: 'Security request' },
   }, options);
   return view.id;

@@ -27,6 +27,8 @@ export interface ApprovalRequest {
   place?: ApprovalPlace;
   /** The chat the agent was working for, when there is one. */
   chatId?: string;
+  /** 'browser-commit': the app itself held a browser step it recognised as sending, posting or paying (runtime/browser/commit-gate.ts) – the card says so. */
+  kind?: 'browser-commit';
 }
 
 declare module '../api/methods.ts' {

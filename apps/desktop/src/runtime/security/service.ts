@@ -46,6 +46,8 @@ export interface GateRequest {
   web?: 'search' | 'tab';
   /** Same tool + same arguments → same fingerprint ("once" lets one later identical call through). */
   fingerprint: string;
+  /** What held the step, for the card's words only (ApprovalRequest.kind); the decision never reads it. */
+  kind?: ApprovalRequest['kind'];
   chatId?: string;
   /** The agent's task, when the call belongs to one (the wake after a late answer goes there). */
   taskId?: string;
@@ -197,7 +199,7 @@ export class Security implements SecurityService {
     const request: StoredRequest = {
       id: newId('apr', s.clock.now()), agentId: req.agentId, agentName: s.org?.get(req.agentId)?.name ?? req.agentName?.slice(0, 80) ?? req.agentId, at: s.clock.now(),
       capability, summary: req.summary.replace(/\s+/g, ' ').trim().slice(0, 300) || SECURITY_LABELS[capability],
-      ...(place ? { place } : {}), ...(where.chatId ? { chatId: where.chatId } : {}), fingerprint: req.fingerprint, ...(where.taskId ? { taskId: where.taskId } : {}),
+      ...(place ? { place } : {}), ...(where.chatId ? { chatId: where.chatId } : {}), ...(req.kind ? { kind: req.kind } : {}), fingerprint: req.fingerprint, ...(where.taskId ? { taskId: where.taskId } : {}),
     };
     const store = this.approvals();
     for (const old of store.add(request)) if (old.todoId) closeApprovalTodo(s, old.todoId, 'decline', 'No longer waiting');

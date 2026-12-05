@@ -69,7 +69,7 @@ export async function commitVerdict(ctx: ToolContext, step: CommitStep, read: ()
   const shown = security.redact?.(target?.preview ?? '') ?? target?.preview ?? '';
   const summary = `Browser on ${host || 'a page'}: ${step.action.replace(/_/g, ' ')}${step.key ? ` ${step.key}` : ''}${name ? ` "${name.slice(0, 60)}"` : ''} would ${WHAT[capability]} (${found.reason})${shown ? ` – text: "${shown}"` : ''}`;
   const result = await security.gate({
-    agentId: ctx.agent.id, agentName: ctx.agent.name, capability, summary, fingerprint: `${fingerprintOf('browser.commit', { host, kind: found.kind, role, name, text: target?.textHash ?? '' })}:${capability}`,
+    agentId: ctx.agent.id, agentName: ctx.agent.name, capability, summary, kind: 'browser-commit', fingerprint: `${fingerprintOf('browser.commit', { host, kind: found.kind, role, name, text: target?.textHash ?? '' })}:${capability}`,
     ...(ctx.conversationId ? { chatId: ctx.conversationId } : {}), ...(ctx.taskId ? { taskId: ctx.taskId } : {}), runId: ctx.runId, signal: ctx.signal,
   });
   return result.ok ? { expect: { role, name } } : { blocked: result.text };

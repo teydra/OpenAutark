@@ -75,9 +75,16 @@ export const PC_USE_HINT: Readonly<Record<PcUse, string>> = {
   team: 'This PC is the team\'s own machine: it sets it up and cleans it as it needs. This chooses the standard texts of "Operating apps on this PC" and "Changing and deleting files"; a text you wrote yourself stays.',
 };
 
+/**
+ * Browser-Ask (Konrad 05.12.2026): messages, publishing or money set to Ask also hold a recognised step in both Autark browsers
+ * (runtime/browser/commit-gate.ts) – the line says what that covers and what it does not, so nobody takes it for full protection.
+ */
+export const BROWSER_ASK_HINT = 'In both Autark browsers, the app also holds a step it recognises as sending, publishing or paying on German or English pages and asks you first. This is a help, not full protection: icon-only buttons, posts without text (e.g. Instagram) and purchases with a card saved in a shop can go unrecognised; code a page runs and control of the whole screen are not covered.';
+
 /** The line under a switch in this mode with this value. */
 export function switchHint(mode: SecurityMode, key: RowKey, value: string): string {
   if (key === 'pcUse') return PC_USE_HINT[value === 'team' ? 'team' : 'shared'];
+  if (mode === 'trust' && value === 'ask' && (key === 'message' || key === 'publish' || key === 'money')) return `${SWITCH_HINT[key]}. ${BROWSER_ASK_HINT}`;
   return mode === 'secure' && key === 'commands' && value === 'yes' ? COMMANDS_OPEN_HINT : SWITCH_HINT[key];
 }
 
