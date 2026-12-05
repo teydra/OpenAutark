@@ -68,8 +68,8 @@ import { personalDownloads } from './workspace-downloads.ts';
 import { WorkStopControl, type WorkStopRpc } from './work-stop.ts';
 import { ScreenCursor, electronCursorOverlays } from './screen-cursor.ts'; // B-081
 import { loadWindowState, saveWindowState } from './window-state.ts';
-import { startFloatBar } from './float-bar-window.ts'; // owner 18.11.2026: the floating to-do button
-import { bubbleLockAddress, holdBubbleLock, type BubbleLock } from './bubble-owner.ts'; // 26.11.2026: one bubble per person, the company with the lock
+import { startFloatBar } from './float-bar-window.ts'; import { FLOAT_PLACE_FILE, floatPlaceStore } from './float-bar-store.ts'; import { UNRANKED, ownRole, type BubbleRank } from './bubble-rank.ts'; // owner 18.11.2026: the floating to-do button
+import { bubbleLockAddress, holdBubbleLock, type BubbleLock } from './bubble-owner.ts'; // 26.11.2026: one bubble per person, the company with the lock; Konrad 27.11.: by rank
 
 export interface DesktopOptions {
   background: boolean; // started at sign-in or by the launcher: tray + runtime, no window
@@ -325,6 +325,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     if (!previous || wakeHelper !== (previous.devices?.wakeHelper !== false)) void applyWaker(wakeHelper, waker);
   });
 
+  const bubbleRank: BubbleRank = { ...UNRANKED }; let bubbleLock: BubbleLock | null = null; // the person's own company before another firm's, among own the window last in front; unknown stays level (bubble-rank.ts)
   // ---------------------------------------------------------------- window
   const mainWindow = new MainWindow({
     paths,
@@ -338,7 +339,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       media.disarm();
       // Close ≠ quit: the tray and the runtime (agents) keep running; the tray's Quit ends them (20.11.2026: no toggle for it).
     },
-    onFocus: () => desktopUpdates.focused(), // at most one update check per 15 min (update-service.ts)
+    onFocus: () => { desktopUpdates.focused(); bubbleRank.activeAt = Date.now(); bubbleLock?.rankChanged(); }, // at most one update check per 15 min (update-service.ts); the company in front: the bubble follows among the person's own (bubble-rank.ts)
     log: line => log.line(line),
   });
   appWindow = mainWindow;
@@ -422,14 +423,19 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
 
   nativeUpdater.on('before-quit-for-update', () => { desktopUpdates.markUpdateQuit(); mainWindow.letGo(); }); // an update closes windows first
 
-  let floatBar: ReturnType<typeof startFloatBar> | null = null; let bubbleLock: BubbleLock | null = null; // one per person on this PC: the first ready company that gets the lock (bubble-owner.ts; never a test profile: its global shortcut, one window); after the main page (background: at once); a later owner's page hears it through IPC.bubbleState
+  let floatBar: ReturnType<typeof startFloatBar> | null = null; // one per person on this PC: the company holding the lock, by bubbleRank (bubble-owner.ts; never a test profile: its global shortcut, one window); after the main page (background: at once); a later owner's page hears it through IPC.bubbleState
   function startFloat(): void { // no lock address (not Windows, Linux or macOS) or a macOS file system without locks: the first company alone as before (bubble-owner.ts)
     if (testMode || bubbleLock) return;
     const address = bubbleLockAddress({ platform, home: os.homedir(), product: productName, packaged: app.isPackaged });
     if (!address) { if (!company) openFloat(); return; }
-    bubbleLock = holdBubbleLock({ address, onOwn: openFloat, onUnsupported: () => { if (!company) openFloat(); }, log: line => log.line(line) });
+    bubbleLock = holdBubbleLock({ address, rank: () => ({ ...bubbleRank }), onOwn: openFloat, onLose: closeFloat, onUnsupported: () => { if (!company) openFloat(); }, log: line => log.line(line) });
+    void link.rpc.ready(120_000).then(() => link.rpc.call('companies.list')).then(({ companies }) => { // the person's role here: only a known 'owner' ranks as own; anything else stays level with another firm's (bubble-rank.ts ownRole)
+      const own = ownRole(companies); if (own === null) { log.line('bubble rank: role not known, first-ready rule'); return; }
+      bubbleRank.own = own; log.line(`bubble rank: ${own ? 'the person\'s own company' : 'another firm\'s company'}`); bubbleLock?.rankChanged();
+    }).catch((error: unknown) => log.line(`bubble rank not read, first-ready rule: ${error instanceof Error ? error.message : 'error'}`));
   }
-  function openFloat(): void { if (!floatBar) floatBar = startFloatBar({ BrowserWindow, session, screen, globalShortcut, nativeImage, Menu }, { rpc: link.rpc, capture, file: path.join(paths.data, 'float-bar.json'), window: mainWindow, renderer, tray, log: line => log.line(line) }); } if (options.background) startFloat();
+  function openFloat(): void { if (!floatBar) floatBar = startFloatBar({ BrowserWindow, session, screen, globalShortcut, nativeImage, Menu }, { rpc: link.rpc, capture, place: floatPlaceStore({ shared: path.join(companies?.dir ?? paths.data, FLOAT_PLACE_FILE), own: path.join(paths.data, FLOAT_PLACE_FILE) }), window: mainWindow, renderer, tray, log: line => log.line(line) }); } if (options.background) startFloat();
+  function closeFloat(): boolean { const bar = floatBar; if (!bar) return true; if (!bar.close()) return false; floatBar = null; tray.setBubble(null); renderer.send(IPC.bubbleState, { available: false, out: false }); return true; } // a higher rank takes the bubble: it goes here first and only a closed window lets the lock go (bubble-owner.ts onLose)
   // ---------------------------------------------------------------- go
   runtimeHost.start();
   tray.create();

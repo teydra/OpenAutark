@@ -4,18 +4,18 @@
 // session of its own ('wf-float'): wf-file://float/ serves the page and /act the actions; every other request is
 // cancelled; the only permission is the microphone (audio only) for dictation. No preload, no node, no devtools, no
 // popups, no navigation. The dot and the tab show without taking focus; the panel takes the keyboard.
-// startFloatBar is desktop.ts's one call (the screen, the capture, the place file float-bar.json). Owner 19.11.2026: a
+// startFloatBar is desktop.ts's one call (the screen, the capture, the place – once per PC, float-bar-store.ts). Owner 19.11.2026: a
 // right-click (the page's 'menu') pops a native menu at the pointer; a hidden bubble is a hidden window.
 // Owns: the window, its session and the shortcut. Never: imports electron values (desktop.ts injects them) or decides
 // anything about the post.
 
-import { readFileSync, writeFileSync } from 'node:fs';
 import type { BrowserWindow, BrowserWindowConstructorOptions, MenuItemConstructorOptions, NativeImage, Session } from 'electron';
 import { IPC, type NavigateRequest } from '../shared/api/desktop.ts';
 import type { Capture } from './capture.ts';
-import { FLOAT_KEYS, FloatBar, type FloatAction, type FloatDeps, type FloatPlace, type FloatWindow } from './float-bar.ts';
+import { FLOAT_KEYS, FloatBar, type FloatAction, type FloatDeps, type FloatWindow } from './float-bar.ts';
 import type { FloatLook, Rect } from './float-bar-place.ts';
 import { floatPage } from './float-bar-page.ts';
+import type { FloatPlaceStore } from './float-bar-store.ts';
 
 export const FLOAT_PARTITION = 'wf-float';
 export const FLOAT_ORIGIN = 'wf-file://float';
@@ -50,7 +50,7 @@ export function readAction(value: unknown): FloatAction | null {
 }
 
 /** Opens the button. Returns its close (quit). */
-export function openFloatBar(electron: FloatElectron, deps: FloatDeps): { close(): void; bar: FloatBar } {
+export function openFloatBar(electron: FloatElectron, deps: FloatDeps): { close(): boolean; bar: FloatBar } {
   const session = electron.fromPartition(FLOAT_PARTITION, { cache: false });
   session.setPermissionRequestHandler((_contents, permission, callback, details) => {
     const media = details as { mediaTypes?: string[] };
@@ -133,10 +133,12 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps): { close(
 
   return {
     bar,
+    /** Closes the bubble for good; true only once its window is gone (bubble-owner.ts lets the lock go after that). Each step is tried even if one fails. */
     close: () => {
-      if (keyed) electron.globalShortcut.unregister(FLOAT_KEYS);
-      bar.dispose(); // no retry timer outlives the window
-      if (!win.isDestroyed()) win.destroy();
+      try { if (keyed) electron.globalShortcut.unregister(FLOAT_KEYS); } catch (error) { deps.log(`float bar shortcut not released: ${error instanceof Error ? error.message : 'error'}`); }
+      try { bar.dispose(); } catch { /* no retry timer outlives the window */ }
+      try { if (!win.isDestroyed()) win.destroy(); } catch (error) { deps.log(`float bar window not closed: ${error instanceof Error ? error.message : 'error'}`); }
+      return win.isDestroyed();
     },
   };
 }
@@ -144,7 +146,7 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps): { close(
 interface DisplayAt { id: number; workArea: Rect }
 
 /**
- * desktop.ts's one call: the button with this PC's screen, capture, RPC and its place file. Open shows the app window at
+ * desktop.ts's one call: the button with this PC's screen, capture, RPC and its place store. Open shows the app window at
  * the chat or task; Call loads the app's page without showing the window and starts the call there (IPC navigate with
  * call); End goes to the page as IPC bubbleEnd (queued while the page loads, after its navigate); the page gone ends the
  * pill; the tray's Show/Hide entry follows the bubble.
@@ -159,12 +161,12 @@ export function startFloatBar(
     Menu: FloatElectron['Menu'];
   },
   deps: {
-    rpc: FloatDeps['rpc']; capture: Pick<Capture, 'screenshot'>; file: string; log(line: string): void;
+    rpc: FloatDeps['rpc']; capture: Pick<Capture, 'screenshot'>; place: FloatPlaceStore; log(line: string): void;
     window: { show(): void; load(): void; onPageGone(listener: () => void): void };
     renderer: { send(channel: string, ...args: unknown[]): void; sendWhenLoaded(channel: string, ...args: unknown[]): void };
     tray: { setBubble(shown: boolean | null): void };
   },
-): { close(): void; bar: FloatBar } {
+): { close(): boolean; bar: FloatBar } {
   const { window, renderer } = deps;
   const { screen } = electron;
   const { BrowserWindow, globalShortcut, Menu } = electron;
@@ -177,8 +179,8 @@ export function startFloatBar(
       const thumb = electron.nativeImage.createFromBuffer(Buffer.from(shot.data)).resize({ height: 64 }).toDataURL();
       return { data: shot.data, mime: shot.mime, thumb };
     },
-    load: () => { try { return JSON.parse(readFileSync(deps.file, 'utf8')) as FloatPlace; } catch { return null; } },
-    save: (place) => writeFileSync(deps.file, JSON.stringify(place)),
+    load: () => deps.place.load(),
+    save: (place) => deps.place.save(place),
     open: (request: NavigateRequest) => { window.show(); renderer.sendWhenLoaded(IPC.navigate, request); },
     call: (conversationId) => { window.load(); renderer.sendWhenLoaded(IPC.navigate, { conversationId, call: true } satisfies NavigateRequest); },
     endCall: (conversationId) => renderer.sendWhenLoaded(IPC.bubbleEnd, conversationId), // after a navigate still queued for a loading page

@@ -18,15 +18,31 @@
 // first company alone shows the bubble. Any other platform gets no address (null) and keeps that rule too.
 // Mixed versions: up to 0.3.23 macOS keeps the first-company-alone rule. Older versions do not know this lock, so beside a
 // company on an older version only the first company shows the bubble; the lock takes over once every company runs 0.3.24+.
-// Owns: the lock's address and the wait for it. Never: opens the bubble itself, reads a company's data, removes files.
+// Which company (Konrad 27.11.2026, bubble-rank.ts): the person's own companies before another firm's, among own the one
+// brought to the front last. Windows and Linux: each waiting company tells the holder its rank (one JSON line per change)
+// over the lock socket and hears its place in line ({"place":n}, 0 = next). A waiting company that outranks the holder
+// makes it close its bubble (onLose) and let the lock go only after that worked: the next by place takes it, the one that
+// gave way stands back for a moment (BUBBLE_YIELD_MS) and queues again – never two bubbles. Fail closed: a holder without
+// onLose, or whose bubble did not close (onLose throws or says false), keeps lock and bubble and tries again only after
+// retryMs. After a crash the waiters try again in the order of the places they heard last; whoever wins outranked hands
+// it on. A holder or waiter of an older version neither sends nor reads these lines and keeps the first-ready rule.
+// macOS has no socket to carry a rank: its flock keeps the first-ready rule (rank and onLose are not used there, a known
+// gap – the bubble stays with the company that got the flock first until it quits).
+// Owns: the lock's address, the wait for it and the order of the line. Never: opens or closes the bubble itself, reads a
+// company's data, removes files.
 
 import { createHash } from 'node:crypto';
 import { closeSync, constants, mkdirSync, openSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { UNRANKED, outranks, placeLine, placeOf, rankLine, rankOf, readLines, type BubbleRank } from './bubble-rank.ts';
 
 /** The slow retry while another company holds the lock (the closing connection is the fast way). */
 export const BUBBLE_RETRY_MS = 15_000;
+/** Each place further back in line waits this much longer before it tries, so the next by rank takes it first. */
+export const BUBBLE_PLACE_MS = 400;
+/** A holder that gave way to a higher rank waits this long before it queues again (the new holder listens first). */
+export const BUBBLE_YIELD_MS = 1_500;
 /** macOS: how often a waiting company tries the file lock again (no socket tells it the holder went). */
 export const BUBBLE_POLL_MS = 2_000;
 const SOON_MS = 150; // after the holder went away: listen is atomic, so several waiters at once are fine
@@ -68,6 +84,8 @@ export function isLockFile(address: string): boolean {
 export interface BubbleLock {
   /** This process holds the bubble. */
   readonly owned: boolean;
+  /** This company's rank changed (its window came to the front, its role became known): the holder weighs the line again, a waiter tells the holder. No effect on macOS. */
+  rankChanged(): void;
   /** Lets the lock go (the app quits): the next company waiting takes it over; a waiter stops waiting. */
   dispose(): void;
 }
@@ -77,6 +95,13 @@ export interface BubbleLockOptions {
   address: string;
   /** Called when this process got the lock: open the bubble now. If it throws, the lock goes back and is tried again later. */
   onOwn(): void;
+  /**
+   * Windows/Linux: this process gives the bubble to a higher rank – close it now; the lock goes only after this returned
+   * anything but false. Throwing or false = it is still open: the lock stays. Without it this company never gives way.
+   */
+  onLose?(): boolean | void;
+  /** This company's rank now (read whenever it is told or weighed); missing or throwing = UNRANKED. */
+  rank?(): BubbleRank;
   /** macOS: the file system takes no lock (EOPNOTSUPP); no more tries – the caller keeps the first-company rule. */
   onUnsupported?(): void;
   log(line: string): void;
@@ -84,6 +109,8 @@ export interface BubbleLockOptions {
   /** macOS: how often a waiting company tries again (BUBBLE_POLL_MS). */
   pollMs?: number;
 }
+
+interface Waiter { rank: BubbleRank; joined: number; told: number | null }
 
 /** Tries to take the lock now and, while another company holds it, waits for its turn. */
 export function holdBubbleLock(options: BubbleLockOptions): BubbleLock {
@@ -94,8 +121,13 @@ export function holdBubbleLock(options: BubbleLockOptions): BubbleLock {
   let owned = false;
   let server: net.Server | null = null;
   let probe: net.Socket | null = null;
+  let probeConnected = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const waiters = new Set<net.Socket>();
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
+  let closeFailedAt = 0;
+  let joined = 0;
+  const waiters = new Map<net.Socket, Waiter>();
+  const myRank = (): BubbleRank => { try { return options.rank?.() ?? UNRANKED; } catch { return UNRANKED; } };
 
   const later = (ms: number) => {
     if (disposed || owned) return;
@@ -103,22 +135,67 @@ export function holdBubbleLock(options: BubbleLockOptions): BubbleLock {
     timer = setTimeout(() => { timer = null; tryHold(); }, ms);
   };
 
-  /** Closes the server and tells every waiting company at once. */
+  /** Closes the server and tells every waiting company (what it was told still goes out first). */
   const release = () => {
-    for (const socket of waiters) socket.destroy();
+    if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
+    for (const socket of waiters.keys()) socket.destroySoon();
     waiters.clear();
     server?.close();
     server = null;
     owned = false;
   };
 
+  /** The waiting companies, best first; equal ranks in the order they came. */
+  const line = (): Array<[net.Socket, Waiter]> => [...waiters.entries()].sort(([, a], [, b]) => (
+    outranks(a.rank, b.rank) ? -1 : outranks(b.rank, a.rank) ? 1 : a.joined - b.joined
+  ));
+
+  /** The holder weighs the line: each waiter hears its place; one that outranks the holder gets the bubble, once it is closed. */
+  const settle = () => {
+    if (!owned || disposed) return;
+    const order = line();
+    order.forEach(([socket, waiter], place) => {
+      if (waiter.told === place) return;
+      waiter.told = place;
+      socket.write(placeLine(place));
+    });
+    const best = order[0];
+    if (!best || !outranks(best[1].rank, myRank())) return;
+    const left = closeFailedAt + retryMs - Date.now();
+    if (closeFailedAt && left > 0) { // the last close failed: no second try before retryMs
+      if (!settleTimer) settleTimer = setTimeout(() => { settleTimer = null; settle(); }, left);
+      return;
+    }
+    let closed = false;
+    try { closed = options.onLose ? options.onLose() !== false : false; } catch (error) { log(`bubble not closed: ${error instanceof Error ? error.message : 'error'}`); }
+    if (!closed) { // fail closed: never let go of a lock while the bubble may still be there – two bubbles are worse than the wrong one
+      closeFailedAt = Date.now() || 1;
+      log('bubble lock: a company of higher rank waits, but the bubble is not closed – the lock stays here');
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => { settleTimer = null; settle(); }, retryMs);
+      return;
+    }
+    closeFailedAt = 0;
+    log('bubble lock: a company of higher rank waits – this one closed its bubble and gives way');
+    release(); // only after the bubble is gone
+    later(BUBBLE_YIELD_MS);
+  };
+
   const tryHold = () => {
     if (disposed || owned || server || probe) return;
     const candidate = net.createServer((socket) => {
-      // a company waiting for its turn: it hears nothing, only the close when this process ends
-      waiters.add(socket);
+      // a company waiting for its turn: it says its rank, hears its place, and the close when this process lets go
+      const waiter: Waiter = { rank: UNRANKED, joined: ++joined, told: null };
+      waiters.set(socket, waiter);
       socket.on('error', () => undefined);
-      socket.on('close', () => waiters.delete(socket));
+      socket.on('close', () => { if (waiters.delete(socket)) settle(); });
+      readLines(socket, (text) => {
+        const rank = rankOf(text);
+        if (!rank || !waiters.has(socket)) return;
+        waiter.rank = rank;
+        settle();
+      });
+      settle();
     });
     server = candidate;
     candidate.on('error', (error: NodeJS.ErrnoException) => {
@@ -142,23 +219,37 @@ export function holdBubbleLock(options: BubbleLockOptions): BubbleLock {
         log(`bubble not opened, lock let go: ${error instanceof Error ? error.message : 'error'}`);
         release();
         later(retryMs);
+        return;
       }
+      settle(); // a waiter of higher rank that came in meanwhile
     });
   };
 
-  /** Another company holds it: stay connected until that connection closes. */
+  /** Tells the holder this company's rank (a holder of an older version ignores it). */
+  const sendRank = () => {
+    if (probe && probeConnected && !probe.destroyed) probe.write(rankLine(myRank()));
+  };
+
+  /** Another company holds it: stay connected until that connection closes, then try in the order of the place heard. */
   const wait = () => {
     let connected = false;
     let refused = false;
+    let place: number | null = null;
     const socket = net.connect(address);
     probe = socket;
-    socket.on('connect', () => { connected = true; log('bubble lock held by another company: waiting'); });
-    socket.on('data', () => undefined);
+    probeConnected = false;
+    socket.on('connect', () => {
+      connected = true;
+      if (probe === socket) probeConnected = true;
+      log('bubble lock held by another company: waiting');
+      sendRank();
+    });
+    readLines(socket, (text) => { const heard = placeOf(text); if (heard !== null) place = heard; });
     socket.on('error', (error: NodeJS.ErrnoException) => { refused = !connected && (error.code === 'ECONNREFUSED' || error.code === 'ENOENT'); });
     socket.on('close', () => {
-      if (probe === socket) probe = null;
+      if (probe === socket) { probe = null; probeConnected = false; }
       if (disposed || owned) return;
-      if (connected) { later(SOON_MS); return; } // the holder quit, died or let go
+      if (connected) { later(SOON_MS + (place ?? 0) * BUBBLE_PLACE_MS); return; } // the holder quit, died or let go
       later(refused ? SOON_MS * 4 : retryMs); // the holder is just going or the pipe is busy: once more soon
     });
   };
@@ -166,6 +257,11 @@ export function holdBubbleLock(options: BubbleLockOptions): BubbleLock {
   tryHold();
   return {
     get owned() { return owned; },
+    rankChanged: () => {
+      if (disposed) return;
+      if (owned) settle(); // this one fell behind a waiter (its role became known)
+      else sendRank();
+    },
     dispose: () => {
       if (disposed) return;
       disposed = true;
@@ -248,6 +344,7 @@ function holdFileLock(options: BubbleLockOptions): BubbleLock {
   tryHold();
   return {
     get owned() { return fd !== null; },
+    rankChanged: () => undefined, // macOS: the flock has no way to carry a rank – first-ready rule (see the top of this file)
     dispose: () => {
       if (disposed && fd === null) return;
       disposed = true;
