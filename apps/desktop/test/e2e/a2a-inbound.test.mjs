@@ -111,6 +111,14 @@ test('A2A inbound over the real runtime', { timeout: 600_000 }, async (t) => {
     assert.equal((await post(key.token, { jsonrpc: '2.0', id: 1, method: 'ListTasks' })).status, 403);
   });
 
+  await t.test('A: a client that joins "/" onto the card\'s URL (the TCK does) reaches the endpoint on /a2a/ too', async () => {
+    const key = await keyFor('Slash Bot');
+    const response = await fetch(`${base}/a2a/`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key.token}`, 'A2A-Version': '1.0' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ListTasks', params: {} }) });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).result.tasks, []);
+    assert.equal((await fetch(`${base}/a2a//`, { method: 'POST' })).status, 405, 'only the one trailing slash');
+  });
+
   await t.test('B: SendMessage blocks until completed; GetTask, ListTasks with pages, a repeated messageId, another key', async () => {
     const key = await keyFor('Send Bot');
     const first = message(`What is six times seven? ${done('It is 42.')}`);

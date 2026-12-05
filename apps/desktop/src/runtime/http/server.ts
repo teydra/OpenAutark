@@ -302,9 +302,10 @@ export class HttpServer {
     const log = () => this.log();
     if (path === '/rpc') return handleBearerRpc(req, res, info, { rpc: this.deps.rpc, limiter: this.bearerLimiter, log, scope: (token) => this.bearerScope(token, info) });
     if (path === '/events') return this.streams.serve(req, res, info, (token) => this.bearerScope(token, info), this.bearerLimiter);
-    if (path === CARD_PATH || path === A2A_PATH) { // 04.12.2026: A2A inbound – off, these paths are not there
-      if (!this.a2a.handles(path)) return sendError(res, 404, 'not_found', 'Not found.');
-      return path === CARD_PATH ? this.a2a.card(req, res) : this.a2a.rpc(req, res, info);
+    const a2aPath = path === A2A_PATH + '/' ? A2A_PATH : path; // a client that joins '/' onto the card's URL (the TCK's httpx base_url) posts to /a2a/
+    if (a2aPath === CARD_PATH || a2aPath === A2A_PATH) { // 04.12.2026: A2A inbound – off, these paths are not there
+      if (!this.a2a.handles(a2aPath)) return sendError(res, 404, 'not_found', 'Not found.');
+      return a2aPath === CARD_PATH ? this.a2a.card(req, res) : this.a2a.rpc(req, res, info);
     }
     const mcp = MCP_PATH.exec(path);
     if (mcp) return handleMcp(req, res, info, { mcp: this.deps.mcp, log }, mcp[1]);
