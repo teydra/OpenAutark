@@ -37,7 +37,7 @@ type GrantDevice = RowDevice & { addresses?: unknown };
 /** Why this device may not join another company (it is in one with linked devices), else undefined. */
 export function joinRefusal(db: Db, company: Pick<Company, 'keys'>): string | undefined {
   const linked = new DevicesRepo(db).list().some((record) => !record.self && record.status !== 'revoked');
-  const id = company.keys.companyId();
+  const id = company.keys.companyId() ?? company.keys.storedCompanyId(); // 5.1.7: a stored key counts while the keychain is slow
   return linked && id ? `This device is in a company already (Company ID ${id}). Add a new company on this device (Settings › Companies) to join another.` : undefined;
 }
 
