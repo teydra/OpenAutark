@@ -40,6 +40,10 @@ export interface Node {
   old?: boolean;
   /** A2A gate (Felix #441): this PC names this link protocol in its hello and welcome – 3 plays the release before A2A. */
   protocol?: number;
+  /** A2A gate (Noah #444): this PC's link frames after the handshake are dropped on the way – the other PC hears nothing (no answer, no call); its handshake still goes. */
+  mute?: boolean;
+  /** A2A gate: puts raw bytes on the last link this PC dialed, as the other PC's wire would (	oDialer) or as this PC's (	oAccepter) – a forged or unencrypted frame. */
+  forge?: { toDialer(data: Uint8Array | string): void; toAccepter(data: Uint8Array | string): void };
 }
 
 /** Handshakes under way (an `accept` not settled yet) and when a frame last went over a pair: what `settle` waits for. */
@@ -52,6 +56,7 @@ function asSentBy(node: () => Node | undefined, socket: SocketLike): SocketLike 
     send: (data) => {
       traffic.lastFrame = performance.now();
       const me = node();
+      if (me?.mute && typeof data !== 'string') return;
       if ((!me?.old && me?.protocol === undefined) || typeof data !== 'string') { socket.send(data); return; }
       const { p: _p, app: _app, ...rest } = JSON.parse(data) as Record<string, unknown>;
       socket.send(JSON.stringify(me.old ? rest : { ...rest, p: me.protocol }));
@@ -101,7 +106,7 @@ export async function makeNode(name: string, address: string, log: Logger = sile
   const timers = manualTimers();
   const identity = await DeviceIdentity.load({ db, host, clock, name });
   const mesh = new DeviceMesh({
-    db, identity, clock, log, bus, timers,
+    db, identity, clock, log, bus, timers, floorConfirmMs: 200, // A2A gate: a link that does not confirm its raised floor within this stays update-only
     dial: async (target) => {
       const self = nodes.get(address)!;
       await self.hold;
@@ -112,6 +117,7 @@ export async function makeNode(name: string, address: string, log: Logger = sile
       const theirs = asSentBy(() => remote, open);
       let cut = false;
       const hearing: Array<(code?: number) => void> = [];
+      self.forge = { toDialer: (data) => open.send(data), toAccepter: (data) => plain.send(data) };
       self.cut = () => { cut = true; theirs.close(); };
       self.silence = () => { cut = true; theirs.close(); for (const listener of hearing) listener(SILENT_CLOSE); };
       const mine: SocketLike = { ...raw, onClose: (listener) => { hearing.push(listener); raw.onClose((code) => { if (!cut) listener(code); }); } };

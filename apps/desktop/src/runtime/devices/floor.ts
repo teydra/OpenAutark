@@ -55,3 +55,15 @@ export function tooOldHere(selfName: string, selfVersion: string | undefined): W
   const me = plainLabel(selfName) || 'The other PC';
   return new WorkforceError('unavailable', `${me}${selfVersion ? ` (Autark ${selfVersion})` : ''} links only with an Autark of its release or newer: update Autark on this PC (Settings › About) – until then this link carries only the update.`, { details: { reachable: false } });
 }
+
+/** A call to a linked PC whose confirmation of the raised floor is still missing (A2A gate, Felix #444): the link carries only the update. */
+export function unconfirmedError(deviceId: string, name: string): WorkforceError {
+  const pc = plainLabel(name) || 'That PC';
+  return new WorkforceError('unavailable', `${pc} has not confirmed this PC's raised version floor (stored on that PC) – this link carries only the update until it does.`, { details: { deviceId, reachable: false } });
+}
+
+/** What a PC that has not confirmed the raised floor hears for any call but the update-only ones. */
+export function notConfirmedHere(selfName: string): WorkforceError {
+  const me = plainLabel(selfName) || 'The other PC';
+  return new WorkforceError('unavailable', `${me} holds this link for its update only until the raised version floor is confirmed on this link.`, { details: { reachable: false } });
+}

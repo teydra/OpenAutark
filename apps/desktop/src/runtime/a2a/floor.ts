@@ -27,7 +27,7 @@ export { A2A_FLOOR };
 type Devices = Partial<Pick<RuntimeServices, 'devices' | 'log'>>;
 
 /**
- * Raises this PC's floor for A2A and answers whether it stands now. True also when this runtime has no device service at
+ * Raises this PC's floor for A2A and answers whether it stands now: raised and held by the store, read back (Felix #444 – a write\n * that failed or did not stick answers false, and the next call writes again). True also when this runtime has no device service at
  * all (no linked PC can exist). A device service that cannot raise it, or a raise that fails, answers false – the caller
  * then serves and makes nothing (fail-closed).
  */

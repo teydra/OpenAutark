@@ -35,7 +35,7 @@ import { FRESH_MS, MeshRetries, TRIGGER_MS, TRIGGER_STEP, pairedWithin, realTime
 import { BYE_METHOD, awayOf, isLeft, sayBye, type ByeReason } from './away.ts';
 import { sendWake, wakeKey, type Waker } from './wake.ts';
 import { EVERY_LINK, MeshMethods, type LinkKind, type MethodOptions } from './mesh-methods.ts';
-import { FLOOR_METHOD, belowFloor, outdatedError, tooOldHere } from './floor.ts';
+import { FLOOR_METHOD, outdatedError, tooOldHere, unconfirmedError } from './floor.ts';
 import { FloorGate } from './floor-gate.ts';
 
 export type { Timers };
@@ -51,6 +51,7 @@ export interface MeshDeps {
   dial(address: string, to?: string): Promise<SocketLike>;
   timers?: Timers;
   load?(): DeviceLoad; // this PC's load, answered with every ping (load.ts; devices.list shows it)
+  floorConfirmMs?: number; // A2A gate (floor-gate.ts): how long a told floor waits for its confirmation (tests: short)
   userName?(n: number): string | undefined; // P4: user n as the numbers island names them (the legend's) – whose a device is (Device.userName)
 }
 
@@ -94,26 +95,22 @@ export class DeviceMesh implements DeviceService {
 
   constructor(deps: MeshDeps) {
     this.deps = deps;
-    this.gate = new FloorGate(deps.db, deps.clock, deps.log);
     this.repo = new DevicesRepo(deps.db);
     this.timers = deps.timers ?? realTimers;
+    this.gate = new FloorGate(deps.db, deps.clock, deps.log, this.timers, { links: () => [...this.links].map(([id, link]) => [id, link.peer] as [string, RpcPeer]), seen: (id, status) => this.markSeen(id, status), confirmMs: deps.floorConfirmMs });
     this.retries = new MeshRetries(this.timers, (deviceId) => { void this.connect(deviceId).catch(() => undefined); });
     const floor = { floor: true }; // these also pass on an update-only link (floor.ts): its own updater hears this PC's version
     this.register('ping', async (_params, from) => ({ ok: true, at: deps.clock.now(), ...(deps.load && kindOf(this.repo.get(from)) === 'ceo' ? { load: deps.load() } : {}) }), EVERY_LINK, floor); // load: my own PCs only
     this.register('device.caps', async () => this.self().caps, EVERY_LINK, floor);
     this.register(ADDRESSES_METHOD, async (params, from) => this.received(params, from), EVERY_LINK, floor);
     this.register(BYE_METHOD, async (params, from) => { if (isLeft(params)) setTimeout(() => { try { this.revoke(from); } catch { /* gone already */ } }, 0); else { const away = awayOf(params, deps.clock.now()); if (away && this.repo.patch(from, { away })) this.emit(from); } return { ok: true }; }, EVERY_LINK, floor); // a PC that left: dropped after this answer
-    // A2A gate: synchronous on purpose – the floor is raised before the handler of the link's next frame runs (rpc-peer.ts serve).
-    this.register(FLOOR_METHOD, async (params) => { const told = Number((params as { floor?: unknown } | null)?.floor); return { ok: true, floor: Number.isInteger(told) ? this.raiseFloor(told, 'a linked PC raised its floor') : this.floor() }; }, EVERY_LINK);
+    this.register(FLOOR_METHOD, async (params) => this.gate.answer(params, (floor) => this.raiseFloor(floor, 'a linked PC raised its floor')), EVERY_LINK); // A2A gate: stored, then answered (floor-gate.ts)
   }
 
   floor(): number { return this.gate.floor(); } // this PC's version floor now (A2A gate, floor-gate.ts)
-  /** A2A activation gate (Felix #441): raises this PC's floor for good; a PC below links for its update only (floor-gate.ts raiseOver). */
-  raiseFloor(floor: number, why: string): number {
-    return this.gate.raiseOver(floor, why, [...this.links].map(([id, link]) => [id, link.peer] as [string, RpcPeer]), (peer) => this.below(peer), (id) => this.markSeen(id, 'offline'));
-  }
-  private below(peer: RpcPeer): boolean { return belowFloor(peer.channel.peerVersion, this.floor()); } // update-only now
-
+  /** A2A activation gate (Felix #441/#444): raises this PC's floor; answers the floor that stands (stored). A link below it, or not yet confirmed, links for its update only. */
+  raiseFloor(floor: number, why: string): number { return this.gate.raiseOver(floor, why); }
+  private below(peer: RpcPeer): boolean { return this.gate.held(peer.channel); } // update-only now
   // ---------------------------------------------------------------- DeviceService
 
   self(): Device {
@@ -139,8 +136,9 @@ export class DeviceMesh implements DeviceService {
     }
     if (this.phones?.online(deviceId)) return this.phones.call(deviceId, method, params, signal, timeoutMs); // P8: a linked phone
     const peer = await untilStopped(() => this.connect(deviceId), signal, () => cancelled(deviceId));
+    if (!this.methods.floor(method)) await untilStopped(() => this.gate.confirming(peer.channel), signal, () => cancelled(deviceId)); // A2A gate: a floor told just now is waited for
     if (signal?.aborted) throw cancelled(deviceId);
-    if (this.below(peer) && !this.methods.floor(method)) { const pc = this.repo.get(deviceId); throw outdatedError(deviceId, pc?.name ?? deviceId, pc?.caps.version); } // an update-only link (floor.ts)
+    if (this.below(peer) && !this.methods.floor(method)) { const pc = this.repo.get(deviceId); throw this.gate.behind(peer.channel) ? outdatedError(deviceId, pc?.name ?? deviceId, pc?.caps.version) : unconfirmedError(deviceId, pc?.name ?? deviceId); } // an update-only link (floor.ts)
     return peer.call(method, params, { signal, timeoutMs, ...(method === 'tools.call' ? { timeoutMs: 2 ** 31 - 1 } : {}) }); // a tool's own limits and the turn's stop bound it
   }
 
@@ -330,8 +328,8 @@ export class DeviceMesh implements DeviceService {
 
   /** An RpcPeer for `deviceId`: its link kind reaches the methods registered for that kind. */
   private peerOf(deviceId: string, channel: ConstructorParameters<typeof RpcPeer>[0]): RpcPeer {
-    // A2A gate: read for every incoming call against the floor now – a floor raised while the link is up refuses its next call.
-    return new RpcPeer(channel, (method) => this.methods.resolve(method, kindOf(this.repo.get(deviceId)), belowFloor(channel.peerVersion, this.floor()), () => tooOldHere(this.self().name, this.self().caps.version)));
+    // A2A gate: read for every incoming call against the floor and the link's confirmation now (floor-gate.ts incoming)
+    return new RpcPeer(channel, this.gate.incoming(this.methods, () => kindOf(this.repo.get(deviceId)), channel, () => tooOldHere(this.self().name, this.self().caps.version), () => this.self().name));
   }
 
   private redial(deviceId: string): void {
@@ -359,15 +357,14 @@ export class DeviceMesh implements DeviceService {
       }
       current.peer.channel.close();
     }
-    const outdated = this.below(peer);
+    const held = this.below(peer); // update-only now: below the floor, or (floor raised) not confirmed yet
     const link: Link = { peer, dialer, at: now };
     this.links.set(deviceId, link);
     this.unreachable.delete(deviceId);
     this.cancelRetry(deviceId);
-    if (!outdated) this.gate.tell(peer); // A2A gate: a raised floor is this link's first frame, before 'online' and the sync's link-up
-
-    this.markSeen(deviceId, outdated ? 'offline' : 'online'); // an update-only link is seen, never online (floor.ts)
-    if (outdated) this.deps.log.info('peer below the version floor: update-only link', { deviceId, version: peer.channel.peerVersion.app ?? record.caps.version ?? 'unknown' });
+    if (held && !this.gate.behind(peer.channel)) void this.gate.tell(peer); // A2A gate: a raised floor is this link's first frame; online (the sync's link-up) follows its confirmation
+    this.markSeen(deviceId, held ? 'offline' : 'online'); // an update-only link is seen, never online (floor.ts)
+    if (held) this.deps.log.info('update-only link (below the version floor, or not confirmed yet)', { deviceId, version: peer.channel.peerVersion.app ?? record.caps.version ?? 'unknown' });
     peer.channel.onClose((code, why) => {
       if (this.links.get(deviceId) !== link) return;
       this.links.delete(deviceId);
@@ -429,10 +426,13 @@ export class DeviceMesh implements DeviceService {
   private view(record: DeviceRecord): Device { // G: the connection now (link-quality.ts); P2: below the floor, with its version; P4: whose it is
     const userName = record.user === undefined ? undefined : this.deps.userName?.(record.user);
     const device = withLink(publicDevice({ ...record, status: this.statusOf(record), ...(userName ? { userName } : {}) }));
-    return this.updateOnly(record.id) ? { ...device, outdated: record.caps.version ? { version: record.caps.version } : {} } : device;
+    return this.outdated(record.id) ? { ...device, outdated: record.caps.version ? { version: record.caps.version } : {} } : device;
   }
 
-  /** The link to `deviceId` is up and update-only (the other PC is below the floor). */
+  /** The link to `deviceId` is up and below the floor (shown as outdated, with its version). */
+  private outdated(deviceId: string): boolean { const link = this.links.get(deviceId); return Boolean(link && !link.peer.channel.closed && this.gate.behind(link.peer.channel)); }
+
+  /** The link to `deviceId` is up and update-only: the other PC is below the floor, or has not confirmed it. */
   private updateOnly(deviceId: string): boolean { const link = this.links.get(deviceId); return Boolean(link && !link.peer.channel.closed && this.below(link.peer)); }
 
   private statusOf(record: DeviceRecord): Device['status'] {

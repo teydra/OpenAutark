@@ -11,65 +11,19 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WorkforceError } from '../../../src/shared/errors.ts';
 import { LINK_PROTOCOL } from '../../../src/shared/api/protocol.ts';
 import { Bus } from '../../../src/runtime/bus.ts';
 import { DeviceMesh } from '../../../src/runtime/devices/mesh.ts';
-import { idOf, makeNode, nodes, settle, until, type Node } from '../devices/mesh-nodes.ts';
+import { idOf, settle, until } from '../devices/mesh-nodes.ts';
+import { A2A, floorOf, pair, pcs, raise, resetNet, updateOnly, type Gate } from './floor-rig.ts';
 import { silentLog } from '../devices/fakes.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { SYSTEM_ID } from '../../../src/shared/ids.ts';
 import { A2aCore } from '../../../src/runtime/a2a/core.ts';
 
-const A2A = 4; // devices/floor.ts A2A_FLOOR, spelled out so this file loads on a head without the gate
-type Gate = { raiseFloor?(floor: number, why: string): number; floor?(): number };
-const gate = (node: Node) => node.mesh as unknown as Gate;
-/** Raises `node`'s floor as a2a/floor.ts does – the mesh must be able to (red on a head without the gate, by assertion). */
-function raise(node: Node, floor = A2A): number {
-  const mesh = gate(node);
-  assert.equal(typeof mesh.raiseFloor, 'function', 'the mesh can raise its version floor (A2A activation gate)');
-  return mesh.raiseFloor!(floor, 'test');
-}
-const floorOf = (node: Node) => gate(node).floor?.() ?? 2;
-const statusAt = (node: Node, other: Node) => node.mesh.list().find((device) => device.id === idOf(other))?.status;
-const isOutdated = (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable' && /older than this PC links with/.test(error.message);
-const isTooOld = (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable' && /links only with an Autark of its release or newer/.test(error.message);
-let net = 0;
-
-/** Fresh PCs (none linked yet); `protocol` 3 plays the release before A2A, `old` one that names no version at all. */
-async function pcs(...specs: Array<{ name: string; protocol?: number; old?: boolean }>): Promise<Node[]> {
-  if (net === 0) nodes.clear();
-  const out: Node[] = [];
-  for (const spec of specs) {
-    const node = await makeNode(spec.name, `http://10.9.${++net}.1:47811`);
-    if (spec.protocol !== undefined) node.protocol = spec.protocol;
-    if (spec.old) node.old = true;
-    node.mesh.updateSelf({ caps: { version: spec.old ? '0.3.21' : spec.protocol === 3 ? '0.3.29' : '0.3.30' } });
-    node.mesh.register('echo', async (params) => params, ['ceo']);
-    node.mesh.register('system.update', async () => ({ ok: true, status: 'downloading' }), ['ceo'], { floor: true });
-    out.push(node);
-  }
-  return out;
-}
-/** `x` accepted `y`'s connect request; `y` dials (devices/mesh-nodes.ts linkedPair). */
-async function pair(x: Node, y: Node): Promise<void> {
-  x.mesh.add(y.mesh.selfInfo(), { side: 'inviter' });
-  y.mesh.add(x.mesh.selfInfo(), { side: 'joiner' });
-  await settle();
-  for (const node of [x, y]) node.clock.advance(60_000); // an older pairing (its first minute: mesh-race.test.ts)
-}
-/** Both directions refused on an update-only link; the update still goes. */
-async function updateOnly(raised: Node, older: Node, label: string): Promise<void> {
-  assert.equal(raised.mesh.online(idOf(older)), false, `${label}: not online here – no sync, no tools, no takeover`);
-  assert.equal(statusAt(raised, older), 'offline', `${label}: shown offline`);
-  await assert.rejects(raised.mesh.call(idOf(older), 'echo', { unit: 'request' }), isOutdated, `${label}: nothing goes to it`);
-  await assert.rejects(older.mesh.call(idOf(raised), 'echo', { unit: 'pull' }), isTooOld, `${label}: nothing it asks for is answered`);
-  assert.deepEqual(await raised.mesh.call(idOf(older), 'system.update', {}), { ok: true, status: 'downloading' }, `${label}: its update still goes`);
-}
-
 test('control – without A2A nothing changes: the release before (3) links fully with this one, both ways', async () => {
-  net = 0;
+  resetNet();
   const [b, c] = await pcs({ name: 'Buero' }, { name: 'Alt', protocol: 3 });
   await pair(b, c);
   await until(() => b.mesh.online(idOf(c)) && c.mesh.online(idOf(b)), 'the link');
@@ -80,7 +34,7 @@ test('control – without A2A nothing changes: the release before (3) links full
 });
 
 test('raised before the link: the release before, and a PC that names no version, link for their update only; a PC of this release links fully and raises its own', async () => {
-  net = 0;
+  resetNet();
   const [a, b, c, d] = await pcs({ name: 'Annahme' }, { name: 'Buero' }, { name: 'Alt', protocol: 3 }, { name: 'Uralt', old: true });
   assert.equal(raise(a), A2A);
   await pair(a, c);
@@ -94,7 +48,7 @@ test('raised before the link: the release before, and a PC that names no version
 });
 
 test('raised while linked: a live link to the release before turns update-only at once, both ways; a link at 4 stays and is told', async () => {
-  net = 0;
+  resetNet();
   const [a, b, c] = await pcs({ name: 'Annahme' }, { name: 'Buero' }, { name: 'Alt', protocol: 3 });
   await pair(a, c);
   await pair(a, b);
@@ -107,7 +61,7 @@ test('raised while linked: a live link to the release before turns update-only a
 });
 
 test('order: a PC of this release raises its floor before the first call from a raised PC reaches it – also when that call starts on the link-up event, and on a link that was up before the raise', async () => {
-  net = 0;
+  resetNet();
   const [a, b, c] = await pcs({ name: 'Annahme' }, { name: 'Buero' }, { name: 'Alt', protocol: 3 });
   await pair(b, c); // the office PC already syncs fully with the older PC
   await until(() => b.mesh.online(idOf(c)) && c.mesh.online(idOf(b)), 'B–C');
@@ -123,7 +77,7 @@ test('order: a PC of this release raises its floor before the first call from a 
   await updateOnly(b, c, 'B forwards nothing to the older PC');
 
   // A link that was up before the raise: the told floor goes before the next call.
-  net = 0;
+  resetNet();
   const [x, y] = await pcs({ name: 'Annahme2' }, { name: 'Buero2' });
   await pair(x, y);
   await until(() => x.mesh.online(idOf(y)), 'X–Y');
@@ -135,7 +89,7 @@ test('order: a PC of this release raises its floor before the first call from a 
 });
 
 test('offline and later: an older PC that was off when the floor rose, one paired afterwards, and a PC installed back to the release before all link for their update only', async () => {
-  net = 0;
+  resetNet();
   const [a, b, c] = await pcs({ name: 'Annahme' }, { name: 'Buero' }, { name: 'Alt', protocol: 3 });
   await pair(a, c);
   await pair(a, b);
@@ -164,7 +118,7 @@ test('offline and later: an older PC that was off when the floor rose, one paire
 });
 
 test('the raised floor lasts, is never lowered, a store that cannot be read counts as raised, and a told floor is bounded by this code', async () => {
-  net = 0;
+  resetNet();
   const [a, b] = await pcs({ name: 'Annahme' }, { name: 'Buero' });
   raise(a);
   assert.equal(raise(a, 2), A2A, 'never lowered');
@@ -200,7 +154,7 @@ test('a2a/floor.ts: what counts as holding A2A, and the door stays closed when t
   assert.equal(raiseA2aFloor({ devices: { online: () => false } as never }, 'test'), false, 'a device service that cannot raise: closed');
   assert.equal(raiseA2aFloor({ devices: { raiseFloor: () => { throw new Error('x'); } } as never }, 'test'), false, 'a raise that fails: closed');
   assert.equal(raiseA2aFloor({ devices: { raiseFloor: () => 2 } as never }, 'test'), false, 'a floor that did not rise: closed');
-  net = 0;
+  resetNet();
   const [pc] = await pcs({ name: 'Start' });
   assert.equal(raiseFloorAtStart({ db: withKv.db, devices: pc.mesh }), true, 'a PC that holds A2A raises at its start');
   assert.equal(floorOf(pc), A2A);
@@ -230,7 +184,7 @@ test('core: no request is made – no task, no room, no intake agent – unless 
   assert.equal(closed.db.get(`SELECT 1 FROM tasks WHERE source LIKE 'a2a:%'`), undefined, 'no request row');
   assert.equal(closed.db.get(`SELECT 1 FROM kv WHERE ns = 'a2a'`), undefined, 'no intake agent made');
 
-  net = 0;
+  resetNet();
   const [pc] = await pcs({ name: 'Annahme' });
   const open = harness();
   open.org.add(agent('ag_annahme', 'A2A-Annahme', { template: 'a2a-intake' })); // the rig's Org makes no agent: the intake agent is there

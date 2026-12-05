@@ -122,7 +122,7 @@ export interface DeviceService {
   online(deviceId: string): boolean;
   /**
    * A2A activation gate (Felix #441, devices/floor.ts A2A_FLOOR): raises this PC's version floor for good and answers the
-   * floor now – a linked PC below it links for its update only. Absent (a service without linked PCs): nothing to raise.
+   * floor that stands (stored; a store that failed answers what it holds, lower) – a linked PC below it, or that has not confirmed it, links for its update only. Absent (a service without linked PCs): nothing to raise.
    */
   raiseFloor?(floor: number, why: string): number;
 }
