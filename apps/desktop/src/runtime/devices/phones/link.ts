@@ -42,6 +42,9 @@ export interface PhoneLinksDeps {
   beatMs?: number;
 }
 
+/** What a waiting call keeps: its method and the channel it went out on (set when it is written). */
+interface CallMeta { method: string; channel: SecureChannel | undefined }
+
 class PhoneLink {
   readonly deviceId: string;
   readonly channels: SecureChannel[] = [];
@@ -50,13 +53,13 @@ class PhoneLink {
   private readonly closers: Array<() => void> = [];
   private ended = false;
   detach: (() => void) | undefined;
-  readonly calls: PendingCalls<string>;
+  readonly calls: PendingCalls<CallMeta>;
   private readonly closed: (link: PhoneLink) => void;
 
   constructor(deviceId: string, timers: Timers, closed: (link: PhoneLink) => void) {
     this.deviceId = deviceId;
     this.closed = closed;
-    this.calls = pendingCalls<string>({ timers, deadline: CALL_MS, timeout: () => new WorkforceError('timeout', 'The phone did not answer in time.') });
+    this.calls = pendingCalls<CallMeta>({ timers, deadline: CALL_MS, timeout: () => new WorkforceError('timeout', 'The phone did not answer in time.') });
   }
 
   /** The newest open channel: answers, live frames, beats and this PC's calls go there. */
@@ -66,9 +69,12 @@ class PhoneLink {
   }
 
   /** Sends one frame on the newest channel; a frame too large for the link is answered as an error naming it (B-087). */
-  send(frame: unknown): boolean {
+  send(frame: unknown): boolean { return this.sendOn(frame) !== undefined; }
+
+  /** send, naming the channel the frame went out on (undefined: it went nowhere) – a call of this PC belongs to that channel. */
+  sendOn(frame: unknown): SecureChannel | undefined {
     const channel = this.current();
-    if (!channel) return false;
+    if (!channel) return undefined;
     try {
       void channel.send(frame);
     } catch (error) {
@@ -76,10 +82,10 @@ class PhoneLink {
       if (error instanceof WorkforceError && typeof id === 'number') {
         try { void channel.send({ id, error: toErrorData(new WorkforceError('bad_request', `The answer did not fit the link. ${error.message}`)) }); } catch { /* closed */ }
       }
-      return false;
+      return undefined;
     }
     this.lastSent = Date.now();
-    return true;
+    return channel;
   }
 
   /** The RPC server's side of this phone. */
@@ -109,6 +115,9 @@ class PhoneLink {
   private drop(channel: SecureChannel): void {
     const at = this.channels.indexOf(channel);
     if (at >= 0) this.channels.splice(at, 1);
+    // A call went out on one channel and its answer comes back on that one: when it closes, its calls end now (not at their
+    // deadline) – the other channels' calls stay, and nothing is sent again (an effect must not run twice).
+    this.calls.close(new WorkforceError('unavailable', LINK_DROPPED), (meta) => meta.channel === channel);
     if (this.current() || this.ended) return;
     this.ended = true;
     this.calls.close(new WorkforceError('unavailable', LINK_DROPPED));
@@ -167,9 +176,11 @@ export class PhoneLinks {
   call(deviceId: string, method: string, params: unknown, signal?: AbortSignal, timeoutMs?: number): Promise<unknown> {
     const link = this.links.get(deviceId);
     if (!link?.live) return Promise.reject(new WorkforceError('unavailable', 'The phone is not linked right now.', { details: { reachable: false } }));
+    const meta: CallMeta = { method, channel: undefined };
     return link.calls.call((id) => {
-      if (!link.send({ id, method, params })) throw new WorkforceError('unavailable', 'The phone is not linked right now.', { details: { reachable: false } });
-    }, { meta: method, deadline: timeoutMs, signal, stopped: (id, _meta, sent) => { if (sent) link.send({ cancel: id }); return new WorkforceError('cancelled', 'Cancelled.'); } });
+      meta.channel = link.sendOn({ id, method, params });
+      if (!meta.channel) throw new WorkforceError('unavailable', 'The phone is not linked right now.', { details: { reachable: false } });
+    }, { meta, deadline: timeoutMs, signal, stopped: (id, _meta, sent) => { if (sent && meta.channel && !meta.channel.closed) void meta.channel.send({ cancel: id }); return new WorkforceError('cancelled', 'Cancelled.'); } });
   }
 
   /** Called with a phone's id when its link comes up (true) or its last channel ends (false). */

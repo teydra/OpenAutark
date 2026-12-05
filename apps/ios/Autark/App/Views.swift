@@ -201,12 +201,14 @@ struct PageScreen: View {
         } message: {
             Text("This phone leaves the company: a device of the company removes it (when one is reachable), then its keys and the company's data go from this phone.")
         }
+#if !APP_STORE
         .confirmationDialog("Send your newest screenshot?", isPresented: $model.confirmShot, titleVisibility: .visible) {
             Button("Send screenshot") { Task { await QuickCenter.handle(.screenshot) } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("A link asked Autark to send the newest screenshot of your photos to " + (QuickCenter.lastChat?.title ?? "your last chat") + ".")
         }
+#endif
     }
 }
 

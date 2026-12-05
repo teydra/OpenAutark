@@ -15,6 +15,7 @@
 // that task (`quest`: the room's id is its task's).
 // Owns: the command list, their effects and the level entries. Never: free-text interpretation (agents do).
 
+import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import type { MethodName } from '../../../shared/api/methods.ts';
 import { newId } from '../../../shared/ids.ts';
 import type { ConversationSummary, MessageLevel } from '../../../shared/model/chat.ts';
@@ -72,7 +73,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
 
 /** The commands this connection may run. */
 export function availableCommands(): SlashCommand[] {
-  return SLASH_COMMANDS.filter((command) => command.needs.every((method) => can(method)));
+  return SLASH_COMMANDS.filter((command) => (command.name !== 'feedback' || !iosStoreTextOnly()) && command.needs.every((method) => can(method)));
 }
 
 export function parseSlash(text: string): { name: string; arg: string } | null {
@@ -101,6 +102,7 @@ export async function createTaskFromText(chat: Pick<ConversationSummary, 'id' | 
 
 /** "/feedback text": this device sends its own report (outbox → the mailbox); one toast: its number, or that it waits and goes by itself. */
 export async function feedbackFromText(text: string, conversationId: string): Promise<boolean> {
+  if (iosStoreTextOnly()) return false;
   const outcome = await submitEntry(textEntry(text, { ...here(), view: 'chat', conversationId }));
   if (outcome.kind === 'sent') announceSent(outcome.report);
   else if (outcome.kind === 'held') pushToast({ title: 'Feedback waits', body: heldText('browser') }, 6000);
@@ -138,6 +140,7 @@ export async function runSlash(command: { name: string; arg: string }, ctx: Slas
         return true;
       } catch (error) { toastError(error); return false; }
     case 'feedback':
+      if (iosStoreTextOnly()) return false; // typed by hand: the Store build has no feedback (the list leaves it out)
       if (!arg) { feedbackOpen.value = { view: 'chat', conversationId: chat.id }; return true; }
       return feedbackFromText(arg, chat.id);
     default:

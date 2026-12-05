@@ -43,12 +43,40 @@ out ""
 n=$(find "$APP/PlugIns" -maxdepth 1 -name '*.appex' | wc -l | tr -d ' ')
 [ "$n" = 2 ] || bad "expected exactly 2 extensions in PlugIns, found $n"
 [ -f "$APP/ui/index.html" ] && [ -f "$APP/ui/ui.json" ] && out "- phone interface inside the app: ui/index.html, ui/ui.json ($(find "$APP/ui" -type f | wc -l | tr -d ' ') files)" || bad "the app's phone interface (ui/index.html, ui/ui.json) is not in the app"
+if bash "$(dirname "$0")/verify-store-ui.sh" "$APP/ui"; then
+  out "- Store UI profile: no bundled Firebase feedback transport or receiver"
+else bad "the packaged interface did not pass the Store UI profile check"; fi
 if [ -f "$APP/PrivacyInfo.xcprivacy" ]; then
   plutil -lint "$APP/PrivacyInfo.xcprivacy" >/dev/null || bad "PrivacyInfo.xcprivacy is not a valid plist"
-  types=$(plutil -extract NSPrivacyCollectedDataTypes json -o - "$APP/PrivacyInfo.xcprivacy" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); assert all(t["NSPrivacyCollectedDataTypeLinked"] is False and t["NSPrivacyCollectedDataTypeTracking"] is False for t in d); print(", ".join(t["NSPrivacyCollectedDataType"].replace("NSPrivacyCollectedDataType","") for t in d))' 2>/dev/null) || bad "PrivacyInfo.xcprivacy: collected data types missing or linked/tracking is not false"
-  [ -n "${types:-}" ] || bad "PrivacyInfo.xcprivacy declares no collected data type (privacy-labels.md says three)"
-  out "- privacy manifest: valid; collected (not linked, no tracking): ${types:-none}; tracking $(plutil -extract NSPrivacyTracking raw -o - "$APP/PrivacyInfo.xcprivacy")"
+  out "- privacy manifest: valid plist; disclosure values require a separate release review"
 else bad "PrivacyInfo.xcprivacy is not in the app"; fi
+# Privacy report: every manifest the archive ships (app, extensions, frameworks) with its values, for the release review.
+out ""
+out "Privacy manifests in the archive ($(find "$ARCHIVE" -name '*.xcprivacy' | wc -l | tr -d ' ')):"
+while IFS= read -r -d '' manifest; do
+  out ""
+  out "${manifest#"$ARCHIVE/"}"
+  out '```'
+  plutil -p "$manifest" 2>&1 | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" || bad "could not read $manifest"
+  out '```'
+done < <(find "$ARCHIVE" -name '*.xcprivacy' -print0 | sort -z)
+# Variant B (apps/ios/app-store/privacy-labels.md, Vera 04.12.2026): exactly one manifest, the app's, declaring exactly one collected
+# data type - Device ID, not linked, no tracking, purpose App Functionality - and no tracking. Anything else needs a new privacy review.
+nman=$(find "$ARCHIVE" -name '*.xcprivacy' | wc -l | tr -d ' ')
+[ "$nman" = 1 ] || bad "expected exactly 1 privacy manifest in the archive (the app's), found $nman"
+M="$APP/PrivacyInfo.xcprivacy"
+if [ -f "$M" ]; then
+  pv() { /usr/libexec/PlistBuddy -c "Print :$1" "$M" 2>/dev/null || echo "<absent>"; }
+  [ "$(pv NSPrivacyTracking)" = false ] || bad "privacy manifest: NSPrivacyTracking is not false"
+  [ "$(pv NSPrivacyCollectedDataTypes:0:NSPrivacyCollectedDataType)" = NSPrivacyCollectedDataTypeDeviceID ] || bad "privacy manifest: the collected data type is not Device ID"
+  [ "$(pv NSPrivacyCollectedDataTypes:1)" = "<absent>" ] || bad "privacy manifest: more than one collected data type"
+  [ "$(pv NSPrivacyCollectedDataTypes:0:NSPrivacyCollectedDataTypeLinked)" = false ] || bad "privacy manifest: Device ID is not marked as not linked"
+  [ "$(pv NSPrivacyCollectedDataTypes:0:NSPrivacyCollectedDataTypeTracking)" = false ] || bad "privacy manifest: Device ID is not marked as no tracking"
+  [ "$(pv NSPrivacyCollectedDataTypes:0:NSPrivacyCollectedDataTypePurposes:0)" = NSPrivacyCollectedDataTypePurposeAppFunctionality ] || bad "privacy manifest: the purpose is not App Functionality"
+  [ "$(pv NSPrivacyCollectedDataTypes:0:NSPrivacyCollectedDataTypePurposes:1)" = "<absent>" ] || bad "privacy manifest: more than one purpose"
+  out "- privacy manifest matches variant B: Device ID, not linked, no tracking, App Functionality ($nman manifest in the archive)"
+fi
+out ""
 # App Store build: the interface is never fetched (APP_STORE, Guideline 2.5.2) - neither the update address nor a key of the interface is in any binary
 hits=$(for b in "$APP/Autark" "$APP/Frameworks/AutarkCore.framework/AutarkCore"; do [ -f "$b" ] && strings -a "$b" | grep -E 'releases/latest/download|LdtLJGLSC54dj8bV|Haes-56_0BQE7NuB' ; done)
 [ -z "$hits" ] && out "- interface updates: none in this build (no update address, no interface key in the binaries)" || bad "the binaries still carry the interface update (APP_STORE not set for Release?): $(echo "$hits" | head -3 | tr '\n' ' ')"
@@ -66,10 +94,23 @@ while IFS= read -r -d '' binary; do
     elif grep -E 'Runner(Lock|Wire|Session|Request|FrameReader)|ATKRUN1|com[.]apple[.]springboard[.](lockstate|lockcomplete|hasBlankedScreen)|isScreenLocked|screenLocked|SBGetScreenLockStatus' "$TMPDIR/autark-archive-strings-$$" >/dev/null; then
       bad "runner or private lock-status API present in $binary"
     fi
+    if grep -Eq 'DictationView|Dictate(Control)?Intent|AutarkDictateControl|com[.]teydralab[.]autark[.]control[.]dictate' "$TMPDIR/autark-archive-strings-$$"; then
+      bad "the Store archive still includes native dictation in $binary"
+    fi
+    if grep -F -e 'firestore.googleapis.com' -e 'autark-feedback-7' -e 'firebaseio.com' -e 'identitytoolkit.googleapis.com' \
+         -e 'securetoken.googleapis.com' -e 'firebaseinstallations.googleapis.com' "$TMPDIR/autark-archive-strings-$$" >/dev/null; then
+      bad "the Store archive still embeds a Firebase feedback endpoint or receiver in $binary"
+    fi
   fi
 done < <(find "$APP" -type f -print0)
 rm -f "$TMPDIR/autark-archive-strings-$$"
-out "- shipping Mach-O scan completed (runner and lock-status markers)"
+out "- shipping Mach-O scan completed (runner, lock-status and native dictation markers)"
+if [ -f "$APP/Autark" ] && strings -a "$APP/Autark" | grep -F '__AUTARK_IOS_STORE_TEXT_ONLY__' >/dev/null \
+   && grep -a -r -F -q '__AUTARK_IOS_STORE_TEXT_ONLY__' "$APP/ui"; then
+  out "- Store voice restriction flag present in native shell and bundled interface"
+else
+  bad "Store voice restriction flag missing in native shell or bundled interface"
+fi
 out "- archive size: $(du -sh "$ARCHIVE" | cut -f1); signature: $(codesign -dv "$APP" 2>&1 | grep -E '^(Signature|Authority|TeamIdentifier)=' | tr '\n' ' ' || true)"
 out ""
 out "Entitlements of the app as archived:"

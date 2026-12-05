@@ -12,6 +12,12 @@ on:
       - 'apps/ios/**'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
+    inputs:
+      configuration:
+        description: Xcode configuration (Release exercises APP_STORE)
+        type: choice
+        options: [Debug, Release]
+        default: Debug
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -31,6 +37,7 @@ jobs:
       run:
         working-directory: apps/ios
     env:
+      IOS_CONFIGURATION: ${{ inputs.configuration || 'Debug' }}
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
       HOMEBREW_NO_ANALYTICS: '1'
@@ -50,7 +57,11 @@ jobs:
 
       - name: The app's own phone interface (apps/desktop's UI build and its ui.json go into the app)
         run: |
-          bash Tools/build-ui.sh
+          case "$IOS_CONFIGURATION" in
+            Release) AUTARK_IOS_STORE_UI=1 bash Tools/build-ui.sh ;;
+            Debug) bash Tools/build-ui.sh ;;
+            *) exit 1 ;;
+          esac
           test -f build/ui/index.html && test -f build/ui/ui.json
 
       - name: Install XcodeGen and generate the project
@@ -90,11 +101,30 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild build \
-            -project Autark.xcodeproj -scheme Autark -configuration Debug \
+            -project Autark.xcodeproj -scheme Autark -configuration "$IOS_CONFIGURATION" \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee "$RUNNER_TEMP/build.log" | xcbeautify --renderer github-actions
+
+      - name: Verify the Release app starts cold without a PC
+        if: env.IOS_CONFIGURATION == 'Release'
+        run: |
+          set -euo pipefail
+          UDID="${{ steps.sim.outputs.udid }}"
+          APP="$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/Autark.app"
+          SHOTS="$GITHUB_WORKSPACE/screens"
+          mkdir -p "$SHOTS"
+          bash Tools/verify-store-ui.sh "$APP/ui"
+          xcrun simctl uninstall "$UDID" com.teydralab.autark || true
+          xcrun simctl install "$UDID" "$APP"
+          FIRST=$(xcrun simctl launch "$UDID" com.teydralab.autark)
+          printf '%s\n' "$FIRST"
+          sleep 3
+          SECOND=$(xcrun simctl launch "$UDID" com.teydralab.autark)
+          [ "$FIRST" = "$SECOND" ] || { echo "App did not keep its original process after cold start"; exit 1; }
+          xcrun simctl io "$UDID" screenshot "$SHOTS/01-release-connect-cold.png"
+          xcrun simctl terminate "$UDID" com.teydralab.autark
 
       - name: Test (XCTest on the Simulator)
         env:
@@ -103,13 +133,15 @@ jobs:
           set -o pipefail
           mkdir -p "$GITHUB_WORKSPACE/screens"
           xcodebuild test \
-            -project Autark.xcodeproj -scheme Autark -configuration Debug \
+            -project Autark.xcodeproj -scheme Autark -configuration "$IOS_CONFIGURATION" \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             -resultBundlePath "$RUNNER_TEMP/Autark.xcresult" \
             -only-testing:AutarkTests/LiveRenderTests -only-testing:AutarkTests/LiveTests \
+            -only-testing:AutarkTests/StoreVoicePolicyTests -only-testing:AutarkTests/UiUpdateTests \
             -only-testing:AutarkTests/AppModelTests -only-testing:AutarkTests/PageBridgeTests -only-testing:AutarkTests/NotifierTests \
-            CODE_SIGNING_ALLOWED=NO \
+            -only-testing:AutarkTests/LockScreenIntentTests \
+            CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES \
             2>&1 | tee "$RUNNER_TEMP/test.log" | xcbeautify --renderer github-actions
 
       - name: Count the tests
@@ -125,13 +157,14 @@ jobs:
 
       - name: Show the embedded extensions (widgets, share)
         run: |
-          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Autark.app"
+          APP="$RUNNER_TEMP/dd/Build/Products/${IOS_CONFIGURATION}-iphonesimulator/Autark.app"
           ls -la "$APP/PlugIns" || echo "no PlugIns folder"
           for ext in "$APP"/PlugIns/*.appex; do echo "== $ext"; plutil -p "$ext/Info.plist" | grep -E "CFBundleIdentifier|NSExtensionPointIdentifier|MinimumOSVersion" || true; done
 
       - name: Start the app and take screenshots of the connect screens
+        if: env.IOS_CONFIGURATION == 'Debug'
         run: |
-          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Autark.app"
+          APP="$RUNNER_TEMP/dd/Build/Products/${IOS_CONFIGURATION}-iphonesimulator/Autark.app"
           UDID="${{ steps.sim.outputs.udid }}"
           SHOTS="$GITHUB_WORKSPACE/screens"
           mkdir -p "$SHOTS"

@@ -85,6 +85,79 @@ final class PageBridgeTests: XCTestCase {
         ])))
     }
 
+    #if APP_STORE
+    func testStoreBridgeBlocksVoiceAndFeedbackButKeepsTextAndPhoto() async throws {
+        let door = try entrance()
+        defer { door.close() }
+        let rig = try makeLinkRig()
+        rig.link.linked(rig.channel, pc: "Studio PC", otherPc: true)
+        let bridge = PageBridge()
+        attach(bridge)
+        bridge.link = rig.link
+        bridge.load(origin: door.origin, gate: "gate-secret")
+        await waitFor("the page's call at the device") { rig.frames.calls("ping").count == 1 }
+        let flag = await js(bridge, "window.__AUTARK_IOS_STORE_TEXT_ONLY__ === true")
+        XCTAssertEqual(flag as? Bool, true)
+
+        _ = await js(bridge, """
+        for (const f of [
+          {id: 20, method: 'voice.transcribe', params: {fileId: 'old-take'}},
+          {id: 21, method: 'files.upload', params: {name: 'take.wav', dataBase64: 'AA=='}},
+          {id: 22, method: 'tasks.addLine', params: {text: 'Written task', clientId: 'test-22'}},
+          {id: 23, method: 'feedback.context', params: {text: 'synthetic report'}},
+          {method: 'feedback.send', params: {text: 'synthetic report without an id'}},
+          {id: 24, method: 'files.upload', params: {name: 'test.png', mime: 'image/png', dataBase64: 'AA=='}},
+        ]) window.__port.postMessage(JSON.stringify({t: 'link', f}));
+        """)
+        await waitFor("written task at the device") { rig.frames.calls("tasks.addLine").count == 1 }
+        XCTAssertEqual(rig.frames.calls("voice.transcribe").count, 0)
+        await waitFor("only the test photo at the device") { rig.frames.calls("files.upload").count == 1 }
+        XCTAssertEqual(rig.frames.calls("feedback.context").count, 0)
+        XCTAssertEqual(rig.frames.calls("feedback.send").count, 0)
+
+        var refused = Set<Int64>()
+        for _ in 0..<100 {
+            let got = await pageGot(bridge)
+            refused = Set(got.compactMap { envelope in
+                guard let frame = envelope["f"] as? JSONObject,
+                      let error = frame["error"] as? JSONObject, Json.str(error, "code") == "forbidden"
+                else { return nil }
+                return PageLink.id(frame["id"])
+            })
+            if refused == [20, 21, 23] { break }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(refused, [20, 21, 23], "the page receives all refusals")
+    }
+
+    func testStoreWKWebViewDeniesExternalHttpsBeforeConnect() async throws {
+        let door = try entrance()
+        defer { door.close() }
+        let rig = try makeLinkRig()
+        rig.link.linked(rig.channel, pc: "Studio PC", otherPc: true)
+        let bridge = PageBridge()
+        attach(bridge)
+        bridge.link = rig.link
+        bridge.load(origin: door.origin, gate: "gate-secret")
+        await waitFor("the page's call at the device") { rig.frames.calls("ping").count == 1 }
+
+        _ = await js(bridge, """
+        window.__storeConnectBlocked = false;
+        document.addEventListener('securitypolicyviolation', e => {
+          if (e.effectiveDirective === 'connect-src' && e.blockedURI.includes('autark-feedback-test.invalid')) {
+            window.__storeConnectBlocked = true;
+          }
+        });
+        void fetch('https://autark-feedback-test.invalid/').catch(() => undefined);
+        """)
+        for _ in 0..<100 {
+            if (await js(bridge, "window.__storeConnectBlocked")) as? Bool == true { return }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTFail("WebKit did not report a connect-src refusal for an external HTTPS origin")
+    }
+    #endif
+
     func testTheOwnPageLoadsThroughTheEntranceTalksThroughThePortAndItsFramesReachTheLink() async throws {
         let door = try entrance()
         defer { door.close() }

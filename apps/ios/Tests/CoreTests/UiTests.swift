@@ -290,6 +290,19 @@ final class UiUpdateTests: XCTestCase {
 
     // MARK: the App Store build does not update (Konrad 28.11.2026, App Review Guideline 2.5.2)
 
+    /// Only the non-Store build permits the historical external feedback transport.
+    func testBuildConnectPolicy() {
+        #if APP_STORE
+        XCTAssertTrue(UiFiles.appCsp.contains("connect-src 'self' blob:"))
+        XCTAssertFalse(UiFiles.appCsp.contains("firestore.googleapis.com"))
+        XCTAssertFalse(UiFiles.appCsp.contains("ws:"))
+        XCTAssertFalse(UiFiles.appCsp.contains("wss:"))
+        #else
+        XCTAssertTrue(UiFiles.appCsp.contains("https://firestore.googleapis.com"))
+        XCTAssertTrue(UiFiles.appCsp.contains("ws: wss:"))
+        #endif
+    }
+
     /// The flag itself: `swift test -Xswiftc -DAPP_STORE` (ios-linux runs both) – no key, a default store never asks for anything.
     func testTheBuildFlagDecidesWhetherTheAppUpdatesAtAll() {
         let net = FakeUiNet()

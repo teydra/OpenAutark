@@ -13,11 +13,19 @@ TARGET="$HERE/../build/ui"
 stamp() { echo "[$(date +%H:%M:%S)] $*"; }
 [ -d "$DESKTOP/node_modules" ] || { stamp "desktop: npm ci (no install scripts: no Electron binary is needed)"; ( cd "$DESKTOP" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error ); }
 stamp "desktop: build the phone UI"
-( cd "$DESKTOP" && node scripts/build.mjs --only ui )
-[ -f "$DESKTOP/app/ui/index.html" ] || { echo "the interface (apps/desktop/app/ui/index.html) was not built"; exit 1; }
+case "${AUTARK_IOS_STORE_UI:-0}" in
+  0) SOURCE="$DESKTOP/app/ui"; ( cd "$DESKTOP" && node scripts/build.mjs --only ui );;
+  1) SOURCE="$DESKTOP/app/ios-store-ui"; ( cd "$DESKTOP" && node scripts/build.mjs --only ui --ios-store );;
+  *) echo "AUTARK_IOS_STORE_UI must be 0 or 1" >&2; exit 1;;
+esac
+[ -f "$SOURCE/index.html" ] || { echo "the interface ($SOURCE/index.html) was not built"; exit 1; }
 rm -rf "$TARGET"
 mkdir -p "$TARGET"
-cp -R "$DESKTOP/app/ui/." "$TARGET/"
+cp -R "$SOURCE/." "$TARGET/"
+if [ "${AUTARK_IOS_STORE_UI:-0}" = 1 ]; then
+  printf '%s\n' ios-store-no-feedback > "$TARGET/store-ui-profile"
+  bash "$HERE/verify-store-ui.sh" "$TARGET"
+fi
 ( cd "$DESKTOP" && node scripts/ui-list.mjs "$TARGET" )
 [ -f "$TARGET/ui.json" ] || { echo "the interface list (ui.json) was not written"; exit 1; }
 [ ! -f "$TARGET/ui.json.sig" ] || { echo "an unsigned list must not carry a signature"; exit 1; }

@@ -5,6 +5,7 @@
 // Owns: the draft → entry step and "put it in the outbox, send it". Never: sends without the person's Send, reaches the
 // mailbox itself (direct.ts) or keeps a list of reports (the outbox holds only what has not gone).
 
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { settings } from '../lib/store.ts';
 import { imageBudget } from '../../shared/model/feedback-delivery.ts';
 import { currentClient } from './client.ts';
@@ -24,6 +25,7 @@ export async function imagesOf(draft: Pick<FeedbackDraft, 'shot' | 'marks' | 'wi
 
 /** The outbox entry of what the draft holds now (only what the checkboxes let go). */
 export async function entryOf(draft: FeedbackDraft, flat: typeof flatten = flatten): Promise<OutboxEntry> {
+  if (iosStoreTextOnly()) throw new Error('Feedback unavailable.');
   const images = await imagesOf(draft, flat);
   return {
     clientId: newClientId(), at: Date.now(), text: reportText(draft),
@@ -37,6 +39,7 @@ export async function entryOf(draft: FeedbackDraft, flat: typeof flatten = flatt
 
 /** The entry of a text alone ("/feedback text" in a chat). */
 export function textEntry(text: string, where: DraftPlace): OutboxEntry {
+  if (iosStoreTextOnly()) throw new Error('Feedback unavailable.');
   return { clientId: newClientId(), at: Date.now(), text: text.trim(), where, client: currentClient(settings.peek()?.profile.language) };
 }
 

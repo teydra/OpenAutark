@@ -7,6 +7,7 @@
 // {t:'crash'}, once per report): it joins the draft and the overlay opens with "Crash report attached".
 // Owns: the feedback host. Never: the overlay's or the form's content, or sending (FeedbackPanel.tsx).
 
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { setDialogSlot } from '../lib/dialog.tsx';
@@ -33,7 +34,12 @@ function takeCrashReport(message: Record<string, unknown>): void {
   void startFeedbackOutbox().then(() => { attachCrashReport(text); openFeedback(); });
 }
 
+/** The host, or nothing in the iPhone Store build (its flag is set before the page runs and never changes). */
 export function FeedbackMenu() {
+  return iosStoreTextOnly() ? null : <FeedbackHost />;
+}
+
+function FeedbackHost() {
   useEffect(() => watchFeedbackOpen(), []);
   useEffect(() => { void startFeedbackOutbox(); return onNative('crash', takeCrashReport); }, []);
   useEffect(() => setDialogSlot(cellSlot), []);

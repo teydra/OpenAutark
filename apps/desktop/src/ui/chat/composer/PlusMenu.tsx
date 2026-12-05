@@ -14,6 +14,7 @@ import type { ConversationSummary } from '../../../shared/model/chat.ts';
 import { Menu } from '../../lib/ui.tsx';
 import type { MenuItem } from '../../lib/ui.tsx';
 import { can } from '../../lib/session.ts';
+import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { sendMenuItems, type SendActions } from './slash.ts';
 import { PlusCancel } from './PlusCancel.tsx';
 import { takeCancel } from './voice.ts';
@@ -42,7 +43,7 @@ export function PlusMenu(props: { chat: ConversationSummary; actions: PlusAction
     { label: 'Photos & videos', onSelect: actions.pickImages },
     ...(actions.takePhoto ? [{ label: 'Take photo', onSelect: actions.takePhoto }] : []),
     ...(actions.pastePicture && clipPictureAvailable() ? [{ label: 'Paste picture from clipboard', onSelect: actions.pastePicture }] : []),
-    { label: 'Record audio', onSelect: actions.recordAudio },
+    ...(iosStoreTextOnly() ? [] : [{ label: 'Record audio', onSelect: actions.recordAudio }]), // the iPhone Store build records no audio
     { label: 'Record video', onSelect: actions.recordVideo },
     ...(can('secrets.capture') && actions.secret ? [{ label: 'Secret', onSelect: actions.secret }] : []),
     ...(can('tasks.addLine') ? [{ label: 'Task', onSelect: actions.makeTask }] : []), // 04.12.2026: the Task entry goes through tasks.addLine (slash.ts)

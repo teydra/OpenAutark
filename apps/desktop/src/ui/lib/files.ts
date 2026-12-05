@@ -8,6 +8,7 @@
 // Owns: base64 encoding, the inline/chunked choice, the preview URL cache.
 // Never: keeps file bytes in signals, or holds more than one chunk of a large file in memory.
 
+import { iosStoreTextOnly, isAudioUpload } from './store-text-only.ts';
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { Signal } from '@preact/signals';
@@ -43,6 +44,7 @@ export function toBase64(bytes: Uint8Array): string {
  * `onProgress` gets 0..1.
  */
 export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, chunk = CHUNK_BYTES, conversationId?: string): Promise<FileRef> {
+  if (iosStoreTextOnly() && isAudioUpload(blob.type, name)) throw new Error('Audio uploads are unavailable in this app.');
   const uploadId = newId('up');
   const mime = blob.type || undefined;
   const count = Math.max(1, Math.ceil(blob.size / chunk));
@@ -66,6 +68,7 @@ export interface UploadTarget { conversationId?: string }
 export async function uploadRef(file: File | Blob, name?: string, via: UploadRpc = rpc, chunk = CHUNK_BYTES, target?: UploadTarget): Promise<FileRef> {
   if (file.size > MAX_FILE_BYTES) throw new Error(`${name ?? (file as File).name ?? 'File'} is larger than 20 MB.`);
   const fileName = name ?? (file as File).name ?? 'file';
+  if (iosStoreTextOnly() && isAudioUpload(file.type, fileName)) throw new Error('Audio uploads are unavailable in this app.');
   const forChat = target?.conversationId && isPersonSession() ? target.conversationId : undefined;
   if (forChat || file.size > chunk) return uploadBlob(file, fileName, undefined, via, chunk, forChat);
   return via.call('files.upload', { name: fileName, mime: file.type || undefined, dataBase64: toBase64(new Uint8Array(await file.arrayBuffer())) });

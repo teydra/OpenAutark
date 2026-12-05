@@ -21,6 +21,7 @@
 // Owns: which conversation and take run and their state signals. Never: audio processing (lib/dictation.ts,
 // conversation-audio.ts) or the conversation loop (shared/voice/conversation.ts).
 
+import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
@@ -79,11 +80,10 @@ function conversation(): PageConversation {
   return made;
 }
 
-/**
- * Starts (or focuses) the conversation in `conversationId`; false when it could not start (shown as a toast). Call from
- * the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device).
- */
+/** Starts (or focuses) the conversation in `conversationId`; false when it could not start (shown as a toast; always in the iPhone
+ *  Store build, which has no voice). Call from the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device). */
 export async function startVoice(conversationId: string, callId?: string): Promise<boolean> {
+  if (iosStoreTextOnly()) return false;
   primeSpeech();
   if (dictating.peek() || dictationStarting.peek()) await cancelDictation(); // one microphone at a time
   if (!voiceSessions.peek().length) setCallMuted(false); // B-085: a new call starts unmuted, however the last one ended
@@ -135,8 +135,8 @@ let carets = 0;
  * (a field without chips): a piece held while the link is down is offered as a toast once uploaded, not as a chip.
  */
 export async function startDictation(conversationId: string, at?: DictationTarget, options: StopDictationOptions = {}): Promise<void> {
-  // A take of this chat still being transcribed comes first: its text lands in the draft before a new one.
-  if (dictating.value || dictationStarting.value || transcribing.value.has(conversationId)) return;
+  // A take of this chat still being transcribed comes first: its text lands in the draft before a new one (the iPhone Store build has no dictation).
+  if (iosStoreTextOnly() || dictating.value || dictationStarting.value || transcribing.value.has(conversationId)) return;
   dictationStarting.value = conversationId;
   try {
     page?.stopAll(); // one microphone at a time

@@ -43,7 +43,7 @@ import { updateState } from '../lib/store.ts';
 import { deviceList } from '../lib/devices.ts';
 import { disablePush, enablePush, installAvailable, isStandalone, promptInstall, pushStatus } from '../pwa/install.ts';
 import { act, ActionButton, Group, Row, Toggle, useAsync, useBusy } from './controls.tsx';
-import { forgetThisPhone, inHostedApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
+import { forgetThisPhone, inHostedApp, inNativeApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
 import { IOS_PHONE_USE } from '../pwa/hosted.ts';
 import { COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, linkHint, phoneDot, pushHint, unseenText } from './connect-text.ts';
 import { unseenDevices } from '../../shared/model/device-stale.ts';
@@ -137,16 +137,17 @@ function DeviceRow(props: { device: Device; people: Person[]; devices: Device[];
 /** This browser's install and notifications ("On" = its device holds the subscription), Forget inside a phone app. */
 function BrowserRows() {
   const [busy, run] = useBusy();
-  const androidApp = isAndroidApp(); // the app shows notifications itself: no web push switch there
-  const status = useAsync(() => (androidApp ? Promise.resolve(undefined) : pushStatus()), []);
+  const nativeApp = inNativeApp(); // notifications belong to the native app, not its WebView
+  const androidApp = isAndroidApp();
+  const status = useAsync(() => (nativeApp ? Promise.resolve(undefined) : pushStatus()), []);
   const change = (on: boolean) => void run(async () => {
     const result = await (on ? enablePush() : disablePush());
     pushToast({ title: result.message, tone: result.ok ? 'info' : 'error' });
     status.set(await pushStatus().catch(() => 'off' as const));
   });
   const current = status.data;
-  const iosTab = (inHostedApp() || /iPhone|iPad|iPod/.test(navigator.userAgent)) && !isStandalone();
-  const hint = pushHint(current, { person: isPersonSession(), chat: can('messages.send'), iosTab, androidApp });
+  const iosTab = !nativeApp && (inHostedApp() || /iPhone|iPad|iPod/.test(navigator.userAgent)) && !isStandalone();
+  const hint = pushHint(current, { person: isPersonSession(), chat: can('messages.send'), iosTab, androidApp, nativeApp });
   return (
     <Group title={isMobile.value || isPhoneApp() ? 'This phone' : 'This browser'} id="settings-this-phone">
       {!isStandalone() && !isPhoneApp() && (

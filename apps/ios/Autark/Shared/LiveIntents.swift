@@ -22,7 +22,9 @@ enum QuickCommand: Equatable {
     case control(job: String, action: String)
     case open(chat: String?)
     case screenshot
+#if !APP_STORE
     case dictate
+#endif
 }
 
 /// The app's handler for QuickCommand (set in the app process at launch; nil in the widget extension).
@@ -39,6 +41,10 @@ enum QuickBridge {
 struct LiveAnswerIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Answer the AI"
     static let isDiscoverable = false
+#if APP_STORE
+    // App Store build (Konrad 03.12.2026): an answer reaches the PC, so from the Lock Screen only once the device is unlocked.
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
+#endif
 
     @Parameter(title: "Run") var job: String
     @Parameter(title: "Answer") var label: String
@@ -56,6 +62,10 @@ struct LiveAnswerIntent: LiveActivityIntent {
 struct LiveControlIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Pause or stop the AI"
     static let isDiscoverable = false
+#if APP_STORE
+    // App Store build (Konrad 03.12.2026): Pause / Continue / Stop reach the PC, so only once the device is unlocked.
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
+#endif
 
     @Parameter(title: "Run") var job: String
     @Parameter(title: "Action") var action: String
@@ -85,7 +95,14 @@ struct OpenAutarkIntent: AppIntent {
 /// "Screenshot senden" – the Control Center button: opens Autark, which sends the newest screenshot of the photo library to the
 /// last chat (a control cannot take a screenshot itself; the Shortcuts way with "Take Screenshot" sends without opening the app).
 struct ScreenshotControlIntent: AppIntent {
+#if APP_STORE
+    // App Store build: from a control or the lock screen this only opens Autark with the newest screenshot as a draft (the app
+    // decides what QuickBridge.run(.screenshot) does) – and only once the device itself was unlocked; nothing is sent from here.
+    static let title: LocalizedStringResource = "Letzten Screenshot in Autark vorbereiten"
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
+#else
     static let title: LocalizedStringResource = "Letzten Screenshot an Autark senden"
+#endif
     static let openAppWhenRun = true
 
     init() {}
@@ -96,6 +113,7 @@ struct ScreenshotControlIntent: AppIntent {
     }
 }
 
+#if !APP_STORE
 /// "Diktat" – the Control Center button: opens Autark's dictation (record, the PC transcribes, the text goes to the last chat).
 struct DictateControlIntent: AppIntent {
     static let title: LocalizedStringResource = "Diktat an Autark"
@@ -108,3 +126,4 @@ struct DictateControlIntent: AppIntent {
         return .result()
     }
 }
+#endif

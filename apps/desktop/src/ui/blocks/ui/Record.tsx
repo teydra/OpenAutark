@@ -16,6 +16,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { Button, IconButton } from '../../lib/ui.tsx';
 import { pickFiles } from '../../lib/field/pick-files.ts';
 import { toastError } from '../../lib/toasts.ts';
+import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { duration } from '../ask.ts';
 import { uploadBlob } from '../../lib/files.ts';
 import { Markdown } from '../markdown.tsx';
@@ -166,6 +167,8 @@ function Preview(props: { stream: MediaStream | null; mirrored: boolean }) {
 
 /** A block with a `video` is a voice-over (Voiceover.tsx) where this page can tape the microphone itself; else the plain recorder. */
 export function RecordWidget(props: AskWidgetProps) {
+  // The iPhone Store build records no audio (no microphone for the page, no audio upload); a video still comes from the camera app.
+  if (iosStoreTextOnly() && s(props.block.mode) !== 'video') return <p class="w-record-resume" role="status">Audio recording is unavailable in this iPhone app.</p>;
   const voiceover = (s(props.block.video) || s(props.block.fileId)) && canVoiceover();
   return voiceover ? <VoiceoverWidget {...props} /> : <PlainRecordWidget {...props} />;
 }

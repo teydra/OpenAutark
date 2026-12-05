@@ -155,7 +155,7 @@ jobs:
 
       - name: The app's own phone interface (apps/desktop's UI build and its ui.json go into the app)
         run: |
-          bash Tools/build-ui.sh
+          AUTARK_IOS_STORE_UI=1 bash Tools/build-ui.sh
           test -f build/ui/index.html && test -f build/ui/ui.json
 
       - name: Install XcodeGen and generate the project

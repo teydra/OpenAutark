@@ -19,11 +19,19 @@ final class AutarkE2EUITests: XCTestCase {
         let relay = try XCTUnwrap(pc["relay"] as? String, "pc.json has no relay")
         let code = try XCTUnwrap(pc["code"] as? String, "pc.json has no code (the person's My ID)")
         let chatId = try XCTUnwrap(pc["chatId"] as? String, "pc.json has no chatId")
-        print("AUTARK-E2E PC relay \(relay) code \(code) chat \(chatId)")
+        let expectedStore = pc["store"] as? Bool == true
+        #if APP_STORE
+        XCTAssertTrue(expectedStore, "test target has APP_STORE but this is not the Store run")
+        #else
+        XCTAssertFalse(expectedStore, "the Store run did not compile the test target with APP_STORE")
+        #endif
+        print("AUTARK-E2E PC ready (relay, code and chat read; values not printed)")
         let statusFile = shots + "/app-status.json"
         try? FileManager.default.removeItem(atPath: statusFile)
         try? FileManager.default.removeItem(atPath: statusFile + ".go")
         try? FileManager.default.removeItem(atPath: statusFile + ".send")
+        let devicesMarker = statusFile + ".devices"
+        try? FileManager.default.removeItem(atPath: devicesMarker)
 
         addUIInterruptionMonitor(withDescription: "system alerts") { alert in
             for name in ["Allow", "Allow While Using App", "OK"] where alert.buttons[name].exists { alert.buttons[name].tap(); return true }
@@ -41,8 +49,8 @@ final class AutarkE2EUITests: XCTestCase {
         let shown = digits(pairCode.label)
         guard require(wait(60) { self.log().contains("\"event\":\"request\"") }, "no connect request reached the PC") else { return }
         let requested = logEvents("request").last?["code"] as? String
-        XCTAssertEqual(requested, shown, "the phone shows code \(shown) but the PC logged \(requested ?? "none")")
-        shot("01-koppeln-wartet.png")
+        XCTAssertTrue(requested == shown, "the phone and PC must show the same confirmation code")
+        // The confirmation code is validated above but never captured in the public artifact.
 
         // 2. The PC accepts, and the native app displays the correct phone UI route and composer.
         guard require(wait(90) { !self.logEvents("phone-listed").isEmpty }, "the PC never listed the phone") else { return }
@@ -50,6 +58,7 @@ final class AutarkE2EUITests: XCTestCase {
             guard let state = self.status() else { return false }
             return state["atChat"] as? Bool == true && state["composer"] as? Bool == true && state["connectCard"] as? Bool == false
         }, "phone chat not visible on the expected route: \(statusText())") else { return }
+        XCTAssertEqual(status()?["store"] as? Bool, expectedStore, "native WebView Store flag differs from the E2E configuration")
         shot("02-verbunden-chat-offen.png")
 
         // 3. Fill the actual textarea, check the page enabled Send, and capture it BEFORE sending.
@@ -67,15 +76,24 @@ final class AutarkE2EUITests: XCTestCase {
             let echo = messages.contains { entry in
                 guard entry["author"] as? String == "agent", entry["state"] as? String == "final",
                       let body = entry["body"] as? String else { return false }
-                return body.hasPrefix("Echo:") && body.hasSuffix("Hallo")
+                // The fake engine echoes the text on line one and may append image context on later lines.
+                guard let line = body.split(whereSeparator: { $0.isNewline }).first else { return false }
+                let first = line.trimmingCharacters(in: .whitespaces)
+                return first.hasPrefix("Echo:") && (first == "Echo: Hallo" || first.hasSuffix("] Hallo"))
             }
             return human && echo
         }, "the PC did not receive a human Hallo and produce its Echo") else { return }
+        #if APP_STORE
+        guard require(wait(30) { self.logEvents("photo-received").contains { $0["valid"] as? Bool == true } }, "synthetic PNG not received intact on the PC") else { return }
+        #endif
         XCTAssertTrue(logEvents("sent").isEmpty, "the PC harness injected a message")
         guard require(wait(60) {
-            guard let state = self.status() else { return false }
-            return state["atChat"] as? Bool == true && state["halloVisible"] as? Bool == true && state["echoVisible"] as? Bool == true
-        }, "both messages must be visible together: \(statusText())") else { return }
+            // The WebView driver fills the composer without the system keyboard and blurs it if focused.
+            // Do not tap an optional iOS keyboard tip here: it can disappear between lookup and tap (run 47183509392).
+            guard let state = self.status(), state["atChat"] as? Bool == true else { return false }
+            if expectedStore { return state["halloSeen"] as? Bool == true && state["echoSeen"] as? Bool == true }
+            return state["halloVisible"] as? Bool == true && state["echoVisible"] as? Bool == true
+        }, "the written message and its Echo must be visible in the chat: \(statusText())") else { return }
 
         shot("04-chat-antwort.png")
         print("AUTARK-E2E verified both visible messages and PC provenance: \(statusText())")
@@ -87,9 +105,30 @@ final class AutarkE2EUITests: XCTestCase {
         XCTAssertGreaterThan(served, 0, "the app answered no interface request itself: \(statusText())")
         XCTAssertEqual(status()?["poisoned"] as? Bool, false, "the PC's marker page reached the phone: \(statusText())")
 
+        if expectedStore {
+            try Data().write(to: URL(fileURLWithPath: devicesMarker), options: .atomic)
+            defer { try? FileManager.default.removeItem(atPath: devicesMarker) }
+            guard require(wait(45) { self.status()?["deviceSettingsReady"] as? Bool == true },
+                          "Devices settings lack the native notification hint or still show browser instructions: \(statusText())") else { return }
+            print("AUTARK-E2E verified the native Devices hint")
+            // The 6.9-inch App Store screenshot is not a function of the app (Konrad #418, run 47257828845): it is asked for here, where
+            // the page shows the Devices settings, but its outcome only gets its own line and never stops the test, so the cold start
+            // without a PC below is always checked.
+            // Even the request may fail to be written (Felix #229): then a fixed line, no wait, on to the cold start.
+            if (try? Data().write(to: URL(fileURLWithPath: shots + "/hires-5-geraete.req"), options: .atomic)) == nil {
+                print("AUTARK-E2E store screenshot request not written (not a test failure)")
+            } else if wait(15, { FileManager.default.fileExists(atPath: self.shots + "/hires-5-geraete.done") }) {
+                print("AUTARK-E2E store screenshot captured (store-5-geraete.png, native 1320x2868)")
+            } else {
+                print("AUTARK-E2E store screenshot not captured (not a test failure)")
+            }
+        }
+
         // 6. The PC is gone (it and the meeting server stop), the app is quit and started cold: its own interface comes up at once,
         //    without any PC, and shows its connection state itself – no native screen, no "Try again".
         let firstPid = status()?["pid"] as? Int ?? 0
+        try FileManager.default.removeItem(atPath: statusFile + ".go")
+        try FileManager.default.removeItem(atPath: statusFile + ".send")
         try Data().write(to: URL(fileURLWithPath: out + "/stop"), options: .atomic)
         guard require(wait(60) { !self.logEvents("stopping").isEmpty }, "the PC did not stop") else { return }
         Thread.sleep(forTimeInterval: 4)
@@ -120,7 +159,7 @@ final class AutarkE2EUITests: XCTestCase {
     /// A finding that ends the test: recorded as a failure, the caller returns.
     @MainActor private func require(_ ok: Bool, _ message: String) -> Bool {
         if !ok {
-            shot("98-fehler.png")
+            if !XCUIApplication().staticTexts["pair-code"].exists { shot("98-fehler.png") }
             XCTFail(message)
         }
         return ok

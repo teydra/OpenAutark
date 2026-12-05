@@ -21,6 +21,13 @@ const up = (msg: Record<string, unknown> | undefined): boolean => msg?.up === tr
 let current: NativeLinkSocket | null = null;
 let answering = false;
 
+// Only the iOS simulator E2E bridge installs the flag. Never send frame data or identifiers.
+function traceSocket(event: 'open' | 'unavailable'): void {
+  if (typeof window !== 'undefined' && (window as Window & { __autarkE2ERpcTrace?: boolean }).__autarkE2ERpcTrace === true) {
+    sendNative({ t: 'e2e.rpc-socket', event });
+  }
+}
+
 /**
  * A device's call (the sync's window, ui/pwa/units.ts) that reaches the page while none of its sockets is open – the page still
  * starting, or between two sockets after the link went down and up – had no one to hear it, and the device waited for its call
@@ -34,7 +41,9 @@ function answerWhileClosed(): void {
     if (current?.readyState === 1) return;
     const f = msg.f;
     if (!isCall(f)) return;
-    sendNative({ t: 'link', f: { id: f.id, error: { code: 'unavailable', message: 'The page on this phone is not open yet.' } } });
+    if (sendNative({ t: 'link', f: { id: f.id, error: { code: 'unavailable', message: 'The page on this phone is not open yet.' } } })) {
+      traceSocket('unavailable');
+    }
   });
 }
 
@@ -61,6 +70,7 @@ export class NativeLinkSocket implements HostedSocket {
           clearTimeout(this.timer);
           this.readyState = 1;
           current = this;
+          traceSocket('open');
           this.onopen?.({});
         });
       } else if (!linked && this.readyState === 1) this.ended(1006, '');

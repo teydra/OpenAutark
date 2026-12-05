@@ -9,6 +9,7 @@
 // Phone: full screen with Back at the start of the search row.
 // Owns: the palette dialog, ranking and keyboard navigation. Never: implements the actions' business logic.
 
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon, IconButton, Dialog } from '../lib/ui.tsx';
 import type { IconName } from '../lib/ui.tsx';
@@ -51,7 +52,7 @@ function buildEntries(): Entry[] {
     ...(chatId ? [{ id: 'a:new-task' as const, group: 'Actions', label: 'New task in this chat', icon: 'chat-text' as IconName, run: () => { composerFill.value = { conversationId: chatId, text: '/task ' }; /* only into an empty composer */ } }] : []),
     { id: 'a:tasks', group: 'Actions', label: DESTINATIONS.tasks, icon: 'list-checks', run: () => go.tasks() },
     ...(isMobile.value ? [] : [{ id: 'a:sidebar' as const, group: 'Actions', label: 'Toggle sidebar', icon: 'sidebar-simple' as IconName, run: toggleSidebar }]), // the phone stack has no sidebar
-    { id: 'a:feedback', group: 'Actions', label: 'Feedback', icon: 'megaphone', run: openFeedback }, // not "Send": a build without a sender saves only
+    ...(iosStoreTextOnly() ? [] : [{ id: 'a:feedback' as const, group: 'Actions', label: 'Feedback', icon: 'megaphone' as IconName, run: openFeedback }]), // not "Send": a build without a sender saves only
     // the emergency stop (no Stop in the chat): Stop while work may run, Resume while stopped
     ...(workStop.value?.stopped
       ? [{ id: 'a:work-resume' as const, group: 'Actions', label: 'Resume agent work', icon: 'arrow-clockwise' as IconName, run: () => { void resumeAllWork(); } }]

@@ -16,6 +16,7 @@
 // Owns: the button, the press of every cell, of the shortcut and of the phone's keys, and the talk's pill. Never:
 // the overlay, the form, the microphone or sending.
 
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { FEEDBACK_COMBO } from '../../shared/api/workspace-browser-keys.ts';
@@ -101,6 +102,7 @@ export function FeedbackButton(props: { iconSize?: number; slot?: boolean }) {
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => (ref.current ? registerCell(ref.current, props.slot === true) : undefined), []);
 
+  if (iosStoreTextOnly()) return null;
   const open = overlayShown.value;
   const talking = talkFrom.value !== null && talkFrom.value === ref.current;
   return (

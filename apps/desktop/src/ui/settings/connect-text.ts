@@ -156,9 +156,11 @@ export const FORGET_HINT = 'Signs this phone out of this company · joining agai
  * cannot be turned on. Undefined while off or not yet read. `iosTab`: the iPhone app opened in a Safari tab, where iOS
  * gives web pages no notifications – they work in the Home Screen app, which keeps its own pairing. `androidApp`: B-084 –
  * inside the Android app the app itself shows them (its WebView has no web push), whatever the browser status says.
+ * Inside either native app browser install/permission instructions never apply.
  */
-export function pushHint(status: PushStatus | undefined, who: { person: boolean; chat: boolean; iosTab?: boolean; androidApp?: boolean }): string | undefined {
+export function pushHint(status: PushStatus | undefined, who: { person: boolean; chat: boolean; iosTab?: boolean; androidApp?: boolean; nativeApp?: boolean }): string | undefined {
   if (who.androidApp) return ANDROID_APP_NOTIFY;
+  if (who.nativeApp) return 'Manage notification permission in iPhone Settings for Autark';
   if (status === 'on') return who.person ? 'New messages in your chats reach this phone' : who.chat ? 'To-dos, blockers and replies reach this phone' : 'To-dos and blockers reach this phone';
   if (status === 'blocked') return 'Blocked for this site in the browser settings';
   if (status === 'unsupported' && who.iosTab) return 'On iPhone: Share › Add to Home Screen, open Autark there and connect again; notifications work in the Home Screen app';
