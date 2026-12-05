@@ -26,7 +26,7 @@ import type { Desktop } from './desktop.ts';
 import { applyKeyringName } from './keyring-name.ts';
 import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, installHoldOff, installLockTime, launchSource, readRunState, type LaunchNotice } from './launcher.ts';
 import { LAUNCHER_PEER_FLAG, launchWindowsCompanies } from './launcher-companies.ts';
-import { moveAsideOldProfile } from './old-profile.ts';
+import { applyFreshStart, FRESH_FLAG, moveAsideOldProfile } from './old-profile.ts';
 import { PRIVILEGED_SCHEMES } from './protocols/handlers.ts';
 import { WAKE_FILE, sleeperAtLaunch, sleeperScript, startSleeper, wakeHelperExe } from './sleeper.ts';
 
@@ -43,7 +43,11 @@ const picked = brokerRun ? undefined : testData ? null : startingCompany(company
 const company = picked ?? null;
 if (company) app.setPath('userData', companyDir(firstData, company));
 // 04.12.2026: data this version cannot open goes aside as a whole folder before anything opens a file in it (old-profile.ts).
-if (picked !== undefined) moveAsideOldProfile({ dataDir: app.getPath('userData'), version: app.getVersion() });
+const freshArg = process.argv.find(arg => arg.startsWith(FRESH_FLAG));
+const profile = { dataDir: app.getPath('userData'), version: app.getVersion() };
+const fresh = picked !== undefined && freshArg ? applyFreshStart(profile, freshArg.slice(FRESH_FLAG.length)) : undefined;
+// The isolated UI harness can show the fallback screen without forcing a real rename failure.
+if (picked !== undefined && !fresh && !(testData && process.env.WORKFORCE_TEST_KEEP_PROFILE === '1')) moveAsideOldProfile(profile);
 applyKeyringName(app); // before anything reads safeStorage
 const companies = testData ? null : { first: company ? firstData : app.getPath('userData'), dir: companiesDir(firstData) };
 
@@ -130,6 +134,9 @@ if (!launch) {
     .then(async () => {
       const { startDesktop } = await composition;
       desktop = await startDesktop({ background: flags.background, testData, company, companies });
+      if (fresh?.kind === 'failed') {
+        void dialog.showMessageBox({ type: 'warning', title: 'Autark', message: 'Could not start fresh', detail: fresh.message });
+      }
       if (updated && companies) wakeCompanies(companies, company);
       if (showWhenStarted) desktop.show();
       if (restarted) launchNotice(restarted, show);

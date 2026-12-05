@@ -13,16 +13,30 @@ export interface ProblemText { title: string; body: string[] }
 
 export function problemText(problem: StartProblem, backups: readonly UpgradeBackupInfo[]): ProblemText {
   const kept = backups.length > 0;
+  const [first, second] = problem.bridgeVersions ?? [];
+  if (first) {
+    return {
+      title: 'This data needs an older Autark first',
+      body: [
+        problem.legacyFolder ? 'Your data is still in the folder used by an older Autark.' : 'This version cannot open your old data directly.',
+        'Export a copy before installing a different version.',
+        second
+          ? `Install Autark ${first} and open it once. Then install ${second} and open it once before updating again.`
+          : `Install Autark ${first} and open it once before updating again.`,
+        `Use exactly ${first} for the first step. A newer version will not help.`,
+      ],
+    };
+  }
   switch (problem.code) {
     case 'migration_failed':
       return {
         title: 'Your data could not be updated for this version',
-        body: ['Nothing was deleted.', kept ? 'A copy of your data from before the update is kept and can be restored.' : 'Try again, or export diagnostics.'],
+        body: ['Nothing was deleted.', kept ? 'A copy of your data from before the update is kept and can be restored.' : 'Try again. If it still doesn’t work, you can export your data or start fresh.'],
       };
     case 'schema_newer':
       return {
         title: 'Your data is from a newer version',
-        body: ['This version cannot open data saved by a newer version of Autark. Install the newer version again' + (kept ? ', or restore a copy from before that update.' : '.')],
+        body: ['This version cannot open your data. Use Other version to get the newer Autark again' + (kept ? ', or restore a copy from before that update.' : '.')],
       };
     case 'backup_failed':
       return {
@@ -32,7 +46,7 @@ export function problemText(problem: StartProblem, backups: readonly UpgradeBack
     case 'data_unreadable':
       return {
         title: 'Your data could not be read',
-        body: [kept ? 'Restore a copy from before an update, or export diagnostics.' : 'Export diagnostics to find out more.'],
+        body: [kept ? 'Restore a copy from before an update, or export your data before starting fresh.' : 'Export your data before starting fresh. Starting fresh keeps the old folder.'],
       };
     case 'device_key_unavailable':
       return {
@@ -73,7 +87,7 @@ export function restorable(copy: UpgradeBackupInfo, appSchema: number): boolean 
   return copy.schema <= appSchema;
 }
 
-export type RepairAction = 'retry' | 'diagnostics' | `restore:${string}`;
+export type RepairAction = 'retry' | 'diagnostics' | 'export' | 'fresh' | 'versions' | 'download' | `restore:${string}`;
 
 /** The last action pressed on the screen, for the state it was pressed on. */
 export interface LastAction {
@@ -93,7 +107,18 @@ export function screenStatus(last: LastAction | null, state: RepairState): Scree
   if (last.state === state) return { busy: last.done ? null : last.kind, note: last.note ?? null };
   // The restarted runtime answered: a new state, every button works again.
   if (last.kind === 'retry' && state.active && state.problem && state.problem.code === last.state.problem?.code) {
-    return { busy: null, note: { text: 'Started again: the same problem came back.', error: true } };
+    return { busy: null, note: { text: `Autark still can’t start. ${nextStep(state)}`, error: true } };
   }
   return { busy: null, note: null };
+}
+
+function nextStep(state: RepairState): string {
+  const problem = state.problem;
+  const needed = problem?.bridgeVersions?.[0];
+  if (needed) return `Choose “Get Autark ${needed}”.`;
+  if (problem?.code === 'schema_newer') return 'Choose “Other version…” to get the newer Autark.';
+  if (problem?.code === 'backup_failed') return 'Free some disk space, then choose “Try again”.';
+  if (problem?.code === 'device_key_unavailable') return 'Unlock the original system key storage, then choose “Try again”.';
+  if (state.backups.some(copy => restorable(copy, state.appSchema))) return 'Choose “Restore” next to a copy, or choose “Export my data”.';
+  return state.canExportData ? 'Choose “Export my data”, then “Start fresh – keep my old data”.' : 'Choose “Export diagnostics”.';
 }

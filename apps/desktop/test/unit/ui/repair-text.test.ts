@@ -41,7 +41,7 @@ test('the screen never stays locked: retry or restore are busy only until the ru
   assert.deepEqual(screenStatus(sent, first), { busy: 'retry', note: { text: 'Starting again…' } }, 'stays busy until the restart answers');
   // The restarted runtime lands on the repair screen again with the same problem (a deterministic failure).
   const again: RepairState = { ...first, problem: problem('migration_failed', { at: 2 }) };
-  assert.deepEqual(screenStatus(sent, again), { busy: null, note: { text: 'Started again: the same problem came back.', error: true } }, 'every button works again');
+  assert.deepEqual(screenStatus(sent, again), { busy: null, note: { text: 'Autark still can’t start. Choose “Restore” next to a copy, or choose “Export my data”.', error: true } }, 'every button works again');
   // Even the same problem object in a new answer counts as a new state.
   assert.equal(screenStatus(sent, { ...first }).busy, null);
   const restore: LastAction = { kind: 'restore:0.3.0-s46', state: first, done: false };
@@ -49,4 +49,24 @@ test('the screen never stays locked: retry or restore are busy only until the ru
   const failed: LastAction = { kind: 'restore:0.3.0-s46', state: first, done: true, note: { text: 'The data is in use.', error: true } };
   assert.deepEqual(screenStatus(failed, first), { busy: null, note: { text: 'The data is in use.', error: true } }, 'an error frees the buttons at once');
   assert.deepEqual(screenStatus({ kind: 'diagnostics', state: first, done: true, note: { text: 'Saved to x' } }, first).busy, null);
+});
+
+test('version bridges name the exact first step, with the old-folder sequence spelled out', () => {
+  const oldData = problem('migration_failed', { bridgeVersions: ['0.3.20'] });
+  const legacy = problem('migration_failed', { legacyFolder: true, bridgeVersions: ['0.3.14', '0.3.20'] });
+  assert.match(problemText(oldData, []).body.join(' '), /exactly 0\.3\.20.*newer version will not help/);
+  assert.match(problemText(legacy, []).body.join(' '), /older Autark.*Install Autark 0\.3\.14.*Then install 0\.3\.20/);
+  const first: RepairState = { active: true, problem: legacy, backups: [], appSchema: 118 };
+  const last: LastAction = { kind: 'retry', state: first, done: false };
+  assert.match(screenStatus(last, { ...first }).note?.text ?? '', /Choose “Get Autark 0\.3\.14”/);
+  for (const [code, next] of [
+    ['schema_newer', 'Other version'],
+    ['backup_failed', 'Free some disk space'],
+    ['data_unreadable', 'Export my data'],
+    ['crash_loop', 'Start fresh'],
+    ['device_key_unavailable', 'Unlock the original system key storage'],
+  ] as const) {
+    const state = { ...first, problem: problem(code), canExportData: true };
+    assert.ok(screenStatus({ ...last, state }, { ...state }).note?.text.includes(next), code);
+  }
 });

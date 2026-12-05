@@ -10,7 +10,7 @@
   overflow: auto;
   scrollbar-gutter: stable both-edges; /* B-044 §2: a bar that comes never shifts the centred card */
   display: grid;
-  place-items: center;
+  place-items: safe center;
   padding: 24px 16px;
   background: var(--chrome);
   color: var(--text);
@@ -20,7 +20,7 @@
   content: ''; position: fixed; top: 0; left: 0; right: 0; height: var(--header-h);
   -webkit-app-region: drag; app-region: drag;
 }
-.repair-view :is(button, a, input, select, textarea) { -webkit-app-region: no-drag; app-region: no-drag; }
+.repair-view :is(button, a, input, select, textarea, summary) { -webkit-app-region: no-drag; app-region: no-drag; }
 .repair-card {
   width: min(520px, 100%);
   display: flex;
@@ -59,6 +59,9 @@
 .repair-copy > span { min-width: 0; overflow-wrap: anywhere; }
 .repair-note { color: var(--text); overflow-wrap: anywhere; }
 .repair-note.error { color: var(--danger); }
+.repair-technical { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+.repair-technical summary { cursor: pointer; }
+.repair-technical .repair-detail { margin-top: 6px; }
 .repair-muted { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)) !important; }
 
 @media (max-width: 420px) {
