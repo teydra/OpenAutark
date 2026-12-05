@@ -74,10 +74,12 @@ export class HeldAudio {
         const wav = this.list[0]!;
         let words: string;
         try { words = await this.io.hear(wav); } catch (error) {
+          if (this.closed) return;
           this.io.log(`float bar hear again failed: ${error instanceof Error ? error.message : 'error'}`);
           failed = true;
           break;
         }
+        if (this.closed) return;
         const at = this.list.indexOf(wav);
         if (at < 0) continue; // went out with a send meanwhile: its words are not wanted
         this.list.splice(at, 1);

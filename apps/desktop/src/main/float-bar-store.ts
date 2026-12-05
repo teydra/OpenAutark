@@ -4,8 +4,9 @@
 // companiesDir). Until then each company kept its own float-bar.json in its data folder; that file is only the start
 // value: the first valid one a holder finds, under its bubble lock, is written to the shared file at once (not when the
 // person next moves the bubble), so the next company to take the bubble finds the same place instead of its own old one.
+// An unplaced default is not persisted; the next holder can still migrate its old place.
 // A shared file that is there and valid is never overwritten by an old one. Only the company holding the bubble writes
-// (load runs when it opens the bubble, save on every move); a write goes to a temp file renamed over the place, so a
+// (load opens the bubble; only a committed placement change saves); a write goes to a temp file renamed over the place, so a
 // reader in another company never sees half a file.
 // Owns: reading, migrating and writing the place file. Never: decides the place or which company holds the bubble.
 
@@ -20,10 +21,15 @@ export interface FloatPlaceStore {
   save(place: FloatPlace): void;
 }
 
-/** A place read from `file`, cleaned to what the bubble knows, or null for a missing, unreadable or invalid file. */
+/** A place read from `file`, cleaned to what the bubble knows, or null for a missing or invalid file. */
 function read(file: string): FloatPlace | null {
+  let text: string;
+  try { text = readFileSync(file, 'utf8'); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error; // cannot tell what was kept; do not silently replace it
+  }
   try {
-    const value = JSON.parse(readFileSync(file, 'utf8')) as Partial<FloatPlace> | null;
+    const value = JSON.parse(text) as Partial<FloatPlace> | null;
     if (!value || typeof value !== 'object' || typeof value.x !== 'number' || typeof value.y !== 'number' || !Number.isFinite(value.x) || !Number.isFinite(value.y)) return null;
     return { x: value.x, y: value.y, look: value.look === 'tab' ? 'tab' : 'dot', ...(value.hidden === true ? { hidden: true } : {}) };
   } catch { return null; }
@@ -53,6 +59,9 @@ export function floatPlaceStore(files: { shared: string; own: string }): FloatPl
       if (old) { try { write(files.shared, old); } catch { /* the old place still starts this run; the next move saves it */ } }
       return old;
     },
-    save: (place) => write(files.shared, place),
+    save: (place) => {
+      if (!read(files.shared) && !same) read(files.own); // do not bypass an I/O failure on the legacy source either
+      write(files.shared, place);
+    },
   };
 }

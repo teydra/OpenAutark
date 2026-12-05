@@ -407,7 +407,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   app.on('before-quit', beforeDesktopQuit({
     blockFailedUpdateQuit: () => desktopUpdates.blockFailedUpdateQuit(),
     begin: () => { mainWindow.letGo(); runMarks.quit(desktopUpdates.draining ? 'update' : 'person'); },
-    cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => { floatBar?.close(); bubbleLock?.dispose(); }, () => hidden.dispose(), () => workspaceBrowser?.dispose()], // the bubble goes before its lock
+    cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => { if (floatBar?.close() !== false) bubbleLock?.dispose(); }, () => hidden.dispose(), () => workspaceBrowser?.dispose()], // on close failure, keep the lock until process exit
     commitDrainedQuit: () => desktopUpdates.commitDrainedQuit(),
     quitReadyLine: () => updateQuitLine,
     actions: () => ({

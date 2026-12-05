@@ -52,14 +52,6 @@ export function readAction(value: unknown): FloatAction | null {
 /** Opens the button. Returns its close (quit). */
 export function openFloatBar(electron: FloatElectron, deps: FloatDeps): { close(): boolean; bar: FloatBar } {
   const session = electron.fromPartition(FLOAT_PARTITION, { cache: false });
-  session.setPermissionRequestHandler((_contents, permission, callback, details) => {
-    const media = details as { mediaTypes?: string[] };
-    callback(permission === 'media' && (media.mediaTypes ?? []).every((type) => type === 'audio'));
-  });
-  session.setPermissionCheckHandler((_contents, permission) => permission === 'media');
-  session.setDevicePermissionHandler(() => false);
-  session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !details.url.startsWith(`${FLOAT_ORIGIN}/`) }));
-
   const win = new electron.BrowserWindow({
     width: 44, height: 44, show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, thickFrame: false,
     resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, title: 'To-do',
@@ -76,6 +68,7 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps): { close(
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.on('page-title-updated', (event) => event.preventDefault());
 
+  let active = true;
   let loaded = false;
   let look: FloatLook = 'dot';
   let hidden = false;
@@ -100,47 +93,73 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps): { close(
     redraw: () => { if (!win.isDestroyed() && loaded) render(); },
     menu: (items) => {
       if (win.isDestroyed()) return;
-      electron.Menu.buildFromTemplate(items.map((item) => ({ label: item.label, click: () => item.run() }))).popup({ window: win });
+      electron.Menu.buildFromTemplate(items.map((item) => ({ label: item.label, click: () => { if (active) item.run(); } }))).popup({ window: win });
     },
   };
   const bar = new FloatBar(deps, window);
 
-  session.protocol.handle('wf-file', async (request) => {
-    const url = new URL(request.url);
-    if (url.host !== 'float') return new Response(null, { status: 404 });
-    if (url.pathname === '/' && request.method === 'GET') {
-      return new Response(floatPage(), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+  const release = new Set<() => void>();
+  const close = (): boolean => {
+    active = false; // also guards a queued renderer callback or an act still awaiting its request body
+    bar.dispose();
+    try { if (!win.isDestroyed()) win.destroy(); } catch (error) { deps.log(`float bar window not closed: ${error instanceof Error ? error.message : 'error'}`); }
+    // Keep requests/permissions restricted until the renderer is gone. Failed cleanup can be retried under the lock.
+    if (!win.isDestroyed()) return false;
+    for (const dispose of release) {
+      try { dispose(); release.delete(dispose); } catch (error) { deps.log(`float bar registration not released: ${error instanceof Error ? error.message : 'error'}`); }
     }
-    if (url.pathname === '/act' && request.method === 'POST') {
-      const body = await request.text();
-      if (body.length > MAX_BODY) return new Response(null, { status: 413 });
-      let action: FloatAction | null = null;
-      try { action = readAction(JSON.parse(body)); } catch { action = null; }
-      if (!action) return new Response(null, { status: 400 });
-      const view = await bar.act(action);
-      return new Response(JSON.stringify(view), { headers: { 'content-type': 'application/json' } });
-    }
-    return new Response(null, { status: 404 });
-  });
-
-  contents.once('did-finish-load', () => {
-    loaded = true;
-    if (hidden) render(); // drawn for later, not shown
-    else window.show(look, false);
-  });
-  win.loadURL(`${FLOAT_ORIGIN}/`).catch((error: unknown) => deps.log(`float bar page not loaded: ${error instanceof Error ? error.message : 'error'}`));
-  const keyed = electron.globalShortcut.register(FLOAT_KEYS, () => { void bar.toggle(); });
-
-  return {
-    bar,
-    /** Closes the bubble for good; true only once its window is gone (bubble-owner.ts lets the lock go after that). Each step is tried even if one fails. */
-    close: () => {
-      try { if (keyed) electron.globalShortcut.unregister(FLOAT_KEYS); } catch (error) { deps.log(`float bar shortcut not released: ${error instanceof Error ? error.message : 'error'}`); }
-      try { bar.dispose(); } catch { /* no retry timer outlives the window */ }
-      try { if (!win.isDestroyed()) win.destroy(); } catch (error) { deps.log(`float bar window not closed: ${error instanceof Error ? error.message : 'error'}`); }
-      return win.isDestroyed();
-    },
+    return release.size === 0;
   };
+
+  try {
+    session.setPermissionRequestHandler((_contents, permission, callback, details) => {
+      const media = details as { mediaTypes?: string[] };
+      callback(permission === 'media' && (media.mediaTypes ?? []).every((type) => type === 'audio'));
+    });
+    release.add(() => session.setPermissionRequestHandler(null));
+    session.setPermissionCheckHandler((_contents, permission) => permission === 'media');
+    release.add(() => session.setPermissionCheckHandler(null));
+    session.setDevicePermissionHandler(() => false);
+    release.add(() => session.setDevicePermissionHandler(null));
+    session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !details.url.startsWith(`${FLOAT_ORIGIN}/`) }));
+    release.add(() => session.webRequest.onBeforeRequest(null));
+    session.protocol.handle('wf-file', async (request) => {
+      if (!active) return new Response(null, { status: 410 });
+      const url = new URL(request.url);
+      if (url.host !== 'float') return new Response(null, { status: 404 });
+      if (url.pathname === '/' && request.method === 'GET') {
+        return new Response(floatPage(), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+      }
+      if (url.pathname === '/act' && request.method === 'POST') {
+        const body = await request.text();
+        if (!active) return new Response(null, { status: 410 });
+        if (body.length > MAX_BODY) return new Response(null, { status: 413 });
+        let action: FloatAction | null = null;
+        try { action = readAction(JSON.parse(body)); } catch { action = null; }
+        if (!action) return new Response(null, { status: 400 });
+        const view = await bar.act(action);
+        if (!active) return new Response(null, { status: 410 });
+        return new Response(JSON.stringify(view), { headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(null, { status: 404 });
+    });
+    release.add(() => session.protocol.unhandle('wf-file'));
+
+    contents.once('did-finish-load', () => {
+      if (!active) return;
+      loaded = true;
+      if (hidden) render(); // drawn for later, not shown
+      else window.show(look, false);
+    });
+    const keyed = electron.globalShortcut.register(FLOAT_KEYS, () => { if (active) void bar.toggle(); });
+    if (keyed) release.add(() => electron.globalShortcut.unregister(FLOAT_KEYS));
+    win.loadURL(`${FLOAT_ORIGIN}/`).catch((error: unknown) => { if (active) deps.log(`float bar page not loaded: ${error instanceof Error ? error.message : 'error'}`); });
+  } catch (error) {
+    if (close()) throw error;
+    // Keep this closable handle if the partial start could not be undone; onLose must not give away its lock.
+    deps.log(`float bar start not cleaned up: ${error instanceof Error ? error.message : 'error'}`);
+  }
+  return { bar, close };
 }
 
 interface DisplayAt { id: number; workArea: Rect }
@@ -162,7 +181,7 @@ export function startFloatBar(
   },
   deps: {
     rpc: FloatDeps['rpc']; capture: Pick<Capture, 'screenshot'>; place: FloatPlaceStore; log(line: string): void;
-    window: { show(): void; load(): void; onPageGone(listener: () => void): void };
+    window: { show(): void; load(): void; onPageGone(listener: () => void): () => void };
     renderer: { send(channel: string, ...args: unknown[]): void; sendWhenLoaded(channel: string, ...args: unknown[]): void };
     tray: { setBubble(shown: boolean | null): void };
   },
@@ -188,6 +207,6 @@ export function startFloatBar(
     primaryArea: () => screen.getPrimaryDisplay().workArea,
     log: deps.log,
   });
-  window.onPageGone(() => opened.bar.pageGone()); // the window closed or its renderer died: the call it held is over
-  return opened;
+  const offPageGone = window.onPageGone(() => opened.bar.pageGone()); // main window closed or its renderer died
+  return { bar: opened.bar, close: () => { offPageGone(); return opened.close(); } };
 }

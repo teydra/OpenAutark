@@ -76,12 +76,18 @@ test('where shared and own are the same file (no companies folder), nothing is m
   assert.deepEqual(store.load(), { x: 1, y: 2, look: 'dot' });
 });
 
-test('a migration that cannot be written still gives the old place for this run', () => {
-  const { root, first } = folders();
+test('an I/O error is not absence: neither load nor save replaces unreadable data', () => {
+  const { shared, first, second } = folders();
+  mkdirSync(shared); // reading a directory is an I/O error
   writeFileSync(first, JSON.stringify({ x: 3, y: 4, look: 'dot' }));
-  const blocker = path.join(root, 'blocker');
-  writeFileSync(blocker, 'a file, so no folder can be made under it');
-  const store = floatPlaceStore({ shared: path.join(blocker, 'x', FLOAT_PLACE_FILE), own: first });
-  assert.deepEqual(store.load(), { x: 3, y: 4, look: 'dot' });
-  assert.throws(() => store.save({ x: 1, y: 1, look: 'dot' }), 'a failed save throws (the bubble ignores it) and leaves no temp file');
+  const withLegacy = floatPlaceStore({ shared, own: first });
+  const next = { x: 1, y: 1, look: 'dot' } as const;
+  assert.throws(() => withLegacy.load(), { code: 'EISDIR' });
+  assert.throws(() => withLegacy.save(next), { code: 'EISDIR' });
+  rmSync(shared, { recursive: true });
+  mkdirSync(second);
+  const unreadableLegacy = floatPlaceStore({ shared, own: second });
+  assert.throws(() => unreadableLegacy.load(), { code: 'EISDIR' });
+  assert.throws(() => unreadableLegacy.save(next), { code: 'EISDIR' });
+  assert.equal(existsSync(shared), false);
 });
