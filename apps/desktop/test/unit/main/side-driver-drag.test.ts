@@ -141,6 +141,36 @@ test('drag: the person during the held drag – let go at once where the pointer
   assert.equal(out.error, `The person used this tab during the drag, so it was let go early at ${Math.round(last.x)},${Math.round(last.y)} – something may have been dropped there. Take a snapshot first.`);
 });
 
+// The person's mouse wheel (the page reports it as 'scroll', trusted events only) is their input like a move: it stops the agent's pointer.
+const personWheel = { k: 'in', e: 'scroll', x: 900, y: 40 };
+
+test('drag: the person turns the wheel while the button is held – the pointer is not drawn on, let go where it is, once', async () => {
+  const { driver, dbg } = setup();
+  await driver.call({ action: 'snapshot', agent });
+  dbg.calls = [];
+  onMouse(dbg, (sent, all) => { if (sent.type === 'mouseMoved' && sent.buttons === 1 && heldMoves(all).length === 10) dbg.report(personWheel); });
+  const out = await driver.call({ action: 'act', agent, steps: [{ action: 'drag', ref: 's20', toRef: 's24' }, { action: 'click', ref: 's24' }] });
+  assert.deepEqual([out.ok, out.done, out.personActive], [false, 0, true], out.error);
+  const events = mouse(dbg).map((call) => call.params as Sent);
+  assert.equal(heldMoves(events).length, 10, 'no move after the wheel report');
+  assert.equal(events.filter((sent) => sent.type === 'mouseReleased').length, 1, 'one release');
+  assert.equal(events.at(-1)!.type, 'mouseReleased', 'nothing follows the release, the next step does not run');
+  const last = heldMoves(events).at(-1)!;
+  assert.deepEqual([events.at(-1)!.x, events.at(-1)!.y], [last.x, last.y], 'let go where the pointer is, not on the target');
+  assert.match(out.error ?? '', /The person used this tab during the drag, so it was let go early at/);
+});
+
+test('drag: the person turns the wheel on the way to the start – nothing is pressed, the pointer is not moved on to the start', async () => {
+  const { driver, dbg } = setup();
+  await driver.call({ action: 'snapshot', agent });
+  dbg.calls = [];
+  onMouse(dbg, (_sent, all) => { if (all.length === 2) dbg.report(personWheel); });
+  const out = await driver.call({ action: 'act', agent, steps: [{ action: 'drag', ref: 's20', toRef: 's24' }] });
+  assert.deepEqual([out.ok, out.personActive], [false, true]);
+  assert.match(out.error ?? '', /on the way to the drag start, so nothing was pressed/);
+  assert.ok(mouse(dbg).every((call) => call.params.type === 'mouseMoved' && call.params.buttons === 0), 'only unpressed moves, no press, no release');
+});
+
 test('drag: the person is also seen when every move is late and the driver never has to wait', async () => {
   const { driver, dbg, clock, waiting } = setup();
   await driver.call({ action: 'snapshot', agent });
