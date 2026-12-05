@@ -17,6 +17,7 @@
 // Never: reads cookies or storage, or acts for an agent.
 
 import { observeHiddenFieldsScript } from '../../shared/secrets/hidden-fields.ts';
+import { CARD_FIELDS } from '../../shared/model/commit-target.ts';
 import { cursorScript } from './cursor-script.ts';
 import { pickScript } from './pick-script.ts';
 
@@ -30,8 +31,7 @@ export const CHALLENGE_TEXT = /verify (?:that )?you(?:'re| are) (?:a )?human|are
  * autocomplete names a card, a one-time code or a password, or whose name or id names a card number or card code
  * (01.12.2026: only type=password counted; the own browser has the wider rule in runtime/browser/page.ts).
  */
-export const SECRET_FIELDS = ['input[type=password]', '[autocomplete*="cc-" i]', '[autocomplete*="one-time-code" i]', '[autocomplete$="-password" i]',
-  ...['cardnumber', 'card_number', 'card-number', 'ccnum', 'cvc', 'cvv'].flatMap((part) => [`input[name*="${part}" i]`, `input[id*="${part}" i]`])].join(',');
+export const SECRET_FIELDS = ['input[type=password]', '[autocomplete*="one-time-code" i]', '[autocomplete$="-password" i]', CARD_FIELDS].join(',');
 
 /** Is this address a human check (a captcha frame or a challenge page)? */
 export function isChallengeUrl(url: string): boolean {

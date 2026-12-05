@@ -136,6 +136,16 @@ function decide(d: BrowserTargetDescription): CommitClass {
 }
 
 /**
+ * The security switch a classified step belongs to (the person's Ask for message, publish or money), undefined for none:
+ * money is money, publish is publish, an unclear step is a public post on the social sites above and a message elsewhere.
+ */
+export function commitSwitchOf(found: CommitClass, url?: string): 'message' | 'publish' | 'money' | undefined {
+  if (found.kind === 'none') return undefined;
+  if (found.kind === 'unclear') return SOCIAL.test(hostOf(url)) ? 'publish' : 'message';
+  return found.kind;
+}
+
+/**
  * Is this browser step a commit the person may want to be asked about? money > publish > message; an unclear step near a
  * payment counts as money, and a step the agent itself marks as submit is never 'none'.
  */
