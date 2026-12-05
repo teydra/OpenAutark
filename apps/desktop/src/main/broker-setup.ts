@@ -108,6 +108,11 @@ const UPDATE_LOG: Partial<Record<BrokerSetup['state'], string>> = {
   unanswered: 'desktop broker update available: the older broker keeps running, the Windows prompt got no answer in time – Settings › General offers the update; Windows is not asked again by itself',
   failed: 'desktop broker update failed',
 };
+/** 05.12.2026 (0.3.31): a check that ended with neither 0, 2, 3 nor 5 (hosted run 4: exit 1 on a Windows user whose token could
+ *  not read the service) does not know that nothing is set up – after Later the log must not say so. */
+const UNREADABLE_LOG: Partial<Record<BrokerSetup['state'], string>> = {
+  later: 'desktop broker setup: the check could not read the broker\'s state, the person chose Later – Settings › General offers it; Windows is not asked',
+};
 
 /** The version folders under <Program Files>\AutarkDesktopBroker (read-only; names only, upper case). */
 export function storedBrokerVersions(env: NodeJS.ProcessEnv): string[] {
@@ -191,6 +196,8 @@ export class BrokerSetupControl {
   private wanted = false;
   /** The last check found an older broker installed and running (CHECK_OLDER_EXIT). */
   private older = false;
+  /** The last check ended with a code that says neither "missing" nor "older" nor "current" (UNREADABLE_LOG). */
+  private unreadable = false;
   private defaultLock: { take(): boolean; release(): void } | undefined;
 
   constructor(deps: BrokerSetupDeps) {
@@ -241,6 +248,7 @@ export class BrokerSetupControl {
     if (!(this.wanted && this.current.state === 'asking')) {
       const check = await this.run(['-Check']);
       this.older = check.code === CHECK_OLDER_EXIT;
+      this.unreadable = check.error === undefined && ![0, CHECK_MISSING_EXIT, CHECK_OLDER_EXIT, OTHER_USER_EXIT].includes(check.code as number);
       if (check.code === 0 || check.code === OTHER_USER_EXIT) {
         const state = check.code === 0 ? 'installed' : 'other-user';
         if (this.current.state !== state) this.end({ state, script });
@@ -294,7 +302,7 @@ export class BrokerSetupControl {
     const run = await this.run(['-AppExe', this.deps.exe, '-PromptApp', this.deps.exe, ...(consent.owner ? ['-OwnerWindow', consent.owner] : [])], limit);
     let result: BrokerSetup = run.expired ? { state: 'unanswered', script } : run.error !== undefined ? { state: 'failed', script } : setupResult(run.code, script);
     let detail = run.expired ? `not answered within ${limit / 1000} s, the request was ended`
-      : run.code === STOP_STUCK_EXIT ? 'the running broker service did not stop; a restart of Windows ends it, then Settings › General sets it up' : undefined;
+      : run.code === STOP_STUCK_EXIT ? 'the running broker did not stop (its service, or a process it started); a restart of Windows ends it, then Settings › General sets it up' : undefined;
     let reason = result.state === 'failed' ? failureReason(run.code, run.error) : undefined;
     // An exit 0 is only believed once the read-only check finds the broker current and running.
     if (result.state === 'installed') {
@@ -346,14 +354,14 @@ export class BrokerSetupControl {
 
   /** One log line: what happened, the exit code and fixed reason, and a fixed detail – never a path or the script's words. */
   private tell(setup: BrokerSetup, detail?: string, reason?: BrokerFailure): void {
-    const said = (this.older ? UPDATE_LOG[setup.state] : undefined) ?? SETUP_LOG[setup.state];
+    const said = (this.older ? UPDATE_LOG[setup.state] : this.unreadable ? UNREADABLE_LOG[setup.state] : undefined) ?? SETUP_LOG[setup.state];
     const why = [setup.code !== undefined ? `exit ${setup.code}` : '', reason ? `reason: ${reason}` : ''].filter(Boolean).join(', ');
     this.deps.log?.(`${said}${why ? ` (${why})` : ''}${detail ? `: ${detail}` : ''}`);
     this.deps.report?.(setup);
   }
 
   private end(setup: BrokerSetup, detail?: string, reason?: BrokerFailure): void {
-    if (setup.state === 'installed' || setup.state === 'other-user') this.older = false;
+    if (setup.state === 'installed' || setup.state === 'other-user') this.older = this.unreadable = false;
     this.show(setup.state === 'installed' || setup.state === 'other-user' ? { state: setup.state } : this.state('missing', setup.state));
     this.tell(setup, detail, reason);
   }

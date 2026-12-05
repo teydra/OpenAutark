@@ -49,13 +49,18 @@ function New-ProtectedDirectory([string]$Path, [switch]$PublicRead) {
   Assert-TrustedPath $Path
 }
 function Service-Info {
-  $info = Get-CimInstance Win32_Service -Filter "Name='$name'"
+  # 05.12.2026 (hosted run 4): WMI answered "Access denied" to a user whose token may not list services (a batch logon), and
+  # -Check ended with exit 1, a state the app has no word for. The same facts come from HKLM and a query of this one service.
+  $failed = $false
+  try { $info = Get-CimInstance Win32_Service -Filter "Name='$name'" } catch { $failed = $true }
   # WMI can redact configuration with a read-only service DACL. Read the same SCM
   # configuration from HKLM instead of granting the user service-control rights.
-  if ($info -and (-not $info.PathName -or -not $info.StartName)) {
-    $config = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$name" -ErrorAction Stop
+  if ($failed -or ($info -and (-not $info.PathName -or -not $info.StartName))) {
+    $config = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$name" -ErrorAction SilentlyContinue
+    if (-not $config) { if ($failed) { return $null }; throw 'Broker configuration is unreadable.' } # no key: no service
     if (-not $config.ImagePath -or -not $config.ObjectName) { throw 'Broker configuration is unreadable.' }
-    return [pscustomobject]@{ PathName=$config.ImagePath; StartName=$config.ObjectName; State=$info.State }
+    $state = if ($failed) { "$((Get-Service $name -ErrorAction SilentlyContinue).Status)" } else { $info.State }
+    return [pscustomobject]@{ PathName=$config.ImagePath; StartName=$config.ObjectName; State=$state }
   }
   return $info
 }
@@ -112,28 +117,59 @@ function Wait-Stopped([int]$Seconds) {
 # request that does not wait, 20 s, then only the process this service runs – its PID from SCM, its path the service's own
 # image – is ended (recovery restarts off meanwhile), 10 s more. Else STOP_STUCK_EXIT with one line: name, state, PID.
 # Never ends PID 0 or a process at another path.
+# 05.12.2026 (hosted run 5, D3CB074E): ending the service's PID left the worker it had started – the same image, as SYSTEM, in
+# the console session – running, and the uninstall still said "Service removed". Now every process that runs a broker image
+# from the store goes with it (the service's own process, a worker, a sign-in or waker run; one that restarts is ended
+# again), and Stop-Broker returns only when none is left: else STOP_STUCK_EXIT, a restart of Windows ends it. Found by image
+# path, not by parent: the helper the waker starts for the person (and the app it wakes) is no broker process and stays.
 $stopStuck = $false
 $recovery = @('reset=', '86400', 'actions=', 'restart/5000/restart/5000/restart/30000')
+# The processes of the broker: any that runs <store>\<64 hex>\AutarkDesktopBroker.exe, and $Root – the service's own
+# process, found by its PID and trusted only with the start time it had when it was identified (a reused PID has another).
+function Get-BrokerProcesses($Root) {
+  $pattern = '^' + [regex]::Escape($store) + '\\[A-Fa-f0-9]{64}\\' + [regex]::Escape("$name.exe") + '$'
+  @(Get-CimInstance Win32_Process | Where-Object {
+    $_.ProcessId -ne $PID -and ($_.ExecutablePath -match $pattern -or ($Root -and $_.ProcessId -eq $Root.ProcessId -and $_.CreationDate -eq $Root.CreationDate))
+  })
+}
+# Ends them until none is left or $Seconds are over; answers those still running.
+function Stop-BrokerProcesses($Root, [int]$Seconds) {
+  for ($i = 0; ; $i++) {
+    $left = @(Get-BrokerProcesses $Root)
+    if (-not $left.Count -or $i -ge $Seconds * 4) { return $left }
+    foreach ($process in $left) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Milliseconds 250
+  }
+}
 function Stop-Broker {
   $service = Get-Service $name -ErrorAction SilentlyContinue
-  if (-not $service -or $service.Status -eq 'Stopped') { return }
-  & sc.exe stop $name | Out-Null # 1061 for a stop already pending; the state below decides
-  if (Wait-Stopped 20) { return }
-  $info = Get-CimInstance Win32_Service -Filter "Name='$name'"
-  $procId = [int]$info.ProcessId
-  $image = $null; try { $image = (Image-Parts (Service-Info))[0] } catch { }
-  $path = if ($procId) { (Get-CimInstance Win32_Process -Filter "ProcessId=$procId").ExecutablePath }
-  $own = $procId -and $image -and $path -and $path -ieq $image
-  if ($own) {
-    & sc.exe failure $name reset= 0 actions= none/0 | Out-Null
-    Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
-    $stopped = Wait-Stopped 10
-    & sc.exe failure $name @recovery | Out-Null # restarts after a crash come back either way
-    if ($stopped) { return }
+  if ($service -and $service.Status -ne 'Stopped') {
+    & sc.exe stop $name | Out-Null # 1061 for a stop already pending; the state below decides
+    if (-not (Wait-Stopped 20)) {
+      $info = Get-CimInstance Win32_Service -Filter "Name='$name'"
+      $procId = [int]$info.ProcessId
+      $image = $null; try { $image = (Image-Parts (Service-Info))[0] } catch { }
+      $process = if ($procId) { Get-CimInstance Win32_Process -Filter "ProcessId=$procId" }
+      $own = $procId -and $image -and $process.ExecutablePath -and $process.ExecutablePath -ieq $image
+      $left = @()
+      if ($own) {
+        & sc.exe failure $name reset= 0 actions= none/0 | Out-Null
+        $left = @(Stop-BrokerProcesses $process 10)
+        $stopped = Wait-Stopped 10
+        & sc.exe failure $name @recovery | Out-Null # restarts after a crash come back either way
+        if ($stopped -and -not $left.Count) { return }
+      }
+      $script:stopStuck = $true
+      $why = if ($own) { 'its process was ended' + $(if ($left.Count) { ", but still running: PID $($left.ProcessId -join ', ')" }) } elseif ($procId) { 'that process is not the broker image and was not ended' } else { 'no process to end' }
+      throw "Broker service $name did not stop: state $($info.State), PID $procId; $why."
+    }
   }
-  $script:stopStuck = $true
-  $why = if ($own) { 'its process was ended' } elseif ($procId) { 'that process is not the broker image and was not ended' } else { 'no process to end' }
-  throw "Broker service $name did not stop: state $($info.State), PID $procId; $why."
+  # Stopped, or never there: a worker the service left behind must not run on either.
+  $left = @(Stop-BrokerProcesses $null 10)
+  if ($left.Count) {
+    $script:stopStuck = $true
+    throw "Broker service $name is stopped, but broker processes still run: PID $($left.ProcessId -join ', ')."
+  }
 }
 # The start Windows asks the person about. With -PromptApp the prompt names that program: Autark.exe, started elevated,
 # runs this script itself (main/broker-elevated.ts) and takes only the user's SID from its command line. An uninstall

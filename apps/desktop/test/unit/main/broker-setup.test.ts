@@ -147,7 +147,7 @@ test('a broker that would not stop (exit 4, D3CB074E) is failed, and the log say
   await r.control.start();
   await idle();
   assert.deepEqual(r.reports, [{ state: 'failed', code: 4, script: SCRIPT }]);
-  assert.equal(r.lines.at(-1), 'desktop broker setup failed (exit 4, reason: service_stop_stuck): the running broker service did not stop; a restart of Windows ends it, then Settings › General sets it up');
+  assert.equal(r.lines.at(-1), 'desktop broker setup failed (exit 4, reason: service_stop_stuck): the running broker did not stop (its service, or a process it started); a restart of Windows ends it, then Settings › General sets it up');
 });
 
 test('after Later, and after an app that ended while Windows was asking, the next start asks nothing', async () => {
