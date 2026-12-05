@@ -107,13 +107,13 @@ export class FakeServers {
 
   readonly connect = async (target: McpTarget): Promise<McpConnection> => {
     this.opened.push(target);
-    const key = target.kind === 'http' ? target.url : target.kind === 'stdio' ? target.command : target.address;
+    const key = target.kind === 'http' || target.kind === 'a2a' ? target.url : target.kind === 'stdio' ? target.command : target.address;
     if (this.gate) await this.gate;
     const server = this.servers.get(key);
     if (!server) throw new Error('ECONNREFUSED 10.0.0.9:443 token=leaked');
     const failure = server.failures?.shift();
     if (failure) throw failure;
-    if (target.kind === 'http') {
+    if (target.kind === 'http' || target.kind === 'a2a') {
       const headers = (await target.headers?.()) ?? {};
       server.seen = headers;
       if (server.requires && headers[server.requires.header] !== server.requires.value) throw new McpAuthRequired({ status: 401, resourceMetadata: 'https://auth.example.com/.well-known/oauth-protected-resource' });
@@ -175,7 +175,7 @@ export function dataFolder() {
   const connectors = path.join(dir, 'connectors');
   return {
     dir,
-    write(name: 'mcp.json' | 'mail.json', value: unknown): void { mkdirSync(connectors, { recursive: true }); writeFileSync(path.join(connectors, name), typeof value === 'string' ? value : JSON.stringify(value)); },
+    write(name: 'mcp.json' | 'mail.json' | 'a2a.json', value: unknown): void { mkdirSync(connectors, { recursive: true }); writeFileSync(path.join(connectors, name), typeof value === 'string' ? value : JSON.stringify(value)); },
     read(name: string): unknown { return JSON.parse(readFileSync(path.join(connectors, name), 'utf8')); },
     exists(name: string): boolean { return existsSync(path.join(connectors, name)); },
   };

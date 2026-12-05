@@ -5,6 +5,7 @@
 // onToolsChanged, close. A failed handshake closes what it opened (HTTP DELETE, stdio process ended).
 // Owns: choosing the wire and that cleanup. Never: stores, logs or returns a header, env value or session id.
 
+import { connectA2a } from '../a2a/connection.ts';
 import { connectMail } from '../mail/index.ts';
 import type { McpConnectOptions, McpConnection, McpTarget } from '../types.ts';
 import { HttpWire } from './http.ts';
@@ -18,6 +19,7 @@ export { childEnv, defaultSpawner, resolveCommand, supervisorSpawner } from './s
 /** Connects and completes the handshake; rejects with McpAuthRequired, McpTransportError or McpProtocolError. */
 export async function connectMcp(target: McpTarget, opts: McpConnectOptions): Promise<McpConnection> {
   if (target.kind === 'mail') return connectMail(target, opts);
+  if (target.kind === 'a2a') return connectA2a(target, opts);
   const session = new McpSession({ clientInfo: opts.clientInfo, timeoutMs: opts.timeoutMs, transport: target.kind, lifetime: opts.signal });
   if (target.kind === 'http') {
     const fetchFn: typeof fetch = opts.fetch ?? ((input, init) => fetch(input, init));

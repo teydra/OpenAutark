@@ -11,9 +11,9 @@ declare module '../api/methods.ts' {
     /** Every connector with its state (no tokens, no header or env values). */
     'apps.list': { params: void; result: ConnectedApp[] };
     /** Connects again; an MCP server that needs a sign-in opens it in the system browser ('waiting'). */
-    'apps.reconnect': { params: { id: string; name?: string; transport?: 'http' | 'stdio' | 'mail' }; result: ConnectedApp };
-    'apps.setEnabled': { params: { id: string; name: string; transport: 'http' | 'stdio' | 'mail'; enabled: boolean }; result: void };
-    'apps.remove': { params: { id: string; name: string; transport: 'http' | 'stdio' | 'mail' }; result: void };
+    'apps.reconnect': { params: { id: string; name?: string; transport?: 'http' | 'stdio' | 'mail' | 'a2a' }; result: ConnectedApp };
+    'apps.setEnabled': { params: { id: string; name: string; transport: 'http' | 'stdio' | 'mail' | 'a2a'; enabled: boolean }; result: void };
+    'apps.remove': { params: { id: string; name: string; transport: 'http' | 'stdio' | 'mail' | 'a2a' }; result: void };
     'apps.setToken': { params: { id: string; name: string; transport: 'http'; secretId: string }; result: void };
     /** Preflight the entire MCP batch before the UI stores any pasted secrets. Writes and connects nothing. */
     'apps.validateAdd': { params: { entries: Array<{ name: string; entry: Record<string, unknown> }> }; result: void };

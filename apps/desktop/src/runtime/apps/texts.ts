@@ -12,6 +12,7 @@ export const hasAuthorization = (connector: Connector) => Object.keys(connector.
 /** What the AI reads when a connector needs a sign-in or a key. */
 export function signInText(connector: Connector): string {
   if (connector.transport === 'mail') return 'The mailbox refused the login – check address, "user" and "password" in mail.json (usually an app password).';
+  if (connector.transport === 'a2a') return 'The agent refused the key in the "headers" of its entry in a2a.json – check the secret it names (e.g. "Authorization": "Bearer secret://<id>").';
   if (connector.transport === 'stdio') return 'The server wants a key – put it into its "env" in mcp.json (as secret://<id>).';
   if (hasAuthorization(connector)) return 'The server refused the key in its "headers" – check the secret it names.';
   return `It needs a sign-in: \`wf call apps.reconnect '{"id":"${connector.id}"}'\` (PowerShell: \`'{"id":"${connector.id}"}' | wf call apps.reconnect -\`) opens the page for the person (or put a key into "headers").`;
@@ -28,6 +29,6 @@ export function errorText(error: unknown, name: string): string {
 /** What the person recognises: an http server's host, a command's name, a mailbox's address. */
 export function addressOf(connector: Connector): string {
   if (connector.transport === 'mail') return connector.mail?.address ?? '';
-  if (connector.transport === 'http') { try { return new URL(connector.url ?? '').host; } catch { return ''; } }
+  if (connector.transport === 'http' || connector.transport === 'a2a') { try { return new URL(connector.url ?? '').host; } catch { return ''; } }
   return (connector.command ?? '').trim().split(/[\\/]/).pop()?.replace(/\.(exe|cmd|bat|ps1|com)$/i, '') ?? '';
 }

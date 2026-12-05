@@ -11,12 +11,12 @@ import { isSecretPair, kindForName } from '../../shared/model/key-values.ts';
 import type { SecretInfo } from '../../shared/model/security.ts';
 import { rpc } from '../lib/rpc.ts';
 
-export type ConnectorFile = 'mcp.json' | 'mail.json';
+export type ConnectorFile = 'mcp.json' | 'mail.json' | 'a2a.json';
 type Json = Record<string, unknown>;
 
-const SECTION: Readonly<Record<ConnectorFile, string>> = { 'mcp.json': 'mcpServers', 'mail.json': 'mailboxes' };
+const SECTION: Readonly<Record<ConnectorFile, string>> = { 'mcp.json': 'mcpServers', 'mail.json': 'mailboxes', 'a2a.json': 'agents' };
 
-export const fileOf = (app: Pick<ConnectedApp, 'transport'>): ConnectorFile => (app.transport === 'mail' ? 'mail.json' : 'mcp.json');
+export const fileOf = (app: Pick<ConnectedApp, 'transport'>): ConnectorFile => (app.transport === 'mail' ? 'mail.json' : app.transport === 'a2a' ? 'a2a.json' : 'mcp.json');
 
 const STATUS: Readonly<Record<AppStatus, string>> = { ok: 'Connected', connecting: 'Connecting…', waiting: 'Waiting for the sign-in in your browser', signin: 'Needs a sign-in', error: 'Not connected', off: 'Off' };
 export const toolCount = (tools: number): string => `${tools} ${tools === 1 ? 'tool' : 'tools'}`;

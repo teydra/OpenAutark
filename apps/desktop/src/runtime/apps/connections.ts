@@ -220,6 +220,15 @@ export class AppConnections {
       return this.d.connect({ kind: 'http', url: connector.url, headers: () => this.headers(id, slot) }, options);
     }
     if (connector.transport === 'mail') return this.d.connect(await this.mailTarget(connector), options);
+    if (connector.transport === 'a2a') {
+      if (!connector.url) throw new McpTransportError('The agent has no "url".', false);
+      const id = connector.id;
+      const a2a = connector.a2a;
+      return this.d.connect({
+        kind: 'a2a', url: connector.url, headers: () => this.headers(id, slot), allowPrivateNetwork: a2a?.allowPrivateNetwork === true,
+        ...(a2a?.interfaceOrigins ? { interfaceOrigins: a2a.interfaceOrigins } : {}), ...(a2a?.timeoutSeconds ? { timeoutMs: a2a.timeoutSeconds * 1000 } : {}),
+      }, options);
+    }
     if (!connector.command) throw new McpTransportError('The connector has no "command".', false);
     const target: StdioTarget = { kind: 'stdio', command: connector.command, args: [...(connector.args ?? [])], env: await this.env(connector) };
     if (connector.cwd) target.cwd = connector.cwd;
