@@ -97,7 +97,7 @@ jobs:
       - name: Old profile set aside on Windows (a real open handle blocks the rename; nothing moves)
         run: node --test test/unit/main/old-profile.test.ts
       - name: Desktop broker scripts under Windows PowerShell (stub scripts and faked reads, no service, no UAC)
-        run: node --test --test-concurrency=1 test/unit/main/broker-setup.test.ts test/unit/main/broker-uninstall.test.ts test/unit/main/broker-integrity.test.ts
+        run: node --test --test-concurrency=1 test/unit/main/broker-setup.test.ts test/unit/main/broker-uninstall.test.ts test/unit/main/broker-integrity.test.ts test/unit/main/broker-setup-0329.test.ts
       - name: Real Windows shell jobs (background child on exit; reap on timeout, cancel, EOF)
         env:
           AUTARK_SHELL_JOB_TEST: '1'

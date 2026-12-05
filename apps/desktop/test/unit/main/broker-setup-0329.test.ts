@@ -49,14 +49,15 @@ function control({ checks = [2], setups = [0], setUp = false, errors = [] as (st
 }
 
 /** install.ps1 -Check with every query it makes faked: the service (CIM and HKLM) and the stored image's hash/path. */
-function check(owner: 'me' | 'other', { hash = 'A', reparse = false } = {}): number | null {
+function check(owner: 'me' | 'other', { hash = 'A', reparse = false, wmiDenied = false, status = 'Running' } = {}): number | null {
   const command = Buffer.from([
     "$ProgressPreference = 'SilentlyContinue'",
     `$owner = ${owner === 'me' ? '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value' : `'${OTHER_SID}'`}`,
     "$image = [Environment]::GetFolderPath('ProgramFiles') + '\\AutarkDesktopBroker\\' + ('B' * 64) + '\\AutarkDesktopBroker.exe'",
     '$service = "`"$image`" service $owner"',
     "function Get-ItemProperty { [pscustomobject]@{ ImagePath = $service; ObjectName = 'LocalSystem' } }",
-    "function Get-CimInstance { [pscustomobject]@{ PathName = $service; StartName = 'LocalSystem'; State = 'Running' } }",
+    wmiDenied ? "function Get-CimInstance { throw 'Access denied' }" : "function Get-CimInstance { [pscustomobject]@{ PathName = $service; StartName = 'LocalSystem'; State = 'Running' } }",
+    `function Get-Service { [pscustomobject]@{ Status = '${status}' } }`,
     `function Get-FileHash { [pscustomobject]@{ Hash = ('${hash}' * 64) } }`,
     reparse ? "function Get-Item { [pscustomobject]@{ Attributes = [IO.FileAttributes]::ReparsePoint; FullName = 'invented' } }" : '',
     "& ./resources/broker/install.ps1 -Check; exit $LASTEXITCODE",
@@ -153,4 +154,38 @@ test('install.ps1 removes the previous version folder after the switch – only 
   const running = script.indexOf("(Get-Service $name).WaitForStatus('Running'");
   const removal = script.indexOf('if ($rollback -and $oldParts[0] -ne $exe) { $null = Remove-OldVersion $oldParts[0] $versionDir }');
   assert.ok(running > 0 && removal > running, 'only once the service runs the new image, and only an old image checked before the stop');
+});
+
+// ---------------------------------------------------------------- (4) 0.3.31: a check that cannot read the service (hosted run 4)
+
+test('install.ps1 -Check where WMI says "Access denied": the same answer from HKLM and the service itself, not exit 1', { skip: process.platform !== 'win32' }, () => {
+  assert.equal(check('me', { wmiDenied: true }), CHECK_OLDER_EXIT, 'an older broker that runs is still "older"');
+  assert.equal(check('me', { wmiDenied: true, status: 'Stopped' }), 2, 'a stopped one is "not current"');
+  assert.equal(check('other', { wmiDenied: true }), OTHER_USER_EXIT, 'another user\'s broker stays exit 5');
+});
+
+test('Later after a check that could not read the broker (exit 1) does not claim "not set up"; Update later says the same as before', async () => {
+  const c = control({ checks: [1] });
+  await c.broker.start();
+  assert.ok(c.lines.includes('desktop broker check ended with exit 1; a new setup may repair it'));
+  assert.match(c.lines.at(-1)!, /^desktop broker setup: the check could not read the broker's state, the person chose Later/);
+  assert.ok(!c.lines.some((line) => line.includes('not set up')), c.lines.join('\n'));
+  assert.deepEqual(c.broker.status(), { state: 'missing', why: 'later' }, 'Settings still offers the setup');
+  const older = control({ checks: [CHECK_OLDER_EXIT] });
+  await older.broker.start();
+  assert.match(older.lines.at(-1)!, /^desktop broker update available: /);
+  const missing = control({ checks: [2] });
+  await missing.broker.start();
+  assert.match(missing.lines.at(-1)!, /not set up, the person chose Later/);
+});
+
+// ---------------------------------------------------------------- (5) whose broker an elevated setup updates
+
+test('install.ps1: an elevated setup keeps the broker\'s own user whatever user it was started for – no way to take a broker over', () => {
+  const script = readFileSync('resources/broker/install.ps1', 'utf8');
+  const repoint = script.indexOf('if ($oldParts) { $UserSid = $oldParts[1] }');
+  assert.ok(repoint > 0, 'the old broker\'s user wins');
+  for (const use of ['$command = ', 'foreach ($sid in @(\'S-1-5-18\', \'S-1-5-32-544\', $UserSid))', 'New-ElevationStart $PSCommandPath $UserSid']) {
+    assert.ok(script.indexOf(use) > repoint, `${use} reads the user only after the old broker's one is taken`);
+  }
 });
