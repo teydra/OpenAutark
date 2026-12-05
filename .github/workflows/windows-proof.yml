@@ -1,0 +1,96 @@
+name: Third isolated Windows package check 176
+on:
+  push:
+    branches: [ci/package-proof-176-c8225c18-r3]
+permissions:
+  contents: read
+concurrency:
+  group: package-proof-176-r3
+  cancel-in-progress: false
+jobs:
+  package-check:
+    runs-on: windows-2025
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: source/apps/desktop
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        timeout-minutes: 4
+        with:
+          path: probe
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        timeout-minutes: 8
+        with:
+          ref: c8225c18e980f8b120ffe54b23933067ba0932b9
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        timeout-minutes: 5
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Verify source and isolated trigger
+        timeout-minutes: 2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -cne 'c8225c18e980f8b120ffe54b23933067ba0932b9' -or
+              $env:GITHUB_REF -cne 'refs/heads/ci/package-proof-176-c8225c18-r3' -or
+              $env:GITHUB_EVENT_NAME -cne 'push' -or
+              $env:GITHUB_RUN_ATTEMPT -ne '1') { throw 'Unexpected source or trigger' }
+          foreach ($n in 'WIN_CSC_LINK','CSC_LINK','WIN_CSC_KEY_PASSWORD','CSC_KEY_PASSWORD','AUTARK_WINDOWS_SIGNING','GITHUB_TOKEN','GH_TOKEN') {
+            if ([Environment]::GetEnvironmentVariable($n)) { throw 'Unexpected credential or signing configuration' }
+          }
+          'source=c8225c18 trigger=ok attempt=1' | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+      - name: Restore dependencies
+        timeout-minutes: 18
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm ci --no-fund --no-audit *> "$env:RUNNER_TEMP/package176-deps.log"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Compile broker and desktop
+        timeout-minutes: 18
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          powershell.exe -NoProfile -File resources/broker/build.ps1 *> "$env:RUNNER_TEMP/package176-broker.log"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          npm run build *> "$env:RUNNER_TEMP/package176-build.log"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Build unsigned Windows package
+        timeout-minutes: 32
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npx --no-install electron-builder --dir --win --x64 --publish never --config.win.signAndEditExecutable=false *> "$env:RUNNER_TEMP/package176-pack.log"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $dir = (Resolve-Path -LiteralPath 'dist/win-unpacked').Path
+          if ((Get-AuthenticodeSignature -LiteralPath (Join-Path $dir 'Autark.exe')).Status -ne 'NotSigned') { throw 'Unexpected signature' }
+          if (-not (Test-Path -LiteralPath (Join-Path $dir 'resources/app.asar') -PathType Leaf)) { throw 'Packaged runtime absent' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::CreateFromDirectory($dir, (Join-Path $env:RUNNER_TEMP 'package176-win-unpacked.zip'), [IO.Compression.CompressionLevel]::NoCompression, $false)
+          Write-Output 'package=PASS unsigned'
+      - name: Record package SHA-256
+        id: hash
+        timeout-minutes: 5
+        run: |
+          $hash = (Get-FileHash -LiteralPath (Join-Path $env:RUNNER_TEMP 'package176-win-unpacked.zip') -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -notmatch '^[0-9a-f]{64}$') { throw 'Missing package hash' }
+          "sha=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Output "package-sha256=$hash"
+          "package-sha256=$hash" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+      - name: Offline packaged-runtime test - Trust
+        timeout-minutes: 15
+        run: |
+          & "$env:GITHUB_WORKSPACE/probe/run-offline-proof.ps1" -Mode trust -Zip (Join-Path $env:RUNNER_TEMP 'package176-win-unpacked.zip') -ZipSha '${{ steps.hash.outputs.sha }}' -Repo "$env:GITHUB_WORKSPACE/source" -OverallSeconds 600
+          if ($LASTEXITCODE -ne 0) { 'result=FAIL Trust' | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append; exit 1 }
+          'result=PASS Trust' | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+      - name: Offline packaged-runtime test - Secure
+        if: ${{ !cancelled() && steps.hash.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          & "$env:GITHUB_WORKSPACE/probe/run-offline-proof.ps1" -Mode secure -Zip (Join-Path $env:RUNNER_TEMP 'package176-win-unpacked.zip') -ZipSha '${{ steps.hash.outputs.sha }}' -Repo "$env:GITHUB_WORKSPACE/source" -OverallSeconds 600
+          if ($LASTEXITCODE -ne 0) { 'result=FAIL Secure' | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append; exit 1 }
+          'result=PASS Secure' | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
