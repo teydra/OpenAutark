@@ -243,6 +243,8 @@ test('after a version switch the built site names the previous release only in i
     const dmgOwn = release.fallback.mac.version !== current.version;
     if (dmgOwn && /^(download\/mac\/|download\/index|privacy\/)/.test(f.replaceAll('\\', '/'))) continue;
     if (dmgOwn) t = t.replaceAll(release.files.macDmg, '').replace(/"mac":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"macos": \{\s*"version": "[^"]+"/, '').replace(/DMG \(version [\d.]+/, '');
+    // The privacy notice names the previous desktop version on purpose: it still attaches a log excerpt until updated.
+    t = t.replaceAll(`Desktop version ${previous.version} and earlier`, '');
     t = t.replaceAll(`- v${previous.version} (${previous.llms?.date}): ${previous.llms?.url}`, '');
     assert.ok(!t.includes(previous.version), `${f}: still names ${previous.version}`);
   }
