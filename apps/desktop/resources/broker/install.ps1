@@ -132,7 +132,8 @@ function Get-BrokerProcesses($Root) {
     $_.ProcessId -ne $PID -and ($_.ExecutablePath -match $pattern -or ($Root -and $_.ProcessId -eq $Root.ProcessId -and $_.CreationDate -eq $Root.CreationDate))
   })
 }
-# Ends them until none is left or $Seconds are over; answers those still running.
+# Ends them until none is left or $Seconds x 4 rounds are over (250 ms plus one process query each: about 17 s for 10);
+# answers those still running.
 function Stop-BrokerProcesses($Root, [int]$Seconds) {
   for ($i = 0; ; $i++) {
     $left = @(Get-BrokerProcesses $Root)
@@ -154,9 +155,12 @@ function Stop-Broker {
       $left = @()
       if ($own) {
         & sc.exe failure $name reset= 0 actions= none/0 | Out-Null
-        $left = @(Stop-BrokerProcesses $process 10)
-        $stopped = Wait-Stopped 10
-        & sc.exe failure $name @recovery | Out-Null # restarts after a crash come back either way
+        try {
+          $left = @(Stop-BrokerProcesses $process 10)
+          $stopped = Wait-Stopped 10
+        } finally {
+          & sc.exe failure $name @recovery | Out-Null # restarts after a crash come back either way, also when a query above throws
+        }
         if ($stopped -and -not $left.Count) { return }
       }
       $script:stopStuck = $true
