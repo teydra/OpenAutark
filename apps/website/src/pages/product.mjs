@@ -2,7 +2,7 @@
 // not in the current release (no label = in the release).
 // Never: feature facts of its own (data/features.mjs).
 import { site } from '../config.mjs';
-import { page, pageHero, statusPill, esc, downloadButton } from '../layout.mjs';
+import { page, pageHero, statusPill, esc, downloadButton, releaseLine } from '../layout.mjs';
 import { icon } from '../icons.mjs';
 import { groups, allFeatures, STATUS } from '../data/features.mjs';
 
@@ -33,7 +33,7 @@ ${pageHero({
       ${groups.map((g) => `<a href="#${g.id}">${esc(g.title)}</a>`).join('')}
     </nav>
     <div>
-      <div class="callout" style="margin-bottom:48px">${icon('spark')}<div>${unreleased.length ? `<strong>How to read the labels.</strong> No label: in the current public release (Windows, macOS and Linux ${rel.windows.version}).${unreleased.map((s) => ` ${statusPill(s)} ${STATUS[s].long.toLowerCase()}.`).join('')}` : `<strong>Everything here is in the current public release (Windows, macOS and Linux ${rel.windows.version}).</strong>`} Where a system differs, the text says so. What is not proven yet is on the <a href="${root}access/#limits">access page</a>.</div></div>
+      <div class="callout" style="margin-bottom:48px">${icon('spark')}<div>${unreleased.length ? `<strong>How to read the labels.</strong> No label: in the current public release (${releaseLine(rel)}).${unreleased.map((s) => ` ${statusPill(s)} ${STATUS[s].long.toLowerCase()}.`).join('')}` : `<strong>Everything here is in the current public release (${releaseLine(rel)}).</strong>`} Where a system differs, the text says so. What is not proven yet is on the <a href="${root}access/#limits">access page</a>.</div></div>
       ${groups.map((g, gi) => `
       <section class="fgroup" id="${g.id}" aria-labelledby="${g.id}-h">
         <div class="fgroup__head">

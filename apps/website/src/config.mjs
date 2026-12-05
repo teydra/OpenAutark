@@ -92,8 +92,8 @@ export const release = {
       "sizeMb": 273
     },
     "macZip": {
-      "version": "0.3.30",
-      "date": "2026-12-05",
+      "version": "0.3.29",
+      "date": "2026-12-04",
       "sizeMb": 272
     },
     "linux": {
