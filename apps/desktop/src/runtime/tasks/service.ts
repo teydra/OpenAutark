@@ -16,7 +16,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import type { Message, StatusLine } from '../../shared/model/chat.ts';
-import { isFinished, isPaused, type CreateTaskInput, type Task, type TaskFilter, type TaskResult, type TaskView, type TaskWait, type TodoRepeat } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, waitCheckEnded, type CreateTaskInput, type Task, type TaskFilter, type TaskResult, type TaskView, type TaskWait, type TodoRepeat } from '../../shared/model/tasks.ts';
 import type { RuntimeServices, TaskService } from '../contracts.ts';
 import { ActivityTracker } from '../chat/activity.ts';
 import { chatTitleFor } from '../chat/titles.ts';
@@ -325,6 +325,7 @@ export class TaskServiceImpl implements TaskService {
     }
     const draft: Task = structuredClone(current);
     change(draft);
+    if (draft.ledger.waitCheck && waitCheckEnded(current, draft)) delete draft.ledger.waitCheck; // bridge 0.3.31: a new wait or state ends the "to check" mark
     draft.rev = current.rev + 1;
     draft.updatedAt = this.s.clock.now();
     settleRing(draft, current, draft.updatedAt); // a time set that came already counts as rung (tasks/timers.ts)

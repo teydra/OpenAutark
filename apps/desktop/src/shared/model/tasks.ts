@@ -79,6 +79,33 @@ export interface TaskLedger {
   escalated?: { since: number; level: number }; // the stuck escalation told up to this step (1 manager, 2 head) for the standstill since (tasks/stuck-escalation.ts)
   changes?: TaskChange[]; // the last logged changes within 24 hours (the undo's source; runtime/tasks/changes.ts)
   givers?: string[]; // A4 (04.12.2026): who handed it on, oldest first, each once, the last 5 (runtime/tasks/give.ts) – each hears how it ends
+  waitCheck?: WaitCheck; // bridge 0.3.31: what the one-time pass over old free-text waits left on the row (runtime/bridge/wait-text-1205.ts)
+}
+
+/**
+ * bridge 0.3.31 (runtime/bridge/wait-text-1205.ts): a wait that stayed free text, marked for the person to read – `review`: it
+ * names no single person, task or date; `expired`: its `until` had passed before the pass and was not moved. `since` is the wait
+ * it was written for: a marker whose wait moved on (an older PC changed it and could not clear the marker) is no longer shown.
+ */
+export interface WaitCheck { v: 1; since: number; review?: true; expired?: { until: number; zone: string } }
+
+/** The marker of a waiting task that still belongs to its wait; undefined once the wait is another one. */
+export function waitCheckOf(task: Pick<Task, 'status' | 'waitingOn' | 'ledger'>): WaitCheck | undefined {
+  const check = task.ledger?.waitCheck;
+  if (!check || task.status !== 'waiting' || !task.waitingOn || check.since !== task.waitingOn.since) return undefined;
+  // A follow-up date moved since (the person's "Later", a snooze, tasks.update) is no longer the one that had passed.
+  if (check.expired && check.expired.until !== task.waitingOn.until) {
+    return check.review ? { v: check.v, since: check.since, review: true } : undefined;
+  }
+  return check.review || check.expired ? check : undefined;
+}
+
+/** A wait set anew or a status that changed ends its marker (TaskServiceImpl.mutate): another reason, another person or task, another state. */
+export function waitCheckEnded(before: Pick<Task, 'status' | 'waitingOn'>, after: Pick<Task, 'status' | 'waitingOn'>): boolean {
+  if (before.status !== after.status) return true;
+  const a = before.waitingOn;
+  const b = after.waitingOn;
+  return a?.on !== b?.on || a?.why !== b?.why || a?.who !== b?.who || (a?.ids ?? []).join() !== (b?.ids ?? []).join();
 }
 
 /**

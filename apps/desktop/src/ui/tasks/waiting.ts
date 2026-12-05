@@ -6,7 +6,7 @@
 // Never: imports the store, rpc or the DOM – names come in from the caller.
 
 import { stuckOf } from '../../shared/model/task-stuck.ts';
-import { isPaused, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { isPaused, waitCheckOf, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import { wallOf } from '../../shared/text/when.ts';
 import { listTime, plainPreview, time } from '../lib/format.ts';
 import { clockText, dateText } from './when-text.ts';
@@ -52,6 +52,19 @@ export function waitingLine(task: Waiting, nameOf: (id: string) => string, now =
   if (isPaused(task)) return `Paused by ${whoOf(task, nameOf)} since ${since}`;
   const who = whoOf(task, nameOf);
   return `${who ? `Waiting on ${who}` : 'Waiting'} since ${since} · ${plainPreview(wait.why, 90)}`;
+}
+
+/**
+ * bridge 0.3.31 (runtime/bridge/wait-text-1205.ts): the small note under a waiting task whose old free-text wait could not be
+ * tied to one person, task or date – and/or whose follow-up date had passed and was not moved. Undefined for every other task.
+ */
+export function waitCheckNote(task: Pick<Task, 'status' | 'waitingOn' | 'ledger'>, now = Date.now(), zone?: string): string | undefined {
+  const check = waitCheckOf(task);
+  if (!check) return undefined;
+  const parts: string[] = [];
+  if (check.review) parts.push('Please check this wait – it could not be tied to one person, task or date, so it stays as written.');
+  if (check.expired) parts.push(`Its follow-up date (${sinceText(check.expired.until, now, zone, false)}) had passed – not moved.`);
+  return parts.join(' ');
 }
 
 type Stated = Waiting & Pick<TaskView, 'assigneeKind' | 'assigneeId' | 'running' | 'completedAt' | 'updatedAt'>;
