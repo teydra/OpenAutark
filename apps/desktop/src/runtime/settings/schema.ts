@@ -221,7 +221,7 @@ export const SECTIONS: readonly SectionDef[] = [
   ] },
   // 04.12.2026: A2A inbound (runtime/a2a) – off until the person turns it on; each PC has its own switch.
   { key: 'a2a', title: 'A2A – other agents send this PC tasks (Agent2Agent protocol)', keys: [
-    flag('inbound', 'Foreign agents may send tasks to this PC: GET /.well-known/agent-card.json and POST /a2a on the runtime port (this PC and the tailnet only, a key per agent, never the open internet)', false),
+    flag('inbound', 'Foreign agents may send tasks to this PC: GET /.well-known/agent-card.json and POST /a2a on the runtime port, a key per agent – reachable wherever that port is: this PC, the tailnet, and the open internet when a tunnel or reverse proxy on this PC forwards to it (cloudflared, ngrok, Tailscale Funnel)', false),
   ] },
   { key: 'onboarding', title: 'First run', keys: [
     flag('completed', 'Whether the first run is finished', false),
