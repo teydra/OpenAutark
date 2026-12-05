@@ -9,7 +9,7 @@ import type { HandlerTable } from '../rpc/table.ts';
 import { createKey, listKeys, revokeKey } from './keys.ts';
 
 export function registerA2a(table: HandlerTable): void {
-  table.add('a2a.keys.create', { agent: 'person', secure: true, params: {
+  table.add('a2aKeys.create', { agent: 'person', secure: true, params: {
     type: 'object',
     description: 'A2A (Agent2Agent): a foreign agent may send this PC tasks with the new key – only for the skills named here (ids of a2a.json). The token is shown once; only its hash is stored. The door itself is settings a2a.inbound (off by default).',
     properties: { label: { type: 'string' }, skills: { type: 'array', items: { type: 'string' } } },
@@ -22,8 +22,8 @@ export function registerA2a(table: HandlerTable): void {
       throw new WorkforceError('bad_request', error instanceof Error ? error.message : 'The key could not be made.');
     }
   });
-  table.add('a2a.keys.list', { agent: 'person', params: { type: 'object', description: 'The A2A keys with their label, skills and last use – never a token.', properties: {} } }, (_params, ctx) => listKeys(ctx.services));
-  table.add('a2a.keys.revoke', { agent: 'person', params: {
+  table.add('a2aKeys.list', { agent: 'person', params: { type: 'object', description: 'The A2A keys with their label, skills and last use – never a token.', properties: {} } }, (_params, ctx) => listKeys(ctx.services));
+  table.add('a2aKeys.revoke', { agent: 'person', params: {
     type: 'object', description: 'Takes an A2A key back for good; its tasks stay, nothing new gets in with it.', properties: { keyId: { type: 'string' } },
   } }, (params, ctx) => {
     const o = input(params);

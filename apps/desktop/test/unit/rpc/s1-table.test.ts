@@ -19,7 +19,7 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { s1Table } from './s1-helpers.ts';
 
 const METHODS_FILE = path.resolve(import.meta.dirname, '../../../src/shared/api/methods.ts');
-const S1_GROUPS = ['system', 'events', 'settings', 'ui', 'spaces', 'agents', 'runs', 'chats', 'messages', 'blocks', 'tasks', 'todos', 'schedules', 'knowledge', 'skills', 'modes', 'files'];
+const S1_GROUPS = ['system', 'events', 'settings', 'ui', 'spaces', 'agents', 'runs', 'chats', 'messages', 'blocks', 'tasks', 'todos', 'schedules', 'knowledge', 'skills', 'modes', 'files', 'a2aKeys'];
 
 const SHARED_DIR = path.resolve(import.meta.dirname, '../../../src/shared');
 /** A module augmentation of Methods in another shared file (methods.ts is at its size limit – O5). */
@@ -34,7 +34,7 @@ function contractMethods(): string[] {
     const block = AUGMENTATION.exec(readFileSync(path.join(SHARED_DIR, name), 'utf8'));
     if (block) sources.push(block[1]);
   }
-  return sources.flatMap((source) => [...source.matchAll(/^\s+'([a-z][A-Za-z]*\.[A-Za-z]+)':\s*\{/gm)].map((match) => match[1])).sort();
+  return sources.flatMap((source) => [...source.matchAll(/^\s+'([a-z][A-Za-z0-9]*\.[A-Za-z]+)':\s*\{/gm)].map((match) => match[1])).sort();
 }
 
 /** Methods of the S1 groups that live in other modules (agents.export and system.backup/restore: portability.ts). */

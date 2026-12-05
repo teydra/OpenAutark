@@ -212,7 +212,7 @@ export function register(table: HandlerTable): void {
   });
 
   registerMessages(table); // messages.* (messages.ts)
-  registerA2a(table); // 04.12.2026: a2a.keys.* (the person makes a key for a foreign agent)
+  registerA2a(table); // 04.12.2026: a2aKeys.* (the person makes a key for a foreign agent)
   registerExternalAgents(table); // C8: chats.connectExternal ('manage', secure) and the external agents' variants
   registerBlocks(table);
 }

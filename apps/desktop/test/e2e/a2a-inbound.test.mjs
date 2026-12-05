@@ -74,7 +74,7 @@ test('A2A inbound over the real runtime', { timeout: 600_000 }, async (t) => {
     ],
   }));
   await owner.call('settings.update', { a2a: { inbound: true } });
-  const keyFor = (label, skills = ['ask']) => owner.call('a2a.keys.create', { label, skills });
+  const keyFor = (label, skills = ['ask']) => owner.call('a2aKeys.create', { label, skills });
 
   await t.test('A: the card names the interface and bearer security, never a key or an agent', async () => {
     const response = await fetch(`${base}/.well-known/agent-card.json`);
@@ -93,7 +93,7 @@ test('A2A inbound over the real runtime', { timeout: 600_000 }, async (t) => {
   await t.test('A: no or a wrong token, a revoked key, a missing or old version', async () => {
     const key = await keyFor('Card Bot');
     assert.match(key.token, /^wfa_/);
-    const listed = await owner.call('a2a.keys.list');
+    const listed = await owner.call('a2aKeys.list');
     assert.ok(!JSON.stringify(listed).includes(key.token), 'the token is never listed again');
     for (const token of [undefined, 'wfa_wrong-wrong-wrong-wrong-wrong-wrong', owner.token]) {
       assert.equal((await post(token, { jsonrpc: '2.0', id: 1, method: 'ListTasks' })).status, 401);
@@ -107,7 +107,7 @@ test('A2A inbound over the real runtime', { timeout: 600_000 }, async (t) => {
     }
     assert.deepEqual((await ok(key.token, 'ListTasks', {})).tasks, []);
     assert.equal((await call(key.token, 'GetExtendedAgentCard', {})).error.code, -32601);
-    await owner.call('a2a.keys.revoke', { keyId: listed.find((one) => one.label === 'Card-Bot' || one.label === 'Card Bot').keyId });
+    await owner.call('a2aKeys.revoke', { keyId: listed.find((one) => one.label === 'Card-Bot' || one.label === 'Card Bot').keyId });
     assert.equal((await post(key.token, { jsonrpc: '2.0', id: 1, method: 'ListTasks' })).status, 403);
   });
 
