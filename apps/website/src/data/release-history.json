@@ -1,10 +1,10 @@
 [
   {
-    "tag": "v0.3.29",
-    "version": "0.3.29",
-    "date": "2026-12-04",
-    "title": "Version 0.3.29",
-    "summary": "<p>Autark 0.3.29 for Windows, macOS, Linux and Android.</p><p>What's new</p><ul><li>Data from an older Autark no longer stops the start. When this version cannot open a profile (data from an Autark before 0.3.9, an unreadable database, or a migration that failed), it renames the whole folder to <code>Autark-old-&lt;date and time&gt;</code> beside it and starts like a first run. One line in the first-run window says where the earlier data lies. Nothing is deleted. This works for an in-app update and for a fresh download alike.</li><li>Data from 0.3.9 onwards (schema 103 and later) is upgraded directly.</li><li>First start: the first-run window explains what Autark does and lets you choose its access mode.</li><li>Windows: the desktop broker shows when it belongs to another Windows account instead of offering a second setup, gives the reason when its setup fails, and an update clears the leftovers of the old broker. Autark finds another installed Bash when Smart App Control blocks Git Bash.</li><li>Phones: sync starts the link-up again whenever there is no live link to the phone, and waits for the real link after pairing. An old phone app connected to a new PC shows “please update”. Android sweeps stale partial downloads, takes fewer steps to update from the update bar, and reports a lost call connection honestly.</li><li>Feedback from the desktop no longer attaches diagnostic files on its own.</li><li>The profile menu shows company names, and sign-in URLs with credentials in them are masked in agent output.</li></ul><p>Update the PC and its phones together, as with 0.3.28: update the PC first, then its phones (Android 0.3.29, website shell).</p><p>Platforms</p><ul><li>Windows 0.3.29, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS: the ZIP is 0.3.29 (universal, ad-hoc signed, not notarized: open it once with right-click &gt; Open or “Open Anyway”). The notarized 0.3.29 DMG is offered on this site since 5 December 2026.</li><li>Linux 0.3.29 (AppImage).</li><li>Android 0.3.29 (full and lite APK, versionCode 32), same signer as 0.3.28.</li></ul>",
+    "tag": "v0.3.30",
+    "version": "0.3.30",
+    "date": "2026-12-05",
+    "title": "Version 0.3.30",
+    "summary": "<p>Autark 0.3.30 for Windows, macOS and Linux – a hotfix for the Company ID.</p><p>What's new</p><ul><li>Autark keeps the current Company ID when the system keychain is slow during startup. It retries the stored key instead of generating a replacement. Opening a pairing QR or trying to pair again can retry loading the same key. No new key is created.</li><li>If a device still shows an older Company ID after reconnecting, check the IDs before pairing it again. Keep the existing profile and backups, and do not generate a new Company ID just to clear a temporary keychain error.</li></ul><p>Android is unchanged. The Android app stays at 0.3.29 (full and lite APK, versionCode 32); the APKs in this release are byte-identical to those of 0.3.29, so there is nothing to update on a phone. Update the PC; its phones keep working.</p><p>Platforms</p><ul><li>Windows 0.3.30, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS: the ZIP is 0.3.30 (universal, ad-hoc signed, not notarized: open it once with right-click &gt; Open or “Open Anyway”). The notarized DMG offered on this site stays at 0.3.29 until a notarized 0.3.30 DMG is checked and published.</li><li>Linux 0.3.30 (AppImage).</li><li>Android 0.3.29 (unchanged; full and lite APK, versionCode 32), same signer as 0.3.28.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 146 MB",
@@ -33,6 +33,46 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.30",
+      "link": "https://openautark.com/changelog/#v0.3.30",
+      "published": "2026-12-05T02:11:30+00:00",
+      "description": "Autark 0.3.30 for Windows, macOS and Linux, a hotfix for the Company ID: Autark keeps the current Company ID when the system keychain is slow during startup and no longer generates a replacement. Android stays at 0.3.29. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-05",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.29",
+    "version": "0.3.29",
+    "date": "2026-12-04",
+    "title": "Version 0.3.29",
+    "summary": "<p>Autark 0.3.29 for Windows, macOS, Linux and Android.</p><p>What's new</p><ul><li>Data from an older Autark no longer stops the start. When this version cannot open a profile (data from an Autark before 0.3.9, an unreadable database, or a migration that failed), it renames the whole folder to <code>Autark-old-&lt;date and time&gt;</code> beside it and starts like a first run. One line in the first-run window says where the earlier data lies. Nothing is deleted. This works for an in-app update and for a fresh download alike.</li><li>Data from 0.3.9 onwards (schema 103 and later) is upgraded directly.</li><li>First start: the first-run window explains what Autark does and lets you choose its access mode.</li><li>Windows: the desktop broker shows when it belongs to another Windows account instead of offering a second setup, gives the reason when its setup fails, and an update clears the leftovers of the old broker. Autark finds another installed Bash when Smart App Control blocks Git Bash.</li><li>Phones: sync starts the link-up again whenever there is no live link to the phone, and waits for the real link after pairing. An old phone app connected to a new PC shows “please update”. Android sweeps stale partial downloads, takes fewer steps to update from the update bar, and reports a lost call connection honestly.</li><li>Feedback from the desktop no longer attaches diagnostic files on its own.</li><li>The profile menu shows company names, and sign-in URLs with credentials in them are masked in agent output.</li></ul><p>Update the PC and its phones together, as with 0.3.28: update the PC first, then its phones (Android 0.3.29, website shell).</p><p>Platforms</p><ul><li>Windows 0.3.29, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS: the ZIP is 0.3.29 (universal, ad-hoc signed, not notarized: open it once with right-click &gt; Open or “Open Anyway”). The notarized 0.3.29 DMG is offered on this site since 5 December 2026.</li><li>Linux 0.3.29 (AppImage).</li><li>Android 0.3.29 (full and lite APK, versionCode 32), same signer as 0.3.28.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 146 MB"
+      },
+      {
+        "label": "Autark-0.3.29-mac-universal-notarized.dmg · 273 MB"
+      },
+      {
+        "label": "autark-mac-universal.zip · 272 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 153 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {
