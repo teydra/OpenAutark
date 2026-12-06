@@ -46,7 +46,7 @@ import { OPEN_LIMIT_MS, PROTOCOL_VERSION, SILENT_MS, isEvent, isResponse } from 
 import type { Hello, RpcRequest, Topic } from '../../shared/api/protocol.ts';
 import type { SystemInfo } from '../../shared/model/system.ts';
 import { phoneSocket } from '../pwa/phone-link.ts';
-import { phoneSyncStage, phoneSyncTag } from '../pwa/phone-sync-trace.ts';
+import { tracePhoneHandler } from '../pwa/phone-sync-trace.ts';
 import { isCall, type CallFrame } from '../../shared/link/frames.ts';
 import { onNative } from '../pwa/native-port.ts';
 import { pcFits } from './pc-floor.ts';
@@ -389,21 +389,10 @@ function serve(method: string, handler: (params: unknown) => Promise<unknown>): 
 /** One call from the device: its handler's answer, or an error frame (never thrown). */
 function serveCall(call: CallFrame, write: (frame: unknown) => void): void {
   const handler = served.get(call.method);
-  const tag = phoneSyncTag(call);
-  const answer = (frame: object) => {
-    try { write(tag ? { ...frame, phoneSyncTrace: tag } : frame); }
-    catch { phoneSyncStage(tag, 'pwa-reply-skip'); /* closed */ }
-  };
-  const fail = (code: string, message: string) => answer({ id: call.id, error: { code, message } });
-  if (!handler) { phoneSyncStage(tag, 'pwa-no-handler'); fail('not_found', `Unknown method ${call.method}.`); return; }
-  phoneSyncStage(tag, 'pwa-handler-start');
-  handler(call.params).then((result) => {
-    phoneSyncStage(tag, 'pwa-handler-end');
-    answer({ id: call.id, result: result ?? null });
-  }, (error: unknown) => {
-    phoneSyncStage(tag, 'pwa-handler-end');
-    fail('conflict', String((error as Error)?.message ?? error).slice(0, 300));
-  });
+  if (tracePhoneHandler(call, write, handler)) return;
+  const fail = (code: string, message: string) => { try { write({ id: call.id, error: { code, message } }); } catch { /* closed */ } };
+  if (!handler) { fail('not_found', `Unknown method ${call.method}.`); return; }
+  handler(call.params).then((result) => { try { write({ id: call.id, result: result ?? null }); } catch { /* closed */ } }, (error: unknown) => fail('conflict', String((error as Error)?.message ?? error).slice(0, 300)));
 }
 
 /** Called after every (re)connect – used by the store to reload snapshots. */

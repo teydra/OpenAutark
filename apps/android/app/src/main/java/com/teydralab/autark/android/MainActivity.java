@@ -29,7 +29,6 @@ package com.teydralab.autark.android;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.content.pm.ApplicationInfo;
 import com.teydralab.autark.android.relay.SyncTrace;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -115,7 +114,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         getSharedPreferences("connection", MODE_PRIVATE).edit().clear().apply(); // 0.1.0's https origin is no longer used
         optional(() -> PhoneDownloads.sweep(this)); // cache parts of a process that ended mid-download (review of #67, point 7)
         companies = CompanyLink.companies(this, preferences);
-        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+        if (BuildConfig.PHONE_SYNC_TRACE_APK) {
             SyncTrace.enable(line -> android.util.Log.i("AutarkSyncTrace", line));
         }
         port = new NativePort(this, () -> origin, () -> link == null ? null : link.connection, this); // P8: the page's frames go over its link

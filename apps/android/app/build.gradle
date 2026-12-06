@@ -16,11 +16,14 @@
 // Never: bundles desktop credentials, or holds a key or password itself.
 plugins { id 'com.android.application' }
 def releaseKeystore = System.getenv('AUTARK_ANDROID_KEYSTORE')
+def phoneSyncTraceApk = System.getenv('AUTARK_PHONE_SYNC_APK') == '1'
 android {
     namespace = 'com.teydralab.autark.android'
     compileSdk = 36
     buildToolsVersion = '36.0.0'
+    buildFeatures { buildConfig = true }
     defaultConfig {
+        buildConfigField 'boolean', 'PHONE_SYNC_TRACE_APK', 'false'
         applicationId = 'com.teydralab.autark.android'
         minSdk = 26
         targetSdk = 36
@@ -62,7 +65,11 @@ android {
     }
     buildTypes {
         // The preview phones keep updating the debug build in place (same package, same debug key).
-        debug { debuggable = true; applicationIdSuffix = '.preview' }
+        debug {
+            debuggable = true
+            applicationIdSuffix = '.preview'
+            buildConfigField 'boolean', 'PHONE_SYNC_TRACE_APK', phoneSyncTraceApk.toString()
+        }
         release { if (releaseKeystore) signingConfig = signingConfigs.release }
         // The Play build without phone use: release plus src/playLite/AndroidManifest.xml, which removes the AccessibilityService.
         // Play bars apps that are not accessibility tools from letting an AI plan and execute actions through that API;

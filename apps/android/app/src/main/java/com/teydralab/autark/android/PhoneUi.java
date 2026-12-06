@@ -26,14 +26,16 @@ final class PhoneUi {
         if (store == null) {
             Context app = context.getApplicationContext();
             AssetManager assets = app.getAssets();
-            store = new UiUpdate(new File(app.getFilesDir(), "ui"), path -> {
+            // The trace APK must keep its matching PWA, even when a newer public UI exists.
+            String folder = BuildConfig.PHONE_SYNC_TRACE_APK ? "ui-sync-trace" : "ui";
+            store = new UiUpdate(new File(app.getFilesDir(), folder), path -> {
                 try (InputStream in = assets.open("ui/" + path)) {
                     ByteArrayOutputStream out = new ByteArrayOutputStream();
                     byte[] buffer = new byte[64 * 1024];
                     for (int read; (read = in.read(buffer)) > 0; ) out.write(buffer, 0, read);
                     return out.toByteArray();
                 } catch (FileNotFoundException missing) { return null; }
-            }, UiUpdate.publicKeys());
+            }, BuildConfig.PHONE_SYNC_TRACE_APK ? java.util.Collections.emptyList() : UiUpdate.publicKeys());
         }
         return store;
     }
