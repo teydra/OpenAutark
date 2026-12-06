@@ -27,6 +27,9 @@ export interface MediaInfo {
   updatedAt: number;
 }
 
+/** R41: a small thumbnail of a stored image or a video's poster frame (media.thumb): JPEG or PNG, ≤ 160 px on its longest edge. */
+export interface MediaThumb { mime: 'image/jpeg' | 'image/png'; dataBase64: string }
+
 /** Filter of media.list (all fields optional; `text` searches name, description and tags). */
 export interface MediaFilter {
   conversationId?: string;

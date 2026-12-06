@@ -2,7 +2,7 @@
 // with `text`), newest first and fresh through media.upserted and every reconnect (lib/use-load.ts). A row opens that
 // file in a tab of its own in this surface's space (space.ts). B-084: one fixed "Add files" button at the end of the
 // search row stores picked files (media-add.ts; tagged 'from phone' inside a phone app); while it works a spinner takes
-// the same box.
+// the same box. R41: an image or video row starts with its thumbnail once it comes near the screen (MediaThumb.tsx).
 // Owns: the search field, a short debounce, the list and the add button. Never: edits or deletes files (an agent does
 // that on request).
 
@@ -17,6 +17,7 @@ import { useLoad } from '../lib/use-load.ts';
 import { isPhoneApp } from '../pwa/native.ts';
 import { addFiles } from './media-add.ts';
 import { mediaFacts } from './media-facts.ts';
+import { hasThumb, MediaThumb } from './MediaThumb.tsx';
 import { Row } from './NewTabPage.tsx';
 import { openPanel } from './pages.ts';
 import { useSpace } from './space.ts';
@@ -49,7 +50,8 @@ export function MediaLibrary() {
         {failed ? <EmptyState>{failed}</EmptyState>
           : !files ? <Spinner />
           : !files.length ? <EmptyState>{text.trim() ? 'No media found.' : 'No files yet.'}</EmptyState>
-          : <ul class="new-tab-list">{files.map((file) => <Row key={file.fileId} icon={MEDIA_ICON[file.kind]} label={file.name} hint={mediaFacts(file)} onClick={() => openPanel({ kind: 'media', fileId: file.fileId, name: file.name }, undefined, space)} />)}</ul>}
+          : <ul class="new-tab-list media-list">{files.map((file) => <Row key={file.fileId} icon={MEDIA_ICON[file.kind]}
+            lead={hasThumb(file.kind) ? <MediaThumb fileId={file.fileId} kind={file.kind as 'image' | 'video'} /> : undefined} label={file.name} hint={mediaFacts(file)} onClick={() => openPanel({ kind: 'media', fileId: file.fileId, name: file.name }, undefined, space)} />)}</ul>}
       </div>
     </div>
   );

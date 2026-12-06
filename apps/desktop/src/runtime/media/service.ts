@@ -5,7 +5,7 @@
 // by name, description and tags and stores human/agent descriptions, emitting media.upserted for
 // every visible change. Descriptions are never generated automatically: agents describe media
 // when they look at them (the media.describe tool asks them to).
-// MM6: what still uses a file and deleting it on the person's request (media/delete.ts).
+// MM6: what still uses a file and deleting it on the person's request (media/delete.ts). R41: the Media list's thumbnails (media/thumbs.ts).
 // B-078: a probe whose blob is not here yet pulls it from a linked PC and tries again a few times, further apart
 // (againIn with PACE.link, shared/flow/again.ts) until the blob exists; a person's recording becomes the message's text (dictation.ts).
 // B-080 F4: bytes a pull brings later are probed when they land (arrived, devices/sync/blobs.ts onArrival), and at
@@ -17,7 +17,7 @@
 
 import { existsSync } from 'node:fs';
 import type { Message } from '../../shared/model/chat.ts';
-import type { MediaFilter, MediaInfo, MediaPatch } from '../../shared/model/media.ts';
+import type { MediaFilter, MediaInfo, MediaPatch, MediaThumb } from '../../shared/model/media.ts';
 import type { MediaUses } from '../../shared/model/media-uses.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -33,6 +33,7 @@ import { MediaRepo } from './repo.ts';
 import { blobHere, Dictation } from './dictation.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
 import { PreviewMaker } from './preview.ts';
+import { MediaThumbs } from './thumbs.ts';
 
 const FILE_ID = /^[a-f0-9]{64}$/;
 /** How often a probe waits for a missing blob (each wait longer, shared/flow/again.ts PACE.link). */
@@ -45,6 +46,8 @@ declare module '../rpc/extras.ts' {
     uses(fileId: string): MediaUses;
     /** Deletes the file and the confirmed messages that show it; 'conflict' while anything else uses it (media.delete). */
     delete(fileId: string, options?: { messageIds?: string[] }): Promise<void>;
+    /** R41: the kept thumbnail of an image or a video's poster frame, made on the first ask (media/thumbs.ts); null when it has none. */
+    thumb?(fileId: string): Promise<MediaThumb | null>;
   }
 }
 
@@ -70,6 +73,8 @@ export class MediaService implements MediaApi {
   readonly dictation: Dictation;
   /** 17.11.2026: the light preview copy of heavy videos (media/preview.ts). */
   private readonly previews: PreviewMaker;
+  /** R41: thumbnails for the Media list (media/thumbs.ts). */
+  private readonly thumbs: MediaThumbs;
 
   constructor(deps: MediaServiceDeps) {
     this.deps = deps;
@@ -78,6 +83,7 @@ export class MediaService implements MediaApi {
     this.library = new MediaLibrary({ db: s.db, bus: s.bus, clock: s.clock, get secrets() { return deps.services().secrets; } });
     this.repo = new MediaRepo(s.db);
     this.previews = new PreviewMaker({ services: deps.services, emit: (info) => this.library.emit(info) });
+    this.thumbs = new MediaThumbs({ services: deps.services, get: (fileId) => this.library.get(fileId) });
     s.bus.on('message.created', (message) => this.linkMessage(message));
     s.bus.on('message.updated', (message) => this.linkMessage(message));
     this.dictation = new Dictation({ services: deps.services, ...(deps.later ? { later: deps.later } : {}) });
@@ -128,6 +134,11 @@ export class MediaService implements MediaApi {
   async delete(fileId: string, options: { messageIds?: string[] } = {}): Promise<void> {
     this.queue.delete(fileId); // no probe for a file that is going
     await deleteFile(this.deps.services(), fileId, options.messageIds);
+    this.thumbs.forget(fileId);
+  }
+
+  thumb(fileId: string): Promise<MediaThumb | null> {
+    return this.thumbs.thumb(fileId);
   }
 
   /** Agent tools are built-in (tools/builtin/media.ts) and work on MediaLibrary directly. */
