@@ -98,7 +98,8 @@ test('a first start in "Autark" while the old name\'s folder still holds the dat
   const file = path.join(data, 'workforce.db');
   assert.throws(() => openDatabase({ file, dataDir: data, version: '0.3.21' }), (error: unknown) => {
     assert.ok(isUpgradeError(error) && error.stage === 'migration_failed');
-    assert.ok(error.message.includes(`"${OLD_FOLDER}"`));
+    assert.match(error.message, /a folder from an older version of Autark/);
+    assert.ok(!error.message.includes(OLD_FOLDER));
     assert.match(error.message, /Do not delete or overwrite the original data.*Back up the entire data folder/);
     assert.doesNotMatch(error.message, /install|https?:|0\.3\.(14|20)/i);
     assert.ok(error.message.length <= 300, 'whole on the repair screen (repair/journal.ts keeps 300 characters)');

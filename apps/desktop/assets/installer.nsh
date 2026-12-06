@@ -209,6 +209,7 @@
   Push $R0
   Push $R1
   ${GetFileName} "$INSTDIR" $R0
+  ; Keep recognizing the original install folder until upgrades from pre-rename Windows installs are no longer supported.
   ${If} $R0 == "Proactive Agent Workforce"
     ${GetParent} "$INSTDIR" $R1
     StrCpy $INSTDIR "$R1\${APP_FILENAME}"

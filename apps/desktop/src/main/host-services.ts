@@ -82,6 +82,8 @@ export interface HostServicesDeps extends TimerHooks {
   install?(installer: string): Promise<void>;
   /** 19.11.2026: this PC's Update button pressed from another of the owner's PCs (updates-wiring.ts updateNow): its updater's verdict (E4). */
   update?(): Promise<HostOps['app.update']['result']>;
+  repairFresh?(schema?: number): void;
+  repairDownloads?(): string;
   /** Default process.platform (tests set it). */
   platform?: NodeJS.Platform;
 }
@@ -166,6 +168,13 @@ export class HostServices {
       case 'app.update': // 19.11.2026 (E4/E5): the updater's verdict after its check; the download and install follow after the answer (updates-wiring.ts)
         if (!this.deps.update) throw new WorkforceError('unavailable', 'This app cannot update itself here.');
         return this.deps.update();
+      case 'repair.fresh':
+        if (!this.deps.repairFresh) throw new WorkforceError('unavailable', 'Starting fresh is not available here.');
+        this.deps.repairFresh(typeof args.schema === 'number' && Number.isSafeInteger(args.schema) ? args.schema : undefined);
+        return { ok: true } satisfies Result<'repair.fresh'>;
+      case 'repair.downloads':
+        if (!this.deps.repairDownloads) throw new WorkforceError('unavailable', 'Downloads is not available here.');
+        return { path: this.deps.repairDownloads() } satisfies Result<'repair.downloads'>;
       // MM7: the runtime's own lifecycle is RuntimeHost's – it answers these before `handle` is asked.
       case 'runtime.restart':
       case 'runtime.booting': throw new WorkforceError('unavailable', 'The runtime host answers this request.');
