@@ -87,7 +87,7 @@ import { Registry } from '../tools/registry.ts';
 import { registerBuiltinTools } from '../tools/builtin/index.ts';
 import { TurnExecutor } from '../agents/turn.ts';
 import { DispatcherImpl } from '../agents/dispatcher.ts';
-import { TurnMemoryGate, supervisorMemory } from '../agents/dispatch-memory.ts';
+import { TurnMemoryGate, systemTurnMemory } from '../agents/dispatch-memory.ts';
 import { WorkStop, bindWorkStop } from '../agents/work-stop.ts';
 import { createCalls } from '../calls/wiring.ts';
 import { createCalendar } from './calendar.ts'; // B-041: the Tasks page's calendar, its sources, keep-awake
@@ -358,7 +358,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: (address, to) => dialPeer(address, undefined, to), load: () => deviceLoad(dispatcher.activity().length, s.security.current()), userName });
   s.devices = mesh;
 
-  const dispatcher = new DispatcherImpl({ services, executor: new TurnExecutor(services), memoryGate: new TurnMemoryGate(supervisorMemory(supervisor)) });
+  const dispatcher = new DispatcherImpl({ services, executor: new TurnExecutor(services), memoryGate: new TurnMemoryGate(systemTurnMemory(
+    () => settings.get().preferences.memoryAwareTurns,
+    (splitId) => s.splits?.waitingForSplit?.(splitId) === true,
+  )) });
   s.dispatcher = dispatcher;
   createSplits(s); // B-057: services.splits on the dispatcher's lanes (compose/splits.ts)
   // 21.10. 17:09: the person's emergency stop; a stored stop holds the dispatcher before it starts.

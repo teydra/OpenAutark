@@ -77,7 +77,7 @@ export interface TurnDeps {
   services: () => RuntimeServices;
   executor: { execute(request: TurnRequest): Promise<TurnOutcome> };
   /** Main and split lanes share admission; their engine is not yet known when the dispatcher picks a wake. */
-  memoryGate?: Pick<TurnMemoryGate, 'wait'>;
+  memoryGate?: Pick<TurnMemoryGate, 'acquire'>;
   /** B-059 #18: how long an aborted main-lane turn may take to end before it is released (default RELEASE_MS; tests). */
   releaseMs?: number;
   /** The account gate's one timer (dispatch-gate.ts; tests pass fake timers). */
@@ -121,6 +121,7 @@ export interface RunEntry {
   restart?: string;
   /** B-059 #18: released after it ignored its abort – its bookkeeping is done; the late end of the executor changes nothing. */
   released?: boolean;
+  releaseMemory?: () => void;
   finished: Promise<void>;
   /** B-048 E4.5: what the turn runs on now (turn.ts bindTurn → request.onRoute; B-080: with its account; B-083: its temperature); absent while it routes. */
   route?: LiveRoute;
@@ -229,15 +230,13 @@ export class RunningTurns {
     const services = this.deps.services();
     try {
       if (!request.signal.aborted && this.deps.memoryGate) {
-        await this.deps.memoryGate.wait(request.signal, (phase, note) => {
-          const data = { agentId: entry.agentId, runId: entry.runId, splitId: entry.split?.splitId, ...note };
-          if (phase === 'waiting') {
-            services.log.info('turn waiting for memory headroom', data);
-            this.onStatus(entry, 'Waiting for available memory');
-          } else {
-            services.log.warn('starting turn after bounded memory wait', data);
-          }
+        let queued = false;
+        entry.releaseMemory = await this.deps.memoryGate.acquire({ runId: entry.runId, split: entry.split, signal: request.signal }, (note) => {
+          queued = true;
+          services.log.info('turn waiting for memory headroom', { agentId: entry.agentId, runId: entry.runId, splitId: entry.split?.splitId, ...note });
+          this.onStatus(entry, 'Waiting for available memory');
         });
+        if (queued && !request.signal.aborted) this.onStatus(entry, 'Starting turn');
       }
       if (request.signal.aborted) { // interrupted before it started
         if (entry.split) turnEndedEarly(services, entry.runId, entry.split, entry.control.stopKind === 'human' ? 'stopped' : 'cut');
@@ -259,6 +258,7 @@ export class RunningTurns {
       if (!mailMarker(entry.origin)) settleCrash(services, entry, open); // B-059 #17: its bubble fails, its task gets its after-turn handling (a mail's run: its retry below)
       if (!this.mailReplyAttempted(services, entry)) this.markRetry(services, entry);
     } finally {
+      entry.releaseMemory?.();
       if (!entry.released) this.finish(services, entry); // B-059 #18: a released turn was settled already
     }
   }
@@ -268,6 +268,7 @@ export class RunningTurns {
     if (this.running.get(entry.lane) !== entry) return; // it ended
     const services = this.deps.services();
     entry.released = true;
+    entry.releaseMemory?.();
     if (this.mailReplyAttempted(services, entry)) entry.settle = 'done';
     abandonRun(services, entry); // a mail-started run too: its splits hear it (afterParentTurn)
     // B-057: the split service hears the person's Stop now. A shutdown's cut stays 'running' there until its hung turn's
