@@ -32,7 +32,7 @@ const NAMES = {
   // The full APK is linked separately. Both variants use the same package name.
   repo: 'teydra/OpenAutark',
   app: 'Autark',
-  files: { windows: 'autark-windows-x64.exe', macDmg: 'Autark-0.3.30-mac-universal-notarized.dmg', macZip: 'autark-mac-universal-notarized.zip', linux: 'autark-linux-x64.AppImage', android: 'autark-android-lite.apk', androidFull: 'autark-android.apk' },
+  files: { windows: 'autark-windows-x64.exe', macDmg: 'Autark-0.3.31-mac-universal-notarized.dmg', macZip: 'autark-mac-universal-notarized.zip', linux: 'autark-linux-x64.AppImage', android: 'autark-android-lite.apk', androidFull: 'autark-android.apk' },
 };
 
 // What /get/mac serves: 'zip' or 'dmg'. 'dmg' only after the published DMG of that release passed its check on macOS.
@@ -75,28 +75,28 @@ export const release = {
   // build from the GitHub API when the network is available.
   fallback: {
     "windows": {
-      "version": "0.3.30",
-      "date": "2026-12-05",
-      "sizeMb": 146
+      "version": "0.3.31",
+      "date": "2026-12-06",
+      "sizeMb": 138
     },
     "mac": {
-      "version": "0.3.30",
-      "date": "2026-12-05",
-      "sizeMb": 273
+      "version": "0.3.31",
+      "date": "2026-12-06",
+      "sizeMb": 305
     },
     "macZip": {
-      "version": "0.3.30",
-      "date": "2026-12-05",
-      "sizeMb": 272
+      "version": "0.3.31",
+      "date": "2026-12-06",
+      "sizeMb": 273
     },
     "linux": {
-      "version": "0.3.30",
-      "date": "2026-12-05",
+      "version": "0.3.31",
+      "date": "2026-12-06",
       "sizeMb": 153
     },
     "android": {
-      "version": "0.3.29",
-      "date": "2026-12-04",
+      "version": "0.3.31",
+      "date": "2026-12-06",
       "sizeMb": 6
     }
   },
