@@ -139,7 +139,8 @@ test('login: AUTHENTICATE continuation without SASL-IR, LOGIN without AUTH=PLAIN
   await withFake({ caps: ['IMAP4rev1'] }, async (fake, open) => {
     await open({ login: async () => ({ user: 'me@example.com', password: 'app-pass' }) });
     assert.ok(fake.log.includes('LOGIN <hidden>'));
-    await assert.rejects(open({ login: async () => ({ user: 'me@example.com', password: 'wrong' }) }), (e: unknown) => e instanceof ReconnectNeeded && e.message === LOGIN_REFUSED);
+    await assert.rejects(open({ login: async () => ({ user: 'me@example.com', password: 'wrong' }) }), (e: unknown) => e instanceof ReconnectNeeded && e.message.startsWith('The mail server refused the login') && e.message.includes('[AUTHENTICATIONFAILED] Invalid credentials') && !e.message.includes('wrong'));
+    assert.match(LOGIN_REFUSED, /refused the login/);
   });
   await withFake({ password: 'pässwörd' }, async (_fake, open) => {
     await open({ login: async () => ({ user: 'me@example.com', password: 'pässwörd' }) }); // UTF-8 in SASL PLAIN

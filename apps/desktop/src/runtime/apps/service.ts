@@ -6,7 +6,8 @@
 // cached (kv 'tools:<id>', same content) registers it without starting or calling a server.
 // Sign-in: an http server that answers 401 starts the MCP sign-in in the system browser ('waiting' with the page) when
 // the entry was just added or changed in the file or apps.reconnect asks for it – never on a plain start (then it says
-// 'signin' and how to start it). A server that allows no sign-in, a refused key or a refused mail login say so ('signin').
+// 'signin' and how to start it). A server that allows no sign-in, a refused key or a refused mail login say so ('signin');
+// a mailbox's refused login is first tried again a few times (mail-upkeep.ts, R64) and its 'signin' names the server's reason.
 // A call that meets an expired sign-in tries once more on a refreshed access token. Every change writes status.json
 // and emits 'apps.changed' {id}. Mailboxes are held open and wake their agent on new mail (mail-upkeep.ts, mail-wake.ts).
 // Einfach-Runde 2 point 10: a file an edit broke keeps its last good entries in use (connectors.ts, root/open-file.ts) –
@@ -25,7 +26,7 @@ import { AppConnections } from './connections.ts';
 import type { AppsDeps } from './deps.ts';
 import { MailUpkeep } from './mail-upkeep.ts';
 import { type AttemptMode, type Item, realTimers, resolveHandles } from './service-parts.ts';
-import { addressOf, clip, errorText, hasAuthorization, signInText } from './texts.ts';
+import { addressOf, clip, errorText, hasAuthorization, mailRefusedText, signInText } from './texts.ts';
 import { cleanServerText } from './tools-schema.ts';
 import { appToolDefs } from './tools.ts';
 import {
@@ -70,7 +71,7 @@ export class Apps implements AppsService {
     });
     this.mail = new MailUpkeep({
       timers: this.timers, connections: this.connections, stopped: () => this.stopped, connected: (id) => this.connected(id),
-      needsSignIn: (id) => { const item = this.items.get(id); if (item?.status === 'ok') this.set(item, { status: 'signin', error: signInText(item.connector) }); },
+      needsSignIn: (id, reason, tries) => { const item = this.items.get(id); if (item?.status === 'ok') this.set(item, { status: 'signin', error: mailRefusedText(item.connector, reason, tries) }); },
       track: (work) => this.track(work), autoconfig: deps.mailAutoconfig, onNewMail: deps.onNewMail, log: deps.services.log,
     });
     this.host = {
@@ -143,7 +144,7 @@ export class Apps implements AppsService {
       throw new WorkforceError('conflict', 'Connector changed; refresh the list.');
     }
     if (!live.enabled || !item.connector.enabled) throw new WorkforceError('conflict', `${item.connector.name} is turned off ("disabled": true in its file).`);
-    this.endSignIn(id);
+    this.endSignIn(id); if (item.connector.transport === 'mail') this.connections.loginSeries(item.connector).grant(); // R64: one more login after the budget
     await this.connections.retire(id); // a running agent call ends on the old connection
     if (this.items.get(id) !== item) throw new WorkforceError('conflict', 'Connector changed; refresh the list.');
     const afterRetire = readConnectors(this.files).connectors.find((connector) => connector.id === id);
@@ -228,7 +229,7 @@ export class Apps implements AppsService {
     const id = item.connector.id;
     item.connector.mailGeneration = undefined;
     item.gen += 1;
-    this.endSignIn(id);
+    this.endSignIn(id); if (item.connector.transport === 'mail') this.connections.loginSeries(item.connector).grant(); // R64: one more login after the budget
     const relist = this.relistTimers.get(id);
     if (relist !== undefined) { this.timers.clear(relist); this.relistTimers.delete(id); }
     this.mail.forget(id);
@@ -274,7 +275,7 @@ export class Apps implements AppsService {
       if (!how.signIn || connector.transport !== 'http' || hasAuthorization(connector)) return this.set(item, { status: 'signin', error: signInText(connector) });
       return this.beginSignIn(item, gen, error);
     }
-    if (error instanceof ReconnectNeeded) return this.set(item, { status: 'signin', error: clip(error.message) || signInText(connector) });
+    if (error instanceof ReconnectNeeded) return this.set(item, { status: 'signin', error: connector.transport === 'mail' ? mailRefusedText(connector, clip(error.message)) : clip(error.message) || signInText(connector) });
     this.d.services.log?.warn('connector failed', { appId: connector.id, error: error instanceof Error ? error.name : 'error' });
     this.set(item, { status: 'error', error: connector.resultProjection !== undefined && this.host.projectionEnabled?.() ? 'The protected connector could not connect.' : errorText(error, connector.name) });
   }
@@ -283,7 +284,7 @@ export class Apps implements AppsService {
   private async beginSignIn(item: Item, gen: number, challenge: McpAuthRequired): Promise<void> {
     const { id, name, url } = item.connector;
     if (!url) return;
-    this.endSignIn(id);
+    this.endSignIn(id); if (item.connector.transport === 'mail') this.connections.loginSeries(item.connector).grant(); // R64: one more login after the budget
     let start: OAuthStart;
     try {
       start = await this.d.oauth.begin({ appId: id, resourceUrl: url, challenge, appName: name });
@@ -352,7 +353,9 @@ export class Apps implements AppsService {
       if (item.status === 'error' || item.status === 'signin') this.set(item, { status: 'ok' });
       return result;
     } catch (error) {
-      if (error instanceof McpAuthRequired || error instanceof ReconnectNeeded) {
+      if (error instanceof ReconnectNeeded && item.connector.transport === 'mail') { // R64: tried again before 'signin'
+        await this.connections.close(appId).then(() => this.mail.refused(appId, error));
+      } else if (error instanceof McpAuthRequired || error instanceof ReconnectNeeded) {
         await this.connections.close(appId);
         if (!retried && this.renewOnce(item, error)) return this.call(appId, tool, args, signal, true, generation, expected);
         if (item.status !== 'waiting') this.set(item, { status: 'signin', error: signInText(item.connector) });

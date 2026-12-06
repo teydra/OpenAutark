@@ -24,7 +24,13 @@ export function untrustedLine(app: string): string {
 }
 
 export function signInLine(app: string): string {
-  return `${app} needs a sign-in or a key: put the key into its entry in <data>/connectors (skill connect-apps), or start the sign-in with \`wf call apps.reconnect '{"id":"<id>"}'\` and ask the person to finish it in the browser.`;
+  return `${app} needs a sign-in or a key: put the key into its entry in <data>/connectors (skill connect-apps), or start the sign-in with apps.reconnect {"id":"<id>"} and ask the person to finish it in the browser.`;
+}
+
+/** R64: a mailbox refused the login in this call – the server's reason, and that it is tried again by itself. */
+export function mailRefusedLine(app: string, error: Error, id: string): string {
+  const why = cleanServerText(error.message, 200).replace(/[.\s]+$/, '') || 'The mail server refused the login';
+  return `${app}: ${why}. Autark tries the login again by itself in a few minutes; apps.reconnect {"id":"${id}"} tries now. If it keeps failing, check "user" and "password" in mail.json.`;
 }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}\n… [${text.length - max} more chars]` : text);
