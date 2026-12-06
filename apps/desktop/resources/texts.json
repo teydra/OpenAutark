@@ -207,9 +207,9 @@
    "minApp": "0.3.27"
   },
   "skills/connect-apps/SKILL.md": {
-   "v": 1,
-   "sha256": "8c4dc37777cdcb7be0662404fdced8e668f5eead9d83fc1a39f9adfd018ac420",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "7d1900be4db61e8c03b7f2cd43b3789dd20b2d2d648803fc267d08a4e8ce9aef",
+   "minApp": "0.3.33"
   },
   "skills/counter-role/SKILL.md": {
    "v": 1,
@@ -342,9 +342,9 @@
    "minApp": "0.3.27"
   },
   "skills/system-doctor/SKILL.md": {
-   "v": 1,
-   "sha256": "99740d1243fd534a6a8bab4e0bcb1e9125dcea9175d590f31df9bd974de6c75e",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "3bb5a313f469615b596adb89a1e48089d1a652d58b6412d2594926d3fcf6dd21",
+   "minApp": "0.3.33"
   },
   "skills/system-prompt/SKILL.md": {
    "v": 1,

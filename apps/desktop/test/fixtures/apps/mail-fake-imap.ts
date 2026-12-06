@@ -21,6 +21,8 @@ export interface FakeImapOptions {
   caps?: string[];
   /** Capabilities only after CAPABILITY (not in the greeting). */
   quietGreeting?: boolean;
+  /** R64: AUTHENTICATE PLAIN is always refused (LOGIN still checks the password). */
+  refusePlain?: boolean;
 }
 
 const DEFAULT_CAPS = ['IMAP4rev1', 'LITERAL+', 'SASL-IR', 'AUTH=PLAIN', 'MOVE', 'UIDPLUS', 'IDLE', 'SPECIAL-USE'];
@@ -165,7 +167,7 @@ export class FakeImap {
 
   private finishAuth(socket: Socket, tag: string, b64: string): void {
     const [, user, password] = Buffer.from(b64, 'base64').toString('utf8').split('\u0000');
-    socket.write(this.checkLogin(user, password) ? `${tag} OK [CAPABILITY ${this.caps.join(' ')}] logged in\r\n` : `${tag} NO [AUTHENTICATIONFAILED] Invalid credentials\r\n`);
+    socket.write(!this.opts.refusePlain && this.checkLogin(user, password) ? `${tag} OK [CAPABILITY ${this.caps.join(' ')}] logged in\r\n` : `${tag} NO [AUTHENTICATIONFAILED] Invalid credentials\r\n`);
   }
 
   private checkLogin(user: string, password: string): boolean {

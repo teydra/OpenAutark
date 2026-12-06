@@ -1,5 +1,5 @@
 // B-053 track D: a small IMAP4rev1/rev2 client (RFC 3501 / RFC 9051) – greeting, STARTTLS, CAPABILITY,
-// LOGIN or AUTHENTICATE PLAIN (SASL-IR when offered), one tagged command at a time from a queue (each with its
+// LOGIN or AUTHENTICATE PLAIN (SASL-IR when offered; refused, then LOGIN once – R64), one tagged command at a time from a queue (each with its
 // own timeout), literals out (LITERAL+ / LITERAL- non-synchronizing when offered, else waiting for "+") and in
 // (via imap-parse.ts), IDLE with DONE, LOGOUT. Untagged EXISTS / EXPUNGE / BYE also go to `onUntagged`.
 // A command that got no answer rejects with McpTransportError(sent: true) and ends the connection.
@@ -15,6 +15,12 @@ export const IMAP_TIMEOUT_MS = 60_000;
 /** Response codes of a temporary login refusal (RFC 5530) – the password may well be right. */
 const TEMPORARY_LOGIN = /^(UNAVAILABLE|INUSE|LIMIT|SERVERBUG)/i;
 export const LOGIN_REFUSED = 'The mail server refused the login – check the address and the app password.';
+
+/** A refused login with what the server said (its code and text, clipped – outside text, never the password we sent). */
+export function refusedText(error: ImapCommandError): string {
+  const said = `${error.code ? `[${error.code.split(' ')[0]}] ` : ''}${error.message}`.replace(/["\\]/g, "'").slice(0, 120).trim();
+  return said ? `The mail server refused the login (server: "${said}").` : LOGIN_REFUSED;
+}
 
 export interface ImapOptions {
   sockets?: MailSockets;
@@ -96,6 +102,8 @@ export class ImapClient {
   }
 
   get isOpen(): boolean { return !this.closed; }
+  /** The connection is encrypted (implicit TLS, or upgraded with STARTTLS): a password may go as plain LOGIN. */
+  get encrypted(): boolean { return this.server.tls === 'implicit' || this.server.tls === 'starttls'; }
   has(cap: string): boolean { return this.caps.has(cap.toUpperCase()); }
 
   private async start(): Promise<void> {
@@ -226,16 +234,19 @@ export class ImapClient {
 
   async capability(): Promise<void> { await this.command(['CAPABILITY']); }
 
-  /** Logs in (AUTHENTICATE PLAIN when offered, else LOGIN). A refusal throws ReconnectNeeded. */
+  /** Logs in (AUTHENTICATE PLAIN when offered, else LOGIN). A refused AUTHENTICATE PLAIN is tried once more with
+   *  LOGIN (R64: some servers refuse one method and take the other) – only on an encrypted connection, which every
+   *  MailServer is (implicit TLS or STARTTLS). A refusal of both throws ReconnectNeeded with the server's reason. */
   async login(user: string, password: string): Promise<void> {
     let result: ImapResult;
     try {
       if (this.has('AUTH=PLAIN')) {
-        const token = Buffer.from(`\u0000${user}\u0000${password}`, 'utf8').toString('base64');
-        let asked = 0;
-        result = this.has('SASL-IR')
-          ? await this.command(['AUTHENTICATE PLAIN', token])
-          : await this.command(['AUTHENTICATE PLAIN'], { onCont: () => { void writeAll(this.socket, `${asked++ ? '*' : token}\r\n`).catch(() => undefined); } });
+        try {
+          result = await this.authenticatePlain(user, password);
+        } catch (error) {
+          if (!(error instanceof ImapCommandError) || TEMPORARY_LOGIN.test(error.code ?? '') || !this.encrypted || this.has('LOGINDISABLED') || this.closed) throw error;
+          result = await this.command(['LOGIN', astring(user), astring(password)]);
+        }
       } else {
         if (this.has('LOGINDISABLED')) throw new McpTransportError(`${this.server.host} does not allow a password login here.`, false);
         result = await this.command(['LOGIN', astring(user), astring(password)]);
@@ -243,10 +254,18 @@ export class ImapClient {
     } catch (error) {
       // RFC 5530: only a refused password asks for a new one; [UNAVAILABLE] and the like are temporary (tried again).
       if (error instanceof ImapCommandError && TEMPORARY_LOGIN.test(error.code ?? '')) throw new McpTransportError(`${this.server.host} cannot sign in right now – try again later.`, false);
-      if (error instanceof ImapCommandError) throw new ReconnectNeeded(LOGIN_REFUSED);
+      if (error instanceof ImapCommandError) throw new ReconnectNeeded(refusedText(error));
       throw error;
     }
     if (!/^CAPABILITY /i.test(result.code ?? '')) await this.capability();
+  }
+
+  private authenticatePlain(user: string, password: string): Promise<ImapResult> {
+    const token = Buffer.from(`\u0000${user}\u0000${password}`, 'utf8').toString('base64');
+    let asked = 0;
+    return this.has('SASL-IR')
+      ? this.command(['AUTHENTICATE PLAIN', token])
+      : this.command(['AUTHENTICATE PLAIN'], { onCont: () => { void writeAll(this.socket, `${asked++ ? '*' : token}\r\n`).catch(() => undefined); } });
   }
 
   /** Enters IDLE; resolves once the server confirmed with "+". `stop()` sends DONE and waits for the tagged end;
