@@ -6,6 +6,7 @@ package com.teydralab.autark.android.pair;
 
 import android.app.Activity;
 import android.os.Build;
+import com.teydralab.autark.android.BuildConfig;
 import com.teydralab.autark.android.ConnectionAddress;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import java.io.IOException;
@@ -23,7 +24,9 @@ public final class PairRun {
             PhoneConnection.Paired paired = null;
             String reason = null;
             try {
-                paired = PhoneConnection.pair(ConnectionAddress.DEFAULT_RELAY, code, name, running, (digits, pcName, joining) ->
+                // Trace preview only: use a local meeting fixture over adb reverse, not the public relay.
+                String relay = BuildConfig.PHONE_SYNC_LOOPBACK ? "ws://127.0.0.1:48787" : ConnectionAddress.DEFAULT_RELAY;
+                paired = PhoneConnection.pair(relay, code, name, running, (digits, pcName, joining) ->
                         PairScreens.status(joining + " – accept it where the same code shows.\n" + digits));
             } catch (IOException error) {
                 reason = error.getMessage() == null ? "Pairing failed." : error.getMessage();
