@@ -56,6 +56,7 @@ import { canFailover, liveRoute, runAttempt, sendsTemperature } from './turn-att
 import { effectsKnown } from '../context/recent-actions.ts';
 import { accountOutage, errorOutcome, finishTurn, saveRepairNotes, takeRepairNotes, waitAfter } from './turn-finish.ts';
 import { ChatOutbox } from './chat-out.ts';
+import { noteSeen } from './pre-send.ts';
 import { SessionStore } from './sessions.ts';
 import { accountFailure, recordAccountFailure, recordAccountSuccess } from '../accounts/failure.ts';
 import { failoverText } from './switch-line.ts';
@@ -196,6 +197,7 @@ export class TurnExecutor {
     const seenSeq = (chatId: string): number | undefined => chatId === ownChat
       ? Math.max(request.control.lastSeq, request.control.steeredSeq)
       : request.control.others?.get(chatId)?.seq;
+    const unseen = noteSeen(request.runId, seenSeq); // chat.send's look reads it (agents/pre-send.ts); a turn that throws is dropped with the oldest
     const out = new ChatOutbox(services, {
       agentId: plan.agent.id, runId: request.runId, seenSeq, wakeOnHold: !plan.split,
       ...(plan.callId && plan.conversationId ? { skip: plan.conversationId } : {}),
@@ -263,6 +265,7 @@ export class TurnExecutor {
     if (sessionEnded(attempt)) attempt = this.forgetSession(services, plan, turn, request, attempt);
     if (attempt.result.stop === 'done') out.segment(attempt.result.text || attempt.streamed, true); // the final text's blocks, its last open one closed
     await out.done();
+    unseen();
     const outcome = finishTurn(services, plan, turn, request, attempt, out);
     // A turn that ended with nothing of mine in it did not read these notes either: they wait for my next turn.
     if (attempt.result.stop !== 'done' && !attempt.toolCalls && !attempt.streamed.trim()) saveRepairNotes(services, plan.agent.id, plan.thread, repairNotes);

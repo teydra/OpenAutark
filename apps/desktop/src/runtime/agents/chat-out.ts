@@ -42,17 +42,18 @@
 // without steering) gets a wake with the held block instead (`wakeOnHold`); without that, the block posts as before.
 // A held block counts as addressed: its turn's closing words do not post in its place.
 
-import type { RuntimeServices } from '../contracts.ts';
-import type { Message } from '../../shared/model/chat.ts';
-import { appTodosOf, uiBlocksOf } from '../../shared/blocks/parse.ts';
-import { excerpt } from '../../shared/text/chat-names.ts';
-import { importFiles } from '../media/outputs.ts';
-import { imitatedCall } from '../engines/rebuild-text.ts';
-import { isTaskRoom, threadOf } from '../tasks/thread.ts';
-import { memberName } from '../chat/titles.ts';
-import { clockText, profileZone } from '../context/time.ts';
+// 06.12.2026 (feedback: a chat.send tool): where one line lands and how it posts is agents/chat-line.ts, shared with the
+// chat.send tool; this outbox keeps the block syntax, the once-per-run rule, the hold and the notes. Which lines count as new
+// is agents/pre-send.ts, shared with chat.send's own look.
 
-export type ChatLevel = 'normal' | 'push' | 'quiet';
+import type { RuntimeServices } from '../contracts.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
+import { imitatedCall } from '../engines/rebuild-text.ts';
+import { lineTarget, postLine, type ChatLevel } from './chat-line.ts';
+import { lineList, linesSince, type NewLine } from './pre-send.ts';
+
+export { asks, todos, type ChatLevel } from './chat-line.ts';
+export type { NewLine } from './pre-send.ts';
 
 /** One addressed block: its chats, level, files (workspace paths, file ids or stored-at paths) and text. */
 export interface ChatBlock { to: string[]; level: ChatLevel; files: string[]; body: string }
@@ -137,17 +138,6 @@ export const UNSEEN_NOTE = 'Text I wrote before a tool call reached Autark only 
 
 /** One block as the outbox knows it: posted once per run into each of its chats. */
 const blockKey = (block: ChatBlock) => `${block.level}|${block.to.join(',')}|${block.body}`;
-
-/** A line someone else wrote in a chat, as a held block's note shows it. */
-export interface NewLine { author: string; at: string; seq: number; text: string }
-
-/** Lines a hold note names at most; beyond, "+N more". */
-const HELD_SHOWN = 5;
-
-const lineList = (lines: readonly NewLine[]): string => {
-  const shown = lines.slice(-HELD_SHOWN).map((line) => `${line.author} at ${line.at} (#${line.seq}): "${line.text}"`);
-  return `${lines.length > HELD_SHOWN ? `(+${lines.length - HELD_SHOWN} earlier) ` : ''}${shown.join('; ')}`;
-};
 
 /** 06.12.2026: the line the running turn reads when its block to `to` is held (its own voice). */
 export const heldNote = (to: string, lines: readonly NewLine[]) =>
@@ -300,24 +290,13 @@ export class ChatOutbox {
     return blocks;
   }
 
-  private member(conversationId: string): boolean {
-    try { return this.services.chats.members(conversationId).some((member) => member.memberId === this.agentId && !member.leftAt); } catch { return false; }
-  }
-
   /**
    * 06.12.2026: the lines others wrote in `conversationId` that this turn has not seen – after `seenSeq` there, else since the
    * outbox started; text lines only, none of mine, no quiet or streaming ones. A failing read holds nothing.
    */
   private newLines(conversationId: string): NewLine[] {
     try {
-      const seen = this.seenSeq?.(conversationId);
-      const lines = seen !== undefined && seen > 0
-        ? this.services.chats.messages(conversationId, { afterSeq: seen, limit: 50 })
-        : this.services.chats.messages(conversationId, { limit: 50 }).filter((message) => message.createdAt >= this.started);
-      const zone = profileZone(this.services);
-      return lines
-        .filter((message) => message.kind === 'text' && message.authorId !== this.agentId && !message.silent && message.state !== 'streaming' && message.body.trim())
-        .map((message) => ({ author: memberName(this.services, message.authorId) ?? 'someone', at: clockText(message.createdAt, zone), seq: message.seq, text: excerpt(message.body, 160) }));
+      return linesSince(this.services, this.agentId, conversationId, this.seenSeq?.(conversationId), this.started);
     } catch (error) {
       this.services.log.warn('the pre-send look failed', { runId: this.runId, conversationId, error: String(error) });
       return [];
@@ -349,13 +328,6 @@ export class ChatOutbox {
     return true;
   }
 
-  /** A task's room: made or joined now (tasks/thread.ts – a part's is its top task's); why not, in my words, when it cannot be. */
-  private joinRoom(taskId: string): { room: string } | { refused: string } {
-    try { return { room: threadOf(this.services, taskId, this.agentId).id }; } catch (error) {
-      return { refused: `My <chat to="${taskId}"> block was not posted: ${error instanceof Error ? error.message : String(error)}` };
-    }
-  }
-
   private async post(block: ChatBlock, live: boolean, key: string, source: 'stream' | number = 'stream'): Promise<void> {
     for (const to of block.to) {
       const target = `${to}|${key}`;
@@ -363,33 +335,22 @@ export class ChatOutbox {
       // Each chat on its own: one that fails never keeps the block from the others, and the note names only it.
       try {
         // A task's id is its room – a part's line goes into its top task's room and names the part (one log per task, P4).
-        const joined = isTaskRoom(this.services, to) ? this.joinRoom(to) : undefined;
-        const conversationId = joined && 'room' in joined ? joined.room : to;
-        const refused = joined && 'refused' in joined ? joined.refused : !this.member(conversationId) ? notMemberNote(to) : undefined;
-        if (refused) {
+        const where = lineTarget(this.services, this.agentId, to);
+        if (!('conversationId' in where)) {
           this.failed.add(key);
-          this.note(refused, live);
+          this.note('refused' in where ? `My <chat to="${to}"> block was not posted: ${where.refused}` : notMemberNote(to), live);
           continue;
         }
         // 06.12.2026: the pre-send look – once per chat and run.
-        if (!this.holds.includes(conversationId)) {
-          const news = this.newLines(conversationId);
-          if (news.length && await this.hold(block, to, conversationId, news, key, source)) continue;
+        if (!this.holds.includes(where.conversationId)) {
+          const news = this.newLines(where.conversationId);
+          if (news.length && await this.hold(block, to, where.conversationId, news, key, source)) continue;
         }
-        const files = block.files.length ? await importFiles(this.services, this.agentId, block.files, conversationId) : undefined;
-        if (files?.errors.length) this.note(`Files of my block to ${to}: ${files.errors.join(' ')} The text went out without them.`, live);
-        const quiet = block.level === 'quiet' || (joined !== undefined && block.level === 'normal' && !asks(block.body)); // a task's room: quiet by default
-        const message = this.services.chats.send({
-          conversationId, body: block.body, authorId: this.agentId, authorKind: 'agent', runId: this.runId,
-          priority: block.level === 'push' ? 'important' : 'normal', silent: quiet,
-          ...(joined ? { taskId: to } : {}), ...(files?.attachments.length ? { attachments: files.attachments } : {}),
-        });
+        const { message, fileErrors } = await postLine(this.services, { agentId: this.agentId, runId: this.runId, to, target: where, level: block.level, body: block.body, files: block.files });
+        if (fileErrors.length) this.note(`Files of my block to ${to}: ${fileErrors.join(' ')} The text went out without them.`, live);
         this.delivered.add(target);
-        this.posted.push(conversationId);
+        this.posted.push(where.conversationId);
         this.sent.set(key, [...(this.sent.get(key) ?? []), message.id]);
-        // The message is out: a failing to-do step is only logged, never told as a block that did not arrive.
-        try { todos(this.services, message); }
-        catch (error) { this.services.log.warn('chat block to-dos failed', { runId: this.runId, messageId: message.id, error: String(error) }); }
       } catch (error) {
         this.failed.add(key);
         this.services.log.warn('chat block not posted', { runId: this.runId, error: String(error) });
@@ -414,21 +375,5 @@ export class ChatOutbox {
   private record(line: string, event: string): void {
     try { this.services.runs.item(this.runId, { kind: 'note', data: { chatOut: line }, effectStatus: 'none' }); } catch { /* the log line below stays */ }
     this.services.log.info(event, { runId: this.runId, note: line });
-  }
-}
-
-/** Whether a text asks the person something: an ask block or an ```app todo block in it (each becomes their to-do – todos()). */
-export function asks(body: string): boolean {
-  return uiBlocksOf(body).length > 0 || appTodosOf(body).length > 0;
-}
-
-/** Ask blocks and ```app todo blocks of a posted message become the person's to-dos, in their own savepoint (a failing one is logged). */
-export function todos(services: RuntimeServices, message: Message): void {
-  const blocks = uiBlocksOf(message.body);
-  if (!blocks.length && !appTodosOf(message.body).length) return;
-  try {
-    services.db.tx(() => services.tasks.ingestBlocks(message, blocks.map((item) => item.block), blocks.map((item) => item.index)));
-  } catch (error) {
-    services.log?.warn('chat block to-dos failed', { messageId: message.id, error: String(error) });
   }
 }

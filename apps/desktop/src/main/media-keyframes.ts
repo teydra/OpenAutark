@@ -8,7 +8,7 @@ import { KEYFRAME_LIMITS } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { isBlobId } from './protocols/rules.ts';
 
-export interface KeyframeRequest { fileId: string; mime?: string; frames: number }
+export interface KeyframeRequest { fileId: string; mime?: string; frames: number; /** R41: the longest frame edge asked (KEYFRAME_LIMITS.minEdge…edge); none = KEYFRAME_LIMITS.edge. */ edge?: number }
 
 /** One sampled moment: how much it differs from the sample before (0–1) and whether it is nearly black. */
 export interface Sample { atMs: number; change: number; dark: boolean }
@@ -25,15 +25,19 @@ const MAX_DURATION_MS = 48 * 3_600_000;
 const MAX_SIDE = 16_384;
 const VIDEO_MIME = /^video\/[a-z0-9][a-z0-9.+-]{0,63}$/;
 
-/** The host op's arguments, checked: a blob id, 1–12 frames (default 6), a video MIME type or none. */
-export function keyframeRequest(args: { fileId?: unknown; mime?: unknown; frames?: unknown }): KeyframeRequest {
+/** The host op's arguments, checked: a blob id, 1–12 frames (default 6), a video MIME type or none, R41: a smaller longest edge or none. */
+export function keyframeRequest(args: { fileId?: unknown; mime?: unknown; frames?: unknown; edge?: unknown }): KeyframeRequest {
   if (typeof args.fileId !== 'string' || !isBlobId(args.fileId)) throw new WorkforceError('bad_request', 'Invalid file id.');
   const frames = args.frames === undefined ? KEYFRAME_LIMITS.defaultFrames : args.frames;
   if (typeof frames !== 'number' || !Number.isSafeInteger(frames) || frames < 1 || frames > KEYFRAME_LIMITS.frames) {
     throw new WorkforceError('bad_request', `Ask for 1 to ${KEYFRAME_LIMITS.frames} frames.`);
   }
   const mime = typeof args.mime === 'string' ? args.mime.split(';')[0].trim().toLowerCase() : '';
-  return { fileId: args.fileId, frames, ...(VIDEO_MIME.test(mime) ? { mime } : {}) };
+  const edge = args.edge;
+  if (edge !== undefined && (typeof edge !== 'number' || !Number.isSafeInteger(edge) || edge < KEYFRAME_LIMITS.minEdge || edge > KEYFRAME_LIMITS.edge)) {
+    throw new WorkforceError('bad_request', `Ask for a frame edge of ${KEYFRAME_LIMITS.minEdge} to ${KEYFRAME_LIMITS.edge} px.`);
+  }
+  return { fileId: args.fileId, frames, ...(VIDEO_MIME.test(mime) ? { mime } : {}), ...(edge !== undefined ? { edge } : {}) };
 }
 
 /** Signatures the page samples for `frames` keyframes: four per frame, 16 to 48. */

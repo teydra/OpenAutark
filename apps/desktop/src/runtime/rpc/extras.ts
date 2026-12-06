@@ -67,6 +67,8 @@ export interface FeedbackApi {
     mark(id: string, as: FeedbackHandled | null): FeedbackInboxItem;
     /** Image `index` (0-based) of a stored report. */
     image(id: string, index: number): { mime: FeedbackImageType; dataBase64: string };
+    /** R42: file `index` (0-based) of a stored report; optional for fakes. */
+    file?(id: string, index: number): { name: string; mime: string; dataBase64: string };
   };
   /** B-055: wf feedback setup (owner only; runtime/feedback/setup.ts). */
   setup?(input: { project: string; apiKey: string; serviceAccountPath: string; rotate?: boolean }): Promise<FeedbackSetupResult>;

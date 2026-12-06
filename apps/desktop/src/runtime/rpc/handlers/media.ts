@@ -1,6 +1,6 @@
 // RPC handlers: the media library – list/search media of all chats or one chat (by name, description and
-// tags), set the description/tags of a stored file, and (MM6) what still uses a file and deleting it.
-// Owns: param checks and scope rules (media.list and media.describe: owner + devices with the 'chat'
+// tags), set the description/tags of a stored file, (R41) a row's thumbnail, and (MM6) what still uses a file and deleting it.
+// Owns: param checks and scope rules (media.list, media.describe and media.thumb: owner + devices with the 'chat'
 // capability – a paired phone is the owner's own device; descriptions are data, not instructions, and are
 // always authored by the human; media.uses and media.delete: owner only).
 // Never: media logic (MediaService via extras.media) or file bytes.
@@ -64,6 +64,18 @@ export function register(table: HandlerTable): void {
     const tags = optStrings(o, 'tags', { maxItems: 30, max: 60 });
     if (tags) patch.tags = tags;
     return ctx.extras.media.describe(fileId(o), patch, HUMAN_ID);
+  });
+
+  // R41: a small thumbnail for the Media list's row – an image's, a video's poster frame; made once by the PC's media analyzer.
+  table.add('media.thumb', { agent: 'open', params: {
+    type: 'object',
+    description: 'a small thumbnail (≤ 160 px) of a stored image or a video\'s poster frame, made once and kept; null when it has none.',
+    properties: { fileId: { type: ['string', 'null'], minLength: 64, maxLength: 64 } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    const o = input(params);
+    const id = fileId(o);
+    return ctx.extras.media.thumb ? ctx.extras.media.thumb(id) : null;
   });
 
   // MM6: what still uses a file, and deleting it for good (with the confirmed messages that

@@ -9,7 +9,7 @@
 // - pullBytes: the same into memory, for a sealed root (browser:<agent>) whose bytes never touch a disk unsealed.
 // - readPiece / pieceOf: one piece for another device – of a file never through a link (lstat), never past its end.
 // - pushPieces / appendPiece: a pushed file (devices.send_file) – the sender's pieces one after the other, the receiver's
-//   each following the last one.
+//   each following the last one; after a dropped link the sender goes on from the bytes the receiver holds (recover).
 // Owns: pieces, pulls and pushes. Never: decides which paths may be read or written, which device holds what or what
 // wins (the roots and their callers do), or logs content.
 
@@ -112,15 +112,33 @@ export async function pullBytes(job: { readonly sha: string; readonly size?: num
 export interface Pushed { offset: number; data: string; total: number; last: boolean }
 
 /**
- * Sends `size` bytes in pieces of at most PIECE, one after the other (always at least one): `read` gives the bytes at an
- * offset, `put` sends a piece. Stops when `signal` aborts; a source that got shorter on the way ends it.
+ * After a piece that failed (`error`): where the receiver stands – `offset`, the bytes it holds, to go on from there, or
+ * `answer` when the file is complete there already. Throwing ends the push.
  */
-export async function pushPieces<T>(size: number, read: (offset: number, length: number) => Promise<Buffer>, put: (piece: Pushed) => Promise<T>, signal?: AbortSignal): Promise<{ answer: T; bytes: number }> {
+export type Recover<T> = (error: unknown, piece: Pushed) => Promise<{ offset: number } | { answer: T }>;
+
+/**
+ * Sends `size` bytes in pieces of at most PIECE, one after the other (always at least one): `read` gives the bytes at an
+ * offset, `put` sends a piece. Stops when `signal` aborts; a source that got shorter on the way ends it. `recover`
+ * (R46: a link that dropped): a failed piece asks it where the receiver stands and goes on from there.
+ */
+export async function pushPieces<T>(size: number, read: (offset: number, length: number) => Promise<Buffer>, put: (piece: Pushed) => Promise<T>, signal?: AbortSignal, recover?: Recover<T>): Promise<{ answer: T; bytes: number }> {
   for (let offset = 0; ;) {
     signal?.throwIfAborted();
     const bytes = await read(offset, Math.max(0, Math.min(PIECE, size - offset)));
     const last = offset + bytes.length >= size;
-    const answer = await put({ offset, data: bytes.toString('base64'), total: size, last });
+    const piece = { offset, data: bytes.toString('base64'), total: size, last };
+    let answer: T;
+    try {
+      answer = await put(piece);
+    } catch (error) {
+      if (!recover) throw error;
+      const stand = await recover(error, piece);
+      if ('answer' in stand) return { answer: stand.answer, bytes: size };
+      if (stand.offset < 0 || stand.offset > offset + bytes.length) throw error; // the receiver holds what was never sent
+      offset = stand.offset;
+      continue;
+    }
     offset += bytes.length;
     if (last) return { answer, bytes: offset };
     if (!bytes.length) throw new WorkforceError('conflict', 'The file got shorter while it was being sent.');
