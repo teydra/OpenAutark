@@ -268,7 +268,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const say = defineTool<{ text: string; ask?: boolean; buttons?: string[]; serial?: string; waitFor?: PhoneWait }>({
     name: 'phone.say',
-    description: "Shows a short line in the phone's Autark bubble. ask: true asks for ✓ or ✕; buttons adds custom answers (✕ stays). The reply gives their answer, or none after 60 s. ✓ gives me the phone for this task. waitFor waits for a screen condition in the same call, after ✓ when asking.",
+    description: "Asks the person on their phone, or shows my line there, in the Autark app's bubble. ask: true asks for ✓ or ✕; buttons adds custom answers (✕ stays). The reply gives their answer, or none after 60 s. ✓ gives me the phone for this task. waitFor waits for a screen condition in the same call, after ✓ when asking.",
     inputSchema: {
       type: 'object',
       properties: {

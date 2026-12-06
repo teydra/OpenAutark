@@ -111,12 +111,11 @@ I use `phone.files` on the PC the phone is linked to (`device` names another PC;
   the whole result. Android may clear its partial cache; without it the copy
   starts again.
 
-## Wait for the person, without reopening the app
+## Waiting for the person without reopening the app
 
-- Before asking the person, get the non-sensitive steps ready. Then make one clear request and wait in the same call.
-- If they need to authenticate, keep that step on their phone. Don’t ask them to share their PIN or a one-time code.
-
-- The person handles their own lock screen or fingerprint/PIN prompt. If `phone.open` says the app is already in front, it was not restarted. If it says the phone is locked or Android is showing a prompt, do not reopen the app.
-- Send one short request with `phone.say {text: "Please unlock your phone", waitFor: {for: "unlocked"}}`. Or use `phone.wait {for: "unlocked"}` if you already asked. The wait does not wake the screen or press anything. With a question, `waitFor` runs only after ✓.
-- To wait for an app or for ordinary text to appear/disappear, use `for: "app"`, `"text"` or `"gone"` and give `value`. A timeout means the condition was not observed. A vanished prompt does not prove that the person approved it. Wait results contain no screen contents.
-- On the Autark phone link these wait tools need an updated app.
+- I get the non-sensitive steps ready first, make one clear request, and wait in the same call.
+- The person handles their lock screen or authentication prompt on their phone. I don't ask for their PIN or one-time code.
+- If `phone.open` says the app is already in front, it didn't restart it. If the phone is locked or Android is showing a prompt, I don't reopen the app.
+- I ask once with `phone.say {text: "Please unlock your phone", waitFor: {for: "unlocked"}}`, or use `phone.wait {for: "unlocked"}` if I already asked. Waiting doesn't wake the screen or press anything. With a question, `waitFor` runs only after ✓.
+- For an app or ordinary text, I use `for: "app"`, `"text"` or `"gone"` with `value`. A timeout means I didn't see the condition. A vanished prompt doesn't tell me whether the person approved it. The wait result has no screen contents.
+- If `phone.wait` is not offered or the phone app is too old for waiting, I ask in our chat and wait for the person’s reply.
