@@ -2,9 +2,8 @@
 // right-aligned bubble without a name. Another human's words (a colleague) sit on the left like an agent's,
 // with name and round avatar (→ their page). An older task card is the task's live chip (TaskChip, rebuild tasks P6); quiet
 // status lines through StatusGroup (collapsible bursts; B-080: a task's line – "Done: …", "Mara took: …" – opens that task
-// (tasks/jump.ts openTask), same text and time; KI-Runde 17.11.2026: an agent's quiet line is a row there too – "<name>: <first
-// sentence>", a click shows the whole line under it, the row stays; a burst has one shape for one line and many, and its next
-// line comes below, so nothing above an opened line moves – message-rows.ts burstView). Failed/stopped messages show
+// (tasks/jump.ts openTask), same text and time). Quiet text messages use this same bubble as other messages.
+// Failed/stopped messages show
 // their short error and Retry. A person's line kept whole in a task's thread (a status line with details.quote) is a
 // quoted block of its own (KeptLine.tsx).
 // The meta row every message reserves holds the markers (important, silent, Ultra, scheduled, voice, from a
@@ -52,7 +51,7 @@ import type { MenuSection } from '../lib/popover.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
 import { ScheduledLine } from './ScheduledLine.tsx';
 import { statusText } from './status-text.ts';
-import { burstView, isQuietLine, quietLineText, quoteOf } from './message-rows.ts';
+import { burstView, quoteOf } from './message-rows.ts';
 import { KeptLine } from './KeptLine.tsx';
 import { messageModelTag } from './model-tag-view.ts';
 import { temperatureTitle } from './live-text.ts';
@@ -218,34 +217,15 @@ function StatusLineRow(props: { message: Message; text: string }) {
   return <button type="button" class={`${kind} open`} data-message-id={message.id} title="Open the task" onClick={() => openTask(taskId)}>{parts}</button>;
 }
 
-/** An agent's quiet line in a burst: its first sentence; a click shows the whole line under it (the row stays where it
- *  is). Whether it is open is its burst's (StatusGroup), so a line arriving in the burst leaves it open. */
-function QuietLineRow(props: { message: Message; open: boolean; onToggle: () => void }) {
-  const { message, open } = props;
-  return (
-    <div class="quiet-line" data-message-id={message.id}>
-      <button type="button" class="status-line open nested" aria-expanded={open} title={open ? 'Hide the line' : 'Show the whole line'}
-        onClick={props.onToggle}>
-        <span>{quietLineText(message, agentName(message.authorId))}</span><time class="tabular">{time(message.createdAt)}</time>
-      </button>
-      {open && <MessageItem message={message} />}
-    </div>
-  );
-}
-
-/** Quiet status lines and agents' quiet lines in one shape for one line and for many (message-rows.ts burstView): earlier
- *  lines fold into one row in their place, a new line comes below. C6: notices for agents are left out – the message shows the change. */
+/** Consecutive status lines: earlier lines fold in place. C6: notices for agents are left out. */
 export function StatusGroup(props: { messages: Message[] }) {
   const [open, setOpen] = useState(false);
-  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set()); // the quiet lines the person opened
   const list = props.messages.filter((message) => !isAgentNotice(message));
   if (!list.length) return null;
   const last = list[list.length - 1];
   const byId = new Map(list.map((message) => [message.id, message]));
-  const toggleLine = (id: string) => setOpened((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
   const row = (message: Message) => {
     if (message.meta.status?.type === 'schedule_created') return <ScheduledLine key={message.id} message={message} />; // B-044: "Scheduled · <when>" → Chat details › Scheduled
-    if (isQuietLine(message)) return <QuietLineRow key={message.id} message={message} open={opened.has(message.id)} onToggle={() => toggleLine(message.id)} />;
     return <StatusLineRow key={message.id} message={message} text={statusText(message)} />; // a cut-off call in the run line's words (status-text.ts)
   };
   const fold = (key: string, expanded: boolean, label: string) => (
@@ -257,7 +237,7 @@ export function StatusGroup(props: { messages: Message[] }) {
   const updates = (count: number) => `${count} earlier ${count === 1 ? 'update' : 'updates'}`;
   return (
     <div class="status-group" data-message-id={last.id}>
-      {burstView(list, open, opened).map((item) => (item.kind === 'line' ? row(byId.get(item.id)!)
+      {burstView(list, open).map((item) => (item.kind === 'line' ? row(byId.get(item.id)!)
         : item.kind === 'earlier' ? fold('earlier', false, updates(item.count)) : fold('hide', true, `Hide ${updates(item.count)}`)))}
     </div>
   );
