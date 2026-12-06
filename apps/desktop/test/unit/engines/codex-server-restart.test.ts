@@ -92,6 +92,42 @@ test('a Windows app-server started before PowerShell 7 was there restarts betwee
   }
 });
 
+// R63 (03.12.2026): a full code-mode host failed every script of an account for hours – steady turns left no moment between them.
+test('recycle(): the process restarts between turns, or after the grace time during turns, whose threads hear it closed', async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'wf-codex-home-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const fake = appServer();
+  const logged: string[] = [];
+  const server = new CodexServer({
+    key: 'acc_test', home, executable: { command: '/bin/codex', prefixArgs: [], path: '/bin/codex' } as unknown as Executable,
+    supervisor: testSupervisor(fake.spawn), cwd: '/data/engine-cwd', version: '0.2.0', env: { PATH: '/bin' }, recycleGraceMs: 20,
+    log: (message) => logged.push(message),
+  });
+  t.after(() => server.dispose());
+  server.recycle('code-mode host full');
+  assert.deepEqual(logged, [], 'nothing runs: nothing to restart');
+
+  const first = await server.rpc();
+  server.recycle('code-mode host full');
+  assert.notEqual(await server.rpc(), first, 'no turn runs: restarted at the next call');
+  assert.equal(fake.calls.length, 2);
+
+  const second = server.current!;
+  const end = server.beginTurn();
+  const heard: string[] = [];
+  server.register('thr_1', { onNotification: (note) => heard.push(note.method), onServerRequest: async () => undefined });
+  server.recycle('code-mode host full');
+  server.recycle('code-mode host full');
+  assert.equal(await server.rpc(), second, 'a turn runs: not cut at once');
+  await until(() => !server.running);
+  assert.equal(second.isClosed, true, 'after the grace time it restarts during the turn');
+  assert.deepEqual(heard, ['workforce/closed'], 'the running turn ends as a closed connection and runs again');
+  end();
+  assert.notEqual(await server.rpc(), second);
+  assert.equal(fake.calls.length, 3, 'one restart for both recycles');
+  assert.deepEqual(logged, ['codex app-server restarts', 'codex app-server restarts', 'codex app-server restarts during turns']);
+});
+
 // Einfach-Runde 2, point 2 (29.11.: idle stop 12:53:57, cold start "account-check" 12:54:00, stop 13:04:00, start 13:04:03 …):
 // a reading never makes a start/stop cycle – it reads on the running process, or on one of its own that ends right after it.
 

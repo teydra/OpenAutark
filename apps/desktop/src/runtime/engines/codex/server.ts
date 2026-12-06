@@ -5,6 +5,9 @@
 // It restarts between turns – never during one – when another codex.exe is to run, when PowerShell 7 arrived after it
 // started, or when its home's login file changed (a sign-in, a login from a linked PC or one taken again from the default
 // home), so it always runs on the login that is there.
+// R63 (03.12.2026: "too many active cells" for hours – the code-mode host's cells are per process, and under steady load
+// no moment without a turn came): recycle() restarts it between turns, or after RECYCLE_GRACE_MS anyway – its turns then
+// end as a closed connection ('unavailable') and run again on the new process; a full host fails every script of them too.
 // Einfach-Runde 2 (30.11.2026, point 2): a reading (quota, model list – reading()) never makes a start/stop cycle. It uses the
 // running process; without one, a process starts for that reading alone and ends right after it – its input closes and Codex
 // exits by itself (killed only READING_GRACE_MS later, an info line) – unless work took it over meanwhile. Only work
@@ -62,7 +65,12 @@ export interface CodexServerOptions {
   onExit?: () => void;
   /** A warning for the runtime log (the reason a connection closed). */
   log?: (message: string, data: Record<string, unknown>) => void;
+  /** R63: how long recycle() waits for a moment without turns (tests). */
+  recycleGraceMs?: number;
 }
+
+/** R63: how long a process to recycle waits for a moment without turns before it restarts during them. */
+export const RECYCLE_GRACE_MS = 60_000;
 
 /** How long a process started for a reading alone may take to exit after its input closed before its tree is killed. */
 export const READING_GRACE_MS = 10_000;
@@ -87,6 +95,7 @@ export class CodexServer {
   readonly key: string;
   private options: CodexServerOptions;
   private restartDue = false;
+  private recycling: ReturnType<typeof setTimeout> | undefined; // R63: recycle()'s restart during turns
   private launchedWithoutPwsh = false; // started on Windows before PowerShell 7 was there
   private lease: Lease | undefined;
   private client: RpcClient | undefined;
@@ -147,6 +156,25 @@ export class CodexServer {
     this.restartDue = true;
   }
 
+  /**
+   * R63: the running process is broken for scripts (`reason`): it restarts at the next moment without a turn, and after
+   * RECYCLE_GRACE_MS during turns anyway (each of them would fail at its next script too).
+   */
+  recycle(reason: string): void {
+    const client = this.current;
+    if (!client || this.recycling) return;
+    this.restartDue = true;
+    this.options.log?.('codex app-server restarts', { account: this.key, reason });
+    this.recycling = setTimeout(() => {
+      this.recycling = undefined;
+      if (this.client !== client || client.isClosed) return; // restarted between turns meanwhile, or gone
+      this.restartDue = false;
+      this.options.log?.('codex app-server restarts during turns', { account: this.key, reason });
+      void this.dispose();
+    }, this.options.recycleGraceMs ?? RECYCLE_GRACE_MS);
+    this.recycling.unref?.();
+  }
+
   register(threadId: string, handler: ThreadHandler): () => void {
     this.threads.set(threadId, handler);
     return () => { if (this.threads.get(threadId) === handler) this.threads.delete(threadId); };
@@ -160,6 +188,8 @@ export class CodexServer {
 
   async dispose(): Promise<void> {
     this.idle.clear();
+    clearTimeout(this.recycling);
+    this.recycling = undefined;
     const lease = this.lease;
     this.client?.close(new Error('codex server disposed'));
     this.client = undefined;

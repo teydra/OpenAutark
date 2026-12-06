@@ -3,13 +3,13 @@
 // turn's raw exec call becomes a native tool_start/tool_end (the printed text with its header as output), a wait call
 // too; calls made inside a script ("exec-" ids – ours and Codex's own) are marked nested with the open script as parent;
 // raw items of an injection or of another tool are ignored (no duplicates); a script still open at the end ends with
-// what it printed.
+// what it printed; R63: a full code-mode host ends the turn as 'unavailable' and the next turn runs on a new process.
 // Owns: these assertions only. Never starts a real binary.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { CodeCalls, codeOutputText, hostMissingText } from '../../../src/runtime/engines/code-mode.ts';
+import { CodeCalls, codeOutputText, hostFullText, hostMissingText } from '../../../src/runtime/engines/code-mode.ts';
 import type { EngineEvent } from '../../../src/runtime/engines/types.ts';
 import { account, fakeFinder, fakeSpawn, testSupervisor, turnInput, type FakeChild } from './fakes.ts';
 
@@ -222,6 +222,48 @@ test('a Codex that cannot start its helper: the turn stops at once with a clear 
 
   assert.equal((await e.run(turnInput({ runId: 'run_2', session: { ref: result.session?.ref ?? 'thr_1', generation: 1 } }).input)).stop, 'done');
   assert.deepEqual(spawned, ['/bin/old/codex', '/bin/new/codex'], 'between turns the process is replaced');
+  await e.dispose();
+});
+
+// R63 (03.12.2026): Codex's code-mode host is full – every script of every thread on that process fails the same way.
+test('CodeCalls: "too many active cells" ends the call as failed with what happens next; a script that printed the words does not', () => {
+  const events: EngineEvent[] = [];
+  const calls = new CodeCalls((event) => events.push(event), () => false);
+  calls.raw({ type: 'custom_tool_call', name: 'exec', call_id: 'c1', input: 'text(1)' });
+  calls.raw({ type: 'custom_tool_call_output', call_id: 'c1', output: 'code-mode host has too many active cells' });
+  assert.equal(calls.hostFull, true);
+  assert.deepEqual(events.at(-1), { type: 'tool_end', callId: 'c1', ok: false, summary: hostFullText, output: 'code-mode host has too many active cells' });
+  const reading = new CodeCalls(() => {}, () => false);
+  reading.raw({ type: 'custom_tool_call', name: 'exec', call_id: 'c2', input: 'text(log)' });
+  reading.raw({ type: 'custom_tool_call_output', call_id: 'c2', output: `${HEADER}code-mode host has too many active cells` });
+  assert.equal(reading.hostFull, false, 'a script that read a log with this line ran fine');
+});
+
+test('a full code-mode host: the turn stops at once as unavailable (it runs again) and the next turn gets a new process of the same Codex', async () => {
+  let turns = 0;
+  const fake = appServer({
+    onTurn: (child, threadId) => {
+      if (++turns > 1) { done(child, threadId); return; }
+      raw(child, threadId, { type: 'custom_tool_call', name: 'exec', call_id: 'call_x1', input: SOURCE });
+      raw(child, threadId, { type: 'custom_tool_call_output', call_id: 'call_x1', output: 'code-mode host has too many active cells' });
+      const stopped = setInterval(() => {
+        if (!fake.sent('turn/interrupt').length) return;
+        clearInterval(stopped);
+        child.send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn_1', status: 'interrupted' } } });
+      }, 1);
+    },
+  });
+  const spawned: string[] = [];
+  const spawn = ((command: string, args: string[], options: any) => { spawned.push(command); return fake.spawn(command, args, options); }) as typeof fake.spawn;
+  const e = engineOf(spawn);
+  const result = await e.run(turnInput({ runId: 'run_1' }).input);
+  assert.equal(result.stop, 'error');
+  assert.equal(result.error?.code, 'unavailable');
+  assert.equal(result.error?.message, hostFullText);
+  assert.deepEqual(result.error?.details, { codeCells: true }, 'not codeHost: the Codex install is fine, nothing is looked up again');
+  assert.equal(fake.sent('turn/interrupt').length, 1);
+  assert.equal((await e.run(turnInput({ runId: 'run_2', session: { ref: result.session?.ref ?? 'thr_1', generation: 1 } }).input)).stop, 'done');
+  assert.deepEqual(spawned, ['/bin/codex', '/bin/codex'], 'between turns the full process was replaced');
   await e.dispose();
 });
 
