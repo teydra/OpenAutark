@@ -22,8 +22,11 @@ import {
 import { WorkforceError } from '../../shared/errors.ts';
 import { newId } from '../../shared/ids.ts';
 import { parseTotp, readTotp, seedPattern, serializeTotp, type TotpParams } from './totp.ts';
+import { storedInputHint } from './input-sequence.ts';
 
-export const SECRET_KINDS: readonly SecretInfo['kind'][] = ['api_key', 'password', 'card', 'token', 'note', 'totp', 'text'];
+export const SECRET_KINDS: readonly SecretInfo['kind'][] = ['api_key', 'password', 'card', 'token', 'note', 'totp', 'text', 'input-sequence'];
+/** A group's field may be any kind but an input recording (that is recorded on a device, never typed into a form). */
+export const FIELD_KINDS: readonly SecretInfo['kind'][] = SECRET_KINDS.filter((kind) => kind !== 'input-sequence');
 const GROUP_KINDS: readonly SecretGroupKind[] = ['login', 'card', 'other'];
 export const MAX_FIELD_VALUE = 4096;
 
@@ -129,6 +132,11 @@ export function storedForm(kind: string, value: string, field?: string): { store
   }
   if (kind === 'card' && (field === undefined || field === 'number')) return { stored: value, hint: `•••• ${DIGITS_ONLY(value).slice(-4)}` };
   if (kind === 'text') return { stored: value, hint: textHint(value) };
+  if (kind === 'input-sequence') {
+    const hint = storedInputHint(value); // Stanislaus 06.12.2026: recorded on a device (input-sequence.ts), never typed
+    if (!hint) throw new WorkforceError('bad_request', 'An input recording is made on the device (phone.record_input / computer.record_input), not typed.');
+    return { stored: value, hint };
+  }
   return { stored: value };
 }
 
@@ -175,7 +183,7 @@ export function planGroup(db: Db, input: SecretGroupInput, now: number, createdB
   for (const entry of input.fields ?? []) {
     const name = typeof entry?.field === 'string' ? entry.field.trim() : '';
     if (!SECRET_FIELD_NAME.test(name)) bad(`Field names start with a lower-case letter and use a–z, 0–9, "_" or "-" (at most 40): "${clip(name)}".`);
-    if (!SECRET_KINDS.includes(entry.kind)) bad(`Unknown type for the field "${name}".`);
+    if (!FIELD_KINDS.includes(entry.kind)) bad(`Unknown type for the field "${name}".`);
     const target = entry.id ? kept.find((row) => row.id === entry.id) ?? adoptable(db, entry.id) : kept.find((row) => row.field === name);
     if (entry.id && !target && db.get('SELECT id FROM secrets WHERE id = ?', [entry.id])) bad(`The field "${name}" belongs to another group.`);
     if (target && target.kind !== entry.kind) bad(`The type of the field "${name}" is fixed.`);

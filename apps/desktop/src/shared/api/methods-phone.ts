@@ -26,8 +26,13 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * own labels – small ones beside the line, bigger ones under it – and ✕; it answers `{answer: PhoneSayAnswer}`. An
  * older app answers bad_request "Unknown step say." and shows buttons as ✓. 'done' (owner 19.11.2026, args `{}`): the
  * PC's run `job` is over, the bubble goes at once; an older app answers bad_request, which nobody waits for.
+ * Input secrets (Stanislaus 06.12.2026, app 0.3.32+): 'record' (args `{seconds}`) shows the recording state and answers, on the
+ * person's ✓, `{screen: {width, height, rotation, density}, pkg, locked, elements: [{cls, id, b, label}], strokes: [{t, d, p:
+ * [x, y, ms, element …]}], clickables: [[l, t, r, b] …], changed}` – ✕ answers 'cancelled', no ✓ in time 'timeout'; 'gesture'
+ * (args `{strokes: [{t, d, points: [x, y …]}], expect: {pkg?, locked?, width, height, rotation?}}`) replays strokes once when
+ * `expect` still holds, else 'conflict' with nothing touched. An older app answers "Unknown step record."
  */
-export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'files';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'files' | 'record' | 'gesture';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;

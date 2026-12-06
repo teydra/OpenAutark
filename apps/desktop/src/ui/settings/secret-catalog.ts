@@ -15,7 +15,7 @@ import { fieldsOf } from './secret-groups.ts';
 
 const ROUTE_LABELS: Record<string, string> = { logins: 'Logins', payment: 'Payment', keys: 'Keys and tokens', servers: 'Servers', notes: 'Notes' };
 const KIND_LABELS: Record<string, string> = {
-  password: 'Password', card: 'Payment card', api_key: 'API key', token: 'Token', note: 'Secure note', totp: '2FA setup key', text: 'Text', login: 'Login', other: 'Group',
+  password: 'Password', card: 'Payment card', api_key: 'API key', token: 'Token', note: 'Secure note', totp: '2FA setup key', text: 'Text', 'input-sequence': 'Input recording', login: 'Login', other: 'Group',
 };
 
 export const routeLabel = (route: string) => ROUTE_LABELS[route] ?? `${route.charAt(0).toUpperCase()}${route.slice(1).replace(/-/g, ' ')}`;

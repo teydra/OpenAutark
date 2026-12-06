@@ -26,6 +26,7 @@ import type { PhonesHere } from '../phone/drivers.ts';
 import { computerTools } from '../computer/tools.ts';
 import { browserTools } from '../browser/tools.ts';
 import { phoneTools } from '../phone/tools.ts';
+import { phoneInputTools } from '../phone/input-tools.ts';
 import { detectChannel } from '../browser/channel.ts';
 import { bindComputerActivity, type ComputerActivity } from '../computer/activity.ts';
 import { devicesConnect, type DeviceLink } from './connect-tool.ts';
@@ -47,7 +48,7 @@ export interface DeviceToolDeps {
 export function deviceTools(deps: DeviceToolDeps): ToolDef[] {
   const computer = computerTools(deps.computer).map((tool) => watched(tool, deps.computer.activity));
   // B-080: browser.open where: 'chrome' works in the person's own Chrome through this PC's computer use.
-  return [...computer, ...browserTools(deps.browser, deps.computer), ...phoneTools(deps.phone), devicesList(deps.link), sendFile, ...(deps.link ? [devicesConnect(deps.link)] : [])];
+  return [...computer, ...browserTools(deps.browser, deps.computer), ...phoneTools(deps.phone), ...phoneInputTools(deps.phone), devicesList(deps.link), sendFile, ...(deps.link ? [devicesConnect(deps.link)] : [])];
 }
 
 /** A computer.* tool that shows up in the activity pill (with the linked PC a call came from: ctx.fromPc) and ends at the person's Stop. */
