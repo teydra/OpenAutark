@@ -85,12 +85,14 @@ test('Settings › Models: rows in the router\'s order, "Running now · 2 turns"
   const group = page.locator('#settings-models');
   await group.locator('.account-row.provider-claude').nth(3).waitFor({ timeout: 15_000 });
   await page.waitForTimeout(800); // accounts.running answers after the rows
-  const shot = async (name) => { await page.waitForTimeout(300); await group.screenshot({ path: path.join(shots, `${name}.png`) }); };
+  // the whole group in one picture: a window as tall as the screen allows (the group scrolls inside the page)
+  const shot = async (name) => { await page.waitForTimeout(400); await group.screenshot({ path: path.join(shots, `${name}.png`) }); };
+  await size(1280, 4000);
   await shot('accounts-1280-light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('accounts-1280-dark');
   await page.emulateMedia({ colorScheme: 'light' });
-  await size(390, 844);
+  await size(390, 4000);
   await shot('accounts-390-light');
   await size(1280, 1000);
 
