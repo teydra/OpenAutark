@@ -91,7 +91,7 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
     inputSchema: { type: 'object', properties: { secret: SECRET, serial: SERIAL }, required: ['secret'], additionalProperties: false },
     category: 'device', remote: true, requires: 'device',
     needs: { gate: 'phone' },
-    describe: (args, ctx) => withHandles(phone('Enter a stored input recording on the phone', ctx, false), judgeHandles(ctx, handlesIn([String(args.secret ?? '')])), 'phone'),
+    describe: (args, ctx) => withHandles(phone('Enter a stored input recording on the phone', ctx, false), judgeHandles(ctx, handlesIn([String(args.secret ?? '')])), 'entered on the phone, never shown'),
     async run(args, ctx) {
       const info = inputSecretOf(ctx, args.secret);
       if (!adb.gesture) return failure('Input recordings work through the Autark app with phone use on. Nothing was touched.');

@@ -24,6 +24,7 @@ import type { PhoneDriver, PhoneWireless } from '../phone/driver.ts';
 import type { PhoneFileStep } from '../phone/files.ts';
 import type { PhonesHere } from '../phone/drivers.ts';
 import { computerTools } from '../computer/tools.ts';
+import { computerInputTools } from '../computer/input-tools.ts';
 import { browserTools } from '../browser/tools.ts';
 import { phoneTools } from '../phone/tools.ts';
 import { phoneInputTools } from '../phone/input-tools.ts';
@@ -46,7 +47,7 @@ export interface DeviceToolDeps {
 }
 
 export function deviceTools(deps: DeviceToolDeps): ToolDef[] {
-  const computer = computerTools(deps.computer).map((tool) => watched(tool, deps.computer.activity));
+  const computer = [...computerTools(deps.computer), ...computerInputTools(deps.computer)].map((tool) => watched(tool, deps.computer.activity));
   // B-080: browser.open where: 'chrome' works in the person's own Chrome through this PC's computer use.
   return [...computer, ...browserTools(deps.browser, deps.computer), ...phoneTools(deps.phone), ...phoneInputTools(deps.phone), devicesList(deps.link), sendFile, ...(deps.link ? [devicesConnect(deps.link)] : [])];
 }

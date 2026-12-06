@@ -202,9 +202,9 @@
    "minApp": "0.3.27"
   },
   "skills/computer-use-windows/SKILL.md": {
-   "v": 1,
-   "sha256": "f97d7e8a3d9ba5ec37d080322aad346cc5e1db2b2a46b648103c1be19fd266dd",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "9f3e359dbfa672d1efebf144ca01319154c37a1202ac679425be7a8fc3161b81",
+   "minApp": "0.3.34"
   },
   "skills/connect-apps/SKILL.md": {
    "v": 3,

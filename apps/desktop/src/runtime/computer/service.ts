@@ -42,6 +42,7 @@ import { WindowMemory } from './window-memory.ts';
 import { ScreenPointers } from './screen-pointers.ts';
 import { PointerInput, type PointerResult } from './pointer-input.ts';
 import { elementAct, type ActInput, type ActResult } from './element-act.ts';
+import { recordingWait, type ComputerInputDeps } from './input-record.ts';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 
 export interface ComputerDeps {
@@ -99,6 +100,7 @@ export class ComputerService {
   private readonly refCounter: RefCounter = { next: 1 };
   private readonly refTables = new Map<string, RefTable>();
   private readonly shots = new Map<string, ShotGeometry>();
+  private recording = false; // 06.12.2026: the person records a private input (computer.record_input) – screenshots, ui_tree and find wait
 
   constructor(deps: ComputerDeps) {
     this.deps = deps;
@@ -143,6 +145,7 @@ export class ComputerService {
   // ------------------------------------------------------------------ observe
 
   async screenshot(input: { display?: number; window?: number; region?: Rect; maxEdge?: number; quality?: number; ocr?: boolean; agentId?: string; signal?: AbortSignal } = {}): Promise<Screenshot> {
+    if (input.agentId && this.recording) throw new WorkforceError('conflict', recordingWait('screenshots'));
     const maxEdge = clampInt(input.maxEdge ?? 1600, 320, 2400);
     if (input.region) {
       for (const key of ['x', 'y', 'width', 'height'] as const) finite(input.region[key], `region.${key}`);
@@ -221,7 +224,7 @@ export class ComputerService {
   windowText(input: TreeInput = {}): Promise<UiTree> { return this.readTree(input, new RefTable()); }
 
   async find(input: { window?: number; name?: string; automationId?: string; role?: string; max?: number; signal?: AbortSignal; caller?: ComputerCaller }): Promise<{ text: string; count: number; truncated: boolean }> {
-    this.requireWindows('Finding elements');
+    this.requireWindows('Finding elements'); if (this.recording) throw new WorkforceError('conflict', recordingWait('computer.find'));
     if (!input.name && !input.automationId && !input.role) throw new WorkforceError('bad_request', 'Give a name, automationId or role to search for.');
     const result = await this.helper().call<{ hwnd: number; nodes: unknown; truncated?: boolean }>('find', {
       hwnd: input.window, name: input.name, aid: input.automationId, role: input.role?.toLowerCase(), max: clampInt(input.max ?? 20, 1, 100),
@@ -309,6 +312,12 @@ export class ComputerService {
 
   /** Human priority before a pointer or keyboard step (pointer-input.ts). */
   guardHuman(): Promise<void> { return this.input.guardHuman(); }
+  /** computer.record_input / enter_input (input-record.ts): the recorder script, the helper, the lease, the screenshot block. */
+  inputDeps(): ComputerInputDeps {
+    return { supervisor: this.deps.supervisor, recorder: unpackedPath(`${this.deps.resourcesDir}\\computer\\windows-record.ps1`),
+      helper: () => this.helper(), lease: this.lease, guardHuman: () => this.guardHuman(), windows: (signal) => this.windows(signal),
+      setRecording: (on) => { this.recording = on; }, platform: this.platform };
+  }
 
   // ------------------------------------------------------------------ preview (UI)
 
@@ -330,7 +339,7 @@ export class ComputerService {
   // ------------------------------------------------------------------ internals
 
   private async readTree(input: TreeInput, refs: RefTable): Promise<UiTree> {
-    this.requireWindows('The UI Automation tree');
+    this.requireWindows('The UI Automation tree'); if (this.recording) throw new WorkforceError('conflict', recordingWait('reading windows (computer.ui_tree)'));
     const result = await this.helper().call<{ hwnd: number; title: string; nodes: unknown; truncated?: boolean }>('tree', {
       hwnd: input.window, depth: clampInt(input.depth ?? TREE_DEPTH, 1, 40), maxNodes: clampInt(input.maxNodes ?? 400, 20, 2000),
     }, { signal: input.signal });
