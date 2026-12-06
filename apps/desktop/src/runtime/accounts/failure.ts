@@ -11,6 +11,9 @@
 //     service it is attached to (attachRelogin, by Relogin.watch – keyed by that instance, so runtimes never mix);
 //     B-091: the account service's own check reports a sign-out it finds the same way (reportSignedOut);
 //   CLI confirmed missing ("… is not installed.") → error;
+//   06.12.2026 a provider refused the plan for a payment problem (engines/billing.ts, details.billing) → switched off with a
+//     'billing' hold and its words (AccountService.setHold), once a to-do for the person; the next turn that succeeds on it
+//     clears the hold (recordAccountSuccess – the person switches it on again after paying, or an agent with accounts.update);
 //   anything else unavailable (overload, connection, a CLI that could not start, a rejected or missing
 //     API key – 401/403 may concern one model only; B-059: a provider overloaded or unreachable,
 //     engines/provider-outage.ts) → a short cooling;
@@ -37,11 +40,13 @@ export const LIMIT_COOLDOWN_MS = 15 * 60_000;
 export const OVERLOAD_COOLDOWN_MS = 5 * 60_000;
 /** Floor for provider retry hints of 0 (a reset "now"), so retries never spin on a used-up plan. */
 export const MIN_COOLDOWN_MS = 60_000;
+/** 06.12.2026: a payment problem where the account service keeps no hold (a test fake, an older service) – tried again in 6 h. */
+export const BILLING_COOLDOWN_MS = 6 * 60 * 60_000;
 const SIGNED_OUT = /not signed in|not logged in|sign in|rejected this connection|api key/i;
 /** Only the unambiguous message: "Codex is not installed or could not start." also covers a slow or crashed start. */
 const NOT_INSTALLED = /\bis not installed\.?$/i;
 
-export type AccountFailure = 'limit' | 'signed_out' | 'missing' | 'overload';
+export type AccountFailure = 'limit' | 'signed_out' | 'missing' | 'overload' | 'billing';
 
 /** B-047 D10: the sign-in work of an account service instance (see the header); returns the detach function. */
 const attached = new WeakMap<object, ReloginService>();
@@ -55,12 +60,13 @@ export function accountFailure(result: EngineTurnResult): AccountFailure | undef
   if (result.stop === 'limit' || (result.stop === 'error' && result.error?.code === 'rate_limited')) return 'limit';
   if (result.stop !== 'error' || result.error?.code !== 'unavailable') return undefined;
   if (isPaidLock(result.error)) return 'overload'; // 30.11.2026: the cost lock's refusal (its words may name an API key): another account may go on
+  if (result.error.details?.billing === true) return 'billing'; // 06.12.2026: before SIGNED_OUT – the provider's words may say 'account'
   if (SIGNED_OUT.test(result.error.message)) return 'signed_out';
   return NOT_INSTALLED.test(result.error.message) ? 'missing' : 'overload';
 }
 
 export interface FailureDeps {
-  accounts: Pick<AccountService, 'get' | 'markLimited' | 'markUnavailable'>;
+  accounts: Pick<AccountService, 'get' | 'markLimited' | 'markUnavailable'> & Partial<Pick<AccountService, 'setHold'>>;
   clock: Clock;
   /** The "Sign in to …" to-do; without it the account's state alone shows the sign-in (Settings). */
   notifications?: Pick<NotificationService, 'notify'>;
@@ -81,6 +87,12 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
   if (signIn || failure === 'missing') {
     const changed = deps.accounts.markUnavailable(account.id, signIn ? 'needs_login' : 'error');
     if (changed && signIn) reportSignedOut(deps, account);
+    return failure;
+  }
+  if (failure === 'billing') {
+    const message = typeof result.error?.details?.said === 'string' ? result.error.details.said : undefined;
+    if (deps.accounts.setHold?.(account.id, { reason: 'billing', since: deps.clock.now(), ...(message ? { message } : {}) })) reportBilling(deps, account);
+    else if (!deps.accounts.setHold) deps.accounts.markLimited(account.id, deps.clock.now() + BILLING_COOLDOWN_MS); // a service without holds: a long cooling
     return failure;
   }
   const now = deps.clock.now();
@@ -106,6 +118,19 @@ export function reportSignedOut(deps: { accounts: Pick<AccountService, 'get'> } 
     kind: 'todo', title: `Sign in to ${account.label}`,
     body: `Agents cannot use ${account.label} until you sign in again in Settings › Models.`,
   });
+}
+
+/** 06.12.2026: the person's to-do when a plan switched itself off for a payment problem (once per hold: setHold says it changed). */
+function reportBilling(deps: Pick<FailureDeps, 'notifications'>, account: Account): void {
+  deps.notifications?.notify({
+    kind: 'todo', title: `Payment problem: ${account.label} is switched off`,
+    body: `The provider refused ${account.label} for a payment problem, so agents no longer use it. After fixing the payment with the provider, switch it on again in Settings › Models.`,
+  });
+}
+
+/** 06.12.2026: a turn succeeded on `account` – a hold it carried (a payment problem) is over. Errors of the account service propagate. */
+export function recordAccountSuccess(deps: { accounts: Pick<AccountService, 'get'> & Partial<Pick<AccountService, 'setHold'>> }, account: Pick<Account, 'id'>): void {
+  if (deps.accounts.get(account.id)?.hold) deps.accounts.setHold?.(account.id);
 }
 
 /** B-059: the enabled accounts that can run an agent turn (an engine, never a media-only one). */

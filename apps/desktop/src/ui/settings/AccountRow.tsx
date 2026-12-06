@@ -13,7 +13,8 @@
 // B-072: no plan roles or rotation switch here – every signed-in plan takes turns, the one whose week resets first runs
 // first (09.11.2026, accounts/candidates.ts); the order decides the rest. 06.12.2026: the rows stand in that order
 // (shared/model/account-order.ts) and a running account says "Running now · N turns" in place of its state chip; a
-// switched-off one says "Switched off" (never a quota) and its action slot offers "Switch on".
+// switched-off one says "Switched off" (never a quota) and its action slot offers "Switch on"; one the provider refused for a
+// payment problem says "Off: payment problem" with a line of what the provider said (providers.ts billingHint).
 // 24.11.2026: the hint line shows the e-mail address masked ("s…@gmail.com", ui/lib/email-mask.ts), its title the whole line.
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
@@ -38,7 +39,7 @@ import { extraUsageView } from './extra-usage.ts';
 import { ApiCredits } from './ApiCredits.tsx';
 import { act, ActionButton, Row, Toggle, useBusy } from './controls.tsx';
 import { inTerminal, recheckOnFocus, removeText, repairText, signInStarted, startLogin } from './account-actions.ts';
-import { needsSignIn, planLabel, PROVIDER_NAMES, runningLabel, SIGN_IN, SIGN_OUT, stateLabel } from './providers.ts';
+import { billingHint, needsSignIn, planLabel, PROVIDER_NAMES, runningLabel, SIGN_IN, SIGN_OUT, stateLabel } from './providers.ts';
 
 /** The plans accounts.add gives another sign-in profile (cli-homes.ts); the login found on this PC is one of them too. Gemini CLI and Copilot CLI have one per PC. */
 const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'kimi-cli']);
@@ -194,14 +195,16 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
     return [{ items: order }, { items: actions }, { items: danger }];
   };
   const now = Date.now();
-  const stateClass = !account.enabled ? 'disabled' : isUsableState(account) && quotaResetAt(account.limits, now) !== undefined ? 'cooling' : account.state;
+  const stateClass = !account.enabled ? (account.hold ? 'error' : 'disabled') : isUsableState(account) && quotaResetAt(account.limits, now) !== undefined ? 'cooling' : account.state;
   const running = runningLabel(props.running);
+  const billing = billingHint(account);
   return (
     <Row
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}${running ? ' running' : ''}`} menu={menu}
       label={<><span>{account.label}</span> {running ? <span class="state-chip running">{running}</span> : <span class={`state-chip ${stateClass}`}>{stateLabel(account, now)}</span>}</>}
       hint={<>
         <div class="account-hint" title={fullHint}>{hint}</div>
+        {billing && <div class="account-billing-hint">{billing}</div>}
         {credits && <div class="account-credits-hint">{CREDITS_HINT}</div>}
         {credits && account.provider === 'compatible' && isDashScopeBaseUrl(account.baseUrl) && <div class="account-credits-hint">{COMPATIBLE_CREDITS_NOTE}</div>}
         {plan && <LimitBars account={account} />}

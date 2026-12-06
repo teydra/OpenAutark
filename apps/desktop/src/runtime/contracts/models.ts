@@ -15,7 +15,7 @@ import type {
 } from '../../shared/model/tasks.ts';
 import type { Handoff, KnowledgeHit, KnowledgeItem, KnowledgeListFilter, KnowledgeQuery, ModeInfo, SkillInfo } from '../../shared/model/knowledge.ts';
 import type {
-  Account, AccountLimits, DetectionReport, Effort, EngineId, ModelInfo, ProviderId, RouteDecision, UsageSummary,
+  Account, AccountHold, AccountLimits, DetectionReport, Effort, EngineId, ModelInfo, ProviderId, RouteDecision, UsageSummary,
 } from '../../shared/model/providers.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { SplitNeeds } from '../../shared/model/splits.ts';
@@ -137,6 +137,8 @@ export interface AccountService {
   updateLimits(id: string, limits: AccountLimits): void;
   /** A turn found the account signed out ('needs_login') or its CLI missing ('error'); true when its state changed. */
   markUnavailable(id: string, state: 'needs_login' | 'error'): boolean;
+  /** 06.12.2026: switches the account off with the reason (a payment problem), or – undefined – clears the reason only; true when it changed (optional so simple fakes stay valid). */
+  setHold?(id: string, hold?: AccountHold): boolean;
   usage(refresh?: boolean): Promise<UsageSummary[]>;
   apiKey(id: string): Promise<string | undefined>; // decrypted only for HTTP engines in-process
   /** Shutdown: ends the open sign-in processes and windows; later checks store nothing (optional so simple fakes stay valid). */
