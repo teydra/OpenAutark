@@ -184,16 +184,16 @@ test('M3: a recursive delete behind if exist / if not exist / if /i / errorlevel
 });
 
 test('M4: an unquoted path with spaces in rd/rmdir/del /s is blocked when cmd would split it into wrong targets', () => {
-  const real = `${W_HOME}\\Projekte\\Proactive Agent Workforce\\dist`;
-  const check = winWith([real, `${W_HOME}\\Projekte\\Proactive Agent Workforce`]);
+  const real = `${W_HOME}\\Projekte\\Example Project Folder\\dist`;
+  const check = winWith([real, `${W_HOME}\\Projekte\\Example Project Folder`]);
   const refused = check(`cmd /c "rd /s /q ${real}"`);
   assert.match(refused ?? '', /^BLOCKED – not executed\./);
   assert.match(refused ?? '', /3 targets/);
-  assert.match(refused ?? '', /Write the path in quotes: rd \/s \/q "C:\\Users\\H\\Projekte\\Proactive Agent Workforce\\dist"/);
-  assert.match(check(`cmd /c "rmdir /s /q ${W_HOME}\\Projekte\\Proactive Agent Workforce\\build"`) ?? '', /folder .* exists/, 'the folder of a target that is not there yet exists');
+  assert.match(refused ?? '', /Write the path in quotes: rd \/s \/q "C:\\Users\\H\\Projekte\\Example Project Folder\\dist"/);
+  assert.match(check(`cmd /c "rmdir /s /q ${W_HOME}\\Projekte\\Example Project Folder\\build"`) ?? '', /folder .* exists/, 'the folder of a target that is not there yet exists');
   assert.match(check(`cmd /c "del /s /q ${real}\\*.tmp"`) ?? '', /BLOCKED/);
   assert.match(check(`cmd /c "rd /s /q ${W_HOME}\\Projekte\\old wt"`) ?? '', /a relative word follows an absolute path/, 'nothing of it exists: a relative word after an absolute one');
-  assert.match(check(`cmd /c "rd /s /q Proactive Agent Workforce\\dist"`, `${W_HOME}\\Projekte`) ?? '', /exists as one path/, 'relative from the current folder');
+  assert.match(check(`cmd /c "rd /s /q Example Project Folder\\dist"`, `${W_HOME}\\Projekte`) ?? '', /exists as one path/, 'relative from the current folder');
   for (const line of [ // separate targets and quoted paths pass
     `cmd /c rd /s /q "${real}"`,
     `cmd /c rd /s /q "${real}" "${W_WS}\\x y"`,

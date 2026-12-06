@@ -50,7 +50,6 @@ ${pageHero({
           <dt>Made by</dt><dd>${ext(maker.companyUrl, maker.company)}, ${maker.location}</dd>
           <dt>Founder</dt><dd>${ext(maker.founderUrl, maker.founder)}, founder and software engineer</dd>
           <dt>Origins</dt><dd>${maker.umbrella} · “Stay above the agents”</dd>
-          <dt>Formerly</dt><dd>Proactive Agent Workforce</dd>
         </dl>
 
         <h2 id="why">Why ${site.name} exists</h2>
@@ -64,7 +63,6 @@ ${pageHero({
         ${mark().replace('<svg ', '<svg style="width:72px;height:72px" ')}
         <p>Autark is German for self-sufficient, independent. English has the same word as “autarkic”. It describes the app in three ways: it runs on your own computer, on your own AI plans, and it gets work done on its own.</p>
         <p>The mark is an A without its crossbar, Λ, with a dot where the bar would be. The dot is the agent that starts on its own.</p>
-        <p>${site.name} was first called Proactive Agent Workforce, its working name.${release.renamed ? '' : ` The installed app and its files, such as the Windows installer <code>${release.files.windows}</code>, still carry that name until the rename release.`}</p>
 
         <h2 id="teydra-lab">${maker.company}</h2>
         <p>${site.name} is made by ${ext(maker.companyUrl, maker.company)} in ${maker.location}. ${maker.company} builds configurable AI chatbots for websites that answer with a company’s own knowledge and in its own design. ${site.name} is a different kind of product from the same lab: not an assistant on a website, but a team of agents on your own computer.</p>
