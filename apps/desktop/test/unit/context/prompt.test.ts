@@ -181,8 +181,10 @@ test('How I work: {{user_name}} and the parts only, about 17,000 characters as e
   // thinking/learning/prompting stance and the <idle/> mark: 13,800 / 17,150; KI-Texte 02.12.: + Where things are (about
   // 1,500 characters), + doubting my own conclusions; earlier: see git history of standard-agent.md
   // 04.12.2026: check-in and library words (the live-context line, "given away", the check-in's half hour): 17,439 / 20,925.
-  assert.ok(HOW.length <= 17_500, `How I work (an agent): ${HOW.length} characters`);
-  assert.ok(LEAD.length <= 21_000, `How I work (one who leads): ${LEAD.length} characters`);
+  // 06.12.2026 (owner 17:30/17:33, fewer lines): a question to many is the one's it concerns, a reported bug is information
+  // – no apology, no new self-limit –, closing words only for a line to me: 18,008 / 21,494.
+  assert.ok(HOW.length <= 18_050, `How I work (an agent): ${HOW.length} characters`);
+  assert.ok(LEAD.length <= 21_550, `How I work (one who leads): ${LEAD.length} characters`);
   // KI-Runde 17.11.2026 (managers-konrad P1, prompt-assembly P12): a lead's text leads – Leading stands before the doer's
   // sections; KI-Texte 02.12.: one file, the lead's parts in it; 04.12.2026: how every mind of ours works stands before
   // it, because Leading's first line builds on it ("the mistakes named above are my colleagues' too")
