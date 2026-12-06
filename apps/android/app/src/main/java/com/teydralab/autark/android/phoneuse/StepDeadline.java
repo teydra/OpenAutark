@@ -19,6 +19,8 @@ import java.util.concurrent.TimeoutException;
 final class StepDeadline {
     /** An ordinary step's limit on the phone: under the PC's 20 s, so a clear answer comes before the PC gives up. */
     static final long STEP_MS = 15_000;
+    /** A recording of the person's input: 60 s for them and its end. */
+    static final long RECORD_MS = 72_000;
 
     /** A step that did not finish in time. */
     static final class Late extends Exception {
@@ -37,6 +39,10 @@ final class StepDeadline {
         if ("state".equals(op)) return 3_000;
         if ("say".equals(op) && ask) return askMs + 5_000;
         if ("swipe".equals(op)) return Math.min(19_000, Math.max(STEP_MS, durationMs + 5_000));
+        // Input secrets (06.12.2026): a recording waits for the person's ✓ (RecordOverlay.SECONDS and the last touch's pass-on;
+        // the PC waits 80 s), a replay its own length and a little more (the PC: its length and 8 s).
+        if ("record".equals(op)) return RECORD_MS;
+        if ("gesture".equals(op)) return Math.min(25_000, Math.max(STEP_MS, durationMs + 5_000));
         return STEP_MS;
     }
 
