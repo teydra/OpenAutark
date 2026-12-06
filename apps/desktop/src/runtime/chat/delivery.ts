@@ -9,7 +9,8 @@
 //  * group, the same for every author (the author is never woken by its own line): @mentions wake the mentioned agents;
 //    an important line wakes or steers EVERY agent of the chat and notifies every human member; a normal line that
 //    @mentions nobody, in a chat with two or more agents, wakes the chat's top agents – those whose manager is not a
-//    member, else the lead – with a note that nobody is obliged to answer (chat/group-wake.ts, no model call); in a
+//    member, else the lead – with a note that it is for the one whose matter it is (chat/group-wake.ts, no model call; not their own line, so only
+//    their <chat> blocks reach it, and a person's such line nudges the lead once after 5 minutes of silence); in a
 //    chat with one agent that agent is woken. Reply modes per agent (chat/reply-modes.ts): 'all' agents always hear it,
 //    'mentions'/'events' ones only when @mentioned (chat/delivery-route.ts does the routing).
 //  * a message that @mentions only people (the owner, a person of the organisation, a bridged
