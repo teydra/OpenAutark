@@ -8,6 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock, MemoryLogger } from '../fakes.ts';
@@ -19,7 +20,7 @@ import { ComputerService } from '../../../src/runtime/computer/service.ts';
 import { parseInput } from '../../../src/runtime/secrets/input-sequence.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { HelperClient } from '../../../src/runtime/computer/helper.ts';
-import type { HelperOp } from '../../../src/runtime/computer/protocol.ts';
+import { errorCodeOf, TARGET_COVERED, type HelperOp } from '../../../src/runtime/computer/protocol.ts';
 import type { WindowInfo } from '../../../src/runtime/computer/service.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
@@ -61,6 +62,7 @@ function setup(options: { works?: () => boolean; recorder?: () => string; pathFa
   const spawned: string[][] = [];
   const recording: boolean[] = [];
   let paths = 0;
+  let windowsOverride: WindowInfo[] | undefined;
   const helper: HelperClient = {
     async call<T>(op: HelperOp, args: Record<string, unknown> = {}): Promise<T> {
       calls.push({ op, args });
@@ -101,7 +103,7 @@ function setup(options: { works?: () => boolean; recorder?: () => string; pathFa
     helper: () => helper,
     lease: new PointerLease({ now: () => Date.now() }),
     guardHuman: async () => {},
-    windows: async () => windows(),
+    windows: async () => windowsOverride ?? windows(),
     setRecording: (on) => { recording.push(on); },
     platform: 'win32',
   };
@@ -110,7 +112,7 @@ function setup(options: { works?: () => boolean; recorder?: () => string; pathFa
   const tools = new Map(computerInputTools({ inputDeps: () => deps }).map((tool) => [tool.name, tool]));
   const run = (name: string, args: Record<string, unknown>) => tools.get(name)!.run(args as never, ctx);
   const pathCalls = () => calls.filter((call) => call.op === 'path');
-  return { vault, state, calls, pathCalls, spawned, recording, run };
+  return { vault, state, calls, pathCalls, spawned, recording, run, windows, override: (list: WindowInfo[]) => { windowsOverride = list; } };
 }
 const text = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
 const DESCRIPTION = 'Bank app sign-in window, number pad 0–9 in the middle.';
@@ -253,6 +255,84 @@ test('replay: the person moving the mouse before the first press touches nothing
   assert.equal((await stored(later, second.id)).status, 'check');
 });
 
+// Review 06.12.2026, #200 finding 1: the helper's own message can name a screen point; it never reaches the agent or the log.
+test('replay: a helper error reaches the agent and the log in fixed words, never with a screen point', async () => {
+  const cases: Array<[number, WorkforceError, RegExp, 'ready' | 'check']> = [
+    [2, new WorkforceError('conflict', 'The person moved the mouse during the drag, so it was let go early at 812,433. Look at the screen before you go on.'), /stopped part-way \(The person moved the mouse during a press/, 'check'],
+    [0, new WorkforceError('bad_request', 'The point (1234, 567) is outside the screen (0,0 1920x1080).'), /Not entered: A point of the recording lies outside the screen now\. Nothing was touched/, 'ready'],
+    [1, new WorkforceError('internal', 'helper crashed at 777,888'), /stopped part-way \(The computer refused the step/, 'check'],
+  ];
+  for (const [index, error, said, status] of cases) {
+    const f = setup({ pathFails: (i) => (i === index ? error : undefined) });
+    const { id } = await recorded(f);
+    reset(f);
+    const out = await f.run('computer.enter_input', { secret: `secret://${id}` });
+    assert.equal(out.isError, true);
+    assert.match(text(out), said);
+    const value = await stored(f, id);
+    for (const leak of ['812', '433', '1234', '567', '1920', '777', '888']) {
+      assert.ok(!text(out).includes(leak), `output leaks ${leak}`);
+      assert.ok(!JSON.stringify(value.log).includes(leak), `log leaks ${leak}`);
+    }
+    assert.equal(value.status, status);
+  }
+});
+
+// Review 06.12.2026, #200 finding 2: a toast or an always-on-top popup over the target never gets the press.
+test('replay: every press names its target window; a window over it stops before the press', async () => {
+  const covered = () => new WorkforceError('conflict', 'Another window lies over the target window where a press would land, so nothing was pressed.', { details: { covered: true } });
+  const f = setup({ pathFails: (i) => (i === 0 ? covered() : undefined) });
+  const { id } = await recorded(f);
+  reset(f);
+  let out = await f.run('computer.enter_input', { secret: `secret://${id}` });
+  assert.match(text(out), /Not entered: Another window \(a popup or a notification\) lay over the recorded window.*Nothing was touched/s);
+  assert.equal((f.pathCalls()[0].args as { target?: number }).target, HWND, 'the helper checks the window under the press points');
+  assert.equal((await stored(f, id)).status, 'ready', 'nothing was pressed: no failed try');
+  const later = setup({ pathFails: (i) => (i === 2 ? covered() : undefined) });
+  const second = await recorded(later);
+  reset(later);
+  out = await later.run('computer.enter_input', { secret: `secret://${second.id}` });
+  assert.match(text(out), /stopped part-way \(Another window/);
+  assert.equal((await stored(later, second.id)).status, 'check', 'earlier strokes went in: the person checks first');
+  assert.equal(errorCodeOf(TARGET_COVERED), 'conflict');
+  const source = readFileSync(new URL('../../../resources/computer/windows-helper.ps1', import.meta.url), 'utf8');
+  const drag = source.slice(source.indexOf('if (end == "drag")'), source.indexOf('if (end != "none"'));
+  assert.ok(drag.indexOf('OnTarget(a, held)') > 0 && drag.indexOf('OnTarget(a, held)') < drag.indexOf('Start(a)'), 'every held point before the pointer moves');
+  assert.ok(drag.lastIndexOf('OnTarget(') < drag.indexOf('Input.SendMouse(flags[0])'), 'the press point again right before the button goes down');
+  assert.match(source, /throw new HelperException\("target_covered"/);
+});
+
+// Review 06.12.2026, #200 finding 3: with nothing pressed that the tree shows (a canvas, a page outside the tree), the title decides.
+test('replay: without a checkable element the window title must match; the recorded title is picked first', async () => {
+  const canvas = () => [pad()[0]];
+  const f = setup();
+  f.state.nodes = canvas();
+  const { id } = await recorded(f);
+  f.state.nodes = canvas();
+  f.calls.length = 0;
+  const windows = f.windows();
+  windows[0].title = 'Bank – Other';
+  f.override(windows);
+  const out = await f.run('computer.enter_input', { secret: `secret://${id}` });
+  assert.equal(out.isError, true);
+  assert.match(text(out), /title is not the one at record time.*Nothing was touched/s);
+  assert.ok(!text(out).includes('Max') && !text(out).includes('Other'), 'no title in the output');
+  assert.equal(f.pathCalls().length, 0);
+  const list = [
+    { hwnd: 1, title: 'Shop', process: 'chrome', pid: 1, rect: [0, 0, 800, 600], minimized: false, foreground: true, app: false },
+    { hwnd: 2, title: 'Bank – Max', process: 'chrome', pid: 1, rect: [0, 0, 800, 600], minimized: false, foreground: false, app: false },
+  ] as WindowInfo[];
+  assert.equal(replayWindow(list, { app: 'chrome', screen: { w: 800, h: 600 }, title: 'Bank – Max' })?.hwnd, 2, 'the recorded title before the window in front');
+  assert.equal(replayWindow(list, { app: 'chrome', screen: { w: 800, h: 600 } })?.hwnd, 1);
+});
+
+test('record: a drag that left the window is not stored', async () => {
+  const outside = () => JSON.stringify({ result: 'done', strokes: [{ t: 0, d: 200, p: [[centre('5').x, centre('5').y, 0], [WX + WW + 40, centre('5').y, 200]] }] });
+  const f = setup({ recorder: outside });
+  await assert.rejects(f.run('computer.record_input', { name: 'PIN', description: DESCRIPTION }), /outside the window, so nothing was stored/);
+  assert.equal(f.vault.list().length, 0);
+});
+
 test('replay: a dialog that closes after the input counts as changed', async () => {
   const f = setup({ works: () => false }); // the pad itself stays: only the closing says it worked
   const { id } = await recorded(f);
@@ -301,6 +381,9 @@ test('ComputerService: screenshots for agents wait while a recording runs; the r
   assert.equal(deps.recorder, 'C:\\app\\resources\\app.asar.unpacked\\resources\\computer\\windows-record.ps1');
   deps.setRecording(true);
   await assert.rejects(computer.screenshot({ agentId: 'ag_x' }), /recording a private input/);
+  // Review 06.12.2026: the window's elements wait too (computer.ui_tree, computer.find).
+  await assert.rejects(computer.uiTree({}), /recording a private input.*computer\.ui_tree/);
+  await assert.rejects(computer.find({ name: 'OK' }), /recording a private input.*computer\.find/);
   deps.setRecording(false);
   await computer.dispose();
 });

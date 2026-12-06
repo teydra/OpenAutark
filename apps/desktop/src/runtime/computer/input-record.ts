@@ -61,9 +61,9 @@ export async function readWindow(helper: HelperClient, window: WindowInfo, signa
   }
 }
 
-/** The window as the replay check reads it: its size, its process and its readable elements. */
+/** The window as the replay check reads it: its size, its process, its title (compared, never shown) and its readable elements. */
 export function screenOf(window: WindowInfo, nodes: ScreenNow['nodes']): ScreenNow {
-  return { w: window.rect?.[2] ?? 0, h: window.rect?.[3] ?? 0, app: window.process || 'unknown', readable: nodes.length > 0, nodes };
+  return { w: window.rect?.[2] ?? 0, h: window.rect?.[3] ?? 0, app: window.process || 'unknown', title: window.title ?? '', readable: nodes.length > 0, nodes };
 }
 
 /** The smallest clickable element under a point, else -1 (a drawing surface: the point follows the layout's offset). */
@@ -97,6 +97,9 @@ export function rawOf(recorded: Recorded, window: WindowInfo, before: ScreenNow[
     }
     return indexOf.get(hit)!;
   };
+  // A click or drag that left the window would be squeezed to its edge on replay (review 06.12.2026): never stored.
+  const outside = recorded.strokes.some((stroke) => stroke.p.some(([sx, sy]) => sx < wx || sy < wy || sx >= wx + w || sy >= wy + h));
+  if (outside) throw new WorkforceError('conflict', 'A click or drag went outside the window, so nothing was stored (a replay could not follow it there). I ask the person to record it again, inside the window.');
   const strokes = recorded.strokes.map((stroke) => ({
     t: stroke.t, d: stroke.d,
     p: stroke.p.map(([sx, sy, ms]) => { const x = sx - wx, y = sy - wy; return [x, y, ms, element(x, y)] as [number, number, number, number]; }),
@@ -150,6 +153,28 @@ export async function recordWindow(deps: ComputerInputDeps, input: { window: Win
   return parseRecorded(stdout);
 }
 
+/** What agents read when an observation waits for a recording (service.ts: screenshots, ui_tree, find). */
+export const recordingWait = (what: string) => `The person is recording a private input on this PC right now, so ${what} must wait until it ends (about a minute at most).`;
+
+/**
+ * A failed 'path' step in fixed words by its error code – never the helper's own message, which can name a screen point
+ * (review 06.12.2026) – and whether the button may have gone down: the person's mouse before the press (humanActive), a
+ * window over the target (covered), a window closed to agents (forbidden) or a malformed step (bad_request) all stop
+ * before the press; anything else may have pressed.
+ */
+export function strokeFailure(error: unknown, signal?: AbortSignal): { why: string; pressed: boolean } {
+  const code = error instanceof WorkforceError ? error.code : 'internal';
+  const details = (error instanceof WorkforceError ? error.details : undefined) as { humanActive?: boolean; covered?: boolean } | undefined;
+  if (signal?.aborted) return { why: 'The task was stopped.', pressed: true };
+  if (code === 'conflict' && details?.humanActive) return { why: 'The person moved the mouse or held a button, so the pointer stopped before pressing.', pressed: false };
+  if (code === 'conflict' && details?.covered) return { why: 'Another window (a popup or a notification) lay over the recorded window where a press would land.', pressed: false };
+  if (code === 'forbidden') return { why: 'A press would have reached a window that is closed to computer use here.', pressed: false };
+  if (code === 'bad_request') return { why: 'A point of the recording lies outside the screen now.', pressed: false };
+  if (code === 'conflict') return { why: 'The person moved the mouse during a press, so it was let go early.', pressed: true };
+  if (code === 'timeout') return { why: 'The computer did not finish the step in time.', pressed: true };
+  return { why: 'The computer refused the step.', pressed: true };
+}
+
 const APPROACH_STEPS = 6;
 const APPROACH_MS = 90;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -157,20 +182,24 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * Enters planned strokes (window-relative) once in `window`: brings it to the front, checks it is still at `rect`, then per
  * stroke the helper's 'path' drag – a short way to the first point, press, the recorded way spread over its duration,
- * release. The person moving the mouse before the first press, or input that would reach Autark's window, ends it with
- * "Nothing was touched."; a stop after the first press says it stopped part-way.
+ * release. The person moving the mouse before the first press, a window over the target, or input that would reach
+ * Autark's window ends it with "Nothing was touched."; a stop after the first press may have pressed (the replay marks it
+ * check needed). Every error leaves here in fixed words (strokeFailure), never with the helper's own message.
  */
 export async function enterStrokes(deps: ComputerInputDeps, input: { window: WindowInfo; strokes: PlannedStroke[]; caller?: ComputerCaller; signal?: AbortSignal }): Promise<void> {
   if (deps.platform !== 'win32') throw new WorkforceError('unavailable', 'Entering an input recording on a PC works on Windows for now. Nothing was touched.');
   const helper = deps.helper();
   const hwnd = input.window.hwnd;
+  const before = async <T>(step: () => Promise<T>): Promise<T> => {
+    try { return await step(); } catch (error) { throw new WorkforceError('conflict', `${strokeFailure(error, input.signal).why} Nothing was touched.`); }
+  };
   deps.lease.check(input.caller);
-  await deps.guardHuman();
+  await before(() => deps.guardHuman());
   const end = deps.lease.begin(input.caller, hwnd);
   try {
-    const focused = await helper.call<{ focused?: boolean }>('focus_window', { hwnd }, { signal: input.signal });
+    const focused = await before(() => helper.call<{ focused?: boolean }>('focus_window', { hwnd }, { signal: input.signal }));
     if (focused?.focused !== true) throw new WorkforceError('conflict', 'The window could not be brought to the front. Nothing was touched.');
-    const now = (await deps.windows(input.signal)).find((window) => window.hwnd === hwnd);
+    const now = (await before(() => deps.windows(input.signal))).find((window) => window.hwnd === hwnd);
     const [x0, y0, w0, h0] = input.window.rect ?? [0, 0, 0, 0];
     const rect = now?.rect;
     if (!rect || Math.abs(rect[0] - x0) > 2 || Math.abs(rect[1] - y0) > 2 || Math.abs(rect[2] - w0) > 2 || Math.abs(rect[3] - h0) > 2) {
@@ -183,7 +212,8 @@ export async function enterStrokes(deps: ComputerInputDeps, input: { window: Win
       if (index > 0 && wait > 0) await sleep(Math.min(wait, 5_000));
       input.signal?.throwIfAborted();
       const points = stroke.points.map((point) => ({ x: Math.round(point.x + x0), y: Math.round(point.y + y0) }));
-      const cursor = await helper.call<{ x?: number; y?: number }>('cursor', {}, { signal: input.signal });
+      const cursorCall = () => helper.call<{ x?: number; y?: number }>('cursor', {}, { signal: input.signal });
+      const cursor = await (index === 0 ? before(cursorCall) : cursorCall().catch((error: unknown) => { throw new WorkforceError('internal', strokeFailure(error, input.signal).why); }));
       const from = { x: Number(cursor?.x) || 0, y: Number(cursor?.y) || 0 };
       const first = points[0];
       const steps: number[] = [];
@@ -195,13 +225,13 @@ export async function enterStrokes(deps: ComputerInputDeps, input: { window: Win
       const held: number[] = [];
       points.forEach((point, k) => held.push(point.x, point.y, points.length === 1 ? duration : Math.round((duration * k) / (points.length - 1))));
       try {
-        await helper.call('path', { steps, from: [from.x, from.y], end: 'drag', drag: held, dwellMs: 30, downMs: 0, settleMs: 0 },
+        // target: the helper refuses before the button goes down when another window lies under a press point (review 06.12.2026).
+        await helper.call('path', { steps, from: [from.x, from.y], end: 'drag', drag: held, dwellMs: 30, downMs: 0, settleMs: 0, target: hwnd },
           { signal: input.signal, inputMs: APPROACH_MS + duration + 500 });
       } catch (error) {
-        const why = error instanceof Error ? error.message.slice(0, 200) : 'the computer refused the step';
-        const before = error instanceof WorkforceError && (error.code === 'forbidden' || (error.code === 'conflict' && (error.details as { humanActive?: boolean } | undefined)?.humanActive === true));
-        if (index === 0 && before) throw new WorkforceError('conflict', `${why} Nothing was touched.`);
-        throw new WorkforceError(error instanceof WorkforceError ? error.code : 'internal', index === 0 ? why : `stopped part-way: ${why}`);
+        const { why, pressed } = strokeFailure(error, input.signal);
+        if (index === 0 && !pressed) throw new WorkforceError('conflict', `${why} Nothing was touched.`);
+        throw new WorkforceError(error instanceof WorkforceError ? error.code : 'internal', why);
       }
     }
   } finally { end(); }

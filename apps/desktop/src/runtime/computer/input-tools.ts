@@ -25,12 +25,15 @@ function self(ctx: ToolContext): { id: string; name: string } {
   try { const device = ctx.services.devices.self(); return { id: device.id, name: device.name || 'this PC' }; } catch { return { id: 'this-pc', name: 'this PC' }; }
 }
 
-/** The window a recording replays in: the one named, else one of its process in front, of its size, or the first. */
-export function replayWindow(list: readonly WindowInfo[], value: Pick<InputValue, 'app' | 'screen'>, named?: number): WindowInfo | undefined {
+/** The window a recording replays in: the one named, else one of its process – with the recorded title first (review
+ *  06.12.2026: never just any window of the process) – in front, of its size, or the first. */
+export function replayWindow(list: readonly WindowInfo[], value: Pick<InputValue, 'app' | 'screen' | 'title'>, named?: number): WindowInfo | undefined {
   if (named !== undefined) return list.find((window) => window.hwnd === named);
   const own = list.filter((window) => !window.app && !window.minimized && window.process.toLowerCase() === value.app.toLowerCase());
   const sized = (window: WindowInfo) => Boolean(window.rect && Math.abs(window.rect[2] - value.screen.w) <= 2 && Math.abs(window.rect[3] - value.screen.h) <= 2);
-  return own.find((window) => window.foreground) ?? own.find(sized) ?? own[0];
+  const key = (title: string | undefined) => (title ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const titled = value.title ? own.filter((window) => key(window.title) === key(value.title)) : [];
+  return titled.find((window) => window.foreground) ?? titled.find(sized) ?? titled[0] ?? own.find((window) => window.foreground) ?? own.find(sized) ?? own[0];
 }
 
 export function computerInputTools(computer: Pick<ComputerService, 'inputDeps'>): ToolDef[] {

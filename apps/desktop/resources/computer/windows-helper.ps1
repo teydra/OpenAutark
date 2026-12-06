@@ -884,6 +884,24 @@ namespace WorkforceHelper
             throw new HelperException("human_active", "The person moved the mouse, so the pointer stopped on its way and nothing was pressed.");
         }
 
+        /// Input secrets (review 06.12.2026): with a `target` window, each point (flat x, y, t) must lie on that window - the
+        /// root of the window under it - or the step is refused before the button goes down: a toast or an always-on-top
+        /// popup there would get the press. No point is named in the message.
+        static void OnTarget(Dictionary<string, object> a, int[] points)
+        {
+            object v = Args.Get(a, "target");
+            if (!(v is double)) return;
+            IntPtr target = Native.GetAncestor(new IntPtr((long)(double)v), 2); // GA_ROOT
+            for (int i = 0; i + 1 < points.Length; i += 3)
+            {
+                Native.POINT p = new Native.POINT();
+                p.X = points[i];
+                p.Y = points[i + 1];
+                if (target == IntPtr.Zero || Native.GetAncestor(Native.WindowFromPoint(p), 2) != target)
+                    throw new HelperException("target_covered", "Another window lies over the target window where a press would land, so nothing was pressed.");
+            }
+        }
+
         static void ButtonsUp()
         {
             if ((Native.GetAsyncKeyState(0x01) & 0x8000) != 0 || (Native.GetAsyncKeyState(0x02) & 0x8000) != 0 || (Native.GetAsyncKeyState(0x04) & 0x8000) != 0)
@@ -973,6 +991,8 @@ namespace WorkforceHelper
                 Guard.OnScreen(tx, ty);
                 Guard.Point(fx, fy, cleared); // both ends before the button goes down: never half a drag
                 Guard.Point(tx, ty, cleared);
+                OnTarget(a, new int[] { fx, fy, 0 }); // input secrets: the target window under every point the button is down at
+                OnTarget(a, held);
                 Native.POINT last = Start(a);
                 Native.timeBeginPeriod(1);
                 try
@@ -981,6 +1001,7 @@ namespace WorkforceHelper
                     Thread.Sleep(Args.Clamp(Args.Int(a, "dwellMs", 40), 0, 1000));
                     Interrupted(last, false);
                     ButtonsUp();
+                    OnTarget(a, new int[] { fx, fy, 0 }); // again right before the press: a toast may have come up meanwhile
                     Input.SendMouse(flags[0]);
                     try
                     {

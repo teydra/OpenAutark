@@ -90,6 +90,8 @@ export interface ScreenNow {
   h: number;
   rotation?: number;
   app?: string;
+  /** Windows: the window's title now (compared with the stored one, never shown). */
+  title?: string;
   locked?: boolean;
   /** False when the device gave no readable element tree (some lock screens, a game). */
   readable: boolean;
@@ -100,7 +102,7 @@ export interface PlannedStroke { t: number; d: number; points: Array<{ x: number
 export type ReplayPlan =
   /** labelsChecked: every touch began and ended on a labelled element, so a shuffled keypad would have been refused. */
   | { ok: true; strokes: PlannedStroke[]; moved: boolean; layoutChecked: boolean; labelsChecked: boolean }
-  | { ok: false; code: 'size' | 'app' | 'locked' | 'unreadable' | 'layout' | 'missing' | 'shuffled' | 'outside' | 'long'; reason: string };
+  | { ok: false; code: 'size' | 'app' | 'locked' | 'unreadable' | 'layout' | 'missing' | 'shuffled' | 'outside' | 'long' | 'title'; reason: string };
 
 const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -303,6 +305,11 @@ export function planReplay(value: InputValue, now: ScreenNow): ReplayPlan {
       return { ok: false, code: 'shuffled', reason: 'The buttons carry other labels than at record time – a keypad that shuffles its keys, or a different screen. The recording cannot be entered here.' };
     }
     mapped.set(index, found.b);
+  }
+  // Windows (review 06.12.2026): when no pressed element could be checked (a canvas, a browser page outside the tree), any
+  // same-size window of the process would pass – so its title must be the recorded one.
+  if (value.surface === 'windows' && value.title && mapped.size === 0 && labelKey(now.title) !== labelKey(value.title)) {
+    return { ok: false, code: 'title', reason: 'The window\'s title is not the one at record time (another page or account?), and no pressed button could be checked in its layout. Bring up the recorded window, then call again.' };
   }
   let moved = dx !== 0 || dy !== 0;
   const starts = replayStarts(value.strokes);
