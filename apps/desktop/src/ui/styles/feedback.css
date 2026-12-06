@@ -78,6 +78,15 @@ dialog.feedback-overlay:focus-visible { outline: none; }
   border: 0; border-radius: 999px; background: var(--elevated); color: var(--text); cursor: pointer;
 }
 .feedback-photo-remove:disabled { cursor: default; opacity: var(--disabled-opacity); }
+/* R42: an attached file – the chip with its name (cut short), its size and an × */
+.feedback-file { gap: 5px; padding: 0 4px 0 9px; }
+.feedback-file-name { max-width: 140px; overflow: hidden; color: var(--text); text-overflow: ellipsis; }
+.feedback-file-size { font-size: calc(11.5px * var(--ui-text, 1)); }
+.feedback-file-remove {
+  display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 999px;
+  background: var(--elevated); color: var(--text); cursor: pointer;
+}
+.feedback-file-remove:disabled { cursor: default; opacity: var(--disabled-opacity); }
 
 /* the field (one line to start, it grows with its text up to about six lines, then scrolls) with the + and the mic inside it */
 .feedback-input { position: relative; flex: 1 1 auto; min-width: 0; }
@@ -162,3 +171,7 @@ dialog.paint-dialog .dialog-content { display: grid; gap: 12px; }
 /* "Crash report attached": one fixed line */
 .feedback-check.feedback-crash { height: 20px; overflow: hidden; white-space: nowrap; }
 .feedback-inbox-client { overflow-wrap: anywhere; user-select: text; }
+/* R42: an attached file of a report – its name, its size, Save */
+.feedback-inbox-file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; margin: 6px 0; }
+.feedback-inbox-file > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.feedback-inbox-file > small { color: var(--secondary); }

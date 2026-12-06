@@ -1,7 +1,8 @@
 // The team inbox (B-055 Q2/Q3) on every PC and company whose vault holds the team's private key: a fetch lists the
 // mailbox, opens each letter it does not have yet (seal.ts, checked by letter.ts) and stores it as
 // <data>/feedback-inbox/<id>.json (+ its images <id>.png|jpg|webp, <id>.2.…, owner 21.11.2026: several per report; an
-// item an older build stored with `screenshot` has that file as its first image). No new table: plain files. Owner
+// item an older build stored with `screenshot` has that file as its first image; R42: its files <id>.f1.bin, <id>.f2.bin, …
+// – the sender's name only in the JSON, so no stored file runs by a double-click). No new table: plain files. Owner
 // 20.11.2026: a report is its words – a recording in an older letter is not kept, and removing a report takes every file
 // of it (also the <id>.a<n>.* recordings older inboxes stored beside it).
 // 16.11.2026: a fetch no longer deletes a readable letter. The team key travels to the owner's linked PCs, and every
@@ -28,7 +29,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
-import { FEEDBACK_HANDLED_KEEP_MS, inboxImageFile, INBOX_DIR, type FeedbackHandled, type FeedbackImageType, type FeedbackInboxFetch, type FeedbackInboxItem } from '../../shared/model/feedback-delivery.ts';
+import { FEEDBACK_HANDLED_KEEP_MS, inboxFileName, inboxImageFile, INBOX_DIR, type FeedbackHandled, type FeedbackImageType, type FeedbackInboxFetch, type FeedbackInboxItem } from '../../shared/model/feedback-delivery.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -133,6 +134,17 @@ export class FeedbackInbox {
       return { mime: image.mime, dataBase64: readFileSync(path.join(this.dir(), inboxImageFile(id, index, image.mime))).toString('base64') };
     } catch {
       throw new WorkforceError('not_found', 'This report has no such image.');
+    }
+  }
+
+  /** File `index` (0-based) of a stored report (R42): its bytes with the name and type its sender gave. */
+  file(id: string, index: number): { name: string; mime: string; dataBase64: string } {
+    const file = this.read(checkId(id))?.files?.[index];
+    if (!file) throw new WorkforceError('not_found', 'This report has no such file.');
+    try {
+      return { name: file.name, mime: file.mime, dataBase64: readFileSync(path.join(this.dir(), inboxFileName(id, index))).toString('base64') };
+    } catch {
+      throw new WorkforceError('not_found', 'This report has no such file.');
     }
   }
 
@@ -279,8 +291,9 @@ export class FeedbackInbox {
       writeAtomic(path.join(dir, UNREADABLE_DIR, `${id}.wfb`), sealed);
       return 'kept';
     }
-    const { item, images } = opened;
+    const { item, images, files } = opened;
     item.images?.forEach((image, index) => writeAtomic(path.join(dir, inboxImageFile(id, index, image.mime)), images[index]));
+    item.files?.forEach((_, index) => writeAtomic(path.join(dir, inboxFileName(id, index)), files[index]));
     writeAtomic(path.join(dir, `${id}.json`), `${JSON.stringify(item, null, 2)}\n`); // last: it marks the letter stored
     return 'added';
   }

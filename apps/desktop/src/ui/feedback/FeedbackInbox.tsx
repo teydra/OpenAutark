@@ -4,6 +4,7 @@
 // each report's meta line starts with the same short report number its sender saw (B-085). Feedback 16.11.2026: a
 // report says where it was written (its `client` line under the meta line – inbox-text.ts), shows an attached device
 // crash report open. Owner 20.11.2026: a report is its words (a dictated one says so in the meta line) – no recordings.
+// R42: a report's attached files are listed by name and size, each with Save (a download; never opened or shown here).
 // Never: exposes keys, polls the mailbox or renders a report as HTML. The runtime permits inbox calls only to the owner.
 
 import { signal } from '@preact/signals';
@@ -13,6 +14,8 @@ import { useContextMenu } from '../lib/context-menu.tsx';
 import { Dialog, DialogActions } from '../lib/dialog.tsx';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can, session } from '../lib/session.ts';
+import { saveToPhone } from '../pwa/phone-download.ts';
+import { sizeText } from './draft.ts';
 import { HANDLED_LABEL, fetchText, metaLine } from './inbox-text.ts';
 
 const selectedReport = signal<string | undefined>(undefined); // preserve selection across desktop/phone shell mounts
@@ -69,6 +72,41 @@ function ReportImage(props: { id: string; index: number; count: number }) {
   }, [props.id, props.index]);
   const name = props.count > 1 ? `Feedback image ${props.index + 1} of ${props.count}` : 'Feedback image';
   return <div class="feedback-inbox-image">{image ? <img src={image} alt={name} /> : <p>{error ?? 'Loading image…'}</p>}</div>;
+}
+
+/** R42: saves file `index` of a report (feedback.inboxFile) as a download – never opened or shown here (a stranger's file). */
+async function saveFile(id: string, index: number): Promise<void> {
+  const file = await rpc.call('feedback.inboxFile', { id, index });
+  const binary = atob(file.dataBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const blob = new Blob([bytes], { type: 'application/octet-stream' });
+  if (await saveToPhone(blob, file.name)) return; // the Android app: into the phone's Downloads
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000); // one-shot: give the browser time to start the download
+}
+
+/** R42: one attached file of a report – its name, type and size, and Save. */
+function ReportFile(props: { id: string; index: number; file: NonNullable<FeedbackInboxItem['files']>[number] }) {
+  const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const save = () => {
+    setSaving(true);
+    setError(undefined);
+    void saveFile(props.id, props.index).catch((err) => setError(errorText(err))).finally(() => setSaving(false));
+  };
+  return (
+    <div class="feedback-inbox-file">
+      <span title={`${props.file.name} · ${props.file.mime}`}>{props.file.name}</span>
+      <small>{sizeText(props.file.size)}</small>
+      <button type="button" class="button secondary small" disabled={saving} onClick={save}>Save</button>
+      {error && <small role="alert">{error}</small>}
+    </div>
+  );
 }
 
 function InboxContent() {
@@ -153,6 +191,7 @@ function InboxContent() {
             {current.client && <p class="feedback-inbox-meta feedback-inbox-client">{current.client}</p>}
             <p class="feedback-inbox-text">{current.text}</p>
             {current.images?.map((_, index, all) => <ReportImage key={`${current.id}-${index}`} id={current.id} index={index} count={all.length} />)}
+            {current.files?.map((file, index) => <ReportFile key={`${current.id}-f${index}`} id={current.id} index={index} file={file} />)}
             {current.clientDiagnostics && <details open><summary>Crash report</summary><pre>{current.clientDiagnostics}</pre></details>}
             {current.diagnostics && <details><summary>Diagnostics</summary><pre>{current.diagnostics}</pre></details>}
           </> : <p class="feedback-inbox-empty">Select a report to read it.</p>}

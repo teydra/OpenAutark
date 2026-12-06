@@ -47,7 +47,7 @@ const OPENED: Record<string, true> = {
   // Settings › Models (a Claude Code account's stored sessions)
   'privacy.purgeProviderHistory': SETTINGS,
   // Settings › Feedback › Inbox
-  'feedback.inboxList': SETTINGS, 'feedback.inboxFetch': SETTINGS, 'feedback.inboxRemove': SETTINGS, 'feedback.inboxMark': SETTINGS,
+  'feedback.inboxList': SETTINGS, 'feedback.inboxFetch': SETTINGS, 'feedback.inboxRemove': SETTINGS, 'feedback.inboxMark': SETTINGS, 'feedback.inboxFile': SETTINGS,
   'feedback.inboxImage': SETTINGS,
   // Settings › Skills & memory
   'skills.delete': MANAGE, 'modes.save': MANAGE, 'modes.delete': MANAGE,
