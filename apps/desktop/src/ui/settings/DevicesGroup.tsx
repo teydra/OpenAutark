@@ -170,7 +170,7 @@ function BrowserRows() {
       </Row>
       {inHostedApp() && <Row label="Phone use" hint={IOS_PHONE_USE} />}
       {/\bAutarkSharedFiles\/1\b/.test(navigator.userAgent) && (
-        <Row label="Shared files" hint="Allow or stop file access and see recent requests on this phone.">
+        <Row label="Shared files" hint="Allow or stop file access and see recent requests on this phone">
           <button type="button" class="button ghost small" onClick={() => { location.href = 'autark-app:shared-files'; }}>Manage</button>
         </Row>
       )}

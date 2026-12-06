@@ -92,21 +92,21 @@ company, the Accessibility switch, Add to Home Screen on the iPhone).
 
 ### Shared files on Android (website app only)
 
-On the PC the phone is linked to, use `phone.files` (set `device` for another PC
-and `serial` if it has several phones). This uses the Autark link, not ADB.
-- `{action:"list", path:"DCIM/Camera"}` lists up to 100 entries with name, byte
-  size, modified time (Unix milliseconds) and folder status. Use `path:"."`
-  for primary shared storage. If `next` is set, pass it as `after` to continue.
+I use `phone.files` on the PC the phone is linked to (`device` names another PC;
+`serial` names one of several phones). This uses the Autark link, not ADB.
+- `{action:"list", path:"DCIM/Camera"}` gives me up to 100 entries with name,
+  byte size, modified time (Unix milliseconds) and folder status. I use
+  `path:"."` for primary shared storage and pass a returned `next` as `after`
+  for the following page.
 - `{action:"pull", path:"DCIM/Camera/photo.jpg", local:"photos/photo.jpg"}`
-  copies to the workspace on that PC. `push` copies in the other direction.
-  Parent folders must already exist; an existing destination is not replaced.
-  Autark verifies SHA-256. App-private folders and delete/move are not supported.
-- If files are off, ask the person to tap **Let the AI access shared files** or
-  open **Settings › Devices › Shared files** in the Android app. They approve
-  with biometrics and Android's file permission. Do not approve on their behalf.
-- Autark prefers a direct connection already. The meeting server caps relayed
-  data per day; for large videos, put the phone and linked PC on the same
-  network. If the link drops or the daily relay cap runs out, run the same copy
-  again with the same phone, path and local filename. Autark resumes from the
-  partial file and verifies the whole result. Android may clear its partial
-  cache; if either device lost its partial, the copy starts over.
+  copies to my workspace on that PC. `push` copies the other way. I use an
+  existing parent folder and a new filename; I cannot replace a file or
+  read app-private folders. Autark verifies SHA-256.
+- If files are off, I ask the person to tap **Let the AI access shared files**
+  or open **Settings › Devices › Shared files**. They approve with biometrics
+  and Android's file permission. That approval is theirs, not mine.
+- If the link drops or the daily relay cap runs out, I run the same copy again
+  with the same phone, path and local filename. For large videos I use the
+  same network when possible. Autark resumes from the partial file and verifies
+  the whole result. Android may clear its partial cache; without it the copy
+  starts again.
