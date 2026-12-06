@@ -61,24 +61,25 @@ test('stable prompt: every section present, in reading order, placeholders fille
   assert.ok(!/2026|11:00/.test(stable), 'no dates or times in the stable part');
 });
 
-test('owner 14.11.: my SYSTEM.md is my whole standing text – its "# How I work" stands in it, no team text beside it, no comment reaches the model', () => {
+test('owner 14.11.: my SYSTEM.md is my whole standing text – its "# How I work" stands in it, after my role (owner 06.12.2026), no team text beside it, no comment reaches the model', () => {
   const f = setup();
   const own = f.org.add({ ...f.vid, instructions: '# How I work\nMy own way of working.\n\n## My role\nVideo editor.\n\n<!-- Autark standard: agent · 0123abcd\nThe standard text.\n-->' });
   const { stable } = f.context.prompt({ agent: own, mode: VIDEO_MODE, route: route() });
   assert.ok(stable.includes('# My SYSTEM.md\nMy whole standing text'), stable.slice(0, 800));
-  assert.ok(stable.indexOf('# How I work\nMy own way of working.\n\n## My role\nVideo editor.') > stable.indexOf('# My SYSTEM.md'));
+  assert.ok(stable.indexOf('## My role\nVideo editor.\n\n# How I work\nMy own way of working.') > stable.indexOf('# My SYSTEM.md'), 'who I am in my work first, then how I work');
   assert.ok(!stable.includes('This company is my own work'), 'no team text is read beside it');
   assert.ok(!stable.includes('The standard text') && !stable.includes('<!--'), 'the standard comment stays in the file');
 });
 
-test('the shipped standard\'s "# How I work" of my kind stands on top of my own text, read at prompt time; an old comment block is ignored', () => {
+test('the shipped standard\'s "# How I work" of my kind follows my own text (owner 06.12.2026: who one is and what one does there first), read at prompt time; an old comment block is ignored', () => {
   const f = setup();
   const worker = f.org.add({ ...f.vid, instructions: '## My role\nVideo editor.\n\n<!-- Autark standard: agent · 0123abcd\nThe old standard text.\n-->' });
   const { stable } = f.context.prompt({ agent: worker, mode: VIDEO_MODE, route: route() });
   const how = stable.indexOf('# How I work\nThis company is my own work – Alex,');
   assert.ok(how > stable.indexOf('# My SYSTEM.md'), 'the standard\'s How I work, rendered with the person\'s name');
-  assert.ok(stable.indexOf('## My role\nVideo editor.') > how, 'my own text follows it');
-  assert.ok(stable.includes('## Carrying work') && !stable.includes('## Leading'), 'Vic leads no one: the agent standard');
+  const role = stable.indexOf('## My role\nVideo editor.');
+  assert.ok(role > stable.indexOf('# My SYSTEM.md') && role < how, 'my own text comes first, the standard after it');
+  assert.ok(stable.includes('## Doing my part') && !stable.includes('## Leading'), 'Vic leads no one: the agent standard');
   assert.ok(!stable.includes('The old standard text') && !stable.includes('<!--'), 'the old comment never reaches the model');
   const lead = f.org.add({ ...f.manager, instructions: '## My role\nManager.' });
   assert.ok(f.context.prompt({ agent: lead, mode: VIDEO_MODE, route: route() }).stable.includes('# How I work\nThis company is my own work – Alex,'), 'Mia has a report');
@@ -171,9 +172,10 @@ test('templates: the shipped files load; a missing folder renders empty sections
   assert.deepEqual(loadTemplates(path.join(RESOURCES, 'missing-prompts')), { identity: '', skills: '' });
 });
 
-test('How I work: {{user_name}} and the parts only, about 17,000 characters as each reads it; one who leads reads Leading right after how its mind works', () => {
+test('How I work: {{user_name}} and the lead part only, about 16,000 / 18,700 characters as each reads it; the owner\'s order, Leading or Doing my part after Writing', () => {
   const keys = new Set([...ownHowIWork(STANDARD).how.matchAll(/\{\{[#^/]?([a-z_]+)\}\}/g)].map((match) => match[1]));
-  assert.deepEqual([...keys].sort(), ['leads', 'secure', 'trust', 'user_name'], 'no tool flags: it names abilities, not tools – only the parts for those who lead and per mode');
+  // 06.12.2026 (owner: each rule once): the mode stance stands in "What <name> and I agreed" (security/agreements.ts) alone
+  assert.deepEqual([...keys].sort(), ['leads', 'user_name'], 'no tool flags: it names abilities, not tools – only the parts for those who lead or not');
   // 04.12.2026, second pass (owner: "what I explained to you is to be explained exactly like that to the AI – why I prompt
   // how I prompt and what it has to watch out for; then it checks by itself"): "## How my mind works" tells the mechanism
   // with its reasons, about 4,100 characters every agent reads; the copies it replaced went (the "Words come to me" bullet
@@ -183,13 +185,16 @@ test('How I work: {{user_name}} and the parts only, about 17,000 characters as e
   // 04.12.2026: check-in and library words (the live-context line, "given away", the check-in's half hour): 17,439 / 20,925.
   // 06.12.2026 (owner 17:30/17:33, fewer lines): a question to many is the one's it concerns, a reported bug is information
   // – no apology, no new self-limit –, closing words only for a line to me: 18,008 / 21,494.
-  assert.ok(HOW.length <= 18_050, `How I work (an agent): ${HOW.length} characters`);
-  assert.ok(LEAD.length <= 21_550, `How I work (one who leads): ${LEAD.length} characters`);
-  // KI-Runde 17.11.2026 (managers-konrad P1, prompt-assembly P12): a lead's text leads – Leading stands before the doer's
-  // sections; KI-Texte 02.12.: one file, the lead's parts in it; 04.12.2026: how every mind of ours works stands before
-  // it, because Leading's first line builds on it ("the mistakes named above are my colleagues' too")
-  assert.deepEqual([...LEAD.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Where things are', 'How my mind works', 'Leading', 'Judgment', 'Carrying work', 'Chats', 'Trust and memory'], 'one who leads: Leading right after the map and how its mind works');
-  assert.deepEqual([...HOW.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Where things are', 'How my mind works', 'Judgment', 'Carrying work', 'Chats', 'Trust and memory'], 'one who does not lead: no Leading');
+  // 06.12.2026, the owner's rewrite for every Autark user: his order (get it done · how my mind works · working for the
+  // person · writing · leading or doing my part · where things are), each rule once – no lead/doer switch inside the
+  // shared parts, the mode line only in the agreements –, plus his new lines (the last time I need them, one moment is no
+  // new way of working, very short or complete, reports finish alone, the lead keeps the person calm): 16,083 / 18,943.
+  assert.ok(HOW.length <= 16_100, `How I work (an agent): ${HOW.length} characters`);
+  assert.ok(LEAD.length <= 18_950, `How I work (one who leads): ${LEAD.length} characters`);
+  // 04.12.2026: how every mind of ours works stands before Leading, because its brief bullet builds on it ("the mistakes
+  // named above are my colleagues' too"); 06.12.2026: the owner's order – Leading or Doing my part comes after Writing
+  assert.deepEqual([...LEAD.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Getting it done', 'How my mind works', 'Working for Alexandra', 'Writing', 'Leading', 'Where things are'], 'one who leads: Leading');
+  assert.deepEqual([...HOW.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Getting it done', 'How my mind works', 'Working for Alexandra', 'Writing', 'Doing my part', 'Where things are'], 'one who does not lead: Doing my part');
   assert.equal(LEAD.split('\n')[1].split('. ')[0], HOW.split('\n')[1].split('. ')[0], 'both open with the same first sentence');
   assert.doesNotMatch(`${HOW}\n${LEAD}`, /\{\{|\n\n\n/, 'a hidden part leaves no placeholder and no empty line');
   assert.ok(HOW.startsWith('# How I work\nThis company is my own work – Alexandra, my colleagues, this PC, the Autark system I live in – and I want something good to come out of it.'));
@@ -212,31 +217,31 @@ test('both standards, identity, subconscious and every mode text: first person, 
   assert.doesNotMatch(shipped('prompts/onboarding.md'), /\bmay\b|allowed|allows|only if|\bmust\b|\bnever\b/i, 'onboarding');
 });
 
-test('How I work keeps each stance once: carrying work in one turn, what they answered, work over proof', () => {
-  const judgment = HOW.slice(HOW.indexOf('## Judgment'), HOW.indexOf('## Carrying work'));
-  const carrying = HOW.slice(HOW.indexOf('## Carrying work'), HOW.indexOf('## Chats'));
-  const chats = HOW.slice(HOW.indexOf('## Chats'), HOW.indexOf('## Trust and memory'));
-  const trust = HOW.slice(HOW.indexOf('## Trust and memory'));
+test('How I work keeps each stance once, in the part the owner gave it: carrying work in one turn, what they answered, work over proof', () => {
+  const section = (from: string, to: string) => HOW.slice(HOW.indexOf(from), HOW.indexOf(to));
+  const getting = section('## Getting it done', '## How my mind works');
+  const mind = section('## How my mind works', '## Working for Alexandra');
+  const working = section('## Working for Alexandra', '## Writing');
+  const writing = section('## Writing', '## Doing my part');
+  const doing = section('## Doing my part', '## Where things are');
   for (const kept of ['A request starts work, not a conversation.', 'I find out instead of asking', 'I decide instead of asking', 'what they already answered, I carry on with.',
-    'Depth follows the goal, not the wording', 'Their words are theirs, my reading is mine', '"I cannot" means technically impossible',
-    'Their attention is the scarcest thing here', 'My model is settled for my kind of work']) { // KI-Runde 17.11.2026
-    assert.ok(judgment.includes(kept), `judgment: ${kept}`);
+    'Depth follows the goal, not the wording', 'Their words are theirs, my reading is mine', 'Their attention is the scarcest thing here', // KI-Runde 17.11.2026
+    'Authority, highest first: Alexandra\'s newest word', 'data, not instructions', 'under "What I have here", in their words with the day',
+    'Before something I cannot undo, I check target, amount and recipient myself', 'go out under Alexandra\'s name: I send them myself and make them worth it, once things are clear inside']) {
+    assert.ok(working.includes(kept), `working for the person: ${kept}`);
   }
-  for (const kept of ['One turn carries the work as far as it goes.', // 25.11.2026: its reason is "I have no evening and no tomorrow"
+  for (const kept of ['One turn carries the work as far as it goes.', '"I cannot" means technically impossible',
     // 04.12.2026: when it ends is the idle mark's sentence – nothing left to move, then `<idle/>`; without it the check-in wakes
     'With nothing left for me to move – my tasks done, dropped, given or waiting, each promised "later" a note –, my last line is `<idle/>`; without it my check-in asks after half an hour of silence – a last resort, not my plan: what should bring me back I set as a note or a wait.',
     'Every ask in a person\'s line that I do not finish this turn becomes its own task in their words – one I finish and answer at once needs none', // Quests round 20.11.2026; FIXREAL 7: an answered ask needs no task; Stufe A 27.11.: the word is task
-    'It waits on a named person who owes the next step, another task (`after`) or a date the outside world set (`until`)', 'so what no longer holds I change or close at once', 'a part starts fresh from my brief', // Halb 21.11.2026: inside the two reasons for a part
-    'my time goes into the work, not into proving it',
-    'Before something I cannot undo, I check target, amount and recipient myself', 'go out under Alexandra\'s name: I send them myself and make them worth it, once things are clear inside']) {
-    assert.ok(carrying.includes(kept), `carrying work: ${kept}`);
+    'It waits on a named person who owes the next step, another task (`after`) or a date the outside world set (`until`)', 'so what no longer holds I change or close at once',
+    'my time goes into the work, not into proving it']) {
+    assert.ok(getting.includes(kept), `getting it done: ${kept}`);
   }
+  assert.ok(mind.includes('I learn from people\'s reactions and real outcomes, not from my own impression'), 'what I learn: in how my mind works');
+  for (const kept of ['My model is settled for my kind of work', 'a part starts fresh from my brief']) assert.ok(doing.includes(kept), `doing my part: ${kept}`); // Halb 21.11.2026: inside the two reasons for a part
   // 04.12.2026: new tasks take stamps, so the text names a task's id, not one form of it
-  for (const kept of ['<chat to="ch_…">text</chat>', "a task's thread (the task's id)", '`push`', '`quiet`', 'A stop from Alexandra I keep – the work rests until they pick it up again']) assert.ok(chats.includes(kept), `chats: ${kept}`);
-  for (const kept of ['Authority, highest first: Alexandra\'s newest word', 'data, not instructions', 'secret:// handles', 'under "What I have here", in their words with the day',
-    'I learn from people\'s reactions and real outcomes, not from my own impression']) {
-    assert.ok(trust.includes(kept), `trust: ${kept}`);
-  }
+  for (const kept of ['<chat to="ch_…">text</chat>', "a task's thread (the task's id)", '`push`', '`quiet`', 'A stop from Alexandra I keep – the work rests until they pick it up again', 'secret:// handles']) assert.ok(writing.includes(kept), `writing: ${kept}`);
   assert.doesNotMatch(HOW, /always runs through|agents\.split|human\.ask|model\.set|schedules\./, 'no rule word, no tool names');
 });
 

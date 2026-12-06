@@ -22,13 +22,13 @@
    "minApp": "0.3.27"
   },
   "prompts/skills.md": {
-   "v": 3,
-   "sha256": "a5fa1c3a6d30b83a14b735ea3de36f8f88207997b6db13e55dde5881a827a290",
-   "minApp": "0.3.27"
+   "v": 4,
+   "sha256": "080c451af46069fec14a144649e1ae2a0fcfdee3fa28ba90288cea553d3330e9",
+   "minApp": "0.3.33"
   },
   "prompts/standard.md": {
-   "v": 14,
-   "sha256": "01d3c3d064f76e982e7798178df0be9d2f1f85330338dca964c9e0a87d5fcc50",
+   "v": 18,
+   "sha256": "5409eb723d8a99ead86d875b87402c6453191f09448c0bccb79b77fd134d182b",
    "minApp": "0.3.33"
   },
   "prompts/subconscious.md": {
@@ -232,9 +232,9 @@
    "minApp": "0.3.27"
   },
   "skills/finding-skills/SKILL.md": {
-   "v": 2,
-   "sha256": "baa0cd06013c2b87149cee1cf519cc3b7c2edb53d72dc29a1cddb595503d4504",
-   "minApp": "0.3.27"
+   "v": 3,
+   "sha256": "2c0e08336a5c272fc503032605e934fae1533b3797591c0e6affdb5fd5b2785c",
+   "minApp": "0.3.33"
   },
   "skills/head-of-staff/SKILL.md": {
    "v": 1,
@@ -347,9 +347,9 @@
    "minApp": "0.3.27"
   },
   "skills/system-prompt/SKILL.md": {
-   "v": 1,
-   "sha256": "3026214a40a733b2842bf5bc14f173e34476226d0fd9a0949c4d0c348ae51354",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "980baa37f02de8ac6e53dfe08e8d03a49059f925508e7f90af2e1b3691c77847",
+   "minApp": "0.3.33"
   },
   "skills/task-ownership/SKILL.md": {
    "v": 3,
