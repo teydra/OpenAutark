@@ -141,7 +141,9 @@ export function harness(options: { decisions?: DecisionService; subconscious?: P
   const of = <E extends EventName>(event: E) => events.filter(e => e.event === event).map(e => e.data as EventMap[E]);
   const wakeRows = () => db.all<{ agent_id: string; reason: string; conversation_id: string | null; task_id: string | null; note: string | null; due_at: number }>(
     'SELECT agent_id, reason, conversation_id, task_id, note, due_at FROM wakes ORDER BY due_at, agent_id');
-  return { db, bus, clock, org, notified, urgent, running, events, of, timers, powerListeners, services, wakes, chats, delivery, tasks, ownership, scheduler, wakeRows };
+  /** 06.12.2026: the wakes due now – without a later one such as the lead's nudge for an unanswered line (chat/group-wake.ts NUDGE_MS). */
+  const dueRows = () => wakeRows().filter((row) => row.due_at <= clock.now());
+  return { db, bus, clock, org, notified, urgent, running, events, of, timers, powerListeners, services, wakes, chats, delivery, tasks, ownership, scheduler, wakeRows, dueRows };
 }
 
 export const tick = () => new Promise<void>(resolve => setImmediate(resolve));

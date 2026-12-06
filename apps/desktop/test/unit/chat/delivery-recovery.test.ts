@@ -83,7 +83,7 @@ test('sweep: an un-addressed group message wakes the top agents again', () => {
   h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: 'Who can help?' });
   h.db.run('DELETE FROM wakes'); // the crash took the wake
   assert.equal(h.delivery.recover(), 1);
-  assert.deepEqual(h.wakeRows().map((row) => [row.agent_id, row.due_at]), [['ag_tom', T0]]);
+  assert.deepEqual(h.dueRows().map((row) => [row.agent_id, row.due_at]), [['ag_tom', T0]]);
 });
 
 test('sweep: a turn the person stopped before any text counts as answered; a later message does not', () => {

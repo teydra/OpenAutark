@@ -5,7 +5,9 @@
 //  2. an important line (a person's /important, an agent's push) reaches EVERY agent of the chat – the running turn at its
 //     next step (dispatcher.urgent), else a wake;
 //  3. a normal line that @mentions nobody, in a chat with two or more agents, wakes the chat's top agents (chat/group-wake.ts:
-//     whose manager is not a member; none → the lead) with a note that nobody is obliged to answer – no model call;
+//     whose manager is not a member; none → the lead) with a note that it is for the one whose matter it is – no model
+//     call; 06.12.2026: it is none of theirs as their own (no addressed mark: only their <chat> blocks reach the chat),
+//     and a person's such line nudges the lead once after 5 minutes unless an agent wrote there first (nudgeLater);
 //  4. in a chat with one agent that agent is woken; 5. a quiet line wakes only who it @mentions.
 // Running agents of a group also hear a person's un-quiet line at their next step (hearAll → dispatcher.hear); an agent
 // that answers only when @mentioned hears only its mentions. A discussion of agents without a person's line, task
@@ -30,7 +32,7 @@ import { markAddressed } from './addressed.ts'; // privacy fix 15.11.2026: which
 import { isDirect } from './direct.ts';
 import { LoopGuard, type LoopGuardOptions } from './loop-guard.ts';
 import { isPersonMention } from './mentions.ts';
-import { GROUP_NOTE, topAgents } from './group-wake.ts';
+import { GROUP_NOTE, NUDGE_MS, nudgeKey, nudgeNote, topAgents } from './group-wake.ts';
 import { replyModeOf, replyModeSplit } from './reply-modes.ts';
 import { runWorked } from './worked.ts';
 
@@ -76,6 +78,7 @@ export class DeliveryRouter {
 
   route(message: Message, members: Member[], important: boolean, external: string[]): void {
     if (message.kind !== 'text') return; // task anchors and answer receipts wake explicitly
+    if (message.authorKind === 'agent') this.withdrawNudge(message, members); // 06.12.2026: one of us spoke here – the lead's nudge is moot
     const agents = members.filter(m => m.kind === 'agent' && m.memberId !== message.authorId).map(m => m.memberId);
     // whoever has a task waiting on the writer hears this line with that task, whatever the routing below decides
     const waiters = agents.filter(agentId => this.waitingTask(message.conversationId, agentId, message.authorId));
@@ -124,11 +127,39 @@ export class DeliveryRouter {
     // Reply modes (chat/reply-modes.ts): 'all' agents hear it; 'mentions' ones are never woken here.
     const split = replyModeSplit(this.s.chats, conversationId, agents);
     const pickable = split?.pickable ?? agents;
-    if (split?.always.length) this.wakeAll(message, split.always, { note: GROUP_NOTE });
+    // 06.12.2026: a line that names no one is nobody's own (own: false) – the closing words of those it wakes stay in their run log.
+    if (split?.always.length) this.wakeAll(message, split.always, { note: GROUP_NOTE, own: false });
     // The tops of the chat without the author: a manager's own line reaches the agents right under it.
     const tops = topAgents(this.s.org, memberAgents.filter(id => id !== message.authorId));
     const woken = tops.length ? tops.filter(id => pickable.includes(id)) : pickable.length ? [this.fallback(conversationId, pickable)] : [];
-    this.wakeAll(message, woken, { note: GROUP_NOTE });
+    this.wakeAll(message, woken, { note: GROUP_NOTE, own: false });
+    if (message.authorKind === 'human') this.nudgeLater(message, memberAgents.filter(id => id !== message.authorId));
+  }
+
+  /**
+   * 06.12.2026 (owner: "dass sie Selbstinitiative greifen, wenn niemand es tut"): a person's line that names no one gets
+   * one nudge to the chat's lead (else its first agent) after NUDGE_MS – withdrawn by the first agent line in that chat
+   * (withdrawNudge). One per chat: a second line meanwhile merges into the same wake (its earlier due time stays).
+   */
+  private nudgeLater(message: Message, agents: string[]): void {
+    if (!agents.length) return;
+    const lead = this.fallback(message.conversationId, agents);
+    this.s.wakes.wake({
+      agentId: lead, reason: 'review', conversationId: message.conversationId, note: nudgeNote(message.seq),
+      dueAt: this.s.clock.now() + NUDGE_MS, coalesceKey: nudgeKey(message.conversationId),
+    });
+  }
+
+  /** Any agent's line in the chat answers the waiting nudge: it is withdrawn for every agent member (the lead may have changed). */
+  private withdrawNudge(message: Message, members: Member[]): void {
+    const cancel = this.s.wakes.cancelKey?.bind(this.s.wakes);
+    if (!cancel) return;
+    for (const member of members) {
+      if (member.kind !== 'agent') continue;
+      try { cancel(member.memberId, nudgeKey(message.conversationId)); } catch (error) {
+        this.s.log?.warn('withdrawing the unanswered-line nudge failed', { conversationId: message.conversationId, error: String(error) });
+      }
+    }
   }
 
   /** The lead of the chat when it is one of `agents`, else the first of them. */
@@ -167,7 +198,8 @@ export class DeliveryRouter {
     }
   }
 
-  private wakeAll(message: Message, agentIds: string[], options: Urgency & { note?: string; fold?: boolean } = {}): void {
+  /** `own: false` (06.12.2026): the line reaches them without being theirs – no addressed mark, so no closing words of theirs post. */
+  private wakeAll(message: Message, agentIds: string[], options: Urgency & { note?: string; fold?: boolean; own?: boolean } = {}): void {
     const thread = isTaskRoom(this.s, message.conversationId); // its wakes carry the task – each agent's own in that room (P4)
     for (const agentId of agentIds) {
       const waiting = message.authorId !== agentId ? this.waitingTask(message.conversationId, agentId, message.authorId) : undefined;
@@ -178,7 +210,7 @@ export class DeliveryRouter {
       });
       if (waiting && message.authorKind !== 'human') this.opened(waiting, message.authorId); // a wait on a person stays until its owner moves it
     }
-    markAddressed(this.s, message, agentIds); // a person's line is the woken agents' own
+    if (options.own !== false) markAddressed(this.s, message, agentIds); // a person's line is the woken agents' own
     if (!options.urgent) {
       if (!message.silent || options.fold) for (const agentId of agentIds) this.fold(agentId, message.conversationId); // B-080: every un-quiet line that wakes an agent, a colleague's too; an @mention always
       return;

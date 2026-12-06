@@ -34,13 +34,23 @@
 // 04.12.2026 (idle mark, DESIGN B1): chatBlocks also reads the mark – a line holding only `<idle/>` (`<idle>`, `<idle />`,
 // `<idle></idle>`), not inside a ``` fence, leaves `rest` and every block body (stripIdle), and `idle` is true for a whole
 // text – so the mark never reaches a chat, a spoken answer or the live bar; finishTurn puts it on the turn's outcome.
+// 06.12.2026 (owner: "hier schreiben jetzt irgendwie alle"; five agents answered one group line within a minute, none
+// seeing the others): the pre-send look. Just before a block posts into a chat, the lines others wrote there that this turn
+// has not seen – after the turn's own input and what was folded in (`seenSeq`), else since the outbox started – hold it
+// once: the running turn is told those lines and writes a new block or lets it go. One hold per chat and run, so it cannot
+// loop; the held words written again in the stream go out. A turn that can no longer be told (its final text, an engine
+// without steering) gets a wake with the held block instead (`wakeOnHold`); without that, the block posts as before.
+// A held block counts as addressed: its turn's closing words do not post in its place.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { appTodosOf, uiBlocksOf } from '../../shared/blocks/parse.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
 import { importFiles } from '../media/outputs.ts';
 import { imitatedCall } from '../engines/rebuild-text.ts';
 import { isTaskRoom, threadOf } from '../tasks/thread.ts';
+import { memberName } from '../chat/titles.ts';
+import { clockText, profileZone } from '../context/time.ts';
 
 export type ChatLevel = 'normal' | 'push' | 'quiet';
 
@@ -128,6 +138,25 @@ export const UNSEEN_NOTE = 'Text I wrote before a tool call reached Autark only 
 /** One block as the outbox knows it: posted once per run into each of its chats. */
 const blockKey = (block: ChatBlock) => `${block.level}|${block.to.join(',')}|${block.body}`;
 
+/** A line someone else wrote in a chat, as a held block's note shows it. */
+export interface NewLine { author: string; at: string; seq: number; text: string }
+
+/** Lines a hold note names at most; beyond, "+N more". */
+const HELD_SHOWN = 5;
+
+const lineList = (lines: readonly NewLine[]): string => {
+  const shown = lines.slice(-HELD_SHOWN).map((line) => `${line.author} at ${line.at} (#${line.seq}): "${line.text}"`);
+  return `${lines.length > HELD_SHOWN ? `(+${lines.length - HELD_SHOWN} earlier) ` : ''}${shown.join('; ')}`;
+};
+
+/** 06.12.2026: the line the running turn reads when its block to `to` is held (its own voice). */
+export const heldNote = (to: string, lines: readonly NewLine[]) =>
+  `My <chat to="${to}"> block is held: since my turn began, others wrote there – ${lineList(lines)}. If mine still adds something, I write it anew (or the same words again) and it goes out; if not, I let it go.`;
+
+/** 06.12.2026: the wake note when the turn could no longer be told – the lines stand in that chat above it. */
+export const heldWakeNote = (to: string, body: string) =>
+  `My <chat to="${to}"> block from the end of my last turn was held: others wrote there meanwhile, after what I had seen. It said: "${excerpt(body, 1500)}". If it still adds something to what is there now, I write it anew; if not, I end with only <idle/>.`;
+
 /** The outbox of one run: posts each block once, as soon as it is complete. */
 export class ChatOutbox {
   /** Chats this run posted into, in order (the safety net and the run log read it). */
@@ -156,17 +185,31 @@ export class ChatOutbox {
   private tell?: (line: string) => unknown;
   /** Whether this attempt's turn was already told about a summary: once per attempt, the run log keeps each one. */
   private toldUnseen = false;
+  /** 06.12.2026: chats a block of this run was held for (once each); a later block there posts without a look. */
+  readonly holds: string[] = [];
+  /** blockKeys that were held, with where: 'stream', or the number of the whole text (`texts`) they came in. */
+  private readonly heldKeys = new Map<string, 'stream' | number>();
+  /** Whole texts taken so far (take with whole). */
+  private texts = 0;
+  /** The highest seq of a chat this turn has seen (its input, lines folded in); undefined: none – lines since `started` count. */
+  private readonly seenSeq?: (conversationId: string) => number | undefined;
+  /** Whether a held block that the turn can no longer be told about wakes the agent (false: it posts as before). */
+  private readonly wakeOnHold: boolean;
+  private readonly started: number;
 
-  constructor(services: RuntimeServices, input: { agentId: string; runId: string; skip?: string }) {
+  constructor(services: RuntimeServices, input: { agentId: string; runId: string; skip?: string; seenSeq?: (conversationId: string) => number | undefined; wakeOnHold?: boolean }) {
     this.services = services;
     this.agentId = input.agentId;
     this.runId = input.runId;
     this.skip = input.skip;
+    this.seenSeq = input.seenSeq;
+    this.wakeOnHold = input.wakeOnHold ?? false;
+    this.started = services.clock.now();
   }
 
-  /** Whether the run addressed any chat (posted, or tried to). */
+  /** Whether the run addressed any chat (posted, held, or tried to). */
   get addressed(): boolean {
-    return this.posted.length > 0 || this.notes.length > 0;
+    return this.posted.length > 0 || this.notes.length > 0 || this.holds.length > 0;
   }
 
   /** A new attempt (runAttempt): its engine's steer, and a stream buffer without the last attempt's leftovers. */
@@ -232,23 +275,78 @@ export class ChatOutbox {
   }
 
   private take(text: string, whole: boolean, live: boolean): ChatBlock[] {
+    if (whole) this.texts++;
+    const source: 'stream' | number = whole ? this.texts : 'stream';
     const { blocks } = chatBlocks(text, { final: whole });
     for (const block of blocks) {
       const key = blockKey(block);
-      if (!block.body || this.seen.has(key)) continue;
+      if (!block.body) continue;
+      if (this.seen.has(key)) {
+        // A held block written again goes out: from the stream, which sees each written block once; from a whole text only
+        // when the stream never brought it and it is another text than the one it was held in (a whole text – a
+        // commentary segment, the final text – repeats what the stream already brought).
+        const held = this.heldKeys.get(key);
+        if (held === undefined || (whole && (held === 'stream' || held === this.texts))) continue;
+        this.heldKeys.delete(key);
+      }
       this.seen.add(key);
       // 30.11.2026 (feedback CC08DBC5): an address that cannot be read is told, never dropped in silence.
       if (!block.to.length) { this.note(UNREADABLE_NOTE, live); continue; }
       // 20.11.2026 (feedback 33b2e3af): a block that only imitates a call ("[ran …]") never reaches a chat, like a final text.
       if (imitatedCall(block.body)) { this.note(`My <chat to="${block.to.join(' ')}"> block only imitated a tool call ("[ran …]") and was not posted: nothing of it ran; a tool runs only as a real tool call.`, live); continue; }
       if (this.skip && block.to.includes(this.skip)) this.held.push(block);
-      this.queue = this.queue.then(() => this.post(block, live, key));
+      this.queue = this.queue.then(() => this.post(block, live, key, source));
     }
     return blocks;
   }
 
   private member(conversationId: string): boolean {
     try { return this.services.chats.members(conversationId).some((member) => member.memberId === this.agentId && !member.leftAt); } catch { return false; }
+  }
+
+  /**
+   * 06.12.2026: the lines others wrote in `conversationId` that this turn has not seen – after `seenSeq` there, else since the
+   * outbox started; text lines only, none of mine, no quiet or streaming ones. A failing read holds nothing.
+   */
+  private newLines(conversationId: string): NewLine[] {
+    try {
+      const seen = this.seenSeq?.(conversationId);
+      const lines = seen !== undefined && seen > 0
+        ? this.services.chats.messages(conversationId, { afterSeq: seen, limit: 50 })
+        : this.services.chats.messages(conversationId, { limit: 50 }).filter((message) => message.createdAt >= this.started);
+      const zone = profileZone(this.services);
+      return lines
+        .filter((message) => message.kind === 'text' && message.authorId !== this.agentId && !message.silent && message.state !== 'streaming' && message.body.trim())
+        .map((message) => ({ author: memberName(this.services, message.authorId) ?? 'someone', at: clockText(message.createdAt, zone), seq: message.seq, text: excerpt(message.body, 160) }));
+    } catch (error) {
+      this.services.log.warn('the pre-send look failed', { runId: this.runId, conversationId, error: String(error) });
+      return [];
+    }
+  }
+
+  /**
+   * 06.12.2026: holds `block` for `to` (once per chat and run): the running turn is told the lines it missed; when it can no
+   * longer be told, a wake brings them (`wakeOnHold`). False: nobody could be told – the block posts as before.
+   */
+  private async hold(block: ChatBlock, to: string, conversationId: string, news: NewLine[], key: string, source: 'stream' | number): Promise<boolean> {
+    this.holds.push(conversationId);
+    const line = heldNote(to, news);
+    const told = this.tell ? await Promise.resolve(this.tell(`[chat delivery] ${line}`)).catch(() => false) : false;
+    if (told !== false) {
+      this.heldKeys.set(key, source);
+      this.record(line, 'chat block held');
+      return true;
+    }
+    if (!this.wakeOnHold) { this.holds.pop(); return false; }
+    try {
+      this.services.wakes.wake({ agentId: this.agentId, reason: 'message', conversationId, note: heldWakeNote(to, block.body), coalesceKey: `held:${conversationId}` });
+    } catch (error) {
+      this.services.log.warn('the wake for a held block failed', { runId: this.runId, conversationId, error: String(error) });
+      this.holds.pop();
+      return false;
+    }
+    this.record(`${line} (My turn had ended: a new turn brings it.)`, 'chat block held');
+    return true;
   }
 
   /** A task's room: made or joined now (tasks/thread.ts – a part's is its top task's); why not, in my words, when it cannot be. */
@@ -258,7 +356,7 @@ export class ChatOutbox {
     }
   }
 
-  private async post(block: ChatBlock, live: boolean, key: string): Promise<void> {
+  private async post(block: ChatBlock, live: boolean, key: string, source: 'stream' | number = 'stream'): Promise<void> {
     for (const to of block.to) {
       const target = `${to}|${key}`;
       if (to === this.skip || this.delivered.has(target)) continue;
@@ -272,6 +370,11 @@ export class ChatOutbox {
           this.failed.add(key);
           this.note(refused, live);
           continue;
+        }
+        // 06.12.2026: the pre-send look – once per chat and run.
+        if (!this.holds.includes(conversationId)) {
+          const news = this.newLines(conversationId);
+          if (news.length && await this.hold(block, to, conversationId, news, key, source)) continue;
         }
         const files = block.files.length ? await importFiles(this.services, this.agentId, block.files, conversationId) : undefined;
         if (files?.errors.length) this.note(`Files of my block to ${to}: ${files.errors.join(' ')} The text went out without them.`, live);
