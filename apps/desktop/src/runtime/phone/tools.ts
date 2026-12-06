@@ -25,7 +25,7 @@ import { FIELD_MAX } from './app-driver.ts';
 import type { PhoneDriver, PhoneStepOptions, PhoneWireless } from './driver.ts';
 import { phoneFileCopy, type PhoneFileArgs, type PhoneFileStep } from './files.ts';
 import { realInside } from '../tools/builtin/files.ts';
-import { PHONE_LINKED } from './linked.ts';
+import { PHONE_APP_LINKED, PHONE_LINKED } from './linked.ts';
 
 type Phone = PhoneDriver & PhoneWireless & { fileStep?: PhoneFileStep };
 
@@ -297,6 +297,8 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
   });
 
-  // Every phone tool works only while a phone is linked or adb is here (phone/linked.ts PHONE_LINKED).
-  return [devices, pair, connect, disconnect, screenshot, uiTree, tap, swipe, type, key, open, say, files].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED }));
+  return [
+    ...[devices, pair, connect, disconnect, screenshot, uiTree, tap, swipe, type, key, open, say].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
+    { ...files, worksWhen: PHONE_APP_LINKED },
+  ];
 }

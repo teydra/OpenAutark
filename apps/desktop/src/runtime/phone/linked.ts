@@ -45,3 +45,10 @@ export const PHONE_LINKED: WorksWhen & Required<Pick<WorksWhen, 'why'>> = Object
   why: (name: string) => `${name} needs a linked phone or adb on this PC, and neither is here: the person links theirs with the Autark app (skill phone-access); adb is set up by an agent in computer mode (skill phone-adb).`,
   named: true as const,
 });
+
+/** Shared files never fall back to ADB. */
+export const PHONE_APP_LINKED: WorksWhen = Object.freeze({
+  here: (services: RuntimeServices) => linkedPhones(services).some((phone) => phone.via === 'app'),
+  why: (name: string) => name + ' needs a phone linked through the Autark Android website app (skill phone-access).',
+  named: true as const,
+});

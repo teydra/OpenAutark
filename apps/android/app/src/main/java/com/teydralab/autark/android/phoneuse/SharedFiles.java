@@ -6,6 +6,7 @@ import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.os.*;
+import com.teydralab.autark.android.MainActivity;
 import com.teydralab.autark.android.PhoneUseAsk;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
@@ -89,6 +90,7 @@ public final class SharedFiles {
     }
 
     private void prompt() {
+        MainActivity.offerSharedFiles(device);
         PendingIntent open = PendingIntent.getActivity(app, NOTICE, new Intent(app, FilesDisclosure.class)
             .putExtra("device", device).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PhoneUseAsk.post(app, NOTICE, PhoneUseAsk.builder(app).setContentTitle("Let the AI access shared files")
