@@ -7,7 +7,8 @@
 // Runde „Halb“ 21.11.2026: an agent's find that names no folder reads what is the agent's to read (reachOf) – before, the whole
 // tree, so other agents' own notes came up as hits; the subconscious's thoughts file is no note and never a hit.
 // 04.12.2026: after the local list (cut to `limit` as before) up to three public library skills that pass the bar are appended
-// (find/library.ts, kind public-skill) – never in front of a local hit; `library:<id>` opens through open().
+// (find/library.ts, kind public-skill) – never in front of a local hit; `library:<id>` opens through open(). 06.12.2026: only
+// when the query is about doing work, or none of the local skills fits it (find/library.ts wantsPublic).
 // Owns: the merge, the ranking and an agent's default reach. Never: grants anything, stores query text, or opens anything by itself.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -88,9 +89,10 @@ export class FindService {
       merged.set(found.id, { ...best, section: best.section ?? other.section, why: [...new Set([best.why, other.why].flatMap((why) => why.split(' · ')))].join(' · ') });
     }
     const local = [...merged.values()].sort(rankOrder).slice(0, limit);
-    // 04.12.2026: up to three public skills that pass the bar come after the local ones and never push one out (find/library.ts)
+    // 04.12.2026: up to three public skills that pass the bar come after the local ones and never push one out (find/library.ts);
+    // 06.12.2026: only for a query about doing work, or one none of our own skills fits (the local list decides that)
     const own = new Set(local.map((found) => found.id));
-    const publicOnes = (await quiet(() => libraryCandidates(services, caller, gather))).filter((found) => !own.has(found.id));
+    const publicOnes = (await quiet(() => libraryCandidates(services, caller, gather, local))).filter((found) => !own.has(found.id));
     return [...local, ...publicOnes];
   }
 

@@ -52,6 +52,8 @@ export interface SearchOptions {
   page?: number;
   kind?: LibraryKind;
   noScripts?: boolean;
+  /** All the candidates on one page (up to 200) instead of at most 30 – find's bar reads them all (06.12.2026). */
+  wide?: boolean;
 }
 
 interface Handle {
@@ -229,7 +231,7 @@ const facts = (entry: CatalogRow) => ({ ratingSum: entry.stars, places: entry.vo
  */
 export function searchCatalog(services: Services, words: string | undefined, options: SearchOptions = {}): CatalogSearch {
   const { db } = openCatalogFile(services);
-  const limit = Math.max(1, Math.min(Math.floor(options.limit ?? 10), 30));
+  const limit = Math.max(1, Math.min(Math.floor(options.limit ?? 10), options.wide ? CANDIDATES : 30));
   const page = Math.max(1, Math.floor(options.page ?? 1));
   const filter = [...(options.kind ? ['c.kind = ?'] : []), ...(options.noScripts ? ['c.scripts = 0'] : [])];
   const filterValues = options.kind ? [options.kind] : [];
@@ -260,6 +262,33 @@ export async function catalogEntry(services: Services, id: string): Promise<Cata
   if (!ready.ok) throw new Error(notReadable(ready.error));
   const row = openCatalogFile(services).db.get<Row>('SELECT * FROM catalog WHERE id = ?', [id]);
   return row ? entryOf(row) : undefined;
+}
+
+/**
+ * How many entries each of these repositories has in the catalogue (06.12.2026: the hit line says "1 of 500 skills in a 51k★
+ * collection", because a repository's stars belong to the whole collection, not to one skill). A local read; a repository the
+ * catalogue does not hold is left out.
+ */
+export function repoSizes(services: Services, repos: readonly string[]): Map<string, number> {
+  const wanted = [...new Set(repos.filter(Boolean))];
+  if (!wanted.length) return new Map();
+  const rows = openCatalogFile(services).db.all<{ repo: string; n: number }>(
+    `SELECT repo, COUNT(*) AS n FROM catalog WHERE repo IN (${wanted.map(() => '?').join(', ')}) GROUP BY repo`, wanted);
+  return new Map(rows.map((row) => [row.repo, Number(row.n)]));
+}
+
+/**
+ * How much each word says in this catalogue (06.12.2026, find's order among the hits that pass its bar): log(rows ÷ entries
+ * that carry it, as a word or a word's start, like the search) – "app" says little, "electron" much. A word no entry carries
+ * weighs as one carried once. A local read.
+ */
+export function wordWeights(services: Services, words: readonly string[]): number[] {
+  const { db } = openCatalogFile(services);
+  const rows = Math.max(1, rowCount(db));
+  return words.map((word) => {
+    const n = Number(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM catalog_fts WHERE catalog_fts MATCH ?', [`"${word.replace(/"/g, '')}"${word.length >= 3 ? '*' : ''}`])?.n ?? 0);
+    return Math.log((rows + 1) / (Math.min(n, rows) + 1)) + 0.01;
+  });
 }
 
 export const catalogFileOf = fileOf;
