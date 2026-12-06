@@ -1,5 +1,5 @@
 // 07.11.2026 – regression of Befund Workforce/qa-2026-11-07-nachrichten-kapazitaet (repro.test.ts R1/R2 there, against
-// the old code: 2/2 showed the bugs). One capacity rule: no RAM admission ("waiting for capacity"), no slot FIFO and
+// the old code: 2/2 showed the bugs). With no memory pressure, no fixed global slot count and
 // (B-080) no global limit for any lane – every agent's own turn starts at once, its parts up to
 // SPLIT_LIMITS.runningPerAgent; a person's or colleague's line runs before the agent's own follow-ups; a normal line from
 // another chat is folded into the running turn (framed, with one status line in the waiting chat) or runs right after; a
@@ -26,7 +26,7 @@ function team() {
 const statusLines = (h: ReturnType<typeof team>, chatId: string) =>
   h.chats.messages(chatId, { limit: 100 }).filter((message) => message.kind === 'status').map((message) => message.body);
 
-test('R1 (was: a memory dip parked waiters until another turn ended): no admission and no global cap at all – four agents start at once', async () => {
+test('R1 (was: a memory dip parked waiters until another turn ended): without memory pressure there is no fixed global cap – four agents start at once', async () => {
   const supervisor = new Supervisor({ os: { platform: 'win32' } });
   for (const gone of ['admit', 'maxHeavy', 'canAdmit', 'nudge']) assert.equal(gone in supervisor, false, `Supervisor.${gone} is gone`);
   const h = team();
