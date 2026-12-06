@@ -43,16 +43,17 @@
 // A held block counts as addressed: its turn's closing words do not post in its place.
 
 // 06.12.2026 (feedback: a chat.send tool): where one line lands and how it posts is agents/chat-line.ts, shared with the
-// chat.send tool; this outbox keeps the block syntax, the once-per-run rule, the hold and the notes.
+// chat.send tool; this outbox keeps the block syntax, the once-per-run rule, the hold and the notes. Which lines count as new
+// is agents/pre-send.ts, shared with chat.send's own look.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { imitatedCall } from '../engines/rebuild-text.ts';
-import { memberName } from '../chat/titles.ts';
-import { clockText, profileZone } from '../context/time.ts';
 import { lineTarget, postLine, type ChatLevel } from './chat-line.ts';
+import { lineList, linesSince, type NewLine } from './pre-send.ts';
 
 export { asks, todos, type ChatLevel } from './chat-line.ts';
+export type { NewLine } from './pre-send.ts';
 
 /** One addressed block: its chats, level, files (workspace paths, file ids or stored-at paths) and text. */
 export interface ChatBlock { to: string[]; level: ChatLevel; files: string[]; body: string }
@@ -137,17 +138,6 @@ export const UNSEEN_NOTE = 'Text I wrote before a tool call reached Autark only 
 
 /** One block as the outbox knows it: posted once per run into each of its chats. */
 const blockKey = (block: ChatBlock) => `${block.level}|${block.to.join(',')}|${block.body}`;
-
-/** A line someone else wrote in a chat, as a held block's note shows it. */
-export interface NewLine { author: string; at: string; seq: number; text: string }
-
-/** Lines a hold note names at most; beyond, "+N more". */
-const HELD_SHOWN = 5;
-
-const lineList = (lines: readonly NewLine[]): string => {
-  const shown = lines.slice(-HELD_SHOWN).map((line) => `${line.author} at ${line.at} (#${line.seq}): "${line.text}"`);
-  return `${lines.length > HELD_SHOWN ? `(+${lines.length - HELD_SHOWN} earlier) ` : ''}${shown.join('; ')}`;
-};
 
 /** 06.12.2026: the line the running turn reads when its block to `to` is held (its own voice). */
 export const heldNote = (to: string, lines: readonly NewLine[]) =>
@@ -306,14 +296,7 @@ export class ChatOutbox {
    */
   private newLines(conversationId: string): NewLine[] {
     try {
-      const seen = this.seenSeq?.(conversationId);
-      const lines = seen !== undefined && seen > 0
-        ? this.services.chats.messages(conversationId, { afterSeq: seen, limit: 50 })
-        : this.services.chats.messages(conversationId, { limit: 50 }).filter((message) => message.createdAt >= this.started);
-      const zone = profileZone(this.services);
-      return lines
-        .filter((message) => message.kind === 'text' && message.authorId !== this.agentId && !message.silent && message.state !== 'streaming' && message.body.trim())
-        .map((message) => ({ author: memberName(this.services, message.authorId) ?? 'someone', at: clockText(message.createdAt, zone), seq: message.seq, text: excerpt(message.body, 160) }));
+      return linesSince(this.services, this.agentId, conversationId, this.seenSeq?.(conversationId), this.started);
     } catch (error) {
       this.services.log.warn('the pre-send look failed', { runId: this.runId, conversationId, error: String(error) });
       return [];

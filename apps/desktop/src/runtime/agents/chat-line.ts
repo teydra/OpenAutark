@@ -5,7 +5,7 @@
 // without a level is quiet unless it asks (an ask block or an app to-do – asks()). Files are workspace paths, file ids or
 // stored-at paths (media/outputs.ts importFiles); one that cannot be attached is named, the text goes out without it.
 // Ask blocks and ```app todo blocks of the posted line become to-dos (todos()); a failing to-do step is only logged.
-// Owns: where one line lands and how it is posted. Never: holds a line (the outbox's pre-send look), reads a block's
+// Owns: where one line lands and how it is posted. Never: holds a line (the pre-send look, agents/pre-send.ts), reads a block's
 // syntax, or posts into a chat the agent is no member of.
 
 import type { RuntimeServices } from '../contracts.ts';
