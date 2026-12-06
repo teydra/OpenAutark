@@ -34,6 +34,7 @@ final class StepDeadline {
      * a long swipe its own length and a little more (still under the PC's 20 s); everything else STEP_MS.
      */
     static long limitMs(String op, boolean ask, long askMs, long durationMs) {
+        if ("state".equals(op)) return 3_000;
         if ("say".equals(op) && ask) return askMs + 5_000;
         if ("swipe".equals(op)) return Math.min(19_000, Math.max(STEP_MS, durationMs + 5_000));
         return STEP_MS;
@@ -41,6 +42,7 @@ final class StepDeadline {
 
     /** What the AI reads when a step ran out of time: what it means and the way out. */
     static String lateMessage(String op, long ms) {
+        if ("state".equals(op)) return "Android did not report the phone state in time. Nothing was touched.";
         return "The step " + op + " did not finish on the phone within " + (ms / 1000) + " s: the app in front does not answer Android "
                 + "(it hangs, for example on its start screen). I broke it off there, so it does nothing more, but what it already did may "
                 + "have taken effect; nothing else waits behind it. phone.screenshot shows the screen; phone.key home or back leaves the "

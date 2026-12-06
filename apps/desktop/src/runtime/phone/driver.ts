@@ -13,6 +13,8 @@ export interface PhoneOpenTarget { url?: string; package?: string; app?: string 
 export interface PhoneStepOptions {
   /** Ends the step before its next command (a cancelled run). */
   signal?: AbortSignal;
+  /** Inspect without presenting an action or granting a typing target. */
+  passive?: boolean;
   /** The run the step belongs to: the phone's ✕ ends exactly this job (owner 10.11.2026). */
   job?: string;
   /** The agent acting: the app's bubble names it (feedback 16.11.2026 F16). */
@@ -25,9 +27,20 @@ export interface PhoneSaid { serial: string; answer?: PhoneSayAnswer }
 export interface PhoneShot { serial: string; data: Uint8Array; mime: string; width: number; height: number; scale: number; screen: { width: number; height: number } }
 export interface PhoneTree { serial: string; text: string; count: number; truncated: boolean; nodes: PhoneNode[]; screen?: { width: number; height: number } }
 
+export interface PhoneState {
+  serial: string;
+  interactive: boolean;
+  locked: boolean;
+  biometric: boolean;
+  front?: { pkg: string; title?: string };
+}
+
+export type PhoneOpened = string | { opened: string; already?: boolean; biometric?: boolean };
+
 export interface PhoneDriver {
   available(): Promise<boolean>;
   devices(): Promise<PhoneDevice[]>;
+  state(serial?: string, step?: PhoneStepOptions, aside?: boolean): Promise<PhoneState>;
   screenshot(serial?: string, step?: PhoneStepOptions): Promise<PhoneShot>;
   uiTree(serial?: string, step?: PhoneStepOptions): Promise<PhoneTree>;
   tap(serial: string | undefined, x: number, y: number, step?: PhoneStepOptions): Promise<void>;
@@ -38,7 +51,7 @@ export interface PhoneDriver {
   /** Presses a key; returns the key code it sent. */
   key(serial: string | undefined, name: string, step?: PhoneStepOptions): Promise<string>;
   /** A link, an app by its package, or (the Autark app) an app by the name under its icon. */
-  open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<string>;
+  open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened>;
   /** My line in the phone's bubble; with `buttons` a question the person answers with one of them or ✕ (waits for it;
    *  ✓ among them answers 'yes'). */
   say(serial: string | undefined, text: string, buttons: string[] | undefined, step?: PhoneStepOptions): Promise<PhoneSaid>;

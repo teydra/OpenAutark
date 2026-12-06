@@ -69,6 +69,15 @@ final class UseState {
     /** A run between two steps (including Pause) is not idle: a silent update waits (UpdateIdle). */
     synchronized boolean inSession() { return !updateJobs.isEmpty(); }
 
+    synchronized boolean ownsBubble(Run run) { return run.equals(presented); }
+
+    /** Read-only checks never claim the phone or switch the bubble's owner. */
+    synchronized Refusal read(Run run) {
+        if (endedJobs.contains(run)) return new Refusal("ended", ENDED);
+        if (mode == Mode.PAUSED) return new Refusal("paused", PAUSED_PERSON);
+        return null;
+    }
+
     /** Before each step: null lets it run; else why not. */
     synchronized Refusal step(Run run) {
         if (endedJobs.contains(run)) return new Refusal("ended", ENDED);

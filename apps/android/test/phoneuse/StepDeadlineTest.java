@@ -55,6 +55,7 @@ public final class StepDeadlineTest {
         check("after".equals(deadline.run(() -> "after", 1_000)), "the next step does not wait behind an uninterruptible one");
         release.countDown();
 
+        check(StepDeadline.limitMs("state", false, 60_000, 0) == 3_000, "one state read stays short");
         check(StepDeadline.limitMs("open", false, 60_000, 0) == StepDeadline.STEP_MS && StepDeadline.STEP_MS < 20_000, "an ordinary step: under the PC's 20 s");
         check(StepDeadline.limitMs("say", true, 60_000, 0) == 65_000 && StepDeadline.limitMs("say", false, 60_000, 0) == StepDeadline.STEP_MS, "a question waits for the person (the PC waits 75 s)");
         check(StepDeadline.limitMs("swipe", false, 60_000, 400) == StepDeadline.STEP_MS && StepDeadline.limitMs("swipe", false, 60_000, 30_000) == 19_000, "a long swipe: its length, still under 20 s");
