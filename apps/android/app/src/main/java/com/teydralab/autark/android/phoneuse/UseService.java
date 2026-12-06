@@ -221,6 +221,12 @@ public final class UseService extends AccessibilityService {
         UseState.Run step = new UseState.Run(owner, job);
 
         synchronized (state) {
+            if ("state".equals(op) || ("ui_tree".equals(op) && Boolean.TRUE.equals(args.get("passive")))) {
+                UseState.Refusal refused = state.read(step);
+                if (refused != null) throw new UseError(refused.code, refused.message);
+                // No show(), Awake hold, or new typing target on a passive read.
+                return "state".equals(op) ? () -> readState(step, Boolean.TRUE.equals(args.get("aside"))) : () -> passiveTree();
+            }
             UseState.Refusal refused = state.step(step);
             if (refused != null && !question && !(say && "paused".equals(refused.code))) {
                 if ("paused".equals(refused.code)) show();
@@ -252,7 +258,7 @@ public final class UseService extends AccessibilityService {
                 case "swipe": swipe(num(args, "x1"), num(args, "y1"), num(args, "x2"), num(args, "y2"), (long) num(args, "durationMs"), args.get("via")); return Json.map();
                 case "type": { String now = type(job, Json.str(args, "text")); return now == null ? Json.map() : Json.map("text", now); }
                 case "key": return Json.map("key", key(step, Json.str(args, "key")));
-                case "open": return Json.map("opened", open(Json.str(args, "url"), Json.str(args, "package"), Json.str(args, "app")));
+                case "open": return open(Json.str(args, "url"), Json.str(args, "package"), Json.str(args, "app"));
                 default: throw new UseError("bad_request", "Unknown step " + op + ".");
             }
         } finally {
@@ -319,6 +325,17 @@ public final class UseService extends AccessibilityService {
     private Map<String, Object> tree(String job) throws UseError {
         AccessibilityNodeInfo root = root();
         look(job, root);
+        return describeTree(root);
+    }
+
+    private Map<String, Object> passiveTree() throws UseError {
+        if (!interactive() || locked() || authenticationPrompt()) throw new UseError("timeout", "The screen is not available for a passive read.");
+        AccessibilityNodeInfo root = front();
+        if (root == null) throw new UseError("timeout", "The phone has no active window to read.");
+        return describeTree(root);
+    }
+
+    private Map<String, Object> describeTree(AccessibilityNodeInfo root) {
         int[] screen = screen();
         return Json.map("nodes", ScreenTree.flatten(new Wrapped(root)), "screen", Json.map("width", screen[0], "height", screen[1]));
     }
@@ -556,7 +573,63 @@ public final class UseService extends AccessibilityService {
         return key;
     }
 
-    private String open(String url, String pkg, String app) throws UseError {
+    private boolean locked() {
+        android.app.KeyguardManager manager = getSystemService(android.app.KeyguardManager.class);
+        return manager == null || manager.isKeyguardLocked();
+    }
+
+    private boolean interactive() {
+        android.os.PowerManager manager = getSystemService(android.os.PowerManager.class);
+        return manager != null && manager.isInteractive();
+    }
+
+    /** A UI hint, not an assertion that authentication succeeded when the prompt goes away. Reads IDs, not text. */
+    private boolean authenticationPrompt() {
+        for (android.view.accessibility.AccessibilityWindowInfo window : getWindows()) {
+            int type = window.getType();
+            if (type != android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM
+                    && type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+            AccessibilityNodeInfo root = window.getRoot();
+            if (root == null) continue;
+            String pkg = str(root.getPackageName());
+            if ("com.samsung.android.biometrics.app.setting".equals(pkg)) return true;
+            if ("com.android.systemui".equals(pkg) && authNode(root, 0, new int[] {96})) return true;
+        }
+        return false;
+    }
+
+    private static boolean authNode(AccessibilityNodeInfo node, int depth, int[] remaining) {
+        if (node == null || depth > 12 || remaining[0]-- <= 0) return false;
+        String id = node.getViewIdResourceName();
+        if (id != null && (id.contains("biometric") || id.endsWith(":id/auth_container")) && node.isVisibleToUser()) return true;
+        for (int i = 0; i < node.getChildCount() && remaining[0] > 0; i++) {
+            if (authNode(node.getChild(i), depth + 1, remaining)) return true;
+        }
+        return false;
+    }
+
+    private Map<String, Object> readState(UseState.Run step, boolean aside) throws UseError {
+        boolean on = interactive(), keyguard = locked();
+        boolean auth = on && !keyguard && authenticationPrompt();
+        AccessibilityNodeInfo root = on && !keyguard && !auth ? front() : null;
+        String pkg = root == null ? "" : str(root.getPackageName());
+        String label = "";
+        if (!pkg.isEmpty()) {
+            try {
+                android.content.pm.PackageManager pm = getPackageManager();
+                label = str(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
+            } catch (android.content.pm.PackageManager.NameNotFoundException ignored) { /* package not visible to Autark */ }
+        }
+        notLate();
+        synchronized (state) {
+            UseState.Refusal refused = state.read(step);
+            if (refused != null) throw new UseError(refused.code, refused.message);
+            if (aside && state.ownsBubble(step)) bubble.stepAside(on && (keyguard || auth));
+        }
+        return Json.map("interactive", on, "locked", keyguard, "biometric", auth, "pkg", pkg, "title", label);
+    }
+
+    private Map<String, Object> open(String url, String pkg, String app) throws UseError {
         Intent intent;
         if ((pkg == null || pkg.isEmpty()) && app != null && !app.trim().isEmpty()) {
             List<String[]> apps = launcherApps();
@@ -572,8 +645,16 @@ public final class UseService extends AccessibilityService {
         } else {
             throw new UseError("bad_request", "Give an http(s) link, a package name or an app's name.");
         }
+        if (locked()) throw new UseError("conflict", "Nothing was opened. The phone is locked; the person unlocks it on the phone.");
+        if (!interactive()) throw new UseError("conflict", "Nothing was opened. The screen is off; the person turns it on.");
+        if (authenticationPrompt()) throw new UseError("conflict", "Nothing was opened. Android is showing an authentication prompt; the person confirms or dismisses it on the phone.");
+        if (pkg != null && !pkg.isEmpty()) {
+            AccessibilityNodeInfo root = front();
+            if (root != null && pkg.equals(str(root.getPackageName()))) return Json.map("opened", pkg, "already", true);
+        }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         notLate();
+        if (!state.acting()) throw interrupted();
         cameUp = null;
         watchingFront = pkg != null && !pkg.isEmpty();
         try {
@@ -582,7 +663,7 @@ public final class UseService extends AccessibilityService {
         } finally {
             watchingFront = false;
         }
-        return pkg != null && !pkg.isEmpty() ? pkg : url;
+        return Json.map("opened", pkg != null && !pkg.isEmpty() ? pkg : url, "biometric", authenticationPrompt());
     }
 
     /** How long phone.open waits for its app to come to the front (StepDeadline's 15 s hold this and one tree read). */
@@ -597,6 +678,7 @@ public final class UseService extends AccessibilityService {
         for (int tick = 1; SystemClock.elapsedRealtime() < until; tick++) {
             if (pkg.equals(cameUp)) return;
             if (tick % 5 == 0) { // every half second: an app already in front brings no new window
+                if (authenticationPrompt()) return;
                 AccessibilityNodeInfo front = front();
                 if (front != null && pkg.contentEquals(front.getPackageName() == null ? "" : front.getPackageName())) return;
             }

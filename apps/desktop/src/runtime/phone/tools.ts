@@ -26,10 +26,16 @@ import type { PhoneDriver, PhoneStepOptions, PhoneWireless } from './driver.ts';
 import { phoneFileCopy, type PhoneFileArgs, type PhoneFileStep } from './files.ts';
 import { realInside } from '../tools/builtin/files.ts';
 import { PHONE_LINKED } from './linked.ts';
+import { lockLine, validatePhoneWait, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 
 type Phone = PhoneDriver & PhoneWireless & { fileStep?: PhoneFileStep };
 
 const SERIAL = { type: 'string', maxLength: 120, description: 'Needed only with several phones (phone.devices).' };
+const WAIT_FIELDS = {
+  for: { type: 'string', enum: [...WAIT_CONDITIONS] },
+  value: { type: 'string', minLength: 1, maxLength: 200, description: 'App package or name, or ordinary screen text.' },
+  timeoutS: { type: 'integer', minimum: 5, maximum: 120, description: 'Default 60.' },
+};
 const VERIFY = 'Not verified – I read phone.ui_tree before the next step.';
 /** After a secret went to the phone: the phone has the value; whatever I read back (ui_tree, a screenshot's text) shows it as its handle. */
 const MASKED = 'The phone got the stored value; phone.ui_tree shows it as its secret:// handle (masked), not as typed text.';
@@ -43,6 +49,26 @@ const phone = (summary: string, ctx: ToolContext, reversible: boolean) => ({ sum
 
 export function phoneTools(adb: Phone): ToolDef[] {
   const step = (ctx: ToolContext): PhoneStepOptions => ({ signal: ctx.signal, job: ctx.runId, by: ctx.agent?.name });
+
+  const waitOn = async (args: PhoneWait, serial: string | undefined, ctx: ToolContext, prefix = '') => {
+    ctx.status('waiting for the phone');
+    const result = await waitForPhone(adb, serial, args, step(ctx));
+    const elapsed = Math.round(result.afterMs / 1000);
+    const reason = !result.met && result.state ? lockLine(result.state) : undefined;
+    const message = result.met ? `Phone condition met after ${elapsed} s.` : `Phone condition not met after ${elapsed} s.`;
+    // A wait result is not a screen read, and is not proof of authentication.
+    return { ...text([prefix, message, reason].filter(Boolean).join('\n')), structured: { met: result.met, afterMs: result.afterMs } };
+  };
+
+  const wait = defineTool<PhoneWait & { serial?: string }>({
+    name: 'phone.wait',
+    description: 'Waits for the person to unlock their phone, an app to come to the front, or ordinary screen text to appear or disappear. Reports the condition, not screen contents. Does not tap, open apps or wake the screen.',
+    inputSchema: { type: 'object', properties: { ...WAIT_FIELDS, serial: SERIAL }, required: ['for'], additionalProperties: false },
+    category: 'device', remote: true, requires: 'device',
+    needs: { gate: 'phone' },
+    describe: (args, ctx) => phone(`Wait on the phone for ${args.for}`, ctx, true),
+    run: (args, ctx) => waitOn(args, args.serial, ctx),
+  });
 
   const devices = defineTool<Record<string, never>>({
     name: 'phone.devices',
@@ -140,7 +166,10 @@ export function phoneTools(adb: Phone): ToolDef[] {
     describe: (_args, ctx) => phone('Read the phone screen', ctx, true),
     async run(args, ctx) {
       ctx.status('reading the phone screen');
-      const tree = await adb.uiTree(args.serial, step(ctx));
+      const sample = await adb.state(args.serial, step(ctx)).catch(() => undefined);
+      const blocked = sample && lockLine(sample);
+      if (blocked) return text(blocked);
+      const tree = await adb.uiTree(sample?.serial ?? args.serial, step(ctx));
       const head = `Phone ${tree.serial}${tree.screen ? ` · ${tree.screen.width}×${tree.screen.height}` : ''} · ${tree.count} elements${tree.truncated ? ' (truncated)' : ''}. Format: class "text" (description) #id (actions) @x,y`;
       return text(`${head}\n${tree.text || '(nothing readable – the app may draw its own UI; phone.screenshot shows it)'}`);
     },
@@ -230,13 +259,16 @@ export function phoneTools(adb: Phone): ToolDef[] {
       const link = args.url === undefined ? undefined : await typedText(ctx, args.url); // a stored private link opens by its handle
       const opened = await adb.open(args.serial, { url: link?.text, package: args.package, app: args.app }, step(ctx));
       const named = link !== undefined && link.text !== args.url;
-      return json({ opened: named ? args.url : opened, ...(named ? { masked: MASKED } : {}), note: VERIFY });
+      const result = typeof opened === 'string' ? { opened } : opened;
+      const note = result.already ? 'Already in front – not reopened.' : result.biometric
+        ? 'Android is showing an authentication prompt. The person confirms or dismisses it on the phone; do not reopen the app.' : result.stateUnknown ? 'Screen state unknown – look before the next step.' : VERIFY;
+      return json({ ...result, opened: named ? args.url : result.opened, ...(named ? { masked: MASKED } : {}), note });
     },
   });
 
-  const say = defineTool<{ text: string; ask?: boolean; buttons?: string[]; serial?: string }>({
+  const say = defineTool<{ text: string; ask?: boolean; buttons?: string[]; serial?: string; waitFor?: PhoneWait }>({
     name: 'phone.say',
-    description: "Asks the person on their phone, or shows my line there, in the Autark app's bubble: keywords or one short sentence. Without ask or buttons the line shows what I do. ask: true gives my question ✓ and ✕; buttons gives it my own short answers (✕ always stays). I get the tapped button – yes for ✓, no for ✕ – or none after 60 s; ✓ gives me the phone for this task. Their own taps meanwhile leave my steps running, so a question is for what I need their answer to.",
+    description: "Asks the person on their phone, or shows my line there, in the Autark app's bubble. ask: true asks for ✓ or ✕; buttons adds custom answers (✕ stays). The reply gives their answer, or none after 60 s. ✓ gives me the phone for this task. waitFor waits for a screen condition in the same call, after ✓ when asking.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -244,6 +276,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
         ask: { type: 'boolean' },
         buttons: { type: 'array', maxItems: PHONE_SAY_BUTTONS_MAX, items: { type: 'string', minLength: 1, maxLength: PHONE_BUTTON_MAX }, description: 'My answers to tap, a word or a few each ("✓", "Later", "Send the invoice first").' },
         serial: SERIAL,
+        waitFor: { type: 'object', properties: WAIT_FIELDS, required: ['for'], additionalProperties: false },
       },
       required: ['text'],
       additionalProperties: false,
@@ -253,12 +286,15 @@ export function phoneTools(adb: Phone): ToolDef[] {
     // A line in the bubble changes nothing on the phone; my next line or the job's end replaces it.
     describe: (args, ctx) => phone(asks(args) ? `Ask on the phone: "${short(args.text)}"` : `Show "${short(args.text)}" on the phone`, ctx, true),
     async run(args, ctx) {
+      if (args.waitFor) validatePhoneWait(args.waitFor);
       const question = asks(args);
       ctx.status(question ? 'asking on the phone' : 'writing on the phone');
       const buttons = Array.isArray(args.buttons) ? args.buttons : question ? ['✓'] : undefined;
       const said = await adb.say(args.serial, args.text, buttons, step(ctx));
-      if (!question) return text("The bubble shows my line until my next one or the end of this task's phone use.");
-      if (said.answer === 'yes') return text('The person answered ✓: the phone is mine for this task now. I look at the screen (phone.ui_tree) before my first step.');
+      if (!question) return args.waitFor ? waitOn(args.waitFor, said.serial, ctx, 'Showed the line on the phone.')
+        : text("The bubble shows my line until my next one or the end of this task's phone use.");
+      if (said.answer === 'yes') return args.waitFor ? waitOn(args.waitFor, said.serial, ctx, 'The person answered ✓.')
+        : text('The person answered ✓: the phone is mine for this task now. I look at the screen (phone.ui_tree) before my first step.');
       if (said.answer === 'no') return text('The person answered ✕ – not now: they keep the phone for the moment. What I needed from it I ask them for in our chat, and I go on with other work.');
       if (said.answer && said.answer !== 'none') return { ...text(`The person tapped "${said.answer}".`), structured: { answer: said.answer } };
       return text('No answer within 60 s – the person did not tap. My phone steps run as usual.');
@@ -298,6 +334,6 @@ export function phoneTools(adb: Phone): ToolDef[] {
   });
 
   return [
-    ...[devices, pair, connect, disconnect, screenshot, uiTree, tap, swipe, type, key, open, say, files].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
+    ...[devices, pair, connect, disconnect, screenshot, uiTree, tap, swipe, type, key, open, say, wait, files].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
   ];
 }

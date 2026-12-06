@@ -25,7 +25,9 @@ import { parseDevices, parseDump, parseWmSize, renderDump, screenOf, type PhoneD
 import { spawnAdb, type AdbExec, type ExecResult } from './adb-exec.ts';
 import { connectPhone, disconnectPhone, discoverPhones, pairPhone, type AdbRun } from './connect.ts';
 import { inputText, keycode, sdkCandidates, shQuote } from './adb-args.ts';
-import type { PhoneDriver, PhoneOpenTarget, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
+import { parseAdbState } from './adb-state.ts';
+import { lockLine } from './wait.ts';
+import type { PhoneDriver, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
 
 export type { AdbExec, ExecResult } from './adb-exec.ts';
 export { inputText, keycode, sdkCandidates, shQuote } from './adb-args.ts';
@@ -134,16 +136,26 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     return { serial: device, data: small.data, mime: 'image/png', width: out.width, height: out.height, scale: small.scale, screen: size };
   }
 
+  async state(serial?: string, step?: PhoneStepOptions): Promise<PhoneState> {
+    const device = await this.pick(serial);
+    await this.admit(device, step, 'look');
+    const { stdout } = await this.run(['-s', device, 'shell', 'dumpsys -t 2 power; dumpsys -t 2 window policy; echo AutarkWindowFocus:; dumpsys -t 2 window displays'], { timeoutMs: 7_000, maxBytes: 4 * 1024 * 1024 });
+    const sample = parseAdbState(device, text(stdout));
+    if (!sample) throw new WorkforceError('unavailable', 'This Android version did not report its screen or keyguard state over ADB.');
+    return sample;
+  }
+
   async uiTree(serial?: string, step?: PhoneStepOptions): Promise<PhoneTree> {
     const device = await this.pick(serial);
     await this.admit(device, step, 'look');
     const dump = await this.run(['-s', device, 'shell', 'uiautomator', 'dump', DUMP_PATH], { timeoutMs: 30_000, allowFailure: true });
     const message = `${text(dump.stdout)} ${dump.stderr}`;
     if (dump.code !== 0 || /ERROR|null root node|could not get idle state/i.test(message)) {
-      throw new WorkforceError('unavailable', 'The phone could not dump its screen (it may be animating, locked or showing a protected app). Wait a moment and try again.');
+      throw new WorkforceError(step?.passive ? 'timeout' : 'unavailable', 'The phone could not dump its screen (it may be animating, locked or showing a protected app). Wait a moment and try again.');
     }
+    await this.admit(device, step, 'look');
     const xml = text((await this.run(['-s', device, 'exec-out', 'cat', DUMP_PATH], { timeoutMs: 15_000, maxBytes: 16 * 1024 * 1024 })).stdout);
-    if (!xml.includes('<hierarchy')) throw new WorkforceError('unavailable', 'The phone returned no UI tree.');
+    if (!xml.includes('<hierarchy')) throw new WorkforceError(step?.passive ? 'timeout' : 'unavailable', 'The phone returned no UI tree.');
     const nodes = parseDump(xml);
     const screen = screenOf(nodes);
     if (screen) this.sizes.set(device, { ...screen, exact: true });
@@ -185,23 +197,41 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     return code;
   }
 
-  async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<string> {
+  async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened> {
     const device = await this.pick(serial);
     if (target.app && !target.url && !target.package) throw new WorkforceError('bad_request', OPEN_BY_NAME_ADB);
     if (target.url) {
       let url: URL;
       try { url = new URL(target.url); } catch { throw new WorkforceError('bad_request', 'Give a valid URL.'); }
       if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new WorkforceError('bad_request', 'Only http and https links can be opened on the phone.');
+      const before = await this.beforeOpen(device, step);
       await this.input(device, ['am', 'start', '-a', 'android.intent.action.VIEW', '-d', shQuote(url.href)], step);
-      return url.href;
+      return this.afterOpen(device, url.href, !before, step);
     }
     const pkg = target.package?.trim() ?? '';
     if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg)) throw new WorkforceError('bad_request', 'Give a URL or an app package name like com.whatsapp.');
+    const before = await this.beforeOpen(device, step);
+    if (before?.front?.pkg === pkg) return { opened: pkg, already: true };
     await this.admit(device, step, 'input');
     const result = await this.run(['-s', device, 'shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'], { timeoutMs: 20_000, allowFailure: true });
     if (/No activities found|monkey aborted/i.test(`${text(result.stdout)} ${result.stderr}`)) throw new WorkforceError('not_found', `The app ${pkg} is not installed or has no launcher screen.`);
     if (result.code !== 0) throw new WorkforceError('unavailable', `The app ${pkg} could not be opened.`);
-    return pkg;
+    return this.afterOpen(device, pkg, !before, step);
+  }
+
+  private async beforeOpen(serial: string, step?: PhoneStepOptions): Promise<PhoneState | undefined> {
+    // Older vendor builds may not expose these dump fields. Preserve their existing launch behavior.
+    const before = await this.state(serial, step).catch(() => undefined);
+    await this.admit(serial, step, 'input'); // a cancelled preflight must not become a launch
+    const blocked = before?.locked || before?.biometric ? lockLine(before) : undefined;
+    if (blocked) throw new WorkforceError('conflict', 'Nothing was opened. ' + blocked);
+    return before;
+  }
+
+  private async afterOpen(serial: string, opened: string, stateUnknown: boolean, step?: PhoneStepOptions): Promise<PhoneOpened> {
+    const after = await this.state(serial, step).catch(() => undefined);
+    if (after?.biometric) return { opened, biometric: true };
+    return stateUnknown ? { opened, stateUnknown: true } : opened;
   }
 
   /** ADB has no bubble on the phone: a line or question for the person goes only through the Autark app. */

@@ -24,6 +24,7 @@ public final class UseStateTest {
     private static String code(UseState.Refusal refusal) { return refusal == null ? "run" : refusal.code; }
 
     public static void main(String[] args) throws Exception {
+        readDoesNotTakeOver();
         explicitPauseThenContinue();
         protectsPhoneJobsAcrossSteps();
         onlyTheCurrentOwnerCanFinish();
@@ -35,6 +36,18 @@ public final class UseStateTest {
         agreedOpensTheJob();
         refusalsAreFacts();
         System.out.println("UseStateTest: " + assertions + " assertions passed");
+    }
+
+    private static void readDoesNotTakeOver() {
+        UseState state = new UseState();
+        UseState.Run active = run("active");
+        UseState.Run other = run("other");
+        check(state.read(other) == null && !state.inSession(), "polling by itself does not hold a session");
+        state.step(active);
+        state.present(active, same -> {});
+        check(state.read(other) == null && state.ownsBubble(active) && !state.ownsBubble(other), "passive read does not claim another job's bubble");
+        check(state.pause() && "paused".equals(code(state.read(other))), "passive read respects Pause");
+        check(state.end() && "ended".equals(code(state.read(active))), "passive read respects the person's stop");
     }
 
     private static void onlyTheCurrentOwnerCanFinish() {

@@ -30,6 +30,7 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'>
       return [...own, ...viaAdb];
     },
     screenshot: (serial?: string, step?: PhoneStepOptions): Promise<PhoneShot> => pick(serial).screenshot(serial, step),
+    state: (serial, step, aside) => pick(serial).state(serial, step, aside),
     uiTree: (serial?: string, step?: PhoneStepOptions): Promise<PhoneTree> => pick(serial).uiTree(serial, step),
     tap: (serial, x, y, step) => pick(serial).tap(serial, x, y, step),
     swipe: (serial, from, to, durationMs, step, via) => pick(serial).swipe(serial, from, to, durationMs, step, via),

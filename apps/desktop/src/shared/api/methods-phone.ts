@@ -27,7 +27,7 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * older app answers bad_request "Unknown step say." and shows buttons as ✓. 'done' (owner 19.11.2026, args `{}`): the
  * PC's run `job` is over, the bubble goes at once; an older app answers bad_request, which nobody waits for.
  */
-export type PhoneUseOp = 'ui_tree' | 'screenshot' | 'tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'files';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'files';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;

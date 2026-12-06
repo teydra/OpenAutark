@@ -25,7 +25,7 @@ import { PHONE_BUTTON_MAX, PHONE_SAY_BUTTONS_MAX, PHONE_SAY_MAX, type PhoneUseAt
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block
 import { realTimers } from '../flow/timers.ts';
-import type { PhoneDriver, PhoneOpenTarget, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree } from './driver.ts';
+import type { PhoneDriver, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree } from './driver.ts';
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
 
 export const APP_PHONE_TIMEOUT_MS = 20_000;
@@ -58,7 +58,7 @@ interface Attached { model?: string; screen?: { width: number; height: number };
 interface Step { deviceId: string; job?: string; drops: number; acts: boolean; files?: boolean }
 
 /** Steps that only read the phone: repeating one changes nothing on it. */
-const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot']);
+const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot', 'state']);
 
 /** After a step was sent and no answer came (task_cjh2j9p3, 0.3.28): the PC cannot tell whether the phone ran it, so an
  *  acting step says it may have run and to look before repeating it – a second tap or a second typed text is real. */
@@ -159,9 +159,24 @@ export class AppPhones implements PhoneDriver {
     };
   }
 
+  async state(serial?: string, step?: PhoneStepOptions, aside = false): Promise<PhoneState> {
+    const device = this.pick(serial);
+    const sample = await this.ask(device, 'state', { aside }, step, 6_000).catch((error: unknown) => {
+      if (error instanceof WorkforceError && /^Unknown step state\b/i.test(error.message)) {
+        throw new WorkforceError('unavailable', 'Waiting needs a newer Autark website build on this phone.');
+      }
+      throw error;
+    }) as { interactive?: unknown; locked?: unknown; biometric?: unknown; pkg?: unknown; title?: unknown } | undefined;
+    if (typeof sample?.interactive !== 'boolean' || typeof sample.locked !== 'boolean' || typeof sample.biometric !== 'boolean') {
+      throw new WorkforceError('unavailable', 'The phone did not report its screen state.');
+    }
+    const pkg = str(sample.pkg, 200);
+    return { serial: device, interactive: sample.interactive, locked: sample.locked, biometric: sample.biometric, ...(pkg ? { front: { pkg, title: str(sample.title, 200) } } : {}) };
+  }
+
   async uiTree(serial?: string, step?: PhoneStepOptions): Promise<PhoneTree> {
     const device = this.pick(serial);
-    const tree = await this.ask(device, 'ui_tree', {}, step) as { nodes?: unknown; screen?: { width?: unknown; height?: unknown } };
+    const tree = await this.ask(device, 'ui_tree', step?.passive ? { passive: true } : {}, step) as { nodes?: unknown; screen?: { width?: unknown; height?: unknown } };
     const nodes = Array.isArray(tree?.nodes) ? tree.nodes.slice(0, 3000).map(safeNode) : [];
     const rendered = renderDump(nodes);
     const screen = tree?.screen && num(tree.screen.width) ? { width: num(tree.screen.width), height: num(tree.screen.height) } : screenOf(nodes);
@@ -188,10 +203,13 @@ export class AppPhones implements PhoneDriver {
     return typeof result?.key === 'string' ? result.key : name;
   }
 
-  async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<string> {
+  async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened> {
     const args = { ...(target.url ? { url: target.url } : {}), ...(target.package ? { package: target.package } : {}), ...(target.app ? { app: target.app } : {}) };
-    const result = await this.ask(this.pick(serial), 'open', args, step) as { opened?: unknown } | undefined;
-    return typeof result?.opened === 'string' ? result.opened : (target.url ?? target.package ?? target.app ?? '');
+    const result = await this.ask(this.pick(serial), 'open', args, step) as { opened?: unknown; already?: unknown; biometric?: unknown } | undefined;
+    const opened = typeof result?.opened === 'string' ? result.opened : (target.url ?? target.package ?? target.app ?? '');
+    if (result?.already === true) return { opened, already: true };
+    if (result?.biometric === true) return { opened, biometric: true };
+    return opened;
   }
 
   /** My line in the bubble (until the next one or the job's end); with `buttons` a question – the tapped label ('yes'

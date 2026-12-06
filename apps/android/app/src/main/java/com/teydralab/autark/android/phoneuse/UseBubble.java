@@ -58,6 +58,8 @@ final class UseBubble {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Person person;
     private final boolean german;
+    private boolean aside;
+    private final Runnable returnFromAside = () -> setAside(false);
     private final Runnable hide = () -> end(false);
     private final Runnable gone = this::remove;
     private float density;
@@ -114,12 +116,28 @@ final class UseBubble {
     void said(String text) { main.post(() -> { said = text; }); }
 
     /** Active, visible; it goes HIDE_AFTER_MS after the last call. */
-    void active() { main.post(() -> { show(Look.ACTIVE); main.removeCallbacks(hide); main.postDelayed(hide, HIDE_AFTER_MS); }); }
+    void active() { main.post(() -> { setAside(false); show(Look.ACTIVE); main.removeCallbacks(hide); main.postDelayed(hide, HIDE_AFTER_MS); }); }
 
     /** Paused by the person's Pause: stays until Continue, ✓ or ✕. */
-    void held() { main.post(() -> { show(Look.HELD); main.removeCallbacks(hide); }); }
+    void held() { main.post(() -> { setAside(false); show(Look.HELD); main.removeCallbacks(hide); }); }
 
     void close() { main.post(() -> { main.removeCallbacks(hide); remove(); }); }
+
+    /** A short lease: the next read renews it, and cancel, disconnect or a stalled read cannot hide the bubble indefinitely. */
+    void stepAside(boolean hideNow) {
+        main.post(() -> {
+            if (question != null || look != Look.ACTIVE || view == null) return;
+            setAside(hideNow);
+            if (hideNow) main.postDelayed(returnFromAside, 1800);
+        });
+    }
+
+    private void setAside(boolean hidden) {
+        main.removeCallbacks(returnFromAside);
+        if (aside == hidden) return;
+        aside = hidden;
+        if (view != null) view.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
+    }
 
     /** UseState already checked the owner and ordered this before/after other UI transitions. */
     void linkLost(boolean gone) {
@@ -138,6 +156,7 @@ final class UseBubble {
         if (look == Look.DONE && view != null) return; // already saying it
         EndSignal.Outcome outcome = endSignal.ending(question != null, view != null, confirmed);
         if (outcome == EndSignal.Outcome.IGNORE) return;
+        setAside(false);
         said = null;
         main.removeCallbacks(hide);
         if (outcome == EndSignal.Outcome.GONE) { remove(); return; }
@@ -152,6 +171,7 @@ final class UseBubble {
      *  for the ✕ cell – once, on the main thread. */
     void ask(String text, List<String> buttons, Consumer<String> then) {
         main.post(() -> {
+            setAside(false);
             shownBeforeQuestion = view != null && look != Look.DONE;
             if (look == Look.DONE) leaveDone(Look.ACTIVE);
             question = text;
@@ -189,7 +209,7 @@ final class UseBubble {
         return hidden.await(WAIT_MS, TimeUnit.MILLISECONDS);
     }
 
-    void showAfterShot() { main.post(() -> { if (view != null) view.setVisibility(View.VISIBLE); }); }
+    void showAfterShot() { main.post(() -> { if (view != null && !aside) view.setVisibility(View.VISIBLE); }); }
 
     /** While the AI's own gesture runs, touches pass through the bubble (a step's thread; on: returns once applied). */
     void passThrough(boolean on) {
@@ -388,6 +408,8 @@ final class UseBubble {
     }
 
     private void remove() {
+        aside = false;
+        main.removeCallbacks(returnFromAside);
         main.removeCallbacks(gone);
         if (look == Look.DONE) look = Look.ACTIVE; // the next showing starts fresh
         if (view == null) return;

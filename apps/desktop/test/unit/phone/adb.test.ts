@@ -9,6 +9,8 @@ import { encodePng, pngSize } from '../../../src/runtime/computer/png.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { fakeSpawn, testSupervisor } from '../engines/fakes.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
+import { phoneTools } from '../../../src/runtime/phone/tools.ts';
+import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 
 const DUMP = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
 <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2400]">
@@ -19,6 +21,9 @@ const DUMP = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy
   </node>
 </node>
 </hierarchy>`;
+
+const stateDump = (args: string[], state = 'mWakefulness=Awake\n  KeyguardServiceDelegate\n   showing=false\nAutarkWindowFocus:\nmCurrentFocus=Window{abc u0 com.example/.Main}') =>
+  args.some((arg) => arg.includes('dumpsys -t 2 power')) ? { stdout: Buffer.from(state) } : undefined;
 
 const DEVICES = 'List of devices attached\n192.168.1.20:37099      device product:oriole model:Pixel_6 device:oriole transport_id:3\nR58N123 unauthorized usb:1-1 transport_id:4\n\n';
 
@@ -93,7 +98,7 @@ test('uiautomator dumps become a compact outline; passwords are masked; bounds g
 });
 
 test('commands are argument arrays with the selected device; text and keys are escaped and allow-listed', async () => {
-  const { phone, calls } = fakeAdb([(args) => (args.includes('wm') ? { stdout: Buffer.from('Physical size: 1080x2400') } : undefined)]);
+  const { phone, calls } = fakeAdb([(args) => (args.includes('wm') ? { stdout: Buffer.from('Physical size: 1080x2400') } : stateDump(args))]);
   await phone.tap(undefined, 540.4, 0);
   assert.deepEqual(calls.at(-1), ['C:\\sdk\\adb.exe', '-s', '192.168.1.20:37099', 'shell', 'input', 'tap', '540', '0']);
   await assert.rejects(phone.tap(undefined, 5000, 10), /outside the phone screen/);
@@ -109,10 +114,26 @@ test('commands are argument arrays with the selected device; text and keys are e
   assert.equal(shQuote("a'b"), "'a'\\''b'");
   assert.equal(inputText('a b'), "'a%sb'");
   await phone.open(undefined, { url: 'https://example.com/x?y=1' });
-  assert.deepEqual(calls.at(-1)!.slice(3), ['shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', "'https://example.com/x?y=1'"]);
+  assert.deepEqual(calls.find((call) => call.includes('am'))!.slice(3), ['shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', "'https://example.com/x?y=1'"]);
   await assert.rejects(phone.open(undefined, { url: 'intent://evil' }), /Only http and https/);
   await assert.rejects(phone.open(undefined, { package: 'rm -rf /' }), /package name/);
   await assert.rejects(phone.tap('R58N123', 1, 1), (error: unknown) => error instanceof WorkforceError && /accept the debugging prompt/.test(error.message));
+});
+
+test('ADB open skips the foreground app, refuses a known lock, and still opens on an unknown state', async () => {
+  const active = fakeAdb([(args) => stateDump(args)]);
+  assert.deepEqual(await active.phone.open(undefined, { package: 'com.example' }), { opened: 'com.example', already: true });
+  const locked = fakeAdb([(args) => stateDump(args, 'mWakefulness=Awake\nisKeyguardShowing=true')]);
+  await assert.rejects(locked.phone.open(undefined, { package: 'com.example' }), /Nothing was opened.*locked/);
+  const unknown = fakeAdb();
+  assert.deepEqual(await unknown.phone.open(undefined, { package: 'com.example' }), { opened: 'com.example', stateUnknown: true });
+  for (const { calls } of [active, locked]) assert.equal(calls.some((call) => call.includes('monkey')), false);
+  assert.equal(unknown.calls.filter((call) => call.includes('monkey')).length, 1);
+  const failingDump = fakeAdb([(args) => stateDump(args) && { code: 1, stderr: 'dump timed out' }]);
+  const open = phoneTools(failingDump.phone).find((tool) => tool.name === 'phone.open')!;
+  const result = await open.run({ package: 'com.example' }, { status() {} } as unknown as ToolContext);
+  assert.match(JSON.stringify(result), /Screen state unknown – look before the next step/);
+  assert.equal(failingDump.calls.filter((call) => call.includes('monkey')).length, 1);
 });
 
 test('device selection: none, several, and missing adb give clear errors', async () => {

@@ -33,6 +33,21 @@ function rig(idleMs?: number) {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
+test('state reads use the attached phone, handle older versions and do not accept incomplete replies', async () => {
+  const { phones, requests, reply } = rig();
+  const id = 'dev_phone0000001';
+  const state = phones.state(undefined, { job: 'run' }, true);
+  assert.deepEqual([requests[0].op, requests[0].args, requests[0].job], ['state', { aside: true }, 'run']);
+  reply(id, requests[0].id, { result: { interactive: true, locked: false, biometric: false, pkg: 'org.example.notes', title: 'Notes' } });
+  assert.deepEqual(await state, { serial: id, interactive: true, locked: false, biometric: false, front: { pkg: 'org.example.notes', title: 'Notes' } });
+  const incomplete = phones.state(id);
+  reply(id, requests[1].id, { result: { locked: false } });
+  await assert.rejects(incomplete, /did not report its screen state/);
+  const old = phones.state(id);
+  reply(id, requests[2].id, { error: { code: 'bad_request', message: 'Unknown step state.' } });
+  await assert.rejects(old, /newer Autark website build/);
+});
+
 test('a step goes to the attached phone and comes back with its answer only', async () => {
   const { phones, requests, reply } = rig();
   assert.deepEqual(await phones.devices(), [{ serial: 'dev_phone0000001', state: 'device', model: 'Pixel 8', transport: 'autark-app' }]);
@@ -147,6 +162,7 @@ test('drivers: a step without a serial goes to the app phone while ADB has none 
     available: async () => true,
     devices: async () => [] as never[],
     screenshot: async () => { adbCalls.push('screenshot'); return {} as never; },
+    state: async () => ({}) as never,
     uiTree: async () => ({}) as never,
     tap: async (serial: string | undefined) => { adbCalls.push(`tap ${serial}`); },
     swipe: async () => undefined, type: async () => undefined, key: async () => 'KEYCODE_BACK', open: async () => '',
@@ -167,6 +183,7 @@ test('drivers: without a serial a step goes to the attached app phone even while
   const adb = {
     available: async () => true,
     devices: async () => [{ serial: '192.168.1.20:5555', state: 'device' }] as never[],
+    state: async () => ({}) as never,
     screenshot: async () => ({}) as never, uiTree: async () => ({}) as never,
     tap: async (serial: string | undefined) => { adbCalls.push(`tap ${serial}`); },
     swipe: async () => undefined, type: async () => undefined, key: async () => 'KEYCODE_BACK', open: async () => '',
@@ -326,6 +343,7 @@ test('drivers: say goes to the app phone even while ADB has a ready phone; an AD
   const adb = {
     available: async () => true,
     devices: async () => [{ serial: '192.168.1.20:5555', state: 'device' }] as never[],
+    state: async () => ({}) as never,
     screenshot: async () => ({}) as never, uiTree: async () => ({}) as never, tap: async () => undefined, swipe: async () => undefined,
     type: async () => undefined, key: async () => 'KEYCODE_BACK', open: async () => '',
     say: async (serial: string | undefined) => { adbCalls.push(`say ${serial}`); return { serial: serial ?? '' }; },

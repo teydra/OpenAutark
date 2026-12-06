@@ -110,3 +110,12 @@ I use `phone.files` on the PC the phone is linked to (`device` names another PC;
   same network when possible. Autark resumes from the partial file and verifies
   the whole result. Android may clear its partial cache; without it the copy
   starts again.
+
+## Waiting for the person without reopening the app
+
+- I get the non-sensitive steps ready first, make one clear request, and wait in the same call.
+- The person handles their lock screen or authentication prompt on their phone. I don't ask for their PIN or one-time code.
+- If `phone.open` says the app is already in front, it didn't restart it. If the phone is locked or Android is showing a prompt, I don't reopen the app.
+- I ask once with `phone.say {text: "Please unlock your phone", waitFor: {for: "unlocked"}}`, or use `phone.wait {for: "unlocked"}` if I already asked. Waiting doesn't wake the screen or press anything. With a question, `waitFor` runs only after ✓.
+- For an app or ordinary text, I use `for: "app"`, `"text"` or `"gone"` with `value`. A timeout means I didn't see the condition. A vanished prompt doesn't tell me whether the person approved it. The wait result has no screen contents.
+- If `phone.wait` is not offered or the phone app is too old for waiting, I ask in our chat and wait for the person’s reply.
