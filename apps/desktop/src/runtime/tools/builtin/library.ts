@@ -22,16 +22,16 @@ import { clip, defineTool, internal } from './util.ts';
 import { entryVersion, openLicense, type CatalogRow, type LibraryKind } from '../../../shared/model/library.ts';
 import { findKeyPattern } from '../../../shared/text/key-patterns.ts';
 import { indexUrl, sendShare, sendSignal } from '../../library/hub.ts';
-import { catalogEntry, catalogReady, notReadable, searchCatalog } from '../../library/catalog.ts';
+import { catalogEntry, catalogReady, notReadable, repoSizes, searchCatalog } from '../../library/catalog.ts';
 import { markRated, markUsed } from '../../library/used.ts';
 import { factsText, readEntry } from '../../find/library.ts';
 import { publishEntry } from '../../library/publish.ts';
 import { derivedFromFile } from '../../skills/service.ts';
 import { helperOf } from '../../day/helper.ts';
 
-/** One hit: `- <id> · skill – <description ≤ 200> · ★4.6 (8 teams) · GitHub ★12k anthropics/skills · MIT · has scripts`. */
-function hitLine(entry: CatalogRow): string {
-  return `- ${entry.id} · ${entry.kind} – ${clip(entry.description, 200)} · ${factsText(entry)}`;
+/** One hit: `- <id> · skill – <description ≤ 200> · ★4.6 (8 teams) · 1 of 17 skills in a 12k★ collection (anthropics/skills) · MIT · has scripts`. */
+function hitLine(entry: CatalogRow, size?: number): string {
+  return `- ${entry.id} · ${entry.kind} – ${clip(entry.description, 200)} · ${factsText(entry, size)}`;
 }
 
 /** What I read after an entry whose licence is not an open one. */
@@ -77,8 +77,9 @@ const find = defineTool<{ words?: string; kind?: LibraryKind; limit?: number; pa
     if (!ready.ok) return failure(notReadable(ready.error));
     const found = searchCatalog(ctx.services, words, { limit, page, kind: args.kind, noScripts: args.noScripts });
     if (!found.hits.length) return text(`Nothing in the public library for "${clip(words, 60)}"${page > 1 ? ' on this page' : ''}.`);
+    const sizes = repoSizes(ctx.services, found.hits.map((hit) => hit.entry.repo));
     return text([
-      ...found.hits.map((hit) => hitLine(hit.entry)),
+      ...found.hits.map((hit) => hitLine(hit.entry, sizes.get(hit.entry.repo))),
       'library.open <id> reads one.',
       ...(found.more ? [`More: ${call(page + 1)}`] : []),
       ...(words || page > 1 ? [] : await changedUpstream(ctx)),

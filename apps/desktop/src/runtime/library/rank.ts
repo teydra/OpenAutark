@@ -52,6 +52,11 @@ export function queryWords(text: string, max = 12): string[] {
 
 /** How many different query words a text carries (a word counts when a word of the text starts with it, or it with ≥ 4 letters of one). */
 export function matchedWords(words: readonly string[], text: string): number {
+  return wordsCarried(words, text).filter(Boolean).length;
+}
+
+/** For each query word, whether the text carries it (by matchedWords' rule). */
+export function wordsCarried(words: readonly string[], text: string): boolean[] {
   const have = queryWords(text, 400);
-  return words.filter((word) => have.some((item) => item.startsWith(word) || (word.length >= 4 && word.startsWith(item) && item.length >= 4))).length;
+  return words.map((word) => have.some((item) => item.startsWith(word) || (word.length >= 4 && word.startsWith(item) && item.length >= 4)));
 }
