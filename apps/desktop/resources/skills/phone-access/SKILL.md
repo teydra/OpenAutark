@@ -118,4 +118,15 @@ I use `phone.files` on the PC the phone is linked to (`device` names another PC;
 - If `phone.open` says the app is already in front, it didn't restart it. If the phone is locked or Android is showing a prompt, I don't reopen the app.
 - I ask once with `phone.say {text: "Please unlock your phone", waitFor: {for: "unlocked"}}`, or use `phone.wait {for: "unlocked"}` if I already asked. Waiting doesn't wake the screen or press anything. With a question, `waitFor` runs only after ✓.
 - For an app or ordinary text, I use `for: "app"`, `"text"` or `"gone"` with `value`. A timeout means I didn't see the condition. A vanished prompt doesn't tell me whether the person approved it. The wait result has no screen contents.
+- For a browser sign-in that needs an authenticator code, first use `secrets.list {"host":"<verified sign-in host>","kind":"totp"}`.
+  Check the login name/account as well as the site; don't try several codes. Fill the code field directly with the
+  right `secret://` handle so the key and code stay hidden. No need to open the phone.
+- Without a matching key, ask once: `phone.say {text: "Please open your authenticator and show the code for <account>", waitFor: {for: "app", value: "<authenticator package>"}}`.
+  If Android first needs the person to unlock, the same request already tells them where to go. An app coming to
+  the front is not approval and does not mean the right code is visible. Look only after the person shows it;
+  check the account label, enter the current code only in the verified sign-in form, and keep it out of messages
+  and notes. If the screen hides it or they haven't shown it, stop. Don't work around the app's protections.
+- After that sign-in succeeds, follow the accounts trust agreement and the browser-accounts skill: if the site
+  lets us add a separate authenticator, save it with `browser.save_totp` so this login doesn't need the phone
+  again. Never reset, replace or remove the person's authenticator.
 - If `phone.wait` is not offered or the phone app is too old for waiting, I ask in our chat and wait for the person’s reply.

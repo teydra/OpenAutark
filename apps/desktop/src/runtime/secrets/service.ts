@@ -94,6 +94,28 @@ export function registrableDomain(value: string | undefined): string | undefined
 }
 
 /**
+ * Catalog provenance, not a permission: exact web host first, then an entry saved under its site's
+ * registrable domain (older browser.save_totp records use that form). Never match a sibling host.
+ */
+export function secretHostRank(host: string, source?: string): number {
+  const saved = source ? secretWebHost(source) : undefined;
+  if (!saved || host === saved) return saved ? 2 : 0;
+  const labels = saved.split('.');
+  const publicSuffix = SHARED_SUFFIXES.includes(saved) || (labels.length === 2 && labels[1].length === 2 && SECOND_LEVEL.has(labels[0]));
+  return !publicSuffix && host.endsWith(`.${saved}`) && registrableDomain(host) === saved ? 1 : 0;
+}
+
+export function secretWebHost(value: string): string | undefined {
+  const raw = value.trim();
+  if (!raw || /[\s\\]/.test(raw)) return undefined;
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password) return undefined;
+    return url.hostname.replace(/\.$/, '') || undefined;
+  } catch { return undefined; }
+}
+
+/**
  * One domain rule as the person may type it: an optional "*." (subdomains only), then a host or
  * URL. `exact`: it named a www host ("www.bank.example" is that site, not every subdomain).
  */
