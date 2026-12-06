@@ -17,6 +17,7 @@ import { accounts, isMobile } from '../lib/store.ts';
 import { AboutPage } from './AboutPage.tsx';
 import { AiPage } from './AiPage.tsx';
 import { AccountRow } from './AccountRow.tsx';
+import { useAccountsRunning } from './accounts-running.ts';
 import { AppsPage } from './AppsPage.tsx';
 import { DayGroup } from './calendar-day.tsx';
 import { CalendarsGroup } from './calendar-sources.tsx';
@@ -50,11 +51,12 @@ function ModelsPage() {
   const providers = can('accounts.detect');
   const others = !providers ? [] : groupAccounts(accounts.value.filter((account) => providerGroup(account.provider) !== 'plans'))
     .sort((a, b) => KIND_ORDER.indexOf(providerGroup(a.provider)) - KIND_ORDER.indexOf(providerGroup(b.provider)));
+  const running = useAccountsRunning();
   return (
     <>
       {providers && <Group title="Providers" id="settings-models">
         <ModelSetup>
-          {others.flatMap(({ accounts: list }) => list.map((account) => <AccountRow key={account.id} account={account} siblings={list} />))}
+          {others.flatMap(({ accounts: list }) => list.map((account) => <AccountRow key={account.id} account={account} siblings={list} running={running[account.id]} />))}
         </ModelSetup>
       </Group>}
       {providers && <ModelUses />}

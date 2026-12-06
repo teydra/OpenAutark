@@ -1,7 +1,7 @@
 // The same quota windows drive runtime eligibility and the UI's read-only limit display.
 // Owns: reported quota reset times and model scopes. Never: reads the clock or changes an account.
 import { accountCharge } from './charge.ts';
-import type { Account, AccountLimits } from './providers.ts';
+import type { Account, AccountLimits, LimitWindow } from './providers.ts';
 
 /** The model a suffixed window binds ("weekly-opus" → "opus"); undefined for account-wide windows ("5h", "weekly"). */
 export function windowScope(name: string): string | undefined {
@@ -19,6 +19,14 @@ export function windowApplies(name: string, model?: string): boolean {
   if (!scope) return true;
   if (!model) return false;
   return `-${model.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-`.includes(`-${scope}-`);
+}
+
+/** The unnamed weekly window (never a 5h/session window); a reading whose reset has passed is unknown. */
+export function weeklyWindow(limits: AccountLimits | undefined, now: number): LimitWindow | undefined {
+  const weekly = limits?.windows.find((w) => w.name === 'weekly');
+  if (!weekly) return undefined;
+  if (weekly.resetsAt !== undefined && weekly.resetsAt < now) return undefined; // expired reading: unknown
+  return weekly;
 }
 
 export function extraUsageAllowed(account: Account): boolean {
