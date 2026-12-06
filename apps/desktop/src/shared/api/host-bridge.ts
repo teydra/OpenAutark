@@ -49,6 +49,8 @@ export interface HostOps {
   releaseAwake: { args: { id: number }; result: { ok: true } };
   setBadge: { args: { count: number }; result: { ok: true } };
   /** MM7: main answers, then stops this runtime and starts it again at once (e.g. to apply a staged restore). Answered by RuntimeHost. */
+  'repair.fresh': { args: { schema?: number }; result: { ok: true } };
+  'repair.downloads': { args: Record<string, never>; result: { path: string } };
   'runtime.restart': { args: Record<string, never>; result: { ok: true } };
   /** MM7: before `ready` – the runtime applies a staged restore (copies the data in), so main waits longer for `ready`. Answered by RuntimeHost. */
   'runtime.booting': { args: { reason: 'restore' }; result: { ok: true } };
@@ -141,7 +143,7 @@ export type HostOp = keyof HostOps;
 export const HOST_OPS: readonly HostOp[] = [
   'storage.ready', 'encrypt', 'decrypt', 'notify', 'openExternal', 'openPath', 'screenshot', 'displays', 'idleSeconds',
   'keepAwake', 'releaseAwake', 'setBadge',
-  'runtime.restart', 'runtime.booting', // MM7
+  'repair.fresh', 'repair.downloads', 'runtime.restart', 'runtime.booting', // MM7
   'media.analyze', // MM4
   'sideBrowser', // B-055
   'media.audio', 'media.image', // B-058

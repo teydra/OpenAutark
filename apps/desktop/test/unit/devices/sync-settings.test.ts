@@ -215,17 +215,19 @@ const SECTION_FORM: Record<string, string[]> = {
   library: ['publish'],
   onboarding: ['completed', 'step'],
 };
-const LAYOUT_KEYS = ['sidebarOpen', 'sidebarWidth', 'workspaceOpen', 'workspaceWidth'];
+const LOCAL_PREFERENCE_KEYS = ['sidebarOpen', 'sidebarWidth', 'workspaceOpen', 'workspaceWidth', 'memoryAwareTurns'];
 
 test('22.11.2026: the sections keep the form PCs since 0.3.13 send; every other key – a new one too – is its own unit', () => {
   const settings = Object.fromEntries(SECTIONS.map((section) => [section.key, section.free ? { prv_1: { kind: 'openai' } } : Object.fromEntries(section.keys.map((key) => [key.key, `${section.key}.${key.key}`]))]));
   const shared = syncedSettings(settings as unknown as Settings);
+  assert.equal(shared['preferences.memoryAwareTurns'], undefined, 'the memory switch stays on each PC');
+  assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'preferences.memoryAwareTurns': false }), {});
   const units: string[] = [];
   for (const section of SECTIONS) {
     if (['devices', 'pwa', 'security', 'usage'].includes(section.key)) { assert.equal(shared[section.key], undefined, `${section.key} stays on each PC`); continue; }
     if (section.free) { assert.deepEqual(shared[section.key], { prv_1: { kind: 'openai' } }, `${section.key} travels whole`); continue; }
     assert.deepEqual(Object.keys((shared[section.key] ?? {}) as object).sort(), [...(SECTION_FORM[section.key] ?? [])].sort(), `${section.key}: the frozen form (a section added later: units only)`);
-    for (const key of section.keys) if (!SECTION_FORM[section.key]?.includes(key.key) && !(section.key === 'preferences' && LAYOUT_KEYS.includes(key.key))) units.push(`${section.key}.${key.key}`);
+    for (const key of section.keys) if (!SECTION_FORM[section.key]?.includes(key.key) && !(section.key === 'preferences' && LOCAL_PREFERENCE_KEYS.includes(key.key))) units.push(`${section.key}.${key.key}`);
   }
   assert.deepEqual(Object.keys(shared).filter((name) => name.includes('.')).sort(), units.sort(), 'each other key as its own unit');
   assert.ok(units.includes('profile.notes') && units.includes('notifications.computerUse'), 'the two keys older PCs know as units');

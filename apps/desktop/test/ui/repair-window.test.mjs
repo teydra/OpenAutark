@@ -14,7 +14,7 @@
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -26,6 +26,7 @@ import { FIXTURE, writeOldProfile } from '../unit/repair/old-profile.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const testVersion = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version;
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
 test('repair screen: a newer data schema, diagnostics, restore of the pre-update copy and back to the app', { timeout: 300_000 }, async (t) => {
@@ -41,7 +42,7 @@ test('repair screen: a newer data schema, diagnostics, restore of the pre-update
   await writeFile(path.join(profile, 'custom', 'theme.css'), ':root { --chrome: #ff00ff; }\n'); // must not apply on the repair screen
 
   const app = await electron.launch({
-    executablePath: electronPath, args: [root], cwd: root, timeout: 60_000,
+    executablePath: electronPath, args: [root, ...(process.platform === 'linux' ? ['--password-store=gnome-libsecret'] : [])], cwd: root, timeout: 60_000,
     env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0' }),
   });
   t.after(async () => {
@@ -83,7 +84,7 @@ test('repair screen: a newer data schema, diagnostics, restore of the pre-update
   // Try again with a problem that comes back (the data is still from a newer version): the screen
   // returns with every button enabled and says so – it never stays locked on "Starting again…".
   await card.getByRole('button', { name: 'Try again' }).click();
-  await card.locator('.repair-note', { hasText: 'the same problem came back' }).waitFor({ timeout: 90_000 });
+  await card.locator('.repair-note', { hasText: 'Choose “Other version…”' }).waitFor({ timeout: 90_000 });
   assert.equal(await card.getByRole('button', { name: 'Try again' }).isEnabled(), true);
   assert.equal(await card.getByRole('button', { name: 'Export diagnostics' }).isEnabled(), true);
   assert.equal(await copy.getByRole('button', { name: 'Restore' }).isEnabled(), true);
@@ -106,4 +107,80 @@ test('repair screen: a newer data schema, diagnostics, restore of the pre-update
   assert.equal((await rpc.call('repair.state')).active, false);
   await shot('repair-06-back');
   assert.deepEqual(errors, []);
+});
+
+test('fallback repair screens offer the right escape routes when data could not be moved automatically', { timeout: 240_000 }, async (t) => {
+  const parent = await mkdtemp(path.join(os.tmpdir(), 'workforce-repair-states-'));
+  t.after(() => rm(parent, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => undefined));
+  const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(parent, 'shots');
+  await mkdir(shots, { recursive: true });
+  for (const [name, title, action] of [
+    ['too-old-data', 'This data is from an older Autark', 'Keep my old data'],
+    ['too-old-folder', 'This data is from an older Autark', 'Keep my old data'],
+    ['data-unreadable', 'Your data could not be read', 'Export my data'],
+    ['crash-loop', 'Autark stopped while starting', 'Try again'],
+  ]) {
+    const dir = path.join(parent, name);
+    const profile = path.join(dir, 'Autark');
+    await mkdir(profile, { recursive: true });
+    const data = path.join(profile, 'workforce.db');
+    if (name === 'too-old-data') {
+      const db = new DatabaseSync(data);
+      try { db.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES ('schema','91')"); }
+      finally { db.close(); }
+    } else if (name === 'too-old-folder') {
+      const legacy = path.join(dir, 'Proactive Agent Workforce');
+      await mkdir(legacy);
+      await writeFile(path.join(legacy, 'workforce.db'), 'A representative legacy data file');
+    } else if (name === 'data-unreadable') {
+      await writeFile(data, Buffer.alloc(8192, 0x5a));
+    } else {
+      const at = Date.now();
+      await writeFile(path.join(profile, 'boot.json'), JSON.stringify({
+        version: testVersion, attempts: 3, phase: 'repair', at,
+        repair: { code: 'crash_loop', attempts: 3, version: testVersion, at },
+      }));
+    }
+    const app = await electron.launch({
+      executablePath: electronPath, args: [root, ...(process.platform === 'linux' ? ['--password-store=gnome-libsecret'] : [])], cwd: root, timeout: 40_000,
+      env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', WORKFORCE_TEST_KEEP_PROFILE: '1', ELECTRON_ENABLE_LOGGING: '0' }),
+    });
+    try {
+      const page = await app.firstWindow();
+      const card = page.locator('.repair-card');
+      await card.waitFor({ timeout: 40_000 });
+      assert.equal(await page.locator('#repair-title').textContent(), title);
+      const recommended = card.getByRole('button', { name: action, exact: true });
+      assert.equal(await recommended.isEnabled(), true);
+      assert.equal(await recommended.evaluate(el => el.classList.contains('primary') || el.classList.contains('btn-primary')), true);
+      assert.equal(await card.getByRole('button', { name: 'Other version…' }).isEnabled(), true);
+      if (name.startsWith('too-old')) {
+        const choices = card.locator('.repair-choices');
+        assert.equal(await choices.getByRole('button').count(), 2);
+        assert.equal(await choices.getByRole('button', { name: 'Start fresh' }).isEnabled(), true);
+        assert.match((await choices.textContent()) ?? '', name === 'too-old-folder' ? /Two steps:.*0\.3\.14.*0\.3\.20/ : /Install Autark 0\.3\.20/);
+        assert.equal(await card.getByRole('button', { name: 'Release page' }).count(), 0);
+      }
+      await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(900, 690); });
+      await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+      await page.screenshot({ path: path.join(shots, `${name}.png`) });
+      if (name === 'data-unreadable') {
+        await recommended.click();
+        const report = card.locator('.repair-note');
+        await report.waitFor({ timeout: 30_000 });
+        assert.match((await report.textContent()) ?? '', /Saved to/, await readFile(path.join(profile, 'logs', 'runtime.log'), 'utf8'));
+        const downloads = `${profile}-downloads`;
+        const names = await readdir(downloads);
+        assert.equal(names.length, 1);
+        assert.match(names[0], /.zip$/);
+        assert.equal((await readFile(path.join(downloads, names[0]))).readUInt32LE(0), 0x04034b50);
+        await card.getByRole('button', { name: 'Start fresh', exact: true }).click();
+        const confirm = page.getByRole('dialog');
+        await confirm.waitFor();
+        assert.ok((await confirm.textContent()).includes(profile));
+        await confirm.getByRole('button', { name: 'Cancel' }).click();
+        assert.deepEqual(await readFile(data), Buffer.alloc(8192, 0x5a));
+      }
+    } finally { await app.close(); }
+  }
 });

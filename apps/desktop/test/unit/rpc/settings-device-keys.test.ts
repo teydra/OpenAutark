@@ -19,14 +19,15 @@ test('a plain-LAN device may not change the PC preferences; the secure phone and
   const lan = new TestClient(f.server, { ...phoneScope, deviceId: 'dev_lan_prefs', secure: false });
   const phone = new TestClient(f.server, phoneScope);
   const before = f.services.settings.get().preferences;
-  for (const key of ['openAtLogin', 'autoDownloadUpdates']) {
-    const refused = await lan.request('settings.update', { preferences: { theme: 'dark', [key]: !before[key as 'openAtLogin'] } });
+  for (const key of ['openAtLogin', 'autoDownloadUpdates', 'memoryAwareTurns'] as const) {
+    const refused = await lan.request('settings.update', { preferences: { theme: 'dark', [key]: !before[key] } });
     assert.equal(refused.error?.code, 'forbidden', key);
     assert.equal((refused.error?.details as { key?: string } | undefined)?.key, key);
   }
   assert.deepEqual(f.services.settings.get().preferences, before, 'nothing of a refused patch is stored');
   const pc = await phone.call<Settings>('settings.update', { preferences: { openAtLogin: !before.openAtLogin, autoDownloadUpdates: !before.autoDownloadUpdates } });
   assert.deepEqual([pc.preferences.openAtLogin, pc.preferences.autoDownloadUpdates], [!before.openAtLogin, !before.autoDownloadUpdates], 'my secure phone changes the PC preferences');
+  assert.equal((await phone.call<Settings>('settings.update', { preferences: { memoryAwareTurns: false } })).preferences.memoryAwareTurns, false);
   const changed = await phone.call<Settings>('settings.update', { preferences: { theme: 'dark', enterSends: false }, notifications: { sound: false } });
   assert.equal(changed.preferences.theme, 'dark');
   assert.equal(changed.preferences.enterSends, false);

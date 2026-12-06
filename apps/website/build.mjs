@@ -148,7 +148,7 @@ const statusNote = [
 ].filter(Boolean).join('; ');
 const llms = `# ${site.name}
 
-> ${site.name} is a free desktop app that gives one person their own AI company: a manager, specialist agents and a private secretary that work proactively — they wake up on schedules, messages, tasks and events instead of waiting for a prompt. It runs on the user's own computer and uses the AI plans the user already pays for (ChatGPT plans through OpenAI Codex, paid Claude plans through Claude Code). The user chooses one of two modes: in Trust AI mode (preselected) agents work with the user's rights and text steers them; in Secure mode the app asks before every shell command, declined steps are not executed, and the app refuses stored cards and its spending tools; a purchase or post clicked on a website is not stopped by code. Settings, skills and memory are open files the AI can change itself. An Android app and an iPhone web app join the same company. Made by ${maker.company} (${maker.location}). Formerly called "Proactive Agent Workforce".
+> ${site.name} is a free desktop app that gives one person their own AI company: a manager, specialist agents and a private secretary that work proactively — they wake up on schedules, messages, tasks and events instead of waiting for a prompt. It runs on the user's own computer and uses the AI plans the user already pays for (ChatGPT plans through OpenAI Codex, paid Claude plans through Claude Code). The user chooses one of two modes: in Trust AI mode (preselected) agents work with the user's rights and text steers them; in Secure mode the app asks before every shell command, declined steps are not executed, and the app refuses stored cards and its spending tools; a purchase or post clicked on a website is not stopped by code. Settings, skills and memory are open files the AI can change itself. An Android app and an iPhone web app join the same company. Made by ${maker.company} (${maker.location}).
 
 Key facts:
 - Current version: ${rel.mac.version === W.version ? `${W.version} for Windows, macOS and Linux` : `${W.version} for Windows and Linux (macOS stays at ${rel.mac.version}, see below)`} (released ${W.date}). Windows x64 installer, about ${W.sizeMb} MB, code-signed (publisher Open Source Developer Meral Anna Hees); SmartScreen may still warn once while the new certificate builds reputation. macOS universal DMG (version ${rel.mac.version}, about ${rel.mac.sizeMb} MB), notarized by Apple; the ZIP (version ${rel.macZip.version}, about ${rel.macZip.sizeMb} MB) is signed ad hoc and not notarized, so it needs manual steps to open. Linux x64 AppImage, about ${rel.linux.sizeMb} MB.
@@ -209,7 +209,7 @@ ${rel.history.filter((r) => r.llms).map((r) => `- ${r.tag} (${r.llms.date}): ${r
 await out('llms-full.txt', llmsFull);
 
 await out('facts.json', JSON.stringify({
-  name: site.name, formerNames: ['Proactive Agent Workforce', 'Workforce'], url: `${site.url}/`, descriptor: site.descriptor,
+  name: site.name, url: `${site.url}/`, descriptor: site.descriptor,
   summary: llms.split('\n')[2].replace(/^> /, ''),
   maker: {
     company: maker.company, url: maker.companyUrl, founder: maker.founder, founderUrl: maker.founderUrl, location: maker.location,

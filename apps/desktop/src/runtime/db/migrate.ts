@@ -57,7 +57,7 @@ export function olderData(schema: number): string {
 
 /** Why a data folder that never moved from the old name is not opened here. */
 export function olderFolder(): string {
-  return `Your data is still in the folder of the old name "${OLD_FOLDER}". This version cannot open it there. ${SAVE_ORIGINAL}`;
+  return `Your data is still in a folder from an older version of Autark. This version cannot open it there. ${SAVE_ORIGINAL}`;
 }
 
 const FRESH: Migration = { version: BASELINE, name: 'baseline', sql: baseline };

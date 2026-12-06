@@ -11,9 +11,9 @@ import { likeness, NEAR_MAX, nearPaths } from '../../../src/runtime/files/near-p
 
 function tree() {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-near-'));
-  mkdirSync(path.join(dir, 'Proactive Agent Workforce', 'code', 'docs'), { recursive: true });
-  writeFileSync(path.join(dir, 'Proactive Agent Workforce', 'code', 'docs', 'BUILD_LOG.md'), '');
-  writeFileSync(path.join(dir, 'Proactive Agent Workforce', 'code', 'docs', 'OFFEN.md'), '');
+  mkdirSync(path.join(dir, 'Example Project Folder', 'code', 'docs'), { recursive: true });
+  writeFileSync(path.join(dir, 'Example Project Folder', 'code', 'docs', 'BUILD_LOG.md'), '');
+  writeFileSync(path.join(dir, 'Example Project Folder', 'code', 'docs', 'OFFEN.md'), '');
   writeFileSync(path.join(dir, 'notes.md'), '');
   writeFileSync(path.join(dir, 'notes.txt'), '');
   return { dir, done: () => rmSync(dir, { recursive: true, force: true }) };
@@ -24,7 +24,7 @@ test('likeness: case, accents and separators do not count; a typo still scores, 
   assert.equal(likeness('Müller', 'muller'), 1);
   assert.equal(likeness('build-log', 'BUILD_LOG'), 1);
   assert.ok(likeness('docx', 'docs') >= 0.5);
-  assert.ok(likeness('Proactiv Agent', 'Proactive Agent Workforce') >= 0.5);
+  assert.ok(likeness('Exampl Project', 'Example Project Folder') >= 0.5);
   assert.equal(likeness('src', 'srcc'), 0.9, 'one is the start of the other');
   assert.equal(likeness('report', 'my-report'), 0.8, 'one inside the other');
   assert.ok(likeness('a', 'apple') < 0.5, 'a single letter is no start');
@@ -35,8 +35,8 @@ test('likeness: case, accents and separators do not count; a typo still scores, 
 test('nearPaths follows a typo in a middle folder down to the real path, and names the nearest folder last', async (t) => {
   const { dir, done } = tree();
   t.after(done);
-  const near = await nearPaths(path.join(dir, 'Proactiv Agent Workforce', 'code', 'docs', 'BUILD_LOG.md'));
-  assert.equal(near[0].path, path.join(dir, 'Proactive Agent Workforce', 'code', 'docs', 'BUILD_LOG.md'));
+  const near = await nearPaths(path.join(dir, 'Exampl Project Workforce', 'code', 'docs', 'BUILD_LOG.md'));
+  assert.equal(near[0].path, path.join(dir, 'Example Project Folder', 'code', 'docs', 'BUILD_LOG.md'));
   assert.equal(near[0].folder, false);
   assert.deepEqual(near.at(-1), { name: path.basename(dir), path: dir, folder: true });
 
@@ -44,17 +44,17 @@ test('nearPaths follows a typo in a middle folder down to the real path, and nam
   assert.equal(ext[0].path, path.join(dir, 'notes.md'), 'the closer sibling first');
   assert.ok(ext.some((entry) => entry.path === path.join(dir, 'notes.txt')), 'the other extension too');
 
-  const folder = await nearPaths(path.join(dir, 'Proactive Agent Workforce', 'cod'));
-  assert.deepEqual(folder[0], { name: 'code', path: path.join(dir, 'Proactive Agent Workforce', 'code'), folder: true });
+  const folder = await nearPaths(path.join(dir, 'Example Project Folder', 'cod'));
+  assert.deepEqual(folder[0], { name: 'code', path: path.join(dir, 'Example Project Folder', 'code'), folder: true });
 });
 
 test('nothing similar gives only the nearest folder; deeper matches that stop keep the folder they reached', async (t) => {
   const { dir, done } = tree();
   t.after(done);
   assert.deepEqual(await nearPaths(path.join(dir, 'zzqq', 'x.md')), [{ name: path.basename(dir), path: dir, folder: true }]);
-  const partial = await nearPaths(path.join(dir, 'Proactive Agent Workforce', 'kode', 'qqzz.md'));
-  assert.equal(partial[0].path, path.join(dir, 'Proactive Agent Workforce', 'code'), 'the folder the match reached');
-  assert.equal(partial.at(-1)?.path, path.join(dir, 'Proactive Agent Workforce'));
+  const partial = await nearPaths(path.join(dir, 'Example Project Folder', 'kode', 'qqzz.md'));
+  assert.equal(partial[0].path, path.join(dir, 'Example Project Folder', 'code'), 'the folder the match reached');
+  assert.equal(partial.at(-1)?.path, path.join(dir, 'Example Project Folder'));
 });
 
 test('a missing root gives nothing; an answer holds at most NEAR_MAX rows', async (t) => {

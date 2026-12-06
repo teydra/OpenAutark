@@ -1,7 +1,7 @@
 // B-057 S12 – the dispatcher's split lanes. A split of an agent (shared/model/splits.ts) runs its turn on its own lane
 // `<agentId>#<splitId>` beside the agent's main lane, which stays free for the agent's own work (dispatch-runs.ts keeps
-// every lane in its running map). One capacity rule (07.11.2026, B-080 for splits): a split starts at once, like the
-// agent's own turn – no global limit, whatever runs elsewhere; at most SPLIT_LIMITS.runningPerAgent run per agent;
+// every lane in its running map). A split can claim a lane immediately, like the agent's own turn. There is no fixed
+// global limit; RAM admission happens later in dispatch-runs.ts. At most SPLIT_LIMITS.runningPerAgent run per agent;
 // otherwise it is 'busy' and the split service tries again when a lane frees (onLaneFree – the dispatcher fires it
 // after every split lane's end, when turns may start again, when a paused agent is resumed and – Einfach-Runde 2 point 3 –
 // when an account can run a turn again: while none can, a split is 'busy' too, dispatch-gate.ts). A split

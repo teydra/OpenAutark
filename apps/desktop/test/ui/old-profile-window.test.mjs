@@ -42,7 +42,7 @@ function schemaOf(dir) {
 
 async function start(profile) {
   const app = await electron.launch({
-    executablePath: electronPath, args: [root], cwd: root, timeout: 60_000,
+    executablePath: electronPath, args: [root, ...(process.platform === 'linux' ? ['--password-store=gnome-libsecret'] : [])], cwd: root, timeout: 60_000,
     env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0' }),
   });
   const page = await app.firstWindow();
@@ -75,7 +75,7 @@ test('an Autark profile at schema 91 goes aside by itself; the app starts fresh 
     const moved = path.join(parent, aside);
     const line = first.page.locator('.first-run-card[data-card="first-run-choice"] .first-run-moved');
     await line.waitFor({ timeout: 30_000 });
-    assert.equal((await line.textContent())?.trim(), `Your earlier Autark data was moved to ${moved} – nothing was deleted.`);
+    assert.equal((await line.textContent())?.trim(), `Your old Autark data is kept in ${moved}. Nothing was deleted.`);
     if (process.env.SCREENSHOTS) await first.page.screenshot({ path: path.join(process.env.SCREENSHOTS, 'old-profile-01-first-run.png') });
     assert.deepEqual(hashes(moved), before, 'every file of the old profile, byte for byte');
     assert.equal(schemaOf(profile) > 91, true, 'the fresh profile is at this version\'s schema');

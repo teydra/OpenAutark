@@ -1,10 +1,7 @@
-// The message list's rows (split from MessageList.tsx): consecutive status lines and agents' quiet lines (isQuietLine:
-// what an agent wrote on the way, `quiet` – KI-Runde 17.11.2026: a compact row, its first sentence, the whole line on a
-// click; a line with files stays a bubble) form one burst, which StatusGroup (MessageItem.tsx) renders under the id of
-// its newest line the person sees, in one shape for one line and for many (burstView: earlier lines fold into one row in
-// their place, a new line comes below, an opened line keeps its place) – agents' edit and delete notices are hidden
-// there (C6). 13.11.2026: only
-// real messages – who works shows in the live bar (LiveBar.tsx). A call is one bubble at its row (meta.call with its lines,
+// The message list's rows (split from MessageList.tsx): consecutive status lines form one burst. StatusGroup
+// (MessageItem.tsx) shows its newest visible line and folds earlier lines into one row (burstView); agents' edit and
+// delete notices are hidden there (C6). A quiet text message is still a message: silence controls delivery, not grouping.
+// Who works shows in the live bar (LiveBar.tsx). A call is one bubble at its row (meta.call with its lines,
 // runtime/calls/call-log.ts): the rows its lines name fold into it, wherever they stand, and show there in full
 // (callEntries); every other row – an answer that came after the call ended too – stays a row, so nothing is hidden.
 // Quests 20.11.2026: a task thread's line that keeps a person's whole line (quoteOf – the line that started the to-do)
@@ -15,22 +12,10 @@ import { callRecord, type CallLine } from '../../shared/model/call.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
-import { firstSentence } from '../../shared/text/step-label.ts';
 
 export type Row = { kind: 'message'; message: Message } | { kind: 'status'; messages: Message[] } | { kind: 'call'; callId: string; messages: Message[] };
 
 type CallRow = Extract<Row, { kind: 'call' }>;
-
-/** An agent's quiet line: a text it wrote silent, without files, not said in a call – it stands in the burst, not as a
- *  bubble (a line that carries files is a result and stays a bubble). */
-export function isQuietLine(message: Pick<Message, 'authorKind' | 'kind' | 'silent' | 'meta' | 'attachments'>): boolean {
-  return message.authorKind === 'agent' && message.kind === 'text' && message.silent && !message.attachments.length && !message.meta.call;
-}
-
-/** A quiet line's row text: "<name>: <its first sentence>". */
-export function quietLineText(message: Pick<Message, 'body'>, name: string): string {
-  return `${name}: ${firstSentence(message.body)}`;
-}
 
 /** A person's line kept whole in a task's thread: its words, who wrote it, when, and the line in its chat. */
 export interface KeptLine { text: string; authorId: string; at?: number; conversationId?: string; messageId?: string }
@@ -63,15 +48,9 @@ export function keptFolds(text: string): boolean {
  *  those `count` lines again. */
 export type BurstItem = { kind: 'line'; id: string } | { kind: 'earlier' | 'hide'; count: number };
 
-/**
- * What a burst (StatusGroup) shows, top to bottom – one shape for one line and for many: its lines from the first one
- * the person opened (`opened`: their ids, kept by the burst), else its newest; the lines before them folded into one
- * 'earlier' row in their place; all of them while the burst is open, with a 'hide' row under them. A line that arrives
- * comes below: nothing above an opened line appears or moves.
- */
-export function burstView(list: readonly Pick<Message, 'id'>[], open: boolean, opened: ReadonlySet<string>): BurstItem[] {
-  const firstOpened = list.findIndex((message) => opened.has(message.id));
-  const folded = firstOpened >= 0 ? firstOpened : Math.max(0, list.length - 1); // the lines a closed burst folds
+/** What a status burst shows: its newest line and an earlier-count row, or all lines and a hide row. */
+export function burstView(list: readonly Pick<Message, 'id'>[], open: boolean): BurstItem[] {
+  const folded = Math.max(0, list.length - 1);
   const from = open ? 0 : folded;
   return [
     ...(from > 0 ? [{ kind: 'earlier' as const, count: from }] : []),
@@ -98,7 +77,7 @@ export function groupRows(list: readonly Message[]): Row[] {
     const into = folded.get(message.id);
     if (into) { into.messages.push(message); continue; }
     const last = rows[rows.length - 1];
-    if ((message.kind === 'status' && !quoteOf(message)) || isQuietLine(message)) {
+    if (message.kind === 'status' && !quoteOf(message)) {
       if (last?.kind === 'status') last.messages.push(message);
       else rows.push({ kind: 'status', messages: [message] });
     } else rows.push({ kind: 'message', message });
