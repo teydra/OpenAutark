@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Bus } from '../../../src/runtime/bus.ts';
 import { sendFile } from '../../../src/runtime/devices/send-file.ts';
-import { receivePiece } from '../../../src/runtime/devices/receive-file.ts';
+import { dropIdle, receivePiece } from '../../../src/runtime/devices/receive-file.ts';
 import { RESUME_MS } from '../../../src/runtime/devices/send-resume.ts';
 import { LINK_DROPPED } from '../../../src/runtime/devices/rpc-peer.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -144,6 +144,25 @@ test('a link that stays away ends it with how far it got, and nothing is kept th
     assert.equal(error.details?.reachable, false, 'the registry notes a wake for when Tower is back');
   } finally { mock.timers.reset(); }
   assert.equal(pc.calls.at(-1)!.abort, true, 'the receiver is told to drop it');
+  // the abort could not reach Tower (the link stayed away): only its hidden part file is there, never the final name
+  assert.deepEqual(readdirSync(pc.inbox).filter((name) => !/^\.[0-9a-f-]{36}\.part$/.test(name)), [], 'no half file under big.bin');
+  assert.equal(await dropIdle(pc.tower, 0), 1, 'Tower drops the idle transfer by itself');
+  assert.deepEqual(readdirSync(pc.inbox), [], 'and its part file with it');
+});
+
+test('a resume never writes into a file that was at the target before: it lands as " (2)", the old file untouched', async (t) => {
+  let dropped = false;
+  const pc = pcs(t, (call) => (!dropped && pieceAt(MiB)(call) ? (dropped = true, 'after') : undefined));
+  mkdirSync(pc.inbox, { recursive: true });
+  writeFileSync(path.join(pc.inbox, 'big.bin'), 'old file there');
+  const data = bytes(2 * MiB + 3, 5);
+  writeFileSync(path.join(pc.here, 'big.bin'), data);
+  const out = await pc.send(path.join(pc.here, 'big.bin'));
+  assert.equal(out.resumed, 1);
+  assert.equal(out.path, path.join(pc.inbox, 'big (2).bin'));
+  assert.equal(sha(readFileSync(out.path!)), sha(data));
+  assert.equal(readFileSync(path.join(pc.inbox, 'big.bin'), 'utf8'), 'old file there');
+  assert.deepEqual(readdirSync(pc.inbox).sort(), ['big (2).bin', 'big.bin']);
 });
 
 test('a receiver too old to resume: the give-up says so', async (t) => {
