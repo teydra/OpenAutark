@@ -175,7 +175,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     }
 
     /** True while this screen is open in front of the person (the large phone-use card shows only then). */
-    boolean inFront() { return port != null && !paused && !isFinishing() && !isDestroyed(); }
+    @Override public boolean inFront() { return port != null && !paused && !isFinishing() && !isDestroyed(); }
 
     private void createWebView() {
         web = PhoneWeb.create(this, () -> origin, this, (name, mime, data) -> port.paste(name, mime, data));
@@ -637,7 +637,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         AppNotices.resumed(true);
         optional(() -> AppNotices.clear(this));
         if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); }
-        if (web != null && !setup) web.onResume();
+        if (web != null && !setup) { web.onResume(); port.syncFront(true); }
         optional(() -> SelfUpdate.resumed(this, updates::step));
         optional(() -> SelfUpdate.maybeShowConfirm(this));
         optional(() -> PhoneUseUpgrade.resumed(this, updates::step)); // back from Android's "install unknown apps" switch
@@ -647,7 +647,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         // Owner 27.11.2026: a newer interface fetched file by file loads now, unless the page's voice is live (PhoneUi).
         optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) web.reload(); PhoneUi.resumed(this); });
     }
-    @Override protected void onPause() { paused = true; optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); UsageCount.paused(); AppNotices.resumed(false); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
+    @Override protected void onPause() { paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); UsageCount.paused(); AppNotices.resumed(false); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         String place = web == null || setup ? null : PhoneRoutes.place(web.getUrl());
