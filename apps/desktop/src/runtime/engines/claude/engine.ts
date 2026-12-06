@@ -70,6 +70,7 @@ import { claudeModels, cliModel, rememberWindows } from './models.ts';
 import { ERR, contextText, sameFolder } from '../shared.ts';
 import { purgeHistories } from './purge.ts';
 import { claudeDown, providerDownMessage } from '../provider-outage.ts'; // B-059 #184
+import { billingError } from '../billing.ts'; // 06.12.2026
 import { ClaudeForks } from './fork.ts'; // B-057
 import { ClaudeRebuilder } from './rebuilder.ts';
 import { nodeFiles, type FileOps } from './rebuild.ts';
@@ -246,6 +247,7 @@ export class ClaudeEngine implements Engine {
     if (input.mcp || input.tools.length || resume) this.ranIn(result.session!.ref, input.cwd); // helper turns keep no session
     if (interrupted || input.signal.aborted) return { ...result, stop: 'interrupted', error: ERR.cancelled() };
     if (parser.limited()) return { ...result, stop: 'limit', error: ERR.limit(s.resetsAt ? Math.max(0, s.resetsAt - this.now()) : undefined) };
+    if (parser.billing()) return { ...result, stop: 'error', error: billingError('Anthropic', s.errorText || s.text) }; // 06.12.2026: a payment problem of the plan
     if (parser.signedOut()) return { ...result, stop: 'error', error: ERR.unavailable('Claude Code is not signed in for this account.') };
     if (!ran.started && !broken) return { ...result, stop: 'error', error: ERR.unavailable('Claude Code ended before it began the turn – this Claude Code may be older than Autark needs; updating it fixes that.') };
     if (!s.done || broken) return { ...result, stop: 'error', error: ERR.unavailable('Claude Code stopped unexpectedly.') };
@@ -283,6 +285,7 @@ export class ClaudeEngine implements Engine {
     if (input.outputSchema && s.structured !== undefined) result.structured = s.structured; // 03.12.2026: the subconscious's lines have an answer form
     if (line.interrupted || input.signal.aborted) return { ...result, stop: 'interrupted', error: ERR.cancelled() };
     if (line.parser.limited()) { this.kept.close(ref); return { ...result, stop: 'limit', error: ERR.limit(s.resetsAt ? Math.max(0, s.resetsAt - this.now()) : undefined) }; }
+    if (line.parser.billing()) { this.kept.close(ref); return { ...result, stop: 'error', error: billingError('Anthropic', s.errorText || s.text) }; }
     if (line.parser.signedOut()) { this.kept.close(ref); return { ...result, stop: 'error', error: ERR.unavailable('Claude Code is not signed in for this account.') }; }
     // A process that ended under a line it had from an earlier one is gone like an idled one; one that never answered could not start.
     if (line.broken) { this.kept.close(ref); return { ...result, stop: 'error', error: input.session ? KEPT_GONE : ERR.unavailable('Claude Code stopped unexpectedly.') }; }

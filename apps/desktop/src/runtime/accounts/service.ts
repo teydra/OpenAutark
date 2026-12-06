@@ -37,7 +37,7 @@
 
 import os from 'node:os';
 import type { AccountService as AccountServiceContract } from '../contracts.ts';
-import { DECISION_PROVIDER, MEDIA_ONLY_PROVIDERS, type Account, type AccountLimits, type DetectionReport, type EngineId, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
+import { DECISION_PROVIDER, MEDIA_ONLY_PROVIDERS, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
 import { AccountRepo } from './repo.ts';
 import { detect as scan } from './detect.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
@@ -352,6 +352,15 @@ export class AccountServiceImpl implements AccountServiceContract {
     if (state === 'needs_login' && this.retaking.has(id)) return false; // the newer login is in place; its check decides
     if (state === 'needs_login' && this.retake(account)) { this.retaking.add(id); void this.monitor.checkNow(id); return false; } // the default home's newer login
     this.save({ ...account, state });
+    this.monitor.publish();
+    return true;
+  }
+
+  /** 06.12.2026: off with its reason (a provider refused the plan for a payment problem), or – no hold – the reason cleared; true when it changed. */
+  setHold(id: string, hold?: AccountHold): boolean {
+    const account = this.repo.get(id);
+    if (!account || this.disposed || (hold ? !account.enabled : !account.hold)) return false;
+    this.save(hold ? { ...account, enabled: false, state: 'disabled', hold } : { ...account, hold: undefined });
     this.monitor.publish();
     return true;
   }

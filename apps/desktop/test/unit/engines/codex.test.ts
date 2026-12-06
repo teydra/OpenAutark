@@ -135,6 +135,15 @@ test('codex: a provider outage (codexErrorInfo serverOverloaded / lost stream) e
   await e.dispose();
 });
 
+test('codex: a plan refused for a payment problem ends the turn unavailable with details.billing (06.12.2026)', async () => {
+  const fake = appServer({ onTurn: (child, msg) => child.send({ method: 'turn/completed', params: { threadId: msg.params.threadId, turn: { id: 'turn_1', status: 'failed', error: { message: 'Your payment method was declined.', codexErrorInfo: 'other' } } } }) });
+  const e = engine(fake.spawn);
+  const result = await e.run(turnInput().input);
+  assert.deepEqual([result.stop, result.error?.code, result.error?.details?.billing], ['error', 'unavailable', true]);
+  assert.match(result.error!.message, /^OpenAI refused this plan for a payment problem \(billing\): "Your payment method was declined\."/);
+  await e.dispose();
+});
+
 test('codex: usage limit → stop limit with retryAfterMs from pushed limits; limits event forwarded', async () => {
   const now = 1_000_000;
   const fake = appServer({

@@ -45,9 +45,19 @@ export function claudeFreePlan(account: Account | undefined): boolean {
   return account?.provider === 'claude' && account.state === 'error' && account.plan?.trim().toLowerCase() === 'free';
 }
 
+/** 06.12.2026: a plan switched off by itself because the provider refused it for a payment problem (Account.hold). */
+export const BILLING_LABEL = 'Off: payment problem';
+
+/** The hint under a plan switched off for a payment problem: what the provider said and what brings it back. */
+export function billingHint(account: Account): string | undefined {
+  if (account.enabled || account.hold?.reason !== 'billing') return undefined;
+  const said = account.hold.message ? ` The provider said: "${account.hold.message}".` : '';
+  return `Switched off by itself: the provider refused this plan for a payment problem.${said} Fix the payment with the provider, then switch it on.`;
+}
+
 /** A signed-in account can be out of included quota without changing its auth state. */
 export function stateLabel(account: Account, now = Date.now()): string {
-  if (!account.enabled) return STATE_LABELS.disabled; // 06.12.2026: switched off reads as that, never as a quota or "Connected"
+  if (!account.enabled) return account.hold?.reason === 'billing' ? BILLING_LABEL : STATE_LABELS.disabled; // 06.12.2026: switched off reads as that, never as a quota or "Connected"
   if (claudeFreePlan(account)) return FREE_PLAN_LABEL;
   const quota = isUsableState(account) ? quotaLabel(account.limits, now, extraUsageAllowed(account)) : undefined;
   if (quota) return quota;

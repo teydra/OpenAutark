@@ -1,6 +1,7 @@
 // A split's page (B-057 S18 c, #/team/<agentId>/split/<splitId>): the frame's header (lib/header.tsx) with a Back cell to
 // the agent and the part's name ("<Agent> · Part 3 of 5") as its dropdown (split-menu.ts: Stop while it runs – the
-// same menu as a right click on any split row), then "#3 title" with its status icon, the facts in fixed rows (status,
+// same menu as a right click on any split row) and, on the phone, the feedback cell at its end like every phone row
+// (feedback/cell.tsx; R40), then "#3 title" with its status icon, the facts in fixed rows (status,
 // model · effort, time, cost and tokens, the parts it waited for, the group's goal, last why it failed or stopped; a
 // fact without a value keeps its row with a muted word, a part at work shows when it started and the model its live
 // activity names), the brief as a disclosure (closed: its first line) and the split's own steps live (team/run-items.tsx,
@@ -14,6 +15,7 @@ import type { SplitGroupView, SplitView as Split } from '../../shared/model/spli
 import { runCostText } from '../../shared/text/run-cost.ts';
 import { EmptyState, Icon, Spinner } from '../lib/ui.tsx';
 import { Header, backCell } from '../lib/header.tsx';
+import { phoneFeedbackCells } from '../feedback/cell.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { keptPage } from '../lib/kept-page.ts';
 import { RpcError, errorText, rpc } from '../lib/rpc.ts';
@@ -65,7 +67,7 @@ export function SplitView(props: { agentId: string; splitId: string }) {
   const title = split ? `${agentName(agentId)} · ${partOf(split)}` : agentName(agentId);
   return (
     <div class="agent-view split-view">
-      <Header zone="main" class="split-header" lead={backCell(() => go.agent(agentId))} title={split ? <TitleMenu name={title} sections={() => splitMenu(split)} /> : title} />
+      <Header zone="main" class="split-header" lead={backCell(() => go.agent(agentId))} title={split ? <TitleMenu name={title} sections={() => splitMenu(split)} /> : title} cells={phoneFeedbackCells()} />
       <div class="agent-scroll" {...keptPage}>
         <div class="agent-column" {...menu}>
           {found

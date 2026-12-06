@@ -104,9 +104,15 @@ export interface Account {
    *  runtime/devices/sync/tables.ts). What "Use" on a found login starts with ("Only on this PC"); the person's switch in the account row
    *  changes it either way. Absent: shared with the company's PCs, as every account was before. */
   thisPcOnly?: boolean;
+  /** 06.12.2026: why the account switched itself off (enabled false) – a provider refused the plan for a payment problem.
+   *  Shown with the switch in Settings › Models and app.status; the next turn that succeeds on it clears it. */
+  hold?: AccountHold;
   createdAt: number;
   checkedAt?: number;
 }
+
+/** 06.12.2026: a hold the app set by itself – reason, since when, and the provider's own words (one line, no address). */
+export interface AccountHold { reason: 'billing'; since: number; message?: string }
 
 export interface ModelCaps {
   vision?: boolean;

@@ -32,6 +32,15 @@ test('every phone row ends with it: the frame row, a chat, an agent, its Work pa
   }
 });
 
+test('R40: the split-part page and the phone browser sheet end with it too', () => {
+  const split = read('splits/SplitView.tsx').match(/<Header [^\n]*\/>/g) ?? [];
+  assert.equal(split.length, 1);
+  assert.match(split[0], /cells=\{phoneFeedbackCells\(\)\}/, 'the split page: on the phone only, the computer frame has its own');
+  const sheet = read('shell/MobileShell.tsx').match(/<Header zone="phone" lead=\{\{ \.\.\.backCell[^\n]*\/>/g) ?? [];
+  assert.equal(sheet.length, 1, 'the browser sheet row');
+  assert.match(sheet[0], /title="Browser" cells=\{\[feedbackCell\(\)\]\}/);
+});
+
 const PHONE: FeedbackInboxItem = {
   id: 'c0fd8641-9cb7-46f5-b790-b6be9ba14381', receivedAt: 2, createdAt: Date.UTC(2026, 10, 16, 6, 49), text: 'Es hat nicht funktioniert.',
   appVersion: '0.3.9', os: 'win32 10.0.26300 x64', client: 'Android app 0.3.15 · Android 16 · samsung SM-S918B · 412×915 @3x', company: 'company-2', dictated: true,
