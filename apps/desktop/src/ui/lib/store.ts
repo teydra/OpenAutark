@@ -257,5 +257,5 @@ export const updatePreferences = (patch: Partial<Preferences>): Promise<void> =>
 
 export const preferences = computed<Preferences>(() => settings.value?.preferences ?? {
   theme: 'system', sidebarOpen: true, sidebarWidth: 288,
-  workspaceOpen: false, workspaceWidth: 360, enterSends: true, openAtLogin: false, autoDownloadUpdates: false, keepPcAwake: true, navOrder: [],
+  workspaceOpen: false, workspaceWidth: 360, enterSends: true, openAtLogin: false, autoDownloadUpdates: false, keepPcAwake: true, memoryAwareTurns: true, navOrder: [],
 });

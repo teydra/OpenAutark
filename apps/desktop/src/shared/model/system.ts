@@ -38,6 +38,8 @@ export interface Preferences {
   autoDownloadUpdates: boolean;
   /** 0.3.20: this device does not go to standby while the app runs on mains power, or at night while work is queued (runtime/day/keep-awake.ts, the one rule); the screen may still turn off. */
   keepPcAwake: boolean;
+  /** Queue additional turns while this device is low on available memory (default on). */
+  memoryAwareTurns: boolean;
   /** The person's order of the rail's destinations (ui/shell/nav-order.ts); [] or absent = the default order. */
   navOrder?: string[];
   /**
