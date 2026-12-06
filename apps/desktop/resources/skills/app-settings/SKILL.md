@@ -52,7 +52,7 @@ tool `calendar.connect` – Google (sign-in with an own client under `calendar.g
 address), Outlook / Microsoft 365 / Teams (action 'microsoft': a sign-in link, with an own app under
 `calendar.microsoftClientId`; else the published ICS address), iCloud, Fastmail, Nextcloud, GMX, web.de, Posteo,
 mailbox.org (action 'caldav': the address and an app password saved first as a secret, passed as `secret://<id>`),
-anything else by ICS link (or `wf call calendar.addIcs '{"url":"…"}'`); a speech model of this PC downloads with
+anything else by ICS link – a secret one (Google's iCal address) saved as a secret and passed as `secret://<id>`; a speech model of this PC downloads with
 `wf call voice.localModels` / `wf call voice.pullLocal '{"id":"…"}'`; phone access from outside the network: skill
 `phone-access`.
 
