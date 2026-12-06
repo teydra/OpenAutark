@@ -55,6 +55,8 @@ Skill `chat-bridge` builds a whole channel from this.
 - `settings.json`: every setting with its comment; skill `app-settings`. Models and providers: skill `ai-providers`.
 - `agents/<id>/`: `SYSTEM.md` (applies at once), `agent.json`, `skills/<name>/SKILL.md`, `last-prompt.md` (what was last sent).
   `agents/README.md` says who is who. `agents.list`, `agents.create`, `agents.update` are the same over RPC.
+  A folder no agent in `agents.list` owns is an archived agent's: `agents.list` with `includeArchived` names it, `untouched`
+  when it never worked here (a first-run Manager retired when its PC joined) – its folder stays for a restore.
 - Connected tools: `connectors/mcp.json` and `mail.json`; skill `connect-apps`. The look: `theme.css`; skill `app-look`.
 - Memory: Markdown in `memory/`; skill `memory`. Skills: `<workspace>/skills`, `agents/<id>/skills`; skill `writing-skills`.
 

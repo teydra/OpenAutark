@@ -75,7 +75,8 @@ export interface SettingsService {
 export interface OrgService {
   spaces(): Space[];
   saveSpace(input: Partial<Space> & { name: string }): Space;
-  list(options?: { includeArchived?: boolean }): Agent[];
+  /** includeArchived: with the archived agents that left a trace; untouched (06.12.2026) also those that left none. */
+  list(options?: { includeArchived?: boolean; untouched?: boolean }): Agent[];
   get(id: string): Agent | undefined;
   require(id: string): Agent;
   /** The agent's instructions: its SYSTEM.md now ('' without one) – the one place they live (agent-core). */
