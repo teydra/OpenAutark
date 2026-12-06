@@ -12,6 +12,12 @@ on:
       - 'apps/ios/**'
       - '.github/workflows/ios-archive-check.yml'
   workflow_dispatch:
+    inputs:
+      build_number:
+        description: 'CFBundleVersion of the proof archive (a number). Default 1.'
+        required: false
+        default: '1'
+        type: string
 
 concurrency:
   group: ios-archive-${{ github.ref }}
@@ -65,9 +71,13 @@ jobs:
           echo "version $VERSION (build 1 in this proof)"
 
       - name: Archive (Release, generic iOS device, no account)
-        run: bash Tools/archive-release.sh unsigned "$RUNNER_TEMP/Autark.xcarchive" "$RUNNER_TEMP/dd" 1 "$MARKETING_VERSION"
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: bash Tools/archive-release.sh unsigned "$RUNNER_TEMP/Autark.xcarchive" "$RUNNER_TEMP/dd" "${BUILD_NUMBER:-1}" "$MARKETING_VERSION"
 
       - name: What is inside the archive
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
           {
             echo "Archive mode: **$ARCHIVE_MODE** (unsigned: no account, so no signature and no entitlements; testflight.yml signs manually)"
@@ -75,7 +85,30 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           echo "== PlugIns"; ls -la "$RUNNER_TEMP/Autark.xcarchive/Products/Applications/Autark.app/PlugIns"
           echo "== Frameworks"; ls -la "$RUNNER_TEMP/Autark.xcarchive/Products/Applications/Autark.app/Frameworks"
-          bash Tools/verify-archive.sh "$RUNNER_TEMP/Autark.xcarchive" 1 "$MARKETING_VERSION"
+          bash Tools/verify-archive.sh "$RUNNER_TEMP/Autark.xcarchive" "${BUILD_NUMBER:-1}" "$MARKETING_VERSION"
+
+      # An .ipa for a cloud device service that re-signs it itself (Sauce Labs: "iOS App Resigning", Payload/<app>.app zipped).
+      # It is UNSIGNED: no account, certificate or profile is involved, so it cannot be installed on any iPhone as it is and
+      # is useless to anyone without such a service. Kept one day only.
+      - name: Zip the unsigned app as an .ipa (Payload/Autark.app)
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/ipa-out"
+          rm -rf "$OUT" && mkdir -p "$OUT/Payload"
+          cp -R "$RUNNER_TEMP/Autark.xcarchive/Products/Applications/Autark.app" "$OUT/Payload/"
+          (cd "$OUT" && zip -qry "Autark-unsigned-${MARKETING_VERSION}-${BUILD_NUMBER:-1}.ipa" Payload)
+          rm -rf "$OUT/Payload"
+          ls -la "$OUT"
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
+
+      - name: Keep the unsigned .ipa (one day)
+        uses: actions/upload-artifact@v4
+        with:
+          name: autark-unsigned-ipa
+          path: ${{ runner.temp }}/ipa-out/*.ipa
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Upload the logs (only when something failed)
         if: failure()
