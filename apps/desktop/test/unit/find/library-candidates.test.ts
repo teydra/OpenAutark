@@ -10,6 +10,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ALL_KINDS, FindService } from '../../../src/runtime/find/service.ts';
+import { passesBar, queryShape, skillStars, sourceText, wantsPublic } from '../../../src/runtime/find/library.ts';
+import type { CatalogRow } from '../../../src/shared/model/library.ts';
 import { SkillLibrary } from '../../../src/runtime/skills/service.ts';
 import { closeCatalogs, syncCatalog } from '../../../src/runtime/library/catalog.ts';
 import { textHash } from '../../../src/runtime/library/hub.ts';
@@ -74,7 +76,9 @@ test('public candidates come after the local ones, at most 3, only those that pa
     }
     assert.ok(!ids.includes('library:inv-e') && !ids.includes('library:inv-f') && !ids.includes('library:tax-g'), 'below the bar: not shown');
     const a = publicOnes.find((one) => one.id === 'library:inv-a');
-    if (a) assert.match(a.origin, /GitHub ★500 big\/skills · MIT · has scripts$/);
+    if (a) assert.match(a.origin, /· 1 of 2 skills in a 500★ collection \(big\/skills\) · MIT · has scripts$/, 'the stars named as the collection\'s, with its size');
+    const d = publicOnes.find((one) => one.id === 'library:inv-d');
+    if (d) assert.match(d.origin, /· the only skill in a 150★ repository \(mid\/skills\) · MIT$/);
     const small = await w.find.find(caller, { query: 'invoice payment reminders', limit: 1 });
     assert.deepEqual([small[0].id, small.length], ['skill:invoice-check', 4], 'a cut local list stays; the public ones are added, they push nobody out');
     assert.equal(w.net.calls.length, calls, 'a find sends nothing');
@@ -93,6 +97,60 @@ test('public-skill is a default kind; leaving it out of kinds leaves the public 
     assert.ok(without.length > 0 && without.every((candidate) => candidate.kind !== 'public-skill'));
     const only = await w.find.find(caller, { query: 'invoice payment reminders', kinds: ['public-skill'] });
     assert.ok(only.length > 0 && only.every((candidate) => candidate.kind === 'public-skill'));
+  } finally { w.done(); }
+});
+
+// 06.12.2026 (review: 56 public skills shown, 0 opened – noise): public skills only for a query about doing work, a higher bar,
+// each skill once, and the stars named as the collection's.
+
+test('a query about doing work wants public skills; proper names, ids and numbers do not; plain words only when no own skill fits', () => {
+  for (const query of ['write a release checklist for an Electron app', 'edit a short video for YouTube Shorts', 'design a landing page', 'Design a landing page', 'Landing page design', 'engine session files cleanup disk space', 'Fülle bitte das PDF-Formular aus']) {
+    assert.equal(wantsPublic(query), true, query);
+  }
+  for (const query of ['Christina Vonblon', 'Stanislaus phone S23', 'Paula', 'paula', 'christina vonblon', 'Stanislaus home address', 'GitHub teydra org owner login', 'link phone Autark app to company Company ID', 'sec_github-token', 'Codex plan quota', '']) {
+    assert.equal(wantsPublic(query), false, query);
+  }
+  assert.deepEqual(queryShape('Stanislaus phone S23'), { work: false, plain: ['phone'], names: true });
+  assert.deepEqual(queryShape('Write a release checklist'), { work: true, plain: ['write', 'release', 'checklist'], names: false });
+  const own = [{ kind: 'product-skill' as const, title: 'garden-watering', description: 'Watering plan for balcony tomatoes' }];
+  assert.equal(wantsPublic('balcony tomato watering'), true, 'three plain words, no own skill: the library may help');
+  assert.equal(wantsPublic('balcony tomato watering', own), false, 'an own skill fits: none from the library');
+  assert.equal(wantsPublic('balcony tomato watering', [{ ...own[0], kind: 'note' as const }]), true, 'only an own skill counts, not a note');
+});
+
+test('the bar: two query words in the name, or half of them in name and description; stars shared by the collection', () => {
+  const hit = (over: Partial<CatalogRow>, matched: number) => ({ entry: row({ id: 'x', repo: 'one/repo', ghStars: 5000, ...over }), matched });
+  const words = ['write', 'release', 'checklist', 'electron', 'app'];
+  assert.equal(passesBar(hit({ name: 'release-check' }, 2), words), true, 'the name carries release and checklist');
+  assert.equal(passesBar(hit({ name: 'suede-release-linter' }, 2), words), false, 'one word in the name and two of five in all: not enough');
+  assert.equal(passesBar(hit({ name: 'sentry-desktop-setup' }, 3), words), true, 'three of five in name and description');
+  assert.equal(passesBar(hit({ name: 'landing' }, 1), ['landing']), true, 'a one-word query: one word');
+  assert.equal(passesBar(hit({ name: 'x' }, 3), []), false, 'no words: nothing');
+  assert.equal(passesBar(hit({ name: 'release-check', ghStars: 500 }, 2), words, 100), true, '500★ shared by 100 skills = 50: passes');
+  assert.equal(passesBar(hit({ name: 'release-check', ghStars: 500 }, 2), words, 200), false, '500★ shared by 200 skills ≈ 35: below');
+  assert.equal(passesBar(hit({ name: 'release-check', ghStars: 0, repo: 'teydra/OpenAutark' }, 2), words, 400), true, 'our own repository needs no stars');
+  assert.equal(passesBar(hit({ name: 'release-check', ghStars: 0, stars: 12, votes: 3 }, 2), words), true, 'rated 4.0 by 3 teams needs no stars');
+  assert.equal(skillStars(51_000, 500).toFixed(0), '2281');
+  assert.equal(sourceText({ repo: 'big/skills', ghStars: 51_000 }, 500), '1 of 500 skills in a 51k★ collection (big/skills)');
+  assert.equal(sourceText({ repo: 'solo/skill', ghStars: 1500 }, 1), 'the only skill in a 1.5k★ repository (solo/skill)');
+  assert.equal(sourceText({ repo: 'solo/skill', ghStars: 1500 }), 'a 1.5k★ repository (solo/skill)');
+  assert.equal(sourceText({ repo: '', ghStars: 0 }), 'shared by an Autark team');
+});
+
+test('a find for a person\'s name shows no public skill; a skill copied across repositories comes once; the fitting one comes first', async () => {
+  const w = world();
+  try {
+    w.net.entries([
+      row({ id: 'paula-a', name: 'paula-helper', description: 'Paula Paula Paula invoices.', repo: 'big/skills', path: 'p', commit: COMMIT, ghStars: 9000 }),
+      row({ id: 'lp-1', name: 'landing-page', description: 'Design a landing page that converts.', repo: 'one/skills', path: 'a', commit: COMMIT, ghStars: 3000 }),
+      row({ id: 'lp-2', name: 'Landing Page', description: 'Another copy.', repo: 'two/skills', path: 'b', commit: COMMIT, ghStars: 2000 }), // same name
+      row({ id: 'lp-3', name: 'lp-design', description: 'Design a landing page that converts.', repo: 'three/skills', path: 'c', commit: COMMIT, ghStars: 1000 }), // same description
+      row({ id: 'lp-4', name: 'page-speed', description: 'Make a page load fast: design budgets, landing metrics.', repo: 'four/skills', path: 'd', commit: COMMIT, ghStars: 90_000 }),
+    ]);
+    await syncCatalog(w.services);
+    assert.deepEqual((await w.find.find(caller, { query: 'Paula' })).filter((one) => one.kind === 'public-skill'), [], 'a name: none');
+    const ids = (await w.find.find(caller, { query: 'design a landing page' })).filter((one) => one.kind === 'public-skill').map((one) => one.id);
+    assert.deepEqual(ids, ['library:lp-1', 'library:lp-4'], 'the copies of lp-1 left out; the one whose name carries the query first, although lp-4 has more stars');
   } finally { w.done(); }
 });
 

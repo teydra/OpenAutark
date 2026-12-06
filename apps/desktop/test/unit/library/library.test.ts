@@ -52,7 +52,7 @@ test('library.find reads only the local catalogue: no request once it has rows, 
     const calls = s.net.calls.length;
     s.net.state.down = 'offline';
     const found = textOf(await run('library.find', { words: 'pdf forms' }, s.ctx));
-    assert.match(found, /^- pdf · skill – Fill and merge PDF forms\. · ★4\.5 \(2 teams\) · GitHub ★12k anthropics\/skills · Apache-2\.0 · has scripts$/m);
+    assert.match(found, /^- pdf · skill – Fill and merge PDF forms\. · ★4\.5 \(2 teams\) · the only skill in a 12k★ repository \(anthropics\/skills\) · Apache-2\.0 · has scripts$/m);
     assert.match(found, /library\.open <id> reads one\./);
     const browse = textOf(await run('library.find', {}, s.ctx));
     assert.match(browse, /my skill pdf-forms came from pdf, which changed \(2026-12-01\): library\.open pdf/);
