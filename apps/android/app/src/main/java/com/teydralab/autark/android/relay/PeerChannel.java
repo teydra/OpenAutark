@@ -117,14 +117,21 @@ public final class PeerChannel implements Pipe.Listener {
     /** A direct pipe silent past its PC's pings ends (the loop calls it after each pause). */
     public void checkAlive() { tunnel.checkAlive(); }
 
+    String tracePath() { return tunnel instanceof DirectPipe ? "direct" : tunnel instanceof Tunnel ? "relay" : "unknown"; }
+
     public synchronized void send(Map<String, Object> message) {
-        if (closed) return;
+        String tag = SyncTrace.tag(message);
+        if (closed) {
+            if (tag != null) SyncTrace.log(tag, "android-send-closed", tracePath(), -1);
+            return;
+        }
         byte[] body = Crypto.seal(sendKey, sendCounter, Json.write(message).getBytes(StandardCharsets.UTF_8));
         byte[] frame = new byte[8 + body.length];
         for (int i = 0; i < 8; i++) frame[i] = (byte) (sendCounter >>> (56 - 8 * i));
         System.arraycopy(body, 0, frame, 8, body.length);
         sendCounter++;
         tunnel.sendBinary(frame);
+        if (tag != null) SyncTrace.log(tag, "android-wire-write", tracePath(), -1);
     }
 
     public void close() {

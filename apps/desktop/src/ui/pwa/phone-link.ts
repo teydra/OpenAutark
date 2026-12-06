@@ -13,6 +13,7 @@ import { hostedShell, type HostedSocket } from './hosted.ts';
 import { inNativeApp } from './native.ts';
 import { isCall } from '../../shared/link/frames.ts';
 import { onNative, sendNative } from './native-port.ts';
+import { phoneSyncStage, phoneSyncTag } from './phone-sync-trace.ts';
 
 /** The app's link state as its replayed 'link.state' says. */
 const up = (msg: Record<string, unknown> | undefined): boolean => msg?.up === true;
@@ -41,9 +42,12 @@ function answerWhileClosed(): void {
     if (current?.readyState === 1) return;
     const f = msg.f;
     if (!isCall(f)) return;
-    if (sendNative({ t: 'link', f: { id: f.id, error: { code: 'unavailable', message: 'The page on this phone is not open yet.' } } })) {
-      traceSocket('unavailable');
-    }
+    const tag = phoneSyncTag(f);
+    phoneSyncStage(tag, 'pwa-socket-closed');
+    const reply = { id: f.id, error: { code: 'unavailable', message: 'The page on this phone is not open yet.' } };
+    const posted = sendNative({ t: 'link', f: tag ? { ...reply, phoneSyncTrace: tag } : reply });
+    phoneSyncStage(tag, posted ? 'pwa-reply-post' : 'pwa-reply-skip');
+    if (posted) traceSocket('unavailable');
   });
 }
 
@@ -75,13 +79,19 @@ export class NativeLinkSocket implements HostedSocket {
         });
       } else if (!linked && this.readyState === 1) this.ended(1006, '');
     }));
-    this.offs.push(onNative('link', (msg) => { if (this.readyState === 1 && msg.f && typeof msg.f === 'object') this.onmessage?.({ data: msg.f }); }));
+    this.offs.push(onNative('link', (msg) => {
+      if (this.readyState !== 1 || !msg.f || typeof msg.f !== 'object') return;
+      phoneSyncStage(phoneSyncTag(msg.f), 'pwa-receive');
+      this.onmessage?.({ data: msg.f });
+    }));
   }
 
   send(data: string | object): void {
     if (this.readyState !== 1) throw new Error('The socket is not open.');
     const frame = typeof data === 'string' ? JSON.parse(data) as object : data;
-    if (!sendNative({ t: 'link', f: frame })) this.ended(1006, '');
+    const posted = sendNative({ t: 'link', f: frame });
+    phoneSyncStage(phoneSyncTag(frame), posted ? 'pwa-reply-post' : 'pwa-reply-skip');
+    if (!posted) this.ended(1006, '');
   }
 
   close(code = 1000, reason = ''): void { this.ended(code, reason); }

@@ -6,6 +6,7 @@ import { NativeLinkSocket } from '../../../src/ui/pwa/phone-link.ts';
 
 test('a call hears unavailable while the app port has no open RPC socket', async (t) => {
   const sent: unknown[] = [];
+  const diagnostics = t.mock.method(console, 'info', (_line: string) => {});
   const port = {
     onmessage: (_event: { data: string }) => {},
     postMessage: (data: string) => sent.push(JSON.parse(data)),
@@ -37,4 +38,13 @@ test('a call hears unavailable while the app port has no open RPC socket', async
   call(43);
   incoming({ t: 'link', f: { id: 44, result: null } });
   assert.deepEqual(sent, [refused(41), refused(43)], 'between sockets only calls are answered');
+  assert.equal(diagnostics.mock.callCount(), 0, 'ordinary PWA calls emit no trace');
+
+  const tag = '0a'.repeat(16);
+  incoming({ t: 'link', f: { id: 45, method: 'sync.lists', params: { text: 'private' }, phoneSyncTrace: tag } });
+  assert.deepEqual(sent.at(-1), { ...refused(45), f: { ...refused(45).f, phoneSyncTrace: tag } });
+  const lines = diagnostics.mock.calls.map((call) => call.arguments[0]);
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], new RegExp(`^phone-sync-pwa ${tag} pwa-socket-closed pwa-ms=\\d+$`));
+  assert.match(lines[1], new RegExp(`^phone-sync-pwa ${tag} pwa-reply-post pwa-ms=\\d+$`));
 });

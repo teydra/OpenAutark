@@ -16,6 +16,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
 import android.webkit.PermissionRequest;
+import android.webkit.ConsoleMessage;
+import com.teydralab.autark.android.relay.SyncTrace;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
@@ -46,6 +48,12 @@ final class PhoneChrome extends WebChromeClient {
         this.activity = activity;
         this.web = web;
         this.origin = origin;
+    }
+
+    @Override public boolean onConsoleMessage(ConsoleMessage message) {
+        if (SyncTrace.enabled() && message.message().startsWith("phone-sync-pwa ")
+                && ConnectionAddress.sameOrigin(origin.get(), message.sourceId()) && SyncTrace.pageLine(message.message())) return true;
+        return super.onConsoleMessage(message);
     }
 
     @Override public void onPermissionRequest(PermissionRequest request) {

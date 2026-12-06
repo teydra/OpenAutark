@@ -29,6 +29,8 @@ package com.teydralab.autark.android;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.pm.ApplicationInfo;
+import com.teydralab.autark.android.relay.SyncTrace;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -113,6 +115,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         getSharedPreferences("connection", MODE_PRIVATE).edit().clear().apply(); // 0.1.0's https origin is no longer used
         optional(() -> PhoneDownloads.sweep(this)); // cache parts of a process that ended mid-download (review of #67, point 7)
         companies = CompanyLink.companies(this, preferences);
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            SyncTrace.enable(line -> android.util.Log.i("AutarkSyncTrace", line));
+        }
         port = new NativePort(this, () -> origin, () -> link == null ? null : link.connection, this); // P8: the page's frames go over its link
         content = new FrameLayout(this);
         updates = new UpdateBar(this);
@@ -177,6 +182,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** True while this screen is open in front of the person (the large phone-use card shows only then). */
     boolean inFront() { return port != null && !paused && !isFinishing() && !isDestroyed(); }
 
+    private void pauseWeb() { web.onPause(); if (SyncTrace.enabled()) SyncTrace.webPaused(true); }
+    private void resumeWeb() { web.onResume(); if (SyncTrace.enabled()) SyncTrace.webPaused(false); }
+
     private void createWebView() {
         web = PhoneWeb.create(this, () -> origin, this, (name, mime, data) -> port.paste(name, mime, data));
         chrome = new PhoneChrome(this, web, () -> origin);
@@ -206,7 +214,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         pageUp = false;
         content.removeAllViews();
         content.addView(web, new FrameLayout.LayoutParams(-1, -1));
-        web.onResume();
+        resumeWeb();
         resetHistory = true;
         // identity-sync P8: the page reaches the company over this app's link, which names the phone (no token); a place follows in pageReady.
         web.loadUrl(origin + "/");
@@ -491,7 +499,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         chrome.cancelMedia();
         web.stopLoading();
         web.loadUrl("about:blank"); port.close(); // Leaving the app page releases its live camera/microphone streams, port and voice.
-        web.onPause();
+        pauseWeb();
         SystemBars.apply(null, null);
     }
 
@@ -587,7 +595,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override public void voiceLive(boolean on, String kind) {
         voiceLive = on;
         optional(() -> KeepAlive.voice(this, on, kind));
-        if (!on && paused && web != null) web.onPause();
+        if (!on && paused && web != null) pauseWeb();
     }
 
     @Override public void updateIdle(long request, boolean ready) { SelfUpdate.pageIdle(this, request, ready); }
@@ -627,6 +635,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override public void onBackPressed() { goBack(); }
     @Override protected void onResume() {
         super.onResume();
+        if (SyncTrace.enabled()) SyncTrace.front(true);
         optional(() -> UsageCount.resumed(this)); // owner 25.11.2026: the app in front is "in use" – the anonymous usage count (usage/UsageCount)
         if (port != null) resumed();
     }
@@ -637,7 +646,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         AppNotices.resumed(true);
         optional(() -> AppNotices.clear(this));
         if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); }
-        if (web != null && !setup) web.onResume();
+        if (web != null && !setup) resumeWeb();
         optional(() -> SelfUpdate.resumed(this, updates::step));
         optional(() -> SelfUpdate.maybeShowConfirm(this));
         optional(() -> PhoneUseUpgrade.resumed(this, updates::step)); // back from Android's "install unknown apps" switch
@@ -647,7 +656,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         // Owner 27.11.2026: a newer interface fetched file by file loads now, unless the page's voice is live (PhoneUi).
         optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) web.reload(); PhoneUi.resumed(this); });
     }
-    @Override protected void onPause() { paused = true; optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); UsageCount.paused(); AppNotices.resumed(false); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
+    @Override protected void onPause() { paused = true; if (SyncTrace.enabled()) SyncTrace.front(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); UsageCount.paused(); AppNotices.resumed(false); if (web != null) { if (!voiceLive) pauseWeb(); CookieManager.getInstance().flush(); } super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         String place = web == null || setup ? null : PhoneRoutes.place(web.getUrl());

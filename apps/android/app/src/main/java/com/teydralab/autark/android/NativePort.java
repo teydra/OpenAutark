@@ -48,6 +48,7 @@ import android.view.View;
 import android.view.Window;
 import android.webkit.WebMessage;
 import android.webkit.WebMessagePort;
+import com.teydralab.autark.android.relay.SyncTrace;
 import android.webkit.WebView;
 import java.io.ByteArrayOutputStream;
 import java.util.function.Supplier;
@@ -145,6 +146,7 @@ final class NativePort {
         }, main);
         loaded.postWebMessage(new WebMessage("autark-port", new WebMessagePort[] { ends[1] }), Uri.parse(own));
         port = mine;
+        if (SyncTrace.enabled()) SyncTrace.portChanged();
         view = loaded;
         if (companies != null) send(companies);
         if (status != null) send(status);
@@ -330,6 +332,7 @@ final class NativePort {
         if (voice) voice(false, null);
         mixStop(null);
         if (port != null) { try { port.close(); } catch (IllegalStateException ignored) { /* already closed */ } }
+        if (port != null && SyncTrace.enabled()) SyncTrace.portChanged();
         port = null;
         view = null;
         speech.stop();
@@ -376,8 +379,23 @@ final class NativePort {
         PhoneConnection current = connection.get();
         if (current == null) return;
         attached = current.pageLink();
+        final int generation = SyncTrace.generation();
         sink = new PageLink.Page() {
-            @Override public void frame(java.util.Map<String, Object> frame) { sendText(mine, Json.write(Json.map("t", "link", "f", frame))); }
+            @Override public void frame(java.util.Map<String, Object> frame) {
+                String tag = SyncTrace.tag(frame);
+                String text = Json.write(Json.map("t", "link", "f", frame));
+                if (tag == null) sendText(mine, text);
+                else {
+                    SyncTrace.portQueued(tag, generation);
+                    main.post(() -> {
+                        if (port == mine) {
+                            try { mine.postMessage(new WebMessage(text)); }
+                            catch (RuntimeException error) { SyncTrace.log(tag, "port-post-error", "port", generation); throw error; }
+                            SyncTrace.log(tag, "port-post", "port", generation);
+                        } else SyncTrace.log(tag, "port-skip-generation", "port", generation);
+                    });
+                }
+            }
             @Override public void state(boolean up, String pc) { sendText(mine, Json.write(pc == null ? Json.map("t", "link.state", "up", up) : Json.map("t", "link.state", "up", up, "pc", pc))); }
         };
         attached.attach(sink);
@@ -386,13 +404,15 @@ final class NativePort {
     /** P8: one frame of the page ({t:'link', f}) to its link. */
     private void linkFrame(String data) {
         PageLink target = attached;
-        if (target == null) return;
+        if (target == null && !SyncTrace.enabled()) return;
         java.util.Map<String, Object> message;
         try { message = Json.object(data); } catch (IllegalArgumentException error) { return; }
         Object frame = message.get("f");
         if (frame instanceof java.util.Map) {
             @SuppressWarnings("unchecked") java.util.Map<String, Object> map = (java.util.Map<String, Object>) frame;
-            target.fromPage(map);
+            String tag = SyncTrace.tag(map);
+            if (tag != null) SyncTrace.portReply(tag, target != null);
+            if (target != null) target.fromPage(map);
         }
     }
 

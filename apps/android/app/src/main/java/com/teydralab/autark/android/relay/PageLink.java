@@ -109,7 +109,10 @@ public final class PageLink {
         String method = Json.str(frame, "method");
         if (method == null) { // the page's answer to a call of the device
             PeerChannel back = pcCalls.remove(n);
-            send(back != null ? back : channels.used(), frame);
+            PeerChannel target = back != null ? back : channels.used();
+            String tag = SyncTrace.tag(frame);
+            if (tag != null) SyncTrace.log(tag, back == null ? "android-reply-fallback" : "android-reply-route", target == null ? "none" : target.tracePath(), -1);
+            send(target, frame);
             return;
         }
         Map<String, Object> outgoing = topics(frame, method, pageTopics, appTopics);
@@ -167,7 +170,11 @@ public final class PageLink {
             return;
         }
         if ("beat".equals(message.get("t"))) { deliver(message); return; }
-        if (id instanceof Number && method instanceof String) serveCall(from, ((Number) id).longValue(), (String) method, message.get("params"));
+        if (id instanceof Number && method instanceof String) {
+            String tag = SyncTrace.enabled() && ((String) method).startsWith("sync.") ? SyncTrace.tag(message) : null;
+            if (tag != null) SyncTrace.receive(tag, from.tracePath());
+            serveCall(from, ((Number) id).longValue(), (String) method, message.get("params"), tag);
+        }
     }
 
     /** A channel ended: the app's calls that went on it end (their answers cannot come). */
@@ -207,7 +214,7 @@ public final class PageLink {
 
     // ------------------------------------------------------------------ internals
 
-    private void serveCall(PeerChannel from, long id, String method, Object params) {
+    private void serveCall(PeerChannel from, long id, String method, Object params, String tag) {
         Server server = served.get(method);
         @SuppressWarnings("unchecked") Map<String, Object> args = params instanceof Map ? (Map<String, Object>) params : Json.map();
         if (server != null) {
@@ -219,9 +226,19 @@ public final class PageLink {
             return;
         }
         Page now = page;
-        if (now == null) { send(from, Json.map("id", id, "error", Json.map("code", "unavailable", "message", "The page on this phone is not open."))); return; }
+        if (now == null) {
+            Map<String, Object> reply = Json.map("id", id, "error", Json.map("code", "unavailable", "message", "The page on this phone is not open."));
+            if (tag != null) {
+                SyncTrace.log(tag, "android-no-page", from.tracePath(), -1);
+                reply.put("phoneSyncTrace", tag);
+            }
+            send(from, reply);
+            return;
+        }
         pcCalls.put(id, from);
-        now.frame(Json.map("id", id, "method", method, "params", args));
+        Map<String, Object> call = Json.map("id", id, "method", method, "params", args);
+        if (tag != null) call.put("phoneSyncTrace", tag);
+        now.frame(call);
     }
 
     private static synchronized boolean take(boolean[] once) {
@@ -266,6 +283,12 @@ public final class PageLink {
 
     private void send(PeerChannel channel, Map<String, Object> frame) {
         if (channel == null) return;
-        out.execute(() -> { if (!channel.isClosed()) channel.send(frame); });
+        out.execute(() -> {
+            if (!channel.isClosed()) channel.send(frame);
+            else {
+                String tag = SyncTrace.tag(frame);
+                if (tag != null) SyncTrace.log(tag, "android-send-closed", channel.tracePath(), -1);
+            }
+        });
     }
 }

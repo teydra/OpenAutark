@@ -16,9 +16,10 @@
 // Owns: the phones' links, their connections, calls to them and the beat. Never: decides trust (the handshake did) or a
 // scope's rights (scope.ts, the RPC server), or retries a call (an effect must not run twice).
 
+import { randomBytes } from 'node:crypto';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { WorkforceError, toErrorData } from '../../../shared/errors.ts';
-import { pendingCalls, type PendingCalls } from '../../../shared/flow/pending.ts';
+import { pendingCalls, type PendingCalls, type RequestId } from '../../../shared/flow/pending.ts';
 import { BEAT, isCall, isReply, type SecureChannel } from '../../../shared/link/index.ts';
 import type { Bus } from '../../bus.ts';
 import type { Logger } from '../../contracts.ts';
@@ -43,7 +44,11 @@ export interface PhoneLinksDeps {
 }
 
 /** What a waiting call keeps: its method and the channel it went out on (set when it is written). */
-interface CallMeta { method: string; channel: SecureChannel | undefined }
+type TracePath = 'direct' | 'relay' | 'unknown';
+type TraceStage = 'pc-queue' | 'pc-wire-write' | 'pc-send-failed' | 'pc-receive-result' | 'pc-receive-error'
+  | 'pc-timeout' | 'pc-channel-end' | 'pc-cancelled';
+interface CallTrace { tag: string; stage(stage: TraceStage): void }
+interface CallMeta { method: string; channel: SecureChannel | undefined; trace?: CallTrace }
 
 class PhoneLink {
   readonly deviceId: string;
@@ -56,10 +61,18 @@ class PhoneLink {
   readonly calls: PendingCalls<CallMeta>;
   private readonly closed: (link: PhoneLink) => void;
 
-  constructor(deviceId: string, timers: Timers, closed: (link: PhoneLink) => void) {
+  private readonly paths?: WeakMap<SecureChannel, TracePath>;
+  private readonly traceLog?: Pick<Logger, 'info'>;
+
+  constructor(deviceId: string, timers: Timers, closed: (link: PhoneLink) => void, traceLog?: Pick<Logger, 'info'>) {
+    this.traceLog = traceLog;
+    if (traceLog) this.paths = new WeakMap();
     this.deviceId = deviceId;
     this.closed = closed;
-    this.calls = pendingCalls<CallMeta>({ timers, deadline: CALL_MS, timeout: () => new WorkforceError('timeout', 'The phone did not answer in time.') });
+    this.calls = pendingCalls<CallMeta>({
+      timers, deadline: CALL_MS, timeout: () => new WorkforceError('timeout', 'The phone did not answer in time.'),
+      ...(traceLog ? { expired: (_id: RequestId, meta: CallMeta) => meta.trace?.stage('pc-timeout') } : {}),
+    });
   }
 
   /** The newest open channel: answers, live frames, beats and this PC's calls go there. */
@@ -68,15 +81,31 @@ class PhoneLink {
     return undefined;
   }
 
+  probe(method: string): CallTrace | undefined {
+    const log = this.traceLog;
+    if (!log || !method.startsWith('sync.')) return undefined;
+    const tag = randomBytes(16).toString('hex');
+    const start = performance.now();
+    const channel = this.current();
+    const path = channel ? this.paths?.get(channel) ?? 'unknown' : 'unknown';
+    return { tag, stage(stage) {
+      try { log.info(`phone-sync-trace ${tag} ${stage} ms=${Math.round(performance.now() - start)} path=${path}`); }
+      catch { /* diagnostics must not affect sync */ }
+    } };
+  }
+
   /** Sends one frame on the newest channel; a frame too large for the link is answered as an error naming it (B-087). */
   send(frame: unknown): boolean { return this.sendOn(frame) !== undefined; }
 
   /** send, naming the channel the frame went out on (undefined: it went nowhere) – a call of this PC belongs to that channel. */
-  sendOn(frame: unknown): SecureChannel | undefined {
+  sendOn(frame: unknown, trace?: CallTrace): SecureChannel | undefined {
     const channel = this.current();
     if (!channel) return undefined;
     try {
-      void channel.send(frame);
+      if (trace) {
+        trace.stage('pc-queue');
+        void channel.send(frame, () => trace.stage('pc-wire-write'));
+      } else void channel.send(frame);
     } catch (error) {
       const id = (frame as { id?: unknown } | null)?.id;
       if (error instanceof WorkforceError && typeof id === 'number') {
@@ -98,7 +127,8 @@ class PhoneLink {
     };
   }
 
-  add(channel: SecureChannel): void {
+  add(channel: SecureChannel, path: TracePath): void {
+    this.paths?.set(channel, path);
     this.channels.push(channel);
     channel.onMessage((message) => this.receive(message));
     channel.onClose(() => this.drop(channel));
@@ -108,6 +138,7 @@ class PhoneLink {
   private receive(message: unknown): void {
     if (isCall(message)) { for (const listener of this.listeners) listener(message); return; }
     if (!isReply(message)) return; // enrol and beats are other parts' (rendezvous/phone.ts); an old app's rtc hello goes unanswered
+    if (this.traceLog) this.calls.metaOf(message.id)?.trace?.stage('error' in message && message.error ? 'pc-receive-error' : 'pc-receive-result');
     if ('error' in message && message.error) this.calls.refuse(message.id, new WorkforceError(message.error.code ?? 'conflict', String(message.error.message ?? 'The phone refused it.'), { details: message.error.details }));
     else this.calls.answer(message.id, (message as { result?: unknown }).result);
   }
@@ -117,6 +148,9 @@ class PhoneLink {
     if (at >= 0) this.channels.splice(at, 1);
     // A call went out on one channel and its answer comes back on that one: when it closes, its calls end now (not at their
     // deadline) – the other channels' calls stay, and nothing is sent again (an effect must not run twice).
+    if (this.traceLog) for (const { meta } of this.calls.waiting()) {
+      if (meta.channel === channel) meta.trace?.stage('pc-channel-end');
+    }
     this.calls.close(new WorkforceError('unavailable', LINK_DROPPED), (meta) => meta.channel === channel);
     if (this.current() || this.ended) return;
     this.ended = true;
@@ -136,6 +170,7 @@ export class PhoneLinks {
   private readonly changes = new Set<(deviceId: string, online: boolean) => void>();
   private readonly offs: Array<() => void>;
   private beat: unknown;
+  private readonly traceEnabled = process.env.AUTARK_PHONE_SYNC_TRACE === '1';
 
   constructor(deps: PhoneLinksDeps) {
     this.deps = deps;
@@ -144,16 +179,16 @@ export class PhoneLinks {
   }
 
   /** A phone's channel (any way); refused when its row gives no scope any more. True when it serves now. */
-  add(channel: SecureChannel, deviceId: string): boolean {
+  add(channel: SecureChannel, deviceId: string, path: TracePath = 'unknown'): boolean {
     const scope = this.deps.scope(deviceId);
     if (!scope) { channel.close(); return false; }
     let link = this.links.get(deviceId);
     const fresh = !link?.live;
     if (!link || !link.live) {
-      link = new PhoneLink(deviceId, this.timers, (gone) => this.closed(gone));
+      link = new PhoneLink(deviceId, this.timers, (gone) => this.closed(gone), this.traceEnabled ? this.deps.log : undefined);
       this.links.set(deviceId, link);
     }
-    link.add(channel);
+    link.add(channel, path);
     if (!link.live) return false;
     if (fresh) {
       link.detach = this.deps.rpc.attach(link.connection(), scope);
@@ -178,9 +213,16 @@ export class PhoneLinks {
     if (!link?.live) return Promise.reject(new WorkforceError('unavailable', 'The phone is not linked right now.', { details: { reachable: false } }));
     const meta: CallMeta = { method, channel: undefined };
     return link.calls.call((id) => {
-      meta.channel = link.sendOn({ id, method, params });
-      if (!meta.channel) throw new WorkforceError('unavailable', 'The phone is not linked right now.', { details: { reachable: false } });
-    }, { meta, deadline: timeoutMs, signal, stopped: (id, _meta, sent) => { if (sent && meta.channel && !meta.channel.closed) void meta.channel.send({ cancel: id }); return new WorkforceError('cancelled', 'Cancelled.'); } });
+      const trace = this.traceEnabled ? link.probe(method) : undefined;
+      if (trace) meta.trace = trace;
+      meta.channel = trace
+        ? link.sendOn({ id, method, params, phoneSyncTrace: trace.tag }, trace)
+        : link.sendOn({ id, method, params });
+      if (!meta.channel) {
+        trace?.stage('pc-send-failed');
+        throw new WorkforceError('unavailable', 'The phone is not linked right now.', { details: { reachable: false } });
+      }
+    }, { meta, deadline: timeoutMs, signal, stopped: (id, _meta, sent) => { meta.trace?.stage('pc-cancelled'); if (sent && meta.channel && !meta.channel.closed) void meta.channel.send({ cancel: id }); return new WorkforceError('cancelled', 'Cancelled.'); } });
   }
 
   /** Called with a phone's id when its link comes up (true) or its last channel ends (false). */
