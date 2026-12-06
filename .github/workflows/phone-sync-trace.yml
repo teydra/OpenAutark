@@ -80,3 +80,34 @@ jobs:
           path: apps/desktop/phone-sync-trace-win.zip
           if-no-files-found: error
           retention-days: 7
+
+  linux-x64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - run: npm ci --no-fund --no-audit
+      - run: npm run build
+      - name: Package an unsigned test app without publishing
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          node scripts/package-desktop.mjs --linux AppImage --x64 --publish never
+          test -s dist/autark-linux-x64.AppImage
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phone-sync-trace-linux-x64
+          path: apps/desktop/dist/autark-linux-x64.AppImage
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
