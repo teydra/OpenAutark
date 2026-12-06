@@ -1,6 +1,6 @@
 # Owns: turning the released universal Mac app of one release into a Developer ID signed, notarized and stapled app inside a DMG
 #   (.github/release-ci/mac-notarize.sh), checked with spctl and stapler, delivered as a run artifact under a new file name.
-# Never: touches a release (no upload; the updater's zip and latest-mac.yml stay as they are), or prints a secret.
+# Never: writes release assets or prints a secret. The complete checked Mac bundle is an artifact for review.
 # Secrets live in the environment mac-release (protected main only, a run waits for its reviewer teydra). Runs only by hand on
 # main; the release's own SHA256SUMS.txt pins both packages (the dispatcher repeats the two values, the run compares them).
 # Proven for 0.3.28 (Juri, run 46998293618 on ci/mac-notarize-20261202); moved to main for 0.3.29 when mac-release became main-only.
@@ -96,7 +96,7 @@ jobs:
           path: ${{ runner.temp }}/mac-notarize/log
           retention-days: 30
           if-no-files-found: warn
-      - name: Keep the notarized DMG and its SHA256SUMS line
+      - name: Keep the notarized DMG, signed ZIP, matching update manifest and checksums
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
