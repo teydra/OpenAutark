@@ -22,7 +22,7 @@ async function login(opts: FakeImapOptions, password: string): Promise<{ log: st
   const fake = await new FakeImap(opts).start();
   try {
     const client = await ImapClient.open({ host: '127.0.0.1', port: fake.port, tls: 'implicit' }, { sockets, timeoutMs: 3_000 });
-    try { await client.login('me@example.com', password); return { log: fake.log }; }
+    try { await client.login('me@example.com', password, { fallback: true }); return { log: fake.log }; }
     catch (error) { return { log: fake.log, error }; }
     finally { client.destroy(); }
   } finally { await fake.stop(); }

@@ -4,7 +4,8 @@
 // Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts).
 // R64 (04.12.2026: one refused login left a mailbox in 'signin' for good while the same password worked): a refused
 // login – when holding it or in an agent's call – is tried again LOGIN_RETRIES times (1, 2, 4 min) before the connector
-// says 'signin' with the server's reason; a success on the way forgets the refusals.
+// says 'signin' with the server's reason; a success on the way forgets the refusals. Review: the mailbox's login series
+// (mail/login-series.ts) caps the refused login commands at 4 – its LoginsSpent ends the tries at once.
 // Owns: holding, the retry timers, the servers cache, the new-mail notice. Never: sets a connector's
 // status itself (needsSignIn does), connects outside connections.use, logs a password or the server's text, or polls.
 
@@ -17,6 +18,7 @@ import type { MailAutoconfig } from './deps.ts';
 import { clip } from './texts.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
 import { McpAuthRequired, McpTransportError, ReconnectNeeded, type Connector } from './types.ts';
+import { LoginsSpent } from './mail/login-series.ts';
 
 type Servers = { imap: MailServer; smtp: MailServer; user?: string };
 
@@ -65,14 +67,17 @@ export class MailUpkeep {
 
   /**
    * The mailbox refused a login (here or in an agent's call): tried again after 1, 2, 4 min; after LOGIN_RETRIES
-   * tries again the connector says 'signin'. A try again already set stays the one.
+   * tries again – or once its login series spent its budget (LoginsSpent) – the connector says 'signin'. A try again
+   * already set stays the one.
    */
   refused(id: string, error: Error): void {
     if (this.d.stopped() || this.d.connected(id)?.transport !== 'mail') return;
     const entry = this.retries.get(id) ?? { tries: 0, refusals: 0 };
-    if (entry.handle !== undefined) return;
+    const spent = error instanceof LoginsSpent; // the series' budget of refused logins is used up: no try again helps
+    if (entry.handle !== undefined && !spent) return;
     entry.refusals += 1;
-    if (entry.refusals > LOGIN_RETRIES) {
+    if (spent || entry.refusals > LOGIN_RETRIES) {
+      if (entry.handle !== undefined) this.d.timers.clear(entry.handle);
       this.retries.delete(id);
       this.d.log?.warn('mailbox login refused, needs a sign-in', { appId: id, tries: entry.refusals });
       this.d.needsSignIn(id, clip(error.message), entry.refusals);

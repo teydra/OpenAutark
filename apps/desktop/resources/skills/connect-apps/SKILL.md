@@ -78,8 +78,9 @@ I read `status.json` a few seconds later:
 - `signin` – it needs a sign-in or a key; `error` says which. For a server with its own sign-in: the tool
   `apps.reconnect` with `{"id":"<id>"}` (or `wf call apps.reconnect '{"id":"<id>"}'`) opens the sign-in page for the person.
   For a key: I fix the secret or the `headers` / `env` entry. A mailbox whose login was refused is tried again by itself
-  a few times first; its `error` names what the mail server said. Once the password or app password is right,
-  `apps.reconnect` logs in again.
+  a few times first; its `error` names what the mail server said. After 4 refused logins Autark stops, so the provider
+  does not lock the mailbox. I fix the password or app password in mail.json first (a changed entry starts afresh);
+  `apps.reconnect` alone tries once more, at most every 10 minutes.
 - `error` – the reason is in `error` (wrong address, the program did not start, …). I fix the entry.
 - `problems` at the top – the file is not valid JSON or an entry lacks `url` / `command` / `address`.
 

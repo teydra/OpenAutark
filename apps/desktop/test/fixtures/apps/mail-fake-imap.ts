@@ -23,6 +23,8 @@ export interface FakeImapOptions {
   quietGreeting?: boolean;
   /** R64: AUTHENTICATE PLAIN is always refused (LOGIN still checks the password). */
   refusePlain?: boolean;
+  /** R64 review: the tagged refusal (default `[AUTHENTICATIONFAILED] Invalid credentials`) and an untagged [ALERT] before it. */
+  refusal?: string; alert?: string;
 }
 
 const DEFAULT_CAPS = ['IMAP4rev1', 'LITERAL+', 'SASL-IR', 'AUTH=PLAIN', 'MOVE', 'UIDPLUS', 'IDLE', 'SPECIAL-USE'];
@@ -167,7 +169,12 @@ export class FakeImap {
 
   private finishAuth(socket: Socket, tag: string, b64: string): void {
     const [, user, password] = Buffer.from(b64, 'base64').toString('utf8').split('\u0000');
-    socket.write(!this.opts.refusePlain && this.checkLogin(user, password) ? `${tag} OK [CAPABILITY ${this.caps.join(' ')}] logged in\r\n` : `${tag} NO [AUTHENTICATIONFAILED] Invalid credentials\r\n`);
+    socket.write(!this.opts.refusePlain && this.checkLogin(user, password) ? `${tag} OK [CAPABILITY ${this.caps.join(' ')}] logged in\r\n` : this.refuse(socket, tag));
+  }
+
+  private refuse(socket: Socket, tag: string): string {
+    if (this.opts.alert) socket.write(`* OK [ALERT] ${this.opts.alert}\r\n`);
+    return `${tag} NO ${this.opts.refusal ?? '[AUTHENTICATIONFAILED] Invalid credentials'}\r\n`;
   }
 
   private checkLogin(user: string, password: string): boolean {
@@ -190,7 +197,7 @@ export class FakeImap {
       case 'STARTTLS': okLine('begin TLS'); return;
       case 'NOOP': okLine(); return;
       case 'LOGOUT': socket.write('* BYE bye\r\n'); okLine(); socket.end(); return;
-      case 'LOGIN': socket.write(this.checkLogin(args[0], args[1]) ? `${tag} OK logged in\r\n` : `${tag} NO [AUTHENTICATIONFAILED] Invalid credentials\r\n`); return;
+      case 'LOGIN': socket.write(this.checkLogin(args[0], args[1]) ? `${tag} OK logged in\r\n` : this.refuse(socket, tag)); return;
       case 'AUTHENTICATE':
         if (args[1]) { this.finishAuth(socket, tag, args[1]); return; }
         socket.write('+ \r\n');

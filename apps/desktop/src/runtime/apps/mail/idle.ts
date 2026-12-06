@@ -22,6 +22,7 @@ import { fetchMap, flagsOf, parseEnvelope, str, type Envelope, type ImapValue, t
 import { parseMessage } from './mime.ts';
 import { AUTOMATIC_HEADERS, automaticMail } from './loops.ts';
 import type { MailSockets } from './socket.ts';
+import { logIn } from './login-series.ts';
 import { ReconnectNeeded } from '../types.ts';
 import { messageId } from './mailbox.ts';
 import { againIn, PACE, type Pace } from '../../../shared/flow/again.ts';
@@ -142,8 +143,7 @@ export class NewMailWatcher {
     });
     this.client = client;
     if (this.closed) { client.destroy(); return; }
-    const { user, password } = await this.target.login();
-    await client.login(user, password);
+    await logIn(client, this.target); // R64 review: through the mailbox's login series
     if (!client.has('IDLE')) { this.state = 'unsupported'; await client.logout(); return; }
     this.grown = 0;
     this.exists = 0;

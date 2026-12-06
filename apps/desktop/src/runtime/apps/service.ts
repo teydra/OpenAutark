@@ -144,7 +144,7 @@ export class Apps implements AppsService {
       throw new WorkforceError('conflict', 'Connector changed; refresh the list.');
     }
     if (!live.enabled || !item.connector.enabled) throw new WorkforceError('conflict', `${item.connector.name} is turned off ("disabled": true in its file).`);
-    this.endSignIn(id);
+    this.endSignIn(id); if (item.connector.transport === 'mail') this.connections.loginSeries(item.connector).grant(); // R64: one more login after the budget
     await this.connections.retire(id); // a running agent call ends on the old connection
     if (this.items.get(id) !== item) throw new WorkforceError('conflict', 'Connector changed; refresh the list.');
     const afterRetire = readConnectors(this.files).connectors.find((connector) => connector.id === id);
@@ -229,7 +229,7 @@ export class Apps implements AppsService {
     const id = item.connector.id;
     item.connector.mailGeneration = undefined;
     item.gen += 1;
-    this.endSignIn(id);
+    this.endSignIn(id); if (item.connector.transport === 'mail') this.connections.loginSeries(item.connector).grant(); // R64: one more login after the budget
     const relist = this.relistTimers.get(id);
     if (relist !== undefined) { this.timers.clear(relist); this.relistTimers.delete(id); }
     this.mail.forget(id);
@@ -284,7 +284,7 @@ export class Apps implements AppsService {
   private async beginSignIn(item: Item, gen: number, challenge: McpAuthRequired): Promise<void> {
     const { id, name, url } = item.connector;
     if (!url) return;
-    this.endSignIn(id);
+    this.endSignIn(id); if (item.connector.transport === 'mail') this.connections.loginSeries(item.connector).grant(); // R64: one more login after the budget
     let start: OAuthStart;
     try {
       start = await this.d.oauth.begin({ appId: id, resourceUrl: url, challenge, appName: name });

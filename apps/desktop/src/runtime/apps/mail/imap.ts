@@ -1,5 +1,6 @@
 // B-053 track D: a small IMAP4rev1/rev2 client (RFC 3501 / RFC 9051) – greeting, STARTTLS, CAPABILITY,
-// LOGIN or AUTHENTICATE PLAIN (SASL-IR when offered; refused, then LOGIN once – R64), one tagged command at a time from a queue (each with its
+// LOGIN or AUTHENTICATE PLAIN (SASL-IR when offered; refused, then LOGIN once when the plan allows it – R64, login-series.ts
+// decides), one tagged command at a time from a queue (each with its
 // own timeout), literals out (LITERAL+ / LITERAL- non-synchronizing when offered, else waiting for "+") and in
 // (via imap-parse.ts), IDLE with DONE, LOGOUT. Untagged EXISTS / EXPUNGE / BYE also go to `onUntagged`.
 // A command that got no answer rejects with McpTransportError(sent: true) and ends the connection.
@@ -15,12 +16,28 @@ export const IMAP_TIMEOUT_MS = 60_000;
 /** Response codes of a temporary login refusal (RFC 5530) – the password may well be right. */
 const TEMPORARY_LOGIN = /^(UNAVAILABLE|INUSE|LIMIT|SERVERBUG)/i;
 export const LOGIN_REFUSED = 'The mail server refused the login – check the address and the app password.';
+/** R64 review: refusals after which the other method only adds a failed login (RFC 5530; the server's own warning). */
+const NO_FALLBACK = /^(ALERT|CONTACTADMIN|EXPIRED|PRIVACYREQUIRED|AUTHORIZATIONFAILED)/i;
 
 /** A refused login with what the server said (its code and text, clipped – outside text, never the password we sent). */
 export function refusedText(error: ImapCommandError): string {
-  const said = `${error.code ? `[${error.code.split(' ')[0]}] ` : ''}${error.message}`.replace(/["\\]/g, "'").slice(0, 120).trim();
+  const alert = error.alert ? ` [ALERT] ${error.alert}` : '';
+  const said = `${error.code ? `[${error.code.split(' ')[0]}] ` : ''}${error.message}${alert}`.replace(/["\\]/g, "'").slice(0, 120).trim();
   return said ? `The mail server refused the login (server: "${said}").` : LOGIN_REFUSED;
 }
+
+/** The text of an untagged "* OK [ALERT] …" among a command's answers (RFC 3501 7.1: to be shown to the user). */
+function alertOf(untagged: readonly Untagged[]): string | undefined {
+  const alert = untagged.find((u) => /^ALERT\b/i.test(u.code ?? ''));
+  return alert ? (alert.text || 'alert') : undefined;
+}
+
+export type LoginMethod = 'plain' | 'login';
+/**
+ * R64 review: how one login may go – its method (else AUTHENTICATE PLAIN when offered), whether a refused PLAIN may try
+ * LOGIN once, and a count of each refused login command (login-series.ts keeps a mailbox's budget with it).
+ */
+export interface LoginPlan { method?: LoginMethod; fallback?: boolean; onRefused?: () => void }
 
 export interface ImapOptions {
   sockets?: MailSockets;
@@ -35,11 +52,14 @@ export interface ImapOptions {
 export class ImapCommandError extends Error {
   readonly status: 'NO' | 'BAD';
   readonly code?: string;
-  constructor(status: 'NO' | 'BAD', code: string | undefined, text: string) {
+  /** The text of an untagged [ALERT] the server sent with this answer (clipped). */
+  readonly alert?: string;
+  constructor(status: 'NO' | 'BAD', code: string | undefined, text: string, alert?: string) {
     super(text.replace(/[\u0000-\u001f]/g, ' ').slice(0, 160) || `The mail server answered ${status}.`);
     this.name = 'ImapCommandError';
     this.status = status;
     this.code = code;
+    if (alert !== undefined) this.alert = alert.replace(/[\u0000-\u001f]/g, ' ').slice(0, 80);
   }
 }
 
@@ -167,7 +187,7 @@ export class ImapClient {
     this.current = undefined;
     this.takeCaps(r.code);
     if (r.status === 'OK') pending.resolve({ untagged: pending.untagged, code: r.code, text: r.text });
-    else pending.reject(new ImapCommandError(r.status, r.code, r.text));
+    else pending.reject(new ImapCommandError(r.status, r.code, r.text, alertOf(pending.untagged)));
   }
 
   private fail(error: Error): void {
@@ -234,22 +254,32 @@ export class ImapClient {
 
   async capability(): Promise<void> { await this.command(['CAPABILITY']); }
 
-  /** Logs in (AUTHENTICATE PLAIN when offered, else LOGIN). A refused AUTHENTICATE PLAIN is tried once more with
-   *  LOGIN (R64: some servers refuse one method and take the other) – only on an encrypted connection, which every
-   *  MailServer is (implicit TLS or STARTTLS). A refusal of both throws ReconnectNeeded with the server's reason. */
-  async login(user: string, password: string): Promise<void> {
+  /** Logs in (the plan's method, else AUTHENTICATE PLAIN when offered, else LOGIN) and says which method worked. With
+   *  `plan.fallback` a refused AUTHENTICATE PLAIN is tried once more with LOGIN (R64: some servers refuse one method and
+   *  take the other) – only on an encrypted connection, which every MailServer is (implicit TLS or STARTTLS), and never
+   *  after an [ALERT], [CONTACTADMIN] or the like. A refusal throws ReconnectNeeded with the server's reason. */
+  async login(user: string, password: string, plan: LoginPlan = {}): Promise<LoginMethod> {
     let result: ImapResult;
+    let method: LoginMethod = plan.method === 'login' || !this.has('AUTH=PLAIN') ? 'login' : 'plain';
+    const counted = async (run: () => Promise<ImapResult>): Promise<ImapResult> => {
+      try { return await run(); } catch (error) {
+        if (error instanceof ImapCommandError && !TEMPORARY_LOGIN.test(error.code ?? '')) plan.onRefused?.();
+        throw error;
+      }
+    };
+    const loginCommand = () => counted(() => this.command(['LOGIN', astring(user), astring(password)]));
     try {
-      if (this.has('AUTH=PLAIN')) {
+      if (method === 'plain') {
         try {
-          result = await this.authenticatePlain(user, password);
+          result = await counted(() => this.authenticatePlain(user, password));
         } catch (error) {
-          if (!(error instanceof ImapCommandError) || TEMPORARY_LOGIN.test(error.code ?? '') || !this.encrypted || this.has('LOGINDISABLED') || this.closed) throw error;
-          result = await this.command(['LOGIN', astring(user), astring(password)]);
+          if (!plan.fallback || !this.mayFallBack(error)) throw error;
+          method = 'login';
+          result = await loginCommand();
         }
       } else {
         if (this.has('LOGINDISABLED')) throw new McpTransportError(`${this.server.host} does not allow a password login here.`, false);
-        result = await this.command(['LOGIN', astring(user), astring(password)]);
+        result = await loginCommand();
       }
     } catch (error) {
       // RFC 5530: only a refused password asks for a new one; [UNAVAILABLE] and the like are temporary (tried again).
@@ -258,6 +288,13 @@ export class ImapClient {
       throw error;
     }
     if (!/^CAPABILITY /i.test(result.code ?? '')) await this.capability();
+    return method;
+  }
+
+  /** A refused AUTHENTICATE PLAIN that LOGIN may try once: a plain refusal on an encrypted, open connection. */
+  private mayFallBack(error: unknown): boolean {
+    return error instanceof ImapCommandError && !TEMPORARY_LOGIN.test(error.code ?? '') && !NO_FALLBACK.test(error.code ?? '') && error.alert === undefined &&
+      this.encrypted && !this.has('LOGINDISABLED') && !this.closed;
   }
 
   private authenticatePlain(user: string, password: string): Promise<ImapResult> {
