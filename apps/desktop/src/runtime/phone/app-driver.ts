@@ -26,7 +26,7 @@ import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block
 import { realTimers } from '../flow/timers.ts';
 import type { PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTree } from './driver.ts';
-import { MAX_CLICKABLES, MAX_ELEMENTS, MAX_POINTS, MAX_STROKES, RECORD_SECONDS, type Box, type RawRecording } from '../secrets/input-sequence.ts';
+import { MAX_CLICKABLES, MAX_ELEMENTS, MAX_POINTS, MAX_STROKES, RECORD_SECONDS, REPLAY_MAX_MS, type Box, type RawRecording } from '../secrets/input-sequence.ts';
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
 
 export const APP_PHONE_TIMEOUT_MS = 20_000;
@@ -34,8 +34,8 @@ export const APP_PHONE_TIMEOUT_MS = 20_000;
 export const APP_PHONE_ASK_TIMEOUT_MS = 75_000;
 /** An input recording: the person's RECORD_SECONDS on the phone, plus the way there and back (under the link's 120 s). */
 export const APP_PHONE_RECORD_TIMEOUT_MS = (RECORD_SECONDS + 20) * 1000;
-/** A replayed gesture may run this long on the phone (Android's own limit for one gesture is 60 s). */
-const GESTURE_MAX_MS = 15_000;
+/** A replayed gesture may run this long on the phone (Android's own limit for one gesture is 60 s); buildValue refuses longer recordings. */
+const GESTURE_MAX_MS = REPLAY_MAX_MS;
 /** The most of a field's text a type step brings back (the app cuts it to this too). */
 export const FIELD_MAX = 300;
 

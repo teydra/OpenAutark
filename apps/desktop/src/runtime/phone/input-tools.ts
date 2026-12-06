@@ -75,6 +75,8 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
       } catch (error) {
         if (error instanceof WorkforceError && error.code === 'cancelled') return failure('The person tapped ✕ (or the task stopped). Nothing was recorded.');
         if (error instanceof WorkforceError && error.code === 'timeout') return failure(`No ✓ within ${RECORD_SECONDS} s. Nothing was recorded; I ask the person once more only if they still want it.`);
+        // The phone kept nothing: ✓ without a touch, or a touch the app got and the recording missed (review 06.12.2026).
+        if (error instanceof WorkforceError && error.code === 'conflict') return failure(`${error.message.slice(0, 300)} I tell the person in one line; nothing was stored.`);
         throw error;
       }
       const model = await nameOf(raw.serial);

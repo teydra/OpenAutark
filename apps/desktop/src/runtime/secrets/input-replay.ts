@@ -13,7 +13,7 @@ import type { SecretInfo } from '../../shared/model/security.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { handlesIn, judgeHandles } from './handles.ts';
 import {
-  buildValue, describeInput, INPUT_KIND, INPUT_TAG, judgeAfter, logged, parseInput, planReplay, serializeInput,
+  buildValue, describeInput, INPUT_KIND, INPUT_TAG, judgeAfter, logged, NO_LABELS, parseInput, planReplay, serializeInput,
   type InputValue, type PlannedStroke, type RawRecording, type ScreenNow, type Surface,
 } from './input-sequence.ts';
 
@@ -112,10 +112,11 @@ export async function replayInput(ctx: ToolContext, handle: string, target: Inpu
   }
   const moved = plan.moved ? ' The layout had shifted a little; each point went onto its recorded element.' : '';
   const unchecked = plan.layoutChecked ? '' : ' The layout was not readable at record time, so only the app and the screen size were checked.';
+  const unlabeled = plan.labelsChecked ? '' : ` ${NO_LABELS}`;
   if (value.changes && !changed) {
     await store(ctx, info, logged({ ...value, status: 'check' }, { at: at(), agent, device: target.device, action: 'replay', result: 'entered once; the screen still looks the same – marked check needed' }));
-    return { ok: false, text: `Entered once, but the screen still looks the same as before, so it probably did not work (a wrong or changed input, or this screen ignores automated input).${moved} I do not try again: the next replay of secret://${info.id} needs the person's OK first. I tell the person in one line.` };
+    return { ok: false, text: `Entered once, but the screen still looks the same as before, so it probably did not work (a wrong or changed input, or this screen ignores automated input).${moved}${unlabeled} I do not try again: the next replay of secret://${info.id} needs the person's OK first. I tell the person in one line.` };
   }
   await store(ctx, info, logged({ ...value, status: 'ready' }, { at: at(), agent, device: target.device, action: 'replay', result: changed ? 'entered once; the screen changed' : 'entered once' }));
-  return { ok: true, text: `Entered secret://${info.id} once.${changed ? ' The screen changed, as it did at record time.' : ''}${moved}${unchecked} I look at the screen before my next step.` };
+  return { ok: true, text: `Entered secret://${info.id} once.${changed ? ' The screen changed, as it did at record time.' : ''}${moved}${unchecked}${unlabeled} I look at the screen before my next step.` };
 }

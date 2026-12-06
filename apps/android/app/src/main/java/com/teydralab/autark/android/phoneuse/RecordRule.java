@@ -106,6 +106,25 @@ public final class RecordRule {
         return !signature(before).equals(signature(after));
     }
 
+    /**
+     * Review 06.12.2026: a recording whose app got touches the recorder missed must never be stored – its first replay would
+     * enter a shorter PIN, one wrong try toward a lockout. Why this one is incomplete, or null when it is whole: a finger the
+     * layer lost (Android cancelled it while the layer switched), a recorded stroke that did not reach the app (Android
+     * cancelled the passed-on gesture: a finger on the glass meanwhile), more strokes than a recording holds, or more clicks
+     * in the app than strokes passed on (a touch slipped through while the layer let a stroke through).
+     */
+    static String incomplete(int passed, int lostFingers, int cancelledPasses, int tooMany, int clicks) {
+        if (lostFingers > 0 || cancelledPasses > 0) return "A touch was lost while recording (a finger down while the red frame was faded, or two at once).";
+        if (tooMany > 0) return "More touches than one recording holds (" + MAX_STROKES + ").";
+        if (clicks > passed) return "The app got a touch the recording missed (made while the red frame was faded).";
+        return null;
+    }
+
+    /** A touch the recording takes: from a real input device – never adb's `input tap` or another app's injected touch. */
+    static boolean realFinger(boolean deviceKnown, boolean deviceVirtual) {
+        return deviceKnown && !deviceVirtual;
+    }
+
     private static List<String> signature(List<List<Object>> boxes) {
         List<String> out = new ArrayList<>();
         for (List<Object> box : boxes) out.add(String.valueOf(box));

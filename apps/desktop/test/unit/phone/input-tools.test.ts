@@ -137,6 +137,51 @@ test('record: ✕, the timeout and an ADB-only phone store nothing', async () =>
   assert.match(text(out), /Autark app/);
 });
 
+// Review 06.12.2026, #198 finding 1: a touch the app got and the recording missed – the phone keeps nothing and says so.
+test('record: a touch the recording missed (the phone answers conflict) stores nothing and tells the agent plainly', async () => {
+  const lost = 'The app got a touch the recording missed (made while the red frame was faded). Nothing was recorded. Record it again: one touch at a time, each after the red frame is bright again.';
+  const f = setup({ record: () => { throw new WorkforceError('conflict', lost); } });
+  const out = await f.run('phone.record_input', { name: 'PIN', description: DESCRIPTION });
+  assert.equal(out.isError, true);
+  assert.match(text(out), /recording missed.*Record it again/);
+  assert.equal(f.vault.list().length, 0);
+});
+
+// Review 06.12.2026, #198 finding 2: the person may take 60 s; a replay must fit the phone's 15 s gesture.
+test('slow recording: long pauses are shortened so the replay fits; a single over-long swipe is refused at save', async () => {
+  const slow = () => ({ ...recording(), strokes: recording().strokes.map((stroke, i) => ({ ...stroke, t: i * 10_000 })) });
+  const f = setup({ record: slow });
+  const { secret, id } = await recorded(f);
+  assert.deepEqual((await stored(f, id)).strokes.map((stroke) => stroke.t), [0, 10_000, 20_000, 30_000], 'the stored timing stays as recorded');
+  const out = await f.run('phone.enter_input', { secret });
+  assert.equal(out.isError ?? false, false, text(out));
+  const strokes = f.gestures[0].strokes;
+  assert.deepEqual(strokes.map((stroke) => [stroke.t, stroke.d]), [[0, 60], [1560, 60], [3120, 60], [4680, 60]], 'pauses capped at 1.5 s, each touch its own length');
+  assert.ok(Math.max(...strokes.map((stroke) => stroke.t + stroke.d)) <= 15_000, 'fits the phone gesture limit (app-driver GESTURE_MAX_MS)');
+
+  const long = setup({ record: () => ({ ...recording(), strokes: [{ t: 0, d: 16_000, p: [[centre('1').x, centre('1').y, 0, 0], [centre('9').x, centre('9').y, 16_000, -1]] }] }) });
+  await assert.rejects(long.run('phone.record_input', { name: 'Slow', description: DESCRIPTION }), /longer than 15 s.*nothing was stored/);
+  assert.equal(long.vault.list().length, 0);
+});
+
+// Review 06.12.2026, #198 finding 3: a custom-drawn keypad without readable labels cannot be checked for shuffling – say so.
+test('unlabeled keys: record and replay say a shuffled keypad cannot be detected; labelled keys do not', async () => {
+  const bare = () => keypad().filter((node) => node.cls !== 'TextView');
+  const unlabeled = () => ({ ...recording(), elements: recording().elements.map(({ label: _label, ...element }) => element) });
+  const f = setup({ record: unlabeled });
+  f.screen.nodes = bare();
+  const { out, secret } = await recorded(f);
+  assert.match(text(out), /no readable labels, so a keypad that shuffles its keys cannot be detected/);
+  const replay = await f.run('phone.enter_input', { secret });
+  assert.equal(replay.isError ?? false, false, text(replay));
+  assert.match(text(replay), /no readable labels, so a keypad that shuffles its keys cannot be detected/);
+
+  const labelled = setup();
+  const done = await recorded(labelled);
+  assert.doesNotMatch(text(done.out), /no readable labels/);
+  assert.doesNotMatch(text(await labelled.run('phone.enter_input', { secret: done.secret })), /no readable labels/);
+});
+
 test('record: a dark screen is refused before the phone shows anything', async () => {
   const f = setup();
   f.screen.interactive = false;

@@ -25,10 +25,10 @@ export interface PhonesHere { here(): { app: string[]; adb: string[] }; adbInsta
 /** A phone's model as one comparable word: ADB says "SM S918B", the app "samsung SM-S918B". */
 const modelKey = (model: string | undefined): string => (model ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-/** The keys the Autark app presses (UseService.key); ADB presses more (delete, tab, arrows …). */
 /** Input secrets need the Autark app: an ADB-only phone has no recording state and no bubble to show a replay in. */
 const NEEDS_APP = 'Input recordings work through the Autark app with phone use on (skill phone-access); this phone is reached over ADB only. Nothing was touched.';
 
+/** The keys the Autark app presses (UseService.key); ADB presses more (delete, tab, arrows …). */
 const APP_KEYS: ReadonlySet<string> = new Set(['wakeup', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);
 
 export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture'> | 'has' | 'serials'> & Partial<Pick<AppPhones, 'fileStep' | 'record' | 'gesture'>>): Adb & PhonesHere & { fileStep?: PhoneFileStep } {

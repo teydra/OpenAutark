@@ -3,7 +3,9 @@
 // when done" with ✓ and ✕ (a tap on the bar's words moves it to the other edge, so it never covers what the person needs).
 // It takes the person's own touches – one finger, a faint trail while it is down – and hands each finished stroke to
 // UseService, which reads the element under it and passes the stroke on to the app below while this layer lets touches
-// through (passThrough). FLAG_SECURE keeps the layer and its trail out of every screenshot and screen recording.
+// through (passThrough). FLAG_SECURE keeps the layer and its trail out of every screenshot and screen recording. A finger
+// Android cancels part-way is reported (Listener.lost), never dropped in silence; a touch from a virtual device (adb's
+// `input tap`, another service) is neither recorded nor passed on.
 // Never: shows the agent anything, keeps a stroke after close, or records a touch on its own bar.
 package com.teydralab.autark.android.phoneuse;
 
@@ -18,6 +20,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -33,6 +36,8 @@ final class RecordOverlay {
     interface Listener {
         /** One finger down to up: its kept points (x, y in screen pixels, ms since down) and when it came down (uptime ms). */
         void stroke(long downAt, List<float[]> points);
+        /** A finger the layer lost part-way (Android cancelled it, e.g. while the layer switched): the recording is incomplete. */
+        void lost();
         void done();
         void cancel();
     }
@@ -177,13 +182,17 @@ final class RecordOverlay {
             // Screen pixels: the layer's offset from the screen's corner, added to the event's own points.
             float dx = event.getRawX() - event.getX(), dy = event.getRawY() - event.getY();
             switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
+                case MotionEvent.ACTION_DOWN: {
+                    // adb's `input tap` or another service's injected touch: neither recorded nor passed on (review 06.12.2026)
+                    InputDevice device = event.getDevice();
+                    if (!RecordRule.realFinger(device != null, device != null && device.isVirtual())) { track = null; path.reset(); break; }
                     finger = event.getPointerId(0);
                     track = new RecordRule.Track(event.getDownTime());
                     track.add(event.getX() + dx, event.getY() + dy, event.getEventTime());
                     path.reset();
                     path.moveTo(event.getX(), event.getY());
                     break;
+                }
                 case MotionEvent.ACTION_MOVE: {
                     int index = event.findPointerIndex(finger);
                     if (track == null || index < 0) break;
@@ -204,10 +213,14 @@ final class RecordOverlay {
                     listener.stroke(ended.downAt, ended.end());
                     break;
                 }
-                case MotionEvent.ACTION_CANCEL:
+                case MotionEvent.ACTION_CANCEL: {
+                    // never silent: the app below may have had part of this touch, the recording does not (review 06.12.2026)
+                    boolean wasDown = track != null;
                     track = null;
                     path.reset();
+                    if (wasDown) listener.lost();
                     break;
+                }
                 default: // a second finger: only the first one is recorded
             }
             invalidate();

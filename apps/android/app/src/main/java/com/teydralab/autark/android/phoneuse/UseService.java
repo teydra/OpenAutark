@@ -200,7 +200,16 @@ public final class UseService extends AccessibilityService {
     private volatile boolean watchingFront;
     private volatile String cameUp;
 
+    /** While an input recording runs (and only then): the clicks the apps report, none of mine – record() compares them. */
+    private volatile java.util.concurrent.atomic.AtomicInteger recordClicks;
+
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        java.util.concurrent.atomic.AtomicInteger clicks = recordClicks;
+        if (clicks != null && event != null && event.getEventType() == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            CharSequence pkg = event.getPackageName();
+            if (pkg == null || !getPackageName().contentEquals(pkg)) clicks.incrementAndGet();
+            return;
+        }
         // nothing is read until a request asks: only phone.open's own wait notes which app's window came up
         if (!watchingFront || event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
         CharSequence pkg = event.getPackageName();
@@ -832,7 +841,8 @@ public final class UseService extends AccessibilityService {
      * element under each point, from the window in front before the app got the touch – and then passed on to that app as
      * it was made, so the screen reacts as if the layer were not there. Answers the screen, the app, the strokes with their
      * elements, the clickable boxes at the start and whether the screen changed. ✕ answers "cancelled", the time limit
-     * "timeout"; neither keeps anything. Never logs a point or a label.
+     * "timeout"; neither keeps anything. A recording the app got more of than the recorder (RecordRule.incomplete) answers
+     * "conflict" and keeps nothing either. Never logs a point or a label.
      */
     private Map<String, Object> record(String by, long askedSeconds) throws UseError {
         if (!interactive()) throw new UseError("conflict", "The screen is off; the person turns it on first. Nothing was recorded.");
@@ -854,12 +864,17 @@ public final class UseService extends AccessibilityService {
         CountDownLatch finish = new CountDownLatch(1);
         java.util.concurrent.ExecutorService passOn = java.util.concurrent.Executors.newSingleThreadExecutor();
         AtomicReference<RecordOverlay> layer = new AtomicReference<>();
+        // Review 06.12.2026: what the app got and the recording did not (lost fingers, cancelled passes, too many strokes)
+        // ends the recording at once; more app clicks than strokes passed on is checked at ✓. Nothing incomplete is stored.
+        java.util.concurrent.atomic.AtomicInteger passed = new java.util.concurrent.atomic.AtomicInteger();
+        int[] lostFingers = { 0 }, cancelledPasses = { 0 }, tooMany = { 0 };
+        Runnable incomplete = () -> { if (ended.compareAndSet(null, "lost")) finish.countDown(); };
         RecordOverlay overlay = new RecordOverlay(this, by, new RecordOverlay.Listener() {
             @Override public void stroke(long downAt, List<float[]> points) {
                 if (ended.get() != null || points.isEmpty()) return;
                 passOn.execute(() -> {
                     if (ended.get() != null && !"done".equals(ended.get())) return;
-                    if (strokes.size() > RecordRule.MAX_STROKES) return;
+                    if (strokes.size() >= RecordRule.MAX_STROKES) { tooMany[0]++; incomplete.run(); return; }
                     List<Map<String, Object>> now = rows(); // the window as the touch found it: the app has not had it yet
                     List<Object> flat = new ArrayList<>();
                     for (float[] point : points) {
@@ -880,9 +895,11 @@ public final class UseService extends AccessibilityService {
                     if (firstDown[0] < 0) firstDown[0] = downAt;
                     long duration = Math.max(1, Math.round(points.get(points.size() - 1)[2]));
                     strokes.add(Json.map("t", downAt - firstDown[0], "d", duration, "p", flat));
-                    passStroke(layer.get(), points, duration);
+                    if (passStroke(layer.get(), points, duration)) passed.incrementAndGet();
+                    else { cancelledPasses[0]++; incomplete.run(); }
                 });
             }
+            @Override public void lost() { lostFingers[0]++; incomplete.run(); }
             @Override public void done() { if (ended.compareAndSet(null, "done")) finish.countDown(); }
             @Override public void cancel() { if (ended.compareAndSet(null, "cancel")) finish.countDown(); }
         });
@@ -892,22 +909,32 @@ public final class UseService extends AccessibilityService {
         // The AI's bubble and the to-do dot step out of the way: no touch of the person, and no stroke passed on, lands there.
         if (shown != null) shown.passThrough(true);
         if (button != null) button.passThrough(true);
+        int clicks;
         try {
             try {
                 if (shown != null) shown.hideForShot();
                 if (button != null) button.hideForShot();
+                watchClicks(true);
                 if (!overlay.show()) throw new UseError("unavailable", "Android did not show the recording layer. Nothing was recorded.");
                 if (!finish.await(seconds, TimeUnit.SECONDS)) ended.compareAndSet(null, "timeout");
                 passOn.shutdown();
                 passOn.awaitTermination(5, TimeUnit.SECONDS); // the last stroke reaches the app before the layer goes
+                SystemClock.sleep(150); // its click reaches this service
             } catch (InterruptedException stop) {
                 Thread.currentThread().interrupt();
                 ended.set("cancel");
                 throw new UseError("cancelled", "The recording was stopped. Nothing was recorded.");
+            } finally {
+                clicks = watchClicks(false);
             }
             String how = ended.get();
             if ("cancel".equals(how)) throw new UseError("cancelled", "The person tapped ✕. Nothing was recorded.");
             if ("timeout".equals(how)) throw new UseError("timeout", "No ✓ within " + seconds + " s. Nothing was recorded.");
+            String missed = RecordRule.incomplete(passed.get(), lostFingers[0], cancelledPasses[0], tooMany[0], clicks);
+            if (missed != null || "lost".equals(how)) {
+                throw new UseError("conflict", (missed != null ? missed : "A touch was lost while recording.")
+                        + " Nothing was recorded. Record it again: one touch at a time, each after the red frame is bright again.");
+            }
             if (strokes.isEmpty()) throw new UseError("conflict", "The person tapped ✓ without touching the screen. Nothing was recorded.");
         } finally {
             passOn.shutdownNow();
@@ -926,18 +953,40 @@ public final class UseService extends AccessibilityService {
                 "clickables", clickables, "changed", changed);
     }
 
-    /** One recorded stroke on to the app below, as the person made it, while the layer lets it through. */
-    private void passStroke(RecordOverlay overlay, List<float[]> points, long durationMs) {
+    /**
+     * While a recording runs, the apps' clicks are counted (TYPE_VIEW_CLICKED, switched on for that time only, so no other
+     * moment of phone use reads them). on=false switches it off again and answers the count.
+     */
+    private int watchClicks(boolean on) {
+        java.util.concurrent.atomic.AtomicInteger was = recordClicks;
+        recordClicks = on ? new java.util.concurrent.atomic.AtomicInteger() : null;
+        try {
+            android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
+            if (info != null) {
+                if (on) info.eventTypes |= AccessibilityEvent.TYPE_VIEW_CLICKED;
+                else info.eventTypes &= ~AccessibilityEvent.TYPE_VIEW_CLICKED;
+                setServiceInfo(info);
+            }
+        } catch (RuntimeException refused) {
+            Log.w("autark", "click events not switched: " + refused.getClass().getSimpleName());
+        }
+        return was == null ? 0 : was.get();
+    }
+
+    /** One recorded stroke on to the app below, as the person made it, while the layer lets it through. False when it did not
+     *  reach the app whole (Android refused or cancelled it – a finger on the glass meanwhile). */
+    private boolean passStroke(RecordOverlay overlay, List<float[]> points, long durationMs) {
         Path path = new Path();
         path.moveTo(points.get(0)[0], points.get(0)[1]);
         for (int i = 1; i < points.size(); i++) path.lineTo(points.get(i)[0], points.get(i)[1]);
         CountDownLatch done = new CountDownLatch(1);
+        AtomicBoolean completed = new AtomicBoolean(false);
         try {
             if (overlay != null) overlay.passThrough(true);
             GestureDescription description = new GestureDescription.Builder()
                     .addStroke(new GestureDescription.StrokeDescription(path, 0, Math.max(40, Math.min(10_000, durationMs)))).build();
             boolean sent = dispatchGesture(description, new GestureResultCallback() {
-                @Override public void onCompleted(GestureDescription gesture) { done.countDown(); }
+                @Override public void onCompleted(GestureDescription gesture) { completed.set(true); done.countDown(); }
                 @Override public void onCancelled(GestureDescription gesture) { done.countDown(); }
             }, null);
             if (sent) done.await(durationMs + 2_000, TimeUnit.MILLISECONDS);
@@ -949,6 +998,7 @@ public final class UseService extends AccessibilityService {
             try { if (overlay != null) overlay.passThrough(false); }
             catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
         }
+        return completed.get();
     }
 
     /**

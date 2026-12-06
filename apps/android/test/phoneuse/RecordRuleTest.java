@@ -62,6 +62,17 @@ public final class RecordRuleTest {
         check(RecordRule.changed("a", false, before, "b", false, before), "another app");
         check(RecordRule.changed("a", false, before, "a", false, before.subList(0, 1)), "other boxes");
 
+        // Review 06.12.2026: a recording the app got more of than the recorder is never stored.
+        check(RecordRule.incomplete(4, 0, 0, 0, 4) == null, "four taps passed on, four clicks: whole");
+        check(RecordRule.incomplete(1, 0, 0, 0, 0) == null, "a pattern swipe passes on without a click: whole");
+        check(RecordRule.incomplete(3, 0, 0, 0, 4) != null, "a click more than strokes passed on: a touch slipped through the faded layer");
+        check(RecordRule.incomplete(3, 1, 0, 0, 3) != null, "a finger Android cancelled on the layer");
+        check(RecordRule.incomplete(3, 0, 1, 0, 3) != null, "a passed-on stroke Android cancelled");
+        check(RecordRule.incomplete(64, 0, 0, 1, 64) != null, "more strokes than a recording holds");
+        check(RecordRule.realFinger(true, false), "a touchscreen finger is recorded");
+        check(!RecordRule.realFinger(true, true), "adb's input tap (a virtual device) is not");
+        check(!RecordRule.realFinger(false, false), "a touch without a known device is not");
+
         check(StepDeadline.limitMs("record", false, 60_000, 0) > 60_000 && StepDeadline.limitMs("record", false, 60_000, 0) < 80_000, "a recording waits for the person, under the PC's 80 s");
         check(StepDeadline.limitMs("gesture", false, 60_000, 15_000) == 20_000, "a replay its length and 5 s");
         check(StepDeadline.limitMs("gesture", false, 60_000, 500) == StepDeadline.STEP_MS, "a short replay the ordinary limit");

@@ -25,10 +25,10 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { LoginChoice, LoginFill } from '../../../shared/model/login-fill.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { registrableDomain } from '../../secrets/service.ts';
+// The one kind list (groups.ts): secrets.save takes every kind – an input recording's only to rename or describe one that
+// exists (its value is recorded on a device) –, a login's or card's field every kind but an input recording.
+import { FIELD_KINDS, SECRET_KINDS } from '../../secrets/groups.ts';
 
-const SECRET_KINDS: readonly SecretInfo['kind'][] = ['api_key', 'password', 'card', 'token', 'note', 'totp', 'text'];
-/** secrets.save also takes an input recording's kind – only to rename or describe one that exists (its value is recorded on a device). */
-const SAVE_KINDS: readonly SecretInfo['kind'][] = [...SECRET_KINDS, 'input-sequence'];
 const GROUP_KINDS: readonly SecretGroupKind[] = ['login', 'card', 'other'];
 const SPEND_LIMIT = 1000;
 
@@ -71,7 +71,7 @@ function groupFields(o: Obj): SecretGroupFieldInput[] | undefined {
   return (o.fields as Obj[]).map((field) => {
     onlyKeys(field, ['id', 'field', 'kind', 'value'], 'fields[]');
     return {
-      id: optId(field, 'id'), field: text(field, 'field', { max: 40 }), kind: oneOf(field, 'kind', SECRET_KINDS),
+      id: optId(field, 'id'), field: text(field, 'field', { max: 40 }), kind: oneOf(field, 'kind', FIELD_KINDS),
       value: field.value === undefined || field.value === null ? undefined : text(field, 'value', { max: 4096, multiline: true, allowEmpty: true }),
     };
   });
@@ -113,7 +113,7 @@ export function register(table: HandlerTable): void {
     properties: {
       id: { type: ['string', 'null'], maxLength: 128 },
       label: { type: ['string', 'null'], maxLength: 120 },
-      kind: { type: 'string', enum: ['api_key', 'password', 'card', 'token', 'note', 'totp', 'text', 'input-sequence', null] },
+      kind: { type: 'string', enum: [...SECRET_KINDS, null] },
       value: { type: ['string', 'null'], maxLength: 16384 },
       hint: { type: ['string', 'null'], maxLength: 40 },
       route: { type: ['string', 'null'], maxLength: 40 },
@@ -124,7 +124,7 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const o = input(params);
      // nobody restricts a secret to sites or agents
-    const kind = oneOf(o, 'kind', SAVE_KINDS);
+    const kind = oneOf(o, 'kind', SECRET_KINDS);
     if (kind === 'input-sequence') {
       const target = optId(o, 'id');
       const stored = target ? ctx.services.secrets.list().find((info) => info.id === target) : undefined;

@@ -29,6 +29,12 @@ export const MAX_POINTS = 400;
 export const MAX_ELEMENTS = 64;
 export const MAX_CLICKABLES = 200;
 const MAX_LOG = 20;
+/** The longest one replay may run on the device (the phone's gesture step keeps to it too); a longer recording is refused at save. */
+export const REPLAY_MAX_MS = 15_000;
+/** A pause between two touches longer than this is shortened to it on replay; each touch keeps its own duration. */
+export const MAX_PAUSE_MS = 1_500;
+/** What agents read when a replay cannot notice a keypad that shuffles its keys (review 06.12.2026). */
+export const NO_LABELS = 'The pressed keys had no readable labels, so a keypad that shuffles its keys cannot be detected.';
 /** The most a layout may move as a whole and still count as the recorded one (share of width / height). */
 const MAX_SHIFT = 0.15;
 /** The share of recorded clickable boxes that must be found again (moved together by one offset). */
@@ -92,8 +98,9 @@ export interface ScreenNow {
 
 export interface PlannedStroke { t: number; d: number; points: Array<{ x: number; y: number }> }
 export type ReplayPlan =
-  | { ok: true; strokes: PlannedStroke[]; moved: boolean; layoutChecked: boolean }
-  | { ok: false; code: 'size' | 'app' | 'locked' | 'unreadable' | 'layout' | 'missing' | 'shuffled' | 'outside'; reason: string };
+  /** labelsChecked: every touch began and ended on a labelled element, so a shuffled keypad would have been refused. */
+  | { ok: true; strokes: PlannedStroke[]; moved: boolean; layoutChecked: boolean; labelsChecked: boolean }
+  | { ok: false; code: 'size' | 'app' | 'locked' | 'unreadable' | 'layout' | 'missing' | 'shuffled' | 'outside' | 'long'; reason: string };
 
 const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -140,6 +147,7 @@ export function buildValue(raw: RawRecording, meta: { surface: Surface; device: 
     kept.push({ t: Math.max(0, Math.round(finite(stroke.t) ? stroke.t : 0)), d: Math.max(1, Math.round(finite(stroke.d) ? stroke.d : p[p.length - 1][2])), p });
   }
   if (!kept.length) throw new WorkforceError('conflict', 'The recording holds no touch or click, so nothing was stored.');
+  if (replayLength(kept) > REPLAY_MAX_MS) throw new WorkforceError('bad_request', `Entering this recording would take longer than ${REPLAY_MAX_MS / 1000} s even with the pauses shortened (a very long press or swipe), so it could never be replayed; nothing was stored. Ask the person to record it again, a little quicker.`);
   const fingerprint = (Array.isArray(raw.clickables) ? raw.clickables.slice(0, MAX_CLICKABLES) : []).map(box).filter((b): b is Box => Boolean(b)).map((b) => norm(b, w, h));
   const screen: InputValue['screen'] = { w, h };
   if (finite(raw.screen.rotation)) screen.rotation = Math.round(raw.screen.rotation);
@@ -186,6 +194,35 @@ export function storedInputHint(stored: string): string | undefined {
 }
 
 // ---------------------------------------------------------------- the replay plan
+
+/**
+ * When each stroke starts on replay (ms after the first): as recorded, except that a pause between two strokes longer than
+ * MAX_PAUSE_MS is shortened to it (review 06.12.2026: the person may take 60 s to record, a replay runs at most
+ * REPLAY_MAX_MS). Each stroke keeps its own duration.
+ */
+export function replayStarts(strokes: ReadonlyArray<Pick<InputStroke, 't' | 'd'>>): number[] {
+  const starts: number[] = [];
+  strokes.forEach((stroke, i) => {
+    if (i === 0) { starts.push(0); return; }
+    const prev = strokes[i - 1];
+    const gap = Math.max(0, stroke.t - prev.t);
+    starts.push(starts[i - 1] + Math.min(gap, Math.max(1, prev.d) + MAX_PAUSE_MS));
+  });
+  return starts;
+}
+
+/** How long a replay of these strokes runs, pauses shortened (replayStarts). */
+export function replayLength(strokes: ReadonlyArray<Pick<InputStroke, 't' | 'd'>>): number {
+  const starts = replayStarts(strokes);
+  return strokes.reduce((end, stroke, i) => Math.max(end, starts[i] + Math.max(1, stroke.d)), 0);
+}
+
+/** Whether every touch began and ended on an element with a readable label – only then would a replay notice a keypad that shuffled its keys. */
+export function labelsReadable(value: Pick<InputValue, 'strokes' | 'elements'>): boolean {
+  if (!value.strokes.length) return false;
+  return value.strokes.every((stroke) => [stroke.p[0], stroke.p[stroke.p.length - 1]]
+    .every((point) => Boolean(point) && point[3] >= 0 && value.elements[point[3]]?.label !== undefined));
+}
 
 /** Pixels two boxes may differ by and still be "the same place": 1.5 % of the shorter side, at least 6. */
 const toleranceOf = (w: number, h: number) => Math.max(6, Math.round(0.015 * Math.min(w, h)));
@@ -234,6 +271,7 @@ export function planReplay(value: InputValue, now: ScreenNow): ReplayPlan {
     if (!value.locked && now.locked === true) return { ok: false, code: 'locked', reason: 'The phone is locked, and this was recorded in an app.' };
   }
   if (now.app && now.app !== value.app) return { ok: false, code: 'app', reason: `Another app is in front (${now.app.slice(0, 80)}); it was recorded in ${value.app}. Bring up the screen the description names.` };
+  if (replayLength(value.strokes) > REPLAY_MAX_MS) return { ok: false, code: 'long', reason: `Entering this recording would take longer than ${REPLAY_MAX_MS / 1000} s. Ask the person to record it again, a little quicker.` };
   const tol = toleranceOf(w, h);
   const usedElements = new Set<number>();
   for (const stroke of value.strokes) for (const point of stroke.p) if (point[3] >= 0) usedElements.add(point[3]);
@@ -267,8 +305,9 @@ export function planReplay(value: InputValue, now: ScreenNow): ReplayPlan {
     mapped.set(index, found.b);
   }
   let moved = dx !== 0 || dy !== 0;
-  const strokes: PlannedStroke[] = value.strokes.map((stroke) => ({
-    t: stroke.t, d: stroke.d,
+  const starts = replayStarts(value.strokes);
+  const strokes: PlannedStroke[] = value.strokes.map((stroke, i) => ({
+    t: starts[i], d: stroke.d,
     points: stroke.p.map(([nx, ny, , e]) => {
       const x = nx * w, y = ny * h;
       const element = e >= 0 ? value.elements[e] : undefined;
@@ -287,7 +326,7 @@ export function planReplay(value: InputValue, now: ScreenNow): ReplayPlan {
       point.y = Math.round(point.y);
     }
   }
-  return { ok: true, strokes, moved, layoutChecked: value.fingerprint.length > 0 || usedElements.size > 0 };
+  return { ok: true, strokes, moved, layoutChecked: value.fingerprint.length > 0 || usedElements.size > 0, labelsChecked: labelsReadable(value) };
 }
 
 /** After one replay: did the screen change the way it did at record time? 'changed' when the app, the lock or the layout is another. */
@@ -333,8 +372,9 @@ export function describeInput(agentText: string, value: InputValue, deviceName: 
     ? `phone.enter_input on ${deviceName}${value.model ? ` (${value.model})` : ''}, ${value.locked ? 'the lock screen' : `app ${value.app}`}, ${value.screen.w}×${value.screen.h} ${shape(value.screen.w, value.screen.h)}`
     : `computer.enter_input on ${deviceName}, a window of ${value.app}, ${value.screen.w}×${value.screen.h} window`;
   const after = value.changes ? 'At record time the screen changed afterwards (unlocked or moved on); a replay after which the same screen still shows counts as failed.' : 'At record time the screen stayed the same afterwards (a drawing or a step before a confirm button).';
+  const labels = labelsReadable(value) ? '' : ` ${NO_LABELS} If this app shuffles its keys, do not replay it.`;
   return [
     agentText.trim(),
-    `Autark: an input recording for ${where}. ${layoutWords(value)} ${after} Replay checks this layout first and touches nothing if it moved, a pressed element is gone, or the labels changed; one try per call.`,
+    `Autark: an input recording for ${where}. ${layoutWords(value)} ${after} Replay checks this layout first and touches nothing if it moved, a pressed element is gone, or the labels changed; one try per call.${labels}`,
   ].filter(Boolean).join('\n\n').slice(0, 4000);
 }
