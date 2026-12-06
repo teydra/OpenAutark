@@ -21,7 +21,7 @@ import { WorkforceError, toErrorData } from '../../../shared/errors.ts';
 import { pendingCalls, type PendingCalls } from '../../../shared/flow/pending.ts';
 import { BEAT, isCall, isReply, type SecureChannel } from '../../../shared/link/index.ts';
 import type { Bus } from '../../bus.ts';
-import { phonePage, type PhonePageState } from './page-state.ts';
+import { listsHop, phonePage, type PhonePageState } from './page-state.ts';
 import type { Logger } from '../../contracts.ts';
 import type { RpcAttach, RpcConnection } from '../../http/types.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
@@ -44,7 +44,7 @@ export interface PhoneLinksDeps {
 }
 
 /** What a waiting call keeps: its method and the channel it went out on (set when it is written). */
-interface CallMeta { method: string; channel: SecureChannel | undefined }
+interface CallMeta { method: string; channel: SecureChannel | undefined; signal?: AbortSignal }
 
 class PhoneLink {
   readonly deviceId: string;
@@ -116,6 +116,14 @@ class PhoneLink {
           typeof front !== 'boolean' || typeof ready !== 'boolean' || gen < (this.page?.gen ?? 0)) return;
       if (this.page?.gen === gen && this.page.front === front && this.page.ready === ready) return;
       this.onPage(this.page = { gen, front, ready });
+      return;
+    }
+    if (message && typeof message === 'object' && 't' in message && message.t === 'sync.lists-hop') {
+      const { id, phase, gen, front } = message as Record<string, unknown>;
+      if (typeof id !== 'number' || (phase !== 'posted' && phase !== 'page') ||
+          typeof gen !== 'number' || !Number.isSafeInteger(gen) || gen < 1 || typeof front !== 'boolean') return;
+      const call = this.calls.metaOf(id);
+      if (call?.channel === channel && call.method === 'sync.lists' && call.signal) listsHop(call.signal, phase, { gen, front });
       return;
     }
     if (isCall(message)) { for (const listener of this.listeners) listener(message); return; }
@@ -190,7 +198,7 @@ export class PhoneLinks {
   call(deviceId: string, method: string, params: unknown, signal?: AbortSignal, timeoutMs?: number): Promise<unknown> {
     const link = this.links.get(deviceId);
     if (!link?.live) return Promise.reject(new WorkforceError('unavailable', 'The phone is not linked right now.', { details: { reachable: false } }));
-    const meta: CallMeta = { method, channel: undefined };
+    const meta: CallMeta = { method, channel: undefined, signal };
     return link.calls.call((id) => {
       meta.channel = link.sendOn({ id, method, params });
       if (!meta.channel) throw new WorkforceError('unavailable', 'The phone is not linked right now.', { details: { reachable: false } });

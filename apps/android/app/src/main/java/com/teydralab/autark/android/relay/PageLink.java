@@ -24,11 +24,13 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiConsumer;
 
 public final class PageLink {
     /** The page's end (NativePort): frames to it, and whether its link is up (which device). */
     public interface Page {
         void frame(Map<String, Object> frame);
+        default void syncLists(Map<String, Object> frame, BiConsumer<Integer, Boolean> posted) { frame(frame); }
         void state(boolean up, String pc);
     }
 
@@ -122,6 +124,15 @@ public final class PageLink {
     /** Send current-port readiness only to the PC carrying the page. */
     public void pageState(int gen, boolean front, boolean ready) {
         send(channels.used(), Json.map("t", "sync.page", "gen", gen, "front", front, "ready", ready));
+    }
+
+    /** Page received the lists call; its marker takes the channel the call arrived on, not a newer route. */
+    public void listsReceived(long id, int gen, boolean front) {
+        listsHop(pcCalls.get(id), id, "page", gen, front);
+    }
+
+    private void listsHop(PeerChannel channel, long id, String phase, int gen, boolean front) {
+        send(channel, Json.map("t", "sync.lists-hop", "id", id, "phase", phase, "gen", gen, "front", front));
     }
 
     // ------------------------------------------------------------------ the app
@@ -226,7 +237,9 @@ public final class PageLink {
         Page now = page;
         if (now == null) { send(from, Json.map("id", id, "error", Json.map("code", "unavailable", "message", "The page on this phone is not open."))); return; }
         pcCalls.put(id, from);
-        now.frame(Json.map("id", id, "method", method, "params", args));
+        Map<String, Object> frame = Json.map("id", id, "method", method, "params", args);
+        if ("sync.lists".equals(method)) now.syncLists(frame, (gen, front) -> listsHop(from, id, "posted", gen, front));
+        else now.frame(frame);
     }
 
     private static synchronized boolean take(boolean[] once) {

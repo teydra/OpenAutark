@@ -44,5 +44,7 @@ test('a call hears unavailable while the app port has no open RPC socket', async
   incoming({ t: 'link.state', up: true, syncReady: true });
   await Promise.resolve();
   incoming({ t: 'sync.probe', probe: 7 });
-  assert.deepEqual(sent.slice(2), [{ t: 'sync.ready' }, { t: 'sync.ready', probe: 7 }]);
+  call(45);
+  incoming({ t: 'link', f: { id: 46, method: 'sync.have', params: {} } });
+  assert.deepEqual(sent.slice(2), [{ t: 'sync.ready' }, { t: 'sync.ready', probe: 7 }, { t: 'sync.lists-received', id: 45 }]);
 });

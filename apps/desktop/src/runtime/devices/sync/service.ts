@@ -228,9 +228,9 @@ export function startSync(input: SyncInput): Sync {
  * that moment and came back without an 'offline' row between (a new channel before the old one's close, phones/link.ts),
  * nothing else started it (iOS Store E2E run 47117894459, 03.12.2026). Returns the unsubscribe.
  */
-export function followPhones(s: Pick<RuntimeServices, 'bus' | 'devices'>, units: { engine: Pick<SyncEngine, 'online' | 'offline' | 'linked' | 'phoneReady'>; refresh(): void } | undefined): () => void {
+export function followPhones(s: Pick<RuntimeServices, 'bus' | 'devices'>, units: { engine: Pick<SyncEngine, 'online' | 'offline' | 'linked' | 'phonePage'>; refresh(): void } | undefined): () => void {
   const offPage = onPhonePage(s.bus, (id, page) => {
-    if (page.ready && s.devices.online(id)) units?.engine.phoneReady(id);
+    if (s.devices.online(id)) units?.engine.phonePage(id, page);
   });
   const off = s.bus.on('device.upserted', (device) => {
     if (device.self || device.kind !== 'phone') return;

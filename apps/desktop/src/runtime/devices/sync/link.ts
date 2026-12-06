@@ -7,6 +7,7 @@
 import type { Logger } from '../../contracts.ts';
 import type { Vector } from './vector.ts';
 import type { Peer, Wire } from './kinds/kind.ts';
+import type { PhoneSyncTrace } from './phone-trace.ts';
 
 /** A link-up still on its way after this long logs once where it waits ('sync link-up waits'). */
 export const SLOW_MS = 20_000;
@@ -39,6 +40,7 @@ export interface Link {
   step?: string;
   /** Only the phone's initial lists call may be replaced on confirmed page readiness. */
   lists?: { at: number; cancel: AbortController };
+  trace?: PhoneSyncTrace;
 }
 
 /**

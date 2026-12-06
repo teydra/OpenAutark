@@ -89,7 +89,7 @@ test('a resumed page retries only its stalled lists call immediately, never appl
   assert.ok(!pc.sync.engine.steady('dev_phone_b'));
 });
 
-test('fresh page readiness skips the failed catch-up backoff, without leaving a latent retry', async (t) => {
+test('fresh page readiness skips the failed catch-up backoff, without retrying a steady link', async (t) => {
   const { pc, addPhone, stop } = rig();
   t.after(stop);
   const phone = addPhone('dev_phone', 2);
@@ -106,4 +106,38 @@ test('fresh page readiness skips the failed catch-up backoff, without leaving a 
   phone.page(1, true);
   await settle();
   assert.equal(phone.calls.length, 2);
+});
+
+test('phone catch-up logs bounded anonymous phases and only accepts hops for its pending lists call', async (t) => {
+  const { pc, addPhone, stop } = rig();
+  t.after(stop);
+  const rows: unknown[] = [];
+  const info = pc.h.services.log.info.bind(pc.h.services.log);
+  pc.h.services.log.info = (message, data) => {
+    if (message === 'phone sync') rows.push(data);
+    else info(message, data);
+  };
+  const phone = addPhone('dev_private', 2);
+  phone.page(7, false);
+  await settle();
+  const id = phone.calls[0];
+  const hop = (call: number, phase: string) => phone.deliver({ t: 'sync.lists-hop', id: call, phase, gen: 7, front: false, extra: 'private' });
+  pc.h.clock.advance(15);
+  hop(id + 100, 'posted'); // unrelated request cannot fill in a milestone
+  hop(id, 'untrusted phase');
+  assert.equal(rows.length, 2);
+  hop(id, 'posted');
+  hop(id, 'posted');
+  pc.h.clock.advance(4);
+  hop(id, 'page');
+  phone.reply(id);
+  await settle();
+  hop(id, 'page'); // after completion it is no longer a pending request
+  const phases = rows as Array<Record<string, unknown>>;
+  assert.deepEqual(phases.map((row) => row.phase), ['stamp', 'lists', 'posted', 'page', 'have', 'units', 'claim', 'done']);
+  assert.ok(phases.every((row) => row.tag === phases[0].tag && /^p[0-9a-z]+$/.test(String(row.tag))));
+  assert.ok(phases.every((row) => Object.keys(row).sort().join(',') === 'front,gen,ms,phase,tag'));
+  assert.deepEqual(phases.slice(2, 4).map(({ ms, gen, front }) => ({ ms, gen, front })), [
+    { ms: 15, gen: 7, front: false }, { ms: 19, gen: 7, front: false },
+  ]);
 });
