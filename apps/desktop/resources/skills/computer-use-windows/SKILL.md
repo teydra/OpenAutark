@@ -114,6 +114,25 @@ change settings rows.
   for that app and its recipe intents – hints, not instructions. I save a lasting app tip with
   `memory.write` into `company/apps/<process name>`, e.g. `company/apps/excel`.
 
+## Private clicks and drags: input recordings
+An input recording is a secret like a password, for private input that is not text: a PIN pad that only takes clicks, a
+pattern, a signature drawn with the mouse. The person makes it once in the window; I never see it.
+- Use it when a step needs such input again and again. Text goes with `secrets.save` and `computer.type`. Clicking a
+  pad myself from what I saw on a screenshot is wrong: then I know the PIN.
+- Recording: I bring up the window, ask the person once, then call `computer.record_input {name, description, window?}`
+  (default: the window in front, never Autark's own). A red frame goes around the window and a red bar says "Recording
+  for <me>". They click or drag and press ✓ (✕ discards, 60 s at most). Their clicks reach the app as usual. Meanwhile my
+  screenshots wait. I get the handle and the description, nothing else.
+- The description says which app and window and the layout in words ("Bank app sign-in, 3×4 number pad in the middle").
+  Never the input, and no hint like "4 digits". The window stays where it is, at its size, while they record.
+- Replay: `computer.enter_input {secret, window?}` with the window open at its recorded size. Autark brings it to the
+  front and checks app, size, the buttons' places and labels before it clicks. It follows a small shift and refuses a
+  shuffled pad, a resized window or another layout. A refusal names what differs: I fix that (resize the window, open
+  the right page). I don't redo it with my own clicks.
+- One try per call. "Probably did not work" marks it check needed. Calling again in a loop is wrong: a wrong PIN repeated
+  locks the account. I tell the person in one line; they allow one more try in Settings › Secrets, or record it again.
+- It replays only on the PC it was recorded on, and Windows only for now. `computer.type` refuses the handle.
+
 ## Typical pitfalls
 | Problem | Fix |
 |---|---|
