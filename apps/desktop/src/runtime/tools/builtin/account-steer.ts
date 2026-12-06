@@ -3,7 +3,7 @@
 // shows), with what runs on each now, and pauses, resumes or prefers one (AccountService.update: priority, enabled).
 // Priority decides among plans whose week resets at the same time and among keys; the plan whose week resets first
 // always goes first (its quota would be lost), so the answer shows the order after the change.
-// Category 'account', gate 'accounts' like accounts.sign_in.
+// Category 'account', gate 'accounts' like accounts.sign_in. 06.12.2026: a plan switched off for a payment problem says so.
 // Owns: the order text and the patch it sends. Never: reads or changes credentials, sign-ins, extra usage or credits.
 
 import type { Account } from '../../../shared/model/providers.ts';
@@ -12,6 +12,7 @@ import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, text } from '../types.ts';
 import { defineTool } from './util.ts';
 import { cleanLabel } from '../../context/setup-facts.ts';
+import { billingHoldText } from '../../accounts/plan-hold.ts';
 
 type SteerArgs = { accountId?: string; priority?: number; enabled?: boolean };
 
@@ -34,7 +35,7 @@ export function orderText(accounts: readonly Account[], running: Record<string, 
       const reset = weeklyReset(account, now);
       const blocked = blockedUntil(account, now);
       const parts = [
-        !account.enabled ? 'switched off' : blocked !== undefined ? `waits, free again ${inWords(blocked - now)}` : account.state,
+        !account.enabled ? (account.hold ? billingHoldText(account, now) : 'switched off') : blocked !== undefined ? `waits, free again ${inWords(blocked - now)}` : account.state,
         left === undefined ? undefined : `${Math.round(left)} % left`,
         Number.isFinite(reset) ? `week resets ${inWords(reset - now)}` : undefined,
         running[account.id] ? `running now · ${running[account.id]} turn${running[account.id] === 1 ? '' : 's'}` : undefined,

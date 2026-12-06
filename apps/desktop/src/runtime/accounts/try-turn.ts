@@ -19,7 +19,7 @@ import type { Account, Effort, EngineId, ModelInfo } from '../../shared/model/pr
 import type { AccountService, Clock, EngineRegistry, ModelCatalog, NotificationService, Paths } from '../contracts.ts';
 import type { EngineEvent, EngineModel, EngineTurnResult } from '../engines/types.ts';
 import type { AccountTry } from '../../shared/api/methods-providers.ts';
-import { accountFailure, recordAccountFailure } from './failure.ts';
+import { accountFailure, recordAccountFailure, recordAccountSuccess } from './failure.ts';
 import { engineFor } from './candidates.ts';
 import { CLAUDE_FREE_PLAN } from './cli.ts';
 import { PROVIDER_LABELS } from './service-shape.ts';
@@ -36,7 +36,7 @@ export interface TryDeps {
   engines: Pick<EngineRegistry, 'get'>;
   catalog: Pick<ModelCatalog, 'list'>;
   /** markLimited/markUnavailable: the failure's consequence (failure.ts); updateLimits: limits the engine reports during the turn. */
-  accounts: Pick<AccountService, 'get' | 'markLimited' | 'markUnavailable' | 'updateLimits'>;
+  accounts: Pick<AccountService, 'get' | 'markLimited' | 'markUnavailable' | 'updateLimits'> & Partial<Pick<AccountService, 'setHold'>>;
   paths: Pick<Paths, 'temp'>;
   clock: Clock;
   /** The "Sign in to …" to-do when no sign-in work is attached (failure.ts). */
@@ -146,7 +146,10 @@ export async function tryAccount(deps: TryDeps, id: string, consent: { allowPaid
   if (result.error?.details?.reason === 'paid_fallback_off') return freeCheck(deps, account, label, target.engine);
   const ms = Math.max(0, deps.clock.now() - started);
   if (overPaid) return fail('paid', accountPaidError(now(), overPaid, 'test turn', { now: deps.clock.now(), model: target.model }).message);
-  if (result.stop === 'done' && result.text.trim()) return { ok: true, ms, model: target.id };
+  if (result.stop === 'done' && result.text.trim()) {
+    try { recordAccountSuccess(deps, account); } catch { /* bookkeeping only */ } // 06.12.2026: a payment hold is over
+    return { ok: true, ms, model: target.id };
+  }
   if (timeout.aborted) return fail('error', `${label} did not answer within ${Math.max(1, Math.round(timeoutMs / 1000))} s – try again in a moment.`);
   if (result.stop === 'done') return fail('error', `${label} answered with nothing – try again in a moment.`);
   return explain(deps, account, label, target.model, result);
@@ -162,6 +165,7 @@ function explain(deps: TryDeps, account: Account, label: string, model: string, 
   }
   if (kind) { try { recordAccountFailure(deps, account, model, result); } catch { /* bookkeeping only: the answer still says why */ } }
   if (kind === 'missing' || (kind === 'overload' && /\bis not installed\b/i.test(message))) return fail('missing', kind === 'missing' ? `${label} is not installed.` : message);
+  if (kind === 'billing') return fail('plan', message); // 06.12.2026: the provider's words, the account now switched off
   if (kind === 'signed_out') return fail('signed_out', account.auth === 'cli' ? 'Sign-in needed' : 'The API key was not accepted');
   if (kind === 'limit') return fail('limit', limitMessage(deps, account.id, result));
   return fail('error', message || `${label} did not answer – try again in a moment.`);

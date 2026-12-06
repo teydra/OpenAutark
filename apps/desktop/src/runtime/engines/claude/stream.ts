@@ -29,6 +29,7 @@ import type { CacheTokens, EngineEvent } from '../types.ts';
 import { addCache, isRecord, num, str } from '../shared.ts';
 import { parseClaudeRateLimitEvent } from '../../accounts/limits.ts';
 import { boundOutput } from '../output.ts';
+import { billingText } from '../billing.ts';
 
 /** Our hub's MCP server name; its tools are ours (executed by the hub, not by Claude). */
 export const HUB_SERVER = 'workforce';
@@ -304,6 +305,12 @@ export class ClaudeStreamParser {
   declined(): boolean {
     const s = this.state;
     return s.isError && /safeguards flagged|can't respond to this message with/i.test(`${s.errorText ?? ''}\n${s.text}`);
+  }
+
+  /** 06.12.2026: did the provider refuse this plan for a payment problem (engines/billing.ts)? */
+  billing(): boolean {
+    const s = this.state;
+    return s.assistantError === 'billing_error' || (s.isError && billingText(s.errorText));
   }
 
   /** Did the turn fail because this account is not signed in (or its login was rejected)? */

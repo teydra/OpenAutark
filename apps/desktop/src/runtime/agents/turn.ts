@@ -57,7 +57,7 @@ import { effectsKnown } from '../context/recent-actions.ts';
 import { accountOutage, errorOutcome, finishTurn, saveRepairNotes, takeRepairNotes, waitAfter } from './turn-finish.ts';
 import { ChatOutbox } from './chat-out.ts';
 import { SessionStore } from './sessions.ts';
-import { accountFailure, recordAccountFailure } from '../accounts/failure.ts';
+import { accountFailure, recordAccountFailure, recordAccountSuccess } from '../accounts/failure.ts';
 import { failoverText } from './switch-line.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
 import { clockText, profileZone } from '../context/time.ts';
@@ -275,7 +275,10 @@ export class TurnExecutor {
    * calls, so ownership retries and later turns do not land on the same used-up or signed-out plan again.
    */
   private accountFailed(services: RuntimeServices, turn: RoutedTurn, attempt: AttemptResult): void {
-    try { recordAccountFailure(services, turn.account, turn.model, attempt.result); } catch (error) {
+    try {
+      if (attempt.result.stop === 'done') recordAccountSuccess(services, turn.account); // 06.12.2026: a payment hold ends with a turn that worked
+      else recordAccountFailure(services, turn.account, turn.model, attempt.result);
+    } catch (error) {
       services.log.warn('recording the account failure failed', { accountId: turn.account.id, failure: accountFailure(attempt.result), error: String(error) });
     }
   }

@@ -7,6 +7,8 @@
 
 /* ---------------------------------------------------------------- account rows */
 .account-hint { min-height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 06.12.2026: a plan switched off for a payment problem – what the provider said, wrapped, readable on the phone. */
+.account-billing-hint { color: var(--danger); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); overflow-wrap: anywhere; text-wrap: wrap; }
 .account-limits { display: grid; gap: 6px; margin-top: 4px; max-width: 460px; }
 .account-limit { display: grid; gap: 0; }
 .account-limit-line { overflow: hidden; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); text-overflow: ellipsis; white-space: nowrap; }
