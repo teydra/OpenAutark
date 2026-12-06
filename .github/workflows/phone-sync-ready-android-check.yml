@@ -1,0 +1,26 @@
+name: Phone sync Android verification
+on:
+  push:
+    branches:
+      - konrad/phone-sync-ready-android-check-20261206
+permissions:
+  contents: read
+jobs:
+  android-java:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Compile Android Java against the SDK
+        shell: pwsh
+        run: |
+          $env:JAVA_HOME = $env:JAVA_HOME_17_X64
+          ./apps/android/gradlew.bat -p apps/android :app:compileSiteDebugJavaWithJavac --no-daemon --max-workers=1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run Android host-side tests
+        shell: pwsh
+        run: |
+          $env:JAVA_HOME = $env:JAVA_HOME_17_X64
+          ./apps/android/test.ps1
