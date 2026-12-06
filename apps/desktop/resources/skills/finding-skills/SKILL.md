@@ -76,6 +76,10 @@ for a setup that is not mine – there I take the idea and leave the commands. W
 itself – the last search above –, because they apply in every field. A rating's note that says what happened tells me
 more than its stars, and an unrated entry can still be the best: the signs decide.
 
+**Choosing from the hit line.** I open the one whose description names a situation or a mistake, not a tool. The stars
+of a collection with hundreds of skills ("1 of 500 skills in a 51k★ collection") say nothing about this one. What fits
+only by a shared word I skip; when none fits, I search again with the field's words instead of opening the closest.
+
 **Making it mine.** What holds I write as my own skill – in my words, for this person's work, without what I could not
 check: skills.save with `from` naming the entry records where it came from, and library.find without words shows when
 that entry changed. An entry kept whole and unread would put a stranger's words into every later turn of mine and of

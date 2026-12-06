@@ -10,7 +10,9 @@
 // drops a fixed effort, so each turn's work sets it again; B-083: a changed pin names the calling agent as who set it –
 // ModelPolicy.pinBy, `self` on its own –, an unchanged one keeps its origin, a cleared one has none); my own mode
 // changed here names the colleagues who work in that mode (modes/strategy.ts checkModeSwitch).
-// Any agent updates any agent, itself included – hand-overs (managerId) too; OrgService refuses cycles.
+// Any agent updates any agent, itself included – hand-overs (managerId) too; OrgService refuses cycles. 06.12.2026: a save the
+// database or a file refuses says so in the result (R61); with includeArchived agents.list also shows archived agents that
+// never worked here, marked untouched (R57: their folders stay).
 // Umzug 21.11.2026: `device` on another of the person's PCs moves the agent there with its record – refused while that PC
 // is out of reach, the result says what happens (agents/move.ts does it) – and `homes` names the PCs it is at home on
 // (names or ids of the person's own PCs, stored as ids with the PC it runs on; [] = none): only among them does it go on
@@ -25,6 +27,7 @@
 import type { ToolContext, ToolDef } from '../types.ts';
 import { MAX_SYSTEM_MD } from '../../../shared/model/agent-core.ts';
 import { failure, json } from '../types.ts';
+import { WorkforceError } from '../../../shared/errors.ts';
 import { resolveDevice } from '../registry.ts';
 import type { Agent, AgentPatch } from '../../../shared/model/org.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
@@ -48,15 +51,20 @@ import { pinFor } from './agent-pin.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { checkModeSwitch } from '../../modes/strategy.ts';
 
+/** 06.12.2026 (R57): why an archived agent without runs, chats or tasks still has a folder in <data>/agents. */
+const UNTOUCHED = 'never worked here: a first-run Manager retired when its PC joined the company, or a hire undone at once; its folder stays for a restore';
+
 const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
   name: 'agents.list',
-  description: 'Lists my colleagues with id, name, role, team, manager, space, PC and status: working, open (not running, with work left: how many tasks, when its check-in looks again, stuck since when), idle or paused (archivedAt for an archived one, with includeArchived). What one of them or I really did lately is in agents.log.',
+  description: 'Lists my colleagues with id, name, role, team, manager, space, PC and status: working, open (not running, with work left: how many tasks, when its check-in looks again, stuck since when), idle or paused (archivedAt for an archived one, with includeArchived; untouched for one that never worked here). What one of them or I really did lately is in agents.log.',
   inputSchema: { type: 'object', properties: { team: { type: 'string' }, includeArchived: { type: 'boolean' } }, additionalProperties: false },
   category: 'read',
   needs: {},
   describe: () => internal('List agents'),
   async run(args, ctx) {
-    const agents = ctx.services.org.list({ includeArchived: args.includeArchived }).filter((agent) => !args.team || agent.team === args.team);
+    const agents = ctx.services.org.list({ includeArchived: args.includeArchived, untouched: args.includeArchived }).filter((agent) => !args.team || agent.team === args.team);
+    // 06.12.2026 (R57): an archived agent that left no trace – a first-run Manager retired when its PC joined – keeps its folder.
+    const traced = args.includeArchived ? new Set(ctx.services.org.list({ includeArchived: true }).map((agent) => agent.id)) : undefined;
     const spaceNames = new Map(ctx.services.org.spaces().map((space) => [space.id, space.name]));
     const severalPcs = otherPcs(ctx); // 21.11.2026: with another PC linked, every colleague names its PC – the same rule as the app's "Runs on"
     const working = new Set(allActivity(ctx.services.bus, ctx.services.dispatcher.activity()).map((run) => run.agentId)); // a running run, here or on another own PC
@@ -76,6 +84,7 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
         } : {}),
         worksOn: severalPcs || agent.deviceId ? deviceName(ctx, agent.deviceId) : undefined,
         archivedAt: agent.archivedAt, // E1256AE5: with includeArchived an archived colleague says so
+        ...(agent.archivedAt && traced && !traced.has(agent.id) ? { untouched: UNTOUCHED } : {}),
         avatar: agent.avatar.kind, color: agent.avatar.color ?? paletteIndex(agent.id), // B-044: skill agent-portrait
       };
     });
@@ -199,6 +208,11 @@ const updateAgent = defineTool<UpdateArgs>({
     let updated: Agent;
     try {
       updated = args.home !== undefined && !Object.keys(patch).length ? target : ctx.services.org.update(targetId, patch, { by: ctx.agent.id, runId: ctx.runId, reason: args.reason }); // B-044: home alone = agent.json only
+    } catch (error) {
+      if (error instanceof WorkforceError) throw error;
+      // 06.12.2026 (R61): a refused save – a database constraint, a file – says what refused it instead of "Something went wrong".
+      ctx.services.log.warn('agents.update not saved', { agentId: targetId, error: String(error) });
+      return failure(`Nothing was saved: the record of ${target.name} could not be written (${clip(error instanceof Error ? error.message : String(error), 160)}). It was logged.`);
     } finally {
       mine?.();
     }

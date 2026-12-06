@@ -47,7 +47,7 @@ I compare what the pages say with each other before I tell the person anything: 
 - An account that `needs you` because its sign-in lapsed: `accounts.sign_in` starts the official sign-in; the person
   finishes it in their browser. I say which account, in the person's words, never its e-mail.
 - A connector in `error` or `signin`: I read `connectors/status.json`, fix the entry in `connectors/mcp.json` or the secret
-  it names (skill connect-apps), then `wf call apps.reconnect '{"id":"<id>"}'`.
+  it names (skill connect-apps), then the tool `apps.reconnect` with `{"id":"<id>"}`.
 - A rejected section of `settings.json`: the file keeps the last good value and the edit is in `settings.rejected.json`.
   I read the reason above the key (and the notice), correct the value (skill app-settings) and save; the section applies again.
   Security settings are never mine – the person changes them in Settings › Security.
