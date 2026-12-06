@@ -13,6 +13,7 @@
   "agents.update": {"gate":["team fp=7082d7fa8f936f7cc7add153b56ffce0:team"],"gateEmpty":[],"hidden":[],"vault":[],"core":["manager","manager/bare"],"notOffered":[]},
   "app.install": {"gate":["setup fp=aaebece35c79c7142d2381ed12a6832d:setup"],"gateEmpty":["setup fp=49acfe9e6643acdf07c4de52bf5d1400:setup"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "app.status": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
+  "apps.reconnect": {"gate":["accounts fp=27b16a8d22b9090a94225cf7c287d031:accounts"],"gateEmpty":["accounts fp=d3f0c502f04b6e2dc8dd50ed25da9a3f:accounts"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "browser.act": {"gate":["web web=tab fp=2c081fc0dbd242352e56e3186f6465d2:web","read path=/data/files fp=0e4ddd44ffb01552bdcdb6824c7b2cad:read"],"gateEmpty":["web web=tab fp=1b884486b389d4b11846e8a2cd969384:web"],"hidden":[],"vault":[],"core":["browser","browser/bare","finance","finance/bare","social","social/bare","saved-hands","saved-hands/bare"],"notOffered":[]},
   "browser.batch": {"gate":["web web=tab fp=490b7857e90bb770ea96028adcbfca48:web"],"gateEmpty":["web web=tab fp=acfb34d120060be98c5589f46446e55e:web"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "browser.console": {"gate":["web web=tab fp=2820cac9610472a90e5ef4fdad5453d6:web"],"gateEmpty":["web web=tab fp=2160418d2d20826302fb28385f948da8:web"],"hidden":[],"vault":[],"core":[],"notOffered":[]},

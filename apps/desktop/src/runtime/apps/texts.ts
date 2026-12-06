@@ -1,6 +1,6 @@
 // The words the connectors service gives the AI and the person: what a connector needs when it wants a
 // sign-in or a key, a failure without its secrets, and a connector's address as the person recognises it.
-// Owns: clip, hasAuthorization, signInText, errorText, addressOf. Never: a token, header, env value,
+// Owns: clip, hasAuthorization, signInText, mailRefusedText, errorText, addressOf. Never: a token, header, env value,
 // response body or address from an error (only the host of an http server).
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -11,10 +11,18 @@ export const hasAuthorization = (connector: Connector) => Object.keys(connector.
 
 /** What the AI reads when a connector needs a sign-in or a key. */
 export function signInText(connector: Connector): string {
-  if (connector.transport === 'mail') return 'The mailbox refused the login – check address, "user" and "password" in mail.json (usually an app password).';
+  if (connector.transport === 'mail') return mailRefusedText(connector, '');
   if (connector.transport === 'stdio') return 'The server wants a key – put it into its "env" in mcp.json (as secret://<id>).';
   if (hasAuthorization(connector)) return 'The server refused the key in its "headers" – check the secret it names.';
   return `It needs a sign-in: \`wf call apps.reconnect '{"id":"${connector.id}"}'\` (PowerShell: \`'{"id":"${connector.id}"}' | wf call apps.reconnect -\`) opens the page for the person (or put a key into "headers").`;
+}
+
+/** R64: a mailbox whose login was refused – the server's reason (`reason`, clipped), how often it was tried, and how
+ *  to go on: check mail.json, then the apps.reconnect tool logs in again. */
+export function mailRefusedText(connector: Connector, reason: string, tries?: number): string {
+  const why = reason.replace(/[.\s]+$/, '') || 'The mailbox refused the login';
+  const times = tries && tries > 1 ? ` (tried ${tries} times)` : '';
+  return `${why}${times}. Check address, "user" and "password" in mail.json (usually an app password); apps.reconnect {"id":"${connector.id}"} logs in again.`;
 }
 
 /** A failure as the AI reads it (no response body, no address, no value). */

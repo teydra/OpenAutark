@@ -16,11 +16,12 @@ import { failure, json } from '../tools/types.ts';
 import { safeRedact } from '../tools/outputs.ts';
 import { appNeeds } from '../security/needs.ts';
 import { handlesIn, maskValues } from '../secrets/handles.ts';
-import type { AppToolHost, Connector, McpCallResult, McpToolDef } from './types.ts';
+import { ReconnectNeeded, type AppToolHost, type Connector, type McpCallResult, type McpToolDef } from './types.ts';
+import { signInText } from './texts.ts';
 import { APP_TOOL_PREFIX, appLabel, appToolDescription, appToolNames, appToolSchema, cleanServerText } from './tools-schema.ts';
 import { withMailRun } from './mail/loops.ts';
 import { projectRows } from './result-projection.ts';
-import { errorOutput, mapResult, signInLine } from './tools-result.ts';
+import { errorOutput, mailRefusedLine, mapResult, signInLine } from './tools-result.ts';
 
 export { APP_TOOL_PREFIX, appToolName, appToolNames } from './tools-schema.ts';
 
@@ -29,6 +30,7 @@ function refusal(host: AppToolHost, appId: string, app: string): string | undefi
   const state = host.state(appId);
   if (!state) return `${app} is no longer in the connector files.`;
   if (state.status === 'off') return `${app} is turned off ("disabled": true in its file).`;
+  if (state.status === 'signin' && state.connector.transport === 'mail') return `${app}: ${cleanServerText(state.error ?? signInText(state.connector), 400)}`;
   if (state.status === 'signin') return `${signInLine(app)}${state.error ? ` (${cleanServerText(state.error, 160)})` : ''}`;
   if (state.status === 'waiting') return `${app} waits for the person to finish signing in.`;
   return undefined;
@@ -97,6 +99,7 @@ function toolDef(connector: Connector, tool: McpToolDef, name: string, host: App
         // B-059: a mailbox's call in a run a mail started sends with Auto-Submitted (mail/loops.ts; in-process only).
         result = await host.call(appId, mcpName, withMailRun(connector, input, ctx.origin, (id) => host.state(id)?.connector), ctx.signal, undefined, protect ? connector : undefined);
       } catch (error) {
+        if (!protect && error instanceof ReconnectNeeded && connector.transport === 'mail') return failure(mailRefusedLine(app, error, appId));
         return protect || protectedNow() ? protectedFailure('error', sent) : masked(errorOutput(error, app, !read, ctx.signal.aborted), plain);
       }
       if (protect) {

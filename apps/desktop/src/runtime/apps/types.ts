@@ -9,6 +9,7 @@
 
 import type { ProjectedRow, ResultProjections } from './result-projection.ts';
 import type { AppTransport, ConnectedApp, MailServer } from '../../shared/model/apps.ts';
+import type { LoginSeries } from './mail/login-series.ts';
 
 // ------------------------------------------------------------------ MCP wire shapes (client side)
 
@@ -81,6 +82,8 @@ export interface MailTarget {
   smtp: { host: string; port: number; tls: 'implicit' | 'starttls' };
   /** Login user (usually the address) and the app password / token, resolved from the vault. */
   login: () => Promise<{ user: string; password: string }>;
+  /** R64 review: the mailbox's login series – every IMAP login goes through it (mail/login-series.ts). */
+  series?: LoginSeries;
   /** Called on new mail in INBOX while the connection holds IDLE (the service wakes the mailbox's agent). */
   onNewMail?: (info: { count: number; from?: string; subject?: string; messageIds?: string[]; generation?: string }) => void;
   /** B-059: where the IDLE watcher keeps its high-water mark (mail/idle.ts), so mail that came while it was away wakes once. */

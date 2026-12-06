@@ -8,6 +8,7 @@ import type { MailTarget } from '../types.ts';
 import { ImapClient, ImapCommandError, type ImapOptions, type ImapResult } from './imap.ts';
 import { astring, decodeMailboxName, fetchMap, flagsOf, mailboxArg, str, type ImapArg, type ImapValue } from './imap-parse.ts';
 import type { MailSockets } from './socket.ts';
+import { logIn } from './login-series.ts';
 
 export type SpecialUse = 'inbox' | 'drafts' | 'sent' | 'trash' | 'junk' | 'archive' | 'all' | 'flagged';
 export interface Folder { name: string; wire: string; delimiter?: string; use?: SpecialUse; selectable: boolean }
@@ -60,8 +61,7 @@ export class Mailbox {
       const options: ImapOptions = { sockets: this.opts.sockets, timeoutMs: this.opts.timeoutMs };
       const client = await ImapClient.open(this.target.imap, options);
       try {
-        const { user, password } = await this.target.login();
-        await client.login(user, password);
+        await logIn(client, this.target); // R64 review: through the mailbox's login series
       } catch (error) { client.destroy(); throw error; }
       this.client = client;
       this.selected = undefined;
