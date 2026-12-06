@@ -47,6 +47,7 @@
   /* The floating bubble stays dark with a white mark in every theme. */
   --bubble-handle-bg: rgba(32, 36, 34, .85);
   --bubble-handle-fg: #fff;
+  --media-mark-bg: #0009; --media-mark-fg: #fff; /* R41: a mark lying on a picture (the Media list's play mark) – the same in every theme */
 
   /* provider colors (B-078: the rail shows a plan's provider by colour only – Claude, Codex, and a small fixed palette
      for any other provider, picked per provider id in shell/QuotaRail.tsx providerClass) */

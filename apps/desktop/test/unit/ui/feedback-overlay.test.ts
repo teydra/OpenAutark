@@ -152,8 +152,9 @@ test('wiring: the overlay is a modal over any dialog, Escape keeps the draft, ev
   assert.match(overlay, /onClick=\{\(\) => removePhoto\(photo\.id\)\}/, 'its × removes it');
   assert.match(overlay, /disabled=\{draft\.shot === null \|\| going \|\| full\}/, 'a shot past the image cap cannot be ticked (its title says why)');
   const panel = source('ui/feedback/FeedbackPanel.tsx');
-  assert.match(panel, /pickFiles\(\{ accept: 'image\/\*', multiple: true \}\)/, 'several photos at once (lib/field/pick-files.ts)');
-  assert.match(panel, /addPhotos\(/, 'the + adds photos');
+  assert.match(panel, /pickFiles\(\{ multiple: true \}\)/, 'several photos or files at once, any type (R42; lib/field/pick-files.ts)');
+  assert.match(panel, /attachPicked\(files\)/, 'the + adds photos and files (attach.ts)');
+  assert.match(source('ui/feedback/attach.ts'), /addPhotos\(\[src\]\)/, 'an image the page opens is a photo');
   assert.doesNotMatch(panel, /frozen\(/, 'a photo never replaces the window shot');
   assert.match(source('ui/feedback/report.ts'), /flat\(image\.src, image\.marks, budget\)/, 'each image flattened with its marks within its share (report.ts, the one draft → entry step)');
   const dialog = source('ui/lib/dialog.tsx');

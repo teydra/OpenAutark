@@ -147,9 +147,9 @@
    "minApp": "0.3.27"
   },
   "skills/app-data-model/SKILL.md": {
-   "v": 1,
-   "sha256": "57c0b23540d11c5271ced74420133ad8c5e774da2423138eb5971040c008ffb6",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "772bff91d2db2ac65f4ce411d76aad066dc28865882c726b62e069001af9c255",
+   "minApp": "0.3.34"
   },
   "skills/app-guide/SKILL.md": {
    "v": 2,
@@ -162,9 +162,9 @@
    "minApp": "0.3.27"
   },
   "skills/app-settings/SKILL.md": {
-   "v": 2,
-   "sha256": "8c9e5237855e63e0f6682cc3a42a0668c73a7f876d087fc1398d06780353050d",
-   "minApp": "0.3.27"
+   "v": 3,
+   "sha256": "65500e930ddf91cdf0cf0ece3d72cb8638250a4647878cb4761a50bb6195c423",
+   "minApp": "0.3.34"
   },
   "skills/bookkeeping-basics/SKILL.md": {
    "v": 1,
@@ -192,9 +192,9 @@
    "minApp": "0.3.27"
   },
   "skills/chats/SKILL.md": {
-   "v": 2,
-   "sha256": "c48da1891268dd20232903de22b0e2e0b943cfe9dc5b2a72a8441e7b93cb60e7",
-   "minApp": "0.3.33"
+   "v": 3,
+   "sha256": "c5fa04b8b3a871e1198f39c176e317a94bbdc6ee2cd2f19f59141065d1e31902",
+   "minApp": "0.3.34"
   },
   "skills/competing-attempts/SKILL.md": {
    "v": 2,

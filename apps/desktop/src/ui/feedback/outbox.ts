@@ -16,6 +16,7 @@
 // the only list of reports a page has. One send loop (lib/outbox.ts) and one waiting rule (shared/flow/again.ts).
 // Einfach-Runde 2 (30.11.2026, the update floor 0.3.21): what only builds up to 0.3.17 wrote is no longer read – an entry's
 // single `image`, a recording-only report held for words, a draft's box marks, its recordings and its flattened copy.
+// R42: an entry and the kept draft carry the attached files as they are (keptFiles checks a kept one again).
 // Owns: the outbox entries, the kept draft and their delivery. Never: sends a report without the person's Send, or keeps an
 // entry after the mailbox holds its row.
 
@@ -29,7 +30,7 @@ import { bridge } from '../lib/platform.ts';
 import { builtInReceiver, sendReport } from './direct.ts';
 import { announceSent } from './delivery.ts';
 import { CRASH_ONLY_TEXT, EMPTY_DRAFT, feedbackDraft, isEmptyDraft } from './draft.ts';
-import type { DraftPhoto, DraftPlace, FeedbackDraft } from './draft.ts';
+import type { DraftFile, DraftPhoto, DraftPlace, FeedbackDraft } from './draft.ts';
 import type { PaintMark } from './paint.ts';
 
 const ENTRY_PREFIX = 'feedback:';
@@ -52,6 +53,8 @@ export interface OutboxEntry {
   client: string;
   /** The report's images in order (flattened JPEG data URLs: the person's black marks are painted in). */
   images?: string[];
+  /** R42: attached files as they are (name, type, base64 bytes). */
+  files?: { name: string; mime: string; base64: string }[];
   /** The text is a dictation's transcript (owner 20.11.2026: a report carries words, never a recording). */
   dictated?: true;
   clientDiagnostics?: string;
@@ -85,8 +88,9 @@ function validEntry(value: unknown): value is OutboxEntry {
 export function draftOf(entry: OutboxEntry): FeedbackDraft {
   const words = entry.text === CRASH_ONLY_TEXT ? '' : entry.text;
   const photos: DraftPhoto[] = (entry.images ?? []).map((src, index) => ({ id: `${entry.clientId}-${index}`, src, marks: [] }));
+  const files = keptFiles((entry.files ?? []).map((file, index) => ({ ...file, id: `${entry.clientId}-f${index}` })));
   return {
-    ...EMPTY_DRAFT, text: words, photos, where: entry.where, dictated: entry.dictated === true,
+    ...EMPTY_DRAFT, text: words, photos, files, where: entry.where, dictated: entry.dictated === true,
     ...(entry.clientDiagnostics ? { diagnostics: entry.clientDiagnostics } : {}),
   };
 }
@@ -97,6 +101,17 @@ export function penMarks(marks: unknown): PaintMark[] {
   return marks.filter((mark): mark is PaintMark => {
     const m = mark as { tool?: unknown; width?: unknown; points?: unknown } | null;
     return m?.tool === 'pen' && Array.isArray(m.points) && typeof m.width === 'number';
+  });
+}
+
+/** R42: a kept draft's files (anything that is not a whole file is left out; the size is counted again from the bytes). */
+export function keptFiles(files: unknown): DraftFile[] {
+  if (!Array.isArray(files)) return [];
+  return files.flatMap((file): DraftFile[] => {
+    const f = file as Partial<DraftFile> | null;
+    if (!f || typeof f.id !== 'string' || typeof f.name !== 'string' || typeof f.mime !== 'string' || typeof f.base64 !== 'string' || !f.base64) return [];
+    const pad = f.base64.endsWith('==') ? 2 : f.base64.endsWith('=') ? 1 : 0;
+    return [{ id: f.id, name: f.name, mime: f.mime, base64: f.base64, size: Math.floor(f.base64.length * 3 / 4) - pad }];
   });
 }
 
@@ -199,6 +214,7 @@ export class FeedbackOutbox {
     const kept: FeedbackDraft = {
       ...EMPTY_DRAFT, ...draft, marks: penMarks(draft.marks),
       photos: Array.isArray(draft.photos) ? draft.photos.map((photo) => ({ ...photo, marks: penMarks(photo.marks) })) : [],
+      files: keptFiles(draft.files),
     };
     return isEmptyDraft(kept) ? undefined : kept;
   }
