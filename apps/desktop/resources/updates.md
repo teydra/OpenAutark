@@ -5,6 +5,32 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.34
+
+A new standard agent prompt: one "How I work" for every agent in a clearer order (getting it done, how my mind works,
+working for the person, writing, then leading or doing my part), each rule once; the SYSTEM.md's own parts (role, what I
+have here) now come before it. Agents find out first, write fewer and shorter lines, and answer a reported bug with what
+they found and did instead of an apology.
+Input secrets: private input that is not text – a lock pattern, a tap-only keypad, a signature drawn with the mouse – is
+recorded once by the person on their own device (phone.record_input through the phone's Autark app, computer.record_input
+on a Windows PC) and kept as an encrypted catalog secret of kind input-sequence. Agents replay it by its handle
+(phone.enter_input, computer.enter_input) without ever seeing it; before touching anything the screen or window is
+checked against the recording, and a different layout, size or app is refused with "Nothing was touched". A replay that
+changed nothing marks the secret "check needed" until the person allows one more try. Phone recordings need the website
+Android app 0.3.34 and replay only on the phone they were recorded on.
+Smaller changes: the feedback form attaches any file (a log, a PDF), not only photos, and reports are sealed for the
+team's new key; the media list shows real thumbnails and a poster frame for videos; on the phone a message is swiped to
+reply; devices.send_file goes on from where it stopped after a dropped link (sha256 checked); a linked PC counts as back
+only after its link stayed up for a minute, so a flapping link no longer wakes every agent; a hung side-browser tab
+restarts itself with its sign-ins kept; a plan refused for a payment problem switches itself off with a billing hold and
+one to-do; Settings › Models lists accounts in the router's order, shows which one runs and which are switched off
+(accounts.update); knowledge.find shows public skills only for work queries, with a higher bar; the mail connector
+retries a refused login and falls back to LOGIN before it asks for a new sign-in (apps.reconnect); a Codex account whose
+code-mode host is full restarts its process; chat.send posts a line and confirms it.
+
+What an older version may have left behind: nothing to repair. A mailbox that already says 'signin' from an older
+version can be tried again with apps.reconnect and its id before the person is asked to sign in.
+
 ## 0.3.33
 
 Phone steps are calmer and safer. phone.wait (and phone.say with waitFor) waits for a screen condition – a text, an app
