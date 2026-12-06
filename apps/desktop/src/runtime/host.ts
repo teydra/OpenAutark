@@ -80,6 +80,9 @@ export interface Host {
    * themselves (headless: the person or the service manager restarts the process).
    */
   restart?(): Promise<void>;
+  /** Repair only: a full app relaunch moves the company after Chromium releases its locks. */
+  repairFresh?(schema?: number): Promise<void>;
+  repairDownloads?(): Promise<string>;
   /** MM7: long start work is about to run before the runtime is ready (applying a staged restore); the host waits longer. */
   extendBoot?(reason: 'restore'): Promise<void>;
   /**
