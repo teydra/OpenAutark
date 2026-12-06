@@ -41,7 +41,9 @@ export const SHOT_HINT = 'Paint over anything private.';
 export const SHOT_MISSING = 'The window could not be captured.';
 export const SHOT_NO_ROOM = `A report carries at most ${FEEDBACK_IMAGES_MAX} images – remove a photo to send the screenshot.`;
 /** The form's + (everywhere): the person adds a screenshot or photo instead of the window's. */
-export const PHOTO_ADD = 'Add photo';
+export const PHOTO_ADD = 'Add photo or file';
+/** R42: the +'s hint – images become photos to paint on, any other file goes as it is, within the limit. */
+export const ATTACH_HINT = 'a screenshot, a photo or any file (files up to 400 KB together)';
 export const PHOTO_HINT = 'A screenshot or a photo.';
 /** The crash row (an Android crash report the app handed over). */
 export const CRASH_LABEL = 'Crash report attached';

@@ -9,12 +9,14 @@
 // Feedback 16.11.2026: an Android crash report the app handed over ("Crash report attached", on by default) belongs to
 // the draft too and alone makes a report worth sending (canSubmit). Owner 20.11.2026: a report is its words – dictated
 // words join the text (the draft then says it was `dictated`), no recording is kept. The outbox (outbox.ts) keeps the
-// draft in this page's storage across a reload.
-// Owns: the draft state and its changes (photos, marks on the image shown). Never: takes the screenshot, uploads,
+// draft in this page's storage across a reload. R42 (the owner: "Dateien anhängen"): any other file the person attaches
+// joins the draft as it is (`files`, bounded by FEEDBACK_FILES_MAX and FEEDBACK_FILE_BYTES_MAX – fileProblem says why one
+// does not fit); images still become photos to paint on.
+// Owns: the draft state and its changes (photos, files, marks on the image shown). Never: takes the screenshot, uploads,
 // sends or draws anything.
 
 import { signal } from '@preact/signals';
-import { FEEDBACK_CLIENT_DIAGNOSTICS_MAX, FEEDBACK_IMAGES_MAX } from '../../shared/model/feedback-delivery.ts';
+import { FEEDBACK_CLIENT_DIAGNOSTICS_MAX, FEEDBACK_FILE_BYTES_MAX, FEEDBACK_FILES_MAX, FEEDBACK_IMAGES_MAX } from '../../shared/model/feedback-delivery.ts';
 import type { PaintMark } from './paint.ts';
 
 /** Where the person was when the screenshot was taken (the report's context). */
@@ -22,6 +24,9 @@ export interface DraftPlace { view?: string; conversationId?: string }
 
 /** A photo the person added: the picked image (data URL) and the marks painted over it. */
 export interface DraftPhoto { id: string; src: string; marks: readonly PaintMark[] }
+
+/** R42: a file the person attached (not an image to paint on): its name, type, size and bytes (base64), sent as they are. */
+export interface DraftFile { id: string; name: string; mime: string; size: number; base64: string }
 
 export interface FeedbackDraft {
   text: string;
@@ -32,6 +37,8 @@ export interface FeedbackDraft {
   /** The "Screenshot" checkbox. */
   withShot: boolean;
   photos: readonly DraftPhoto[];
+  /** R42: attached files, in order (at most FEEDBACK_FILES_MAX, FEEDBACK_FILE_BYTES_MAX together). */
+  files: readonly DraftFile[];
   /** The image on the stage: a photo's id; null – the window shot (or, without one, the last photo). */
   onStage: string | null;
   where: DraftPlace;
@@ -43,14 +50,14 @@ export interface FeedbackDraft {
   withDiagnostics: boolean;
 }
 
-export const EMPTY_DRAFT: FeedbackDraft = { text: '', shot: null, marks: [], withShot: true, photos: [], onStage: null, where: {}, dictated: false, withDiagnostics: true };
+export const EMPTY_DRAFT: FeedbackDraft = { text: '', shot: null, marks: [], withShot: true, photos: [], files: [], onStage: null, where: {}, dictated: false, withDiagnostics: true };
 
 /** The report's words when only the crash report says what happened. */
 export const CRASH_ONLY_TEXT = '(crash report)';
 
 /** Nothing in the draft that a report would carry from the person (the screenshot alone is retaken on the next press). */
-export function isEmptyDraft(draft: Pick<FeedbackDraft, 'text' | 'marks' | 'diagnostics' | 'photos'>): boolean {
-  return !draft.text.trim() && !draft.marks.length && !draft.diagnostics && !draft.photos.length;
+export function isEmptyDraft(draft: Pick<FeedbackDraft, 'text' | 'marks' | 'diagnostics' | 'photos'> & { files?: readonly DraftFile[] }): boolean {
+  return !draft.text.trim() && !draft.marks.length && !draft.diagnostics && !draft.photos.length && !draft.files?.length;
 }
 
 /** Send is possible: words, or an attached crash report. */
@@ -165,6 +172,52 @@ export function undoMark(): void {
   if (!shown?.marks.length) return;
   if (!shown.photo) { updateDraft({ marks: draft.marks.slice(0, -1) }); return; }
   updateDraft({ photos: draft.photos.map((photo) => (photo.id === shown.photo ? { ...photo, marks: photo.marks.slice(0, -1) } : photo)) });
+}
+
+// ---------------------------------------------------------------- files (R42)
+
+/** The bytes the draft's files take together. */
+export function fileBytes(draft: { files?: readonly DraftFile[] }): number {
+  return (draft.files ?? []).reduce((sum, file) => sum + file.size, 0);
+}
+
+/** How many more files the draft takes. */
+export function fileRoom(draft: Pick<FeedbackDraft, 'files'>): number {
+  return Math.max(0, FEEDBACK_FILES_MAX - draft.files.length);
+}
+
+/** One line for the size, as the form says it ("12 KB", "1.4 MB"). */
+export function sizeText(bytes: number): string {
+  if (bytes < 1000) return `${bytes} B`;
+  if (bytes < 1_000_000) return `${Math.round(bytes / 1000)} KB`;
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
+/** The limit, as the form shows it above a refused file. */
+export const FILES_LIMIT_TEXT = `Files can be up to ${sizeText(FEEDBACK_FILE_BYTES_MAX)} together, at most ${FEEDBACK_FILES_MAX}.`;
+
+/** Why a picked file cannot join the draft (pure), or null: no room for another file, or past the bytes left. */
+export function fileProblem(file: { name: string; size: number }, draft: Pick<FeedbackDraft, 'files'>): string | null {
+  if (!fileRoom(draft)) return `A report carries at most ${FEEDBACK_FILES_MAX} files.`;
+  if (file.size <= 0) return `“${file.name}” is empty.`;
+  const left = FEEDBACK_FILE_BYTES_MAX - fileBytes(draft);
+  if (file.size > left) return `“${file.name}” is ${sizeText(file.size)} – too large. ${FILES_LIMIT_TEXT}`;
+  return null;
+}
+
+let fileCount = 0;
+
+/** Adds a file the person attached (call fileProblem first; a file past the room is not added). Answers whether it was added. */
+export function addFile(file: Omit<DraftFile, 'id'>): boolean {
+  const draft = feedbackDraft.peek();
+  if (fileProblem(file, draft)) return false;
+  updateDraft({ files: [...draft.files, { ...file, id: `file-${Date.now().toString(36)}-${++fileCount}` }] });
+  return true;
+}
+
+/** Removes an attached file. */
+export function removeFile(id: string): void {
+  updateDraft({ files: feedbackDraft.peek().files.filter((file) => file.id !== id) });
 }
 
 /** After sending: a fresh draft (the next press takes a new screenshot). */
