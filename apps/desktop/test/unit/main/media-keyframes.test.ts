@@ -35,6 +35,16 @@ test('keyframeRequest: blob id, 1–12 frames (default 6), only a video MIME typ
   }
 });
 
+test('keyframeRequest: R41 – a smaller longest edge (64–768 px) for a poster frame, else none', () => {
+  assert.deepEqual(keyframeRequest({ fileId: ID, frames: 1, edge: 160 }), { fileId: ID, frames: 1, edge: 160 });
+  assert.deepEqual(keyframeRequest({ fileId: ID, edge: KEYFRAME_LIMITS.edge }), { fileId: ID, frames: KEYFRAME_LIMITS.defaultFrames, edge: KEYFRAME_LIMITS.edge });
+  assert.equal('edge' in keyframeRequest({ fileId: ID }), false, 'no edge asked: the page draws KEYFRAME_LIMITS.edge');
+  for (const edge of [KEYFRAME_LIMITS.minEdge - 1, KEYFRAME_LIMITS.edge + 1, 160.5, '160', null]) {
+    assert.throws(() => keyframeRequest({ fileId: ID, frames: 1, edge }),
+      (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request' && /frame edge of 64 to 768 px/.test(error.message), String(edge));
+  }
+});
+
 test('sampleCount: four signatures per frame, 16 to 48', () => {
   assert.equal(sampleCount(1), 16);
   assert.equal(sampleCount(6), 24);
