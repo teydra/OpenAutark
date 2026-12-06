@@ -23,8 +23,9 @@ import { launchFlags } from './app-paths.ts';
 import { elevatedBrokerRequest, runElevatedBrokerSetup } from './broker-elevated.ts';
 import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingCompany, wakeCompanies } from './companies.ts';
 import type { Desktop } from './desktop.ts';
+import { copyMacKeyring } from './mac-keyring-copy.ts';
 import { applyKeyringName } from './keyring-name.ts';
-import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, installHoldOff, installLockTime, launchSource, readRunState, type LaunchNotice } from './launcher.ts';
+import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
 import { LAUNCHER_PEER_FLAG, launchWindowsCompanies } from './launcher-companies.ts';
 import { applyFreshStart, FRESH_FLAG, moveAsideOldProfile } from './old-profile.ts';
 import { PRIVILEGED_SCHEMES } from './protocols/handlers.ts';
@@ -48,7 +49,6 @@ const profile = { dataDir: app.getPath('userData'), version: app.getVersion() };
 const fresh = picked !== undefined && freshArg ? applyFreshStart(profile, freshArg.slice(FRESH_FLAG.length)) : undefined;
 // The isolated UI harness can show the fallback screen without forcing a real rename failure.
 if (picked !== undefined && !fresh && !(testData && process.env.WORKFORCE_TEST_KEEP_PROFILE === '1')) moveAsideOldProfile(profile);
-applyKeyringName(app); // before anything reads safeStorage
 const companies = testData ? null : { first: company ? firstData : app.getPath('userData'), dir: companiesDir(firstData) };
 
 if (process.platform !== 'darwin') Menu.setApplicationMenu(null); // macOS gets a minimal Edit menu after ready
@@ -115,6 +115,20 @@ if (!launch) {
     }
     app.quit();
   }
+} else if (applyKeyringName(app, process.platform, !flags.background && !flags.launcher && !testData
+  ? () => copyMacKeyring(app.getAppPath(), process.execPath)
+  : undefined) === 'denied') {
+  void app.whenReady().then(async () => {
+    await dialog.showMessageBox({
+      type: 'warning',
+      title: 'Autark needs Keychain access',
+      message: 'Autark could not read its existing storage key.',
+      detail: 'Your data and original key were not changed. Open Autark again. When macOS asks for Keychain access, enter your Mac password and click Allow. Use the official Autark download. Do not delete anything from Keychain.',
+      buttons: ['Quit Autark'],
+    });
+    new RunStateMarks(app.getPath('userData')).quit('person');
+    app.quit();
+  });
 } else {
   const composition = import('./desktop.ts'); // loaded only for a start that goes on (resolves before 'ready')
   composition.catch(() => {}); // a failed load is reported below, once ready

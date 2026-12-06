@@ -4,7 +4,9 @@
 import Foundation
 import MacHelperCore
 
-if CommandLine.arguments.contains("--probe") {
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--copy-autark-keyring" {
+    exit(KeyringCopy.run())
+} else if CommandLine.arguments.contains("--probe") {
     print(LoopRunner.probe())
 } else {
     LoopRunner.run()

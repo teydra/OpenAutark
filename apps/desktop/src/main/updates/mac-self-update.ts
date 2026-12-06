@@ -26,7 +26,7 @@ const UNPACK_TIMEOUT_MS = 5 * 60_000;
 const VERIFY_TIMEOUT_MS = 3 * 60_000;
 const PLIST_BUDDY = '/usr/libexec/PlistBuddy';
 // Developer ID Application for the regular Autark Mac release. Pin the team, not an expiring leaf certificate.
-const RELEASE_SIGNING_REQUIREMENT = 'anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "PGVX9NCJ29"';
+export const RELEASE_SIGNING_REQUIREMENT = 'anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "PGVX9NCJ29"';
 
 type Run = (command: string, args: string[], timeoutMs?: number) => Promise<{ code: number; stdout: string; stderr: string }>;
 
