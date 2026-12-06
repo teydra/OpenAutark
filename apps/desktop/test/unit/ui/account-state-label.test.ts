@@ -24,7 +24,7 @@ test('state chip: a used-up window shows its reset time, an overload pause says 
   assert.equal(stateLabel(cooling([], { limits: undefined }), NOW), SHORT_PAUSE_LABEL);
   assert.equal(stateLabel(cooling([used], { state: 'ok' }), NOW), label, 'a full account cannot read Connected while still signed in');
   assert.equal(stateLabel(cooling([used], { state: 'error' }), NOW), 'Error');
-  assert.equal(stateLabel(cooling([used], { state: 'disabled', enabled: false }), NOW), 'Off');
+  assert.equal(stateLabel(cooling([used], { state: 'disabled', enabled: false }), NOW), 'Switched off'); // 06.12.2026: plain words, never a quota
   assert.equal(stateLabel(cooling([used], { state: 'ok', extraUsage: true }), NOW), 'Included quota used up until ' + resetClock(used.resetsAt!, NOW));
   const later = NOW + 7200_000;
   assert.equal(stateLabel(cooling([used, { ...used, name: '5h', resetsAt: later }]), NOW), 'Used up until ' + resetClock(later, NOW));

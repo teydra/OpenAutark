@@ -159,6 +159,7 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .state-chip.needs_login, .state-chip.cooling { color: var(--warn); }
 .state-chip.error { color: var(--danger); }
 .state-chip.disabled, .state-chip.unknown { color: var(--muted); }
+.state-chip.running { color: var(--success); font-weight: 600; }
 .masked {
   display: inline-block; min-width: 8ch; color: var(--secondary); font-family: var(--mono); font-size: calc(13px * var(--ui-text, 1));
   letter-spacing: 1px; white-space: nowrap; user-select: none;

@@ -314,6 +314,8 @@ export interface Dispatcher {
   urgent(agentId: string, conversationId: string): Promise<void>;
   activity(): AgentActivity[];
   // --- additions (R3-D); optional so simple fakes stay valid
+  /** 06.12.2026: running turns per account id on this PC (accounts.running – owner-only, never in activity()). */
+  accountsInUse?(): Record<string, number>;
   /** B-083: a note into the agent's running turn `runId` (task_52zcqqxn: a colleague ended its task – tasks/owners.ts stopRuns). */
   tell?(agentId: string, runId: string, text: string, onLost?: () => void): Promise<unknown>;
   /** Stops one running turn by run id (RPC runs.cancel); false when it is not running here. */

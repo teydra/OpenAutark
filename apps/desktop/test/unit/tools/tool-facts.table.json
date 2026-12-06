@@ -1,5 +1,6 @@
 {
   "accounts.sign_in": {"gate":["accounts fp=67b964117575ac1a5f598bb0b998e7de:accounts"],"gateEmpty":["accounts fp=ae5a14d964a664b28b9b97fe47f7cbfe:accounts"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
+  "accounts.update": {"gate":["accounts fp=6eb1d96747a094a63d3a15152ab6dd32:accounts"],"gateEmpty":["accounts fp=43ad075f23ff40b7bae4a04bfc69351e:accounts"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "agents.archive": {"gate":["team fp=8385b6d66650002a5dd6843814ff2a60:team"],"gateEmpty":["team fp=9d79c60eb90283808e9654af85ee3b2d:team"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "agents.create": {"gate":["team fp=66d64e3738c55b27a3ee5bc25200d1bb:team"],"gateEmpty":["team fp=f193b68814613656527ac53d187d1f23:team"],"hidden":[],"vault":[],"core":["manager","manager/bare"],"notOffered":[]},
   "agents.list": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},

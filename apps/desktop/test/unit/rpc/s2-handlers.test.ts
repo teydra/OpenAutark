@@ -121,6 +121,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'usage.list', 'models.list', 'models.setPolicy', 'routing.preview',
     'accounts.useReset', 'accounts.test', // B-044 (owner)
     'accounts.try', // B-051 (owner): one tiny real turn on one account (handler: accounts/try-rpc.test.ts)
+    'accounts.running', // 06.12.2026: running turns per account on Settings › Models (accounts/account-view.test.ts)
     'models.uses', 'models.setUse', // what each use resolves to now (models/uses.test.ts) – the owner and the secure phone, like accounts.*
     'spend.list',
     'secrets.list', 'secrets.save', 'secrets.delete', 'secrets.capture',

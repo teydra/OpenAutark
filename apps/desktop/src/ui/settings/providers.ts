@@ -7,6 +7,7 @@
 import { foundHere, isAcpPlan, type Account, type DetectionReport, type ProviderId } from '../../shared/model/providers.ts';
 
 import { isUsableState } from '../../shared/model/plan-roles.ts';
+import { accountOrder } from '../../shared/model/account-order.ts';
 import { extraUsageAllowed } from '../../shared/model/plan-quota.ts';
 import { quotaLabel } from '../lib/limits.ts';
 
@@ -29,7 +30,7 @@ export function providerGroup(provider: ProviderId): ProviderGroup {
 
 /** 'unknown': not checked yet – the runtime checks a new or switched-on account at once (accounts/service.ts), so it reads as under way. */
 export const STATE_LABELS: Record<Account['state'], string> = {
-  ok: 'Connected', needs_login: 'Sign-in needed', cooling: 'Limit reached', error: 'Error', disabled: 'Off', unknown: 'Checking…',
+  ok: 'Connected', needs_login: 'Sign-in needed', cooling: 'Limit reached', error: 'Error', disabled: 'Switched off', unknown: 'Checking…',
 };
 
 /** A cooling without a used-up limit window is the short pause after an overloaded or unanswered provider. */
@@ -46,6 +47,7 @@ export function claudeFreePlan(account: Account | undefined): boolean {
 
 /** A signed-in account can be out of included quota without changing its auth state. */
 export function stateLabel(account: Account, now = Date.now()): string {
+  if (!account.enabled) return STATE_LABELS.disabled; // 06.12.2026: switched off reads as that, never as a quota or "Connected"
   if (claudeFreePlan(account)) return FREE_PLAN_LABEL;
   const quota = isUsableState(account) ? quotaLabel(account.limits, now, extraUsageAllowed(account)) : undefined;
   if (quota) return quota;
@@ -54,10 +56,16 @@ export function stateLabel(account: Account, now = Date.now()): string {
   return usedUp ? STATE_LABELS.cooling : SHORT_PAUSE_LABEL;
 }
 
-/** Groups accounts by provider, keeping priority order inside each provider. */
-export function groupAccounts(list: Account[]): Array<{ provider: ProviderId; accounts: Account[] }> {
+/** The row's marker while an account carries turns (accounts-running.ts): "Running now · 1 turn"; undefined while it runs nothing. */
+export function runningLabel(turns: number | undefined): string | undefined {
+  if (!turns || turns < 1) return undefined;
+  return `Running now · ${turns} turn${turns === 1 ? '' : 's'}`;
+}
+
+/** Groups accounts by provider, each in the router's order (account-order.ts: usable ones as routing takes them, then waiting, then off). */
+export function groupAccounts(list: Account[], now = Date.now()): Array<{ provider: ProviderId; accounts: Account[] }> {
   const map = new Map<ProviderId, Account[]>();
-  for (const account of [...list].sort((a, b) => a.priority - b.priority || a.createdAt - b.createdAt)) {
+  for (const account of accountOrder(list, now)) {
     const entry = map.get(account.provider) ?? [];
     entry.push(account);
     map.set(account.provider, entry);

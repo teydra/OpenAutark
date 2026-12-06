@@ -265,6 +265,7 @@ export class DispatcherImpl implements Dispatcher {
   }
 
   activity(): AgentActivity[] { return this.runs.activity(); }
+  accountsInUse(): Record<string, number> { return this.runs.accountsInUse(); }
 
   /** Einfach-Runde 2 point 3: could routing take an account for this agent now (dispatch-gate.ts)? */
   accountsUsable(agentId: string): boolean { return this.accounts.usable(agentId); }

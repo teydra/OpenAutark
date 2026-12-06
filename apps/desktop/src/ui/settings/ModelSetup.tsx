@@ -25,6 +25,7 @@ import { SignInLink } from '../onboarding/sign-in-link.tsx';
 import { signInStarted } from './account-actions.ts';
 import { ConnectionForm } from './account-forms.tsx';
 import { AccountRow } from './AccountRow.tsx';
+import { useAccountsRunning } from './accounts-running.ts';
 import { ActionButton, Row, useBusy } from './controls.tsx';
 import { SignInSheet } from './SignInSheet.tsx';
 import { cliRowView, groupAccounts, needsSignIn, PC_CLIS, PROVIDER_NAMES, stateLabel } from './providers.ts';
@@ -140,6 +141,7 @@ export function ModelSetup(props: { children?: ComponentChildren }) {
   const view = planFlow.value.view;
   const server = report?.localServers.find((found) => !accounts.value.some((account) => account.baseUrl === found.baseUrl));
   const mask = emailMasker([...accounts.value.map((account) => account.email), ...(report?.found ?? []).map((found) => found.email)]);
+  const running = useAccountsRunning();
   return (
     <>
       {PC_CLIS.flatMap((provider) => {
@@ -147,7 +149,7 @@ export function ModelSetup(props: { children?: ComponentChildren }) {
         const cli = report?.clis.find((entry) => entry.provider === provider);
         const offers = (report?.found ?? []).filter((found) => found.provider === provider)
           .map((found) => <FoundRow key={found.key} found={found} cli={cli} mask={mask} onChanged={() => void scan()} />);
-        if (list.length) return [...list.map((account) => <AccountRow key={account.id} account={account} siblings={list} mask={mask} />), ...offers];
+        if (list.length) return [...list.map((account) => <AccountRow key={account.id} account={account} siblings={list} mask={mask} running={running[account.id]} />), ...offers];
         if (offers.length) return offers; // the offer says what the plan row would: signed in on this PC, not used here yet
         return WITH_BUTTON.has(provider) || cli?.path ? [<CliRow key={provider} cli={cli ?? { provider }} scanned={scanned} onChanged={() => void scan(true)} />] : [];
       })}

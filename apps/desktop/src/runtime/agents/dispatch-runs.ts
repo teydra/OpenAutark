@@ -155,6 +155,13 @@ export class RunningTurns {
   /** B-057: running split lanes (of one agent). */
   lanes(agentId?: string): RunEntry[] { return this.entries().filter((entry) => entry.split && (!agentId || entry.agentId === agentId)); }
 
+  /** 06.12.2026: how many running turns each account carries now (Settings › Models "Running now") – kept out of activity(), which phones hear. */
+  accountsInUse(): Record<string, number> {
+    const counts: Record<string, number> = {};
+    for (const id of [...this.running.values()].map((entry) => entry.route?.accountId)) if (id) counts[id] = (counts[id] ?? 0) + 1;
+    return counts;
+  }
+
   /** B-057: main lanes first (a lookup by agent and chat finds the agent's own turn), split lanes after them. */
   activity(): AgentActivity[] {
     return [...this.running.values()]
