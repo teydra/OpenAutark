@@ -27,7 +27,7 @@ function team(reports: Record<string, string> = {}, ids = ['ag_tom', 'ag_mara', 
   const chat = h.chats.create({ agentIds: ids, people, createdBy: HUMAN_ID, lead: ids[0] });
   const post = (authorId: string, body: string, extra: Record<string, unknown> = {}) =>
     h.chats.send({ conversationId: chat.id, authorId, authorKind: authorId.startsWith('ag_') ? 'agent' : 'human', body, ...extra });
-  const woken = () => h.wakeRows().map((row) => row.agent_id).sort();
+  const woken = () => h.dueRows().map((row) => row.agent_id).sort();
   const clear = () => { h.db.run('DELETE FROM wakes'); h.urgent.length = 0; };
   const notices = () => h.of('person.notice');
   return { ...h, chat, post, woken, clear, notices, asked };
@@ -45,7 +45,7 @@ test('rule 3: a person\'s normal line wakes every top agent with the group note 
   t.clear();
   t.post(HUMAN_ID, 'Who can look at the invoice?');
   assert.deepEqual(t.woken(), ['ag_lin', 'ag_mara', 'ag_tom'], 'nobody has a manager in the chat: all three are tops');
-  assert.ok(t.wakeRows().every((row) => row.note === GROUP_NOTE && row.due_at === t.clock.now()), 'woken now, each with the note');
+  assert.ok(t.dueRows().every((row) => row.note === GROUP_NOTE && row.due_at === t.clock.now()), 'woken now, each with the note');
   assert.deepEqual(t.urgent, []);
   assert.deepEqual(t.asked, [], 'no decision call');
 });

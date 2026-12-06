@@ -191,7 +191,15 @@ export class TurnExecutor {
     if (!plan.split && plan.nextModelAt !== undefined) takeNextModel(services.db, plan.agent.id, plan.nextModelAt); // the model I asked for had its boundary (or ran at once)
 
     // 13.11.2026: what the run writes into chats – its <chat> blocks, posted as they arrive (agents/chat-out.ts)
-    const out = new ChatOutbox(services, { agentId: plan.agent.id, runId: request.runId, ...(plan.callId && plan.conversationId ? { skip: plan.conversationId } : {}) });
+    // 06.12.2026 (pre-send look): what of a chat this turn has seen – its input and steered lines in its own chat, the lines folded in from others.
+    const ownChat = plan.conversationId;
+    const seenSeq = (chatId: string): number | undefined => chatId === ownChat
+      ? Math.max(request.control.lastSeq, request.control.steeredSeq)
+      : request.control.others?.get(chatId)?.seq;
+    const out = new ChatOutbox(services, {
+      agentId: plan.agent.id, runId: request.runId, seenSeq, wakeOnHold: !plan.split,
+      ...(plan.callId && plan.conversationId ? { skip: plan.conversationId } : {}),
+    });
     let attempt = await runAttempt(services, plan, turn, request, out);
 
     // Renew once (compaction + fresh session with the full projection) in the same run – only when

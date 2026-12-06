@@ -1,7 +1,8 @@
 // The LIVE part of the prompt (the first block of the turn input, never the system prompt): what changes between turns,
 // each section under a fixed name (a resumed native session gets only the changed ones, agents/volatile-delta.ts). Order:
 // now (date, time and zone, the model the turn runs on), the split's own facts (B-057), "My environment now"
-// (environment.ts), who works nearby (work-presence), the models line, "## My chats" (chat-overview.ts), my split groups
+// (environment.ts), who works nearby (work-presence), the models line, "## My chats" (chat-overview.ts), "## Told the person
+// lately" (told-lately.ts, 06.12.2026: colleagues' lines to a person in the last 30 minutes, across chats), my split groups
 // still at work, my home project and its skills (agent-core/prompt.ts), "## Pinned" – always-skills and pinned notes
 // with the day they were saved under one cap (knowledge/always.ts) –, "## My quests" (Quests round 20.11.2026: one line per
 // open quest of mine, no cap, then my lone to-dos – context/quest-text.ts), "## My calendar" (my check-in and my schedules
@@ -35,6 +36,7 @@ import { TEMPERATURE_FACT, takesTemperature } from '../engines/http/temperature.
 import { currentWorkSection, myQuestsSection, relatedSection } from './quest-text.ts'; // Quests round 20.11.2026
 import { calendarSection } from './calendar.ts'; // "## My calendar": my check-in and my schedules ahead
 import { chatOverview } from './chat-overview.ts'; // 13.11.2026: "## My chats"
+import { toldLatelySection } from './told-lately.ts'; // 06.12.2026: "## Told the person lately"
 import { modelsFactsLine } from './setup-facts.ts';
 import { SPLIT_SKIP, activeSplitsLine, splitFacts, splitSection } from './split-section.ts'; // B-057
 import { alwaysLines, alwaysSet } from '../knowledge/always.ts';
@@ -144,6 +146,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['models', () => modelsFactsLine(services)], // B-089: the connected models with price, smarts and how a turn is paid (B-078 D16)
     ['work-nearby', () => workNearbySection(services, { agent, taskId })], // B-055 G (Q11): at most 3 lines / 300 chars, '' when no one works nearby
     ['chats', () => chatOverview(services, agent.id, conversationId)],
+    ['told', () => toldLatelySection(services, agent.id)], // 06.12.2026: what colleagues told a person in the last 30 minutes, across chats
     ['splits', () => (split ? '' : activeSplitsLine(services, agent.id, input.thread, conversationId))], // B-057 R1-4: its split groups still at work (B-080: from every chat, this thread's first)
     ['team', () => (split ? '' : teamNowSection(services, agent))], // 04.12.2026: a lead's reports by state – working, open, idle, paused ('' without reports)
     ['home', () => homeSection(services, agent, mode?.key, ownFileTools(services, input.route?.engine))], // B-044: the home project turns start in and the skills found there

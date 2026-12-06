@@ -25,7 +25,7 @@ function team(options: Parameters<typeof harness>[0] = {}) {
   h.org.agents.get('ag_mara')!.managerId = 'ag_tom'; // Tom is the one top agent of this group
   h.org.agents.get('ag_lin')!.managerId = 'ag_tom';
   const say = (body: string, extra: Record<string, unknown> = {}) => h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body, ...extra });
-  const woken = () => h.wakeRows().map((row) => row.agent_id).sort();
+  const woken = () => h.dueRows().map((row) => row.agent_id).sort();
   const clear = () => h.db.run('DELETE FROM wakes');
   return { ...h, chat, say, woken, clear };
 }
