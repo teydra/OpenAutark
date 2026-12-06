@@ -5,6 +5,22 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.33
+
+Phone steps are calmer and safer. phone.wait (and phone.say with waitFor) waits for a screen condition – a text, an app
+in front, a screen change – without relaunching the app that is in front, and phone.open no longer restarts an app
+that is already open. A phone whose Autark app has phone use on goes through the app even when it is also reachable
+over ADB, so the "agent uses your phone" bubble always shows, with Pause and X, and no longer flickers. For a sign-in
+code, agents first look for an authenticator key stored in the secrets catalog before they ask for the phone, and
+browser.save_totp never overwrites a stored key.
+Agents write fewer lines: a person's group line that names no one is nobody's own, so only a <chat> block reaches the
+group (no closing-words "not me"); a block is held once when others wrote there since the turn began; a new live
+section "## Told the person lately" shows colleagues' recent lines to the person; the chat's lead gets one nudge after
+5 minutes if no agent answered; and a reported bug gets what was found and done, no apology.
+
+What an older version may have left behind: nothing to repair. Through the Autark app, waiting needs the website Android
+app 0.3.33 (an older one answers that it needs a newer build); update the PC first, then its phones.
+
 ## 0.3.32
 
 The website Android app (Android 0.3.32) can let agents list, copy from and copy to the phone's shared storage over the
