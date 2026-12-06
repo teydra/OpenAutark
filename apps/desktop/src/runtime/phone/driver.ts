@@ -35,7 +35,7 @@ export interface PhoneState {
   front?: { pkg: string; title?: string };
 }
 
-export type PhoneOpened = string | { opened: string; already?: boolean; biometric?: boolean };
+export type PhoneOpened = string | { opened: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean };
 
 export interface PhoneDriver {
   available(): Promise<boolean>;

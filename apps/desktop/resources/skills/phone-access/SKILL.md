@@ -113,6 +113,9 @@ I use `phone.files` on the PC the phone is linked to (`device` names another PC;
 
 ## Wait for the person, without reopening the app
 
+- Before asking the person, get the non-sensitive steps ready. Then make one clear request and wait in the same call.
+- If they need to authenticate, keep that step on their phone. Don’t ask them to share their PIN or a one-time code.
+
 - The person handles their own lock screen or fingerprint/PIN prompt. If `phone.open` says the app is already in front, it was not restarted. If it says the phone is locked or Android is showing a prompt, do not reopen the app.
 - Send one short request with `phone.say {text: "Please unlock your phone", waitFor: {for: "unlocked"}}`. Or use `phone.wait {for: "unlocked"}` if you already asked. The wait does not wake the screen or press anything. With a question, `waitFor` runs only after ✓.
 - To wait for an app or for ordinary text to appear/disappear, use `for: "app"`, `"text"` or `"gone"` and give `value`. A timeout means the condition was not observed. A vanished prompt does not prove that the person approved it. Wait results contain no screen contents.

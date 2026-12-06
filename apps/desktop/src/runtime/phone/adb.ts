@@ -139,7 +139,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   async state(serial?: string, step?: PhoneStepOptions): Promise<PhoneState> {
     const device = await this.pick(serial);
     await this.admit(device, step, 'look');
-    const { stdout } = await this.run(['-s', device, 'shell', 'dumpsys -t 2 power; dumpsys -t 2 window policy; echo AutarkWindowFocus:; dumpsys -t 2 window windows'], { timeoutMs: 7_000, maxBytes: 4 * 1024 * 1024 });
+    const { stdout } = await this.run(['-s', device, 'shell', 'dumpsys -t 2 power; dumpsys -t 2 window policy; echo AutarkWindowFocus:; dumpsys -t 2 window displays'], { timeoutMs: 7_000, maxBytes: 4 * 1024 * 1024 });
     const sample = parseAdbState(device, text(stdout));
     if (!sample) throw new WorkforceError('unavailable', 'This Android version did not report its screen or keyguard state over ADB.');
     return sample;
@@ -204,27 +204,34 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
       let url: URL;
       try { url = new URL(target.url); } catch { throw new WorkforceError('bad_request', 'Give a valid URL.'); }
       if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new WorkforceError('bad_request', 'Only http and https links can be opened on the phone.');
-      const blocked = lockLine(await this.state(device, step));
-      if (blocked) throw new WorkforceError('conflict', 'Nothing was opened. ' + blocked);
+      const before = await this.beforeOpen(device, step);
       await this.input(device, ['am', 'start', '-a', 'android.intent.action.VIEW', '-d', shQuote(url.href)], step);
-      return this.afterOpen(device, url.href, step);
+      return this.afterOpen(device, url.href, !before, step);
     }
     const pkg = target.package?.trim() ?? '';
     if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg)) throw new WorkforceError('bad_request', 'Give a URL or an app package name like com.whatsapp.');
-    const before = await this.state(device, step);
-    const blocked = lockLine(before);
-    if (blocked) throw new WorkforceError('conflict', 'Nothing was opened. ' + blocked);
-    if (before.front?.pkg === pkg) return { opened: pkg, already: true };
+    const before = await this.beforeOpen(device, step);
+    if (before?.front?.pkg === pkg) return { opened: pkg, already: true };
     await this.admit(device, step, 'input');
     const result = await this.run(['-s', device, 'shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'], { timeoutMs: 20_000, allowFailure: true });
     if (/No activities found|monkey aborted/i.test(`${text(result.stdout)} ${result.stderr}`)) throw new WorkforceError('not_found', `The app ${pkg} is not installed or has no launcher screen.`);
     if (result.code !== 0) throw new WorkforceError('unavailable', `The app ${pkg} could not be opened.`);
-    return this.afterOpen(device, pkg, step);
+    return this.afterOpen(device, pkg, !before, step);
   }
 
-  private async afterOpen(serial: string, opened: string, step?: PhoneStepOptions): Promise<PhoneOpened> {
+  private async beforeOpen(serial: string, step?: PhoneStepOptions): Promise<PhoneState | undefined> {
+    // Older vendor builds may not expose these dump fields. Preserve their existing launch behavior.
+    const before = await this.state(serial, step).catch(() => undefined);
+    await this.admit(serial, step, 'input'); // a cancelled preflight must not become a launch
+    const blocked = before?.locked || before?.biometric ? lockLine(before) : undefined;
+    if (blocked) throw new WorkforceError('conflict', 'Nothing was opened. ' + blocked);
+    return before;
+  }
+
+  private async afterOpen(serial: string, opened: string, stateUnknown: boolean, step?: PhoneStepOptions): Promise<PhoneOpened> {
     const after = await this.state(serial, step).catch(() => undefined);
-    return after?.biometric ? { opened, biometric: true } : opened;
+    if (after?.biometric) return { opened, biometric: true };
+    return stateUnknown ? { opened, stateUnknown: true } : opened;
   }
 
   /** ADB has no bubble on the phone: a line or question for the person goes only through the Autark app. */

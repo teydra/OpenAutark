@@ -261,7 +261,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
       const named = link !== undefined && link.text !== args.url;
       const result = typeof opened === 'string' ? { opened } : opened;
       const note = result.already ? 'Already in front – not reopened.' : result.biometric
-        ? 'Android is showing an authentication prompt. The person confirms or dismisses it on the phone; do not reopen the app.' : VERIFY;
+        ? 'Android is showing an authentication prompt. The person confirms or dismisses it on the phone; do not reopen the app.' : result.stateUnknown ? 'Screen state unknown – look before the next step.' : VERIFY;
       return json({ ...result, opened: named ? args.url : result.opened, ...(named ? { masked: MASKED } : {}), note });
     },
   });
