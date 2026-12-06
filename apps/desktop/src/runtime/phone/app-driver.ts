@@ -25,12 +25,17 @@ import { PHONE_BUTTON_MAX, PHONE_SAY_BUTTONS_MAX, PHONE_SAY_MAX, type PhoneUseAt
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block
 import { realTimers } from '../flow/timers.ts';
-import type { PhoneDriver, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree } from './driver.ts';
+import type { PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTree } from './driver.ts';
+import { MAX_CLICKABLES, MAX_ELEMENTS, MAX_POINTS, MAX_STROKES, RECORD_SECONDS, type Box, type RawRecording } from '../secrets/input-sequence.ts';
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
 
 export const APP_PHONE_TIMEOUT_MS = 20_000;
 /** A question in the bubble: the phone waits 60 s for ✓ or ✕, plus the way there and back. */
 export const APP_PHONE_ASK_TIMEOUT_MS = 75_000;
+/** An input recording: the person's RECORD_SECONDS on the phone, plus the way there and back (under the link's 120 s). */
+export const APP_PHONE_RECORD_TIMEOUT_MS = (RECORD_SECONDS + 20) * 1000;
+/** A replayed gesture may run this long on the phone (Android's own limit for one gesture is 60 s). */
+const GESTURE_MAX_MS = 15_000;
 /** The most of a field's text a type step brings back (the app cuts it to this too). */
 export const FIELD_MAX = 300;
 
@@ -227,6 +232,34 @@ export class AppPhones implements PhoneDriver {
     return { serial: device, answer };
   }
 
+  /** Input secrets (Stanislaus 06.12.2026): the phone's recording state until the person's ✓ – their own touches in the app
+   *  in front, each passed on to it – and what it reports: screen, app, the touches with the element under each, the
+   *  clickable boxes. The phone's 'cancelled' (✕) and 'timeout' come back as they are. Never logged. */
+  async record(serial: string | undefined, step?: PhoneStepOptions): Promise<RawRecording & { serial: string }> {
+    const device = this.pick(serial);
+    const raw = await this.ask(device, 'record', { seconds: RECORD_SECONDS }, step, APP_PHONE_RECORD_TIMEOUT_MS).catch((error: unknown) => {
+      if (error instanceof WorkforceError && /^Unknown step record\b/i.test(error.message)) throw new WorkforceError('unavailable', 'Input recordings need a newer Autark app on this phone (it updates itself). Nothing was recorded.');
+      throw error;
+    }) as Record<string, unknown> | undefined;
+    return { serial: device, ...recordingOf(raw) };
+  }
+
+  /** One replay of strokes: the phone checks `expect` first and touches nothing when it does not hold. */
+  async gesture(serial: string | undefined, strokes: PhoneStroke[], expect: PhoneExpect, step?: PhoneStepOptions): Promise<void> {
+    const device = this.pick(serial);
+    const end = Math.max(0, ...strokes.map((stroke) => stroke.t + stroke.d));
+    if (!strokes.length || strokes.length > MAX_STROKES || end > GESTURE_MAX_MS) throw new WorkforceError('bad_request', `A replay holds 1–${MAX_STROKES} strokes and lasts at most ${GESTURE_MAX_MS / 1000} s. Nothing was touched.`);
+    const args = {
+      strokes: strokes.map((stroke) => ({ t: Math.round(stroke.t), d: Math.max(1, Math.round(stroke.d)), points: stroke.points.slice(0, MAX_POINTS).flatMap((point) => [Math.round(point.x), Math.round(point.y)]) })),
+      expect: { ...(expect.pkg ? { pkg: expect.pkg } : {}), ...(expect.locked !== undefined ? { locked: expect.locked } : {}), width: expect.width, height: expect.height, ...(expect.rotation !== undefined ? { rotation: expect.rotation } : {}) },
+      durationMs: end,
+    };
+    await this.ask(device, 'gesture', args, step, Math.max(this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, end + 8_000)).catch((error: unknown) => {
+      if (error instanceof WorkforceError && /^Unknown step gesture\b/i.test(error.message)) throw new WorkforceError('unavailable', 'Input recordings need a newer Autark app on this phone (it updates itself). Nothing was touched.');
+      throw error;
+    });
+  }
+
   fileStep(serial: string | undefined, args: Record<string, unknown>, step?: PhoneStepOptions): Promise<unknown> {
     const cleanup = args.action === 'abort' || args.action === 'pause';
     const begin = args.action === 'pull' || args.action === 'push';
@@ -359,6 +392,30 @@ export function safeNode(value: unknown, index: number): PhoneNode {
   for (const [key, field] of fields) if (field !== undefined) (out as unknown as Record<string, unknown>)[key] = field;
   if (b && b[2] > b[0] && b[3] > b[1]) out.bounds = [b[0], b[1], b[2], b[3]];
   return out;
+}
+
+const boxOf = (value: unknown): Box | undefined => (Array.isArray(value) && value.length === 4 && value.every((n) => typeof n === 'number' && Number.isFinite(n)) ? [value[0], value[1], value[2], value[3]] as Box : undefined);
+
+/** The phone's recording answer, shape-checked (input-sequence.ts buildValue checks the rest). */
+export function recordingOf(raw: Record<string, unknown> | undefined): RawRecording {
+  const screen = (raw?.screen ?? {}) as Record<string, unknown>;
+  const elements = (Array.isArray(raw?.elements) ? raw.elements.slice(0, MAX_ELEMENTS) : []).map((value) => {
+    const element = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+    return { b: boxOf(element.b) ?? [0, 0, 1, 1] as Box, ...(str(element.cls, 80) ? { cls: str(element.cls, 80) } : {}), ...(str(element.id, 200) ? { id: str(element.id, 200) } : {}), ...(str(element.label, 120) ? { label: str(element.label, 120) } : {}) };
+  });
+  const strokes = (Array.isArray(raw?.strokes) ? raw.strokes.slice(0, MAX_STROKES + 1) : []).map((value) => {
+    const stroke = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+    const flat = Array.isArray(stroke.p) ? stroke.p : [];
+    const p: Array<[number, number, number, number]> = [];
+    for (let i = 0; i + 3 < flat.length && p.length < MAX_POINTS; i += 4) p.push([Number(flat[i]), Number(flat[i + 1]), Number(flat[i + 2]), Number(flat[i + 3])]);
+    return { t: Number(stroke.t) || 0, d: Number(stroke.d) || 0, p };
+  });
+  return {
+    screen: { w: num(screen.width), h: num(screen.height), ...(Number.isInteger(screen.rotation) ? { rotation: screen.rotation as number } : {}), ...(num(screen.density) ? { density: num(screen.density) } : {}) },
+    app: str(raw?.pkg, 200) ?? '', locked: raw?.locked === true, elements, strokes,
+    clickables: (Array.isArray(raw?.clickables) ? raw.clickables.slice(0, MAX_CLICKABLES) : []).map(boxOf).filter((b): b is Box => Boolean(b)),
+    changed: raw?.changed === true,
+  };
 }
 
 function num(value: unknown): number {

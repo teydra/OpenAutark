@@ -28,7 +28,8 @@ import type { Clock, Logger, SecretService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { json, toJson } from '../db/database.ts';
 import type { Host } from '../host.ts';
-import type { SecretGroup, SecretGroupInput, SecretGroupSaved, SecretInfo } from '../../shared/model/security.ts';
+import type { SecretGroup, SecretGroupInput, SecretGroupSaved, SecretInfo, SecretInputLog } from '../../shared/model/security.ts';
+import { parseInput, type InputValue } from './input-sequence.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { Redactor } from './redact.ts';
 import { RuntimeValues, type RuntimeValuesOptions } from './runtime-values.ts';
@@ -43,7 +44,7 @@ import { newEntryId } from './entry-id.ts';
 /** A code with less time left than this is not filled: the next window's code is (after one wait). */
 const MIN_CODE_MS = 3000;
 /** Kinds whose stored form differs from what was typed (a 2FA key's JSON) or that the redactor never learns: changed to or from only with a new value. */
-const RESHAPED: ReadonlySet<string> = new Set(['totp', 'text']);
+const RESHAPED: ReadonlySet<string> = new Set(['totp', 'text', 'input-sequence']);
 /** Second-level labels under which registrations sit one level deeper (example.co.uk). */
 const SECOND_LEVEL: ReadonlySet<string> = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac', 'or', 'ne', 'go', 'gv', 'mil']);
 /** Shared hosting whose subdomains belong to different people: treated like public suffixes. */
@@ -255,7 +256,7 @@ export class SecretVault implements SecretService {
     const description = this.redact(input.description ?? existing?.description ?? '').trim();
     if (description.length > 4000) throw new WorkforceError('bad_request', 'A secret description may have at most 4000 characters.');
     if (existing && existing.kind !== input.kind && !input.value && (RESHAPED.has(existing.kind) || RESHAPED.has(input.kind))) {
-      throw new WorkforceError('bad_request', 'Changing a secret to or from a 2FA key or a text field needs its value again.');
+      throw new WorkforceError('bad_request', 'Changing a secret to or from a 2FA key, a text field or an input recording needs its value again.');
     }
     const groupId = existing?.group_id ?? input.groupId;
     if (groupId) {
@@ -322,11 +323,33 @@ export class SecretVault implements SecretService {
 
   /** Decrypts for one use – a secret works on every site, in every command and header. `domain` (where it goes) is only logged. */
   async use(id: string, agentId: string, domain?: string): Promise<string> {
+    return this.open(id, agentId, domain, false);
+  }
+
+  /** An input recording's stored value for its replay on `device` (phone/computer enter_input only; every other kind is refused). */
+  async useInput(id: string, agentId: string, device: string): Promise<string> {
+    return this.open(id, agentId, device, true);
+  }
+
+  /** An input recording's status and its log – the only part of its value that leaves the vault for the person's view. */
+  async inputLog(id: string): Promise<SecretInputLog> {
+    const row = this.options.db.get<SecretRow>('SELECT * FROM secrets WHERE id = ?', [id]);
+    if (!row || row.kind !== 'input-sequence' || !row.cipher) throw new WorkforceError('not_found', 'No input recording with this id.');
+    let value: InputValue;
+    try { value = parseInput(await this.options.host.decrypt(row.cipher)); }
+    catch { throw new WorkforceError('unavailable', 'This input recording cannot be read on this PC.'); }
+    return { status: value.status, device: value.model ? `${value.model} (${value.device})` : value.device, app: value.app, entries: value.log.map((entry) => ({ ...entry })) };
+  }
+
+  private async open(id: string, agentId: string, domain: string | undefined, inputSink: boolean): Promise<string> {
     const found = this.find(id);
     if (!found) throw new WorkforceError('not_found', 'Secret not found.');
     const { row, group } = found;
     const name = group ? `${row.field ?? 'field'}' of '${group.label}` : row.label;
     if (!row.cipher) throw new WorkforceError('bad_request', `The secret '${name}' has no stored value.`);
+    // Stanislaus 06.12.2026: an input recording is entered on its device only, never typed, sent or put into a command.
+    if (row.kind === 'input-sequence' && !inputSink) throw new WorkforceError('bad_request', `secret://${id} is an input recording: phone.enter_input or computer.enter_input enters it on its device. It is never typed or sent as text.`);
+    if (row.kind !== 'input-sequence' && inputSink) throw new WorkforceError('bad_request', `secret://${id} is not an input recording (phone.type or computer.type types a text secret).`);
     const refused = this.options.refuse?.({ kind: row.kind, groupKind: group?.kind, route: group ? group.route : row.route }, agentId);
     if (refused) throw new WorkforceError('forbidden', refused); // Sicher-Runde: card data in Secure mode
     const now = this.options.clock.now();

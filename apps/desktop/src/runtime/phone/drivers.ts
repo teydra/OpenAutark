@@ -10,6 +10,7 @@
 // Owns: that choice. Never: drives a phone itself.
 
 import type { PhoneDriver, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 import type { PhoneDevice } from './uiautomator.ts';
 import type { PhoneFileStep } from './files.ts';
 import type { AppPhones } from './app-driver.ts';
@@ -25,9 +26,12 @@ export interface PhonesHere { here(): { app: string[]; adb: string[] }; adbInsta
 const modelKey = (model: string | undefined): string => (model ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /** The keys the Autark app presses (UseService.key); ADB presses more (delete, tab, arrows …). */
+/** Input secrets need the Autark app: an ADB-only phone has no recording state and no bubble to show a replay in. */
+const NEEDS_APP = 'Input recordings work through the Autark app with phone use on (skill phone-access); this phone is reached over ADB only. Nothing was touched.';
+
 const APP_KEYS: ReadonlySet<string> = new Set(['wakeup', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);
 
-export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'>, app: Pick<AppPhones, keyof PhoneDriver | 'has' | 'serials'> & Partial<Pick<AppPhones, 'fileStep'>>): Adb & PhonesHere & { fileStep?: PhoneFileStep } {
+export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture'> | 'has' | 'serials'> & Partial<Pick<AppPhones, 'fileStep' | 'record' | 'gesture'>>): Adb & PhonesHere & { fileStep?: PhoneFileStep } {
   /**
    * The app phone that is the same phone as this ADB serial, when its phone use is on – and only then (06.12.2026, S23: no
    * bubble, flicker). Only the app has a bubble, and it carries the person's Pause and ✕. Worse, `uiautomator dump` (every
@@ -72,6 +76,9 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'>
     },
     open: async (serial, target, step) => { const to = await route(serial); return to.driver.open(to.serial, target, step); },
     say: async (serial, value, buttons, step) => { const to = await route(serial); return to.driver.say(to.serial, value, buttons, step); },
+    // Input secrets (Stanislaus 06.12.2026): recording and replay run through the Autark app only – its bubble, its Pause and ✕.
+    record: async (serial, step) => { const to = await route(serial); if (!to.driver.record) throw new WorkforceError('unavailable', NEEDS_APP); return to.driver.record(to.serial, step); },
+    gesture: async (serial, strokes, expect, step) => { const to = await route(serial); if (!to.driver.gesture) throw new WorkforceError('unavailable', NEEDS_APP); return to.driver.gesture(to.serial, strokes, expect, step); },
     pair: (address, code) => adb.pair(address, code),
     connect: (address) => adb.connect(address),
     disconnect: (serial) => adb.disconnect(serial),

@@ -6,6 +6,7 @@
 import type { NearbyPhone } from '../../shared/model/phone.ts';
 import type { PhoneSayAnswer } from '../../shared/api/methods-phone.ts';
 import type { PhoneDevice, PhoneNode } from './uiautomator.ts';
+import type { RawRecording } from '../secrets/input-sequence.ts';
 
 /** What phone.open opens: a link, a package, or the name under an app's icon (`app`, through the Autark app). */
 export interface PhoneOpenTarget { url?: string; package?: string; app?: string }
@@ -55,7 +56,18 @@ export interface PhoneDriver {
   /** My line in the phone's bubble; with `buttons` a question the person answers with one of them or ✕ (waits for it;
    *  ✓ among them answers 'yes'). */
   say(serial: string | undefined, text: string, buttons: string[] | undefined, step?: PhoneStepOptions): Promise<PhoneSaid>;
+  /** Stanislaus 06.12.2026 (the Autark app only): the phone shows its recording state – a red bar "Recording for <by>: do
+   *  it now, tap ✓ when done" with ✕ – and records the person's own touches in whatever app is in front, passing each one
+   *  on to that app, until ✓ (resolves), ✕ or RECORD_SECONDS (throws 'cancelled' / 'timeout'). */
+  record?(serial: string | undefined, step?: PhoneStepOptions): Promise<RawRecording & { serial: string }>;
+  /** Replays strokes (phone pixels, `t` ms after the first, `d` ms long) as one finger each, once – only while `expect`
+   *  still holds on the phone (the app in front, the screen's size and rotation); the bubble lets them through. */
+  gesture?(serial: string | undefined, strokes: PhoneStroke[], expect: PhoneExpect, step?: PhoneStepOptions): Promise<void>;
 }
+
+export interface PhoneStroke { t: number; d: number; points: Array<{ x: number; y: number }> }
+/** What the phone checks right before a replayed gesture: the package in front (or the lock screen), its size and rotation. */
+export interface PhoneExpect { pkg?: string; locked?: boolean; width: number; height: number; rotation?: number }
 
 /** Wireless debugging (ADB only): pairing with the phone's code, connecting, phones nearby. */
 export interface PhoneWireless {
