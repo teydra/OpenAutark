@@ -34,12 +34,14 @@ export class UpgradeError extends Error {
   readonly stage: UpgradeStage;
   readonly dataSchema?: number;
   readonly appSchema: number;
+  readonly legacyFolder?: true;
 
-  constructor(stage: UpgradeStage, message: string, extra: { dataSchema?: number; cause?: unknown } = {}) {
+  constructor(stage: UpgradeStage, message: string, extra: { dataSchema?: number; cause?: unknown; legacyFolder?: true } = {}) {
     super(message, extra.cause === undefined ? undefined : { cause: extra.cause });
     this.name = 'UpgradeError';
     this.stage = stage;
     this.dataSchema = extra.dataSchema;
+    this.legacyFolder = extra.legacyFolder;
     this.appSchema = SCHEMA_VERSION;
   }
 }
@@ -99,7 +101,7 @@ function defaultFree(dir: string): number | undefined {
  * Throws UpgradeError (database closed) when the start must not go on.
  */
 export function openDatabase(options: OpenOptions): Db {
-  if (unmoved(options)) throw new UpgradeError('migration_failed', olderFolder());
+  if (unmoved(options)) throw new UpgradeError('migration_failed', olderFolder(), { legacyFolder: true });
   probe(options.file);
   let db: Db | undefined;
   let from: number;

@@ -32,6 +32,20 @@ export function register(table: HandlerTable): void {
     description: 'Owner, repair mode only: put the copy `id` back as the live data (the replaced data is kept in `kept`), then restart.',
     properties: { id: { type: ['string', 'null'] } },
   } }, (params, ctx) => repairOf(ctx).restore(params?.id));
+  table.add('repair.releases', { agent: 'open', secure: true, params: {
+    type: 'object', description: 'List official desktop versions during repair.', properties: { page: { type: 'number' } }, required: ['page'],
+  } }, (params, ctx) => repairOf(ctx).releases(params.page, ctx.signal));
+  table.add('repair.download', { agent: 'person', secure: true, params: {
+    type: 'object', description: 'Open the official Autark download or release page during repair.',
+    properties: { version: { type: ['string', 'null'] }, asset: { type: 'boolean' } }, required: ['version', 'asset'],
+  } }, (params, ctx) => repairOf(ctx).download(params.version, params.asset));
+  table.add('repair.startFresh', { agent: 'person', secure: true, params: {
+    type: 'object', description: 'Start a fresh local company, keeping the confirmed folder.',
+    properties: { folder: { type: 'string' } }, required: ['folder'],
+  } }, (params, ctx) => repairOf(ctx).startFresh(params.folder));
+  table.add('repair.exportData', { agent: 'person', secure: true, params: {
+    type: 'object', description: 'Export a private ZIP of the company to Downloads during repair.', properties: {},
+  } }, (_params, ctx) => repairOf(ctx).exportData(ctx.signal));
   table.add('repair.diagnostics', { agent: 'open', secure: true, params: {
     type: 'object',
     description: 'Owner: a redacted diagnostics text file (versions, schema, start problem, copies, overlay, recent log), shown in the file manager.',

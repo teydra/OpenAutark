@@ -9,7 +9,7 @@ import { closeSync, existsSync, mkdirSync, openSync, mkdtempSync, readdirSync, r
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { asideName, heldByRunningApp, moveAsideOldProfile, oldProfileVerdict, RETRIES } from '../../../src/main/old-profile.ts';
+import { applyFreshStart, stageFreshStart, asideName, heldByRunningApp, moveAsideOldProfile, oldProfileVerdict, RETRIES } from '../../../src/main/old-profile.ts';
 import { isCompanyId } from '../../../src/shared/model/companies.ts';
 import { MIN_UPGRADE_SCHEMA, OLD_FOLDER, OLD_PROFILE_FILE, oldProfileLine, parseOldProfileNote } from '../../../src/shared/model/old-profile.ts';
 import { MIN_UPGRADE_SCHEMA as RUNTIME_FLOOR, SCHEMA_VERSION } from '../../../src/runtime/db/migrate.ts';
@@ -78,7 +78,7 @@ test('a schema-91 profile goes aside whole and byte for byte; the fresh folder s
 
   const note = parseOldProfileNote(readFileSync(path.join(data, OLD_PROFILE_FILE), 'utf8'));
   assert.deepEqual(note, { reason: 'older_schema', schema: 91, path: aside, at: NOW });
-  assert.equal(oldProfileLine(note!), `Your earlier Autark data was moved to ${aside} – nothing was deleted.`);
+  assert.equal(oldProfileLine(note!), `Your old Autark data is kept in ${aside}. Nothing was deleted.`);
 
   // The runtime's start on the fresh folder: a first run at this version's schema.
   const db = openDatabase({ file: path.join(data, 'workforce.db'), dataDir: data, version: VERSION });
@@ -143,8 +143,8 @@ test('data only in the folder of the old name: that folder stays, "Autark" start
   assert.deepEqual(hashes(old), before, 'the old name\'s folder is untouched');
   assert.ok(existsSync(path.join(parent, 'Autark-old-2026-12-04T18-30-00', 'boot.json')), 'the repair start\'s leftovers went aside too');
   const note = parseOldProfileNote(readFileSync(path.join(data, OLD_PROFILE_FILE), 'utf8'))!;
-  assert.deepEqual(note, { reason: 'old_folder', path: old, at: NOW });
-  assert.equal(oldProfileLine(note), `Your earlier Autark data stays in ${old} – nothing was deleted.`);
+  assert.deepEqual(note, { reason: 'old_folder', schema: 60, path: old, at: NOW });
+  assert.equal(oldProfileLine(note), `Your old Autark data is kept in ${old}. Nothing was deleted.`);
   const db = openDatabase({ file: path.join(data, 'workforce.db'), dataDir: data, version: VERSION });
   try { assert.equal(storedSchema(db), SCHEMA_VERSION); } finally { db.close(); }
   assert.equal(moveAsideOldProfile({ dataDir: data, version: VERSION }).kind, 'none');
@@ -217,4 +217,52 @@ test('Linux/macOS: a folder a running instance holds (SingletonLock of a live pr
   rmSync(path.join(data, 'SingletonLock'));
   symlinkSync(`${os.hostname()}-999999999`, path.join(data, 'SingletonLock'));
   assert.equal(heldByRunningApp(data, 'linux'), false, 'a stale lock of an ended process goes aside with the profile');
+});
+
+test('confirmed start moves only the selected numbered company, on the next launch with its one-use token', (t) => {
+  const parent = temp(t);
+  const primary = path.join(parent, 'Autark');
+  oldProfile(primary, SCHEMA_VERSION + 10);
+  const dir = path.join(parent, 'Autark Companies', 'company-2');
+  oldProfile(dir, SCHEMA_VERSION + 10);
+  const before = hashes(dir);
+  const primaryBefore = hashes(primary);
+  const token = stageFreshStart(dir, VERSION, SCHEMA_VERSION + 10);
+  assert.deepEqual(applyFreshStart({ dataDir: primary, version: VERSION }, token).kind, 'failed');
+  assert.deepEqual(hashes(primary), primaryBefore);
+  assert.equal(applyFreshStart({ dataDir: dir, version: '0.1.0' }, token).kind, 'failed');
+  const moved = applyFreshStart({ dataDir: dir, version: VERSION }, token);
+  assert.equal(moved.kind, 'moved');
+  if (moved.kind !== 'moved') return;
+  assert.equal(path.dirname(moved.aside), path.dirname(dir));
+  assert.deepEqual(hashes(moved.aside), before);
+  const note = parseOldProfileNote(readFileSync(path.join(dir, OLD_PROFILE_FILE), 'utf8'));
+  assert.deepEqual(note, moved.note);
+  assert.equal(note?.path, moved.aside);
+  assert.equal(note?.schema, SCHEMA_VERSION + 10);
+  assert.equal(applyFreshStart({ dataDir: dir, version: VERSION }, token).kind, 'failed');
+  assert.deepEqual(readdirSync(dir), [OLD_PROFILE_FILE]);
+});
+
+test('confirmed start reports a failed rename and keeps all data in place; a failed second rename rolls back', (t) => {
+  const parent = temp(t);
+  const dir = path.join(parent, 'Autark');
+  oldProfile(dir, SCHEMA_VERSION + 5);
+  const before = hashes(dir);
+  for (const fail of ['first', 'second']) {
+    const token = stageFreshStart(dir, VERSION);
+    const result = applyFreshStart({
+      dataDir: dir, version: VERSION, sleep: () => undefined,
+      rename: (from, to) => {
+        if ((fail === 'first' && from === dir) || (fail === 'second' && path.basename(from).startsWith('.autark-fresh-'))) {
+          throw Object.assign(new Error('locked'), { code: 'EPERM' });
+        }
+        renameSync(from, to);
+      },
+    }, token);
+    assert.equal(result.kind, 'failed');
+    if (result.kind === 'failed') assert.match(result.message, /Your data folder was not moved/);
+    assert.deepEqual(hashes(dir), before);
+    assert.deepEqual(readdirSync(parent), ['Autark']);
+  }
 });

@@ -100,7 +100,7 @@ export function softwareLd(rel) {
     '@type': 'SoftwareApplication',
     '@id': `${site.url}/#software`,
     name: site.name,
-    alternateName: ['OpenAutark', 'Autark AI', 'Proactive Agent Workforce', 'Workforce'],
+    alternateName: ['OpenAutark', 'Autark AI'],
     sameAs: [release.repoUrl],
     license: 'https://www.apache.org/licenses/LICENSE-2.0',
     description: `${site.name} is a free desktop app that gives one person their own AI company: a manager, specialist agents and a private secretary that work proactively on the user's own computer, through the ChatGPT and Claude plans the user already has (via OpenAI Codex and Claude Code). The user chooses one of two modes: Trust AI, where agents work with the user's rights and text steers them, or Secure, where the app asks before every command. Settings, skills and memory are open files.`,

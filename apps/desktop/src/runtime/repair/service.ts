@@ -13,6 +13,10 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { DiagnosticsExport, RepairState, StartProblem } from '../../shared/model/repair.ts';
+import { MIN_UPGRADE_SCHEMA, OLD_FOLDER } from '../../shared/model/old-profile.ts';
+import { downloadName } from '../../shared/model/autark-releases.ts';
+import { exportCompanyData } from './export-data.ts';
+import { listRepairReleases, repairReleaseUrl } from './releases.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
 import type { Host } from '../host.ts';
@@ -36,7 +40,7 @@ const ONLY_REPAIR = 'This works only on the repair screen.';
 export interface RepairDeps {
   dataDir: string;
   version: string;
-  host: Pick<Host, 'restart' | 'openPath'>;
+  host: Pick<Host, 'restart' | 'openPath' | 'repairFresh' | 'repairDownloads'> & Partial<Pick<Host, 'openExternal'>>;
   journal: BootJournal;
   /** The problem of this start: set in repair mode, absent on a normal runtime. */
   problem?: StartProblem;
@@ -56,6 +60,7 @@ const AUTO_RETRY_FILE = 'boot-auto-retry.json';
 export class RepairService {
   private readonly deps: RepairDeps;
   private busy: Promise<unknown> | undefined;
+  private relaunching = false;
 
   constructor(deps: RepairDeps) {
     this.deps = deps;
@@ -67,6 +72,7 @@ export class RepairService {
 
   /** The crash loop's own Retry, when this hour has not used its two yet (boot-auto-retry.json: the times of the last ones). */
   private async autoRetry(): Promise<void> {
+    if (this.busy || this.relaunching) return;
     const file = path.join(this.deps.dataDir, AUTO_RETRY_FILE);
     const now = (this.deps.now ?? Date.now)();
     let times: number[] = [];
@@ -82,9 +88,18 @@ export class RepairService {
   get active(): boolean { return this.deps.problem !== undefined; }
 
   state(): RepairState {
+    const problem = this.deps.problem;
+    const legacy = this.legacyDataFolder();
     return {
       active: this.active,
-      ...(this.deps.problem ? { problem: this.deps.problem } : {}),
+      ...(problem ? {
+        problem: { ...problem, ...(legacy ? { legacyFolder: true as const } : {}), bridgeVersions: bridgeVersions(problem, !!legacy) },
+        ...(legacy ? { legacyDataFolder: legacy } : {}),
+        dataFolder: this.deps.dataDir,
+        canStartFresh: !!this.deps.host.repairFresh,
+        canExportData: !!this.deps.host.repairDownloads,
+        platformAsset: !!downloadName(process.platform, process.arch),
+      } : {}),
       backups: listUpgradeBackups(this.deps.dataDir),
       appSchema: SCHEMA_VERSION,
     };
@@ -138,6 +153,60 @@ export class RepairService {
     });
   }
 
+  async releases(page: number, signal?: AbortSignal) {
+    this.assertActive();
+    return listRepairReleases(page, signal);
+  }
+
+  async download(version: string | null, asset: boolean): Promise<{ direct: boolean }> {
+    this.assertActive();
+    if (!this.deps.host.openExternal) throw new WorkforceError('unavailable', 'Could not open GitHub in your browser.');
+    const page = repairReleaseUrl(version, false);
+    const target = repairReleaseUrl(version, asset);
+    try {
+      await this.deps.host.openExternal(target);
+      return { direct: target !== page };
+    } catch {
+      if (target !== page) {
+        try { await this.deps.host.openExternal(page); return { direct: false }; } catch { /* report failure below */ }
+      }
+      throw new WorkforceError('unavailable', 'Could not open GitHub in your browser.');
+    }
+  }
+
+  startFresh(folder: string): Promise<{ ok: true }> {
+    return this.once(async () => {
+      this.assertActive();
+      if (folder !== this.deps.dataDir) throw new WorkforceError('bad_request', 'Confirm this company’s data folder first.');
+      if (!this.deps.host.repairFresh) throw new WorkforceError('unavailable', 'Starting fresh here needs the desktop app.');
+      await this.deps.host.repairFresh(this.deps.problem?.dataSchema);
+      this.relaunching = true;
+      return { ok: true as const };
+    });
+  }
+
+  exportData(signal?: AbortSignal): Promise<DiagnosticsExport> {
+    return this.once(async () => {
+      this.assertActive();
+      if (!this.deps.host.repairDownloads) throw new WorkforceError('unavailable', 'Exporting here needs the desktop app.');
+      try {
+        return await exportCompanyData(this.legacyDataFolder() ?? this.deps.dataDir, await this.deps.host.repairDownloads(), this.now(), signal);
+      } catch (error) {
+        this.deps.log?.warn('repair: company export failed', { error: String(error) });
+        throw new WorkforceError('conflict', 'Could not save your data. Check that Downloads is available and has enough free space.');
+      }
+    });
+  }
+
+  private legacyDataFolder(): string | undefined {
+    const { dataDir, problem } = this.deps;
+    if (problem?.code !== 'migration_failed' || path.basename(dataDir) !== 'Autark' || existsSync(path.join(dataDir, 'workforce.db'))) return undefined;
+    // Older versions already persisted this error before it carried a structured flag.
+    if (!problem.legacyFolder && !problem.detail?.startsWith('Your data is still in the folder of the old name')) return undefined;
+    const old = path.join(path.dirname(dataDir), OLD_FOLDER);
+    return existsSync(path.join(old, 'workforce.db')) ? old : undefined;
+  }
+
   /** Writes the redacted diagnostics file and shows it in the file manager (best effort). */
   async diagnostics(): Promise<DiagnosticsExport> {
     const result = writeDiagnostics({ dataDir: this.deps.dataDir, version: this.deps.version, state: this.state(), now: this.now() });
@@ -156,11 +225,20 @@ export class RepairService {
 
   /** One action at a time (a double click must not restore twice). */
   private once<T>(action: () => Promise<T>): Promise<T> {
-    if (this.busy) return Promise.reject(new WorkforceError('conflict', 'Already working on it.'));
+    if (this.busy || this.relaunching) return Promise.reject(new WorkforceError('conflict', 'Already working on it.'));
     const run = action();
     this.busy = run;
     return run.finally(() => { this.busy = undefined; });
   }
 
   private now(): number { return (this.deps.now ?? Date.now)(); }
+}
+
+/** v0.3.20 starts at schema 91; v0.3.14 still has the full earlier chain and moves the legacy folder. */
+function bridgeVersions(problem: StartProblem, legacy: boolean): string[] {
+  if (problem.code !== 'migration_failed') return [];
+  if (legacy) return ['0.3.14', '0.3.20'];
+  const schema = problem.dataSchema;
+  if (schema === undefined || schema <= 0 || schema >= MIN_UPGRADE_SCHEMA) return [];
+  return schema < 91 ? ['0.3.14', '0.3.20'] : ['0.3.20'];
 }
