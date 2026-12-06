@@ -21,6 +21,7 @@ import type { PeerHandler } from './rpc-peer.ts';
 import type { ComputerService } from '../computer/service.ts';
 import type { BrowserService } from '../browser/service.ts';
 import type { PhoneDriver, PhoneWireless } from '../phone/driver.ts';
+import type { PhoneFileStep } from '../phone/files.ts';
 import type { PhonesHere } from '../phone/drivers.ts';
 import { computerTools } from '../computer/tools.ts';
 import { browserTools } from '../browser/tools.ts';
@@ -38,7 +39,7 @@ export interface DeviceToolDeps {
   computer: ComputerService;
   browser: BrowserService;
   /** ADB and the Android app's phone use behind one driver (phone/drivers.ts mergedPhones; PhonesHere for the caps). */
-  phone: PhoneDriver & PhoneWireless & Partial<PhonesHere>;
+  phone: PhoneDriver & PhoneWireless & Partial<PhonesHere> & { fileStep?: PhoneFileStep };
   /** Connecting devices (remote/service.ts, the meeting server): devices.connect, and devices.list's Company ID, My ID and server state. */
   link?: DeviceLink;
 }

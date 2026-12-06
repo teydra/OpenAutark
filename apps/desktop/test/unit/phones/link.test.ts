@@ -160,3 +160,23 @@ test('a phone of a revoked person is refused in its handshake – its link never
   assert.deepEqual(changes, [], 'its link never came up – no channel served and closed after the handshake');
   assert.equal(desk.links.online(PHONE_ID), false);
 });
+
+test('file requests prefer the direct link and name quota when the fallback closes', async (t) => {
+  const desk = await pc();
+  t.after(() => desk.stop());
+  const handset = await pairedPhone(desk);
+  const direct = await link(desk, handset, { 'phoneUse.request': () => 'direct' }, { direct: true });
+  let started = false;
+  const relay = await link(desk, handset, {
+    'phoneUse.request': () => { started = true; return new Promise(() => {}); },
+  }, { quotaOnClose: true });
+  const params = { op: 'files', args: { action: 'list', path: '.' } };
+  assert.equal(await desk.links.call(PHONE_ID, 'phoneUse.request', params), 'direct');
+  direct.channel.close();
+  await settle();
+  const waiting = desk.links.call(PHONE_ID, 'phoneUse.request', params);
+  const checked = assert.rejects(waiting, /daily transfer limit/);
+  await until(() => started, 'the relayed file request');
+  relay.channel.close();
+  await checked;
+});

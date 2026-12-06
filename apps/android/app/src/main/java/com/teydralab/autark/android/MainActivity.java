@@ -44,6 +44,7 @@ import android.util.Log;
 import android.view.KeyEvent;
 import android.webkit.CookieManager;
 import android.webkit.WebView;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.Toast;
@@ -78,6 +79,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private PhoneChrome chrome;
     private FrameLayout content;
     private UpdateBar updates;
+    private LinearLayout sharedFilesPrompt;
+    private String sharedFilesOffered;
     private SharedPreferences preferences;
     private Companies companies;
     private NativePort port;
@@ -174,6 +177,41 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (PhoneUseUpgrade.wanted(intent)) { intent.removeExtra(PhoneUseUpgrade.EXTRA); PhoneUseUpgrade.begin(this, updates::step); }
     }
 
+    /** Show the first file request in the open app even when Android notifications are blocked. */
+    public static void offerSharedFiles(String device) {
+        on(shown -> shown.showSharedFilesPrompt(device));
+    }
+
+    private void showSharedFilesPrompt(String device) {
+        PhoneConnection.Paired paired = companies.current();
+        if (!inFront() || setup || paired == null || !device.equals(paired.deviceId) || device.equals(sharedFilesOffered)
+                || !(content.getParent() instanceof LinearLayout)) return;
+        LinearLayout root = (LinearLayout) content.getParent();
+        sharedFilesOffered = device;
+        LinearLayout row = new LinearLayout(this);
+        Button review = new Button(this); review.setText("Review AI access to shared files");
+        review.setOnClickListener(v -> sharedFiles());
+        row.addView(review, new LinearLayout.LayoutParams(0, -2, 1));
+        Button dismiss = new Button(this); dismiss.setText("Not now");
+        dismiss.setOnClickListener(v -> hideSharedFilesPrompt());
+        row.addView(dismiss);
+        sharedFilesPrompt = row;
+        root.addView(row, root.indexOfChild(content));
+    }
+
+    private void hideSharedFilesPrompt() {
+        if (sharedFilesPrompt != null && sharedFilesPrompt.getParent() instanceof LinearLayout) {
+            ((LinearLayout) sharedFilesPrompt.getParent()).removeView(sharedFilesPrompt);
+        }
+        sharedFilesPrompt = null;
+    }
+
+    @Override public void sharedFiles() {
+        hideSharedFilesPrompt();
+        PhoneConnection.Paired paired = companies.current();
+        if (paired != null) com.teydralab.autark.android.phoneuse.SharedFiles.open(this, paired.deviceId);
+    }
+
     /** True while this screen is open in front of the person (the large phone-use card shows only then). */
     @Override public boolean inFront() { return port != null && !paused && !isFinishing() && !isDestroyed(); }
 
@@ -216,6 +254,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** The old company's page and link go; the link's sockets close on a thread of their own (CompanyLink.stop: the main
      *  thread may not write to the network – the 16.11.2026 crash on a company switch). */
     private void teardown() {
+        hideSharedFilesPrompt();
+        sharedFilesOffered = null;
         port.dispose(); // the old company's page (a late 'card' or 'switch') never reaches the next company
         if (link != null) link.stop(this);
         link = null;

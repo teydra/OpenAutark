@@ -127,6 +127,22 @@ jobs:
       - name: Resolve the libraries the host tests read from Gradle's cache
         shell: pwsh
         run: ./apps/android/gradlew.bat -p apps/android :app:compileSiteReleaseJavaWithJavac --no-daemon --max-workers=1
+      - name: Verify the shared-file permission stays out of both Play manifests
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          ./apps/android/gradlew.bat -p apps/android --no-daemon --max-workers=1 :app:processPlayReleaseMainManifest :app:processPlayPlayLiteMainManifest
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $paths = @(
+            'playRelease/processPlayReleaseMainManifest',
+            'playPlayLite/processPlayPlayLiteMainManifest'
+          )
+          foreach ($variant in $paths) {
+            $manifest = Get-Content -Raw "apps/android/app/build/intermediates/merged_manifest/$variant/AndroidManifest.xml"
+            if (-not $manifest -or $manifest -match 'MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|FilesDisclosure|requestLegacyExternalStorage') {
+              throw "Shared-file access leaked into $variant."
+            }
+          }
       - name: Host tests, interface, both website APKs without a key
         shell: pwsh
         run: pwsh -NoProfile -NonInteractive -File apps/android/build.ps1 -Release -Unsigned -Lite

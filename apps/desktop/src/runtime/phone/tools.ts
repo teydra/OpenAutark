@@ -23,9 +23,11 @@ import { typedText } from '../secrets/handles.ts';
 import { PHONE_BUTTON_MAX, PHONE_SAY_BUTTONS_MAX, PHONE_SAY_MAX } from '../../shared/api/methods-phone.ts';
 import { FIELD_MAX } from './app-driver.ts';
 import type { PhoneDriver, PhoneStepOptions, PhoneWireless } from './driver.ts';
+import { phoneFileCopy, type PhoneFileArgs, type PhoneFileStep } from './files.ts';
+import { realInside } from '../tools/builtin/files.ts';
 import { PHONE_LINKED } from './linked.ts';
 
-type Phone = PhoneDriver & PhoneWireless;
+type Phone = PhoneDriver & PhoneWireless & { fileStep?: PhoneFileStep };
 
 const SERIAL = { type: 'string', maxLength: 120, description: 'Needed only with several phones (phone.devices).' };
 const VERIFY = 'Not verified – I read phone.ui_tree before the next step.';
@@ -263,6 +265,39 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
   });
 
-  // Every phone tool works only while a phone is linked or adb is here (phone/linked.ts PHONE_LINKED).
-  return [devices, pair, connect, disconnect, screenshot, uiTree, tap, swipe, type, key, open, say].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED }));
+  const files = defineTool<PhoneFileArgs>({
+    name: 'phone.files',
+    description: 'List and copy shared files on a linked Android phone with the Autark website app. If files are off, ask the person to approve on the phone (notification or Settings › Devices › Shared files); never approve for them.',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['action', 'path'], properties: {
+      action: { type: 'string', enum: ['list', 'pull', 'push'] },
+      path: { type: 'string', maxLength: 1024, description: 'Phone path relative to primary shared storage, like DCIM/Camera. Use "." for its root.' },
+      local: { type: 'string', minLength: 1, maxLength: 1024, description: 'Required for pull/push: the full filename inside the workspace on the selected PC. No overwrite.' },
+      after: { type: 'string', maxLength: 1024, description: 'For list only: pass the previous result’s next value to continue listing.' },
+      serial: SERIAL,
+    } },
+    category: 'device', remote: true, requires: 'device',
+    needs: { gate: 'phone', more: (args) => typeof args.local === 'string' && (args.action === 'push' || args.action === 'pull')
+      ? [{ capability: args.action === 'push' ? 'read' : 'write', path: args.local }] : [] },
+    describe: (args, ctx) => phone('Phone files: ' + args.action + ' ' + short(args.path), ctx, args.action !== 'push'),
+    async run(args, ctx) {
+      if (!adb.fileStep) return failure('No Autark app file service on this PC. Select the PC the phone is linked to.');
+      if (args.action === 'list' && args.local !== undefined) return failure('Use local only with pull or push.');
+      if (args.action !== 'list' && args.after !== undefined) return failure('Use after only with list.');
+      const local = args.local === undefined ? undefined : await realInside(ctx.services.paths.workspace, args.local);
+      const opts = step(ctx);
+      ctx.status(args.action === 'list' ? 'Listing phone files' : 'Copying phone file');
+      let last = 0;
+      const result = await phoneFileCopy((frame, cleanup) => adb.fileStep!(args.serial, frame, cleanup ? { by: opts.by } : opts),
+        { ...args, local }, ctx.signal, (bytes, total) => {
+          if (Date.now() - last < 1500) return;
+          last = Date.now();
+          ctx.status('Copying phone file: ' + Math.floor(100 * bytes / total) + '%');
+        });
+      return json(result);
+    },
+  });
+
+  return [
+    ...[devices, pair, connect, disconnect, screenshot, uiTree, tap, swipe, type, key, open, say, files].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
+  ];
 }

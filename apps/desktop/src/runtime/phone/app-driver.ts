@@ -55,7 +55,7 @@ interface Attached { model?: string; screen?: { width: number; height: number };
  * What a step waiting for its phone keeps: the phone asked (only it may answer), the run it belongs to, how many of that
  * phone's sockets had ended when it went out (a timeout then names a drop meanwhile) and whether it changes the phone.
  */
-interface Step { deviceId: string; job?: string; drops: number; acts: boolean }
+interface Step { deviceId: string; job?: string; drops: number; acts: boolean; files?: boolean }
 
 /** Steps that only read the phone: repeating one changes nothing on it. */
 const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot']);
@@ -92,7 +92,7 @@ const NOT_SENT = 'The step was not sent.';
 export const PHONE_IDLE_MS = 15_000;
 
 
-const KNOWN: ReadonlySet<string> = new Set(['bad_request', 'not_found', 'forbidden', 'conflict', 'unavailable', 'timeout', 'cancelled']);
+const KNOWN: ReadonlySet<string> = new Set(['bad_request', 'not_found', 'forbidden', 'conflict', 'unavailable', 'timeout', 'cancelled', 'rate_limited']);
 
 export class AppPhones implements PhoneDriver {
   private readonly deps: AppPhonesDeps;
@@ -209,6 +209,12 @@ export class AppPhones implements PhoneDriver {
     return { serial: device, answer };
   }
 
+  fileStep(serial: string | undefined, args: Record<string, unknown>, step?: PhoneStepOptions): Promise<unknown> {
+    const cleanup = args.action === 'abort' || args.action === 'pause';
+    const begin = args.action === 'pull' || args.action === 'push';
+    return this.ask(this.pick(serial), 'files', args, { by: step?.by, signal: step?.signal }, cleanup ? 3_000 : begin ? 90_000 : undefined);
+  }
+
   // ---------------------------------------------------------------- internals
 
   private pick(serial: string | undefined): string {
@@ -229,7 +235,7 @@ export class AppPhones implements PhoneDriver {
       if (step?.job) { this.used(step.job, deviceId); this.unidle(step.job); }
       this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}) });
     }, {
-      id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}), drops: this.drops.get(deviceId) ?? 0, acts: !READS.has(op) },
+      id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}), drops: this.drops.get(deviceId) ?? 0, files: op === 'files', acts: op === 'files' ? args.action === 'finish' && typeof args.sha256 === 'string' : !READS.has(op) },
       deadline: limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, signal: step?.signal, stopped: () => new WorkforceError('cancelled', 'Cancelled.'),
     });
   }
@@ -273,10 +279,11 @@ export class AppPhones implements PhoneDriver {
       const code = reply.error.code === 'off' ? 'unavailable' : KNOWN.has(reply.error.code) ? reply.error.code : 'conflict';
       // 'off' keeps the phone's own reason (no consent yet, a build without phone use) – only its bare "off" becomes PHONE_USE_OFF.
       const said = typeof reply.error.message === 'string' ? reply.error.message.trim() : '';
-      const message = reply.error.code === 'off'
+      const obsolete = this.steps.metaOf(reply.id)?.files && (/^Phone use is off|phone-use disclosure|Unknown step files/i.test(said));
+      const message = obsolete ? 'Shared files need a newer website build of Autark on this phone.' : reply.error.code === 'off'
         ? (!said || said.startsWith('Phone use is off') ? PHONE_USE_OFF : said.slice(0, 300))
         : String(reply.error.message ?? 'The phone refused this step.').slice(0, 300);
-      this.steps.refuse(reply.id, new WorkforceError(code as ErrorCode, message));
+      this.steps.refuse(reply.id, new WorkforceError(code as ErrorCode, message, reply.error.code === 'off' ? { details: { filesOff: true } } : {}));
       return;
     }
     this.steps.answer(reply.id, reply.result);
@@ -290,7 +297,7 @@ export class AppPhones implements PhoneDriver {
       this.drops.set(event.deviceId, (this.drops.get(event.deviceId) ?? 0) + 1); // a waiting step's timeout names the drop
       if (current.sockets > 0) return;
       this.attached.delete(event.deviceId);
-      this.steps.close((step) => new WorkforceError('unavailable', phoneGone(step.acts)), (step) => step.deviceId === event.deviceId);
+      this.steps.close((step) => new WorkforceError('unavailable', phoneGone(step.acts)), (step) => step.deviceId === event.deviceId && !step.files);
       return;
     }
     this.attached.set(event.deviceId, {

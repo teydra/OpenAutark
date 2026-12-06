@@ -31,7 +31,7 @@ test('every device tool exists with the right category, remote flag and visibili
     'computer.scroll', 'computer.drag', 'computer.wait', 'computer.batch', 'browser.open', 'browser.snapshot', 'browser.act', 'browser.screenshot', 'browser.extract',
     'browser.tabs', 'browser.batch', 'browser.find', 'browser.console', 'browser.network', 'browser.eval', 'browser.wait', // B-055 Q7 (track E)
     'phone.devices', 'phone.screenshot', 'phone.ui_tree', 'phone.tap', 'phone.swipe', 'phone.type', 'phone.key',
-    'phone.open', 'phone.say', 'phone.pair', 'phone.connect', 'phone.disconnect', 'devices.list', 'devices.send_file',
+    'phone.open', 'phone.say', 'phone.files', 'phone.pair', 'phone.connect', 'phone.disconnect', 'devices.list', 'devices.send_file',
     'browser.save_totp', // X05: stores a 2FA key on this PC only
     'browser.save_secret', // B-044: stores a value of this PC's page as the agent's secret (local only)
   ];

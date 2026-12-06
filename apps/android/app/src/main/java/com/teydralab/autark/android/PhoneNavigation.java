@@ -17,6 +17,7 @@ final class PhoneNavigation extends WebViewClient {
     /** What the activity does for the WebView (MainActivity implements it). */
     interface Host {
         void confirmForget();
+        void sharedFiles();
         boolean sameOrigin(String url);
         void openExternal(Uri uri);
         /** A main-frame page of the app's origin finished; newDocument is false for an in-page route change. */
@@ -37,6 +38,7 @@ final class PhoneNavigation extends WebViewClient {
         if (!request.isForMainFrame()) return false;
         String url = request.getUrl().toString();
         if (FORGET.equals(url)) { host.confirmForget(); return true; }
+        if ("autark-app:shared-files".equals(url)) { host.sharedFiles(); return true; }
         if (host.sameOrigin(url)) return false;
         host.openExternal(request.getUrl());
         return true;
