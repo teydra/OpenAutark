@@ -1,4 +1,4 @@
-// Electron window check of Settings › Models' account order (owner 06.12.2026: "I see Salzburg Colearning on top, then hello –
+// Electron window check of Settings › Models' account order (owner 06.12.2026: "I see one plan on top, then hello –
 // that makes no sense. You should see much better who is running now. A plan that expires in 7 hours is at the very bottom."):
 // each provider's rows stand in the router's order (shared/model/account-order.ts) – the Claude plan whose week resets in 7 hours
 // first although its priority is 4, a used-up one after the usable ones –, the account that carries turns says "Running now ·
@@ -30,7 +30,7 @@ const FAKE = `(() => {
   const read = (...windows) => ({ readAt: now, windows: windows.map(([name, usedPercent, inMs]) => ({ name, windowMinutes: name === '5h' ? 300 : 10080, usedPercent, resetsAt: now + inMs })) });
   const state = {
     accounts: [
-      plan('acc-salzburg', 'claude', 'Salzburg Colearning', 0, { email: 'team@example.org', limits: read(['5h', 12, 3 * H], ['weekly', 40, 4 * D]) }),
+      plan('acc-team', 'claude', 'Team plan', 0, { email: 'team@example.org', limits: read(['5h', 12, 3 * H], ['weekly', 40, 4 * D]) }),
       plan('acc-hello', 'claude', 'hello', 1, { email: 'hello@example.org', limits: read(['5h', 0, 5 * H], ['weekly', 55, 3 * D]) }),
       plan('acc-cc2', 'claude', 'Claude Code 2', 2, { email: 'two@example.org', limits: read(['5h', 30, 2 * H], ['weekly', 100, 21 * H]) }),
       plan('acc-cc5', 'claude', 'Claude Code 5', 4, { email: 'five@example.org', limits: read(['5h', 8, 4 * H], ['weekly', 81, 7 * H]) }),
@@ -97,7 +97,7 @@ test('Settings › Models: rows in the router\'s order, "Running now · 2 turns"
   await size(1280, 1000);
 
   const labels = async (provider) => (await group.locator(`.account-row.provider-${provider} .set-row-label > span:first-child`).allTextContents()).map((text) => text.trim());
-  assert.deepEqual(await labels('claude'), ['Claude Code 5', 'hello', 'Salzburg Colearning', 'Claude Code 2'], 'the week that resets first on top, the used-up plan after the usable ones');
+  assert.deepEqual(await labels('claude'), ['Claude Code 5', 'hello', 'Team plan', 'Claude Code 2'], 'the week that resets first on top, the used-up plan after the usable ones');
   assert.deepEqual(await labels('codex'), ['Codex', 'Codex 2'], 'the switched-off plan last');
   const busy = group.locator('.account-row.provider-claude').first();
   assert.equal((await busy.locator('.state-chip').textContent())?.trim(), 'Running now · 2 turns');

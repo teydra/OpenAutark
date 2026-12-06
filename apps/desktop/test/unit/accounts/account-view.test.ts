@@ -31,18 +31,18 @@ function claude(id: string, label: string, priority: number, patch: Partial<Acco
 }
 const ids = (accounts: readonly Account[]) => accounts.map((account) => account.id);
 
-// The screen Stanislaus looked at: Salzburg Colearning on top (priority 0), hello, … and Claude Code 5 (priority 4,
+// The screen Stanislaus looked at: Team plan on top (priority 0), hello, … and Claude Code 5 (priority 4,
 // its week resets in 7 hours with 19 % left) at the very bottom.
-const salzburg = claude('acc_salzburg', 'Salzburg Colearning', 0, { limits: { windows: [win('5h', 10, NOW + 3 * HOUR), win('weekly', 40, NOW + 4 * DAY)], readAt: NOW } });
+const team = claude('acc_team', 'Team plan', 0, { limits: { windows: [win('5h', 10, NOW + 3 * HOUR), win('weekly', 40, NOW + 4 * DAY)], readAt: NOW } });
 const hello = claude('acc_hello', 'hello', 1, { limits: { windows: [win('weekly', 55, NOW + 3 * DAY)], readAt: NOW } });
 const usedUp = claude('acc_cc2', 'Claude Code 2', 2, { limits: { windows: [win('weekly', 100, NOW + DAY)], readAt: NOW } });
 const off = claude('acc_off', 'Claude Code 3', 3, { enabled: false, state: 'disabled' });
 const expiring = claude('acc_cc5', 'Claude Code 5', 4, { limits: { windows: [win('5h', 0, NOW + 5 * HOUR), win('weekly', 81, NOW + 7 * HOUR)], readAt: NOW } });
-const all = [salzburg, hello, usedUp, off, expiring];
+const all = [team, hello, usedUp, off, expiring];
 
 test('the plan whose week resets first stands on top, whatever its priority; waiting and switched-off ones follow', () => {
-  assert.deepEqual(ids(accountOrder(all, NOW)), ['acc_cc5', 'acc_hello', 'acc_salzburg', 'acc_cc2', 'acc_off']);
-  assert.deepEqual(ids(groupAccounts(all, NOW)[0]!.accounts), ['acc_cc5', 'acc_hello', 'acc_salzburg', 'acc_cc2', 'acc_off'], 'Settings shows the same');
+  assert.deepEqual(ids(accountOrder(all, NOW)), ['acc_cc5', 'acc_hello', 'acc_team', 'acc_cc2', 'acc_off']);
+  assert.deepEqual(ids(groupAccounts(all, NOW)[0]!.accounts), ['acc_cc5', 'acc_hello', 'acc_team', 'acc_cc2', 'acc_off'], 'Settings shows the same');
 });
 
 test('one order: the usable part of what Settings shows is exactly what routing picks, in its order', () => {
@@ -50,8 +50,8 @@ test('one order: the usable part of what Settings shows is exactly what routing 
   for (const at of [NOW, NOW + 8 * HOUR, NOW + 2 * DAY]) {
     assert.deepEqual(ids(accountOrder(all, at)).slice(0, selectCandidates(all, 'claude', at).length), ids(selectCandidates(all, 'claude', at)));
   }
-  assert.deepEqual(ids(accountOrder([key, salzburg], NOW)), ['acc_salzburg', 'acc_key'], 'a key paying per use stays behind a plan, even with priority -5');
-  assert.deepEqual(ids(accountOrder(all, NOW + 8 * HOUR)).slice(0, 2), ['acc_hello', 'acc_salzburg'], 'once its week has reset (no reading yet) the plan ranks by priority behind the read ones');
+  assert.deepEqual(ids(accountOrder([key, team], NOW)), ['acc_team', 'acc_key'], 'a key paying per use stays behind a plan, even with priority -5');
+  assert.deepEqual(ids(accountOrder(all, NOW + 8 * HOUR)).slice(0, 2), ['acc_hello', 'acc_team'], 'once its week has reset (no reading yet) the plan ranks by priority behind the read ones');
 });
 
 test('a switched-off account reads "Switched off" – never a quota or "Connected", even with quota left or used up', () => {
@@ -88,8 +88,8 @@ test('running turns are counted per account from their route, and only there –
   requests[1]!.onRoute?.({ ...route, accountId: 'acc_cc5' });
   requests[2]!.onRoute?.({ ...route, accountId: 'acc_hello' });
   assert.deepEqual(turns.accountsInUse(), { acc_cc5: 2, acc_hello: 1 });
-  requests[2]!.onRoute?.({ ...route, accountId: 'acc_salzburg' }); // a failover moves the turn
-  assert.deepEqual(turns.accountsInUse(), { acc_cc5: 2, acc_salzburg: 1 });
+  requests[2]!.onRoute?.({ ...route, accountId: 'acc_team' }); // a failover moves the turn
+  assert.deepEqual(turns.accountsInUse(), { acc_cc5: 2, acc_team: 1 });
   assert.ok(turns.activity().every((row) => !JSON.stringify(row).includes('acc_')), 'phones hear no account');
 });
 
@@ -107,13 +107,13 @@ test('accounts.update: shows the order with what runs now, pauses or prefers one
   const shown = await tool.run({}, ctx);
   const first = JSON.stringify(shown);
   assert.match(first, /1\. Claude Code 5 \(acc_cc5\) – ok, 19 % left, week resets in 7 h, running now · 2 turns, priority 4/);
-  assert.ok(first.indexOf('acc_cc5') < first.indexOf('acc_salzburg'));
+  assert.ok(first.indexOf('acc_cc5') < first.indexOf('acc_team'));
   assert.match(first, /Claude Code 2 \(acc_cc2\) – waits, free again in 24 h, 0 % left, week resets in 24 h/);
   assert.deepEqual(patches, [], 'only shown');
 
   await tool.run({ accountId: 'acc_hello', enabled: false }, ctx);
-  await tool.run({ accountId: 'acc_salzburg', priority: -1 }, ctx);
-  assert.deepEqual(patches, [['acc_hello', { enabled: false }], ['acc_salzburg', { priority: -1 }]]);
+  await tool.run({ accountId: 'acc_team', priority: -1 }, ctx);
+  assert.deepEqual(patches, [['acc_hello', { enabled: false }], ['acc_team', { priority: -1 }]]);
   const missing = JSON.stringify(await tool.run({ accountId: 'acc_nope', enabled: false }, ctx));
   assert.match(missing, /No account \\"acc_nope\\"/);
   const nothing = JSON.stringify(await tool.run({ accountId: 'acc_hello' }, ctx));
