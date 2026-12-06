@@ -189,12 +189,15 @@ test('How I work: {{user_name}} and the lead part only, about 16,000 / 18,700 ch
   // person · writing · leading or doing my part · where things are), each rule once – no lead/doer switch inside the
   // shared parts, the mode line only in the agreements –, plus his new lines (the last time I need them, one moment is no
   // new way of working, very short or complete, reports finish alone, the lead keeps the person calm): 16,083 / 18,943.
-  assert.ok(HOW.length <= 16_100, `How I work (an agent): ${HOW.length} characters`);
-  assert.ok(LEAD.length <= 18_950, `How I work (one who leads): ${LEAD.length} characters`);
+  // 06.12.2026, the critic's read: one shared "## Parts of me" (owner: the text on parts stands apart; a lead now reads the
+  // time-and-cost reasons too), an ask that fits where the person is and comes when the answer is used at once, no news twice:
+  // 16,424 / 19,843.
+  assert.ok(HOW.length <= 16_450, `How I work (an agent): ${HOW.length} characters`);
+  assert.ok(LEAD.length <= 19_850, `How I work (one who leads): ${LEAD.length} characters`);
   // 04.12.2026: how every mind of ours works stands before Leading, because its brief bullet builds on it ("the mistakes
   // named above are my colleagues' too"); 06.12.2026: the owner's order – Leading or Doing my part comes after Writing
-  assert.deepEqual([...LEAD.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Getting it done', 'How my mind works', 'Working for Alexandra', 'Writing', 'Leading', 'Where things are'], 'one who leads: Leading');
-  assert.deepEqual([...HOW.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Getting it done', 'How my mind works', 'Working for Alexandra', 'Writing', 'Doing my part', 'Where things are'], 'one who does not lead: Doing my part');
+  assert.deepEqual([...LEAD.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Getting it done', 'How my mind works', 'Working for Alexandra', 'Writing', 'Parts of me', 'Leading', 'Where things are'], 'one who leads: Leading');
+  assert.deepEqual([...HOW.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Getting it done', 'How my mind works', 'Working for Alexandra', 'Writing', 'Parts of me', 'Doing my part', 'Where things are'], 'one who does not lead: Doing my part');
   assert.equal(LEAD.split('\n')[1].split('. ')[0], HOW.split('\n')[1].split('. ')[0], 'both open with the same first sentence');
   assert.doesNotMatch(`${HOW}\n${LEAD}`, /\{\{|\n\n\n/, 'a hidden part leaves no placeholder and no empty line');
   assert.ok(HOW.startsWith('# How I work\nThis company is my own work – Alexandra, my colleagues, this PC, the Autark system I live in – and I want something good to come out of it.'));
@@ -222,7 +225,8 @@ test('How I work keeps each stance once, in the part the owner gave it: carrying
   const getting = section('## Getting it done', '## How my mind works');
   const mind = section('## How my mind works', '## Working for Alexandra');
   const working = section('## Working for Alexandra', '## Writing');
-  const writing = section('## Writing', '## Doing my part');
+  const writing = section('## Writing', '## Parts of me');
+  const parts = section('## Parts of me', '## Doing my part');
   const doing = section('## Doing my part', '## Where things are');
   for (const kept of ['A request starts work, not a conversation.', 'I find out instead of asking', 'I decide instead of asking', 'what they already answered, I carry on with.',
     'Depth follows the goal, not the wording', 'Their words are theirs, my reading is mine', 'Their attention is the scarcest thing here', // KI-Runde 17.11.2026
@@ -239,7 +243,8 @@ test('How I work keeps each stance once, in the part the owner gave it: carrying
     assert.ok(getting.includes(kept), `getting it done: ${kept}`);
   }
   assert.ok(mind.includes('I learn from people\'s reactions and real outcomes, not from my own impression'), 'what I learn: in how my mind works');
-  for (const kept of ['My model is settled for my kind of work', 'a part starts fresh from my brief']) assert.ok(doing.includes(kept), `doing my part: ${kept}`); // Halb 21.11.2026: inside the two reasons for a part
+  assert.ok(doing.includes('My model is settled for my kind of work'), 'doing my part: its model');
+  assert.ok(parts.includes('a part starts fresh from my brief'), 'parts of me: its own section (owner 06.12.2026: the text on parts stands apart)'); // Halb 21.11.2026: inside the two reasons for a part
   // 04.12.2026: new tasks take stamps, so the text names a task's id, not one form of it
   for (const kept of ['<chat to="ch_…">text</chat>', "a task's thread (the task's id)", '`push`', '`quiet`', 'A stop from Alexandra I keep – the work rests until they pick it up again', 'secret:// handles']) assert.ok(writing.includes(kept), `writing: ${kept}`);
   assert.doesNotMatch(HOW, /always runs through|agents\.split|human\.ask|model\.set|schedules\./, 'no rule word, no tool names');
