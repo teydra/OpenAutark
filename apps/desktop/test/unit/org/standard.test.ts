@@ -1,5 +1,6 @@
 // The team's standard SYSTEM.md (org/standard.ts): SYSTEM.md holds only the agent's own text.
-// - one prompt file, standard.md (KI-Texte 02.12.2026): the kind picks its {{#leads}} parts, the mode its {{#trust}} / {{#secure}} parts;
+// - one prompt file, standard.md (KI-Texte 02.12.2026): the kind picks its {{#leads}} / {{^leads}} parts; the mode stance stands once,
+//   in "What <name> and I agreed" (security/agreements.ts – owner 06.12.2026: each rule once), so both modes read the same text;
 // - standardHow is the rendered "# How I work" of a kind, read from the shipped standard (the person's own version wins);
 // - a hire's file has the role and what-I-have-here parts, no How I work and no comment;
 // - the old "<!-- Autark standard: … -->" block of an older file is dropped by the next write of the text; a text of nothing
@@ -28,18 +29,18 @@ function org() {
   return new Org({ db: memoryDb(), bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents'), systemMd });
 }
 
-test('one standard: the kind picks its parts for those who lead, the mode its mode line; standardHow is the rendered "# How I work"', () => {
+test('one standard: the kind picks Leading or Doing my part, the mode changes nothing; standardHow is the rendered "# How I work"', () => {
   assert.deepEqual(['manager', 'assistant', 'worker'].map((kind) => standardValues(kind as StandardKind).leads), ['yes', '', '']);
   const values = { user_name: 'Ada' };
   const secure = standardHow(prompts, 'worker', values, 'secure');
-  assert.ok(secure.includes('runs this PC in Secure mode') && !secure.includes('Trust AI mode'), 'the mode chooses its line');
-  assert.ok(standardHow(prompts, 'worker', values, 'trust').includes('runs this PC in Trust AI mode'));
+  assert.equal(secure, standardHow(prompts, 'worker', values, 'trust'), 'the mode stance stands once, in the agreements section – the standard reads the same in both modes');
+  assert.ok(!secure.includes('runs this PC in'), 'no second copy of the mode line');
   assert.doesNotMatch(secure, /\{\{|\n\n\n/, 'no placeholder or empty line is left by a hidden part');
   const worker = standardHow(prompts, 'worker', values);
   const lead = standardHow(prompts, 'manager', values);
   assert.match(worker, /^# How I work\nThis company is my own work – Ada,/);
-  assert.ok(worker.includes('## Carrying work') && !worker.includes('## Leading'));
-  assert.ok(lead.includes('\n## Leading\n') && !lead.includes('## My role'), 'the manager standard leads; its role part is not in it');
+  assert.ok(worker.includes('\n## Doing my part\n') && !worker.includes('## Leading'));
+  assert.ok(lead.includes('\n## Leading\n') && !lead.includes('## Doing my part') && !lead.includes('## My role'), 'the manager standard leads; its role part is not in it');
   assert.equal(standardHow(prompts, 'assistant', values), worker, 'an assistant reads the agent standard');
   assert.equal(standardHow({ renderText: () => '' }, 'worker', values), '', 'no standard installed: nothing');
   assert.equal(standardHow({ renderText: () => 'Not a standard.' }, 'worker', values), '', 'a text that does not begin with How I work is no standard');

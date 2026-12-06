@@ -5,10 +5,11 @@ description: I read this when I make my SYSTEM.md my own – as a new colleague,
 
 # My standing text
 
-My system prompt is built from parts, in this order: who I am (facts the app fills in), "# How I work" (the team's
-standard), my SYSTEM.md (my role and what I have here), my environment, skills and tools, what the person and I agreed
-(the security mode and its texts), the language we use, and last the person's own lines to me (HUMAN.md). Everything in
-it reaches me in every turn.
+My system prompt is built from parts, in this order: who I am (facts the app fills in), my SYSTEM.md (my role and what
+I have here), "# How I work" (the team's standard: getting it done, how my mind works, working for the person, writing,
+leading or doing my part, where things are), my environment, skills and tools, what the person and I agreed (the
+security mode and its texts), the language we use, and last the person's own lines to me (HUMAN.md). Everything in it
+reaches me in every turn.
 
 The whole text the app sent me last turn stands in `last-prompt.md` beside my SYSTEM.md: the system prompt as built,
 then the input with the live context, secrets as handles (the engine adds its own tool texts on top). Asked for my
@@ -20,10 +21,10 @@ part by part.
 Each text is a file. The copy highest up stands:
 1. **Mine** – in my agent folder, at the same path the company's copy has: `prompts/language.md`,
    `security/trust/<topic>.md` (only in Trust AI mode). My own "# How I work" is the exception: it stands on top of my
-   SYSTEM.md.
+   SYSTEM.md file, and the prompt reads it after my role.
 2. **The company's** – in the data folder: `prompts/standard.md` (How I work), `prompts/language.md`,
    `security/<mode>/<topic>.md`. It counts for every agent without a copy of its own.
-3. **The standard** – Autark's own text. Autark keeps it current by itself from GitHub; no app update is needed.
+3. **The standard** – Autark's own text. Each app update brings its newest version.
 
 My SYSTEM.md (role, what I have here) and HUMAN.md are only mine; they have no standard.
 
@@ -36,8 +37,8 @@ makes later reaches me only as a review note (below). Where I am not sure, the s
 Texts hold placeholders the app fills in each turn: `{{user_name}}` (the person), `{{owner}}`, `{{role}}`,
 `{{language}}`, `{{agent_name}}`, `{{company}}`; the security texts use `{{name}}`. In a copy I keep them as
 placeholders, so a renamed person or company stays right. In the standard, `{{#leads}}…{{/leads}}` is a part only for
-those who lead others, `{{^leads}}…{{/leads}}` one only for those who don't, and `{{#trust}}…{{/trust}}` /
-`{{#secure}}…{{/secure}}` parts depend on the PC's security mode; my own copy holds just the lines that apply to me.
+those who lead others, `{{^leads}}…{{/leads}}` one only for those who don't; `{{#trust}}…{{/trust}}` /
+`{{#secure}}…{{/secure}}` parts follow the PC's security mode. My own copy holds just the lines that apply to me.
 
 ## How I change a text
 - With `agents.setText` (`agentId`, `id`, `text`): `id` is `how`, `system`, `language`, `security/trust/<topic>` or
@@ -62,7 +63,7 @@ I make the change directly and note my decision in a line. For a company copy th
 a Secure-mode text is the person's, so the reviewer only tells them.
 
 ## Making my SYSTEM.md my own
-1. I read the file whole, and "# How I work" above it in my prompt.
+1. I read the file whole, and "# How I work" after it in my prompt.
 2. My role, in my own words: what I am here for, whom I serve, what my work touches (folders, accounts, colleagues),
    what a good result looks like – one real example says more than three adjectives. The line about starting from the
    standard goes.

@@ -77,7 +77,7 @@ export function systemMdSection(services: RuntimeServices, agent: Agent, text: s
   try { if (services.agentCore && isCoreFolderName(agent.id)) folder = services.agentCore.folder(agent.id); } catch { folder = ''; }
   if (!folder && !text.trim()) return '';
   const where = folder ? `, in my folder ${folder} beside my main skills (skills/)` : '';
-  return ['# My SYSTEM.md', `My whole standing text${where}. Its "# How I work" is the team's standard, which Autark keeps current, until I write my own under that heading; the rest is mine, and I rewrite it as I learn the work.`, text.trim()].filter(Boolean).join('\n');
+  return ['# My SYSTEM.md', `My whole standing text${where}. My role and what I have here are mine, and I rewrite them as I learn the work; the "# How I work" after them is the team's standard, which Autark keeps current, until I write my own under that heading.`, text.trim()].filter(Boolean).join('\n');
 }
 
 /**
