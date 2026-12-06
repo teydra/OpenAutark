@@ -12,10 +12,10 @@ import type { CompanyStart } from '../shared/model/companies.ts'; // B-078
 export interface HostMedia {
   /**
    * Up to KEYFRAME_LIMITS.frames keyframes of a stored video (blob id): the opening shot, the
-   * biggest scene changes, then even coverage; JPEG ≤ 768 px with timestamps, in time order.
+   * biggest scene changes, then even coverage; JPEG ≤ 768 px (R41: or ≤ `edge`, KEYFRAME_LIMITS.minEdge…edge) with timestamps, in time order.
    * Rejects with a user-safe WorkforceError (format not supported, no picture, timeout, busy).
    */
-  keyframes(input: { fileId: string; mime?: string; frames: number }): Promise<Keyframes>;
+  keyframes(input: { fileId: string; mime?: string; frames: number; edge?: number }): Promise<Keyframes>;
   /**
    * B-058 G6: any recording or video the window can decode (blob id) as 16 kHz mono PCM16, from `startMs`
    * for at most `maxMs` (AUDIO_DECODE_LIMITS; a long MP3/OGG/WebM is read only up to the span, MP4/M4A/MOV

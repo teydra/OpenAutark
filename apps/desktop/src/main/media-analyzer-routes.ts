@@ -140,11 +140,16 @@ export async function serveJob(request: Request, job: Job | null): Promise<Respo
   }
 }
 
+/** R41: the longest frame edge of a keyframes job – the one it asked for (checked by keyframeRequest), else KEYFRAME_LIMITS.edge. */
+function frameEdge(job: Job): number {
+  return job.task.kind === 'keyframes' && job.task.request.edge ? job.task.request.edge : KEYFRAME_LIMITS.edge;
+}
+
 function specOf(job: Job): PageSpec | AudioSpec | ImageSpec {
   const task = job.task;
   if (task.kind === 'audio') return audioSpec(task.request, job.size, job.mime);
   if (task.kind === 'image') return imageSpec(task.request, job.mime);
-  return { task: 'keyframes', ...PAGE_SPEC, samples: sampleCount(task.request.frames) };
+  return { task: 'keyframes', ...PAGE_SPEC, edge: frameEdge(job), samples: sampleCount(task.request.frames) };
 }
 
 /** The page's signatures → the moments to draw (once per job, even when posted at the same time). */
@@ -172,7 +177,8 @@ async function frame(job: Job, request: Request, at: string): Promise<Response> 
   const bytes = await readBody(request, MAX_FRAME_BYTES);
   if (job.settled) return status(410); // done, failed or timed out while the body was read
   const size = bytes ? jpegSize(bytes) : null;
-  if (!bytes || !size || size.width > KEYFRAME_LIMITS.edge || size.height > KEYFRAME_LIMITS.edge) {
+  const edge = frameEdge(job);
+  if (!bytes || !size || size.width > edge || size.height > edge) {
     job.finish(failure(job, 'encode'));
     return status(400);
   }

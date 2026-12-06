@@ -55,7 +55,7 @@ export interface HostOps {
   /** MM7: before `ready` – the runtime applies a staged restore (copies the data in), so main waits longer for `ready`. Answered by RuntimeHost. */
   'runtime.booting': { args: { reason: 'restore' }; result: { ok: true } };
   /** MM4: keyframes of a stored video (blob id) from main's hidden media analyzer window (main/media-analyzer.ts). */
-  'media.analyze': { args: { fileId: string; mime?: string; frames?: number }; result: Keyframes };
+  'media.analyze': { args: { fileId: string; mime?: string; frames?: number; edge?: number }; result: Keyframes };
   /** B-055: an agent works in the person's side browser (shared/model/side-browser.ts); answered by main/side-driver. Missing in main = 'unavailable'. */
   sideBrowser: { args: SideBrowserCall; result: SideBrowserResult };
   /** B-058 G6: a stored recording or video (blob id) decoded by main's media analyzer to 16 kHz mono PCM, from `startMs` for at most `maxMs` (AUDIO_DECODE_LIMITS). */
@@ -102,7 +102,7 @@ export interface HostOps {
 }
 
 /** MM4: limits of `media.analyze` – frames per call, longest image edge, one job's time, jobs waiting behind it. */
-export const KEYFRAME_LIMITS = { frames: 12, defaultFrames: 6, edge: 768, jobMs: 30_000, waiting: 3 } as const;
+export const KEYFRAME_LIMITS = { frames: 12, defaultFrames: 6, edge: 768, minEdge: 64, jobMs: 30_000, waiting: 3 } as const; // R41: `edge` may be asked smaller (minEdge…edge) – a poster frame for the Media list
 
 /** MM4: one keyframe – a JPEG of the video at `atMs`; `scene` = chosen for a scene change (else to cover the time). */
 export interface Keyframe { atMs: number; scene: boolean; data: Uint8Array; width: number; height: number; mime: 'image/jpeg' }
