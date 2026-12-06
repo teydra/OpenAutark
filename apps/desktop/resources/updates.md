@@ -5,6 +5,25 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.31
+
+The repair screen no longer leaves only Try Again. When this version cannot open a company's data, it names the exact
+Autark version that can, offers an export of the data, and offers a confirmed fresh start that renames the old folder
+to "<name>-old-<UTC time>" beside it and keeps it. New agent turns wait while free memory is low instead of starting
+another engine (Settings › General). Quiet agent lines show as normal chat bubbles. Phone sync retries a stalled
+link-up once the phone's page is ready (Android 0.3.31). On a Developer ID signed Mac, Autark copies its old Keychain
+item once to the Autark name, so the repeated Keychain password prompt stops; Mac updates come from the signed,
+notarized build. The retired product name is gone from texts; old folders and installs keep working.
+
+What an older version may have left behind:
+- A folder "<name>-old-<UTC time>" beside a company folder is data a fresh start or an old-data start set aside. Check:
+  the first-run line or `old-profile.json` in the company folder names it. Keep it; do not delete it or move it back by
+  hand. To recover something from it, use the export or the version the repair screen names.
+- On a Mac, one more Keychain prompt during the first start of 0.3.31 can name the old item. That is the one-time copy.
+  Answer it in the macOS dialog with Allow. If it repeats on every start, report the exact prompt text and version; do
+  not delete Keychain items or reset the profile.
+- If turns seem to wait without a reason, check free memory and the limit in Settings › General before changing it.
+
 ## 0.3.30
 
 Autark keeps the current Company ID when the system keychain is slow during startup. It retries the stored key instead
