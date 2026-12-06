@@ -25,6 +25,7 @@ import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { ROOT_SIDE_TABS } from '../../root/layout.ts';
 import { PATH_OPS } from '../../rpc/handlers/files-path.ts';
 import type { PeerHandler } from '../rpc-peer.ts';
+import { onPhonePage } from '../phones/page-state.ts';
 import { links } from './home.ts';
 import { RemotePaths } from './paths.ts';
 import { tabPositions } from './positions.ts';
@@ -227,7 +228,10 @@ export function startSync(input: SyncInput): Sync {
  * that moment and came back without an 'offline' row between (a new channel before the old one's close, phones/link.ts),
  * nothing else started it (iOS Store E2E run 47117894459, 03.12.2026). Returns the unsubscribe.
  */
-export function followPhones(s: Pick<RuntimeServices, 'bus' | 'devices'>, units: { engine: Pick<SyncEngine, 'online' | 'offline' | 'linked'>; refresh(): void } | undefined): () => void {
+export function followPhones(s: Pick<RuntimeServices, 'bus' | 'devices'>, units: { engine: Pick<SyncEngine, 'online' | 'offline' | 'linked' | 'linkRetry'>; refresh(): void } | undefined): () => void {
+  const offPage = onPhonePage(s.bus, (id, page) => {
+    if (s.devices.online(id)) units?.engine.linkRetry.page(id, page);
+  });
   const off = s.bus.on('device.upserted', (device) => {
     if (device.self || device.kind !== 'phone') return;
     units?.refresh();
@@ -235,7 +239,7 @@ export function followPhones(s: Pick<RuntimeServices, 'bus' | 'devices'>, units:
     if (units?.engine.linked(device.id)) return; // its link-up runs or ran: a row sent again changes nothing
     units?.engine.online(device.id);
   });
-  return off;
+  return () => { off(); offPage(); };
 }
 
 /** On a CEO user's device: each human member the lists brought without a people row here becomes a person (people/service.ts adopt). */

@@ -37,4 +37,14 @@ test('a call hears unavailable while the app port has no open RPC socket', async
   call(43);
   incoming({ t: 'link', f: { id: 44, result: null } });
   assert.deepEqual(sent, [refused(41), refused(43)], 'between sockets only calls are answered');
+
+  const second = new NativeLinkSocket();
+  t.after(() => second.close());
+  incoming({ t: 'sync.probe', probe: 6 }); // before there is an RPC listener, not ready
+  incoming({ t: 'link.state', up: true, syncReady: true });
+  await Promise.resolve();
+  incoming({ t: 'sync.probe', probe: 7 });
+  call(45);
+  incoming({ t: 'link', f: { id: 46, method: 'sync.have', params: {} } });
+  assert.deepEqual(sent.slice(2), [{ t: 'sync.ready' }, { t: 'sync.ready', probe: 7 }, { t: 'sync.lists-received', id: 45 }]);
 });

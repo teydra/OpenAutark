@@ -60,9 +60,10 @@ export class NativeLinkSocket implements HostedSocket {
   constructor(waitMs = OPEN_LIMIT_MS) {
     answerWhileClosed();
     this.timer = setTimeout(() => { if (this.readyState === 0) this.ended(1006, 'The company’s devices are not reachable right now.'); }, waitMs);
-    let linked = false;
+    let linked = false, syncTrace = false;
     this.offs.push(onNative('link.state', (msg) => {
       linked = up(msg);
+      syncTrace = msg.syncReady === true;
       if (linked && this.readyState === 0) {
         // A replay can run inside the constructor, before RPC has set onopen.
         queueMicrotask(() => {
@@ -72,10 +73,18 @@ export class NativeLinkSocket implements HostedSocket {
           current = this;
           traceSocket('open');
           this.onopen?.({});
+          if (current === this && syncTrace) sendNative({ t: 'sync.ready' });
         });
       } else if (!linked && this.readyState === 1) this.ended(1006, '');
     }));
-    this.offs.push(onNative('link', (msg) => { if (this.readyState === 1 && msg.f && typeof msg.f === 'object') this.onmessage?.({ data: msg.f }); }));
+    this.offs.push(onNative('sync.probe', ({ probe }) => {
+      if (current === this && typeof probe === 'number' && Number.isSafeInteger(probe)) sendNative({ t: 'sync.ready', probe });
+    }));
+    this.offs.push(onNative('link', ({ f }) => {
+      if (this.readyState !== 1 || !f || typeof f !== 'object') return;
+      if (syncTrace && isCall(f) && f.method === 'sync.lists') sendNative({ t: 'sync.lists-received', id: f.id });
+      this.onmessage?.({ data: f });
+    }));
   }
 
   send(data: string | object): void {

@@ -85,6 +85,7 @@ final class NativePort {
         /** The page's voice capture went live (on) or ended; kind 'call', 'dictation' or null. */
         void voiceLive(boolean on, String kind);
         void updateIdle(long request, boolean ready);
+        boolean inFront();
     }
 
     private static final String TAG = "AutarkPort";
@@ -106,6 +107,8 @@ final class NativePort {
     private final PhoneSpeech speech;
     private final PhoneDownloads downloads;
     private WebMessagePort port;
+    private static final java.util.concurrent.atomic.AtomicInteger SYNC_PORTS = new java.util.concurrent.atomic.AtomicInteger();
+    private int syncGeneration, syncProbe;
     private WebView view;
     private JSONObject companies;
     private JSONObject status;
@@ -145,6 +148,7 @@ final class NativePort {
         }, main);
         loaded.postWebMessage(new WebMessage("autark-port", new WebMessagePort[] { ends[1] }), Uri.parse(own));
         port = mine;
+        syncGeneration = SYNC_PORTS.incrementAndGet();
         view = loaded;
         if (companies != null) send(companies);
         if (status != null) send(status);
@@ -305,6 +309,20 @@ final class NativePort {
     /** The link came back after a pause or a network change: the page refreshes its data. */
     void resume() { send(message("resume")); }
 
+    /** Android foreground alone is not readiness: the current page must echo the probe over this port. */
+    void syncFront(boolean front) {
+        syncProbe++;
+        if (front) {
+            try { send(new JSONObject().put("t", "sync.probe").put("probe", syncProbe)); }
+            catch (JSONException ignored) { /* fixed keys and an integer */ }
+        } else if (attached != null) attached.pageState(syncGeneration, false, false);
+    }
+
+    private void syncReady(int probe) {
+        if (attached == null || (probe != 0 && (probe != syncProbe || !listener.inFront()))) return;
+        attached.pageState(syncGeneration, listener.inFront(), true);
+    }
+
     /** Volume up and down together went down (true) or were let go (false): the page presses its feedback cell. */
     void feedback(boolean down) {
         try { send(new JSONObject().put("t", "feedback").put("down", down)); } catch (JSONException ignored) { /* never for these values */ }
@@ -342,6 +360,8 @@ final class NativePort {
         try { in = new JSONObject(data == null ? "" : data); } catch (JSONException error) { Log.w(TAG, "not JSON"); return; }
         switch (in.optString("t")) {
             case "link": linkFrame(data); break;
+            case "sync.ready": syncReady(in.optInt("probe", 0)); break;
+            case "sync.lists-received": if (attached != null) attached.listsReceived(in.optLong("id", -1), syncGeneration, listener.inFront()); break;
             case "frame": frame(text(in, "key"), text(in, "html"), text(in, "policy")); break;
             case "colors": SystemBars.apply(text(in, "top"), text(in, "bottom")); break;
             case "speak": speech.speak(text(in, "id"), text(in, "text"), text(in, "lang")); break;
@@ -378,7 +398,15 @@ final class NativePort {
         attached = current.pageLink();
         sink = new PageLink.Page() {
             @Override public void frame(java.util.Map<String, Object> frame) { sendText(mine, Json.write(Json.map("t", "link", "f", frame))); }
-            @Override public void state(boolean up, String pc) { sendText(mine, Json.write(pc == null ? Json.map("t", "link.state", "up", up) : Json.map("t", "link.state", "up", up, "pc", pc))); }
+            @Override public void syncLists(java.util.Map<String, Object> frame, java.util.function.BiConsumer<Integer, Boolean> posted) {
+                String text = Json.write(Json.map("t", "link", "f", frame));
+                main.post(() -> {
+                    if (port != mine) return;
+                    mine.postMessage(new WebMessage(text));
+                    posted.accept(syncGeneration, listener.inFront());
+                });
+            }
+            @Override public void state(boolean up, String pc) { sendText(mine, Json.write(pc == null ? Json.map("t", "link.state", "up", up, "syncReady", true) : Json.map("t", "link.state", "up", up, "syncReady", true, "pc", pc))); }
         };
         attached.attach(sink);
     }
