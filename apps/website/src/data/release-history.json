@@ -1,17 +1,17 @@
 [
   {
-    "tag": "v0.3.31",
-    "version": "0.3.31",
+    "tag": "v0.3.32",
+    "version": "0.3.32",
     "date": "2026-12-06",
-    "title": "Version 0.3.31",
-    "summary": "<p>Autark 0.3.31 for Windows, macOS, Linux and Android – a clear way out of the repair screen, and a signed Mac app.</p><p>What's new</p><ul><li>When Autark cannot open its data, the repair screen no longer offers only Try Again. It names the Autark version that can open the data, lets you export the data, and offers a fresh start that keeps the old data in a folder beside it.</li><li>macOS: Autark is signed with Apple Developer ID and notarized by Apple, so it opens normally. It copies its old Keychain entry once, so the repeated Keychain password prompt stops.</li><li>New agent turns wait while the PC has little free memory (Settings › General).</li><li>Quiet agent lines show as normal chat bubbles.</li><li>Phone sync tries again when the phone was not ready yet.</li><li>The retired product name is gone from the texts; existing installs and folders keep working.</li></ul><p>Platforms</p><ul><li>Windows 0.3.31, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS 0.3.31: the universal DMG and ZIP both contain the Developer ID signed app, notarized by Apple.</li><li>Linux 0.3.31 (AppImage).</li><li>Android 0.3.31 (full and lite APK, versionCode 33), same signer as before. Update the PC first, then its phones.</li></ul>",
+    "title": "Version 0.3.32",
+    "summary": "<p>Autark 0.3.32 for Windows, macOS, Linux and Android – agents can reach the files on your Android phone, with your OK.</p><p>What's new</p><ul><li>Android (website app): once you allow it on the phone (Settings › Devices › Shared files, with biometrics and Android's file permission), agents can list, copy from and copy to the phone's shared storage over the Autark link – no cable and no ADB. A copy that is cut off resumes and is checked by SHA-256. The Play build does not carry this permission.</li><li>Everything from 0.3.31 stays: the repair screen with clear ways out, the signed and notarized Mac app, memory-aware agent turns and the other fixes.</li></ul><p>Platforms</p><ul><li>Windows 0.3.32, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS 0.3.32: the universal DMG and ZIP both contain the Developer ID signed app, notarized by Apple.</li><li>Linux 0.3.32 (AppImage).</li><li>Android 0.3.32 (full and lite APK, versionCode 34), same signer as before. Update the PC first, then its phones.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.31-mac-universal-notarized.dmg · 305 MB",
+        "label": "Autark-0.3.32-mac-universal-notarized.dmg · 306 MB",
         "href": "/get/mac"
       },
       {
@@ -33,6 +33,46 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.32",
+      "link": "https://openautark.com/changelog/#v0.3.32",
+      "published": "2026-12-06T17:19:41+00:00",
+      "description": "Autark 0.3.32 for Windows, macOS, Linux and Android: agents can list, copy from and copy to the shared files of an Android phone over the Autark link, once the person allows it on the phone. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-06",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.31",
+    "version": "0.3.31",
+    "date": "2026-12-06",
+    "title": "Version 0.3.31",
+    "summary": "<p>Autark 0.3.31 for Windows, macOS, Linux and Android – a clear way out of the repair screen, and a signed Mac app.</p><p>What's new</p><ul><li>When Autark cannot open its data, the repair screen no longer offers only Try Again. It names the Autark version that can open the data, lets you export the data, and offers a fresh start that keeps the old data in a folder beside it.</li><li>macOS: Autark is signed with Apple Developer ID and notarized by Apple, so it opens normally. It copies its old Keychain entry once, so the repeated Keychain password prompt stops.</li><li>New agent turns wait while the PC has little free memory (Settings › General).</li><li>Quiet agent lines show as normal chat bubbles.</li><li>Phone sync tries again when the phone was not ready yet.</li><li>The retired product name is gone from the texts; existing installs and folders keep working.</li></ul><p>Platforms</p><ul><li>Windows 0.3.31, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS 0.3.31: the universal DMG and ZIP both contain the Developer ID signed app, notarized by Apple.</li><li>Linux 0.3.31 (AppImage).</li><li>Android 0.3.31 (full and lite APK, versionCode 33), same signer as before. Update the PC first, then its phones.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.31-mac-universal-notarized.dmg · 305 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 153 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {
