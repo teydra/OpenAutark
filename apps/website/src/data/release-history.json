@@ -1,17 +1,17 @@
 [
   {
-    "tag": "v0.3.32",
-    "version": "0.3.32",
+    "tag": "v0.3.33",
+    "version": "0.3.33",
     "date": "2026-12-06",
-    "title": "Version 0.3.32",
-    "summary": "<p>Autark 0.3.32 for Windows, macOS, Linux and Android – agents can reach the files on your Android phone, with your OK.</p><p>What's new</p><ul><li>Android (website app): once you allow it on the phone (Settings › Devices › Shared files, with biometrics and Android's file permission), agents can list, copy from and copy to the phone's shared storage over the Autark link – no cable and no ADB. A copy that is cut off resumes and is checked by SHA-256. The Play build does not carry this permission.</li><li>Everything from 0.3.31 stays: the repair screen with clear ways out, the signed and notarized Mac app, memory-aware agent turns and the other fixes.</li></ul><p>Platforms</p><ul><li>Windows 0.3.32, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS 0.3.32: the universal DMG and ZIP both contain the Developer ID signed app, notarized by Apple.</li><li>Linux 0.3.32 (AppImage).</li><li>Android 0.3.32 (full and lite APK, versionCode 34), same signer as before. Update the PC first, then its phones.</li></ul>",
+    "title": "Version 0.3.33",
+    "summary": "<p>Autark 0.3.33 for Windows, macOS, Linux and Android – calmer phone steps, sign-in codes without the phone where possible, and fewer agent messages.</p><p>What's new</p><ul><li>Phone: agents can wait for something on the phone screen (a text, an app in front, a change) without relaunching the app that is open, and opening an app that is already open no longer restarts it.</li><li>Phone: when the phone's Autark app has phone use on, agent steps go through the app even if the phone is also connected over ADB – the \"agent uses your phone\" bubble with Pause and X always shows and no longer flickers.</li><li>Sign-in codes: agents first use an authenticator key already stored in the secrets catalog before asking for your phone, and saving a new key never overwrites a stored one.</li><li>Fewer messages: in a group, a line that names no one gets one answer from the agent it concerns instead of a \"not me\" from everyone; an agent sees what others wrote before its reply goes out, and a reported bug gets what was found and fixed, not an apology.</li></ul><p>Platforms</p><ul><li>Windows 0.3.33, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS 0.3.33: the universal DMG and ZIP both contain the Developer ID signed app, notarized by Apple.</li><li>Linux 0.3.33 (AppImage).</li><li>Android 0.3.33 (full and lite APK, versionCode 35), same signer as before. Update the PC first, then its phones.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.32-mac-universal-notarized.dmg · 306 MB",
+        "label": "Autark-0.3.33-mac-universal-notarized.dmg · 305 MB",
         "href": "/get/mac"
       },
       {
@@ -33,6 +33,46 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.33",
+      "link": "https://openautark.com/changelog/#v0.3.33",
+      "published": "2026-12-06T18:59:32+00:00",
+      "description": "Autark 0.3.33 for Windows, macOS, Linux and Android: agents wait on the phone screen without relaunching apps, the phone bubble always shows, stored authenticator keys come before the phone, and agents write fewer messages in groups. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-06",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.32",
+    "version": "0.3.32",
+    "date": "2026-12-06",
+    "title": "Version 0.3.32",
+    "summary": "<p>Autark 0.3.32 for Windows, macOS, Linux and Android – agents can reach the files on your Android phone, with your OK.</p><p>What's new</p><ul><li>Android (website app): once you allow it on the phone (Settings › Devices › Shared files, with biometrics and Android's file permission), agents can list, copy from and copy to the phone's shared storage over the Autark link – no cable and no ADB. A copy that is cut off resumes and is checked by SHA-256. The Play build does not carry this permission.</li><li>Everything from 0.3.31 stays: the repair screen with clear ways out, the signed and notarized Mac app, memory-aware agent turns and the other fixes.</li></ul><p>Platforms</p><ul><li>Windows 0.3.32, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS 0.3.32: the universal DMG and ZIP both contain the Developer ID signed app, notarized by Apple.</li><li>Linux 0.3.32 (AppImage).</li><li>Android 0.3.32 (full and lite APK, versionCode 34), same signer as before. Update the PC first, then its phones.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.32-mac-universal-notarized.dmg · 306 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 153 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {
