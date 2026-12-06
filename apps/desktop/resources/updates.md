@@ -5,6 +5,15 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.32
+
+The website Android app (Android 0.3.32) can let agents list, copy from and copy to the phone's shared storage over the
+Autark link, without a cable or ADB. The person turns it on once on the phone (Settings › Devices › Shared files, with
+biometrics and Android's file permission); agents use phone.files on the PC the phone is linked to. A copy that is cut
+off resumes with the same call and is checked by SHA-256. The Play build does not carry this permission.
+
+What an older version may have left behind: nothing. A phone on an older Android app has no shared-file access; update the
+PC first, then the phone.
 ## 0.3.31
 
 The repair screen no longer leaves only Try Again. When this version cannot open a company's data, it names the exact
