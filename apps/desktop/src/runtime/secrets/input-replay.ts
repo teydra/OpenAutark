@@ -70,8 +70,7 @@ const LOOK_MS = 700;
 export async function replayInput(ctx: ToolContext, handle: string, target: InputTarget): Promise<ReplayOutcome> {
   const info = inputSecretOf(ctx, handle);
   const vault = ctx.services.secrets;
-  if (!vault.useInput) return { ok: false, text: 'This PC cannot replay input recordings. Nothing was touched.' };
-  let value = parseInput(await vault.useInput(info.id, ctx.agent.id, target.device));
+  let value = parseInput(await vault.use(info.id, ctx.agent.id, target.device, true));
   const agent = ctx.agent?.name ?? ctx.agent?.id ?? 'agent';
   const at = () => ctx.services.clock?.now?.() ?? Date.now();
   const refuse = async (reason: string, log = true): Promise<ReplayOutcome> => {

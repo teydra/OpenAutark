@@ -20,6 +20,7 @@ declare module '../api/methods.ts' {
     'secrets.folder': { params: void; result: SecretFolder };
     /** Stanislaus 06.12.2026: an input recording's status and who recorded or replayed it when, on which device, with what result. */
     'secrets.inputLog': { params: { id: string }; result: SecretInputLog };
+    'secrets.inputApprove': { params: { id: string }; result: SecretInputLog };
   }
 }
 

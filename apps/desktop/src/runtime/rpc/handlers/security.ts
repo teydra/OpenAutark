@@ -170,6 +170,12 @@ export function register(table: HandlerTable): void {
     if (!vault.inputLog) throw new WorkforceError('unavailable', 'This PC cannot read input recordings.');
     return vault.inputLog(id(input(params), 'id'));
   });
+  // The person's OK only (person-secure): an agent never allows its own next try after a replay that seemed to fail.
+  table.add('secrets.inputApprove', { agent: 'person-secure', secure: true, params: { type: 'object', description: 'the person allows one more replay of an input recording marked check needed.', properties: { id: { type: 'string', maxLength: 128 } }, required: ['id'], additionalProperties: false } }, async (params, ctx) => {
+    const vault = ctx.services.secrets;
+    if (!vault.inputLog) throw new WorkforceError('unavailable', 'This PC cannot read input recordings.');
+    return vault.inputLog(id(input(params), 'id'), true);
+  });
   table.add('secrets.delete', { agent: 'accounts', secure: true, params: {
     type: 'object',
     description: 'The PC, or the owner\'s phone over a secure link (permissions): deletes a secret – or the file of a metadata entry without a value – and its file <data>/secrets/<id>.md.',

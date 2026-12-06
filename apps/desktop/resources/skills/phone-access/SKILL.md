@@ -56,6 +56,26 @@ Settings live in `settings.json` (skill `app-settings`); the app applies a chang
   says so, and my other steps work as before; an app before my own buttons shows ✓ and ✕ for them.
 - I read `phone.ui_tree` before each next step; nothing I do there is verified until I looked.
 
+## Private taps and swipes: input recordings (Autark app)
+An input recording is a secret like a password, for private input that is not text: a lock pattern, a keypad that only
+takes taps, a signature drawn with a finger. The person makes it once on their own phone; I never see it.
+- Use it when a step needs such input again and again. Text goes with `secrets.save` and `phone.type`, a 2FA code with a
+  stored TOTP key. Drawing a pattern myself with `phone.swipe` from what I saw is wrong: then I know it.
+- Recording: I bring up the screen first, ask the person once, then call `phone.record_input {name, description}`. The
+  phone shows a red bar "Recording for <me>". They do it and tap ✓ (✕ discards, 60 s at most). Each touch also reaches
+  the app, so the screen reacts as usual. I get the handle and the description, nothing else.
+- The description is how a later replay finds the right screen: the app or screen and the layout in words ("S9 lock
+  screen, 3×3 pattern dots in the lower half"). Never the input, and no hint like "4 digits" (it narrows the guess).
+  Autark adds the layout's fingerprint.
+- Replay: `phone.enter_input {secret}` on the screen the description names. Autark checks size, app, the buttons' places
+  and labels before it touches anything. It follows a small shift and refuses a shuffled keypad or another screen. A
+  refusal names what differs: I fix that (bring up the right screen, turn the phone back). I don't redo it with my own taps.
+- One try per call. "Probably did not work" marks it check needed. Calling again in a loop is wrong: a wrong pattern
+  repeated locks the phone. I tell the person in one line; the next replay first asks them for ✓ on the phone, or they
+  allow it in Settings › Secrets. If the layout changed for good, they record it again.
+- It works only through the Autark app (not ADB) and only on the phone it was recorded on. `phone.type` refuses the handle.
+  Settings › Secrets shows each recording's log: who recorded or entered it, when, where, and how it went.
+
 ## iPhone: the web app, joined with a code (the normal way)
 There is no App Store app, and iOS gives no third-party app a way to operate the phone – phone use exists only on
 Android; I say that plainly when the person asks. Chats, tasks, notifications and the microphone work. The way in, the
@@ -116,12 +136,16 @@ I use `phone.files` on the PC the phone is linked to (`device` names another PC;
 - I get the non-sensitive steps ready first, make one clear request, and wait in the same call.
 - The person handles their lock screen or authentication prompt on their phone. I don't ask for their PIN or one-time code.
 - If `phone.open` says the app is already in front, it didn't restart it. If the phone is locked or Android is showing a prompt, I don't reopen the app.
+- If the person recorded their unlock for me (`secrets.list {"kind":"input-sequence"}` – one for this phone's lock
+  screen), I enter it with `phone.enter_input`, one try. Otherwise, or after "check needed", I ask them.
 - I ask once with `phone.say {text: "Please unlock your phone", waitFor: {for: "unlocked"}}`, or use `phone.wait {for: "unlocked"}` if I already asked. Waiting doesn't wake the screen or press anything. With a question, `waitFor` runs only after ✓.
 - For an app or ordinary text, I use `for: "app"`, `"text"` or `"gone"` with `value`. A timeout means I didn't see the condition. A vanished prompt doesn't tell me whether the person approved it. The wait result has no screen contents.
 - For a browser sign-in that needs an authenticator code, first use `secrets.list {"host":"<verified sign-in host>","kind":"totp"}`.
   Check the login name/account as well as the site; don't try several codes. Fill the code field directly with the
   right `secret://` handle so the key and code stay hidden. No need to open the phone.
-- Without a matching key, ask once: `phone.say {text: "Please open your authenticator and show the code for <account>", waitFor: {for: "app", value: "<authenticator package>"}}`.
+- Second, for private input that is not a code – a pattern or keypad in an app – a recorded one:
+  `secrets.list {"kind":"input-sequence"}`, matched by its description, entered with `phone.enter_input` (one try).
+- Last, without a matching key or recording, ask once: `phone.say {text: "Please open your authenticator and show the code for <account>", waitFor: {for: "app", value: "<authenticator package>"}}`.
   If Android first needs the person to unlock, the same request already tells them where to go. An app coming to
   the front is not approval and does not mean the right code is visible. Look only after the person shows it;
   check the account label, enter the current code only in the verified sign-in form, and keep it out of messages

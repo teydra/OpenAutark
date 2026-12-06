@@ -89,7 +89,7 @@ const list = defineTool<{ query?: string; route?: string; host?: string; kind?: 
   inputSchema: { type: 'object', properties: {
     query: { type: 'string', maxLength: 100, description: 'Words of name, id, description, tags or source; the best fit first.' }, route: { type: 'string', maxLength: 40 },
     host: { type: 'string', minLength: 1, maxLength: 512, description: 'Filter by saved web host or site (not a permission). Use the host of the verified sign-in page.' },
-    kind: { type: 'string', enum: [...FIELD_KINDS], description: 'Only entries or fields of this kind. Use totp for an authenticator code.' },
+    kind: { type: 'string', enum: [...FIELD_KINDS, 'input-sequence'], description: 'Only entries or fields of this kind. Use totp for an authenticator code, input-sequence for a recorded pattern or keypad input.' },
   }, additionalProperties: false },
   category: 'read',
   needs: {},

@@ -97,7 +97,7 @@ async function recorded(f: ReturnType<typeof setup>) {
   const secret = /secret:\/\/[\w-]+/.exec(text(out))![0];
   return { out, secret, id: secret.slice('secret://'.length) };
 }
-const stored = async (f: ReturnType<typeof setup>, id: string) => parseInput(await f.vault.useInput(id, 'ag_test', SERIAL));
+const stored = async (f: ReturnType<typeof setup>, id: string) => parseInput(await f.vault.use(id, 'ag_test', SERIAL, true));
 
 test('record: the agent gets the handle and a description with the layout, never a point, a label or the value', async () => {
   const f = setup();
@@ -111,8 +111,8 @@ test('record: the agent gets the handle and a description with the layout, never
   const info = f.vault.list().find((entry) => entry.id === id)!;
   assert.equal(info.kind, 'input-sequence');
   assert.equal(info.hint, 'Ready · phone input');
-  assert.ok(info.tags.includes('input-sequence'));
-  assert.ok(!info.description.includes('"label"'));
+  assert.ok(info.tags?.includes('input-sequence'));
+  assert.ok(!info.description?.includes('"label"'));
   const value = await stored(f, id);
   assert.equal(value.device, SERIAL);
   assert.equal(value.app, APP);
