@@ -30,7 +30,9 @@ function listsIn(value: unknown, member = false): Lists {
 
 /** This side of a link-up's first step: send my lists, take the other's answer – or the join it placed this device with (a move counts in engine.epoch). */
 export async function takeLists(engine: SyncEngine, link: Link): Promise<void> {
-  const answer = await engine.s.devices.call(link.peer.id, LISTS_METHOD, listsOf(engine));
+  const signal = link.lists?.cancel.signal;
+  const answer = await engine.s.devices.call(link.peer.id, LISTS_METHOD, listsOf(engine), signal);
+  signal?.throwIfAborted(); // a late answer from the replaced call must not change the numbers
   if (isJoin(answer)) { // it takes this device for a PC from before: placed when it may place it, never merged
     if (joined(engine, link.peer.id, answer)) return;
     throw new WorkforceError('forbidden', 'That device placed this one in the company, but it may not place this device.');

@@ -119,6 +119,11 @@ public final class PageLink {
         send(channel, outgoing);
     }
 
+    /** Send current-port readiness only to the PC carrying the page. */
+    public void pageState(int gen, boolean front, boolean ready) {
+        send(channels.used(), Json.map("t", "sync.page", "gen", gen, "front", front, "ready", ready));
+    }
+
     // ------------------------------------------------------------------ the app
 
     /** One call of the app over the page's channel; `answer` (null: none awaited) hears its result or error once. */

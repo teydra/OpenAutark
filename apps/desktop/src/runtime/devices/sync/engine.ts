@@ -41,7 +41,7 @@ import { changed, stampExisting, stampLater, stampNow, unitOf } from './local.ts
 import { switchTo, takeLists } from './lists.ts';
 import { LINKED_NS } from './health.ts';
 import { KvRepo } from '../../store/kv.ts';
-import { newLink, watchLinkUp, type Link } from './link.ts';
+import { newLink, SLOW_MS, watchLinkUp, type Link } from './link.ts';
 
 export { SEEN_METHOD, TELL_MS } from './gossip.ts';
 export type { Link } from './link.ts';
@@ -95,6 +95,7 @@ export class SyncEngine {
   private readonly retryPace: Pace;
   private flushing?: ReturnType<typeof setTimeout>;
   private readonly tries = new Map<string, number>();
+  private readonly phoneRetries = new Map<string, ReturnType<typeof setTimeout>>();
   /** Employers' PCs a switch is on its way with (switch.ts). */
   private readonly switching = new Set<string>();
   private warned = false;
@@ -221,10 +222,26 @@ export class SyncEngine {
       return;
     }
     const before = this.links.get(id);
-    if (before) { before.alive = false; before.settle(false); } // its calls in flight end; the new link starts over from the vectors
+    if (before) { before.alive = false; before.settle(false); before.lists?.cancel.abort(); } // the new link starts over from the vectors
+    this.clearPhoneRetry(id);
     const link = newLink(peer);
     this.links.set(id, link);
     void this.linkUp(link, self, look);
+  }
+
+  /** A phone confirmed the current page can receive again. Leave fast/steady links and other RPCs alone. */
+  phoneReady(id: string): void {
+    const link = this.links.get(id);
+    const lists = link?.lists;
+    if (link ? !lists || this.s.clock.now() - lists.at < SLOW_MS : !this.phoneRetries.has(id)) return;
+    this.tries.delete(id);
+    this.online(id);
+  }
+
+  private clearPhoneRetry(id: string): void {
+    const timer = this.phoneRetries.get(id);
+    if (timer !== undefined) clearTimeout(timer);
+    this.phoneRetries.delete(id);
   }
 
   /** The switch with the employer's PC `id` (lists.ts switchTo), then its link-up; tried again with a growing pause while it is online. */
@@ -239,17 +256,31 @@ export class SyncEngine {
 
   /** `id` links up again after a growing pause (a broken link, a switch not done yet) – or after `ms` (0: its link-up reached me, lists.ts linkBack) – while online and not linked. */
   later(id: string, look = true, ms?: number): void {
+    const phone = this.peer(id)?.device.kind === 'phone';
+    if (phone && this.phoneRetries.has(id)) {
+      if (ms !== 0) return; // one pending retry; a proven way back may bring it forward
+      this.clearPhoneRetry(id);
+    }
     const tries = (this.tries.get(id) ?? 0) + (ms === undefined ? 1 : 0);
     this.tries.set(id, tries);
-    const timer = setTimeout(() => { if (!this.links.get(id)?.alive) { if (this.s.devices.online(id)) this.online(id, look); else this.s.log.info('sync try again waits for the device\'s link', { device: this.peer(id)?.device.n, tries }); } }, ms ?? againIn(tries, PACE.link)); // not online then: its link-up starts when its link comes (device.upserted); the line tells that wait from a link-up that hangs (watchLinkUp)
+    const timer = setTimeout(() => {
+      if (phone) this.phoneRetries.delete(id);
+      // If the device is not online the link-up starts when its channel comes (device.upserted).
+      if (!this.links.get(id)?.alive) {
+        if (this.s.devices.online(id)) this.online(id, look);
+        else this.s.log.info('sync try again waits for the device\'s link', { device: this.peer(id)?.device.n, tries });
+      }
+    }, ms ?? againIn(tries, PACE.link));
+    if (phone) this.phoneRetries.set(id, timer);
     (timer as { unref?: () => void }).unref?.();
   }
 
   /** A device's link went: its queue ends (what it lacks goes at its next link-up). */
   offline(id: string): void {
     const link = this.links.get(id);
-    if (link) { link.alive = false; link.settle(false); }
+    if (link) { link.alive = false; link.settle(false); link.lists?.cancel.abort(); }
     this.links.delete(id);
+    this.clearPhoneRetry(id);
   }
 
   /** Whether `id`'s link-up is complete and its link up (steady) – or its link is live at all: its link-up runs or ran (linked). */
@@ -270,7 +301,10 @@ export class SyncEngine {
       const stamping = this.stampLater(look); // the kinds read through the keychain (secrets): after the snapshot, before their pages
       // The numbers lists first (lists.ts) – an employee's PC from before joins them there (switch.ts); a number that moved here moved our stamps too: look again.
       const epoch = this.epoch; link.step = 'lists';
-      await this.enqueue(link, () => takeLists(this, link));
+      await this.enqueue(link, async () => {
+        if (link.peer.device.kind === 'phone') link.lists = { at: this.s.clock.now(), cancel: new AbortController() };
+        try { await takeLists(this, link); } finally { link.lists = undefined; }
+      });
       if (this.epoch !== epoch) { // here or by the other side's call
         self = this.self() ?? self;
         link.peer = this.peer(link.peer.id) ?? link.peer;
@@ -443,7 +477,8 @@ export class SyncEngine {
   stop(): void {
     if (this.flushing) clearTimeout(this.flushing);
     this.gossip.stop();
-    for (const link of this.links.values()) { link.alive = false; link.settle(false); }
+    for (const id of this.phoneRetries.keys()) this.clearPhoneRetry(id);
+    for (const link of this.links.values()) { link.alive = false; link.settle(false); link.lists?.cancel.abort(); }
     this.links.clear();
   }
 }

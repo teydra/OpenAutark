@@ -72,8 +72,12 @@ export class NativeLinkSocket implements HostedSocket {
           current = this;
           traceSocket('open');
           this.onopen?.({});
+          if (current === this && msg.syncReady === true) sendNative({ t: 'sync.ready' });
         });
       } else if (!linked && this.readyState === 1) this.ended(1006, '');
+    }));
+    this.offs.push(onNative('sync.probe', ({ probe }) => {
+      if (current === this && typeof probe === 'number' && Number.isSafeInteger(probe)) sendNative({ t: 'sync.ready', probe });
     }));
     this.offs.push(onNative('link', (msg) => { if (this.readyState === 1 && msg.f && typeof msg.f === 'object') this.onmessage?.({ data: msg.f }); }));
   }
