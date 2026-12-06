@@ -192,7 +192,9 @@ test('How I work: {{user_name}} and the lead part only, about 16,000 / 18,700 ch
   // 06.12.2026, the critic's read: one shared "## Parts of me" (owner: the text on parts stands apart; a lead now reads the
   // time-and-cost reasons too), an ask that fits where the person is and comes when the answer is used at once, no news twice:
   // 16,424 / 19,843. Then a group line with no @ names who answers – the one who leads its piece, its maker only when named –,
-  // and "a line to me" is defined once: 16,446 / 19,862.
+  // and "a line to me" is defined once: 16,446 / 19,862. Then the fresh read's fixes (a direct ask first, a bug answered once done,
+  // what goes to customers or the public checked first, marks on incoming lines, the reminder asks for run-log words, a hard
+  // decision to the person who asked, an ask outside my craft), paid for by shorter example lists: 16,446 / 19,704.
   assert.ok(HOW.length <= 16_450, `How I work (an agent): ${HOW.length} characters`);
   assert.ok(LEAD.length <= 19_870, `How I work (one who leads): ${LEAD.length} characters`);
   // 04.12.2026: how every mind of ours works stands before Leading, because its brief bullet builds on it ("the mistakes
