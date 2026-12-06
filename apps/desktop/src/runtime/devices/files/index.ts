@@ -16,7 +16,7 @@
 // login size).
 // Owns: this door. Never: anything of its own – it only names what the island offers.
 
-export { PIECE, appendPiece, pieceOf, pull, pullBytes, pushPieces, readPiece, type Holder, type Piece, type Pushed } from './engine.ts';
+export { PIECE, appendPiece, pieceOf, pull, pullBytes, pushPieces, readPiece, type Holder, type Piece, type Pushed, type Recover } from './engine.ts';
 export { Guard, MAX_FILES, hashFile, inside, look, rootId, walk, type Look, type Seen, type Tree } from './scan.ts';
 export { placeFile, placeFolder, putInPlace, putInPlaceSync, tempBeside, writeWhole, writeWholeSync } from './writer.ts';
 export { ROOTS, homePeers, isAgentId, type Conflict, type Root } from './roots.ts';
