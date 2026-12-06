@@ -17,7 +17,8 @@
 // the stack (PhonePane, workspace/phone-pane.ts): its own row with Back, the tabs, no tab bar. A way in that lands in
 // global opens it (Watch on a to-do, say); so does the row's Browser cell – in the desktop app's narrow window, where
 // websites live, and on the phone, whose pane is its PC's (B-076, workspace/phone-tabs.ts) – the frame's cell of the
-// wide window (its dot: an agent's new tab waits there). Back or any navigation closes it.
+// wide window (its dot: an agent's new tab waits there). Back or any navigation closes it. Its row ends with the
+// feedback cell like every other phone row (R40: there was no feedback while the browser sheet was open).
 // The status line (StatusLine.tsx) takes its own place between the top row and the body (it pushes the body down, covers nothing). The three destination tabs are always there
 // (19.11.2026, D2: a failed reconnect filtered them down to Team and every tab moved); a tab whose list this connection
 // may not read shows its empty body.
@@ -25,7 +26,8 @@
 // sits before the profile on every top row – a placeholder of the same box where this connection may not file feedback,
 // so the profile never moves; the bodies that draw their own row end it with the same cell (feedback 16.11.2026).
 // B-078: in a chat a sideways swipe switches between its messages and its area (workspace/phone-swipe.ts, on the main
-// element) – F30: towards the right on a message, with the area closed, it replies to that message; Back goes layer by
+// element) – F30: towards the right on a message, with the area closed, it replies to that message (R10: the message
+// follows the finger with a reply arrow while it goes, replyPullCheck); Back goes layer by
 // layer (pwa/back.ts). B-084: on a phone a pull down on a tab root refreshes (pwa/pull-refresh.ts).
 // Owns: the phone frame, its top row, the tab bar and the global sheet. Never: view content or which view a route shows.
 
@@ -45,7 +47,7 @@ import { feedbackCell } from '../feedback/cell.tsx';
 import { workspaceAttention } from '../workspace/attention.ts';
 import { phonePaneOpen } from '../workspace/phone-pane.ts';
 import { chatSwipe, watchChatSwipe } from '../workspace/phone-swipe.ts';
-import { reply } from '../chat/message-tools.ts';
+import { canReply, reply } from '../chat/message-tools.ts';
 import { buzz } from '../lib/context-menu.tsx';
 import { watchPullRefresh } from '../pwa/pull-refresh.ts';
 import { refresh, rpc } from '../lib/rpc.ts';
@@ -101,11 +103,19 @@ function swiped(chatId: string, to: 'area' | 'messages', messageId?: string): vo
   setChatArea(chatId, to === 'area');
 }
 
+/** R10: the messages a reply swipe pulls along – those it would reply to (the area closed, a message this connection may answer). */
+const replyPullCheck = {
+  can: (chatId: string, messageId: string) => {
+    const message = messagesFor(chatId).peek().find((entry) => entry.id === messageId);
+    return !!message && !isChatAreaOpen(chatId) && canReply(message);
+  },
+};
+
 /** The global space's surface: a pushed screen over the stack, under the status line (mobile.css). */
 function PhonePane() {
   return (
     <section class="phone-pane" aria-label="Workspace" id="workspace">
-      <Header zone="phone" lead={{ ...backCell(() => { phonePaneOpen.value = false; }), label: 'Close browser' }} title="Browser" />
+      <Header zone="phone" lead={{ ...backCell(() => { phonePaneOpen.value = false; }), label: 'Close browser' }} title="Browser" cells={[feedbackCell()]} />
       <StatusLine /> {/* the sheet covers the shell's own line: this one sits in its flow under its row, so the tabs stay free (task_73gq3c97) */}
       <WorkspacePane space={GLOBAL_SPACE} />
     </section>
@@ -117,7 +127,7 @@ export function MobileShell() {
   const view = phoneView(current);
   useEffect(() => () => { phonePaneOpen.value = false; }, [current]); // any navigation (a line's Open too) shows its screen
   const main = useRef<HTMLElement>(null);
-  useEffect(() => (main.current ? watchChatSwipe(main.current, () => { const r = route.peek(); return r.view === 'chat' ? r.id : undefined; }, swiped) : undefined), []);
+  useEffect(() => (main.current ? watchChatSwipe(main.current, () => { const r = route.peek(); return r.view === 'chat' ? r.id : undefined; }, swiped, replyPullCheck) : undefined), []);
   useEffect(() => (main.current && platform !== 'desktop' ? watchPullRefresh(main.current, refresh, rpc.onOpen) : undefined), []); // phones only (pwa/pull-refresh.ts)
   // every screen with Back is pushed and has no tab bar: a task's detail (a detail page like the others) and the
   // frame's rows with Back – the settings list (Back to Tasks) and a settings section (Back to all settings)

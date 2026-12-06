@@ -1,5 +1,25 @@
 /* B-078: on the phone, a sideways swipe between a chat's messages and its area (ui/workspace/phone-swipe.ts). The chat
-   column leaves vertical panning to the browser and hands sideways moves to the swipe; nothing animates or moves.
-   Owns: the touch handling hint of the phone's chat column. Never: the area's or the messages' layout (chat-area.css, mobile.css). */
+   column leaves vertical panning to the browser and hands sideways moves to the swipe.
+   R10: a message on its way to a reply (data-reply-pull, set by phone-swipe.ts) follows the finger and shows a reply
+   arrow where it came from – its opacity the way to a reply, the accent colour once a release replies ("armed"); without
+   the attribute it slides back. Nothing else moves.
+   Owns: the touch handling hint of the phone's chat column and the reply pull's look. Never: the area's or the messages'
+   layout (chat-area.css, mobile.css). */
 
 .mobile-shell .chat-column { touch-action: pan-y pinch-zoom; }
+
+.mobile-shell .chat-column .message { transition: transform .18s ease-out; }
+.mobile-shell .chat-column .message[data-reply-pull] { transform: translateX(var(--reply-pull, 0)); transition: none; }
+.message[data-reply-pull]::before {
+  content: ''; position: absolute; left: -34px; top: 50%; width: 26px; height: 26px; margin-top: -13px;
+  border-radius: 50%; background: color-mix(in srgb, var(--muted) 18%, transparent);
+  opacity: var(--reply-pull-p, 0); pointer-events: none;
+}
+.message[data-reply-pull]::after {
+  content: ''; position: absolute; left: -29px; top: 50%; width: 16px; height: 16px; margin-top: -8px;
+  background-color: var(--muted); -webkit-mask: var(--reply-icon) center / contain no-repeat; mask: var(--reply-icon) center / contain no-repeat;
+  opacity: var(--reply-pull-p, 0); pointer-events: none;
+}
+.message[data-reply-pull='armed']::before { background: color-mix(in srgb, var(--update) 18%, transparent); }
+.message[data-reply-pull='armed']::after { background-color: var(--update); }
+@media (prefers-reduced-motion: reduce) { .mobile-shell .chat-column .message { transition: none; } }
