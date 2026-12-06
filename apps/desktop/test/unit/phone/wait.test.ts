@@ -89,3 +89,14 @@ test('phone.say waits on the phone that received the line and only after yes whe
   assert.deepEqual(calls, ['say', 'say', 'one']);
   assert.equal((out.structured as { met: boolean }).met, true);
 });
+
+test('the authenticator handoff waits past a locked phone and the wrong app without reading screen text', async () => {
+  const authenticator = { ...ready, front: { pkg: 'org.example.authenticator' } };
+  const observations = [{ ...authenticator, locked: true }, ready, { ...authenticator, biometric: true }, authenticator];
+  const result = await waitForPhone({
+    async state() { return observations.shift()!; },
+    async uiTree() { assert.fail('the app wait never reads codes or other screen text'); },
+  }, 'one', { for: 'app', value: 'org.example.authenticator' }, {}, fakeClock());
+  assert.equal(result.met, true);
+  assert.equal(result.afterMs, 2100);
+});

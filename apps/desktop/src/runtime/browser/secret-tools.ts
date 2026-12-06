@@ -59,7 +59,7 @@ async function saveSecret(browser: BrowserService, args: SaveArgs, ctx: ToolCont
   return json({ ok: true, id: saved.id, handle: `secret://${saved.id}`, name: saved.label, kind: saved.kind, note: own ? 'My secret of that name took the new value; the handle is the same.' : 'Stored in the secrets catalog: use it by handle anywhere (browser.act value, a command\'s env, a web.fetch header).' });
 }
 
-async function saveTotp(browser: BrowserService, args: { tab?: string; group?: string; name?: string }, ctx: ToolContext): Promise<ToolOutput> {
+async function saveTotp(browser: BrowserService, args: { tab?: string; group?: string; name?: string; replace?: boolean }, ctx: ToolContext): Promise<ToolOutput> {
   if (args.tab?.startsWith('web-') || !browser.isOpen(ctx.agent.id)) return failure(OWN_ONLY);
   ctx.status('saving a 2FA key');
   const page = await browser.setupKeys(ctx.agent.id, { tab: args.tab, use: useOf(ctx) });
@@ -70,17 +70,20 @@ async function saveTotp(browser: BrowserService, args: { tab?: string; group?: s
   const secrets = ctx.services.secrets;
   const groups = secrets.groups();
   let group: SecretGroup | undefined;
+  if (args.replace && !args.group) return failure('To update an existing 2FA key, name its login group.');
   if (args.group) {
     group = groups.find((entry) => entry.id === args.group);
     if (!group || group.kind === 'card') return failure('No stored login with that id (secrets.list shows them).');
   } else {
-    group = groups.filter((entry) => entry.kind === 'login' && entry.createdBy === ctx.agent.id && registrableDomain(entry.source) === domain)
-      .sort((a, b) => (b.lastUsedAt ?? b.createdAt) - (a.lastUsedAt ?? a.createdAt))[0];
+    const candidates = groups.filter((entry) => entry.kind === 'login' && entry.createdBy === ctx.agent.id && registrableDomain(entry.source) === domain);
+    if (candidates.length > 1) return failure('More than one of my logins matches this site. Name the correct login group; nothing was saved.');
+    group = candidates[0];
   }
   const old = group ? secrets.list().find((info) => info.group?.id === group!.id && info.kind === 'totp') : undefined;
+  if (old && !args.replace) return failure('That login already has a stored 2FA key. Nothing was replaced.');
   const totp = { ...(old ? { id: old.id } : {}), field: old?.field ?? 'totp', kind: 'totp' as const, value: toOtpauth(page.keys[0]!) };
   const saved = group
-    ? await secrets.saveGroup({ id: group.id, fields: [totp] })
+    ? await secrets.saveGroup({ id: group.id, ...(!group.source ? { source: domain } : {}), fields: [totp] })
     : await secrets.saveGroup({ label: args.name?.trim() || `${ctx.agent.name} · ${domain}`, kind: 'login', source: domain, tags: [`for the web at ${domain}`], fields: [totp] }, { createdBy: ctx.agent.id });
   const field = saved.fields.find((info) => info.kind === 'totp')!;
   const { digits, period } = page.keys[0]!;
@@ -109,14 +112,15 @@ export function secretTools(browser: BrowserService): ToolDef[] {
     describe: (args) => ({ summary: `Save the value of element ${clip(args.ref, 24)} as the secret "${clip(args.name.replace(/["\s]+/g, ' '), 60)}"`, reversible: true, external: false }),
     run: (args, ctx) => saveSecret(browser, args, ctx),
   });
-  const totp = defineTool<{ tab?: string; group?: string; name?: string }>({
+  const totp = defineTool<{ tab?: string; group?: string; name?: string; replace?: boolean }>({
     name: 'browser.save_totp',
     description: 'Turns on authenticator 2FA for an account and stores its key without my seeing it. It works on the 2FA setup page in my own browser with "enter key manually" open; the handle it returns fills the current code.',
     inputSchema: {
       type: 'object',
       properties: {
         tab: TAB_PROP,
-        group: { type: 'string', maxLength: 64, description: 'A stored login; default my login for this site, else a new one.' },
+        group: { type: 'string', maxLength: 64, description: 'The matching stored login; default my only login for this site; creates a login when none exists.' },
+        replace: { type: 'boolean', description: 'Update this specific stored key for a deliberate re-enrollment; needs group. Default false.' },
         name: { type: 'string', minLength: 1, maxLength: 120, description: 'Name of a new login.' },
       },
       additionalProperties: false,

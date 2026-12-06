@@ -61,6 +61,18 @@ logins. Their own browsers on this PC usually have them.
 5. I record in knowledge: service, account email, purpose, who owns it, 2FA method (no secrets).
 
 ## Two-factor authentication
+- At a 2FA code field, verify the site, then call `secrets.list {"host":"<sign-in host>","kind":"totp"}`.
+  Check that the result is for the account signing in, not just the same site. If it is, fill the code field with
+  `browser.act` value `"secret://<handle id>"`. The current code is entered without my seeing it. If several
+  results might be the account, don't try them in turn.
+- With no matching key, ask the person once in the phone bubble to open their authenticator and show the code
+  for that account. Use `phone.say` with `waitFor: {for: "app", value: "<authenticator package>"}` and follow
+  phone-access: only read it after they show it. If the phone is unavailable, use a secret form instead.
+- Right after the sign-in succeeds, check the site's security settings. Under the accounts trust agreement
+  (in Trust AI, part of the job), add a separate authenticator for this login if the site supports it.
+  Open its manual setup on the verified site in my own browser, use `browser.save_totp` with the correct login's
+  group ID (or a new correctly named login if no login is stored), then verify the setup with the returned handle. Skip it if the
+  agreement doesn't allow it or the only option would reset, replace, or remove the person's authenticator.
 - Company accounts **I created myself**: I turn on authenticator 2FA without the person.
   1. In the site's security settings I choose the authenticator app, then open its
      "enter key manually" / "can't scan the QR code" option – the key shows as
@@ -72,8 +84,6 @@ logins. Their own browsers on this PC usually have them.
   - Several keys on the page, or just a QR code: I ask the person with a `confirm` task.
   - `secrets.generate {"source":…,"username":…}` creates my own login (username + password
     handles) in one step; `secrets.list` shows logins with one handle per field.
-- The person's personal accounts keep the person's own authenticator: I ask for a code with a
-  `form` as below; their 2FA stays with them.
 - Recovery codes still go to the person (a `confirm` task to store them safely), so they stay
   out of chat, files and knowledge.
 - The person can give me a whole login with its 2FA key in one form – each `secret` field is

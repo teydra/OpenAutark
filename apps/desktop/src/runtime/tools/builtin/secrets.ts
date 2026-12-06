@@ -29,7 +29,7 @@ import path from 'node:path';
 import type { SecretGroup, SecretInfo } from '../../../shared/model/security.ts';
 import { SECRET_ROUTES } from '../../../shared/model/security.ts';
 import { isKeyValueFormat } from '../../../shared/model/key-values.ts';
-import { registrableDomain } from '../../secrets/service.ts';
+import { registrableDomain, secretHostRank, secretWebHost } from '../../secrets/service.ts';
 import { newEntryId } from '../../secrets/entry-id.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
@@ -81,11 +81,15 @@ function groupView(group: SecretGroup, fields: SecretInfo[]): Record<string, unk
   };
 }
 
-const list = defineTool<{ query?: string; route?: string }>({
+const FIELD_KINDS = ['api_key', 'password', 'card', 'token', 'note', 'totp', 'text'] as const;
+
+const list = defineTool<{ query?: string; route?: string; host?: string; kind?: SecretInfo['kind'] }>({
   name: 'secrets.list',
-  description: `Lists the secrets catalog with id, name, description, kind, route, handle and how often each was used – the ones in use first, at most ${LIST_MAX}. ${SECRET_WHERE} Logins and cards have a handle per field; a 2FA field fills the current code.`,
+  description: `Lists the secrets catalog with id, name, description, kind, route, handle and how often each was used – the ones in use first, at most ${LIST_MAX}. ${SECRET_WHERE} Find a site’s one-time code handle with host and kind: "totp". Logins and cards have a handle per field.`,
   inputSchema: { type: 'object', properties: {
     query: { type: 'string', maxLength: 100, description: 'Words of name, id, description, tags or source; the best fit first.' }, route: { type: 'string', maxLength: 40 },
+    host: { type: 'string', minLength: 1, maxLength: 512, description: 'Filter by saved web host or site (not a permission). Use the host of the verified sign-in page.' },
+    kind: { type: 'string', enum: [...FIELD_KINDS], description: 'Only entries or fields of this kind. Use totp for an authenticator code.' },
   }, additionalProperties: false },
   category: 'read',
   needs: {},
@@ -98,18 +102,34 @@ const list = defineTool<{ query?: string; route?: string }>({
     // the whole catalog (85k characters live) was cut to its first 6,000.
     const route = args.route?.trim().toLowerCase();
     const query = args.query?.trim() ?? '';
-    const hits = rankSecrets(ctx.services, query);
-    const inRoute = route ? hits.filter((hit) => hit.entry.route === route) : hits;
-    const best = Math.max(0, ...inRoute.map((hit) => hit.held));
-    const others = route && query ? hits.filter((hit) => hit.entry.route !== route && (hit.exact || hit.held >= best)) : [];
-    const ranked: SecretHit[] = [...inRoute, ...others].sort((a, b) => Number(b.exact) - Number(a.exact) || b.held - a.held); // stable: the route's first on a tie
+    const host = args.host === undefined ? undefined : secretWebHost(args.host);
+    if (args.host !== undefined && !host) return failure('Give a web host or an HTTP(S) URL.');
     const all = ctx.services.secrets.list();
     const groups = new Map(ctx.services.secrets.groups().map((group) => [group.id, group]));
     const singles = new Map(all.filter((info) => !info.group).map((info) => [info.id, info]));
+    const matchingFields = new Map<string, SecretInfo[]>();
+    for (const field of all) {
+      if (!field.group || (args.kind && (field.kind !== args.kind || field.unreadable))) continue;
+      const fields = matchingFields.get(field.group.id) ?? [];
+      fields.push(field);
+      matchingFields.set(field.group.id, fields);
+    }
+    const hostRank = (hit: SecretHit) => host ? secretHostRank(host, hit.entry.source) : 1;
+    const hits = rankSecrets(ctx.services, query).filter((hit) => {
+      if (!hostRank(hit)) return false;
+      if (!args.kind) return true;
+      if (groups.has(hit.entry.id)) return matchingFields.has(hit.entry.id);
+      const single = singles.get(hit.entry.id);
+      return single?.kind === args.kind && !single.unreadable;
+    });
+    const inRoute = route ? hits.filter((hit) => hit.entry.route === route) : hits;
+    const best = Math.max(0, ...inRoute.map((hit) => hit.held));
+    const others = route && query ? hits.filter((hit) => hit.entry.route !== route && (hit.exact || hit.held >= best)) : [];
+    const ranked: SecretHit[] = [...inRoute, ...others].sort((a, b) => hostRank(b) - hostRank(a) || Number(b.exact) - Number(a.exact) || b.held - a.held); // stable: the route's first on a tie
     const secrets = ranked.slice(0, LIST_MAX).flatMap(({ entry }) => {
       const group = groups.get(entry.id);
       const info = singles.get(entry.id);
-      return group ? [groupView(group, all.filter((field) => field.group?.id === group.id))] : info ? [single(info)] : [];
+      return group ? [groupView(group, matchingFields.get(group.id) ?? [])] : info ? [single(info)] : [];
     });
     const found = !others.length ? undefined : inRoute.length
       ? `Entries of other routes that hold as many of the words are here too; each shows its route.`

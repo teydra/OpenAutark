@@ -177,9 +177,9 @@
    "minApp": "0.3.27"
   },
   "skills/browser-accounts/SKILL.md": {
-   "v": 1,
-   "sha256": "740fac3edeea13eea6faf43ed02ba4227b99de35507ba7ddd00488c26efe1120",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "b139e6d7ba747ed0efe61e0d88af79cb6c80ecbf134b41d24f0c1203e14e5054",
+   "minApp": "0.3.32"
   },
   "skills/ceo-assistant/SKILL.md": {
    "v": 1,
@@ -292,8 +292,8 @@
    "minApp": "0.3.27"
   },
   "skills/phone-access/SKILL.md": {
-   "v": 3,
-   "sha256": "8b0c8ac12a18e767d53055321820de62db8d34581c80e8a209b350430ddc1617",
+   "v": 4,
+   "sha256": "0241e67f597b055c736a40f239bf9e57420445945ff44fa0fa1c41e3392d871b",
    "minApp": "0.3.32"
   },
   "skills/phone-adb/SKILL.md": {

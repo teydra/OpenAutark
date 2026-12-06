@@ -89,6 +89,36 @@ test('secrets.list shows every secret and never a value – like a skill index w
   assert.deepEqual(((await tool('secrets.list').run({ query: 'shop' }, t.ctx())).structured as { count: number }).count, 1);
 });
 
+test('host and kind find stored 2FA handles before the cap, without keyword aliases or values', async () => {
+  const t = setup();
+  const seed = 'JBSWY3DPEHPK3PXP';
+  for (let i = 0; i < 21; i++) {
+    await t.vault.save({ label: `A password ${i}`, kind: 'password', value: `pw-${i}`, source: 'accounts.example.co.uk' });
+  }
+  const exact = await t.vault.saveGroup({ label: 'Work account', kind: 'login', source: 'https://accounts.example.co.uk/settings',
+    fields: [{ field: 'my_authenticator', kind: 'totp', value: seed }, { field: 'password', kind: 'password', value: 'work-login-password' }] });
+  await t.vault.save({ label: 'A legacy site key', kind: 'totp', value: seed, source: 'example.co.uk' });
+  await t.vault.save({ label: 'Different subdomain', kind: 'totp', value: seed, source: 'other.example.co.uk' });
+  await t.vault.save({ label: 'Different service', kind: 'totp', value: seed, source: 'accounts.example.co.uk.evil.test' });
+  await t.vault.save({ label: 'Keyword on wrong site', kind: 'totp', value: seed, source: 'unrelated.example',
+    description: 'accounts.example.co.uk' });
+  const result = await tool('secrets.list').run({ host: 'https://ACCOUNTS.EXAMPLE.CO.UK.:443/login', kind: 'totp' }, t.ctx());
+  const view = result.structured as { count: number; secrets: Array<{ name: string; fields?: object[] }> };
+  assert.equal(view.count, 2);
+  assert.deepEqual(view.secrets.map((entry) => entry.name), ['Work account', 'A legacy site key']);
+  assert.deepEqual(view.secrets[0]?.fields, [{ field: 'my_authenticator', handle: `secret://${exact.fields.find((field) => field.kind === 'totp')!.id}`,
+    kind: 'totp', hint: 'fills the current 6-digit code' }]);
+  assert.doesNotMatch(JSON.stringify(result), /JBSWY3DPEHPK3PXP|work-login-password/);
+
+  await t.vault.save({ label: 'Root of shared hosting', kind: 'totp', value: seed, source: 'vercel.app' });
+  await t.vault.save({ label: 'Other tenant', kind: 'totp', value: seed, source: 'other.vercel.app' });
+  for (const host of ['this.vercel.app', 'www.vercel.app']) {
+    const miss = await tool('secrets.list').run({ host, kind: 'totp' }, t.ctx());
+    assert.equal((miss.structured as { count: number }).count, 0);
+  }
+  assert.equal((await tool('secrets.list').run({ host: 'not a host', kind: 'totp' }, t.ctx())).isError, true);
+});
+
 test('B-080: secrets.list matches word by word, most words first; with a route, other routes\' entries holding as many words as its best come too; the note names what my own shell does with a handle', async () => {
   const t = setup();
   const windows = await t.vault.save({ label: 'Windows-Anmeldung – office-pc – Moser', kind: 'note', value: 'win-pw-0815-moser', route: 'notes' });
