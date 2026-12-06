@@ -7,7 +7,7 @@
 # Environment for this invocation only: RUNNER_TEMP, GITHUB_WORKSPACE,
 # DEVELOPER_ID_P12_BASE64, DEVELOPER_ID_P12_PASSWORD, APPLE_TEAM_ID,
 # ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64; optional NOTARY_TIMEOUT.
-# Output: $RUNNER_TEMP/mac-ci-sign/out/Autark.dmg. No publication.
+# Requires RELEASE_TAG. Output: checked DMG, ZIP, update manifest and checksums in out/. No publication.
 set +x
 set -euo pipefail
 umask 077
@@ -207,8 +207,11 @@ xattr -r -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");Safari;" "$F
 codesign --verify --deep --strict --verbose=2 "$FINAL_APP"
 xcrun stapler validate "$FINAL_APP"
 gatekeeper -a -vv "$FINAL_APP"
-# Do not expose a failed or unchecked image in out/.
-shasum -a 256 "$DMG"
-mkdir "$OUT"
-mv "$DMG" "$OUT/Autark.dmg"
-echo 'App and DMG checks passed; no release was made.'
+# Do not expose a failed or unchecked candidate in out/.
+tag="${RELEASE_TAG:?}"
+bash "$GITHUB_WORKSPACE/.github/release-ci/mac-signed-feed.sh" "$APP" "$PRIVATE/candidate" "$tag"
+dmg_name="Autark-${tag#v}-mac-universal-notarized.dmg"
+mv "$DMG" "$PRIVATE/candidate/$dmg_name"
+(cd "$PRIVATE/candidate" && shasum -a 256 "$dmg_name" autark-mac-universal-notarized.zip latest-mac.yml | tee SHA256SUMS)
+mv "$PRIVATE/candidate" "$OUT"
+echo 'DMG and updater ZIP checks passed; no release was published.'

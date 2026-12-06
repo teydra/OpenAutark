@@ -8,6 +8,7 @@
 /** Schema of v0.3.9, the oldest data this app upgrades directly (db/migrate.ts re-exports it). */
 export const MIN_UPGRADE_SCHEMA = 103;
 /** The data folder of the product's old name. Releases up to 0.3.17 moved it to "Autark" once – only while "Autark" held no database yet. */
+// Detect data left at the original path; remove only once pre-rename profiles no longer need detection or recovery.
 export const OLD_FOLDER = 'Proactive Agent Workforce';
 /** SQLite's words for a file that is damaged or no database (db/upgrade.ts data_unreadable). */
 export const UNREADABLE = /malformed|not a database|file is encrypted|SQLITE_(?:CORRUPT|NOTADB)/i;
@@ -18,7 +19,7 @@ export const OLD_PROFILE_FILE = 'old-profile.json';
  * Why the earlier data was set aside: older than MIN_UPGRADE_SCHEMA, still only in the folder of the old name,
  * unreadable, or this version's migration of it failed (the start before showed the repair screen).
  */
-export type OldProfileReason = 'older_schema' | 'old_folder' | 'unreadable' | 'migration_failed';
+export type OldProfileReason = 'older_schema' | 'old_folder' | 'unreadable' | 'migration_failed' | 'start_fresh';
 
 export interface OldProfileNote {
   reason: OldProfileReason;
@@ -31,9 +32,7 @@ export interface OldProfileNote {
 
 /** The first run's one line about it (English, as the first-run cards). */
 export function oldProfileLine(note: Pick<OldProfileNote, 'path' | 'reason'>): string {
-  return note.reason === 'old_folder'
-    ? `Your earlier Autark data stays in ${note.path} – nothing was deleted.`
-    : `Your earlier Autark data was moved to ${note.path} – nothing was deleted.`;
+  return `Your old Autark data is kept in ${note.path}. Nothing was deleted.`;
 }
 
 /** The note as read from its file; undefined when it is missing or not one. */

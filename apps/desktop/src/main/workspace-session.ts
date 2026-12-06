@@ -33,6 +33,7 @@ export function siteOf(url: string | undefined): string | undefined {
  * app's "name/version" – so sites see the Chrome it is. Anything else stays as Chromium wrote it.
  */
 export function chromeUserAgent(agent: string): string {
+  // Strip the original product token too; remove it only once no supported Chromium session can pass it here.
   return agent.replace(/\s(?:Electron|autark|workforce|proactive-agent-workforce)\/[^\s]+/gi, '').replace(/\s{2,}/g, ' ').trim();
 }
 

@@ -6,7 +6,7 @@
 // from a phone/browser (the repair runtime serves only the PC's own window).
 
 import { signal } from '@preact/signals';
-import type { DiagnosticsExport, RepairState } from '../../shared/model/repair.ts';
+import type { DiagnosticsExport, RepairReleases, RepairState } from '../../shared/model/repair.ts';
 import { platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 
@@ -33,4 +33,20 @@ export function restoreCopy(id: string): Promise<{ ok: true; kept: string }> {
 
 export function exportDiagnostics(): Promise<DiagnosticsExport> {
   return rpc.call('repair.diagnostics');
+}
+
+export function listVersions(page: number): Promise<RepairReleases> {
+  return rpc.call('repair.releases', { page });
+}
+
+export function getVersion(version: string | null, asset: boolean): Promise<{ direct: boolean }> {
+  return rpc.call('repair.download', { version, asset });
+}
+
+export function startFresh(folder: string): Promise<{ ok: true }> {
+  return rpc.call('repair.startFresh', { folder });
+}
+
+export function exportData(): Promise<DiagnosticsExport> {
+  return rpc.call('repair.exportData');
 }
