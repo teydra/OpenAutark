@@ -202,6 +202,8 @@ public final class UseService extends AccessibilityService {
 
     /** While an input recording runs (and only then): the clicks the apps report, none of mine – record() compares them. */
     private volatile java.util.concurrent.atomic.AtomicInteger recordClicks;
+    /** The notificationTimeout the service had before a recording counted clicks (-1: none counting), restored afterwards. */
+    private long timeoutBeforeCount = -1;
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         java.util.concurrent.atomic.AtomicInteger clicks = recordClicks;
@@ -963,8 +965,17 @@ public final class UseService extends AccessibilityService {
         try {
             android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
             if (info != null) {
-                if (on) info.eventTypes |= AccessibilityEvent.TYPE_VIEW_CLICKED;
-                else info.eventTypes &= ~AccessibilityEvent.TYPE_VIEW_CLICKED;
+                // Every click on its own and at once (RecordRule.clickCountTimeout): Android's notificationTimeout would
+                // fold a quick PIN's clicks into one, delivered after the count ended.
+                if (on) {
+                    info.eventTypes |= AccessibilityEvent.TYPE_VIEW_CLICKED;
+                    if (timeoutBeforeCount < 0) timeoutBeforeCount = info.notificationTimeout;
+                    info.notificationTimeout = RecordRule.clickCountTimeout(true, timeoutBeforeCount);
+                } else {
+                    info.eventTypes &= ~AccessibilityEvent.TYPE_VIEW_CLICKED;
+                    if (timeoutBeforeCount >= 0) info.notificationTimeout = RecordRule.clickCountTimeout(false, timeoutBeforeCount);
+                    timeoutBeforeCount = -1;
+                }
                 setServiceInfo(info);
             }
         } catch (RuntimeException refused) {

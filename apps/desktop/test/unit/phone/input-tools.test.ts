@@ -6,6 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock } from '../fakes.ts';
@@ -145,6 +146,20 @@ test('record: a touch the recording missed (the phone answers conflict) stores n
   assert.equal(out.isError, true);
   assert.match(text(out), /recording missed.*Record it again/);
   assert.equal(f.vault.list().length, 0);
+});
+
+// Re-review 06.12.2026: the click count only works when Android delivers every click at once. With the service's
+// notificationTimeout (1000 ms in accessibility_service.xml) it keeps only the newest click of a quick PIN and delivers it
+// after the count ended – so a touch that slipped through the faded layer would never show.
+test('record: while the phone counts the apps\' clicks, its notificationTimeout is 0 and restored afterwards', () => {
+  const android = new URL('../../../../android/', import.meta.url);
+  const service = readFileSync(new URL('app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java', android), 'utf8');
+  const watch = service.slice(service.indexOf('private int watchClicks('), service.indexOf('private boolean passStroke('));
+  assert.ok(watch.length > 0, 'watchClicks is found');
+  assert.match(watch, /info\.notificationTimeout = RecordRule\.clickCountTimeout\(true,/, 'every click arrives on its own while counting');
+  assert.match(watch, /info\.notificationTimeout = RecordRule\.clickCountTimeout\(false,/, 'the configured timeout comes back after');
+  const config = readFileSync(new URL('app/src/main/res/xml/accessibility_service.xml', android), 'utf8');
+  assert.match(config, /android:notificationTimeout="\d+"/, 'the configured timeout this guards against');
 });
 
 // Review 06.12.2026, #198 finding 2: the person may take 60 s; a replay must fit the phone's 15 s gesture.
