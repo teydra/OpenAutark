@@ -30,7 +30,16 @@ function listsIn(value: unknown, member = false): Lists {
 
 /** This side of a link-up's first step: send my lists, take the other's answer – or the join it placed this device with (a move counts in engine.epoch). */
 export async function takeLists(engine: SyncEngine, link: Link): Promise<void> {
+  const trace = link.trace;
+  if (trace) link.lists = { at: engine.s.clock.now(), cancel: new AbortController() };
   const signal = link.lists?.cancel.signal;
+  const unwatch = signal && trace?.watch(signal);
+  trace?.phase('lists');
+  try { await exchangeLists(engine, link, signal); }
+  finally { unwatch?.(); link.lists = undefined; }
+}
+
+async function exchangeLists(engine: SyncEngine, link: Link, signal?: AbortSignal): Promise<void> {
   const answer = await engine.s.devices.call(link.peer.id, LISTS_METHOD, listsOf(engine), signal);
   signal?.throwIfAborted(); // a late answer from the replaced call must not change the numbers
   if (isJoin(answer)) { // it takes this device for a PC from before: placed when it may place it, never merged
@@ -64,7 +73,7 @@ export function receiveLists(engine: SyncEngine, params: unknown, id: string): L
 function linkBack(engine: SyncEngine, id: string): void {
   const mine = engine.links.get(id);
   if (mine?.alive) { if (!mine.steady) mine.back = true; return; }
-  engine.later(id, true, 0);
+  engine.linkRetry.later(id, true, 0);
 }
 
 /**

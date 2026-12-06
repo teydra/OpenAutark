@@ -1,4 +1,5 @@
-// The PC learns readiness on the authenticated phone link; this hook stays inside the runtime, off the public RPC bus.
+// Owns: local hooks for readiness and lists-call milestones from an authenticated phone link.
+// Never: forwards them on the public RPC bus, or decides when to retry.
 import type { Bus } from '../../bus.ts';
 
 export interface PhonePortState { gen: number; front: boolean }

@@ -1,4 +1,5 @@
-// One compact runtime line per phase of a phone's catch-up. The tag is only an in-process attempt counter.
+// Owns: one compact runtime line per phase of a phone's catch-up. The tag is only an in-process attempt counter.
+// Never: logs a payload, request id, device identifier, or key.
 import type { RuntimeServices } from '../../contracts.ts';
 import { watchListsHops, type PhonePageState, type PhonePortState, type ListsHop } from '../phones/page-state.ts';
 
