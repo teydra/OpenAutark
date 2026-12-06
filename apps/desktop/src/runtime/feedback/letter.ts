@@ -4,12 +4,13 @@
 // (at most FEEDBACK_IMAGES_MAX are read); an older sender's one `screenshot` is read as its one image.
 // 16.11.2026: also where it was written (`client`), the sending company's folder (`company`), the writing device's own
 // diagnostics and whether the text was dictated. Owner 20.11.2026: a report is its words – a recording an older sender
-// put into its letter is not read.
+// put into its letter is not read. R42: a letter may carry `files` (any type, bounded in count and bytes; filesOf).
 // Owns: that check. Never: reads or writes files, opens a letter.
 
 import type { FeedbackKind } from '../../shared/model/system.ts';
 import {
-  FEEDBACK_CLIENT_DIAGNOSTICS_MAX, FEEDBACK_CLIENT_MAX, FEEDBACK_IMAGE_TYPES, FEEDBACK_IMAGES_MAX, type FeedbackImageType, type FeedbackInboxItem,
+  FEEDBACK_CLIENT_DIAGNOSTICS_MAX, FEEDBACK_CLIENT_MAX, FEEDBACK_FILE_BYTES_MAX, FEEDBACK_FILES_MAX, FEEDBACK_IMAGE_TYPES, FEEDBACK_IMAGES_MAX,
+  feedbackFileMime, feedbackFileName, type FeedbackImageType, type FeedbackInboxItem,
 } from '../../shared/model/feedback-delivery.ts';
 
 const KINDS: readonly FeedbackKind[] = ['bug', 'idea', 'change', 'praise'];
@@ -31,8 +32,8 @@ function imageOf(value: unknown): { mime: FeedbackImageType; bytes: Buffer } | u
   return bytes.length && imageMatches(image.mime as FeedbackImageType, bytes) ? { mime: image.mime as FeedbackImageType, bytes } : undefined;
 }
 
-/** An opened letter as an inbox item, its images apart (same order as `item.images`); undefined when it is no v1 report. */
-export function itemOf(id: string, value: unknown, receivedAt: number): { item: FeedbackInboxItem; images: Buffer[] } | undefined {
+/** An opened letter as an inbox item, its images and files apart (same order as `item.images`, `item.files`); undefined when it is no v1 report. */
+export function itemOf(id: string, value: unknown, receivedAt: number): { item: FeedbackInboxItem; images: Buffer[]; files: Buffer[] } | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const o = value as Record<string, unknown>;
   const text = str(o.text, 20_000);
@@ -60,5 +61,28 @@ export function itemOf(id: string, value: unknown, receivedAt: number): { item: 
   const sent = Array.isArray(o.images) ? o.images.slice(0, FEEDBACK_IMAGES_MAX) : [o.screenshot];
   const images = sent.map(imageOf).filter((image) => image !== undefined);
   if (images.length) item.images = images.map(({ mime, bytes }) => ({ mime, size: bytes.length }));
-  return { item, images: images.map(({ bytes }) => bytes) };
+  const files = filesOf(o.files);
+  if (files.length) item.files = files.map(({ name, mime, bytes }) => ({ name, mime, size: bytes.length }));
+  return { item, images: images.map(({ bytes }) => bytes), files: files.map(({ bytes }) => bytes) };
+}
+
+/**
+ * R42: a letter's files – at most FEEDBACK_FILES_MAX, together at most FEEDBACK_FILE_BYTES_MAX (a file past it and every
+ * one after it is dropped, never the report); the name and type checked again (feedbackFileName, feedbackFileMime). Their
+ * bytes are kept as they came and never opened here.
+ */
+function filesOf(value: unknown): { name: string; mime: string; bytes: Buffer }[] {
+  if (!Array.isArray(value)) return [];
+  const files: { name: string; mime: string; bytes: Buffer }[] = [];
+  let total = 0;
+  for (const entry of value.slice(0, FEEDBACK_FILES_MAX)) {
+    const file = entry as { name?: unknown; mime?: unknown; base64?: unknown } | null | undefined;
+    if (!file || typeof file.base64 !== 'string') continue;
+    const bytes = Buffer.from(file.base64, 'base64');
+    if (!bytes.length) continue;
+    total += bytes.length;
+    if (total > FEEDBACK_FILE_BYTES_MAX) break;
+    files.push({ name: feedbackFileName(typeof file.name === 'string' ? file.name : ''), mime: feedbackFileMime(typeof file.mime === 'string' ? file.mime : ''), bytes });
+  }
+  return files;
 }

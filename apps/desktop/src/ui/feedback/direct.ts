@@ -95,6 +95,7 @@ export function letterOf(entry: OutboxEntry, version: string, context?: Partial<
     ...(entry.dictated ? { dictated: true } : {}),
     ...(context?.company ? { company: context.company } : {}),
     images,
+    ...(entry.files?.length ? { files: entry.files } : {}),
   }, redactText);
   return new TextEncoder().encode(json);
 }
