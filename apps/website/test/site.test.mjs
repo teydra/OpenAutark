@@ -341,7 +341,7 @@ test('Mac page: the version reads "<version> (macOS preview)" with the not-notar
     const r = { ...rel, mac: { ...rel.mac, version }, sums: { ...rel.sums, [macFile]: 'a'.repeat(64) } }; // the overview table lists only files with a published SHA-256
     const pages = Object.fromEntries(platformPages(r).map((p) => [p.slug, p.html]));
     assert.ok(pages['download/mac'].includes(`<dd>${version} (macOS preview)</dd>`), `Mac version row for ${version}`);
-    assert.match(pages['download/mac'], /<\/dl>\s*<p[^>]*><strong>The DMG is notarized by Apple\. The ZIP is ad-hoc signed and not notarized\.<\/strong><\/p>/);
+    assert.match(pages['download/mac'], /<\/dl>\s*<p[^>]*><strong>Apple notarized the app in both the DMG and ZIP\.<\/strong><\/p>/);
     const dl = await download(r);
     assert.ok(dl.includes(`<td>${version} (macOS preview)</td>`), 'download overview table');
   }

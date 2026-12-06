@@ -22,7 +22,7 @@ export const installSteps = {
       <li><strong>Download</strong> the ${macDownload.label} and open it. Drag the app into <em>Applications</em>${release.renamed ? '' : `. It appears as <em>${app.name}</em>, the working name, until the rename release`}.${macDownload.file === files.macZip ? '' : ' Eject the DMG and open the app from <em>Applications</em>, not from the DMG window. If you chose the ZIP instead, open it and drag the app into <em>Applications</em> the same way.'}</li>
       <li><strong>Open the app</strong> from Applications. If macOS blocks it, stop and contact us rather than disabling security checks.</li>
     </ol>
-    <p>The DMG is notarized by Apple. The ZIP is ad-hoc signed and not notarized; macOS may warn when opening it. The two downloads are different builds.</p>`,
+    <p>The DMG and ZIP contain the same app, notarized by Apple. If macOS blocks it, stop and contact us.</p>`,
   linux: ({ glibc = false } = {}) => `
     <ol>
       <li><strong>Download</strong> <code>${files.linux}</code> and make it executable: <code>chmod +x ${files.linux}</code>.</li>

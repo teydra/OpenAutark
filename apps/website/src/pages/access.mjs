@@ -202,7 +202,7 @@ ${pageHero({
         </ul>
 
         ${h2('unsigned')}
-        <p>The Windows installer is code-signed (publisher: Open Source Developer Meral Anna Hees). Because the certificate is new, SmartScreen can still warn once; Smart App Control usually lets signed files through but promises nothing. The Mac DMG is notarized; the ZIP is ad-hoc signed and not notarized. All steps are also on the <a href="${root}download/">download page</a>.</p>
+        <p>The Windows installer is code-signed (publisher: Open Source Developer Meral Anna Hees). Because the certificate is new, SmartScreen can still warn once; Smart App Control usually lets signed files through but promises nothing. Both Mac downloads contain the same app, notarized by Apple. All steps are also on the <a href="${root}download/">download page</a>.</p>
         <h3>Windows</h3>
         ${installSteps.windows()}
         <h3>macOS</h3>
