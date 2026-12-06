@@ -45,6 +45,8 @@ public final class PageLink {
 
     /** How the app answers a call of the device (once, any thread). */
     public interface Reply {
+        default Object peer() { return this; }
+        default boolean connected() { return true; }
         void result(Object result);
         void error(String code, String message);
     }
@@ -229,6 +231,8 @@ public final class PageLink {
         if (server != null) {
             boolean[] once = new boolean[1];
             server.serve(args, new Reply() {
+                @Override public Object peer() { return from; }
+                @Override public boolean connected() { return !from.isClosed(); }
                 @Override public void result(Object result) { if (take(once)) send(from, Json.map("id", id, "result", result)); }
                 @Override public void error(String code, String message) { if (take(once)) send(from, Json.map("id", id, "error", Json.map("code", code, "message", message == null ? "" : message))); }
             });

@@ -118,11 +118,11 @@ export class Tunnel implements Wire {
   }
 
   /** The relay ended the tunnel (the other end left, the pin ended, the relay connection went away). */
-  ended(): void {
+  ended(why?: CloseWhy): void {
     if (this.closed) return;
     this.closed = true;
     this.parts = [];
-    void Promise.resolve().then(() => { for (const listener of this.closeListeners) listener(); });
+    void Promise.resolve().then(() => { for (const listener of this.closeListeners) listener(undefined, why); });
   }
 
   onMessage(listener: (data: Uint8Array, isText: boolean) => void): void { this.messageListeners.push(listener); }

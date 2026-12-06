@@ -174,6 +174,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (PhoneUseUpgrade.wanted(intent)) { intent.removeExtra(PhoneUseUpgrade.EXTRA); PhoneUseUpgrade.begin(this, updates::step); }
     }
 
+    @Override public void sharedFiles() {
+        PhoneConnection.Paired paired = companies.current();
+        if (paired != null) com.teydralab.autark.android.phoneuse.SharedFiles.open(this, paired.deviceId);
+    }
+
     /** True while this screen is open in front of the person (the large phone-use card shows only then). */
     @Override public boolean inFront() { return port != null && !paused && !isFinishing() && !isDestroyed(); }
 

@@ -77,6 +77,7 @@ public final class UseLink {
     private long proofAt;
     private final Pcs pcs;
     private final PageLink link;
+    private final SharedFiles sharedFiles;
     /** Checks the connection now (a call that heard nothing in time: a half-dead link ends and comes back). */
     private final Runnable probe;
     private final StepThread steps = new StepThread((line) -> android.util.Log.w("autark", line));
@@ -111,6 +112,7 @@ public final class UseLink {
 
     public UseLink(Context context, String origin, String deviceId, byte[] seed, Pcs pcs, PageLink link, Runnable probe) {
         this.context = context.getApplicationContext();
+        sharedFiles = new SharedFiles(this.context, deviceId);
         this.origin = origin; this.deviceId = deviceId; this.seed = seed; this.pcs = pcs; this.link = link; this.probe = probe;
     }
 
@@ -136,6 +138,7 @@ public final class UseLink {
         UseService.dropChange(onService);
         steps.stop();
         deadline.stop();
+        sharedFiles.stop();
         UseService service = UseService.current();
         if (service != null) service.link(owner, false);
         if (linked == this) { linked = null; tellLinked(); }
@@ -246,6 +249,7 @@ public final class UseLink {
         if (op == null) { reply.error("bad_request", "No step."); return; }
         String job = Json.str(request, "job");
         if ("done".equals(op)) { finish(job, reply); return; }
+        if ("files".equals(op)) { sharedFiles.request(request, reply); return; }
         synchronized (lock) {
             if (stopped) { reply.error("cancelled", "Phone use stopped on the phone."); return; }
             StepOrder.Ticket ticket = order.received(job);

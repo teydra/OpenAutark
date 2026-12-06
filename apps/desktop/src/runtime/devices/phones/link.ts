@@ -44,11 +44,12 @@ export interface PhoneLinksDeps {
 }
 
 /** What a waiting call keeps: its method and the channel it went out on (set when it is written). */
-interface CallMeta { method: string; channel: SecureChannel | undefined; signal?: AbortSignal }
+interface CallMeta { method: string; channel: SecureChannel | undefined; signal?: AbortSignal; files?: boolean }
 
 class PhoneLink {
   readonly deviceId: string;
   readonly channels: SecureChannel[] = [];
+  private readonly paths = new WeakMap<SecureChannel, 'direct' | 'relay'>();
   lastSent = 0;
   private readonly listeners: Array<(data: unknown) => void> = [];
   private readonly closers: Array<() => void> = [];
@@ -67,7 +68,11 @@ class PhoneLink {
   }
 
   /** The newest open channel: answers, live frames, beats and this PC's calls go there. */
-  current(): SecureChannel | undefined {
+  current(preferDirect = false): SecureChannel | undefined {
+    if (preferDirect) for (let i = this.channels.length - 1; i >= 0; i--) {
+      const channel = this.channels[i];
+      if (!channel.closed && this.paths.get(channel) === 'direct') return channel;
+    }
     for (let i = this.channels.length - 1; i >= 0; i--) if (!this.channels[i].closed) return this.channels[i];
     return undefined;
   }
@@ -76,8 +81,8 @@ class PhoneLink {
   send(frame: unknown): boolean { return this.sendOn(frame) !== undefined; }
 
   /** send, naming the channel the frame went out on (undefined: it went nowhere) – a call of this PC belongs to that channel. */
-  sendOn(frame: unknown): SecureChannel | undefined {
-    const channel = this.current();
+  sendOn(frame: unknown, preferDirect = false): SecureChannel | undefined {
+    const channel = this.current(preferDirect);
     if (!channel) return undefined;
     try {
       void channel.send(frame);
@@ -102,10 +107,11 @@ class PhoneLink {
     };
   }
 
-  add(channel: SecureChannel): void {
+  add(channel: SecureChannel, path?: 'direct' | 'relay'): void {
+    if (path) this.paths.set(channel, path);
     this.channels.push(channel);
     channel.onMessage((message) => this.receive(channel, message));
-    channel.onClose(() => this.drop(channel));
+    channel.onClose((_code, why) => this.drop(channel, why?.error === 'relay daily limit'));
     if (channel.closed) this.drop(channel);
   }
 
@@ -132,11 +138,12 @@ class PhoneLink {
     else this.calls.answer(message.id, (message as { result?: unknown }).result);
   }
 
-  private drop(channel: SecureChannel): void {
+  private drop(channel: SecureChannel, quota = false): void {
     const at = this.channels.indexOf(channel);
     if (at >= 0) this.channels.splice(at, 1);
     // A call went out on one channel and its answer comes back on that one: when it closes, its calls end now (not at their
     // deadline) – the other channels' calls stay, and nothing is sent again (an effect must not run twice).
+    if (quota) this.calls.close(new WorkforceError('rate_limited', 'The meeting server reached its daily transfer limit.'), (meta) => meta.channel === channel && meta.files === true);
     this.calls.close(new WorkforceError('unavailable', LINK_DROPPED), (meta) => meta.channel === channel);
     if (this.current() || this.ended) return;
     this.ended = true;
@@ -164,7 +171,7 @@ export class PhoneLinks {
   }
 
   /** A phone's channel (any way); refused when its row gives no scope any more. True when it serves now. */
-  add(channel: SecureChannel, deviceId: string): boolean {
+  add(channel: SecureChannel, deviceId: string, path?: 'direct' | 'relay'): boolean {
     const scope = this.deps.scope(deviceId);
     if (!scope) { channel.close(); return false; }
     let link = this.links.get(deviceId);
@@ -175,7 +182,7 @@ export class PhoneLinks {
       });
       this.links.set(deviceId, link);
     }
-    link.add(channel);
+    link.add(channel, path);
     if (!link.live) return false;
     if (fresh) {
       link.detach = this.deps.rpc.attach(link.connection(), scope);
@@ -198,9 +205,10 @@ export class PhoneLinks {
   call(deviceId: string, method: string, params: unknown, signal?: AbortSignal, timeoutMs?: number): Promise<unknown> {
     const link = this.links.get(deviceId);
     if (!link?.live) return Promise.reject(new WorkforceError('unavailable', 'The phone is not linked right now.', { details: { reachable: false } }));
-    const meta: CallMeta = { method, channel: undefined, signal };
+    const files = method === 'phoneUse.request' && (params as { op?: unknown } | null)?.op === 'files';
+    const meta: CallMeta = { method, channel: undefined, signal, files };
     return link.calls.call((id) => {
-      meta.channel = link.sendOn({ id, method, params });
+      meta.channel = link.sendOn({ id, method, params }, files);
       if (!meta.channel) throw new WorkforceError('unavailable', 'The phone is not linked right now.', { details: { reachable: false } });
     }, { meta, deadline: timeoutMs, signal, stopped: (id, _meta, sent) => { if (sent && meta.channel && !meta.channel.closed) void meta.channel.send({ cancel: id }); return new WorkforceError('cancelled', 'Cancelled.'); } });
   }

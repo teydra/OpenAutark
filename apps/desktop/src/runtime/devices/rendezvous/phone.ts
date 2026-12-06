@@ -176,7 +176,7 @@ export class PhoneBridge {
     if (channel.closed) end(); // it ended before it was here: its close listeners never run
     else {
       this.enrolOn(channel);
-      this.deps.links.add(channel, channel.peerId);
+      this.deps.links.add(channel, channel.peerId, path);
     }
     this.changed();
     return channel;

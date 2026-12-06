@@ -9,6 +9,7 @@
 
 import type { PhoneDriver, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
 import type { PhoneDevice } from './uiautomator.ts';
+import type { PhoneFileStep } from './files.ts';
 import type { AppPhones } from './app-driver.ts';
 import type { AdbPhone } from './adb.ts';
 
@@ -18,7 +19,7 @@ type Adb = PhoneDriver & PhoneWireless;
  *  adb is installed here (phone.* can work then, and says when no phone is on the cable). */
 export interface PhonesHere { here(): { app: string[]; adb: string[] }; adbInstalled(): boolean }
 
-export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'>, app: Pick<AppPhones, keyof PhoneDriver | 'has' | 'serials'>): Adb & PhonesHere {
+export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'>, app: Pick<AppPhones, keyof PhoneDriver | 'has' | 'serials'> & Partial<Pick<AppPhones, 'fileStep'>>): Adb & PhonesHere & { fileStep?: PhoneFileStep } {
   /** The driver for a step: the app phone named, or any attached app phone when none is named; else ADB. */
   const pick = (serial: string | undefined): PhoneDriver => ((serial ? app.has(serial) : app.serials().length > 0) ? app : adb);
   return {
@@ -40,6 +41,7 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'>
     connect: (address) => adb.connect(address),
     disconnect: (serial) => adb.disconnect(serial),
     discover: () => adb.discover(),
+    fileStep: app.fileStep?.bind(app),
     here: () => ({ app: app.serials(), adb: adb.attached() }),
     adbInstalled: () => adb.installed(),
   };

@@ -251,7 +251,7 @@ export class RelayClient {
         // F25 p13 (29.11.2026): who ended a tunnel – the other end ('closed') or the server ('slow', 'quota', 'off', 'forbidden') –
         // and how long it had lived: the line that tells a reconnect storm's cause from its look.
         if (tunnel) this.deps.log.info('relay tunnel ended by the server side', { code: typeof frame.code === 'string' ? frame.code.slice(0, 20) : undefined, ms: Date.now() - tunnel.born });
-        tunnel?.ended();
+        tunnel?.ended(frame.code === 'quota' ? { error: 'relay daily limit' } : undefined);
         return;
       }
       case 'pair': return this.pairIn(frame);

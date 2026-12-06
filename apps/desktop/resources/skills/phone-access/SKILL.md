@@ -89,3 +89,24 @@ last way and cannot read anything. The Android app and the iPhone web app use th
 
 I say in one line what I changed and what is still the person's step (scan or enter the code, Accept on a device of the
 company, the Accessibility switch, Add to Home Screen on the iPhone).
+
+### Shared files on Android (website app only)
+
+On the PC the phone is linked to, use `phone.files` (set `device` for another PC
+and `serial` if it has several phones). This uses the Autark link, not ADB.
+- `{action:"list", path:"DCIM/Camera"}` lists up to 100 entries with name, byte
+  size, modified time (Unix milliseconds) and folder status. Use `path:"."`
+  for primary shared storage. If `next` is set, pass it as `after` to continue.
+- `{action:"pull", path:"DCIM/Camera/photo.jpg", local:"photos/photo.jpg"}`
+  copies to the workspace on that PC. `push` copies in the other direction.
+  Parent folders must already exist; an existing destination is not replaced.
+  Autark verifies SHA-256. App-private folders and delete/move are not supported.
+- If files are off, ask the person to tap **Let the AI access shared files** or
+  open **Settings › Devices › Shared files** in the Android app. They approve
+  with biometrics and Android's file permission. Do not approve on their behalf.
+- Autark prefers a direct connection already. The meeting server caps relayed
+  data per day; for large videos, put the phone and linked PC on the same
+  network. If the link drops or the daily relay cap runs out, run the same copy
+  again with the same phone, path and local filename. Autark resumes from the
+  partial file and verifies the whole result. Android may clear its partial
+  cache; if either device lost its partial, the copy starts over.

@@ -114,10 +114,13 @@ export class PhoneEnd {
 }
 
 /** The phone dials `desk` (a tunnel the PC accepts for its row) and speaks frames on the channel. */
-export async function link(desk: Pc, handset: DeviceIdentity, handlers: PhoneEnd['handlers'] = {}): Promise<PhoneEnd> {
+export async function link(desk: Pc, handset: DeviceIdentity, handlers: PhoneEnd['handlers'] = {}, options: { direct?: boolean; quotaOnClose?: boolean } = {}): Promise<PhoneEnd> {
   const [mine, theirs] = socketPair();
   const record = desk.repo.get(PHONE_ID)!;
-  const [channel] = await Promise.all([connectSecure(mine, handset, desk.identity.fingerprint), desk.bridge.accept(theirs, record)]); // a refusal on either side is this link's
+  const wire: typeof theirs = options.quotaOnClose
+    ? { ...theirs, onClose: (listener) => theirs.onClose((code) => listener(code, { error: 'relay daily limit' })) } : theirs;
+  const [channel] = await Promise.all([connectSecure(mine, handset, desk.identity.fingerprint),
+    options.direct ? desk.bridge.acceptDirect(wire) : desk.bridge.accept(wire, record)]);
   return new PhoneEnd(channel, handlers);
 }
 
