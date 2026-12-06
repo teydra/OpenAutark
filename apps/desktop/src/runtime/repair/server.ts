@@ -56,7 +56,7 @@ export function startRepairRuntime(options: RepairRuntimeOptions): RepairRuntime
   log.info('repair mode', { code: options.problem.code, version: options.version });
   return {
     service,
-    attach: (connection) => server.attach(connection, { kind: 'owner' }),
+    attach: (connection) => server.attach(connection, { kind: 'owner', person: true }),
     close: () => server.close(),
   };
 }
