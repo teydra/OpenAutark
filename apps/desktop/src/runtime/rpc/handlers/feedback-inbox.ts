@@ -9,7 +9,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { DOCUMENT_ID } from '../../feedback/drop.ts';
 import type { FeedbackApi } from '../extras.ts';
 import { bad, input, num, onlyKeys, optBool, text, type Obj } from '../params.ts';
-import { FEEDBACK_IMAGES_MAX } from '../../../shared/model/feedback-delivery.ts';
+import { FEEDBACK_FILES_MAX, FEEDBACK_IMAGES_MAX } from '../../../shared/model/feedback-delivery.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
 
@@ -65,6 +65,17 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const o = input(params);
     return inbox(ctx).image(reportId(o), num(o, 'index', { integer: true, min: 0, max: FEEDBACK_IMAGES_MAX - 1 }));
+  });
+  table.add('feedback.inboxFile', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'File `index` (0-based) of a stored report, with the name and type its sender gave.',
+    properties: { id: { type: ['string', 'null'] }, index: { type: ['integer', 'null'], minimum: 0 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    const api = inbox(ctx);
+    if (!api.file) throw new WorkforceError('unavailable', 'The feedback inbox is not available.');
+    return api.file(reportId(o), num(o, 'index', { integer: true, min: 0, max: FEEDBACK_FILES_MAX - 1 }));
   });
   table.add('feedback.setup', { agent: 'message', secure: true, params: {
     type: 'object',
