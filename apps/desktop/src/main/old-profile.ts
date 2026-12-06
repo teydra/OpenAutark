@@ -16,7 +16,8 @@
 // Never: deletes, copies or changes the old data (a rename that failed leaves one line in its logs, as the repair start
 // after it does), overwrites a folder, or touches another company's folder.
 
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -111,7 +112,11 @@ function oldFolderOnly(dataDir: string): boolean {
 /** Why this folder must go aside, or undefined when the start goes on with it as it is. */
 export function oldProfileVerdict(dataDir: string, version: string): OldProfileVerdict | undefined {
   const file = path.join(dataDir, DATABASE);
-  if (!existsSync(file)) return oldFolderOnly(dataDir) ? { reason: 'old_folder' } : undefined;
+  if (!existsSync(file)) {
+    if (!oldFolderOnly(dataDir)) return undefined;
+    const schema = readSchema(path.join(path.dirname(dataDir), OLD_FOLDER, DATABASE));
+    return { reason: 'old_folder', ...(typeof schema === 'number' && schema > 0 ? { schema } : {}) };
+  }
   const schema = readSchema(file);
   if (schema === 'unreadable') return { reason: 'unreadable' };
   if (schema !== undefined && schema > 0 && schema < MIN_UPGRADE_SCHEMA) return { reason: 'older_schema', schema };
@@ -213,4 +218,65 @@ export function moveAsideOldProfile(input: MoveAsideInput): MoveAside {
     ? `old profile set aside (${verdict.reason}${schema}): ${path.basename(aside)} – nothing deleted`
     : `old profile left in "${OLD_FOLDER}" (${verdict.reason}); starting fresh`, now);
   return { kind: 'moved', note, ...(aside ? { aside } : {}) };
+}
+// Explicit Start fresh: only the next process carrying this one-use token may act. No path
+// is taken from argv or from the request file; the selected company's userData is the target.
+export const FRESH_FLAG = '--repair-fresh=';
+const TOKEN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const requestFile = (dir: string, token: string) => path.join(dir, `.repair-fresh-${token}.json`);
+
+export function stageFreshStart(dataDir: string, version: string, schema?: number): string {
+  if (!lstatSync(dataDir).isDirectory()) throw new Error('Data folder is not a local directory');
+  const token = randomUUID();
+  writeFileSync(requestFile(dataDir, token), JSON.stringify({ version, schema, at: Date.now() }), { flag: 'wx', mode: 0o600 });
+  return token;
+}
+
+export type FreshStartResult = { kind: 'moved'; note: OldProfileNote; aside: string } | { kind: 'failed'; message: string };
+
+export function applyFreshStart(input: MoveAsideInput, token: string): FreshStartResult {
+  const dataDir = path.resolve(input.dataDir);
+  const now = (input.now ?? Date.now)();
+  const unchanged: FreshStartResult = { kind: 'failed', message: 'Your data folder was not moved. Close other Autark windows or apps using it, then try again.' };
+  let request: { version?: unknown; schema?: unknown; at?: unknown };
+  try {
+    if (!TOKEN.test(token) || !lstatSync(dataDir).isDirectory() || heldByRunningApp(dataDir, input.platform)) return unchanged;
+    const file = requestFile(dataDir, token);
+    const stat = lstatSync(file);
+    if (!stat.isFile() || stat.size > 1024) return unchanged;
+    request = JSON.parse(readFileSync(file, 'utf8'));
+    if (!request || request.version !== input.version || typeof request.at !== 'number' || now - request.at > 10 * 60_000) return unchanged;
+    unlinkSync(file);
+  } catch { return unchanged; }
+
+  const aside = asideName(dataDir, now);
+  const oldFolder = oldFolderOnly(dataDir);
+  const original = oldFolder ? path.join(path.dirname(dataDir), OLD_FOLDER) : aside;
+  const schema = oldFolder ? readSchema(path.join(original, DATABASE))
+    : typeof request.schema === 'number' ? request.schema : readSchema(path.join(dataDir, DATABASE));
+  const note: OldProfileNote = {
+    reason: oldFolder ? 'old_folder' : 'start_fresh',
+    path: original, at: now,
+    ...(typeof schema === 'number' && schema > 0 ? { schema } : {}),
+  };
+  let staged: string | undefined;
+  try {
+    // Prepare the new folder and marker first, so lack of write permission or space
+    // cannot move the old folder without also making a fresh folder ready.
+    staged = mkdtempSync(path.join(path.dirname(dataDir), '.autark-fresh-'));
+    writeFileSync(path.join(staged, OLD_PROFILE_FILE), JSON.stringify(note, null, 2), { flag: 'wx', mode: 0o600 });
+    if (renameWithRetry(dataDir, aside, input)) return unchanged;
+    if (renameWithRetry(staged, dataDir, input)) {
+      if (!existsSync(dataDir) && !renameWithRetry(aside, dataDir, input)) return unchanged;
+      return { kind: 'failed', message: `Autark could not finish starting fresh. Your data is safe in ${aside}. Nothing was deleted.` };
+    }
+    return { kind: 'moved', note, aside };
+  } catch { return unchanged; }
+  finally {
+    if (staged) {
+      // Only remove the marker and temp directory we created, never any profile.
+      try { unlinkSync(path.join(staged, OLD_PROFILE_FILE)); } catch { /* moved or not written */ }
+      try { rmdirSync(staged); } catch { /* moved or no longer empty */ }
+    }
+  }
 }

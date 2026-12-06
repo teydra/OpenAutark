@@ -26,6 +26,10 @@ export interface StartProblem {
   appSchema?: number;
   /** Starts in a row that ended before the runtime was stable (crash loop). */
   attempts?: number;
+  /** Ordered bridge releases that can open the data, when known. */
+  bridgeVersions?: string[];
+  /** The company data still lives under the previous product name. */
+  legacyFolder?: true;
   at: number;
 }
 
@@ -53,10 +57,20 @@ export interface RepairState {
   backups: UpgradeBackupInfo[];
   /** Schema this app version migrates to. */
   appSchema: number;
+  dataFolder?: string;
+  legacyDataFolder?: string;
+  canStartFresh?: boolean;
+  canExportData?: boolean;
+  platformAsset?: boolean;
+}
+
+export interface RepairReleases {
+  versions: Array<{ version: string; downloadable: boolean; prerelease: boolean }>;
+  more: boolean;
 }
 
 export interface DiagnosticsExport {
-  /** Where the redacted text file was written (inside the data folder). */
+  /** The exported file's full path. */
   path: string;
   bytes: number;
 }
@@ -71,5 +85,9 @@ declare module '../api/methods.ts' {
     'repair.restore': { params: { id: string }; result: { ok: true; kept: string } };
     /** Owner: a redacted diagnostics text file (versions, schema, start problem, copies, overlay, recent log), shown in the file manager. */
     'repair.diagnostics': { params: void; result: DiagnosticsExport };
+    'repair.releases': { params: { page: number }; result: RepairReleases };
+    'repair.download': { params: { version: string | null; asset: boolean }; result: { direct: boolean } };
+    'repair.startFresh': { params: { folder: string }; result: { ok: true } };
+    'repair.exportData': { params: void; result: DiagnosticsExport };
   }
 }

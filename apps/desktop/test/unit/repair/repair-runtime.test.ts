@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -20,6 +20,8 @@ import { memoryConnection } from '../rpc/memory-connection.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Host } from '../../../src/runtime/host.ts';
 import type { RepairState, StartProblem } from '../../../src/shared/model/repair.ts';
+import { zipBudget, zipEntries, readEntry } from '../../../src/runtime/files/zip.ts';
+import { OLD_FOLDER } from '../../../src/shared/model/old-profile.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
 interface Setup { dir: string; journal: BootJournal; problem: StartProblem; host: Host; restarts: () => number; opened: string[] }
@@ -73,7 +75,7 @@ test('repair mode serves only session.info and repair.*; the state names the pro
   t.after(() => repair.close());
   const call = client((connection) => repair.attach(connection));
   const session = await call<{ allowedMethods: string[] }>('session.info');
-  assert.deepEqual(session.allowedMethods.sort(), ['repair.diagnostics', 'repair.restore', 'repair.retry', 'repair.state', 'session.info']);
+  assert.deepEqual(session.allowedMethods.sort(), ['repair.diagnostics', 'repair.download', 'repair.exportData', 'repair.releases', 'repair.restore', 'repair.retry', 'repair.startFresh', 'repair.state', 'session.info']);
   await assert.rejects(call('settings.get'), /Unknown method/);
   const state = await call<RepairState>('repair.state');
   assert.equal(state.active, true);
@@ -135,4 +137,91 @@ test('retry clears the problem and restarts; a double click does not run twice; 
   await assert.rejects(normal.retry(), (error: unknown) => error instanceof WorkforceError && error.code === 'conflict');
   await assert.rejects(normal.restore('0.9.0-s113'), (error: unknown) => error instanceof WorkforceError && error.code === 'conflict');
   assert.equal(setup.restarts(), 1);
+});
+
+test('bridge versions match the old schema and old folder, not ordinary migration failures', async (t) => {
+  const parent = mkdtempSync(path.join(os.tmpdir(), 'wf-repair-bridge-'));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const dataDir = path.join(parent, 'Autark');
+  mkdirSync(dataDir);
+  const host = failedUpgrade(t).host;
+  for (const [schema, expected] of [[90, ['0.3.14', '0.3.20']], [91, ['0.3.20']], [102, ['0.3.20']], [103, []]] as const) {
+    const problem: StartProblem = { code: 'migration_failed', version: '0.3.31', at: 1, dataSchema: schema };
+    const repair = startRepairRuntime({ dataDir, version: problem.version, host, journal: new BootJournal({ dataDir }), problem });
+    const call = client(connection => repair.attach(connection));
+    assert.deepEqual((await call<RepairState>('repair.state')).problem?.bridgeVersions, expected);
+    repair.close();
+  }
+  const old = path.join(parent, OLD_FOLDER);
+  mkdirSync(old);
+  writeFileSync(path.join(old, 'workforce.db'), 'legacy data');
+  const problem: StartProblem = { code: 'migration_failed', version: '0.3.31', at: 1, legacyFolder: true };
+  const repair = startRepairRuntime({ dataDir, version: problem.version, host, journal: new BootJournal({ dataDir }), problem });
+  t.after(() => repair.close());
+  const call = client(connection => repair.attach(connection));
+  const state = await call<RepairState>('repair.state');
+  assert.equal(state.legacyDataFolder, old);
+  assert.deepEqual(state.problem?.bridgeVersions, ['0.3.14', '0.3.20']);
+  const downloads = path.join(parent, 'Downloads');
+  host.repairDownloads = async () => downloads;
+  const zipped = readFileSync((await call<{ path: string }>('repair.exportData')).path);
+  assert.equal((await readEntry(zipped, zipEntries(zipped).get('workforce.db')!, zipBudget())).toString(), 'legacy data');
+});
+
+test('export and fresh start affect only the confirmed company and cannot run together', async (t) => {
+  const { dir, journal, problem, host } = failedUpgrade(t);
+  const downloads = path.join(dir + '-downloads');
+  t.after(() => rmSync(downloads, { recursive: true, force: true }));
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  host.repairDownloads = async () => { await hold; return downloads; };
+  const resets: Array<number | undefined> = [];
+  host.repairFresh = async schema => { resets.push(schema); };
+  writeFileSync(path.join(dir, 'workforce.db-wal'), 'retained WAL');
+  writeFileSync(path.join(dir, 'workforce.db-shm'), 'transient shared memory');
+  mkdirSync(path.join(dir, 'Cache'));
+  writeFileSync(path.join(dir, 'Cache', 'junk'), 'cache');
+  mkdirSync(path.join(dir, 'workspace', 'logs'), { recursive: true });
+  writeFileSync(path.join(dir, 'workspace', 'logs', 'work.txt'), 'user file, not app log');
+  symlinkSync(downloads, path.join(dir, 'link-out'), 'junction');
+  const runtime = startRepairRuntime({ dataDir: dir, version: problem.version, host, journal, problem });
+  t.after(() => runtime.close());
+  const call = client(connection => runtime.attach(connection));
+  assert.equal((await call<RepairState>('repair.state')).canStartFresh, true);
+  await assert.rejects(call('repair.startFresh', { folder: downloads }), /Confirm this company/);
+  const pending = call<{ path: string; bytes: number }>('repair.exportData');
+  await assert.rejects(call('repair.startFresh', { folder: dir }), /Already working/);
+  release();
+  const result = await pending;
+  assert.equal(path.dirname(result.path), downloads);
+  assert.deepEqual(readdirSync(downloads), [path.basename(result.path)]);
+  const zipped = readFileSync(result.path);
+  assert.equal(zipped.length, result.bytes);
+  const entries = zipEntries(zipped);
+  assert.ok(entries.has('workforce.db'));
+  assert.ok(entries.has('workforce.db-wal'));
+  assert.ok(entries.has('workspace/logs/work.txt'));
+  assert.ok(entries.has('backups/pre-upgrade/0.9.0-s113.db'));
+  assert.ok([...entries.keys()].every(name => !/^(?:logs|Cache|link-out|workforce.db-shm)(?:\/|$)/.test(name)));
+  assert.deepEqual(await call('repair.startFresh', { folder: dir }), { ok: true });
+  assert.deepEqual(resets, [problem.dataSchema]);
+  await assert.rejects(call('repair.startFresh', { folder: dir }), /Already working/);
+});
+
+test('version opening is confined to official GitHub pages; browser failure falls back to the release page', async (t) => {
+  const { dir, journal, problem, host } = failedUpgrade(t);
+  const opened: string[] = [];
+  host.openExternal = async url => {
+    opened.push(url);
+    if (url.includes('/download/')) throw new Error('browser unavailable');
+  };
+  const runtime = startRepairRuntime({ dataDir: dir, version: problem.version, host, journal, problem });
+  t.after(() => runtime.close());
+  const call = client(connection => runtime.attach(connection));
+  await assert.rejects(call('repair.download', { version: '../../unrelated', asset: true }), /Choose an Autark version/);
+  assert.deepEqual(opened, []);
+  assert.deepEqual(await call('repair.download', { version: '0.3.20', asset: true }), { direct: false });
+  assert.equal(opened.at(-1), 'https://github.com/teydra/OpenAutark/releases/tag/v0.3.20');
+  assert.deepEqual(await call('repair.download', { version: null, asset: false }), { direct: false });
+  assert.equal(opened.at(-1), 'https://github.com/teydra/OpenAutark/releases');
 });
