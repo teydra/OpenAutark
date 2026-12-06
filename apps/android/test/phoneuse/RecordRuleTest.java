@@ -69,6 +69,9 @@ public final class RecordRuleTest {
         check(RecordRule.incomplete(3, 1, 0, 0, 3) != null, "a finger Android cancelled on the layer");
         check(RecordRule.incomplete(3, 0, 1, 0, 3) != null, "a passed-on stroke Android cancelled");
         check(RecordRule.incomplete(64, 0, 0, 1, 64) != null, "more strokes than a recording holds");
+        // Re-review 06.12.2026: Android folds events of one type within notificationTimeout into the newest – counting clicks needs 0.
+        check(RecordRule.clickCountTimeout(true, 1000) == 0, "while clicks are counted, every click arrives on its own");
+        check(RecordRule.clickCountTimeout(false, 1000) == 1000, "afterwards the configured timeout again");
         check(RecordRule.realFinger(true, false), "a touchscreen finger is recorded");
         check(!RecordRule.realFinger(true, true), "adb's input tap (a virtual device) is not");
         check(!RecordRule.realFinger(false, false), "a touch without a known device is not");

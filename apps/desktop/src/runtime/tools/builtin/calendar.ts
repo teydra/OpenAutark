@@ -123,7 +123,8 @@ const listCalendar = defineTool<{ from?: string; to?: string; who?: string | str
  * The person's connected calendars (ICS addresses, Google, Microsoft, CalDAV), set up by the agent: list them, add an ICS
  * address (Google's "secret address in iCal format" works too), remove one, sync now, start the Google or Microsoft
  * sign-in – its link goes to the person, who confirms in the browser –, or connect a CalDAV account with an app password
- * that comes as a secret:// handle (resolved here, never shown, never in a result or the action's summary). Never shows an
+ * that comes as a secret:// handle (resolved here, never shown, never in a result or the action's summary) – an ICS address may
+ * come as one too (06.12.2026). Never shows an
  * address or token. 'google' / 'microsoft' without a client of their own answer with the ICS way (GOOGLE_ICS_WAY,
  * MICROSOFT_ICS_WAY).
  */
@@ -134,7 +135,7 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
     type: 'object',
     properties: {
       action: { type: 'string', enum: ['list', 'add_ics', 'remove', 'sync', 'google', 'microsoft', 'caldav'], description: "list (also room ids; microsoft/google: configured, connected), add_ics, remove, sync, google or microsoft: a sign-in link for the person when this app can sign in there (list shows configured), or caldav: connect an account by address and app password." },
-      url: { type: 'string', maxLength: 2000, description: "An https ICS address – Google's secret iCal address and Outlook's published one work." },
+      url: { type: 'string', maxLength: 2000, description: "An https ICS address – Google's secret iCal address and Outlook's published one work –, or a secret://<id> handle that holds it." },
       label: { type: 'string', maxLength: 80 }, sourceId: { type: 'string', maxLength: 100, description: 'For remove or sync; sync without it: all.' },
       room: { type: 'string', minLength: 1, maxLength: 80, description: 'The room it belongs to.' },
       address: { type: 'string', maxLength: 254, description: "caldav: the account's e-mail address (or its login name when server is given)." },
@@ -146,6 +147,7 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
   },
   category: 'write_local',
   needs: { gate: 'accounts' },
+  hideArgs: ['url'], // a calendar's address is a secret: the journal never shows it
   describe: (args) => ({ summary: `Connected calendars: ${args.action}${args.label ? ` "${clip(args.label, 60)}"` : ''}`, reversible: true, external: args.action !== 'list' }),
   async run(args, ctx) {
     const sources = ctx.services.calendarSources;
@@ -162,7 +164,11 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
           if (!args.url?.trim()) return failure('Give url: the calendar\'s https ICS address.');
           const room = args.room === undefined ? undefined : roomId(args.room);
           if (args.room !== undefined && !room) return failure('Give room as a name with letters or digits ("Meeting room 2").');
-          const input = { url: args.url.trim(), ...(args.label || args.room ? { label: args.label || args.room!.trim() } : {}), ...(room ? { room } : {}) };
+          // 06.12.2026 (feedback): a secret://<id> handle (Google's secret iCal address as the catalog keeps it) is resolved
+          // here, only for the service, which keeps the address in its own vault entry – never in a result or a log.
+          const handle = HANDLE_ONLY.exec(args.url.trim());
+          const url = handle ? (await ctx.services.secrets.use(handle[1], ctx.agent.id)).trim() : args.url.trim();
+          const input = { url, ...(args.label || args.room ? { label: args.label || args.room!.trim() } : {}), ...(room ? { room } : {}) };
           const source = await sources.addIcs(input, HUMAN_ID);
           return json({ ok: true, source: shown([source])[0], ...(room ? { room, note: 'Rooms are read-only ICS calendars here.' } : {}) });
         }

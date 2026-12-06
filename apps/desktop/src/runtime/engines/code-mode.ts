@@ -12,7 +12,9 @@
 // and the rebuild's reading of a script call (its complete source, the line naming its nested calls; its first line:
 // rebuild-text.ts scriptLine); B-058 G10: the turn/steer input that shows a nested call's images to the model
 // (nestedImageSteer – a script's nested result reaches the model only as text it prints; the journal keeps "[image]"); that this
-// Codex cannot run scripts at all (its helper file is missing: hostMissing, every tool call would fail; live 01.11.2026).
+// Codex cannot run scripts at all (its helper file is missing: hostMissing, every tool call would fail; live 01.11.2026);
+// R63: that its code-mode host is full ("too many active cells": hostFull – shared by every thread of the account's process,
+// so every later script fails too; seen 03.12.2026 on the first script of new threads).
 // Never: emits an event for a raw item item/* events already report, invents output, or runs anything.
 
 import type { EngineEvent } from './types.ts';
@@ -31,8 +33,13 @@ export const SOURCE_CAP = 16_000;
  * The header of a script call's last output (the call ends with it); a failed or cut script says so. A call the user's
  * interrupt cut gets Codex's bare "aborted by user after 1.6s" / "aborted before dispatch" (rollouts 20.–23.10.) – final, not ok.
  */
-const FINAL = /^(Script (completed|error|terminated|failed|running)|aborted (by user|before dispatch)|failed to spawn code-mode host)/i;
-const FAILED = /^(Script (error|terminated|failed)|aborted (by user|before dispatch)|failed to spawn code-mode host)/i;
+const FINAL = /^(Script (completed|error|terminated|failed|running)|aborted (by user|before dispatch)|failed to spawn code-mode host|code-mode host has too many active cells)/i;
+const FAILED = /^(Script (error|terminated|failed)|aborted (by user|before dispatch)|failed to spawn code-mode host|code-mode host has too many active cells)/i;
+/** R63: what Codex prints when its code-mode host holds no further cell (seen 03.12.2026, the whole output). */
+const HOST_FULL = /^code-mode host has too many active cells/i;
+
+/** R63: what the agent and the next attempt read – the cause and that Autark restarts Codex for this account. */
+export const hostFullText = 'Codex could not run the script: its code mode was full of unfinished scripts (heavy load). Autark restarts Codex for this account – the step runs again by itself.';
 /** What Codex prints when the helper beside its codex.exe is gone (seen 01.11.2026, codex-cli 0.165: "… host C:\\…\\codex-code-mode-host.exe: "). */
 const HOST_MISSING = /^failed to spawn code-mode host\s*(.*?)(?::\s.*)?:?\s*$/is;
 
@@ -94,6 +101,8 @@ export class CodeCalls {
   private readonly managed: boolean;
   /** The helper Codex could not start in this turn, once a script said so. */
   hostMissing: string | undefined;
+  /** R63: a script found the code-mode host full ("too many active cells"). */
+  hostFull = false;
 
   /**
    * `ours`: a wire name is one of the turn's dynamic tools (then a `wait` call is ours, reported by item/tool/call). 0.3.19:
@@ -115,6 +124,7 @@ export class CodeCalls {
       const text = codeOutputText(item.output);
       call.parts.push(text);
       this.hostMissing ??= HOST_MISSING.exec(text)?.[1];
+      if (HOST_FULL.test(text)) this.hostFull = true;
       if (FINAL.test(text)) { call.final = text; this.end(callId!); } // a notify() output before it keeps the call open
       return;
     }
@@ -151,7 +161,7 @@ export class CodeCalls {
     this.open.delete(callId);
     const output = joinParts(call.parts);
     const ok = call.parts.length > 0 && !FAILED.test(call.final ?? '');
-    const summary = this.hostMissing !== undefined ? hostMissingText(this.hostMissing) : ((call.final ?? output).split('\n')[0] ?? '').slice(0, 120) || 'no output';
+    const summary = this.hostMissing !== undefined ? hostMissingText(this.hostMissing) : HOST_FULL.test(call.final ?? '') ? hostFullText : ((call.final ?? output).split('\n')[0] ?? '').slice(0, 120) || 'no output';
     this.emit({ type: 'tool_end', callId, ok, summary, ...(output ? { output: boundOutput(output) } : {}) });
   }
 }

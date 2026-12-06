@@ -1,10 +1,12 @@
 // One side tab's DevTools protocol connection – the tab's own webContents.debugger (the
 // workspace browser already attaches it for the color scheme; this shares that attachment and attaches
 // only when nobody did), with commands that time out, event fan-out, and the driver's isolated world:
-// its script on every new document, a binding only that world can call, and evaluation in it.
+// its script on every new document, a binding only that world can call, and evaluation in it. R22: a tab whose
+// renderer hung is restarted with its sign-ins kept, and the timed-out command says so (hung.ts).
 // Owns: the connection, the domains it enables and the world. Never: imports electron (fakes in tests),
 // detaches the debugger (others use it too) or evaluates in the page's own world (except eval, on request).
 
+import { HUNG_RESTARTED, HangWatch } from './hung.ts';
 import { pageScript } from './page-script.ts';
 
 export interface DebuggerLike {
@@ -33,6 +35,11 @@ export interface ContentsLike {
   getZoomFactor?(): number;
   isDevToolsOpened?(): boolean;
   capturePage(rect?: { x: number; y: number; width: number; height: number }, opts?: { stayHidden?: boolean }): Promise<ImageLike>;
+  /** R22: Electron's 'unresponsive' / 'responsive' (its hang monitor) and 'render-process-gone'; the restart (hung.ts). */
+  on?(event: string, listener: (...args: any[]) => void): unknown;
+  removeListener?(event: string, listener: (...args: any[]) => void): unknown;
+  forcefullyCrashRenderer?(): void;
+  reload?(): void;
 }
 
 /** A failure the agent reads as one sentence (with the refusal flags of the result). */
@@ -65,6 +72,7 @@ export class TabCdp {
   /** Our world's execution contexts: id → frame id. */
   private readonly worlds = new Map<number, string>();
   private closed = false;
+  private readonly hang: HangWatch;
   private readonly onMessage = (_event: unknown, method: string, params: unknown, sessionId?: string) => {
     if (sessionId) return; // a child target's session (not ours)
     this.track(method, params as any);
@@ -78,6 +86,7 @@ export class TabCdp {
     this.contents = contents;
     contents.debugger.on('message', this.onMessage);
     contents.debugger.on('detach', this.onDetach);
+    this.hang = new HangWatch(contents);
   }
 
   /** Attached, domains on, our world's script and binding in place (once per attachment). */
@@ -124,10 +133,10 @@ export class TabCdp {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new SideError(this.contents.isDevToolsOpened?.()
         ? 'The page did not answer in time – it may be paused in its DevTools.'
-        : 'The page did not answer in time – it may be busy; try again.')), ms);
+        : this.hang.timedOut() ? HUNG_RESTARTED : 'The page did not answer in time – it may be busy; try again.')), ms);
       let sent: Promise<any>;
       try { sent = this.contents.debugger.sendCommand(method, params); } catch (error) { clearTimeout(timer); reject(error); return; }
-      sent.then((value) => { clearTimeout(timer); resolve(value); }, (error: unknown) => { clearTimeout(timer); reject(error); });
+      sent.then((value) => { clearTimeout(timer); this.hang.answered(); resolve(value); }, (error: unknown) => { clearTimeout(timer); reject(error); });
     });
   }
 
@@ -174,6 +183,7 @@ export class TabCdp {
   dispose(): void {
     this.closed = true;
     this.listeners.clear();
+    this.hang.dispose();
     try { this.contents.debugger.removeListener('message', this.onMessage); this.contents.debugger.removeListener('detach', this.onDetach); } catch { /* gone */ }
   }
 }

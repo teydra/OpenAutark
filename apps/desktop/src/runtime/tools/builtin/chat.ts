@@ -1,6 +1,7 @@
 // Chat tools: agents read the WhatsApp-like channels they are members of and manage them. 13.11.2026 (owner: output
-// only where addressed): there is no write tool – an agent writes into chats with <chat to="…"> blocks in its own text
-// (agents/chat-out.ts); every line it receives names its chat, and its prompt lists its chats (context/chat-overview.ts).
+// only where addressed): an agent writes into chats with <chat to="…"> blocks in its own text (agents/chat-out.ts);
+// 06.12.2026 chat.send (chat-send.ts) posts the same way as a tool call whose result confirms each message. Every line it
+// receives names its chat, and its prompt lists its chats (context/chat-overview.ts).
 // Owns: chat.read (B-050 round 4: a complete read of the turn's own chat counts as seen when the turn ends done –
 // chat/turn-reads.ts; 13.11.2026, owner: "ein kleines Limit von wie viel Kontext und ein Limit von wie alt … dahinter nicht mehr,
 // nur wenn sie praktisch genau nach Datum sucht": without a place it shows the lines of the last CHAT_DAYS before the newest,
@@ -20,6 +21,7 @@ import { authorName, clip, defineTool, internal, resolveChat, viewTitle } from '
 import { chatUpdateTools } from './chat-update.ts';
 import { chatRoomTools } from './chat-rooms.ts';
 import { chatMessageTools } from './chat-messages.ts';
+import { chatSendTools } from './chat-send.ts';
 import { hitLines, readLines } from './chat-lines.ts';
 import { whole } from '../outputs.ts';
 import { CHAT_DAYS } from '../../context/ledger/window.ts';
@@ -147,4 +149,4 @@ const searchChats = defineTool<{ query: string; chatId?: string; limit?: number 
   },
 });
 
-export const chatTools: ToolDef[] = [readChat, listChats, searchChats, ...chatRoomTools, ...chatUpdateTools, ...chatMessageTools];
+export const chatTools: ToolDef[] = [readChat, listChats, searchChats, ...chatRoomTools, ...chatUpdateTools, ...chatMessageTools, ...chatSendTools];

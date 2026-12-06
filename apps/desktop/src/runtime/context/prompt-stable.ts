@@ -1,6 +1,7 @@
 // The STABLE system prompt, in reading order: (1) "# Who I am" (identity.md: facts of me and my place); (2) "# My SYSTEM.md"
-// (one line on its folder, then my whole standing text: the shipped standard's "# How I work" of my kind – read here, every
-// time, org/standard.ts – unless the file has its own, then the file without its comments: my role, what I have here); (3) "## My environment" (environment.ts);
+// (one line on its folder, then my whole standing text: the file without its comments – my role, what I have here – and
+// after it the shipped standard's "# How I work" of my kind – read here, every time, org/standard.ts – unless the file
+// has its own, which then stands there instead); (3) "## My environment" (environment.ts);
 // (4) "## Skills" (skills.md and my main skills); (5) "## More tools": a shortlist of tools my mode offers beyond the engine's
 // direct ones, one line each (tools-meta.ts moreToolsSection); (6) "## Rich answers" (shared/blocks/prompt.ts); (7) the
 // mode; (8) "## What <the person> and I agreed": the security mode and its texts (owner 19.11.2026,
@@ -159,16 +160,16 @@ export function securitySection(services: RuntimeServices, name: string, agentId
 }
 
 /**
- * My SYSTEM.md as the prompt reads it: the comments gone, and – unless the file begins with its own "# How I work" – the
- * team's standard "# How I work" (org/standard.ts: its parts for my kind and this PC's mode; the app's own text or a newer
- * one from the feed) on top, read now, so a new standard reaches me with my next turn.
+ * My SYSTEM.md as the prompt reads it, the comments gone: first who I am in my work – my role and what I have here, the
+ * file's own part – then how I work (owner 06.12.2026: who one is and what one does there first, then how): the file's
+ * own "# How I work" when it begins with one, else the team's standard (org/standard.ts: its parts for my kind and this
+ * PC's mode; the app's own text or the company's copy), read now, so a new standard reaches me with my next turn.
  */
 export function systemMdText(services: RuntimeServices, templates: Pick<PromptTemplates, 'renderText'>, agent: Agent, values: Readonly<Record<string, string>>): string {
-  const file = coreInstructions(services, agent);
-  if (ownHowIWork(file).how) return file;
+  const own = ownHowIWork(coreInstructions(services, agent));
   const mode = safe(() => securityOf(services.settings.get()).mode, 'trust' as const);
-  const how = safe(() => standardHow(templates, kindOf(agent, safe(() => services.org.list(), [] as Agent[])), values, mode), '');
-  return [how, file].filter(Boolean).join('\n\n');
+  const how = own.how || safe(() => standardHow(templates, kindOf(agent, safe(() => services.org.list(), [] as Agent[])), values, mode), '');
+  return [own.rest, how].filter(Boolean).join('\n\n');
 }
 
 /** One section of the stable prompt under its fixed name (identity, system-md, environment, skills, more-tools, rich-answers, mode, security, human). */

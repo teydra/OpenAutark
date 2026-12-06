@@ -4,12 +4,14 @@
 // OAuth header of its sign-in. A stdio server gets a small base environment (PATH, HOME …, like the MCP SDK's default –
 // never the runtime's whole environment) plus its entry's env; it starts on the first use and stops after 10 minutes
 // without a call (one timer, armed when its last call ends). A mailbox logs in with its password at each login and
-// reports new mail of its IDLE watcher through onNewMail. close() aborts an opening handshake; retire() lets running
-// calls finish on the old connection while new uses open a fresh one.
+// reports new mail of its IDLE watcher through onNewMail; R64 review: all its IMAP logins go through one login series per
+// mailbox entry (mail/login-series.ts – kept across connections, new when the entry changes). close() aborts an opening
+// handshake; retire() lets running calls finish on the old connection while new uses open a fresh one.
 // Owns: connection slots, header/env resolution, the idle timers. Never: logs or returns a header or env value,
 // keeps a value beyond the connection it is used for, or retries a call.
 
 import type { Logger } from '../contracts.ts';
+import { LoginSeries } from './mail/login-series.ts';
 import type { MailServer } from '../../shared/model/apps.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import {
@@ -92,9 +94,23 @@ export class AppConnections {
   private readonly slots = new Map<string, Slot>();
   /** Retired slots that still run a call. */
   private readonly retiring = new Set<Slot>();
+  /** R64 review: each mailbox entry's login series, by connector id and fingerprint. */
+  private readonly series = new Map<string, LoginSeries>();
   private closed = false;
 
   constructor(deps: ConnectionDeps) { this.d = deps; }
+
+  /** R64 review: the login series of a mailbox entry (a changed entry starts a new one; the old one is dropped). */
+  loginSeries(connector: Connector): LoginSeries {
+    const key = `${connector.id}\n${connector.fingerprint}`;
+    let series = this.series.get(key);
+    if (!series) {
+      for (const old of [...this.series.keys()]) if (old.startsWith(`${connector.id}\n`)) this.series.delete(old);
+      series = new LoginSeries();
+      this.series.set(key, series);
+    }
+    return series;
+  }
 
   /** Runs `work` on the connector's connection (opened when needed); a stdio server's idle timer waits while it runs. */
   async use<T>(connector: Connector, work: (conn: McpConnection) => Promise<T>): Promise<T> {
@@ -243,6 +259,7 @@ export class AppConnections {
     return {
       assertCurrent,
       kind: 'mail', contactStopFile: mail.contactStopFile, address: mail.address, imap: { ...servers.imap }, smtp: { ...servers.smtp },
+      series: this.loginSeries(connector),
       login: async () => {
         assertCurrent();
         const current = mail;
