@@ -124,9 +124,13 @@ export class Org implements OrgService {
 
   // ---------------------------------------------------------------- agents
 
-  /** `includeArchived`: with the archived agents that left a trace (F14: a seed Manager retired at link-up is no "Archived" row). */
-  list(options: { includeArchived?: boolean } = {}): Agent[] {
-    return options.includeArchived ? this.agents.listWithArchived() : this.agents.list();
+  /**
+   * `includeArchived`: with the archived agents that left a trace (F14: a seed Manager retired at link-up is no "Archived" row);
+   * `untouched` (06.12.2026, the agents.list tool): every archived row, those too – their folders stay, so an agent can tell them.
+   */
+  list(options: { includeArchived?: boolean; untouched?: boolean } = {}): Agent[] {
+    if (!options.includeArchived) return this.agents.list();
+    return options.untouched ? this.agents.list(true) : this.agents.listWithArchived();
   }
 
   get(id: string): Agent | undefined {
