@@ -90,6 +90,21 @@ test('media.list passes a clean filter and media.describe is authored by the hum
   await rejectsParam(call('media.describe', { fileId: FILE, tags: 'brand' }), 'tags');
 });
 
+test('R41 media.thumb: every phone may ask; a checked file id reaches the library; none where the runtime makes none', async () => {
+  const { table, call } = fixture();
+  assert.ok(allowedScope(table.get('media.thumb')!.rule, { kind: 'device', deviceId: 'dev_x', secure: false }), 'the Media list on any phone');
+  assert.equal(await call('media.thumb', { fileId: FILE }), null, 'a runtime without thumbnails: the list keeps its icons');
+  const thumb = { mime: 'image/jpeg', dataBase64: '/9j/2Q==' };
+  const withThumbs = createHandlerTable();
+  const calls: unknown[] = [];
+  const extras = { media: { thumb: (id: string) => { calls.push(id); return Promise.resolve(thumb); } } } as unknown as RpcExtras;
+  const ctx: HandlerContext = { scope: { kind: 'owner', person: true }, services: {} as RuntimeServices, extras, topics: new Set(), signal: new AbortController().signal };
+  assert.deepEqual(await withThumbs.get('media.thumb')!.handler({ fileId: FILE } as never, ctx), thumb);
+  assert.deepEqual(calls, [FILE]);
+  await rejectsParam(call('media.thumb', { fileId: 'not-a-sha' }), 'fileId');
+  await rejectsParam(call('media.thumb', { fileId: FILE, size: 400 }), 'params.size');
+});
+
 test('agent portability handlers check ids and pass defaults', async () => {
   const { call, last } = fixture();
   await call('agents.export', { id: 'ag_1' });
