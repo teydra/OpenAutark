@@ -8,6 +8,7 @@
 /** Schema of v0.3.9, the oldest data this app upgrades directly (db/migrate.ts re-exports it). */
 export const MIN_UPGRADE_SCHEMA = 103;
 /** The data folder of the product's old name. Releases up to 0.3.17 moved it to "Autark" once – only while "Autark" held no database yet. */
+// Detect data left at the original path; remove only once pre-rename profiles no longer need detection or recovery.
 export const OLD_FOLDER = 'Proactive Agent Workforce';
 /** SQLite's words for a file that is damaged or no database (db/upgrade.ts data_unreadable). */
 export const UNREADABLE = /malformed|not a database|file is encrypted|SQLITE_(?:CORRUPT|NOTADB)/i;

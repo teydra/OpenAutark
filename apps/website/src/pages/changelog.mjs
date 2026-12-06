@@ -8,7 +8,7 @@ export default function changelog(rel) {
     slug: 'changelog',
     rel,
     title: 'Changelog',
-    description: `Every public release of ${site.name} (formerly Proactive Agent Workforce): versions, dates, what changed and the download files. Current version ${rel.windows.version}.`,
+    description: `Every public release of ${site.name}: versions, dates, what changed and the download files. Current version ${rel.windows.version}.`,
     body: (root) => `
 ${pageHero({ root, crumb: 'Changelog', title: 'Every release, <em>in the open.</em>', lead: `${site.name} ships often. Each release lists what changed and how it was checked; The changelog starts with 0.3.3, the first release in OpenAutark.`, actions: `<a class="btn btn--ghost btn--lg" href="${site.url}/download/" rel="noopener">${icon('github')}All downloads</a><a class="btn btn--ghost btn--lg" href="${root}changelog/feed.xml">RSS feed</a>` })}
 <section class="section section--tight">

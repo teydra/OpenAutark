@@ -91,6 +91,7 @@ function expectFolder(t: TestContext, appFilename: string, instdir: string, mode
   t.diagnostic(`not run, Windows refused the stub: ${instdir}`);
 }
 
+// Keep this exact fixture as long as the original Windows install-folder check is supported.
 const OLD = 'Proactive Agent Workforce';
 
 test('an install in a folder named after the old product goes to the new folder in the same place', { skip: !makensis }, (t) => {

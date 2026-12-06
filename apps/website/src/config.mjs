@@ -26,20 +26,13 @@ export const site = {
 // and the sentences about the working name and the coming release leave the site. README.md, "Beim Release".
 export const RENAMED = true;
 
-// The release channel before OpenAutark, private since 07.11.2026 (after the bridge release 0.3.3), so its releases are gone from the changelog.
-const OLD_REPO = 'teydra/proactive-agent-workforce-releases';
-
-const NAMES = RENAMED ? {
+const NAMES = {
   // Since the bridge release 0.3.3 the one public home is teydra/OpenAutark. These equal
   // apps/desktop/package.json (productName, artifactName, publish.repo) and apps/android. The site defaults to the Lite APK (no phone control by agents).
   // The full APK is linked separately. Both variants use the same package name.
   repo: 'teydra/OpenAutark',
   app: 'Autark',
   files: { windows: 'autark-windows-x64.exe', macDmg: 'Autark-0.3.30-mac-universal-notarized.dmg', macZip: 'autark-mac-universal.zip', linux: 'autark-linux-x64.AppImage', android: 'autark-android-lite.apk', androidFull: 'autark-android.apk' },
-} : {
-  repo: OLD_REPO,
-  app: 'Proactive Agent Workforce',
-  files: { windows: 'workforce-windows-x64.exe', macDmg: 'workforce-mac-universal.dmg', macZip: 'workforce-mac-universal.zip', linux: 'workforce-linux-x64.AppImage', android: 'autark-android.apk' },
 };
 
 // What /get/mac serves: 'zip' or 'dmg'. 'dmg' only after the published DMG of that release passed its check on macOS.
