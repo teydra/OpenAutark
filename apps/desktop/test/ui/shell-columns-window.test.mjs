@@ -185,11 +185,19 @@ test('persistent desktop columns and real browser pane tabs', { timeout: 180_000
   const inside = await app.evaluate(async ({ webContents }, id) => webContents.fromId(id).executeJavaScript('({bridge:typeof window.workforce,node:typeof require})'), native.id);
   assert.deepEqual(inside, { bridge: 'undefined', node: 'undefined' });
   await shot('04-browser-settings-light');
-  const nativeShot = await app.evaluate(async ({ BrowserWindow, desktopCapturer }) => {
+  // X11 lists windows for capture through the window manager; with none (xvfb in CI) the window is cut from the screen
+  const nativeShot = await app.evaluate(async ({ BrowserWindow, desktopCapturer, screen }) => {
     const window = BrowserWindow.getAllWindows()[0];
     const [width, height] = window.getSize();
     const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: width * 2, height: height * 2 } });
-    return sources.find((source) => source.id === window.getMediaSourceId())?.thumbnail.toPNG().toString('base64');
+    const own = sources.find((source) => source.id === window.getMediaSourceId());
+    if (own || process.platform !== 'linux') return own?.thumbnail.toPNG().toString('base64');
+    const display = screen.getDisplayMatching(window.getBounds());
+    const screens = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: display.size });
+    const whole = screens.find((source) => source.display_id === String(display.id)) ?? screens[0];
+    if (!whole) return undefined;
+    const bounds = window.getContentBounds();
+    return whole.thumbnail.crop({ x: bounds.x - display.bounds.x, y: bounds.y - display.bounds.y, width: bounds.width, height: bounds.height }).toPNG().toString('base64');
   });
   assert.ok(nativeShot, 'the real window can be captured with its native website surface');
   await writeFile(path.join(out, '04b-browser-native-window.png'), Buffer.from(nativeShot, 'base64'));

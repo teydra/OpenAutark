@@ -144,7 +144,9 @@ test('the feedback cell: one place in every view, the frozen window, the shot be
   assert.ok(view.height - (docked.y + docked.height) <= 16 && docked.height <= 140, `a slim dock at the bottom (${JSON.stringify(docked)})`);
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Your feedback', 'the field has the focus');
   assert.equal(await dock.getByRole('checkbox', { name: 'Screenshot' }).isChecked(), true, 'checked by default');
-  assert.equal(await dock.getByRole('button', { name: 'Pen', exact: true }).getAttribute('aria-pressed'), 'true', 'Pen is the default');
+  // 0.3.18 (feedback 16.11.2026 C2CC3D50, "nur Pen und ein Zurück"): everyone paints with the pen only – no Pen/Box choice
+  assert.equal(await dock.getByRole('button', { name: /^(Pen|Box)$/ }).count() + await dock.getByRole('group', { name: 'Paint' }).count(), 0, 'no Pen/Box choice');
+  assert.equal(await dock.getByRole('button', { name: 'Undo', exact: true }).isDisabled(), true, 'Undo waits for a mark');
   assert.equal(await dock.locator('[role=radiogroup], .chip').count(), 0, 'no categories');
   assert.equal(await dock.getByRole('button', { name: 'Send', exact: true }).count(), 1, 'every device sends its own report: Send');
   assert.equal(await dock.getByRole('button', { name: 'Save', exact: true }).count(), 0, 'there is no Save any more');
@@ -201,6 +203,9 @@ test('the feedback cell: one place in every view, the frozen window, the shot be
   await page.keyboard.press('Escape'); await palette.waitFor({ state: 'detached' });
 
   // ---- the command palette opens the same overlay; the draft survives closing
+  // Ctrl+K toggles the palette's state (shell/Shell.tsx); the <dialog> loses [open] before its close event sets that
+  // state back, so the next press waits until the page has rendered the close
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.keyboard.press(`${mod}+K`);
   await page.locator('.palette-input').fill('Feedback');
   await page.locator('.palette-row', { hasText: 'Feedback' }).first().click();
@@ -210,8 +215,7 @@ test('the feedback cell: one place in every view, the frozen window, the shot be
   await open(() => button.click());
   assert.equal(await field.inputValue(), 'The total is wrong here', 'the draft survives closing');
 
-  // ---- paint straight on the frozen screen: Pen is the default, a Box covers a part; Save keeps only the painted image
-  await dock.getByRole('button', { name: 'Box', exact: true }).click();
+  // ---- paint straight on the frozen screen with the pen (the one tool); the draft keeps the marks
   const area = await canvas.boundingBox();
   await page.mouse.move(area.x + area.width * 0.1, area.y + area.height * 0.1); await page.mouse.down();
   await page.mouse.move(area.x + area.width * 0.4, area.y + area.height * 0.3, { steps: 4 }); await page.mouse.up();
@@ -222,7 +226,10 @@ test('the feedback cell: one place in every view, the frozen window, the shot be
   assert.equal(await dock.getByRole('button', { name: 'Send', exact: true }).isEnabled(), true);
   await close();
   await open(() => button.click());
-  assert.equal(await dock.getByRole('button', { name: 'Undo', exact: true }).isEnabled(), true, 'closing keeps the painted draft');
+  // every opening freezes the window anew: the new shot takes the old one's place and its marks went with it, the words
+  // stay (feedback/popover-state.ts snapshot, feedback 16.11.2026 F11/F15)
+  assert.equal(await field.inputValue(), 'The total is wrong here', 'closing keeps the words');
+  assert.equal(await dock.getByRole('button', { name: 'Undo', exact: true }).isDisabled(), true, 'a fresh shot, without the old shot\'s marks');
   await close();
   await size(1280, 820); await settle();
   // ---- the side browser's native view is in the shot (composited)

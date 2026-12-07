@@ -138,6 +138,8 @@ test('Team › People: add as a plain form, no invite, rights, remove one who ne
   await noOverflow('at phone width');
   await size(1280, 820);
   await page.waitForTimeout(600);
+  await row.waitFor({ timeout: 5_000 });
+  assert.equal(await invited.getByRole('button', { name: 'Invited (1)' }).getAttribute('aria-expanded'), 'true', 'Invited, opened by hand, stays open across the phone width and back');
 
   // 5. Remove (she never joined): she leaves the team.
   await personMenu('Remove');

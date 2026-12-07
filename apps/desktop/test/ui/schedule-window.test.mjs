@@ -123,7 +123,11 @@ test('Schedule mode: settings above the text, Once and Repeat, Edit from the lis
   plus = await plusMenu();
   await plus.getByRole('menuitem', { name: 'Task', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('textarea.composer-input')?.value === '/task ', undefined, { timeout: 5_000 });
+  // The fill puts the caret at the end in the next frame (Composer.tsx requestAnimationFrame); a fill('') inside that frame would see
+  // its select-all collapsed and delete nothing – so let that frame pass, then clear and see the field empty.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await composer.fill('');
+  await page.waitForFunction(() => document.querySelector('textarea.composer-input')?.value === '', undefined, { timeout: 5_000 });
 
   // ---- entering the mode: grows from the bottom up, nothing else moves
   const cells =['.composer-actions', '.composer-plus', '.model-chip', '.send-button', '.chat-header'];
@@ -137,7 +141,7 @@ test('Schedule mode: settings above the text, Once and Repeat, Edit from the lis
   assert.ok(inputAfter.height >= inputBefore.height + 50, `the text area is taller (${inputBefore.height} -> ${inputAfter.height})`);
   assert.ok(barBox.y >= frameAfter.y && barBox.y + barBox.height <= inputAfter.y + 0.5, 'the settings sit above the text, inside the frame');
   assert.equal(await send.getAttribute('aria-label'), 'Schedule', 'Send became Schedule');
-  assert.equal(await send.isDisabled(), true, 'nothing to schedule yet');
+  assert.equal(await send.isDisabled(), true, `nothing to schedule yet (field: ${JSON.stringify(await composer.inputValue())})`);
   assert.match(await composer.getAttribute('placeholder'), /^Scheduled message for /);
   assert.equal(await radio('Once').getAttribute('aria-checked'), 'true');
   assert.equal(await date.inputValue(), day(Date.now() + 3_600_000), 'one hour ahead (or tomorrow late at night)');
@@ -377,6 +381,9 @@ test('Schedule mode: settings above the text, Once and Repeat, Edit from the lis
   await page.locator('.chat-title-button').first().click(); // close the details panel
   await composer.fill('Small window message');
   await openFromPlus();
+  // In a narrow window the status line takes its own row above the chat (75cf7833, 28.11.2026), so the edits' 3-second
+  // "Schedule updated" notes would push the composer down; the size check is about the composer, measured once they went.
+  await page.waitForFunction(() => ![...document.querySelectorAll('.status-host')].some((host) => host.textContent?.includes('Schedule updated')), undefined, { timeout: 10_000 });
   await size(640, 480);
   await page.waitForTimeout(500);
   await fits('640×480 once', 'schedule-10-640x480-once');

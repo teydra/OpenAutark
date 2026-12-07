@@ -4,7 +4,7 @@
 //     nothing to save; an emoji avatar with a palette color, then an uploaded image (cropped and scaled in the page,
 //     stored as an image file) – each saved as one agents.update; role and instructions (SYSTEM.md) save the same way;
 //   * the page title is the agent's menu (the same as a right click on the agent): Message · Browser · Connect
-//     Telegram… | Duplicate… · Change reports-to… · Export | Archive; Duplicate… opens the Manager's chat with
+//     Telegram… | Duplicate… · Change reports-to… · Export | Pause · Archive; Duplicate… opens the Manager's chat with
 //     "Duplicate <name>" in the composer (the skill agent-duplicate does the copy);
 //   * Archive (confirmed) moves its reports up to its manager; the sidebar's "Archived (n)" lists it and its right-click
 //     menu's Restore brings it back under its old manager;
@@ -124,7 +124,7 @@ test('agent editor: avatars, role and instructions, the title menu, duplicate, a
   const menu = page.getByRole('menu', { name: 'Lena menu' });
   await menu.waitFor({ timeout: 5_000 });
   const items = (await menu.locator('[role="menuitem"] .menu-label > span:first-child').allTextContents()).map((text) => text.trim());
-  assert.deepEqual(items, ['Message', 'Browser', 'Open in side panel', 'Connect Telegram…', 'Duplicate…', 'Change reports-to…', 'Export', 'Archive']);
+  assert.deepEqual(items, ['Message', 'Browser', 'Open in side panel', 'Connect Telegram…', 'Duplicate…', 'Change reports-to…', 'Export', 'Pause', 'Archive']);
   await shot('agent-editor-03-title-menu-light');
 
   // Duplicate…: "set up with AI" – the Manager's chat opens with "Duplicate Lena" in the composer (nothing is sent).

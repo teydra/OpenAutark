@@ -98,7 +98,11 @@ test('pages: a file in <data>/pages is a tab that reaches the app', { timeout: 4
   // ---- rpc.methods answers what can be called, with params
   const listed = await rpc.call('rpc.methods', { match: 'pages.' });
   assert.deepEqual(listed.methods.map((method) => method.name), ['pages.list', 'pages.read']);
-  assert.equal(listed.methods[1].params, '{ name: string }');
+  const params = listed.methods[1].params; // the JSON Schema the table checks every call with (rpc/handlers/rpc-methods.ts)
+  assert.equal(params.type, 'object');
+  assert.deepEqual(Object.keys(params.properties), ['name']);
+  assert.ok([params.properties.name.type].flat().includes('string'), 'name is a string');
+  assert.equal(params.additionalProperties, false);
 
   // ---- a new file shows up on an open "+" page, without a reload, below the fixed rows
   await newTab();

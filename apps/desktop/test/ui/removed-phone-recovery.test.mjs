@@ -31,9 +31,12 @@ test('removed phone: switch or forget directly, and keep pairing with no other c
   const page = await browser.newPage({ userAgent: 'Mozilla/5.0 AutarkAndroid/0.3.26', viewport: { width: 360, height: 640 } });
   // Only serve the fixture; no PC traffic, no real pairings.
   await page.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('http://127.0.0.1/');
   await page.addScriptTag({ content: outputFiles[0].text });
-  const removed = page.getByRole('dialog', { name: 'This phone was removed.' });
+  // identity-sync P5 (30.11.2026): one calm screen (role alert, App.tsx NoAccess) instead of the old pairing dialog.
+  const removed = page.getByRole('alert').filter({ hasText: 'This phone was removed.' });
   await removed.waitFor({ timeout: 5000 });
 
   await page.evaluate((list) => {
@@ -44,6 +47,7 @@ test('removed phone: switch or forget directly, and keep pairing with no other c
     window.postMessage('autark-port', location.origin, [port2]);
     window.sendCompanies(list);
   }, [current, { id: 'lab', name: 'Teydra Lab' }, { id: 'studio', name: 'Northlight Studio' }]);
+  await removed.getByRole('group', { name: 'Switch to another company' }).waitFor({ timeout: 5000 });
   await removed.getByRole('button', { name: 'Teydra Lab', exact: true }).click({ timeout: 5000 });
   assert.equal(await removed.getByRole('button', { name: 'Northlight Studio', exact: true }).count(), 1);
   assert.equal(await removed.getByRole('button', { name: 'Demo Workshop', exact: true }).count(), 0);
@@ -55,9 +59,10 @@ test('removed phone: switch or forget directly, and keep pairing with no other c
 
   await page.evaluate((row) => window.sendCompanies([row]), current);
   await removed.getByRole('button', { name: 'Teydra Lab', exact: true }).waitFor({ state: 'detached', timeout: 5000 });
-  const code = removed.getByRole('textbox', { name: 'Code from the PC' });
-  await code.fill('123456');
-  assert.equal(await removed.getByRole('button', { name: 'Connect', exact: true }).isEnabled(), true);
-  assert.equal(await removed.getByRole('button', { name: 'I was invited to an organisation' }).isVisible(), true);
+  // With no other company: no switch group, Forget stays, and the screen says how to join again with a code (P5 removed
+  // the phone's own pairing-code field – a phone joins with a Company ID or My ID in the app).
+  assert.equal(await removed.getByRole('group', { name: 'Switch to another company' }).count(), 0);
   assert.equal(await removed.getByRole('button', { name: 'Forget this company' }).isVisible(), true);
+  assert.match((await removed.textContent()) ?? '', /enter the Company ID or your My ID from Settings › Devices/);
+  assert.deepEqual(errors, [], 'no page errors');
 });

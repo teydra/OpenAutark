@@ -10,7 +10,7 @@
 //     chip's menu (the assistant, Only me, Send to…) – "Only me" makes the person's own task, a line sent to an agent
 //     shows under "Working" and its view shows the person's words as the first line of its log;
 //   * text in the line and a click into a free time of the calendar: the to-do at that time;
-//   * one Tasks destination: the rail's entries are Tasks · Chats · Team (the phone's tabs too);
+//   * one Tasks destination: the rail's entries are Tasks · Chats · Calls · Team (the phone's tabs too);
 //   * a row's right-click: Later ›, Repeat › Daily · Weekdays · Weekly, Only me, Important, Rename…, Undo last change,
 //     Remove; "In 1 hour" moves its time;
 //   * a click on a row opens the task as the normal chat (04.12.2026) – its name in the chat header, its start message
@@ -107,7 +107,7 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
     await whoMenu.locator('[role^="menuitem"]', { hasText: label }).first().click();
   };
   await view.locator('.tasks-side .task-cal .cal-grid').waitFor({ timeout: 15_000 });
-  assert.deepEqual(await page.locator('.rail .rail-top .icon-button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))), ['Tasks', 'Chats', 'Team'], 'one Tasks destination');
+  assert.deepEqual(await page.locator('.rail .rail-top .icon-button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))), ['Tasks', 'Chats', 'Calls', 'Team'], 'one Tasks destination'); // Calls since 07.12.2026
   assert.equal(await page.locator('.rail .rail-top .icon-button[aria-label="Tasks"]').getAttribute('aria-current'), 'page');
   await shot('tasks-01-empty-light');
 
@@ -216,7 +216,7 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('fix-02-title-time-edit-dark');
   await page.emulateMedia({ colorScheme: 'light' });
-  await room.getByRole('button', { name: 'Back' }).click();
+  await room.getByRole('button', { name: 'Back', exact: true }).click();
   await view.locator('.tasks-side .task-cal').waitFor();
   await view.locator('.todo-row', { hasText: 'Water the plants and the balcony' }).waitFor({ timeout: 15_000 });
   await until(async () => /Tomorrow 15:00/.test((await plants.locator('.todo-meta').textContent()) ?? ''), 'the typed time on its row');
@@ -251,7 +251,7 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('tasks-08-quest-dark');
   await page.emulateMedia({ colorScheme: 'light' });
-  await room.getByRole('button', { name: 'Back' }).click();
+  await room.getByRole('button', { name: 'Back', exact: true }).click();
 
   // 7b. The quest's menu (R2.2): its row's right-click – Rename…, Give to…, Done, Drop, Delete; Rename… asks for the name.
   await page.locator('.sidebar .quest-item', { hasText: 'Tax return 2026' }).click({ button: 'right' });
@@ -289,7 +289,7 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
     await venue.locator('.work-open').click();
     await room.locator('article.message.task-start', { hasText: 'Book the venue for the offsite' }).waitFor({ timeout: 15_000 }); // its chat starts with the person's words
     await shot('tasks-09-working-view-light');
-    await room.getByRole('button', { name: 'Back' }).click();
+    await room.getByRole('button', { name: 'Back', exact: true }).click();
   } else {
     await page.keyboard.press('Escape');
   }
@@ -317,7 +317,7 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   });
   assert.deepEqual(label, { ellipsis: true, truncated: true, fits: true }, 'long quest title ends inside its chip with an ellipsis');
   await until(async () => (await overflow()) <= 1, `no horizontal page scroll at 390 px (${await overflow()}px)`, 5_000);
-  assert.deepEqual((await page.locator('.mobile-shell .tab-bar .tab-label').allTextContents()).map((text) => text.trim()), ['Tasks', 'Chats', 'Team'], 'one Tasks tab');
+  assert.deepEqual((await page.locator('.mobile-shell .tab-bar .tab-label').allTextContents()).map((text) => text.trim()), ['Tasks', 'Chats', 'Calls', 'Team'], 'one Tasks tab');
   await shot('tasks-10-phone-light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('tasks-10-phone-dark');
@@ -326,14 +326,20 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   await phoneRoom.waitFor();
   assert.equal(await page.locator('.mobile-shell .tab-bar').count(), 0, 'the task\'s chat is a pushed view');
   await shot('tasks-11-phone-detail-dark');
-  await phoneRoom.locator('.chat-title-button').click(); // its details as the sheet
-  await page.locator('.mobile-shell .chat-panel.sheet .task-facts button.task-chip.time').click(); // the time works on the phone too (R2.6)
+  // Its details as the sheet: still open as left on the desktop above (remembered per chat, lib/shell-state.ts); its X
+  // closes it and the title opens it again.
+  const sheet = page.locator('.mobile-shell .chat-panel.sheet');
+  await sheet.locator('.task-facts').waitFor();
+  await page.locator('.mobile-shell .chat-panel-top').getByRole('button', { name: 'Close' }).click();
+  await sheet.waitFor({ state: 'detached' });
+  await phoneRoom.locator('.chat-title-button').click();
+  await sheet.locator('.task-facts button.task-chip.time').click(); // the time works on the phone too (R2.6)
   await page.locator('.popover.time-pop .input').fill('/9:30');
   await page.locator('.popover.time-pop .task-chip.when').waitFor();
   await shot('fix-07-phone-time-edit-dark');
   await page.locator('.popover.time-pop .input').press('Escape');
   await page.locator('.mobile-shell .chat-panel-top').getByRole('button', { name: 'Close' }).click();
-  await phoneRoom.getByRole('button', { name: 'Back' }).click();
+  await phoneRoom.getByRole('button', { name: 'Back', exact: true }).click();
   await phone.getByRole('tab', { name: 'Calendar' }).click();
   await phone.locator('.task-cal').waitFor();
   await shot('tasks-12-phone-calendar-dark');

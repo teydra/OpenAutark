@@ -135,9 +135,12 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   // ---- (1) the offers: no account behind them, texts and buttons as agreed
   assert.equal(await found.count(), 2);
   const codexOffer = found.filter({ hasText: 'Codex' });
-  const lenaOffer = found.filter({ hasText: 'lena@example.com' });
+  // 531661ea (24.11.2026): a plan login's address is shown masked, the whole address one hover away (the label's title)
+  const lenaOffer = found.filter({ hasText: 'l…@example.com' });
   assert.equal((await codexOffer.locator('.set-row-label').textContent())?.trim(), 'Found: Codex (ChatGPT login) – use in this company?');
-  assert.equal((await lenaOffer.locator('.set-row-label').textContent())?.trim(), 'Found: Claude Code (lena@example.com) – use in this company?');
+  assert.equal((await lenaOffer.locator('.set-row-label').textContent())?.trim(), 'Found: Claude Code (l…@example.com) – use in this company?');
+  assert.equal(await lenaOffer.locator('.set-row-label [title]').getAttribute('title'), 'lena@example.com', 'the whole address as tooltip');
+  assert.equal(await group.getByText('lena@example.com').count(), 0, 'the full address is not on screen');
   assert.match((await codexOffer.locator('.set-row-hint').textContent()) ?? '', /^Not used, and not shared with this company's other PCs, until you say Use\.$/);
   assert.deepEqual(await codexOffer.locator('.button').allTextContents(), ['Use', 'Not here']);
   assert.equal(await group.locator('.account-row.provider-codex').count(), 0, 'no Codex account: it is only offered');
@@ -154,7 +157,8 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   await size(1280, 820);
 
   // ---- (2) On/Off and Remove sit in the row, no menu
-  const claude = group.locator('.account-row.provider-claude').first();
+  // the rows stand in the router's order (7baba3d8, 06.12.2026), so each is found by its name, not its place
+  const claude = group.locator('.account-row.provider-claude').filter({ hasNotText: 'Claude Code 2' });
   const gemini = group.locator('.account-row.provider-gemini-cli');
   for (const row of [claude, gemini]) {
     assert.equal(await row.locator('.account-power .switch').getAttribute('role'), 'switch');
@@ -224,17 +228,18 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   await page.waitForFunction(() => [...document.querySelectorAll('#settings-models .found-row .set-row-label')].some((el) => /Not used here/.test(el.textContent ?? '')));
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.declineFound', params: { key: 'claude:acc_lena' } });
   const declined = group.locator('.found-row', { hasText: 'Not used here' });
-  assert.equal((await declined.locator('.set-row-label').textContent())?.trim(), 'Not used here: Claude Code (lena@example.com)');
+  assert.equal((await declined.locator('.set-row-label').textContent())?.trim(), 'Not used here: Claude Code (l…@example.com)');
   assert.deepEqual(await declined.locator('.button').allTextContents(), ['Use']);
 
-  // "Use" on the declined login of another company: asks where; the default is only on this PC
+  // "Use" on the declined login of another company: asks where; the default is all PCs of the company (0.3.20, 70dff381:
+  // they are the person's own PCs)
   await declined.getByRole('button', { name: 'Use' }).click();
   const where = page.locator('dialog[open]');
   await where.waitFor({ timeout: 5_000 });
   assert.equal((await where.locator('h2').textContent())?.trim(), 'Use Claude Code in this company?');
-  assert.deepEqual((await where.locator('.dialog-choice-text > span').allTextContents()).map((text) => text.trim()), ['Only on this PC', 'On all PCs of this company']);
-  assert.equal(await where.locator('.dialog-choice', { hasText: 'Only on this PC' }).locator('input').isChecked(), true, 'the default');
-  assert.equal(await where.locator('.dialog-choice', { hasText: 'On all PCs of this company' }).locator('input').isChecked(), false);
+  assert.deepEqual((await where.locator('.dialog-choice-text > span').allTextContents()).map((text) => text.trim()), ['On all PCs of this company', 'Only on this PC']);
+  assert.equal(await where.locator('.dialog-choice', { hasText: 'On all PCs of this company' }).locator('input').isChecked(), true, 'the default');
+  assert.equal(await where.locator('.dialog-choice', { hasText: 'Only on this PC' }).locator('input').isChecked(), false);
   await shot('11-use-asks-1280-light');
   await size(390, 844);
   await page.waitForTimeout(500);
@@ -249,20 +254,22 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   await where.waitFor({ timeout: 5_000 });
   await where.getByRole('button', { name: 'Use', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('#settings-models .account-row.provider-claude').length === 2);
-  assert.deepEqual((await calls()).at(-1), { method: 'accounts.useFound', params: { key: 'claude:acc_lena', thisPcOnly: true } });
-  const second = group.locator('.account-row.provider-claude').nth(1);
-  assert.equal(await second.locator('.account-share .switch').getAttribute('aria-checked'), 'false', 'used on this PC only');
+  assert.deepEqual((await calls()).at(-1), { method: 'accounts.useFound', params: { key: 'claude:acc_lena', thisPcOnly: false } });
+  const second = group.locator('.account-row.provider-claude').filter({ hasText: 'Claude Code 2' });
+  assert.equal(await second.locator('.account-share .switch').getAttribute('aria-checked'), 'true', 'the default: on all PCs of the company');
 
-  // "Use" on this PC's own login: the person picks all PCs of the company
+  // "Use" on this PC's own login: the person picks only this PC
   await codexOffer.getByRole('button', { name: 'Use' }).click();
   await where.waitFor({ timeout: 5_000 });
-  await where.locator('.dialog-choice', { hasText: 'On all PCs of this company' }).click();
+  await where.locator('.dialog-choice', { hasText: 'Only on this PC' }).click();
   await where.getByRole('button', { name: 'Use', exact: true }).click();
   await group.locator('.account-row.provider-codex').waitFor({ timeout: 10_000 });
-  assert.deepEqual((await calls()).at(-1), { method: 'accounts.useFound', params: { key: 'codex:default', thisPcOnly: false } });
+  assert.deepEqual((await calls()).at(-1), { method: 'accounts.useFound', params: { key: 'codex:default', thisPcOnly: true } });
   assert.equal(await group.locator('.found-row', { hasText: 'Found: Codex' }).count(), 0, 'the offer is gone');
   const codex = group.locator('.account-row.provider-codex');
-  assert.equal(await codex.locator('.account-share .switch').getAttribute('aria-checked'), 'true', 'the person chose all PCs of the company');
+  assert.equal(await codex.getByRole('switch', { name: 'Codex on all PCs of this company', exact: true }).getAttribute('aria-checked'), 'false', 'the person chose only this PC');
+  // calls P4b (8642c9a0): a Codex plan also has "Use this ChatGPT plan for calls" – off until the person turns it on
+  assert.equal(await codex.getByRole('switch', { name: 'Use Codex for calls', exact: true }).getAttribute('aria-checked'), 'false', 'plan voice is off by default');
   assert.equal((await codex.locator('.account-extra-switch').textContent())?.trim(), 'When the plan runs out: continue with ChatGPT credits');
   assert.match((await codex.locator('.account-extra-hint').textContent()) ?? '', /ChatGPT account \(Codex Settings › Usage › Credits\).*Off: the plan waits for its reset\./);
   assert.equal(await codex.locator('.account-limit').count(), 0, 'no bars before a first reading – an empty bar would read as used up');

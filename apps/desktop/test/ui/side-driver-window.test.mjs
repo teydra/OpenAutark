@@ -187,6 +187,13 @@ test('side driver in real Electron: snapshot, act by ref with real mouse moves, 
   t.diagnostic(`with DevTools open: ${withDevTools.ok ? 'works' : withDevTools.error}`);
   if (withDevTools.ok) {
     assert.match(withDevTools.text, /- button "Pay"/);
+    // a new window that appears under the pointer (the detached DevTools on a desktop without a window manager, as
+    // under xvfb) moves the pointer over the tab: real input, so the person goes first; the step waits for that to pass
+    const personNow = () => app.evaluate(() => globalThis.side.tabs.get('web-t1').personActive());
+    if (await personNow()) {
+      t.diagnostic(`person input after DevTools opened: ${JSON.stringify((await app.evaluate(() => globalThis.sidePoints)).filter((p) => p.actor.kind === 'person').slice(-2))}`);
+      for (let n = 0; n < 60 && (await personNow()); n += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
     const click = await call({ action: 'act', motion: 'instant', steps: [{ action: 'click', ref: pay }] });
     assert.equal(click.ok, true, click.error);
   } else assert.match(withDevTools.error, /DevTools/);

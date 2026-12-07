@@ -5,7 +5,7 @@
 //     you, the chat's "Done in mini-app" receipt plays take.wav inline, and the frame's
 //     Activity list says "Stored a file for the agent" (wf_upload);
 //   * a permissions="microphone" app opens the host recorder after Allow; only Start, Record
-//     and Send in the host capture and hand back a WebM; cancellation opens no device.
+//     and Send in the host capture and hand back a WAV; cancellation opens no device.
 // Screenshots light, dark and phone width; no renderer errors.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
@@ -133,7 +133,7 @@ test('mini-app to-dos hand a generated WAV and a fake-microphone take back to th
   await page.keyboard.press('Escape');
   await page.emulateMedia({ colorScheme: 'light' });
 
-  // 2. A microphone app: Allow, record with the fake microphone, hand back a WebM.
+  // 2. A microphone app: Allow, record with the fake microphone, hand back a WAV.
   const micTodo = await appTodo('title="Voice-over take" todo=true reason=physical permissions="microphone"', MIC_APP);
   const micItem = await openOnTasks(micTodo);
   const allow = micItem.locator('.app-frame-permission button', { hasText: 'Allow' });
@@ -180,7 +180,7 @@ test('mini-app to-dos hand a generated WAV and a fake-microphone take back to th
   const innerAgain = micAgain.frameLocator('iframe.app-frame-iframe');
   await innerAgain.locator('#go').click();
   await recorder.waitFor();
-  await t.test('the host records with the fake microphone and the WebM reaches the agent', async () => {
+  await t.test('the host records with the fake microphone and the WAV reaches the agent', async () => {
     await recorder.getByRole('button', { name: 'Start microphone', exact: true }).click();
     await recorder.getByRole('button', { name: 'Record', exact: true }).click();
     await page.waitForTimeout(1500);
@@ -189,12 +189,13 @@ test('mini-app to-dos hand a generated WAV and a fake-microphone take back to th
     await recorder.getByRole('button', { name: 'Send', exact: true }).click();
     await rpc.waitFor('task.upserted', (item) => item.id === micTodo.id && item.status === 'done', 30_000);
     const micDone = await rpc.call('tasks.get', { id: micTodo.id });
-    assert.match(micDone.result?.evidence?.[0]?.label ?? '', /^recording-.*\.webm$/);
+    assert.match(micDone.result?.evidence?.[0]?.label ?? '', /^recording-.*\.wav$/);
     const micReceipt = await receiptOf(micTodo);
     assert.equal(micReceipt?.attachments.length, 1);
     assert.equal(micReceipt.attachments[0].name, micDone.result.evidence[0].label);
-    assert.match(micReceipt.attachments[0].mime, /^(audio|video)\/webm$/, 'a WebM take (the store sniffs WebM as video/webm)');
-    assert.ok(micReceipt.attachments[0].size > 0);
+    assert.equal(micReceipt.attachments[0].mime, 'audio/wav', 'a microphone take is a WAV (blocks/ui/pcm-recorder.ts)');
+    // 16 kHz mono PCM16 is 32 kB per second: well over 16 kB means the 1.5 s take holds audio, not just a header.
+    assert.ok(micReceipt.attachments[0].size > 16_000, `the take holds its audio (${micReceipt.attachments[0].size} bytes)`);
     await go(`#/chat/${chat.id}`);
     await page.locator(`[data-message-id="${micReceipt.id}"] .attachments`).waitFor({ timeout: 20_000 });
     await shot('app-upload-05-mic-receipt-light');

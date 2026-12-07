@@ -1,5 +1,6 @@
 // Electron window check of the chat archive (C2) with the demo engine in an isolated test profile:
-//   * the chat row's right-click menu › Archive: the confirmation counts the open tasks that keep running;
+//   * the chat row's right-click menu › Archive: the confirmation says its agents keep working; tasks started from the chat live in their own rooms since
+//     rebuild tasks P2 (30.11.2026, 986d6dc6) and are not the chat's (the count of a chat's ask-block to-dos: unit test chat-archive.test.ts);
 //   * the chat leaves the main list for the collapsed, muted "Archived" section at the end of the
 //     list, which survives a window reload (the snapshot lists archived chats);
 //   * the archived row's right-click menu offers "Unarchive", which brings it back;
@@ -63,7 +64,7 @@ test('Archived: the confirm counts open tasks, the section survives a reload, Un
   const contextMenu = page.locator('.menu[aria-label="Context menu"]');
   await rpc.call('settings.update', { onboarding: { step: 'done' } });
 
-  // Archive from the row's right-click menu: the confirmation counts the two open to-dos.
+  // Archive from the row's right-click menu: the two tasks started from the chat are not in it (rebuild tasks P2), so no count.
   await page.evaluate(() => { location.hash = '#/chats'; });
   await mainRow.waitFor({ timeout: 20_000 });
   await mainRow.click({ button: 'right' });
@@ -71,7 +72,7 @@ test('Archived: the confirm counts open tasks, the section survives a reload, Un
   const dialog = page.locator('dialog[open]');
   await dialog.waitFor({ timeout: 10_000 });
   assert.equal((await dialog.locator('.dialog-text').textContent())?.trim(),
-    'It leaves your chat list. Work on its 2 open tasks goes on, and it comes back when something needs you.');
+    'It leaves your chat list. Its agents keep working there, and it comes back when something needs you.');
   await shot('archive-01-confirm-light');
   await dialog.locator('.dialog-actions button', { hasText: /^Archive$/ }).click();
   await mainRow.waitFor({ state: 'detached', timeout: 10_000 });

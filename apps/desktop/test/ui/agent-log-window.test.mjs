@@ -79,7 +79,7 @@ test('Agent activity log: every turn in order, steps open in place, live turns w
   await turn.scrollIntoViewIfNeeded();
   assert.equal((await page.locator('.agent-log .agent-section-title').textContent())?.trim(), 'Activity log');
   const start = ((await turn.locator('.log-system').first().locator('.log-system-text').textContent()) ?? '').trim();
-  assert.match(start, /^Message · (?:.+ · )?Launch prep · fake-1$/, `the start line says what started it and where (${start})`);
+  assert.match(start, /^Message · (?:.+ · )?Launch prep · Fake model · Custom server$/, `the start line says what started it, where, and the model with its source (${start})`);
   assert.match(((await turn.locator('.log-system').first().locator('.log-time').textContent()) ?? '').trim(), /^\d{1,2}:\d{2}/);
   assert.equal(await turn.locator('.run-item.tool').count(), calls.length, 'one step line per tool call');
   const answerText = turn.locator('.run-item.answer .run-item-text');

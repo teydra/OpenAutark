@@ -2,14 +2,14 @@
 //   * Reply (the agent's answer's right-click menu) puts "Replying to <Manager>" above the composer
 //     field; Esc cancels it, Reply again and Enter sends – the sent message shows the quote line
 //     above its body, and a click on the quote highlights the quoted answer;
-//   * the agent's answer's menu offers Reply and Copy; the person's message Reply, Copy, Edit, Remember why…, Delete;
+//   * the agent's answer's menu offers Reply and New task; the person's message also Edit, Remember why…, Delete; whole-message Copy is the meta row's button (004ae9e4);
 //   * Edit swaps the body for the inline editor: Esc cancels (body unchanged), Ctrl+Enter saves –
 //     the new body and "edited" show; the runtime's notice for agents is not shown;
 //   * Delete asks first; Cancel keeps it, Delete leaves "Message deleted" at its place and the
 //     reply's quote then reads "Deleted message";
 //   * phone width (420×860, the mobile shell): the message's "More" button opens the message menu (a finger's long press
 //     selects text natively since 17.11.2026 – lib/context-menu.tsx touchByButton) (Reply, New task from this message,
-//     Copy, Edit, Remember why… – F-52, the person's own message – and Delete); the reply chip, the
+//     Edit, Remember why… – F-52, the person's own message – and Delete); the reply chip, the
 //     quote line and the inline editor fit the width; no horizontal page scroll;
 //   * screenshots light, dark and phone; no renderer errors.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
@@ -80,10 +80,11 @@ test('Reply, edit and delete: quote chip, inline editor, tombstone, long-press m
   const answer = await answerAfter(first.seq);
   await item(answer.id).locator('.message-content').waitFor({ timeout: 15_000 });
 
-  // The agent's answer: Reply and Copy only.
+  // The agent's answer: Reply and New task only; Copy is its meta row's button.
   await item(answer.id).locator('.message-content').click({ button: 'right' });
   await menu.waitFor({ timeout: 5_000 });
-  assert.deepEqual(await menuItems(), ['Reply', 'New task from this message', 'Copy'], "no Edit or Delete on the agent's answer");
+  assert.deepEqual(await menuItems(), ['Reply', 'New task from this message'], "no Edit or Delete on the agent's answer");
+  assert.equal(await item(answer.id).getByRole('button', { name: 'Copy', exact: true }).count(), 1, 'the Copy button in the meta row');
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined);
 
@@ -155,7 +156,7 @@ test('Reply, edit and delete: quote chip, inline editor, tombstone, long-press m
   assert.ok(await item(reply.id).locator('.message-content').boundingBox(), 'the reply is on screen');
   await more(reply.id).click();
   await menu.waitFor({ timeout: 3_000 });
-  assert.deepEqual(await menuItems(), ['Reply', 'New task from this message', 'Copy', 'Edit', 'Remember why…', 'Delete']);
+  assert.deepEqual(await menuItems(), ['Reply', 'New task from this message', 'Edit', 'Remember why…', 'Delete']);
   await shot('reply-05-menu-phone');
   await menu.getByRole('menuitem', { name: 'Reply' }).click();
   await chip.waitFor({ timeout: 5_000 });

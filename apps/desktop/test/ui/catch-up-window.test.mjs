@@ -120,7 +120,9 @@ test('Catch-up: 40 new messages show the divider and "↓ N new"', { timeout: 60
   await page.waitForTimeout(600);
   await page.evaluate(() => { document.querySelector('.message-scroller')?.scrollTo(0, 0); });
   await page.waitForTimeout(300);
-  const mine = await rpc.call('messages.send', { conversationId: chat.id, body: 'Thanks, all clear' });
+  // With Mia in it the chat is a group: a line that names no one is nobody's own since 06.12.2026 (#195, a28596cd) and the
+  // demo answer would stay in the run log – the person @mentions the Manager, whose answer then posts below.
+  const mine = await rpc.call('messages.send', { conversationId: chat.id, body: `@${manager.name} Thanks, all clear`, mentions: [manager.id] });
   await page.locator('.unread-divider').waitFor({ state: 'detached', timeout: 10_000 });
   await rpc.waitFor('message.created', (message) => message.conversationId === chat.id && message.authorId === manager.id
     && message.state === 'final' && message.seq > mine.seq, 60_000);

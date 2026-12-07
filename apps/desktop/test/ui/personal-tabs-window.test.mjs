@@ -1,7 +1,8 @@
 // Real Electron regression (the global pane: a tab strip with "+", under it the address row – Back, Forward, Reload, the
 // address, the menu with All tabs): the person's website tabs survive an app restart – same order, the chosen
 // tab selected again, the page loading only when shown; a blank tab keeps Back / Forward / Reload in place (disabled);
-// an agent's browser.show (the demo engine's scripted tool call) opens its page as a tab of that chat's area above the
+// an agent's browser.show into the chat (where: 'chat'; without it the page goes to the pane of the person the agent works
+// for, owner 21.11.2026 – runtime/browser/show-tool.ts; the demo engine's scripted tool call) opens its page as a tab of that chat's area above the
 // messages, opens the area and shows it at once; the global pane stays as it was, both pages on their slots. That tab is
 // the agent's preview (title in italics): its next page takes it over, a double-click keeps it, and the page after that
 // opens a new preview tab. Runs centrally with the other window tests (npm run test:ui); a local fixture server, a temp
@@ -126,7 +127,7 @@ test('website tabs come back after a restart; an agent\'s browser.show opens a t
   assert.equal(await page.locator('.chat-area').count(), 0, 'the area starts closed');
   const third = `${address}/three`;
   const loaded3 = () => app.evaluate(({ webContents }, url) => webContents.getAllWebContents().some((contents) => contents.getURL().startsWith(url)), third);
-  await composer.fill(`[[tool:browser.show {"url":"${third}"}]]`);
+  await composer.fill(`[[tool:browser.show {"url":"${third}","where":"chat"}]]`);
   await page.locator('button.send-button').click();
   await shownIn('.chat-area', 'Third site', 30_000);
   assert.equal(await loaded3(), true, 'the page is shown');
@@ -149,7 +150,7 @@ test('website tabs come back after a restart; an agent\'s browser.show opens a t
   assert.equal(await previews.count(), 1, 'the agent\'s tab is its preview (title in italics)');
   assert.match(await areaTabs.first().locator('[role=tab]').getAttribute('title'), /Opened by .+\nPreview – the agent's next page replaces it; double-click to keep$/);
   const show = async (url, title) => {
-    await composer.fill(`[[tool:browser.show {"url":"${url}"}]]`);
+    await composer.fill(`[[tool:browser.show {"url":"${url}","where":"chat"}]]`);
     await page.locator('button.send-button').click();
     await shownIn('.chat-area', title, 30_000);
   };

@@ -75,7 +75,8 @@ test('Chat without Stop: compose, talk and steer while an agent works; the emerg
   assert.ok(!(await preview.textContent()).startsWith(`${manager.name}:`), 'single-chat previews omit the sender');
 
   // The agent works (a native tool that never ends by itself).
-  const taskWorking = rpc.waitFor('agent.activity', (event) => event.active.some((run) => run.agentId === manager.id && run.conversationId === chat.id && run.taskId), 30_000);
+  // The task's run lives in its own room and works for the chat it came from (rebuild tasks P2, 986d6dc6: runtime/chat/live.ts `chats`).
+  const taskWorking = rpc.waitFor('agent.activity', (event) => event.active.some((run) => run.agentId === manager.id && run.chats?.includes(chat.id) && run.taskId), 30_000);
   const task = await rpc.call('tasks.create', { conversationId: chat.id, title: 'Ship the release [[hang:bash]]', to: manager.id });
   await taskWorking;
   await page.locator('.chat-header .chat-live').waitFor({ timeout: 15_000 });
