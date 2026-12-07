@@ -25,6 +25,8 @@ function setup() {
 }
 
 const b64 = (text: string) => Buffer.from(text).toString('base64');
+/** "Me": the person's own to-do – a line that names nobody goes to the router since 07.12.2026 (tasks/quick.ts). */
+const ME = { kind: 'me', id: 'human' };
 
 
 test('tasks.list accepts completedSince (recently finished, newest first)', async (t) => {
@@ -62,7 +64,7 @@ test('chunked uploads above the in-memory size keep the client mime (streamed pu
 test('tasks.complete on a widget to-do is an answer; every phone finishes agent work too (Einfach-Runde 2)', async (t) => {
   const f = setup();
   t.after(f.cleanup);
-  const [todo] = (await f.todo.call<AddLineResult>('tasks.addLine', { text: 'Call the bank about the card', clientId: 'l1' })).tasks;
+  const [todo] = (await f.todo.call<AddLineResult>('tasks.addLine', { text: 'Call the bank about the card', clientId: 'l1', target: ME })).tasks;
   assert.equal(todo.assigneeKind, 'human');
   assert.equal(todo.conversationId, undefined, 'B-054: a to-do from the To-do area is chat-free');
   assert.ok(todo.widget);
@@ -81,7 +83,7 @@ test('B-054: a typed line (tasks.addLine) makes a chat-free to-do; no hidden To-
   const f = setup();
   t.after(f.cleanup);
   const before = f.chats.list({ includeHidden: true }).length;
-  const [todo] = (await f.owner.call<AddLineResult>('tasks.addLine', { text: 'Sign the contract', clientId: 'l2' })).tasks;
+  const [todo] = (await f.owner.call<AddLineResult>('tasks.addLine', { text: 'Sign the contract', clientId: 'l2', target: ME })).tasks;
   assert.equal(todo.conversationId, undefined);
   assert.equal(f.chats.list({ includeHidden: true }).length, before, 'no stand-in chat');
   assert.ok((await f.owner.call<TaskView[]>('todos.list')).some((entry) => entry.id === todo.id), 'on For you');
@@ -90,7 +92,7 @@ test('B-054: a typed line (tasks.addLine) makes a chat-free to-do; no hidden To-
 test('todos.changeWidget switches the widget; tasks.delete removes a task', async (t) => {
   const f = setup();
   t.after(f.cleanup);
-  const [todo] = (await f.owner.call<AddLineResult>('tasks.addLine', { text: 'Record the intro', clientId: 'l3' })).tasks;
+  const [todo] = (await f.owner.call<AddLineResult>('tasks.addLine', { text: 'Record the intro', clientId: 'l3', target: ME })).tasks;
   const switched = await f.owner.call<TaskView>('todos.changeWidget', { id: todo.id, type: 'confirm' });
   assert.equal(switched.widget?.type, 'confirm');
   const b = f.tasks.create({ conversationId: f.chat.id, title: 'B', createdBy: 'human' });
@@ -316,10 +318,11 @@ test('the phone bubble gives its draft through the one task door: the Tasks fiel
   assert.equal(task.title, 'Call the dentist');
   assert.equal(typeof task.at, 'number');
   assert.equal(another.title, 'Buy a stamp');
+  assert.notEqual(another.assigneeKind, 'human', 'a line without a time that names nobody goes to the router (07.12.2026)');
   assert.equal(task.conversationId, undefined);
   assert.equal(task.files?.[0]?.fileId, image.id);
   assert.ok(!another.files?.length);
   const again = (await f.phone.call<AddLineResult>('tasks.addLine', send)).tasks;
   assert.deepEqual(again.map((made) => made.id), [task.id, another.id], 'the same clientId answers the first tasks');
-  assert.equal((await f.todo.call<TaskView[]>('todos.list')).length, before.length + 2);
+  assert.equal((await f.todo.call<TaskView[]>('todos.list')).length, before.length + 1, 'the timed line is the person\'s own');
 });

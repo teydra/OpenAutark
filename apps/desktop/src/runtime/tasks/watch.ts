@@ -1,6 +1,6 @@
 // The watcher (Quests round 20.11.2026): what keeps tasks moving that is not a "look again later" – an agent's own look
 // later is a reminder (schedules). The watcher handles operational passes and timed waits:
-//  - a row without an owner (an older PC's "team" row) gets one now (tasks/give.ts pickOwner);
+//  - a 'team' row gets its owner (row first, owner after – place, tasks/give.ts placeTask: the router's pick);
 //  - an archived agent's unfinished work goes to its successor (tasks/owners.ts handOver), also for rows that arrive later;
 //  - the follow-up of an owner's turn on its task (afterTurn): the person's Stop pauses it; a cut-off turn goes on now; an
 //    outage (a usage limit, no model or account) plans nothing here – Einfach-Runde 2 point 3: the turn's own wake goes
@@ -36,7 +36,7 @@ import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
 import type { Timers } from '../schedules/scheduler.ts';
 import { interruptedNote, installReceipt, wakeInstaller } from './recover-notes.ts';
 import { causeOf, type RestartCause } from '../agents/restart-note.ts';
-import { giveTask, pickOwner, tell } from './give.ts';
+import { placeTask, tell } from './give.ts';
 import { handOver } from './owners.ts';
 import { followUpPass } from './follow-up.ts';
 import { escalationPass } from './stuck-escalation.ts';
@@ -74,7 +74,8 @@ export class TaskWatcher implements OwnershipService {
   private checkingWaits = false;
   readonly morning: MorningPass;
   private offs: Array<() => void> = [];
-  private routing = new Set<string>();
+  /** The 'team' rows being placed now, each with its one running placing (place). */
+  private readonly placing = new Map<string, Promise<void>>();
 
   constructor(deps: WatchDeps, timers: Timers = REAL_DUE_TIMERS) {
     this.s = deps;
@@ -220,16 +221,28 @@ export class TaskWatcher implements OwnershipService {
     return touched;
   }
 
-  /** A row that needs an owner: an older PC's "team" row gets one; an archived agent's goes to its successor. */
+  /** A row that needs an owner: a 'team' row is placed (place); an archived agent's goes to its successor. */
   private owner(task: Pick<Task, 'id' | 'assigneeKind' | 'assigneeId'>): void {
     if (task.assigneeKind === 'agent' && task.assigneeId) { if (this.s.org.get(task.assigneeId)?.archivedAt !== undefined) handOver(this.t, task.assigneeId); return; }
-    const row = this.t.repo.get(task.id);
-    if (!row || !this.watchesHere(row) || this.routing.has(row.id)) return;
-    this.routing.add(row.id);
-    void pickOwner(this.t, row, SYSTEM_ID)
-      .then((to) => { const fresh = this.t.repo.get(row.id); if (fresh?.assigneeKind === 'team' && !isFinished(fresh.status)) giveTask(this.t, row.id, to, SYSTEM_ID); })
-      .catch((error: unknown) => this.s.log?.warn('giving an ownerless task an owner failed', { taskId: row.id, error: String(error) }))
-      .finally(() => this.routing.delete(row.id));
+    void this.place(task.id);
+  }
+
+  /**
+   * Row first, owner after (owner 07.12.2026): places a 'team' row – the router's pick in its giver's name (tasks/give.ts
+   * placeTask) – on the PC that watches it, one placing per row at a time (a second caller gets the running one). A crash
+   * mid-pick leaves the row as it was; the next start's pass places it.
+   */
+  place(taskId: string): Promise<void> {
+    const running = this.placing.get(taskId);
+    if (running) return running;
+    const row = this.t.repo.get(taskId);
+    if (!row || row.assigneeKind !== 'team' || isFinished(row.status) || !this.watchesHere(row)) return Promise.resolve();
+    const work = placeTask(this.t, taskId)
+      .then(() => undefined)
+      .catch((error: unknown) => { this.s.log?.warn('giving an ownerless task an owner failed', { taskId, error: String(error) }); })
+      .finally(() => { this.placing.delete(taskId); });
+    this.placing.set(taskId, work);
+    return work;
   }
 
   // ------------------------------------------------------------- the person's rings
