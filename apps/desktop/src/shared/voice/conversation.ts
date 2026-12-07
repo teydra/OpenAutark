@@ -337,8 +337,7 @@ export class VoiceSessions {
    * a row goes to the reader at once; the rest follows when the row is final.
    */
   private piece(chat: Chat, message: Message): void {
-    // A row the person talked over (bargeIn marks it spoken) is not read again from its start as it goes on streaming.
-    if (message.meta.call?.voice !== 'talker' || chat.callId === undefined || message.meta.call.id !== chat.callId || chat.pending || chat.spoken.has(message.id)) return;
+    if (message.meta.call?.voice !== 'talker' || chat.callId === undefined || message.meta.call.id !== chat.callId || chat.pending || chat.spoken.has(message.id)) return; // talked over (bargeIn marks it spoken): never read again from its start
     const done = sentencesDone(speakable(message.body));
     const already = chat.said?.id === message.id ? chat.said.text : '';
     if (!done || done.length <= already.length) return;

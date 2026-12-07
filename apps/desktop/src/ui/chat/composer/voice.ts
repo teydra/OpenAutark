@@ -43,8 +43,7 @@ import { primeSpeech } from './conversation-audio.ts';
 import { fieldTake } from './field-words.ts';
 import { setCallMuted } from '../call/mute.ts';
 import { cannotSpeak } from './device-speech.ts';
-import { ConversationCancelled, createBrowserConversation } from './pwa-conversation.ts';
-import type { PageConversation } from './pwa-conversation.ts';
+import { ConversationCancelled, createBrowserConversation, type PageConversation } from './pwa-conversation.ts';
 
 export { clearDraftSpeech } from './draft-speech.ts';
 
