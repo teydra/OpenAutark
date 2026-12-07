@@ -5,6 +5,7 @@
 // Owns: shapes and constants only. Never: logic, keys or tokens.
 
 import type { StopSignal } from '../flow/pending.ts'; // the part of an AbortSignal shared code may name (an AbortSignal fits)
+import type { FloorSettings, FloorState } from './call-floor.ts';
 import type { CallRing, CallState } from './call.ts';
 import type { VoiceMouth } from './call-voice-keys.ts';
 
@@ -163,6 +164,8 @@ export interface CallLiveState {
   /** The newest ≤ 6 lines for the caption. */
   caption: CallCaptionLine[];
   media: CallMediaState;
+  /** Who wants to speak and who is next; only while the call has an agent besides the lead (call-floor.ts). */
+  floor?: FloorState;
   /** Grows with every change (screens drop older states). */
   seq: number;
 }
@@ -393,6 +396,8 @@ export interface CallSettings {
   /** The Audio Port on 127.0.0.1 (off by default). */
   audioPort: boolean;
   audioPortNumber?: number;
+  /** Turn-taking between agents (call-floor.ts); absent = FLOOR_SETTINGS_DEFAULT. */
+  floor?: Partial<FloorSettings>;
 }
 export const CALL_SETTINGS_DEFAULT: CallSettings = { ringNight: 'display', audioPort: false };
 /** "stop" counts at the start of an utterance, "stop" and phrases as a clause of their own, the rest when nothing else is said (stop-detector.ts). */
