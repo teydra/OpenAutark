@@ -71,6 +71,17 @@
 .mobile-shell > .status-host > .status-note, .mobile-shell > .phone-pane > .status-host > .status-note { flex: none; } /* whole notes scroll, none is squeezed */
 /* during a call the card (132 px, at the foot of the messages) needs the column most: the lines take at most a fifth then */
 .mobile-shell:has(.call-card) > .status-host { max-height: 20vh; max-height: 20dvh; }
+/* A narrow desktop window on a screen with its own row (a chat): a status line, or the call's pill while there is none,
+   comes before that row and so is the window's title row. It takes the row's height at least and stays clear of the
+   native caption controls (its Open and End lay under them); the screen's own row, now below, gives their room back. */
+:root[data-platform=desktop] .mobile-shell.own-header > :is(.status-host:not(:empty), .status-host:empty + .call-pill-row) {
+  box-sizing: border-box; min-height: var(--header-h); justify-content: center;
+  padding-left: calc(12px + var(--caption-left)); padding-right: calc(12px + var(--caption-reserve));
+}
+:root[data-platform=desktop] .mobile-shell.own-header > .status-host:empty + .call-pill-row { align-items: center; }
+:root[data-platform=desktop] .mobile-shell.own-header:has(> .status-host:not(:empty), > .call-pill-row) > .mobile-main > * > .frame-header {
+  --caption-start-space: 0px; --caption-space: 0px;
+}
 /* A bottom sheet and its scrim start at the top row's lower edge. */
 .mobile-shell { --band-end: calc(env(safe-area-inset-top) + var(--header-h)); }
 .mobile-main { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
