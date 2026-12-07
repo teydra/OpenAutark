@@ -18,6 +18,8 @@ export interface LiveEngineDeps {
   connect: SocketFactory;
   /** Device relay instead of the runtime's sideband (NOTES-P4.md: only when the sideband fails). */
   relay?: (event: Record<string, unknown>) => void;
+  /** The leg's playback cut on a stop (live-webrtc.ts SidebandOptions.cut). */
+  cut?: (on: boolean) => void;
 }
 
 /** The sideband session of an opened call, for the device relay (calls.voiceEvents feeds it). */
@@ -35,7 +37,7 @@ export async function openLive(route: LiveRoute, config: LiveVoiceConfig, events
       if (error instanceof LiveCallError) throw onRefused(error.status, error.message);
       throw error;
     });
-    const session = new LiveSideband({ route, callId: created.callId, events, connect: deps.connect, relay: deps.relay, instructions: liveInstructions(config), quiet: config.quiet, hangup: hangup ? () => hangup(created.callId) : undefined });
+    const session = new LiveSideband({ route, callId: created.callId, events, connect: deps.connect, relay: deps.relay, cut: deps.cut, instructions: liveInstructions(config), quiet: config.quiet, hangup: hangup ? () => hangup(created.callId) : undefined });
     if (signal?.aborted) { session.close(); throw new WorkforceError('conflict', 'The call ended before its voice opened.'); }
     return { session, answer: created.answer };
   } finally { signal?.removeEventListener('abort', stop); }

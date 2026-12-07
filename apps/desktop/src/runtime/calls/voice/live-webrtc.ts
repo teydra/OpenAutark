@@ -117,7 +117,17 @@ export interface SidebandOptions {
   now?: () => number;
   quiet?: boolean;
   instructions: string;
+  /**
+   * The leg's playback cut (a stop, calls.stop): on – drop the voice's audio now; off – play again. Live has no command
+   * that cuts its speech, so the leg does it (OpenAI's guide: "control playback at the client or media relay").
+   */
+  cut?: (on: boolean) => void;
+  /** Tests: the timer that ends a cut nobody ended (CUT_MAX_MS). */
+  later?: (ms: number, run: () => void) => { stop(): void };
 }
+
+/** A cut ends when the person talks or the voice's next answer begins; at the latest after this. */
+export const CUT_MAX_MS = 15_000;
 
 /**
  * The runtime's side of one Live call (transport webrtc): the sideband socket (or the device relay), the event mapping to
@@ -178,6 +188,7 @@ export class LiveSideband implements LiveVoiceSession {
         const text = deltaText(event);
         if (!text) return;
         if (this.answering && !this.turns) this.finishAnswer(''); // no turn events (public dialect): the person talks, the answer is over
+        this.uncut(); // the person talks: what the voice says next is an answer to them
         if (!this.heardText) { this.userFlushed = false; events.speechStarted(); }
         this.heardText += text;
         events.heardPartial(this.heardText.trim(), 'person-mic');
@@ -187,14 +198,14 @@ export class LiveSideband implements LiveVoiceSession {
         const text = deltaText(event);
         if (!text) return;
         this.flushHeard();
-        if (!this.answering) { this.answering = true; events.answerStarted(); }
+        if (!this.answering) this.startAnswer();
         this.saidText += text;
         return;
       }
       case 'turn.created': {
         this.turns = true;
         const role = turnOf(event)?.role;
-        if (role === 'assistant') { this.flushHeard(); if (!this.answering) { this.answering = true; events.answerStarted(); } }
+        if (role === 'assistant') { this.flushHeard(); if (!this.answering) this.startAnswer(); }
         return;
       }
       case 'turn.done': {
@@ -250,7 +261,29 @@ export class LiveSideband implements LiveVoiceSession {
     this.options.events.heard(text, 'person-mic');
   }
 
+  /** A new answer: after a cut it is the voice's next words (e.g. "Stopped."), so the leg plays again. */
+  private startAnswer(): void {
+    if (this.cutAnswerOver) this.uncut();
+    this.answering = true;
+    this.options.events.answerStarted();
+  }
+
+  private cutting = false;
+  /** The answer that was cut has ended; the next one plays. */
+  private cutAnswerOver = false;
+  private cutTimer: { stop(): void } | null = null;
+
+  private uncut(): void {
+    if (!this.cutting) return;
+    this.cutting = false;
+    this.cutAnswerOver = false;
+    this.cutTimer?.stop();
+    this.cutTimer = null;
+    try { this.options.cut?.(false); } catch { /* the leg's own */ }
+  }
+
   private finishAnswer(transcript: string): void {
+    if (this.cutting) this.cutAnswerOver = true;
     const text = (transcript || this.saidText).trim();
     const was = this.answering;
     this.saidText = '';
@@ -276,7 +309,21 @@ export class LiveSideband implements LiveVoiceSession {
     }
   }
 
-  interrupt(): void { /* Live detects barge-in on the media itself; the leg stops playback locally. */ }
+  /**
+   * A stop (hub → stop.ts): the voice's audio is cut at the leg in this tick. The answer being spoken is dropped; the
+   * cut ends when the person talks, when the voice's next answer begins (its "Stopped."), or after CUT_MAX_MS.
+   */
+  interrupt(): void {
+    if (this.closed) return;
+    this.cutAnswerOver = !this.answering;
+    if (!this.cutting) {
+      this.cutting = true;
+      try { this.options.cut?.(true); } catch { /* the leg's own */ }
+    }
+    this.cutTimer?.stop();
+    const later = this.options.later ?? ((ms: number, run: () => void) => { const timer = setTimeout(run, ms); timer.unref?.(); return { stop: () => clearTimeout(timer) }; });
+    this.cutTimer = later(CUT_MAX_MS, () => { this.cutTimer = null; this.uncut(); });
+  }
 
   inform(text: string, key?: string): void {
     const clean = text.trim();
@@ -310,6 +357,7 @@ export class LiveSideband implements LiveVoiceSession {
 
   private end(reason?: string): void {
     if (this.closed) return;
+    this.cutTimer?.stop();
     if (this.codex) { const socket = this.socket; if (socket && this.open) { try { socket.send(JSON.stringify({ type: 'session.close' })); } catch { /* gone */ } } else this.options.relay?.({ type: 'session.close' }); }
     this.closed = true;
     try { this.options.hangup?.(); } catch { /* best effort */ }

@@ -4,8 +4,9 @@
 // (engine-choice.ts), creates the provider call with the runtime's credential, returns the answer SDP and holds the
 // sideband until the call ends (CallLog.onEnd). A failed engine falls to the next with one note in the chat; none left →
 // the leg's own fallback (socket engine or the talker). What the session hears, says and hands over goes to the live hub
-// once P2's hub exists (liveHubOf → attachVoice); until then to the chat as today's realtime lines (realtime/session.ts
-// shape) with a wake for a hand-over, and the agents' written answers are told by the voice. ≤ PLAN_LIVE_PER_LOGIN live
+// (liveHubOf → attachVoice); without a hub to the chat as today's realtime lines (realtime/session.ts shape) with a wake
+// for a hand-over, and the agents' written answers are told by the voice. A stop's interrupt cuts the voice at the leg
+// (cut: the port's leg drops it, a device hears calls.voiceControl). ≤ PLAN_LIVE_PER_LOGIN live
 // calls per ChatGPT login; a paid engine ends when the cost lock closes. Socket engines and the talker keep today's paths
 // (realtime/session.ts, talker.ts).
 // Owns: the WebRTC sessions per call, their per-login count and their fallback order. Never: tokens or keys beyond the
@@ -26,6 +27,11 @@ import { CodexLive, type LiveEngineDeps } from './codex-live.ts';
 import { autoEngine, engineCandidates, fallbackLine, tryOrder, type EngineCandidate } from './engine-choice.ts';
 import { GptLive } from './gpt-live.ts';
 import type { LiveFetch } from './live-webrtc.ts';
+
+/** The Audio Port's leg key (its call device, audio-port/server.ts AUDIO_PORT_DEVICE). */
+export const AUDIO_PORT_LEG = 'audio-port';
+/** calls.voiceControl event for a device leg: mute the voice's audio (on) or play it again. Never sent to the provider. */
+export const OUTPUT_CUT = 'autark.output_cut';
 
 export interface VoiceCallsDeps {
   services: () => RuntimeServices;
@@ -51,6 +57,8 @@ interface Held {
   session?: LiveVoiceSession & { feed?(event: Record<string, unknown> | undefined): void };
   off: Array<() => void>;
   told: Set<string>;
+  /** Where its events go: the hub's sink (attachVoice), else the chat. */
+  sink?: LiveVoiceEvents;
   closed?: boolean;
 }
 
@@ -60,6 +68,7 @@ export class VoiceCalls {
   private readonly deps: VoiceCallsDeps;
   private readonly held = new Map<string, Held>();
   private readonly watchers = new Map<string, Set<Partial<LiveVoiceEvents>>>();
+  private readonly cutters = new Map<string, Set<(on: boolean) => void>>();
   private readonly offEnd: () => void;
 
   constructor(deps: VoiceCallsDeps) {
@@ -120,11 +129,12 @@ export class VoiceCalls {
       const held: Held = { callId, conversationId, leg: legKey, source: options.source ?? 'person-mic', agentId, engine: candidate.offer.id, model: candidate.model, accountId: candidate.account?.id, off: [], told: new Set() };
       this.held.set(callId, held); // counts for the login from now on
       try {
-        const engine = this.deps.engine?.(candidate) ?? this.engineFor(candidate, relay);
+        const engine = this.deps.engine?.(candidate) ?? this.engineFor(candidate, relay, (on) => this.cut(callId, on));
         const events = this.events(held, candidate);
         const opened = await engine.open(this.config(candidate, conversationId, agentId), events, { offer });
         if (held.closed) { opened.session.close(); throw new WorkforceError('conflict', 'The call ended while its voice opened.'); }
         held.session = opened.session as Session;
+        this.attach(held, candidate); // the hub has the session now: a stop can cut it before the first word
         this.guard(held, candidate);
         if (failed) this.note(held, fallbackLine(failed, candidate.offer.id));
         return { sdp: opened.answer ?? '', engine: candidate.offer.id };
@@ -146,6 +156,25 @@ export class VoiceCalls {
     set.add(listener);
     this.watchers.set(callId, set);
     return () => { set.delete(listener); if (!set.size && this.watchers.get(callId) === set) this.watchers.delete(callId); };
+  }
+
+  /** A leg's playback cut (the Audio Port's leg drops the voice's audio while on); returns its removal. */
+  onCut(callId: string, listener: (on: boolean) => void): () => void {
+    const set = this.cutters.get(callId) ?? new Set();
+    set.add(listener);
+    this.cutters.set(callId, set);
+    return () => { set.delete(listener); if (!set.size && this.cutters.get(callId) === set) this.cutters.delete(callId); };
+  }
+
+  /**
+   * The session cut the voice's audio (a stop) or lets it play again: the Audio Port's leg hears it here, a device leg as
+   * calls.voiceControl {type: 'autark.output_cut', on} – its media leg mutes the voice; it never goes to the provider.
+   */
+  cut(callId: string, on: boolean): void {
+    const held = this.held.get(callId);
+    if (!held || held.closed) return;
+    for (const listener of this.cutters.get(callId) ?? []) { try { listener(on); } catch { /* its own */ } }
+    if (held.leg !== AUDIO_PORT_LEG) { try { this.s.bus.emit('calls.voiceControl', { callId, event: { type: OUTPUT_CUT, on } }); } catch { /* no bus */ } }
   }
 
   /** calls.voiceEvents: the device relays its data channel (only when the runtime has no sideband). */
@@ -174,8 +203,8 @@ export class VoiceCalls {
 
   // ------------------------------------------------------------------ internals
 
-  private engineFor(candidate: EngineCandidate, relay?: (event: Record<string, unknown>) => void): LiveVoiceEngine {
-    const deps: LiveEngineDeps = { fetch: this.deps.fetch, connect: this.deps.connect, relay };
+  private engineFor(candidate: EngineCandidate, relay?: (event: Record<string, unknown>) => void, cut?: (on: boolean) => void): LiveVoiceEngine {
+    const deps: LiveEngineDeps = { fetch: this.deps.fetch, connect: this.deps.connect, relay, cut };
     const account = candidate.account;
     if (!account) throw new WorkforceError('unavailable', 'No account serves this voice.');
     if (candidate.offer.id === 'codex-live') return new CodexLive(account, deps);
@@ -208,21 +237,28 @@ export class VoiceCalls {
       ...(candidate.offer.unofficial ? { unofficial: true as const } : {}), mode: 'live', wordsSpoken: 0 };
   }
 
-  /** The sink: the hub when P2's exists, else the chat. A late event of a replaced session goes nowhere. */
+  /** The session's sink: the hub (attachVoice), else the chat. */
+  private attach(held: Held, candidate: EngineCandidate): LiveVoiceEvents {
+    if (held.sink) return held.sink;
+    const hub = held.session ? this.deps.hub?.() : undefined;
+    held.sink = hub && held.session ? hub.attachVoice(held.callId, held.session, this.voiceState(held, candidate)) : this.chatSink(held);
+    return held.sink;
+  }
+
+  /** The session's events: watchers, then its sink. A late event of a replaced session goes nowhere. */
   private events(held: Held, candidate: EngineCandidate): LiveVoiceEvents {
-    let sink: LiveVoiceEvents | undefined;
     const live = () => (this.held.get(held.callId) === held && !held.closed ? held : undefined);
     const to = <K extends keyof LiveVoiceEvents>(name: K) => ((...args: unknown[]) => {
       if (!live()) return undefined;
       if (name === 'heard' || name === 'heardPartial') args = [args[0], held.source]; // the leg knows where its audio came from
       for (const watcher of this.watchers.get(held.callId) ?? []) { try { (watcher[name] as ((...a: unknown[]) => unknown) | undefined)?.(...args); } catch { /* a watcher's own problem */ } }
-      if (!sink && held.session) { const hub = this.deps.hub?.(); sink = hub ? hub.attachVoice(held.callId, held.session, this.voiceState(held, candidate)) : this.chatSink(held); }
-      return ((sink ?? this.chatSink(held))[name] as (...a: unknown[]) => unknown)(...args);
+      const sink = held.session ? this.attach(held, candidate) : this.chatSink(held); // an event before open() returned: the chat
+      return (sink[name] as (...a: unknown[]) => unknown)(...args);
     }) as LiveVoiceEvents[K];
     return {
       heardPartial: to('heardPartial'), heard: to('heard'), said: to('said'), speechStarted: to('speechStarted'), answerStarted: to('answerStarted'), answerDone: to('answerDone'),
       delegated: to('delegated'), toolCall: async () => 'Not available in this call.', usage: to('usage'), error: to('error'),
-      closed: (reason) => { const was = live(); if (!was) return; sink?.closed(reason); this.end(held.callId); if (reason) this.note(held, `The live voice ended: ${reason}`); },
+      closed: (reason) => { const was = live(); if (!was) return; held.sink?.closed(reason); this.end(held.callId); if (reason) this.note(held, `The live voice ended: ${reason}`); },
     };
   }
 

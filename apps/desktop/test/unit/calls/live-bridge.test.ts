@@ -11,6 +11,8 @@ import { performance } from 'node:perf_hooks';
 import { UTTERANCE_QUIET_MS } from '../../../src/runtime/calls/live/bridge.ts';
 import type { Dispatcher, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { AgentActivity } from '../../../src/shared/model/runs.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import type { CallRecord } from '../../../src/shared/model/call.ts';
 import { VOICE, fakeSession, liveSetup } from './live-fixture.ts';
 
 test("a running in-call turn gets the person's words 700 ms after they stop and the voice's words when it ends – at its next step", async () => {
@@ -78,6 +80,37 @@ test('an idle in-call agent is not woken per utterance – only by a hand-over, 
   assert.ok(benTurn, 'in and named: woken');
   assert.match(benTurn.request.notes.map((item) => item.text).join('\n'), /Ben, was meinst du\?/);
   assert.equal(entry.state.agents.find((agent) => agent.agentId === 'ag_ben')?.role, 'in');
+});
+
+test("a hand-over in a call held in the room of the agent's task that waits on the person wakes it for that task (P2 left open)", async () => {
+  const s = liveSetup();
+  const task = s.tasks.create({ conversationId: s.call, title: 'Book the venue', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: HUMAN_ID });
+  s.tasks.update(task.id, { status: 'waiting', waitingOn: { on: 'who', who: HUMAN_ID, why: 'Which date?' } }, 'ag_ava');
+  await s.flush();
+  for (const call of s.executor.calls) call.finish(); // the task's first turn (it asked "Which date?") is over: Ava is idle
+  await s.flush();
+  assert.equal(s.dispatcher.activity().length, 0);
+  const before = s.executor.calls.length;
+  const now = s.clock.now();
+  s.log.records.set('call_t', { id: 'call_t', startedAt: now, participant: 'device:pc', name: 'Laptop', pc: 'pc', ring: { by: 'ag_ava', answeredAt: now, until: now + 45_000 } } as unknown as CallRecord);
+  s.log.start(task.id, 'call_t');
+  const sink = s.hub.attachVoice('call_t', fakeSession(), VOICE);
+  sink.heard('Friday works', 'person-mic');
+  sink.delegated('Book the venue for Friday', 'next');
+  await s.flush();
+  const woken = s.executor.calls.slice(before).filter((call) => call.request.agentId === 'ag_ava');
+  assert.equal(woken.length, 1, 'one wake – the hand-over, not a second chat turn beside it');
+  assert.equal(woken[0].request.taskId, task.id, 'the wake carries the waiting task, as a typed line in its room would');
+  assert.match(woken[0].request.notes.map((item) => item.text).join('\n'), /Friday works/);
+
+  // In the group chat no task lives (delivery-route.ts): a hand-over there carries none.
+  s.startCall('call_g');
+  const group = s.hub.attachVoice('call_g', fakeSession(), VOICE);
+  woken[0].finish();
+  await s.flush();
+  group.delegated('Check the build', 'next');
+  await s.flush();
+  assert.equal(s.executor.last().request.taskId, undefined);
 });
 
 test('the "## Live call" section: who is in, the new lines; the same lines for the same turn; listening agents too', async () => {

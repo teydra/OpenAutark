@@ -20,17 +20,17 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { CallLog } from '../call-log.ts';
 import type { RealtimeCalls } from '../realtime/session.ts';
 import { TRANSPORT, autoEngine } from '../voice/engine-choice.ts';
-import type { VoiceCalls } from '../voice/voice-calls.ts';
+import { AUDIO_PORT_LEG, type VoiceCalls } from '../voice/voice-calls.ts';
 import { clientFrame, Framer } from './frames.ts';
 import { RuntimeLeg } from './rtc-leg.ts';
 
 export const AUDIO_PORT_PATH = '/calls/audio';
-export const AUDIO_PORT_DEVICE: CallDevice = { key: 'audio-port', name: 'Audio Port' };
+export const AUDIO_PORT_DEVICE: CallDevice = { key: AUDIO_PORT_LEG, name: 'Audio Port' };
 const MAX_BINARY = 64 * 1024;
 const SOCKET_CHUNK = 4_800; // 100 ms for the realtime session's send
 
 /** The part of the runtime leg a link uses (a fake in tests). */
-export interface PortLeg { offer(): Promise<string>; answer(sdp: string): Promise<void>; send(pcm: Uint8Array): void; setMuted(on: boolean): void; close(): void }
+export interface PortLeg { offer(): Promise<string>; answer(sdp: string): Promise<void>; send(pcm: Uint8Array): void; setMuted(on: boolean): void; setOutputCut(on: boolean): void; close(): void }
 
 export interface AudioPortDeps {
   services: () => RuntimeServices;
@@ -186,6 +186,7 @@ class PortLink {
     const connected = await voice.connect(callId, AUDIO_PORT_DEVICE.key, offer, { source: this.source });
     if (this.closed) return;
     await leg.answer(connected.sdp);
+    this.off.push(voice.onCut(callId, (on) => leg.setOutputCut(on))); // a stop cuts the voice here, in the same tick
     this.off.push(voice.watch(callId, {
       heardPartial: (text) => this.send({ t: 'transcript', who: 'person', text, final: false }),
       heard: (text) => this.send({ t: 'transcript', who: 'person', text, final: true }),

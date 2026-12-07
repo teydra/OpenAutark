@@ -49,6 +49,7 @@ export class RuntimeLeg {
   private queue: Uint8Array[] = [];
   private queued = 0;
   private muted = false;
+  private outputCut = false;
   private pacing: { stop(): void } | null = null;
   private seq = Math.floor(Math.random() * 65_535);
   private stamp = Math.floor(Math.random() * 2 ** 31);
@@ -72,7 +73,7 @@ export class RuntimeLeg {
     const track = new werift.MediaStreamTrack({ kind: 'audio' });
     this.track = track;
     const transceiver = pc.addTransceiver(track, { direction: 'sendrecv' });
-    transceiver.onTrack.subscribe((remote) => { remote.onReceiveRtp.subscribe((rtp) => { if (!this.closed && rtp.header.payloadType === 0) this.options.onAudio(this.up.push(rtp.payload)); }); });
+    transceiver.onTrack.subscribe((remote) => { remote.onReceiveRtp.subscribe((rtp) => { if (!this.closed && !this.outputCut && rtp.header.payloadType === 0) this.options.onAudio(this.up.push(rtp.payload)); }); });
     pc.createDataChannel('oai-events', { ordered: true });
     pc.connectionStateChange.subscribe((state) => { if ((state === 'failed' || state === 'closed') && !this.closed) { this.close(); this.options.onClosed?.(`media ${state}`); } });
     await pc.setLocalDescription(await pc.createOffer());
@@ -101,6 +102,9 @@ export class RuntimeLeg {
   }
 
   setMuted(on: boolean): void { this.muted = on; }
+
+  /** A stop: the voice's audio is dropped (not queued) until it is lifted. */
+  setOutputCut(on: boolean): void { this.outputCut = on; }
 
   /** How much input still waits, in ms. */
   get pendingMs(): number { return Math.round(this.queued / 8); }
