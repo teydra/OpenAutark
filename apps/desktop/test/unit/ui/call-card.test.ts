@@ -80,7 +80,7 @@ test('call row: "Call from Ava" for a ring, "Call with" the agents of the call a
 test('call item (1.4.7679, like Dot, Felix mock 2): "Call ended" · "21:24 · 0:48", running, B-081 ring states; two summary lines; the sheet title', () => {
   const ring = { by: 'ag_ava', why: 'x', until: T0 + 45_000 };
   assert.equal(itemLine(record(), T0 + 72_000), `On call · ${time(T0)} · 1:12`);
-  assert.equal(itemHead(record({ endedAt: T0 + 48_000 }), T0 + 60_000), { state: 'Call ended', when: `${time(T0)} · 0:48` });
+  assert.deepEqual(itemHead(record({ endedAt: T0 + 48_000 }), T0 + 60_000), { state: 'Call ended', when: `${time(T0)} · 0:48` });
   assert.equal(itemLine(record({ ring }), T0 + 1000), `Ringing… · ${time(T0)}`);
   assert.equal(itemLine(record({ ring }), T0 + 46_000), `Missed call · ${time(T0)}`);
   assert.equal(itemLine(record({ ring: { ...ring, declined: { at: T0 + 2000, name: 'Pixel' } } }), T0 + 3000), `Declined call · ${time(T0)}`);

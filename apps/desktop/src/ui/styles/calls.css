@@ -97,7 +97,8 @@
 .call-voice-option:hover:not(:disabled) { background: var(--hover); }
 .call-voice-option:disabled { cursor: default; opacity: .7; }
 .call-voice-option > .muted { font-size: calc(12px * var(--ui-text, 1)); }
-.call-voice-option[aria-checked=true]::before { content: '✓'; position: absolute; left: 9px; top: 6px; font-weight: 600; }
+.call-voice-option::before { content: ''; position: absolute; left: 9px; top: 6px; font-weight: 600; }
+.call-voice-option[aria-checked=true]::before { content: '✓'; }
 .call-engine-details dl { display: grid; gap: 6px; margin: 0; }
 .call-engine-details dl > div { display: grid; grid-template-columns: 90px 1fr; gap: 8px; }
 .call-engine-details dt { color: var(--muted); }

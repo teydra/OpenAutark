@@ -52,7 +52,7 @@ const callRow = (seq: number, id: string, lines: number[], endedAt?: number): Me
 const said = (seq: number, id: string): Message => ({ ...text(seq), meta: { call: { id, participant: 'device:pc', name: 'laptop' } } });
 
 test('a call is one bubble at its row: the rows its lines name fold into it, wherever they stand', () => {
-  const late = agentMsg(7, { meta: { call: { id: 'call_a', participant: 'agent:ag_tom', name: 'Tom' } } }); // after the call ended: not in its lines
+  const late = agentMsg(7); // after the call ended: unmarked (turn-finish.ts marks only while it runs), a row of the chat
   const rows = groupRows([said(1, 'call_a'), callRow(2, 'call_a', [1, 3, 5], 6), text(3), status(4), agentMsg(5), status(6), late]);
   assert.deepEqual(rows.map((row) => (row.kind === 'message' ? row.message.id : row.kind)), ['call', 'status', 'msg_7'], 'the status lines around a folded line are one burst');
   assert.deepEqual(rows[0].kind === 'call' && [rows[0].callId, rows[0].messages.map((message) => message.id)], ['call_a', ['msg_2', 'msg_1', 'msg_3', 'msg_5']], 'the row first, then its lines – one synced before the row too');
@@ -77,10 +77,10 @@ test('the bubble shows a folded row as itself – in full, with its files – an
   assert.match(view, /message\s*\?\s*<MessageItem key=\{message\.id\} message=\{message\}/, 'a loaded row renders as its message');
 });
 
-test('lines of a call whose row is not loaded, or that its lines do not name, stay rows', () => {
-  const rows = groupRows([said(1, 'call_a'), said(2, 'call_a'), callRow(3, 'call_b', []), said(4, 'call_b')]);
-  assert.deepEqual(rows.map((row) => (row.kind === 'message' ? row.message.id : row.kind)), ['msg_1', 'msg_2', 'call', 'msg_4']);
-  assert.deepEqual(rows[2].kind === 'call' && rows[2].messages.map((message) => message.id), ['msg_3']);
+test('3.1.91: a call\'s line is never a row – one its row does not name folds in by the call\'s id, one whose row is not loaded shows nowhere', () => {
+  const rows = groupRows([said(1, 'call_a'), said(2, 'call_a'), callRow(3, 'call_b', []), said(4, 'call_b'), text(5)]);
+  assert.deepEqual(rows.map((row) => (row.kind === 'message' ? row.message.id : row.kind)), ['call', 'msg_5']);
+  assert.deepEqual(rows[0].kind === 'call' && rows[0].messages.map((message) => message.id), ['msg_3', 'msg_4']);
 });
 
 test('how long a call ran', () => {
