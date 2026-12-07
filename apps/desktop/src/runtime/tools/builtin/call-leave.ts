@@ -7,6 +7,7 @@
 // Owns: the arguments. Never: the roles' state (the hub).
 
 import type { CallLeaveResult } from '../../../shared/model/call-live.ts';
+import { mayJoin } from '../../calls/live/calls-chat.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import type { ToolDef } from '../types.ts';
 import { failure, json } from '../types.ts';
@@ -39,6 +40,10 @@ const leave = defineTool<{ callId?: string; to: 'listening' | 'out'; note?: stri
     if (!role || role === 'out') return failure('I am not in this call.');
     const to = args.to === 'out' ? 'out' : 'listening';
     const note = args.note?.replace(/\s+/g, ' ').trim().slice(0, NOTE_MAX);
+    // a knock is not a way in: from there to the background (where I would read the call) only if I may join it
+    if (role === 'knocking' && to === 'listening' && mayJoin(ctx.services, call, ctx.agent.id, `agent:${ctx.agent.id}`, 'listening')) {
+      return failure('I only knock at this call and am not in its chat: I can leave it (to: out).');
+    }
     const state = hub.setRole(call.callId, ctx.agent.id, to, `agent:${ctx.agent.id}`, note || undefined);
     const result: CallLeaveResult = { role: state.agents.find((agent) => agent.agentId === ctx.agent.id)?.role ?? to };
     return json({ ok: true, ...result });

@@ -3,16 +3,20 @@
 // running ring, queue behind a ring of two; the limits; 'auto' and named devices – and proof (b) end to end: an agent rings
 // the person on one chosen device, display only or with sound (chat.call → ring.ts → the ring row, the PC's notice, the
 // phones' pushes and the notify event the Android app rings from).
+//   Review 07.12.2026: P3-2 – at night a phone the plan cannot place (no device id, a row another PC planned) is never
+//   rung with sound; P3-1 – ringing a colleague follows the same night, device settings and limits.
 // Owns: these assertions only. Never: a real phone (no ring tests on the person's phones – an emulator or this PC only).
 
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createECDH, randomBytes } from 'node:crypto';
-import { HUMAN_ID } from '../../../../src/shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../../../src/shared/ids.ts';
 import { callRecord } from '../../../../src/shared/model/call.ts';
 import { CALL_SETTINGS_DEFAULT, type CallSettings } from '../../../../src/shared/model/call-live.ts';
 import type { RuntimeServices } from '../../../../src/runtime/contracts.ts';
 import { ringTargets, type RingTarget } from '../../../../src/runtime/calls/live/presence.ts';
+import { useCallHub } from '../../../../src/runtime/calls/live/hub-of.ts';
+import { ringColleague } from '../../../../src/runtime/calls/live/ring-person.ts';
 import { deviceAlert, isNight, planRing, RING_AGENT_GAP_MS, type RingAsk, type RingWorld } from '../../../../src/runtime/calls/live/ring-policy.ts';
 import { createCalls, stopCalls } from '../../../../src/runtime/calls/wiring.ts';
 import { DevicesRepo } from '../../../../src/runtime/devices/repo.ts';
@@ -23,8 +27,19 @@ import { callTools } from '../../../../src/runtime/tools/builtin/call-tool.ts';
 import type { ToolContext } from '../../../../src/runtime/tools/types.ts';
 import { agent, harness } from '../../chat/harness.ts';
 import { fakeVoice } from '../voice-fake.ts';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { noteInjectedInput, useInjectedFile } from '../../../../src/runtime/computer/injected.ts';
+import { PointerInput, type PointerInputDeps } from '../../../../src/runtime/computer/pointer-input.ts';
+import type { HelperClient } from '../../../../src/runtime/computer/helper.ts';
+import { FakeHub } from './fake-hub.ts';
 
 const NOW = Date.UTC(2026, 11, 7, 12, 0, 0);
+// what this PC really injects must not reach the tests: their own file
+const scratch = mkdtempSync(path.join(os.tmpdir(), 'ring-policy-'));
+useInjectedFile(path.join(scratch, 'injected.json'));
+after(() => rmSync(scratch, { recursive: true, force: true }));
 const PC: RingTarget = { device: 'dev_pc', name: 'Office PC', n: 1, kind: 'pc', self: true, inUse: true };
 const LAPTOP: RingTarget = { device: 'dev_laptop', name: 'Laptop', n: 2, kind: 'pc', inUse: false };
 const PHONE: RingTarget = { device: 'dev_pixel', name: 'Pixel phone', n: 3, kind: 'phone', inUse: false };
@@ -164,7 +179,7 @@ function ringSetup() {
   const ctx: ToolContext = { agent: ava, runId: 'run_1', mode: 'general', services, signal: new AbortController().signal, status: () => undefined, conversationId: chat.id };
   const call = async (args: Record<string, unknown>) => (await tool.run(args, ctx)).structured as Record<string, any>;
   const row = (callId: string) => h.chats.messages(chat.id, { limit: 20 }).map((m) => callRecord(m)).find((one) => one?.id === callId)!;
-  return { ...h, services, chat, call, row, pushes, alerts, stop: () => stopCalls(services) };
+  return { ...h, services, chat, call, row, pushes, alerts, phone: { key: phone.getPrivateKey(), auth }, stop: () => stopCalls(services) };
 }
 
 const pushed = async (pushes: unknown[], count: number) => { for (let i = 0; i < 100 && pushes.length < count; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
@@ -198,4 +213,101 @@ test('proof (b): an agent rings the person on this PC with sound – the PC\'s n
   assert.deepEqual(h.pushes, [], 'no phone chosen, none pushed');
   const live = h.of('calls.live').at(-1)?.calls.find((one) => one.callId === result.callId);
   assert.equal(live?.alert, 'sound', 'calls.live says how this PC rings');
+});
+
+/** The settings with the clock (09:00 UTC) inside the person's quiet hours. */
+const atNight = (services: RuntimeServices) => Object.assign(services, { settings: { get: () => ({ profile: { name: 'Gerd', timezone: 'UTC' }, notifications: { quietHours: { from: '08:00', to: '10:00' } } }) } });
+
+test('P3-2: at night a phone the plan cannot place is never rung with sound – not by the push, not by the notice', async (t) => {
+  const h = ringSetup();
+  t.after(h.stop);
+  atNight(h.services);
+  const kept = h.db.get<{ data: string }>('SELECT data FROM push_subscriptions WHERE device_id = ?', ['dev_tab'])!;
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/browser';
+  h.db.run('INSERT INTO push_subscriptions (id, device_id, endpoint, data, created_at) VALUES (?, NULL, ?, ?, 1)', ['ps_browser', endpoint, JSON.stringify({ ...JSON.parse(kept.data), endpoint })]);
+  const result = await h.call({ why: 'Server down', alert: 'sound' });
+  await pushed(h.pushes, 3);
+  assert.deepEqual(h.pushes.map((one) => [one.endpoint.split('/').at(-1), one.payload.alert, one.payload.silent]).sort(),
+    [['browser', 'display', true], ['dev_pixel', 'display', true], ['dev_tab', 'display', true]]);
+  const notice = h.of('notify').find((event) => event.call?.id === result.callId);
+  assert.equal(notice?.call?.alert, 'display', 'what a phone with an id the PC does not know reads');
+  assert.deepEqual([...new Set(notice?.call?.devices?.map((one) => one.alert))], ['display']);
+  // a ring another PC planned, arriving by sync: the same devices, capped by the same rule
+  const now = h.clock.now();
+  const record = { id: 'call_synced01', participant: 'agent:ag_ava', name: 'Ava', pc: 'dev_server', startedAt: now, lines: [], agents: ['ag_ava'], ring: { by: 'ag_ava', why: 'x', until: now + 45_000, alert: 'sound', devices: ['dev_pixel'] } };
+  h.chats.send({ conversationId: h.chat.id, body: 'Ava calls: x', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'x' }, call: record } as never });
+  const synced = h.of('notify').find((event) => event.call?.id === 'call_synced01');
+  assert.deepEqual([synced?.call?.alert, synced?.call?.devices], ['display', [{ device: 'dev_pixel', name: 'dev_pixel', alert: 'display' }]]);
+});
+
+test('P3-1: ringing a colleague keeps the night, their device\'s setting and the limits; the call shows their name', async (t) => {
+  const h = ringSetup();
+  t.after(h.stop);
+  const subscription = JSON.parse(h.db.get<{ data: string }>('SELECT data FROM push_subscriptions WHERE device_id = ?', ['dev_tab'])!.data);
+  new DevicesRepo(h.db).upsert({ id: 'dev_col', name: 'Colleague phone', kind: 'phone', role: 'home', fingerprint: 'fp_col', addresses: [], caps: {}, status: 'online', self: false });
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/dev_col';
+  h.db.run("INSERT INTO tokens (id, device_id, kind, hash, scope, created_at) VALUES ('tok_col', 'dev_col', 'person', ?, ?, 1)", ['col'.padEnd(64, 'c'), JSON.stringify({ personId: 'per_ben' })]);
+  h.db.run('INSERT INTO push_subscriptions (id, device_id, endpoint, data, created_at) VALUES (?, ?, ?, ?, 1)', ['ps_col', 'dev_col', endpoint, JSON.stringify({ ...subscription, endpoint })]);
+  const sent: Array<{ alert: unknown; silent: unknown }> = [];
+  const fetch: PushFetch = async () => ({ ok: true, status: 201 });
+  const services = {
+    ...h.services,
+    chats: { members: () => [{ memberId: 'per_ben', kind: 'human' }] },
+    people: { nameOf: () => 'Ben' },
+  } as unknown as RuntimeServices;
+  const hub = new FakeHub(() => h.clock.now());
+  hub.open({ callId: 'call_1', conversationId: h.chat.id, lead: 'ag_ava', agents: [{ id: 'ag_ava', name: 'Ava' }] });
+  useCallHub(services, hub);
+  const phoneKey = h.phone;
+  const spy: PushFetch = async (url, init) => {
+    const payload = JSON.parse(decryptPayload(init.body, phoneKey.key, phoneKey.auth).toString()) as Record<string, unknown>;
+    sent.push({ alert: payload.alert, silent: payload.silent });
+    return fetch(url, init);
+  };
+  const ring = (agentId: string, options: { alert?: 'sound' | 'display'; byPerson?: boolean } = {}) =>
+    ringColleague(services, hub.state('call_1')!, agentId, 'per_ben', 'Please look', { ...options, fetch: spy });
+  const settings = (value: Record<string, unknown>) => Object.assign(services, { settings: { get: () => ({ profile: { name: 'Gerd', timezone: 'UTC' }, ...value }) } });
+  settings({});
+  assert.deepEqual(await ring('ag_ava'), { person: 'per_ben', devices: ['dev_col'] });
+  assert.deepEqual(sent.at(-1), { alert: 'sound', silent: undefined });
+  assert.equal(hub.state('call_1')!.people[0].name, 'Ben', 'their name, not their id');
+  assert.match((await ring('ag_ava') as { why: string }).why, /less than 30 minutes ago; I may ring again in 30 min\.$/);
+  settings({ notifications: { quietHours: { from: '08:00', to: '10:00' } }, calls: { ringNight: 'phone-sound' } });
+  await ring('ag_theo');
+  assert.deepEqual(sent.at(-1), { alert: 'display', silent: true }, 'night: display only');
+  settings({});
+  await ring('ag_mia', { alert: 'display' });
+  assert.deepEqual(sent.at(-1), { alert: 'display', silent: true });
+  assert.match((await ring('ag_lea') as { why: string }).why, /3 times in the last hour/);
+  assert.equal('person' in await ring('ag_ava', { byPerson: true }), true, 'the person\'s own tap is not limited');
+  settings({ calls: { ringNight: 'display', devices: { dev_col: 'never' } } });
+  const count = sent.length;
+  assert.deepEqual(await ring('ag_ava', { byPerson: true }), { why: 'their devices are set to never ring' });
+  assert.equal(sent.length, count);
+});
+
+test('P3-6: Autark\'s own mouse and keyboard never make the person "at this PC" – another company\'s runtime\'s neither', async () => {
+  const idle = { s: 30 };
+  const services = { clock: { now: () => NOW }, host: { idleSeconds: async () => idle.s }, devices: { list: () => [] } } as unknown as RuntimeServices;
+  const here = async () => (await ringTargets(services))[0].inUse;
+  assert.equal(await here(), true, 'input 30 s ago, none of it ours');
+  // an agent's click 30 s ago, through the helper every computer-use step takes
+  let clock = NOW - 30_000;
+  const input = new PointerInput({ now: () => clock } as unknown as PointerInputDeps);
+  const helper = input.counted({ call: async () => { clock += 400; return {}; }, running: () => true, dispose: async () => undefined } as unknown as HelperClient);
+  await helper.call('cursor');
+  assert.equal(await here(), true, 'reading the pointer injects nothing');
+  await helper.call('click', {});
+  assert.equal(await here(), false, 'the last input is ours: unknown, so away');
+  idle.s = 20;
+  assert.equal(await here(), true, 'input 10 s after our step: the person');
+  // a long typing step counts while it runs; a runtime that only reads the file sees it
+  noteInjectedInput(NOW - 25_000, NOW - 2_000);
+  assert.equal(await here(), false);
+  const file = path.join(scratch, 'injected.json');
+  useInjectedFile(file);
+  assert.equal(await here(), false, 'from the file alone');
+  useInjectedFile(path.join(scratch, 'none.json'));
+  assert.equal(await here(), true);
+  useInjectedFile(file);
 });

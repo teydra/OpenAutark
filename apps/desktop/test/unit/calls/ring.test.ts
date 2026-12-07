@@ -43,7 +43,7 @@ function setup(options: { seat?: boolean; fetch?: PushFetch } = {}) {
   const alerts: Array<{ title: string; body: string }> = [];
   const online = new Set<string>();
   Object.assign(h.services, {
-    settings: { get: () => ({ profile: { name: 'Gerd' } }) },
+    settings: { get: () => ({ profile: { name: 'Gerd', timezone: 'UTC' } }) }, // the clock reads 09:00 UTC: day
     secrets: { redact: (text: string) => text },
     host: { ...h.services.host, notify: async (input: { title: string; body: string }) => { alerts.push(input); return true; } },
     devices: { online: (id: string) => online.has(id) },
@@ -70,7 +70,7 @@ test('ring: the row is born ringing as the caller\'s, rings this window once and
   assert.equal(rung.until, h.clock.now() + RING_MS);
   assert.deepEqual(rung.online, { pcs: 1, phones: 0 }, 'this PC; the other PC is not reachable, no phone subscribed');
   assert.deepEqual(h.alerts, [{ title: 'Ava calls', body: 'AI voice (machine-generated)\nLogo decision', tag: `call:${rung.callId}` }], 'Konrad 27.11.2026: the OS notice says the voice is machine-generated, above why');
-  assert.deepEqual(h.of('notify'), [{ kind: 'call', title: 'Ava calls', body: 'Logo decision', conversationId: h.chat.id, toast: false, call: { id: rung.callId, until: rung.until } }], 'the ring as a notify of its own kind (the call notice of the Android app)');
+  assert.deepEqual(h.of('notify'), [{ kind: 'call', title: 'Ava calls', body: 'Logo decision', conversationId: h.chat.id, toast: false, call: { id: rung.callId, until: rung.until, alert: 'sound' } }], 'the ring as a notify of its own kind (the call notice of the Android app)');
   assert.deepEqual(h.timers.pending.map((timer) => timer.ms), [RING_MS]);
   const [live] = h.rings.live();
   assert.deepEqual(live, { callId: rung.callId, rowId: row.id, conversationId: h.chat.id, state: 'ringing', agentName: 'Ava', why: 'Logo decision', until: rung.until, say: 'Gerd, kurz zum Logo.' }, 'Calls rebuilt: a ring lists its opening line');
