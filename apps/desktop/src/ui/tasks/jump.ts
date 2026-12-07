@@ -1,7 +1,8 @@
 // Where a task opens, and the jump to one message. 04.12.2026 (owner: a task opens as the normal chat): `openTask(id)` is
 // the one door every surface uses – list rows, waiting cards, chips, status lines, the calendar, toasts, the side pane –
-// and shows #/tasks/<id>, the task's room as a chat (views.ts TaskChat; from the page a new history entry, from one task to
-// another a replace, so Back returns to where the person was). An open ask whose line stands in another chat opens that
+// and shows #/tasks/<id>, the task's room as a chat (views.ts TaskChat; from anywhere a new history entry, from one task to
+// another a replace). Back (closeTask) returns to where the person came from whenever an entry of ours stands behind it;
+// only a cold start straight into a task falls back to the Tasks page. An open ask whose line stands in another chat opens that
 // chat at its line instead; an ask or a part opens with its line in view (focusMessage). `jumpToMessage` only names the
 // line and the chat: MessageList pages older lines in until it is there (bounded) – one copy of that, for every jump.
 // Owns: openTask, closeTask, jumpToMessage, "Open in chat" and which chats may open. Never: loads lines, copies tasks, or
@@ -10,7 +11,7 @@
 import type { SystemChat } from '../../shared/model/chat.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { isAskTask } from '../blocks/ask.ts';
-import { back, formatRoute, navigate, route } from '../lib/router.ts';
+import { back, canGoBack, navigate, route } from '../lib/router.ts';
 import { focusMessage } from '../lib/shell-state.ts';
 import { conversationMap, messagesFor, roomOf, shownConversationId } from '../lib/store.ts';
 import { taskViews } from '../lib/task-map.ts';
@@ -45,19 +46,12 @@ export function openTaskInChat(task: Pick<TaskView, 'conversationId' | 'messageI
   else navigate({ view: 'chat', id: chatId });
 }
 
-/** The task entry openTask pushed from the page (switching to another task replaces it; closing it goes back). */
-let pushed: string | null = null;
-
-/** #/tasks/<id>: from elsewhere a new entry (closing shows the page), from the page a pushed one, from a task a replace. */
+/** #/tasks/<id>: from anywhere else (a chat, the page, a link) a new entry, from one task to another a replace. */
 function showTask(id: string): void {
   const current = route.peek();
-  if (current.view !== 'tasks') { pushed = null; navigate({ view: 'tasks', task: id }); return; }
+  if (current.view !== 'tasks') { navigate({ view: 'tasks', task: id }); return; }
   if (current.task === id) return;
-  const next = { ...current, task: id };
-  const switched = !!current.task;
-  if (switched && pushed !== formatRoute(current)) pushed = null;
-  else pushed = formatRoute(next);
-  navigate(next, { replace: switched });
+  navigate({ ...current, task: id }, { replace: !!current.task });
 }
 
 /** The line a task opens at in its room: an ask's own line, else a part's "Part: …" line once loaded; none for the rest. */
@@ -84,12 +78,14 @@ export function openTask(id: string): void {
   if (line) focusMessage.value = line;
 }
 
-/** Back from a task's chat: Back when it was pushed from the page, else the Tasks page in its place. */
+/**
+ * Back from a task's chat – the one rule (Konrad 07.12.2026): to where the person came from (a chat, the page, a link,
+ * the side pane) whenever an entry of ours stands behind it (router.ts canGoBack); only on a cold start straight into
+ * the task the Tasks page in its place. The phone's Back (pwa/back.ts) closes a task the same way.
+ */
 export function closeTask(): void {
   const current = route.peek();
   if (current.view !== 'tasks' || !current.task) return;
-  const wasPushed = pushed === formatRoute(current);
-  pushed = null;
-  if (wasPushed) back();
+  if (canGoBack()) back();
   else { const { task: _closed, ...rest } = current; navigate(rest, { replace: true }); }
 }

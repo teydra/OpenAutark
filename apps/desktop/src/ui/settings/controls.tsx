@@ -81,7 +81,7 @@ export function Toggle(props: { checked: boolean; onChange: (value: boolean) => 
 }
 
 /** `hint`: one quiet line under the option in the open list (the button shows the label only). */
-export interface Option<T extends string> { value: T; label: string; hint?: string }
+export interface Option<T extends string> { value: T; label: string; hint?: string; disabled?: boolean }
 
 /** Settings select: the shared popover listbox (lib/select.tsx) in the settings look. */
 export function Select<T extends string>(props: { value: T; options: Array<Option<T>>; onChange: (value: T) => void; label: string; disabled?: boolean; native?: boolean }) {

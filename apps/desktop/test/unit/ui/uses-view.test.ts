@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { modelOptions, namedValue, OTHER, providerOptions, servingAccounts, setUpRequest, START_MODEL_HINT, THIS_PC, useRowView, writeModel, writeProvider } from '../../../src/ui/settings/uses-view.ts';
+import { modelOptions, namedValue, OTHER, PAID_OFF_HINT, providerOptions, servingAccounts, setUpRequest, START_MODEL_HINT, THIS_PC, useRowView, writeModel, writeProvider } from '../../../src/ui/settings/uses-view.ts';
 import type { LocalSpeechOffer } from '../../../src/shared/model/local-speech-models.ts';
 import type { ModelUse, UseNow } from '../../../src/shared/model/models-uses.ts';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
@@ -151,6 +151,22 @@ test('Voice: a Google key is offered with Gemini Live while its server lists non
   assert.deepEqual(writeProvider('voice', 'gem', MODELS, accounts, [], undefined), { routing: { voice: 'gem:gemini-4-live' }, voice: { realtime: 'auto' } });
   const live = [...MODELS, model('google:gemini-3.9-live', 'Gemini 3.9 Live', ['gem'], { provider: 'google' })];
   assert.deepEqual(modelOptions('voice', 'gem', undefined, live, accounts, []).map((option) => option.value), ['google:gemini-3.9-live']);
+});
+
+test('07.12.2026: while paid use is off a voice key billed per use is shown disabled, with why and where to turn paid use on', () => {
+  const accounts = [...ACCOUNTS, account('gem', 'google', { label: 'Gemini' }), account('gem_plan', 'google', { label: 'Gemini credits', credits: true })];
+  const call = now('voice', { kind: 'this-pc', thisPc: true });
+  const off = useRowView('voice', call, MODELS, accounts, [], undefined, true, undefined, false).providers;
+  const key = off.find((option) => option.value === 'gem');
+  assert.deepEqual(key, { value: 'gem', label: 'Gemini', hint: PAID_OFF_HINT, disabled: true }, 'shown, not choosable');
+  assert.match(PAID_OFF_HINT, /paid use is off/, 'the reason');
+  assert.match(PAID_OFF_HINT, /settings\.json: routing\.allowPaidFallback/, 'where it is turned on');
+  assert.equal(off.find((option) => option.value === 'gem_plan')?.disabled, undefined, 'a key holding a plan\'s monthly credits counts as a plan');
+  assert.equal(off.find((option) => option.value === THIS_PC)?.disabled, undefined, 'This PC stays a choice');
+  const on = useRowView('voice', call, MODELS, accounts, [], undefined, true, undefined, true).providers;
+  assert.deepEqual(on.find((option) => option.value === 'gem'), { value: 'gem', label: 'Gemini' }, 'paid use on: an ordinary choice');
+  const work = useRowView('work', now('work', { accountId: 'acc_or' }), MODELS, ACCOUNTS, [], undefined, true, undefined, false).providers;
+  assert.ok(work.every((option) => !option.disabled), 'only the Voice row holds paid keys back here');
 });
 
 test('21.11.2026: Speech to text offers the ChatGPT plan’s dictation; Voice on This PC changes what a call hears with; local models say how they fit', () => {

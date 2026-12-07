@@ -1,6 +1,7 @@
 // B-078: one Back on the phone, layer by layer – an open dialog (search, new chat, feedback, plans, a context menu, a
 // confirm), the global sheet, the chat's side panel (details or a thread, a bottom sheet on the phone), the chat's
-// area, a pushed screen (a chat → Chats, an agent or a person → Team, a to-do or quest → Tasks), a settings section →
+// area, a pushed screen (a chat → Chats, an agent or a person → Team, an open task → where the person came from, the
+// Tasks page only on a cold start – the task header's one rule, tasks/jump.ts closeTask), a settings section →
 // all settings → Tasks, any other tab → Tasks; on Tasks it is done (false). The Android app's Back calls
 // window.autarkBack() (evaluateJavascript) and puts itself in the background on false – it never closes. In a browser
 // PWA the sheet, the chat's panel (phone layout) and the chat's area get a history entry of their own while open, so
@@ -15,6 +16,7 @@ import { backLayerOpen, closeBackLayer } from '../lib/back-layers.ts';
 import { chatPanel, feedbackOpen, isChatAreaOpen, newChatOpen, paletteOpen, setChatArea, setChatPanel, usageOpen } from '../lib/shell-state.ts';
 import { isMobile, route } from '../lib/store.ts';
 import { phonePaneOpen } from '../workspace/phone-pane.ts';
+import { closeTask } from '../tasks/jump.ts';
 import { isAndroidApp } from './native.ts';
 
 declare global {
@@ -27,13 +29,13 @@ declare global {
 export interface Layers { overlay: boolean; sheet: boolean; area: boolean; panel?: boolean }
 
 /** What one Back does from here (pure): close a layer, go to a route, or nothing left (false). */
-export function nextBack(current: Route, open: Layers): 'overlay' | 'sheet' | 'panel' | 'area' | Route | false {
+export function nextBack(current: Route, open: Layers): 'overlay' | 'sheet' | 'panel' | 'area' | 'task' | Route | false {
   if (open.overlay) return 'overlay';
   if (open.sheet) return 'sheet';
   switch (current.view) {
     case 'chat': return open.panel ? 'panel' : open.area ? 'area' : { view: 'chats' };
     case 'team': return current.agentId || current.personId || current.splitId ? { view: 'team' } : { view: 'tasks' };
-    case 'tasks': return current.task ? { view: 'tasks' } : false; // the page is the tab root
+    case 'tasks': return current.task ? 'task' : false; // an open task closes as its header's Back does; the page is the tab root
     case 'settings': return current.section ? { view: 'settings' } : { view: 'tasks' };
     case 'chats': return { view: 'tasks' };
     case 'calls': return { view: 'tasks' }; // Calls rebuilt 07.12.2026: a tab root like Chats
@@ -64,6 +66,8 @@ export function autarkBack(): boolean {
   if (step === 'sheet') { phonePaneOpen.value = false; return true; }
   if (step === 'panel') { if (current.view === 'chat') setChatPanel(current.id, null); return true; }
   if (step === 'area') { if (current.view === 'chat') setChatArea(current.id, false); return true; }
+  if (step === 'task') { closeTask(); return true; } // to where the person came from, the Tasks page on a cold start
+
   navigate(step);
   return true;
 }
