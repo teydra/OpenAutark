@@ -1,4 +1,4 @@
-// B-085 T2: the spotlight tour's steps and its pure rules (Spotlight.tsx draws them). Six short steps over the
+// B-085 T2: the spotlight tour's steps and its pure rules (Spotlight.tsx draws them). At most six short steps over the
 // Manager's chat right after the first run's Start – only what people would not find themselves; each names an
 // existing selector of OUR markup (no data-tour attribute anywhere) and, where a class is shared, the text the
 // target carries. A step whose target is not on screen is left out, so "Security settings" shows only while the
@@ -18,6 +18,7 @@ export interface SpotlightStep {
 }
 
 export const SPOTLIGHT_STEPS: readonly SpotlightStep[] = [
+  { selector: '[data-cell="feedback"]', title: 'Feedback', body: 'Something odd, or an idea? Press here – talk or mark the screen. It goes straight to the people who build Autark.' },
   { selector: '.frame-header [data-cell="call"]', title: 'Talk', body: 'Talk with your agent by voice. It can also ring you when something needs you.' },
   { selector: '[data-cell="workspace"]', title: 'Side pane', body: 'A real browser, notes and files in tabs. Your agents work in the same tabs.' },
   { selector: '.composer .composer-plus', title: 'Add', body: 'Add files, hand over a secret, or make your message a task.' },
