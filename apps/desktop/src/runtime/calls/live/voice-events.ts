@@ -97,7 +97,11 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       hub.setSpeaking(entry, agentId, true);
       answer(agentId, 'start');
     },
-    answerDelta: () => { if (entry.state.floor && live()) answer(speaker(), 'delta'); },
+    // audio chunks come many times a second: the floor needs one sign of life per half second (its guard waits 2.5 s)
+    answerDelta: () => {
+      const floor = entry.state.floor;
+      if (floor && live() && !(floor.aliveAt !== undefined && hub.nowMs() - floor.aliveAt < 500)) answer(speaker(), 'delta');
+    },
     answerDone: () => {
       if (!live()) return;
       const agentId = speaker();
