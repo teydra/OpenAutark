@@ -134,12 +134,22 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   await palette.fill('Set up team');
   await page.locator('.palette-row', { has: page.locator('.palette-label', { hasText: exactly('Set up team again') }) }).click();
   await ask.waitFor({ timeout: 5_000 });
+  // This company now runs Trust AI with sharing on – both equal a new install's stored settings (about-defaults.test.ts).
+  await rpc.call('settings.update', { security: { mode: 'trust' }, library: { publish: true } });
   await ask.getByRole('button', { name: 'Start setup', exact: true }).click();
   await page.locator('.first-run-view').waitFor({ timeout: 20_000 });
   assert.match(await page.evaluate(() => location.hash), /^#\/(tasks)?$/, 'on the Tasks page');
   assert.equal(await step(), 'Step 1 of 2');
   assert.deepEqual(await onboarding(), { completed: false, step: 'ai' });
   await shot('lifecycle-04-again-light');
+
+  // Set up again shows what the company has, not a new company's preselection (08.12.2026).
+  await rpc.call('settings.update', { onboarding: { step: 'about' } });
+  await about.waitFor({ timeout: 15_000 });
+  assert.equal(await about.getByRole('radio', { name: /^Trust AI/ }).isChecked(), true, 'an existing company keeps its mode');
+  assert.equal(await about.getByRole('checkbox', { name: /^Public library/ }).isChecked(), true, 'and its library choice');
+  await about.getByRole('button', { name: 'Back' }).click();
+  await ai.waitFor({ timeout: 15_000 });
 
   // Phone width: the layer, no horizontal scroll.
   await size(420, 860);

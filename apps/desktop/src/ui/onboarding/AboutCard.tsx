@@ -1,6 +1,6 @@
 // The first run's last card, About you: the person's name and the company (settings.profile, also in
 // Settings › General) and the company's security mode (owner 19.11.2026: "Beim Onboarding nur den Modus wählen") – two
-// radio rows above Start, "Trust AI" (default) or "Secure", one or two sentences each (settings/security-model.ts
+// radio rows above Start, "Trust AI" or "Secure", one or two sentences each (settings/security-model.ts
 // MODE_ROWS; a choice changes only the rows' colour, nothing moves). Start writes settings.json `security` as that
 // mode's defaults (firstRunSecurity: Secure starts with much closed; Set up again keeps a company's own switches when
 // the mode stays) and ends the first run: onboarding.start has the runtime post the app's start text in the Manager's
@@ -16,6 +16,9 @@
 // the name and well before the two ticks, under the question "How far may your team go?" – the welcome card points here
 // ("in step 2 you choose how much it may do without asking"). Trust AI stays the default (owner 19.11.2026); its row says
 // concretely what it does without asking, with Secure right beside it (MODE_ROWS).
+// 08.12.2026 (Konrad, on Sara's first-setup test, task 3.1.83): a company in its first ever run finds Secure chosen and
+// "Public library" unticked; one that ran before sees what it has (first-run-model.ts aboutDefaults). Only the form:
+// the settings' defaults stay, so an update changes nothing.
 // 07.12.2026 (Vera, task 3.1.83): a "Language" choice next to the name – the greeting's four languages (shared/text/welcome-languages.ts);
 // it writes only profile.language, the team's internal language stays in Settings › AI.
 // 08.12.2026 (benchmark: a first reply came from a model nobody expected): the status line names the model the Manager
@@ -27,7 +30,7 @@ import { useState } from 'preact/hooks';
 import type { SecurityMode } from '../../shared/model/security-settings.ts';
 import { modelShortName } from '../lib/model-name.ts';
 import { useRoutePreview } from '../lib/route-preview.ts';
-import { agents, models, settings, updateSettings } from '../lib/store.ts';
+import { agents, conversations, models, settings, updateSettings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { firstRunSecurity, MODE_ROWS } from '../settings/security-model.ts';
@@ -35,7 +38,7 @@ import { USAGE_LINE } from '../settings/usage-count.ts';
 import { WELCOME_LANGUAGE_NAMES, welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { startSpotlight } from '../tour/Spotlight.tsx';
-import { hasCompany, libraryPatch, previousStep, profilePatch } from './first-run-model.ts';
+import { aboutDefaults, hasCompany, libraryPatch, previousStep, profilePatch } from './first-run-model.ts';
 import { finishFirstRun, goStep } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
 
@@ -57,12 +60,15 @@ export function AboutCard() {
   const [name, setNameState] = useState(draft.name ?? profile?.name ?? '');
   const [company, setCompanyState] = useState(draft.company ?? profile?.company ?? '');
   const [language, setLanguageState] = useState<WelcomeLanguage>(draft.language ?? welcomeLanguage(profile?.language));
-  const [mode, setModeState] = useState<SecurityMode>(draft.mode ?? settings.value?.security?.mode ?? 'trust');
+  const defaults = aboutDefaults(settings.value, conversations.value); // read each render: the chats may arrive after the card
+  const [chosenMode, setModeState] = useState<SecurityMode | undefined>(draft.mode);
+  const mode = chosenMode ?? defaults.mode;
   const setName = (next: string) => { draft.name = next; setNameState(next); };
   const setCompany = (next: string) => { draft.company = next; setCompanyState(next); };
   const setLanguage = (next: WelcomeLanguage) => { draft.language = next; setLanguageState(next); };
   const setMode = (next: SecurityMode) => { draft.mode = next; setModeState(next); };
-  const [share, setShareState] = useState(draft.share ?? settings.value?.library?.publish !== false);
+  const [chosenShare, setShareState] = useState<boolean | undefined>(draft.share);
+  const share = chosenShare ?? defaults.share;
   const setShare = (next: boolean) => { draft.share = next; setShareState(next); };
   const [busy, setBusy] = useState<'start' | 'back' | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);

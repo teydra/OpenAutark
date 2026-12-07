@@ -32,7 +32,7 @@ const h2 = (id) => `<h2 id="${id}">${sections.find((s) => s[0] === id)[2]}</h2>`
 // Rules inside .prose: keep the .rule heading size (the prose h3 rule would override it).
 const ruleH = 'style="margin-top:0;font-size:17.5px;line-height:1.3"';
 const short = [
-  ['bolt', 'You choose one of two modes', 'Trust AI, preselected: agents may do everything your user account can. Secure: the app asks you before every command and refuses stored cards and its spending tools. A purchase or post clicked on a website is not stopped by code. You can switch later in Settings › Security.'],
+  ['bolt', 'You choose one of two modes', 'Trust AI: agents may do everything your user account can. Secure, preselected: the app asks you before every command and refuses stored cards and its spending tools. A purchase or post clicked on a website is not stopped by code. You can switch later in Settings › Security.'],
   ['chat', 'In Trust AI mode, text steers', 'Agents follow the agreements you can read and change, their rules and skills, and what you say. That is guidance, not a technical barrier. Three switches can make the app ask before its own tools spend, send messages or publish. They do not catch clicks on a website.'],
   ['key', 'Secret values stay out of prompts', 'Agents refer to a secret by its ID and the app fills the value in at the last moment. That protects against leaks, not against an agent set on getting a value.'],
   ['pc', 'Your data is stored on your PC', `No ${site.name} server holds your data, and there is no account with us. What your agents read for a task goes to the AI providers you connect.`],
@@ -81,7 +81,7 @@ ${pageHero({
         </div>
 
         ${h2('access')}
-        <p>On the first start you choose a mode${st('security-modes')}. Trust AI is preselected, and a company set up before the modes existed runs in Trust AI. You can change the mode later in Settings › Security, after confirming twice. Each PC keeps its own mode, and an agent works under the rules of the PC its step runs on.</p>
+        <p>On the first start you choose a mode${st('security-modes')}. Secure is preselected for a new company; an update never changes the mode a company has, and a company set up before the modes existed runs in Trust AI. You can change the mode later in Settings › Security, after confirming twice. Each PC keeps its own mode, and an agent works under the rules of the PC its step runs on.</p>
 
         <h3>Trust AI mode</h3>
         <p>Agents run as you. Claude Code runs with permissions bypassed; Codex runs with full access, and the app accepts its approval requests at once. So an agent can:</p>

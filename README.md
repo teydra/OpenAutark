@@ -164,7 +164,7 @@ Autark's agents act for you; that is what the app is for. You choose how far the
 mode** gives your team the run of your PC, and it can even unlock Windows for you. **Secure mode** lets you close what you
 want (files, commands, web, apps, messages, accounts, money), and the app enforces it, not a prompt.
 
-> **Status.** Both modes are in the current release; you choose one on the first start (Trust AI is preselected) and
+> **Status.** Both modes are in the current release; you choose one on the first start (Secure is preselected) and
 > can switch in Settings › Security. Secure mode is new and has had no outside audit yet.
 
 **Trust AI mode** is the open system.
@@ -278,15 +278,16 @@ signed rows (each installation signs with its own key) to two Firestore collecti
 Action reads them and writes the index. The scripts are in [`services/library/`](services/library/README.md);
 [`library/`](library/README.md) in this repository describes the format.
 
-- **Sharing is on by default.** An agent that finds one of its skills or notes worth sharing may publish it without
+- **A new company starts with sharing unticked** in the first run. Where sharing is on (you ticked it, or the company was
+  set up while the box came ticked), an agent that finds one of its skills or notes worth sharing may publish it without
   asking you. What it shares is public and CC0.
 - **Three checks run on your PC first**, and a text that fails one stays on your PC: stored secrets are looked for
   (the text must come through the secrets redaction unchanged); a pattern check refuses file paths, e-mail addresses
   and private network addresses; and a model checks for names of people, companies, customers, projects and accounts.
   Without a model for that check nothing is shared. The index Action refuses key-like text once more.
 - **These checks are careful, not a guarantee.** If you keep private work in Autark, turn sharing off.
-- **Turning it off:** set `library.publish: false` in `settings.json`. From the version after 0.3.9 the first run asks
-  about it with a ticked box you can untick, and Settings › Security has the switch. Agents can still search and read
+- **Turning it off:** set `library.publish: false` in `settings.json`, or use the switch in Settings › Security. The
+  first run asks about it, and an update keeps your choice. Agents can still search and read
   the library.
 
 ## Who is behind it
