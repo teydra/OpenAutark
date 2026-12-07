@@ -75,6 +75,27 @@ test('proof (c): an agent in a running call pulls another agent in; one already 
   assert.match(none.error ?? '', /No call runs that I am part of/);
 });
 
+test('call.invite rings a colleague of the chat by id, full name or a unique first name; two of one name, one outside the chat, an agent are refused', async (t) => {
+  const f = setup(t);
+  const people = [['per_lisa0000000', 'Lisa Berg'], ['per_lisa1111111', 'Lisa Moor'], ['per_jana0000000', 'Jana Holm'], ['per_omar0000000', 'Omar Said']];
+  for (const [id, name] of people) f.db.run(`INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, ?, 'active', 0, 0)`, [id, name]);
+  const room = f.chats.create({ agentIds: ['ag_ava', 'ag_ben'], people: ['per_lisa0000000', 'per_lisa1111111', 'per_jana0000000'], createdBy: HUMAN_ID, lead: 'ag_ava' }); // Omar is not in it
+  const { callId } = await f.owner.call<{ callId: string }>('calls.start', { conversationId: room.id });
+  const rung = await f.run(invite, 'ag_ava', { people: ['per_lisa0000000', 'lisa MOOR', 'Jana'], why: 'the invoice' }, room.id);
+  assert.deepEqual(rung.result?.ringing.map((one: { person: string }) => one.person), ['per_lisa0000000', 'per_lisa1111111', 'per_jana0000000'], 'by id, by full name (case ignored), by first name');
+  assert.deepEqual(rung.result?.refused, []);
+  assert.deepEqual(f.hub.state(callId)!.people.map((one) => [one.id, one.state]).sort(), [['per_jana0000000', 'ringing'], ['per_lisa0000000', 'ringing'], ['per_lisa1111111', 'ringing']]);
+  const refused = await f.run(invite, 'ag_ava', { people: ['Lisa', 'Omar', 'per_omar0000000', 'Mia', 'Nobody'], why: 'the invoice' }, room.id);
+  assert.deepEqual(refused.result?.ringing, [], 'nobody rung by a guess');
+  const why = Object.fromEntries((refused.result?.refused as Array<{ name: string; why: string }>).map((one) => [one.name, one.why]));
+  assert.match(why.Lisa, /fits Lisa Berg \(per_lisa0000000\), Lisa Moor \(per_lisa1111111\): name one by id/, 'two of one name: who matched, no pick');
+  assert.match(why.Omar, /not a person in this call's chat/, 'a call is as private as its chat');
+  assert.match(why.per_omar0000000, /not a person in this call's chat/);
+  assert.match(why.Mia, /an agent, not a person/);
+  assert.match(why.Nobody, /Nobody is called "Nobody"/);
+  assert.equal(f.hub.state(callId)!.people.some((one) => one.id === 'per_omar0000000'), false);
+});
+
 test('call.leave: an agent steps back to the background or out, with its note; one not in the call cannot', async (t) => {
   const f = setup(t);
   const { callId } = await f.owner.call<{ callId: string }>('calls.start', { conversationId: f.chat.id });

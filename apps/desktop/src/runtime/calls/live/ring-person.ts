@@ -66,12 +66,12 @@ interface ColleagueRing { by: string; person: string; at: number }
  * shows Join; the call lists them as ringing. Someone outside the chat is refused (add them to the chat first).
  * Review 07.12.2026 (P3-1): RingPolicy holds for them too – each device as loud as its setting and the night allow
  * (never urgent, so a night ring is display only), and an agent's rings count in the limits per colleague. The person's
- * own tap (`byPerson`) is not limited.
+ * own tap (`byPerson`) is not limited. `wanted` is their id; call.invite turns a name into it first (chat-joins.ts namedOne).
  */
 export async function ringColleague(services: RuntimeServices, call: Pick<CallLiveState, 'callId' | 'conversationId' | 'people'>, agentId: string, wanted: string, why: string, options: { alert?: RingAlert; byPerson?: boolean; /** Tests: the push service's fetch. */ fetch?: PushFetch } = {}): Promise<{ person: string; devices: string[] } | { why: string }> {
   const key = wanted.trim().toLowerCase();
   const member = quiet(() => services.chats.members(call.conversationId), []).find((one) => one.kind === 'human' && one.memberId !== HUMAN_ID && one.leftAt === undefined && one.memberId.toLowerCase() === key);
-  if (!member) return { why: "not a person in this call's chat (by id) – add them to the chat first" };
+  if (!member) return { why: "not a person in this call's chat – add them to the chat first" };
   if (call.people.some((person) => person.id === member.memberId && person.state === 'in')) return { why: 'already in the call' };
   const own = await ownKey(services).catch(() => undefined);
   const subs = own ? localSubs(services.db, own.pub, services.clock.now()).filter((sub) => sub.person === member.memberId) : [];

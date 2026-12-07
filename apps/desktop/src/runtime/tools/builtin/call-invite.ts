@@ -4,17 +4,20 @@
 // An agent that is not in the call and calls this on itself knocks: a chip in the call, the voice asks the person, and
 // "ja" lets it in. People are rung like chat.call rings the person (RingPolicy); colleagues of the call's chat get a push
 // to their devices and see Join (Team-Call). Who may come in is one rule (calls-chat.ts mayJoin): a call is as private
-// as its chat.
+// as its chat. A person is named by id or name the way chat.direct names them (chat-joins.ts namedOne): two of one name
+// are refused with who matched, never picked.
 // Registered in tools/builtin/index.ts; found through tools.find.
 // Owns: the arguments and whom they name. Never: the roles' state (the hub) or how a ring is delivered.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
+import { isHumanActor, isPersonId } from '../../../shared/model/people.ts';
 import type { CallInviteResult, CallLiveHub, CallLiveState } from '../../../shared/model/call-live.ts';
 import { activeAgents, mayJoin } from '../../calls/live/calls-chat.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague, ringPerson } from '../../calls/live/ring-person.ts';
 import { ringsOf } from '../../calls/wiring.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
+import { namedOne } from './chat-joins.ts';
 import { failure, json } from '../types.ts';
 import { clip, defineTool, internal } from './util.ts';
 
@@ -81,8 +84,12 @@ const invite = defineTool<{ callId?: string; agents?: string[]; people?: string[
     }
     const rings = ringsOf(ctx.services);
     for (const wanted of (args.people ?? []).slice(0, 5)) {
+      // a person by id or by name, as chat.direct names them (chat-joins.ts namedOne): an agent knows the name, not the per_… id
       const key = wanted.trim().toLowerCase();
-      if (key === HUMAN_ID || key === 'the person' || key === 'person') {
+      const id = key === 'the person' || key === 'person' ? HUMAN_ID : namedOne(ctx, wanted);
+      if (typeof id !== 'string') { result.refused.push({ name: wanted, why: id.refused }); continue; }
+      if (!isHumanActor(id)) { result.refused.push({ name: wanted, why: 'an agent, not a person – name it under agents' }); continue; }
+      if (!isPersonId(id)) {
         if (call.people.some((person) => person.id === HUMAN_ID && person.state === 'in')) { result.refused.push({ name: wanted, why: 'already in the call' }); continue; }
         if (!rings) { result.refused.push({ name: wanted, why: 'calls are not available in this runtime' }); continue; }
         const rung = await ringPerson(ctx.services, rings, {
@@ -92,7 +99,7 @@ const invite = defineTool<{ callId?: string; agents?: string[]; people?: string[
         else result.ringing.push({ person: HUMAN_ID, devices: rung.ringing.map((one) => one.name) });
         continue;
       }
-      const rang = await ringColleague(ctx.services, hub.state(call.callId) ?? call, me, wanted, why, { alert: args.alert === 'display' ? 'display' : 'sound' });
+      const rang = await ringColleague(ctx.services, hub.state(call.callId) ?? call, me, id, why, { alert: args.alert === 'display' ? 'display' : 'sound' });
       if ('why' in rang) result.refused.push({ name: wanted, why: rang.why });
       else result.ringing.push({ person: rang.person, devices: rang.devices });
     }
