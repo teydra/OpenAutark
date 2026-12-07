@@ -1,6 +1,6 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.2, package P4): which voice engines can run for a call now and which
-// one Auto takes. Order: (1) codex-live on a Codex account whose owner turned on planVoice, while fewer than
-// PLAN_LIVE_PER_LOGIN calls run on that login; (2) the paid engines – gpt-live on an OpenAI key, then gpt-realtime or
+// one Auto takes. Order: (1) codex-live on a Codex account whose owner turned on planVoice, not at its limit, while fewer
+// than PLAN_LIVE_PER_LOGIN calls run on that login; (2) the paid engines – gpt-live on an OpenAI key, then gpt-realtime or
 // gemini-live as the Voice use routes (realtime/setup.ts realtimeChoice) – only while settings.voice.realtime is 'auto'
 // and the cost lock (accounts/paid-lock.ts) lets that account bill; (3) the talker, free, always. A pick of the person's
 // (settings.voice.engine) goes first when it can run. A failing engine falls to the next one that can run – never to a
@@ -36,6 +36,8 @@ export interface ChoiceInput {
   mayBill(account: Account): boolean;
   /** Live calls running on this login now. */
   liveOn(accountId: string): number;
+  /** Why a plan cannot take a call now – "limit until 10 Dec 08:38" (accounts/plan-hold.ts holdOf); undefined: it can. */
+  held?(account: Account): string | undefined;
 }
 
 const usable = (account: Account) => account.enabled && account.state !== 'needs_login' && account.state !== 'error' && account.state !== 'disabled';
@@ -45,10 +47,13 @@ const keyed = (account: Account) => account.auth === 'api_key' || account.auth =
 export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   const out: EngineCandidate[] = [];
   const plans = input.accounts.filter((account) => account.provider === 'codex' && account.planVoice && usable(account) && !!account.home).sort((a, b) => a.priority - b.priority);
-  const free = plans.find((account) => input.liveOn(account.id) < PLAN_LIVE_PER_LOGIN);
+  const open = plans.filter((account) => !input.held?.(account));
+  const free = open.find((account) => input.liveOn(account.id) < PLAN_LIVE_PER_LOGIN);
   if (plans.length) {
+    // 1.4.7679: a plan at its limit says so ("limit until 10 Dec 08:38"), so the voice switch shows why ChatGPT is greyed
+    const why = free ? undefined : open.length ? `${PLAN_LIVE_PER_LOGIN} calls already run on this login` : input.held!(plans[0]);
     out.push({ account: free ?? plans[0], model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: 'ChatGPT Live · your plan', paid: 'plan', unofficial: true, available: !!free,
-      ...(free ? {} : { why: `${PLAN_LIVE_PER_LOGIN} calls already run on this login` }) } });
+      ...(why ? { why } : {}) } });
   } else out.push({ model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: 'ChatGPT Live · your plan', paid: 'plan', unofficial: true, available: false, why: `turn on "${PLAN_VOICE_LABEL}" on a Codex account` } });
 
   const off = input.realtime !== 'auto' ? 'realtime voice is off in Settings › Voice' : undefined;

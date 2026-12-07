@@ -63,12 +63,14 @@ export function lineText(message: Message): string | undefined {
   return clean && clean.length > CALL_LINE_TEXT ? `${clean.slice(0, CALL_LINE_TEXT - 1)}…` : clean || undefined;
 }
 
-/** The line a chat row adds to an open call, or undefined. */
+/**
+ * The line a chat row adds to an open call, or undefined. 3.1.91: only a row marked with this call is its line (callLine);
+ * a line typed in the chat while the call runs stays the chat's – shown, counted, previewed.
+ */
 export function lineOf(s: RuntimeServices, call: LineCall, message: Message): CallLine | undefined {
   if (message.conversationId !== call.conversationId || message.id === call.rowId || message.state !== 'final' || message.seq <= call.seq) return undefined;
   const marked = message.meta.call?.id === call.id || message.meta.status?.details?.callId === call.id;
-  const counts = message.kind === 'status' ? marked : message.kind === 'text' && (marked || !message.silent);
-  const text = counts ? lineText(message) : undefined;
+  const text = marked && (message.kind === 'status' || message.kind === 'text') ? lineText(message) : undefined;
   return text ? { at: message.createdAt, ...speaker(s, call, message), text, messageId: message.id } : undefined;
 }
 
