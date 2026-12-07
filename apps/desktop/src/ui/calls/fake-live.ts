@@ -11,7 +11,7 @@ import type { LiveCall } from '../../shared/model/call.ts';
 export const DEMO_CHAT = 'demo-chat';
 const T0 = Date.UTC(2026, 11, 7, 14, 0, 0);
 
-const LISTENERS = ['Cleo', 'Dan', 'Eva', 'Finn', 'Gil', 'Hana', 'Ivo', 'Jo', 'Kim', 'Lia'];
+const LISTENERS = ['Cleo', 'Dan', 'Eva', 'Fay', 'Gil', 'Hana', 'Ivo', 'Jo', 'Kim', 'Lia'];
 
 function base(conversationId: string, now: number): CallLiveState {
   return {
@@ -25,7 +25,7 @@ function base(conversationId: string, now: number): CallLiveState {
       { agentId: 'agent-ava', name: 'Ava', role: 'in', by: 'start', since: now - 192_000, doing: 'running tests · 2m', working: true, speaking: true },
       { agentId: 'agent-ben', name: 'Ben', role: 'in', by: 'gate', why: "it's about Instagram", since: now - 60_000 },
       ...LISTENERS.map((name, index) => ({ agentId: `agent-${name.toLowerCase()}`, name, role: 'listening' as const, by: 'start' as const, since: now - 192_000 + index })),
-      { agentId: 'agent-emil', name: 'Emil', role: 'knocking', by: 'agent:agent-emil', why: 'I wrote that chapter', since: now - 8_000 },
+      { agentId: 'agent-noel', name: 'Noel', role: 'knocking', by: 'agent:agent-noel', why: 'I built that page', since: now - 8_000 },
     ],
     people: [],
     voice: { engine: 'codex-live', model: 'gpt-live-1.1-codex', transport: 'webrtc', account: 'Codex plan', paid: 'plan', unofficial: true, mode: 'live', wordsSpoken: 312 },

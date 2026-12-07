@@ -20,7 +20,7 @@ test('roster: the lead first, then by when they came in; listeners by name in on
   const swapped = { ...state, lead: 'agent-ben' };
   assert.deepEqual(inAgents(swapped).map((agent) => agent.name), ['Ben', 'Ava'], 'the lead picks up first, whoever came first');
   assert.equal(listeningLine(state), 'Listening: Cleo, Dan +8');
-  assert.deepEqual(knockingAgents(state).map((agent) => agent.name), ['Emil']);
+  assert.deepEqual(knockingAgents(state).map((agent) => agent.name), ['Noel']);
   assert.equal(listeningLine({ agents: state.agents.filter((agent) => agent.role !== 'listening') }), undefined);
 });
 

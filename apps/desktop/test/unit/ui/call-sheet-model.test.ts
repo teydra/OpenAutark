@@ -12,7 +12,7 @@ import { FAKE_ENGINES } from '../../../src/ui/calls/fake-live.ts';
 const ava: SheetMember = { id: 'a-ava', kind: 'agent', name: 'Ava', role: 'Head of Software' };
 const ben: SheetMember = { id: 'a-ben', kind: 'agent', name: 'Ben', role: 'Social Media' };
 const cleo: SheetMember = { id: 'a-cleo', kind: 'agent', name: 'Cleo', role: 'Communication' };
-const jonas: SheetMember = { id: 'p-jonas', kind: 'person', name: 'Jonas', role: 'Partner', devices: 'PC, phone' };
+const max: SheetMember = { id: 'p-max', kind: 'person', name: 'Max', role: 'Partner', devices: 'PC, phone' };
 const abe: SheetMember = { id: 'p-abe', kind: 'person', name: 'Abe', role: 'Designer' };
 
 test('main button: 1:1 "Call Ava", group "Call everyone here", picked "Call Ben" / "Call 2", whole system "Call everyone"', () => {
@@ -21,20 +21,20 @@ test('main button: 1:1 "Call Ava", group "Call everyone here", picked "Call Ben"
   assert.equal(mainButtonLabel({ wholeSystem: false, picked: ['Ben'] }), 'Call Ben');
   assert.equal(mainButtonLabel({ wholeSystem: false, picked: ['Ben', 'Cleo'] }), 'Call 2');
   assert.equal(mainButtonLabel({ wholeSystem: true, picked: [] }), 'Call everyone');
-  assert.equal(mainButtonLabel({ wholeSystem: true, picked: ['Ava', 'Ben', 'Jonas'] }), 'Call 3', 'whole system with a pick counts the pick');
+  assert.equal(mainButtonLabel({ wholeSystem: true, picked: ['Ava', 'Ben', 'Max'] }), 'Call 3', 'whole system with a pick counts the pick');
   assert.equal(mainButtonLabel({ direct: 'Ava', wholeSystem: true, picked: [] }), 'Call everyone', 'Whole system wins over the 1:1');
 });
 
 test('in a chat the sheet offers the chat\'s members in the chat\'s order; the search only applies to the whole system', () => {
-  assert.deepEqual(offeredMembers({ chat: [cleo, jonas, ava], system: [ava, ben, cleo, jonas, abe], wholeSystem: false, query: 'zzz' }).map((m) => m.name), ['Cleo', 'Jonas', 'Ava']);
+  assert.deepEqual(offeredMembers({ chat: [cleo, max, ava], system: [ava, ben, cleo, max, abe], wholeSystem: false, query: 'zzz' }).map((m) => m.name), ['Cleo', 'Max', 'Ava']);
 });
 
 test('whole system: every agent first, then people, each by name; the search matches every word in name or role', () => {
-  const system = [jonas, cleo, abe, ben, ava];
-  assert.deepEqual(offeredMembers({ chat: [], system, wholeSystem: true, query: '' }).map((m) => m.name), ['Ava', 'Ben', 'Cleo', 'Abe', 'Jonas']);
+  const system = [max, cleo, abe, ben, ava];
+  assert.deepEqual(offeredMembers({ chat: [], system, wholeSystem: true, query: '' }).map((m) => m.name), ['Ava', 'Ben', 'Cleo', 'Abe', 'Max']);
   assert.deepEqual(offeredMembers({ chat: [], system, wholeSystem: true, query: 'media' }).map((m) => m.name), ['Ben']);
   assert.deepEqual(offeredMembers({ chat: [], system, wholeSystem: true, query: 'head soft' }).map((m) => m.name), ['Ava']);
-  assert.deepEqual(offeredMembers({ chat: [], system, wholeSystem: true, query: 'JO' }).map((m) => m.name), ['Jonas'], 'case does not matter');
+  assert.deepEqual(offeredMembers({ chat: [], system, wholeSystem: true, query: 'MAX' }).map((m) => m.name), ['Max'], 'case does not matter');
   assert.deepEqual(offeredMembers({ chat: [], system, wholeSystem: true, query: 'nobody' }), []);
 });
 
@@ -47,14 +47,14 @@ test('Luna\'s line shows when more than one agent is reached and nobody is picke
 
 test('the faces\' caption shows four names, then +N', () => {
   assert.equal(namesLine(['Ava', 'Ben']), 'Ava · Ben');
-  assert.equal(namesLine(['Ava', 'Ben', 'Cleo', 'Dan', 'Eva', 'Finn']), 'Ava · Ben · Cleo · Dan +2');
+  assert.equal(namesLine(['Ava', 'Ben', 'Cleo', 'Dan', 'Eva', 'Fay']), 'Ava · Ben · Cleo · Dan +2');
 });
 
 test('calls.start: this chat\'s call carries no scope (today\'s runtime), a pick its members in tap order, the whole system "system"', () => {
   assert.deepEqual(startParams({ conversationId: 'c1', wholeSystem: false, picked: [] }), { conversationId: 'c1' });
   assert.deepEqual(startParams({ conversationId: 'c1', wholeSystem: false, picked: ['a-ben', 'a-ava'] }), { conversationId: 'c1', scope: { kind: 'pick', members: ['a-ben', 'a-ava'] } });
   assert.deepEqual(startParams({ conversationId: '', wholeSystem: true, picked: [] }), { conversationId: '', scope: { kind: 'system' } });
-  assert.deepEqual(startParams({ conversationId: 'c1', wholeSystem: true, picked: ['p-jonas'] }), { conversationId: 'c1', scope: { kind: 'pick', members: ['p-jonas'] } });
+  assert.deepEqual(startParams({ conversationId: 'c1', wholeSystem: true, picked: ['p-max'] }), { conversationId: 'c1', scope: { kind: 'pick', members: ['p-max'] } });
   assert.deepEqual(startParams({ conversationId: 'c1', wholeSystem: false, picked: [], engine: 'talker' }), { conversationId: 'c1', engine: 'talker' });
 });
 
