@@ -124,10 +124,10 @@ test('"team" with no decision model: the giver keeps it when no manager exists',
 });
 
 test('"team" with the decision model: it sees who fits and who is free right now; a paused colleague is no choice (task_3d1wvxtq 4)', async () => {
-  const asked: Array<{ question: string; options: string[] }> = [];
+  const asked: Array<{ question: string; options: string[]; context: string }> = [];
   const decisions = {
     available: () => true,
-    decide: async (request: { question: string; options: string[] }) => {
+    decide: async (request: { question: string; options: string[]; context: string }) => {
       asked.push(request);
       return { choice: request.options.find((option) => option.startsWith('Mara')), confidence: 0.9, by: 'test' };
     },
@@ -144,8 +144,9 @@ test('"team" with the decision model: it sees who fits and who is free right now
   const result = JSON.parse(String((out.content[0] as { text?: string }).text));
   assert.equal(result.owner, 'Mara (ag_mara)');
   assert.equal(asked.length, 1);
-  assert.deepEqual(asked[0].options, ['Jonas (Dev) · 0 open · busy right now', 'Mara (Dev) · 0 open · free'], 'never the giver, never a paused colleague');
-  assert.match(asked[0].question, /a free one before a busy one/);
+  assert.deepEqual(asked[0].options, ['Jonas – Dev', 'Mara – Dev'], 'never the giver, never a paused colleague');
+  assert.match(asked[0].context, /### Jonas – Dev\nagent · specialist · reports to the person · 0 open · busy right now/);
+  assert.match(asked[0].context, /### Mara – Dev\nagent · specialist · reports to the person · 0 open · free/);
 });
 
 test('the watcher wakes nobody on a timer of its own: open work and a person\'s untouched to-do stay quiet for days', () => {

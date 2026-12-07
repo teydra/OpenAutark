@@ -94,7 +94,7 @@ test('a person finishes work an agent gave them: the agent hears how it ended', 
   assert.ok(r.wakeRows().some((row) => row.agent_id === 'ag_research' && /"Pick the colours" \(task_\w+\), which I gave Anna Berg, is done/.test(row.note ?? '')), 'the giver hears it');
 });
 
-test('the to-do button on a colleague\'s phone: a screenshot, the line as their own to-do (their assistant sorts it), a quick task to an agent they work with', async (t) => {
+test('the to-do button on a colleague\'s phone: a screenshot, the line to the router among the agents they work with, a quick task to an agent they work with', async (t) => {
   const r = peopleRig({ modules: [registerPersonVoice] });
   t.after(() => r.cleanup());
   const anna = await r.join('Anna Berg', { scopes: { spaces: ['sp_company'], startChats: true, assignAgents: true } });
@@ -102,10 +102,12 @@ test('the to-do button on a colleague\'s phone: a screenshot, the line as their 
   const shot = await anna.client.call<{ id: string }>('files.upload', { name: 'screen-1.jpg', mime: 'image/jpeg', dataBase64: Buffer.from('jpeg bytes').toString('base64') });
   // Einfach-Runde 2 (30.11.2026): the one task door tasks.addLine – the old tasks.quickCreate is gone.
   const [task] = (await anna.client.call<{ tasks: TaskView[] }>('tasks.addLine', { text: 'The header looks broken', attachments: [{ fileId: shot.id, name: 'screen-1.jpg' }], clientId: 'c1' })).tasks;
-  // Quests round 20.11.2026 (one intake): the line stands at once as the person's own to-do; their assistant sorts it.
-  assert.equal(task.assigneeKind, 'human');
-  assert.equal(r.tasks.get(task.id)!.assigneeId, anna.person.id);
+  // Task router (07.12.2026): a line that names nobody goes to "team" – stored at once, placed among the agents she works with.
+  assert.notEqual(task.assigneeKind, 'human', 'not her own to-do');
   assert.equal(r.tasks.get(task.id)!.createdBy, anna.person.id);
+  const placed = (await r.tasks.placed(task.id))!;
+  assert.equal(placed.assigneeKind, 'agent');
+  assert.notEqual(placed.assigneeId, 'ag_secret', 'never an agent she may not give work to');
   const [given] = (await anna.client.call<{ tasks: TaskView[] }>('tasks.addLine', { text: 'Fix the header', clientId: 'c2', target: { kind: 'agent', id: 'ag_research' } })).tasks;
   assert.equal(given.assigneeId, 'ag_research', 'an agent they work with takes a line given to it');
   assert.deepEqual(r.tasks.get(task.id)!.files?.map((file) => file.name), ['screen-1.jpg']);
