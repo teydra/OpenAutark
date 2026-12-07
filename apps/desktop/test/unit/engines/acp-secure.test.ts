@@ -63,3 +63,26 @@ test('acp secure: a Trust-mode company allows at once, as today', async () => {
   for (const id of [901, 902, 903, 904]) assert.deepEqual(agent.state.replies.get(id).result.outcome, { outcome: 'selected', optionId: 'yes' });
   assert.equal(fake.gates.length, 0);
 });
+
+test('acp phone guard: native permission with literal adb gets rejected in Trust and Secure; grep still reaches normal policy', async () => {
+  for (const mode of ['trust', 'secure'] as const) {
+    const fake = fakeSecurity({ mode, gate: () => ({ ok: true }) });
+    const commands = ['adb devices', 'grep adb log.txt'];
+    const { agent, engine } = setup({
+      onPrompt: (t) => commands.forEach((command, i) => t.request(901 + i, 'session/request_permission', {
+        sessionId: t.sessionId, toolCall: { toolCallId: `shell-${i}`, kind: 'execute', rawInput: { command } }, options: OPTIONS,
+      })),
+    }, { security: fake.lookup });
+    agent.state.onReply = () => {
+      if (agent.state.replies.size < commands.length) return;
+      const pending = [...agent.state.prompts.values()][0];
+      agent.calls[0].child.send({ jsonrpc: '2.0', id: pending.id, result: { stopReason: 'end_turn' } });
+    };
+    try {
+      assert.equal((await engine.run(turnInput().input)).stop, 'done');
+      assert.deepEqual(agent.state.replies.get(901).result.outcome, { outcome: 'selected', optionId: 'no' });
+      assert.deepEqual(agent.state.replies.get(902).result.outcome, { outcome: 'selected', optionId: 'yes' });
+      assert.deepEqual(fake.gates.map((gate) => gate.summary), mode === 'secure' ? ['Run: grep adb log.txt'] : []);
+    } finally { await engine.dispose(); }
+  }
+});

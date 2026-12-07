@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { CORE_TOOLS, LEAN_SETTINGS, coreTools, promptArgs } from '../../../src/runtime/engines/claude/lean.ts';
 import { AGENT_FEATURES_KEPT, agentThread, helperThread, imageThread } from '../../../src/runtime/engines/codex/helper-thread.ts';
 
-const WHY = 'the delete guard checks only shell.exec – a native shell needs shellDeleteRefusal in front of it first (docs/DELETE_GUARD.md)';
+const WHY = 'the delete and phone guards check shell.exec – any native shell needs equivalent coverage first';
 const CLAUDE_SHELLS = ['Bash', 'PowerShell', 'Agent', 'Task'];
 const CODEX_SHELLS = ['shell_tool', 'unified_exec', 'shell_snapshot', 'shell_zsh_fork', 'js_repl'];
 

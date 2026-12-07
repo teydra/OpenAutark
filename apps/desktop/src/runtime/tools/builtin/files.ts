@@ -12,6 +12,7 @@
 // files.list shows what is there (file-miss.ts missText); files.list counts the entries past its first 500.
 // task_7ja3mcr6 (28.11.2026): files.delete (files-delete.ts) is the structured way to delete; shell.exec refuses a command
 // whose recognizable recursive delete reaches a kept folder before it starts (files/shell-deletes.ts) – a layer, no sandbox.
+// Recognizable phone commands use phone.* instead (files/shell-phone.ts); Autark’s internal driver is not an agent shell.
 // Owns: files.read, files.write, files.list, shell.exec, the path rule (resolvePath) and the resource of a workspace
 // path (workspaceResource: one spelling per file); isInside / realInside for the worktrees (git/).
 // Never: lets a command run unbounded (timeout + output cap; killed on run abort).
@@ -32,6 +33,7 @@ import { drainJobOutput, shellJobArgs, shellJobBroker } from '../../system/shell
 import { pwshDir } from '../../engines/wf-shim.ts'; // B-080 wave 3: the engines' PowerShell 7
 import { deleteTool, zonesFor } from './files-delete.ts'; // task_7ja3mcr6: files.delete and the kept folders
 import { shellDeleteRefusal } from '../../files/shell-deletes.ts';
+import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import os from 'node:os';
 
 const MAX_READ = 256 * 1024;
@@ -291,6 +293,8 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     needs: { gate: 'commands', effect: ['command', 'cwd'], more: (args) => (typeof args.cwd === 'string' && args.cwd.trim() ? [{ capability: 'write', path: args.cwd.trim() }] : []) },
     describe: (args, ctx) => commandAction(ctx, { summary: `Run: ${clip(args.command, 200)}`, resource: shellResource(args.command, args.cwd), reversible: false, external: false }, args.env),
     async run(args, ctx) {
+      const phone = shellPhoneRefusal(args.command);
+      if (phone) return failure(phone);
       const cwd = commandCwd(ctx, args.cwd);
       // task_7ja3mcr6: a recognizable recursive delete that reaches a kept folder does not start (files/shell-deletes.ts)
       let refused: string | undefined;
