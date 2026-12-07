@@ -309,3 +309,21 @@ test('VoiceCalls: with the cost lock on, a failing codex-live never falls to a p
   voice.stop();
 });
 
+test('VoiceCalls P4b: a device leg that finds no live engine starts the free voice for its call; the Audio Port\'s does not', async () => {
+  const { chat, services, log } = calls(false);
+  const talked: Array<[string, string]> = [];
+  const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async () => { throw new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN); } });
+  const voice = new VoiceCalls({ services: () => services, log, fetch: fakeFetch(500, '').fetch, connect: fakeConnect().connect, engine, talker: (conversationId, callId) => { talked.push([conversationId, callId]); } });
+  const device = { key: 'pc-1', name: 'PC' };
+  const callId = log.start(chat.id, device);
+  assert.equal(voice.usesTalker(callId), false, 'Auto picked ChatGPT Live: the call opened without the talker');
+  await assert.rejects(voice.connect(callId, device.key, OFFER));
+  assert.deepEqual(talked, [[chat.id, callId]]);
+  log.end(callId, device.key);
+  const port = { key: 'audio-port', name: 'Audio Port' };
+  const portCall = log.start(chat.id, port);
+  await assert.rejects(voice.connect(portCall, port.key, OFFER));
+  assert.deepEqual(talked, [[chat.id, callId]], 'nothing would speak the talker\'s lines on the port');
+  voice.stop();
+});
+

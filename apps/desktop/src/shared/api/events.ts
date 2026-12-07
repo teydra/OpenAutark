@@ -133,6 +133,7 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'conversation.removed':
     case 'bridge.upserted':
     case 'calls.live': // B-081: rings and running calls reach every chat-capable device
+    case 'calls.voiceControl': // calls rebuilt P4b: a live voice's stop reaches the device whose media leg holds the call (it checks the callId)
       return 'chats';
     case 'media.upserted':
       return value.conversationId ? `chat:${value.conversationId}` : 'chats';

@@ -42,6 +42,8 @@ export interface VoiceCallsDeps {
   hub?: () => CallLiveHub | undefined;
   /** Tests: the engine for a candidate. */
   engine?: (candidate: EngineCandidate) => LiveVoiceEngine;
+  /** P4b: a device leg found no engine – the free voice speaks after all (wiring.ts startTalker). */
+  talker?: (conversationId: string, callId: string) => void;
 }
 
 interface Held {
@@ -147,6 +149,8 @@ export class VoiceCalls {
       }
     }
     if (failed) this.note({ callId, conversationId, agentId } as Held, fallbackLine(failed, 'talker'));
+    // P4b: the call opened without the talker (Auto picked a live engine); a device's voice conversation takes it over now
+    if (legKey !== AUDIO_PORT_LEG && this.deps.log.running().some((call) => call.callId === callId)) { try { this.deps.talker?.(conversationId, callId); } catch { /* its own */ } }
     throw lastError instanceof WorkforceError ? lastError : new WorkforceError('unavailable', 'No live voice engine can take this call now.');
   }
 
