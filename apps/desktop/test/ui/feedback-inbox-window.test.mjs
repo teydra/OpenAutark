@@ -153,6 +153,12 @@ test('feedback privacy is available before sending; the team inbox reads text an
     await inbox.locator('.feedback-inbox-text').getByText(report.text, { exact: true }).waitFor();
     await page.waitForFunction(() => !document.querySelector('.feedback-inbox-refresh')?.disabled);
     await inbox.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+    // the layout follows a resize a moment after innerWidth/innerHeight do (CI: the dialog measured at the old size once);
+    // wait until it has, so a box that really overflows still fails below after 5 s
+    await page.waitForFunction(() => {
+      const box = document.querySelector('dialog.feedback-inbox')?.getBoundingClientRect();
+      return !!box && box.left >= -1 && box.top >= -1 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1;
+    }, undefined, { timeout: 5_000 }).catch(() => undefined);
     const bounds = await inbox.boundingBox();
     t.diagnostic(`${name}: ${JSON.stringify(bounds)}`);
     await shot(`feedback-inbox-${name}`);
