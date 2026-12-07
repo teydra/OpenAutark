@@ -263,6 +263,8 @@ export interface LiveVoiceSession {
   inform(text: string, key?: string): void;
   /** Say this now, in the voice's own words. */
   tell(text: string): void;
+  /** A line typed into the chat during the call: a person's own words as context, never system authority. */
+  typed?(text: string): void;
   /** New standing instructions from now on. */
   redirect(instructions: string): void;
   setQuiet(quiet: boolean): void;
@@ -272,7 +274,7 @@ export interface LiveVoiceSession {
 export interface LiveVoiceEngine {
   readonly id: VoiceEngineId;
   /** webrtc engines get the device's SDP offer and return the answer SDP. */
-  open(config: LiveVoiceConfig, events: LiveVoiceEvents, media: { offer?: string }, signal?: StopSignal): Promise<{ session: LiveVoiceSession; answer?: string }>;
+  open(config: LiveVoiceConfig, events: LiveVoiceEvents, media: { offer?: string; source?: AudioSource }, signal?: StopSignal): Promise<{ session: LiveVoiceSession; answer?: string }>;
 }
 
 /** The hub as the other runtime parts use it (P3's Gate and tools, P4's voice calls). */

@@ -2,8 +2,10 @@
 // choice (codex-live, gpt-live, gpt-realtime, gemini-live, the talker) behind one seam (shared/model/call-live.ts
 // LiveVoiceEngine) – into today's calls (runtime/calls/wiring.ts createCalls calls wireVoice after wireGate; stopCalls
 // calls stopVoice). VoiceCalls (voice-calls.ts) holds the WebRTC sessions; socket engines stay on realtime/session.ts and
-// the talker on talker.ts. voiceUsesTalker: the talker opens with a call only when Auto picks it (no double voice in a
-// realtime call); a leg that finds no engine starts it after all (startTalker).
+// the talker on talker.ts, each behind the voice seam (voice-engines.ts) and attached to the hub (voice-calls.ts).
+// voiceUsesTalker: the talker opens with a call only when Auto picks it (no double voice in a realtime call); a leg that
+// finds no engine, or a live voice that fails, starts it after all (startTalker); once the talker holds a call (holdTalker)
+// its session joins the hub.
 // Owns: that wiring and its lookups. Never: provider protocol, tokens, another package's wiring.
 
 import type { VoiceEngineId, VoiceEngineOffer, VoiceTransport } from '../../../shared/model/call-live.ts';
@@ -23,7 +25,7 @@ const realFetch: LiveFetch = (url, init) => fetch(url, init as RequestInit) as u
 /** Starts the voice engines for this runtime. */
 export function wireVoice(services: object, calls: CallParts, options: { fetch?: LiveFetch } = {}): void {
   const s = services as RuntimeServices;
-  voices.set(services, new VoiceCalls({ services: () => s, log: calls.log, fetch: options.fetch ?? realFetch, connect: wsConnect, hub: () => liveHubOf(services), talker: (conversationId, callId) => startTalker(services, conversationId, callId) }));
+  voices.set(services, new VoiceCalls({ services: () => s, log: calls.log, fetch: options.fetch ?? realFetch, connect: wsConnect, hub: () => liveHubOf(services), callTalker: calls.talker, talker: (conversationId, callId) => startTalker(services, conversationId, callId) }));
   talkers.set(services, calls.talker);
 }
 

@@ -70,6 +70,8 @@ export interface CallTalkerDeps {
   timeoutMs?: number;
   /** B-081: the call rows (call-log.ts): who rang a call, its lines, an agent joining it; owner 19.11.2026: whether this PC holds it (holder). */
   calls?: { record(conversationId: string, callId: string): CallRecord | undefined; join(conversationId: string, callId: string, agentId: string): void; holder?(callId: string): string | undefined };
+  /** Calls rebuilt: the voice's session opened for this call – it joins the call's voice seam (voice/voice-calls.ts holdTalker). */
+  opened?(conversationId: string, callId: string): void;
 }
 
 /** One call's voice: its session, who it speaks as and the lines it has not answered yet. */
@@ -213,6 +215,7 @@ export class CallTalker {
       chat: this.deps.voice({ purpose: 'call voice', system: voiceSystem(this.s, agentId, conversationId, team), effort: 'low' }), // decision 7.5; TALK 19.11.2026: Luna thinks 0 tokens on a line at low – 'none' and the fast tier measured no sooner first word
     };
     this.calls.set(conversationId, entry);
+    if (callId) quiet(() => this.deps.opened?.(conversationId, callId), undefined);
     return entry;
   }
 

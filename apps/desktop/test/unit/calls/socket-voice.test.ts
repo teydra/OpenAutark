@@ -135,7 +135,7 @@ test('what the system does to the one voice: inform, tell, redirect, quiet, inte
   assert.equal(socket.of('response.create').length, 0);
   session.tell('The build is done.');
   const told = socket.sent.at(-2)!.item;
-  assert.equal(told.role, 'system');
+  assert.equal(told.role, 'user', 'quoted chat data never has system authority');
   assert.match(told.content[0].text, /I say it now, in my own words/);
   assert.match(told.content[0].text, /"The build is done\."/);
   assert.equal(socket.sent.at(-1)!.type, 'response.create');
@@ -173,7 +173,8 @@ test('a quote in an agent\'s line cannot end the quoted line, and a long one is 
   session.tell(`He said "stop" ${'x'.repeat(5000)}`);
   const text: string = socket.sent.at(-2)!.item.content[0].text;
   assert.ok(text.includes("He said 'stop'"), 'the quotes inside become single ones');
-  assert.ok(text.length <= 4000, 'the provider\'s item limit');
+  assert.ok(text.includes('… more in the chat'), 'a long post is not read whole');
+  assert.ok(text.length <= 900, '600 characters of the post and the frame');
 });
 
 test('refusals: an account of another provider, a cancelled start', async () => {

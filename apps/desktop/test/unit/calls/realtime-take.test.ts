@@ -58,7 +58,10 @@ test('open with a ring in a 1:1: it answers as the caller and opens with its lin
   const opened = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
   assert.equal(opened.agentId, 'ag_ava');
   assert.match(h.opened[0].config.instructions, /I am Ava/);
-  assert.deepEqual(h.opened[0].texts, [{ text: '[I called them about: "Logo". They picked up; I open with: "Gerd, kurz zum Logo."]', respond: true }]);
+  // Calls rebuilt (07.12.2026): the opening line goes through the voice seam's tell.
+  assert.equal(h.opened[0].texts.length, 1);
+  assert.equal(h.opened[0].texts[0].respond, true);
+  assert.match(h.opened[0].texts[0].text, /I say it now[\s\S]*\n"Gerd, kurz zum Logo\."$/);
   assert.deepEqual([h.record().participant, h.record().ring?.answeredAt], ['device:pc', h.clock.now()]);
 });
 
