@@ -1,4 +1,4 @@
-// Calls rebuilt P4b (07.12.2026): "Use this ChatGPT plan for calls" (Account.planVoice) – off by default, only on a Codex
+// Calls rebuilt P4b (07.12.2026): "Live voice with my ChatGPT plan" (Account.planVoice) – off by default, only on a Codex
 // plan login, kept across a fresh read (migration 130, repo) and never synced to another PC (its column is skipped); the
 // engine choice offers ChatGPT Live only while it is on; a device leg that finds no live engine starts the free voice
 // (VoiceCalls deps.talker), the Audio Port's leg does not; a live voice's stop reaches the devices on the 'chats' topic.
@@ -44,7 +44,7 @@ test('engine choice: ChatGPT Live only on a plan login with the switch on', () =
   const input = (planVoice: boolean) => ({ accounts: [{ ...plan, ...(planVoice ? { planVoice: true as const } : {}) }], realtime: 'off' as const, mayBill: () => false, liveOn: () => 0 });
   const off = engineCandidates(input(false))[0].offer;
   assert.equal(off.available, false);
-  assert.match(off.why ?? '', /Use this ChatGPT plan for calls/);
+  assert.match(off.why ?? '', /Live voice with my ChatGPT plan/);
   assert.equal(engineCandidates(input(true))[0].offer.available, true);
 });
 

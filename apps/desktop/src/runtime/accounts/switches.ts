@@ -1,6 +1,6 @@
 // The person's switches on one account (AccountService.update; split out of service.ts at its line limit, calls P4b
 // 07.12.2026): plan credits (B-083), extra usage past a plan's limit (17.11.2026), a plan login kept on this PC
-// (17.11.2026), and "Use this ChatGPT plan for calls" (Account.planVoice, calls rebuilt P4b – a Codex plan login only;
+// (17.11.2026), and "Live voice with my ChatGPT plan" (Account.planVoice, calls rebuilt P4b – a Codex plan login only;
 // runtime/calls/voice/codex-live.ts; unofficial, off by default; the column stays on its PC, devices/sync/tables.ts).
 // Owns: which account may carry which switch. Never: the person-only checks (rpc/handlers/providers.ts) or saving.
 

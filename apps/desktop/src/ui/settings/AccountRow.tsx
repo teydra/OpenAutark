@@ -15,8 +15,9 @@
 // (shared/model/account-order.ts) and a running account says "Running now · N turns" in place of its state chip; a
 // switched-off one says "Switched off" (never a quota) and its action slot offers "Switch on"; one the provider refused for a
 // payment problem says "Off: payment problem" with a line of what the provider said (providers.ts billingHint).
-// 07.12.2026 (calls rebuilt P4b): a Codex plan login the switch "Use this ChatGPT plan for calls" (Account.planVoice, off
-// until the person turns it on) with its line "Unofficial – OpenAI does not offer this; it may stop working any day."
+// 07.12.2026 (calls rebuilt P4b): a Codex plan login the switch "Live voice with my ChatGPT plan" (Account.planVoice, off
+// until the person turns it on; words in shared/model/plan-voice.ts) with its line that it is unofficial. It shows on the
+// first run's AI card too (Stanislaus 07.12.2026: switchable at setup and when a plan is added later) – the one switch.
 // 07.12.2026: the address is no longer masked – with two plans of a provider the mask did not say which login a row is, so a
 // person took the wrong one; this is their own settings page. Sign out asks first: it signs the login out for the whole PC.
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
@@ -27,6 +28,7 @@ import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { isPlanProvider, isUsableState } from '../../shared/model/plan-roles.ts';
 import { creditsPossible } from '../../shared/model/charge.ts';
+import { canPlanVoice, PLAN_VOICE_HINT, PLAN_VOICE_LABEL, planVoiceSwitchName } from '../../shared/model/plan-voice.ts';
 import { isDashScopeBaseUrl } from '../../shared/model/dashscope-host.ts';
 import { askText, confirm } from '../lib/dialog.tsx';
 import { limitSlots, nextCredit, otherWindows, resetButtonLabel, resetClock, resetConfirmText, resetCount, resetExpiryText, resetOutcomeText } from '../lib/limits.ts';
@@ -48,8 +50,6 @@ const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'kimi-cli']);
 /** B-083: the "Plan credits" switch's hint – routing spends them like a plan and before any paying key (accounts/candidates.ts,
  *  routing/pool.ts), not before a plan with quota left. */
 const CREDITS_HINT = 'Prepaid credits from a plan – used like a plan, before paying keys; they expire monthly';
-/** 07.12.2026 calls P4b (DESIGN §5.2): what the Codex plan's call switch says every time – its use is not offered by OpenAI. */
-const PLAN_VOICE_HINT = 'Calls speak with ChatGPT Live on this plan. Unofficial – OpenAI does not offer this; it may stop working any day.';
 /** 24.11.2026: a compatible key's plan credits are a subscription such as Alibaba's Qwen Token Plan, which runs here only as an agent tool – shown only for a DashScope address (dashscope-host.ts). */
 const COMPATIBLE_CREDITS_NOTE = 'Alibaba Qwen Token Plan covers agent tools such as Autark; direct API calls are excluded from its Personal plan';
 
@@ -237,11 +237,11 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
             <div class="account-share-hint">{account.thisPcOnly === true ? 'Only this PC uses it' : 'The account and its sign-in go to every PC of this company'}</div>
           </div>
         )}
-        {cli && account.provider === 'codex' && (
-          <div class="account-share account-voice">
+        {canPlanVoice(account) && (
+          <div class="account-voice">
             <label class="account-share-switch">
-              <Toggle label={`Use ${account.label} for calls`} checked={account.planVoice === true} disabled={busy} onChange={(planVoice) => update({ planVoice })} />
-              <span>Use this ChatGPT plan for calls</span>
+              <Toggle label={planVoiceSwitchName(account)} checked={account.planVoice === true} disabled={busy} onChange={(planVoice) => update({ planVoice })} />
+              <span>{PLAN_VOICE_LABEL}</span>
             </label>
             <div class="account-share-hint">{PLAN_VOICE_HINT}</div>
           </div>

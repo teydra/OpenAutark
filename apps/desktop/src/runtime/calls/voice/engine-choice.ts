@@ -10,6 +10,7 @@
 import type { VoiceEngineId, VoiceEngineOffer, VoiceTransport } from '../../../shared/model/call-live.ts';
 import { PLAN_LIVE_PER_LOGIN } from '../../../shared/model/call-live.ts';
 import type { Account } from '../../../shared/model/providers.ts';
+import { PLAN_VOICE_LABEL } from '../../../shared/model/plan-voice.ts';
 import { DEFAULT_REALTIME_MODEL } from '../realtime/openai.ts';
 import { GPT_LIVE_USD_PER_MIN } from './gpt-live.ts';
 import { CODEX_LIVE_MODEL, GPT_LIVE_MODEL } from './live-webrtc.ts';
@@ -48,7 +49,7 @@ export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   if (plans.length) {
     out.push({ account: free ?? plans[0], model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: 'ChatGPT Live · your plan', paid: 'plan', unofficial: true, available: !!free,
       ...(free ? {} : { why: `${PLAN_LIVE_PER_LOGIN} calls already run on this login` }) } });
-  } else out.push({ model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: 'ChatGPT Live · your plan', paid: 'plan', unofficial: true, available: false, why: 'turn on "Use this ChatGPT plan for calls" on a Codex account' } });
+  } else out.push({ model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: 'ChatGPT Live · your plan', paid: 'plan', unofficial: true, available: false, why: `turn on "${PLAN_VOICE_LABEL}" on a Codex account` } });
 
   const off = input.realtime !== 'auto' ? 'realtime voice is off in Settings › Voice' : undefined;
   const openai = input.accounts.filter((account) => account.provider === 'openai' && keyed(account) && usable(account)).sort((a, b) => a.priority - b.priority);
