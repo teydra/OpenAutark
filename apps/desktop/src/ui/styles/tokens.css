@@ -145,6 +145,10 @@
   --call-bg: #121519; --call-fg: #f2f4f7; --call-muted: #a9b0b9; --call-agent: #5fc48c; --call-person: #8db3ff; --call-quiet: #ffffff26;
   --call-control: #ffffff1a; --call-control-hover: #ffffff2e; --call-danger: #d9473f; --call-danger-hover: #e8584f;
   --call-edge: #ffffff14; --call-shadow: 0 10px 34px #0000004d;
+  /* Calls rebuilt 07.12.2026 (calls.css): ink on a filled call button, an API voice's and a knock's amber, work on hold, the cut-off
+     words of a voice line, the Stop control and the banner's Continue, Accept */
+  --call-on-fill: #fff; --call-warn: #f3c37a; --call-warn-edge: #f3c37a66; --call-warn-bg: #f3c37a1a; --call-held: #f3a39e;
+  --call-unheard: #ffffff40; --call-stop-bg: #d9473f33; --call-stop-bg-hover: #d9473f55; --call-stop-fg: #ff8e87; --call-stop-ink: #7a1d18; --call-accept: #2f9e5e;
 }
 
 /* dark values, shared by explicit dark and system-dark */

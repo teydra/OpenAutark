@@ -62,7 +62,7 @@ export function CallsSection() {
         </Row>
         <Note tone="muted">A paid or unofficial voice runs only when you switch it on: the ChatGPT plan at its account (Settings › Models), an API key engine with realtime voice on.</Note>
       </Group>
-      <Group title="Ringing" hint="How each device may ring when an agent calls you.">
+      <Group title="Ringing" hint="How each device may ring when an agent calls you">
         {ringing.map((device) => (
           <Row key={device.id} label={device.name} hint={device.kind === 'phone' ? 'Phone' : 'PC'}>
             <Select label={`Ringing on ${device.name}`} value={ringOf(device.id)} options={RINGS}
@@ -98,7 +98,7 @@ function AudioPortGroup(props: { on: boolean }) {
   useEffect(() => { if (props.on) void load(); else setPort(null); }, [props.on]);
   const copy = (text: string | undefined) => { if (text) void navigator.clipboard.writeText(text).catch((error: unknown) => toastError(error, 'Not copied')); };
   return (
-    <Group title="Connect other apps (Audio Port)" hint="Other apps on this PC can send and hear a call's audio – only from this PC, only with the token.">
+    <Group title="Connect other apps (Audio Port)" hint="Other apps on this PC can send and hear a call's audio – only from this PC, only with the token">
       <Row label="Audio Port">
         <Toggle label="Audio Port" checked={props.on} onChange={(value) => save({ audioPort: value })} />
       </Row>
