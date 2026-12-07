@@ -72,7 +72,7 @@ export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   out.push(socketOffer('gpt-realtime', !google && socket ? socket.model : DEFAULT_REALTIME_MODEL, 0.1, google ? elsewhere : socketWhy));
   out.push(socketOffer('gemini-live', google ? socket!.model : 'gemini-live', 0.02, google ? socketWhy : elsewhere));
 
-  out.push({ model: 'talker', offer: { id: 'talker', model: 'talker', label: 'Free voice', paid: 'free', available: true } });
+  out.push({ model: 'talker', offer: { id: 'talker', model: 'talker', label: 'Free voice (slower)', paid: 'free', available: true } });
   const pick = input.pick && input.pick !== 'auto' ? out.find((candidate) => candidate.offer.id === input.pick && candidate.offer.available) : undefined;
   return pick ? [pick, ...out.filter((candidate) => candidate !== pick)] : out;
 }
