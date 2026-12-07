@@ -3,12 +3,15 @@
 // call with the person and the lead, then reused. An agent becomes a member when it turns `in` and stays one, so the call
 // has a home, a transcript and a chat every in-call agent can act in (the Bridge's steer and wakes need membership).
 // Listening agents are not added – they read the call through their "## Live call" section.
+// Who may come into a call (review 07.12.2026, X-2 / P3-3) is one rule, mayJoin: a call is as private as its chat.
 // Also who leads such a call: the person's personal manager (the org's head of staff – the agent hired from the
 // 'manager' template that reports to the person), else the top agent of the org.
-// Owns: the standing chat's id (kv 'calls' / 'chat') and its members. Never: the call row (call-log.ts) or roles (hub).
+// Owns: the standing chat's id (kv 'calls' / 'chat') and its members, and who may join a call. Never: the call row (call-log.ts) or roles (hub).
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
+import type { CallRole, CallRoleBy } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import { isDirect } from '../../chat/direct.ts';
 import { KvRepo } from '../../store/kv.ts';
 
 export const CALLS_CHAT_TITLE = 'Calls';
@@ -54,4 +57,29 @@ export function joinCallsChat(services: Pick<RuntimeServices, 'chats'>, conversa
   const members = quiet(() => services.chats.members(conversationId), []);
   if (members.some((member) => member.memberId === agentId && member.leftAt === undefined)) return;
   services.chats.setMembers(conversationId, { add: [agentId] }, HUMAN_ID, { quiet: true });
+}
+
+/**
+ * Whether an agent may come into a call (every way in asks here: call.invite, calls.invite, calls.role, the Gate, the
+ * voice's bring_in) – undefined when it may, else why not. A member of the call's chat: yes. The standing "Calls" chat:
+ * anyone, and it becomes a member when it turns `in`. A 1:1: nobody else, it is private. A group: members only – the
+ * person's own tap adds the member first. An agent outside a group may knock (it reads nothing while it knocks) and the
+ * person's tap on the knock lets it in; a yes heard by the voice (bring_in) is not that tap.
+ */
+export function mayJoin(services: Pick<RuntimeServices, 'db' | 'chats'>, call: { conversationId: string }, agentId: string, by: CallRoleBy, role: Exclude<CallRole, 'out'> = 'in'): string | undefined {
+  const { conversationId } = call;
+  const member = quiet(() => services.chats.members(conversationId), []).some((one) => one.memberId === agentId && one.leftAt === undefined);
+  if (member) return undefined;
+  if (isCallsChat(services, conversationId)) {
+    if (role === 'in') quiet(() => joinCallsChat(services, conversationId, agentId), undefined);
+    return undefined;
+  }
+  const chat = quiet(() => services.chats.get(conversationId), undefined);
+  if (!chat) return 'the chat of this call is not known here';
+  if (isDirect(chat)) return 'this call is in a private 1:1 chat – start a group call';
+  if (role === 'knocking') return undefined;
+  if (by === 'person') {
+    try { services.chats.setMembers(conversationId, { add: [agentId] }, HUMAN_ID); return undefined; } catch { return 'could not be added to the chat of this call'; }
+  }
+  return 'not in this chat – ask the person to add it';
 }

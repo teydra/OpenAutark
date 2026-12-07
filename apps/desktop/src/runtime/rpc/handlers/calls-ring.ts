@@ -3,6 +3,7 @@
 //   calls.role – the person's tap on a face: bring a listening agent in, send one to the background, remove it, let a
 //     knocking agent in ('in') or not ('out'); by 'person'.
 //   calls.invite – the person's "+ Add": agents in (by 'person'), colleagues of the call's chat rung into it.
+//     Both ways in ask calls-chat.ts mayJoin: the person's tap adds a group's missing member first; a 1:1 stays two.
 //   calls.recent – the Calls page: the newest call rows of every chat, with who was in and the end verdict.
 // The person's own devices only (this PC's window and their paired devices – callDevice), as every calls.* method.
 // Owns: those methods' params and scope. Never: the Gate's or the ring policy's logic (runtime/calls/live).
@@ -10,7 +11,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import { callRecord, callState } from '../../../shared/model/call.ts';
 import type { CallInviteResult, RecentCall } from '../../../shared/model/call-live.ts';
-import { activeAgents } from '../../calls/live/calls-chat.ts';
+import { activeAgents, mayJoin } from '../../calls/live/calls-chat.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
 import { input, oneOf, optNum, optStrings, text } from '../params.ts';
@@ -70,6 +71,8 @@ export function register(table: HandlerTable): void {
     const state = running(ctx, callId);
     const known = state.agents.some((agent) => agent.agentId === agentId) || activeAgents(ctx.services).some((agent) => agent.id === agentId);
     if (!known) throw new WorkforceError('not_found', 'No such agent.', { details: { agentId } });
+    const closed = role === 'out' ? undefined : mayJoin(ctx.services, state, agentId, 'person', role);
+    if (closed) throw new WorkforceError('conflict', `This agent cannot come in: ${closed}.`, { details: { agentId } });
     return hubOf(ctx).setRole(callId, agentId, role, 'person');
   });
   table.add('calls.invite', { agent: 'open', params: {
@@ -95,11 +98,14 @@ export function register(table: HandlerTable): void {
       const agent = agents.find((one) => one.id === agentId);
       if (!agent) { result.refused.push({ name: agentId, why: 'no active agent' }); continue; }
       if (state.agents.find((one) => one.agentId === agentId)?.role === 'in') { result.refused.push({ name: agent.name, why: 'already in the call' }); continue; }
+      const closed = mayJoin(ctx.services, state, agentId, 'person');
+      if (closed) { result.refused.push({ name: agent.name, why: closed }); continue; }
       hub.setRole(callId, agentId, 'in', 'person');
       result.added.push(agent.name);
     }
     for (const person of optStrings(o, 'people', { maxItems: 10, max: 128 }) ?? []) {
-      const rang = await ringColleague(ctx.services, hub.state(callId) ?? state, state.lead, person, 'The person adds you to the call');
+      const alert = o.alert === 'display' ? 'display' as const : 'sound' as const;
+      const rang = await ringColleague(ctx.services, hub.state(callId) ?? state, state.lead, person, 'The person adds you to the call', { alert, byPerson: true });
       if ('why' in rang) result.refused.push({ name: person, why: rang.why });
       else result.ringing.push({ person: rang.person, devices: rang.devices });
     }
