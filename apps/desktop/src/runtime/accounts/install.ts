@@ -5,6 +5,10 @@
 // CODEX_NON_INTERACTIVE=1 and redirected stdio answer every prompt "no"); `npm i -g @openai/codex@latest` only
 // when that route failed and npm exists – the same command updates a Codex in npm's global folder (engines/cli-update.ts,
 // Fest 22.11.2026). A route counts once the finder sees the CLI (fresh PATH).
+// AF-024 (Autark-Plus): Gemini CLI has no standalone installer – Google's documented way is
+// `npm install -g @google/gemini-cli` (Node.js 20 or newer); without npm the error says so.
+// Google Antigravity (07.12.2026): its official installer (antigravity.google/cli/install.ps1 on Windows →
+// %LOCALAPPDATA%\agy\bin\agy.exe, install.sh elsewhere → ~/.local/bin/agy; checksum-verified, self-updating).
 // B-051 integration: demo mode (WORKFORCE_FAKE_ENGINE, e2e and window tests) never runs a real installer.
 // B-080 wave 3 (live 08.–09.11.2026: Codex's shell on Windows was Windows PowerShell 5.1, whose pipes into programs are
 // ASCII – "Nächste" reached a file as "N?chste"): PowerShell 7 for the engines' shells, the way the CLIs come –
@@ -20,16 +24,23 @@
 
 import { statfs } from 'node:fs/promises';
 import type { Supervisor } from '../system/supervisor.ts';
-import type { Executable, ExecutableFinder } from './executables.ts';
+import type { CliId, Executable, ExecutableFinder } from './executables.ts';
+import type { InstallableCli } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { pwshDir } from '../engines/wf-shim.ts';
 
 /** npm's newest release, by name: an install and an update are the same command. */
-const NPM_PACKAGES = { codex: '@openai/codex@latest' } as const;
-export const INSTALL_FAILED = {
+const NPM_PACKAGES = { codex: '@openai/codex@latest', 'gemini-cli': '@google/gemini-cli@latest' } as const;
+export const INSTALL_FAILED: Readonly<Record<InstallableCli, string>> = {
   claude: 'Could not install Claude Code. Check your connection and try again.',
   codex: 'Could not install Codex. Check your connection and try again.',
-} as const;
+  'gemini-cli': 'Could not install Gemini CLI. Check your connection and try again.',
+  antigravity: 'Could not install Google Antigravity. Check your connection and try again.',
+};
+/** AF-024: Gemini CLI comes only through npm. */
+export const GEMINI_NEEDS_NODE = 'Gemini CLI needs Node.js 20 or newer. Install it from nodejs.org, then try again.';
+/** The executable each installable CLI is found as. */
+const EXECUTABLE: Readonly<Record<InstallableCli, CliId>> = { claude: 'claude', codex: 'codex', 'gemini-cli': 'gemini', antigravity: 'agy' };
 /** Demo mode: the fake engine needs no CLI, and a real installer must never run there. */
 export const INSTALL_OFF_IN_DEMO = 'The demo does not install programs.';
 const INSTALL_MS = 5 * 60_000;
@@ -54,20 +65,33 @@ export function codexInstaller(platform: NodeJS.Platform, env?: NodeJS.ProcessEn
     : { command: '/bin/bash', env: quiet, args: ['-c', 'set -o pipefail; curl -fsSL https://chatgpt.com/codex/install.sh | sh'] };
 }
 
-/** `npm install -g @openai/codex@latest` (Codex's fallback install and an npm install's update); npm.cmd cannot be spawned without a shell – all arguments are constants, so cmd /c is safe. */
-export function npmInstaller(npm: Executable, platform: NodeJS.Platform, env?: NodeJS.ProcessEnv): InstallRoute {
+/** Google Antigravity CLI's official installer (antigravity.google/docs: CLI install). */
+export function antigravityInstaller(platform: NodeJS.Platform, env?: NodeJS.ProcessEnv): InstallRoute {
+  return platform === 'win32'
+    ? { command: 'powershell.exe', env, args: ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference = 'Stop'; & ([scriptblock]::Create((Invoke-RestMethod 'https://antigravity.google/cli/install.ps1'))); if (-not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'agy\\bin\\agy.exe'))) { exit 1 }"] }
+    : { command: '/bin/bash', env, args: ['-c', 'set -o pipefail; curl -fsSL https://antigravity.google/cli/install.sh | bash'] };
+}
+
+/** `npm install -g <package>@latest` (Codex's fallback install and its npm update; Gemini CLI's only route); npm.cmd cannot be spawned without a shell – all arguments are constants, so cmd /c is safe. */
+export function npmInstaller(npm: Executable, platform: NodeJS.Platform, env?: NodeJS.ProcessEnv, pkg: string = NPM_PACKAGES.codex): InstallRoute {
   if (platform === 'win32' && npm.path.toLowerCase().endsWith('.cmd') && npm.command === npm.path) {
-    return { command: 'cmd.exe', env, args: ['/d', '/s', '/c', 'npm', 'install', '-g', NPM_PACKAGES.codex] };
+    return { command: 'cmd.exe', env, args: ['/d', '/s', '/c', 'npm', 'install', '-g', pkg] };
   }
-  return { command: npm.command, env, args: [...npm.prefixArgs, 'install', '-g', NPM_PACKAGES.codex] };
+  return { command: npm.command, env, args: [...npm.prefixArgs, 'install', '-g', pkg] };
 }
 
 /** Installs the CLI unless the finder already sees it; true when it was installed now. Throws INSTALL_FAILED when every route failed. */
-export async function installCli(provider: 'claude' | 'codex', deps: InstallDeps): Promise<boolean> {
+export async function installCli(provider: InstallableCli, deps: InstallDeps): Promise<boolean> {
   const platform = deps.platform ?? process.platform;
-  if (await deps.finder.find(provider, { force: true })) return false; // already installed
+  if (await deps.finder.find(EXECUTABLE[provider], { force: true })) return false; // already installed
   if (deps.demo) throw new WorkforceError('unavailable', INSTALL_OFF_IN_DEMO);
-  if (provider === 'claude') {
+  if (provider === 'gemini-cli') { // AF-024: npm only
+    const npm = await deps.finder.find('npm', { force: true });
+    if (!npm) throw new WorkforceError('unavailable', GEMINI_NEEDS_NODE);
+    if (await runRoute(npmInstaller(npm, platform, deps.env, NPM_PACKAGES['gemini-cli']), provider, deps)) return true;
+  } else if (provider === 'antigravity') {
+    if (await runRoute(antigravityInstaller(platform, deps.env), provider, deps)) return true;
+  } else if (provider === 'claude') {
     if (await runRoute(claudeInstaller(platform, deps.env), provider, deps)) return true;
   } else {
     if (await runRoute(codexInstaller(platform, deps.env), provider, deps)) return true;
@@ -106,10 +130,10 @@ export async function ensurePwsh(deps: Pick<InstallDeps, 'supervisor' | 'platfor
 }
 
 /** Runs one route to its end (or the timeout); true when it exited 0 and the CLI is found now. */
-async function runRoute(route: InstallRoute, provider: 'claude' | 'codex', deps: InstallDeps): Promise<boolean> {
+async function runRoute(route: InstallRoute, provider: InstallableCli, deps: InstallDeps): Promise<boolean> {
   const code = await runToEnd(route, `install:${provider}`, deps);
   deps.finder.clear();
-  return code === 0 && Boolean(await deps.finder.find(provider, { force: true }));
+  return code === 0 && Boolean(await deps.finder.find(EXECUTABLE[provider], { force: true }));
 }
 
 /** One install command to its end, stopped at the timeout; its exit code ('stopped': at the timeout; null: it could not start). */

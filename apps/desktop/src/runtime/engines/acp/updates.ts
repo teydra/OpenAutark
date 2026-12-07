@@ -34,6 +34,11 @@ const OWN_NAMES: Record<string, string> = {
 const OWN_EFFECT_KINDS = new Set(['execute', 'edit', 'delete', 'move', 'switch_mode']);
 const WIRE = '([A-Za-z0-9_-]{1,64})';
 const HUB_TITLES = [new RegExp(`^mcp__${HUB}__${WIRE}$`), new RegExp(`^${HUB}__${WIRE}$`), new RegExp(`^${HUB}[/:]${WIRE}$`), new RegExp(`^${WIRE} \\(${HUB} MCP Server\\)$`)];
+/**
+ * Antigravity names an MCP tool `mcp_<server>_<tool>` in the call's own `name` field (title "Run <that name>"; seen with
+ * agy 1.5.25). Both must say the same, so a title that merely mentions a hub tool does not count.
+ */
+const AGY_NAME = new RegExp(`^mcp_${HUB}_${WIRE}$`);
 const MAX_FILES = 20;
 
 /** Our dotted name for a hub wire name ("tasks__add" → "tasks.add"; see mcp/names.ts). */
@@ -49,6 +54,9 @@ export function hubToolName(wire: string): string {
 export function hubToolOf(toolCall: Record<string, unknown>): string | undefined {
   const kind = str(toolCall.kind);
   if (kind && OWN_EFFECT_KINDS.has(kind)) return undefined;
+  const name = str(toolCall.name);
+  const agy = name ? AGY_NAME.exec(name) : null;
+  if (agy && str(toolCall.title) === `Run ${name}`) return hubToolName(agy[1]);
   const meta = isRecord(toolCall._meta) && isRecord(toolCall._meta.claudeCode) ? str(toolCall._meta.claudeCode.toolName) : undefined;
   for (const candidate of [meta, str(toolCall.title)]) {
     const text = candidate?.trim();

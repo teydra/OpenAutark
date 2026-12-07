@@ -20,6 +20,7 @@
 // first run's AI card too (Stanislaus 07.12.2026: switchable at setup and when a plan is added later) – the one switch.
 // 07.12.2026: the address is no longer masked – with two plans of a provider the mask did not say which login a row is, so a
 // person took the wrong one; this is their own settings page. Sign out asks first: it signs the login out for the whole PC.
+// AF-024 (Autark-Plus): why an agent's own sign-in was refused (until it works), and a used-up daily quota with its reset.
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
 import '../../shared/api/methods-provider-history.ts'; // privacy.purgeProviderHistory (module augmentation)
@@ -31,10 +32,10 @@ import { creditsPossible } from '../../shared/model/charge.ts';
 import { canPlanVoice, PLAN_VOICE_HINT, PLAN_VOICE_LABEL, planVoiceSwitchName } from '../../shared/model/plan-voice.ts';
 import { isDashScopeBaseUrl } from '../../shared/model/dashscope-host.ts';
 import { askText, confirm } from '../lib/dialog.tsx';
-import { limitSlots, nextCredit, otherWindows, resetButtonLabel, resetClock, resetConfirmText, resetCount, resetExpiryText, resetOutcomeText } from '../lib/limits.ts';
+import { dailyLines, limitSlots, nextCredit, otherWindows, resetButtonLabel, resetClock, resetConfirmText, resetCount, resetExpiryText, resetOutcomeText } from '../lib/limits.ts';
 import type { MenuItem, MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
-import { models } from '../lib/store.ts';
+import { models, signInFailures } from '../lib/store.ts';
 import { shortModelName } from '../chat/live-text.ts';
 import { serviceOfAccount } from '../../shared/model/providers-connect.ts';
 import { pushToast } from '../lib/toasts.ts';
@@ -45,8 +46,8 @@ import { act, ActionButton, Row, Toggle, useBusy } from './controls.tsx';
 import { inTerminal, recheckOnFocus, removeText, repairText, signInStarted, signOutText, startLogin } from './account-actions.ts';
 import { billingHint, needsSignIn, planLabel, PROVIDER_NAMES, runningLabel, SIGN_IN, SIGN_OUT, stateLabel } from './providers.ts';
 
-/** The plans accounts.add gives another sign-in profile (cli-homes.ts); the login found on this PC is one of them too. Gemini CLI and Copilot CLI have one per PC. */
-const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'kimi-cli']);
+/** The plans accounts.add gives another sign-in profile (cli-homes.ts); the login found on this PC is one of them too. Antigravity and Copilot CLI have one per PC. */
+const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'gemini-cli', 'kimi-cli']);
 /** B-083: the "Plan credits" switch's hint – routing spends them like a plan and before any paying key (accounts/candidates.ts,
  *  routing/pool.ts), not before a plan with quota left. */
 const CREDITS_HINT = 'Prepaid credits from a plan – used like a plan, before paying keys; they expire monthly';
@@ -204,6 +205,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const stateClass = !account.enabled ? (account.hold ? 'error' : 'disabled') : isUsableState(account) && quotaResetAt(account.limits, now) !== undefined ? 'cooling' : account.state;
   const running = runningLabel(props.running);
   const billing = billingHint(account);
+  const refused = account.state === 'needs_login' ? signInFailures.value[account.id]?.message : undefined;
   return (
     <Row
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}${running ? ' running' : ''}`} menu={menu}
@@ -212,6 +214,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
         {account.email && <div class="account-login">Login: {account.email}</div>}
         <div class="account-hint" title={hint}>{hint}</div>
         {billing && <div class="account-billing-hint">{billing}</div>}
+        {refused && <div class="account-billing-hint account-refused">{refused}</div>}
+        {!plan && dailyLines(account.limits, now).map((line) => <div key={line} class="account-credits-hint account-quota">{line}</div>)}
         {credits && <div class="account-credits-hint">{CREDITS_HINT}</div>}
         {credits && account.provider === 'compatible' && isDashScopeBaseUrl(account.baseUrl) && <div class="account-credits-hint">{COMPATIBLE_CREDITS_NOTE}</div>}
         {plan && <LimitBars account={account} />}

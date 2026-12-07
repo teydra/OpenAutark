@@ -29,7 +29,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { GLOBAL_SPACE } from '../../../shared/api/workspace-browser.ts';
-import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
+import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
@@ -48,13 +48,12 @@ import { setUse } from '../../models/set-use.ts';
 const PROVIDERS: readonly ProviderId[] = [
   'codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek',
   'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible',
-  'gemini-cli', 'copilot', 'kimi-cli', // PR8 (B-044: Kimi Code): plan CLIs on the ACP engine
+  'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', // PR8 (B-044: Kimi Code): plan CLIs on the ACP engine
   'groq', 'elevenlabs', 'fal', // B-058
   'decision-api',
 ];
 /** B-044: providers an endpoint test can reach (the HTTP engines' providers – the API form's and the local servers' "Test"). */
 const TESTABLE: readonly ProviderId[] = ['openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek', 'groq', 'compatible', 'ollama', 'lmstudio', 'llamacpp', 'vllm'];
-const INSTALLABLE = ['claude', 'codex'] as const;
 const ENV_KEY_NAMES: readonly string[] = Object.keys(ENV_KEY_PROVIDERS);
 const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 const TIERS = ['local', 'small', 'strong', 'frontier'] as const;
@@ -177,7 +176,7 @@ export function register(table: HandlerTable): void {
     properties: {
       provider: {
         type: 'string',
-        enum: ['codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek', 'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible', 'gemini-cli', 'copilot', 'kimi-cli', 'groq', 'elevenlabs', 'fal', 'decision-api', null],
+        enum: ['codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek', 'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'groq', 'elevenlabs', 'fal', 'decision-api', null],
       },
       label: { type: ['string', 'null'], maxLength: 80 },
       apiKey: { type: ['string', 'null'], maxLength: 4096 },
@@ -292,8 +291,8 @@ export function register(table: HandlerTable): void {
     await ctx.services.accounts.remove(id(input(params)));
     return { ok: true };
   });
-  table.add('accounts.install', { agent: 'accounts', secure: true, params: { type: 'object', properties: { provider: { type: 'string', enum: ['claude', 'codex', null] } } } }, async (params, ctx) => {
-    const provider = oneOf(input(params), 'provider', INSTALLABLE);
+  table.add('accounts.install', { agent: 'accounts', secure: true, params: { type: 'object', properties: { provider: { type: 'string', enum: [...INSTALLABLE_CLIS, null] } } } }, async (params, ctx) => {
+    const provider = oneOf(input(params), 'provider', INSTALLABLE_CLIS);
     await ctx.services.accounts.install(provider);
     return { ok: true };
   });
@@ -333,7 +332,7 @@ export function register(table: HandlerTable): void {
     properties: {
       provider: {
         type: 'string',
-        enum: ['codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek', 'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible', 'gemini-cli', 'copilot', 'kimi-cli', 'groq', 'elevenlabs', 'fal', 'decision-api', null],
+        enum: ['codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek', 'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'groq', 'elevenlabs', 'fal', 'decision-api', null],
       },
       baseUrl: { type: ['string', 'null'] },
       apiKey: { type: ['string', 'null'], maxLength: 4096 },

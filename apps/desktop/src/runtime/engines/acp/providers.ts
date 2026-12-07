@@ -5,10 +5,15 @@
 // authenticate with its Google method (the CLI opens the browser), Copilot CLI with its own /login
 // and Kimi Code with `kimi login` (OAuth device code) in a visible terminal (accounts/sign-in.ts);
 // and the status probe (ACP initialize + session/new in the neutral folder: the engine's account
-// check, and probeSignedIn for detection in a short-lived process). Gemini CLI and Copilot CLI have
-// no home variable Workforce could verify, so each keeps one sign-in per PC in its default home;
-// Kimi Code's documented KIMI_CODE_HOME (default ~/.kimi-code) gives each added account its own
-// home like CODEX_HOME (`home`; a login found in the default home is adopted as for Codex).
+// check, and probeSignedIn for detection in a short-lived process). Copilot CLI has no home variable
+// Workforce could verify, so it keeps one sign-in per PC in its default home; Kimi Code's documented
+// KIMI_CODE_HOME (default ~/.kimi-code) and – AF-024 (Autark-Plus) – Gemini CLI's documented
+// GEMINI_CLI_HOME (the root its `.gemini` folder is created in, default the user's home) give each added
+// account its own home like CODEX_HOME (`home`; a login found in the default home is adopted as for Codex).
+// Google Antigravity (07.12.2026): Google stopped serving personal Google accounts through Gemini CLI on
+// 18.06.2026; its successor, the Antigravity CLI, speaks ACP as `agy acp` (antigravity.google/docs, ACP;
+// seen with 1.5.25: initialize, `oauth-personal` opens the browser, HTTP MCP only with --process-per-session).
+// It keeps its token in the operating system's keyring, so a PC holds one Google sign-in (no home).
 // A CLI may read its own project settings in the turn's folder (.gemini/settings.json, Kimi Code's .kimi-code/…) –
 // the agent's folder, like every engine's own configuration there. Gemini CLI's launches set its API-key
 // and Vertex AI variables empty (GOOGLE_SIGN_IN_ONLY), so a plan account is meant to use only its
@@ -48,16 +53,18 @@ import { HUB } from './updates.ts';
 import { isRecord, str } from '../shared.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 
-export type AcpPlanProvider = 'gemini-cli' | 'copilot' | 'kimi-cli';
+export type AcpPlanProvider = 'gemini-cli' | 'antigravity' | 'copilot' | 'kimi-cli';
 
 export interface AcpProviderSpec {
   provider: AcpPlanProvider;
   /** The executable (ExecutableFinder id). */
-  cli: Extract<CliId, 'gemini' | 'copilot' | 'kimi'>;
+  cli: Extract<CliId, 'gemini' | 'agy' | 'copilot' | 'kimi'>;
   name: string;
   /** ACP flags (or a subcommand such as `acp`), preferred first: the first one the CLI's `--help` lists is used, else `fallback`. */
   flags: string[];
   fallback: string;
+  /** Options of the ACP subcommand every launch passes (the CLI's own `--help` does not list them). */
+  fixed?: readonly string[];
   /** 'acp': ACP authenticate with the first method `method` matches; 'terminal': the CLI's own sign-in in a window. */
   signIn: 'acp' | 'terminal';
   method?: RegExp;
@@ -65,6 +72,8 @@ export interface AcpProviderSpec {
   env?: Readonly<Record<string, string>>;
   /** The variable that points the CLI at an account's own home (isolated accounts, cli-homes.ts); none = one sign-in per PC. */
   home?: string;
+  /** Variables a launch in an account's own home sets too, so its sign-in stays in that home. */
+  homeEnv?: Readonly<Record<string, string>>;
   /** B-049 F3: launch options that cut the CLI's own context and tools, each only when the CLI's `--help` lists its flag. */
   lean?: readonly LeanFlag[];
   /** B-049 F3: the variable that replaces the CLI's whole built-in system prompt with a file (ACP_SYSTEM_PROMPT). */
@@ -104,8 +113,16 @@ export const ACP_PROVIDERS: Readonly<Record<AcpPlanProvider, AcpProviderSpec>> =
   'gemini-cli': {
     provider: 'gemini-cli', cli: 'gemini', name: 'Gemini CLI', flags: ['--acp', '--experimental-acp'], fallback: '--experimental-acp',
     signIn: 'acp', method: /oauth|google/i, env: GOOGLE_SIGN_IN_ONLY,
+    // AF-024 (Autark-Plus): several Google sign-ins side by side. Gemini CLI writes oauth_creds.json unless
+    // GEMINI_FORCE_ENCRYPTED_FILE_STORAGE is 'true' – then one keychain entry serves every home (read in 0.72.1).
+    home: 'GEMINI_CLI_HOME', homeEnv: { GEMINI_FORCE_ENCRYPTED_FILE_STORAGE: 'false' },
     // B-049 F3: only our hub among MCP servers (no user or extension server); GEMINI_SYSTEM_MD: "a full replacement, not a merge".
     lean: [{ flag: '--allowed-mcp-server-names', args: ['--allowed-mcp-server-names', HUB] }], systemPromptEnv: 'GEMINI_SYSTEM_MD',
+  },
+  // A personal Google account (free or Google AI Pro/Ultra). ADC would bill a Cloud project: off like the keys.
+  antigravity: {
+    provider: 'antigravity', cli: 'agy', name: 'Google Antigravity', flags: ['acp'], fallback: 'acp', fixed: ['--process-per-session'],
+    signIn: 'acp', method: /^oauth-personal\b/i, env: { ...GOOGLE_SIGN_IN_ONLY, AGY_ADC_AUTH: '' },
   },
   copilot: {
     provider: 'copilot', cli: 'copilot', name: 'Copilot CLI', flags: ['--acp'], fallback: '--acp', signIn: 'terminal',
@@ -124,8 +141,8 @@ export const ACP_PROVIDERS: Readonly<Record<AcpPlanProvider, AcpProviderSpec>> =
 
 /** The variables that point an ACP plan CLI at the account's own home (none for its default home or a CLI without one). */
 export function acpHomeEnv(account: Pick<Account, 'provider' | 'home'>): Record<string, string> {
-  const variable = acpProvider(account.provider)?.home;
-  return variable && account.home ? { [variable]: account.home } : {};
+  const spec = acpProvider(account.provider);
+  return spec?.home && account.home ? { ...spec.homeEnv, [spec.home]: account.home } : {};
 }
 
 export function acpProvider(provider: ProviderId): AcpProviderSpec | undefined {
@@ -142,7 +159,7 @@ const listedIn = (help: string, flag: string) => new RegExp(`(?<![\\w-])${escape
  */
 export function acpArgs(spec: AcpProviderSpec, help: string): string[] {
   const listed = spec.flags.find((flag) => listedIn(help, flag));
-  return [listed ?? spec.fallback, ...(spec.lean ?? []).filter((lean) => listedIn(help, lean.flag)).flatMap((lean) => lean.args)];
+  return [listed ?? spec.fallback, ...(spec.fixed ?? []), ...(spec.lean ?? []).filter((lean) => listedIn(help, lean.flag)).flatMap((lean) => lean.args)];
 }
 
 /** The sign-in among the agent's ACP methods that `spec.method` names – never an API key or Vertex AI method. */
@@ -173,6 +190,9 @@ const writeOwnFile = async (file: string, text: string) => {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   await fsp.writeFile(file, text, { mode: 0o600 });
 };
+
+/** AF-024 (Autark-Plus #24): `gemini --help` took 15.5 s after a fresh npm install on Windows; 10 s timed out every time. */
+export const HELP_TIMEOUT_MS = 30_000;
 
 /** Launches for ACP plan accounts; `--help` is read once per executable (again after a timeout). */
 export class AcpLaunches {
@@ -221,11 +241,11 @@ export class AcpLaunches {
     let pending = this.args.get(key);
     if (!pending) {
       const env = childEnv(this.deps.env ?? process.env, {});
-      pending = runCli(this.deps.supervisor, exe, ['--help'], { env, cwd: this.deps.cwd, timeoutMs: 10_000, maxBytes: 64 * 1024, owner: `acp-help:${spec.provider}` })
+      pending = runCli(this.deps.supervisor, exe, ['--help'], { env, cwd: this.deps.cwd, timeoutMs: HELP_TIMEOUT_MS, maxBytes: 64 * 1024, owner: `acp-help:${spec.provider}` })
         .then((result) => {
           if (result.timedOut) this.args.delete(key); // a slow first start: read it again next time
           return acpArgs(spec, `${result.stdout}\n${result.stderr}`);
-        }, () => { this.args.delete(key); return [spec.fallback]; });
+        }, () => { this.args.delete(key); return acpArgs(spec, ''); });
       this.args.set(key, pending);
     }
     return pending;
@@ -260,12 +280,31 @@ export interface AcpSignInPort {
   authenticate(account: Account, methodId?: string): Promise<boolean>;
 }
 
+/** How an agent's own sign-in ended: signed in, or not – with the agent's reason when it refused (AF-024). */
+export type SignInEnd = { ok: true } | { ok: false; message?: string };
+
+/**
+ * AF-024 (Autark-Plus #24): Google stopped serving Gemini CLI for personal Google accounts (free, AI Pro, AI Ultra)
+ * on 18.06.2026 – its authenticate then answers "This client is no longer supported for Gemini Code Assist for
+ * individuals …" (UNSUPPORTED_CLIENT). Code Assist Standard/Enterprise and API keys still work.
+ */
+const GEMINI_PERSONAL_GONE = /no longer supported for gemini code assist for individuals|unsupported_client/i;
+export const GEMINI_PERSONAL_SIGN_IN_GONE = 'Google no longer lets Gemini CLI sign in with a personal Google account. Use "Google Antigravity" for it, or an API key from Google AI Studio. Gemini CLI still works for Workspace accounts with Gemini Code Assist.';
+
+/** What the person reads when an agent refused its sign-in: a known refusal explained, else the agent's own words. */
+export function signInRefusal(spec: Pick<AcpProviderSpec, 'provider' | 'name'>, message: string): string {
+  if (spec.provider === 'gemini-cli' && GEMINI_PERSONAL_GONE.test(message)) return GEMINI_PERSONAL_SIGN_IN_GONE;
+  const text = message.replace(/\s+/g, ' ').trim();
+  return `${spec.name} refused the sign-in: ${text.length > 300 ? `${text.slice(0, 299)}…` : text}`;
+}
+
 /**
  * Starts the agent's own sign-in for `account` (ACP authenticate with the spec's method, e.g. Gemini
  * CLI's Google sign-in, which opens the browser). Resolves once it started; `done` ends with the
- * sign-in (true = signed in). Throws 'unavailable' when the CLI cannot start or offers no such method.
+ * sign-in – with the agent's reason when it answered with an error. Throws 'unavailable' when the CLI
+ * cannot start or offers no such method.
  */
-export async function startAuthentication(engine: unknown, account: Account, spec: AcpProviderSpec): Promise<{ done: Promise<boolean> }> {
+export async function startAuthentication(engine: unknown, account: Account, spec: AcpProviderSpec): Promise<{ done: Promise<SignInEnd> }> {
   const port = engine as Partial<AcpSignInPort> | undefined;
   if (typeof port?.authMethods !== 'function' || typeof port.authenticate !== 'function') throw new WorkforceError('unavailable', `${spec.name} is not available.`);
   let methods: AuthMethod[];
@@ -273,5 +312,9 @@ export async function startAuthentication(engine: unknown, account: Account, spe
   catch (error) { throw new WorkforceError('unavailable', error instanceof Error && error.message ? error.message : `${spec.name} could not start.`); }
   const method = signInMethod(spec, methods);
   if (!method) throw new WorkforceError('unavailable', `${spec.name} offers no sign-in Autark can start. Sign in once in ${spec.name} itself, then check again.`);
-  return { done: port.authenticate(account, method.id).catch(() => false) };
+  const done = port.authenticate(account, method.id).then(
+    (ok): SignInEnd => (ok ? { ok: true } : { ok: false }),
+    (error: unknown): SignInEnd => (error instanceof Error && error.message ? { ok: false, message: signInRefusal(spec, error.message) } : { ok: false }),
+  );
+  return { done };
 }

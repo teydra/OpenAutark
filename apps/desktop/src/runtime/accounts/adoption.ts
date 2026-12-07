@@ -20,8 +20,8 @@ import { loginUnknown } from './detect.ts';
 import { homeKey, oneLogin, sameEmail, type SharedLogin } from './cli-homes.ts';
 import { PROVIDER_LABELS } from './service-shape.ts';
 
-/** Providers whose logins live in a CLI home (default or <accounts>/<provider>/<id>; Gemini CLI and Copilot CLI only the default, PR8). */
-export const CLI_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>(['codex', 'claude', 'gemini-cli', 'copilot', 'kimi-cli']);
+/** Providers whose logins live in a CLI home (default or <accounts>/<provider>/<id>; Antigravity and Copilot CLI only one per PC). */
+export const CLI_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>(['codex', 'claude', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli']);
 
 export interface AdoptionDeps {
   repo: AccountRepo;

@@ -3,7 +3,9 @@
 // a failed helper call recorded nothing, so a signed-out, used-up or missing account stayed 'ok' for the
 // router and every later helper call first spent a failing attempt on it).
 //   limit → cooling with the provider's retry hint or LIMIT_COOLDOWN_MS (a model's own used-up window,
-//     e.g. weekly-opus, only keeps that model away until its reset – the account stays);
+//     e.g. weekly-opus, only keeps that model away until its reset – the account stays). AF-024 (Autark-Plus): a daily
+//     quota the provider named (engines/quota-wait.ts) is kept as a used-up "1d" window until its reset, "1d-<model>"
+//     when it is the model's own;
 //   a Codex/Claude Code plan signed out → needs_login, and once per sign-out (B-047 D10) the sign-in work
 //     (accounts/relogin.ts: a task for an agent, or the person's to-do) – without that service one notification
 //     when the caller can send one. The service comes from the deps or, for callers whose deps do not carry it
@@ -28,11 +30,12 @@
 // Owns: this classification and these consequences. Never: failover or routing (the callers decide),
 // a second notification for the same sign-out (markUnavailable says whether the state changed).
 
-import { MEDIA_ONLY_PROVIDERS, type Account, type ModelInfo } from '../../shared/model/providers.ts';
+import { MEDIA_ONLY_PROVIDERS, type Account, type AccountLimits, type ModelInfo } from '../../shared/model/providers.ts';
 import { isPlanProvider, isUsableState } from '../../shared/model/plan-roles.ts';
 import type { AccountService, Clock, NotificationService } from '../contracts.ts';
 import type { ReloginService } from '../contracts/relogin.ts';
 import type { EngineTurnResult } from '../engines/types.ts';
+import { quotaOf } from '../engines/quota-wait.ts';
 import { blockedUntil, engineFor, isHealthy, modelOnlyLimit } from './candidates.ts';
 import { isPaidLock } from './paid-lock.ts';
 
@@ -66,7 +69,7 @@ export function accountFailure(result: EngineTurnResult): AccountFailure | undef
 }
 
 export interface FailureDeps {
-  accounts: Pick<AccountService, 'get' | 'markLimited' | 'markUnavailable'> & Partial<Pick<AccountService, 'setHold'>>;
+  accounts: Pick<AccountService, 'get' | 'markLimited' | 'markUnavailable'> & Partial<Pick<AccountService, 'setHold' | 'updateLimits'>>;
   clock: Clock;
   /** The "Sign in to …" to-do; without it the account's state alone shows the sign-in (Settings). */
   notifications?: Pick<NotificationService, 'notify'>;
@@ -103,8 +106,21 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
   if (result.error?.details?.local === true || result.error?.details?.stalled === true) return failure; // B-080: our own engine process
   if (result.error?.details?.switchedOff === true) return failure; // 25.11.2026: the person's own switch – the account is off, not cooling (turn-attempt.ts, stall-watch.ts cutSwitchedOff)
   const wait = result.error?.retryAfterMs ?? (failure === 'limit' ? LIMIT_COOLDOWN_MS : OVERLOAD_COOLDOWN_MS);
-  deps.accounts.markLimited(account.id, now + Math.max(MIN_COOLDOWN_MS, wait));
+  const daily = failure === 'limit' ? dailyWindow(result, model, now) : undefined;
+  if (daily && daily.windows[0].name !== '1d' && deps.accounts.updateLimits) { // the model's own: the account serves the others
+    deps.accounts.updateLimits(account.id, daily);
+    return failure;
+  }
+  deps.accounts.markLimited(account.id, now + Math.max(MIN_COOLDOWN_MS, wait), daily);
   return failure;
+}
+
+/** AF-024: the used-up daily window a limit error names; `partial`, so it replaces no other reading (accounts/limits.ts). */
+export function dailyWindow(result: EngineTurnResult, model: string, now: number): AccountLimits | undefined {
+  const quota = quotaOf(result.error?.details);
+  if (!quota?.daily || quota.resetsAt === undefined || quota.resetsAt <= now) return undefined;
+  const scope = quota.perModel ? model.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
+  return { windows: [{ name: scope ? `1d-${scope}` : '1d', windowMinutes: 1440, usedPercent: 100, resetsAt: quota.resetsAt }], readAt: now, partial: true };
 }
 
 /**
