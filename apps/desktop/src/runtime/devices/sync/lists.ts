@@ -32,7 +32,7 @@ function listsIn(value: unknown, member = false): Lists {
 /** This side of a link-up's first step: send my lists, take the other's answer – or the join it placed this device with (a move counts in engine.epoch). */
 export async function takeLists(engine: SyncEngine, link: Link): Promise<void> {
   const trace = link.trace;
-  const lists = trace ? (link.lists = { at: engine.s.clock.now(), cancel: new AbortController() }) : undefined;
+  const lists: Link['lists'] = trace ? (link.lists = { at: engine.s.clock.now(), cancel: new AbortController() }) : undefined;
   const signal = lists?.cancel.signal;
   // The phone's hops for this call: the page generation it went to, and whether the page itself got it (link-retry.ts).
   const unwatch = signal && watchListsHops(signal, (hop, state) => {
