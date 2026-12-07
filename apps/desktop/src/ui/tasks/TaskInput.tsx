@@ -2,7 +2,7 @@
 // tasks P5, plan §2.4, 30.11.2026: "What should be done?"): type or dictate; as the person types, every time phrase
 // (shared/text/when.ts findTimes, in the person's zone) is marked blue in place – a mirror behind the field draws the
 // marks, the field's own text stays the person's. Under it one row of chips that is always there (nothing moves): who
-// gets it (the receiver chip – RecipientMenu.tsx: the person's assistant by default, "Only me", an agent, a team, a
+// gets it (the receiver chip – RecipientMenu.tsx: "Auto" – Autark picks – by default, "Only me", an agent, a team, a
 // colleague), the files its + added (LineExtras.tsx), the used time (a single phrase with a clock time is used at once, its
 // × drops it; a day alone or two phrases wait for a click – owner 20.11.2026: "morgen … dass am Freitag"), and a hint.
 // Enter gives the line – each non-empty line its own task (Shift+Enter: a new line; dictation stays one line and the
