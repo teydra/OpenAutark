@@ -146,14 +146,15 @@ export class IncomingLines {
    * D15: a live voice's relay text into the agent's running turn (calls/talker.ts, dispatch-steer.ts steerRelay); false =
    * not steered. KI-Runde 17.11.2026 (decision 8.1): it reaches the agent wherever its turn runs, not only in the call's
    * chat – one agent has one context, so its turn elsewhere is the same work; the chat the call runs in then runs next.
+   * `pick: false`: a delivery that is no hand-over (a call's running lines) wakes nothing and picks no chat.
    */
-  async relay(agentId: string, conversationId: string, text: string, mode: 'now' | 'next'): Promise<boolean> {
+  async relay(agentId: string, conversationId: string, text: string, mode: 'now' | 'next', options: { pick?: boolean } = {}): Promise<boolean> {
     const entry = this.runs.get(agentId);
     if (!entry || entry.controller.signal.aborted) return false;
     const services = this.deps.services();
     if (mode === 'now') this.endWait(entry);
     const steered = await steerRelay(services, entry, text, mode, () => this.runs.get(agentId) === entry && !entry.controller.signal.aborted);
-    if (steered && entry.conversationId !== conversationId) {
+    if (steered && options.pick !== false && entry.conversationId !== conversationId) {
       this.urgentPick.set(agentId, addPick(this.urgentPick.get(agentId), { conversationId, person: hasPerson(services, conversationId) }));
       services.wakes.wake({ agentId, reason: 'message', conversationId, coalesceKey: chatWakeKey(conversationId) }); // the pick needs the chat's wake, as urgent() gives it
     }

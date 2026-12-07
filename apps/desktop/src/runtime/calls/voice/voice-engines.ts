@@ -6,7 +6,7 @@
 // Owns: that mapping. Never: the choice, the session registry, a token or key beyond open().
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { LiveVoiceEngine } from '../../../shared/model/call-live.ts';
+import type { LiveVoiceEngine, LiveVoiceSession } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { CallTalker } from '../talker.ts';
 import type { SocketFactory, VoiceEngine } from '../realtime/engine.ts';
@@ -60,5 +60,16 @@ export function engineFor(candidate: EngineCandidate, deps: EngineDeps, legs: En
   return {
     id,
     open: async (config, events, media, signal) => createSocketVoice({ engine: id, account, key: await apiKey(), connect: deps.connect, onAudio: legs.onAudio, provider: deps.socketEngine }).open(config, events, media, signal),
+  };
+}
+
+/** The session the hub holds also tells the leg: a stop's interrupt cuts the provider's answer and what the device has not played. */
+export function cutsLeg(session: LiveVoiceSession, cut: () => void): LiveVoiceSession {
+  return {
+    transport: session.transport,
+    interrupt: (playedMs) => { try { session.interrupt(playedMs); } finally { cut(); } },
+    inform: (text, key) => session.inform(text, key), tell: (text) => session.tell(text), redirect: (text) => session.redirect(text), setQuiet: (quiet) => session.setQuiet(quiet), close: () => session.close(),
+    ...(session.sendAudio ? { sendAudio: (pcm: Uint8Array) => session.sendAudio!(pcm) } : {}),
+    ...(session.typed ? { typed: (text: string) => session.typed!(text) } : {}),
   };
 }

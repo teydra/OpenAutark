@@ -4,13 +4,17 @@
 // (final + 700 ms quiet, coalesced) and of each voice answer (false: the cursor stays, the lines come with the next
 // section or wake); it is idle → woken only on a hand-over (pass_on, a delegation, the talker's <main>), when the Gate
 // says the person addressed it, or on a resume – never per utterance. Listening agents: nothing live; their section at
-// the next turn, the lines after their cursor at the end. "Now" = relay 'now' + cutting a tool that only waits.
+// the next turn, the lines after their cursor at the end. "Now" = relay 'now' + cutting a tool that only waits. A turn
+// that ends before it reported a step never read its section: its cursor goes back. Only a hand-over makes the call's chat
+// the agent's next one; a plain delta stays a note in the turn it runs. At the end of a live voice's call it asks the
+// verdict the talker asks for its own calls (call-end.ts).
 // Owns: the cursors, when a delta goes, the section's and the end block's lines. Never: the text (delta-render.ts),
 // stops and holds (stop.ts), roles (hub.ts).
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { CallDelta } from '../../../shared/model/call-live.ts';
 import { MAIN_THREAD } from '../../../shared/model/origin.ts';
+import type { Run, RunItem } from '../../../shared/model/runs.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import { saveRepairNotes } from '../../agents/turn-finish.ts';
@@ -18,6 +22,8 @@ import { isDirect } from '../../chat/direct.ts';
 import { waitIn } from '../../tasks/transitions.ts';
 import { clockText, profileZone } from '../../context/time.ts';
 import { quiet } from '../call-row.ts';
+import { liveCallEnd } from '../call-end.ts';
+import type { ChatOpener } from '../../decision/engine-runner.ts';
 import { renderEndBlock, renderSection, renderSteer, type DeltaView } from './delta-render.ts';
 import type { CallLive, LiveEntry, LoggedLine } from './hub.ts';
 
@@ -27,6 +33,13 @@ export const UTTERANCE_QUIET_MS = 700;
 const SECTION_SAME_MS = 30_000;
 /** How long an ended call's end blocks wait for the talker's hand-over. */
 const END_KEPT_MS = 120_000;
+/** The coalesce key of a call's hand-over wake. */
+export const handOverKey = (callId: string): string => `call:${callId}`;
+/** What shows that a turn's model has read its prompt (not the runtime's own notes before it). */
+const STEPS: ReadonlySet<string> = new Set(['tool_call', 'tool_result', 'reasoning', 'plan']);
+
+/** A section a turn got: the cursor before it, and whether that turn has since shown that it read it. */
+interface Section { from: number; at: number; runId?: string; read?: true; relayed?: true }
 
 const ENGINE_LABEL: Record<string, string> = {
   'codex-live': 'ChatGPT Live on the plan, unofficial', 'gpt-live': 'GPT-Live · API key', 'gpt-realtime': 'GPT Realtime · API key',
@@ -39,6 +52,8 @@ export interface BridgeDeps {
   timers: Timers;
   /** Whether the talker writes the call's end blocks (calls/voice/wiring.ts voiceUsesTalker). */
   talkerEnds(callId: string): boolean;
+  /** The small model that gives a live voice's closing verdict. */
+  chats: ChatOpener;
 }
 
 type Read = { agentId: string; text: string; mode: 'next' | 'now' };
@@ -47,13 +62,16 @@ export class Bridge {
   private readonly deps: BridgeDeps;
   /** `${callId} ${agentId}` → the seq of the first line it has not read. */
   private readonly cursors = new Map<string, number>();
-  private readonly sections = new Map<string, { from: number; at: number; runId?: string }>();
+  private readonly sections = new Map<string, Section>();
+  private readonly offs: Array<() => void> = [];
   private readonly quietTimers = new Map<string, unknown>();
   private readonly busy = new Map<string, Promise<void>>();
-  private readonly ended = new Map<string, { at: number; blocks: Map<string, string | null> }>();
+  private readonly ended = new Map<string, { at: number; blocks: Map<string, string | null>; decided: ReadonlySet<string> }>();
 
   constructor(deps: BridgeDeps) {
     this.deps = deps;
+    const bus = quiet(() => this.s.bus, undefined);
+    if (bus) this.offs.push(bus.on('run.item', (item) => this.stepped(item)), bus.on('run.upserted', (run) => this.over(run)));
   }
 
   private get s(): RuntimeServices { return this.deps.services(); }
@@ -61,6 +79,25 @@ export class Bridge {
   stop(): void {
     for (const timer of this.quietTimers.values()) this.deps.timers.clear(timer);
     this.quietTimers.clear();
+    for (const off of this.offs.splice(0)) off();
+  }
+
+  private stepped(item: RunItem): void {
+    if (item.data.subconscious || !(STEPS.has(item.kind) || (item.kind === 'note' && item.name === 'Update'))) return;
+    for (const section of this.sections.values()) if (section.runId === item.runId) section.read = true;
+  }
+
+  private over(run: Run): void {
+    if (run.status === 'running' || run.status === 'queued') return;
+    for (const [key, section] of this.sections) {
+      if (section.runId !== run.id) continue;
+      if (!section.read && run.status !== 'done') this.rewind(key, section.from);
+      this.sections.delete(key);
+    }
+  }
+
+  private rewind(key: string, from: number): void {
+    this.cursors.set(key, Math.min(this.cursors.get(key) ?? 0, from));
   }
 
   cursor(callId: string, agentId: string): number { return this.cursors.get(`${callId} ${agentId}`) ?? 0; }
@@ -88,7 +125,7 @@ export class Bridge {
     if (!entry) return false;
     if (entry.state.stop) {
       // While stopped nothing passes on; a hand-over after the person explained is the resume (§5.5).
-      if (entry.afterStop > 0) this.deps.hub.parts?.resume(entry, 'voice', text);
+      if (entry.afterStop > 0 && !outsideLast(entry)) this.deps.hub.parts?.resume(entry, 'voice', text);
       return true;
     }
     if (!entry.state.agents.some((agent) => agent.agentId === agentId && agent.role === 'in')) this.deps.hub.setRole(callId, agentId, 'in', 'gate', 'the voice handed work to it');
@@ -128,8 +165,11 @@ export class Bridge {
     const runId = quiet(() => this.s.dispatcher.activity(), []).find((run) => run.agentId === agentId && !run.split)?.runId;
     const earlier = this.sections.get(key);
     const same = earlier && (runId || earlier.runId ? earlier.runId === runId : now - earlier.at < SECTION_SAME_MS);
-    if (earlier && same) this.cursors.set(key, Math.min(this.cursor(entry.state.callId, agentId), earlier.from));
-    else this.sections.set(key, { from: this.cursor(entry.state.callId, agentId), at: now, ...(runId ? { runId } : {}) });
+    if (earlier && same) { if (!earlier.relayed) this.rewind(key, earlier.from); }
+    else {
+      if (earlier?.runId && !earlier.read) this.rewind(key, earlier.from); // that turn never started: its lines again
+      this.sections.set(key, { from: this.cursor(entry.state.callId, agentId), at: now, ...(runId ? { runId } : {}) });
+    }
     const role = entry.state.agents.find((agent) => agent.agentId === agentId)?.role === 'in' ? 'in' : 'listening';
     const delta = this.delta(entry, agentId, 'next', undefined, true);
     const record = entry.state.people.find((person) => person.state === 'in');
@@ -146,8 +186,13 @@ export class Bridge {
     return ended.blocks.get(agentId) ?? null;
   }
 
+  /** Whether the call's end already decided what this agent does (its stop, stop.ts): no verdict wakes it. */
+  decided(callId: string, agentId: string): boolean {
+    return this.ended.get(callId)?.decided.has(agentId) === true;
+  }
+
   /** The call ended: every agent of its chat gets the lines after its cursor (the talker's hand-over, else here). */
-  end(entry: LiveEntry, handOver: boolean): void {
+  end(entry: LiveEntry, handOver: boolean, decided: readonly string[] = []): void {
     const callId = entry.state.callId;
     this.deps.timers.clear(this.quietTimers.get(callId));
     this.quietTimers.delete(callId);
@@ -159,11 +204,27 @@ export class Bridge {
     for (const key of [...this.cursors.keys()]) if (key.startsWith(`${callId} `)) { this.cursors.delete(key); this.sections.delete(key); }
     const now = this.s.clock.now();
     for (const [id, item] of this.ended) if (now - item.at > END_KEPT_MS) this.ended.delete(id);
-    this.ended.set(callId, { at: now, blocks });
+    this.ended.set(callId, { at: now, blocks, decided: new Set(decided) });
     if (!handOver || this.deps.talkerEnds(callId)) return;
     for (const [agentId, block] of blocks) {
       if (block) { try { saveRepairNotes(this.s, agentId, MAIN_THREAD, [block]); } catch (error) { this.s.log.warn('call block not kept', { agentId, error: String(error) }); } }
     }
+    const voice = entry.state.voice;
+    if (voice && voice.engine !== 'talker') void this.verdict(entry, blocks).catch((error: unknown) => this.s.log.warn('call end verdict failed', { callId, error: String(error) }));
+  }
+
+  /** A live voice has no session of ours to ask: the lines go to a small model, with who has them all already. */
+  private async verdict(entry: LiveEntry, blocks: ReadonlyMap<string, string | null>): Promise<void> {
+    const { callId, conversationId, agents } = entry.state;
+    const lines = renderEndBlock(entry.lines, this.view(entry, ''));
+    if (!lines || !agents.length || !entry.lines.some((line) => line.who === 'person' || line.who === 'caller' || line.who === 'app')) return;
+    await liveCallEnd(this.s, this.deps.chats, {
+      conversationId, callId, lines,
+      agents: agents.map((agent) => ({ id: agent.agentId, name: agent.name })),
+      have: agents.filter((agent) => agent.role === 'in' && !blocks.get(agent.agentId)).map((agent) => agent.name),
+      fallback: agents.filter((agent) => agent.role === 'in' && blocks.get(agent.agentId)).map((agent) => agent.agentId),
+      skip: (agentId) => this.decided(callId, agentId),
+    });
   }
 
   // ------------------------------------------------------------------ delivery
@@ -196,7 +257,8 @@ export class Bridge {
     const callChat = entry.state.conversationId;
     const run = quiet(() => s.dispatcher.activity(), []).find((item) => item.agentId === agentId && !item.split);
     if (run) {
-      const relayed = await Promise.resolve(s.dispatcher.relay?.(agentId, callChat, renderSteer(delta, view), mode)).catch(() => false);
+      // A hand-over (or the person addressing it) makes this chat its next one; a plain delta does not.
+      const relayed = await Promise.resolve(s.dispatcher.relay?.(agentId, callChat, renderSteer(delta, view), mode, { pick: handOver || wake })).catch(() => false);
       if (relayed) {
         this.take(entry, agentId, delta);
         if (mode === 'now') quiet(() => s.mcp.cutWaits?.(run.runId), 0);
@@ -207,8 +269,9 @@ export class Bridge {
     this.take(entry, agentId, delta);
     // The person's words in the call answer a task of the agent that waits on them here (as a typed line would,
     // chat/delivery-route.ts): the wake carries that task, so it goes on instead of a chat turn beside it.
-    const waiting = this.waitingTask(callChat, agentId);
-    s.wakes.wake({ agentId, reason: 'message', conversationId: callChat, ...(waiting ? { taskId: waiting } : {}), note: renderSteer(delta, view, true), coalesceKey: `call:${entry.state.callId}` });
+    // A caller's or another app's words answer nothing the agent waits for from the person (review 07.12.2026 P4-1).
+    const waiting = outsideLast(entry) ? undefined : this.waitingTask(callChat, agentId);
+    s.wakes.wake({ agentId, reason: 'message', conversationId: callChat, ...(waiting ? { taskId: waiting } : {}), note: renderSteer(delta, view, true), coalesceKey: handOverKey(entry.state.callId) });
     if (run && mode === 'now') await s.dispatcher.urgent(agentId, callChat).catch((error: unknown) => s.log.warn('call bridge: urgent failed', { error: String(error) }));
   }
 
@@ -223,7 +286,8 @@ export class Bridge {
     const key = `${entry.state.callId} ${agentId}`;
     const last = (delta.lines.at(-1) as LoggedLine | undefined)?.seq;
     if (last !== undefined) this.cursors.set(key, Math.max(this.cursors.get(key) ?? 0, last + 1));
-    this.sections.delete(key);
+    const section = this.sections.get(key);
+    if (section) section.relayed = true; // a prompt built again keeps what was relayed; a turn that never starts rewinds past it
   }
 
   // ------------------------------------------------------------------ views
@@ -233,7 +297,7 @@ export class Bridge {
     return {
       selfName: this.deps.hub.nameOf(entry, agentId), role: 'in', person: this.deps.hub.person(),
       time: (ms) => `${clockText(ms, zone)}:${String(new Date(ms).getUTCSeconds()).padStart(2, '0')}`,
-      nameOf: (id) => this.deps.hub.nameOf(entry, id),
+      nameOf: (id) => this.deps.hub.nameOf(entry, id), ...(outsideLast(entry) ? { outside: true as const } : {}),
     };
   }
 
@@ -257,6 +321,15 @@ export class Bridge {
     const delta = this.delta(entry, agentId, 'next', undefined, true);
     return delta.lines.length ? renderSteer(delta, { ...this.view(entry, agentId), chatTitle: this.title(entry) }, true) : '';
   }
+}
+
+/** What was heard last came from outside the person: a caller, or another app's audio. */
+function outsideLast(entry: LiveEntry): boolean {
+  for (let i = entry.lines.length - 1; i >= 0; i--) {
+    const who = entry.lines[i].who;
+    if (who === 'person' || who === 'caller' || who === 'app') return who !== 'person';
+  }
+  return false;
 }
 
 function elapsed(ms: number): string {

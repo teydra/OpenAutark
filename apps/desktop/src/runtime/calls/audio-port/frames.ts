@@ -22,7 +22,8 @@ export function clientFrame(text: string): AudioPortClientFrame | string {
   const callId = typeof frame.callId === 'string' ? frame.callId : undefined;
   if (!chatId === !callId) return 'attach needs chatId or callId (one of them).';
   if ((chatId && !ID.test(chatId)) || (callId && !ID.test(callId))) return 'attach: invalid chatId or callId.';
-  const source = frame.source === undefined ? 'person' : frame.source;
+  // audio counts as the person's only when the client says so (review 07.12.2026 P4-1): unnamed audio is another app's
+  const source = frame.source === undefined ? 'app:port' : frame.source;
   if (typeof source !== 'string' || !SOURCE.test(source)) return 'attach: source is person, app:<name> or caller:<label>.';
   return { t: 'attach', ...(chatId ? { chatId } : { callId }), source: source as Extract<AudioPortClientFrame, { t: 'attach' }>['source'] };
 }

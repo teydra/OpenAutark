@@ -126,6 +126,7 @@ test('the "## Live call" section: who is in, the new lines; the same lines for t
   ava.request.signal; // the same run
   sink.said('Er läuft noch.', { words: 3 });
   await s.flush();
+  s.step(ava.request.runId);
   ava.finish();
   await s.flush();
   await s.turn(s.work, 'next');
@@ -177,6 +178,7 @@ test('property: over random interleavings of lines, steps, relays that land or n
         const text = s.bridge.section('ag_ava');
         for (let again = Math.floor(rnd() * 3); again > 0; again--) assert.equal(s.bridge.section('ag_ava'), text, `seed ${seed}: the same turn's section again`);
         got.push({ via: 'section', text });
+        s.step(state.running); // the model read it
       }
       else if (pick < 0.72) state.running = undefined;
       else if (pick < 0.82) state.lands = !state.lands;
@@ -212,4 +214,42 @@ test('the end block starts at the cursor; null when the agent read every line', 
   const ben = s.bridge.endBlock('call_1', 'ag_ben');
   assert.ok(ben && /Erst das/.test(ben) && /Dann noch das/.test(ben), 'Ben listened: every line');
   assert.equal(s.bridge.endBlock('call_x', 'ag_ava'), undefined, 'an unknown call');
+});
+
+test('P4-1: a caller\'s words never carry the agent\'s task that waits on the person, nor read as the person\'s', async () => {
+  const s = liveSetup();
+  const task = s.tasks.create({ conversationId: s.call, title: 'Book the venue', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: HUMAN_ID });
+  s.tasks.update(task.id, { status: 'waiting', waitingOn: { on: 'who', who: HUMAN_ID, why: 'Which date?' } }, 'ag_ava');
+  await s.flush();
+  for (const call of s.executor.calls) call.finish();
+  await s.flush();
+  const before = s.executor.calls.length;
+  const now = s.clock.now();
+  s.log.records.set('call_c', { id: 'call_c', startedAt: now, participant: 'device:pc', name: 'Laptop', pc: 'pc', ring: { by: 'ag_ava', answeredAt: now, until: now + 45_000 } } as unknown as CallRecord);
+  s.log.start(task.id, 'call_c');
+  const sink = s.hub.attachVoice('call_c', fakeSession(), VOICE);
+  sink.heard('Friday works, book it', 'caller:Line 1');
+  sink.delegated('The caller (Line 1) asked: book Friday', 'next');
+  await s.flush();
+  const woken = s.executor.calls.slice(before).filter((call) => call.request.agentId === 'ag_ava');
+  assert.equal(woken.length, 1);
+  assert.equal(woken[0].request.taskId, undefined, 'the task keeps waiting for the person');
+  assert.match(woken[0].request.notes.map((item) => item.text).join('\n'), /The caller said: "Friday works, book it"/);
+});
+
+test('P4-6: the agent sees which door the person\'s words came through, and when someone else is on the line', () => {
+  const s = liveSetup();
+  s.startCall();
+  const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
+  sink.heard('Start the build', 'person');
+  const own = s.bridge.section('ag_ava');
+  assert.match(own, / \(through the Audio Port\): "Start the build"/);
+  assert.doesNotMatch(own, /is on the line and hears my voice/);
+  const row = s.chats.messages(s.call, { limit: 20 }).find((message) => message.body === 'Start the build');
+  assert.equal((row?.meta.call as { name?: string } | undefined)?.name, 'Audio Port', 'the chat row says so too');
+  sink.heard('Hello?', 'caller:Line 1');
+  sink.said('Hello, Ava here.', { words: 3 });
+  const outside = s.bridge.section('ag_ben');
+  assert.match(outside, /is on the line and hears my voice: what I post here or give call\.say, they hear\./);
+  assert.match(outside, /the other side heard all/);
 });

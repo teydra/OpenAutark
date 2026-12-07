@@ -73,7 +73,7 @@ export interface HubDeps {
   services: () => RuntimeServices;
   log: CallSource;
   timers: Timers;
-  /** The stop and resume words now (settings calls.stopWords / resumeWords, else the language's). */
+  /** The stop and resume words now (settings calls.stopWords / resumeWords, else every language's). */
   words?: () => StopWords;
 }
 
@@ -183,11 +183,19 @@ export class CallLive implements CallLiveHub {
     }
   }
 
+  /** The call's row changed (a device joined or left): screens hear it when the people or the media's holder differ. */
+  follow(entry: LiveEntry, record: CallRecord): void {
+    const seen = () => JSON.stringify([entry.state.people, entry.state.media.holder]);
+    const before = seen();
+    this.refresh(entry, record);
+    if (seen() !== before) this.touch(entry, true);
+  }
+
   /** The person's devices and the call's state from its row. */
   refresh(entry: LiveEntry, record: CallRecord): void {
-    const person: CallPersonState = {
-      id: HUMAN_ID, name: this.person(), state: record.endedAt === undefined ? 'in' : 'left', devices: callDevices(record).map((device) => device.name),
-    };
+    // Team-Call: the holder's person left while others stayed – they are out unless another device of theirs is still in.
+    const out = record.endedAt !== undefined || (record.holderOut === true && !(record.joined ?? []).some((device) => (record.pc !== undefined && device.pc === record.pc) || (record.person !== undefined && device.person === record.person)));
+    const person: CallPersonState = { id: HUMAN_ID, name: this.person(), state: out ? 'left' : 'in', devices: callDevices(record).map((device) => device.name) };
     entry.state = { ...entry.state, state: callState(record, this.now()), people: [person, ...entry.state.people.filter((other) => other.id !== HUMAN_ID)], media: { ...entry.state.media, holder: callHolder(record) } };
   }
 
@@ -270,13 +278,13 @@ export class CallLive implements CallLiveHub {
     this.touch(entry);
   }
 
-  /** A final transcript of the person (or of a caller or app leg). */
-  heard(entry: LiveEntry, text: string, source: AudioSource): void {
-    const own = source === 'person-mic' || source === 'person';
-    const who: CallDeltaLine['who'] = own ? 'person' : source.startsWith('caller:') ? 'caller' : 'app';
-    this.addLine(entry, { at: this.now(), who, name: own ? this.person() : source.slice(source.indexOf(':') + 1), text, source });
+  /** A final transcript of the person (or of a caller or app leg). `other`: another person of a Team-Call – their words neither stop nor resume. */
+  heard(entry: LiveEntry, text: string, source: AudioSource, other?: string): void {
+    const own = !other && (source === 'person-mic' || source === 'person');
+    const who: CallDeltaLine['who'] = other || own ? 'person' : source.startsWith('caller:') ? 'caller' : 'app';
+    this.addLine(entry, { at: this.now(), who, name: other ?? (own ? this.person() : source.slice(source.indexOf(':') + 1)), text, ...(other ? {} : { source }) });
     const wasStopped = entry.state.stop !== undefined;
-    entry.detector.final(text, source);
+    if (!other) entry.detector.final(text, source);
     // The utterance that stopped (its partial hit before) is no explanation; one that stops with its final neither.
     if (own && wasStopped && entry.state.stop) { if (entry.skipFinal) entry.skipFinal = false; else entry.afterStop++; }
     else if (own) entry.skipFinal = false;
@@ -338,7 +346,7 @@ export class CallLive implements CallLiveHub {
   private words(): StopWords {
     if (this.deps.words) return this.deps.words();
     const settings = quiet(() => this.s.settings.get(), undefined);
-    const base = defaultWords(settings?.profile?.language);
+    const base = defaultWords();
     return { stop: settings?.calls?.stopWords?.length ? settings.calls.stopWords : base.stop, resume: settings?.calls?.resumeWords?.length ? settings.calls.resumeWords : base.resume };
   }
 

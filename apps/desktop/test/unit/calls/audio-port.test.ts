@@ -171,7 +171,8 @@ test('wf call pipe through the port: stdin reaches the leg, the call\'s audio co
 });
 
 test('control frames are read strictly', () => {
-  assert.deepEqual(clientFrame('{"t":"attach","chatId":"4.1.11"}'), { t: 'attach', chatId: '4.1.11', source: 'person' });
+  assert.deepEqual(clientFrame('{"t":"attach","chatId":"4.1.11"}'), { t: 'attach', chatId: '4.1.11', source: 'app:port' }, 'unnamed audio is not the person\'s (P4-1)');
+  assert.deepEqual(clientFrame('{"t":"attach","chatId":"4.1.11","source":"person"}'), { t: 'attach', chatId: '4.1.11', source: 'person' });
   assert.deepEqual(clientFrame('{"t":"attach","callId":"call_1","source":"caller:+49 (0) 1"}'), { t: 'attach', callId: 'call_1', source: 'caller:+49 (0) 1' });
   assert.deepEqual(clientFrame('{"t":"mute","on":false}'), { t: 'mute', on: false });
   assert.equal(typeof clientFrame('{"t":"attach","chatId":"a","callId":"b"}'), 'string');
@@ -213,4 +214,27 @@ test('G.711 µ-law: 24 kHz PCM → 8 kHz µ-law → 24 kHz PCM keeps the signal'
   let peak = 0;
   for (let at = 0; at < out.byteLength; at += 2) peak = Math.max(peak, Math.abs(view.getInt16(at, true)));
   assert.ok(peak > 6000 && peak < 9500, `the tone's level survives (${peak})`);
+});
+
+test('P4-1: a socket voice carries only the person\'s own audio – a caller, an app or an unnamed client is refused before a call starts', async () => {
+  const { h, chat, log } = port();
+  const opened: string[] = [];
+  const socketVoice = { candidates: () => [{ offer: { id: 'gpt-realtime', available: true, paid: 'api' }, model: 'm' }] } as unknown as VoiceCalls;
+  const realtime = { open: async (conversationId: string) => { opened.push(conversationId); throw new Error('a realtime session opens here'); }, close: () => undefined } as unknown as RealtimeCalls;
+  const server = new AudioPortServer({ services: () => h.services as unknown as RuntimeServices, log, realtime, voice: () => socketVoice, token: async () => TOKEN });
+  await server.listen(0);
+  const attach = async (source?: string) => {
+    const c = client(server.url);
+    await new Promise((resolve) => c.ws.once('open', resolve));
+    c.ws.send(JSON.stringify({ t: 'attach', chatId: chat.id, ...(source ? { source } : {}) }));
+    await c.until(() => c.frames.some((frame) => frame.t === 'ended'), 'refused or failed');
+    return String(c.frames.find((frame) => frame.t === 'error')?.message);
+  };
+  try {
+    for (const source of ['caller:Line 1', 'app:OBS', undefined]) assert.match(await attach(source), /cannot carry a caller yet/);
+    assert.deepEqual(opened, []);
+    assert.deepEqual(log.running(), []);
+    assert.match(await attach('person'), /a realtime session opens here/);
+    assert.deepEqual(opened, [chat.id]);
+  } finally { server.close(); }
 });

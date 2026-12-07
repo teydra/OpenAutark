@@ -2,13 +2,13 @@
 // situation needs"): Settings › Calls. Voice for calls (voice.engine: Auto, ChatGPT plan – unofficial –, API key engine,
 // Free voice; Auto takes the first that can run), how each device rings (Ring with sound / Display only / Never), what
 // happens at night (the quiet hours, else 22:00–07:00: display only, or phones may ring for urgent calls), the stop and
-// continue words (prefilled from the language, editable; empty = the language's again) and the Audio Port (off by
+// continue words (prefilled with every language's, editable; empty = those again) and the Audio Port (off by
 // default; on shows its address and a token to copy – never printed on the page).
 // The per-account switch "Use this ChatGPT plan for calls" lives at that account (the voice package), not here.
 // Owns: this page's rows. Never: decides a ring or a stop (the runtime reads these keys, runtime/settings/call-keys.ts).
 
 import { useEffect, useState } from 'preact/hooks';
-import { CALL_SETTINGS_DEFAULT, RESUME_WORDS, STOP_WORDS, type CallSettings, type VoiceEngineId } from '../../shared/model/call-live.ts';
+import { CALL_SETTINGS_DEFAULT, RESUME_WORDS, STOP_WORDS, defaultCallWords, type CallSettings, type VoiceEngineId } from '../../shared/model/call-live.ts';
 import { runtimeNote } from '../calls/call-live-store.ts';
 import { useDevices } from '../lib/devices.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -34,12 +34,6 @@ const NIGHT: Array<Option<CallSettings['ringNight']>> = [
   { value: 'phone-sound', label: 'Phone may ring for urgent calls' },
 ];
 
-/** The language's default words (the profile's language, else English). */
-function defaults(table: Record<string, string[]>, language: string | undefined): string[] {
-  const code = (language ?? 'en').slice(0, 2).toLowerCase();
-  return table[code] ?? table.en ?? [];
-}
-
 const listOf = (text: string) => text.split(',').map((word) => word.trim()).filter(Boolean);
 
 function save(patch: Partial<CallSettings>): void {
@@ -50,9 +44,8 @@ export function CallsSection() {
   const current = settings.value;
   const calls: CallSettings = { ...CALL_SETTINGS_DEFAULT, ...current?.calls };
   const engine: EngineChoice = current?.voice?.engine ?? 'auto';
-  const language = current?.profile.language;
-  const stop = calls.stopWords ?? defaults(STOP_WORDS, language);
-  const resume = calls.resumeWords ?? defaults(RESUME_WORDS, language);
+  const stop = calls.stopWords ?? defaultCallWords(STOP_WORDS);
+  const resume = calls.resumeWords ?? defaultCallWords(RESUME_WORDS);
   const ringing = useDevices().filter((device) => device.kind !== 'browser');
   const ringOf = (id: string): Ring => calls.devices?.[id] ?? 'sound'; // unset: phones with sound, PCs with sound by day (the night row)
   return (
@@ -75,14 +68,14 @@ export function CallsSection() {
           <Segmented label="At night" value={calls.ringNight} options={NIGHT} onChange={(value) => save({ ringNight: value })} />
         </Row>
       </Group>
-      <Group title="Stop words" hint="Say one of these in a call and the agents' work stops at once. Then explain; a continue word lets them go on.">
+      <Group title="Stop words" hint="Say one of these in a call, on its own, and the agents' work stops. Then explain; a continue word lets them go on.">
         <Row label="Stop" stack>
           <TextField wide label="Stop words" value={stop.join(', ')} onCommit={(text) => save({ stopWords: listOf(text).length ? listOf(text) : CLEAR })} />
         </Row>
         <Row label="Continue" stack>
           <TextField wide label="Continue words" value={resume.join(', ')} onCommit={(text) => save({ resumeWords: listOf(text).length ? listOf(text) : CLEAR })} />
         </Row>
-        <Note tone="muted">Separate words with commas. Empty: the words of your language again.</Note>
+        <Note tone="muted">Separate words with commas. Empty: the built-in German and English words again.</Note>
       </Group>
       <AudioPortGroup on={calls.audioPort} />
     </>

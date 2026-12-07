@@ -9,6 +9,7 @@ import type { LiveEntry } from '../../calls/live/hub.ts';
 import { id, input, optText } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { actorOf } from '../actor.ts';
+import type { Stopper } from '../../calls/live/stop.ts';
 
 const CALL = { type: 'object', properties: { callId: { type: ['string', 'null'], maxLength: 128 } } } as const;
 const NOTE_MAX = 2_000;
@@ -22,13 +23,21 @@ function liveCall(ctx: HandlerContext, callId: string): { entry: LiveEntry; live
   return { entry, live };
 }
 
+/** Whose Stop it is and how far it reaches: the owner stops everything of the call, anyone else only runs in chats they read. */
+function stopper(ctx: HandlerContext): Stopper {
+  const agentId = ctx.scope?.kind === 'agent' ? ctx.scope.agentId : undefined;
+  if (agentId) return { id: agentId, may: (conversationId) => ctx.services.chats.members(conversationId).some((m) => m.memberId === agentId && m.leftAt === undefined) };
+  const who = actorOf(ctx);
+  return who.kind === 'owner' ? { id: who.id } : { id: who.id, may: (conversationId) => who.access(conversationId) !== undefined };
+}
+
 export function register(table: HandlerTable): void {
   table.add('calls.state', { agent: 'open', person: 'member', params: CALL }, (params, ctx) => {
     return liveCall(ctx, id(input(params), 'callId')).entry.state;
   });
   table.add('calls.stop', { agent: 'open', person: 'member', params: CALL }, async (params, ctx) => {
     const { entry, live } = liveCall(ctx, id(input(params), 'callId'));
-    return { stopped: await live.stops.stop(entry, 'button') };
+    return { stopped: await live.stops.stop(entry, 'button', stopper(ctx)) };
   });
   table.add('calls.resume', {
     agent: 'open', person: 'member',

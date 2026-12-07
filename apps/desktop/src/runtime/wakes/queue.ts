@@ -118,6 +118,13 @@ export class WakeQueueImpl implements WakeQueue {
     if (this.db.run(`DELETE FROM wakes WHERE ${where.join(' AND ')}`, params).changes) this.changed(agentId);
   }
 
+  /** Whether an unclaimed wake of `agentId` waits under `coalesceKey` (a call's stop holds an agent whose hand-over has not started). */
+  hasKey(agentId: string, coalesceKey: string): boolean {
+    const id = coalesceId(agentId, coalesceKey);
+    return this.db.all<Row>('SELECT id FROM wakes WHERE (id = ? OR substr(id, 1, ?) = ?) AND claimed_at IS NULL LIMIT 1',
+      [id, id.length + 1, `${id}_`]).length > 0;
+  }
+
   /** Withdraws the unclaimed wake of `agentId` under `coalesceKey`; false when none waits (claimed or gone). */
   cancelKey(agentId: string, coalesceKey: string): boolean {
     const id = coalesceId(agentId, coalesceKey);

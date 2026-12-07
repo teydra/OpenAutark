@@ -85,6 +85,9 @@ export interface CallVoiceState {
   planStatus?: string;
 }
 
+/** calls.voiceControl event for a device's media leg: the live voice ended, the call goes on in the free voice. */
+export const VOICE_ENDED = 'autark.voice_ended';
+
 /** Where a piece of audio came from. Only person-mic and person may stop agents or count as the person's instruction. */
 export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}`;
 
@@ -371,7 +374,7 @@ export interface CallSettings {
   devices?: Record<string, 'sound' | 'display' | 'never'>;
   /** At night (notifications.quietHours, else 22:00–07:00): everything display only, or phones may ring for urgent calls. */
   ringNight: 'display' | 'phone-sound';
-  /** Unset: the defaults of the profile's language (STOP_WORDS). */
+  /** Unset: STOP_WORDS of every language (defaultCallWords). */
   stopWords?: string[];
   resumeWords?: string[];
   /** The Audio Port on 127.0.0.1 (off by default). */
@@ -379,15 +382,17 @@ export interface CallSettings {
   audioPortNumber?: number;
 }
 export const CALL_SETTINGS_DEFAULT: CallSettings = { ringNight: 'display', audioPort: false };
-/** Single words count at the start of an utterance (DESIGN §5.5); entries of two or more words count anywhere in it. */
+/** "stop" counts at the start of an utterance, every other word or phrase when nothing else is said (stop-detector.ts). */
 export const STOP_WORDS: Record<string, string[]> = {
   de: ['stop', 'stopp', 'halt', 'warte', 'abbrechen', 'hör auf', 'mach das nicht', 'nicht machen'],
   en: ['stop', 'wait', 'cancel', 'hold on', "don't do that", 'stop that'],
 };
 export const RESUME_WORDS: Record<string, string[]> = {
-  de: ['weiter', 'mach weiter', 'passt, weiter'],
+  de: ['weiter', 'mach weiter', 'passt weiter'],
   en: ['go on', 'continue', 'carry on'],
 };
+/** The default words: every language's together, whatever the app's language – people speak one in an app set to another. */
+export const defaultCallWords = (table: Record<string, string[]>): string[] => [...new Set(Object.values(table).flat())];
 /** How long a stop holds agents at most. */
 export const CALL_HOLD_MS = 10 * 60_000;
 /** Live sessions one ChatGPT login may carry at the same time (decision 07.12.2026). */

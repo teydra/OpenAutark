@@ -15,6 +15,7 @@ import { Digest } from './digest.ts';
 import { CallLive, type CallSource } from './hub.ts';
 import { CallStops } from './stop.ts';
 import { contextPack, voiceInstructions } from './voice-context.ts';
+import { createChatOpener, type ChatOpener } from '../../decision/engine-runner.ts';
 import { tapMessages } from './voice-events.ts';
 import { voiceTool } from './voice-tools.ts';
 
@@ -29,10 +30,12 @@ export interface Live {
 
 const lives = new WeakMap<object, Live>();
 
-/** Builds and connects the live parts (tests pass a fake call log and timers). */
-export function createLive(services: RuntimeServices, log: CallSource, timers: Timers = realTimers, talkerEnds?: (callId: string) => boolean): Live {
+/** Builds and connects the live parts (tests pass a fake call log, timers and model). */
+export function createLive(services: RuntimeServices, log: CallSource, timers: Timers = realTimers, talkerEnds?: (callId: string) => boolean, opener?: ChatOpener): Live {
   const hub = new CallLive({ services: () => services, log, timers });
-  const bridge = new Bridge({ services: () => services, hub, timers, talkerEnds: talkerEnds ?? ((callId) => voiceUsesTalker(services, callId)) });
+  let made = opener;
+  const chats: ChatOpener = (request) => (made ??= createChatOpener(services))(request);
+  const bridge = new Bridge({ services: () => services, hub, timers, chats, talkerEnds: talkerEnds ?? ((callId) => voiceUsesTalker(services, callId)) });
   const digest = new Digest({ services: () => services, hub, timers });
   const stops = new CallStops({ services: () => services, hub, bridge, timers, rules: (entry) => voiceInstructions(hub, entry) });
   const warn = (what: string) => (error: unknown) => services.log.warn(`call live: ${what} failed`, { error: String(error) });
@@ -47,7 +50,8 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
       entry.session.redirect(voiceInstructions(hub, entry));
       entry.session.inform(contextPack(hub, entry, digest), 'context');
     },
-    ended: (entry, handOver) => { stops.ended(entry); bridge.end(entry, handOver); },
+    // The stop first: what it decided for its agents, the end's verdict leaves alone.
+    ended: (entry, handOver) => { const decided = stops.ended(entry, handOver); bridge.end(entry, handOver, decided); },
     toolCall: (entry, name, args) => voiceTool({ hub, bridge, stops, digest }, entry, name, args),
   };
   const untap = tapMessages(hub, () => services);

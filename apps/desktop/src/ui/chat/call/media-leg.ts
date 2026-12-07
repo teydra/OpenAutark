@@ -4,7 +4,8 @@
 // (calls.voiceOffer), which creates the provider call with its own credential and returns the answer – no key, token
 // or provider address ever reaches this page. The runtime holds the sideband (what is heard and said, hand-overs), so the
 // 'oai-events' data channel is opened only because Live expects it; events the runtime sends as calls.voiceControl are
-// written to it, except 'autark.output_cut' – a stop – which mutes the voice right here and never reaches the provider.
+// written to it, except 'autark.output_cut' – a stop – which mutes the voice right here and 'autark.voice_ended', which
+// ends the leg (the call goes on in the free voice); neither reaches the provider.
 // Mute (mute.ts) disables the microphone track; the call card's meters (levels.ts) read the microphone and the voice
 // through analysers on the output made in the tap; realtimePhase follows the voice's level.
 // The leg ends when its connection fails, when the call is gone from calls.live (ended elsewhere), or when another device
@@ -16,6 +17,7 @@
 
 import { effect } from '@preact/signals';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
+import { VOICE_ENDED } from '../../../shared/model/call-live.ts';
 import type { LiveCall } from '../../../shared/model/call.ts';
 import { meterLevel, rms } from '../../lib/pcm.ts';
 import type { rpc } from '../../lib/rpc.ts';
@@ -213,16 +215,18 @@ export class MediaLeg {
     pc.onicegatheringstatechange = null;
   }
 
-  /** The runtime's control: a stop mutes the voice here; anything else goes to the provider's data channel. */
+  /** The runtime's control: a stop mutes the voice here, the voice's end ends the leg; anything else goes to the provider's data channel. */
   private control(event: unknown): void {
     if (!event || typeof event !== 'object') return;
-    const one = event as { type?: unknown; on?: unknown };
+    const one = event as { type?: unknown; on?: unknown; reason?: unknown };
     if (one.type === OUTPUT_CUT) {
       this.cut = one.on === true;
       if (this.audio) this.audio.muted = this.cut;
       if (this.cut) { playMeter.clear(); this.speak(false); }
       return;
     }
+    // the runtime's voice ended while the call goes on: this leg is over, its owner goes on with the voice conversation
+    if (one.type === VOICE_ENDED) { this.end(typeof one.reason === 'string' ? one.reason : 'The live voice ended – using the free voice'); return; }
     if (this.channel?.readyState === 'open') { try { this.channel.send(JSON.stringify(event)); } catch { /* closed */ } }
   }
 
