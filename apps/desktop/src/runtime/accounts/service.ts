@@ -226,8 +226,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       return this.acp.add(provider, label);
     }
     if (CLI_PROVIDERS.has(provider) && input.envVar === undefined) {
-      // B-051 L3 (AF-024: Gemini CLI too; #28: Grok Build and Kimi Code): install first, else nothing is created
-      if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.ensureCli(provider);
+      if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.ensureCli(provider); // B-051 L3 (AF-024, #28): install first, else nothing is created
       return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true);
     }
     const connected = await connection({ ...input, label }, { env: this.env(), secrets: this.deps.secrets });
