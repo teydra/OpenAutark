@@ -249,6 +249,8 @@ export interface LiveVoiceEvents {
   said(text: string, heard: { words: number; heardChars?: number }): void;
   speechStarted(): void;
   answerStarted(): void;
+  /** A piece of the running answer arrived (audio or its transcript): the call floor's sign that its holder is alive. */
+  answerDelta?(): void;
   answerDone(): void;
   /** The voice hands work to the agent: GPT-Live delegation, the talker's <main>, realtime hand_over. */
   delegated(request: string, mode: 'next' | 'now'): void;

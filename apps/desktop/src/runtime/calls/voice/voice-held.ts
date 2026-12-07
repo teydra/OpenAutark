@@ -108,7 +108,7 @@ export type Session = NonNullable<Held['session']>;
 
 /** Events that go nowhere: a call whose hub is missing. */
 export const NO_SINK: LiveVoiceEvents = {
-  heardPartial: () => undefined, heard: () => undefined, said: () => undefined, speechStarted: () => undefined, answerStarted: () => undefined, answerDone: () => undefined,
+  heardPartial: () => undefined, heard: () => undefined, said: () => undefined, speechStarted: () => undefined, answerStarted: () => undefined, answerDelta: () => undefined, answerDone: () => undefined,
   delegated: () => undefined, toolCall: async () => 'Not available in this call.', usage: () => undefined, error: () => undefined, closed: () => undefined,
 };
 
