@@ -14,11 +14,18 @@
 // A new response.create is sent only once no response is active (after response.done): a hand-over's
 // follow-up answer and a chat line to tell wait for it. The last answer item stays known until the next
 // answer starts, so the device's "heard up to n ms" truncates it even after server VAD already cut it.
+// Calls rebuilt (DESIGN 07.12.2026 §5.2): the session can also be told things while it runs –
+//   inform: one `system` item WITHOUT response.create, with an id of ours; under a key the item sent before is deleted first
+//           (conversation.item.delete), so a status line replaces the old one instead of piling up;
+//   redirect: session.update with new instructions; setQuiet: session.update with turn_detection create_response false
+//   (and back) and the line "Speak only when addressed" in the instructions (the answer then comes from addText respond);
+//   partial transcripts: conversation.item.input_audio_transcription.delta, summed per item → events.heardPartial;
+//   more function tools (config.tools): their calls resolve through events.toolCall and answer as a function_call_output.
 // Owns: this protocol mapping, the open timeout and safe error texts. Never: logs or returns the key or a
 // provider error body (only its code/type), keeps audio, or retries a failed session by itself.
 
 import { VOICE_DEFAULTS } from '../../../shared/model/models-uses.ts';
-import type { EngineSocket, SocketFactory, VoiceEngine, VoiceEngineConfig, VoiceEngineEvents, VoiceEngineSession } from './engine.ts';
+import type { EngineSocket, SocketFactory, VoiceEngine, VoiceEngineConfig, VoiceEngineEvents, VoiceEngineSession, VoiceFunction } from './engine.ts';
 
 export const DEFAULT_REALTIME_MODEL = VOICE_DEFAULTS.openai;
 export const DEFAULT_REALTIME_VOICE = 'marin';
@@ -39,7 +46,12 @@ export const HAND_OVER_TOOL = {
   },
 } as const;
 
-/** `https://api.openai.com/v1` → `wss://api.openai.com/v1/realtime?model=…`. */
+/** The instruction line of a quiet voice (setQuiet). */
+export const QUIET_LINE = 'Speak only when addressed: I listen and stay silent unless I am asked something directly or told to say something.';
+
+const functionTool = (tool: VoiceFunction) => ({ type: 'function', name: tool.name, description: tool.description, parameters: tool.parameters });
+
+/** `https://api.openai.com/v1` →`wss://api.openai.com/v1/realtime?model=…`. */
 export function realtimeUrl(baseUrl: string | undefined, model: string): string {
   const base = (baseUrl?.trim() || 'https://api.openai.com/v1').replace(/\/+$/, '').replace(/^http/i, 'ws');
   return `${base}/realtime?model=${encodeURIComponent(model)}`;
@@ -114,6 +126,11 @@ class OpenAiSession implements VoiceEngineSession {
   private respondAfter = false; // a response.create waits for the active response's end
   private vadCut = false; // server VAD cancelled the active response (speech_started while answering)
   private item: { id: string; bytes: number } | undefined; // the last answer item with audio (truncated on interrupt)
+  private instructions = ''; // the standing instructions (redirect replaces them)
+  private quiet = false; // setQuiet: no automatic answer to the person's speech
+  private informs = 0;
+  private readonly informed = new Map<string, { id: string; text: string }>(); // key → its latest status item
+  private readonly partials = new Map<string, string>(); // input item → what the person said in it so far
 
   constructor(socket: EngineSocket, events: VoiceEngineEvents) {
     this.socket = socket;
@@ -122,6 +139,8 @@ class OpenAiSession implements VoiceEngineSession {
 
   configure(config: VoiceEngineConfig): void {
     const transcription = { model: TRANSCRIBE_MODEL, ...(config.vocabulary ? { prompt: config.vocabulary } : {}) };
+    const tools = [...(config.handOver ? [HAND_OVER_TOOL] : []), ...(config.tools ?? []).map(functionTool)];
+    this.instructions = config.instructions;
     this.send({
       type: 'session.update',
       session: {
@@ -133,10 +152,44 @@ class OpenAiSession implements VoiceEngineSession {
           input: { format: { type: 'audio/pcm', rate: 24_000 }, transcription, turn_detection: { type: 'server_vad', create_response: true, interrupt_response: true } },
           output: { format: { type: 'audio/pcm', rate: 24_000 }, voice: config.voice || DEFAULT_REALTIME_VOICE },
         },
-        ...(config.handOver ? { tools: [HAND_OVER_TOOL], tool_choice: 'auto' } : {}),
+        ...(tools.length ? { tools, tool_choice: 'auto' } : {}),
       },
     });
     for (const line of config.history) this.item_(line.role, line.text);
+  }
+
+  inform(value: string, key?: string): void {
+    const text = value.trim();
+    if (!text) return;
+    const earlier = key ? this.informed.get(key) : undefined;
+    if (earlier?.text === text) return; // the same status again
+    if (earlier) this.send({ type: 'conversation.item.delete', item_id: earlier.id });
+    const id = `item_inf_${++this.informs}`; // the provider's own id shape ("item_…"), unique within this session
+    if (key) this.informed.set(key, { id, text });
+    this.item_('system', text, id);
+  }
+
+  redirect(instructions: string): void {
+    this.instructions = instructions;
+    this.update(false);
+  }
+
+  setQuiet(quiet: boolean): void {
+    if (quiet === this.quiet) return;
+    this.quiet = quiet;
+    this.update(true);
+  }
+
+  /** session.update with the standing instructions (and the quiet line), and – when the quiet state changed – turn detection. */
+  private update(turns: boolean): void {
+    this.send({
+      type: 'session.update',
+      session: {
+        type: 'realtime',
+        instructions: this.quiet ? `${this.instructions}\n\n${QUIET_LINE}` : this.instructions,
+        ...(turns ? { audio: { input: { turn_detection: { type: 'server_vad', create_response: !this.quiet, interrupt_response: true } } } } : {}),
+      },
+    });
   }
 
   sendAudio(pcm: Uint8Array): void {
@@ -177,7 +230,11 @@ class OpenAiSession implements VoiceEngineSession {
         if (this.answering) this.vadCut = true; // interrupt_response: the server cancels it itself
         this.events.speechStarted();
         break;
+      case 'conversation.item.input_audio_transcription.delta':
+        this.partial(event);
+        break;
       case 'conversation.item.input_audio_transcription.completed':
+        if (typeof event.item_id === 'string') this.partials.delete(event.item_id);
         if (typeof event.transcript === 'string' && event.transcript.trim()) this.events.heard(event.transcript.trim());
         break;
       case 'response.created':
@@ -200,7 +257,7 @@ class OpenAiSession implements VoiceEngineSession {
         if (typeof event.transcript === 'string' && event.transcript.trim()) this.events.said(event.transcript.trim());
         break;
       case 'response.function_call_arguments.done':
-        this.handOver(event);
+        this.functionCall(event);
         break;
       case 'response.done':
         this.answering = false;
@@ -217,13 +274,37 @@ class OpenAiSession implements VoiceEngineSession {
     }
   }
 
-  private handOver(event: Record<string, unknown>): void {
-    if (event.name !== HAND_OVER_TOOL.name || typeof event.call_id !== 'string') return;
+  /** The person's words so far in an utterance still running (the deltas of one input item, summed). */
+  private partial(event: Record<string, unknown>): void {
+    if (!this.events.heardPartial || typeof event.delta !== 'string' || !event.delta) return;
+    const id = typeof event.item_id === 'string' ? event.item_id : '';
+    const sofar = `${this.partials.get(id) ?? ''}${event.delta}`;
+    this.partials.set(id, sofar);
+    if (this.partials.size > 8) this.partials.delete(this.partials.keys().next().value as string); // an utterance that never completed
+    if (sofar.trim()) this.events.heardPartial(sofar.trim());
+  }
+
+  private functionCall(event: Record<string, unknown>): void {
+    if (typeof event.call_id !== 'string') return;
+    if (event.name === HAND_OVER_TOOL.name) { this.handOver(event.call_id, event); return; }
+    if (typeof event.name !== 'string' || !this.events.toolCall) return;
+    const callId = event.call_id;
+    const name = event.name;
+    let args: Record<string, unknown> = {};
+    try { const parsed: unknown = JSON.parse(String(event.arguments ?? '{}')); if (parsed && typeof parsed === 'object') args = parsed as Record<string, unknown>; } catch { args = {}; }
+    // The tool answers when its work is done (a stop waits for nothing, a status for the digest); the model reads the text.
+    void Promise.resolve().then(() => this.events.toolCall!(name, args)).then((output) => String(output), () => 'The tool failed.').then((output) => {
+      this.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: callId, output: output.slice(0, 4000) } });
+      this.respond();
+    });
+  }
+
+  private handOver(callId: string, event: Record<string, unknown>): void {
     let request = '';
     try { request = String((JSON.parse(String(event.arguments ?? '{}')) as { request?: unknown }).request ?? '').trim(); } catch { request = ''; }
     const result = request ? this.events.handOver(request.slice(0, 1000)) : undefined;
     const output = typeof result === 'object' && result?.ok === false ? { ok: false, ...(result.notice ? { notice: result.notice } : {}) } : { ok: Boolean(request) };
-    this.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: event.call_id, output: JSON.stringify(output) } });
+    this.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: callId, output: JSON.stringify(output) } });
     this.respond(); // the spoken "on it" (or the notice) – after this response's response.done
   }
 
@@ -234,9 +315,9 @@ class OpenAiSession implements VoiceEngineSession {
     this.send({ type: 'response.create' });
   }
 
-  private item_(role: 'user' | 'assistant' | 'system', value: string): void {
+  private item_(role: 'user' | 'assistant' | 'system', value: string, id?: string): void {
     const type = role === 'assistant' ? 'output_text' : 'input_text';
-    this.send({ type: 'conversation.item.create', item: { type: 'message', role, content: [{ type, text: value.slice(0, 4000) }] } });
+    this.send({ type: 'conversation.item.create', item: { type: 'message', ...(id ? { id } : {}), role, content: [{ type, text: value.slice(0, 4000) }] } });
   }
 
   private send(event: Record<string, unknown>): void {

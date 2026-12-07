@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { isChatModel, isRealtimeModel } from '../../../src/shared/model/models-uses.ts';
+import { VOICE_DEFAULTS, isChatModel, isRealtimeModel } from '../../../src/shared/model/models-uses.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { geminiLiveUrl } from '../../../src/runtime/calls/realtime/gemini-live.ts';
 import { Pcm24To16 } from '../../../src/runtime/calls/realtime/pcm.ts';
@@ -66,7 +66,7 @@ function setup(baseUrl: string, routingVoice?: string, listed: Array<{ provider:
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
 
 test('the choice: a Google key alone, its newest listed Live model, a chosen model; only Gemini names count as Live', () => {
-  assert.equal(realtimeChoice(setup('http://127.0.0.1:9').services)?.model, 'gemini-3.8-live');
+  assert.equal(realtimeChoice(setup('http://127.0.0.1:9').services)?.model, VOICE_DEFAULTS.google); // calls rebuilt 07.12.2026: 'gemini-4-live'
   const listed = [
     { provider: 'google', model: 'gemini-3.8-flash', accounts: [] },
     { provider: 'google', model: 'gemini-2.5-flash-native-audio-preview', accounts: [] },
@@ -95,11 +95,11 @@ test('a Gemini Live session: setup, audio both ways, quiet transcripts, the hand
   h.chats.send({ conversationId: h.solo.id, body: 'Earlier line', authorId: HUMAN_ID, authorKind: 'human', silent: true });
   const opened = await h.calls.open(h.solo.id, PC);
   t.after(() => h.calls.stop());
-  assert.equal(opened.model, 'gemini-3.8-live');
+  assert.equal(opened.model, VOICE_DEFAULTS.google);
   assert.equal(fake.headers['x-goog-api-key'], 'g-test-key');
   assert.ok(!fake.url.includes('g-test-key'), 'the key stays out of the URL');
   const setupMessage = fake.received[0].setup;
-  assert.equal(setupMessage.model, 'models/gemini-3.8-live');
+  assert.equal(setupMessage.model, `models/${VOICE_DEFAULTS.google}`);
   assert.deepEqual(setupMessage.generationConfig.responseModalities, ['AUDIO']);
   assert.equal(setupMessage.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Aoede');
   assert.match(setupMessage.systemInstruction.parts[0].text, /I am Ava/);

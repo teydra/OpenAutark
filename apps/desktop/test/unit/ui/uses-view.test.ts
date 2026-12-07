@@ -147,8 +147,8 @@ test('Voice: a Google key is offered with Gemini Live while its server lists non
   const listed = providerOptions('voice', undefined, MODELS, accounts).map((option) => option.value);
   assert.ok(listed.includes('gem'));
   assert.ok(!listed.includes('acc_or'), 'nothing tells that OpenRouter talks in real time');
-  assert.deepEqual(modelOptions('voice', 'gem', undefined, MODELS, accounts, []).map((option) => option.label), ['gemini-3.8-live']);
-  assert.deepEqual(writeProvider('voice', 'gem', MODELS, accounts, [], undefined), { routing: { voice: 'gem:gemini-3.8-live' }, voice: { realtime: 'auto' } });
+  assert.deepEqual(modelOptions('voice', 'gem', undefined, MODELS, accounts, []).map((option) => option.label), ['gemini-4-live']); // calls rebuilt 07.12.2026: VOICE_DEFAULTS.google
+  assert.deepEqual(writeProvider('voice', 'gem', MODELS, accounts, [], undefined), { routing: { voice: 'gem:gemini-4-live' }, voice: { realtime: 'auto' } });
   const live = [...MODELS, model('google:gemini-3.9-live', 'Gemini 3.9 Live', ['gem'], { provider: 'google' })];
   assert.deepEqual(modelOptions('voice', 'gem', undefined, live, accounts, []).map((option) => option.value), ['google:gemini-3.9-live']);
 });
