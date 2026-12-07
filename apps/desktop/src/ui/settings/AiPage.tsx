@@ -1,4 +1,6 @@
-// Settings › AI (owner 02.12.2026, "ein Platz dafür, wie die KI arbeitet"): (1) the team's standard system prompt "How I work"
+// Settings › AI (owner 02.12.2026, "ein Platz dafür, wie die KI arbeitet"): (0) the company's own lines on how agents work
+// (settings.json `ai.how`, owner 07.12.2026: they add to the standard in every prompt, so the standard keeps its updates);
+// (1) the team's standard system prompt "How I work"
 // with where it comes from, a read-only view and one edit for the whole team; (2) the language the team writes in (a switch
 // in settings.json `ai.language`) and the language text agents read in every turn; (3) the updates Autark fetches from
 // GitHub – last check, the texts in use, the tasks from Autark, "Check now". Every text has three levels – the standard,
@@ -73,8 +75,17 @@ export function AiPage() {
   const block = (id: string) => texts.data?.find((entry) => entry.id === id);
   const lock = !editable ? (isPersonSession() ? 'Set by the owner of the organisation' : settingsLockNote()) : undefined;
   const reload = async () => { await texts.reload(); };
+  const how = aiOf(current ?? undefined).how;
+  const saveHow = async (text: string | null) => (await act(async () => { await updateSettings({ ai: { how: (text ?? '').trim() } }); return true; }, 'Could not save')) === true;
   return (
     <>
+      <Group title="How agents work – your own lines" hint={<>
+        {lock && <>{lock}. </>}
+        {'Every agent reads the Autark standard below in every turn; it gets better with Autark\'s updates. What you write here stands under it in every agent\'s prompt and adds to it – e.g. which model should lead, or what your team always checks. Leave it empty to use only the standard.'}
+      </>}>
+        <TextEditor id="ai.how" text={how} editable={editable} rows={6} label="Your own lines for every agent"
+          saveLabel="Save for every agent" backLabel={how ? 'Remove my lines' : undefined} onSave={saveHow} />
+      </Group>
       <Group title="How your team works" hint={<>
         {lock && <>{lock}. </>}
         {'Every agent starts from this text. Placeholders like {{user_name}} are filled in for each agent; {{#leads}}…{{/leads}} parts are only for agents who lead others, {{#trust}}…{{/trust}} only in Trust AI mode.'}

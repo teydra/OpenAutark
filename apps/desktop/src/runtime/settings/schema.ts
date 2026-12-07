@@ -9,7 +9,7 @@
 import { stripJsonc } from '../../shared/jsonc.ts';
 export { stripJsonc } from '../../shared/jsonc.ts';
 import type { Settings } from '../../shared/model/system.ts';
-import { ONBOARDING_STEPS, TEAM_LANGUAGES } from '../../shared/model/system.ts';
+import { MAX_AI_HOW, ONBOARDING_STEPS, TEAM_LANGUAGES } from '../../shared/model/system.ts';
 import { DEFAULT_DAY_SETTINGS, MAX_BUFFER_MIN } from '../../shared/model/day-settings.ts';
 import { DEFAULT_RETENTION, MAX_RETENTION_DAYS } from '../../shared/model/lifecycle.ts';
 import { DEFAULT_TTS_STEPS, TTS_STEPS, localSpeechIds } from '../../shared/model/local-speech-models.ts';
@@ -214,6 +214,7 @@ export const SECTIONS: readonly SectionDef[] = [
   // KI-Texte 02.12.2026: how the AI works (Settings › AI); the texts themselves are files (prompts/language.md beside this file).
   { key: 'ai', title: 'How the AI works (Settings › AI)', optional: true, keys: [
     choice('language', 'The language agreement every agent reads: same = the team writes in your language too, english = inside the team (notes, tasks, briefs, code) English and with you your language; a file prompts/language.md beside this one stands whatever this says', TEAM_LANGUAGES, 'same'),
+    text('how', 'Your own lines on how agents work: they stand under the Autark standard "How I work" in every agent\'s prompt and add to it (the standard keeps coming with Autark\'s updates)', `text up to ${MAX_AI_HOW} characters; "" = none`, { maxLength: MAX_AI_HOW, default: '' }),
   ] },
   CALLS_SECTION, // Calls rebuilt 07.12.2026: ringing, stop words, the Audio Port (call-keys.ts)
   { key: 'pointer', title: 'Pointer – how fast the agents move the mouse in your style', optional: true, keys: [

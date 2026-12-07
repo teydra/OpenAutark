@@ -32,9 +32,9 @@
    "minApp": "0.3.34"
   },
   "prompts/standard.md": {
-   "v": 21,
-   "sha256": "d61249a9690232b79f24d12a272fa17b5b2836b756d9574baac2586310d7286a",
-   "minApp": "0.3.33"
+   "v": 26,
+   "sha256": "1b5ada214ba982c27288796bf093df060f6c5e566b83fcc2d511bf007b7e1fc7",
+   "minApp": "0.3.35"
   },
   "prompts/subconscious.md": {
    "v": 2,
@@ -167,9 +167,9 @@
    "minApp": "0.3.27"
   },
   "skills/app-settings/SKILL.md": {
-   "v": 3,
-   "sha256": "65500e930ddf91cdf0cf0ece3d72cb8638250a4647878cb4761a50bb6195c423",
-   "minApp": "0.3.34"
+   "v": 4,
+   "sha256": "58943f8fae73894c13b70d183a7c3b68e87cff8b9995133c72cb18cd426d6ef6",
+   "minApp": "0.3.35"
   },
   "skills/bookkeeping-basics/SKILL.md": {
    "v": 1,
