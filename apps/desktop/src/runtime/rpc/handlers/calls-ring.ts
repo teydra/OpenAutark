@@ -96,7 +96,7 @@ export function register(table: HandlerTable): void {
     const agents = activeAgents(ctx.services);
     for (const agentId of optStrings(o, 'agents', { maxItems: 20, max: 128 }) ?? []) {
       const agent = agents.find((one) => one.id === agentId);
-      if (!agent) { result.refused.push({ name: agentId, why: 'no active agent' }); continue; }
+      if (!agent) { result.refused.push({ name: quiet(() => ctx.services.org.get(agentId)?.name, undefined) ?? agentId, why: 'no active agent' }); continue; }
       if (state.agents.find((one) => one.agentId === agentId)?.role === 'in') { result.refused.push({ name: agent.name, why: 'already in the call' }); continue; }
       const closed = mayJoin(ctx.services, state, agentId, 'person');
       if (closed) { result.refused.push({ name: agent.name, why: closed }); continue; }
@@ -106,7 +106,8 @@ export function register(table: HandlerTable): void {
     for (const person of optStrings(o, 'people', { maxItems: 10, max: 128 }) ?? []) {
       const alert = o.alert === 'display' ? 'display' as const : 'sound' as const;
       const rang = await ringColleague(ctx.services, hub.state(callId) ?? state, state.lead, person, 'The person adds you to the call', { alert, byPerson: true });
-      if ('why' in rang) result.refused.push({ name: person, why: rang.why });
+      // the person reads this: whom it names by their name (an id nobody here knows stays as it is)
+      if ('why' in rang) result.refused.push({ name: quiet(() => ctx.services.people?.nameOf(person), undefined) ?? person, why: rang.why });
       else result.ringing.push({ person: rang.person, devices: rang.devices });
     }
     return result;

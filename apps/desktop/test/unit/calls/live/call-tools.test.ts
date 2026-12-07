@@ -105,6 +105,17 @@ test('the person\'s calls.role and calls.invite: let a knocking agent in, send o
   assert.equal(f.hub.roles.at(-1)?.by, 'person');
 });
 
+test('calls.invite names whom it refuses, not their id', async (t) => {
+  const f = setup(t);
+  const { callId } = await f.owner.call<{ callId: string }>('calls.start', { conversationId: f.chat.id });
+  f.org.add(agent('ag_olga', 'Olga', { archivedAt: 1 }));
+  const known = new Map([['per_aaaaaaaaaa', 'Dana']]); // a colleague of the company who is not in this chat
+  (f.services as unknown as { people: { nameOf(id: string): string | undefined } }).people = { nameOf: (id) => known.get(id) };
+  const out = await f.owner.call<CallInviteResult>('calls.invite', { callId, agents: ['ag_olga'], people: ['per_aaaaaaaaaa', 'per_bbbbbbbbbb'] });
+  assert.deepEqual(out.refused.map((one) => one.name), ['Olga', 'Dana', 'per_bbbbbbbbbb'], 'an id nobody knows stays as it is');
+  assert.match(out.refused[1].why, /not a person in this call's chat/);
+});
+
 test('calls.recent: the newest calls of every chat with who was in and the end verdict', async (t) => {
   const f = setup(t);
   const { callId } = await f.owner.call<{ callId: string }>('calls.start', { conversationId: f.chat.id });
