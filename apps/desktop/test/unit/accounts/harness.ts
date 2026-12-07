@@ -49,6 +49,11 @@ export interface HarnessOptions {
   data?: string;
   /** Homes are made on disk (a temporary `accounts` folder), not only recorded in `made`. */
   realMkdir?: boolean;
+  /** A real engine in place of the fake one for its id (undefined: the fake). */
+  realEngine?: (id: EngineId) => Engine | undefined;
+  log?: import('../../../src/runtime/contracts.ts').Logger;
+  demo?: boolean;
+  testProfile?: boolean;
 }
 
 export function harness(options: HarnessOptions = {}) {
@@ -100,7 +105,8 @@ export function harness(options: HarnessOptions = {}) {
   const offline = async (): Promise<Response> => { throw new Error('offline'); };
   service = new AccountServiceImpl({
     db, bus, clock, paths: { accounts: options.accounts ?? ACCOUNTS, ...(options.data ? { data: options.data } : {}) }, env, homeDir: options.homeDir ?? path.resolve('data', 'home'), finder: options.finder ?? fakeFinder(clis), supervisor, secrets, signInUrlMs: options.signInUrlMs ?? 0,
-    engines: () => ({ get: engine, all: () => [] }),
+    engines: () => ({ get: (id: EngineId) => options.realEngine?.(id) ?? engine(id), all: () => [] }),
+    log: options.log, demo: options.demo, testProfile: options.testProfile ?? false,
     mkdir: options.realMkdir ? undefined : async (dir) => { made.push(dir); },
     detectDeps: { fetch: options.fetch ?? offline, probeTimeoutMs: 1 },
     settings: options.settings,

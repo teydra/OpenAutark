@@ -61,6 +61,8 @@ export interface AccountServiceDeps {
   mkdir?: (dir: string) => Promise<void>;
   /** Demo/test mode: the deterministic fake engine serves 'compatible' accounts; real logins are never detected. */
   demo?: boolean;
+  /** An isolated test profile installs no CLI by itself (default: the runtime's WORKFORCE_TEST_DATA, like engines/cli-update.ts). */
+  testProfile?: boolean;
   /** Platform and PATH lookup of the sign-in terminal window (tests). */
   terminal?: SignInDeps['terminal'];
   /** B-051 L4: how long add()/login() wait for the sign-in page a CLI prints (default sign-in.ts URL_WAIT_MS; tests 0). */

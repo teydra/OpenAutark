@@ -156,7 +156,7 @@ export class ClaudeRebuilder {
     if (this.version) return Promise.resolve(this.version);
     this.versionRead ??= (async () => {
       const exe = await this.deps.finder.find('claude');
-      if (!exe) return undefined;
+      if (!exe) { this.versionRead = undefined; return undefined; } // installed later: read again
       const result = await runCli(this.deps.supervisor, exe, ['--version'], { env: this.deps.env, cwd: this.deps.tempDir, timeoutMs: 30_000, owner: 'claude-version' });
       const version = /(\d+\.\d+\.\d+)/.exec(result.stdout)?.[1];
       if (version) this.version ??= version;

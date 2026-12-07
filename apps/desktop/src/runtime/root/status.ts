@@ -60,7 +60,7 @@ export interface StatusLine { word: StatusWord; part: string; reason: string }
 
 /** What the app knows now; a part whose source could not be read is absent (and has no line). */
 export interface StatusFacts {
-  engines?: Array<{ name: string; state: AccountState; hold?: string }>;
+  engines?: Array<{ name: string; state: AccountState; hold?: string; why?: string }>;
   retries?: number;
   /** identity-sync P9: the other devices of the company, each with its link state and since when (root/status-devices.ts). */
   devices?: DeviceFact[];
@@ -107,8 +107,9 @@ function engineLines(engines: NonNullable<StatusFacts['engines']>): StatusLine[]
   const bad: StatusLine[] = [];
   for (const account of engines) {
     const others = engines.some((other) => other !== account && usable(other.state) && !other.hold);
+    const why = account.why ? ` (${account.why.replace(/\.$/, '')})` : ''; // 07.12.2026: what its check said
     if (account.state === 'needs_login') bad.push(line('needs you', part, `${account.name}: sign-in lapsed – accounts.sign_in starts it, the person finishes it`));
-    else if (account.state === 'error') bad.push(others ? line('fallback', part, `${account.name}: error – the other accounts take its turns`) : line('needs you', part, `${account.name}: error and no other account runs`));
+    else if (account.state === 'error') bad.push(others ? line('fallback', part, `${account.name}: error${why} – the other accounts take its turns`) : line('needs you', part, `${account.name}: error${why} and no other account runs`));
     else if (account.hold || account.state === 'cooling') bad.push(line('waits', part, `${account.name}: ${account.hold ?? 'cooling'}`));
     else okNames.push(account.name);
   }
@@ -278,7 +279,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
     const zone = profileZone(s);
     return s.accounts.list().filter((account) => account.enabled !== false && account.state !== 'disabled').map((account) => {
       const hold = holdState(account, now, zone);
-      return { name: cleanLabel(account.label, account.email), state: account.state, ...(hold ? { hold } : {}) };
+      return { name: cleanLabel(account.label, account.email), state: account.state, ...(hold ? { hold } : {}), ...(account.checkMessage ? { why: account.checkMessage } : {}) };
     });
   });
   // Einfach-Runde 2 point 3: work waiting by itself – a turn's wake that went back (agents/dispatch-runs.ts) and a due wake the

@@ -6,7 +6,8 @@
 // defaultFinderEnv), so Node.js or a CLI installed while the app runs is found without a restart; the
 // standalone Codex installer's %LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe is a fixed candidate.
 // Owns: candidate paths (ported from legacy accounts.cjs findExecutable), Windows npm `.cmd` shim
-// resolution to the real `.exe`/script, and a cache so discovery runs once per process.
+// resolution to the real `.exe`/script, and a cache: what was found stays for the process, "not found" only for
+// NOT_FOUND_MS (07.12.2026: a program installed meanwhile stayed "not installed" until a restart).
 // Never: executes anything itself (the fresh PATH comes from the injected reader) or reads files other
 // than a `.cmd` shim's few text lines.
 
@@ -38,7 +39,12 @@ export interface FinderEnv {
   fs: FsLike;
   /** Windows: the machine + current user PATH as the registry has it now (forced lookups only); undefined = unknown. */
   freshPath?: () => Promise<string | undefined>;
+  /** Tests: the time "not found" ages by (default Date.now). */
+  now?: () => number;
 }
+
+/** How long a lookup that found nothing is believed. */
+export const NOT_FOUND_MS = 60_000;
 
 /** What Codex's code mode runs scripts in (every tool call of an agent), beside its codex.exe. */
 const CODEX_HELPER = 'codex-code-mode-host.exe';
@@ -59,7 +65,8 @@ export function defaultFinderEnv(): FinderEnv {
 }
 
 export class ExecutableFinder {
-  private readonly cache = new Map<CliId, Promise<Executable | null>>();
+  /** One lookup per CLI; `missedAt`: when it found nothing. */
+  private readonly cache = new Map<CliId, { found: Promise<Executable | null>; missedAt?: number }>();
   private readonly deps: FinderEnv;
 
   constructor(deps: FinderEnv = defaultFinderEnv()) {
@@ -67,13 +74,13 @@ export class ExecutableFinder {
   }
 
   find(id: CliId, options: { force?: boolean } = {}): Promise<Executable | null> {
-    if (options.force) this.cache.delete(id);
-    let found = this.cache.get(id);
-    if (!found) {
-      found = this.locate(id, options.force === true).catch(() => null);
-      this.cache.set(id, found);
-    }
-    return found;
+    const now = this.deps.now ?? Date.now;
+    const cached = this.cache.get(id);
+    if (cached && !options.force && !(cached.missedAt !== undefined && now() - cached.missedAt >= NOT_FOUND_MS)) return cached.found;
+    const entry: { found: Promise<Executable | null>; missedAt?: number } = { found: this.locate(id, options.force === true).catch(() => null) };
+    this.cache.set(id, entry);
+    void entry.found.then((executable) => { if (!executable) entry.missedAt = now(); });
+    return entry.found;
   }
 
   /** Forget everything (after an install). */
