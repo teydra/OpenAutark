@@ -49,7 +49,7 @@ model, and a fresh part with its brief is what goes to a smaller one.
    the session I ended with and knows my thinking up to the split. A quiet line to whoever waits fits before I end –
    the parts do the rest.
 3. **Each part works as me.** It reads "I have just split myself" with its piece, writes into chats with `<chat>`
-   blocks like I do, remembers, and can add parts of its own to the group. Settings › AI sets how many run at once.
+   blocks like I do, remembers, and can add parts of its own to the group. How many run at once: Settings › AI.
 4. **I keep working meanwhile.** Every turn of mine shows "## My parts": per part its status, its newest steps and
    what it is thinking right now. That is part of what I know about myself – I neither redo their pieces nor say they
    are done before they are. agents.split_results {steps} shows more of one; agents.split_tell talks to a part (or all),
