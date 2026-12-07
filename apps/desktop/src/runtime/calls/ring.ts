@@ -23,7 +23,8 @@
 // only when it is one of them, silent when its own loudness is 'display' (its setting, the night – deviceAlert, the same
 // rule on every PC); the phones' push goes only to the subscriptions of the chosen phones, each with its alert, and the
 // 'notify' event's call carries `alert`, `devices` ([{device, alert}]) and `with` (the other agents' names) for the Android
-// app. A second agent joins a running ring (joinRing: ring.also, record.agents, the notify again with `with`); a ring asked
+// app. Review 07.12.2026 (P3-2): a phone the plan does not name – no device id in its subscription, an id the app does not
+// know – gets the wish capped by the night (phoneAlert), in the push and in the event's `alert`, never the raw wish. A second agent joins a running ring (joinRing: ring.also, record.agents, the notify again with `with`); a ring asked
 // for while two agents already ring waits in a queue and is asked again when that ring ends on this PC.
 // Owns: rings, the live list, the ring alerts and the decline. Never: holds a device's call (call-log.ts) or audio.
 
@@ -126,12 +127,13 @@ export class Rings {
       },
       agents: [request.agentId, ...(request.agents ?? []).filter((agentId) => agentId !== request.agentId)],
     };
-    this.alerts.set(id, chosen ?? []);
+    if (chosen) this.alerts.set(id, chosen);
     const row = s.chats.send({ conversationId: request.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text }, call: record } });
     this.deps.log.keep(row.id, true); // a stop while it rings: the next start ends it (missed)
     const all = await this.phones().catch(() => [] as HeldSub[]);
     const phones = chosen ? all.filter((sub) => (sub.deviceId ? chosen.some((one) => one.device === sub.deviceId) : Boolean(request.everyPhone))) : all;
-    const loudness = (sub: HeldSub): RingAlert => chosen?.find((one) => one.device === sub.deviceId)?.alert ?? request.alert ?? 'sound';
+    // a phone the plan does not name (its subscription says no device) rings capped, never as the agent merely wished
+    const loudness = (sub: HeldSub): RingAlert | undefined => chosen?.find((one) => one.device === sub.deviceId)?.alert ?? this.phoneAlert(record.ring!, sub.deviceId);
     const { url } = pushTarget({ kind: 'important', conversationId: request.conversationId });
     const tag = `call:${id}`;
     for (const alert of ['sound', 'display'] as const) {
@@ -330,6 +332,19 @@ export class Rings {
   }
 
   /**
+   * Review 07.12.2026 (P3-2): how loud a phone may ring for a ring – the wish capped by its setting (when its id is known),
+   * the night and urgency; undefined: it is set to never ring.
+   */
+  private phoneAlert(ring: Pick<CallRing, 'alert' | 'urgent'>, deviceId?: string): RingAlert | undefined {
+    const settings = quiet(() => this.s.settings.get(), undefined);
+    const calls = settings?.calls;
+    const night = isNight(this.s.clock.now(), settings?.profile?.timezone, settings?.notifications?.quietHours);
+    const setting = deviceId ? calls?.devices?.[deviceId] : undefined;
+    const loud = deviceAlert({ alert: ring.alert ?? 'sound', kind: 'phone', ...(setting ? { setting } : {}), night, urgent: Boolean(ring.urgent), ringNight: calls?.ringNight ?? 'display' });
+    return 'alert' in loud ? loud.alert : undefined;
+  }
+
+  /**
    * Calls rebuilt: how loud this PC's window rings for a ring – undefined when the ring chose other devices; else the ring's
    * alert capped by this PC's setting and the night (deviceAlert, the same rule as the plan).
    */
@@ -351,11 +366,16 @@ export class Rings {
 
   /** The 'notify' event of a ring (B-081 shape; Calls rebuilt adds alert, the devices with their loudness and the agents with it). */
   private ringNotice(callId: string, conversationId: string, ring: CallRing) {
-    const devices = this.alerts.get(callId);
+    // a PC that did not plan this ring (a synced row, a restart) names the same devices, each capped by the same rule
+    const devices = this.alerts.get(callId) ?? ring.devices?.flatMap((device): RingDevice[] => {
+      const alert = this.phoneAlert(ring, device);
+      return alert ? [{ device, name: device, alert }] : [];
+    });
     const also = (ring.also ?? []).map((agentId) => this.nameOf(agentId));
     return {
       kind: 'call' as const, title: `${this.nameOf(ring.by)} calls`, body: ring.why, conversationId, toast: false,
-      call: { id: callId, until: ring.until, ...(ring.alert ? { alert: ring.alert } : {}), ...(devices?.length ? { devices } : {}), ...(also.length ? { with: also } : {}) },
+      // `alert` is always said, capped: the app reads an absent one, and its own unknown device id, from it (CallRingPlan)
+      call: { id: callId, until: ring.until, alert: this.phoneAlert(ring) ?? 'display', ...(devices ? { devices } : {}), ...(also.length ? { with: also } : {}) },
     };
   }
 

@@ -2,6 +2,8 @@
 // builtin/call-invite.ts, call-leave.ts, rpc/handlers/calls-ring.ts) with a hub in memory:
 //   (c) an agent in a running call pulls another agent in (by agent:<me>, with why); one already in is refused; an agent
 //       not in the call that calls call.invite knocks instead;
+//   who may come in is one rule (calls-chat.ts mayJoin): a 1:1 stays two, a group takes members (the person's tap adds
+//       one first), "Calls" takes anyone – for call.invite, calls.invite, calls.role and the voice's bring_in;
 //   call.leave steps back to the background or out, with a note; the person's calls.role lets a knocking agent in and
 //   sends one to the background; calls.invite adds agents; calls.recent lists calls with who was in and the verdict.
 // Owns: these assertions only. Never: P2's hub or a real voice.
@@ -12,6 +14,12 @@ import { HUMAN_ID } from '../../../../src/shared/ids.ts';
 import type { CallInviteResult, CallLiveState, RecentCall } from '../../../../src/shared/model/call-live.ts';
 import type { RuntimeServices } from '../../../../src/runtime/contracts.ts';
 import { writeCallRow } from '../../../../src/runtime/calls/call-row.ts';
+import { callsChat, mayJoin } from '../../../../src/runtime/calls/live/calls-chat.ts';
+import { contextPack } from '../../../../src/runtime/calls/live/voice-context.ts';
+import type { CallLive } from '../../../../src/runtime/calls/live/hub.ts';
+import { voiceTool, type VoiceToolParts } from '../../../../src/runtime/calls/live/voice-tools.ts';
+import { findOrCreateDirect } from '../../../../src/runtime/chat/direct.ts';
+import type { LiveEntry } from '../../../../src/runtime/calls/live/hub.ts';
 import { useCallHub } from '../../../../src/runtime/calls/live/hub-of.ts';
 import { createCalls, stopCalls } from '../../../../src/runtime/calls/wiring.ts';
 import { register as calls } from '../../../../src/runtime/rpc/handlers/calls.ts';
@@ -39,7 +47,7 @@ function setup(t: { after(fn: () => void): void }) {
   useCallHub(f.services, hub);
   const parts = createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener });
   t.after(() => stopCalls(f.services));
-  const chat = f.chats.create({ agentIds: ['ag_ava', 'ag_ben'], createdBy: HUMAN_ID, lead: 'ag_ava' });
+  const chat = f.chats.create({ agentIds: ['ag_ava', 'ag_ben', 'ag_mia'], createdBy: HUMAN_ID, lead: 'ag_ava' }); // Theo is not in it
   parts.log.onStart((conversationId, callId) => hub.open({ callId, conversationId, lead: 'ag_ava', agents: [{ id: 'ag_ava', name: 'Ava' }, { id: 'ag_ben', name: 'Ben' }] }));
   const run = async (tool: typeof invite, agentId: string, args: Record<string, unknown>, conversationId: string = chat.id) => {
     const ctx: ToolContext = { agent: f.org.get(agentId)!, runId: 'run_1', mode: 'general', services: f.services, signal: new AbortController().signal, status: () => undefined, conversationId };
@@ -107,4 +115,75 @@ test('calls.recent: the newest calls of every chat with who was in and the end v
   const { calls: recent } = await f.owner.call<{ calls: RecentCall[] }>('calls.recent', { limit: 5 });
   assert.equal(recent.length, 1);
   assert.deepEqual([recent[0].callId, recent[0].conversationId, recent[0].agents, recent[0].outcome, recent[0].state], [callId, f.chat.id, ['Ava', 'Ben'], 'Ava: moves the build to the server', 'ended']);
+});
+
+const members = (f: ReturnType<typeof setup>, conversationId: string) => f.chats.members(conversationId).filter((one) => one.leftAt === undefined).map((one) => one.memberId).sort();
+
+/** The voice's bring_in on a call of the fake hub. */
+function bringIn(f: ReturnType<typeof setup>, callId: string, agent: string) {
+  const hub = { services: () => f.services, nameOf: (_entry: unknown, id: string) => f.org.get(id)?.name ?? id, setRole: f.hub.setRole.bind(f.hub) };
+  return voiceTool({ hub } as unknown as VoiceToolParts, { state: f.hub.state(callId)! } as LiveEntry, 'bring_in', { agent });
+}
+
+test('who may join a group\'s call: its members; an agent cannot bring in another, the person\'s tap adds the member first', async (t) => {
+  const f = setup(t);
+  const { callId } = await f.owner.call<{ callId: string }>('calls.start', { conversationId: f.chat.id });
+  const refused = await f.run(invite, 'ag_ava', { agents: ['Theo'], why: 'he knows' });
+  assert.deepEqual([refused.result?.added, refused.result?.refused], [[], [{ name: 'Theo', why: 'not in this chat – ask the person to add it' }]]);
+  assert.equal(f.hub.role(callId, 'ag_theo'), undefined);
+  await f.run(invite, 'ag_theo', { callId, why: 'I wrote that' }, 'ch_elsewhere');
+  const asListener = await f.run(leave, 'ag_theo', { callId, to: 'listening' }, 'ch_elsewhere');
+  assert.match(asListener.error ?? '', /only knock/, 'a knock is no way to the background, where the call is read');
+  assert.equal(f.hub.role(callId, 'ag_theo'), 'knocking');
+  assert.match(await bringIn(f, callId, 'Theo'), /cannot come in: not in this chat/, 'a yes the voice heard is not the person\'s tap');
+  assert.equal(f.hub.role(callId, 'ag_theo'), 'knocking');
+  assert.equal(members(f, f.chat.id).includes('ag_theo'), false);
+  await f.owner.call('calls.role', { callId, agentId: 'ag_theo', role: 'in' });
+  assert.equal(f.hub.role(callId, 'ag_theo'), 'in');
+  assert.equal(members(f, f.chat.id).includes('ag_theo'), true, 'the person\'s tap made it a member');
+});
+
+test('who may join a 1:1\'s call: nobody else – not by an agent, not by the person, not by knocking', async (t) => {
+  const f = setup(t);
+  const direct = findOrCreateDirect(f.services as RuntimeServices, HUMAN_ID, 'ag_ava');
+  const { callId } = await f.owner.call<{ callId: string }>('calls.start', { conversationId: direct });
+  const why = 'this call is in a private 1:1 chat – start a group call';
+  const pulled = await f.run(invite, 'ag_ava', { agents: ['Theo'], why: 'he knows' }, direct);
+  assert.deepEqual(pulled.result?.refused, [{ name: 'Theo', why }]);
+  const added = await f.owner.call<CallInviteResult>('calls.invite', { callId, agents: ['ag_theo'] });
+  assert.deepEqual([added.added, added.refused], [[], [{ name: 'Theo', why }]]);
+  for (const role of ['in', 'listening'] as const) await assert.rejects(f.owner.call('calls.role', { callId, agentId: 'ag_theo', role }), /private 1:1/);
+  const knock = await f.run(invite, 'ag_theo', { callId, why: 'let me in' }, 'ch_elsewhere');
+  assert.match(knock.error ?? '', /private 1:1/);
+  assert.match(await bringIn(f, callId, 'Theo'), /private 1:1|Only an agent of this chat/);
+  assert.equal(f.hub.roles.some((one) => one.agentId === 'ag_theo'), false);
+  assert.equal(members(f, direct).includes('ag_theo'), false);
+});
+
+test('who may join a call in "Calls": anyone, and it becomes a member when it turns in', (t) => {
+  const f = setup(t);
+  const conversationId = callsChat(f.services as RuntimeServices, 'ag_ava');
+  assert.equal(mayJoin(f.services as RuntimeServices, { conversationId }, 'ag_theo', 'gate', 'listening'), undefined);
+  assert.equal(members(f, conversationId).includes('ag_theo'), false, 'listening agents are not members');
+  assert.equal(mayJoin(f.services as RuntimeServices, { conversationId }, 'ag_theo', 'agent:ag_ava'), undefined);
+  assert.equal(members(f, conversationId).includes('ag_theo'), true);
+  assert.match(mayJoin(f.services as RuntimeServices, { conversationId: 'ch_gone' }, 'ag_theo', 'person') ?? '', /not known/);
+});
+
+test('P3-9: in the "Calls" chat the voice is told this call\'s lines only, not an older call\'s', (t) => {
+  const f = setup(t);
+  const room = callsChat(f.services as RuntimeServices, 'ag_ava');
+  const say = (conversationId: string, body: string, callId?: string) => f.chats.send({ conversationId, body, authorId: HUMAN_ID, authorKind: 'human', mentions: [], deliver: false, ...(callId ? { meta: { call: { id: callId, participant: 'device:one', name: 'Phone' } } } : {}) });
+  say(room, 'the older call spoke of the invoice', 'call_old');
+  say(room, 'typed after the older call');
+  say(f.chat.id, 'an earlier line of a normal chat');
+  f.clock.advance(60_000);
+  const startedAt = f.clock.now();
+  say(room, 'this call is about the release', 'call_now');
+  say(room, 'typed during this call');
+  const hub = { services: () => f.services, withRole: () => [], person: () => 'Pat', nameOf: () => 'Ava' } as unknown as CallLive;
+  const pack = (conversationId: string) => contextPack(hub, { state: { callId: 'call_now', conversationId, startedAt } } as unknown as LiveEntry);
+  assert.match(pack(room), /about the release[\s\S]*typed during this call/);
+  assert.doesNotMatch(pack(room), /invoice|older call/);
+  assert.match(pack(f.chat.id), /an earlier line of a normal chat/, 'a normal chat keeps its last lines');
 });

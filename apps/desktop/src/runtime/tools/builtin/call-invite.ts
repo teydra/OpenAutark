@@ -3,13 +3,14 @@
 // `in` from now on (the call's one voice speaks for it too and says who brought it and why) – or ring a person into it.
 // An agent that is not in the call and calls this on itself knocks: a chip in the call, the voice asks the person, and
 // "ja" lets it in. People are rung like chat.call rings the person (RingPolicy); colleagues of the call's chat get a push
-// to their devices and see Join (Team-Call).
+// to their devices and see Join (Team-Call). Who may come in is one rule (calls-chat.ts mayJoin): a call is as private
+// as its chat.
 // Registered in tools/builtin/index.ts; found through tools.find.
 // Owns: the arguments and whom they name. Never: the roles' state (the hub) or how a ring is delivered.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { CallInviteResult, CallLiveHub, CallLiveState } from '../../../shared/model/call-live.ts';
-import { activeAgents } from '../../calls/live/calls-chat.ts';
+import { activeAgents, mayJoin } from '../../calls/live/calls-chat.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague, ringPerson } from '../../calls/live/ring-person.ts';
 import { ringsOf } from '../../calls/wiring.ts';
@@ -40,7 +41,7 @@ const invite = defineTool<{ callId?: string; agents?: string[]; people?: string[
       people: { type: 'array', items: { type: 'string', maxLength: 120 }, maxItems: 5, description: "People to ring into the call: 'human' (the person) or a colleague of the call's chat, by id or name." },
       why: { type: 'string', minLength: 1, maxLength: WHY_MAX, description: 'Said in the call and shown beside the new face.' },
       devices: { anyOf: [{ type: 'string', enum: ['auto'] }, { type: 'array', items: { type: 'string', maxLength: 120 }, maxItems: 8 }], description: "For the person: 'auto' or device ids, names or numbers (devices.list)." },
-      alert: { type: 'string', enum: ['sound', 'display'], description: 'For the person: sound (default) or display only.' },
+      alert: { type: 'string', enum: ['sound', 'display'], description: 'For people: sound (default) or display only. At night it is display only.' },
     },
     required: ['why'], additionalProperties: false,
   },
@@ -59,6 +60,8 @@ const invite = defineTool<{ callId?: string; agents?: string[]; people?: string[
     const mine = call.agents.find((agent) => agent.agentId === me);
     if (mine?.role !== 'in') {
       // not in the call: I knock (whatever I named – only an agent in the call brings others)
+      const closed = mayJoin(ctx.services, call, me, `agent:${me}`, 'knocking');
+      if (closed) return failure(`I cannot come into this call: ${closed}. I write in the chat instead.`);
       hub.setRole(call.callId, me, 'knocking', `agent:${me}`, why);
       result.knocked.push(ctx.agent.name);
       return json({ ok: true, ...result, note: 'I knock: the person sees my name and why, and my voice asks them. When they let me in, the call reaches me as my live call section.' });
@@ -71,6 +74,8 @@ const invite = defineTool<{ callId?: string; agents?: string[]; people?: string[
       if (agent.id === me) continue;
       const role = call.agents.find((one) => one.agentId === agent.id)?.role;
       if (role === 'in') { result.refused.push({ name: agent.name, why: 'already in the call' }); continue; }
+      const closed = mayJoin(ctx.services, call, agent.id, `agent:${me}`);
+      if (closed) { result.refused.push({ name: agent.name, why: closed }); continue; }
       hub.setRole(call.callId, agent.id, 'in', `agent:${me}`, why);
       result.added.push(agent.name);
     }
@@ -87,7 +92,7 @@ const invite = defineTool<{ callId?: string; agents?: string[]; people?: string[
         else result.ringing.push({ person: HUMAN_ID, devices: rung.ringing.map((one) => one.name) });
         continue;
       }
-      const rang = await ringColleague(ctx.services, call, me, wanted, why);
+      const rang = await ringColleague(ctx.services, hub.state(call.callId) ?? call, me, wanted, why, { alert: args.alert === 'display' ? 'display' : 'sound' });
       if ('why' in rang) result.refused.push({ name: wanted, why: rang.why });
       else result.ringing.push({ person: rang.person, devices: rang.devices });
     }

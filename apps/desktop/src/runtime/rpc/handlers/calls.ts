@@ -120,7 +120,7 @@ export function register(table: HandlerTable): void {
       const live = place.scope === 'chat' ? undefined : configureCall(hub, callId, place, ctx.services.log);
       for (const person of place.people) {
         const state = hub?.state(callId);
-        if (state) await ringColleague(ctx.services, state, state.lead, person, 'The person calls you into a call').catch(() => undefined);
+        if (state) await ringColleague(ctx.services, state, state.lead, person, 'The person calls you into a call', { byPerson: true }).catch(() => undefined);
       }
       return answer(callId, undefined, live);
     }

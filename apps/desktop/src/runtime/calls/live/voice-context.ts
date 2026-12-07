@@ -1,12 +1,14 @@
 // What the one voice of a call is told (DESIGN calls §5.4): its standing rules and, per `in` agent, a context pack within
 // a fixed budget (≤ 3k tokens) – the agent's name and role (its SYSTEM.md "## My role", ≤ 1,500 characters), the person's
-// profile notes, the chat's last 16 lines, its top 5 open tasks, its Digest line and the word list. Every engine gets the
+// profile notes, the chat's last 16 lines (in the standing "Calls" chat only this call's, review 07.12.2026 P3-9), its top
+// 5 open tasks, its Digest line and the word list. Every engine gets the
 // same text: at open (LiveVoiceConfig.instructions / context, P4) and on a role change (session.redirect + inform).
 // Owns: these texts and their budget. Never: sends them itself (the hub's parts do), the talker's own prompt (talker-prompt.ts).
 
 import type { RuntimeServices } from '../../contracts.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
 import { quiet } from '../call-row.ts';
+import { isCallsChat } from './calls-chat.ts';
 import { estimateTokens } from './delta-render.ts';
 import type { Digest } from './digest.ts';
 import type { CallLive, LiveEntry } from './hub.ts';
@@ -75,7 +77,11 @@ export function contextPack(hub: CallLive, entry: LiveEntry, digest?: Digest): s
 
 function chatLines(s: RuntimeServices, entry: LiveEntry, hub: CallLive): string[] {
   const messages = quiet(() => s.chats.messages(entry.state.conversationId, { limit: CHAT_LINES * 2 }), []);
-  return messages.filter((message) => message.kind === 'text' && message.body.trim()).slice(-CHAT_LINES).map((message) => {
+  // The standing "Calls" chat holds every such call's transcript: only this call's rows – its marked lines, and what was
+  // written there without a call since it started (an agent's own post).
+  const shared = isCallsChat(s, entry.state.conversationId);
+  const ofThisCall = (message: (typeof messages)[number]) => (message.meta.call ? message.meta.call.id === entry.state.callId : message.createdAt >= entry.state.startedAt);
+  return messages.filter((message) => message.kind === 'text' && message.body.trim() && (!shared || ofThisCall(message))).slice(-CHAT_LINES).map((message) => {
     const name = message.authorKind === 'human' ? hub.person() : message.authorKind === 'agent' ? hub.nameOf(entry, message.authorId) : 'Autark';
     const body = message.body.replace(/\s+/g, ' ').trim();
     return `${name}: ${body.length > 300 ? `${body.slice(0, 299)}…` : body}`;
