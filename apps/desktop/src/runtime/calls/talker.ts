@@ -41,25 +41,23 @@ import type { RuntimeServices } from '../contracts.ts';
 import { saveRepairNotes } from '../agents/turn-finish.ts';
 import { chatWakeKey } from '../chat/delivery-route.ts';
 import type { ChatOpener, KeptChat } from '../decision/engine-runner.ts';
+import { CALL_WAKE, callWake, handOver } from './call-hand-over.ts';
 import { actsOn } from './call-verdict.ts';
 import { liveOf } from './live/live-wiring.ts';
 import { noLane, sayNoLane } from './no-lane.ts';
 import { voiceAgent } from './realtime/setup.ts';
-import { flat, voiceAloudNote, voiceEndAsk, voiceLine, voiceQuietNote, voiceRunNote, voiceSystem, type TalkTeam } from './talker-prompt.ts';
+import { voiceAloudNote, voiceEndAsk, voiceLine, voiceQuietNote, voiceRunNote, voiceSystem, type TalkTeam } from './talker-prompt.ts';
 import { readVoice, sayableSoFar, sentencesDone, type VoiceAnswer } from './voice-text.ts';
 import { VoiceRow } from './voice-row.ts';
 
 export { voiceSystem, type TalkTeam } from './talker-prompt.ts';
 export { actsOn } from './call-verdict.ts'; // its home; the voice's verdict is read there
+export { CALL_WAKE, callWake, handOver } from './call-hand-over.ts'; // their home since 07.12.2026 (file size)
 
 /** One spoken line's answer must be there by then; afterwards the agent's own turn answers. */
 export const TALKER_TIMEOUT_MS = 12_000;
 /** The voice's last act after the call – the per-agent verdict – has its own budget; nobody waits for it. */
 export const CALL_END_MS = 30_000;
-/** The note of the wake an agent gets when the ended call holds something it acts on (callWake adds what, when the voice named it). */
-export const CALL_WAKE = 'The call in this chat has ended, and it holds something I act on.';
-const WORDS_MAX = 1200;
-const WHAT_MAX = 300;
 const BLOCK_LINES = 120;
 const BLOCK_CHARS = 12_000;
 
@@ -88,6 +86,8 @@ interface Live {
   aloud: string[];
   /** The runs and lines already told (a run is announced more than once as it settles; a run whose answer was read aloud is told). */
   told: Set<string>;
+  /** The latest note of each key that note() took (a status replaces its older self). */
+  keys: Map<string, string>;
   seq: number;
   controller?: AbortController;
 }
@@ -209,7 +209,7 @@ export class CallTalker {
     if (held && held.callId === callId) { held.agentId = agentId; held.team = team; return held; }
     if (held) { held.controller?.abort(); held.chat.close(); }
     const entry: Live = {
-      conversationId, callId, agentId, team, lines: [], notes: [], aloud: [], told: new Set(), seq: 0,
+      conversationId, callId, agentId, team, lines: [], notes: [], aloud: [], told: new Set(), keys: new Map(), seq: 0,
       chat: this.deps.voice({ purpose: 'call voice', system: voiceSystem(this.s, agentId, conversationId, team), effort: 'low' }), // decision 7.5; TALK 19.11.2026: Luna thinks 0 tokens on a line at low – 'none' and the fast tier measured no sooner first word
     };
     this.calls.set(conversationId, entry);
@@ -373,6 +373,28 @@ export class CallTalker {
     return entry.team ? entry.team.inCall.some((agent) => agent.id === agentId) : entry.agentId === agentId;
   }
 
+  /** A note from the rest of the system (voice/talker-voice.ts) for the voice's next input; `say` answers it at once, `key` replaces its older note; false: no such call here. */
+  note(conversationId: string, callId: string, text: string, how: { say?: boolean; key?: string } = {}): boolean {
+    const entry = this.calls.get(conversationId);
+    if (this.stopped || !entry || (callId && entry.callId !== callId) || !text.trim()) return false;
+    const older = how.key ? entry.keys.get(how.key) : undefined;
+    if (older === text) return true;
+    entry.aloud = entry.aloud.filter((line) => line !== older);
+    entry.notes = entry.notes.filter((line) => line !== older);
+    if (how.key) entry.keys.set(how.key, text);
+    if (how.say) this.take(entry, text); else entry.aloud.push(text);
+    return true;
+  }
+
+  /** The running answer ends here (a stop): what it said stays, the rest is dropped; its lines wait for the next one. */
+  cut(conversationId: string, callId: string): void {
+    const entry = this.calls.get(conversationId);
+    if (!entry?.controller || (callId && entry.callId !== callId)) return;
+    entry.seq += 1;
+    entry.controller.abort();
+    entry.controller = undefined;
+  }
+
   /** One input of the agent's own work: answered at once when the voice is free, else with what it answers next – said in its words, or nothing. */
   private take(entry: Live, note: string): void {
     entry.notes.push(note);
@@ -417,22 +439,3 @@ export class CallTalker {
   }
 }
 
-/** The hand-over as the agent's own history reads it: my call voice passed this on, with the words on both sides. */
-export function handOver(mode: 'now' | 'next', chat: string, lines: Message[], said: string, pass: string): string {
-  const words = flat(lines.map((line) => line.body).join(' / '), WORDS_MAX).replace(/"/g, "'");
-  const heard = `What I post to the call's chat ${chat} while the call runs is read aloud to the person; a quiet line there goes to my voice, which says it in its own words.`;
-  return [
-    mode === 'now'
-      ? `[Live call: my live voice passes this on now] I take it into account in this work now. ${heard}`
-      : `[Live call: my live voice passes this on for my next step] It reaches this work at its next step; nothing of it has to stop. ${heard}`,
-    words ? `The person said: "${words}"` : '',
-    said ? `My voice told them: "${said.replace(/"/g, "'")}"` : 'My voice said nothing to them.',
-    `What my voice passes on: "${pass.replace(/"/g, "'")}"`,
-  ].filter(Boolean).join('\n');
-}
-
-/** The note of the wake the end of a call gives: CALL_WAKE with what I act on (flat, cut), so the turn starts from its reason. */
-export function callWake(what?: string): string {
-  const reason = flat(what ?? '', WHAT_MAX).replace(/[\s.]+$/, '');
-  return reason ? `${CALL_WAKE.slice(0, -1)}: ${reason}.` : CALL_WAKE;
-}
