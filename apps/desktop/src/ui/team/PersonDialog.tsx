@@ -12,7 +12,7 @@
 // (the same rows, nothing moves); making someone CEO puts them at the top unless the owner picks a manager again.
 // Owns: this dialog. Never: adds, invites or removes people itself.
 
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import type { Person, PersonRole, PersonScopes } from '../../shared/model/people.ts';
 import { CEO_SCOPES, DEFAULT_PERSON_SCOPES } from '../../shared/model/people.ts';
 import { Button, Dialog, Select } from '../lib/ui.tsx';
@@ -34,7 +34,8 @@ export function PersonDialog(props: { open: boolean; person?: Person; onClose: (
   const [role, setRole] = useState<PersonRole>('member');
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
+  // before the dialog can be touched: a later fill would overwrite a quick first change
+  useLayoutEffect(() => {
     if (!props.open) return;
     setName(current?.name ?? '');
     setTitle(current?.title ?? '');

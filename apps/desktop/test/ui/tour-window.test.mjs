@@ -265,6 +265,8 @@ test('feedback tour: choice card → dialog poster → play → seek through eve
   await page.locator('.palette-input').fill('Watch how');
   await page.locator('.palette-row', { hasText: 'Watch how it works' }).first().click();
   await page.locator('dialog.tour-dialog.phone[open] .tour-player.phone').waitFor({ timeout: 5_000 });
+  // the stage is scaled to its room a frame after the dialog opens (until then it has no size)
+  await page.waitForFunction(() => document.querySelector('dialog.tour-dialog .tour-scene.phone')?.getBoundingClientRect().width > 0, null, { timeout: 5_000 });
   const phoneScene = await page.locator('dialog.tour-dialog .tour-scene.phone').boundingBox();
   assert.ok(Math.abs(phoneScene.width / phoneScene.height - 360 / 760) < 0.01, 'a phone-shaped scene');
   const phoneSeek = async (ms) => {

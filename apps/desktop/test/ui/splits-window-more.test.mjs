@@ -307,6 +307,8 @@ test('splits, part 2: the live bar\'s part line, Runs › parts, merge conflict 
   assert.equal(await page.locator('.team-splits button.team-split-goal, .team-splits .team-split-goal button').count(), 0, 'never a button');
   // opened at its end (the newest group): the older group is scrolled half away, its goal stays at the block's top with
   // a hairline under it (only there)
+  // the page knows a goal is stuck one frame after the scroll
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.team-splits .team-split-goal').firstElementChild).boxShadow !== 'none', null, { timeout: 5_000 }).catch(() => {});
   assert.deepEqual(await page.evaluate(() => {
     const block = document.querySelector('.team-splits');
     const [first, second] = [...block.querySelectorAll('.team-split-goal')];

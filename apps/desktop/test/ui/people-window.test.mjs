@@ -123,7 +123,14 @@ test('Team › People: add as a plain form, no invite, rights, remove one who ne
     assert.deepEqual(await scopesOf(), want);
   };
   assert.deepEqual(await scopesOf(), { spaces: 'all', startChats: true, assignAgents: true }, 'a new person works with every agent');
-  await rights((edit) => edit.getByRole('checkbox', { name: 'Works with your agents' }).uncheck());
+  // the first change comes the moment the dialog stands (a quick hand): the form is filled before it can be touched
+  await page.evaluate(() => {
+    new MutationObserver((_, watch) => {
+      const check = [...document.querySelectorAll('dialog[open].person-dialog .check-row')].find((el) => el.textContent.trim() === 'Works with your agents');
+      if (check) { watch.disconnect(); check.querySelector('input').click(); }
+    }).observe(document.body, { childList: true, subtree: true, attributes: true });
+  });
+  await rights((edit) => edit.getByRole('checkbox', { name: 'Works with your agents', checked: false }).waitFor({ timeout: 5_000 }));
   await saved({ spaces: [], startChats: true, assignAgents: true });
   await rights((edit) => edit.getByRole('checkbox', { name: 'Works with your agents' }).check());
   await saved({ spaces: 'all', startChats: true, assignAgents: true });
