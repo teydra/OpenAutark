@@ -1,4 +1,4 @@
-// Visible terminal windows for interactive CLI sign-ins (Copilot CLI's /login, Kimi Code's `kimi login`),
+// Visible terminal windows for interactive CLI sign-ins (Copilot CLI's /login, `kimi login`, `grok login`),
 // one launch per OS:
 //   Windows – a hidden PowerShell starts a visible PowerShell window and waits for that window
 //             process to close (not for a browser it opened). Both scripts are fixed and
@@ -26,7 +26,7 @@ export interface TerminalRequest {
   args: string[];
   /** The complete child environment (keys already stripped, the account's variables included). */
   env: NodeJS.ProcessEnv;
-  /** The account's own variables (KIMI_CODE_HOME …): written into the command where the terminal does not inherit `env`. */
+  /** The account's own variables (KIMI_CODE_HOME, GROK_HOME …): written into the command where the terminal does not inherit `env`. */
   extra: Record<string, string>;
   title: string;
   /** Folder the launcher and the window it opens start in (macOS: `cd` first) – never the workspace. */

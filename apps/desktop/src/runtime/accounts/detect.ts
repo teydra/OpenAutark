@@ -1,5 +1,5 @@
 // PC scan: installed CLIs + login state (official status commands, in the default CLI homes; the
-// ACP plan CLIs Gemini CLI, Copilot CLI and Kimi Code answer an ACP initialize + session/new probe
+// ACP plan CLIs Gemini CLI, Copilot CLI, Kimi Code and Grok Build answer an ACP initialize + session/new probe
 // in a short-lived process, engines/acp/providers.ts), local model servers on their default loopback
 // ports (400 ms GETs in parallel), the names of the provider key variables that are set (the one
 // table, ENV_KEY_PROVIDERS), Tailscale status. Every CLI starts in `cwd` (the empty engine folder or

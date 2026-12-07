@@ -5,8 +5,8 @@
 // es springt das ein, was … Reset früher hat. Auch wenn zwischendurch ein 5-Stunden-Limit erreicht ist, dann, wenn es
 // wieder frei ist, dann wird wieder das genommen." – no opt-in, no primary that holds the others back): a 5h limit only
 // pauses a plan, a used-up week until its reset. Spill-over to other providers is the router's job
-// (across plans the router compares scores). The ACP engine runs the plan CLIs Gemini CLI, Copilot CLI (PR8) and
-// Kimi Code (B-044) under the same plan rule. B-058: media-only accounts (ElevenLabs, fal.ai) have no engine
+// (across plans the router compares scores). The ACP engine runs the plan CLIs Gemini CLI, Copilot CLI (PR8),
+// Kimi Code (B-044) and Grok Build (#28) under the same plan rule. B-058: media-only accounts (ElevenLabs, fal.ai) have no engine
 // (engineFor → undefined); their catalog models carry MEDIA_ENGINE as a placeholder, and the candidates of
 // that engine include their accounts, so the function resolver finds them (every caller filters by the
 // model's provider, so they never serve another provider's model).
@@ -25,7 +25,7 @@ export const ENGINE_PROVIDERS: Record<EngineId, ProviderId[]> = {
   anthropic: ['anthropic'],
   compatible: ['openrouter', 'google', 'xai', 'deepseek', 'groq', 'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible'], // B-058: groq; elevenlabs/fal have no chat engine (media adapters only)
   fake: ['compatible'],
-  acp: ['gemini-cli', 'antigravity', 'copilot', 'kimi-cli'], // plan CLIs on the generic ACP engine (engines/acp/providers.ts)
+  acp: ['gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'grok-cli'], // plan CLIs on the generic ACP engine (engines/acp/providers.ts)
 };
 
 /** B-058: the engine id the catalog models of media-only accounts carry (no turn ever runs on it for them). */

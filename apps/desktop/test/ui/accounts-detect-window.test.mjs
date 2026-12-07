@@ -2,7 +2,8 @@
 // whose sign-in the scan could not tell (runtime accounts/detect.ts loginUnknown: its status command did not answer in
 // time) – "Installed · sign-in unknown" with "Check again", which scans again (force) and then shows what the status
 // command said ("Not signed in" – the fixed "Codex plan" button signs in, the row offers no second button). The plans
-// Claude Code, Codex and Google Antigravity always keep their rows (others only when found), and "Check again" moves no neighbour
+// Claude Code, Codex and Google Antigravity always keep their rows, and so do Grok Build and Kimi Code, whose row installs them
+// (others only when found), and "Check again" moves no neighbour
 // (expectStable, test/ui/lib/stable.mjs).
 // The demo engine never scans this PC (accounts/adoption.ts demo: an empty report), so the window
 // cannot reach that state honestly: the scan's answer is replaced in the page – an init script
@@ -88,7 +89,10 @@ test('Settings › Models: "Installed · sign-in unknown" with "Check again"', {
   await codex.locator('.set-row-hint', { hasText: /^Installed · sign-in unknown$/ }).waitFor({ timeout: 15_000 });
   const again = codex.getByRole('button', { name: 'Check again' });
   await again.waitFor({ timeout: 5_000 });
-  assert.deepEqual(await group.locator('.cli-row .set-row-label').allTextContents(), ['Claude Code', 'Codex', 'Google Antigravity'], 'the three plans with a button always keep their rows; CLIs not found have none');
+  assert.deepEqual(await group.locator('.cli-row .set-row-label').allTextContents(), ['Claude Code', 'Codex', 'Google Antigravity', 'Grok Build', 'Kimi Code'], 'the three plans with a button and the two that install from their row always keep their rows; other CLIs not found have none');
+  const grok = group.locator('.cli-row', { hasText: 'Grok Build' });
+  await grok.locator('.set-row-hint', { hasText: /^Not installed · for SuperGrok or X Premium\+$/ }).waitFor({ timeout: 5_000 });
+  assert.equal(await grok.getByRole('button', { name: 'Install', exact: true }).count(), 1, 'its row installs it: it has no button below');
   await group.locator('.cli-row', { hasText: 'Claude Code' }).locator('.set-row-hint', { hasText: /^Not installed$/ }).waitFor({ timeout: 5_000 });
   assert.equal(await codex.getByRole('button', { name: 'Sign in' }).count(), 0, 'no sign-in offered while it is unknown');
   for (const label of ['Claude plan', 'Codex plan', 'Google plan', 'API key', 'Local server']) assert.equal(await group.locator('.model-setup-buttons').getByRole('button', { name: label, exact: true }).count(), 1, label);

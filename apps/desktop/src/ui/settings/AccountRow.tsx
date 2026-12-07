@@ -47,7 +47,7 @@ import { inTerminal, recheckOnFocus, removeText, repairText, signInStarted, sign
 import { billingHint, needsSignIn, planLabel, PROVIDER_NAMES, runningLabel, SIGN_IN, SIGN_OUT, stateLabel } from './providers.ts';
 
 /** The plans accounts.add gives another sign-in profile (cli-homes.ts); the login found on this PC is one of them too. Antigravity and Copilot CLI have one per PC. */
-const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'gemini-cli', 'kimi-cli']);
+const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'gemini-cli', 'kimi-cli', 'grok-cli']);
 /** B-083: the "Plan credits" switch's hint – routing spends them like a plan and before any paying key (accounts/candidates.ts,
  *  routing/pool.ts), not before a plan with quota left. */
 const CREDITS_HINT = 'Prepaid credits from a plan – used like a plan, before paying keys; they expire monthly';

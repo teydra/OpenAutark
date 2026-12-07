@@ -42,7 +42,7 @@ test('kimi: the launch with the account home; Settings lists the plan', async ()
   assert.deepEqual([launch?.name, launch?.args, launch?.env], ['Kimi Code', ['acp'], { KIMI_CODE_HOME: '/data/accounts/kimi-cli/acc_1' }]);
   assert.deepEqual([PROVIDER_NAMES['kimi-cli'], providerGroup('kimi-cli'), SIGN_IN['kimi-cli'], SIGN_OUT.has('kimi-cli')], ['Kimi Code', 'plans', 'terminal', false]);
   assert.ok(PC_CLIS.includes('kimi-cli'), 'On this PC lists it');
-  assert.deepEqual(cliRowView({ provider: 'kimi-cli' }, []), { name: 'Kimi Code', hint: 'Not installed', action: undefined, account: undefined });
+  assert.deepEqual(cliRowView({ provider: 'kimi-cli' }, []), { name: 'Kimi Code', hint: 'Not installed', action: 'install', account: undefined });
   assert.equal(cliRowView({ provider: 'kimi-cli', path: '/bin/kimi', loggedIn: false }, []).action, 'sign-in');
   assert.equal(needsSignIn(account({ provider: 'kimi-cli', state: 'needs_login' })), true);
 });
