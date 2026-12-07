@@ -129,7 +129,8 @@ export interface AccountService {
   declineFound?(key: string): Promise<void>;
   login(id: string): Promise<{ started: boolean; url?: string }>;
   logout(id: string): Promise<void>;
-  remove(id: string): Promise<void>;
+  /** `synced`: a linked PC took the account back (devices/sync/tables.ts) – its dismissal stays this PC's own. */
+  remove(id: string, options?: { synced?: boolean }): Promise<void>;
   install(provider: 'claude' | 'codex'): Promise<void>;
   /** Healthy accounts able to run `engine`, best first (plans before paying keys, the week that resets first, priority, headroom). */
   candidates(engine: EngineId, model?: string): Account[];

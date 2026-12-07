@@ -13,7 +13,9 @@ import path from 'node:path';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { AccountService, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
-import { ownLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
+import { droppedLoginFiles, ownLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
+import { Db } from '../../../src/runtime/db/database.ts';
+import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
 const base = { label: 'Codex', state: 'ok', priority: 0, enabled: true, createdAt: 1 } as const;
@@ -90,6 +92,43 @@ test('kept on A after it was shared: B drops the row and the login file it copie
   assert.deepEqual(removed, ['acc_codex']);
   assert.equal(existsSync(path.join(home!, 'auth.json')), false, 'the copied login is gone');
   assert.equal(existsSync(path.join(home!, 'config.toml')), true, 'only login files go, the CLI settings stay');
+});
+
+test('another company on the PC is signed in with that home: the row goes here, the login file stays', async (t) => {
+  const { a, b, save, at, removed } = pcs();
+  const root = mkdtempSync(path.join(os.tmpdir(), 'wf-companies-'));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
+  const companies = { first: path.join(root, 'first'), dir: path.join(root, 'more') };
+  const app = { dataDir: path.join(companies.dir, 'company-2'), companies };
+  const accounts = path.join(companies.dir, 'logins');
+  const services = b.h.services as unknown as { paths: RuntimeServices['paths']; host: { app: typeof app } };
+  services.paths = { accounts } as RuntimeServices['paths'];
+  services.host = { app };
+  save(a, login());
+  await settle();
+  const home = at(b)!.home!;
+  mkdirSync(home, { recursive: true });
+  writeFileSync(path.join(home, 'auth.json'), '{"tokens":{}}');
+  mkdirSync(app.dataDir, { recursive: true });
+  mkdirSync(companies.first, { recursive: true });
+  const first = new Db(path.join(companies.first, 'workforce.db'));
+  migrate(first);
+  new AccountRepo(first).save(login({ id: 'acc_theirs', home }));
+  first.close();
+
+  save(a, login({ thisPcOnly: true }));
+  await settle();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(removed, ['acc_codex'], 'this company drops the account');
+  assert.equal(existsSync(path.join(home, 'auth.json')), true, 'the other company stays signed in');
+
+  const row = { id: 'acc_codex', provider: 'codex', auth: 'cli', home } as const;
+  const files = () => droppedLoginFiles(app, accounts, row, []);
+  const book = path.join(companies.first, 'workforce.db');
+  writeFileSync(book, 'not a database');
+  assert.deepEqual(files(), [], 'accounts that cannot be read: in doubt the sign-in stays');
+  rmSync(book);
+  assert.deepEqual(files(), [path.join(home, 'auth.json')], 'nobody else uses it: it goes with the row');
 });
 
 test('login files go only from a home sync made for this very account: not a default home, another folder, a home another row uses, or an odd id', () => {
