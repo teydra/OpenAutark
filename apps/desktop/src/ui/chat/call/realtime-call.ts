@@ -236,8 +236,8 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
     call: rpc.call,
     on: rpc.on,
     peer: () => new RTCPeerConnection({ bundlePolicy: 'max-bundle' }) as unknown as LegPeer,
-    mic: (constraints) => navigator.mediaDevices.getUserMedia({ audio: constraints, video: false }),
-    arm: bridge ? () => bridge!.armMedia(['audio']) : undefined,
+    // the app's one door to the microphone (lib/microphone.ts arms the desktop gate first); the leg stops the stream's tracks
+    mic: async (constraints) => (await openMicrophone(undefined, { constraints })).stream,
     audio: () => new Audio() as unknown as LegAudio,
     meter: (stream) => analyserMeter(output, stream),
     calls: () => liveCalls.peek(),
