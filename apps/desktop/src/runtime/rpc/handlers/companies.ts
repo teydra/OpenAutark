@@ -100,7 +100,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('companies.open', { agent: 'setup', secure: true, params: {
     type: 'object',
-    description: 'switches to a company – id from companies.list, null or none = the first one – or starts a new one (create: true; with an id: that folder name). Its window opens, this one goes to the tray and keeps working. B-078: `start` with create – \'j…',
+    description: 'opens a company – id from companies.list, null or none = the first one – or starts a new one (create: true; with an id: that folder name). Its window opens beside this one, which stays open. B-078: `start` with create – \'join\' opens…',
     properties: { id: { type: ['string', 'null'] }, create: { type: ['boolean', 'null'] }, start: { type: ['string', 'null'] } },
     additionalProperties: false,
   } }, (params, ctx) => {
