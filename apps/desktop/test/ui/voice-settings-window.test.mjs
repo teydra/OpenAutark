@@ -120,7 +120,7 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   assert.match(why, /paid use is off/, 'with the reason');
   assert.match(why, /settings\.json: routing\.allowPaidFallback/, 'and where paid use is turned on');
   await shot('voice-settings-02-paid-off');
-  await locked.click();
+  await locked.click({ force: true }); // a person can still press it: the press must save nothing
   await page.waitForTimeout(400);
   assert.equal((await voice()).realtime, 'off', 'a disabled key is no pick: nothing saved');
   assert.match(await provider.textContent(), /This PC/);
