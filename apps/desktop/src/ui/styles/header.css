@@ -71,7 +71,7 @@
 /* tones: colour only (with a light tint of the same colour), never the box */
 .frame-header-button.tone-success { color: var(--success); background: color-mix(in srgb, var(--success) 14%, transparent); }
 .frame-header-button.tone-danger { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
-.frame-header-button.tone-accent { color: var(--update); }
+.frame-header-button.tone-accent { color: var(--accent-text); }
 .frame-header-button:is(.tone-success, .tone-danger, .tone-accent) .icon { opacity: 1; }
 .frame-header-button:is(.tone-success, .tone-danger):hover:not(:disabled) { background: color-mix(in srgb, currentColor 22%, transparent); }
 /* a cell's menu (Timer, Add): 6 px clear of the row's lower edge, never touching it */

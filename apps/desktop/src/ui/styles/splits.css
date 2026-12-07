@@ -130,4 +130,4 @@
 .split-page-steps > .run-items.split-page-items { margin: 0; padding: 0; border: 0; }
 
 /* a sent message that suggested Ultra (MessageItem.tsx, beside the level markers) */
-.ultra-marker { flex: none; color: var(--update); }
+.ultra-marker { flex: none; color: var(--accent-text); }

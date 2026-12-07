@@ -13,7 +13,9 @@
   position: relative; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-composer);
   background: var(--surface); box-shadow: var(--shadow-composer); transition: border-color .12s;
 }
-.composer:focus-within { border-color: color-mix(in srgb, var(--focus) 55%, var(--line)); }
+.composer:focus-within { border-color: var(--focus-soft); }
+/* A keyboard-driven desktop focus still has a stronger, neutral outline after the first key. */
+:root[data-platform=desktop]:not([data-focus-quiet]) .composer:has(.composer-input:focus-visible) { border-color: var(--muted); }
 .composer.drag-over { border-color: var(--focus); border-style: dashed; background: color-mix(in srgb, var(--hover) 45%, var(--surface)); }
 .composer.important { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
 

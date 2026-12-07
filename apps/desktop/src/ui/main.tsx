@@ -27,22 +27,24 @@ import { startChatOutbox } from './chat/pending-sends.ts';
 import { App } from './App.tsx';
 
 /** Keeps the browser/OS chrome color (PWA title bar, Android task switcher) on the theme. */
-function syncThemeColor(): void {
+function syncThemeColor(): (() => void) | undefined {
   const meta = document.querySelector<HTMLMetaElement>('meta[name=theme-color]');
   if (!meta) return;
-  effect(() => {
-    void theme.value;
-    const chrome = getComputedStyle(document.documentElement).getPropertyValue('--chrome').trim();
-    if (chrome) meta.content = chrome;
-  });
+  const refresh = () => { meta.content = getComputedStyle(document.body).backgroundColor; };
+  effect(() => { void theme.value; refresh(); });
+  return refresh;
 }
 
 /** <data>/theme.css (runtime/root/theme.ts) as the last stylesheet: read on every (re)connect, replaced on each change. */
-function applyThemeCss(): void {
+function applyThemeCss(onChange?: () => void): void {
   const style = document.createElement('style');
   style.id = 'wf-theme-css';
   document.head.append(style);
-  const set = (css: string) => { if (style.textContent !== css) style.textContent = css; };
+  const set = (css: string) => {
+    if (style.textContent === css) return;
+    style.textContent = css;
+    onChange?.();
+  };
   rpc.on('theme.updated', (file) => set(file.css));
   rpc.onOpen(() => { void rpc.call('theme.get').then((file) => set(file.css)).catch(() => undefined); });
 }
@@ -54,7 +56,7 @@ async function boot(): Promise<void> {
   }
   applyTheme(); // data-theme / platform attributes on <html>
   watchTheme();
-  syncThemeColor();
+  const refreshThemeColor = syncThemeColor();
   startRouter();
   startNativePort(); startPhoneShell(); // the Android app's port (B-084, before any await: its hello comes at page load)
   watchLayout();
@@ -68,7 +70,7 @@ async function boot(): Promise<void> {
   if (root) render(<App />, root);
   wireEvents(); // event deltas → store signals; loadAll() on every (re)connect
   startRepairWatch(); // desktop: repair.state on every connect – the repair screen while the runtime runs in repair mode
-  applyThemeCss();
+  applyThemeCss(refreshThemeColor);
   rememberLastChat();
   startDesktopBridge(); // updates, notification clicks, pre-restart flush, restart readiness
   startChatOutbox(); // lines a reload left on this device show again and go to the PC (chat/pending-sends.ts)

@@ -40,7 +40,7 @@
   display: inline-grid; place-items: center; flex: none; min-width: 24px; height: 18px; padding: 0 5px;
   border-radius: 9px; background: var(--badge-bg); color: var(--badge-fg); font-size: calc(11px * var(--ui-text, 1)); font-weight: 600; line-height: 1;
 }
-.chat-row:has(.unread-badge) .row-time { color: var(--badge-bg); }
+.chat-row:has(.unread-badge) .row-time { color: var(--accent-text); }
 /* B-050 K4: an important unread message turns the badge (and the row's time) red – colour only, same box */
 .unread-badge.important { background: var(--danger-fill); color: var(--danger-fill-fg); }
 .chat-row:has(.unread-badge.important) .row-time { color: var(--danger); }
@@ -326,8 +326,8 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 /* ---------------------------------------------------------------- catch-up
    the "New messages" divider and the "↓ N new" pill (UnreadDivider.tsx) */
 .unread-block { margin: 0 0 var(--msg-gap); scroll-margin-top: 8px; }
-.unread-divider { display: flex; align-items: center; gap: 10px; min-height: 20px; color: var(--badge-bg); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }
-.unread-divider::before, .unread-divider::after { content: ''; flex: 1 1 auto; height: 1px; background: color-mix(in srgb, var(--badge-bg) 40%, transparent); }
+.unread-divider { display: flex; align-items: center; gap: 10px; min-height: 20px; color: var(--accent-text); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }
+.unread-divider::before, .unread-divider::after { content: ''; flex: 1 1 auto; height: 1px; background: color-mix(in srgb, var(--badge-bg) 24%, transparent); }
 /* zero-height sticky dock at the end of the column: the pill floats at the bottom of the visible part */
 .new-pill-dock { position: sticky; bottom: 12px; z-index: 2; display: flex; align-items: flex-end; justify-content: center; height: 0; pointer-events: none; }
 .new-pill { pointer-events: auto; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-popover); font-weight: 500; }

@@ -1,6 +1,6 @@
 /* Feedback 16.11.2026 (F15): the stylesheet of the Android app's feedback video page (assets/tour.html, bundled by
    scripts/tour-page.mjs with phone-page.tsx; not part of the PC UI's styles/index.css): the tokens (light or dark like
-   the phone: data-theme=system), the primitives (buttons) and the tour's own styles, and the player filling the
+   the phone: data-color-theme follows the device), the primitives (buttons) and the tour's own styles, and the player filling the
    phone's screen – the title row with Skip, the stage as tall as the screen leaves room for, the caption and the
    controls, inside the safe area.
    Owns: this page's frame. Never: the tour's look (styles/tour.css) or colours outside tokens.css. */

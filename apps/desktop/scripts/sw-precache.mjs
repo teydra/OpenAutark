@@ -34,7 +34,11 @@ export async function swPrecacheDefines({ metafile, outdir = 'app/ui', entry = '
     }
   }
   const css = metafile.outputs[main].cssBundle;
-  const files = [...(css ? [css] : []), ...[...chunks].sort()];
+  // Fonts referenced from the shell CSS must also work without a first online page load.
+  const fonts = (metafile.outputs[css]?.imports ?? [])
+    .filter((item) => item.kind === 'url-token' && !item.external && item.path.endsWith('.woff2'))
+    .map((item) => item.path);
+  const files = [...(css ? [css] : []), ...[...chunks, ...new Set(fonts)].sort()];
   const hash = createHash('sha256');
   for (const file of [main, ...files]) hash.update(file).update(await read(file));
   const url = (file) => `/${path.posix.relative(outdir, file)}`;

@@ -6,16 +6,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { shownTheme } from '../../../src/ui/lib/theme.ts';
+import { effectiveTheme, shownTheme } from '../../../src/ui/lib/theme.ts';
 
 test('the PC window shows the setting; a phone keeps to its own light/dark whatever the PC chose', () => {
   for (const setting of ['system', 'light', 'dark'] as const) {
     assert.equal(shownTheme(setting, 'desktop'), setting);
     assert.equal(shownTheme(setting, 'pwa'), 'system', setting);
   }
-  const source = readFileSync(new URL('../../../src/ui/lib/theme.ts', import.meta.url), 'utf8');
-  assert.match(source, /const shown = shownTheme\(preferences\.value\.theme\);\r?\n\s+root\.dataset\.theme = shown;/);
-  assert.match(source, /meta\.content = shown === 'system' \? 'light dark' : shown;/);
+  assert.equal(effectiveTheme('system', true), 'dark');
+  assert.equal(effectiveTheme('system', false), 'light');
+  assert.equal(effectiveTheme('light', true), 'light', 'the PC can choose to ignore the OS');
+  assert.equal(effectiveTheme('dark', false), 'dark');
 });
 
 test('Settings › General: the Theme row only in the PC window', () => {

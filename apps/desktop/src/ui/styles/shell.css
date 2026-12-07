@@ -27,7 +27,7 @@
 
 /* ---------------------------------------------------------------- frame */
 .app { position: relative; display: grid; grid-template-rows: minmax(0, 1fr); height: 100%; background: var(--chrome); }
-.shell { display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); min-height: 0; }
+.shell { display: grid; grid-template-columns: var(--icon-rail-w) minmax(0, 1fr); min-height: 0; }
 
 .shell > .app-frame {
   /* The sidebar keeps the chat ≥ 340 px beside an open global pane. An open chat panel reserves
@@ -48,8 +48,8 @@
    and the chat column ends at the same x whichever is open. B-080: its stored width (280–800) yields to the room the
    chat (340 px) and the list (200 px) keep – below 280 in a narrow window, never over the chat; the same numbers as
    before above 875 px, and continuous there. */
-.shell > .app-frame { --pane-size: min(clamp(280px, var(--pane-width, 400px), 800px), calc(100vw - var(--rail-w) - 540px)); }
-.shell > .app-frame.sidebar-closed { --pane-size: min(clamp(280px, var(--pane-width, 400px), 800px), calc(100vw - var(--rail-w) - 340px)); }
+.shell > .app-frame { --pane-size: min(clamp(280px, var(--pane-width, 400px), 800px), calc(100vw - var(--icon-rail-w) - 540px)); }
+.shell > .app-frame.sidebar-closed { --pane-size: min(clamp(280px, var(--pane-width, 400px), 800px), calc(100vw - var(--icon-rail-w) - 340px)); }
 .shell > .app-frame.with-pane { --pane-reserve: var(--pane-size); }
 
 /* The caption controls' room at either edge and the frame's own cells before the right controls:
@@ -79,7 +79,7 @@
    (strip-slots.ts ROW_ROOM) → `strip-in-row`. Open or closed alike, so opening the pane moves nothing. */
 .shell > .app-frame > .pane-row-room {
   position: absolute; top: 0; left: 0; height: 0; pointer-events: none;
-  width: max(0px, min(clamp(280px, var(--pane-width, 400px), 800px), 100vw - var(--rail-w) - 540px) - 19px - var(--native-caption-space, 0px) - var(--workspace-cell) - var(--feedback-cell));
+  width: max(0px, min(clamp(280px, var(--pane-width, 400px), 800px), 100vw - var(--icon-rail-w) - 540px) - 19px - var(--native-caption-space, 0px) - var(--workspace-cell) - var(--feedback-cell));
 }
 
 /* The sheet's edge, drawn once above all columns (pointer-events: none): a 1 px line under the
@@ -187,6 +187,7 @@
 }
 .rail-top { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; }
 .rail-item { position: relative; display: grid; }
+.rail-item .icon-button[aria-current=page] { background: var(--accent-subtle); color: var(--accent); }
 /* feedback 20031F6D: arranging the rail (shell/rail-order.ts) – the drop marker is a line on the side the dragged one
    lands, drawn in the 6px gap, and the dragged one fades; nothing in the rail moves until the drop */
 .rail-item.dragging { opacity: .45; }
@@ -202,7 +203,7 @@
 }
 .rail-bottom { display: flex; flex-direction: column; align-items: center; gap: 12px; min-height: 0; margin-top: auto; padding-top: 12px; }
 
-/* update control: blue circle, value-bound ring with the real %, black pill tooltip */
+/* update control: accent circle, value-bound ring with the real %, black pill tooltip */
 .update-control { position: relative; display: grid; flex: none; }
 .update-button {
   position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;

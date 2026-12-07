@@ -1,84 +1,153 @@
-/* Design tokens (Codex/ChatGPT-desktop-like). Source: decisions-vision.md §5.3–5.5.
-   Owns: every color, radius, size and font value; light, dark and system themes; provider
-   colors; the avatar palette; and the --wf-* aliases used by generative-UI blocks.
-   Never: component layout (see base.css and the per-area files). */
+/* Autark design tokens: palette inputs, derived roles, scales, compatibility aliases.
+   Owns: shipped visual values for desktop, phone and the generated native palette.
+   Never: component layout or the person's theme.css. */
 
+@font-face {
+  font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("fonts/inter-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("fonts/inter-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("fonts/jetbrains-mono-latin-ext.woff2") format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("fonts/jetbrains-mono-latin.woff2") format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Inputs: one set per effective theme. */
 :root {
   color-scheme: light;
-  --font: "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --mono: Consolas, "SF Mono", ui-monospace, monospace;
+  --in-canvas:  #f7f6f3;
+  --in-surface: #ffffff;
+  --in-ink:     #1b1a17;
+  --in-accent:  #c2410c;
+  --in-accent-ink: var(--in-white);
+  --in-success: #2a7047;
+  --in-warning: #825400;
+  --in-danger:  #b42318;
+  --in-info:    #245cba;
+  --brand: #ff4f00;
+  --in-black: #000; --in-white: #fff;
+  --in-violet: #5b448c; --in-green: #315d49; --in-brown: #855334; --in-blue: #3c5d86;
+  --in-plum: #7b4967; --in-olive: #5f6335; --in-teal: #2f6f7a; --in-gold: #8a5a12;
+  --in-claude: #a4472c; --in-codex: #2b62b8;
+  --mix-shadow: 12%; --mix-backdrop: 33%;
+  --mix-data-ink: 100%; --mix-data-bg: 16%;
+  --mix-hover: 5%; --mix-selected: 8%; --mix-selected-hover: 11%; --mix-line: 11%; --mix-line-strong: 18%;
+}
+:root[data-color-theme=dark] {
+  color-scheme: dark;
+  --in-canvas:  #1c1c1b;
+  --in-surface: #242423;
+  --in-ink:     #ececea;
+  --in-accent:  #ff7a3d;
+  --in-accent-ink: var(--in-canvas);
+  --in-success: #6cc08f;
+  --in-warning: #e5b04a;
+  --in-danger:  #f08a7e;
+  --in-info:    #7fb0f0;
+  --mix-shadow: 50%; --mix-backdrop: 60%;
+  --mix-data-ink: 38%; --mix-data-bg: 16%;
+  --mix-hover: 6%; --mix-selected: 9%; --mix-selected-hover: 12%; --mix-line: 14%; --mix-line-strong: 22%;
+}
 
-  --chrome: #f3f3f3;
-  --sidebar: #f5f5f5;
-  --surface: #fff;
-  /* menus and popovers lie over the content: one step lighter than it in dark (Codex), the surface in light */
-  --elevated: #fff; --elevated-hover: #e9eaec; --elevated-selected: #dfe2e5;
-  --elevated-line: #dadcde; /* a menu's or popover's edge: in dark one step lighter than --line, so it parts from the page */
-  --text: #1a1c1f;
-  --secondary: #55595e;
-  --muted: #72767c;
-  --line: #dadcde;
-  --hover: #e9eaec;
-  --selected: #dfe2e5;
-  /* a hovered tab on the content surface beside a chosen one (workspace strip): under half-way from the
-     surface to --selected in both themes (resolved per theme here on the root), so a hover never reads
-     as a second chosen tab – light --hover sits too near --selected on white */
-  --tab-hover: color-mix(in srgb, var(--selected) 45%, var(--surface));
-  --field: #d1d3d6;
-  --switch-knob: #fff; /* an off switch's knob: light on the grey track in both themes (an on switch's knob is the surface) */
-  /* a disabled control: how far it fades, and the edge and knob of a disabled off switch (settings.css) – quieter in
-     dark, where a faded control read as enabled (visual pass settings-2, round 3) */
-  --disabled-opacity: .55; --field-disabled: #d1d3d6;
-  --update: #009fe3;
-  --update-hover: #008ecb;
-  --signal: #ff4f00; /* the logo's orange dot (the loader, base.css .spinner) – the website's and the films' one orange */
-  --danger: #bc5252;
-  /* a filled destructive button (Delete in a confirm): white text needs a deep red in both themes (≥ 4.5:1) */
-  --danger-fill: #bc5252; --danger-fill-fg: #fff;
-  /* status text (Limit reached, Sign-in needed, Connected …) reads at ≥ 4.5:1 on the surface and the light chrome (round 3: 4.29 and 4.15) */
-  --warn: #b5530f;
-  --success: #367d55;
-  --connecting: #3f7fc0; /* a linked PC being dialed (Settings › Devices status dot) */
-  --remote: #1570d6; /* B-076: a website running on another PC – its glow and mark (workspace-chrome.css .remote-web-*) */
-  --focus: #868686;
-  --tooltip-bg: #1a1c1f;
-  --tooltip-fg: #fff;
-  --backdrop: #0005;
-  /* The floating bubble stays dark with a white mark in every theme. */
-  --bubble-handle-bg: rgba(32, 36, 34, .85);
-  --bubble-handle-fg: #fff;
-  --media-mark-bg: #0009; --media-mark-fg: #fff; /* R41: a mark lying on a picture (the Media list's play mark) – the same in every theme */
+/* ---------- 2. roles (once) ---------- */
+:root {
+  --bg-canvas:   var(--in-canvas);
+  --bg-surface:  var(--in-surface);
+  --bg-sunken:   color-mix(in srgb, var(--text) 4%, var(--in-canvas));
+  --bg-elevated: color-mix(in srgb, var(--text) 3%, var(--surface));
+  --bg-hover:    color-mix(in srgb, var(--text) var(--mix-hover), transparent);
+  --bg-selected: color-mix(in srgb, var(--text) var(--mix-selected), transparent);
+  --bg-selected-hover: color-mix(in srgb, var(--text) var(--mix-selected-hover), transparent);
 
-  /* provider colors (B-078: the rail shows a plan's provider by colour only – Claude, Codex, and a small fixed palette
-     for any other provider, picked per provider id in shell/QuotaRail.tsx providerClass) */
-  --provider-claude: #a4472c;
-  --provider-claude-bar: #b5593d;
-  --provider-codex: #2b62b8;
-  --provider-codex-bar: #3a74cc;
-  --provider-other-0: #6b4fb0; --provider-other-1: #2f7d57; --provider-other-2: #9a6a10; --provider-other-3: #b0406e;
+  --text: var(--in-ink);
+  --text-secondary: color-mix(in srgb, var(--text) 76%, var(--in-canvas));  /* draft 72 %; 76 keeps it apart from muted */
+  --text-muted:     color-mix(in srgb, var(--text) 68%, var(--in-canvas));  /* draft 62 % failed on sunken (4.36) and selected rows (3.72) */
+  --line:        color-mix(in srgb, var(--text) var(--mix-line), var(--surface));
+  --line-strong: color-mix(in srgb, var(--text) var(--mix-line-strong), var(--surface));
 
-  /* agent avatar palette: 0 = default violet, 1..5 */
-  --av-0-bg: #ded8ef; --av-0-fg: #5b448c;
-  --av-1-bg: #d7e9df; --av-1-fg: #315d49;
-  --av-2-bg: #f1dfd2; --av-2-fg: #855334;
-  --av-3-bg: #d4e2f2; --av-3-fg: #3c5d86;
-  --av-4-bg: #ead9e3; --av-4-fg: #7b4967;
-  --av-5-bg: #e3e5d0; --av-5-fg: #5f6335;
-  --human-bg: #efb340; --human-fg: #49330c;
+  --accent: var(--in-accent); --accent-ink: var(--in-accent-ink);
+  --accent-hover:  color-mix(in srgb, var(--in-accent) 86%, var(--text));
+  --accent-text: color-mix(in srgb, var(--update) 92%, var(--text));
+  --accent-subtle: color-mix(in srgb, var(--in-accent) 10%, transparent);
+  --success: var(--in-success); --warning: var(--in-warning); --danger: var(--in-danger); --info: var(--in-info);
+  --success-subtle: color-mix(in srgb, var(--in-success) 10%, transparent);
+  --warning-subtle: color-mix(in srgb, var(--in-warning) 10%, transparent);
+  --danger-subtle:  color-mix(in srgb, var(--in-danger) 10%, transparent);
+  --info-subtle:    color-mix(in srgb, var(--in-info) 10%, transparent);
+  --bg-disabled: color-mix(in srgb, var(--text) var(--mix-selected), var(--surface));
+  --danger-hover: color-mix(in srgb, var(--danger) 88%, var(--text));
+  --ink-on-status: var(--in-accent-ink);
+  --notice-edge: color-mix(in srgb, var(--warn) 40%, transparent);
+  --decorative-ink: color-mix(in srgb, var(--text) 25%, transparent);
+  --focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus);
+  --focus-soft: color-mix(in srgb, var(--focus) 35%, var(--line));
+  --backdrop: color-mix(in srgb, var(--in-black) var(--mix-backdrop), transparent);
+  --tooltip-bg: var(--text);
+  --tooltip-fg: var(--surface);
+  --qr-bg: var(--in-white); /* fixed quiet zone in both themes */
+  --bubble-handle-bg: color-mix(in srgb, var(--in-black) 85%, transparent);
+  --bubble-handle-fg: var(--in-white);
+  --media-mark-bg: color-mix(in srgb, var(--in-black) 60%, transparent);
+  --media-mark-fg: var(--in-white);
 
-  /* shadows */
-  --shadow-composer: 0 2px 10px #00000005;
-  --shadow-popover: 0 5px 24px #00000018;
-  --shadow-panel: -6px 0 20px #00000012; /* a drawer lying over content (Work's detail, side panels): visible, still soft */
-  --shadow-raised: 0 1px 2px #00000014; /* selected segment, switch knob */
-  --shadow-sheet: 0 -6px 28px #0000001f; /* phone bottom sheets */
+  /* Native caption colours are solid: Electron needs resolved hex. */
+  --caption-bg: var(--chrome);
+  --caption-ink: color-mix(in srgb, var(--text) 70%, var(--caption-bg));
+  --caption-dim-bg: color-mix(in srgb, var(--in-black) var(--mix-backdrop), var(--caption-bg));
+  --caption-dim-ink: color-mix(in srgb, var(--in-black) var(--mix-backdrop), var(--caption-ink));
 
-  /* counters (rail/tab badge, unread) and fixed light surfaces */
-  --badge-bg: #009fe3;
-  --badge-fg: #fff;
-  --qr-bg: #fff; /* QR codes need a light quiet zone in both themes */
-  /* the caret of native selects (base.css select.select): --text at the Select caret's 55 % */
-  --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%231a1c1f' fill-opacity='.55' d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
+  /* Data colours: distinct categories, with foregrounds on their own softly tinted badge. */
+  --category-violet: color-mix(in srgb, var(--in-violet) var(--mix-data-ink), var(--text));
+  --av-0-fg: var(--category-violet);
+  --av-0-bg: color-mix(in srgb, var(--av-0-fg) var(--mix-data-bg), var(--surface));
+  --category-green: color-mix(in srgb, var(--in-green) var(--mix-data-ink), var(--text));
+  --av-1-fg: var(--category-green);
+  --av-1-bg: color-mix(in srgb, var(--av-1-fg) var(--mix-data-bg), var(--surface));
+  --category-brown: color-mix(in srgb, var(--in-brown) var(--mix-data-ink), var(--text));
+  --av-2-fg: var(--category-brown);
+  --av-2-bg: color-mix(in srgb, var(--av-2-fg) var(--mix-data-bg), var(--surface));
+  --category-blue: color-mix(in srgb, var(--in-blue) var(--mix-data-ink), var(--text));
+  --av-3-fg: var(--category-blue);
+  --av-3-bg: color-mix(in srgb, var(--av-3-fg) var(--mix-data-bg), var(--surface));
+  --category-plum: color-mix(in srgb, var(--in-plum) var(--mix-data-ink), var(--text));
+  --av-4-fg: var(--category-plum);
+  --av-4-bg: color-mix(in srgb, var(--av-4-fg) var(--mix-data-bg), var(--surface));
+  --category-olive: color-mix(in srgb, var(--in-olive) var(--mix-data-ink), var(--text));
+  --av-5-fg: var(--category-olive);
+  --av-5-bg: color-mix(in srgb, var(--av-5-fg) var(--mix-data-bg), var(--surface));
+  --category-teal: color-mix(in srgb, var(--in-teal) var(--mix-data-ink), var(--text));
+  --category-gold: color-mix(in srgb, var(--in-gold) var(--mix-data-ink), var(--text));
+  --human-bg: color-mix(in srgb, var(--in-gold) 34%, var(--in-white));
+  --human-fg: color-mix(in srgb, var(--in-gold) 42%, var(--in-black));
+  --provider-claude: color-mix(in srgb, var(--in-claude) var(--mix-data-ink), var(--text));
+  --provider-codex: color-mix(in srgb, var(--in-codex) var(--mix-data-ink), var(--text));
+  --provider-claude-bar: color-mix(in srgb, var(--provider-claude) 75%, var(--surface));
+  --provider-codex-bar: color-mix(in srgb, var(--provider-codex) 75%, var(--surface));
+  --provider-other-0: var(--category-violet);
+  --provider-other-1: var(--category-green);
+  --provider-other-2: var(--category-gold);
+  --provider-other-3: var(--category-plum);
+
+  /* SVG images cannot inherit CSS currentColor; a neutral glyph works in both themes. */
+  --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='gray' d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
 
   /* the × of a search field's clear button (base.css): a mask, only its shape counts, so one value for both themes */
   --clear-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z'/%3E%3C/svg%3E");
@@ -86,15 +155,15 @@
   /* a scroller's edges (chat.css .message-scroller): a line scrolled up to the very top edge fades out over
      6 px only (owner 31.10.2026: no darker band a centimetre below the top), one scrolled down to the composer
      over 16 px; at rest the scroller's insets keep the first and last line clear of both */
-  --mask-fade-top-foot: linear-gradient(to bottom, transparent, #000 6px,
-    #000 calc(100% - 16px), rgba(0, 0, 0, .2) calc(100% - 8px), transparent calc(100% - 2px));
+  --mask-fade-top-foot: linear-gradient(to bottom, transparent, var(--in-black) 6px,
+    var(--in-black) calc(100% - 16px), color-mix(in srgb, var(--in-black) 20%, transparent) calc(100% - 8px), transparent calc(100% - 2px));
   /* a height-limited list's foot (team.css .new-agent .template-list): its content fades out over 20 px above
      a 6 px foot (the divider under it is drawn outside the mask, by the list's frame) */
-  --mask-fade-foot: linear-gradient(to bottom, #000 calc(100% - 26px), transparent calc(100% - 6px));
+  --mask-fade-foot: linear-gradient(to bottom, var(--in-black) calc(100% - 26px), transparent calc(100% - 6px));
   /* the rail's plan stack (shell.css .usage-stack): an 18 px soft edge where badges are scrolled out of view */
-  --mask-fade-stack-below: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
-  --mask-fade-stack-above: linear-gradient(to top, #000 calc(100% - 18px), transparent);
-  --mask-fade-stack-both: linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+  --mask-fade-stack-below: linear-gradient(to bottom, var(--in-black) calc(100% - 18px), transparent);
+  --mask-fade-stack-above: linear-gradient(to top, var(--in-black) calc(100% - 18px), transparent);
+  --mask-fade-stack-both: linear-gradient(to bottom, transparent, var(--in-black) 18px, var(--in-black) calc(100% - 18px), transparent);
   /* drawn edges (resolved per theme on the root, where --line and --surface are set): a 1 px divider as a
      background image the area sizes and places (a scroll list's fixed top or bottom edge, as wide as its
      column), and covered content fading into the page beside a drawer (tasks.css .tasks-detail::after) */
@@ -106,52 +175,99 @@
      text-clipped background, sized 250 % wide and slid by @keyframes wf-shimmer (team.css) */
   --shimmer-text: linear-gradient(90deg, var(--muted) 0%, var(--muted) 40%, var(--text) 50%, var(--muted) 60%, var(--muted) 100%);
 
-  /* sizes */
-  --rail-w: 56px;
+}
+
+/* ---------- 3. scales ---------- */
+:root {
+  --font: "Inter", "Segoe UI", -apple-system, system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --fs-xs: calc(12px * var(--ui-text, 1));  --lh-xs: 1.35;
+  --fs-sm: calc(13px * var(--ui-text, 1));  --lh-sm: 1.4;
+  --fs-md: calc(15px * var(--ui-text, 1));  --lh-md: 1.5;
+  --fs-lg: calc(18px * var(--ui-text, 1));  --lh-lg: 1.35;
+  --fs-xl: calc(24px * var(--ui-text, 1));  --lh-xl: 1.25;
+  --fw-regular: 400; --fw-medium: 500; --fw-strong: 600;
+  --space-0: 2px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-7: 32px; --space-8: 40px;
+  --radius-sm: 6px; --radius-md: 10px; --radius-lg: 14px; --radius-xl: 20px; --radius-full: 999px;
+  --shadow-1: 0 1px 2px color-mix(in srgb, var(--in-black) var(--mix-shadow), transparent);
+  --shadow-2: 0 5px 24px color-mix(in srgb, var(--in-black) var(--mix-shadow), transparent);
+  --shadow-3: 0 10px 34px color-mix(in srgb, var(--in-black) var(--mix-shadow), transparent);
+  --dur-fast: 120ms; --dur-normal: 180ms; --dur-slow: 300ms;
+  --ease-out: cubic-bezier(.16, 1, .3, 1); --ease-in-out: cubic-bezier(.4, 0, .2, 1);
+  --control-h-sm: 32px; --control-h-md: 40px; --control-h-lg: 48px;
+  --icon-sm: 16px; --icon-md: 20px;
+  --rail-w: calc(88px * var(--ui-text, 1));
+  --icon-rail-w: 56px; /* the existing icon rail keeps its width; the labelled rail adopts --rail-w */
+  --header-h: 48px; --row-h: 56px; --list-row-min-h: 48px; --message-max: 760px;
   --sidebar-default: 288px;
-  --header-h: 48px;
   --panel-w: 344px;
-  --message-max: 760px;
-  --row-h: 56px;
-  --msg-gap: 24px;
+  --msg-gap: var(--space-6);
   --set-row-h: 56px;
-  --dialog-top: min(10vh, 72px); /* where an anchored dialog's top edge stays (overlays.css dialog.dialog.anchored) */
-  /* Native controls occupy the edges of the existing header; browser/PWA pages reserve neither. */
+  --dialog-top: min(10vh, 72px);
   --caption-left: 0px;
   --caption-reserve: 0px;
+}
 
-  /* radii */
-  --r-xs: 5px; --r-sm: 7px; --r-md: 10px; --r-lg: 12px; --r-xl: 14px; --r-shell: 18px; --r-composer: 20px;
-  --r-sheet: var(--r-lg); /* the content sheet's top-left corner below the header row (shell.css) */
+/* Compatibility: existing components, theme.css overrides, and sandbox/blocks keep these names. */
+:root {
+  --chrome: var(--bg-sunken);
+  --sidebar: var(--bg-sunken);
+  --surface: var(--bg-surface);
+  --elevated: var(--bg-elevated);
+  --elevated-hover: color-mix(in srgb, var(--text) var(--mix-hover), var(--elevated));
+  --elevated-selected: color-mix(in srgb, var(--text) var(--mix-selected), var(--elevated));
+  --elevated-line: var(--line-strong);
+  --secondary: var(--text-secondary);
+  --muted: var(--text-muted);
+  --hover: color-mix(in srgb, var(--text) var(--mix-hover), var(--surface));
+  --selected: color-mix(in srgb, var(--text) var(--mix-selected), var(--surface));
+  --tab-hover: color-mix(in srgb, var(--selected) 45%, var(--surface));
+  --field: var(--line-strong);
+  --switch-knob: color-mix(in srgb, var(--in-white) 86%, var(--surface));
+  --disabled-opacity: .55; /* legacy custom controls; shared primary button uses the solid disabled role */
+  --field-disabled: var(--bg-disabled);
+  --update: var(--accent);
+  --update-hover: var(--accent-hover);
+  --signal: var(--brand);
+  --danger-fill: var(--danger);
+  --danger-fill-fg: var(--ink-on-status);
+  --warn: var(--warning);
+  --connecting: var(--info);
+  --remote: var(--info);
+  --focus: var(--accent);
+  --badge-bg: var(--accent);
+  --badge-fg: var(--accent-ink);
 
-  /* --wf-* aliases for blocks and sandboxed apps (web-genui.md §6) */
+  --r-xs: var(--radius-sm); --r-sm: var(--radius-sm); --r-md: var(--radius-md);
+  --r-lg: var(--radius-lg); --r-xl: var(--radius-lg);
+  --r-shell: var(--radius-xl); --r-composer: var(--radius-xl); --r-sheet: var(--radius-xl);
+  --shadow-composer: var(--shadow-1);
+  --shadow-raised: var(--shadow-1);
+  --shadow-popover: var(--shadow-2);
+  --shadow-panel: var(--shadow-3);
+  --shadow-sheet: var(--shadow-3);
+
   --wf-bg: var(--surface);
   --wf-surface: var(--sidebar);
   --wf-fg: var(--text);
   --wf-muted: var(--muted);
   --wf-border: var(--line);
-  --wf-accent: var(--text);
-  --wf-accent-fg: var(--surface);
+  --wf-accent: var(--accent);
+  --wf-accent-fg: var(--accent-ink);
   --wf-success: var(--success);
   --wf-warning: var(--warn);
   --wf-danger: var(--danger);
   --wf-radius: var(--r-md);
   --wf-font: var(--font);
   --wf-mono: var(--mono);
-  --wf-space: 8px;
-  --wf-c1: #3c5d86; --wf-c2: #b5593d; --wf-c3: #315d49; --wf-c4: #7b4967; --wf-c5: #5f6335; --wf-c6: #5b448c;
-  --wf-c7: #2f6f7a; --wf-c8: #8a5a12; /* c7, c8: the Tasks page's quests only (charts and mini-apps cycle c1–c6) */
-  /* Calls follow the theme (07.12.2026: a call screen is light in the light theme – it was a fixed dark palette in both): ink on a
-     filled call button, an API voice's and a knock's amber, work on hold, the cut-off words of a voice line, the Stop control and
-     the banner's Continue, Accept; the dark values are in the two dark blocks below */
-  --call-bg: var(--elevated); --call-fg: var(--text); --call-muted: var(--secondary); --call-agent: var(--success); --call-person: var(--remote); --call-quiet: #0000001f;
-  --call-control: var(--hover); --call-control-hover: var(--selected); --call-danger: #cf3f37; --call-danger-hover: #b9342d;
-  --call-edge: var(--line); --call-shadow: 0 10px 34px #00000026;
-  --call-on-fill: #fff; --call-warn: var(--warn); --call-warn-edge: color-mix(in srgb, var(--warn) 40%, transparent); --call-warn-bg: color-mix(in srgb, var(--warn) 10%, transparent); --call-held: var(--danger);
-  --call-unheard: color-mix(in srgb, var(--text) 25%, transparent); --call-stop-bg: #cf3f371f; --call-stop-bg-hover: #cf3f3733; --call-stop-fg: var(--danger); --call-stop-ink: #7a1d18; --call-accept: #1f8a4c; --call-main-ink: #fff;
+  --wf-space: var(--space-2);
+  --wf-c1: var(--category-blue); --wf-c2: var(--provider-claude); --wf-c3: var(--category-green);
+  --wf-c4: var(--category-plum); --wf-c5: var(--category-olive); --wf-c6: var(--category-violet);
+  --wf-c7: var(--category-teal); --wf-c8: var(--category-gold);
 }
 
-/* dark values, shared by explicit dark and system-dark */
 /* Window Controls Overlay exposes the usable rectangle, regardless of which edge holds buttons.
    Only the unavailable-geometry defaults differ by host. Fullscreen's full-width rect reserves zero. */
 :root[data-platform=desktop] {
@@ -159,66 +275,3 @@
   --caption-reserve: max(0px, calc(100vw - var(--caption-left) - env(titlebar-area-width, calc(100vw - var(--caption-left) - var(--caption-right-fallback, 150px)))));
 }
 :root[data-platform=desktop][data-os=mac] { --caption-left-fallback: 80px; --caption-right-fallback: 0px; }
-
-:root[data-theme=dark] {
-  color-scheme: dark;
-  --chrome: #202020; --sidebar: #232323; --surface: #2b2b2b; --text: #ececec; --secondary: #c9c9c9; --muted: #aaa;
-  --line: #454545; --hover: #343434; --selected: #424242; --field: #535353; --switch-knob: #cfcfcf; --disabled-opacity: .4; --field-disabled: #474747;
-  --elevated: #3a3a3a; --elevated-hover: #464646; --elevated-selected: #505050; --elevated-line: #626262;
-  --danger: #e07a7a; --warn: #f0954f; --success: #6cc08f; --focus: #9a9a9a; --connecting: #7fb0e6; --remote: #5aa9ff;
-  --danger-fill: #b03f3f; --danger-fill-fg: #fff;
-  --tooltip-bg: #0b0b0b; --backdrop: #0009;
-  --provider-claude: #e6a186; --provider-claude-bar: #c8714f; --provider-codex: #8fb6f2; --provider-codex-bar: #6d9ce6;
-  --provider-other-0: #b9a6ec; --provider-other-1: #8fd0ab; --provider-other-2: #e0bd73; --provider-other-3: #e59ab9;
-  --av-0-bg: #3b3352; --av-0-fg: #cfc2f2;
-  --av-1-bg: #2c4136; --av-1-fg: #b5dcc6;
-  --av-2-bg: #4a372a; --av-2-fg: #ecc9ad;
-  --av-3-bg: #2d3b4d; --av-3-fg: #b8cdea;
-  --av-4-bg: #45313d; --av-4-fg: #e4bfd4;
-  --av-5-bg: #3c3e2a; --av-5-fg: #d6daa8;
-  --shadow-composer: 0 2px 10px #00000030;
-  --shadow-popover: 0 10px 32px #0000008c, 0 2px 6px #00000059; --shadow-panel: -6px 0 22px #00000059;
-  --shadow-raised: 0 1px 2px #00000066; --shadow-sheet: 0 -6px 28px #00000080;
-  --badge-bg: #009fe3; --badge-fg: #fff; --qr-bg: #fff;
-  --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%23ececec' fill-opacity='.55' d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
-  --wf-c1: #8fb3e6; --wf-c2: #e6a186; --wf-c3: #8fd0ab; --wf-c4: #d9a5c4; --wf-c5: #c8cc8c; --wf-c6: #b9a6ec;
-  --wf-c7: #7fc9d4; --wf-c8: #e0bd73;
-  --call-bg: #16191e; --call-fg: #f2f4f7; --call-muted: #a9b0b9; --call-agent: #5fc48c; --call-person: #8db3ff; --call-quiet: #ffffff26;
-  --call-control: #ffffff1a; --call-control-hover: #ffffff2e; --call-danger: #d9473f; --call-danger-hover: #e8584f;
-  --call-edge: #ffffff1f; --call-shadow: 0 10px 34px #00000080;
-  --call-on-fill: #fff; --call-warn: #f3c37a; --call-warn-edge: #f3c37a66; --call-warn-bg: #f3c37a1a; --call-held: #f3a39e;
-  --call-unheard: #ffffff40; --call-stop-bg: #d9473f33; --call-stop-bg-hover: #d9473f55; --call-stop-fg: #ff8e87; --call-stop-ink: #7a1d18; --call-accept: #2f9e5e; --call-main-ink: #0b2315;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root[data-theme=system] {
-    color-scheme: dark;
-    --chrome: #202020; --sidebar: #232323; --surface: #2b2b2b; --text: #ececec; --secondary: #c9c9c9; --muted: #aaa;
-    --line: #454545; --hover: #343434; --selected: #424242; --field: #535353; --switch-knob: #cfcfcf; --disabled-opacity: .4; --field-disabled: #474747;
-    --elevated: #3a3a3a; --elevated-hover: #464646; --elevated-selected: #505050; --elevated-line: #626262;
-    --danger: #e07a7a; --warn: #f0954f; --success: #6cc08f; --focus: #9a9a9a; --connecting: #7fb0e6; --remote: #5aa9ff;
-    --danger-fill: #b03f3f; --danger-fill-fg: #fff;
-    --tooltip-bg: #0b0b0b; --backdrop: #0009;
-    --provider-claude: #e6a186; --provider-claude-bar: #c8714f; --provider-codex: #8fb6f2; --provider-codex-bar: #6d9ce6;
-    --provider-other-0: #b9a6ec; --provider-other-1: #8fd0ab; --provider-other-2: #e0bd73; --provider-other-3: #e59ab9;
-    --av-0-bg: #3b3352; --av-0-fg: #cfc2f2;
-    --av-1-bg: #2c4136; --av-1-fg: #b5dcc6;
-    --av-2-bg: #4a372a; --av-2-fg: #ecc9ad;
-    --av-3-bg: #2d3b4d; --av-3-fg: #b8cdea;
-    --av-4-bg: #45313d; --av-4-fg: #e4bfd4;
-    --av-5-bg: #3c3e2a; --av-5-fg: #d6daa8;
-    --shadow-composer: 0 2px 10px #00000030;
-    --shadow-popover: 0 10px 32px #0000008c, 0 2px 6px #00000059; --shadow-panel: -6px 0 22px #00000059;
-    --shadow-raised: 0 1px 2px #00000066; --shadow-sheet: 0 -6px 28px #00000080;
-    --badge-bg: #009fe3; --badge-fg: #fff; --qr-bg: #fff;
-    --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%23ececec' fill-opacity='.55' d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
-    --wf-c1: #8fb3e6; --wf-c2: #e6a186; --wf-c3: #8fd0ab; --wf-c4: #d9a5c4; --wf-c5: #c8cc8c; --wf-c6: #b9a6ec;
-    --wf-c7: #7fc9d4; --wf-c8: #e0bd73;
-    --call-bg: #16191e; --call-fg: #f2f4f7; --call-muted: #a9b0b9; --call-agent: #5fc48c; --call-person: #8db3ff; --call-quiet: #ffffff26;
-    --call-control: #ffffff1a; --call-control-hover: #ffffff2e; --call-danger: #d9473f; --call-danger-hover: #e8584f;
-    --call-edge: #ffffff1f; --call-shadow: 0 10px 34px #00000080;
-    --call-on-fill: #fff; --call-warn: #f3c37a; --call-warn-edge: #f3c37a66; --call-warn-bg: #f3c37a1a; --call-held: #f3a39e;
-    --call-unheard: #ffffff40; --call-stop-bg: #d9473f33; --call-stop-bg-hover: #d9473f55; --call-stop-fg: #ff8e87; --call-stop-ink: #7a1d18; --call-accept: #2f9e5e; --call-main-ink: #0b2315;
-  }
-}
-

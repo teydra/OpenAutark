@@ -21,7 +21,7 @@ export async function bundleTourPage({ minify = true } = {}) {
   const common = { absWorkingDir: root, bundle: true, write: false, minify, legalComments: 'none', logLevel: 'warning', target: 'chrome140' };
   const [script, style] = await Promise.all([
     build({ ...common, entryPoints: [TOUR_PAGE_ENTRIES.script], format: 'iife', platform: 'browser', jsx: 'automatic', jsxImportSource: 'preact' }),
-    build({ ...common, entryPoints: [TOUR_PAGE_ENTRIES.style] }),
+    build({ ...common, entryPoints: [TOUR_PAGE_ENTRIES.style], loader: { '.woff2': 'dataurl' } }),
   ]);
   const js = script.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
   const css = style.outputFiles[0].text.replace(/<\/style/gi, '<\\/style');
@@ -31,7 +31,7 @@ export async function bundleTourPage({ minify = true } = {}) {
     '<head>',
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">`,
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:">`,
     '<title>How to send feedback</title>',
     `<style>${css}</style>`,
     '</head>',

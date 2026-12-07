@@ -1,7 +1,7 @@
 /* Calls rebuilt (DESIGN 07.12.2026 §2, owner: "open at every stage but clean, intuitive"): the call sheet (ui/calls/CallSheet.tsx
    and AddSheet.tsx), the in-call screen (InCall.tsx – the phone's full screen and the PC's docked panel), the pill
    (CallPill.tsx), the incoming-call card (IncomingCall.tsx), the Calls page (CallsPage.tsx) and the call bubble's summary.
-   Every call screen follows the theme; the in-call screen and the incoming card take the --call-* tokens of tokens.css, as
+   Every call screen follows the theme; the in-call screen and the incoming card take the shared roles of tokens.css, as
    the floating card does.
    Layers: the pill 40, the in-call screen 50, the incoming card 55, a sheet on the phone 60; popovers and menus are in
    the browser's top layer above them all.
@@ -29,7 +29,7 @@
 .call-switch-track { position: relative; width: 30px; height: 18px; border-radius: 9px; background: var(--field); transition: background .15s; }
 .call-switch-knob { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--switch-knob); transition: transform .15s; }
 .call-scope-switch[aria-checked=true] .call-switch-track { background: var(--success); }
-.call-scope-switch[aria-checked=true] .call-switch-knob { transform: translateX(12px); background: var(--call-on-fill); }
+.call-scope-switch[aria-checked=true] .call-switch-knob { transform: translateX(12px); background: var(--surface); }
 .call-search { flex: 1 1 140px; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
 
 .call-members { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; max-height: 280px; overflow: auto; }
@@ -41,7 +41,7 @@
 .call-member:hover { background: var(--hover); }
 .call-member[aria-checked=true] { background: var(--selected); }
 .call-pick { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border: 1.5px solid var(--muted); border-radius: 50%; }
-.call-pick.on { border-color: var(--success); background: var(--success); color: var(--call-on-fill); }
+.call-pick.on { border-color: var(--success); background: var(--success); color: var(--ink-on-status); }
 .call-member-words { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .call-member-name, .call-member-role { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .call-member-role { font-size: calc(12px * var(--ui-text, 1)); }
@@ -59,18 +59,18 @@
 .call-audio-line:hover, .call-engine-line:hover { background: var(--hover); }
 .call-engine-name[data-paid=api] { color: var(--warn); }
 .call-main { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; font-size: calc(15px * var(--ui-text, 1)); }
-.call-sheet .call-main { background: var(--success); border-color: var(--success); color: var(--call-main-ink); }
+.call-sheet .call-main { background: var(--success); border-color: var(--success); color: var(--ink-on-status); }
 .call-demo-note { margin: 0; font-size: calc(12px * var(--ui-text, 1)); text-align: center; }
 
 /* ---------------------------------------------------------------- the in-call screen */
 .in-call {
   --in-face: 72px;
   display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; min-height: 0;
-  background: var(--call-bg); color: var(--call-fg);
+  background: var(--elevated); color: var(--text);
 }
 .in-call.phone { height: 100%; padding: calc(10px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
 .in-call.panel {
-  flex: 0 0 340px; width: 340px; padding: 12px; overflow: auto; border-left: 1px solid var(--call-edge);
+  flex: 0 0 340px; width: 340px; padding: 12px; overflow: auto; border-left: 1px solid var(--line);
 }
 /* the docked panel needs a wide chat; a narrow one keeps the floating card (CallCard.tsx), never both */
 @container chat-view (max-width: 759px) { .chat-body > .in-call.panel { display: none; } }
@@ -81,15 +81,15 @@
 :root[data-platform=desktop] .in-call-layer button { -webkit-app-region: no-drag; app-region: no-drag; }
 
 .in-call-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 32px; }
-.in-call-head .icon-button { color: var(--call-fg); }
+.in-call-head .icon-button { color: var(--text); }
 .in-call-title { flex: 1 1 120px; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .call-engine-badge {
-  flex: none; padding: 4px 10px; border: 1px solid var(--call-edge); border-radius: 12px; background: var(--call-control);
-  color: var(--call-fg); font: inherit; font-size: calc(12px * var(--ui-text, 1)); cursor: pointer;
+  flex: none; padding: 4px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-hover);
+  color: var(--text); font: inherit; font-size: calc(12px * var(--ui-text, 1)); cursor: pointer;
 }
-.call-engine-badge[data-paid=api] { color: var(--call-warn); }
+.call-engine-badge[data-paid=api] { color: var(--warn); }
 .call-engine-badge { display: inline-flex; align-items: center; }
-.call-engine-badge[data-unofficial]::after { content: '\00a0· unofficial'; color: var(--call-muted); }
+.call-engine-badge[data-unofficial]::after { content: '\00a0· unofficial'; color: var(--secondary); }
 .call-engine-badge > .icon { order: 1; margin-left: 4px; } /* the switch's caret last, after "· unofficial" */
 /* the voice switch's list (EngineLine.tsx VoiceSwitch): one row per voice, the chosen one ticked, one that can't run greyed with why */
 .call-voice-list { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
@@ -106,7 +106,7 @@
 .call-engine-details dd { margin: 0; }
 .call-engine-details dd[data-unofficial] { color: var(--warn); }
 .call-unofficial-note { margin: 10px 0 0; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
-.in-call .in-call-notice { margin: -4px 0 0; color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); white-space: normal; } /* on two lines when it must: never cut off */
+.in-call .in-call-notice { margin: -4px 0 0; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); white-space: normal; } /* on two lines when it must: never cut off */
 
 .in-call-body { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; overflow: auto; }
 .in-call.phone .in-call-body { justify-content: center; }
@@ -118,50 +118,50 @@
 .in-call.panel .call-in-face { grid-row: 1 / span 3; align-self: start; }
 .call-in-face { position: relative; display: grid; place-items: center; border-radius: 50%; }
 .call-in-face::after { content: ''; position: absolute; inset: -4px; border: 3px solid transparent; border-radius: 30%; pointer-events: none; } /* the face is a rounded square */
-.call-in.speaking .call-in-face::after { border-color: var(--call-agent); animation: call-speaking 1.2s ease-in-out infinite; }
+.call-in.speaking .call-in-face::after { border-color: var(--success); animation: call-speaking 1.2s ease-in-out infinite; }
 .call-in.held .call-in-face { opacity: .6; }
-.call-in.held .call-in-face::after { border-color: var(--call-danger); border-style: dashed; }
+.call-in.held .call-in-face::after { border-color: var(--danger); border-style: dashed; }
 .call-in-name { font-weight: 600; }
-.call-lead { color: var(--call-muted); font-weight: 400; }
+.call-lead { color: var(--secondary); font-weight: 400; }
 .call-in-doing {
-  max-width: 100%; padding: 0; border: 0; background: none; color: var(--call-muted); font: inherit; font-size: calc(12px * var(--ui-text, 1));
+  max-width: 100%; padding: 0; border: 0; background: none; color: var(--secondary); font: inherit; font-size: calc(12px * var(--ui-text, 1));
   overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-align: inherit; cursor: pointer;
 }
-.call-in-doing:hover { color: var(--call-fg); text-decoration: underline; }
-.call-in.held .call-in-doing { color: var(--call-held); }
-.call-in-why { color: var(--call-muted); font-size: calc(11px * var(--ui-text, 1)); font-style: italic; }
-.call-people { margin: 0; color: var(--call-person); font-size: calc(13px * var(--ui-text, 1)); text-align: center; }
+.call-in-doing:hover { color: var(--text); text-decoration: underline; }
+.call-in.held .call-in-doing { color: var(--danger); }
+.call-in-why { color: var(--secondary); font-size: calc(11px * var(--ui-text, 1)); font-style: italic; }
+.call-people { margin: 0; color: var(--info); font-size: calc(13px * var(--ui-text, 1)); text-align: center; }
 .call-listening {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 36px; padding: 6px 10px;
-  border: 1px solid var(--call-edge); border-radius: 10px; background: var(--call-control); color: var(--call-fg); font: inherit; font-size: calc(13px * var(--ui-text, 1)); cursor: pointer;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--bg-hover); color: var(--text); font: inherit; font-size: calc(13px * var(--ui-text, 1)); cursor: pointer;
 }
-.call-listening:hover { background: var(--call-control-hover); }
+.call-listening:hover { background: var(--bg-selected); }
 .call-listening-list ul { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; max-height: 320px; overflow: auto; }
 .call-listening-list li { display: flex; align-items: center; gap: 8px; }
 .call-listening-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.call-gate-line { margin: 0; color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); }
+.call-gate-line { margin: 0; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
 
 .call-knock {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--call-warn-edge); border-radius: 12px;
-  background: var(--call-warn-bg); color: var(--call-fg); font-size: calc(13px * var(--ui-text, 1));
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--notice-edge); border-radius: 12px;
+  background: var(--warning-subtle); color: var(--text); font-size: calc(13px * var(--ui-text, 1));
 }
 .call-knock-text { flex: 1 1 180px; min-width: 0; }
 .call-knock-actions { display: flex; gap: 6px; }
-.call-knock .button.ghost { color: var(--call-fg); }
+.call-knock .button.ghost { color: var(--text); }
 
 .in-call-caption { display: flex; flex-direction: column; gap: 4px; min-height: 66px; }
 .in-call-line { margin: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: calc(14px * var(--ui-text, 1)); line-height: 1.4; }
 .in-call-line > strong { font-weight: 600; }
-.in-call-line[data-side=agent] > strong { color: var(--call-agent); }
-.in-call-line[data-side=person] > strong { color: var(--call-person); }
-.in-call-line.partial, .in-call-line .unheard { color: var(--call-muted); }
-.in-call-line .unheard { text-decoration: line-through; text-decoration-color: var(--call-unheard); }
+.in-call-line[data-side=agent] > strong { color: var(--success); }
+.in-call-line[data-side=person] > strong { color: var(--info); }
+.in-call-line.partial, .in-call-line .unheard { color: var(--secondary); }
+.in-call-line .unheard { text-decoration: line-through; text-decoration-color: var(--decorative-ink); }
 .call-stop-banner {
-  display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--call-danger); color: var(--call-on-fill); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600;
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--danger); color: var(--ink-on-status); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600;
 }
 .call-stop-banner > span:not(.icon) { flex: 1; min-width: 0; }
 .call-stop-banner > .icon { flex: none; }
-.call-stop-banner .call-continue { flex: none; background: var(--call-on-fill); border-color: var(--call-on-fill); color: var(--call-stop-ink); }
+.call-stop-banner .call-continue { flex: none; background: var(--ink-on-status); border-color: var(--ink-on-status); color: var(--danger); }
 
 .in-call-controls { display: flex; justify-content: space-between; gap: 6px; }
 .in-call .call-control {
@@ -180,18 +180,18 @@
 .call-pill-row { display: flex; justify-content: center; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .call-pill {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 0; border-radius: 14px;
-  background: var(--success); color: var(--call-on-fill); font: inherit; font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; box-shadow: var(--shadow-raised); cursor: pointer;
+  background: var(--success); color: var(--ink-on-status); font: inherit; font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; box-shadow: var(--shadow-raised); cursor: pointer;
 }
-.call-pill.stopped { background: var(--call-danger); }
+.call-pill.stopped { background: var(--danger); }
 .call-pill-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: call-pulse 1.6s ease-in-out infinite; }
 
 /* ---------------------------------------------------------------- the incoming card */
 .incoming-call {
   position: fixed; z-index: 55; display: flex; flex-direction: column; align-items: center; gap: 14px; box-sizing: border-box;
-  background: var(--call-bg); color: var(--call-fg); text-align: center; animation: call-up .2s ease-out;
+  background: var(--elevated); color: var(--text); text-align: center; animation: call-up .2s ease-out;
 }
 .incoming-call.phone { inset: 0; justify-content: flex-start; padding: calc(64px + env(safe-area-inset-top)) 20px calc(36px + env(safe-area-inset-bottom)); }
-.incoming-call.pc { top: 56px; right: 16px; width: 360px; padding: 16px; border-radius: 18px; box-shadow: inset 0 0 0 1px var(--call-edge), var(--call-shadow); }
+.incoming-call.pc { top: 56px; right: 16px; width: 360px; padding: 16px; border-radius: 18px; box-shadow: inset 0 0 0 1px var(--line), var(--shadow-3); }
 .incoming-face { display: grid; place-items: center; border-radius: 50%; }
 .incoming-call.alert-sound .incoming-face { animation: call-ringing 1.4s ease-in-out infinite; }
 .incoming-words { display: flex; flex-direction: column; gap: 6px; }
@@ -200,13 +200,13 @@
 .incoming-title { font-size: calc(20px * var(--ui-text, 1)); }
 .incoming-call.pc .incoming-title { font-size: calc(16px * var(--ui-text, 1)); }
 .incoming-why, .incoming-with, .incoming-opening { margin: 0; }
-.incoming-with { color: var(--call-person); }
-.incoming-opening { color: var(--call-muted); font-style: italic; }
+.incoming-with { color: var(--info); }
+.incoming-opening { color: var(--secondary); font-style: italic; }
 .incoming-actions { display: flex; justify-content: space-around; gap: 12px; width: 100%; }
-.call-round { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: none; color: var(--call-fg); font: inherit; font-size: calc(12px * var(--ui-text, 1)); cursor: pointer; }
-.call-round-dot { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: var(--call-control); color: var(--call-fg); }
-.call-round.decline .call-round-dot { background: var(--call-danger); color: var(--call-on-fill); }
-.call-round.accept .call-round-dot { background: var(--call-accept); color: var(--call-on-fill); }
+.call-round { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: none; color: var(--text); font: inherit; font-size: calc(12px * var(--ui-text, 1)); cursor: pointer; }
+.call-round-dot { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: var(--bg-hover); color: var(--text); }
+.call-round.decline .call-round-dot { background: var(--danger); color: var(--ink-on-status); }
+.call-round.accept .call-round-dot { background: var(--success); color: var(--ink-on-status); }
 .incoming-call.pc .call-round-dot { width: 44px; height: 44px; }
 
 /* ---------------------------------------------------------------- the Calls page */
@@ -214,7 +214,7 @@
 .calls-scroll { display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto; min-height: 0; overflow: auto; box-sizing: border-box; width: 100%; max-width: 720px; margin: 0 auto; padding: 16px; }
 .calls-running {
   display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 12px;
-  background: var(--success); color: var(--call-on-fill); font: inherit; font-weight: 600; text-align: left; cursor: pointer;
+  background: var(--success); color: var(--ink-on-status); font: inherit; font-weight: 600; text-align: left; cursor: pointer;
 }
 .calls-running > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; } /* the whole line, on two lines when it must: never cut off */
 .calls-running.stopped { background: var(--danger-fill); }
@@ -222,7 +222,7 @@
 .calls-ringing { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--elevated); }
 .calls-ringing-words { flex: 1; min-width: 0; }
 .calls-start { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0 8px; text-align: center; }
-.calls-big { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 200px; min-height: 52px; border-radius: 26px; font-size: calc(17px * var(--ui-text, 1)); background: var(--success); border-color: var(--success); color: var(--call-on-fill); }
+.calls-big { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 200px; min-height: 52px; border-radius: 26px; font-size: calc(17px * var(--ui-text, 1)); background: var(--success); border-color: var(--success); color: var(--ink-on-status); }
 .calls-start > p { margin: 0; max-width: 360px; font-size: calc(13px * var(--ui-text, 1)); }
 .calls-heading { margin: 8px 0 0; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; }
 .calls-empty { margin: 0; }

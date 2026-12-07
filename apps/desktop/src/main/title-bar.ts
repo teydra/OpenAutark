@@ -5,11 +5,11 @@
 // the native controls' left and right edges, without adding a strip above the content.
 // Feedback 16.11.2026 (F13: "alles dunkel, bis auf oben … die Minus und so weiter"): while a modal dialog's backdrop
 // dims the window (the page says so, IPC titleBarDim), the controls take the dimmed colors – the row's color and the
-// glyphs' gray under --backdrop, fixed values a unit test keeps equal to tokens.css.
+// glyphs' gray under --backdrop, values exported from tokens.css.
 // Owns: overlay/traffic-light options per theme, layout and dimming. Never: imports electron, creates
-// windows (window.ts does), defines UI colors (styles/tokens.css is the source; a unit test
-// keeps both equal).
+// windows (window.ts does) or defines UI colours (styles/tokens.css is the source).
 
+import tokens from './tokens.json' with { type: 'json' };
 import { TITLE_BAR_HEIGHT } from '../shared/api/desktop.ts';
 import type { TitleBarLayout } from '../shared/api/desktop.ts';
 
@@ -22,13 +22,14 @@ export interface TitleBarColors { color: string; symbolColor: string }
 /** Overlay color = the header row's color (--chrome per theme); glyphs in the header icons' gray
  *  (--text at the icons' 70 % opacity over --chrome). */
 export function titleBarColors(dark: boolean): TitleBarColors {
-  return dark ? { color: '#202020', symbolColor: '#afafaf' } : { color: '#f3f3f3', symbolColor: '#5b5c5f' };
+  const palette = tokens[dark ? 'dark' : 'light'];
+  return { color: palette['caption-bg'], symbolColor: palette['caption-ink'] };
 }
 
-/** The same colors under a modal's backdrop (--backdrop over them: #0005 light, #0009 dark), so the controls dim
- *  with the rest of the window. */
+/** The same colours under a modal's backdrop, so the controls dim with the page. */
 export function dimmedColors(dark: boolean): TitleBarColors {
-  return dark ? { color: '#0d0d0d', symbolColor: '#464646' } : { color: '#a2a2a2', symbolColor: '#3d3d3f' };
+  const palette = tokens[dark ? 'dark' : 'light'];
+  return { color: palette['caption-dim-bg'], symbolColor: palette['caption-dim-ink'] };
 }
 
 /** The overlay ends one pixel above its row's end: Windows rounds the overlay up at fractional

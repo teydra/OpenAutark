@@ -17,4 +17,10 @@ export const DONE_ADDRESS = 'autark-tour:done';
 export const VOLUME_NOTE = 'In the app, press volume up and down together to start feedback – hold them to talk.';
 
 const root = typeof document === 'undefined' ? null : document.getElementById('tour');
-if (root) render(<TourPlayer variant="phone" bubble autoplay skip note={VOLUME_NOTE} onDone={() => { location.href = DONE_ADDRESS; }} />, root);
+if (root) {
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const paint = () => { document.documentElement.dataset.colorTheme = system.matches ? 'dark' : 'light'; };
+  system.addEventListener('change', paint);
+  paint();
+  render(<TourPlayer variant="phone" bubble autoplay skip note={VOLUME_NOTE} onDone={() => { location.href = DONE_ADDRESS; }} />, root);
+}

@@ -45,7 +45,7 @@ export function sandboxSrc(messageId: string, index: number): string {
 
 function resolvedTheme(): 'light' | 'dark' {
   if (typeof document === 'undefined') return 'light';
-  const value = document.documentElement.dataset.theme;
+  const value = document.documentElement.dataset.colorTheme;
   if (value === 'dark' || value === 'light') return value;
   return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
@@ -58,8 +58,7 @@ export function watchTheme(): void {
   if (watching || typeof document === 'undefined') return;
   watching = true;
   const update = () => { theme.value = resolvedTheme(); };
-  new MutationObserver(update).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', update);
+  new MutationObserver(update).observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-theme'] });
 }
 
 /** Current values of every --wf-* token (sent to sandboxed apps on initialize/theme change). */

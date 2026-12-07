@@ -16,7 +16,7 @@ const source = (file: string) => readFileSync(new URL(`../../../${file}`, import
 test('the Android app\'s page: one self-contained page with the phone tour; Skip and Continue open the done address', async () => {
   const html = await bundleTourPage();
   assert.match(html, /^<!doctype html>\n<html lang="en" data-theme="system">/, 'light or dark like the phone');
-  assert.ok(html.includes(`content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:"`), 'nothing but its own inline code');
+  assert.ok(html.includes(`content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:"`), 'nothing but its own inline code');
   assert.match(html, /<body class="tour-page"><div id="tour"><\/div><script>/);
   assert.doesNotMatch(html, /<script src|<link |@import|url\(\s*["']?(?:https?:|\/\/)/, 'nothing loaded from anywhere');
   assert.ok(html.includes('autark-tour:done'), 'the address the app takes as done');

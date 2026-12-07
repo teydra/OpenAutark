@@ -7,26 +7,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { TITLE_BAR_HEIGHT } from '../../../src/shared/api/desktop.ts';
 import { dimmedColors, overlayHeight, titleBarColors, titleBarOverlay, trafficLightPosition } from '../../../src/main/title-bar.ts';
 
-const STYLES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui/styles');
-const tokens = readFileSync(path.join(STYLES, 'tokens.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+import { formattedTokens, palette } from '../../../scripts/design-tokens.mjs';
 
-/** The value of `name` inside the first block that starts at `marker`. */
-function token(marker: string, name: string): string {
-  const start = tokens.indexOf(marker);
-  assert.ok(start >= 0, `marker not found: ${marker}`);
-  const block = tokens.slice(start, tokens.indexOf('}', start));
-  const value = block.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1].trim();
-  assert.ok(value, `${name} not found after ${marker}`);
-  return value;
-}
+const tokens = readFileSync(new URL('../../../src/ui/styles/tokens.css', import.meta.url), 'utf8');
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+test('native tokens.json is generated from the current CSS', () => {
+  const generated = readFileSync(new URL('../../../src/main/tokens.json', import.meta.url), 'utf8');
+  assert.equal(generated, formattedTokens(), 'run npm run design-tokens after changing tokens.css');
+});
 
 test('the overlay fills its row in both layouts; heights match the tokens', () => {
-  assert.equal(`${TITLE_BAR_HEIGHT}px`, token(':root {', '--header-h'));
+  assert.match(tokens, new RegExp(`--header-h: ${TITLE_BAR_HEIGHT}px;`));
   // One pixel short of the row, so the sheet's edge line (the top bar's line) below the row stays visible.
   assert.equal(overlayHeight('columns'), TITLE_BAR_HEIGHT - 1);
   assert.equal(overlayHeight('compact'), TITLE_BAR_HEIGHT - 1, 'the compact top bar holds the controls: no strip above it');
@@ -35,39 +30,25 @@ test('the overlay fills its row in both layouts; heights match the tokens', () =
   assert.equal(titleBarOverlay(false, 'columns').color, titleBarOverlay(false, 'compact').color);
 });
 
-test('the overlay color is the header row color (--chrome) in light and dark', () => {
-  assert.equal(titleBarColors(false).color, token(':root {', '--chrome'));
-  assert.equal(titleBarColors(true).color, token(':root[data-theme=dark]', '--chrome'));
-  assert.equal(titleBarColors(true).color, token(':root[data-theme=system]', '--chrome'));
-  assert.notEqual(titleBarColors(false).symbolColor, titleBarColors(false).color);
-  assert.notEqual(titleBarColors(true).symbolColor, titleBarColors(true).color);
-});
-
-test('the caption glyphs have the gray of the header icons (--text at 70 % over --chrome)', () => {
-  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.length === 4 ? hex[(i + 1) / 2].repeat(2) : hex.slice(i, i + 2), 16));
-  const mix = (text: string, chrome: string) => rgb(text).map((value, i) => value * 0.7 + rgb(chrome)[i] * 0.3);
-  for (const [dark, marker] of [[false, ':root {'], [true, ':root[data-theme=dark]']] as const) {
-    const expected = mix(token(marker, '--text'), token(marker, '--chrome'));
-    rgb(titleBarColors(dark).symbolColor).forEach((value, i) => assert.ok(Math.abs(value - expected[i]) <= 3, `${dark ? 'dark' : 'light'} glyph channel ${i}`));
-  }
-});
-
-test('under a modal the controls take the backdrop-dimmed colors (--backdrop over the row and the glyphs, F13)', () => {
-  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  /** #rgba (the backdrop token's form) → [r, g, b, alpha 0..1]. */
-  const rgba = (hex: string) => { assert.match(hex, /^#[0-9a-f]{4}$/i); return [...[1, 2, 3].map((i) => parseInt(hex[i].repeat(2), 16)), parseInt(hex[4], 16) / 15]; };
-  for (const [dark, marker] of [[false, ':root {'], [true, ':root[data-theme=dark]']] as const) {
-    const [r, g, b, alpha] = rgba(token(marker, '--backdrop'));
-    const under = (hex: string) => rgb(hex).map((value, i) => value * (1 - alpha) + [r, g, b][i] * alpha);
+test('overlay uses the renderer chrome, with 70% text for glyphs and the modal backdrop over both', () => {
+  for (const [dark, theme] of [[false, 'light'], [true, 'dark']] as const) {
+    const resolve = palette(tokens, theme);
+    const chrome: number[] = resolve('chrome').slice(0, 3);
+    const text: number[] = resolve('text').slice(0, 3);
+    const expectedGlyph = chrome.map((c, i) => c * 0.3 + text[i] * 0.7);
+    const backdrop: number[] = resolve('backdrop');
     const plain = titleBarColors(dark);
     const dimmed = dimmedColors(dark);
-    for (const part of ['color', 'symbolColor'] as const) {
-      const expected = under(plain[part]);
-      rgb(dimmed[part]).forEach((value, i) => assert.ok(Math.abs(value - expected[i]) <= 1, `${dark ? 'dark' : 'light'} ${part} channel ${i}: ${value} vs ${expected[i]}`));
-    }
-    if (dark) assert.equal(token(':root[data-theme=system]', '--backdrop'), token(marker, '--backdrop'), 'the system\'s dark theme dims the same');
+    const equalColor = (actual: string, channels: number[]) => {
+      rgb(actual).forEach((channel, i) => assert.equal(channel, Math.round(channels[i] * 255)));
+    };
+    equalColor(plain.color, chrome);
+    equalColor(plain.symbolColor, expectedGlyph);
+    const dim = (c: number, i: number) => c * (1 - backdrop[3]) + backdrop[i] * backdrop[3];
+    equalColor(dimmed.color, chrome.map(dim));
+    equalColor(dimmed.symbolColor, expectedGlyph.map(dim));
   }
-  assert.deepEqual(titleBarOverlay(true, 'compact', true), { ...dimmedColors(true), height: TITLE_BAR_HEIGHT - 1 }, 'dimming keeps the height');
+  assert.deepEqual(titleBarOverlay(true, 'compact', true), { ...dimmedColors(true), height: TITLE_BAR_HEIGHT - 1 });
   assert.deepEqual(titleBarOverlay(false, 'columns', false), { ...titleBarColors(false), height: TITLE_BAR_HEIGHT - 1 });
 });
 

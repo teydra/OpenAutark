@@ -28,3 +28,9 @@ The fonts of the website (apps/website/public/fonts), self-hosted as WOFF2 subse
 Geist and Geist Mono: Copyright 2024 The Geist Project Authors (originally Copyright (c) 2023 Vercel, in collaboration with basement.studio), https://github.com/vercel/geist-font
 Instrument Serif: Copyright 2022 The Instrument Serif Project Authors, https://github.com/Instrument/instrument-serif
 SIL Open Font License 1.1, https://openfontlicense.org
+
+## Desktop design and fonts
+
+- Design tokens inspired by OpenClaw Control UI (MIT, OpenClaw Foundation). No OpenClaw source files are redistributed.
+- Inter, copyright 2020 The Inter Project Authors; SIL OFL 1.1, in `apps/desktop/resources/inter-OFL.txt`.
+- JetBrains Mono, copyright 2020 The JetBrains Mono Project Authors; SIL OFL 1.1, in `apps/desktop/resources/jetbrainsmono-OFL.txt`.

@@ -16,6 +16,7 @@
 // Owns: the look and the input of the button. Never: talks to anything but its own /act, keeps text or audio after a
 // post, or loads anything from outside.
 
+import tokens from './tokens.json' with { type: 'json' };
 import { microphoneConstraints, openCapture } from '../shared/voice/capture.ts';
 import { pcm16Bytes, pcm16Wav, resample } from '../shared/voice/wav.ts';
 
@@ -31,40 +32,42 @@ const ICONS: Record<string, string> = {
   end: '<path d="M3 15c5-4.5 13-4.5 18 0l-2.5 2.5-3.5-1.5v-2.5a10 10 0 0 0-6 0V16l-3.5 1.5z"/>',
 };
 
+// The translucent floating control stays dark over any desktop. It is not a second palette.
+const dark = Object.entries(tokens.dark).map(([role, value]) => `--${role}: ${value};`).join(' ');
 const STYLE = `
-:root { color-scheme: dark; }
+:root { color-scheme: dark; ${dark} }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 13px/1.3 "Segoe UI", system-ui, sans-serif; color: #f2f2f2; user-select: none; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 13px/1.3 "Segoe UI", system-ui, sans-serif; color: var(--text); user-select: none; }
 svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-button { all: unset; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: #e8e8e8; cursor: pointer; flex: none; }
-button:hover { background: rgba(255,255,255,.12); }
-button:focus-visible { outline: 2px solid #7aa7ff; }
-button.on { color: #ff6b6b; }
-button.go { background: #3d6df2; color: #fff; }
-button.go:hover { background: #4f7bf5; }
-#dot { position: fixed; inset: 0; border-radius: 50%; background: rgba(28,28,32,.88); border: 1px solid rgba(255,255,255,.18); display: grid; place-items: center; cursor: grab; touch-action: none; }
+button { all: unset; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--text); cursor: pointer; flex: none; }
+button:hover { background: var(--bg-selected-hover); }
+button:focus-visible { outline: 2px solid var(--accent); }
+button.on { color: var(--danger); }
+button.go { background: var(--accent); color: var(--accent-ink); }
+button.go:hover { background: var(--accent-hover); }
+#dot { position: fixed; inset: 0; border-radius: 50%; background: color-mix(in srgb, var(--bg-canvas) 88%, transparent); border: 1px solid var(--line-strong); display: grid; place-items: center; cursor: grab; touch-action: none; }
 #dot svg { width: 22px; height: 22px; }
-#dot.done { background: rgba(46,160,90,.92); }
-#dot.rec { background: rgba(200,40,40,.92); box-shadow: 0 0 0 3px rgba(255,90,90,.45); }
+#dot.done { background: var(--success); color: var(--ink-on-status); }
+#dot.rec { color: var(--ink-on-status); background: var(--danger); box-shadow: 0 0 0 3px var(--danger-subtle); }
 #dot.busy { opacity: .6; }
-#tab { position: fixed; inset: 0; border-radius: 6px; background: rgba(28,28,32,.75); border: 1px solid rgba(255,255,255,.18); cursor: pointer; touch-action: none; }
-#tab.live { background: rgba(46,160,90,.92); }
-#pill { position: fixed; inset: 0; border-radius: 22px; background: rgba(24,24,28,.95); border: 1px solid rgba(70,200,120,.6); display: flex; align-items: center; gap: 2px; padding: 0 6px 0 12px; }
+#tab { position: fixed; inset: 0; border-radius: 6px; background: color-mix(in srgb, var(--bg-canvas) 75%, transparent); border: 1px solid var(--line-strong); cursor: pointer; touch-action: none; }
+#tab.live { background: var(--success); }
+#pill { position: fixed; inset: 0; border-radius: 22px; background: color-mix(in srgb, var(--bg-elevated) 95%, transparent); border: 1px solid color-mix(in srgb, var(--success) 60%, transparent); display: flex; align-items: center; gap: 2px; padding: 0 6px 0 12px; }
 #who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; cursor: grab; touch-action: none; }
 #who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pulse { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #3ccf78; animation: pulse 1.6s ease-in-out infinite; }
+.pulse { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--success); animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
-button.end { background: #d93a3a; color: #fff; border-radius: 50%; }
-button.end:hover { background: #e5484d; }
-#panel { position: fixed; inset: 0; border-radius: 14px; background: rgba(24,24,28,.95); border: 1px solid rgba(255,255,255,.16); padding: 6px; display: flex; flex-direction: column; gap: 5px; }
+button.end { background: var(--danger); color: var(--ink-on-status); border-radius: 50%; }
+button.end:hover { background: var(--danger-hover); }
+#panel { position: fixed; inset: 0; border-radius: 14px; background: color-mix(in srgb, var(--bg-elevated) 95%, transparent); border: 1px solid var(--line-strong); padding: 6px; display: flex; flex-direction: column; gap: 5px; }
 .row { display: flex; align-items: center; gap: 2px; }
 #grip { cursor: grab; touch-action: none; }
 .grow { flex: 1; }
-textarea { all: unset; flex: 1; height: 34px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.08); white-space: pre-wrap; overflow-y: auto; user-select: text; font: inherit; }
-textarea::placeholder { color: #9a9a9a; }
+textarea { all: unset; flex: 1; height: 34px; padding: 6px 8px; border-radius: 8px; background: var(--bg-hover); white-space: pre-wrap; overflow-y: auto; user-select: text; font: inherit; }
+textarea::placeholder { color: var(--text-muted); }
 #shots { display: flex; gap: 4px; height: 34px; overflow: hidden; align-items: center; }
-#shots img { height: 32px; width: 52px; object-fit: cover; border-radius: 4px; border: 1px solid rgba(255,255,255,.2); cursor: pointer; }
-#note { font-size: 11px; color: #ffb4a8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+#shots img { height: 32px; width: 52px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line-strong); cursor: pointer; }
+#note { font-size: 11px; color: var(--danger); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
 [hidden] { display: none !important; }
 `;
 

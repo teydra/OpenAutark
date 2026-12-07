@@ -6,7 +6,7 @@
 html, body { height: 100%; }
 body {
   margin: 0; overflow: hidden; background: var(--chrome); color: var(--text);
-  font: calc(14px * var(--ui-text, 1))/1.5 var(--font); -webkit-font-smoothing: antialiased;
+  font: var(--fs-md)/var(--lh-md) var(--font); -webkit-font-smoothing: antialiased;
 }
 #app { height: 100%; }
 /* 21.11.2026 (lib/text-size.ts): content – prompts, skills, notes, rendered text and code – takes the Text size as its
@@ -88,7 +88,7 @@ select.select:disabled { opacity: var(--disabled-opacity); }
 .button.primary:hover:not(:disabled) { opacity: .86; }
 /* disabled: still the one filled button of its dialog (visual pass settings-2, round 2), filled with the quiet field
    grey and muted text – never the outlined look of a secondary, and never a faded pill that read as enabled in dark */
-.button.primary:disabled { opacity: 1; background: var(--field); border-color: var(--field); color: var(--muted); }
+.button.primary:disabled { opacity: 1; background: var(--field-disabled); border-color: var(--field-disabled); color: var(--muted); }
 .button.secondary { background: var(--surface); color: var(--secondary); }
 @media (hover: hover) { .button.secondary:hover:not(:disabled) { background: var(--hover); color: var(--text); } }
 .button.ghost { border-color: transparent; color: var(--secondary); }

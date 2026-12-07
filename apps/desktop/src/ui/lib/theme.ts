@@ -1,4 +1,4 @@
-// Applies appearance preferences to <html>: data-theme (system|light|dark; reduced motion follows the
+// Applies appearance preferences to <html>: data-color-theme (light|dark), data-theme (legacy system|light|dark for theme.css; reduced motion follows the
 // OS media query in the CSS, the person's look is <data>/theme.css – main.tsx) and the platform/os classes the CSS uses for window-bar
 // spacing. B-044 visual pass (desktop): data-focus-quiet from the start and whenever the window loses
 // focus until a key is pressed in it – a window that gains focus (at start, or when the person comes
@@ -19,6 +19,11 @@ export function shownTheme(setting: Preferences['theme'], kind: PlatformKind = p
   return kind === 'desktop' ? setting : 'system';
 }
 
+/** Resolve the user's setting before matching the single shared palette. */
+export function effectiveTheme(shown: Preferences['theme'], systemDark: boolean): 'light' | 'dark' {
+  return shown === 'system' ? (systemDark ? 'dark' : 'light') : shown;
+}
+
 export function applyTheme(): void {
   const root = document.documentElement;
   root.dataset.platform = platform;
@@ -28,10 +33,14 @@ export function applyTheme(): void {
     window.addEventListener('blur', () => { root.dataset.focusQuiet = ''; });
     window.addEventListener('keydown', () => { delete root.dataset.focusQuiet; }, true);
   }
-  effect(() => {
-    const shown = shownTheme(preferences.value.theme);
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const paint = (shown: Preferences['theme']) => {
+    root.dataset.colorTheme = effectiveTheme(shown, system.matches);
+    // Keep this separate: shared, synced theme.css files can target [data-theme=system].
     root.dataset.theme = shown;
     const meta = document.querySelector<HTMLMetaElement>('meta[name=color-scheme]');
-    if (meta) meta.content = shown === 'system' ? 'light dark' : shown;
-  });
+    if (meta) meta.content = root.dataset.colorTheme;
+  };
+  effect(() => paint(shownTheme(preferences.value.theme)));
+  system.addEventListener('change', () => paint(shownTheme(preferences.value.theme)));
 }
