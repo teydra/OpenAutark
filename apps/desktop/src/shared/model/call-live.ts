@@ -172,6 +172,8 @@ export const CALL_CAPTION_LINES = 6;
 
 /** What the call bubble shows after the end (DESIGN §2.7): stored on the call row (CallRecord.summary) by the hub at the call's end. */
 export interface CallSummary {
+  /** 1.4.7679 (Dot): what the call was about and what came out, ≤ 2 short lines – the call item shows it (call-end.ts). */
+  text?: string;
   /** Names of the agents that were in, and of those that only listened. */
   in: string[];
   listened: string[];

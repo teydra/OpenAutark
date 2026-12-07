@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CallRecord, RealtimePull } from '../../../src/shared/model/call.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
-import { callEnd, callHeading, callMeta, callSince, callTitle, captionOf, nameList, phaseOf, runningCall, statusLine } from '../../../src/ui/chat/call/call-card-model.ts';
+import { callHeading, callSince, callTitle, captionOf, itemHead, itemLine, itemSummary, nameList, phaseOf, runningCall, sheetTitle, shortLength, statusLine, SUMMARIZING_MS } from '../../../src/ui/chat/call/call-card-model.ts';
 import { LevelMeter, PlaybackMeter, micMeter, playMeter, ringScale, speakerOf } from '../../../src/ui/chat/call/levels.ts';
 import { callMuted, heardSamples, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
 import { RealtimeCall, realtimePhase, startRealtime, stopRealtime, type RealtimeDeps } from '../../../src/ui/chat/call/realtime-call.ts';
@@ -77,21 +77,24 @@ test('call row: "Call from Ava" for a ring, "Call with" the agents of the call a
   assert.equal(nameList(['Ava']), 'Ava');
 });
 
-test('call row: meta "21:24 · 3 lines", older days with their day; end words keep B-081 states', () => {
-  const line = { at: T0, from: 'device:pc', name: 'You', text: 'x' };
-  assert.equal(callMeta(record({ lines: [line, line, line] }), T0 + 60_000), `${time(T0)} · 3 lines`);
-  assert.equal(callMeta(record({ lines: [line] }), T0 + 60_000), `${time(T0)} · 1 line`);
-  assert.match(callMeta(record(), T0 + 2 * 86_400_000), new RegExp(`, ${time(T0)} · Nothing said$`));
-  const joined = [{ participant: 'device:dev_phone', name: 'Pixel' }, { participant: 'device:dev_tab', name: 'Tab' }];
-  assert.equal(callMeta(record({ lines: [line], joined }), T0 + 60_000), `${time(T0)} · 1 line · PC, Pixel and Tab`, 'owner 19.11.2026: the devices in a running call');
-  assert.equal(callMeta(record({ lines: [line], joined, endedAt: T0 + 1000 }), T0 + 60_000), `${time(T0)} · 1 line`, 'an ended call names none');
-  assert.equal(callEnd(record(), T0 + 5000), 'Running');
-  assert.equal(callEnd(record({ endedAt: T0 + 282_000 }), T0 + 300_000), '4:42');
+test('call item (1.4.7679, like Dot, Felix mock 2): "Call ended" · "21:24 · 0:48", running, B-081 ring states; two summary lines; the sheet title', () => {
   const ring = { by: 'ag_ava', why: 'x', until: T0 + 45_000 };
-  assert.equal(callEnd(record({ ring }), T0 + 1000), 'Ringing');
-  assert.equal(callEnd(record({ ring }), T0 + 46_000), 'Missed');
-  assert.equal(callEnd(record({ ring: { ...ring, declined: { at: T0 + 2000, name: 'Pixel' } } }), T0 + 3000), 'Declined');
-  assert.equal(callEnd(record({ ring: { ...ring, answeredAt: T0 + 10_000 }, endedAt: T0 + 70_000 }), T0 + 80_000), '1:00');
+  assert.equal(itemLine(record(), T0 + 72_000), `On call · ${time(T0)} · 1:12`);
+  assert.equal(itemHead(record({ endedAt: T0 + 48_000 }), T0 + 60_000), { state: 'Call ended', when: `${time(T0)} · 0:48` });
+  assert.equal(itemLine(record({ ring }), T0 + 1000), `Ringing… · ${time(T0)}`);
+  assert.equal(itemLine(record({ ring }), T0 + 46_000), `Missed call · ${time(T0)}`);
+  assert.equal(itemLine(record({ ring: { ...ring, declined: { at: T0 + 2000, name: 'Pixel' } } }), T0 + 3000), `Declined call · ${time(T0)}`);
+  assert.equal(itemLine(record({ ring: { ...ring, answeredAt: T0 + 10_000 }, endedAt: T0 + 70_000 }), T0 + 80_000), `Call ended · ${time(T0)} · 1:00`, 'counted from the answer');
+  const said = [{ at: T0, from: 'device:pc', name: 'You', text: 'Hallo.' }, { at: T0 + 2000, from: 'agent:ag_ava', name: 'Ava', text: 'Hi, the **book** is online.' }];
+  const ended = record({ endedAt: T0 + 48_000, lines: said });
+  assert.equal(itemSummary(record({ lines: said }), T0 + 5000), '', 'nothing while it runs');
+  assert.equal(itemSummary(ended, T0 + 50_000), 'Summarizing…');
+  assert.equal(itemSummary(ended, T0 + 48_000 + SUMMARIZING_MS), 'Hi, the book is online.', 'no summary came: the first thing an agent said');
+  assert.equal(itemSummary({ ...ended, summary: { text: 'Ava says the book is online.', in: [], listened: [], stops: [] } }, T0 + 50_000), 'Ava says the book is online.');
+  assert.equal(shortLength(48_000), '48s');
+  assert.equal(shortLength(282_000), '4:42');
+  assert.equal(sheetTitle(ended, nameOf, 'Launch', T0 + 60_000), `Call with Ava · Today ${time(T0)} · 48s`);
+  assert.match(sheetTitle(record(), nameOf, 'Launch', T0 + 5000), / · running$/);
 });
 
 test('levels: a meter rises at once and falls; playback counts while its piece plays; speaker and ring scale', () => {
@@ -220,21 +223,21 @@ test('link down (Konrad 03.12.2026, S9): the card says "Connection lost" with no
   assert.equal(statusLine('listening', T0, T0 + 83_000), 'Listening · 1:23', 'with the link up nothing changed');
   // the row: a running or ringing call's state is unknown while the link is down
   const running = record();
-  assert.equal(callEnd(running, T0 + 5000, true), 'Connection lost');
-  assert.equal(callEnd(running, T0 + 5000), 'Running');
+  assert.equal(itemLine(running, T0 + 5000, true), `Connection lost · ${time(T0)}`);
+  assert.equal(itemLine(running, T0 + 5000), `On call · ${time(T0)} · 0:05`);
   const ring = { by: 'ag_ava', why: 'x', until: T0 + 45_000 };
-  assert.equal(callEnd(record({ ring }), T0 + 1000, true), 'Connection lost');
+  assert.equal(itemLine(record({ ring }), T0 + 1000, true), `Connection lost · ${time(T0)}`);
   // what the PC wrote stays true: an ended, missed or declined call is not "lost"
-  assert.equal(callEnd(record({ endedAt: T0 + 282_000 }), T0 + 300_000, true), '4:42');
-  assert.equal(callEnd(record({ ring }), T0 + 46_000, true), 'Missed');
-  assert.equal(callEnd(record({ ring: { ...ring, declined: { at: T0 + 500, name: 'Pixel' } } }), T0 + 1000, true), 'Declined');
+  assert.equal(itemLine(record({ endedAt: T0 + 282_000 }), T0 + 300_000, true), `Call ended · ${time(T0)} · 4:42`);
+  assert.equal(itemLine(record({ ring }), T0 + 46_000, true), `Missed call · ${time(T0)}`);
+  assert.equal(itemLine(record({ ring: { ...ring, declined: { at: T0 + 500, name: 'Pixel' } } }), T0 + 1000, true), `Declined call · ${time(T0)}`);
   // the accessible name follows
   assert.match(callTitle(running, T0 + 5000, undefined, true), /connection lost$/);
   assert.match(callTitle(running, T0 + 5000), /running$/);
   assert.match(callTitle(record({ endedAt: T0 + 282_000 }), T0 + 300_000, undefined, true), /4:42$/);
   // no local end: asking the model never changes the record
   const before = JSON.stringify(running);
-  callEnd(running, T0 + 5000, true); callTitle(running, T0 + 5000, undefined, true);
+  itemLine(running, T0 + 5000, true); callTitle(running, T0 + 5000, undefined, true);
   assert.equal(JSON.stringify(running), before);
   assert.equal(running.endedAt, undefined);
 });

@@ -27,7 +27,8 @@
 // 'calls'/'open') and who is told of an end. Never: audio, wakes, rings, a line's own row or another PC's call row.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { SYSTEM_ID, newId } from '../../shared/ids.ts';
+import { SYSTEM_ID } from '../../shared/ids.ts';
+import { syncedId } from '../numbers/index.ts';
 import { CALL_LINES, callHolder, callMember, callRecord, callState, type CallDevice, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -102,7 +103,7 @@ export class CallLog {
     }
     if (!s.chats.get(conversationId)) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId } });
     const now = s.clock.now();
-    const id = newId('call', now);
+    const id = syncedId(s.db, 'call', now); // 3.1.91: a call's id is a stamp like a chat's or a task's ("1.3.812")
     const text = `Call from ${device.name}`;
     const pc = thisPc(s);
     const record: CallRecord = { id, participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...personHere(s), startedAt: now, lines: [] };

@@ -220,18 +220,15 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   await details.waitFor({ timeout: 5_000 });
   assert.match(await details.textContent(), /gpt-live-1\.1-codex/);
   assert.match(await details.textContent(), /unofficial/);
+  // 1.4.7679: the voice switch – ChatGPT ticked (Auto's pick), every voice listed, one that can't run greyed with why
+  await details.locator('.call-voice-option').first().waitFor({ timeout: 5_000 });
+  assert.match(await details.locator('.call-voice-option[aria-checked="true"]').textContent(), /ChatGPT Live/);
+  assert.ok(await details.locator('.call-voice-option').count() >= 2, 'more than one voice to pick');
+  assert.equal(await panel.locator('.call-control').count(), 3, 'only Mute, Audio and End (calm, like Dot)');
+  assert.equal((await panel.locator('.call-control.hang-up').textContent()).trim(), 'End');
   await shot('pc-engine-popover');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
-
-  await panel.getByRole('button', { name: 'Stop the agents\' work' }).click();
-  const banner = panel.locator('.call-stop-banner');
-  await banner.waitFor({ timeout: 5_000 });
-  assert.match(await banner.textContent(), /Stopped · Ava's work is on hold/);
-  assert.match(await inFaces.first().locator('.call-in-doing').textContent(), /^on hold \(was: running tests · 2m\)$/);
-  await shot('pc-incall-stopped');
-  await banner.getByRole('button', { name: 'Continue' }).click();
-  await banner.waitFor({ state: 'detached', timeout: 5_000 });
 
   // + Add: a group call offers the whole system; a private 1:1 call stays between the two and says what to do instead
   const addSheet = page.locator('.call-sheet');
@@ -279,8 +276,25 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   await shot('phone-engine-popover');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
-  await layer.getByRole('button', { name: 'Stop the agents\' work' }).click();
+  // 1.4.7679: ChatGPT at its plan's limit – still the pick shown, greyed, with why; the free voice talks meanwhile
+  await demo({ state: 'normal', chat: group.id, limit: 'limit until Thu 08:38' });
+  await openChat(group);
+  await layer.waitFor({ timeout: 10_000 });
+  await layer.locator('.call-engine-badge').click();
+  const limited = details.locator('.call-voice-option', { hasText: 'ChatGPT Live' });
+  await limited.waitFor({ timeout: 5_000 });
+  assert.ok(await limited.isDisabled(), 'ChatGPT can\'t run now');
+  assert.equal(await limited.getAttribute('aria-checked'), 'true', 'still the default pick');
+  assert.match(await limited.textContent(), /limit until Thu 08:38/);
+  await shot('phone-voice-switch-limit');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  // a stop is said ("Stop"); the screen shows it as the runtime sends it
+  await demo({ state: 'stopped', chat: group.id, recent: true });
+  await openChat(group);
+  await layer.waitFor({ timeout: 10_000 });
   await layer.locator('.call-stop-banner').waitFor({ timeout: 5_000 });
+  assert.match(await layer.locator('.call-stop-banner').textContent(), /Ava's work is on hold/);
   await shot('phone-incall-stopped');
   await layer.getByRole('button', { name: 'Shrink the call' }).click();
   const pill = page.locator('.call-pill');
