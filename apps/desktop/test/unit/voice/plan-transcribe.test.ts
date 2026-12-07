@@ -113,7 +113,7 @@ test('a rejected login is refreshed by the account\'s own Codex server and read 
 });
 
 test('a second rejection ends it, a failed refresh too: a user-safe error, never a loop, never a token in the message', async () => {
-  const again = setup({ answers: [{ status: 401 }, { status: 401 }, { status: 200, body: { text: 'nie' } }], refreshWrites: { tokens: { access_token: 'tok-second' } } });
+  const again = setup({ answers: [{ status: 401 }, { status: 401 }, { status: 200, body: { text: 'nie' } }], refreshWrites: { tokens: { access_token: 'tok-second', account_id: 'acct-1' } } });
   try {
     await assert.rejects(planTranscribe(again.services, again.ref, 'de', again.fetch), (error: unknown) => {
       assert.ok(error instanceof WorkforceError);
@@ -208,30 +208,30 @@ test("the phone gets the login with the token's own expiry; one without exp live
     assert.deepEqual(await phoneLogin(t.services, false, NOW), { token: jwt('a', NOW / 1000 + 3600), accountId: 'acct-1', expiresAt: NOW + 3_600_000 });
     assert.deepEqual(t.requests, []);
   } finally { t.done(); }
-  const plain = setup({ login: { tokens: { access_token: 'tok-plain' } } });
+  const plain = setup({ login: { tokens: { access_token: 'tok-plain', account_id: 'acct-1' } } });
   try {
-    assert.deepEqual(await phoneLogin(plain.services, false, NOW), { token: 'tok-plain', expiresAt: NOW + PHONE_LOGIN_UNKNOWN_MS });
+    assert.deepEqual(await phoneLogin(plain.services, false, NOW), { token: 'tok-plain', accountId: 'acct-1', expiresAt: NOW + PHONE_LOGIN_UNKNOWN_MS });
   } finally { plain.done(); }
   assert.equal(tokenExpiry('no.jwt-here.x'), undefined);
   assert.equal(tokenExpiry(jwt('x', 12)), 12_000);
 });
 
 test("an expired token or the phone's fresh ask: Codex refreshes it first; still expired or no refresh: a user-safe error", async () => {
-  const stale = setup({ login: { tokens: { access_token: jwt('old', NOW / 1000 + 10) } }, refreshWrites: { tokens: { access_token: jwt('new', NOW / 1000 + 7200) } } });
+  const stale = setup({ login: { tokens: { access_token: jwt('old', NOW / 1000 + 10), account_id: 'acct-1' } }, refreshWrites: { tokens: { access_token: jwt('new', NOW / 1000 + 7200), account_id: 'acct-1' } } });
   try {
     assert.equal((await phoneLogin(stale.services, false, NOW)).token, jwt('new', NOW / 1000 + 7200), 'within the margin: refreshed before it goes');
     assert.deepEqual(stale.refreshes, [{ refreshToken: true }]);
   } finally { stale.done(); }
-  const fresh = setup({ login: { tokens: { access_token: jwt('a', NOW / 1000 + 3600) } }, refreshWrites: { tokens: { access_token: jwt('b', NOW / 1000 + 3600) } } });
+  const fresh = setup({ login: { tokens: { access_token: jwt('a', NOW / 1000 + 3600), account_id: 'acct-1' } }, refreshWrites: { tokens: { access_token: jwt('b', NOW / 1000 + 3600), account_id: 'acct-1' } } });
   try {
     assert.equal((await phoneLogin(fresh.services, true, NOW)).token, jwt('b', NOW / 1000 + 3600), "the phone's copy was rejected: refreshed");
     assert.deepEqual(fresh.requests, ['account/read']);
   } finally { fresh.done(); }
-  const dead = setup({ login: { tokens: { access_token: jwt('old', NOW / 1000 - 5) } }, refreshFails: true });
+  const dead = setup({ login: { tokens: { access_token: jwt('old', NOW / 1000 - 5), account_id: 'acct-1' } }, refreshFails: true });
   try {
     await assert.rejects(phoneLogin(dead.services, false, NOW), (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable' && !/old|eyJ/.test(error.message));
   } finally { dead.done(); }
-  const still = setup({ login: { tokens: { access_token: jwt('old', NOW / 1000 + PHONE_LOGIN_MARGIN_MS / 2000) } } });
+  const still = setup({ login: { tokens: { access_token: jwt('old', NOW / 1000 + PHONE_LOGIN_MARGIN_MS / 2000), account_id: 'acct-1' } } });
   try {
     await assert.rejects(phoneLogin(still.services, false, NOW), /expired/, 'the refresh wrote nothing newer');
   } finally { still.done(); }

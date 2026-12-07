@@ -3,8 +3,7 @@
 // name, role, kind (lead, personal manager, specialist), whom it reports to, its team, the "## My role" lines of its
 // SYSTEM.md, its open work and its named chats; a colleague's title and open work – then the work itself, the open work
 // similar to it (tasks/related.ts, the one text match) and the company picture (router/picture.ts).
-// A target is {id, kind, label, description}: today agents and people (tasks/give.ts candidates); a connected app or tool
-// can join as kind 'node' with its own description once one exists – the model reads the same card shape.
+// A target is {id, kind, label, description}: agents and people (tasks/give.ts candidates).
 // Owns: the cards, their labels (unique, short – they travel as the decision's options), the context text and its limits.
 // Never: calls a model, decides, or reads anything outside this company's own database and agents' SYSTEM.md.
 
@@ -17,7 +16,7 @@ import { kindOf } from '../../shared/model/agent-kind.ts';
 import { relatedWork } from '../tasks/related.ts';
 import { PICTURE_MAX } from './picture-file.ts';
 
-export type TargetKind = 'agent' | 'person' | 'node';
+export type TargetKind = 'agent' | 'person';
 
 /** One target the router may pick: `label` is the decision's option, `description` its card. */
 export interface Target { id: string; kind: TargetKind; label: string; description: string }

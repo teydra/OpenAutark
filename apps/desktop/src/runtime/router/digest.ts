@@ -8,7 +8,7 @@
 // Owns: the model's instructions, when a run is due and what it stores. Never: picks the model (router/digest-model.ts),
 // reads chats itself, or wakes anyone.
 
-import type { RuntimeServices } from '../contracts.ts';
+import type { RuntimeServices, Scheduler } from '../contracts.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { collectDigestInput, type DigestInputDeps } from './digest-input.ts';
 import { loadPicture, storePicture, PICTURE_MAX, PICTURE_STALE_MS } from './picture-file.ts';
@@ -78,11 +78,8 @@ export async function writeCompanyPicture(s: DigestDeps, ask: PictureAsk, signal
   return 'written';
 }
 
-/** The runtime's one timer (schedules/scheduler.ts). */
-export interface JobTimer { every(everyMs: number, at: number, run: () => Promise<unknown>): () => void }
-
 /** Runs it every few hours, the first time when the last picture is that old; returns the stop. */
-export function startCompanyPicture(s: DigestDeps, timer: JobTimer, ask: PictureAsk): () => void {
+export function startCompanyPicture(s: DigestDeps, timer: Pick<Scheduler, 'every'>, ask: PictureAsk): () => void {
   const stop = new AbortController();
   const now = s.clock.now();
   const last = loadPicture(s.paths.data)?.at;

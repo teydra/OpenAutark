@@ -87,7 +87,7 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
   return { task: s.tasks.get(task.id) ?? task };
 }
 
-/** "Only me" by default is off while the assistant helps with the lines (Settings › day.aiHelps, default on; unreadable: on). */
+/** "Only me" by default is off while Autark picks who does each line (Settings › day.aiHelps, default on; unreadable: on). */
 function aiHelps(s: Deps): boolean {
   try { return daySettingsOf(s.settings?.get()).aiHelps; } catch { return true; }
 }

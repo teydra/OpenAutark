@@ -30,7 +30,9 @@ export function createDecisionHub(services: () => RuntimeServices): DecisionHub 
   return new DecisionHub({
     backends: [
       new SystemOneBackend({ services: s, now: () => s().clock.now() }), // a connection on the decision protocol, when there is one
-      // the same question and schema as the way below, on another runner
+      // The same question and schema as the way below, on another runner. Only the router's picks here, and beside it the
+      // company picture's digest – the two jobs the owner asked the lean call for: its endpoint is undocumented, so it
+      // serves no other decision until the router's replay test shows that it holds.
       new LlmDecisionBackend(leanRunner(s), (request) => request?.purpose === 'route' && useValue(s().settings.get().routing, 'decision') === USE_AUTO && leanReady(s()), () => s().clock.now(), 'codex-lean'),
       new LlmDecisionBackend(runner, () => s().catalog.list().some((model) => model.available), () => s().clock.now()),
     ],

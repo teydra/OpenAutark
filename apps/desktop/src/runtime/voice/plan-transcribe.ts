@@ -9,9 +9,9 @@
 // The take goes up as it is stored: a WAV (pages and the phone upload WAV only); an Ogg take from an older page goes up as it is too.
 // The endpoint is not documented by OpenAI; every failure (no plan login, a rejected login, a limit, the network, an
 // answer without text) throws a user-safe WorkforceError and transcribe.ts goes on with this PC's model as before.
-// The login: the one place the app reads a plan token (owner-visible exception to the old "never read tokens" rule,
-// docs/DECISIONS.md B-088): the access token and the account id of the plan's CODEX_HOME auth.json are read per
-// request, kept in memory only and sent nowhere but to chatgpt.com, the issuer – and, since STIMME 21.11.2026 (owner:
+// The login (owner-visible exception to the old "never read tokens" rule, docs/DECISIONS.md B-088): the access token and
+// the account id of the plan's CODEX_HOME auth.json are read per request (calls/voice/login-token.ts, the one reader of
+// that file), kept in memory only and sent nowhere but to chatgpt.com, the issuer – and, since STIMME 21.11.2026 (owner:
 // "transcribing via Codex does not have to go over the PC"), to the person's own paired phone over its secure link
 // (phoneLogin, RPC voice.planLogin: the access token, the account id and the token's own expiry, never the refresh
 // token), whose app sends a dictation to the same endpoint itself and keeps the login until it expires – in memory and,
@@ -21,12 +21,10 @@
 // refreshToken) and the file is read once more.
 // The answer names the uploaded audio as an asset with a 30-day lifetime (asset_ttl, measured 10.11.2026): the ChatGPT
 // side keeps the take that long, like a dictation made in ChatGPT itself. The owner was told on 10.11.2026.
-// Owns: reading the login, the request, the one refresh-and-retry and the phone's copy of the login. Never: logs or
+// Owns: which login is used, the request, the one refresh-and-retry and the phone's copy of the login. Never: logs or
 // stores a token, an account id or the answer's asset pointer, or returns them to anyone but phoneLogin's caller;
 // refreshes a token itself; sends audio anywhere but the one endpoint.
 
-import { readFile, stat } from 'node:fs/promises';
-import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Account } from '../../shared/model/providers.ts';
 import type { FileRef } from '../../shared/model/system.ts';
@@ -34,6 +32,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { defaultHome } from '../accounts/cli-homes.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { assertChargeAllowed } from '../accounts/paid-lock.ts';
+import { readLoginToken, type LoginToken } from '../calls/voice/login-token.ts';
 import { endpointHeard, uploadOf, uploadWay, type FetchFn, type Heard } from './transcribe-endpoint.ts';
 
 export const PLAN_TRANSCRIBE_URL = 'https://chatgpt.com/backend-api/transcribe';
@@ -41,7 +40,6 @@ export const PLAN_TRANSCRIBE_URL = 'https://chatgpt.com/backend-api/transcribe';
 export const PLAN_TRANSCRIBE_MS = 45_000;
 /** The account's own server refreshes its login within this (account/read refreshToken). */
 export const PLAN_REFRESH_MS = 20_000;
-const AUTH_FILE_MAX_BYTES = 256 * 1024;
 /** A login whose token names no expiry goes to the phone for this long. */
 export const PHONE_LOGIN_UNKNOWN_MS = 10 * 60_000;
 /** A token this close to its expiry is refreshed before it goes to the phone. */
@@ -85,21 +83,9 @@ export function planMissing(s: Pick<RuntimeServices, 'accounts'>): 'no_plan_logi
   return 'no_plan_login';
 }
 
-interface PlanLogin { token: string; accountId: string | undefined }
-
-/** The plan login of an account's home: undefined when the file or its ChatGPT tokens are not there (an API-key login has none). */
-async function readLogin(account: Account): Promise<PlanLogin | undefined> {
-  const home = account.home ?? defaultHome('codex');
-  if (!home) return undefined;
-  const file = path.join(home, 'auth.json');
-  try {
-    if ((await stat(file)).size > AUTH_FILE_MAX_BYTES) return undefined;
-    const tokens = (JSON.parse(await readFile(file, 'utf8')) as { tokens?: { access_token?: unknown; account_id?: unknown } } | null)?.tokens;
-    const token = typeof tokens?.access_token === 'string' ? tokens.access_token.trim() : '';
-    if (!token || /\s/.test(token)) return undefined;
-    const accountId = typeof tokens?.account_id === 'string' && tokens.account_id.trim() ? tokens.account_id.trim() : undefined;
-    return { token, accountId };
-  } catch { return undefined; }
+/** The plan login of an account's home: undefined when it holds no ChatGPT login (an API-key login has none). */
+function readLogin(account: Account): LoginToken | undefined {
+  try { return readLoginToken({ provider: account.provider, home: account.home ?? defaultHome('codex') }); } catch { return undefined; }
 }
 
 /** The account's own Codex server refreshes its login (the official CLI owns it); false when that did not work. */
@@ -120,11 +106,11 @@ export const planTranscribe: PlanTranscription = async (s, ref, language, fetchF
   const upload = await uploadOf(s, ref, uploadWay(s, ref));
   const fetchUsed = fetchFn ?? fetch;
   for (let attempt = 0; ; attempt++) {
-    const login = await readLogin(account);
+    const login = readLogin(account);
     if (!login) throw new WorkforceError('unavailable', 'The ChatGPT plan login has no usable token here.');
     try {
       return await endpointHeard({
-        url: PLAN_TRANSCRIBE_URL, key: login.token, ...(login.accountId ? { headers: { 'ChatGPT-Account-Id': login.accountId } } : {}),
+        url: PLAN_TRANSCRIBE_URL, key: login.token, headers: { 'ChatGPT-Account-Id': login.accountId },
         ...(language ? { language } : {}), dictation: true, fetch: fetchUsed, timeoutMs: PLAN_TRANSCRIBE_MS,
         // 30.11.2026: the cost lock without the Codex readings – this is no Codex turn, a used-up window costs it nothing (above)
         before: () => assertChargeAllowed(s.settings, s.accounts.get(account.id) ?? account, 'dictation', { now: Date.now() }),
@@ -161,7 +147,7 @@ export async function phoneLogin(s: RuntimeServices, fresh: boolean, now: number
     if (!await refreshPlanLogin(s, account)) throw new WorkforceError('unavailable', 'The ChatGPT plan login could not be refreshed here.');
     return readLogin(account);
   };
-  let login = fresh ? await refreshed() : await readLogin(account);
+  let login = fresh ? await refreshed() : readLogin(account);
   let expiry = login && tokenExpiry(login.token);
   if (login && !fresh && expiry !== undefined && expiry - now < PHONE_LOGIN_MARGIN_MS) {
     login = await refreshed();
@@ -169,5 +155,5 @@ export async function phoneLogin(s: RuntimeServices, fresh: boolean, now: number
   }
   if (!login) throw new WorkforceError('unavailable', 'The ChatGPT plan login has no usable token here.');
   if (expiry !== undefined && expiry - now < PHONE_LOGIN_MARGIN_MS) throw new WorkforceError('unavailable', 'The ChatGPT plan login here has expired.');
-  return { token: login.token, ...(login.accountId ? { accountId: login.accountId } : {}), expiresAt: expiry ?? now + PHONE_LOGIN_UNKNOWN_MS };
+  return { token: login.token, accountId: login.accountId, expiresAt: expiry ?? now + PHONE_LOGIN_UNKNOWN_MS };
 }
