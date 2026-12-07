@@ -272,7 +272,7 @@ test('replay: a helper error reaches the agent and the log in fixed words, never
     const value = await stored(f, id);
     for (const leak of ['812', '433', '1234', '567', '1920', '777', '888']) {
       assert.ok(!text(out).includes(leak), `output leaks ${leak}`);
-      assert.ok(!JSON.stringify(value.log).includes(leak), `log leaks ${leak}`);
+      assert.ok(!JSON.stringify(value.log.map(({ at: _at, ...entry }) => entry)).includes(leak), `log leaks ${leak}`); // `at` is a clock time in ms – its digits may match by chance
     }
     assert.equal(value.status, status);
   }
