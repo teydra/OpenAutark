@@ -6,6 +6,8 @@
 // that answered can run above that effort (medium clamped to its efforts differs from the one
 // that ran): otherwise the retry would be the same call again at twice the time and quota.
 // A request's deadline (timeoutMs) goes to the runner as its time budget (what is left of it for the retry).
+// Task router 07.12.2026: a request's own instructions follow the generic lines in the system text (systemFor); an
+// explain choice adds "reason" and "second" {choice, reason} to the schema and the answer.
 // Owns: the decision prompt + JSON schema per type, answer parsing and that one escalation.
 // Never: free-form text answers; it returns only what the schema allows; never a third call.
 
@@ -24,11 +26,28 @@ const SYSTEM = [
   'For choices, I pick "none" when no option fits or I cannot judge it.',
 ].join('\n');
 
+/** An explain choice: the lines after the caller's instructions that name the two extra fields. */
+const EXPLAIN = '"reason" says in one short line why I picked that option; "second" is the next-best option and why ("" and "" when there is none).';
+
+/** The system text: the generic lines, then the caller's own instructions (task router, 07.12.2026). */
+export function systemFor(request: Pick<DecisionRequest, 'instructions' | 'explain' | 'type'>): string {
+  const own = request.instructions?.trim();
+  return [SYSTEM, ...(own ? ['', own] : []), ...(request.explain && request.type === 'choice' ? ['', EXPLAIN] : [])].join('\n');
+}
+
 export function schemaFor(request: DecisionRequest): Record<string, unknown> {
   const confidence = { type: 'number', minimum: 0, maximum: 1 };
   if (request.type === 'choice') {
+    const options = request.options ?? [];
+    if (request.explain) {
+      return { type: 'object', additionalProperties: false, required: ['choice', 'confidence', 'reason', 'second'],
+        properties: {
+          choice: { type: 'string', enum: options }, confidence, reason: { type: 'string' },
+          second: { type: 'object', additionalProperties: false, required: ['choice', 'reason'], properties: { choice: { type: 'string', enum: [...options, ''] }, reason: { type: 'string' } } },
+        } };
+    }
     return { type: 'object', additionalProperties: false, required: ['choice', 'confidence'],
-      properties: { choice: { type: 'string', enum: request.options ?? [] }, confidence } };
+      properties: { choice: { type: 'string', enum: options }, confidence } };
   }
   if (request.type === 'predicate') {
     return { type: 'object', additionalProperties: false, required: ['value', 'confidence'], properties: { value: { type: 'boolean' }, confidence } };
@@ -42,6 +61,16 @@ function parse(result: { text: string; structured?: unknown }): Record<string, u
   const match = /\{[\s\S]*\}/.exec(result.text);
   if (!match) return undefined;
   try { return JSON.parse(match[0]) as Record<string, unknown>; } catch { return undefined; }
+}
+
+/** An explain answer's raw reason and second (the hub checks and trims them). */
+function explainOf(answer: Record<string, unknown>): Pick<DecisionResult, 'reason' | 'second'> {
+  const second = answer.second && typeof answer.second === 'object' ? answer.second as Record<string, unknown> : undefined;
+  const choice = typeof second?.choice === 'string' ? second.choice.trim() : '';
+  return {
+    ...(typeof answer.reason === 'string' && answer.reason.trim() ? { reason: answer.reason } : {}),
+    ...(choice ? { second: { choice, ...(typeof second?.reason === 'string' && second.reason.trim() ? { reason: second.reason } : {}) } } : {}),
+  };
 }
 
 export class LlmDecisionBackend implements DecisionBackend {
@@ -68,7 +97,7 @@ export class LlmDecisionBackend implements DecisionBackend {
     const started = this.now();
     const budget = request.timeoutMs !== undefined && Number.isFinite(request.timeoutMs) && request.timeoutMs > 0 ? request.timeoutMs : undefined;
     const deadline = () => (budget === undefined ? {} : { deadlineMs: Math.max(0, budget - (this.now() - started)) });
-    const ask = (effort?: 'medium') => this.run({ purpose: 'decision', system: SYSTEM, prompt: lines.join('\n'), schema: schemaFor(request), signal, ...(effort ? { effort } : {}), ...deadline() });
+    const ask = (effort?: 'medium') => this.run({ purpose: 'decision', system: systemFor(request), prompt: lines.join('\n'), schema: schemaFor(request), signal, ...(effort ? { effort } : {}), ...deadline() });
     const sureness = (value: Record<string, unknown> | undefined) => (typeof value?.confidence === 'number' ? value.confidence : value ? 0.5 : 0);
     let result = await ask();
     let answer = parse(result);
@@ -81,7 +110,7 @@ export class LlmDecisionBackend implements DecisionBackend {
     const confidence = typeof answer?.confidence === 'number' ? answer.confidence : 0.5;
     const by = `llm:${result.by}`;
     if (!answer) return { confidence: 0, by };
-    if (request.type === 'choice') return { choice: typeof answer.choice === 'string' ? answer.choice : undefined, confidence, by };
+    if (request.type === 'choice') return { choice: typeof answer.choice === 'string' ? answer.choice : undefined, confidence, by, ...(request.explain ? explainOf(answer) : {}) };
     if (request.type === 'predicate') return typeof answer.value === 'boolean' ? { value: answer.value, confidence, by } : { confidence: 0, by };
     return typeof answer.score === 'number' ? { score: answer.score, confidence, by } : { confidence: 0, by };
   }

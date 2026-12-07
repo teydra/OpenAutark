@@ -8,12 +8,19 @@
 // B-089 (11.11.2026): an answer after a failed backend logs which way answered ('decision answered by another way').
 // Einfach-Runde 29.11.2026: the backends are the ways of flow/ways.ts tryWays (skip where unavailable, 30 s each, the
 // request's deadline over all); the hand-made loop and its deadline race are gone.
+// Task router 07.12.2026: a request may bring its own instructions (redacted like the context), a larger context
+// (contextChars, at most 40k) and `explain` – then a choice keeps the backend's one-line reason and its second option, mapped
+// back to the caller's text like the choice (an unknown second, "none" or the pick itself is left out).
 
 import type { DecisionOutcome, DecisionRequest, DecisionResult, DecisionService, Logger } from '../contracts.ts';
 import { NONE_OPTION, type DecisionBackend } from './types.ts';
 import { NoWay, tryWays, type Way } from '../flow/ways.ts';
 
 const MAX_CONTEXT_CHARS = 12_000;
+/** A request's own contextChars is honoured up to this (task router, 07.12.2026). */
+const MAX_ASKED_CONTEXT_CHARS = 40_000;
+/** An explain answer's reason is one short line. */
+const MAX_REASON_CHARS = 300;
 /** From this confidence on a choice is 'choice' and a picked "none" is 'none_fit'; below it 'unsure'. */
 export const SURE_CONFIDENCE = 0.55;
 
@@ -60,7 +67,8 @@ export class DecisionHub implements DecisionService {
     const clean: DecisionRequest = {
       ...request,
       question: redact(request.question),
-      context: request.context === undefined ? undefined : redact(request.context).slice(0, MAX_CONTEXT_CHARS),
+      context: request.context === undefined ? undefined : redact(request.context).slice(0, contextLimit(request.contextChars)),
+      instructions: request.instructions === undefined ? undefined : redact(request.instructions),
       options: request.options?.map((option) => redact(option)),
     };
     if (clean.type !== 'choice') return this.single(clean, [], deadline);
@@ -104,12 +112,29 @@ export class DecisionHub implements DecisionService {
       if (index < 0) return { confidence: 0, by: raw.by, outcome: 'unsure' }; // unknown option = no answer
       if (options[index] === NONE_OPTION && !original.includes(NONE_OPTION)) return { confidence, by: raw.by, outcome: sure(confidence, 'none_fit') };
       // Map back to the caller's original (un-redacted, un-trimmed) option text.
-      const choice = original.find((option) => option.trim().toLowerCase() === options[index].toLowerCase()) ?? options[index];
-      return { choice, confidence, by: raw.by, outcome: sure(confidence, 'choice') };
+      const back = (label: string) => original.find((option) => option.trim().toLowerCase() === label.toLowerCase()) ?? label;
+      const choice = back(options[index]);
+      return { choice, confidence, by: raw.by, outcome: sure(confidence, 'choice'), ...(request.explain ? explained(raw, options, original, choice, back) : {}) };
     }
     if (request.type === 'predicate') return typeof raw.value === 'boolean' ? { value: raw.value, confidence, by: raw.by } : { confidence: 0, by: raw.by };
     return typeof raw.score === 'number' && Number.isFinite(raw.score) ? { score: raw.score, confidence, by: raw.by } : { confidence: 0, by: raw.by };
   }
+}
+
+/** The context limit of a request: its own contextChars up to MAX_ASKED_CONTEXT_CHARS, else the default. */
+function contextLimit(asked: number | undefined): number {
+  return asked !== undefined && Number.isFinite(asked) && asked > 0 ? Math.min(Math.round(asked), MAX_ASKED_CONTEXT_CHARS) : MAX_CONTEXT_CHARS;
+}
+
+/** An explain answer's reason (one line, trimmed) and its second option – only one of the caller's own, not the pick, never "none". */
+function explained(raw: DecisionResult, options: string[], original: string[], choice: string, back: (label: string) => string): Pick<DecisionResult, 'reason' | 'second'> {
+  const line = (text: unknown) => (typeof text === 'string' ? text.replace(/\s+/g, ' ').trim().slice(0, MAX_REASON_CHARS) : '');
+  const reason = line(raw.reason);
+  const label = raw.second?.choice?.trim().toLowerCase();
+  const known = label ? options.find((option) => option.toLowerCase() === label) : undefined;
+  const ownOption = known !== undefined && (known !== NONE_OPTION || original.includes(NONE_OPTION));
+  const second = ownOption && back(known) !== choice ? { choice: back(known), ...(line(raw.second?.reason) ? { reason: line(raw.second?.reason) } : {}) } : undefined;
+  return { ...(reason ? { reason } : {}), ...(second ? { second } : {}) };
 }
 
 /** `outcome` when the confidence reaches SURE_CONFIDENCE, else 'unsure'. */
