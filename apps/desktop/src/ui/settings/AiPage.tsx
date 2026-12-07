@@ -1,5 +1,5 @@
 // Settings › AI (owner 02.12.2026, "ein Platz dafür, wie die KI arbeitet"): (0) the company's own lines on how agents work
-// (settings.json `ai.how`, owner 07.12.2026: they add to the standard in every prompt, so the standard keeps its updates);
+// (the text company-how, owner 07.12.2026: they add to the standard in every prompt, so the standard keeps its updates);
 // (1) the team's standard system prompt "How I work"
 // with where it comes from, a read-only view and one edit for the whole team; (2) the language the team writes in (a switch
 // in settings.json `ai.language`) and the language text agents read in every turn; (3) the updates Autark fetches from
@@ -25,6 +25,9 @@ const LANGUAGES: Array<{ value: TeamLanguage; label: string }> = [
   { value: 'english', label: 'English inside the team' },
 ];
 
+/** What "back" means for a company text whose standard is not just "the standard". */
+const BACK: Record<string, string> = { how: 'Back to the Autark standard', 'company-how': 'Remove our lines' };
+
 function CompanyText(props: { block: TextBlock | undefined; editable: boolean; collapsed?: boolean; rows?: number; onSaved: () => Promise<void> }) {
   const { block } = props;
   if (!block) return null;
@@ -38,7 +41,7 @@ function CompanyText(props: { block: TextBlock | undefined; editable: boolean; c
       <Note>{companyLine(block)}</Note>
       <TextEditor id={block.id} text={block.text} editable={props.editable} collapsed={props.collapsed} rows={props.rows}
         label={block.title} editLabel="Edit for the whole team" saveLabel="Save for the whole team"
-        backLabel={block.level === 'company' ? (block.id === 'how' ? 'Back to the Autark standard' : 'Back to the standard') : undefined}
+        backLabel={block.level === 'company' ? BACK[block.id] ?? 'Back to the standard' : undefined}
         onSave={save} />
     </>
   );
@@ -75,16 +78,13 @@ export function AiPage() {
   const block = (id: string) => texts.data?.find((entry) => entry.id === id);
   const lock = !editable ? (isPersonSession() ? 'Set by the owner of the organisation' : settingsLockNote()) : undefined;
   const reload = async () => { await texts.reload(); };
-  const how = aiOf(current ?? undefined).how;
-  const saveHow = async (text: string | null) => (await act(async () => { await updateSettings({ ai: { how: (text ?? '').trim() } }); return true; }, 'Could not save')) === true;
   return (
     <>
       <Group title="How agents work – your own lines" hint={<>
         {lock && <>{lock}. </>}
         {'Every agent reads the Autark standard below in every turn; it gets better with Autark\'s updates. What you write here stands under it in every agent\'s prompt and adds to it – e.g. which model should lead, or what your team always checks. Leave it empty to use only the standard.'}
       </>}>
-        <TextEditor id="ai.how" text={how} editable={editable} rows={6} label="Your own lines for every agent"
-          saveLabel="Save for every agent" backLabel={how ? 'Remove my lines' : undefined} onSave={saveHow} />
+        <CompanyText block={block('company-how')} editable={editable} rows={6} onSaved={reload} />
       </Group>
       <Group title="How your team works" hint={<>
         {lock && <>{lock}. </>}

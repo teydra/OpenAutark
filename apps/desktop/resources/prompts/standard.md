@@ -43,7 +43,7 @@ Kept apart on purpose:
   place for when to split, how many parts and which model a part gets (routing/split-route.ts maps the needs words to
   tiers; the router takes plan quota first). Leading's model bullet points there and adds only a colleague's model by its
   kind. No model names, prices or ratings here: the live models line and models.list hold them.
-- the company's own lines (Settings › AI, settings.json `ai.how`) stand after this text in every agent's prompt
+- the company's own lines (Settings › AI, the company text prompts/company-how.md) stand after this text in every agent's prompt
   (context/prompt-stable.ts companyHow) – they add to the standard, so a team that has its own lines keeps the updates.
 -->
 

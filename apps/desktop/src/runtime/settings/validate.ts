@@ -9,7 +9,6 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Settings } from '../../shared/model/system.ts';
-import { MAX_AI_HOW } from '../../shared/model/system.ts';
 import { relayAddress } from '../../shared/model/relay.ts';
 import { TTS_STEPS, localSpeechIds, localSpeechModel } from '../../shared/model/local-speech-models.ts';
 import { entryConnection, entryProblem } from '../../shared/model/provider-entries.ts';
@@ -171,7 +170,7 @@ export function validateSettings(s: Settings): void {
   boolean(s.feedback.includeDiagnostics, 'feedback.includeDiagnostics');
   if (s.library !== undefined) { if (!isPlain(s.library)) bad('library', 'an object'); boolean(s.library.publish, 'library.publish'); } // B-078
   if (s.usage !== undefined) { if (!isPlain(s.usage)) bad('usage', 'an object'); boolean(s.usage.count, 'usage.count'); } // 25.11.2026
-  if (s.ai !== undefined) { if (!isPlain(s.ai)) bad('ai', 'an object'); if (s.ai.language !== undefined) oneOf(s.ai.language, 'ai.language'); if (s.ai.how !== undefined && (typeof s.ai.how !== 'string' || s.ai.how.length > MAX_AI_HOW || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(s.ai.how))) bad('ai.how', `text up to ${MAX_AI_HOW} characters`); } // KI-Texte 02.12.2026; ai.how owner 07.12.2026
+  if (s.ai !== undefined) { if (!isPlain(s.ai)) bad('ai', 'an object'); if (s.ai.language !== undefined) oneOf(s.ai.language, 'ai.language'); } // KI-Texte 02.12.2026
   if (s.security !== undefined) validateSecurity(s.security, bad); // owner 19.11.2026: the mode and its switches (security-keys.ts)
   boolean(s.pwa.enabled, 'pwa.enabled');
   oneOf(s.pwa.bind, 'pwa.bind');

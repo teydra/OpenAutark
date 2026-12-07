@@ -156,21 +156,11 @@ export const TEAM_LANGUAGES: readonly TeamLanguage[] = ['same', 'english'];
 
 export interface AiSettings {
   language?: TeamLanguage;
-  /**
-   * Owner 07.12.2026 ("ein Feld im AI-Teil … es sollte praktisch im Prompt stehen"): the company's own lines on how agents
-   * work. They stand under the standard "# How I work" in every agent's prompt and add to it – the standard itself keeps
-   * coming with Autark's updates. '' = none.
-   */
-  how?: string;
 }
 
-/** The longest text `ai.how` holds. */
-export const MAX_AI_HOW = 8000;
-
-/** Settings › AI with its defaults (the team writes in the person's language; no own lines). */
+/** Settings › AI with its defaults (the team writes in the person's language). */
 export function aiOf(settings: Pick<Settings, 'ai'> | undefined): Required<AiSettings> {
-  const how = settings?.ai?.how;
-  return { language: settings?.ai?.language === 'english' ? 'english' : 'same', how: typeof how === 'string' ? how.trim() : '' };
+  return { language: settings?.ai?.language === 'english' ? 'english' : 'same' };
 }
 
 /** The company's security settings: the stored section, or Trust AI mode's defaults when a file has none yet. */

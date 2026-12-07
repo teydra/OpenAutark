@@ -110,7 +110,7 @@ test('the patch: a later copy makes the section equal; at the first sync the joi
   const notes = { profile: { name: 'Alex', notes: 'du' } } as unknown as Settings;
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': '' }, true), {}, 'at the first sync an empty notes text never replaces one');
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': 'Sie' }), { profile: { notes: 'Sie' } });
-  assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.notes': 'du', 'pointer.pace': null, 'ai.language': null, 'ai.how': null,
+  assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.notes': 'du', 'pointer.pace': null, 'ai.language': null,
     'calls.devices': null, 'calls.ringNight': null, 'calls.stopWords': null, 'calls.resumeWords': null }, 'B-078: the notes are a unit of their own, the profile looks as before (main 266c38ee: a section added after BASE travels as null while unset)');
 });
 

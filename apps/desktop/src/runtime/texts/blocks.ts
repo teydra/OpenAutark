@@ -1,6 +1,6 @@
 // The editable AI texts as one list (KI-Texte 02.12.2026, owner: "pro Agent … die Vorschau vom Systemprompt … öffnen …
 // da ist der volle Systemprompt … diese Zusatzfelder … pro Agent speziell einstellen"): for Settings › AI the company's texts
-// (the standard "How I work" and the language agreement), for an agent's page its whole system prompt part by part and
+// (the standard "How I work", the company's own lines that add to it and the language agreement), for an agent's page its whole system prompt part by part and
 // every text it can hold its own copy of – "How I work" (its own on top of SYSTEM.md), its SYSTEM.md (role and what it has),
 // the language agreement, the Trust AI agreements (only in Trust AI mode) and the person's lines (HUMAN.md). Each with its
 // level (standard, company, agent), the text as stored (placeholders unfilled) and the standard a "back to the standard"
@@ -68,30 +68,42 @@ function writeOrRemove(file: string, text: string | null): void {
 
 // ── the company's texts ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-function companyBlock(s: RuntimeServices, id: 'how' | 'language'): TextBlock {
+/** The company's texts by id, in the order Settings › AI shows them – one table, so a new one is one line here. */
+const COMPANY_TEXTS = {
+  how: { name: STANDARD, title: 'How I work – the team\'s standard' },
+  'company-how': { name: 'company-how', title: 'How we work here – your own lines' },
+  language: { name: 'language', title: 'Language' },
+} as const satisfies Record<string, { name: PromptName; title: string }>;
+type CompanyTextId = keyof typeof COMPANY_TEXTS;
+const isCompanyText = (id: string): id is CompanyTextId => Object.hasOwn(COMPANY_TEXTS, id);
+
+function companyBlock(s: RuntimeServices, id: CompanyTextId): TextBlock {
   const set = prompts(s);
-  const name: PromptName = id === 'how' ? STANDARD : 'language';
+  const { name, title } = COMPANY_TEXTS[id];
   const variant = id === 'language' ? languageVariant(s) : undefined;
   const standard = set.standardText(name, variant);
   const own = set.resolve(name, variant ? { variant } : {});
   const file = set.companyFile(name);
   return {
-    id, title: id === 'how' ? 'How I work – the team\'s standard' : 'Language',
+    id, title,
     level: own.level, text: own.text, standard, ...(own.level === 'company' && file ? { file } : {}),
     levels: ['company'], ...standardInfo(s, `prompts/${variant ? `${name}.${variant}` : name}.md`),
   };
 }
 
-/** Settings › AI: the standard "How I work" (with its parts for those who lead and per mode as written) and the language agreement. */
+/**
+ * Settings › AI: the standard "How I work" (with its parts for those who lead and per mode as written), the company's own
+ * lines that add to it (company-how, empty standard) and the language agreement.
+ */
 export function companyBlocks(s: RuntimeServices): TextBlock[] {
-  return [companyBlock(s, 'how'), companyBlock(s, 'language')];
+  return (Object.keys(COMPANY_TEXTS) as CompanyTextId[]).map((id) => companyBlock(s, id));
 }
 
-/** The company's own copy of 'how' or 'language' (null, or the standard's text: removed – the standard stands again). */
+/** The company's own copy of 'how', 'company-how' or 'language' (null, or the standard's text: removed – the standard stands again). */
 export function setCompanyText(s: RuntimeServices, id: string, text: string | null): TextBlock {
-  if (id !== 'how' && id !== 'language') throw new WorkforceError('bad_request', 'The company has its own copy of "how" or "language"; the security texts are in Settings › Security.');
+  if (!isCompanyText(id)) throw new WorkforceError('bad_request', 'The company has its own copy of "how", "company-how" or "language"; the security texts are in Settings › Security.');
   const set = prompts(s);
-  const name: PromptName = id === 'how' ? STANDARD : 'language';
+  const { name } = COMPANY_TEXTS[id];
   const clean = cleanText(text, 'A text');
   const file = set.companyFile(name);
   if (!file) throw new WorkforceError('unavailable', 'This runtime has no data folder.');
