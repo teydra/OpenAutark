@@ -45,7 +45,7 @@
 // (updates-wiring.ts injects quit), drains the app or decides when to restart (update-service.ts), downloads or verifies
 // the update (electron-updater did both before 'update-downloaded').
 
-import { spawn } from 'node:child_process';
+import { spawn } from '../../host/child-process.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';

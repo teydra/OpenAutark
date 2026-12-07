@@ -7,7 +7,7 @@
 import type { KeyObject } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../host/child-process.ts';
 import os from 'node:os';
 import type { Db } from '../db/database.ts';
 import type { Host } from '../host.ts';

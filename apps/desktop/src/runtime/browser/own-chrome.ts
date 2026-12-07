@@ -14,7 +14,7 @@
 // Owns: starting that window, finding it and bringing it to the front. Never: drives it through the browser's debugging
 // protocol or picks a profile.
 
-import { spawn } from 'node:child_process';
+import { spawnDesktopApp } from '../../host/child-process.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { ComputerCaller } from '../computer/lease.ts';
 import { isPresenceRefusal } from '../computer/presence.ts';
@@ -73,7 +73,7 @@ export async function openInOwnChrome(
 /** Starts the browser detached from the runtime, its output ignored. */
 function startDetached(exe: string, args: string[]): () => Error | undefined {
   let failure: Error | undefined;
-  const child = spawn(exe, args, { detached: true, stdio: 'ignore' });
+  const child = spawnDesktopApp(exe, args, { detached: true, stdio: 'ignore' });
   child.on('error', (error) => { failure = error; });
   child.unref();
   return () => failure;
