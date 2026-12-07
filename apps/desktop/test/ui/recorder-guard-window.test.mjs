@@ -87,7 +87,7 @@ async function recorderCheck(run) {
   const page = await app.firstWindow();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(`${message.text()} ${message.location().url}`.trim()); }); // the address: which file or take failed
   await page.waitForSelector('.shell', { timeout: 60_000 });
   const size = (width, height) => app.evaluate(({ BrowserWindow }, [w, h]) => { const [win] = BrowserWindow.getAllWindows(); win.setSize(w, h); }, [width, height]);
   await size(1280, 860);
@@ -228,9 +228,17 @@ async function recorderCheck(run) {
   const unsent = (await item.locator('.w-record-resume').textContent()).trim();
   assert.match(unsent, /^Unsent recording · \d+:\d\d$/);
   assert.notEqual(unsent, 'Unsent recording · 0:00', 'the part recorded before leaving is kept');
+  // Retake the moment the player stands, quicker than its first fetch: the take's URL must outlive that fetch (revoked
+  // before it, Chromium logs "Failed to load resource", which the error check at the end sees).
+  await page.evaluate(() => {
+    window.retaken = false;
+    new MutationObserver((_, watch) => {
+      const retake = document.querySelector('video.w-record-playback') && [...document.querySelectorAll('.task-start-tool button')].find((button) => button.textContent.trim() === 'Retake');
+      if (retake) { watch.disconnect(); window.retaken = true; retake.click(); }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   await resume.click();
-  await playback.waitFor({ timeout: 10_000 });
-  await item.getByRole('button', { name: 'Retake' }).click();
+  await page.waitForFunction(() => window.retaken, null, { timeout: 10_000 });
   await item.getByRole('button', { name: 'Record', exact: true }).waitFor({ timeout: 20_000 });
   await item.getByRole('button', { name: 'Cancel', exact: true }).click();
   await go('#/team');
