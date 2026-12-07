@@ -7,9 +7,10 @@
 // Owns: the order as data (pure). Never: reads or writes settings, renders (shell/rail-order.ts, Rail.tsx).
 
 /** The destinations of the rail and the phone tabs, in their default order (lib/vocab.ts DESTINATIONS names them). */
-export type RailKey = 'tasks' | 'chats' | 'team';
+export type RailKey = 'tasks' | 'chats' | 'calls' | 'team';
 
-export const DEFAULT_NAV_ORDER: readonly RailKey[] = ['tasks', 'chats', 'team'];
+/** Calls rebuilt 07.12.2026 (DESIGN §2.2): Calls between Chats and Team; an order saved before it existed gets it at its end (orderNav). */
+export const DEFAULT_NAV_ORDER: readonly RailKey[] = ['tasks', 'chats', 'calls', 'team'];
 
 /** `keys` (this version's destinations, default order) in the `saved` order; what `saved` lacks follows in default order. */
 export function orderNav<K extends string>(keys: readonly K[], saved: readonly unknown[] | null | undefined): K[] {

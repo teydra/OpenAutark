@@ -5,6 +5,7 @@
 // start while the call runs). The card's accessible name is callTitle ("Call from Ava · 21:24 · missed"). The rows its
 // lines name are folded into it (message-rows.ts) and show here as themselves – in full, with files and their run line
 // – in the lines' order; a line whose row this device has not loaded shows the words the call row keeps (callEntries).
+// Calls rebuilt (DESIGN 07.12.2026 §2.7): an ended call shows its summary under the row (call-card-model.ts summaryLines).
 // Owns: the card, the disclosure and the transcript's order. Never: loads or copies a second log; renders a message
 // itself (MessageItem).
 
@@ -17,7 +18,7 @@ import { chatTitle } from '../../lib/chat-naming.ts';
 import { agentMap, conversationMap, knownAgentMap } from '../../lib/store.ts';
 import { MessageItem } from '../MessageItem.tsx';
 import { callEntries } from '../message-rows.ts';
-import { callEnd, callHeading, callMeta, callTitle } from './call-card-model.ts';
+import { callEnd, callHeading, callMeta, callTitle, summaryLines } from './call-card-model.ts';
 import { callLinkLost } from './call-link.ts';
 
 const nameOf = (agentId: string) => knownAgentMap.value.get(agentId)?.name;
@@ -37,6 +38,7 @@ export function CallTranscript(props: { messages: Message[] }) {
   const live = (state === 'ringing' || state === 'running') && !lost;
   const chat = conversationMap.value.get(row.conversationId);
   const entries = callEntries(props.messages);
+  const summary = summaryLines(call.summary); // Calls rebuilt §2.7: who was in, listened, the voice and cost, stops, verdicts
   return (
     <section class="call-transcript" data-message-id={row.id} data-state={state}
       aria-label={callTitle(call, now, call.ring ? agentMap.value.get(call.ring.by)?.name : undefined, lost)}>
@@ -49,6 +51,7 @@ export function CallTranscript(props: { messages: Message[] }) {
           </span>
           <span class={`call-row-end tabular${live ? ' live' : ''}`}>{callEnd(call, now, lost)}</span>
         </div>
+        {summary.length > 0 && <ul class="call-summary">{summary.map((line) => <li key={line}>{line}</li>)}</ul>}
         <button type="button" class="call-transcript-toggle" aria-expanded={open} title={call.name} onClick={() => setOpen(!open)}>
           <Icon name={open ? 'caret-down' : 'caret-right'} size={11} /><span>Transcript</span>
         </button>

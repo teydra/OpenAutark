@@ -4,10 +4,14 @@
 // (the agents of the call and those heard in it, else the chat's name), "21:24 · 3 lines", and on the right "Ringing",
 // "Missed", "Declined", "Running" or how long it ran. Owner 19.11.2026: a running call with devices joined beside its holder
 // names them after its lines ("21:24 · 3 lines · Pixel and laptop").
+// Calls rebuilt (DESIGN 07.12.2026 §2.7): an ended call's summary (CallRecord.summary, written by the live hub) under the
+// row – who was in, who listened, the voice and its cost, the stops with their time, and each agent's end verdict.
 // Owns: these words. Never: reads stores, the clock or the DOM (callers pass `now` and names).
 
 import { callDeviceNames, callLength, callRecord, callState, type CallLine, type CallRecord } from '../../../shared/model/call.ts';
+import type { CallSummary } from '../../../shared/model/call-live.ts';
 import type { Message } from '../../../shared/model/chat.ts';
+import { andList, engineBadge } from '../../calls/in-call-model.ts';
 import { listTime, plainPreview, time } from '../../lib/format.ts';
 
 export type CallPhase = 'connecting' | 'listening' | 'speaking' | 'working' | 'held' | 'waiting' | 'lost';
@@ -99,4 +103,21 @@ export function callTitle(call: Pick<CallRecord, 'startedAt' | 'endedAt' | 'ring
     : state === 'ringing' || state === 'missed' || state === 'declined' ? state
     : call.endedAt === undefined ? 'running' : callLength(call.endedAt - (call.ring?.answeredAt ?? call.startedAt));
   return `${call.ring ? `Call from ${agentName ?? 'an agent'}` : 'Call'} · ${time(call.startedAt)} · ${end}`;
+}
+
+/**
+ * Calls rebuilt (DESIGN §2.7): the bubble's summary lines of an ended call –
+ * "In: Ava and Ben · Listened: Cleo, Dan +8", "ChatGPT Live · ≈ $0.21", "Stopped at 21:24, 21:26", "Ava: yes – moves the build".
+ */
+export function summaryLines(summary: CallSummary | undefined): string[] {
+  if (!summary) return [];
+  const lines: string[] = [];
+  const heard = [...summary.listened].sort((a, b) => a.localeCompare(b));
+  const listened = heard.length ? `Listened: ${heard.slice(0, 2).join(', ')}${heard.length > 2 ? ` +${heard.length - 2}` : ''}` : '';
+  const who = [summary.in.length ? `In: ${andList(summary.in)}` : '', listened].filter(Boolean).join(' · ');
+  if (who) lines.push(who);
+  if (summary.engine) lines.push(`${engineBadge({ engine: summary.engine, mode: 'live' })}${summary.costUsd !== undefined ? ` · ≈ $${summary.costUsd.toFixed(2)}` : ''}`);
+  if (summary.stops.length) lines.push(`Stopped at ${summary.stops.map((at) => time(at)).join(', ')}`);
+  for (const [name, verdict] of Object.entries(summary.verdicts ?? {})) lines.push(`${name}: ${verdict}`);
+  return lines;
 }

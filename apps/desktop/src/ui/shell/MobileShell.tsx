@@ -1,6 +1,6 @@
 // Phone layout (PWA, narrow windows): the same frame as a stack – one top row, the status line
 // over the body's top, the body, the bottom tabs – all from shell/views.ts phoneView. Tabs in the rail's
-// order (the person's, rail-order.ts navOrder; by default Tasks – with the For-you badge – · Chats · Team); a chat, an agent or a person
+// order (the person's, rail-order.ts navOrder; by default Tasks – with the For-you badge – · Chats · Calls · Team); a chat, an agent or a person
 // is pushed on top (Back, no tab bar) – and a to-do's or quest's detail on the Tasks page, which takes the
 // list's place (its Close leads back), and Settings (the list and a section,
 // Back in the frame's row) have no tab bar either: every screen with Back looks the same (C3 D-3). The top
@@ -19,7 +19,7 @@
 // websites live, and on the phone, whose pane is its PC's (B-076, workspace/phone-tabs.ts) – the frame's cell of the
 // wide window (its dot: an agent's new tab waits there). Back or any navigation closes it. Its row ends with the
 // feedback cell like every other phone row (R40: there was no feedback while the browser sheet was open).
-// The status line (StatusLine.tsx) takes its own place between the top row and the body (it pushes the body down, covers nothing). The three destination tabs are always there
+// The status line (StatusLine.tsx) takes its own place between the top row and the body (it pushes the body down, covers nothing). The destination tabs are always there
 // (19.11.2026, D2: a failed reconnect filtered them down to Team and every tab moved); a tab whose list this connection
 // may not read shows its empty body.
 // B-055 Q4: the feedback cell (feedback/cell.tsx: tap opens the feedback sheet, hold talks where this page can dictate)
@@ -67,6 +67,7 @@ interface Tab { key: RailKey; icon: IconName; route: Route; match: (r: Route) =>
 const TABS: Readonly<Record<RailKey, Tab>> = {
   tasks: { key: 'tasks', icon: 'list-checks', route: { view: 'tasks' }, match: (r) => r.view === 'tasks' },
   chats: { key: 'chats', icon: 'chat-circle', route: { view: 'chats' }, match: (r) => r.view === 'chats' || r.view === 'chat' },
+  calls: { key: 'calls', icon: 'phone', route: { view: 'calls' }, match: (r) => r.view === 'calls' }, // Calls rebuilt 07.12.2026 (DESIGN §2.2)
   team: { key: 'team', icon: 'users-three', route: { view: 'team' }, match: (r) => r.view === 'team' },
 };
 

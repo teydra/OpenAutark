@@ -1,5 +1,5 @@
 // Hash router for the single shell. Views:
-//   #/tasks[/<taskId>][?date=<YYYY-MM-DD>][&owner=<agentId>] (the default) · #/chats · #/chat/<id>
+//   #/tasks[/<taskId>][?date=<YYYY-MM-DD>][&owner=<agentId>] (the default) · #/chats · #/chat/<id> · #/calls (the Calls page)
 //   · #/team[/<agentId>] · #/team/<agentId>/work · #/team/<agentId>/prompt · #/team/<agentId>/split/<splitId> · #/team/person/<personId>
 //   · #/team/person/new (F13: Add person – a page, person ids are 'per_…')
 //   · #/settings[/<page>]  (a split's page under its agent; a Settings page, or an older name mapped to the page that
@@ -22,6 +22,7 @@ import { isLocalDate } from '../../shared/model/calendar.ts';
 
 export type Route =
   | { view: 'chats' }
+  | { view: 'calls' }
   | { view: 'chat'; id: string }
   | { view: 'tasks'; task?: string; date?: string; owner?: string }
   | { view: 'team'; agentId?: string; personId?: string; splitId?: string; work?: true; prompt?: true; addPerson?: true }
@@ -30,7 +31,7 @@ export type Route =
 export type RouteView = Route['view'];
 
 /** The Settings pages (settings/sections.ts holds their titles and keywords), in nav order. */
-export const SETTINGS_PAGES = ['general', 'models', 'calendar', 'scheduled', 'secrets', 'security', 'ai', 'apps', 'skills', 'devices', 'feedback', 'about'] as const;
+export const SETTINGS_PAGES = ['general', 'models', 'calendar', 'scheduled', 'secrets', 'security', 'ai', 'apps', 'skills', 'calls', 'devices', 'feedback', 'about'] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 export const DEFAULT_SETTINGS_PAGE: SettingsPage = 'general';
 
@@ -42,6 +43,7 @@ const PAGE_OF: Readonly<Record<string, SettingsPage>> = {
   schedules: 'scheduled', schedule: 'scheduled', // owner 21.11.2026: Settings › Scheduled
   permissions: 'security', access: 'security', // owner 16.11.2026: Settings › Security holds the PC access
   remote: 'devices', phone: 'devices', android: 'devices',
+  ring: 'calls', ringing: 'calls', 'audio-port': 'calls', // Calls rebuilt 07.12.2026: Settings › Calls
   profile: 'general', appearance: 'general', notifications: 'general', customize: 'general',
   advanced: 'about', updates: 'about', privacy: 'about', backup: 'about',
 };
@@ -66,6 +68,7 @@ export function parseRoute(hash: string): Route {
   switch (parts[0]) {
     case 'chat': return parts[1] ? { view: 'chat', id: parts[1] } : { view: 'chats' };
     case 'chats': return { view: 'chats' };
+    case 'calls': return { view: 'calls' }; // Calls rebuilt 07.12.2026: the Calls page
     case 'tasks': {
       const search = new URLSearchParams(query);
       const task = isId(parts[1]) ? parts[1] : search.get('task') || undefined; // an older link's ?task=; an old filter name is no task
@@ -173,6 +176,7 @@ export function startRouter(): void {
 /** Convenience helpers used across the app. */
 export const go = {
   chat: (id: string) => navigate({ view: 'chat', id }),
+  calls: () => navigate({ view: 'calls' }),
   agent: (agentId: string) => navigate({ view: 'team', agentId }),
   /** B-057: a split's page under its agent. */
   split: (agentId: string, splitId: string) => navigate({ view: 'team', agentId, splitId }),

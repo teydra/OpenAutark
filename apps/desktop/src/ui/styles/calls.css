@@ -1,0 +1,235 @@
+/* Calls rebuilt (DESIGN 07.12.2026 §2, owner: "open at every stage but clean, intuitive"): the call sheet (ui/calls/CallSheet.tsx
+   and AddSheet.tsx), the in-call screen (InCall.tsx – the phone's full screen and the PC's docked panel), the pill
+   (CallPill.tsx), the incoming-call card (IncomingCall.tsx), the Calls page (CallsPage.tsx) and the call bubble's summary.
+   The in-call screen and the incoming card keep the call's fixed dark palette in both themes (the --call-* tokens of
+   tokens.css, as the floating card) – a call reads as a call. The sheet and the Calls page follow the theme.
+   Layers: the pill 40, the in-call screen 50, the incoming card 55, a sheet on the phone 60; popovers and menus are in
+   the browser's top layer above them all.
+   Owns: these looks. Never: colour values (tokens.css), the floating card and the call row (call.css). */
+
+/* ---------------------------------------------------------------- the call sheet */
+.call-sheet { display: flex; flex-direction: column; gap: 10px; color: var(--text); }
+.call-sheet.pc { padding: 12px; max-height: min(640px, calc(100vh - 120px)); overflow: auto; }
+.call-sheet-layer { position: fixed; z-index: 60; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; }
+.call-sheet-backdrop { position: absolute; inset: 0; background: var(--backdrop); animation: call-fade .15s ease-out; }
+.call-sheet.phone {
+  position: relative; box-sizing: border-box; max-height: 88dvh; overflow: auto; padding: 14px 16px calc(16px + env(safe-area-inset-bottom));
+  border-radius: var(--r-sheet, 18px) var(--r-sheet, 18px) 0 0; background: var(--elevated); box-shadow: var(--shadow-sheet); animation: call-up .18s ease-out;
+}
+.call-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 15px; }
+.call-sheet-faces { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.call-face-stack { display: flex; }
+.call-face-stack > * + * { margin-left: -8px; }
+.call-face-stack > * { border-radius: 50%; box-shadow: 0 0 0 2px var(--elevated); }
+.call-faces-names { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--secondary); }
+.call-luna-line { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--secondary); font-size: 13px; }
+
+.call-scope-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.call-scope-switch { display: inline-flex; align-items: center; gap: 8px; padding: 4px 0; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.call-switch-track { position: relative; width: 30px; height: 18px; border-radius: 9px; background: var(--field); transition: background .15s; }
+.call-switch-knob { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--switch-knob); transition: transform .15s; }
+.call-scope-switch[aria-checked=true] .call-switch-track { background: var(--success); }
+.call-scope-switch[aria-checked=true] .call-switch-knob { transform: translateX(12px); background: #fff; }
+.call-search { flex: 1 1 140px; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
+
+.call-members { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; max-height: 280px; overflow: auto; }
+.call-sheet.phone .call-members { max-height: 40dvh; }
+.call-member {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 10px;
+  background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.call-member:hover { background: var(--hover); }
+.call-member[aria-checked=true] { background: var(--selected); }
+.call-pick { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border: 1.5px solid var(--muted); border-radius: 50%; }
+.call-pick.on { border-color: var(--success); background: var(--success); color: #fff; }
+.call-member-words { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.call-member-name, .call-member-role { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-member-role { font-size: 12px; }
+.call-member-busy { display: inline-flex; align-items: center; gap: 4px; flex: none; max-width: 40%; overflow: hidden; color: var(--warn); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+.call-member-action { flex: none; padding: 3px 10px; border-radius: 12px; background: var(--hover); font-size: 12px; font-weight: 600; }
+.call-members-empty { padding: 10px 8px; }
+
+.call-sheet-lines { display: flex; flex-direction: column; gap: 4px; }
+.call-audio-line, .call-engine-line {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 8px;
+  background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.call-audio-line > span, .call-engine-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-audio-line:hover, .call-engine-line:hover { background: var(--hover); }
+.call-engine-name[data-paid=api] { color: var(--warn); }
+.call-main { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; font-size: 15px; }
+.call-sheet .call-main { background: var(--success); border-color: var(--success); color: #fff; }
+.call-demo-note { margin: 0; font-size: 12px; text-align: center; }
+
+/* ---------------------------------------------------------------- the in-call screen */
+.in-call {
+  --in-face: 72px;
+  display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; min-height: 0;
+  background: var(--call-bg); color: var(--call-fg);
+}
+.in-call.phone { height: 100%; padding: calc(10px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+.in-call.panel {
+  flex: 0 0 340px; width: 340px; padding: 12px; overflow: auto; border-left: 1px solid var(--call-edge);
+}
+/* the docked panel needs a wide chat; a narrow one keeps the floating card (CallCard.tsx), never both */
+@container chat-view (max-width: 759px) { .chat-body > .in-call.panel { display: none; } }
+@container chat-view (min-width: 760px) { .chat-column > .call-card.has-panel { display: none; } }
+.in-call-layer { position: fixed; z-index: 50; inset: 0; animation: call-up .2s ease-out; }
+
+.in-call-head { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.in-call-head .icon-button { color: var(--call-fg); }
+.in-call-title { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.call-engine-badge {
+  flex: none; padding: 4px 10px; border: 1px solid var(--call-edge); border-radius: 12px; background: var(--call-control);
+  color: var(--call-fg); font: inherit; font-size: 12px; cursor: pointer;
+}
+.call-engine-badge[data-paid=api] { color: #f3c37a; }
+.call-engine-badge[data-unofficial]::after { content: ' · unofficial'; color: var(--call-muted); }
+.call-engine-details dl { display: grid; gap: 6px; margin: 0; }
+.call-engine-details dl > div { display: grid; grid-template-columns: 90px 1fr; gap: 8px; }
+.call-engine-details dt { color: var(--muted); }
+.call-engine-details dd { margin: 0; }
+.call-engine-details dd[data-unofficial] { color: var(--warn); }
+.call-unofficial-note { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+.in-call-notice { margin: -6px 0 0; color: var(--call-muted); font-size: 12px; }
+
+.in-call-body { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; overflow: auto; }
+.in-call.phone .in-call-body { justify-content: center; }
+.call-roster { display: flex; flex-direction: column; gap: 10px; }
+.call-in-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 18px; margin: 0; padding: 0; list-style: none; }
+.in-call.panel .call-in-list { justify-content: flex-start; flex-direction: column; gap: 8px; }
+.call-in { display: grid; justify-items: center; gap: 4px; width: 130px; text-align: center; }
+.in-call.panel .call-in { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; justify-items: start; column-gap: 10px; width: auto; text-align: left; }
+.in-call.panel .call-in-face { grid-row: span 3; }
+.call-in-face { position: relative; display: grid; place-items: center; border-radius: 50%; }
+.call-in-face::after { content: ''; position: absolute; inset: -4px; border: 3px solid transparent; border-radius: 50%; pointer-events: none; }
+.call-in.speaking .call-in-face::after { border-color: var(--call-agent); animation: call-speaking 1.2s ease-in-out infinite; }
+.call-in.held .call-in-face { opacity: .6; }
+.call-in.held .call-in-face::after { border-color: var(--call-danger); border-style: dashed; }
+.call-in-name { font-weight: 600; }
+.call-lead { color: var(--call-muted); font-weight: 400; }
+.call-in-doing {
+  max-width: 100%; padding: 0; border: 0; background: none; color: var(--call-muted); font: inherit; font-size: 12px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+}
+.call-in-doing:hover { color: var(--call-fg); text-decoration: underline; }
+.call-in.held .call-in-doing { color: #f3a39e; }
+.call-in-why { color: var(--call-muted); font-size: 11px; font-style: italic; }
+.call-people { margin: 0; color: var(--call-person); font-size: 13px; text-align: center; }
+.call-listening {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 36px; padding: 6px 10px;
+  border: 1px solid var(--call-edge); border-radius: 10px; background: var(--call-control); color: var(--call-fg); font: inherit; font-size: 13px; cursor: pointer;
+}
+.call-listening:hover { background: var(--call-control-hover); }
+.call-listening-list ul { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; max-height: 320px; overflow: auto; }
+.call-listening-list li { display: flex; align-items: center; gap: 8px; }
+.call-listening-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-gate-line { margin: 0; color: var(--call-muted); font-size: 12px; }
+
+.call-knock {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #f3c37a66; border-radius: 12px;
+  background: #f3c37a1a; color: var(--call-fg); font-size: 13px;
+}
+.call-knock-text { flex: 1 1 180px; min-width: 0; }
+.call-knock-actions { display: flex; gap: 6px; }
+.call-knock .button.ghost { color: var(--call-fg); }
+
+.in-call-caption { display: flex; flex-direction: column; gap: 4px; min-height: 66px; }
+.in-call-line { margin: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 14px; line-height: 1.4; }
+.in-call-line > strong { font-weight: 600; }
+.in-call-line[data-side=agent] > strong { color: var(--call-agent); }
+.in-call-line[data-side=person] > strong { color: var(--call-person); }
+.in-call-line.partial, .in-call-line .unheard { color: var(--call-muted); }
+.in-call-line .unheard { text-decoration: line-through; text-decoration-color: #ffffff40; }
+.call-stop-banner {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--call-danger); color: #fff; font-size: 13px; font-weight: 600;
+}
+.call-stop-banner > span { flex: 1; min-width: 0; }
+.call-stop-banner .call-continue { flex: none; background: #fff; border-color: #fff; color: #7a1d18; }
+
+.in-call-controls { display: flex; justify-content: space-between; gap: 6px; }
+.in-call .call-control {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; flex: 1 1 0;
+  width: auto; height: 58px; min-width: 0; border-radius: 14px; font: inherit; font-size: 11px;
+}
+.in-call .call-control::after { display: none; } /* the card's mute slash; here the pressed look says it */
+.in-call .call-control:disabled { opacity: .45; cursor: default; }
+.in-call .call-control.stop { background: #d9473f33; color: #ff8e87; }
+.in-call .call-control.stop:hover:not(:disabled) { background: #d9473f55; }
+.in-call .call-control.audio .call-audio-line { min-height: 0; padding: 0; color: inherit; }
+.in-call .call-control.audio .call-audio-line:hover { background: none; }
+.in-call.panel .call-control { height: 52px; }
+
+/* ---------------------------------------------------------------- the pill (phone) */
+.call-pill {
+  position: fixed; z-index: 40; top: calc(env(safe-area-inset-top) + 6px); left: 50%; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 0; border-radius: 14px;
+  background: var(--success); color: #fff; font: inherit; font-size: 13px; font-weight: 600; box-shadow: var(--shadow-raised); cursor: pointer;
+}
+.call-pill.stopped { background: var(--call-danger); }
+.call-pill-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: call-pulse 1.6s ease-in-out infinite; }
+
+/* ---------------------------------------------------------------- the incoming card */
+.incoming-call {
+  position: fixed; z-index: 55; display: flex; flex-direction: column; align-items: center; gap: 14px; box-sizing: border-box;
+  background: var(--call-bg); color: var(--call-fg); text-align: center; animation: call-up .2s ease-out;
+}
+.incoming-call.phone { inset: 0; justify-content: space-between; padding: calc(64px + env(safe-area-inset-top)) 20px calc(36px + env(safe-area-inset-bottom)); }
+.incoming-call.pc { top: 56px; right: 16px; width: 360px; padding: 16px; border-radius: 18px; box-shadow: inset 0 0 0 1px var(--call-edge), var(--call-shadow); }
+.incoming-face { display: grid; place-items: center; border-radius: 50%; }
+.incoming-call.alert-sound .incoming-face { animation: call-ringing 1.4s ease-in-out infinite; }
+.incoming-words { display: flex; flex-direction: column; gap: 6px; }
+.incoming-title { font-size: 20px; }
+.incoming-call.pc .incoming-title { font-size: 16px; }
+.incoming-why, .incoming-with, .incoming-opening { margin: 0; }
+.incoming-with { color: var(--call-person); }
+.incoming-opening { color: var(--call-muted); font-style: italic; }
+.incoming-actions { display: flex; justify-content: space-around; gap: 12px; width: 100%; }
+.call-round { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: none; color: var(--call-fg); font: inherit; font-size: 12px; cursor: pointer; }
+.call-round > svg { box-sizing: content-box; padding: 16px; border-radius: 50%; background: var(--call-control); }
+.call-round.decline > svg { background: var(--call-danger); }
+.call-round.accept > svg { background: #2f9e5e; }
+.incoming-call.pc .call-round > svg { padding: 12px; }
+
+/* ---------------------------------------------------------------- the Calls page */
+.calls-page { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; background: var(--surface); }
+.calls-scroll { display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto; min-height: 0; overflow: auto; box-sizing: border-box; width: 100%; max-width: 720px; margin: 0 auto; padding: 16px; }
+.calls-running {
+  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 12px;
+  background: var(--success); color: #fff; font: inherit; font-weight: 600; text-align: left; cursor: pointer;
+}
+.calls-running > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calls-running.stopped { background: var(--danger-fill); }
+.calls-running-back { display: inline-flex; align-items: center; gap: 4px; flex: none; font-weight: 400; }
+.calls-ringing { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--elevated); }
+.calls-ringing-words { flex: 1; min-width: 0; }
+.calls-start { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0 8px; text-align: center; }
+.calls-big { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 200px; min-height: 52px; border-radius: 26px; font-size: 17px; background: var(--success); border-color: var(--success); color: #fff; }
+.calls-start > p { margin: 0; max-width: 360px; font-size: 13px; }
+.calls-heading { margin: 8px 0 0; color: var(--secondary); font-size: 13px; font-weight: 600; }
+.calls-empty { margin: 0; }
+.calls-recent { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.calls-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 6px; border: 0; border-bottom: 1px solid var(--line);
+  background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.calls-row:hover { background: var(--hover); }
+.calls-row-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.calls-row-who, .calls-row-outcome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calls-row-outcome { font-size: 12px; }
+.calls-row-side { display: flex; flex-direction: column; align-items: flex-end; flex: none; font-size: 12px; }
+.calls-row.missed, .calls-row.missed .calls-row-who, .calls-missed { color: var(--danger); }
+
+/* ---------------------------------------------------------------- the call bubble's summary (§2.7) */
+.call-summary { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0 12px 8px 54px; list-style: none; color: var(--secondary); font-size: 12px; }
+
+/* ---------------------------------------------------------------- Settings › Calls */
+.call-port-url, .call-port-token { padding: 2px 6px; border-radius: 6px; background: var(--hover); font-family: var(--mono); font-size: 12px; }
+
+@keyframes call-fade { from { opacity: 0; } }
+@keyframes call-up { from { transform: translateY(16px); opacity: 0; } }
+@keyframes call-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  .call-sheet.phone, .in-call-layer, .incoming-call, .call-sheet-backdrop { animation: none; }
+  .call-pill-dot, .call-in.speaking .call-in-face::after, .incoming-call .incoming-face { animation: none; }
+}

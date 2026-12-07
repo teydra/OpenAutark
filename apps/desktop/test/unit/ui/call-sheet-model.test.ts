@@ -1,0 +1,79 @@
+// Calls rebuilt (DESIGN 07.12.2026 §2.1): the call sheet's rules (src/ui/calls/call-sheet-model.ts) – the main button's
+// label for a 1:1, a group, picked rows and the whole system; who is offered in a chat and with Whole system (agents
+// first, then people, searched over name and role); the Luna line; what calls.start gets (no scope for this chat's call,
+// pick, system; an engine only when chosen); the engine line with its price and "unofficial".
+// Owns: these assertions. Never: renders (test/ui/calls-sheet-window.test.mjs).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chosenEngine, engineLabel, lunaLine, mainButtonLabel, namesLine, offeredMembers, startParams, todayEngines, type SheetMember } from '../../../src/ui/calls/call-sheet-model.ts';
+import { FAKE_ENGINES } from '../../../src/ui/calls/fake-live.ts';
+
+const ava: SheetMember = { id: 'a-ava', kind: 'agent', name: 'Ava', role: 'Head of Software' };
+const ben: SheetMember = { id: 'a-ben', kind: 'agent', name: 'Ben', role: 'Social Media' };
+const cleo: SheetMember = { id: 'a-cleo', kind: 'agent', name: 'Cleo', role: 'Communication' };
+const jonas: SheetMember = { id: 'p-jonas', kind: 'person', name: 'Jonas', role: 'Partner', devices: 'PC, phone' };
+const abe: SheetMember = { id: 'p-abe', kind: 'person', name: 'Abe', role: 'Designer' };
+
+test('main button: 1:1 "Call Ava", group "Call everyone here", picked "Call Ben" / "Call 2", whole system "Call everyone"', () => {
+  assert.equal(mainButtonLabel({ direct: 'Ava', wholeSystem: false, picked: [] }), 'Call Ava');
+  assert.equal(mainButtonLabel({ wholeSystem: false, picked: [] }), 'Call everyone here');
+  assert.equal(mainButtonLabel({ wholeSystem: false, picked: ['Ben'] }), 'Call Ben');
+  assert.equal(mainButtonLabel({ wholeSystem: false, picked: ['Ben', 'Cleo'] }), 'Call 2');
+  assert.equal(mainButtonLabel({ wholeSystem: true, picked: [] }), 'Call everyone');
+  assert.equal(mainButtonLabel({ wholeSystem: true, picked: ['Ava', 'Ben', 'Jonas'] }), 'Call 3', 'whole system with a pick counts the pick');
+  assert.equal(mainButtonLabel({ direct: 'Ava', wholeSystem: true, picked: [] }), 'Call everyone', 'Whole system wins over the 1:1');
+});
+
+test('in a chat the sheet offers the chat\'s members in the chat\'s order; the search only applies to the whole system', () => {
+  assert.deepEqual(offeredMembers({ chat: [cleo, jonas, ava], system: [ava, ben, cleo, jonas, abe], wholeSystem: false, query: 'zzz' }).map((m) => m.name), ['Cleo', 'Jonas', 'Ava']);
+});
+
+test('whole system: every agent first, then people, each by name; the search matches every word in name or role', () => {
+  const system = [jonas, cleo, abe, ben, ava];
+  assert.deepEqual(offeredMembers({ chat: [], system, wholeSystem: true, query: '' }).map((m) => m.name), ['Ava', 'Ben', 'Cleo', 'Abe', 'Jonas']);
+  assert.deepEqual(offeredMembers({ chat: [], system, wholeSystem: true, query: 'media' }).map((m) => m.name), ['Ben']);
+  assert.deepEqual(offeredMembers({ chat: [], system, wholeSystem: true, query: 'head soft' }).map((m) => m.name), ['Ava']);
+  assert.deepEqual(offeredMembers({ chat: [], system, wholeSystem: true, query: 'JO' }).map((m) => m.name), ['Jonas'], 'case does not matter');
+  assert.deepEqual(offeredMembers({ chat: [], system, wholeSystem: true, query: 'nobody' }), []);
+});
+
+test('Luna\'s line shows when more than one agent is reached and nobody is picked', () => {
+  assert.equal(lunaLine({ agents: 1, wholeSystem: false, picked: 0 }), undefined);
+  assert.equal(lunaLine({ agents: 3, wholeSystem: false, picked: 0 }), "Luna listens and brings in who's needed");
+  assert.equal(lunaLine({ agents: 1, wholeSystem: true, picked: 0 }), "Luna listens and brings in who's needed");
+  assert.equal(lunaLine({ agents: 3, wholeSystem: true, picked: 2 }), undefined);
+});
+
+test('the faces\' caption shows four names, then +N', () => {
+  assert.equal(namesLine(['Ava', 'Ben']), 'Ava · Ben');
+  assert.equal(namesLine(['Ava', 'Ben', 'Cleo', 'Dan', 'Eva', 'Finn']), 'Ava · Ben · Cleo · Dan +2');
+});
+
+test('calls.start: this chat\'s call carries no scope (today\'s runtime), a pick its members in tap order, the whole system "system"', () => {
+  assert.deepEqual(startParams({ conversationId: 'c1', wholeSystem: false, picked: [] }), { conversationId: 'c1' });
+  assert.deepEqual(startParams({ conversationId: 'c1', wholeSystem: false, picked: ['a-ben', 'a-ava'] }), { conversationId: 'c1', scope: { kind: 'pick', members: ['a-ben', 'a-ava'] } });
+  assert.deepEqual(startParams({ conversationId: '', wholeSystem: true, picked: [] }), { conversationId: '', scope: { kind: 'system' } });
+  assert.deepEqual(startParams({ conversationId: 'c1', wholeSystem: true, picked: ['p-jonas'] }), { conversationId: 'c1', scope: { kind: 'pick', members: ['p-jonas'] } });
+  assert.deepEqual(startParams({ conversationId: 'c1', wholeSystem: false, picked: [], engine: 'talker' }), { conversationId: 'c1', engine: 'talker' });
+});
+
+test('the engine line says the price of an API engine and "unofficial" where it is', () => {
+  assert.equal(engineLabel(FAKE_ENGINES[0]), 'ChatGPT Live · your plan · unofficial');
+  assert.equal(engineLabel(FAKE_ENGINES[1]), 'GPT-Live · API key · ~$0.05/min');
+  assert.equal(engineLabel(FAKE_ENGINES[2]), 'Free voice (slower)');
+  assert.equal(engineLabel({ label: 'Realtime', paid: 'api', perMinuteUsd: 0.3 }), 'Realtime · ~$0.3/min');
+});
+
+test('the chosen engine: the person\'s pick when it can run, else Auto, else the first that can run – never one that cannot', () => {
+  assert.equal(chosenEngine(FAKE_ENGINES, 'codex-live', 'talker')?.id, 'talker');
+  assert.equal(chosenEngine(FAKE_ENGINES, 'codex-live', 'gpt-live')?.id, 'codex-live', 'a pick that cannot run now falls back to Auto');
+  assert.equal(chosenEngine(FAKE_ENGINES, undefined, null)?.id, 'codex-live');
+  assert.equal(chosenEngine([FAKE_ENGINES[1]], undefined, null), undefined);
+});
+
+test('before the runtime offers engines: today\'s one voice', () => {
+  assert.equal(todayEngines('auto')[0].id, 'gpt-realtime');
+  assert.equal(todayEngines('off')[0].id, 'talker');
+  assert.equal(todayEngines(undefined)[0].label, 'Free voice (slower)');
+});

@@ -2,7 +2,7 @@
 // seats, floor, call history and recap went) in an isolated test profile with the demo engine, Chromium's fake
 // microphone fed with silence (no utterance is cut, nothing is sent) and a localhost fake speech-to-text server
 // (registered as a local 'vllm' account, like e2e/runtime-speech.test.mjs):
-//   * the call cell "Talk" in a first and then a second chat starts the voice conversation: the open chat's shows on
+//   * the call cell "Call" (its sheet's main button) in a first and then a second chat starts the voice conversation: the open chat's shows on
 //     its call card ("Connecting…" / "Listening · 0:05", Hang up – B-085), the other chat's in the status line over the
 //     main zone ("<chat> · on hold", with End); the cell turns "End voice" in the same box – the header's cells do not move;
 //   * opening the first chat makes it the listening one (the focused chat listens; the other goes on hold in the line);
@@ -97,7 +97,12 @@ test('call cell: two voice conversations, the focused chat listens, End per chat
   };
 
   const cell = page.locator('.chat-header [data-cell="call"]');
-  const talk = cell.locator('button[aria-label="Talk"]');
+  // Calls rebuilt (DESIGN §2.1): the cell "Call" opens the call sheet; its main button starts the chat's call as Talk did
+  const callButton = cell.locator('button[aria-label="Call"]');
+  const talk = {
+    waitFor: (options) => callButton.waitFor(options),
+    click: async () => { await callButton.click(); await page.locator('.call-sheet .call-main').click({ timeout: 10_000 }); },
+  };
   const endVoice = cell.locator('button[aria-label="End voice"]');
   const voiceLines = page.locator('.status-host .status-note[data-notice^="voice:"]');
   const lineTexts = async () => (await voiceLines.locator('.status-text').allTextContents()).map((text) => text.trim());

@@ -16,8 +16,7 @@
 
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
-import { AI_VOICE_NOTICE, type LiveCall } from '../../../shared/model/call.ts';
-import { navigate } from '../../lib/router.ts';
+import { AI_VOICE_NOTICE, type LiveCall } from '../../../shared/model/call.ts';import { navigate } from '../../lib/router.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { liveList } from '../../lib/use-load.ts';
 import { shownConversationId } from '../../lib/store.ts';
@@ -39,6 +38,15 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 /** The calls that ring on this device now (not where it already talks in that chat). */
 export function ringingHere(calls: readonly LiveCall[], context: Pick<CallNoticeContext, 'now' | 'talking'>): LiveCall[] {
   return calls.filter((call) => call.state === 'ringing' && (call.until ?? 0) > context.now && !context.talking(call.conversationId));
+}
+
+/**
+ * Calls rebuilt (DESIGN 07.12.2026 §2.5): a ring plays its tone only when its alert is 'sound' – a display-only ring
+ * (RingPolicy at night, or the device set to "Display only") shows the same line without any sound. A ring without an
+ * alert (a runtime before the ring package) rings as before.
+ */
+export function ringsAloud(call: Pick<LiveCall, 'alert'>): boolean {
+  return call.alert === undefined || call.alert === 'sound';
 }
 
 /** The status line's call lines: a ring with Accept / Decline, a call on another device with Take over / Join. */
@@ -124,8 +132,8 @@ function watchCalls(talking: CallNoticeContext['talking']): void {
     if (armed !== undefined) clearTimeout(armed);
     armed = undefined;
     if (!ringing.length) { stopTone(); return; }
-    const until = Math.max(...ringing.map((call) => call.until ?? 0));
-    playTone(until);
+    const loud = ringing.filter(ringsAloud);
+    if (loud.length) playTone(Math.max(...loud.map((call) => call.until ?? 0))); else stopTone();
     armed = setTimeout(() => { armed = undefined; ringClock.value += 1; }, Math.max(0, Math.min(...ringing.map((call) => call.until ?? 0)) - Date.now()) + 50);
   });
 }
