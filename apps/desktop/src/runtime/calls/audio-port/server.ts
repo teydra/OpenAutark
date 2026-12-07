@@ -115,6 +115,9 @@ class PortLink {
   private source: AudioSource = 'app:port';
   private muted = false;
   private attaching = false;
+  private renewing = false;
+  /** A stop cut the voice's audio (a renewed leg starts cut too). */
+  private cutOn = false;
   private closed = false;
   private off: Array<() => void> = [];
 
@@ -182,15 +185,15 @@ class PortLink {
   private async attachWebrtc(voice: VoiceCalls, conversationId: string, take: string | undefined): Promise<void> {
     const callId = take ? this.deps.log.take(conversationId, take, AUDIO_PORT_DEVICE, this.abort.signal).callId : this.deps.log.start(conversationId, AUDIO_PORT_DEVICE, this.abort.signal);
     this.callId = callId;
-    const leg = this.deps.leg?.((pcm) => this.out(pcm), (why) => this.close(why))
-      ?? new RuntimeLeg({ onAudio: (pcm) => this.out(pcm), onClosed: (why) => this.close(why) });
+    const leg = this.newLeg();
     this.leg = leg;
     if (this.muted) leg.setMuted(true);
     const offer = await leg.offer();
     const connected = await voice.connect(callId, AUDIO_PORT_DEVICE.key, offer, { source: this.source });
     if (this.closed) return;
     await leg.answer(connected.sdp);
-    this.off.push(voice.onCut(callId, (on) => leg.setOutputCut(on))); // a stop cuts the voice here, in the same tick
+    this.off.push(voice.onCut(callId, (on) => { this.cutOn = on; this.leg?.setOutputCut(on); })); // a stop cuts the voice here, in the same tick
+    this.off.push(voice.onRenew(callId, (agentId) => { if (!agentId) void this.renew(voice, callId); })); // a mute voice: offer again
     this.off.push(voice.watch(callId, {
       heardPartial: (text) => this.send({ t: 'transcript', who: 'person', text, final: false }),
       heard: (text) => this.send({ t: 'transcript', who: 'person', text, final: true }),
@@ -225,6 +228,37 @@ class PortLink {
       }
       after = result.next;
       if (result.closed) { this.close(result.closed); return; }
+    }
+  }
+
+  /** A WebRTC leg whose end ends the port – while it is the port's leg (a renewed one's predecessor closes quietly). */
+  private newLeg(): PortLeg {
+    let leg: PortLeg | undefined;
+    const closed = (why: string) => { if (this.leg === leg) this.close(why); };
+    leg = this.deps.leg?.((pcm) => this.out(pcm), closed) ?? new RuntimeLeg({ onAudio: (pcm) => this.out(pcm), onClosed: closed });
+    return leg;
+  }
+
+  /** The voice took a tell and stayed mute (voice-calls.ts MUTE_MS): a fresh leg offers again; if that fails, the old one goes on. */
+  private async renew(voice: VoiceCalls, callId: string): Promise<void> {
+    if (this.closed || this.renewing || !this.leg) return;
+    this.renewing = true;
+    const next = this.newLeg();
+    try {
+      const offer = await next.offer();
+      const connected = await voice.connect(callId, AUDIO_PORT_DEVICE.key, offer, { source: this.source, renew: true });
+      if (this.closed) { next.close(); return; }
+      await next.answer(connected.sdp);
+      if (this.muted) next.setMuted(true);
+      if (this.cutOn) next.setOutputCut(true);
+      const old = this.leg;
+      this.leg = next;
+      old?.close();
+    } catch (error) {
+      try { next.close(); } catch { /* closed */ }
+      try { this.deps.services().log.warn('audio port: voice not renewed', { callId, error: String(error) }); } catch { /* no log */ }
+    } finally {
+      this.renewing = false;
     }
   }
 

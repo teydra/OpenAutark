@@ -1,0 +1,121 @@
+// What VoiceCalls (voice-calls.ts) is built with and holds for each voice of a call – the shared voice or an agent's own mouth (M-1) – and the
+// shapes a device's socket call opens with. Split out of voice-calls.ts (its size limit), together with voice-renew.ts.
+// Owns: these types and their empty values. Never: what is done with them (voice-calls.ts).
+
+import type { StopSignal } from '../../../shared/flow/pending.ts';
+import type { AudioSource, CallLiveHub, LiveVoiceConfig, LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSession, VoiceEngineId, VoiceMouth } from '../../../shared/model/call-live.ts';
+import type { EngineCandidate } from './engine-choice.ts';
+import type { RuntimeServices } from '../../contracts.ts';
+import type { Timers } from '../../flow/timers.ts';
+import type { CallLog } from '../call-log.ts';
+import type { SocketFactory, VoiceEngine } from '../realtime/engine.ts';
+import type { CallTalker } from '../talker.ts';
+import type { LiveFetch } from './live-webrtc.ts';
+import type { GuardedSession } from './outside-leg.ts';
+import type { EngineLegs } from './voice-engines.ts';
+
+export interface VoiceCallsDeps {
+  services: () => RuntimeServices;
+  log: CallLog;
+  fetch: LiveFetch;
+  connect: SocketFactory;
+  /** P2's hub, once it exists. */
+  hub?: () => CallLiveHub | undefined;
+  /** Tests: the engine for a candidate. */
+  engine?: (candidate: EngineCandidate) => LiveVoiceEngine;
+  /** P4b: a device leg found no engine, or a live voice failed – the free voice speaks after all (wiring.ts startTalker). */
+  talker?: (conversationId: string, callId: string) => void;
+  /** Tests: the clock of a forgotten call's end. */
+  timers?: Timers;
+  /** The runtime's talker, the engine of the free voice (talker-voice.ts). */
+  callTalker?: CallTalker;
+  /** Tests: the provider session of a socket engine instead of the adapter. */
+  socketEngine?: (key: string, baseUrl: string | undefined) => VoiceEngine;
+}
+
+/** A socket call a device opened (realtime/session.ts): the account and model, the leg's audio and what it needs to know. */
+export interface SocketCall {
+  callId: string;
+  conversationId: string;
+  /** The device's key (the leg). */
+  leg: string;
+  agentId: string;
+  candidate: EngineCandidate;
+  config: LiveVoiceConfig;
+  /** The voice's answer audio (PCM16 LE mono 24 kHz) for the device's queue. */
+  onAudio(pcm: Uint8Array): void;
+  /** A stop cut the voice: the device must drop what it has not played yet. */
+  onInterrupt(): void;
+  signal?: StopSignal;
+}
+
+/** What a device's realtime session gets back: the raw session, whether the hub holds it, its release, and `lose` (end the voice, not the call). */
+export interface OpenedSocket { session: LiveVoiceSession; hub: boolean; close(): void; lose(reason: string): void }
+
+/** One voice of a call. */
+export interface Held {
+  callId: string;
+  conversationId: string;
+  /** SHARED_VOICE, or the agent whose own mouth this is. */
+  key: string;
+  /** Set for an agent's own mouth (attachVoice). */
+  mouth?: VoiceMouth;
+  leg: string;
+  /** Where the leg's audio comes from (the Audio Port's attach source; a device: the person's mic). */
+  source: AudioSource;
+  agentId: string;
+  engine: VoiceEngineId;
+  model: string;
+  accountId?: string;
+  session?: GuardedSession;
+  /** A final line was heard: the idle end starts over (call-limits.ts). */
+  heard?: () => void;
+  off: Array<() => void>;
+  told: Set<string>;
+  /** Where its events go: the hub's sink (attachVoice), else the chat (or nothing, for `own`). */
+  sink?: LiveVoiceEvents;
+  closed?: boolean;
+  /** The caller (a device's realtime session, the talker) writes the call's chat lines itself: no chat sink, no chat-line guard. */
+  own?: true;
+  /** That caller's listener for this one session's events. */
+  listener?: Partial<LiveVoiceEvents>;
+  /** The engine's own session of now (the hub's forwards to it, and is wrapped when a stop must also cut the leg). */
+  raw?: LiveVoiceSession;
+  /** The hub holds the session. */
+  viaHub?: boolean;
+  /** What a renewal needs to open the same voice again (begin). */
+  candidate?: EngineCandidate;
+  config?: LiveVoiceConfig;
+  legs?: EngineLegs;
+  /** The engine session's generation: a renewal makes a new one, and the old one's late events go nowhere. */
+  gen: number;
+  /** The session started an answer once: it is not mute (voice-renew.ts). */
+  proven?: boolean;
+  /** Tells it took before its first answer (sent again to a renewed session). */
+  pending: string[];
+  muteTimer?: unknown;
+  renews: number;
+  /** What the session stands on now, for a renewed one: the last redirect, quiet, the keyed informs. */
+  rules?: string;
+  quiet?: boolean;
+  informs: Map<string, string>;
+}
+
+/** A Held's fields that start empty. */
+export const FRESH = (): Pick<Held, 'off' | 'told' | 'gen' | 'pending' | 'renews' | 'informs'> => ({ off: [], told: new Set(), gen: 0, pending: [], renews: 0, informs: new Map() });
+
+export type Session = NonNullable<Held['session']>;
+
+/** Events that go nowhere: a call whose hub is missing. */
+export const NO_SINK: LiveVoiceEvents = {
+  heardPartial: () => undefined, heard: () => undefined, said: () => undefined, speechStarted: () => undefined, answerStarted: () => undefined, answerDone: () => undefined,
+  delegated: () => undefined, toolCall: async () => 'Not available in this call.', usage: () => undefined, error: () => undefined, closed: () => undefined,
+};
+
+/** Adds a listener to a call's set; returns its removal. */
+export function addTo<T>(sets: Map<string, Set<T>>, callId: string, listener: T): () => void {
+  const set = sets.get(callId) ?? new Set<T>();
+  set.add(listener);
+  sets.set(callId, set);
+  return () => { set.delete(listener); if (!set.size && sets.get(callId) === set) sets.delete(callId); };
+}

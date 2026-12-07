@@ -21,7 +21,7 @@ import type { Timers } from '../../flow/timers.ts';
 import { stopInChat } from '../../agents/stop-in-chat.ts';
 import { quiet } from '../call-row.ts';
 import { handOverKey, type Bridge } from './bridge.ts';
-import type { CallLive, LiveEntry } from './hub.ts';
+import { voicesOf, type CallLive, type LiveEntry } from './hub.ts';
 import { personSource } from './stop-detector.ts';
 
 /** What the voice is told after a stop (§5.4 rule 7). */
@@ -37,8 +37,8 @@ export interface StopDeps {
   bridge: Bridge;
   timers: Timers;
   holdMs?: number;
-  /** The voice's standing instructions again after a resume (voice-context.ts). */
-  rules?(entry: LiveEntry): string | undefined;
+  /** A voice's standing instructions again after a resume (voice-context.ts): the shared voice's (key SHARED_VOICE) or an agent's own mouth's. */
+  rules?(entry: LiveEntry, key: string): string | undefined;
 }
 
 /** Who stops: the owner, or another caller, who stops only what runs in a chat `may` lets through. */
@@ -68,7 +68,7 @@ export class CallStops {
     const s = this.s;
     const callId = entry.state.callId;
     const callChat = entry.state.conversationId;
-    quiet(() => entry.session?.interrupt(), undefined); // 1. the voice's audio
+    for (const session of voicesOf(entry)) quiet(() => session.interrupt(), undefined); // 1. the voices' audio – every mouth of the call
     const may = (conversationId: string) => who.may?.(conversationId) ?? true;
     const ins = new Set(entry.state.agents.filter((agent) => agent.role === 'in').map((agent) => agent.agentId));
     // Turns and parts (a part's row names the chat it works for).
@@ -102,7 +102,7 @@ export class CallStops {
     }
     const list = [...held.values()];
     this.stopped.set(callId, list);
-    quiet(() => entry.session?.redirect(STOPPED_RULE), undefined); // 5.
+    for (const session of voicesOf(entry)) quiet(() => session.redirect(STOPPED_RULE), undefined); // 5.
     const agents = list.map((item) => item.agentId);
     entry.afterStop = 0;
     entry.stops.push(s.clock.now());
@@ -130,8 +130,10 @@ export class CallStops {
         s.wakes.wake({ agentId: item.agentId, reason: 'manual', conversationId: item.conversationId, ...(item.taskId ? { taskId: item.taskId } : {}), note: text, coalesceKey: `call-resume:${entry.state.callId}:${item.agentId}` });
       } catch (error) { s.log.warn('call resume wake failed', { agentId: item.agentId, error: String(error) }); }
     }
-    const rules = this.deps.rules?.(entry);
-    if (rules) quiet(() => entry.session?.redirect(rules), undefined);
+    for (const [key, session] of entry.voices) {
+      const rules = this.deps.rules?.(entry, key);
+      if (rules) quiet(() => session.redirect(rules), undefined);
+    }
     return held.map((item) => item.agentId);
   }
 

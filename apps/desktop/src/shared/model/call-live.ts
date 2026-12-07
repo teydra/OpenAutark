@@ -87,6 +87,16 @@ export interface CallVoiceState {
 
 /** calls.voiceControl event for a device's media leg: the live voice ended, the call goes on in the free voice. */
 export const VOICE_ENDED = 'autark.voice_ended';
+/**
+ * calls.voiceControl event for a media leg: its voice session stayed mute (it took a tell and started no answer) – the leg
+ * offers again with a fresh peer connection (calls.voiceOffer {renew: true}); the call, its hub and its lines go on.
+ * `agentId`: the mouth to renew; none: the call's shared voice.
+ */
+export const VOICE_RENEW = 'autark.voice_renew';
+/** The key of a call's shared voice – the one session that speaks for every agent in (a one-voice call's only one). */
+export const SHARED_VOICE = '';
+/** How a session joins its call's hub: an agent's own mouth (else the shared voice), and whether it is the call's one ear. */
+export interface VoiceMouth { agentId: string; ear?: boolean }
 
 /** Where a piece of audio came from. Only person-mic and person may stop agents or count as the person's instruction. */
 export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}`;
@@ -292,8 +302,11 @@ export interface CallLiveHub {
   setVoiceMode(callId: string, mode: 'live' | 'quiet'): void;
   setGate(callId: string, gate: { pending: boolean; last?: GateDecision }): void;
   setPeople(callId: string, people: CallPersonState[]): void;
-  /** VoiceCalls hands over the call's session; the hub returns the events sink for it. */
-  attachVoice(callId: string, session: LiveVoiceSession, voice: CallVoiceState): LiveVoiceEvents;
+  /**
+   * VoiceCalls hands over a session of the call; the hub returns the events sink for it. Without `mouth` it is the shared
+   * voice (speaks for every agent in, hears the call); with one, that agent's own mouth – deaf unless `mouth.ear`.
+   */
+  attachVoice(callId: string, session: LiveVoiceSession, voice: CallVoiceState, mouth?: VoiceMouth): LiveVoiceEvents;
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void;
   onChange(listener: (state: CallLiveState) => void): () => void;
 }
@@ -417,7 +430,7 @@ declare module '../api/methods.ts' {
     /** P4. Which voice engines can run for a call in this chat now, and which Auto picks. */
     'calls.engines': { params: { conversationId: string }; result: { engines: VoiceEngineOffer[]; auto: VoiceEngineId } };
     /** P4. webrtc engines: the device's SDP offer → the provider's answer (the runtime creates the call with its credentials). */
-    'calls.voiceOffer': { params: { callId: string; sdp: string }; result: { sdp: string } };
+    'calls.voiceOffer': { params: { callId: string; sdp: string; renew?: boolean }; result: { sdp: string } };
     /** P4. Fallback when the runtime has no sideband: the device relays the provider's data-channel events. */
     'calls.voiceEvents': { params: { callId: string; events: unknown[] }; result: { ok: true } };
     /** P4. The Audio Port's address; rotate: a new token (returned once). */

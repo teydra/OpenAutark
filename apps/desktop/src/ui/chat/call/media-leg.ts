@@ -5,7 +5,8 @@
 // or provider address ever reaches this page. The runtime holds the sideband (what is heard and said, hand-overs), so the
 // 'oai-events' data channel is opened only because Live expects it; events the runtime sends as calls.voiceControl are
 // written to it, except 'autark.output_cut' – a stop – which mutes the voice right here and 'autark.voice_ended', which
-// ends the leg (the call goes on in the free voice); neither reaches the provider.
+// ends the leg (the call goes on in the free voice), and 'autark.voice_renew' – a mute voice – which offers again on a fresh
+// peer connection over the same microphone (renew); none of them reaches the provider.
 // Mute (mute.ts) disables the microphone track; the call card's meters (levels.ts) read the microphone and the voice
 // through analysers on the output made in the tap; realtimePhase follows the voice's level.
 // The leg ends when its connection fails, when the call is gone from calls.live (ended elsewhere), or when another device
@@ -17,7 +18,7 @@
 
 import { effect } from '@preact/signals';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
-import { VOICE_ENDED } from '../../../shared/model/call-live.ts';
+import { VOICE_ENDED, VOICE_RENEW } from '../../../shared/model/call-live.ts';
 import type { LiveCall } from '../../../shared/model/call.ts';
 import { meterLevel, rms } from '../../lib/pcm.ts';
 import type { rpc } from '../../lib/rpc.ts';
@@ -103,6 +104,7 @@ export class MediaLeg {
   private goneAt = 0;
   private loudAt = 0;
   private speaking = false;
+  private renewing = false;
   private micLevel: LevelReader | null = null;
   private voiceLevel: LevelReader | null = null;
   private readonly off: Array<() => void> = [];
@@ -134,14 +136,7 @@ export class MediaLeg {
     if (choice.output) await this.sink(choice.output);
     for (const track of this.stream.getAudioTracks()) { track.enabled = !callMuted.peek(); pc.addTrack(track, this.stream); }
     this.micLevel = d.meter(this.stream);
-    pc.ontrack = (event) => {
-      const remote = event.streams[0] ?? null;
-      if (!remote || this.closed) return;
-      audio.srcObject = remote;
-      audio.muted = this.cut;
-      void audio.play().catch(() => undefined);
-      this.voiceLevel = d.meter(remote);
-    };
+    pc.ontrack = (event) => this.track(pc, event);
     this.channel = pc.createDataChannel('oai-events', { ordered: true });
     pc.onconnectionstatechange = () => this.state(pc.connectionState);
     const offer = await pc.createOffer();
@@ -196,6 +191,53 @@ export class MediaLeg {
     playMeter.clear();
   }
 
+  /** The voice's audio of the leg's peer connection plays (a renewed one's replaces the old). */
+  private track(pc: LegPeer, event: { streams: readonly MediaStream[] }): void {
+    const remote = event.streams[0] ?? null;
+    const audio = this.audio;
+    if (!remote || !audio || this.closed || this.pc !== pc) return;
+    audio.srcObject = remote;
+    audio.muted = this.cut;
+    void audio.play().catch(() => undefined);
+    this.voiceLevel = this.deps.meter(remote);
+  }
+
+  /**
+   * The runtime found the voice mute (VOICE_RENEW): a fresh peer connection on the same microphone offers again
+   * (calls.voiceOffer {renew}); once its answer is set it takes over and the old connection closes. If it fails, the old
+   * voice goes on as it was.
+   */
+  private async renew(): Promise<void> {
+    if (this.closed || this.renewing || !this.stream || !this.pc) return;
+    this.renewing = true;
+    const pc = this.deps.peer();
+    try {
+      for (const track of this.stream.getAudioTracks()) pc.addTrack(track, this.stream);
+      pc.ontrack = (event) => this.track(pc, event);
+      const channel = pc.createDataChannel('oai-events', { ordered: true });
+      pc.onconnectionstatechange = () => { if (this.pc === pc) this.state(pc.connectionState); };
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await this.gathered(pc);
+      const answer = await this.deps.call('calls.voiceOffer', { callId: this.callId, sdp: pc.localDescription?.sdp ?? offer.sdp ?? '', renew: true });
+      if (this.closed) { pc.close(); return; }
+      await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+      const old = this.pc;
+      const oldChannel = this.channel;
+      old.onconnectionstatechange = null; // its close is no lost voice
+      old.ontrack = null;
+      this.pc = pc;
+      this.channel = channel;
+      this.connected = pc.connectionState === 'connected';
+      try { oldChannel?.close(); } catch { /* closed */ }
+      try { old.close(); } catch { /* closed */ }
+    } catch {
+      try { pc.close(); } catch { /* closed */ }
+    } finally {
+      this.renewing = false;
+    }
+  }
+
   private release(): void {
     for (const track of this.stream?.getTracks() ?? []) track.stop();
     this.stream = null;
@@ -227,6 +269,8 @@ export class MediaLeg {
     }
     // the runtime's voice ended while the call goes on: this leg is over, its owner goes on with the voice conversation
     if (one.type === VOICE_ENDED) { this.end(typeof one.reason === 'string' ? one.reason : 'The live voice ended – using the free voice'); return; }
+    // the runtime found this leg's voice mute: offer again (an agent's own mouth runs on another leg)
+    if (one.type === VOICE_RENEW) { if (!(event as { agentId?: unknown }).agentId) void this.renew(); return; }
     if (this.channel?.readyState === 'open') { try { this.channel.send(JSON.stringify(event)); } catch { /* closed */ } }
   }
 

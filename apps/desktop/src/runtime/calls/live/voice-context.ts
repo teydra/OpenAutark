@@ -38,8 +38,9 @@ export function roleOf(services: RuntimeServices, agentId: string): string {
 }
 
 /** The standing instructions: who speaks now and the rules. */
-export function voiceInstructions(hub: CallLive, entry: LiveEntry): string {
-  const ins = hub.withRole(entry, 'in').map((agent) => agent.name);
+export function voiceInstructions(hub: CallLive, entry: LiveEntry, mouth?: string): string {
+  // an agent's own mouth (M-1) speaks for that agent only; the shared voice for every agent in
+  const ins = mouth ? [hub.nameOf(entry, mouth)] : hub.withRole(entry, 'in').map((agent) => agent.name);
   const person = hub.person();
   const language = quiet(() => hub.services().settings.get().profile?.language?.trim(), undefined);
   return [
