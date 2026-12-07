@@ -37,7 +37,7 @@ export const CALLS_SECTION: SectionDef = {
       schema: { maxProperties: CALL_DEVICES_MAX, additionalProperties: { type: 'string', enum: [...RING] } } },
     { key: 'ringNight', type: 'string', options: ['display', 'phone-sound'], default: CALL_SETTINGS_DEFAULT.ringNight,
       about: 'At night (notifications.quietHours, else 22:00–07:00): display = every ring without sound, phone-sound = phones may ring with sound for urgent calls' },
-    words('stopWords', 'Words that stop the agents\' work in a call: "stop" at the start of what you say; every other word or phrase when you say nothing else with it'),
+    words('stopWords', 'Words that stop the agents\' work in a call: "stop" at the start of what you say; "stop" or a phrase such as "hör auf" as a clause of its own; other single words when you say nothing else'),
     words('resumeWords', 'Words that let the agents go on after a stop, when they are all you say'),
     { key: 'audioPort', type: 'boolean', options: [true, false], default: CALL_SETTINGS_DEFAULT.audioPort,
       about: 'The Audio Port: other apps on this PC (127.0.0.1 only, with a token) can send and hear a call\'s audio' },

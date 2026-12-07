@@ -71,10 +71,10 @@ function company(address: string, child = false): { child: ChildProcess; owned: 
 }
 
 test('the address: one per person and product, a development run apart, the platform\'s own kind; a Library file on macOS', () => {
-  const scope = { platform: 'win32' as NodeJS.Platform, home: 'C:\\Users\\Heess', product: 'Autark', packaged: true };
+  const scope = { platform: 'win32' as NodeJS.Platform, home: 'C:\\Users\\Alex', product: 'Autark', packaged: true };
   const win = bubbleLockAddress(scope);
   assert.match(win ?? '', /^\\\\\.\\pipe\\autark-bubble-[0-9a-f]{20}$/);
-  assert.equal(bubbleLockAddress({ ...scope, home: 'c:\\users\\HEESS' }), win, 'Windows paths ignore case');
+  assert.equal(bubbleLockAddress({ ...scope, home: 'c:\\users\\ALEX' }), win, 'Windows paths ignore case');
   assert.notEqual(bubbleLockAddress({ ...scope, home: 'C:\\Users\\Other' }), win, 'another person');
   assert.notEqual(bubbleLockAddress({ ...scope, packaged: false }), win, 'a development run');
   assert.notEqual(bubbleLockAddress({ ...scope, product: 'Other' }), win, 'another product');

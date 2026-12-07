@@ -29,7 +29,7 @@ namespace AutarkBroker
 
         static UiNode N(string role, string name, string id = "", bool password = false) { return new UiNode(role, name, id, password); }
 
-        static readonly List<string> Users = new List<string> { "Heess", "Stanislaus Hees" };
+        static readonly List<string> Users = new List<string> { "Doe", "Alex Doe" };
         static readonly TimeSpan Early = TimeSpan.FromMinutes(1);
 
         public static int Main()
@@ -117,7 +117,7 @@ namespace AutarkBroker
                 Expect(SignInPlanner.Next(new List<UiNode> { N("text", "Das Kennwort ist falsch. Versuchen Sie es erneut."), N("button", "OK") }, Users, true).Action, SignInAction.WrongPassword, "action"));
             Case("planner: with several users it picks the broker's own tile", () =>
             {
-                UiNode own = N("listitem", "Stanislaus Hees");
+                UiNode own = N("listitem", "Alex Doe");
                 SignInStep step = SignInPlanner.Next(new List<UiNode> { N("listitem", "Gast"), own }, Users, false);
                 return Expect(step.Action, SignInAction.PickUser, "action") ?? Expect(step.Target, own, "tile");
             });

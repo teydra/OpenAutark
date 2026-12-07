@@ -102,9 +102,9 @@ test('B-083 footer: my start model is where a fresh context of mine runs; model.
 test('B-083 (audit fix 3): a start model that cannot run says until when, and what my turns start on until then', async () => {
   const h = await standardSetup();
   h.accounts.updateLimits('acc_codex', { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 100, resetsAt: T0 + 3 * 86_400_000 }], readAt: T0 });
-  const pinned = agent('ag_pin', { modelPolicy: { pin: SOL, pinBy: { name: 'Stanislaus', at: T0 } } });
+  const pinned = agent('ag_pin', { modelPolicy: { pin: SOL, pinBy: { name: 'Alex', at: T0 } } });
   const text = modelList({ services: h.services, agent: pinned, mode: MODES.general, category: 'chat', includeUnavailable: true });
-  assert.match(text, /\nMy start model is GPT-6\.1 Sol \(Stanislaus set it\); it cannot run now \(limited until 20 Oct 09:00\) – until then my turns start on a model from the strongest tier that runs at most at its price\.\n/);
+  assert.match(text, /\nMy start model is GPT-6\.1 Sol \(Alex set it\); it cannot run now \(limited until 20 Oct 09:00\) – until then my turns start on a model from the strongest tier that runs at most at its price\.\n/);
   assert.match(lineOf(text, SOL), / · limited until 20 Oct 09:00 · my start model$/);
   assert.match(lineOf(text, 'codex:gpt-6-luna'), / · limited until 20 Oct 09:00$/);
   // A model the person must sign in again for: no time known.
@@ -281,7 +281,7 @@ test('agents.update pins the plan copy of a model several providers list, not th
 
 test('B-083 agents.update: a changed pin names who set it (self on my own), an unchanged one keeps its origin, a cleared one has none', async () => {
   const h = await standardSetup();
-  const person = { name: 'Stanislaus', at: T0 - 1 };
+  const person = { name: 'Alex', at: T0 - 1 };
   const boss = agent('ag_boss', { name: 'Konrad', mode: 'manager' });
   h.agents.set(boss.id, boss);
   h.agents.set('ag_rep', agent('ag_rep', { name: 'Lena', modelPolicy: { pin: SOL, pinBy: person } }));

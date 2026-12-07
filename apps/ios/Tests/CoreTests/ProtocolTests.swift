@@ -348,12 +348,12 @@ final class RemotePairTests: XCTestCase {
 
     func testDeviceNameIsCleanedAndCut() {
         let other = remote()
-        let long = "Stanislaus' iPhone\n" + String(repeating: "é", count: 80)
+        let long = "Alex' iPhone\n" + String(repeating: "é", count: 80)
         let pair = make(other, name: long)
         let name = Json.str(pair.info, "name")!
         XCTAssertLessThanOrEqual(name.utf16.count, 60)
         XCTAssertFalse(name.contains("\n"))
-        XCTAssertTrue(name.hasPrefix("Stanislaus' iPhone "))
+        XCTAssertTrue(name.hasPrefix("Alex' iPhone "))
         XCTAssertEqual(Json.str(make(other, name: "  ").info, "name"), "iPhone")
     }
 }

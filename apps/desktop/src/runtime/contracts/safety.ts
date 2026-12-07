@@ -34,7 +34,7 @@ export interface SecretService {
    * goes) is recorded in the log for the person, never judged. A 2FA key gives its current code.
    */
   use(id: string, agentId: string, domain?: string, input?: boolean): Promise<string>;
-  /** Stanislaus 06.12.2026: an input recording's status and log (never its points or labels), for Settings › Secrets; with
+  /** owner 06.12.2026: an input recording's status and log (never its points or labels), for Settings › Secrets; with
    *  pprove the person's OK for one more try after a replay that seemed to fail. */
   inputLog?(id: string, approve?: boolean): Promise<import('../../shared/model/security.ts').SecretInputLog>;
   /**

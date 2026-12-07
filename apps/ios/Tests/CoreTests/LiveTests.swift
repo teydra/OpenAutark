@@ -283,7 +283,7 @@ final class LiveTests: XCTestCase {
 
     func testUseLinkServesTheDevicesStepsAndCarriesCalls() throws {
         let (r, use) = try linked()
-        r.frames.answers["chats.list"] = { _ in [["id": "c1", "title": "Stanislaus"] as JSONObject] as [Any] }
+        r.frames.answers["chats.list"] = { _ in [["id": "c1", "title": "Alex"] as JSONObject] as [Any] }
         r.frames.answers["messages.send"] = { _ in nil }
         let got = BlockingQueue<PhoneUseResponder.Request>()
         use.onRequest = { got.offer($0) }
@@ -299,7 +299,7 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(((try answer.get(timeout: 3))?["result"] as? JSONObject)?["ok"] as? Bool, true, "the reply goes back on the call that asked")
         let refused = r.frames.call("phoneUse.request", ["op": "say"])
         XCTAssertEqual(Json.str((refused?["error"] as? JSONObject) ?? [:], "code"), "bad_request", "a step without id is refused")
-        XCTAssertEqual(QuickSend.chats(try use.request("chats.list", [:], timeoutMs: 3_000)), [ChatRef(id: "c1", title: "Stanislaus")])
+        XCTAssertEqual(QuickSend.chats(try use.request("chats.list", [:], timeoutMs: 3_000)), [ChatRef(id: "c1", title: "Alex")])
         XCTAssertThrowsError(try use.request("messages.send", [:], timeoutMs: 3_000)) { XCTAssertEqual(($0 as? AutarkError)?.message, "Not allowed here.") }
         XCTAssertTrue(use.forgetHere(timeoutMs: 3_000), "phone.forget: the device answered ok")
         XCTAssertEqual(r.frames.calls(UseLink.forgetMethod).count, 1)
@@ -417,9 +417,9 @@ final class LiveTests: XCTestCase {
         let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("autark-inbox-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let inbox = ShareInbox(folder: folder)
-        inbox.saveChats([ChatRef(id: "c_1", title: "Stanislaus", pinned: true, lastAt: 9)])
-        XCTAssertEqual(inbox.chats(), [ChatRef(id: "c_1", title: "Stanislaus", pinned: true, lastAt: 9)])
-        let first = try inbox.put(chat: ChatRef(id: "c_1", title: "Stanislaus"), text: "Link: https://example.com", files: [], now: 1)
+        inbox.saveChats([ChatRef(id: "c_1", title: "Alex", pinned: true, lastAt: 9)])
+        XCTAssertEqual(inbox.chats(), [ChatRef(id: "c_1", title: "Alex", pinned: true, lastAt: 9)])
+        let first = try inbox.put(chat: ChatRef(id: "c_1", title: "Alex"), text: "Link: https://example.com", files: [], now: 1)
         _ = try inbox.put(chat: ChatRef(id: "c_2", title: "Konrad"), text: "", files: [OutFile(name: "Bild 1/../x.jpg", mime: "image/jpeg", data: [9, 9])], now: 2)
         XCTAssertEqual(inbox.posts().map { $0.chat?.id }, ["c_1", "c_2"])
         XCTAssertEqual(inbox.files(of: inbox.posts()[1]), [OutFile(name: "Bild 1/../x.jpg", mime: "image/jpeg", data: [9, 9])])

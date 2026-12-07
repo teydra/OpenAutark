@@ -1,14 +1,18 @@
 // The spoken "Stop" of a live call (DESIGN calls §5.5): reads the person's partial and final transcripts – only theirs
 // (person-mic, person); never app or caller audio – and says when they stopped the work or let it go on. The default words
-// are every language's together, whatever the app's language. A false stop kills work, so a hit is: "stop" / "stopp" (also
-// "stop it", "stop that") as the whole utterance, or as the FIRST words followed by a pause (≥ 250 ms without a newer
-// partial, or a mark like "," "." "!" the transcriber writes for one) or the end; any other single stop word ("warte",
-// "wait", "halt", "cancel", "abbrechen") and every stop phrase ("hör auf", "mach das nicht", "hold on") only when the
-// finished utterance holds nothing else ("Warte, wie heißt die Datei?" and "Kannst du das nicht machen?" are questions);
-// a "no" or "please" before it changes nothing ("Nein, stopp"). A single stop word said twice within 3 s, each on its own
-// ("Stop. Nein, stop."). Words count with their boundaries: "Stoppuhr" and "Stopp-Button" are other words, and a stop word
-// inside a sentence ("Der Stopp ist kaputt", "Can you stop the build?") is no hit. Resume: a resume word or phrase that is
-// the whole utterance ("weiter", "go on").
+// are every language's together, whatever the app's language. A false stop kills work, so a hit is:
+// - "stop" / "stopp" (also "stop it", "stop that") as the whole utterance, or as the FIRST words followed by a pause
+//   (≥ 250 ms without a newer partial, or a mark like "," "." "!" the transcriber writes for one) or the end;
+// - at the end of the utterance, "stop" / "stopp" or a stop phrase ("hör auf", "mach das nicht") that is a clause of its
+//   own: from the start, a mark, a dash or a "nein" / "no" to the next one or the end, with nothing else in it ("Kannst du
+//   bitte aufhören, hör auf"; not "Kannst du das nicht machen?" or "Hör auf deine Mutter"), and not beside its condition
+//   ("Wenn der Test fertig ist, hör auf");
+// - a waiting word or phrase ("warte", "wait", "halt", "cancel", "abbrechen", "hold on") only when the finished utterance
+//   holds nothing else ("Warte, wie heißt die Datei?" is a question);
+// - a single stop word said twice within 3 s, each on its own ("Stop. Nein, stop.").
+// A "no" or "please" before it changes nothing ("Nein, stopp"). Words count with their boundaries: "Stoppuhr" and
+// "Stopp-Button" are other words, and a stop word inside a sentence ("Der Stopp ist kaputt", "Can you stop the build?") is
+// no hit. Resume: a resume word or phrase that is the whole utterance ("weiter", "go on").
 // Owns: the word rules, the pause and the twice window. Never: what a stop does (stop.ts), settings reads (live-wiring.ts).
 
 import type { Timers } from '../../flow/timers.ts';
@@ -24,6 +28,12 @@ const SHARP = new Set(['stop', 'stopp']);
 const BEFORE = new Set(['nein', 'nee', 'no', 'bitte', 'please']);
 /** And after a stop phrase ("hör auf damit"). */
 const AFTER = new Set(['damit', 'bitte', 'please', 'jetzt', 'now', 'mal']);
+/** What may open a clause that holds a stop ("Okay stopp", "Jetzt hör auf"). */
+const OPENING = new Set([...BEFORE, 'okay', 'ok', 'jetzt', 'now']);
+/** Phrases that ask to wait: like "warte", a stop only when nothing else is said. */
+const WAITING = new Set(['hold on']);
+/** A clause beside a stop that starts with one of these is its condition: the stop is meant for later. */
+const CONDITION = new Set(['wenn', 'falls', 'sobald', 'if', 'when', 'once', 'unless']);
 
 export interface StopWords { stop: readonly string[]; resume: readonly string[] }
 export type StopVerdict = 'stop' | 'resume';
@@ -38,14 +48,14 @@ export function personSource(source: AudioSource): boolean {
   return source === 'person-mic' || source === 'person';
 }
 
-interface Token { word: string; /** a pause mark (, . ! ? ; : – …) right after it */ mark: boolean }
+interface Token { word: string; /** a pause mark (, . ! ? ; : – … or a spaced hyphen) right after it */ mark: boolean; /** that mark ends the sentence */ end: boolean }
 
 /** Lower-case words with their boundaries; a hyphen or an apostrophe inside a word keeps it one word. */
 export function tokens(text: string): Token[] {
   const out: Token[] = [];
   const re = /([\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*)([^\p{L}\p{N}]*)/gu;
   for (const match of text.normalize('NFC').matchAll(re)) {
-    out.push({ word: match[1].toLowerCase().replace(/’/g, "'"), mark: /[,.!?;:…–—]/.test(match[2]) });
+    out.push({ word: match[1].toLowerCase().replace(/’/g, "'"), mark: /[,.!?;:…–—]|\s-+(?=\s|$)/.test(match[2]), end: /[.!?…]/.test(match[2]) });
   }
   return out;
 }
@@ -54,15 +64,50 @@ function phrase(text: string): string[] {
   return tokens(text).map((token) => token.word);
 }
 
-/** Nothing but stop words and what may stand around them, at least one stop phrase among them. */
-function onlyStopPhrases(all: string[], phrases: string[][], singles: Set<string>): boolean {
+/** Nothing but stop words and what may stand around them, and among them one that `counts`. */
+function holdsOnly(all: string[], phrases: string[][], singles: Set<string>, counts: (hit: string[]) => boolean): boolean {
   let found = false;
+  let counted = false;
   for (let i = 0; i < all.length;) {
-    const hit = phrases.find((item) => item.every((word, k) => all[i + k] === word));
-    if (hit) { found = true; i += hit.length; } else if (singles.has(all[i]) || BEFORE.has(all[i]) || (found && AFTER.has(all[i]))) i += 1;
+    const hit = phrases.find((item) => item.every((word, k) => all[i + k] === word)) ?? (singles.has(all[i]) ? [all[i]] : undefined);
+    if (hit) {
+      found = true;
+      counted ||= counts(hit);
+      i += hit.length;
+      if (hit.length === 1 && SHARP.has(hit[0]) && (all[i] === 'it' || all[i] === 'that')) i += 1; // "stop it" is "stop"
+    } else if (OPENING.has(all[i]) || (found && AFTER.has(all[i]))) i += 1;
     else return false;
   }
-  return found;
+  return counted;
+}
+
+interface Clause { words: string[]; /** only a comma or a dash parts it from the clause before: one sentence */ joined: boolean }
+
+/** The utterance cut at its pauses and at every "nein" / "no"; a "no" with no pause beside it is a word ("there is no stop"). */
+function clauses(said: Token[]): Clause[] {
+  const out: Clause[] = [];
+  let words: string[] = [];
+  let joined = false;
+  said.forEach(({ word, mark, end }, i) => {
+    const no = word === 'nein' || word === 'nee' || (word === 'no' && (i === 0 || said[i - 1].mark || mark));
+    if (!no) words.push(word);
+    if (!no && !mark && i < said.length - 1) return;
+    if (words.length) { out.push({ words, joined }); words = []; joined = true; }
+    if (no || end) joined = false;
+  });
+  return out;
+}
+
+/** A "stop" or a stop phrase that is a clause of its own, with no condition beside it. */
+function ownClause(said: Token[], phrases: string[][], singles: Set<string>): boolean {
+  const all = clauses(said);
+  const firm = (hit: string[]) => (hit.length === 1 ? SHARP.has(hit[0]) : !WAITING.has(hit.join(' ')));
+  return all.some((clause, i) => {
+    if (!holdsOnly(clause.words, phrases, singles, firm)) return false;
+    const before = clause.joined ? all[i - 1].words.slice(0, 2) : []; // "wenn …", "aber wenn …"
+    const after = all[i + 1]?.joined ? all[i + 1].words.slice(0, 1) : [];
+    return ![...before, ...after].some((word) => CONDITION.has(word));
+  });
 }
 
 /** What one text says on its own: 'stop', 'resume', 'first' (a "stop" so far on its own – a stop once a pause follows) or nothing. */
@@ -74,8 +119,8 @@ export function readUtterance(text: string, words: StopWords, final: boolean): S
   const multi = words.stop.map(phrase).filter((item) => item.length > 1);
   const whole = (item: string[]) => item.length === all.length && item.every((word, k) => all[k] === word);
   if (words.resume.map(phrase).some((item) => item.length && whole(item))) return 'resume';
-  // A phrase or a weak word only once the utterance is over and holds nothing else: a pause after it is how a question starts.
-  if (final && onlyStopPhrases(all, multi, singles)) return 'stop';
+  // A phrase only once the utterance is over: a pause after it is how a longer sentence starts.
+  if (final && (holdsOnly(all, multi, singles, (hit) => hit.length > 1) || ownClause(said, multi, singles))) return 'stop';
   const start = all.findIndex((word) => !BEFORE.has(word));
   if (start < 0 || !singles.has(all[start])) return undefined;
   if (!SHARP.has(all[start])) return final && all.length === start + 1 ? 'stop' : undefined;

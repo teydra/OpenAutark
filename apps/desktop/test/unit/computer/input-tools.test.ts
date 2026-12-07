@@ -1,4 +1,4 @@
-// Input secrets on a Windows PC (Stanislaus 06.12.2026): computer.record_input runs the recorder process over one window,
+// Input secrets on a Windows PC (owner 06.12.2026): computer.record_input runs the recorder process over one window,
 // stores the person's clicks window-relative as a secret of kind input-sequence and gives the agent only the handle and a
 // description; computer.enter_input replays it once with the helper's own 'path' drags after checking the window's app,
 // size, layout and labels – a shifted layout is followed, a shuffled pad or a resized window is refused with nothing

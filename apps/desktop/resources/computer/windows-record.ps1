@@ -1,4 +1,4 @@
-# Input recording on a Windows PC (computer.record_input; Stanislaus 06.12.2026: "irgendwas zeichnen oder so, was ich nicht
+# Input recording on a Windows PC (computer.record_input; owner 06.12.2026: "irgendwas zeichnen oder so, was ich nicht
 # will, dass die KI das sieht"). One short-lived Windows PowerShell 5.1 process per recording, started by the runtime
 # (runtime/computer/input-record.ts) – not the shared helper, whose other requests would time out behind a 60 s recording:
 #   powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File windows-record.ps1 -Request <base64 JSON>

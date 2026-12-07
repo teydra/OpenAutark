@@ -1,4 +1,4 @@
-// Owns: the pure rules of recording the person's own input (Stanislaus 06.12.2026, input secrets – desktop
+// Owns: the pure rules of recording the person's own input (owner 06.12.2026, input secrets – desktop
 // secrets/input-sequence.ts): which element is under a touch (the smallest clickable row of ScreenTree.flatten that holds
 // the point), its label (its own text or description, else the first labelled row inside it – the same rule as desktop
 // phone/input-tools.ts screenNodes, so a replay compares like with like), which points of a finger's way are kept (moved at

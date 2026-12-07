@@ -1,4 +1,4 @@
-// 23.11.2026 (Stanislaus, Konrad task_pkzytj9m): "Let the AI set it up" under a Claude plan's monthly API credits (Settings ›
+// 23.11.2026 (owner, Konrad task_pkzytj9m): "Let the AI set it up" under a Claude plan's monthly API credits (Settings ›
 // Models, ui/settings/ApiCredits.tsx) – the person's click becomes a to-do for the personal manager (accounts/relogin.ts
 // signInAgent: else any manager, a computer-mode agent, else the first active agent), as if the person had written it to them:
 // link the plan's Console organization, make a key there, store it straight into the catalog (browser.save_secret – never seen in

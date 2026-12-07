@@ -1,4 +1,4 @@
-// What the new-chat dialog's "Start chat" does (B-050 K9, revised 12.11.2026 – Stanislaus: "kein neuer Chat
+// What the new-chat dialog's "Start chat" does (B-050 K9, revised 12.11.2026 – owner: "kein neuer Chat
 // erstellt" with an empty optional name): it always creates a new chat with the chosen agents and people and
 // the topic as its title. Without a topic it is named like every untitled chat: each viewer sees the other
 // members' names (shared/text/chat-names.ts displayTitle) until the first message gives it a topic (runtime

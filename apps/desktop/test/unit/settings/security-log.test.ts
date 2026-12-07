@@ -19,30 +19,30 @@ function memoryKv(store: Map<string, unknown>): LogKv {
 function world(store = new Map<string, unknown>(), security: Partial<SecuritySettings> = {}) {
   const kv = memoryKv(store);
   const bus = new Bus();
-  let settings = { profile: { name: 'Stan' }, security: { ...securityDefaults('trust'), ...security } } as unknown as Settings;
+  let settings = { profile: { name: 'Alex' }, security: { ...securityDefaults('trust'), ...security } } as unknown as Settings;
   let clock = 1000;
   const change = (next: Partial<SecuritySettings>) => { settings = { ...settings, security: { ...settings.security!, ...next } } as Settings; bus.emit('settings.updated', settings); };
   const stop = startSecurityLog({ bus: bus as never, settings: { get: () => settings }, kv, now: () => (clock += 10) });
   return { kv, store, change, stop };
 }
-const lookup = { person: () => 'Stan', agent: (id: string) => (id === 'ag_1' ? 'Felix' : undefined) };
-const STAN = { kind: 'person', name: 'Stan' } as const;
+const lookup = { person: () => 'Alex', agent: (id: string) => (id === 'ag_1' ? 'Felix' : undefined) };
+const ALEX = { kind: 'person', name: 'Alex' } as const;
 
 test('the person switching to Secure mode is written down with their name, time and both values', () => {
   const { kv, change } = world();
   const patch = { security: { mode: 'secure' as const } };
-  actingAs(STAN, patch, () => change(patch.security));
-  assert.deepEqual(readSecurityChanges(kv), [{ at: 1020, field: 'security.mode', by: STAN, from: 'trust', to: 'secure' }]);
+  actingAs(ALEX, patch, () => change(patch.security));
+  assert.deepEqual(readSecurityChanges(kv), [{ at: 1020, field: 'security.mode', by: ALEX, from: 'trust', to: 'secure' }]);
 });
 
 test('the person is the window or main; the launch token alone names nobody; a phone and an unknown agent are named', () => {
-  assert.deepEqual(actorOf({ kind: 'owner', person: true }, lookup), STAN);
-  assert.deepEqual(actorOf({ kind: 'owner', main: true, person: true }, lookup), STAN);
+  assert.deepEqual(actorOf({ kind: 'owner', person: true }, lookup), ALEX);
+  assert.deepEqual(actorOf({ kind: 'owner', main: true, person: true }, lookup), ALEX);
   const token = actorOf({ kind: 'owner' }, lookup); // wf outside an agent's turn, a script, POST /rpc with the launch token
   assert.equal(token.kind, 'other');
   assert.match(token.name, /no agent named/);
   assert.deepEqual(actorOf({ kind: 'owner', person: true, agentId: 'ag_1' }, lookup), { kind: 'agent', id: 'ag_1', name: 'Felix' }, 'a named agent wins');
-  assert.deepEqual(actorOf({ kind: 'device', deviceId: 'd1', secure: true }, lookup), { kind: 'phone', id: 'd1', name: "Stan's phone" });
+  assert.deepEqual(actorOf({ kind: 'device', deviceId: 'd1', secure: true }, lookup), { kind: 'phone', id: 'd1', name: "Alex's phone" });
   assert.deepEqual(actorOf({ kind: 'owner', agentId: 'ag_x' }, lookup), { kind: 'agent', id: 'ag_x', name: 'An agent' });
 });
 
@@ -55,12 +55,12 @@ test('a change with no caller is "other"; a list reads as its items', () => {
 
 test('a caller is named only for what its own patch carries (an edit of settings.json taken over by the same update is not its change)', () => {
   const { kv, change } = world();
-  actingAs(STAN, { security: { commands: 'ask' } }, () => change({ commands: 'ask', money: 'ask' }));
+  actingAs(ALEX, { security: { commands: 'ask' } }, () => change({ commands: 'ask', money: 'ask' }));
   const byField = new Map(readSecurityChanges(kv).map((entry) => [entry.field, entry.by.kind]));
   assert.deepEqual([byField.get('security.commands'), byField.get('security.money')], ['person', 'other']);
-  actingAs(STAN, { voice: {} }, () => change({ commands: 'yes' }));
+  actingAs(ALEX, { voice: {} }, () => change({ commands: 'yes' }));
   assert.equal(readSecurityChanges(kv)[0]?.by.kind, 'other');
-  actingAs(STAN, { security: null }, () => change({ commands: 'ask' }));
+  actingAs(ALEX, { security: null }, () => change({ commands: 'ask' }));
   assert.equal(readSecurityChanges(kv)[0]?.by.kind, 'person', 'a whole-section reset names the caller');
 });
 
@@ -73,14 +73,14 @@ test('a save that changes nothing writes nothing; the log keeps SECURITY_LOG_MAX
   assert.equal(log.length, SECURITY_LOG_MAX);
   assert.equal(log[0]?.to, `app${SECURITY_LOG_MAX + 4}`);
   assert.equal(log[0]?.evictedTotal, 5);
-  noteSecurityChanges(kv, [{ at: 3000, field: 'security/trust/money.md', by: STAN, from: 'old', to: 'new' }]);
+  noteSecurityChanges(kv, [{ at: 3000, field: 'security/trust/money.md', by: ALEX, from: 'old', to: 'new' }]);
   assert.equal(readSecurityChanges(kv)[0]?.evictedTotal, 6, 'topic and settings entries share the counter');
 });
 
 test('a topic text\'s change is added with noteSecurityChanges, cut like every value', () => {
   const store = new Map<string, unknown>();
   const kv = memoryKv(store);
-  noteSecurityChanges(kv, [{ at: 5, field: 'security/trust/money.md', by: STAN, from: '(default) Money spent is gone.', to: 'y'.repeat(SECURITY_LOG_TEXT + 100) }]);
+  noteSecurityChanges(kv, [{ at: 5, field: 'security/trust/money.md', by: ALEX, from: '(default) Money spent is gone.', to: 'y'.repeat(SECURITY_LOG_TEXT + 100) }]);
   noteSecurityChanges(kv, []);
   const [entry] = readSecurityChanges(kv);
   assert.equal(entry?.field, 'security/trust/money.md');
@@ -116,7 +116,7 @@ test('a settings file without the section reads as Trust AI mode', () => {
   const store = new Map<string, unknown>();
   const kv = memoryKv(store);
   const bus = new Bus();
-  let settings = { profile: { name: 'Stan' } } as unknown as Settings;
+  let settings = { profile: { name: 'Alex' } } as unknown as Settings;
   startSecurityLog({ bus: bus as never, settings: { get: () => settings }, kv, now: () => 1 });
   settings = { ...settings, security: securityDefaults('secure') } as Settings;
   bus.emit('settings.updated', settings);
@@ -127,24 +127,24 @@ test('17.11.2026: turning sharing in the public library off or on is written dow
   const store = new Map<string, unknown>();
   const kv = memoryKv(store);
   const bus = new Bus();
-  let settings = { profile: { name: 'Stan' } } as unknown as Settings; // no library section: sharing counts as on
+  let settings = { profile: { name: 'Alex' } } as unknown as Settings; // no library section: sharing counts as on
   const set = (library: unknown) => { settings = { ...settings, library } as Settings; bus.emit('settings.updated', settings); };
   let clock = 0;
   startSecurityLog({ bus: bus as never, settings: { get: () => settings }, kv, now: () => (clock += 10) });
-  actingAs(STAN, { library: { publish: false } }, () => set({ publish: false }));
+  actingAs(ALEX, { library: { publish: false } }, () => set({ publish: false }));
   actingAs({ kind: 'agent', id: 'ag_1', name: 'Felix' }, { profile: { name: 'x' } }, () => set({ publish: true })); // its patch carries no library key
-  actingAs(STAN, { library: null }, () => set({ publish: false })); // a whole-section reset names the caller too
+  actingAs(ALEX, { library: null }, () => set({ publish: false })); // a whole-section reset names the caller too
   assert.deepEqual(readSecurityChanges(kv).map((entry) => [entry.field, entry.by.name, entry.from, entry.to]), [
-    ['libraryPublish', 'Stan', 'on', 'off'],
+    ['libraryPublish', 'Alex', 'on', 'off'],
     ['libraryPublish', 'settings.json or a linked PC', 'off', 'on'],
-    ['libraryPublish', 'Stan', 'on', 'off'],
+    ['libraryPublish', 'Alex', 'on', 'off'],
   ]);
 });
 
 test('a same-length edit beyond the retained prefix remains visibly incomplete', () => {
   const kv = memoryKv(new Map<string, unknown>());
   const prefix = 'a'.repeat(SECURITY_LOG_TEXT);
-  noteSecurityChanges(kv, [{ at: 5, field: 'security/trust/money.md', by: STAN, from: prefix + 'x', to: prefix + 'y' }]);
+  noteSecurityChanges(kv, [{ at: 5, field: 'security/trust/money.md', by: ALEX, from: prefix + 'x', to: prefix + 'y' }]);
   const [entry] = readSecurityChanges(kv);
   assert.equal(entry?.from, entry?.to);
   assert.equal(entry?.fromLength, SECURITY_LOG_TEXT + 1);

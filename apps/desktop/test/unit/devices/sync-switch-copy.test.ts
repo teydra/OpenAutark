@@ -37,7 +37,7 @@ const dataTables = (db: Db): string[] => {
 test('a copy of an employee\'s PC from before goes through the switch: the company\'s lists, nothing lost, no id twice', { skip: !SOURCE && 'AUTARK_SWITCH_DB names no copy of an employee PC\'s workforce.db' }, async (t) => {
   const world = new World();
   const started = Date.now();
-  const e = device(world, '', { db: copyOf(SOURCE!), owner: 'Stanislaus' }); // its own self row stays
+  const e = device(world, '', { db: copyOf(SOURCE!), owner: 'Alex' }); // its own self row stays
   const migrated = Date.now() - started;
   const employer = e.repo.list({ kinds: ['pc'] }).find((row) => !row.self && row.joinedAs === 'employee');
   assert.ok(employer?.publicKey, 'the copy is an employee\'s PC from before: its employer\'s PC is stored');
@@ -61,8 +61,8 @@ test('a copy of an employee\'s PC from before goes through the switch: the compa
   for (let i = 0; i < 100 && !(e.engine.steady(employer!.id) && c.engine.steady(self.id)); i++) await new Promise((resolve) => setTimeout(resolve, 50));
   const took = Date.now() - switching;
 
-  const stan = c.numbers.userOf(person)!.n;
-  assert.deepEqual(e.numbers.self(), { user: stan, device: c.numbers.deviceByKey(self.publicKey!)!.n }, 'the person\'s user, the number the company gave it');
+  const alex = c.numbers.userOf(person)!.n;
+  assert.deepEqual(e.numbers.self(), { user: alex, device: c.numbers.deviceByKey(self.publicKey!)!.n }, 'the person\'s user, the number the company gave it');
   for (const user of c.numbers.users()) assert.equal(e.numbers.user(user.n)?.ref, user.ref, `user ${user.n}: the company's`);
   const top = Math.max(...c.numbers.users().filter((user) => !ownUsers.includes(user.ref)).map((user) => user.n));
   for (const ref of ownUsers) assert.ok(e.numbers.userOf(ref)!.n > top, `${ref}: above the company's numbers`);

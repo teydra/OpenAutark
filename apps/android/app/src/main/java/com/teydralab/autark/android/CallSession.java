@@ -1,4 +1,4 @@
-// Owns: the one call this phone accepted from a ring (calls rebuild P3, DESIGN §5.7; Stanislaus 07.12.2026: Accept opens the
+// Owns: the one call this phone accepted from a ring (calls rebuild P3, DESIGN §5.7; owner 07.12.2026: Accept opens the
 // call with audio running in one tap). From the Accept tap (MainActivity.arrive, the notice's or Telecom's) until the page's
 // voice ends: the ring's notice goes, the Telecom connection (when there is one) turns active, KeepAlive runs as a phone call with
 // the microphone (type phoneCall|microphone), and the WebView may take the microphone for the page that answers (active(): the page

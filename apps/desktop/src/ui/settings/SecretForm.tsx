@@ -86,7 +86,7 @@ function GroupFields(props: { draft: GroupDraft; onChange: (next: Partial<GroupD
 const when = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
 const ACTION_WORDS: Record<SecretInputLog['entries'][number]['action'], string> = { record: 'Recorded', replay: 'Entered', refused: 'Refused', approved: 'Allowed again' };
 
-/** An input recording (Stanislaus 06.12.2026): no value to type here – it is recorded on its device. Its status, its
+/** An input recording (owner 06.12.2026): no value to type here – it is recorded on its device. Its status, its
  *  log (who recorded or replayed it, when, where, how it went) and, after a replay that seemed to fail, the person's OK
  *  for one more try. Never shows a point or a label. */
 function InputRecordingLog(props: { id: string }) {

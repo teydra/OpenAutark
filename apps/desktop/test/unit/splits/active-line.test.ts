@@ -96,7 +96,7 @@ test('B-080: a group split in another chat stands in the section of a turn there
   const services = {
     ...w.services,
     chats: { get: (id: string) => (id === CHAT ? { id, title: 'Launch review', titleNamed: true, settings: {} } : undefined), members: () => [] },
-    settings: { get: () => ({ profile: { name: 'Stanislaus' } }) },
+    settings: { get: () => ({ profile: { name: 'Alex' } }) },
   } as unknown as RuntimeServices;
   assert.deepEqual(heads(activeSplitsLine(services, 'ag_ava', 'ch_team', 'ch_team')), [`Group ${there} "Round 2a" (split in "Launch review") – 0 of 2 done, 2 running:`]);
   assert.equal(activeSplitsLine(services, 'ag_ava', 'task:task_1', CHAT).includes('(split in'), false, 'another thread of the same chat: no chat name');

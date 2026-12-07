@@ -1,5 +1,5 @@
 // The one replay flow of an input recording (input-sequence.ts) for phone.enter_input and computer.enter_input, and the
-// save of a new recording for phone.record_input and computer.record_input. Stanislaus 06.12.2026: the agent names only
+// save of a new recording for phone.record_input and computer.record_input. owner 06.12.2026: the agent names only
 // the handle; Autark checks that the screen is the recorded one ("dass es nicht verrutscht"), enters it once, and looks
 // whether the screen changed the way it did at record time. A replay after which the screen looks the same marks the
 // secret 'check needed': the next replay needs the person's OK first (on the phone in the bubble, on the PC in Settings ›
@@ -22,7 +22,7 @@ export interface InputTarget {
   surface: Surface;
   /** The device the replay runs on (the phone's device id; the PC's device id). */
   device: string;
-  /** For texts: "S23 Stanislaus", "this PC". */
+  /** For texts: "S23 Alex", "this PC". */
   name: string;
   /** The screen as it is now (size, app, readable elements – compared, never shown); `value` for a size the device cannot read. */
   screen(value: InputValue): Promise<ScreenNow>;

@@ -1,6 +1,6 @@
 // The person's answers to a "Waiting on you" card (P7; the cards: shared/model/waiting-cards.ts):
 // - answerCard: one answer for every task on the card. Each waiting task gets the person's words in its thread as their
-//   own line and is open again; its agent owner hears it once for all of its tasks on the card ("Stanislaus answered …").
+//   own line and is open again; its agent owner hears it once for all of its tasks on the card ("Alex answered …").
 //   The person's own ask on the card is answered as its widget is (or done with the words; Decline drops it with them) –
 //   its maker hears that the usual way (answer-receipt.ts, lifecycle.ts), not twice.
 // - laterCard: "Later" puts it off – every wait keeps its reason and gets a follow-up (default tomorrow 09:00 local,

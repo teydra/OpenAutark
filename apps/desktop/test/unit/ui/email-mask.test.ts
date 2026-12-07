@@ -7,9 +7,9 @@ import assert from 'node:assert/strict';
 import { emailMasker, maskEmail } from '../../../src/ui/lib/email-mask.ts';
 
 test('mask: the first letter, "…" and the domain; never the whole local part; no address stays as given', () => {
-  assert.equal(maskEmail('stanislaus@gmail.com'), 's…@gmail.com');
+  assert.equal(maskEmail('alexander@gmail.com'), 'a…@gmail.com');
   assert.equal(maskEmail(' alex.work@teydra.example '), 'a…@teydra.example');
-  assert.equal(maskEmail('stanislaus@gmail.com', 3), 'sta…@gmail.com');
+  assert.equal(maskEmail('alexander@gmail.com', 3), 'ale…@gmail.com');
   assert.equal(maskEmail('ab@x.org', 5), 'a…@x.org', 'a short local part keeps at most all but one letter');
   assert.equal(maskEmail('a@x.org'), 'a…@x.org');
   for (const value of ['ChatGPT login', '@x.org', 'name@', '']) assert.equal(maskEmail(value), value.trim(), value);

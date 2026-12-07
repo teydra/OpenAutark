@@ -20,6 +20,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { callRecord } from '../../../src/shared/model/call.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { RealtimeCalls } from '../../../src/runtime/calls/realtime/session.ts';
+import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import type { Timers } from '../../../src/shared/flow/timers.ts';
 import { NO_REALTIME_ACCOUNT, otherAgents, realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeVoice, voiceAgent } from '../../../src/runtime/calls/realtime/setup.ts';
 import { wsConnect } from '../../../src/runtime/calls/wiring.ts';
@@ -260,4 +261,28 @@ test('a session the device leaves while it connects never opens the provider; on
   h.timers.fire(60_000); // the device never pulled
   await fake.closed();
   assert.match((await realtime.pull(opened.sessionId, PC.key, 0)).closed ?? '', /ended/);
+});
+
+test('paid use switched off during a realtime session: it ends with why and the call goes on in the free voice', async (t) => {
+  const fake = await fakeRealtime();
+  t.after(() => fake.close());
+  const h = setup();
+  withAccount(h.services, fake.url);
+  const routing = { allowPaidFallback: true };
+  Object.assign(h.services, { settings: { get: () => ({ profile: { name: 'Gerd', language: 'de' }, voice: {}, routing }) } });
+  const talked: string[] = [];
+  const voices = new VoiceCalls({ services: () => h.services, log: h.log, fetch: async () => { throw new Error('no network'); }, connect: wsConnect, talker: (_conversationId, callId) => { talked.push(callId); } });
+  t.after(() => voices.stop());
+  const realtime = new RealtimeCalls({ services: () => h.services, log: h.log, connect: wsConnect, timers: h.timers, voices: () => voices });
+  const opened = await realtime.open(h.solo.id, PC);
+  const callId = h.log.running()[0].callId;
+  talked.length = 0; // what the call's start did is not this test's
+  const waiting = realtime.pull(opened.sessionId, PC.key, 0);
+  routing.allowPaidFallback = false;
+  h.bus.emit('settings.updated' as never, {} as never);
+  assert.match((await waiting).closed ?? '', /paid use is off/i);
+  await fake.closed();
+  assert.deepEqual(talked, [callId], 'the free voice takes the call');
+  assert.equal(h.log.running().length, 1, 'the call goes on');
+  assert.equal(voices.sessionOf(callId), undefined);
 });

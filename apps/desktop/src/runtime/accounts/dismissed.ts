@@ -39,7 +39,7 @@ export class DismissedLogins {
   private readonly settings?: DeclinedStore;
 
   /**
-   * 25.11.2026 (Stanislaus 24.11., 0.3.20): "Not here" is the person's word for the whole company, not for one PC – it lives
+   * 25.11.2026 (owner 24.11., 0.3.20): "Not here" is the person's word for the whole company, not for one PC – it lives
    * in settings.preferences.declinedLogins, which the settings sync (devices/sync/settings.ts) already carries between the
    * person's PCs (no PC first, the last change wins), so the offer stays away on every PC and after a restart. Without a
    * settings service (tests) it stays in kv as before. What detection dismisses by itself (a removed account, a local server)

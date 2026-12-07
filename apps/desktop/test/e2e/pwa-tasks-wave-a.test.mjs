@@ -18,10 +18,10 @@ function installedChannel() {
 const channel = process.env.WORKFORCE_PWA_CHANNEL || installedChannel();
 const shots = process.env.WORKFORCE_SHOTS;
 const DAY = 24 * 3600_000;
-const TITLE = 'OVH: 120 € sofort zurückerstatten lassen (Stanislaus 27.11. 13:22: „Ich will natürlich nicht hundertzwanzig Euro zahlen“) CS17246974-Widerrufsticket-ohne-Leerzeichen-dazwischen';
-const WHY = 'OVH: Antwort auf Widerruf-Ticket CS17246974 (hello@ / OVH-Manager) unter C:\\Users\\Heess\\AppData\\Roaming\\Autark-Companies\\company-2\\workspace\\ovh-erstattung';
-const QUEST = 'Kunden-Bots schneller machen: andere EU-Hosts probieren, Entscheidungsmodell/Absicherung einbauen (Stanislaus 26.11. 17:30)';
-const NOTES ='Stanislaus will die OVH-Vorauszahlung nicht: Bestellung 2026-11-27-OVH-EU-WEST-PAR-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 zurück.\n\nhttps://www.ovh.com/manager/#/dedicated/billing/history/orders/details?orderId=123456789012345678901234567890';
+const TITLE = 'OVH: 120 € sofort zurückerstatten lassen (owner 27.11. 13:22: „Ich will natürlich nicht hundertzwanzig Euro zahlen“) CS17246974-Widerrufsticket-ohne-Leerzeichen-dazwischen';
+const WHY = 'OVH: Antwort auf Widerruf-Ticket CS17246974 (hello@ / OVH-Manager) unter C:\\Users\\Alex\\AppData\\Roaming\\Autark-Companies\\company-2\\workspace\\ovh-erstattung';
+const QUEST = 'Kunden-Bots schneller machen: andere EU-Hosts probieren, Entscheidungsmodell/Absicherung einbauen (owner 26.11. 17:30)';
+const NOTES ='Alex will die OVH-Vorauszahlung nicht: Bestellung 2026-11-27-OVH-EU-WEST-PAR-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 zurück.\n\nhttps://www.ovh.com/manager/#/dedicated/billing/history/orders/details?orderId=123456789012345678901234567890';
 
 /** Every element of `root` stays inside the viewport's width. */
 async function overflowOf(page, selector) {
