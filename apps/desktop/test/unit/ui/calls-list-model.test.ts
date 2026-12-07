@@ -10,6 +10,7 @@ import type { Member } from '../../../src/shared/model/chat.ts';
 import { callSections, dayTitle, missedCount, notCalledYet, recordOf, variantOf, type ListChat } from '../../../src/ui/calls/calls-list-model.ts';
 import { itemLine } from '../../../src/ui/chat/call/call-card-model.ts';
 import { fakeRecent } from '../../../src/ui/calls/fake-live.ts';
+import { dayMonth } from '../../../src/ui/lib/format.ts';
 
 const NOW = new Date(2026, 11, 7, 21, 0).getTime(); // a Monday evening, local time (the sections are local days)
 const HOUR = 3600_000;
@@ -42,7 +43,7 @@ test('one entry per chat (its newest call, with how many), in day sections newes
   const g1 = list[0].entries[1];
   assert.deepEqual([g1.variant, g1.count, g1.last.callId], ['bar', 3, 'c1'], 'the newest call stands for the chat');
   assert.deepEqual(list.flatMap((section) => section.entries).map((entry) => [entry.conversationId, entry.variant]), [['d1', 'row'], ['g1', 'bar'], ['g2', 'bar'], ['d2', 'row'], ['g3', 'bar']]);
-  assert.match(dayTitle(NOW - 9 * DAY, NOW), /^\d{1,2} \w{3}/, 'older than a week: the date ("28 Nov")');
+  assert.equal(dayTitle(NOW - 9 * DAY, NOW), dayMonth(NOW - 9 * DAY), 'older than a week: the app\'s date ("28 Nov", in the machine\'s locale)');
   assert.equal(dayTitle(NOW - 3 * DAY, NOW), 'Friday', 'within the week: the weekday');
 });
 
