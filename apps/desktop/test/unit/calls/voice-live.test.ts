@@ -136,6 +136,7 @@ const ids = (candidates: EngineCandidate[]) => candidates.filter((candidate) => 
 
 test('Auto: codex-live on a plan account first, then the paid engines while the cost lock lets them bill, the free voice last', () => {
   assert.deepEqual(ids(choice({})), ['codex-live', 'gpt-live', 'talker']);
+  assert.equal(choice({}).find((candidate) => candidate.offer.id === 'talker')!.offer.label, 'Free voice (slower)');
   assert.equal(autoEngine(choice({})), 'codex-live');
   const off = choice({ accounts: [{ ...plan, planVoice: undefined }, key] });
   assert.equal(off[0].offer.available, false);
