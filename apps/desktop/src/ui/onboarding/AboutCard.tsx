@@ -16,7 +16,9 @@
 // the name and well before the two ticks, under the question "How far may your team go?" – the welcome card points here
 // ("in step 2 you choose how much it may do without asking"). Trust AI stays the default (owner 19.11.2026); its row says
 // concretely what it does without asking, with Secure right beside it (MODE_ROWS).
-// Owns: this card. Never: creates agents, changes a setting other than the profile, security and library.publish, or
+// 07.12.2026 (Vera, task 3.1.83): a "Language" choice next to the name – the greeting's four languages (shared/text/welcome-languages.ts);
+// it writes only profile.language, the team's internal language stays in Settings › AI.
+// Owns: this card. Never: creates agents, changes a setting other than the profile (name, company, language), security and library.publish, or
 // draws the tour.
 
 import { useState } from 'preact/hooks';
@@ -26,6 +28,7 @@ import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { firstRunSecurity, MODE_ROWS } from '../settings/security-model.ts';
 import { USAGE_LINE } from '../settings/usage-count.ts';
+import { WELCOME_LANGUAGE_NAMES, welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import { startSpotlight } from '../tour/Spotlight.tsx';
 import { hasCompany, libraryPatch, previousStep, profilePatch } from './first-run-model.ts';
 import { finishFirstRun, goStep } from './first-run.ts';
@@ -34,7 +37,7 @@ import { Card, StatusLine } from './parts.tsx';
 const value = (event: Event) => (event.currentTarget as HTMLInputElement).value;
 
 /** What the person typed and chose outlives a remount (the window switching between desktop and phone shell) until Start. */
-const draft: { name?: string; company?: string; mode?: SecurityMode; share?: boolean } = {};
+const draft: { name?: string; company?: string; language?: WelcomeLanguage; mode?: SecurityMode; share?: boolean } = {};
 
 /** The mode choice's heading (the website's words) and where it can be changed later. */
 export const MODE_QUESTION = 'How far may your team go?';
@@ -48,9 +51,11 @@ export function AboutCard() {
   const profile = settings.value?.profile;
   const [name, setNameState] = useState(draft.name ?? profile?.name ?? '');
   const [company, setCompanyState] = useState(draft.company ?? profile?.company ?? '');
+  const [language, setLanguageState] = useState<WelcomeLanguage>(draft.language ?? welcomeLanguage(profile?.language));
   const [mode, setModeState] = useState<SecurityMode>(draft.mode ?? settings.value?.security?.mode ?? 'trust');
   const setName = (next: string) => { draft.name = next; setNameState(next); };
   const setCompany = (next: string) => { draft.company = next; setCompanyState(next); };
+  const setLanguage = (next: WelcomeLanguage) => { draft.language = next; setLanguageState(next); };
   const setMode = (next: SecurityMode) => { draft.mode = next; setModeState(next); };
   const [share, setShareState] = useState(draft.share ?? settings.value?.library?.publish !== false);
   const setShare = (next: boolean) => { draft.share = next; setShareState(next); };
@@ -63,19 +68,19 @@ export function AboutCard() {
     setBusy('start');
     setError(undefined);
     try {
-      const patch = profilePatch(settings.value?.profile, name, company);
+      const patch = profilePatch(settings.value?.profile, name, company, language);
       const library = libraryPatch(settings.value?.library, share);
       const security = firstRunSecurity(settings.value?.security, mode);
       if (patch || library || security) await updateSettings({ ...(patch ? { profile: patch } : {}), ...(library ? { library } : {}), ...(security ? { security } : {}) });
       await finishFirstRun();
-      delete draft.name; delete draft.company; delete draft.mode; delete draft.share; // saved: a later "Set up again" starts from the settings
+      delete draft.name; delete draft.company; delete draft.language; delete draft.mode; delete draft.share; // saved: a later "Set up again" starts from the settings
       startSpotlight(); // B-085: the short tour over the Manager's chat the first run just opened
     } catch (failure) { toastError(failure, 'Could not start'); setError('Could not start – try again.'); } finally { setBusy(null); }
   };
   const back = async () => {
     setBusy('back');
     try {
-      const patch = profilePatch(settings.value?.profile, name, company); // typed text is kept when going back; the mode is saved with Start
+      const patch = profilePatch(settings.value?.profile, name, company, language); // typed text is kept when going back; the mode is saved with Start
       await goStep(previousStep('about'), patch ? { profile: patch } : {});
     } catch (failure) { toastError(failure, 'Could not go back'); } finally { setBusy(null); }
   };
@@ -103,6 +108,12 @@ export function AboutCard() {
           <input id="first-run-company" class="input" required aria-describedby="first-run-company-help" autocomplete="organization" maxLength={200} placeholder="e.g. Studio North" value={company} onInput={(event) => setCompany(value(event))} />
           <small id="first-run-company-help" class="first-run-access-note">Your agents use this name to know who they work for.</small>
         </div>
+        <label class="first-run-field">
+          <span class="field-label">Language</span>
+          <select class="select" value={language} onChange={(event) => setLanguage((event.currentTarget as HTMLSelectElement).value as WelcomeLanguage)}>
+            {(Object.keys(WELCOME_LANGUAGE_NAMES) as WelcomeLanguage[]).map((code) => <option key={code} value={code}>{WELCOME_LANGUAGE_NAMES[code]}</option>)}
+          </select>
+        </label>
       </div>
       <label class={`first-run-access-row first-run-share${share ? ' chosen' : ''}`}>
         <input type="checkbox" checked={share} onChange={(event) => setShare(event.currentTarget.checked)} />

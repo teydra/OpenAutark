@@ -7,19 +7,19 @@
    "minApp": "0.3.27"
   },
   "prompts/language.english.md": {
-   "v": 1,
-   "sha256": "e8939509961fe76064ca274fab66d26573de1fcc8caadb0524c072d6656dbd07",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "56df1c678cb15c409f0f912dfd7caa1f286e75d3ef0526c138ae94e76f7e070a",
+   "minApp": "0.3.35"
   },
   "prompts/language.md": {
-   "v": 1,
-   "sha256": "352248eb0b278622cac6a46a4d0a2643b59b0cbee1d843ab826d63a498041b58",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "ffcc73d249ae0f178f16defe589820d04b424ed908f357470f297d52edf1e68b",
+   "minApp": "0.3.35"
   },
   "prompts/onboarding.md": {
-   "v": 1,
-   "sha256": "ef4fcc5d0253ec2ba29512a002da67c15741f844b17be96b0346272f00ed21c2",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "7a71e7d5f99877fad4e451e92c3effd9e85557f799d7a6fa697d92cbbb59e261",
+   "minApp": "0.3.36"
   },
   "prompts/router.md": {
    "v": 1,
