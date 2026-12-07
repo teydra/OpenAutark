@@ -11,6 +11,7 @@ import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { collectDigestInput, shared, DIGEST_LIMITS } from '../../../src/runtime/router/digest-input.ts';
 import { pictureText, startCompanyPicture, writeCompanyPicture, PICTURE_SYSTEM, type DigestDeps, type PictureAsk } from '../../../src/runtime/router/digest.ts';
+import { readCompanyPicture } from '../../../src/runtime/router/picture.ts';
 import { formatPicture, loadPicture, parsePicture, pictureFile, PICTURE_MAX } from '../../../src/runtime/router/picture-file.ts';
 
 const NOW = Date.UTC(2026, 11, 7, 18, 0, 0);
@@ -224,5 +225,18 @@ test('the schedule: the first run when the last picture is as old as the interva
   await new Promise((resolve) => setTimeout(resolve, 60));
   assert.equal(m.asked.length, 1, 'a picture just written is not written again at the next start');
   again();
+  c.close();
+});
+
+test('the router reads the stored picture; none, or one not looked at for two days, reads empty', async () => {
+  const c = company();
+  const m = model();
+  assert.equal(await readCompanyPicture(c.deps), '');
+  c.chat('ch_one', ['human', 'ag_dev']);
+  c.say('ch_one', 'human', 'work');
+  await writeCompanyPicture(c.deps, m.ask);
+  assert.match(await readCompanyPicture(c.deps), /picture number 1/);
+  c.later(49 * HOUR);
+  assert.equal(await readCompanyPicture(c.deps), '');
   c.close();
 });
