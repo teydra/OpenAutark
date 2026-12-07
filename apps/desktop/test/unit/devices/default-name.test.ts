@@ -5,12 +5,12 @@ import assert from 'node:assert/strict';
 import { defaultPcName } from '../../../src/runtime/devices/identity.ts';
 
 test('darwin takes scutil ComputerName', () => {
-  assert.equal(defaultPcName({ platform: 'darwin', hostname: () => 'Stanislaus-MacBook-Pro.local', scutil: () => "Stanislaus' MacBook Pro\n" }), "Stanislaus' MacBook Pro");
+  assert.equal(defaultPcName({ platform: 'darwin', hostname: () => 'Alex-MacBook-Pro.local', scutil: () => "Alex' MacBook Pro\n" }), "Alex' MacBook Pro");
 });
 
 test('darwin falls back to the host name without .local when scutil fails or answers nothing', () => {
   const fail = () => { throw new Error('timeout'); };
-  assert.equal(defaultPcName({ platform: 'darwin', hostname: () => 'Stanislaus-MacBook-Pro.local', scutil: fail }), 'Stanislaus-MacBook-Pro');
+  assert.equal(defaultPcName({ platform: 'darwin', hostname: () => 'Alex-MacBook-Pro.local', scutil: fail }), 'Alex-MacBook-Pro');
   assert.equal(defaultPcName({ platform: 'darwin', hostname: () => 'Mac.local', scutil: () => '  \n' }), 'Mac');
 });
 

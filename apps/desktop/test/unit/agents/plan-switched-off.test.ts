@@ -1,4 +1,4 @@
-// 25.11.2026 (task_3jyxzgfq, Stanislaus 24.11.: "wenn ich einen Plan deaktiviere, zum Beispiel Codex, geht es manchmal nicht mehr
+// 25.11.2026 (task_3jyxzgfq, owner 24.11.: "wenn ich einen Plan deaktiviere, zum Beispiel Codex, geht es manchmal nicht mehr
 // weiter – es soll automatisch umschalten"): the router never picks a switched-off account (routing/disabled-plan.test.ts), but a turn
 // that already runs on the plan – or waits on it for a limit or a lost connection – heard nothing: it ended at the stall cut
 // 10 minutes later (45 with a tool running). Now the attempt is cut the moment its account is switched off (agents/turn-attempt.ts,

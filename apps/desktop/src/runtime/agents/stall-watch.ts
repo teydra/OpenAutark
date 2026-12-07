@@ -90,7 +90,7 @@ export class StallWatch {
   }
 
   /**
-   * 25.11.2026 (Stanislaus 24.11.: a plan switched off and "es geht manchmal nicht mehr weiter"): the account this attempt runs on
+   * 25.11.2026 (owner 24.11.: a plan switched off and "es geht manchmal nicht mehr weiter"): the account this attempt runs on
    * was switched off. A turn running on it, or waiting on it for a limit or a lost connection, would only end at the stall cut
    * (10 min, 65 with a call running) – cut it now, with code 'unavailable' and details.switchedOff, so the failover rule applies
    * (agents/turn.ts: another account when no tool ran or every effect is known) and the account is not cooled (accounts/failure.ts).

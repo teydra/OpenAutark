@@ -123,7 +123,7 @@ export function upsertChat(chat: ConversationSummary, refresh = true): Conversat
 
 export function agentName(id: string): string {
   if (id === 'human') return selfIdentity(settings.value?.profile).name; // the caller, as the profile button names it
-  if (id === SYSTEM_ID) return 'Autark'; // the app's own to-dos (a sign-out, B-047 D10) – not "Former member" (Stanislaus 23.11.2026)
+  if (id === SYSTEM_ID) return 'Autark'; // the app's own to-dos (a sign-out, B-047 D10) – not "Former member" (owner 23.11.2026)
   return knownAgentMap.value.get(id)?.name ?? personName(id) ?? 'Former member'; // F-52: people of the organisation (lib/people.ts)
 }
 

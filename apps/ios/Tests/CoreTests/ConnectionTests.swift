@@ -177,7 +177,7 @@ final class PairingAndConnectionTests: XCTestCase {
         spawn("pair-test") {
             do {
                 done.complete(try PhonePairing.pair(relay: "wss://relay.test/autark", code: " \(typed.prefix(3)) \(typed.dropFirst(3).prefix(3))-\(typed.suffix(3)) ",
-                                                    name: "Stanislaus' iPhone", pairing: pairing, connector: w.relay,
+                                                    name: "Alex' iPhone", pairing: pairing, connector: w.relay,
                                                     codes: { code, name, joining in codes.with { $0.append("\(code)|\(name)|\(joining)") } }))
             } catch { done.fail(error) }
         }

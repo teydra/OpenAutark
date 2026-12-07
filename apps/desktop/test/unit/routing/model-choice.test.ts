@@ -99,9 +99,9 @@ test('17.11.2026: a turn starts from the model I am on – my session\'s, else m
 
 test('B-083 models.list: the start model is where I begin, with who set it (13.11.2026: a chat suggestion is no start model)', async () => {
   const h = await standardSetup();
-  const own = agent('ag_1', { modelPolicy: { pin: SOL, pinBy: { name: 'Stanislaus', at: T0 } } });
+  const own = agent('ag_1', { modelPolicy: { pin: SOL, pinBy: { name: 'Alex', at: T0 } } });
   const mine = modelList({ services: h.services, agent: own, mode: mode('chat'), category: 'chat' });
-  assert.match(mine, /\nMy start model is GPT-6\.1 Sol \(Stanislaus set it\); I run on it from my next context.\n/);
+  assert.match(mine, /\nMy start model is GPT-6\.1 Sol \(Alex set it\); I run on it from my next context.\n/);
   assert.match(mine, /^- codex:gpt-6\.1-sol .* · my start model$/m);
   assert.doesNotMatch(mine, /pinned|cannot change/);
   assert.match(mine, /\nI ask for one with model\.set/);

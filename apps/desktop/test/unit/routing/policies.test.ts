@@ -79,7 +79,7 @@ test('validation rejects impossible bands and unknown values', () => {
 });
 
 test('B-083: cleanPolicy keeps who set the start model (pinBy), clipped; a malformed one is dropped', () => {
-  assert.deepEqual(cleanPolicy({ pin: 'x:a', pinBy: { name: ' Stanislaus ', at: 5, extra: 1 } }), { pin: 'x:a', pinBy: { name: 'Stanislaus', at: 5 } });
+  assert.deepEqual(cleanPolicy({ pin: 'x:a', pinBy: { name: ' Alex ', at: 5, extra: 1 } }), { pin: 'x:a', pinBy: { name: 'Alex', at: 5 } });
   assert.deepEqual(cleanPolicy({ pinBy: { name: 'Konrad', at: 7, self: true } }).pinBy, { name: 'Konrad', at: 7, self: true });
   assert.equal(cleanPolicy({ pinBy: { name: 'x'.repeat(200), at: 1 } }).pinBy?.name.length, 80);
   for (const pinBy of [{ name: '', at: 1 }, { name: 'A' }, { name: 'A', at: Number.NaN }, 'A', ['A', 1]]) assert.equal(cleanPolicy({ pinBy }).pinBy, undefined);

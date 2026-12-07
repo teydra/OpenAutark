@@ -1,5 +1,5 @@
 // Owns: what this phone does with an agent's ring – the decisions as pure Java so a host test proves them without a device
-// (calls rebuild P3, DESIGN §5.7; Stanislaus 07.12.2026: an agent rings him with sound or on the display only, on the devices
+// (calls rebuild P3, DESIGN §5.7; owner 07.12.2026: an agent rings him with sound or on the display only, on the devices
 // it chose, and Accept opens the call with audio in one tap). Input: the 'notify' event's call object {id, until, alert?,
 // devices?, with?} (apps/desktop shared/api/events.ts) and what the phone says of itself (API level, a cellular call, locked,
 // what Telecom and the full-screen permission allow). Output: the Ring (what to show) and the Plan (which channel, whether the

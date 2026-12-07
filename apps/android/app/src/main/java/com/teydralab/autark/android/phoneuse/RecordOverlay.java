@@ -1,4 +1,4 @@
-// Owns: the phone's recording state for an input secret (Stanislaus 06.12.2026: "irgendwas zeichnen oder so, was ich nicht
+// Owns: the phone's recording state for an input secret (owner 06.12.2026: "irgendwas zeichnen oder so, was ich nicht
 // will, dass die KI das sieht"): a full-screen layer with a red frame and a red bar "Recording for <agent>: do it now, tap ✓
 // when done" with ✓ and ✕ (a tap on the bar's words moves it to the other edge, so it never covers what the person needs).
 // It takes the person's own touches – one finger, a faint trail while it is down – and hands each finished stroke to

@@ -1,4 +1,4 @@
-// An old profile this version cannot open goes aside by itself (04.12.2026, Konrad/Stanislaus: a customer and a Linux
+// An old profile this version cannot open goes aside by itself (04.12.2026, Konrad/owner: a customer and a Linux
 // laptop stood at the repair screen "This data is from an older Autark (schema 91)…"). At the top of main/index.ts –
 // after the company's folder is known, before the keyring name, the single-instance lock, the run state, the logs or
 // Chromium open any file in it – the data folder is renamed as a whole to "<name>-old-<UTC time>" beside it when its

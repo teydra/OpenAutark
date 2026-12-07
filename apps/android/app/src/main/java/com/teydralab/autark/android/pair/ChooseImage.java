@@ -1,4 +1,4 @@
-// Owns: the fixed bar under the scanner with one button, "Choose QR image" (26.11.2026, Stanislaus: no photo strip): it opens the
+// Owns: the fixed bar under the scanner with one button, "Choose QR image" (26.11.2026, owner: no photo strip): it opens the
 // system's own image chooser (ACTION_GET_CONTENT, request 46 – no photo permission, nothing is listed by the app), reads the
 // chosen picture (long side <= 1600 px) through QrDecode on its one background thread and hands the QR text on. Never: asks for a
 // permission, lists, uploads or keeps a picture.

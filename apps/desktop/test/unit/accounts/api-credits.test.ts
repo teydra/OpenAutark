@@ -1,4 +1,4 @@
-// 23.11.2026 (Stanislaus, Konrad task_pkzytj9m): Settings › Models names a Claude plan as Anthropic does today – Max with 20× usage
+// 23.11.2026 (owner, Konrad task_pkzytj9m): Settings › Models names a Claude plan as Anthropic does today – Max with 20× usage
 // is "Ultra" (auth status: subscriptionType "max", planTier "max_20x"); each Claude plan row offers its monthly API credits (Max,
 // Ultra, Team) or else an API key as reserve; a key pasted there is stored in the catalog only – the account row names its handle,
 // no row, event or log line holds the value; "Let the AI set it up" gives the personal manager one to-do, written as the person's.

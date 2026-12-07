@@ -133,7 +133,7 @@ export function storedForm(kind: string, value: string, field?: string): { store
   if (kind === 'card' && (field === undefined || field === 'number')) return { stored: value, hint: `•••• ${DIGITS_ONLY(value).slice(-4)}` };
   if (kind === 'text') return { stored: value, hint: textHint(value) };
   if (kind === 'input-sequence') {
-    const hint = storedInputHint(value); // Stanislaus 06.12.2026: recorded on a device (input-sequence.ts), never typed
+    const hint = storedInputHint(value); // owner 06.12.2026: recorded on a device (input-sequence.ts), never typed
     if (!hint) throw new WorkforceError('bad_request', 'An input recording is made on the device (phone.record_input / computer.record_input), not typed.');
     return { stored: value, hint };
   }

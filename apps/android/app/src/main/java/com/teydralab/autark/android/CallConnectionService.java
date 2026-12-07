@@ -1,4 +1,4 @@
-// Owns: Android's call machinery for an agent's ring (calls rebuild P3, DESIGN §5.7; Stanislaus 07.12.2026: "a real incoming
+// Owns: Android's call machinery for an agent's ring (calls rebuild P3, DESIGN §5.7; owner 07.12.2026: "a real incoming
 // call"). A self-managed ConnectionService with one PhoneAccount ("Autark", CAPABILITY_SELF_MANAGED, MANAGE_OWN_CALLS): a sound ring
 // on a phone without a cellular call is handed to Telecom (addNewIncomingCall), Telecom creates an AutarkConnection and asks it
 // to show the call's UI (the CallStyle notice, CallNotice.post), and while the call is active Telecom knows the app is in a call:

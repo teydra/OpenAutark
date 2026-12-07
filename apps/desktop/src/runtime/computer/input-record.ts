@@ -1,4 +1,4 @@
-// The PC side of input recordings (computer.record_input / computer.enter_input, Stanislaus 06.12.2026): a window's UI
+// The PC side of input recordings (computer.record_input / computer.enter_input, owner 06.12.2026): a window's UI
 // Automation tree as the replay check sees it (ScreenNow, window-relative pixels), the recorder process
 // (resources/computer/windows-record.ps1 – its own short process, so a 60 s recording never blocks or restarts the shared
 // helper), its strokes turned into a RawRecording, and the replay of planned strokes as the helper's own 'path' drags under

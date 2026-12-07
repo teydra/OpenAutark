@@ -1,6 +1,6 @@
 // Pure helpers of the remote website tab (RemoteWebTab.tsx, B-076): the feed key of a tab on a PC and the call target
 // it stands for (no device: this PC), which remote problems can replace the picture, and the rule that says
-// the same input failure only once in a while. Konrad 24.11.2026 (Stanislaus: red banners on every short drop): a drop of this window's
+// the same input failure only once in a while. Konrad 24.11.2026 (owner: red banners on every short drop): a drop of this window's
 // connection keeps the last picture and shows nothing here – the status line's one quiet line says it after 5 s – and
 // what the person does meanwhile is held in order and sent once the connection is back (rpc.ts, up to QUEUE_LIMIT_MS).
 // Owns: these helpers. Never: renders, calls the runtime or keeps input.

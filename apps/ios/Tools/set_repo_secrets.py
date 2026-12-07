@@ -8,7 +8,7 @@ gives them to workflow runs on main only, while repository secrets reach a workf
 pushes. With --apply the helper first makes sure the environment exists with exactly the protection of android-release:
 deployments from main only, the required reviewer teydra (so every run that gets the Apple key waits for one click), and
 no admin bypass. Only when GitHub reports exactly that does it write the secrets. The click is made by Juri or Felix
-through the teydra login in the browser, never by Stanislaus.
+through the teydra login in the browser, never by the owner.
 
 Needs `cryptography` and OpenSSL 3 ($OPENSSL_BIN, else openssl); for --apply also `pynacl` and a token that may administer
 environments and write their secrets ($GITHUB_TOKEN, else `git credential fill` for github.com; fine-grained: Administration

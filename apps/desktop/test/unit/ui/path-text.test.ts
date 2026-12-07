@@ -15,8 +15,8 @@ const marked = new Marked({ gfm: true, breaks: false, async: false }, { renderer
 const chips = (text: string): string[] => [...(marked.parse(text) as string).matchAll(/data-path="([^"]*)"/g)].map((match) => match[1]!.replace(/&amp;/g, '&'));
 
 test('bare Windows paths: spaces inside folders, umlauts, closing punctuation outside, a folder with its closing backslash', () => {
-  assert.deepEqual(chips('Datei: C:\\Users\\Heess\\AppData\\Roaming\\Autark Companies\\company-2\\workspace\\podcast-ki-power\\Einwilligungserklaerung_Stanislaus_Hees.pdf.'),
-    ['C:\\Users\\Heess\\AppData\\Roaming\\Autark Companies\\company-2\\workspace\\podcast-ki-power\\Einwilligungserklaerung_Stanislaus_Hees.pdf'], 'Paula\'s path, the full stop outside');
+  assert.deepEqual(chips('Datei: C:\\Users\\Alex\\AppData\\Roaming\\Autark Companies\\company-2\\workspace\\podcast-ki-power\\Einwilligungserklaerung_Alex_Doe.pdf.'),
+    ['C:\\Users\\Alex\\AppData\\Roaming\\Autark Companies\\company-2\\workspace\\podcast-ki-power\\Einwilligungserklaerung_Alex_Doe.pdf'], 'Paula\'s path, the full stop outside');
   assert.deepEqual(chips('Öffne „C:\\Users\\Jörg\\Übersicht März.xlsx“ bitte'), ['C:\\Users\\Jörg\\Übersicht'],
     'a space in the last name ends a bare path (backticks keep it whole); umlauts stay');
   assert.deepEqual(chips('Öffne „C:\\Users\\Jörg\\Übersicht.xlsx“, bitte'), ['C:\\Users\\Jörg\\Übersicht.xlsx']);

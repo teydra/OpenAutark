@@ -107,7 +107,7 @@ test('the patch: a later copy makes the section equal; at the first sync the joi
   assert.deepEqual(settingsPatch(local, incoming, true), { voice: { realtime: 'auto' } }, 'merging: the texts and what only this PC has stay');
   assert.deepEqual(settingsPatch(local, { profile: { name: 'Lena Berg' } }), { profile: { name: 'Lena Berg', company: null, timezone: null } }, 'a set text replaces one');
   assert.deepEqual(settingsPatch(local, { devices: { peerPort: 9 } }), {}, 'this PC\'s own sections never change');
-  const notes = { profile: { name: 'Stan', notes: 'du' } } as unknown as Settings;
+  const notes = { profile: { name: 'Alex', notes: 'du' } } as unknown as Settings;
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': '' }, true), {}, 'at the first sync an empty notes text never replaces one');
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': 'Sie' }), { profile: { notes: 'Sie' } });
   assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.notes': 'du', 'pointer.pace': null, 'ai.language': null,

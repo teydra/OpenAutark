@@ -1,5 +1,5 @@
 // computer.record_input and computer.enter_input – input secrets on a Windows PC, the twin of phone/input-tools.ts
-// (Stanislaus 06.12.2026: "irgendwas zeichnen oder so, was ich nicht will, dass die KI das sieht … deswegen gehört das zum
+// (owner 06.12.2026: "irgendwas zeichnen oder so, was ich nicht will, dass die KI das sieht … deswegen gehört das zum
 // Secrets-Katalog"). The person clicks or drags in one window while a red frame and bar show; Autark stores it as a secret
 // of kind input-sequence, window-relative (process + window size), and the agent gets the handle and a description. A
 // replay checks the window (secrets/input-replay.ts) and enters it once. The PC cannot ask in a bubble: after a miss the

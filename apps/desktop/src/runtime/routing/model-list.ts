@@ -142,7 +142,7 @@ function useModelList(s: RuntimeServices, use: 'decision' | 'embeddings'): strin
   ].join('\n');
 }
 
-/** " (Stanislaus set it)" / " (I set it myself)" – who set my start model (ModelPolicy.pinBy), else nothing. */
+/** " (Alex set it)" / " (I set it myself)" – who set my start model (ModelPolicy.pinBy), else nothing. */
 function setBy(agent: Agent): string {
   const by = agent.modelPolicy?.pinBy;
   if (by?.self) return ' (I set it myself)';

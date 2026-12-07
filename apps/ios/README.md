@@ -151,7 +151,7 @@ Solange die App läuft, werden die `notify`-Live-Rahmen des Geräts (Thema `syst
 bis die Senke ihn nahm; Vergessen meldet „kein Token mehr“. Die Senke der App (`PagePushSink`) schickt `{t:'push.token', token, env, bundle, platform:'apns'}` über den vorhandenen Port an die Seite (jeder neuen Seite nachgeliefert).
 `Info.plist` trägt `AutarkPushEnabled: false`: solange der Schalter aus ist, fragt nichts und registriert nichts.
 
-**Was fehlt und eine Entscheidung braucht (Konrad/Felix):** (1) das **Apple Developer Program** (Stanislaus, 99 USD/Jahr), die Push-Berechtigung `aps-environment` im signierten Profil und – für Anrufe – `com.apple.developer.usernotifications.time-sensitive`;
+**Was fehlt und eine Entscheidung braucht (Konrad/Felix):** (1) das **Apple Developer Program** (der Inhaber, 99 USD/Jahr), die Push-Berechtigung `aps-environment` im signierten Profil und – für Anrufe – `com.apple.developer.usernotifications.time-sensitive`;
 (2) **wer APNs sendet.** Die PCs sprechen heute nur Web Push (VAPID, `runtime/pwa/push.ts`) – eine `WKWebView`-App bekommt das nicht. APNs verlangt einen Schlüssel (.p8) des Entwicklerkontos, den ein PC der Nutzer nicht halten darf:
 es braucht einen kleinen Server (am ehesten der Treffpunkt, `services/remote-relay`), dem der PC „diese Mitteilung an dieses Gerät“ meldet (der Treffpunkt kennt die Geräteschlüssel); (3) auf dem PC einen Ort für das Token
 (Vorschlag: `phone.pushToken {token, env, bundle}`, an die Geräte-Zeile des Handys; `phone.forget` löscht es) und die Seite, die `push.token` weiterreicht; (4) `UIBackgroundModes: remote-notification` und ein stilles `clear`, damit gelesene
@@ -223,7 +223,7 @@ Damit der PC ein iPhone sieht und bedient (Bildschirmfoto, Elementbaum, Tippen, 
 XCUITest-Ziel: **`AutarkRunnerUITests`** im eigenen Schema **`AutarkRunner`**, ohne Ziel-App (es bedient, was vorn ist). Der PC startet es über go-ios
 (`ios runtest`), gibt ein frisches Lauf-Token und einen Port mit, und spricht dann das eigene Protokoll **`workspace/apple-plattformen/PROTOKOLL-RUNNER.md` v1**
 (Vorspann `ATKRUN1\n`, Rahmen `u32be jsonLen | u32be binLen | JSON | Binäranhang`, beidseitiger HMAC-Nachweis). Entwurf und Begründungen:
-`workspace/apple-plattformen/RUNNER-DESIGN.md`. Kein Code, keine Namen, Pfade oder Begriffe aus Appiums WebDriverAgent (Entscheidung Stanislaus, 21.11.2026).
+`workspace/apple-plattformen/RUNNER-DESIGN.md`. Kein Code, keine Namen, Pfade oder Begriffe aus Appiums WebDriverAgent (Entscheidung des Inhabers, 21.11.2026).
 
 | Ort | Inhalt |
 |---|---|

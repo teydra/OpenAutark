@@ -8,13 +8,13 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { voiceLine } from '../../../src/runtime/calls/talker-prompt.ts';
 
-const s = { settings: { get: () => ({ profile: { name: 'Stan' } }) }, secrets: { redact: (text: string) => text } } as unknown as RuntimeServices;
+const s = { settings: { get: () => ({ profile: { name: 'Alex' } }) }, secrets: { redact: (text: string) => text } } as unknown as RuntimeServices;
 const line = (body: string, attachments: Message['attachments'] = []) => ({ body, attachments }) as unknown as Message;
 
 test('voice line: a picture with the line is named, the words stay as said', () => {
-  assert.equal(voiceLine(s, [line('Was ist das?')]), 'Stan said: "Was ist das?"');
+  assert.equal(voiceLine(s, [line('Was ist das?')]), 'Alex said: "Was ist das?"');
   assert.equal(
     voiceLine(s, [line('Was ist das?', [{ fileId: 'f', name: 'Cut-out.jpg', mime: 'image/jpeg', size: 1 }, { fileId: 'a', name: 'Utterance.wav', mime: 'audio/wav', size: 1 }])]),
-    'Stan said: "Was ist das?" – and shows a picture with it (Cut-out.jpg); I do not see it, my work does',
+    'Alex said: "Was ist das?" – and shows a picture with it (Cut-out.jpg); I do not see it, my work does',
   );
 });

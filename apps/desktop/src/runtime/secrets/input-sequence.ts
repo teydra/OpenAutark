@@ -1,4 +1,4 @@
-// Input secrets (Stanislaus 06.12.2026, 16:48 and 17:54): some private things are not text – a drawn pattern, a bank
+// Input secrets (owner 06.12.2026, 16:48 and 17:54): some private things are not text – a drawn pattern, a bank
 // app's on-screen PIN pad, a drawing the AI must not see. The person does it once on their own screen while Autark
 // records (phone.record_input / computer.record_input); it is stored like any secret, kind 'input-sequence', and an
 // agent replays it by its handle (phone.enter_input / computer.enter_input) without ever seeing it – a password

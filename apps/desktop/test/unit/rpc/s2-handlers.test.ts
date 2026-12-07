@@ -33,7 +33,7 @@ function setup() {
   const db = memoryDb();
   const data = tempDir('wf-s2-');
   const agent: { id: string; name: string; mode: string; modelPolicy?: Record<string, unknown> } = { id: 'ag_01jab3k9z7mx2c4q', name: 'Manager', mode: 'manager' };
-  const profile = { name: 'Stanislaus' };
+  const profile = { name: 'Alex' };
   const services = {
     db,
     paths: { data: data.dir },
@@ -243,7 +243,7 @@ test('models, policies and routing preview', async () => {
   assert.deepEqual(calls.slice(-2).map((entry) => entry[0]), ['extras.catalogRefresh', 'catalog.list']);
 
   await call('models.setPolicy', { agentId: 'ag_01jab3k9z7mx2c4q', policy: { pin: 'claude:claude-opus-5-5', effort: 'high', avoid: ['codex:gpt-6.1-sol'] } });
-  assert.deepEqual(named('policies.set')[0], ['policies.set', { agentId: 'ag_01jab3k9z7mx2c4q' }, { pin: 'claude:claude-opus-5-5', effort: 'high', avoid: ['codex:gpt-6.1-sol'], pinBy: { name: 'Stanislaus', at: 1_000 } }]);
+  assert.deepEqual(named('policies.set')[0], ['policies.set', { agentId: 'ag_01jab3k9z7mx2c4q' }, { pin: 'claude:claude-opus-5-5', effort: 'high', avoid: ['codex:gpt-6.1-sol'], pinBy: { name: 'Alex', at: 1_000 } }]);
   await rejectsCode(call('models.setPolicy', { policy: { floorTier: 'frontier', ceilingTier: 'small' } }), 'bad_request');
   await rejectsCode(call('models.setPolicy', { policy: { effort: 'turbo' } }), 'bad_request');
 
@@ -329,12 +329,12 @@ test('B-083 models.setPolicy: an agent\'s start model names who set it; an uncha
   const AGENT = 'ag_01jab3k9z7mx2c4q';
   const stored = () => named('policies.set').at(-1)?.slice(1);
   await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'claude:claude-opus-5-5' } }, FULL_SECURE);
-  assert.deepEqual(stored(), [{ agentId: AGENT }, { pin: 'claude:claude-opus-5-5', pinBy: { name: 'Stanislaus', at: 1_000 } }], 'the owner\'s phone sets it in the owner\'s name');
+  assert.deepEqual(stored(), [{ agentId: AGENT }, { pin: 'claude:claude-opus-5-5', pinBy: { name: 'Alex', at: 1_000 } }], 'the owner\'s phone sets it in the owner\'s name');
   agent.modelPolicy = { pin: 'claude:claude-opus-5-5', pinBy: { name: 'Manager', at: 5, self: true } };
   await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'claude:claude-opus-5-5', effort: 'high' } });
   assert.deepEqual(stored()?.[1], { pin: 'claude:claude-opus-5-5', effort: 'high', pinBy: { name: 'Manager', at: 5, self: true } }, 'the same start model keeps who set it');
   await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' } });
-  assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Stanislaus', at: 1_000 } }, 'a new one names the person');
+  assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Alex', at: 1_000 } }, 'a new one names the person');
   await call('models.setPolicy', { agentId: AGENT, policy: {} });
   assert.deepEqual(stored()?.[1], {}, 'Auto: no start model, no origin');
   await call('models.setPolicy', { agentId: AGENT, conversationId: 'cv_01jab3k9z7mx2c4q', policy: { pin: 'codex:gpt-6.1-sol' } });
@@ -343,9 +343,9 @@ test('B-083 models.setPolicy: an agent\'s start model names who set it; an uncha
   agent.modelPolicy = undefined;
   await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' } });
   assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'the person', at: 1_000 } }, 'no profile name');
-  profile.name = 'Stanislaus';
+  profile.name = 'Alex';
   await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Mallory', at: 1 } } });
-  assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Stanislaus', at: 1_000 } }, 'a sent pinBy is ignored: the runtime writes its own');
+  assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Alex', at: 1_000 } }, 'a sent pinBy is ignored: the runtime writes its own');
   agent.modelPolicy = { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Manager', at: 5, self: true } };
   await call('models.setPolicy', { agentId: AGENT, policy: { ...agent.modelPolicy, effort: 'low' } });
   assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol', effort: 'low', pinBy: { name: 'Manager', at: 5, self: true } }, 'the stored policy with one field edited keeps its origin');

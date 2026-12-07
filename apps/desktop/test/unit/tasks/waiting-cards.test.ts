@@ -27,10 +27,10 @@ function setup() {
 }
 
 const FOUR: Array<[string, string, string]> = [
-  ['Build the installer', 'ag_tom', 'Stanislaus: Is the signing stick ready?'],
+  ['Build the installer', 'ag_tom', 'Alex: Is the signing stick ready?'],
   ['Sign the package', 'ag_tom', 'Is the signing stick ready? Then I sign.'],
   ['Publish the release', 'ag_lea', 'is the signing stick ready'],
-  ['Announce it', 'ag_mara', 'Stanislaus – Is the signing stick ready?'],
+  ['Announce it', 'ag_mara', 'Alex – Is the signing stick ready?'],
 ];
 
 test('four tasks waiting on the same question are one card with who asks, since when and how many', () => {

@@ -394,7 +394,7 @@ public final class UseService extends AccessibilityService {
             TodoButton button = todo;
             try {
                 // A hide that did not finish in time never costs the picture (it is taken, a bubble in it at worst): the person
-                // asked for a screenshot of the page (Stanislaus 25.11.2026), and "no screenshot" helps nobody.
+                // asked for a screenshot of the page (owner 25.11.2026), and "no screenshot" helps nobody.
                 if (!bubble.hideForShot()) Log.w("autark", "the AI's bubble did not hide in time for a screenshot");
                 if (button != null && !button.hideForShot()) Log.w("autark", "the to-do button did not hide in time for a screenshot");
                 if (SystemClock.elapsedRealtime() >= deadline || Thread.currentThread().isInterrupted()) return null;
@@ -831,7 +831,7 @@ public final class UseService extends AccessibilityService {
         if (!ok.get()) throw state.acting() ? new UseError("conflict", CANCELLED) : interrupted();
     }
 
-    // ------------------------------------------------------------------ input secrets (Stanislaus 06.12.2026)
+    // ------------------------------------------------------------------ input secrets (owner 06.12.2026)
 
     /** How long the person has for a recording at most (desktop RECORD_SECONDS). */
     static final long RECORD_SECONDS = 60;
