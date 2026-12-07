@@ -5,7 +5,7 @@
 // Owns: shapes and constants only. Never: logic, keys or tokens.
 
 import type { StopSignal } from '../flow/pending.ts'; // the part of an AbortSignal shared code may name (an AbortSignal fits)
-import type { CallState } from './call.ts';
+import type { CallRing, CallState } from './call.ts';
 import type { VoiceMouth } from './call-voice-keys.ts';
 
 // ------------------------------------------------------------------ who is in the call
@@ -376,6 +376,8 @@ export interface RecentCall {
   agents: string[];
   /** The end verdict in one line ("Konrad: moves the build to the server"). */
   outcome?: string;
+  /** 3.1.91 (a PC on 0.3.36+; older ones leave these out): the call's row (its item, where a tap opens the chat), an agent's ring (what callState reads) and a running call's devices ("S23 and teydra-server"). */
+  itemId?: string; ring?: Pick<CallRing, 'until' | 'answeredAt' | 'declined'>; devices?: string;
 }
 
 // ------------------------------------------------------------------ settings (Settings.calls, shared/model/system.ts)

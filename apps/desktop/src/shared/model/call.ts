@@ -132,10 +132,11 @@ export function previewable(message: Pick<Message, 'kind' | 'meta' | 'silent'>):
   return callRecord(message) ? true : !message.silent && !callLine(message);
 }
 
-/** callLine in SQL over the messages table (its `meta` JSON column): what list previews and unread counts leave out. */
-export const CALL_LINE_SQL = `COALESCE((json_type(meta, '$.call.id') IS NOT NULL AND json_type(meta, '$.call.lines') IS NULL) OR json_type(meta, '$.status.details.callId') = 'text', 0)`;
+/** callLine in SQL over the messages table (its `kind` and `meta` JSON columns), rule for rule: what list previews and unread counts leave out. */
+// `IS`, not `=`: json_type of a missing path is NULL, and NOT (… AND NULL) would stay NULL – a call row without lines not hidden.
+export const CALL_LINE_SQL = `COALESCE(CASE WHEN json_type(meta, '$.call') IS 'object' THEN NOT (kind IS 'status' AND json_type(meta, '$.call.lines') IS 'array') ELSE kind IS 'status' AND json_type(meta, '$.status.details.callId') IS 'text' END, 0)`;
 /** callRecord in SQL: the call's own row – the chat's call item, shown as its preview. */
-export const CALL_ITEM_SQL = `COALESCE(kind = 'status' AND json_type(meta, '$.call.lines') = 'array', 0)`;
+export const CALL_ITEM_SQL = `(kind IS 'status' AND json_type(meta, '$.call.lines') IS 'array')`;
 
 /** B-081: where a call stands now – a ring nobody took is missed once its time is over (also before its end is written). */
 export function callState(record: Pick<CallRecord, 'ring' | 'endedAt'>, now: number): CallState {

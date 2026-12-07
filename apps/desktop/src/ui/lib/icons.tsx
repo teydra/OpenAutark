@@ -16,6 +16,7 @@ export type IconName =
   | 'git-branch' | 'git-merge' | 'arrow-right' | 'globe' | 'key'
   | 'lightbulb'
   | 'phone' | 'phone-disconnect' // live calls in chats
+  | 'phone-plus' | 'phone-outgoing' | 'phone-incoming' // 3.1.91: the Calls page's New call and each call's direction
   | 'arrows-out-simple' | 'arrows-in-simple' | 'share' // B-044: workspace full view, Give to agent
   | 'list-plus' | 'stop-circle' // B-044: the palette's New task, the emergency stop (not a checkbox square)
   | 'play' | 'hourglass-simple' // playing a video or the tour, a split's waiting step

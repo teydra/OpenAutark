@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { CALL_ITEM_SQL, CALL_LINE_SQL, callLine, previewable, type CallRecord } from '../../../src/shared/model/call.ts';
+import { CALL_ITEM_SQL, CALL_LINE_SQL, callLine, callRecord, previewable, type CallRecord } from '../../../src/shared/model/call.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { summaryText } from '../../../src/runtime/calls/call-end.ts';
 import { groupRows } from '../../../src/ui/chat/message-rows.ts';
@@ -38,16 +38,23 @@ test('callLine: the call\'s lines and join notes are the call\'s; the record and
   assert.equal(previewable(typed), true);
 });
 
-test('CALL_LINE_SQL and CALL_ITEM_SQL say what callLine says, on real rows (unread and preview read them)', () => {
+// Rows that only look like call rows: a text row carrying a join note's details, a status row whose call has no lines array.
+const textWithCallId = base(8, { body: 'not a note', meta: { status: { type: 'note', text: 'x', details: { callId: '1.3.812' } } } as Message['meta'] });
+const recordWithoutLines = base(9, { kind: 'status', authorId: 'system', authorKind: 'system', silent: true, meta: { call: { id: '1.3.812', participant: 'device:pc', name: 'PC' } } as Message['meta'] });
+const ROWS = [item, said, answer, joined, typed, quiet, base(7, { meta: {} }), textWithCallId, recordWithoutLines];
+
+test('CALL_LINE_SQL and CALL_ITEM_SQL say what callLine and previewable say, row for row (unread and preview read them)', () => {
   const db = new DatabaseSync(':memory:');
   db.exec('CREATE TABLE messages (id TEXT, kind TEXT, silent INTEGER, meta TEXT)');
   const add = db.prepare('INSERT INTO messages VALUES (?, ?, ?, ?)');
-  for (const message of [item, said, answer, joined, typed, quiet, base(7, { meta: {} })]) add.run(message.id, message.kind, message.silent ? 1 : 0, JSON.stringify(message.meta));
-  const ids = (where: string) => (db.prepare(`SELECT id FROM messages WHERE ${where} ORDER BY id`).all() as Array<{ id: string }>).map((row) => row.id);
-  assert.deepEqual(ids(CALL_LINE_SQL), ['msg_2', 'msg_3', 'msg_4']);
-  assert.deepEqual(ids(`NOT ${CALL_LINE_SQL}`), ['msg_1', 'msg_5', 'msg_6', 'msg_7'], 'an empty meta is no call line (no NULL slips through)');
-  assert.deepEqual(ids(CALL_ITEM_SQL), ['msg_1']);
-  assert.deepEqual(ids(`(silent = 0 AND NOT ${CALL_LINE_SQL}) OR ${CALL_ITEM_SQL}`), ['msg_1', 'msg_5', 'msg_7'], 'what a preview may show');
+  for (const message of ROWS) add.run(message.id, message.kind, message.silent ? 1 : 0, JSON.stringify(message.meta));
+  const sql = (id: string, where: string) => (db.prepare(`SELECT (${where}) AS hit FROM messages WHERE id = ?`).get(id) as { hit: number }).hit === 1;
+  for (const row of ROWS) {
+    assert.equal(sql(row.id, CALL_LINE_SQL), callLine(row), `callLine of ${row.id}`);
+    assert.equal(sql(row.id, `NOT ${CALL_LINE_SQL}`), !callLine(row), `no NULL slips through for ${row.id}`);
+    assert.equal(sql(row.id, CALL_ITEM_SQL), callRecord(row) !== undefined, `callRecord of ${row.id}`);
+    assert.equal(sql(row.id, `(silent = 0 AND NOT ${CALL_LINE_SQL}) OR ${CALL_ITEM_SQL}`), previewable(row), `previewable of ${row.id}`);
+  }
   db.close();
 });
 

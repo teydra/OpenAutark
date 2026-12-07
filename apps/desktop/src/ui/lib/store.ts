@@ -57,6 +57,7 @@ export const roomOf = (task: Pick<Task, 'id' | 'parentId'>): string => task.pare
 export const shownConversationId = computed<string | null>(() => {
   const at = route.value;
   if (at.view === 'chat') return at.id;
+  if (at.view === 'calls') return at.chat ?? null; // 3.1.91: a chat opened from the Calls page
   if (at.view !== 'tasks' || !at.task) return null;
   const task = taskViews.value.get(at.task);
   return task ? roomOf(task) : at.task;
