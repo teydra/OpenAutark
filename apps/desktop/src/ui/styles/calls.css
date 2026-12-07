@@ -94,13 +94,13 @@
 .call-engine-details dd { margin: 0; }
 .call-engine-details dd[data-unofficial] { color: var(--warn); }
 .call-unofficial-note { margin: 10px 0 0; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
-.in-call-notice { margin: -4px 0 0; color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); }
+.in-call .in-call-notice { margin: -4px 0 0; color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); white-space: normal; } /* on two lines when it must: never cut off */
 
 .in-call-body { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; overflow: auto; }
 .in-call.phone .in-call-body { justify-content: center; }
 .call-roster { display: flex; flex-direction: column; gap: 10px; }
 .call-in-list { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 14px 18px; margin: 0; padding: 0; list-style: none; }
-.in-call.panel .call-in-list { justify-content: flex-start; flex-direction: column; gap: 8px; }
+.in-call.panel .call-in-list { justify-content: flex-start; flex-direction: column; gap: 8px; padding: 5px; } /* room for the speaking ring: the body scrolls, so it would cut it */
 .call-in { display: grid; justify-items: center; align-content: start; gap: 4px; width: 130px; text-align: center; }
 .in-call.panel .call-in { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; justify-items: start; column-gap: 10px; width: auto; text-align: left; }
 .in-call.panel .call-in-face { grid-row: 1 / span 3; align-self: start; }
