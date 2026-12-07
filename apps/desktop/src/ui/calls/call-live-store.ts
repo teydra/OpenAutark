@@ -231,3 +231,18 @@ export function invite(callId: string, who: { agents?: string[]; people?: string
     if (result.refused.length) pushToast({ title: 'Not added', body: result.refused.map((one) => `${one.name}: ${one.why}`).join('\n'), tone: 'error' });
   }).catch((error: unknown) => toastError(error, 'Not added'));
 }
+
+/** The call floor's "Let speak" (grant) and "Not now" (dismiss) on a waiting agent (FloorQueue.tsx). */
+export function floorTap(callId: string, op: 'grant' | 'dismiss', agentId: string): void {
+  if (demo) {
+    change(callId, (state) => {
+      if (!state.floor) return state;
+      const queue = state.floor.queue.filter((bid) => bid.agentId !== agentId);
+      const bid = state.floor.queue.find((one) => one.agentId === agentId);
+      if (op === 'dismiss') return { ...state, floor: { ...state.floor, queue, ...(state.floor.next?.agentId === agentId ? { next: undefined } : {}) } };
+      return { ...state, floor: { ...state.floor, queue, next: { agentId, why: 'tap', at: Date.now(), ...(bid?.about ? { about: bid.about } : {}) } } };
+    });
+    return;
+  }
+  void rpc.call('calls.floorTap', { callId, op, agentId }).then(putLive).catch((error: unknown) => toastError(error, 'Not changed'));
+}

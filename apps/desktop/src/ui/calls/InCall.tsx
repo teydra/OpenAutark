@@ -27,6 +27,7 @@ import { KnockChip } from './KnockChip.tsx';
 import { askPhoneRoutes, audioControlLabel, phoneRoutes } from './phone-route.ts';
 import { Roster } from './Roster.tsx';
 import { StopBanner } from './StopBanner.tsx';
+import { FloorQueue } from './FloorQueue.tsx';
 
 /** The clock of a running screen, once a second. */
 export function useNow(): number {
@@ -38,18 +39,9 @@ export function useNow(): number {
   return now;
 }
 
-/** When Luna's newest pick came (its line shows for 5 s). */
-function useGateAt(state: CallLiveState): number | undefined {
-  const [at, setAt] = useState<number | undefined>(undefined);
-  const key = state.gate?.last ? `${state.gate.last.pick.join(',')}|${state.gate.last.why}` : '';
-  useEffect(() => { if (key) setAt(Date.now()); }, [key]);
-  return at;
-}
-
 export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel'; onHangUp(): void; onMinimize?: () => void }) {
   const { state } = props;
   const now = useNow();
-  const gateAt = useGateAt(state);
   const addAnchor = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
   const chat = conversationMap.value.get(state.conversationId);
@@ -68,8 +60,9 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
       </header>
       <p class="call-ai-voice in-call-notice">{AI_VOICE_NOTICE}{state.voice?.mode === 'quiet' ? ' · the voice listens quietly' : ''}</p>
       <div class="in-call-body">
-        <Roster state={state} now={now} compact={props.layout === 'panel'} gateAt={gateAt} />
+        <Roster state={state} now={now} compact={props.layout === 'panel'} />
         {knocking.map((agent) => <KnockChip key={agent.agentId} callId={state.callId} agent={agent} />)}
+        <FloorQueue state={state} />
       </div>
       <div class="in-call-caption" aria-live="polite">
         {stopped && <StopBanner state={state} />}

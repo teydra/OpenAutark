@@ -2,6 +2,9 @@
 // who rings – shapes in shared/model/call-live.ts. Registered from handlers/index.ts.
 //   calls.role – the person's tap on a face: bring a listening agent in, send one to the background, remove it, let a
 //     knocking agent in ('in') or not ('out'); by 'person'.
+//   calls.floorTap – the person's "Let speak" (grant) or "Not now" (dismiss) on an agent in the call floor's queue
+//     (calls/floor, Meetings with AIs F2); only while the call has a floor. Let speak asks mayJoin as a tap to bring in;
+//     Not now on the agent the floor already brought in (next) also sends it back to the background.
 //   calls.invite – the person's "+ Add": agents in (by 'person'), colleagues of the call's chat rung into it.
 //     Both ways in ask calls-chat.ts mayJoin: the person's tap adds a group's missing member first; a 1:1 stays two.
 //   calls.recent – the Calls page: the newest call rows of every chat, with who was in and the end verdict.
@@ -13,6 +16,7 @@ import { callRecord, callState } from '../../../shared/model/call.ts';
 import type { CallInviteResult, RecentCall } from '../../../shared/model/call-live.ts';
 import { activeAgents, mayJoin } from '../../calls/live/calls-chat.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
+import { floorOf } from '../../calls/live/live-wiring.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
 import { input, oneOf, optNum, optStrings, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -74,6 +78,28 @@ export function register(table: HandlerTable): void {
     const closed = role === 'out' ? undefined : mayJoin(ctx.services, state, agentId, 'person', role);
     if (closed) throw new WorkforceError('conflict', `This agent cannot come in: ${closed}.`, { details: { agentId } });
     return hubOf(ctx).setRole(callId, agentId, role, 'person');
+  });
+  table.add('calls.floorTap', { agent: 'open', params: {
+    type: 'object',
+    description: 'The person\'s tap on an agent waiting to speak in a call: grant ("Let speak") brings it in next, dismiss ("Not now") drops its wish.',
+    properties: { callId: { type: ['string', 'null'], maxLength: 64 }, op: { type: 'string', enum: ['grant', 'dismiss', null] }, agentId: { type: ['string', 'null'], maxLength: 128 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    callDevice(ctx);
+    const callId = text(o, 'callId', { max: 64 });
+    const agentId = text(o, 'agentId', { max: 128 });
+    const op = oneOf(o, 'op', ['grant', 'dismiss'] as const);
+    const state = running(ctx, callId);
+    const floor = floorOf(ctx.services);
+    if (!state.floor || !floor) throw new WorkforceError('conflict', 'This call has no turn-taking (call floor) now.', { details: { callId } });
+    if (!state.agents.some((agent) => agent.agentId === agentId)) throw new WorkforceError('not_found', 'No such agent in this call.', { details: { agentId } });
+    const closed = op === 'grant' ? mayJoin(ctx.services, state, agentId, 'person', 'in') : undefined;
+    if (closed) throw new WorkforceError('conflict', `This agent cannot come in: ${closed}.`, { details: { agentId } });
+    // "Not now" on the agent the floor already brought in (next, role in by the gate): back to the background, so its post is not spoken
+    const back = op === 'dismiss' && state.floor.next?.agentId === agentId && state.agents.some((agent) => agent.agentId === agentId && agent.role === 'in' && agent.by === 'gate');
+    floor.tap(callId, op, agentId);
+    return back ? hubOf(ctx).setRole(callId, agentId, 'listening', 'person', 'not now') : running(ctx, callId);
   });
   table.add('calls.invite', { agent: 'open', params: {
     type: 'object',

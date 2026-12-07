@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Gate, GATE_TIMEOUT_MS, readGateAnswer, type GateAsk } from '../../../../src/runtime/calls/live/gate.ts';
+import { Gate, GATE_TIMEOUT_MS, readListenerAnswer, type GateAsk } from '../../../../src/runtime/calls/live/gate.ts';
 import { GATE_SCHEMA, gateLine, type GateInput } from '../../../../src/runtime/calls/live/gate-prompt.ts';
 import { GATE_SESSION_ASKS, lunaAsk, stopGate, wireGate } from '../../../../src/runtime/calls/live/gate-wiring.ts';
 import type { CallParts } from '../../../../src/runtime/calls/wiring.ts';
@@ -48,15 +48,22 @@ test('names: a name said finds its agent in spelling and sound variants – and 
   assert.equal(addressesEveryone('Alles klar'), false, '"alles" is not "alle"');
 });
 
-test('readGateAnswer: JSON text or object, ids or names, at most two, once each, only listening candidates', () => {
+test('readListenerAnswer: JSON text or object, ids or names, at most two, once each, only listening candidates; about cut to 80', () => {
   const candidates = TEAM.slice(1, 6).map((one) => ({ agentId: one.id, name: one.name }));
-  assert.deepEqual(readGateAnswer('{"pick":["Carla","ag_greta","Markus","Hugo"],"live":true,"why":"Instagram"}', candidates), { pick: ['ag_carla', 'ag_greta'], live: true, why: 'Instagram' });
-  assert.deepEqual(readGateAnswer({ pick: ['carla', 'ag_carla', 'Oskar', 'Nobody'], live: false }, candidates), { pick: ['ag_carla'], live: false, why: '' }, 'the lead and unknown names are no pick');
-  assert.deepEqual(readGateAnswer('```json\n{"pick":[],"live":true,"why":""}\n```', candidates), { pick: [], live: true, why: '' });
-  for (const nonsense of ['no idea', '{"pick":"Carla","live":true}', '{"pick":[]}', '[]', 42, null]) assert.equal(readGateAnswer(nonsense, candidates), undefined, String(nonsense));
-  const schema = GATE_SCHEMA as { properties: { pick: { maxItems: number } }; required: string[] };
-  assert.equal(schema.properties.pick.maxItems, 2);
-  assert.deepEqual([...schema.required].sort(), ['live', 'pick', 'why']);
+  const bid = (agentId: string, about = '') => ({ agentId, about });
+  assert.deepEqual(readListenerAnswer('{"live":true,"bids":[{"agentId":"Carla","about":"Instagram"},{"agentId":"ag_greta","about":"mail"},{"agentId":"Markus","about":"x"}]}', candidates),
+    { live: true, bids: [bid('ag_carla', 'Instagram'), bid('ag_greta', 'mail')] }, 'oversize: the first two');
+  assert.deepEqual(readListenerAnswer({ live: false, bids: [bid('carla'), bid('ag_carla', 'again'), bid('Oskar'), bid('Nobody'), { about: 'no id' }, 7, null, 'Hugo'] }, candidates),
+    { live: false, bids: [bid('ag_carla'), bid('ag_hugo')] }, 'the lead, unknown names and broken entries are no bid; a bare name is one without about');
+  const long = readListenerAnswer({ live: true, bids: [{ agentId: 'Lina', about: `  ${'sehr '.repeat(40)}\n lang ` }] }, candidates);
+  assert.equal(long?.bids[0].about.length, 80);
+  assert.doesNotMatch(long?.bids[0].about ?? '', /\n|^ /);
+  assert.deepEqual(readListenerAnswer('```json\n{"live":true,"bids":[]}\n```', candidates), { live: true, bids: [] });
+  for (const nonsense of ['no idea', '{"bids":"Carla","live":true}', '{"bids":[]}', '{"pick":["Carla"],"live":true,"why":""}', '[]', 42, null]) assert.equal(readListenerAnswer(nonsense, candidates), undefined, String(nonsense));
+  const schema = GATE_SCHEMA as { properties: { bids: { maxItems: number; items: { required: string[] } } }; required: string[] };
+  assert.equal(schema.properties.bids.maxItems, 2);
+  assert.deepEqual([...schema.required].sort(), ['bids', 'live']);
+  assert.deepEqual([...schema.properties.bids.items.required].sort(), ['about', 'agentId']);
 });
 
 function gateSetup(options: { answer?: (input: GateInput, index: number) => unknown | Promise<unknown>; agents?: typeof TEAM; lead?: string; closedTo?: string[] } = {}) {
@@ -75,7 +82,7 @@ function gateSetup(options: { answer?: (input: GateInput, index: number) => unkn
     hub,
     ask: (callId): GateAsk => {
       opened.push(callId);
-      return async (input) => { asked.push(input); return options.answer ? options.answer(input, asked.length - 1) : { pick: [], live: true, why: '' }; };
+      return async (input) => { asked.push(input); return options.answer ? options.answer(input, asked.length - 1) : { live: true, bids: [] }; };
     },
     close: (callId) => closed.push(callId),
     mayJoin: (_state, agentId) => (options.closedTo?.includes(agentId) ? 'not in this chat' : undefined),
@@ -102,7 +109,7 @@ test('Gate: a name said brings that agent in by the gate, addressed, without ask
 });
 
 test('Gate: Luna picks at most two listening agents per sentence – one ask per sentence, in order', async () => {
-  const g = gateSetup({ answer: (_input, index) => index === 0 ? '{"pick":["Carla","Greta","Markus","Hugo"],"live":true,"why":"social and mail"}' : { pick: [], live: true, why: '' } });
+  const g = gateSetup({ answer: (_input, index) => index === 0 ? '{"live":true,"bids":[{"agentId":"Carla","about":"social and mail"},{"agentId":"Greta","about":"mail"},{"agentId":"Markus","about":""}]}' : { live: true, bids: [] } });
   const first = await g.gate.utterance('call_1', 'Wie stehen unsere Posts und die Mails?', 'person-mic');
   assert.deepEqual([first?.by, first?.pick, first?.why], ['luna', ['ag_carla', 'ag_greta'], 'social and mail']);
   assert.deepEqual(g.hub.inAgents('call_1'), ['ag_oskar', 'ag_carla', 'ag_greta'], 'the lead plus at most two');
@@ -118,7 +125,7 @@ test('Gate: Luna picks at most two listening agents per sentence – one ask per
 });
 
 test('Gate: Luna\'s live false sets the voice quiet; nonsense, an error or 2.5 s of silence leave the lead alone (fallback)', async () => {
-  const answers: unknown[] = [{ pick: [], live: false, why: 'just thinking aloud' }, 'I think Carla?', new Error('lane down'), 'hang'];
+  const answers: unknown[] = [{ live: false, bids: [] }, 'I think Carla?', new Error('lane down'), 'hang'];
   const g = gateSetup({ answer: (_input, index) => {
     const answer = answers[index];
     if (answer instanceof Error) throw answer;
@@ -169,7 +176,7 @@ test('Gate: a voice left quiet speaks again once nobody is left to bring in', as
 });
 
 test('Gate: an agent that may not join is brought in neither by its name nor by Luna', async () => {
-  const g = gateSetup({ closedTo: ['ag_carla'], answer: () => ({ pick: ['Carla', 'Greta'], live: true, why: '' }) });
+  const g = gateSetup({ closedTo: ['ag_carla'], answer: () => ({ live: true, bids: [{ agentId: 'Carla', about: '' }, { agentId: 'Greta', about: '' }] }) });
   const named = await g.gate.utterance('call_1', 'Carla, schau mal', 'person-mic');
   assert.deepEqual([named?.pick, named?.addressed], [[], []]);
   assert.deepEqual((await g.gate.utterance('call_1', 'Wie läuft es?', 'person-mic'))?.pick, ['ag_greta']);
@@ -179,7 +186,7 @@ test('Gate: an agent that may not join is brought in neither by its name nor by 
 test('Gate: fast talk – a waiting sentence with a newer one behind it is dropped, one that names an agent never', async () => {
   let release: () => void = () => {};
   const first = new Promise<void>((resolve) => { release = resolve; });
-  const g = gateSetup({ answer: async (_input, index) => { if (index === 0) await first; return { pick: [], live: true, why: '' }; } });
+  const g = gateSetup({ answer: async (_input, index) => { if (index === 0) await first; return { live: true, bids: [] }; } });
   const running = g.gate.utterance('call_1', 'Eins', 'person-mic');
   await new Promise((resolve) => setImmediate(resolve));
   const dropped = g.gate.utterance('call_1', 'Zwei', 'person-mic');
@@ -207,7 +214,7 @@ test('lunaAsk: one kept Luna conversation per call, started anew after GATE_SESS
 });
 
 test('Gate: a name said right after Luna picked someone else is logged as a miss (ids and times only)', async () => {
-  const g = gateSetup({ answer: () => ({ pick: ['Greta'], live: true, why: 'mail' }) });
+  const g = gateSetup({ answer: () => ({ live: true, bids: [{ agentId: 'Greta', about: 'mail' }] }) });
   await g.gate.utterance('call_1', 'Was ist mit dem Postfach?', 'person-mic');
   g.advance(4_000);
   await g.gate.utterance('call_1', 'Nein, Lina soll das machen', 'person-mic');

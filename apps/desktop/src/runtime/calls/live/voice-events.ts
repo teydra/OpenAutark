@@ -108,6 +108,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       hub.setSpeaking(entry, agentId, false);
       answer(agentId, 'done');
       hub.parts?.answered(entry);
+      hub.answerDone(entry, agentId); // the listener pass (gate-wiring.ts): does a listening agent want to add something?
     },
     delegated: (request, mode) => { if (live() && request.trim()) hub.parts?.delegated(entry, speaker(), request.trim(), mode); },
     toolCall: async (name, args) => (live() && hub.parts ? hub.parts.toolCall(entry, name, args) : 'The call has ended.'),

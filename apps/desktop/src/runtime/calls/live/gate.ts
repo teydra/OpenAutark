@@ -1,26 +1,34 @@
 // Calls rebuilt (DESIGN 07.12.2026 §5.6) – the Gate: on each final sentence of the person in a call it decides which
-// background agents come in and whether the voice speaks. The owner's words (07.12.2026): "every AI listens … the call-AI
-// picks up, listens whether it is needed; if not, it hangs up or stays in the background." Calling "everyone" with twelve
-// agents must not mean twelve live voices or twelve model calls per sentence: the call has one voice (its lead's), the
-// other agents listen at no cost, and per sentence at most one small model call (Luna) picks ≤ 2 of them.
+// background agents come in or want to speak, and whether the voice speaks. The owner's words (07.12.2026): "every AI
+// listens … the call-AI picks up, listens whether it is needed; if not, it hangs up or stays in the background." Calling
+// "everyone" with twelve agents must not mean twelve live voices or twelve model calls per sentence: the call has one
+// voice (its lead's), the other agents listen at no cost, and per moment at most one small model call (Luna) for all.
 //   1. Hard rule first (code, < 10 ms): a name said (names.ts: "Karla" = Carla) brings that agent in and marks it
 //      addressed (the Bridge wakes it if idle); "alle / everyone" brings nobody new and keeps the voice live.
-//   2. Otherwise, while listening agents exist, Luna reads a roster card per listening agent (roster-cards.ts) and answers
-//      {pick, live, why} (gate-prompt.ts) within 2.5 s. Its picks come in (by 'gate'), live false sets the voice quiet.
+//   2. Otherwise, while listening agents exist, the listener pass: Luna reads a roster card per listening agent
+//      (roster-cards.ts) and the call's last lines and answers {live, bids ≤ 2} (gate-prompt.ts, call-floor.ts
+//      ListenerAnswer) within 2.5 s. live false sets the voice quiet. Without a call floor (Settings.calls.floor 'off', or
+//      no agent besides the lead) each bid brings its agent in (by 'gate', why = the first bid's about) – today's pick.
+//      With a floor the bids go to it (calls/floor, F1) and wait as "wants to speak" until the floor is open; the bids
+//      carry the person's newest final the pass read, so a pass older than what the ear heard since is dropped there.
 //   3. Luna slow, failing or answering nonsense: the lead keeps speaking, nobody new (by 'fallback').
+// Meetings with AIs F2 (workspace dev/meetings/SIMPLICITY.md §3): with a floor the pass also runs when the voice finished
+// an answer (answered) – does a listening agent have something new to add? Its live is not asked; only bids count.
 // Only the person's own voice reaches it (stop-detector.ts personSource): a caller's words and another app's audio are
-// data. Who comes in is also bound by the one rule of calls-chat.ts mayJoin. A 1:1 has no Gate. A call without listening
-// agents (a pick call, everyone already in) asks no model: only the name rule runs, so a named agent that idles is
-// woken, and a voice left quiet speaks again. Sentences of one call are decided one after the other; one that waited and
-// has a newer one behind it is dropped, unless it names an agent (review 07.12.2026, P3-4, P3-5, P3-7, P3-8).
+// data. Who comes in or bids is also bound by the one rule of calls-chat.ts mayJoin. A 1:1 has no Gate. A call without
+// listening agents (a pick call, everyone already in) asks no model: only the name rule runs, so a named agent that
+// idles is woken, and a voice left quiet speaks again. Moments of one call are decided one after the other (one pass in
+// flight); one that waited and has a newer one behind it is dropped – a sentence only for a newer sentence, and never
+// one that names an agent (review 07.12.2026, P3-4, P3-5, P3-7, P3-8).
 // A name said right after Luna picked someone else is logged as a miss (time, pick, correction) for tuning the prompt.
 // Owns: the decision and its effects on roles and voice mode. Never: opens a voice session, wakes or relays to an agent
-// (the Bridge, P2), or reads audio – it sees the hub's state and the sentence only.
+// (the Bridge, P2), the floor's rules (calls/floor) or reads audio – it sees the hub's state and the sentence only.
 
-import type { AudioSource, CallAgentState, CallLiveHub, CallLiveState, GateDecision, RosterCard } from '../../../shared/model/call-live.ts';
+import type { AudioSource, CallAgentState, CallLiveHub, CallLiveState, RosterCard } from '../../../shared/model/call-live.ts';
+import { FLOOR_ABOUT_CHARS, LISTENER_MAX_BIDS, type ListenerAnswer } from '../../../shared/model/call-floor.ts';
 import type { Clock } from '../../contracts.ts';
 import type { Timers } from '../../../shared/flow/timers.ts';
-import { GATE_MAX_PICK, GATE_WHY_CHARS, type GateInput } from './gate-prompt.ts';
+import type { GateInput } from './gate-prompt.ts';
 import { addressesEveryone, namedAgents } from './names.ts';
 import { personSource } from './stop-detector.ts';
 
@@ -29,10 +37,28 @@ export const GATE_TIMEOUT_MS = 2_500;
 /** A name said this soon after a Luna pick of someone else counts as a miss. */
 const MISS_WINDOW_MS = 30_000;
 
-/** One call's way to ask Luna: the raw answer (object, or JSON text) for one sentence. */
+/** One call's way to ask Luna: the raw answer (object, or JSON text) for one moment. */
 export type GateAsk = (input: GateInput, signal: AbortSignal) => Promise<unknown>;
 
 export interface GateLog { info(message: string, data?: Record<string, unknown>): void; debug?(message: string, data?: Record<string, unknown>): void }
+
+type Bid = ListenerAnswer['bids'][number];
+
+/** One Gate decision – the log's and the tests' view of a moment. */
+export interface GateDecision {
+  /** Agents brought in by this moment (≤ 2): a name said, or – without a floor – the bids. */
+  pick: string[];
+  /** Should the voice speak (false: quiet). */
+  live: boolean;
+  /** Why they came in: the first bid's about (≤ 80 characters); it shows on the agent (CallAgentState.why). */
+  why: string;
+  by: 'name' | 'luna' | 'fallback';
+  ms: number;
+  /** Agents the person addressed by name with this utterance (the Bridge wakes them if idle). */
+  addressed?: string[];
+  /** With a call floor: the wishes handed to it instead of a pick. */
+  bids?: Bid[];
+}
 
 export interface GateDeps {
   hub: CallLiveHub;
@@ -44,6 +70,8 @@ export interface GateDeps {
   card: (state: CallLiveState, agentId: string) => RosterCard;
   /** Why this agent may not come into the call (calls-chat.ts mayJoin), or undefined. */
   mayJoin: (state: CallLiveState, agentId: string) => string | undefined;
+  /** A call with a floor: the pass's bids and the person's newest final it read (CallFloor.bids). Without it, no floor path. */
+  bids?: (callId: string, bids: Bid[], heard: number) => void;
   clock: Pick<Clock, 'now'>;
   timers: Timers;
   log: GateLog;
@@ -52,25 +80,34 @@ export interface GateDeps {
 
 const flat = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
 const listening = (state: CallLiveState): CallAgentState[] => state.agents.filter((agent) => agent.role === 'listening');
+/** The call's final lines with their speakers ("Name: text"), oldest first – the caption's (the hub's newest lines). */
+const linesOf = (state: CallLiveState): string[] => state.caption.filter((line) => !line.partial).map((line) => `${line.name}: ${line.text}`);
+/** When the newest final of the person among those lines was heard; 0 without one. */
+const heardOf = (state: CallLiveState): number => state.caption.findLast((line) => !line.partial && line.from === 'person')?.at ?? 0;
 
-/** Luna's raw answer checked: picks only among `candidates` (ids or names), ≤ GATE_MAX_PICK, once each; undefined when it is no answer. */
-export function readGateAnswer(raw: unknown, candidates: readonly Pick<CallAgentState, 'agentId' | 'name'>[]): Pick<GateDecision, 'pick' | 'live' | 'why'> | undefined {
+/**
+ * Luna's raw answer checked: `{live, bids}` with bids only among `candidates` (an id or a name; a bare string counts as
+ * one without about), once each, ≤ LISTENER_MAX_BIDS, about flattened to FLOOR_ABOUT_CHARS; undefined when it is no answer.
+ */
+export function readListenerAnswer(raw: unknown, candidates: readonly Pick<CallAgentState, 'agentId' | 'name'>[]): ListenerAnswer | undefined {
   let value = raw;
   if (typeof value === 'string') {
     const text = value.trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
     try { value = JSON.parse(text); } catch { return undefined; }
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const o = value as { pick?: unknown; live?: unknown; why?: unknown };
-  if (!Array.isArray(o.pick) || typeof o.live !== 'boolean') return undefined;
-  const pick: string[] = [];
-  for (const entry of o.pick) {
-    if (typeof entry !== 'string') continue;
-    const wanted = entry.trim().toLowerCase();
+  const o = value as { bids?: unknown; live?: unknown };
+  if (!Array.isArray(o.bids) || typeof o.live !== 'boolean') return undefined;
+  const bids: Bid[] = [];
+  for (const entry of o.bids) {
+    const one = typeof entry === 'string' ? { agentId: entry } : entry && typeof entry === 'object' ? entry as { agentId?: unknown; about?: unknown } : {};
+    if (typeof one.agentId !== 'string') continue;
+    const wanted = one.agentId.trim().toLowerCase();
     const found = candidates.find((agent) => agent.agentId.toLowerCase() === wanted || agent.name.toLowerCase() === wanted);
-    if (found && !pick.includes(found.agentId)) pick.push(found.agentId);
+    if (!found || bids.some((bid) => bid.agentId === found.agentId)) continue;
+    bids.push({ agentId: found.agentId, about: typeof one.about === 'string' ? flat(one.about, FLOOR_ABOUT_CHARS) : '' });
   }
-  return { pick: pick.slice(0, GATE_MAX_PICK), live: o.live, why: typeof o.why === 'string' ? flat(o.why, GATE_WHY_CHARS) : '' };
+  return { live: o.live, bids: bids.slice(0, LISTENER_MAX_BIDS) };
 }
 
 export class Gate {
@@ -79,25 +116,26 @@ export class Gate {
   private readonly asks = new Map<string, GateAsk>();
   private readonly picked = new Map<string, { at: number; pick: string[] }>();
 
-  /** The number of each call's newest sentence. */
-  private readonly newest = new Map<string, number>();
+  /** Each call's newest moment and newest sentence, by one running number. */
+  private readonly newest = new Map<string, { moment: number; sentence: number }>();
 
   constructor(deps: GateDeps) {
     this.deps = deps;
   }
 
-  /** A final sentence of the person in a call: decided after the sentences before it. Resolves to the decision, or undefined when the Gate does not run. */
+  /** A final sentence of the person in a call: decided after the moments before it. Resolves to the decision, or undefined when the Gate does not run. */
   utterance(callId: string, text: string, source: AudioSource): Promise<GateDecision | undefined> {
     if (!text.trim() || !personSource(source)) return Promise.resolve(undefined);
-    const waited = this.chains.has(callId);
-    const number = (this.newest.get(callId) ?? 0) + 1;
-    this.newest.set(callId, number);
-    const before = this.chains.get(callId) ?? Promise.resolve();
     // fast talk: a sentence that waited and is no longer the newest is not decided on its own (the caption keeps it for the next)
-    const next = before.catch(() => undefined).then(() => (waited && this.newest.get(callId) !== number && !this.names(callId, text) ? undefined : this.decide(callId, text)));
-    this.chains.set(callId, next);
-    void next.finally(() => { if (this.chains.get(callId) === next) this.chains.delete(callId); }).catch(() => undefined);
-    return next;
+    return this.queue(callId, true, (newest, number) => newest.sentence === number || this.names(callId, text), () => this.decide(callId, text));
+  }
+
+  /** The voice finished an answer as `agentId`: with a floor and listening agents, one pass asks whether one of them wants to add something. */
+  answered(callId: string, agentId: string): Promise<GateDecision | undefined> {
+    const state = this.deps.hub.state(callId);
+    if (!state?.floor || !this.deps.bids || listening(state).length === 0) return Promise.resolve(undefined);
+    // a pass that waited behind a newer moment (a sentence, another answer) would read that moment's lines anyway: dropped
+    return this.queue(callId, false, (newest, number) => newest.moment === number, () => this.after(callId, agentId));
   }
 
   /** The call ended: its Luna conversation goes. */
@@ -107,6 +145,19 @@ export class Gate {
     this.picked.delete(callId);
     this.newest.delete(callId);
     try { this.deps.close?.(callId); } catch { /* nothing left to close */ }
+  }
+
+  /** One moment after the ones before it (one pass in flight per call); one that waited runs only while `keep` says so. */
+  private queue(callId: string, sentence: boolean, keep: (newest: { moment: number; sentence: number }, number: number) => boolean, run: () => Promise<GateDecision | undefined>): Promise<GateDecision | undefined> {
+    const waited = this.chains.has(callId);
+    const before = this.newest.get(callId) ?? { moment: 0, sentence: 0 };
+    const number = before.moment + 1;
+    this.newest.set(callId, { moment: number, sentence: sentence ? number : before.sentence });
+    const previous = this.chains.get(callId) ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(() => (waited && !keep(this.newest.get(callId) ?? { moment: number, sentence: number }, number) ? undefined : run()));
+    this.chains.set(callId, next);
+    void next.finally(() => { if (this.chains.get(callId) === next) this.chains.delete(callId); }).catch(() => undefined);
+    return next;
   }
 
   /** Whether the sentence names an agent of the call: such a sentence is never dropped. */
@@ -133,27 +184,47 @@ export class Gate {
       const brought = addressed.filter((agentId) => !isIn(agentId));
       for (const agentId of brought) hub.setRole(callId, agentId, 'in', 'gate', 'named in the call');
       this.miss(callId, named, started);
-      return this.settle(callId, { pick: brought, live: true, why: '', by: 'name', ms: clock.now() - started, addressed });
+      return this.settle(callId, { pick: brought, live: true, why: '', by: 'name', ms: clock.now() - started, addressed }, true);
     }
     if (candidates.length === 0) return undefined; // a pick call, or everyone already in: no model to ask
-    if (addressesEveryone(text)) return this.settle(callId, { pick: [], live: true, why: '', by: 'name', ms: clock.now() - started });
-    // 2. Luna
-    hub.setGate(callId, { pending: true, ...(state.gate?.last ? { last: state.gate.last } : {}) });
+    if (addressesEveryone(text)) return this.settle(callId, { pick: [], live: true, why: '', by: 'name', ms: clock.now() - started }, true);
+    // 2. the listener pass
+    return this.pass(callId, state, candidates, started, { utterance: text, lines: linesOf(state).filter((line) => !line.endsWith(`: ${text}`)) });
+  }
+
+  /** The pass after an agent's answer: only bids, only into the floor. */
+  private async after(callId: string, agentId: string): Promise<GateDecision | undefined> {
+    const started = this.deps.clock.now();
+    const state = this.deps.hub.state(callId);
+    const candidates = state?.floor ? listening(state) : [];
+    if (!state || candidates.length === 0) return undefined;
+    const answered = state.agents.find((agent) => agent.agentId === agentId)?.name ?? agentId;
+    return this.pass(callId, state, candidates, started, { utterance: '', lines: linesOf(state), answered });
+  }
+
+  /** One Luna ask for all listening agents; its bids go to the floor when the call has one, else they come in. */
+  private async pass(callId: string, state: CallLiveState, candidates: CallAgentState[], started: number, moment: Pick<GateInput, 'utterance' | 'lines' | 'answered'>): Promise<GateDecision | undefined> {
+    const { hub, clock } = this.deps;
+    const sentence = moment.answered === undefined;
+    hub.setGate(callId, { pending: true });
     const lead = state.agents.find((agent) => agent.agentId === state.lead);
-    const input: GateInput = {
-      utterance: text,
-      lines: state.caption.filter((line) => !line.partial).map((line) => `${line.name}: ${line.text}`).filter((line) => !line.endsWith(`: ${text}`)),
-      lead: { agentId: state.lead, name: lead?.name ?? state.lead },
-      cards: candidates.map((agent) => this.deps.card(state, agent.agentId)),
-    };
+    const input: GateInput = { ...moment, lead: { agentId: state.lead, name: lead?.name ?? state.lead }, cards: candidates.map((agent) => this.deps.card(state, agent.agentId)) };
+    const heard = heardOf(state);
     const answer = await this.withTimeout(callId, input);
-    const read = answer === undefined ? undefined : readGateAnswer(answer, candidates);
+    const read = answer === undefined ? undefined : readListenerAnswer(answer, candidates);
     const ms = clock.now() - started;
-    if (!read) return this.settle(callId, { pick: [], live: true, why: '', by: 'fallback', ms });
-    const now = this.deps.hub.state(callId);
-    const still = read.pick.filter((agentId) => now?.agents.find((agent) => agent.agentId === agentId)?.role === 'listening' && !this.deps.mayJoin(now, agentId));
-    for (const agentId of still) hub.setRole(callId, agentId, 'in', 'gate', read.why || 'picked by the switchboard');
-    return this.settle(callId, { pick: still, live: read.live, why: read.why, by: 'luna', ms });
+    if (!read) return this.settle(callId, { pick: [], live: true, why: '', by: 'fallback', ms }, sentence);
+    const now = hub.state(callId);
+    const bids = read.bids.filter(({ agentId }) => now?.agents.find((agent) => agent.agentId === agentId)?.role === 'listening' && !this.deps.mayJoin(now, agentId));
+    const why = read.bids[0]?.about ?? '';
+    if (now?.floor && this.deps.bids) {
+      if (bids.length > 0) this.deps.bids(callId, bids, heard);
+      return this.settle(callId, { pick: [], live: read.live, why, by: 'luna', ms, bids }, sentence);
+    }
+    if (!sentence) return this.settle(callId, { pick: [], live: true, why: '', by: 'luna', ms }, false); // the floor went meanwhile
+    // no floor: a bid brings its agent in – today's pick
+    for (const { agentId } of bids) hub.setRole(callId, agentId, 'in', 'gate', why || 'picked by the switchboard');
+    return this.settle(callId, { pick: bids.map((bid) => bid.agentId), live: read.live, why, by: 'luna', ms }, true);
   }
 
   /** Luna's answer, or undefined after the timeout or an error (logged). */
@@ -172,16 +243,21 @@ export class Gate {
     }
   }
 
-  private settle(callId: string, decision: GateDecision): GateDecision {
+  /** The decision's effects on the voice (a sentence's live only) and the screens' "Luna is listening…"; logged. */
+  private settle(callId: string, decision: GateDecision, sentence: boolean): GateDecision {
     const { hub, log } = this.deps;
-    hub.setVoiceMode(callId, decision.live ? 'live' : 'quiet');
-    hub.setGate(callId, { pending: false, last: decision });
-    if (decision.by === 'luna' && decision.pick.length > 0) this.picked.set(callId, { at: this.deps.clock.now(), pick: decision.pick });
-    log.info('gate', { callId, by: decision.by, pick: decision.pick, live: decision.live, ms: decision.ms, ...(decision.addressed ? { addressed: decision.addressed } : {}) });
+    if (sentence) hub.setVoiceMode(callId, decision.live ? 'live' : 'quiet');
+    hub.setGate(callId, { pending: false });
+    const picked = decision.pick.length > 0 ? decision.pick : (decision.bids ?? []).map((bid) => bid.agentId);
+    if (decision.by === 'luna' && picked.length > 0) this.picked.set(callId, { at: this.deps.clock.now(), pick: picked });
+    log.info('gate', {
+      callId, by: decision.by, pick: decision.pick, live: decision.live, ms: decision.ms, ...(sentence ? {} : { after: 'answer' }),
+      ...(decision.bids ? { bids: decision.bids.map((bid) => bid.agentId) } : {}), ...(decision.addressed ? { addressed: decision.addressed } : {}),
+    });
     return decision;
   }
 
-  /** The person names an agent right after Luna picked another one: logged for tuning (ids and times only, no words of the call). */
+  /** The person names an agent right after Luna picked (or bid for) another one: logged for tuning (ids and times only, no words of the call). */
   private miss(callId: string, named: string[], now: number): void {
     const last = this.picked.get(callId);
     if (!last || now - last.at > MISS_WINDOW_MS || named.every((agentId) => last.pick.includes(agentId))) return;

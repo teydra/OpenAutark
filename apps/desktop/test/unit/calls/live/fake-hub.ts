@@ -4,7 +4,7 @@
 // Owns: this fake only. Never: a real voice session or the Bridge.
 
 import type {
-  AudioSource, CallAgentState, CallLiveHub, CallLiveState, CallPersonState, CallRole, CallRoleBy, CallScope, CallVoiceState, GateDecision,
+  AudioSource, CallAgentState, CallLiveHub, CallLiveState, CallPersonState, CallRole, CallRoleBy, CallScope, CallVoiceState,
   LiveVoiceEvents, LiveVoiceSession,
 } from '../../../../src/shared/model/call-live.ts';
 
@@ -17,6 +17,7 @@ export class FakeHub implements CallLiveHub {
   readonly sessions: Array<{ callId: string; engine: string }> = [];
   readonly configured: Array<{ callId: string; scope: CallScope['kind']; lead?: string; roles?: Record<string, CallRole> }> = [];
   private readonly utteranceListeners = new Set<(callId: string, text: string, source: AudioSource) => void>();
+  private readonly answerListeners = new Set<(callId: string, agentId: string) => void>();
   private readonly changeListeners = new Set<(state: CallLiveState) => void>();
   private seq = 0;
   /** The person's call for personCall() (RingPolicy's knock). */
@@ -71,7 +72,7 @@ export class FakeHub implements CallLiveHub {
     if (call.voice) this.put({ ...call, voice: { ...call.voice, mode } });
   }
 
-  setGate(callId: string, gate: { pending: boolean; last?: GateDecision }): void { this.put({ ...this.require(callId), gate }); }
+  setGate(callId: string, gate: { pending: boolean }): void { this.put({ ...this.require(callId), gate }); }
   setPeople(callId: string, people: CallPersonState[]): void { this.put({ ...this.require(callId), people }); }
 
   attachVoice(callId: string, _session: LiveVoiceSession, voice: CallVoiceState): LiveVoiceEvents {
@@ -80,10 +81,14 @@ export class FakeHub implements CallLiveHub {
   }
 
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void) { this.utteranceListeners.add(listener); return () => { this.utteranceListeners.delete(listener); }; }
+  onAnswerDone(listener: (callId: string, agentId: string) => void) { this.answerListeners.add(listener); return () => { this.answerListeners.delete(listener); }; }
   onChange(listener: (state: CallLiveState) => void) { this.changeListeners.add(listener); return () => { this.changeListeners.delete(listener); }; }
 
   /** The person says a final sentence (what the voice session reports). */
   say(callId: string, text: string, source: AudioSource = 'person-mic'): void { for (const listener of this.utteranceListeners) listener(callId, text, source); }
+
+  /** The voice finished an answer as this agent. */
+  answered(callId: string, agentId: string): void { for (const listener of this.answerListeners) listener(callId, agentId); }
 
   role(callId: string, agentId: string): CallRole | undefined { return this.calls.get(callId)?.agents.find((agent) => agent.agentId === agentId)?.role; }
   inAgents(callId: string): string[] { return this.calls.get(callId)?.agents.filter((agent) => agent.role === 'in').map((agent) => agent.agentId) ?? []; }
