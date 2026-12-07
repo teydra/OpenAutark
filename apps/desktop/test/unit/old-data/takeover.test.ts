@@ -1,0 +1,248 @@
+// Old data takeover (runtime/old-data, 07.12.2026): after a start that set an old folder aside, what means the same is taken
+// over read-only – memory, shared skills, theme, default settings, secrets this app's key still decrypts – chats and open
+// tasks become readable files, the report names what was not taken over, the old folder stays byte for byte as it was, a
+// second start does nothing twice, and the person's answer decides: only a yes gives the Manager one task.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, createDecipheriv } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { OLD_PROFILE_FILE } from '../../../src/shared/model/old-profile.ts';
+import { askConsent, NO, QUESTION, RECOVER_TITLE, settleConsent, startOldData, YES } from '../../../src/runtime/old-data/consent.ts';
+import { oldDataDir, readMarker, REPORT, takeOverOldData, writeMarker, type Services as TakeoverServices } from '../../../src/runtime/old-data/takeover.ts';
+import { agent, harness, tick } from '../chat/harness.ts';
+import { CHATS_DIR, TASKS_FILE } from '../../../src/runtime/old-data/report.ts';
+import { writeOldProfile } from '../repair/old-profile.ts';
+import { MemoryLogger } from '../fakes.ts';
+import { tempDir } from '../store/helpers.ts';
+import { SECRETS, snapshot, writeOldFolder } from './fixture.ts';
+
+const NOW = Date.UTC(2026, 11, 7, 9);
+
+function open(key: Buffer, data: Uint8Array): string {
+  const buffer = Buffer.from(data);
+  const decipher = createDecipheriv('aes-256-gcm', key, buffer.subarray(0, 12));
+  decipher.setAuthTag(buffer.subarray(12, 28));
+  return Buffer.concat([decipher.update(buffer.subarray(28)), decipher.final()]).toString('utf8');
+}
+
+type Todo = { id: string; title: string; status: string; assigneeKind?: string; assigneeId?: string; notes?: string; widget?: Record<string, unknown>; result?: { answer?: unknown } };
+
+/** A new data folder after a set-aside, with fakes for the services the takeover uses; `key`: this app's key now. */
+function setup(options: { oldKey?: Buffer; key?: Buffer; old?: (dir: string, key: Buffer) => void; reason?: string } = {}) {
+  const { dir, cleanup } = tempDir('wf-old-data-');
+  const oldKey = options.oldKey ?? randomBytes(32);
+  const key = options.key ?? oldKey;
+  const oldDir = path.join(dir, 'Company-old-2026-12-07T08-00-00');
+  (options.old ?? ((target, k) => writeOldFolder(target, k)))(oldDir, oldKey);
+  const data = path.join(dir, 'Company');
+  const workspace = path.join(data, 'workspace');
+  const note = { reason: options.reason ?? 'older_schema', schema: 91, path: oldDir, at: NOW - 1000 };
+  writeFileSync(path.join(mk(data), OLD_PROFILE_FILE), JSON.stringify(note));
+  const settings: Record<string, Record<string, unknown>> = { profile: { name: '', company: '', language: 'en', notes: '' }, preferences: { theme: 'system', enterSends: true } };
+  const stored = new Map<string, { label: string; kind: string; value?: string }>();
+  const groups = new Map<string, unknown>();
+  const todos = new Map<string, Todo>();
+  const clientIds = new Map<string, string>();
+  const log = new MemoryLogger();
+  const s = {
+    paths: { data, workspace, temp: path.join(data, 'tmp') }, log, clock: { now: () => NOW },
+    settings: { get: () => settings, update: (patch: Record<string, Record<string, unknown>>) => { for (const [section, values] of Object.entries(patch)) Object.assign(settings[section], values); return settings; } },
+    secrets: {
+      list: () => [...stored.entries()].map(([id, item]) => ({ id, label: item.label, kind: item.kind })),
+      groups: () => [...groups.keys()].map((id) => ({ id })),
+      save: async (input: { id: string; label: string; kind: string; value?: string }) => { stored.set(input.id, { label: input.label, kind: input.kind, value: input.value }); return { id: input.id }; },
+      saveGroup: async (input: { id: string }) => { groups.set(input.id, input); return { group: { id: input.id }, fields: [] }; },
+    },
+    host: { decrypt: async (cipher: Uint8Array) => open(key, cipher) },
+    org: { list: () => [{ id: 'ag_new_manager', name: 'Lena', template: 'manager', createdAt: NOW - 5000 }] },
+    tasks: {
+      create: (input: Omit<Todo, 'id' | 'status'>, opts: { clientId?: string } = {}) => {
+        const known = opts.clientId ? clientIds.get(opts.clientId) : undefined;
+        if (known) return todos.get(known)!;
+        const todo: Todo = { ...input, id: `task_${todos.size + 1}`, status: 'open' };
+        todos.set(todo.id, todo);
+        if (opts.clientId) clientIds.set(opts.clientId, todo.id);
+        return todo;
+      },
+      get: (id: string) => todos.get(id),
+    },
+  } as unknown as TakeoverServices & Parameters<typeof askConsent>[0];
+  return { s, dir, data, oldDir, workspace, stored, groups, todos, settings, log, cleanup };
+}
+
+function mk(dir: string): string {
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+test('an old folder of schema 91: what means the same is taken over, chats and tasks become readable files, agents are listed', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const result = await takeOverOldData(f.s);
+  assert.ok(result);
+  assert.equal(result.database, 'read');
+  assert.equal(readFileSync(path.join(f.data, 'memory', 'company', 'customers.md'), 'utf8'), '---\ntitle: Customers\n---\nThe fair is in April.\n');
+  assert.ok(existsSync(path.join(f.data, 'memory', 'references', 'person', 'style.md')));
+  assert.ok(!existsSync(path.join(f.data, 'memory', 'agents')), "an old agent's memory is keyed by an id the new company does not have");
+  assert.deepEqual(result.memory.keyed, { agents: 1 });
+  assert.ok(existsSync(path.join(f.workspace, 'skills', 'brand', 'SKILL.md')), 'the shared skill of a workspace inside the old folder');
+  assert.ok(!existsSync(path.join(f.workspace, 'projects')), 'projects stay in the old folder');
+  assert.equal(readFileSync(path.join(f.data, 'theme.css'), 'utf8'), ':root { --focus: #345; }\n');
+  assert.deepEqual(f.settings.profile, { name: 'Alex Example', company: '', language: 'de', notes: 'Simple words.' });
+  assert.deepEqual(f.settings.preferences, { theme: 'dark', enterSends: false });
+  assert.equal(f.stored.get(SECRETS.token.id)?.value, SECRETS.token.value, 'the same key decrypts it: saved again under its own id');
+  assert.equal(f.stored.get(SECRETS.note.id)?.value, SECRETS.note.value);
+  assert.deepEqual(result.agents.map((agent) => [agent.name, agent.folder ?? '']), [['Mira', 'ag_lead'], ['Tom', '']]);
+  const chats = readdirSync(path.join(oldDataDir(f.data), CHATS_DIR));
+  assert.deepEqual(chats, ['001-spring-plan.md']);
+  const chat = readFileSync(path.join(oldDataDir(f.data), CHATS_DIR, chats[0]), 'utf8');
+  assert.match(chat, /\*\*You\*\* · .*\n\nPlease plan the spring fair\./);
+  assert.match(chat, /\*\*Mira\*\* · .*\n\nI will draft the stand layout first\./);
+  const tasks = readFileSync(path.join(oldDataDir(f.data), TASKS_FILE), 'utf8');
+  assert.match(tasks, /Draft the stand layout\*\* · open · for Mira/);
+  assert.match(tasks, /Sign the fair contract\*\* · waiting · for You/);
+  assert.doesNotMatch(tasks, /Book the hall/, 'finished work is not listed');
+  const report = readFileSync(path.join(oldDataDir(f.data), REPORT), 'utf8');
+  assert.match(report, new RegExp(`kept here: ${f.oldDir.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}`));
+  assert.match(report, /Secrets: 2 \(Shop API token, Door code\)/);
+  assert.match(report, /- Mira \(Manager\) – .*ag_lead \(SYSTEM\.md, HUMAN\.md, 1 skills\)/);
+  assert.match(report, /prompts/);
+  assert.ok(!report.includes(SECRETS.token.value) && !report.includes(SECRETS.note.value), 'no secret value in the report');
+  assert.ok(!readFileSync(path.join(oldDataDir(f.data), 'takeover.json'), 'utf8').includes(SECRETS.token.value), 'nor in the marker');
+});
+
+test('secrets under another key are listed by name only, and nothing of their value is stored', async (t) => {
+  const f = setup({ oldKey: randomBytes(32), key: randomBytes(32) });
+  t.after(f.cleanup);
+  const result = await takeOverOldData(f.s);
+  assert.deepEqual(result?.secrets.taken, []);
+  assert.deepEqual(result?.secrets.unreadable, [SECRETS.token.label, SECRETS.note.label]);
+  assert.equal(f.stored.size, 0);
+  const report = readFileSync(path.join(oldDataDir(f.data), REPORT), 'utf8');
+  assert.match(report, /can no longer decrypt .*: Shop API token, Door code\. Enter them again\./);
+});
+
+test('an unreadable database: the files are still taken over, the report says the database could not be read', async (t) => {
+  const f = setup({ old: (dir, key) => { writeOldFolder(dir, key); writeFileSync(path.join(dir, 'workforce.db'), Buffer.alloc(8192, 7)); } });
+  t.after(f.cleanup);
+  const before = snapshot(f.oldDir);
+  const result = await takeOverOldData(f.s);
+  assert.equal(result?.database, 'unreadable');
+  assert.ok(existsSync(path.join(f.data, 'memory', 'company', 'customers.md')));
+  assert.deepEqual(result?.agents.map((agent) => agent.name), ['ag_lead'], 'agents known by their folder only');
+  assert.match(readFileSync(path.join(oldDataDir(f.data), REPORT), 'utf8'), /The database could not be read/);
+  assert.deepEqual(snapshot(f.oldDir), before);
+  assert.ok(askConsent(f.s), 'the person is asked about the rest');
+});
+
+test('the old folder stays byte for byte as it was – also with unwritten rows in its -wal', async (t) => {
+  for (const wal of [false, true]) {
+    const f = setup({ old: (dir, key) => writeOldFolder(dir, key, { wal }) });
+    t.after(f.cleanup);
+    const before = snapshot(f.oldDir);
+    assert.equal(existsSync(path.join(f.oldDir, 'workforce.db-wal')), wal);
+    const result = await takeOverOldData(f.s);
+    assert.deepEqual(snapshot(f.oldDir), before, wal ? 'with a -wal' : 'without one');
+    assert.equal(result?.chats.count, 1, 'the rows in the -wal are read too');
+    assert.equal(f.stored.size, 2);
+    assert.deepEqual(existsSync(f.s.paths.temp) ? readdirSync(f.s.paths.temp) : [], [], 'the copy is gone');
+  }
+});
+
+test('a second start imports nothing twice and asks once', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  assert.ok(await takeOverOldData(f.s));
+  writeFileSync(path.join(f.data, 'memory', 'company', 'customers.md'), 'Changed by the person.\n');
+  f.stored.clear();
+  assert.equal(await takeOverOldData(f.s), undefined);
+  assert.equal(readFileSync(path.join(f.data, 'memory', 'company', 'customers.md'), 'utf8'), 'Changed by the person.\n');
+  assert.equal(f.stored.size, 0, 'no secret saved again');
+  const first = askConsent(f.s);
+  assert.ok(first);
+  assert.equal(askConsent(f.s), undefined);
+  assert.equal(f.todos.size, 1);
+});
+
+test('nothing set aside: nothing happens', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  writeFileSync(path.join(f.data, OLD_PROFILE_FILE), 'not a note');
+  assert.equal(await takeOverOldData(f.s), undefined);
+  assert.equal(readMarker(f.data), undefined);
+  assert.equal(askConsent(f.s), undefined);
+});
+
+test('the person is asked first; only a yes gives the Manager one task, a no or a decline gives none', async (t) => {
+  for (const [answer, status, expected] of [[{ choice: YES }, 'done', YES], [{ choice: NO }, 'done', NO], [{ declined: true }, 'dropped', NO], [undefined, 'removed', NO]] as const) {
+    const f = setup();
+    t.after(f.cleanup);
+    await takeOverOldData(f.s);
+    const todo = askConsent(f.s) as unknown as Todo;
+    assert.equal(todo.title, QUESTION);
+    assert.equal(todo.assigneeKind, 'human');
+    assert.equal(todo.widget?.type, 'choice');
+    assert.match(todo.notes ?? '', /Nothing was deleted/);
+    assert.match(todo.notes ?? '', /No: nothing more happens/);
+    settleConsent(f.s);
+    assert.equal(f.todos.size, 1, 'no agent task while the person has not answered');
+    if (status === 'removed') f.todos.delete(todo.id);
+    else Object.assign(todo, { status, result: { answer } });
+    settleConsent(f.s);
+    settleConsent(f.s);
+    const agentTasks = [...f.todos.values()].filter((item) => item.assigneeKind === 'agent');
+    assert.equal(readMarker(f.data)?.answer, expected);
+    if (expected === YES) {
+      assert.equal(agentTasks.length, 1, 'one task, once');
+      assert.equal(agentTasks[0].title, RECOVER_TITLE);
+      assert.equal(agentTasks[0].assigneeId, 'ag_new_manager');
+      assert.match(agentTasks[0].notes ?? '', /never write, move, rename or delete anything in/);
+    } else {
+      assert.equal(agentTasks.length, 0, `${JSON.stringify(answer)}: nothing more happens`);
+    }
+  }
+});
+
+test('with the real task service: the question is the person\'s to-do, nobody wakes for it, and their yes gives the Manager its task', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  await takeOverOldData(f.s);
+  for (const [answer, expected] of [[{ choice: YES }, 1], [{ choice: NO }, 0]] as const) {
+    const h = harness();
+    h.org.add(agent('ag_lena', 'Lena', { template: 'manager' }));
+    const s = { ...h.services, paths: f.s.paths, log: f.log } as unknown as Parameters<typeof askConsent>[0];
+    const marker = readMarker(f.data)!;
+    writeMarker(f.data, { ...marker, consentTaskId: undefined, answer: undefined, recoverTaskId: undefined });
+    const todo = askConsent(s)!;
+    assert.equal(todo.assigneeKind, 'human');
+    assert.equal(todo.status, 'open');
+    assert.equal(h.wakes.pending('ag_lena'), 0, 'the question wakes no agent');
+    const stop = startOldData(s as Parameters<typeof startOldData>[0]); // its hook reads the answer
+    t.after(stop);
+    const view = h.tasks.answer({ taskId: todo.id, answer, by: 'human' });
+    assert.equal(view?.status, 'done');
+    assert.equal(h.tasks.list().filter((task) => task.assigneeKind === 'agent').length, 0, 'nothing inside the answer itself');
+    await tick();
+    const work = h.tasks.list().filter((task) => task.assigneeKind === 'agent');
+    assert.equal(work.length, expected, JSON.stringify(answer));
+    assert.equal(readMarker(f.data)?.answer, expected ? YES : NO);
+    if (expected) {
+      assert.equal(work[0].assigneeId, 'ag_lena');
+      assert.ok(h.wakes.pending('ag_lena') > 0, 'the yes gives Lena her task, and she hears of it');
+    } else assert.equal(h.wakes.pending('ag_lena'), 0);
+    stop();
+  }
+});
+
+test('data of schema 113 whose update failed: its team, chat and open to-do are read as well', async (t) => {
+  const f = setup({ reason: 'migration_failed', old: (dir) => writeOldProfile(dir) });
+  t.after(f.cleanup);
+  const result = await takeOverOldData(f.s);
+  assert.equal(result?.database, 'read');
+  assert.deepEqual(result?.agents.map((agent) => agent.name), ['Mira', 'Vid']);
+  assert.equal(result?.chats.count, 1);
+  assert.equal(result?.tasks, 1);
+  assert.match(readFileSync(path.join(oldDataDir(f.data), REPORT), 'utf8'), /updating it to this version failed/);
+});
