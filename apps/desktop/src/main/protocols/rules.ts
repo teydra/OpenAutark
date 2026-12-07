@@ -15,7 +15,7 @@ export const APP_CSP = [
   "img-src 'self' data: blob: wf-file:",
   "media-src 'self' blob: wf-file:",
   "connect-src 'self'",
-  'frame-src wf-sandbox:',
+  'frame-src wf-sandbox: wf-file:', // issue #1: a stored PDF shows in the Media tab in Chromium's own viewer (its FILE_CSP sandbox keeps any other blob inert)
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
