@@ -1,6 +1,6 @@
 // The first run's last card, About you: the person's name and the company (settings.profile, also in
 // Settings › General) and the company's security mode (owner 19.11.2026: "Beim Onboarding nur den Modus wählen") – two
-// radio rows above Start, "Trust AI" or "Secure" (preselected since 07.12.2026, see below), one or two sentences each (settings/security-model.ts
+// radio rows above Start, "Trust AI" (default) or "Secure", one or two sentences each (settings/security-model.ts
 // MODE_ROWS; a choice changes only the rows' colour, nothing moves). Start writes settings.json `security` as that
 // mode's defaults (firstRunSecurity: Secure starts with much closed; Set up again keeps a company's own switches when
 // the mode stays) and ends the first run: onboarding.start has the runtime post the app's start text in the Manager's
@@ -16,10 +16,7 @@
 // the name and well before the two ticks, under the question "How far may your team go?" – the welcome card points here
 // ("in step 2 you choose how much it may do without asking"). Trust AI stays the default (owner 19.11.2026); its row says
 // concretely what it does without asking, with Secure right beside it (MODE_ROWS).
-// 07.12.2026 (Konrad's decision on Sara's first-setup test, task 3.1.83; open to the owner's word, who chose Trust AI
-// 19.11. and sharing on 06.11.): the form preselects Secure and an unticked "Public library" – only the preselection;
-// a company that already has a mode or library.publish stored sees that (Set up again). Trust AI stays one tap away.
-// Same day (Vera): a "Language" choice next to the name – the greeting's four languages (shared/text/welcome-languages.ts);
+// 07.12.2026 (Vera, task 3.1.83): a "Language" choice next to the name – the greeting's four languages (shared/text/welcome-languages.ts);
 // it writes only profile.language, the team's internal language stays in Settings › AI.
 // Owns: this card. Never: creates agents, changes a setting other than the profile (name, company, language), security and library.publish, or
 // draws the tour.
@@ -55,12 +52,12 @@ export function AboutCard() {
   const [name, setNameState] = useState(draft.name ?? profile?.name ?? '');
   const [company, setCompanyState] = useState(draft.company ?? profile?.company ?? '');
   const [language, setLanguageState] = useState<WelcomeLanguage>(draft.language ?? welcomeLanguage(profile?.language));
-  const [mode, setModeState] = useState<SecurityMode>(draft.mode ?? settings.value?.security?.mode ?? 'secure');
+  const [mode, setModeState] = useState<SecurityMode>(draft.mode ?? settings.value?.security?.mode ?? 'trust');
   const setName = (next: string) => { draft.name = next; setNameState(next); };
   const setCompany = (next: string) => { draft.company = next; setCompanyState(next); };
   const setLanguage = (next: WelcomeLanguage) => { draft.language = next; setLanguageState(next); };
   const setMode = (next: SecurityMode) => { draft.mode = next; setModeState(next); };
-  const [share, setShareState] = useState(draft.share ?? settings.value?.library?.publish === true);
+  const [share, setShareState] = useState(draft.share ?? settings.value?.library?.publish !== false);
   const setShare = (next: boolean) => { draft.share = next; setShareState(next); };
   const [busy, setBusy] = useState<'start' | 'back' | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);

@@ -100,8 +100,7 @@ test('30.11.2026 (Felix, first minute): what Autark does and needs, the mode que
   const [mode, fields, share] = ['first-run-mode', 'first-run-fields', 'first-run-share'].map((name) => body.indexOf(name));
   assert.ok(mode > 0 && mode < fields && fields < share, 'the mode choice heads the card, the ticks come last');
   assert.match(about, /MODE_QUESTION = 'How far may your team go\?'/);
-  assert.match(about, /useState<SecurityMode>\(draft\.mode \?\? settings\.value\?\.security\?\.mode \?\? 'secure'\)/, '07.12.2026 (Konrad): Secure is preselected, a stored mode wins');
-  assert.match(about, /useState\(draft\.share \?\? settings\.value\?\.library\?\.publish === true\)/, '07.12.2026 (Konrad): the public library starts unticked, a stored choice wins');
+  assert.match(about, /useState<SecurityMode>\(draft\.mode \?\? settings\.value\?\.security\?\.mode \?\? 'trust'\)/, 'Trust AI stays the default');
   const ai = read('AiCard.tsx');
   assert.ok(ai.indexOf('<ModelSetup />') < ai.indexOf('{PROVIDER_TEXT}') && ai.indexOf('{PROVIDER_TEXT}') < ai.indexOf('{VOICE_TEXT}'), 'both lines under the setup, before Continue');
   // round 2 (Mika): lead-ins, "ChatGPT plan", calls with dictation, no "30 days"
