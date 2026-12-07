@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readConnectors, mutateConnectors, slug } from '../../../src/runtime/apps/connectors.ts';
-import { McpAuthRequired } from '../../../src/runtime/apps/types.ts';
+import { McpAuthRequired, McpTransportError } from '../../../src/runtime/apps/types.ts';
 import { appsFixture, dataFolder, FakeKv } from './service-fakes.ts';
 
 const settle = async (f: ReturnType<typeof appsFixture>) => { await f.apps.idle(); f.timers.fireAll(); await f.apps.idle(); };
@@ -268,4 +268,26 @@ test('remove refuses to rebind colliding MCP ids across remaining MCP and mail e
   assert.deepEqual(all.map(({ name, id }) => [name, id]), [['A B', 'a-b'], ['A-B', 'a-b-2']]);
   assert.throws(() => mutateConnectors(crossData.dir, { kind: 'remove', id: 'a-b', name: 'A B', transport: 'http' }), /change another app id/);
   assert.equal(Object.keys((crossData.read('mcp.json') as { mcpServers: Record<string, unknown> }).mcpServers).length, 1);
+});
+
+test('#29: a closed local app (MCP on 127.0.0.1) is "not running" with a hint to start it, logged as info – a remote refusal stays a warning', async () => {
+  // Ported from desquerteur/Autark-Plus bdd68b0.
+  const f = appsFixture();
+  const lines: Array<[string, string, unknown]> = [];
+  const log = (level: string) => (msg: string, data?: unknown) => { lines.push([level, msg, data]); };
+  (f.deps.services as { log?: unknown }).log = { info: log('info'), warn: log('warn'), error: log('error'), debug: log('debug') };
+  const refused = () => new McpTransportError('The app could not be reached.', false, true);
+  f.data.write('mcp.json', { mcpServers: { Fusion: { url: 'http://127.0.0.1:27182/mcp' }, Remote: { url: 'https://mcp.example.com/mcp' } } });
+  f.servers.add('http://127.0.0.1:27182/mcp', ['create_sketch'], { failures: [refused(), refused()] });
+  f.servers.add('https://mcp.example.com/mcp', ['x'], { failures: [refused()] });
+  f.apps.start();
+  await settle(f);
+  const fusion = await f.apps.reconnect('fusion');
+  assert.equal(fusion.status, 'error');
+  assert.equal(fusion.error, 'Fusion is not running – nothing answers at 127.0.0.1:27182. Start it, then reconnect.');
+  const failed = lines.filter(([, msg]) => msg === 'connector failed');
+  assert.deepEqual(failed.filter(([level]) => level === 'warn').map(([, , data]) => data), [{ appId: 'remote', error: 'McpTransportError' }]);
+  assert.ok(failed.some(([level, , data]) => level === 'info' && (data as { appId?: string }).appId === 'fusion'), 'the closed app is an info line');
+  assert.equal((await f.apps.reconnect('fusion')).status, 'ok', 'once the app runs, it connects as usual');
+  await f.apps.stop();
 });
