@@ -81,7 +81,7 @@ export class DecisionHub implements DecisionService {
     const startedAt = performance.now();
     const ways: Way<DecisionResult>[] = this.options.backends.map((backend) => ({
       name: backend.id,
-      skip: () => (backend.available() ? undefined : 'not available'),
+      skip: () => (backend.available(request) ? undefined : 'not available'),
       run: async (signal) => {
         const left = request.timeoutMs === undefined ? request : { ...request, timeoutMs: Math.max(1, Math.round(request.timeoutMs - (performance.now() - startedAt))) };
         return this.validate(await backend.decide(left, signal), request, original);

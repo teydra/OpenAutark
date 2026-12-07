@@ -8,6 +8,8 @@
 // A request's deadline (timeoutMs) goes to the runner as its time budget (what is left of it for the retry).
 // Task router 07.12.2026: a request's own instructions follow the generic lines in the system text (systemFor); an
 // explain choice adds "reason" and "second" {choice, reason} to the schema and the answer.
+// The same class serves a second way on another runner (compose/decisions.ts: the ChatGPT plan's lean call, which also reads
+// a request's files) – one prompt, one schema, one parsing for both; id names the way in `by` and in the log.
 // Owns: the decision prompt + JSON schema per type, answer parsing and that one escalation.
 // Never: free-form text answers; it returns only what the schema allows; never a third call.
 
@@ -74,19 +76,20 @@ function explainOf(answer: Record<string, unknown>): Pick<DecisionResult, 'reaso
 }
 
 export class LlmDecisionBackend implements DecisionBackend {
-  readonly id = 'llm' as const;
+  readonly id: string;
   private run: StructuredRunner;
-  private enabled: () => boolean;
+  private enabled: (request?: DecisionRequest) => boolean;
   private now: () => number;
 
-  constructor(run: StructuredRunner, enabled: () => boolean = () => true, now: () => number = Date.now) {
+  constructor(run: StructuredRunner, enabled: (request?: DecisionRequest) => boolean = () => true, now: () => number = Date.now, id = 'llm') {
+    this.id = id;
     this.run = run;
     this.enabled = enabled;
     this.now = now;
   }
 
-  available(): boolean {
-    return this.enabled();
+  available(request?: DecisionRequest): boolean {
+    return this.enabled(request);
   }
 
   async decide(request: DecisionRequest, signal: AbortSignal): Promise<DecisionResult> {
@@ -97,7 +100,7 @@ export class LlmDecisionBackend implements DecisionBackend {
     const started = this.now();
     const budget = request.timeoutMs !== undefined && Number.isFinite(request.timeoutMs) && request.timeoutMs > 0 ? request.timeoutMs : undefined;
     const deadline = () => (budget === undefined ? {} : { deadlineMs: Math.max(0, budget - (this.now() - started)) });
-    const ask = (effort?: 'medium') => this.run({ purpose: 'decision', system: systemFor(request), prompt: lines.join('\n'), schema: schemaFor(request), signal, ...(effort ? { effort } : {}), ...deadline() });
+    const ask = (effort?: 'medium') => this.run({ purpose: 'decision', system: systemFor(request), prompt: lines.join('\n'), schema: schemaFor(request), signal, ...(request.files?.length ? { files: request.files } : {}), ...(effort ? { effort } : {}), ...deadline() });
     const sureness = (value: Record<string, unknown> | undefined) => (typeof value?.confidence === 'number' ? value.confidence : value ? 0.5 : 0);
     let result = await ask();
     let answer = parse(result);
@@ -108,7 +111,7 @@ export class LlmDecisionBackend implements DecisionBackend {
       if (again && better && sureness(better) >= sureness(answer)) { result = again; answer = better; }
     }
     const confidence = typeof answer?.confidence === 'number' ? answer.confidence : 0.5;
-    const by = `llm:${result.by}`;
+    const by = `${this.id}:${result.by}`;
     if (!answer) return { confidence: 0, by };
     if (request.type === 'choice') return { choice: typeof answer.choice === 'string' ? answer.choice : undefined, confidence, by, ...(request.explain ? explainOf(answer) : {}) };
     if (request.type === 'predicate') return typeof answer.value === 'boolean' ? { value: answer.value, confidence, by } : { confidence: 0, by };

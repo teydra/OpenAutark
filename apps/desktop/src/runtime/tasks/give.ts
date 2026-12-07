@@ -4,7 +4,8 @@
 //  - pickOwner ("team") – the task router (07.12.2026, owner: "eine Intelligenz, die alle möglichen Informationen über das
 //    System hat"): one decision with explain among the active agents and the colleagues the giver may give to (a
 //    colleague: only agents they work with), each as a card – role, "## My role", open work, chats, free or busy
-//    (router/context.ts) – with the similar open work and the company picture, under resources/prompts/router.md. A sure
+//    (router/context.ts) – with the similar open work and the company picture, under resources/prompts/router.md; the
+//    task's own pictures and documents go along (engines/lean-codex.ts reads them). A sure
 //    pick carries its one-line why (Receiver.routed): it stands in the handoff line of the task's room, the pick in
 //    ledger.routed. Unsure, "none" or no answer → the lead of the task's space, else the personal manager (owners.ts
 //    responsibleManager), with the router's two best and why and the rule in the line; no model or fewer than two → the
@@ -171,6 +172,7 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
       question: PICK_QUESTION, instructions: routerInstructions(s),
       options: targets.map((target) => target.label),
       context: routeContext(s, { title: task.title, notes: task.notes, files: task.files, from: fromLine(s, by) }, targets, picture),
+      ...(task.files?.length ? { files: task.files.map((file) => file.fileId) } : {}),
     });
     const byLabel = (label?: string) => (label ? targets.find((target) => target.label === label.trim()) : undefined);
     const lean = byLabel(result.choice);
