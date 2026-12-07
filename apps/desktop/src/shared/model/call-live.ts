@@ -251,6 +251,7 @@ export interface LiveVoiceEvents {
   said(text: string, heard: { words: number; heardChars?: number }): void;
   speechStarted(): void;
   answerStarted(): void;
+  answerDelta?(): void; // a piece of the running answer arrived (audio or its transcript): the floor's sign its holder is alive
   answerDone(): void;
   /** The voice hands work to the agent: GPT-Live delegation, the talker's <main>, realtime hand_over. */
   delegated(request: string, mode: 'next' | 'now'): void;
@@ -396,8 +397,7 @@ export interface CallSettings {
   /** The Audio Port on 127.0.0.1 (off by default). */
   audioPort: boolean;
   audioPortNumber?: number;
-  /** Turn-taking between agents (call-floor.ts); absent = FLOOR_SETTINGS_DEFAULT. */
-  floor?: Partial<FloorSettings>;
+  floor?: Partial<FloorSettings>; // turn-taking between agents (call-floor.ts); absent = FLOOR_SETTINGS_DEFAULT
 }
 export const CALL_SETTINGS_DEFAULT: CallSettings = { ringNight: 'display', audioPort: false };
 /** "stop" counts at the start of an utterance, "stop" and phrases as a clause of their own, the rest when nothing else is said (stop-detector.ts). */

@@ -4,9 +4,10 @@
 // ringing agent, else the chat's voice agent, else its lead, else its first agent), the agents it brought in too, the
 // chat's other agents listening –, dropped on its end, where it writes the call's summary on the call row (§2.7).
 // It keeps the call's final lines (the Bridge's cursors point into them) and the caption, and emits calls.state at most
-// every 250 ms per call, at once on a role, stop or voice-mode change.
+// every 250 ms per call, at once on a role, stop or voice-mode change. With a call floor (calls/floor, F1) it tells the
+// floor when the call's roles change and when the person speaks; without one, nothing of the floor runs.
 // Owns: the state, roles, the line log and the emitting. Never: delivery to agents (bridge.ts), what a stop does
-// (stop.ts), the work lines (digest.ts), voice engines (P4) or the call row's lines (call-log.ts).
+// (stop.ts), the work lines (digest.ts), voice engines (P4), the call row's lines (call-log.ts) or the floor's rules.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { callDevices, callHolder, callState, type CallRecord } from '../../../shared/model/call.ts';
@@ -17,9 +18,10 @@ import {
 } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
+import type { CallFloor } from '../floor/floor-of.ts';
 import { callRowId, quiet, writeCallRow } from '../call-row.ts';
 import { voiceAgent } from '../realtime/setup.ts';
-import { StopDetector, defaultWords, type StopWords } from './stop-detector.ts';
+import { StopDetector, defaultWords, personSource, type StopWords } from './stop-detector.ts';
 import { voiceSink } from './voice-events.ts';
 
 /** calls.state at most this often per call (coalesced). */
@@ -95,6 +97,8 @@ export class CallLive implements CallLiveHub {
   private readonly utterances: Array<(callId: string, text: string, source: AudioSource) => void> = [];
   private readonly offs: Array<() => void>;
   parts?: LiveParts;
+  /** The calls' floors (live-wiring.ts sets it); a call has one only while it fits (CallFloor.sync). */
+  floor?: CallFloor;
 
   constructor(deps: HubDeps) {
     this.deps = deps;
@@ -109,7 +113,7 @@ export class CallLive implements CallLiveHub {
 
   stop(): void {
     for (const off of this.offs.splice(0)) off();
-    for (const entry of this.entries.values()) { entry.detector.close(); this.deps.timers.clear(entry.emitTimer); }
+    for (const entry of this.entries.values()) { entry.detector.close(); this.deps.timers.clear(entry.emitTimer); this.floor?.end(entry); }
     this.entries.clear();
   }
 
@@ -123,10 +127,11 @@ export class CallLive implements CallLiveHub {
   personCall(): CallLiveState | undefined { return this.all().find((entry) => entry.state.people.some((person) => person.state === 'in'))?.state; }
   /** The agents with this role, in roster order. */
   withRole(entry: LiveEntry, role: CallRole): CallAgentState[] { return entry.state.agents.filter((agent) => agent.role === role); }
-  /** The agent the voice speaks as now: the speaking one, else the lead when in, else the first in. */
+  /** The agent the voice speaks as now: the speaking one, else the floor's next (it was brought in to speak), else the lead when in, else the first in. */
   speaker(entry: LiveEntry): string {
     const ins = this.withRole(entry, 'in');
-    return (ins.find((agent) => agent.speaking) ?? ins.find((agent) => agent.agentId === entry.state.lead) ?? ins[0])?.agentId ?? entry.state.lead;
+    const next = entry.state.floor?.next?.agentId;
+    return (ins.find((agent) => agent.speaking) ?? ins.find((agent) => agent.agentId === next) ?? ins.find((agent) => agent.agentId === entry.state.lead) ?? ins[0])?.agentId ?? entry.state.lead;
   }
   /** The calls an agent is in or listens to. */
   callsOf(agentId: string): LiveEntry[] {
@@ -162,6 +167,7 @@ export class CallLive implements CallLiveHub {
     };
     if (record) this.refresh(entry, record);
     this.entries.set(callId, entry);
+    this.floor?.sync(entry);
     this.touch(entry, true);
     return entry;
   }
@@ -181,6 +187,7 @@ export class CallLive implements CallLiveHub {
     this.entries.delete(callId);
     entry.detector.close();
     this.deps.timers.clear(entry.emitTimer);
+    this.floor?.end(entry);
     try { this.parts?.ended(entry, handOver); } catch (error) { this.s.log.warn('call live end failed', { callId, error: String(error) }); }
     entry.state = { ...entry.state, state: handOver ? 'ended' : entry.state.state, seq: entry.state.seq + 1 };
     if (handOver) this.writeSummary(entry);
@@ -225,6 +232,7 @@ export class CallLive implements CallLiveHub {
     entry.state = { ...entry.state, scope: init.scope, ...(init.lead ? { lead: init.lead } : {}) };
     for (const [agentId, role] of Object.entries(init.roles ?? {})) this.applyRole(entry, agentId, role, 'start', init.why);
     if (init.lead) this.applyRole(entry, init.lead, 'in', 'start', init.why);
+    this.floor?.sync(entry);
     this.touch(entry, true);
     return entry.state;
   }
@@ -232,6 +240,7 @@ export class CallLive implements CallLiveHub {
   setRole(callId: string, agentId: string, role: CallRole, by: CallRoleBy, why?: string): CallLiveState {
     const entry = this.require(callId);
     if (this.applyRole(entry, agentId, role, by, why)) {
+      this.floor?.sync(entry);
       this.touch(entry, true);
       try { this.parts?.roles(entry, agentId); } catch (error) { this.s.log.warn('call role hook failed', { callId, error: String(error) }); }
     }
@@ -293,9 +302,10 @@ export class CallLive implements CallLiveHub {
     return logged;
   }
 
-  /** A partial transcript: the caption's live line and the stop detector – nothing else. */
+  /** A partial transcript: the caption's live line, the stop detector and – the person's own – the floor's rule 0. */
   heardPartial(entry: LiveEntry, text: string, source: AudioSource): void {
     entry.detector.partial(text, source);
+    if (entry.state.floor && personSource(source)) this.floor?.input(entry, { t: 'person', phase: 'start', at: this.now() });
     const from = source === 'person-mic' || source === 'person' ? 'person' : source;
     this.caption(entry, { at: this.now(), from, name: from === 'person' ? this.person() : source, text, partial: true, source });
     this.touch(entry);
@@ -305,7 +315,8 @@ export class CallLive implements CallLiveHub {
   heard(entry: LiveEntry, text: string, source: AudioSource, other?: string): void {
     const own = !other && (source === 'person-mic' || source === 'person');
     const who: CallDeltaLine['who'] = other || own ? 'person' : source.startsWith('caller:') ? 'caller' : 'app';
-    this.addLine(entry, { at: this.now(), who, name: other ?? (own ? this.person() : source.slice(source.indexOf(':') + 1)), text, ...(other ? {} : { source }) });
+    const line = this.addLine(entry, { at: this.now(), who, name: other ?? (own ? this.person() : source.slice(source.indexOf(':') + 1)), text, ...(other ? {} : { source }) });
+    if (own && entry.state.floor) this.floor?.input(entry, { t: 'person', phase: 'final', at: line.at }); // before the gate names anyone
     const wasStopped = entry.state.stop !== undefined;
     if (!other) entry.detector.final(text, source);
     // The utterance that stopped (its partial hit before) is no explanation; one that stops with its final neither.
@@ -319,6 +330,17 @@ export class CallLive implements CallLiveHub {
   stopHit(entry: LiveEntry, by: CallStopState['by']): void {
     if (by === 'word') entry.skipFinal = true; // a hit on a partial: its final is part of the stop (heard() clears it)
     this.parts?.stop(entry, by);
+  }
+
+  /** The voice speaks as this agent now, or stopped (CallAgentState.speaking – the one truth of who speaks). */
+  setSpeaking(entry: LiveEntry, agentId: string, on: boolean): void {
+    entry.state = { ...entry.state, agents: entry.state.agents.map((agent) => {
+      if (agent.agentId !== agentId) return agent;
+      const next = { ...agent };
+      delete next.speaking;
+      return on ? { ...next, speaking: true as const } : next;
+    }) };
+    this.touch(entry);
   }
 
   // ------------------------------------------------------------------ helpers

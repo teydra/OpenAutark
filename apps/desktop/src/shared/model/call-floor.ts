@@ -29,6 +29,8 @@ export interface FloorState {
   queue: FloorBid[];
   /** AI turns since the person's last turn. */
   aiChain: number;
+  /** The speaking agent's last sign of life (its answer's start or a delta) – the dead-holder guard reads it. */
+  aliveAt?: number;
 }
 
 /** What the floor reads from the call as it is now – passed in, never copied into FloorState. */
@@ -37,6 +39,8 @@ export interface FloorView {
   speaking?: string;
   /** Agents with role 'listening'. */
   listening: readonly string[];
+  /** When the person's newest final line was heard (the hub's lines) – a pass that read an older one is dropped. */
+  heard?: number;
 }
 
 // ------------------------------------------------------------------ the pure step (calls/floor/arbiter.ts, F1)
@@ -47,7 +51,7 @@ export type FloorInput =
   /** Agents named in the person's final (names.ts namedAgents, computed once on the gate path). */
   | { t: 'named'; agentIds: string[]; at: number }
   /** The voice's answer as an agent: started, a delta (keeps a live holder alive), done or its session ended. */
-  | { t: 'answer'; agentId: string; phase: 'start' | 'delta' | 'done'; at: number }
+  | { t: 'answer'; agentId: string; phase: 'start' | 'delta' | 'done' | 'end'; at: number }
   /** A listener pass's bids; heard: the newest final it read – a pass older than the newest final is dropped. */
   | { t: 'bids'; bids: Array<{ agentId: string; about: string }>; heard: number; at: number }
   /** The person's taps: "Let speak" and "Not now". */
