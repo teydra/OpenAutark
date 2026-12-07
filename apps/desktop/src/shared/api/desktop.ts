@@ -112,6 +112,8 @@ export interface NavigateRequest { conversationId?: string; taskId?: string; cal
  * connect again.
  */
 export interface WorkforceDesktopApi {
+  /** This app is not packaged (a development or test run): the UI may show its demo states (ui/calls/call-live-store.ts). */
+  development?: boolean;
   workspaceBrowser?: WorkspaceBrowserApi;
   platform: string;
   titleBarHeight: number;

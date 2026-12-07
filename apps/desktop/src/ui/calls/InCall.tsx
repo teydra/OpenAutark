@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { AI_VOICE_NOTICE } from '../../shared/model/call.ts';
 import type { CallLiveState } from '../../shared/model/call-live.ts';
 import { chatTitle } from '../lib/chat-naming.ts';
+import { voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { callMuted, setCallMuted } from '../chat/call/mute.ts';
@@ -63,7 +64,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
       <header class="in-call-head">
         {props.onMinimize && <button type="button" class="icon-button small" aria-label="Shrink the call" title="Shrink the call" onClick={props.onMinimize}><Icon name="caret-down" size={18} /></button>}
         <span class="in-call-title tabular">{titleLine(title, state.startedAt, now)}</span>
-        <EngineBadge voice={state.voice} ranMs={now - state.startedAt} />
+        <EngineBadge voice={state.voice} ranMs={now - state.startedAt} conversation={voiceSessions.value.some((chat) => chat.conversationId === state.conversationId)} />
       </header>
       <p class="call-ai-voice in-call-notice">{AI_VOICE_NOTICE}{state.voice?.mode === 'quiet' ? ' · the voice listens quietly' : ''}</p>
       <div class="in-call-body">

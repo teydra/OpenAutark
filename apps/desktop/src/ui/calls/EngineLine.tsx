@@ -37,7 +37,7 @@ export function EngineLine(props: { engines: readonly VoiceEngineOffer[]; chosen
 }
 
 /** The in-call engine badge ("ChatGPT Live") and its details popover. */
-export function EngineBadge(props: { voice: CallVoiceState | undefined; ranMs: number; perMinuteUsd?: number }) {
+export function EngineBadge(props: { voice: CallVoiceState | undefined; ranMs: number; perMinuteUsd?: number; conversation?: boolean }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const voice = props.voice;
@@ -45,11 +45,11 @@ export function EngineBadge(props: { voice: CallVoiceState | undefined; ranMs: n
     <>
       <button ref={anchor} type="button" class="call-engine-badge" data-paid={voice?.paid} data-unofficial={voice?.unofficial ? '' : undefined} aria-expanded={open}
         title="Voice, model and cost" onClick={() => setOpen(!open)}>
-        {engineBadge(voice)}
+        {engineBadge(voice, props.conversation)}
       </button>
       <Popover anchor={anchor.current} open={open} onClose={() => setOpen(false)} placement="bottom-end" label="Voice of this call" width={300} class="call-engine-details">
         <dl>
-          {engineDetails(voice, props.ranMs, props.perMinuteUsd).map(([label, value]) => (
+          {engineDetails(voice, props.ranMs, props.perMinuteUsd, props.conversation).map(([label, value]) => (
             <div key={label}><dt>{label}</dt><dd data-unofficial={value.includes('unofficial') ? '' : undefined}>{value}</dd></div>
           ))}
         </dl>

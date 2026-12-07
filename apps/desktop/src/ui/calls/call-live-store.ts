@@ -4,7 +4,7 @@
 // calls.live names it (calls.state), and forgets a call when calls.live no longer lists it. The screens' actions go
 // through here: Stop (calls.stop), Continue (calls.resume), the person's role taps (calls.role) and + Add (calls.invite),
 // and the engines a call could use (calls.engines). A linked PC on an older Autark answers 'Unknown method' to the newer ones: then\n// (and only then) a screen shows one plain notice (runtimeNote) and, for engines, today's one voice.
-// Dev and tests: localStorage 'autark.demoCall' = {"state":"normal"|"stopped"|"quiet"|"api","chat":"<id>","ring":"sound"|"display","recent":true}
+// Dev and test builds only (the desktop window of an app that is not packaged): localStorage 'autark.demoCall' = {"state":"normal"|"stopped"|"quiet"|"api","chat":"<id>","ring":"sound"|"display","recent":true}
 // shows a fixed state of fake-live.ts in that chat (no audio, no runtime); its actions change only that copy.
 // Owns: that signal, its loading and the actions' calls. Never: decides roles, stops or engines (the runtime does).
 
@@ -12,6 +12,7 @@ import { computed, effect, signal } from '@preact/signals';
 import type { CallLiveState, CallRole, CallScope, RecentCall, VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
 import { rpc } from '../lib/rpc.ts';
 import { RpcError, errorText } from '../lib/rpc-error.ts';
+import { bridge } from '../lib/platform.ts';
 import { settings, updateSettings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { liveCalls } from '../chat/call/call-notices.ts';
@@ -24,6 +25,7 @@ import { DEMO_STATES, fakeLive, fakeRecent, fakeRing, FAKE_ENGINES, type DemoSta
 interface Demo { state?: DemoState; chat?: string; ring?: 'sound' | 'display'; recent?: boolean }
 
 function readDemo(): Demo | null {
+  if (!bridge?.development) return null; // an installed app, a phone or a browser never shows the demo (its Accept does nothing)
   try {
     const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem('autark.demoCall');
     if (!raw) return null;

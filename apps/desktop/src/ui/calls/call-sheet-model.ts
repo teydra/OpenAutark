@@ -93,6 +93,15 @@ export function engineLabel(offer: Pick<VoiceEngineOffer, 'label' | 'paid' | 'pe
   return parts.join(' · ');
 }
 
+/**
+ * The voices the sheet lists (DESIGN §2.1: the ones that can run now): ChatGPT Live is left out while it cannot run and no
+ * Codex account has "Use this ChatGPT plan for calls" on – Settings is where that is offered, not the sheet (review U-3).
+ */
+export function sheetEngines(engines: readonly VoiceEngineOffer[], accounts: readonly { provider: string; planVoice?: boolean }[]): VoiceEngineOffer[] {
+  const planOn = accounts.some((account) => account.provider === 'codex' && account.planVoice);
+  return engines.filter((offer) => offer.id !== 'codex-live' || offer.available || planOn);
+}
+
 /** The engine a call takes: the person's pick when it can run now, else the runtime's Auto, else the first that can run. */
 export function chosenEngine(engines: readonly VoiceEngineOffer[], auto: VoiceEngineId | undefined, picked: string | null | undefined): VoiceEngineOffer | undefined {
   const runs = engines.filter((offer) => offer.available);

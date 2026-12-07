@@ -1,0 +1,57 @@
+// Calls rebuilt (REVIEW 07.12.2026 U-1): the accept address opens the microphone only when the Android app confirms it
+// accepted that very call (src/ui/calls/accepted-call.ts) and the call still rings. The app's port is a MessageChannel.
+// Owns: these assertions. Never: renders or starts audio (test/ui/calls-window.test.mjs takes the address in a window).
+
+import { afterEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { signal } from '@preact/signals';
+import { appAccepted, mayAnswer, stillRinging, type RingFacts } from '../../../src/ui/calls/accepted-call.ts';
+import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
+
+const open: MessagePort[] = [];
+afterEach(() => { resetNativePort(); for (const port of open.splice(0)) port.close(); });
+
+/** An app whose Accept was tapped for `accepted` ('' none); null: an older app that does not answer. */
+function app(accepted: string | null): void {
+  const channel = new MessageChannel();
+  open.push(channel.port2);
+  channel.port2.onmessage = (event: MessageEvent) => {
+    if (accepted !== null && JSON.parse(event.data as string).t === 'call.accepted') channel.port2.postMessage(JSON.stringify({ t: 'call.accepted', callId: accepted }));
+  };
+  adoptPort(channel.port1);
+}
+
+const ring = (patch: Partial<RingFacts> = {}): RingFacts => ({ callId: 'c1', state: 'ringing', until: Date.now() + 30_000, ...patch });
+const waits = { app: 300, ring: 300 };
+
+test('no app (a browser, a link): never answered', async () => {
+  assert.equal(await mayAnswer('c1', signal([ring()]), { app: 50, ring: 50 }), false);
+});
+
+test('an older app that does not answer: never answered', async () => {
+  app(null);
+  assert.equal(await appAccepted('c1', 50), false);
+});
+
+test('the app accepted another call, or none: not answered', async () => {
+  app('c2');
+  assert.equal(await mayAnswer('c1', signal([ring()]), waits), false);
+  resetNativePort();
+  app('');
+  assert.equal(await mayAnswer('c1', signal([ring()]), waits), false);
+});
+
+test('the app accepted this call and it rings: answered – also when the port and the list come later', async () => {
+  const calls = signal<RingFacts[]>([]);
+  const answer = mayAnswer('c1', calls, { app: 2000, ring: 2000 });
+  setTimeout(() => app('c1'), 20);
+  setTimeout(() => { calls.value = [ring()]; }, 60);
+  assert.equal(await answer, true);
+});
+
+test('accepted but no longer ringing (taken elsewhere, over, or never listed): not answered', async () => {
+  app('c1');
+  assert.equal(await mayAnswer('c1', signal([ring({ state: 'running' })]), waits), false);
+  assert.equal(await stillRinging('c1', signal([ring({ until: Date.now() - 1 })]), 50), false);
+  assert.equal(await stillRinging('c1', signal([ring({ callId: 'other' })]), 50), false);
+});

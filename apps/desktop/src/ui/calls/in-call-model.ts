@@ -96,9 +96,12 @@ const ENGINE_NAMES: Record<CallVoiceState['engine'], string> = {
   'codex-live': 'ChatGPT Live', 'gpt-live': 'GPT-Live', 'gpt-realtime': 'Realtime', 'gemini-live': 'Gemini Live', talker: 'Free voice',
 };
 
-/** The badge in the title row: the engine's short name ("ChatGPT Live"), "Quiet" added while the voice only listens. */
-export function engineBadge(voice: Pick<CallVoiceState, 'engine' | 'mode'> | undefined): string {
-  if (!voice) return 'Connecting…';
+/**
+ * The badge in the title row: the engine's short name ("ChatGPT Live"), "Quiet" added while the voice only listens. The
+ * runtime names no voice for the chat's plain voice conversation: while this device runs it, the badge says "Voice chat".
+ */
+export function engineBadge(voice: Pick<CallVoiceState, 'engine' | 'mode'> | undefined, conversation = false): string {
+  if (!voice) return conversation ? 'Voice chat' : 'Connecting…';
   return `${ENGINE_NAMES[voice.engine]}${voice.mode === 'quiet' ? ' · quiet' : ''}`;
 }
 
@@ -113,8 +116,8 @@ export function costLine(voice: Pick<CallVoiceState, 'paid' | 'unofficial' | 'co
 }
 
 /** The engine badge's details, row by row (label, value). */
-export function engineDetails(voice: CallVoiceState | undefined, ranMs: number, perMinuteUsd?: number): Array<[string, string]> {
-  if (!voice) return [['Voice', 'Connecting…']];
+export function engineDetails(voice: CallVoiceState | undefined, ranMs: number, perMinuteUsd?: number, conversation = false): Array<[string, string]> {
+  if (!voice) return [['Voice', conversation ? 'Voice chat on this device' : 'Connecting…']];
   const rows: Array<[string, string]> = [
     ['Voice', ENGINE_NAMES[voice.engine]],
     ['Model', voice.model],

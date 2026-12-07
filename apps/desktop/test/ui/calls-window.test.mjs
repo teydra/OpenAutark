@@ -1,7 +1,7 @@
 // Calls rebuilt (DESIGN 07.12.2026 §2, §9.1): Electron window check of the call screens in an isolated test profile with
 // the demo engine and the screens' demo call (localStorage 'autark.demoCall', src/ui/calls/call-live-store.ts – no audio,
 // no runtime call; set, then reload):
-//   * the Android app's Accept (#/chat/<id>?answer=<callId>&autoAudio=1) is answered at once and loses its query;
+//   * the accept address (#/chat/<id>?answer=<callId>&autoAudio=1) answers only when the Android app confirms it;
 //   * the call sheet: a 1:1 says "Call Ava" and starts this chat's call without a scope; a group says "Call everyone
 //     here" with Luna's line, a tapped row "Call Ben" (scope pick); Whole system "Call everyone" (scope system) with search;
 //   * the in-call screen (PC: docked beside the chat; phone: full screen): who is in, the Digest line under each face,
@@ -96,11 +96,25 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   await size(...PC);
   await demo({ recent: true });
 
-  // the Android app's Accept: #/chat/<id>?answer=<callId>&autoAudio=1 is answered at once and the address loses its query
-  await page.evaluate((id) => { location.hash = `#/chat/${id}?answer=demo-ring&autoAudio=1`; }, group.id);
-  for (const end = Date.now() + 10_000; Date.now() < end && !(await page.evaluate(() => document.documentElement.dataset.demoAnswer)); ) await page.waitForTimeout(100);
-  assert.deepEqual(JSON.parse(await page.evaluate(() => document.documentElement.dataset.demoAnswer ?? 'null')), { conversationId: group.id, callId: 'demo-ring', autoAudio: true });
-  assert.equal(await page.evaluate(() => location.hash), `#/chat/${group.id}`, 'the query is gone (Back or a reload never answers again)');
+  // the accept address (#/chat/<id>?answer=<callId>&autoAudio=1) alone never answers: the chat and the incoming card (REVIEW U-1)
+  await demo({ ring: 'sound', chat: group.id });
+  const acceptAddress = () => page.evaluate((id) => { location.hash = `#/chat/${id}?answer=demo-ring&autoAudio=1`; }, group.id);
+  const answered = () => page.evaluate(() => document.documentElement.dataset.demoAnswer ?? null);
+  await acceptAddress();
+  await page.locator('.incoming-call').waitFor({ timeout: 15_000 });
+  assert.equal(await page.evaluate(() => location.hash), `#/chat/${group.id}`, 'the query is gone (Back or a reload never asks again)');
+  await page.waitForTimeout(9_000); // past the wait for the app (calls/accepted-call.ts APP_WAIT_MS): a browser has none
+  assert.equal(await answered(), null, 'no Android app confirmed the Accept: nothing is answered');
+  // the Android app's port says its Accept was tapped for this ring: answered at once
+  await page.evaluate(() => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = (event) => { if (JSON.parse(event.data).t === 'call.accepted') channel.port1.postMessage(JSON.stringify({ t: 'call.accepted', callId: 'demo-ring' })); };
+    window.postMessage('autark-port', '*', [channel.port2]);
+  });
+  await acceptAddress();
+  for (const end = Date.now() + 10_000; Date.now() < end && !(await answered()); ) await page.waitForTimeout(100);
+  assert.deepEqual(JSON.parse(await answered() ?? 'null'), { conversationId: group.id, callId: 'demo-ring', autoAudio: true });
+  await demo({ recent: true });
   await page.locator('.composer').waitFor({ timeout: 15_000 });
 
   await openChat(direct);
@@ -232,6 +246,10 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   assert.equal(await layer.locator('.call-in').count(), 2);
   assert.match(await layer.locator('.call-listening').textContent(), /Listening: Cleo, Dan \+8/);
   assert.equal(await layer.locator('.call-knock').count(), 1);
+  // light means light (REVIEW U-2): the call screen follows the theme
+  const background = async (scheme) => { await page.emulateMedia({ colorScheme: scheme }); await page.waitForTimeout(350); return layer.evaluate((el) => getComputedStyle(el).backgroundColor); };
+  const darkBackground = await background('dark');
+  assert.notEqual(await background('light'), darkBackground, 'the in-call screen has its own background per theme');
   await shot('phone-incall-normal');
   await layer.locator('.call-engine-badge').click();
   await details.waitFor({ timeout: 5_000 });
@@ -250,7 +268,9 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   await shot('phone-pill-tasks');
   await go('#/calls', '.calls-page');
   await shot('phone-calls-page-running');
-  await pill.click();
+  assert.equal(await pill.count(), 0, 'the Calls page shows the running call itself – no second pill');
+  assert.doesNotMatch(await page.locator('.calls-running').first().textContent(), /…/, 'the running line is whole');
+  await page.locator('.calls-running').first().click(); // Back to call
   await layer.waitFor({ timeout: 5_000 });
   await layer.locator('.call-continue').click();
   await layer.locator('.call-stop-banner').waitFor({ state: 'detached', timeout: 5_000 });

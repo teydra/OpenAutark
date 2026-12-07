@@ -57,7 +57,7 @@ export function AudioPicker(props: { compact?: boolean }) {
     { items: [{ label: 'Connect another app…', icon: 'plugs', onSelect: () => { setOpen(false); setPort(true); } }] },
   ];
   const sound = routes?.current ? `Sound: ${routeLabel(routes.current)} · ` : '';
-  const label = `${sound}${!sound && output ? `Speaker:${nameOf(devices.outputs, choice.output)} · ` : ''}Mic: ${nameOf(devices.inputs, choice.input)}`;
+  const label = `${sound}${!sound && output ? `Speaker: ${nameOf(devices.outputs, choice.output)} · ` : ''}Mic: ${nameOf(devices.inputs, choice.input)}`;
   return (
     <>
       <button ref={anchor} type="button" class={`call-audio-line${props.compact ? ' compact' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-label="Audio devices" onClick={toggle}>

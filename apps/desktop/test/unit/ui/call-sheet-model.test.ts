@@ -1,12 +1,12 @@
 // Calls rebuilt (DESIGN 07.12.2026 §2.1): the call sheet's rules (src/ui/calls/call-sheet-model.ts) – the main button's
 // label for a 1:1, a group, picked rows and the whole system; who is offered in a chat and with Whole system (agents
 // first, then people, searched over name and role); the Luna line; what calls.start gets (no scope for this chat's call,
-// pick, system; an engine only when chosen); the engine line with its price and "unofficial".
+// pick, system); the engine line with its price and "unofficial".
 // Owns: these assertions. Never: renders (test/ui/calls-sheet-window.test.mjs).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chosenEngine, engineLabel, lunaLine, mainButtonLabel, namesLine, offeredMembers, startParams, todayEngines, type SheetMember } from '../../../src/ui/calls/call-sheet-model.ts';
+import { chosenEngine, engineLabel, lunaLine, mainButtonLabel, namesLine, offeredMembers, sheetEngines, startParams, todayEngines, type SheetMember } from '../../../src/ui/calls/call-sheet-model.ts';
 import { FAKE_ENGINES } from '../../../src/ui/calls/fake-live.ts';
 
 const ava: SheetMember = { id: 'a-ava', kind: 'agent', name: 'Ava', role: 'Head of Software' };
@@ -75,4 +75,14 @@ test('a linked PC on an older Autark: today\'s one voice', () => {
   assert.equal(todayEngines('auto')[0].id, 'gpt-realtime');
   assert.equal(todayEngines('off')[0].id, 'talker');
   assert.equal(todayEngines(undefined)[0].label, 'Free voice (slower)');
+});
+
+test('the sheet leaves ChatGPT Live out until a Codex account has the switch on (review U-3)', () => {
+  const off = FAKE_ENGINES.map((offer) => (offer.id === 'codex-live' ? { ...offer, available: false, why: 'turn on the switch' } : offer));
+  const ids = (accounts: { provider: string; planVoice?: boolean }[], list = off) => sheetEngines(list, accounts).map((offer) => offer.id);
+  assert.ok(!ids([]).includes('codex-live'));
+  assert.ok(!ids([{ provider: 'codex' }, { provider: 'openai', planVoice: true }]).includes('codex-live'));
+  assert.ok(ids([{ provider: 'codex', planVoice: true }]).includes('codex-live'), 'switched on but not able to run now: listed with why');
+  assert.ok(ids([], [...FAKE_ENGINES]).includes('codex-live'), 'the runtime says it can run: listed');
+  assert.equal(ids([]).length, off.length - 1, 'every other voice stays');
 });

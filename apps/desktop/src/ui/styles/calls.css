@@ -1,8 +1,8 @@
 /* Calls rebuilt (DESIGN 07.12.2026 §2, owner: "open at every stage but clean, intuitive"): the call sheet (ui/calls/CallSheet.tsx
    and AddSheet.tsx), the in-call screen (InCall.tsx – the phone's full screen and the PC's docked panel), the pill
    (CallPill.tsx), the incoming-call card (IncomingCall.tsx), the Calls page (CallsPage.tsx) and the call bubble's summary.
-   The in-call screen and the incoming card keep the call's fixed dark palette in both themes (the --call-* tokens of
-   tokens.css, as the floating card) – a call reads as a call. The sheet and the Calls page follow the theme.
+   Every call screen follows the theme; the in-call screen and the incoming card take the --call-* tokens of tokens.css, as
+   the floating card does.
    Layers: the pill 40, the in-call screen 50, the incoming card 55, a sheet on the phone 60; popovers and menus are in
    the browser's top layer above them all.
    Owns: these looks. Never: colour values (tokens.css), the floating card and the call row (call.css). */
@@ -58,7 +58,7 @@
 .call-audio-line:hover, .call-engine-line:hover { background: var(--hover); }
 .call-engine-name[data-paid=api] { color: var(--warn); }
 .call-main { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; font-size: calc(15px * var(--ui-text, 1)); }
-.call-sheet .call-main { background: var(--success); border-color: var(--success); color: var(--call-on-fill); }
+.call-sheet .call-main { background: var(--success); border-color: var(--success); color: var(--call-main-ink); }
 .call-demo-note { margin: 0; font-size: calc(12px * var(--ui-text, 1)); text-align: center; }
 
 /* ---------------------------------------------------------------- the in-call screen */
@@ -75,6 +75,9 @@
 @container chat-view (max-width: 759px) { .chat-body > .in-call.panel { display: none; } }
 @container chat-view (min-width: 760px) { .chat-column > .call-card.has-panel { display: none; } }
 .in-call-layer { position: fixed; z-index: 50; inset: 0; animation: call-up .2s ease-out; }
+/* a narrow desktop window: the full screen's title row keeps clear of the native window controls, and its buttons take the click */
+:root[data-platform=desktop] .in-call-layer .in-call-head { margin: 0 var(--caption-reserve) 0 var(--caption-left); }
+:root[data-platform=desktop] .in-call-layer button { -webkit-app-region: no-drag; app-region: no-drag; }
 
 .in-call-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 32px; }
 .in-call-head .icon-button { color: var(--call-fg); }
@@ -203,7 +206,7 @@
   display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 12px;
   background: var(--success); color: var(--call-on-fill); font: inherit; font-weight: 600; text-align: left; cursor: pointer;
 }
-.calls-running > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calls-running > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; } /* the whole line, on two lines when it must: never cut off */
 .calls-running.stopped { background: var(--danger-fill); }
 .calls-running-back { display: inline-flex; align-items: center; gap: 4px; flex: none; font-weight: 400; }
 .calls-ringing { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--elevated); }

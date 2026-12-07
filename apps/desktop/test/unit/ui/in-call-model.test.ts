@@ -87,3 +87,9 @@ test('title, the pill and the green bar', () => {
   assert.equal(pillLine(state, NOW), '3:12 Ava');
   assert.equal(runningLine(state, NOW), 'In call · Ava, Ben · 3:12');
 });
+
+test('no voice named by the runtime: connecting, or the voice chat this device runs', () => {
+  assert.equal(engineBadge(undefined), 'Connecting…');
+  assert.equal(engineBadge(undefined, true), 'Voice chat');
+  assert.equal(engineBadge({ engine: 'talker', mode: 'live' }, true), 'Free voice', 'a named voice wins');
+});

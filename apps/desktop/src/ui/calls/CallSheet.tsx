@@ -19,12 +19,12 @@ import { chatPartner, chatTitle } from '../lib/chat-naming.ts';
 import { colleagues, peopleMap } from '../lib/people.ts';
 import { Popover } from '../lib/popover.tsx';
 import { navigate } from '../lib/router.ts';
-import { activity, agents, isMobile, knownAgentMap } from '../lib/store.ts';
+import { accounts, activity, agents, isMobile, knownAgentMap } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Icon } from '../lib/ui.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
 import { demo, liveInChat, loadEngines, pickedEngine, pickEngine, startScoped } from './call-live-store.ts';
-import { chosenEngine, lunaLine, mainButtonLabel, namesLine, offeredMembers, startParams, type SheetMember } from './call-sheet-model.ts';
+import { chosenEngine, lunaLine, mainButtonLabel, namesLine, offeredMembers, sheetEngines, startParams, type SheetMember } from './call-sheet-model.ts';
 import { EngineLine } from './EngineLine.tsx';
 import { Face } from './Roster.tsx';
 
@@ -132,7 +132,7 @@ export function MemberList(props: { chat: SheetMember[]; wholeSystem: boolean; o
             <span class="call-switch-track" aria-hidden="true"><span class="call-switch-knob" /></span> Whole system
           </button>
         )}
-        {props.wholeSystem && <input class="call-search" type="search" placeholder="Search agents and people" aria-label="Search agents and people" value={query} onInput={(event) => setQuery((event.target as HTMLInputElement).value)} />}
+        {props.wholeSystem && <input class="call-search" type="search" placeholder="Search" aria-label="Search agents and people" value={query} onInput={(event) => setQuery((event.target as HTMLInputElement).value)} />}
       </div>
       <ul class="call-members" aria-label={props.wholeSystem ? 'Everyone in the company' : 'In this chat'}>
         {props.children(rows)}
@@ -173,7 +173,8 @@ export function CallSheet(props: CallSheetProps) {
   const agentsReached = whole ? agents.value.length : members.filter((member) => member.kind === 'agent').length;
   const luna = lunaLine({ agents: agentsReached, wholeSystem: whole, picked: picked.length });
   const faces = picked.length ? picked : (whole ? [] : members.map((member) => member.id));
-  const engine = chosenEngine(engines.list, engines.auto, enginePick);
+  const offers = sheetEngines(engines.list, accounts.value);
+  const engine = chosenEngine(offers, engines.auto, enginePick);
   const toggle = (id: string) => setPicked(picked.includes(id) ? picked.filter((entry) => entry !== id) : [...picked, id]);
   const start = () => {
     if (busy) return;
@@ -202,7 +203,7 @@ export function CallSheet(props: CallSheetProps) {
       </MemberList>
       <div class="call-sheet-lines">
         <AudioPicker />
-        <EngineLine engines={engines.list} chosen={engine} auto={engines.auto} onPick={pickEngine} isAuto={!enginePick} />
+        <EngineLine engines={offers} chosen={engine} auto={engines.auto} onPick={pickEngine} isAuto={!enginePick} />
         {engines.note && <p class="call-sheet-note muted" role="status">{engines.note}</p>}
       </div>
       <button type="button" class="button primary call-main" disabled={busy || (!whole && !members.length && !picked.length)} aria-busy={busy} data-scope={picked.length ? 'pick' : whole ? 'system' : 'chat'} onClick={start}>

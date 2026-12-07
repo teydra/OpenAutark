@@ -163,7 +163,7 @@ export const callRequest = signal<string | null>(null);
 /** Calls rebuilt (P3 Android, 07.12.2026): a ring accepted in the phone's own call screen – the chat, the call, and whether the app already let the page play audio without a tap. */
 export interface AnswerRequest { conversationId: string; callId: string; autoAudio: boolean }
 
-/** The accepted ring the call layer answers at once (calls/CallPill.tsx takeAnswer), else the Android app ends its call after 30 s. */
+/** The accept address the call layer takes (calls/CallPill.tsx takeAnswer): answered only when the Android app confirms it. */
 export const answerRequest = signal<AnswerRequest | null>(null);
 
 /** '#/chat/<id>?answer=<callId>&autoAudio=1' – the Android app's Accept – as a request; null for any other address. */
@@ -177,8 +177,8 @@ export function answerOfRoute(hash: string): AnswerRequest | null {
 }
 
 /**
- * '#/chat/<id>?call=1' asks for that chat's call; '#/chat/<id>?answer=<callId>&autoAudio=1' answers that call (the
- * Android app's Accept). The request is noted and the address loses its query, so Back or a reload never asks again.
+ * '#/chat/<id>?call=1' asks for that chat's call; '#/chat/<id>?answer=<callId>&autoAudio=1' is the Android app's Accept
+ * (answered only when the app confirms it, calls/accepted-call.ts). The request is noted and the address loses its query, so Back or a reload never asks again.
  */
 export function takeCallRoute(hash: string): void {
   const next = parseRoute(hash);
