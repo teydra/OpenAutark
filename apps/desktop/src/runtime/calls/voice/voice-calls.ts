@@ -21,7 +21,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { StopSignal } from '../../../shared/flow/pending.ts';
-import { VOICE_ENDED, type AudioSource, type CallLiveHub, type CallVoiceState, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceEngineId, type VoiceEngineOffer } from '../../../shared/model/call-live.ts';
+import { LAST_WORDS_MS, VOICE_ENDED, type AudioSource, type CallLiveHub, type CallVoiceState, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceEngineId, type VoiceEngineOffer } from '../../../shared/model/call-live.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { withinPlan } from '../../accounts/paid-lock.ts';
@@ -98,6 +98,8 @@ interface Held {
   /** Where its events go: the hub's sink (attachVoice), else the chat (or nothing, for `own`). */
   sink?: LiveVoiceEvents;
   closed?: boolean;
+  /** Hung up: the session waits for the last words' transcript (drain), then the call's voice ends. */
+  draining?: true;
   /** The caller (a device's realtime session, the talker) writes the call's chat lines itself: no chat sink, no chat-line guard. */
   own?: true;
   /** That caller's listener for this one session's events. */
@@ -128,7 +130,7 @@ export class VoiceCalls {
     this.deps = deps;
     this.limits = new CallLimits(deps.timers ?? realTimers, () => this.s.clock.now());
     this.offs = [
-      deps.log.onEnd((_conversationId, callId) => { this.end(callId); this.limits.forget(callId); }),
+      deps.log.onEnd((_conversationId, callId) => { this.lastWords(callId); this.limits.forget(callId); }),
       // the free voice opens with a call only when Auto picks it (a live voice's call has none until its leg fails)
       deps.log.onStart((conversationId, callId) => { try { if (this.usesTalker(callId)) deps.talker?.(conversationId, callId); } catch { /* the voice is not available here: no talker either */ } }),
     ];
@@ -287,6 +289,19 @@ export class VoiceCalls {
     for (const off of held.off.splice(0)) { try { off(); } catch { /* released */ } }
     try { held.sink?.closed(reason); } catch { /* the hub's own */ }
     try { held.session?.close(); } catch { /* closed */ }
+  }
+
+  /**
+   * The call ended here (the person hung up): a voice that can still get the last words' transcript waits LAST_WORDS_MS for
+   * it (F2, hand check 07.12.2026) – its events reach the hub as before –, then the call's voice ends as always.
+   */
+  private lastWords(callId: string): void {
+    const held = this.held.get(callId);
+    if (held?.draining) return;
+    const drain = held && !held.closed ? held.raw?.drain?.(LAST_WORDS_MS) : undefined;
+    if (!held || !drain) { this.end(callId); return; }
+    held.draining = true;
+    void drain.catch(() => undefined).then(() => { if (this.held.get(callId) === held) this.end(callId); });
   }
 
   stop(): void {

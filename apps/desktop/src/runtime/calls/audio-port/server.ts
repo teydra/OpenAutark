@@ -15,14 +15,14 @@ import { timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { AUDIO_PORT_FRAME_BYTES, AUDIO_PORT_RATE, type AudioPortClientFrame, type AudioPortServerFrame, type AudioSource } from '../../../shared/model/call-live.ts';
+import { AUDIO_PORT_FRAME_BYTES, AUDIO_PORT_RATE, LAST_WORDS_MS, type AudioPortClientFrame, type AudioPortServerFrame, type AudioSource } from '../../../shared/model/call-live.ts';
 import type { CallDevice, RealtimeOut } from '../../../shared/model/call.ts';
 import { PLAN_VOICE_LABEL } from '../../../shared/model/plan-voice.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { CallLog } from '../call-log.ts';
 import { personSource } from '../live/stop-detector.ts';
 import type { RealtimeCalls } from '../realtime/session.ts';
-import { TRANSPORT, autoEngine } from '../voice/engine-choice.ts';
+import { TRANSPORT, autoEngine, type EngineCandidate } from '../voice/engine-choice.ts';
 import { AUDIO_PORT_LEG, type VoiceCalls } from '../voice/voice-calls.ts';
 import { clientFrame, Framer } from './frames.ts';
 import { RuntimeLeg } from './rtc-leg.ts';
@@ -103,6 +103,15 @@ export class AudioPortServer {
 }
 
 /** One client of the port: its attach, its call's audio both ways and its state frames. */
+/**
+ * Why the Audio Port finds no live voice. F3 (hand check 07.12.2026): a plan login that is set up but busy says so ("2 calls
+ * already run on this login") – never the advice to switch on what is already on.
+ */
+export function noPortVoice(candidates: EngineCandidate[]): string {
+  const busy = candidates.find((candidate) => candidate.offer.id === 'codex-live' && candidate.account && !candidate.offer.available && candidate.offer.why);
+  if (busy) return `No live voice is free for the Audio Port: ${busy.offer.label} – ${busy.offer.why}. End one of those calls and try again.`;
+  return `The Audio Port needs a live voice: turn on "${PLAN_VOICE_LABEL}" on a Codex account, or allow realtime voice with an API key. The free voice has no port leg yet.`;
+}
 class PortLink {
   private readonly ws: WebSocket;
   private readonly deps: AudioPortDeps;
@@ -174,7 +183,7 @@ class PortLink {
     const candidates = voice?.candidates() ?? [];
     const auto = autoEngine(candidates);
     if (voice && TRANSPORT[auto] === 'webrtc') { await this.attachWebrtc(voice, conversationId, take); return; }
-    if (auto === 'talker') throw new WorkforceError('unavailable', `The Audio Port needs a live voice: turn on "${PLAN_VOICE_LABEL}" on a Codex account, or allow realtime voice with an API key. The free voice has no port leg yet.`);
+    if (auto === 'talker') throw new WorkforceError('unavailable', noPortVoice(candidates));
     if (!personSource(this.source)) throw new WorkforceError('unavailable', 'This voice cannot carry a caller yet: it takes everything it hears for your own voice. Audio of a caller or an app needs ChatGPT Live or GPT-Live; your own voice attaches with source "person".');
     await this.attachSocket(conversationId, take);
   }
@@ -233,7 +242,15 @@ class PortLink {
     this.closed = true;
     for (const off of this.off.splice(0)) { try { off(); } catch { /* released */ } }
     if (this.realtimeId) { try { this.deps.realtime.close(this.realtimeId, AUDIO_PORT_DEVICE.key); } catch { /* ended */ } }
-    this.leg?.close();
+    const leg = this.leg;
+    if (leg && this.callId && (reason === undefined || reason === 'ended')) {
+      // Hung up (F2): no more of the caller's audio and none of the voice's, but the leg sends silence a little longer, so the
+      // voice hears the end of the last turn and its transcript still comes (the session waits LAST_WORDS_MS for it).
+      leg.setMuted(true);
+      leg.setOutputCut(true);
+      const timer = setTimeout(() => leg.close(), LAST_WORDS_MS);
+      timer.unref?.();
+    } else leg?.close();
     this.abort.abort(); // the port leaves its call (the call ends with its last device)
     this.send({ t: 'ended', ...(reason ? { reason } : {}) });
     try { this.ws.close(1000); } catch { /* gone */ }
