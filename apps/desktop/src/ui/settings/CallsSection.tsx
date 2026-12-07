@@ -22,7 +22,7 @@ const ENGINES: Array<Option<EngineChoice>> = [
   { value: 'auto', label: 'Auto', hint: 'The first that can run: your ChatGPT plan (if switched on for calls), an API key engine, then the free voice' },
   { value: 'codex-live', label: 'ChatGPT plan', hint: 'Unofficial – may stop working; OpenAI does not offer this officially' },
   { value: 'gpt-live', label: 'API key engine', hint: 'Fast and natural; costs money per minute' },
-  { value: 'talker', label: FREE_VOICE_NAME, hint: 'Runs on this PC, a bit slower – costs nothing' },
+  { value: 'talker', label: FREE_VOICE_NAME, hint: 'Slower, costs nothing' },
 ];
 type Ring = 'sound' | 'display' | 'never';
 const RINGS: Array<Option<Ring>> = [

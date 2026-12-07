@@ -3,7 +3,7 @@
 // functions – who it offers (the chat's members, or with Whole system every agent and person of the company, agents
 // first, a search over both), the main button's label (1:1 "Call Ava", group "Call everyone here", picked "Call 2",
 // whole system "Call everyone"), the Luna line, what calls.start gets (scope: none for this chat, pick, system) and the engine line ("ChatGPT Live · your plan · unofficial", "GPT-Live · API key · ~$0.05/min",
-// "Free voice – runs on this PC, a bit slower"), and what a row of "+ Add" does in a running call.
+// "Free voice (slower)"), and what a row of "+ Add" does in a running call.
 // Owns: these rules. Never: reads stores, renders, calls the runtime (CallSheet.tsx does).
 
 import type { CallLiveState, CallScope, VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
