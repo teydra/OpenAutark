@@ -304,7 +304,7 @@
   "skills/phone-adb/SKILL.md": {
    "v": 3,
    "sha256": "ac22076b32d747dda25ebdfd6219482719b0905ca870f3dd8799a45fc9ce8fd4",
-   "minApp": "0.3.35"
+   "minApp": "0.3.36"
   },
   "skills/proactive-follow-ups/SKILL.md": {
    "v": 1,
