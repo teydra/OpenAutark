@@ -24,9 +24,10 @@ const LIST = 'Checkliste für morgen früh:\n\n1. Öfen vorheizen\n2. Teig aus d
 function rig() {
   const h = setup();
   /** Ends `agentId`'s task turn in the task's room with closing words `text` and no <chat> block. */
-  const turn = async (agentId: string, taskId: string, text: string, runId = 'run_1') => {
+  const turn = async (agentId: string, taskId: string, text: string, runId = 'run_1', during?: () => void) => {
     const request = h.request({ runId, agentId, conversationId: taskId, taskId, reason: 'task', control: { lastSeq: 0, steeredSeq: 0 } });
     const plan = (await planTurn(h.services, request))!;
+    during?.(); // what the turn's tools did
     const seen = h.chats.messages(taskId, { limit: 50 }).at(-1)?.seq ?? 0;
     const result: EngineTurnResult = { text, stop: 'done' };
     return finishTurn(h.services, plan, { ...h.routed(), lastSeq: seen }, request, h.attempt(result));
@@ -38,9 +39,9 @@ function rig() {
 test('the failing case: a Tasks-page task closed quietly – the closing words stand as one visible line in its room, the request once', async () => {
   const h = rig();
   const { task } = await quickCreate(h.services, { text: ASK, target: { kind: 'agent', id: h.tom.id } }, HUMAN_ID);
-  // what Opus did on 0.3.35: the checklist only as closing words, the task closed quiet, its result pointing at "the chat"
-  h.tasks.finish(task.id, { status: 'done', summary: 'Checkliste im Chat geschickt.', quiet: true }, h.tom.id);
-  await h.turn(h.tom.id, task.id, LIST);
+  // what Opus did on 0.3.35: the checklist only as closing words, the task closed quiet in that turn, its result pointing at "the chat"
+  await h.turn(h.tom.id, task.id, LIST, 'run_1', () => h.tasks.finish(task.id, { status: 'done', summary: 'Checkliste im Chat geschickt.', quiet: true }, h.tom.id));
+  assert.equal(h.tasks.get(task.id)!.status, 'done');
   const tom = h.lines(task.id).filter((message) => message.authorId === h.tom.id);
   assert.deepEqual(tom.map((message) => [message.body, message.silent]), [[LIST, false]], 'one visible line of the owner with the closing words');
   const asked = h.lines(task.id).filter((message) => message.authorId === HUMAN_ID);
