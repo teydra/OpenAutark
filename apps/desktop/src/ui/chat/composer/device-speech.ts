@@ -13,10 +13,13 @@
 // WebView) the phone's voice over the native port: a refused call (no voice on the PC yet: the next REST_MS of lines
 // go straight to the device's voice), audio output not allowed yet, and a sentence that is not here LATE_MS after it
 // is due (a slow link or a busy PC: the device's voice reads the rest of that line at once, the call never stalls).
+// 3.1.96: only where this device has a voice (a desktop without system voices has none) and only once the PC's voice is warm
+// (its model loads with a cold voice's first sentence); a line no voice here can read sets cannotSpeak (the call screens' one line).
 // Owns: the queue, the line tokens, the speaking state, the device-voice engine with the reading
 // voice and profile language, and the local voice engine in front of it. Never: decides what
 // is read or when (the readers do).
 
+import { signal } from '@preact/signals';
 import type { VoiceSettings } from '../../../shared/model/system.ts';
 import type { SpokenAudio } from '../../../shared/model/local-speech-models.ts';
 import { pcm16Samples } from '../../../shared/voice/wav.ts';
@@ -39,6 +42,10 @@ export interface SpeechReading { voice?: Pick<VoiceSettings, 'ttsVoice'>; langua
 export interface SpeechEngine {
   play(text: string, reading: SpeechReading, ended: () => void): void;
   stop(): void;
+  /** It has a voice here now (missing: yes). The Linux app has none: Electron lists speech-dispatcher's voices only with --enable-speech-dispatcher (checked 07.12.2026, Electron 45). */
+  canSpeak?(): boolean;
+  /** Calls `listener` when canSpeak may have changed (the system's voices load late: 'voiceschanged'); returns the removal. */
+  onVoices?(listener: () => void): () => void;
 }
 
 interface Line { channel: number; text: string; reading: () => SpeechReading; done: () => void }
@@ -113,7 +120,19 @@ let phoneLines = 0;
  */
 export function synthesisEngine(): SpeechEngine {
   let phoneLine: (() => void) | null = null; // unsubscribes the current phone line's end
+  const synthesis = () => (typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined' ? speechSynthesis : undefined);
+  try { synthesis()?.getVoices(); } catch { /* Chromium loads its voice list on the first ask; 'voiceschanged' says when */ }
   return {
+    canSpeak() {
+      if (hasNativePort()) return true; // the phone's own voice
+      try { return (synthesis()?.getVoices().length ?? 0) > 0; } catch { return false; }
+    },
+    onVoices(listener) {
+      const engine = synthesis();
+      if (!engine?.addEventListener) return () => {};
+      engine.addEventListener('voiceschanged', listener);
+      return () => engine.removeEventListener('voiceschanged', listener);
+    },
     play(text, reading, ended) {
       if (text.trim() && phoneVoice()) {
         const id = `line-${++phoneLines}`;
@@ -140,10 +159,21 @@ export function synthesisEngine(): SpeechEngine {
   };
 }
 
-/** A sentence of the PC's voice not here this long after it is due: the device's voice reads the rest of the line. */
+/** A sentence of the PC's warm voice not here this long after it is due: the device's voice – when it has one – reads the rest of the line. */
 export const LATE_MS = 1_500;
-/** After a refused voice.speak the device's voice reads this long without asking the PC (no voice there yet, or it fails). */
+/** After a refused voice.speak the device's voice – when it has one – reads this long without asking the PC (no voice there yet, or it fails). */
 export const REST_MS = 60_000;
+/**
+ * The PC's voice is warm this long after its last sentence arrived: the runtime unloads an unused voice model after 5 min
+ * (runtime/voice/local/engine.ts IDLE_MS). A cold voice loads its model with the next sentence, so that sentence waits
+ * for it – the device's voice never takes over for a model that is loading.
+ */
+export const WARM_MS = 5 * 60_000;
+
+/** 3.1.96: the one line the call screens show while this page found no voice for a line. */
+export const CANNOT_SPEAK = 'Can’t speak here – answers show as text';
+/** A line found no voice here (the PC's voice failed and this device has none): true until a line is read aloud again. */
+export const cannotSpeak = signal(false);
 
 /** Longest sentence sent to voice.speak at once (a longer one is cut at a space). */
 export const MAX_SENTENCE = 400;
@@ -183,23 +213,39 @@ export interface LocalVoiceDeps {
   /** Opens the audio output while the reader's tap is still current (a phone allows audio only then). */
   prepare?(): void;
   now?(): number;
+  /** A line went to a voice (true) or found none here – it stays text (false). */
+  heard?(spoken: boolean): void;
 }
 
 const unbase64 = (text: string) => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
 
 /**
  * The PC's local voice in front of `fallback`: sentence by sentence through voice.speak (the next one is
- * asked while the current one plays); a failed call or playback, or a sentence later than `lateMs` after it is due,
- * hands the rest of the line to `fallback`; a failed call also rests the PC's voice for REST_MS.
+ * asked while the current one plays); a failed call or playback, or a sentence of the warm voice later than `lateMs`
+ * after it is due, hands the rest of the line to `fallback`; a failed call also rests the PC's voice for REST_MS.
+ * 3.1.96 (Sara: calls were mute on a PC without system voices): all of that only while `fallback` can speak here – else
+ * the PC's voice is waited for, however slow, and the voices that load late ('voiceschanged') count from then on; a
+ * cold voice's sentence (WARM_MS) is waited for too. A line no voice here can read ends at once with `heard(false)`.
  */
 export function localVoiceEngine(deps: LocalVoiceDeps, fallback: SpeechEngine, timing: { lateMs?: number; restMs?: number } = {}): SpeechEngine {
   let line: { cut: boolean; stop: () => void } | null = null;
   let restUntil = 0;
+  let warmUntil = 0; // the PC's voice answered lately: its model is loaded
   const now = () => deps.now?.() ?? Date.now();
   const lateMs = timing.lateMs ?? LATE_MS;
+  const fallbackSpeaks = () => { try { return fallback.canSpeak?.() ?? true; } catch { return false; } };
+  const heard = (spoken: boolean) => { try { deps.heard?.(spoken); } catch { /* the screen's state only */ } };
+  /** The device's voice reads `text` – or, with none here, the line ends unread (it stays text). */
+  const handOver = (text: string, reading: SpeechReading, done: () => void) => {
+    if (text.trim()) {
+      if (!fallbackSpeaks()) { heard(false); done(); return; }
+      heard(true);
+    }
+    fallback.play(text, reading, done);
+  };
   return {
     play(text, reading, ended) {
-      if (!text.trim() || now() < restUntil || !deps.active()) { line = { cut: false, stop: () => fallback.stop() }; fallback.play(text, reading, ended); return; }
+      if (!text.trim() || now() < restUntil || !deps.active()) { line = { cut: false, stop: () => fallback.stop() }; handOver(text, reading, ended); return; }
       // The output is first opened in the call's tap (conversation-audio.ts primeSpeech); this is the second chance
       // for a reader without one – a reply arrives long after any tap, so on a phone this alone may stay suspended.
       try { deps.prepare?.(); } catch { /* play() says whether audio can play */ }
@@ -213,7 +259,7 @@ export function localVoiceEngine(deps: LocalVoiceDeps, fallback: SpeechEngine, t
       const rest = (index: number) => { // the fallback reads what the local voice did not
         if (mine.cut) return;
         mine.stop = () => fallback.stop();
-        fallback.play(parts.slice(index).join(' '), reading, finish);
+        handOver(parts.slice(index).join(' '), reading, finish);
       };
       if (!parts.length) { finish(); return; }
       let pending = ask(0);
@@ -221,14 +267,29 @@ export function localVoiceEngine(deps: LocalVoiceDeps, fallback: SpeechEngine, t
       const step = async (index: number): Promise<void> => {
         let audio: SpokenAudio | 'late';
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), lateMs); });
-        try { audio = await Promise.race([pending, late]); } catch { restUntil = now() + (timing.restMs ?? REST_MS); rest(index); return; } finally { clearTimeout(timer); }
+        let offVoices: (() => void) | undefined;
+        // Late only for a warm voice and while the device's voice can take over (voices that load meanwhile count at once).
+        const late = new Promise<'late'>((resolve) => {
+          if (now() >= warmUntil) return; // cold: the model loads with this sentence – wait for it (a failure still hands over)
+          const due = () => { if (fallbackSpeaks()) resolve('late'); };
+          timer = setTimeout(() => { due(); offVoices = fallback.onVoices?.(due); }, lateMs);
+        });
+        try {
+          audio = await Promise.race([pending, late]);
+        } catch {
+          warmUntil = 0;
+          if (fallbackSpeaks()) restUntil = now() + (timing.restMs ?? REST_MS); // with no voice here, the next line asks the PC again
+          rest(index);
+          return;
+        } finally { clearTimeout(timer); offVoices?.(); }
+        if (audio !== 'late') warmUntil = now() + WARM_MS;
         if (mine.cut) return;
         if (audio === 'late') { rest(index); return; }
         if (index + 1 < parts.length) { pending = ask(index + 1); pending.catch(() => undefined); }
         const next = () => { if (mine.cut) return; if (index + 1 < parts.length) void step(index + 1); else finish(); };
         if (!audio.audio || !audio.sampleRate) { next(); return; }
         try { mine.stop = await deps.play(pcm16Samples(unbase64(audio.audio)), audio.sampleRate, next); } catch { rest(index); return; }
+        heard(true);
         if (mine.cut) mine.stop();
       };
       void step(0);
@@ -257,6 +318,7 @@ const browserLocalVoice: LocalVoiceDeps = {
   active: () => can('voice.speak') && !systemVoicePicked(settings.value?.voice?.ttsVoice),
   speak: (params) => rpc.call('voice.speak', params),
   prepare: () => prepareLocalVoice(),
+  heard: (spoken) => { cannotSpeak.value = !spoken; },
   async play(samples, rate, ended) {
     output ??= new AudioContext();
     if (output.state === 'suspended') await Promise.race([output.resume(), new Promise((resolve) => setTimeout(resolve, 500))]);
