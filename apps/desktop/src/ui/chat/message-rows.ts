@@ -9,15 +9,15 @@
 // Owns: the grouping, what a burst shows, which rendered line a message is found under and a call bubble's entries. Never: renders, scrolls or reads the DOM (MessageList.tsx looks the line up).
 
 import { callLine, callRecord, type CallLine } from '../../shared/model/call.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
+import type { Message } from '../../shared/model/chat.ts';
+import { isAgentNotice } from '../../shared/model/message-changes.ts';
 
 /** The call a call's line belongs to (its meta.call id, or a join/leave note's details.callId). */
 const lineCallId = (message: Message): string | undefined => {
   const noted = message.meta.status?.details?.callId;
   return message.meta.call?.id ?? (typeof noted === 'string' ? noted : undefined);
 };
-import { HUMAN_ID } from '../../shared/ids.ts';
-import type { Message } from '../../shared/model/chat.ts';
-import { isAgentNotice } from '../../shared/model/message-changes.ts';
 
 export type Row = { kind: 'message'; message: Message } | { kind: 'status'; messages: Message[] } | { kind: 'call'; callId: string; messages: Message[] };
 
