@@ -9,7 +9,7 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import WebSocket from 'ws';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import type { LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
+import { LAST_WORDS_MS, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
@@ -140,7 +140,9 @@ test('attach starts a call with the port as its leg: audio in 960-byte frames bo
     await c.until(() => c.frames.some((frame) => frame.t === 'error'), 'a second attach is refused');
     c.ws.send(JSON.stringify({ t: 'end' }));
     await c.until(() => c.frames.some((frame) => frame.t === 'ended'), 'ended');
-    assert.equal(legs[0].closed, true);
+    assert.ok(legs[0].muted && legs[0].cut, 'hung up: no audio either way from now on');
+    await new Promise((resolve) => setTimeout(resolve, LAST_WORDS_MS + 50));
+    assert.equal(legs[0].closed, true, 'the leg closes once the last words had their time (F2)');
     await c.until(() => !log.running().some((call) => call.callId === callId), 'the call ended with its last leg');
   } finally { c.ws.close(); server.close(); voice.stop(); }
 });
