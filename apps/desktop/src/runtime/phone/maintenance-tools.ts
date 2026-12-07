@@ -1,0 +1,83 @@
+// Named tools for ADB-only Android maintenance and Android SDK emulators. Owns: schemas,
+// phone and APK file gates, summaries. Never: dispatches an arbitrary ADB command.
+import { stat } from 'node:fs/promises';
+import { defineTool } from '../tools/builtin/util.ts';
+import { realInside } from '../tools/builtin/files.ts';
+import { json, failure, type ToolContext, type ToolDef } from '../tools/types.ts';
+import { PHONE_LINKED } from './linked.ts';
+import type { MaintenancePhone } from './drivers.ts';
+import { APP_ACTIONS, LOG_LINES_MAX, PRIORITIES, SETTING_SPACES, type Maintenance } from './maintenance.ts';
+import { EMULATOR_ACTIONS, type EmulatorArgs } from './sdk-tools.ts';
+
+type Args<K extends Maintenance['kind']> = Omit<Extract<Maintenance, { kind: K }>, 'kind'> & { serial?: string };
+type Schema = Record<string, unknown>;
+const string = (maxLength: number, description?: string) => ({ type: 'string', maxLength, ...(description ? { description } : {}) });
+const enumOf = (...values: string[]) => ({ type: 'string', enum: values });
+const schema = (properties: Schema, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
+const serial = string(120, 'ADB serial from phone.devices; required if multiple devices or an Autark app phone are attached.');
+const common = { category: 'device', remote: true, requires: 'device', needs: { gate: 'phone' } } as const;
+const action = (summary: string, ctx: ToolContext, reversible: boolean) => ({ summary, resource: ctx.deviceId ?? 'this PC', reversible, external: false });
+const label = (value: string | undefined) => (value ?? '').slice(0, 100);
+
+export function maintenanceTools(driver: MaintenancePhone): ToolDef[] {
+  const adb = { ...common, worksWhen: PHONE_LINKED };
+  const run = async (target: string | undefined, op: Maintenance, ctx: ToolContext) => driver.maintenance
+    ? json(await driver.maintenance(target, op, ctx.signal))
+    : failure('ADB maintenance is not set up on this PC.');
+  return [
+    defineTool<Args<'status'>>({
+      ...adb, name: 'phone.status',
+      description: 'Shows a phone’s ADB connection, display and power state, battery, Android version and model; can wait for it to come online.',
+      inputSchema: schema({ serial, waitS: { type: 'integer', minimum: 0, maximum: 60, description: 'Seconds to wait for ADB online; default 0.' } }),
+      describe: (args, ctx) => action('Read Android status ' + label(args.serial), ctx, true),
+      run: ({ serial, ...args }, ctx) => run(serial, { kind: 'status', ...args }, ctx),
+    }),
+    defineTool<Args<'install'>>({
+      ...adb, name: 'phone.install',
+      needs: { gate: 'phone', more: (args) => typeof args.apk === 'string' ? [{ capability: 'read', path: args.apk }] : [] },
+      description: 'Installs one APK from the workspace onto a phone over ADB and reports its package and version; requires Android SDK Build-Tools.',
+      inputSchema: schema({ serial, apk: string(1024, 'APK path inside the workspace on the selected PC.') }, ['apk']),
+      describe: (args, ctx) => action('Install APK ' + label(args.apk) + ' on ' + (label(args.serial) || 'the ADB phone'), ctx, false),
+      async run({ serial, apk }, ctx) {
+        if (!/\.apk$/i.test(apk)) return failure('Pass an .apk file in the workspace.');
+        const file = await realInside(ctx.services.paths.workspace, apk);
+        if (!/\.apk$/i.test(file) || !(await stat(file).catch(() => undefined))?.isFile()) return failure('The APK must be an existing file in the workspace.');
+        return run(serial, { kind: 'install', apk: file }, ctx);
+      },
+    }),
+    defineTool<Args<'setting'>>({
+      ...adb, name: 'phone.setting',
+      description: 'Reads or writes one system, secure or global Android setting on a phone over ADB.',
+      hideArgs: ['value'],
+      inputSchema: schema({ serial, action: enumOf('get', 'put'), namespace: enumOf(...SETTING_SPACES), key: string(128), value: string(2048, 'Required for put; omitted for get.') }, ['action', 'namespace', 'key']),
+      describe: (args, ctx) => action((args.action === 'get' ? 'Read ' : 'Change ') + label(args.namespace) + ' Android setting ' + label(args.key) + ' on ' + (label(args.serial) || 'the ADB phone'), ctx, args.action === 'get'),
+      run: ({ serial, ...args }, ctx) => run(serial, { kind: 'setting', ...args }, ctx),
+    }),
+    defineTool<Args<'apps'>>({
+      ...adb, name: 'phone.apps',
+      description: 'Lists apps or enables, disables, force-stops, uninstalls or clears one Android package on a phone over ADB. Uninstall and clear cannot be undone.',
+      inputSchema: schema({ serial, action: enumOf(...APP_ACTIONS), package: string(255, 'Required except for list.'), filter: string(255, 'Case-insensitive package search, for list only.'), thirdParty: { type: 'boolean', description: 'For list only: omit system apps.' } }, ['action']),
+      describe: (args, ctx) => action('Android apps: ' + label(args.action) + ' ' + label(args.package) + ' on ' + (label(args.serial) || 'the ADB phone'), ctx, ['list', 'enable', 'disable'].includes(args.action)),
+      run: ({ serial, ...args }, ctx) => run(serial, { kind: 'apps', ...args }, ctx),
+    }),
+    defineTool<Args<'logcat'>>({
+      ...adb, name: 'phone.logcat',
+      description: 'Reads a capped tail of recent Android logs from a phone over ADB, optionally filtered by tag, priority, running main app process or time.',
+      inputSchema: schema({
+        serial, count: { type: 'integer', minimum: 1, maximum: LOG_LINES_MAX, description: 'Default 100; large results are also capped by size.' },
+        tag: string(80), package: string(255, 'Exact package name; logs for its currently running main process only.'),
+        priority: enumOf(...PRIORITIES), since: string(40, 'ISO timestamp with a time zone.'),
+      }),
+      describe: (args, ctx) => action('Read Android logs ' + label(args.package ?? args.tag), ctx, true),
+      run: ({ serial, ...args }, ctx) => run(serial, { kind: 'logcat', ...args }, ctx),
+    }),
+    defineTool<EmulatorArgs>({
+      // A host tool: an SDK may be installed even before there is an ADB or an app phone.
+      ...common, name: 'phone.emulator',
+      description: 'Lists Android virtual devices, boots one with or without a window, stops one Autark started, or reports online emulator connections on this PC.',
+      inputSchema: schema({ action: enumOf(...EMULATOR_ACTIONS), avd: string(120, 'Virtual device name from list; required for boot and stop.'), headless: { type: 'boolean', description: 'Boot only; default true (no window or sound).' } }, ['action']),
+      describe: (args, ctx) => action('Android emulator: ' + label(args.action) + ' ' + label(args.avd), ctx, args.action === 'list' || args.action === 'status'),
+      async run(args, ctx) { return driver.emulator ? json(await driver.emulator(args, ctx.signal)) : failure('No emulator on this PC.'); },
+    }),
+  ];
+}
