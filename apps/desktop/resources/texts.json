@@ -24,7 +24,7 @@
   "prompts/skills.md": {
    "v": 4,
    "sha256": "080c451af46069fec14a144649e1ae2a0fcfdee3fa28ba90288cea553d3330e9",
-   "minApp": "0.3.33"
+   "minApp": "0.3.34"
   },
   "prompts/standard.md": {
    "v": 21,
@@ -209,7 +209,7 @@
   "skills/connect-apps/SKILL.md": {
    "v": 3,
    "sha256": "c031fccd654fd8ed956adc8a203d202763e78f5da626f2acb3ef040b45dd657e",
-   "minApp": "0.3.33"
+   "minApp": "0.3.34"
   },
   "skills/counter-role/SKILL.md": {
    "v": 1,
@@ -234,7 +234,7 @@
   "skills/finding-skills/SKILL.md": {
    "v": 3,
    "sha256": "2c0e08336a5c272fc503032605e934fae1533b3797591c0e6affdb5fd5b2785c",
-   "minApp": "0.3.33"
+   "minApp": "0.3.34"
   },
   "skills/head-of-staff/SKILL.md": {
    "v": 1,
@@ -344,7 +344,7 @@
   "skills/system-doctor/SKILL.md": {
    "v": 2,
    "sha256": "3bb5a313f469615b596adb89a1e48089d1a652d58b6412d2594926d3fcf6dd21",
-   "minApp": "0.3.33"
+   "minApp": "0.3.34"
   },
   "skills/system-prompt/SKILL.md": {
    "v": 2,
