@@ -182,7 +182,7 @@ test('splits, part 2: the live bar\'s part line, Runs › parts, merge conflict 
     if (again) G1 = 'Try three site titles, again';
     const goal = G1;
     await send(site, `Three title ideas ${splitCall(goal, IDEAS.map((x) => ({
-      title: `Title idea ${x}`, brief: `Put title ${x} into index.html.\n[[tool:shell.exec ${edit(x)}]]`, context: 'brief', worktree: true,
+      title: `Title idea ${x}`, brief: `Put title ${x} into index.html.\n[[tool:shell.exec ${edit(x)}]]`, context: 'brief', needs: 'check', worktree: true,
     })))}`);
     ended = await groupWhen(goal, (g) => g.splits.every((x) => ['done', 'failed', 'stopped', 'skipped'].includes(x.status)), 'the worktree parts end', 300_000);
     if (ended.splits.every((x) => x.status === 'done') || again || !ended.splits.some((x) => /took too long/.test(x.error ?? ''))) break;
@@ -196,9 +196,9 @@ test('splits, part 2: the live bar\'s part line, Runs › parts, merge conflict 
   // 2. A running group: #1 hangs, #2 answers, #3 waits for #1.
   const G2 = 'Write the landing page';
   await send(launch, `Now the landing page ${splitCall(G2, [
-    { title: 'Draft the landing copy', brief: 'Write the hero text and two variants.\n[[hang:bash]]', context: 'brief', effort: 'high' },
-    { title: 'Collect the screenshots', brief: 'Collect the product screenshots and report the marker shots-ok.', context: 'brief' },
-    { title: 'Review the draft', brief: 'Try to refute the draft of part #1.', context: 'brief', after: [1] },
+    { title: 'Draft the landing copy', brief: 'Write the hero text and two variants.\n[[hang:bash]]', context: 'brief', needs: 'check', effort: 'high' },
+    { title: 'Collect the screenshots', brief: 'Collect the product screenshots and report the marker shots-ok.', context: 'brief', needs: 'check' },
+    { title: 'Review the draft', brief: 'Try to refute the draft of part #1.', context: 'brief', needs: 'check', after: [1] },
   ])}`);
   const g2 = await groupWhen(G2, (g) => byIdx(g)[0].status === 'running' && byIdx(g)[1].status === 'done', 'group 2 runs #1 and finished #2');
 
@@ -307,6 +307,8 @@ test('splits, part 2: the live bar\'s part line, Runs › parts, merge conflict 
   assert.equal(await page.locator('.team-splits button.team-split-goal, .team-splits .team-split-goal button').count(), 0, 'never a button');
   // opened at its end (the newest group): the older group is scrolled half away, its goal stays at the block's top with
   // a hairline under it (only there)
+  // the page knows a goal is stuck one frame after the scroll
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.team-splits .team-split-goal').firstElementChild).boxShadow !== 'none', null, { timeout: 5_000 }).catch(() => {});
   assert.deepEqual(await page.evaluate(() => {
     const block = document.querySelector('.team-splits');
     const [first, second] = [...block.querySelectorAll('.team-split-goal')];

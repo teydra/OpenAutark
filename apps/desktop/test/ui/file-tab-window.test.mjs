@@ -234,7 +234,8 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await expectStable(page, ['.pane-view .new-tab'], () => page.waitForTimeout(2500)); // the look goes on, nothing moves
   await shot('09a-not-found-light');
   await row('Create new.md').click();
-  await field.waitFor();
+  await field.waitFor(); // Create is for writing: a new Markdown file opens in Edit, not as an empty read page
+  assert.equal(await mode.getByRole('button').textContent(), 'Read', 'Read is one click away');
   await page.waitForFunction(() => /New file/.test(document.querySelector('.pane-file .pane-foot-text')?.textContent ?? ''));
   await field.click();
   await page.keyboard.type('created');

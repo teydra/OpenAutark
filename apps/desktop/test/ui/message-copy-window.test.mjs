@@ -96,7 +96,9 @@ test('a long press on a message selects text natively; the menu is the More butt
   await more.click();
   await menu.waitFor({ timeout: 5_000 });
   const items = (await menu.getByRole('menuitem').allTextContents()).map((text) => text.trim());
-  assert.ok(items.includes('Copy') && items.includes('Reply'), items.join(' | '));
+  // Whole-message Copy is the meta row's Copy button since 26.11.2026 (004ae9e4); the menu offers Copy selection only with marked text.
+  assert.ok(items.includes('Reply') && !items.includes('Copy'), items.join(' | '));
+  assert.equal(await message.getByRole('button', { name: 'Copy', exact: true }).count(), 1, 'the whole message: the Copy button in the meta row');
   assert.ok(!items.includes('Select text'), 'no Select text: the phone selects natively');
   await shot('copy-390-more-menu-light');
   await page.keyboard.press('Escape');

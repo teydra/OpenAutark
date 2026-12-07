@@ -57,7 +57,7 @@ test('backups go to the data folder without Electron\'s own entries; the next st
   await page.evaluate(() => { location.hash = '#/settings/about'; });
   const backupRow = page.locator('#settings-about .set-row', { has: page.locator('.set-row-label', { hasText: /^Back up$/ }) });
   await backupRow.waitFor({ timeout: 20_000 });
-  assert.match(await backupRow.locator('.set-row-hint').textContent(), /All data into the data folder, with encrypted secrets and the agents' website logins, not the AI sign-ins; keep it private/);
+  assert.match(await backupRow.locator('.set-row-hint').textContent(), /^A restorable snapshot with encrypted secrets and agents’ website logins, but no AI sign-ins; keep it private$/, 'the hint says what is in it and what is not (where it goes is checked on disk below)');
   // "Show in folder" keeps its place, disabled until the backup exists.
   assert.equal(await backupRow.getByRole('button', { name: 'Show in folder' }).isDisabled(), true);
   await backupRow.getByRole('button', { name: 'Back up', exact: true }).click();

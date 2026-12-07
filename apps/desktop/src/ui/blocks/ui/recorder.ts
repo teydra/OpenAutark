@@ -211,6 +211,10 @@ interface Live {
   stored: Promise<void> | null;
 }
 
+/** A take's address goes one task later: a player that only just got it has begun to load it by then (revoked before
+ *  that, the load fails and Chromium logs "Failed to load resource"). */
+function freeTake(take: Take): void { setTimeout(() => URL.revokeObjectURL(take.url), 0); }
+
 export function useRecorder(mode: RecordMode, options: { camera?: string; maxSeconds?: number; draftKey?: string }) {
   const key = options.draftKey;
   const camera = options.camera ?? 'any';
@@ -246,7 +250,7 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
   /** The take goes, and its stored copy with it. */
   const dropTake = () => {
     if (live.current.take) {
-      URL.revokeObjectURL(live.current.take.url);
+      freeTake(live.current.take);
       if (key) void dropStored(key);
     }
     live.current.take = null;
@@ -267,7 +271,7 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
       current.recorder.stop();
     }
     stopStream(current.stream);
-    if (current.take) URL.revokeObjectURL(current.take.url);
+    if (current.take) freeTake(current.take);
   }, []);
 
   // An unsent take from an earlier visit (navigation, reload, restart).

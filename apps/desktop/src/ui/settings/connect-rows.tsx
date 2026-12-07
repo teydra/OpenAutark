@@ -65,7 +65,7 @@ function EnterCode() {
     }
   };
   return (
-    <Row class="remote-enter-row" label="Enter a code" reserve hint={<span class={problem ? 'remote-error' : undefined} role="status">{problem ?? ENTER_CODE_HINT}</span>}>
+    <Row class="remote-enter-row" label="Enter a code" reserve hint={<span class={problem ? 'remote-error' : undefined} role="status" title={problem ?? ENTER_CODE_HINT}>{problem ?? ENTER_CODE_HINT}</span>}>
       <input class="set-input remote-code-input" aria-label="Company ID or My ID" placeholder="482 913 076" value={typed} autoComplete="off" inputMode="numeric"
         onInput={(event) => { setTyped(typedCode((event.currentTarget as HTMLInputElement).value)); setError(null); }}
         onKeyDown={(event) => { if (event.key === 'Enter') void join(); }} />

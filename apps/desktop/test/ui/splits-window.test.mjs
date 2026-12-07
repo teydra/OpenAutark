@@ -174,9 +174,9 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
   // 1. Two parts answer, #3 fails (it is retried once, then it counts as failed); the parent gathers the group.
   const G1 = 'Check the launch notes before Friday';
   await send(launch, `Please check these in parallel ${splitCall(G1, [
-    { title: 'Read the release notes', brief: 'Read the release notes and report the marker release-notes-ok.', context: 'brief' },
-    { title: 'Check the changelog links', brief: 'Open every changelog link and report the marker links-ok.', context: 'brief', effort: 'low' },
-    { title: 'Verify the version numbers', brief: 'Check every version number against the tags.\n[[fail]]', context: 'brief' },
+    { title: 'Read the release notes', brief: 'Read the release notes and report the marker release-notes-ok.', context: 'brief', needs: 'check' },
+    { title: 'Check the changelog links', brief: 'Open every changelog link and report the marker links-ok.', context: 'brief', needs: 'check', effort: 'low' },
+    { title: 'Verify the version numbers', brief: 'Check every version number against the tags.\n[[fail]]', context: 'brief', needs: 'check' },
   ])}`);
   const g1 = await group(G1, (g) => g.status === 'gathered', 'group 1 is gathered');
   assert.deepEqual(g1.splits.map((s) => s.status), ['done', 'done', 'failed']);
@@ -191,8 +191,8 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
   for (const again of [false, true]) {
     if (again) G2 = 'Refresh the site title, again';
     await send(site, `Split the site work ${splitCall(G2, [
-      { title: 'Update the site title', brief: `Change the page title in index.html.\n[[tool:shell.exec ${JSON.stringify(edit)}]]`, context: 'brief', worktree: true },
-      { title: 'List the pages', brief: 'List the pages of the site and report the marker pages-ok.', context: 'brief' },
+      { title: 'Update the site title', brief: `Change the page title in index.html.\n[[tool:shell.exec ${JSON.stringify(edit)}]]`, context: 'brief', needs: 'check', worktree: true },
+      { title: 'List the pages', brief: 'List the pages of the site and report the marker pages-ok.', context: 'brief', needs: 'check' },
     ])}`);
     const goal = G2;
     first = await until(async () => (await rpc.call('splits.list', { agentId: manager.id })).find((g) => g.goal === goal),
@@ -210,9 +210,9 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
   // 3. A running group: #1 hangs, #2 answers, #3 waits for #1.
   const G3 = 'Write the landing page';
   await send(launch, `Now the landing page ${splitCall(G3, [
-    { title: 'Draft the landing copy', brief: 'Write the hero text and two variants.\n[[hang:bash]]', context: 'brief', effort: 'high' },
-    { title: 'Collect the screenshots', brief: 'Collect the product screenshots and report the marker shots-ok.', context: 'brief' },
-    { title: 'Review the draft', brief: 'Try to refute the draft of part #1.', context: 'brief', after: [1] },
+    { title: 'Draft the landing copy', brief: 'Write the hero text and two variants.\n[[hang:bash]]', context: 'brief', needs: 'check', effort: 'high' },
+    { title: 'Collect the screenshots', brief: 'Collect the product screenshots and report the marker shots-ok.', context: 'brief', needs: 'check' },
+    { title: 'Review the draft', brief: 'Try to refute the draft of part #1.', context: 'brief', needs: 'check', after: [1] },
   ])}`);
   const g3 = await group(G3, (g) => g.splits[0].status === 'running' && g.splits[1].status === 'done', 'group 3 runs #1 and finished #2');
   assert.match(g3.splits[2].status, /^(pending|queued)$/);
@@ -412,8 +412,9 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
     await openBar();
     await partLine.scrollIntoViewIfNeeded();
     await noProblems(`live bar ${name}`);
-    const chipWords = await page.locator('.composer .model-chip .chip-label').evaluate((el) => Math.round(el.getBoundingClientRect().width));
-    assert.ok(chipWords >= 40, `the model chip keeps room for its words at ${name} (${chipWords} px)`);
+    // The chip's words are whole ("Auto" is short, a model's name longer): never cut to nothing beside the live bar.
+    const chipWords = await page.locator('.composer .model-chip .chip-label').evaluate((el) => ({ text: el.textContent.trim(), width: el.clientWidth, needs: el.scrollWidth }));
+    assert.ok(chipWords.text && chipWords.width > 0 && chipWords.needs <= chipWords.width + 1, `the model chip keeps room for its words at ${name} (${JSON.stringify(chipWords)})`);
     await shot(`splits-19-chat-live-${name}-light`);
     await theme('dark');
     await shot(`splits-20-chat-live-${name}-dark`);

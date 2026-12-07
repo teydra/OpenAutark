@@ -100,19 +100,21 @@ test('feedback privacy is available before sending; the team inbox reads text an
   await menu.getByRole('button', { name: 'Inbox', exact: true }).click();
   await inbox.waitFor(); await menu.waitFor({ state: 'detached' });
   await inbox.locator('.feedback-inbox-text').getByText(report.text, { exact: true }).waitFor();
-  await inbox.getByRole('img', { name: 'Feedback screenshot' }).waitFor();
+  // 0.3.18: a report carries several images (photos beside the window shot), each named by its place – one alone is 'Feedback image'
+  await inbox.getByRole('img', { name: 'Feedback image', exact: true }).waitFor();
   await page.waitForFunction(() => document.querySelector('.feedback-inbox-image img')?.naturalWidth === 48);
   // 16.11.2026 (runtime/feedback/inbox.ts): opened and saved on this team PC, the letter stays in the mailbox for the
   // team's other PCs; it leaves when the team removes the report (Delete, at the end)
   assert.equal(delivery.docs.size, 1, 'opened and saved on the team PC; the letter stays in the mailbox');
   const received = (await rpc.call('feedback.inboxList'))[0];
-  assert.equal((await rpc.call('feedback.inboxScreenshot', { id: received.id })).dataBase64, image);
+  assert.equal((await rpc.call('feedback.inboxImage', { id: received.id, index: 0 })).dataBase64, image);
   await inbox.getByRole('button', { name: 'Refresh', exact: true }).waitFor({ state: 'visible' });
   await page.waitForFunction(() => !document.querySelector('.feedback-inbox-refresh')?.disabled);
   await shot('feedback-inbox-light');
 
   const second = { text: 'A second report without an attachment.' };
   seed('fc-window-test-two', { kind: 'idea', text: second.text });
+  await inbox.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished))); // the boxes at rest: the dialog opens with a short scale
   await expectStable(page, ['.feedback-inbox', '.feedback-inbox-list', '.feedback-inbox-refresh'], async () => {
     await inbox.getByRole('button', { name: 'Refresh', exact: true }).click();
     await inbox.locator('.feedback-inbox-row').filter({ hasText: second.text }).waitFor();
@@ -135,11 +137,13 @@ test('feedback privacy is available before sending; the team inbox reads text an
   const imageFile = path.join(profile, 'feedback-inbox', `${received.id}.png`);
   await rename(imageFile, `${imageFile}.held`);
   await inbox.locator('.feedback-inbox-row').filter({ hasText: report.text }).click();
-  await inbox.getByText('This report has no screenshot.', { exact: true }).waitFor();
+  // the image's own cell says why (runtime/feedback/inbox.ts image(), one of several images since 21.11.2026)
+  await inbox.locator('.feedback-inbox-image').getByText('This report has no such image.', { exact: true }).waitFor();
+  assert.equal(await inbox.locator('.feedback-inbox-text').textContent(), report.text, 'the text stays readable');
   await rename(`${imageFile}.held`, imageFile);
   await secondRow.click();
   await inbox.locator('.feedback-inbox-row').filter({ hasText: report.text }).click();
-  await inbox.getByRole('img', { name: 'Feedback screenshot' }).waitFor();
+  await inbox.getByRole('img', { name: 'Feedback image', exact: true }).waitFor();
 
   for (const [theme, width, height, name] of [['dark', 1120, 780, 'dark'], ['light', 640, 480, 'small'], ['dark', 390, 720, 'phone']]) {
     await page.emulateMedia({ colorScheme: theme });

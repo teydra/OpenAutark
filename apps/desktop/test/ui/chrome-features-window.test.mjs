@@ -365,8 +365,9 @@ test('Chrome features: history, reopen, keys, zoom, mute, DevTools, Mark a regio
   watch(page);
   await page.waitForSelector('.shell', { timeout: 60_000 });
   await reconnect();
-  const cellAgain = page.locator('.frame-workspace-cell button');
-  if ((await cellAgain.getAttribute('aria-expanded')) !== 'true') await cellAgain.click();
+  // asked from the PC, not read off the button: the frame can show before the page has its settings, and a click made from
+  // that first 'closed' would close the pane the settings then open
+  if (!(await rpc.call('settings.get')).preferences.workspaceOpen) await page.locator('.frame-workspace-cell button').click();
   await strip().waitFor();
   await page.locator('.browser-strip-tab', { hasText: /Beta page|127\.0\.0\.1/ }).first().locator('.browser-strip-choose').click();
   await until('Beta loaded again at its site\'s zoom', async () => {

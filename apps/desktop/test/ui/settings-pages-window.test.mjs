@@ -152,7 +152,7 @@ test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, as
     data.setData('text/plain', value);
     field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
   }, text);
-  // The reserved line's hint fits its two lines, also at phone width; a right-click on the band lists where each browser
+  // The reserved line's hint fits its two lines (three at phone width); a right-click on the band lists where each browser
   // exports, every path whole, and a row copies the address its path starts at (a stub: the PC's clipboard stays as it is).
   const hint = band.locator('.secret-band-line');
   const fits = () => hint.evaluate((line) => line.scrollHeight <= line.clientHeight + 1);
@@ -160,7 +160,7 @@ test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, as
   assert.ok(await fits(), 'the hint fits its two lines');
   await size(375, 812);
   await page.waitForTimeout(400);
-  assert.ok(await fits(), 'the hint fits its two lines at phone width');
+  assert.ok(await fits(), 'the hint fits its lines at phone width (three there, settings.css)');
   await shot('settings-secrets-hint-phone');
   await size(1280, 820);
   await page.locator('.settings-top').waitFor({ timeout: 10_000 });

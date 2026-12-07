@@ -141,6 +141,16 @@ test('a browser per chat: shared tabs, global untouched, agents with the window 
   // ---- an agent in the group chat opens a tab there: it waits in the chat's space, global does not notice
   // (newTab: the shared tab this test follows is a tab of its own – as the Manager's preview tab its next page, e.g. an
   // echo of Lena's open below, would take it over, main/workspace-marks.ts.)
+  // Both agents of the group answer only their @mention here (each sets it itself, chat.update replyMode): an agent's
+  // un-addressed answer in a group wakes the agents right under it (chat/group-wake.ts, 06.12.2026), and the demo engine
+  // would run the directive of the person's line to the other one again – e.g. a second shared tab.
+  const modes = async () => (await rpc.call('chats.get', { id: group.id })).settings?.replyModes ?? {};
+  for (const agent of [manager, lena]) {
+    if ((await modes())[agent.id] === 'mentions') continue; // the Manager's answer may already have woken Lena into it
+    await agentDoes(group, agent, `[[tool:chat.update {"chatId":"${group.id}","replyMode":"mentions"}]]`);
+  }
+  await until('both agents to answer only their @mention', async () => { const set = await modes(); return set[manager.id] === 'mentions' && set[lena.id] === 'mentions'; });
+  await until('the group to be quiet', async () => !(await rpc.call('agents.activity')).some((run) => run.chats?.includes(group.id)));
   await goChat(other.id);
   const opened = await agentDoes(group, manager, `[[tool:browser.open {"url":"${address}/Shared%20page","where":"chat","newTab":true}]]`);
   assert.match(opened, /browser\.open → Tab web-/, opened.slice(0, 300));
@@ -239,8 +249,9 @@ test('a browser per chat: shared tabs, global untouched, agents with the window 
   await areaCell().click();
   await page.locator(AREA).waitFor({ state: 'detached' });
 
-  // ---- browser.show from the open chat opens its area at once and shows the page there
-  await agentDoes(other, manager, `[[tool:browser.show {"url":"${address}/Shown%20here"}]]`);
+  // ---- browser.show into the open chat's area opens that area at once and shows the page there (owner 21.11.2026:
+  // without `where` it goes to the pane of the person the agent works for – runtime/browser/show-tool.ts)
+  await agentDoes(other, manager, `[[tool:browser.show {"url":"${address}/Shown%20here","where":"chat"}]]`);
   await waitShown(AREA, 'Shown here');
   assert.equal(await shownTitle(PANE), 'Old global', 'the global pane stays');
   assert.ok((await file()).spaces[`chat:${other.id}`].tabs.some((tab) => tab.url === `${address}/Shown%20here`));

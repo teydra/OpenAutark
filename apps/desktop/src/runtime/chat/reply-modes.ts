@@ -2,7 +2,8 @@
 // colleague) that @mention nobody – 'auto' (absent: the lead or the responder decision picks), 'mentions' (only when
 // @mentioned), 'all' (every such message wakes it). An agent's un-addressed line in a group is split the same way
 // (chat/delivery-route.ts). A 1:1 chat ignores modes: its one agent always answers. Stored in
-// ConversationSettings.replyModes (agent id → mode, 'auto' removes the entry); the person or the agent itself sets it.
+// ConversationSettings.replyModes (agent id → mode, 'auto' removes the entry); the agent sets it itself (chat.update), on the
+// person's word in the chat.
 // Owns: reading/writing the modes and splitting a group's agents for chat/delivery.ts. Never: wakes anyone.
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -20,7 +21,9 @@ export function replyModeOf(chats: Pick<RuntimeServices['chats'], 'get'>, conver
  * usual pick may choose ('auto'). Undefined when the chat sets no modes (the usual rules apply).
  */
 export function replyModeSplit(chats: Pick<RuntimeServices['chats'], 'get'>, conversationId: string, agents: readonly string[]): { always: string[]; pickable: string[] } | undefined {
-  if (agents.length < 2) return undefined;
+  // no count guard here: the callers decide what a group is (by its members), and `agents` may lack the line's author –
+  // a colleague's line in a group of two agents leaves one candidate, whose 'mentions' still holds (07.12.2026)
+  if (!agents.length) return undefined;
   const modes = chats.get(conversationId)?.settings.replyModes;
   if (!modes || !agents.some((id) => modes[id] && modes[id] !== 'auto')) return undefined;
   return {

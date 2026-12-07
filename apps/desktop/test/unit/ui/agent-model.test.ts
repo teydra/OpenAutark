@@ -69,5 +69,7 @@ test('Settings › Models: up front only whether models work; the ten uses and M
   assert.match(uses, /aria-expanded=\{shown\}/);
   assert.match(uses, /\{shown && \(\s*<div id="settings-uses-advanced" class="uses-advanced">\s*\{MODEL_USES\.map\(/, 'the rows exist only while it is open');
   assert.match(uses, /const shown = advanced \|\| settingsSearch\.value\.trim\(\) !== '';/, 'a settings search opens it');
-  assert.match(uses, /const \[advanced, setAdvanced\] = useState\(false\);/, 'closed to begin with');
+  // a signal of the module, not state of the component: the phone and desktop layouts each mount the page anew
+  assert.match(uses, /^const advancedOpen = signal\(false\);/m, 'closed to begin with, kept for the session');
+  assert.match(uses, /const advanced = advancedOpen\.value;/);
 });

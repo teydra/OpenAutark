@@ -36,6 +36,7 @@ function quotaTransport() {
     const frame = data.call(this);
     return frame && asked.has(frame.id) && 'result' in frame ? { ...frame, result: entry(72) } : frame;
   } });
+  window.__quotaAsked = () => port !== undefined; // the page asked usage.list once: its port is known
   window.__quotaPush = (left) => port.dispatchEvent(new MessageEvent('message', { data: { event: 'usage.updated', data: entry(left) } }));
 }
 
@@ -56,6 +57,8 @@ test('quota badges follow 72 → 36 on events without hover or reload', { timeou
   await page.addInitScript(quotaTransport);
   await page.reload();
   await page.waitForSelector('.shell', { timeout: 60_000 });
+  // under load the shell can show before the page asks usage.list; an event pushed earlier has no port to arrive on
+  await page.waitForFunction(() => window.__quotaAsked(), undefined, { timeout: 60_000 });
   for (const [width, height, scheme, name] of [
     [1280, 820, 'light', 'quota-light'], [1280, 820, 'dark', 'quota-dark'],
     [640, 480, 'light', 'quota-640'], [390, 844, 'dark', 'quota-phone'],

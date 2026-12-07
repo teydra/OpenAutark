@@ -110,7 +110,9 @@ export function FileView(props: { id: string; path: string; device?: string }) {
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 's') { event.preventDefault(); void doc.save(); }
   };
   // The look goes on in 'missing': its `since: ''` look is one stat and follows a file that appears there.
-  if (state.phase === 'missing') return <div class="pane-view"><div class="new-tab"><PathMissing id={id} path={path} device={device} near={state.near ?? []} onCreate={() => doc.create()} /></div></div>;
+  // Create is for writing: the new file opens in Edit, also a Markdown or table file that would open as a read page
+  const create = () => { if (read) { reading.set(id, false); setRead(false); } doc.create(); };
+  if (state.phase === 'missing') return <div class="pane-view"><div class="new-tab"><PathMissing id={id} path={path} device={device} near={state.near ?? []} onCreate={create} /></div></div>;
   if (state.phase === 'binary') return <div class="pane-view"><NoEditor id={id} space={space} path={path} device={device} text={`This file is not text (${size}).`} /></div>;
   if (state.phase === 'large') return <div class="pane-view"><NoEditor id={id} space={space} path={path} device={device} text={`This file is too large to edit here (${size}).`} /></div>;
   return (

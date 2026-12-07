@@ -167,14 +167,21 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
   const widthAlone = await page.locator('.browser-strip-tab').first().boundingBox();
   assert.ok(widthAlone.width <= 200.5, `one tab: at most 200 px (${widthAlone.width})`);
   await page.mouse.move(640, 600); // off the strip: its widths follow the tabs
-  for (const n of [2, 3, 4, 5, 6]) await open(`${address}/page${n}`);
-  await page.waitForFunction(() => document.querySelector('.browser-strip-tab.selected .browser-strip-title')?.textContent === 'Site number 6');
-  await page.mouse.move(640, 600);
-  await page.waitForTimeout(200);
-  const tabBoxes = await page.evaluate(() => {
+  const openNumbered = async (n) => {
+    await open(`${address}/page${n}`);
+    await page.waitForFunction((title) => document.querySelector('.browser-strip-tab.selected .browser-strip-title')?.textContent === title, `Site number ${n}`);
+    await page.mouse.move(640, 600);
+    await page.waitForTimeout(200);
+  };
+  const measureTabs = () => page.evaluate(() => {
     const view = document.querySelector('.browser-strip-tabs').getBoundingClientRect();
     return [...document.querySelectorAll('.browser-strip-tab')].map((tab) => { const box = tab.getBoundingClientRect(); return { width: box.width, right: box.right, inView: box.right > view.left + 1 && box.left < view.right - 1, whole: box.left >= view.left - 1 && box.right <= view.right + 1 }; });
   });
+  for (const n of [2, 3, 4, 5, 6]) await openNumbered(n);
+  let tabBoxes = await measureTabs();
+  // the room beside the caption controls depends on the system's caption buttons (Windows' are wider than Linux'):
+  // more tabs until they are narrow ones (below 72 px: icon only, TabStrip.tsx), the case the checks below are about
+  for (let n = 7; overlay && tabBoxes[0].width >= 72 && n <= 10; n += 1) { await openNumbered(n); tabBoxes = await measureTabs(); }
   const sixWidth = tabBoxes[0].width;
   assert.ok(tabBoxes.every((box) => Math.abs(box.width - sixWidth) < 0.5), `one width for every tab: ${tabBoxes.map((box) => box.width)}`);
   assert.ok(sixWidth >= 47.5 && sixWidth <= widthAlone.width + 0.5, `between 48 px and the width of one tab alone (${sixWidth} / ${widthAlone.width})`);
@@ -271,6 +278,11 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
     assert.equal(await page.locator('.workspace-pane .tasks-page.in-pane').count(), 1, 'the pane stays on its Tasks page');
     await shot('12-tasks-detail-light');
     await page.locator('.main-slot .chat-header').getByRole('button', { name: 'Back' }).click();
+    // opened from outside the Tasks page, Back shows that page in its place (tasks/jump.ts closeTask); Notes below
+    // opens the shown chat's notes, so the chat comes back first
+    await page.locator('.main-slot .tasks-page').waitFor();
+    await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, first.id);
+    await page.locator('.main-slot textarea.composer-input').waitFor();
   }
   await panel('Notes', () => page.locator('.pane-notes-field').waitFor());
   // B-078 (T6b): Screen and Activity left the new-tab list

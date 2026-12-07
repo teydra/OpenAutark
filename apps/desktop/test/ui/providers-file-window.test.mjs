@@ -75,6 +75,10 @@ test('settings: providers as a file, free model names, protocols', { timeout: 30
 
   await page.evaluate(() => { location.hash = '#/settings/models'; });
   const rows = page.locator('#settings-uses .use-row');
+  // the use rows wait behind "Advanced" (0.3.21, d1e229d8: which model a use takes is chosen automatically)
+  const advanced = page.locator('#settings-uses button', { hasText: 'Advanced' });
+  await advanced.waitFor({ timeout: 20_000 });
+  await advanced.click();
   await rows.first().waitFor({ timeout: 20_000 });
   await page.waitForFunction(() => document.querySelectorAll('#settings-uses .use-dot').length > 0 && document.querySelectorAll('#settings-uses .use-dot.pending').length === 0, undefined, { timeout: 60_000 });
   await page.getByText('My server', { exact: true }).first().waitFor({ timeout: 15_000 });
@@ -162,6 +166,7 @@ test('settings: providers as a file, free model names, protocols', { timeout: 30
   await page.emulateMedia({ colorScheme: 'light' });
   await size(640, 480);
   await page.waitForTimeout(500);
+  assert.equal(await advanced.getAttribute('aria-expanded'), 'true', 'Advanced stays open in the phone layout');
   await row('video').scrollIntoViewIfNeeded();
   await shot('providers-uses-640x480');
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

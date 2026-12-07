@@ -32,12 +32,13 @@
 .split-row-error { color: var(--danger); overflow-wrap: anywhere; }
 .split-row-loading { display: flex; padding: 4px 0; }
 /* a narrow column (a phone, the 360 px popover): the slots get narrower and the model slot names the effort alone (the
-   model stays in its tooltip and on the split's page) – no word cut in half, the title keeps the most room */
+   model stays in its tooltip and on the split's page) – no word cut in half, the title keeps the most room; 80 px holds a
+   short model name also in a wider fallback font (Linux) */
 @media (max-width: 560px) {
-  .split-rows { --split-model-w: 72px; --split-time-w: 56px; }
+  .split-rows { --split-model-w: 80px; --split-time-w: 56px; }
   .split-row-model:has(.split-model-effort) .split-model-name { display: none; }
 }
-.live-bar-parts > .split-rows { --split-model-w: 72px; --split-time-w: 56px; margin-left: -4px; } /* a split part's line in a chat's live bar, opened */
+.live-bar-parts > .split-rows { --split-model-w: 80px; --split-time-w: 56px; margin-left: -4px; } /* a split part's line in a chat's live bar, opened */
 .live-bar-parts .split-row-model:has(.split-model-effort) .split-model-name { display: none; }
 @media (pointer: coarse) { .split-row-head { height: 32px; } }
 

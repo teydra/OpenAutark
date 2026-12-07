@@ -3,9 +3,9 @@
 //   * #/settings/models: the Voice group (#settings-voice) holds "Reading voice" and "Learned words"; the call voice is the
 //     "Voice conversation" use row in #settings-uses (provider: the keys that talk, or This PC);
 //   * Voice conversation starts on This PC (voice.realtime 'off'); with an OpenAI key (a local OpenAI-shaped model list stands
-//     in for OpenAI) the key is offered and picking it saves routing.voice "<key id>:gpt-realtime" and voice.realtime 'auto';
+//     in for OpenAI) the key is offered and picking it saves routing.voice "<key id>:<VOICE_DEFAULTS.openai>" and voice.realtime 'auto';
 //     back to This PC saves 'off'; the row never moves;
-//   * a Google key without a listed Live model: picking it saves gemini-3.8-live, and the row names that key, not the first one;
+//   * a Google key without a listed Live model: picking it saves Gemini Live's default (VOICE_DEFAULTS), and the row names that key, not the first one;
 //   * the speech models group names this PC's models with their actions (nothing is downloaded here);
 //   * a line said live is a line of this device's call: the chat shows the call as one bubble ("Call · <time> · running",
 //     open while it runs) holding the line and the answer, and with a duration once it ended;
@@ -24,6 +24,7 @@ import { _electron as electron } from 'playwright-core';
 import { connect } from '../e2e/lib/runtime-client.mjs';
 import { expectStable } from './lib/stable.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
+import { VOICE_DEFAULTS } from '../../src/shared/model/models-uses.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
@@ -33,7 +34,7 @@ async function fakeOpenAi() {
   const server = createServer((req, res) => {
     const ok = req.method === 'GET' && req.url === '/v1/models';
     res.writeHead(ok ? 200 : 404, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(ok ? { object: 'list', data: [{ id: 'gpt-realtime', object: 'model' }] } : { error: { message: 'not here' } }));
+    res.end(JSON.stringify(ok ? { object: 'list', data: [{ id: VOICE_DEFAULTS.openai, object: 'model' }] } : { error: { message: 'not here' } }));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return { url: `http://127.0.0.1:${server.address().port}/v1`, close: () => new Promise((resolve) => server.close(resolve)) };
@@ -78,7 +79,11 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   const labels = (await group.locator('.set-row-label').allTextContents()).map((text) => text.trim());
   assert.deepEqual(labels.map((label) => label.replace(/ \(\d+\)$/, '')), ['Reading voice', 'Learned words'], 'the Voice group keeps only these two');
 
-  // The call voice: the uses' Voice conversation row.
+  // The call voice: the uses' Voice conversation row, behind "Advanced" (0.3.21, d1e229d8: the uses are chosen automatically).
+  const advanced = page.locator('#settings-uses button', { hasText: 'Advanced' });
+  await advanced.waitFor({ timeout: 15_000 });
+  await advanced.click();
+  assert.equal(await advanced.getAttribute('aria-expanded'), 'true');
   const PROVIDER = '[role="combobox"][aria-label="Voice conversation: provider"]';
   const ROW = `#settings-uses .use-row:has(${PROVIDER})`;
   const provider = page.locator(`#settings-uses ${PROVIDER}`);
@@ -87,7 +92,7 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   await provider.scrollIntoViewIfNeeded();
   assert.equal((await voice()).realtime, 'off', 'calls use this PC by default');
   assert.match(await provider.textContent(), /This PC/);
-  assert.match(await conversation.locator('.set-row-hint').textContent(), /Talking in a call/);
+  assert.match(await conversation.locator('.set-row-hint').textContent(), /^The live spoken call with an agent: a real-time model, or this PC/);
   // Nothing on this PC yet: the group says where they come from; nothing is downloaded from that group.
   await page.locator('#settings-speech-models .set-row-label', { hasText: 'None yet' }).waitFor({ timeout: 15_000 });
   assert.equal(await page.locator('#settings-speech-models').getByRole('button', { name: 'Download', exact: true }).count(), 0, 'no download in the speech models group');
@@ -96,17 +101,23 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   // An OpenAI key: offered for the call voice; picking it saves its realtime model; nothing moves.
   const openai = await fakeOpenAi();
   t.after(() => openai.close());
+  // a key billed per use serves calls only while paid use is allowed (30.11.2026, accounts/paid-lock.ts) – this person allows it
+  await rpc.call('settings.update', { routing: { allowPaidFallback: true } });
   const key = await rpc.call('accounts.add', { provider: 'openai', label: 'Voice key', apiKey: 'sk-test-voice-0000000000', baseUrl: openai.url });
   const rows = [ROW, `${ROW} .set-row-hint`, '#settings-voice'];
+  // the key's row comes in above and pushes the use row down: measure once it is in and the row is in view (else the click's
+  // own scroll-into-view reads as a move)
+  await page.locator('#settings-models .account-row', { hasText: 'Voice key' }).waitFor({ timeout: 15_000 });
+  await conversation.scrollIntoViewIfNeeded();
   await expectStable(page, rows, async () => {
     await provider.click();
     await page.getByRole('option', { name: 'Voice key' }).click();
     await until(async () => (await voice()).realtime === 'auto', 'voice.realtime auto');
     await page.waitForTimeout(200);
   });
-  assert.equal((await current()).routing.voice, `${key.id}:gpt-realtime`, 'routing.voice names the key and its realtime model');
-  assert.match(await provider.textContent(), /Voice key/);
-  assert.match(await conversation.textContent(), /gpt-realtime/);
+  assert.equal((await current()).routing.voice, `${key.id}:${VOICE_DEFAULTS.openai}`, 'routing.voice names the key and its realtime model (VOICE_DEFAULTS)');
+  await until(async () => /Voice key/.test(await provider.textContent()), `the row names the key (shows "${await provider.textContent()}")`);
+  assert.ok((await conversation.textContent()).includes(VOICE_DEFAULTS.openai), 'the row names the realtime model');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('voice-settings-03-realtime-dark');
   await page.emulateMedia({ colorScheme: 'light' });
@@ -120,19 +131,30 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   });
 
   // A Google key beside that one: offered for Voice with Gemini Live's default. Only Google's own address makes a connection a
-  // Google one, so this made-up key may meet Google's model list once; what follows does not depend on the answer.
+  // Google one, so this made-up key may meet Google's model list once – refused there, the account turns 'error' and the
+  // runtime rightly serves calls with the working key and says the pick is not available (calls/realtime/setup.ts usable);
+  // so here only what the pick writes is checked, and "the row names the chosen key" below with a second key that works.
   const gemini = await rpc.call('accounts.add', { provider: 'google', label: 'Gemini key', apiKey: 'g-test-voice-0000000000' });
   await provider.click();
   await page.getByRole('option', { name: 'Gemini key' }).click();
-  await until(async () => /(^|:)gemini-3\.8-live$/.test((await current()).routing.voice ?? ''), 'routing.voice names Gemini Live');
+  await until(async () => { const voiceRoute = (await current()).routing.voice ?? ''; return voiceRoute === VOICE_DEFAULTS.google || voiceRoute.endsWith(`:${VOICE_DEFAULTS.google}`); }, 'routing.voice names Gemini Live (VOICE_DEFAULTS)');
   assert.equal(gemini.provider, 'google');
   assert.equal((await voice()).realtime, 'auto', 'picking a model turns Realtime voice on');
-  await until(async () => /Gemini key/.test(await provider.textContent()), 'the row names the chosen key, not the first one');
   await shot('voice-settings-06-gemini-live');
+  await rpc.call('accounts.remove', { id: gemini.id });
+
+  // A second OpenAI key, as good as the first: picking it, the row names that key, not the first one of its provider.
+  const second = await rpc.call('accounts.add', { provider: 'openai', label: 'Second voice key', apiKey: 'sk-test-voice-1111111111', baseUrl: openai.url });
+  await page.locator('#settings-models .account-row', { hasText: 'Second voice key' }).waitFor({ timeout: 15_000 });
+  await conversation.scrollIntoViewIfNeeded();
+  await provider.click();
+  await page.getByRole('option', { name: 'Second voice key' }).click();
+  await until(async () => (await current()).routing.voice === `${second.id}:${VOICE_DEFAULTS.openai}`, 'routing.voice names the second key');
+  await until(async () => /Second voice key/.test(await provider.textContent()), `the row names the chosen key, not the first one (shows "${await provider.textContent()}")`);
   await provider.click();
   await page.getByRole('option', { name: 'This PC', exact: true }).click();
   await until(async () => (await voice()).realtime === 'off', 'voice.realtime off again');
-  await rpc.call('accounts.remove', { id: gemini.id });
+  await rpc.call('accounts.remove', { id: second.id });
   await rpc.call('accounts.remove', { id: key.id });
 
   // A line said live in a chat with one agent, in the real composition: stored quiet as a call line; the fake model's answer to

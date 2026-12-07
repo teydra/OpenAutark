@@ -81,7 +81,8 @@ test('feedback tour: choice card → dialog poster → play → seek through eve
   assert.equal(await player.getByRole('button', { name: 'Skip' }).count(), 0);
   assert.equal(await player.getByRole('button', { name: /Connect/ }).count(), 0, 'the dialog only plays');
   assert.ok(await player.locator('.tour-scene > .tour-app .tour-feedback-cell').isVisible(), 'the scene shows the feedback cell');
-  assert.match(await player.locator('.tour-scene').textContent(), /anna\.meyer@example\.com/, 'example private details in the scene');
+  // short on purpose: the pen's stroke has fixed places, and a longer address runs past it in a wider fallback font (Linux)
+  assert.match(await player.locator('.tour-scene').textContent(), /anna@example\.com/, 'example private details in the scene');
   await shot('tour-01-poster-light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('tour-02-poster-dark');
@@ -264,6 +265,8 @@ test('feedback tour: choice card → dialog poster → play → seek through eve
   await page.locator('.palette-input').fill('Watch how');
   await page.locator('.palette-row', { hasText: 'Watch how it works' }).first().click();
   await page.locator('dialog.tour-dialog.phone[open] .tour-player.phone').waitFor({ timeout: 5_000 });
+  // the stage is scaled to its room a frame after the dialog opens (until then it has no size)
+  await page.waitForFunction(() => document.querySelector('dialog.tour-dialog .tour-scene.phone')?.getBoundingClientRect().width > 0, null, { timeout: 5_000 });
   const phoneScene = await page.locator('dialog.tour-dialog .tour-scene.phone').boundingBox();
   assert.ok(Math.abs(phoneScene.width / phoneScene.height - 360 / 760) < 0.01, 'a phone-shaped scene');
   const phoneSeek = async (ms) => {

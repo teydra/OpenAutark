@@ -2,7 +2,7 @@
 // isolated test profile:
 //   * the first-run layer goes card by card (AI → About you) and each card writes its step; "Back" goes to the card
 //     before; another window moving the step on is followed;
-//   * About you's Start creates nobody, completes the onboarding and opens the Manager's first chat with the app's
+//   * About you's Start waits for the company name, then creates nobody, completes the onboarding and opens the Manager's first chat with the app's
 //     start text as the person's line, once (the spotlight tour over it is skipped); the Tasks page shows no setup line;
 //   * Team's Add menu offers "Start setup again" (its confirm's Cancel changes nothing); the command palette's
 //     "Set up team again" asks the same confirm, then resets onboarding (step 'ai', not completed) and shows the layer
@@ -82,8 +82,13 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   await about.waitFor({ timeout: 15_000 });
 
   // Start: nobody is created, the Manager's first chat opens with the start text as the person's line, once.
+  // The company name is required since the first-minute round (6f5c6464, 03.12.2026: agents use it to know who they work for).
+  const startButton = about.getByRole('button', { name: 'Start' });
+  assert.equal(await startButton.isDisabled(), true, 'Start waits for the company name');
+  await about.getByLabel('Company').fill('Studio North');
+  assert.equal(await startButton.isEnabled(), true, 'a company name enables Start');
   const before = (await rpc.call('agents.list')).length;
-  await about.getByRole('button', { name: 'Start' }).click();
+  await startButton.click();
   await page.waitForFunction(() => location.hash.startsWith('#/chat/'), undefined, { timeout: 20_000 });
   const chatId = await page.evaluate(() => decodeURIComponent(location.hash.slice('#/chat/'.length)));
   assert.equal((await rpc.call('agents.list')).length, before, 'nobody created');

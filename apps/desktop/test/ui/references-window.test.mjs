@@ -1,6 +1,6 @@
 // Electron window check of the references (Umbau Einfachheit: "Remember why…" in the message menu) with the demo
 // engine in an isolated test profile:
-//   * the person's own message's right-click menu holds Reply, New task from this message, Copy, Edit, Remember why…, Delete; the agent's answer
+//   * the person's own message's right-click menu holds Reply, New task from this message, Edit, Remember why…, Delete; the agent's answer
 //     offers no "Remember why…";
 //   * Remember why… opens the one-field dialog with the message quoted; Keep is off until a reason is typed; Keep
 //     stores the message as an example and the reason – knowledge items of scope 'reference' from that message –
@@ -72,10 +72,10 @@ test('references: Remember why… on an own message keeps the example and the re
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined);
 
-  // The person's own message: Reply, New task from this message, Copy, Edit, Remember why…, Delete.
+  // The person's own message: Reply, New task from this message, Edit, Remember why…, Delete (whole-message Copy is the meta row's button, 004ae9e4).
   await item(own.id).locator('.message-content').click({ button: 'right' });
   await menu.waitFor({ timeout: 5_000 });
-  assert.deepEqual(await menuItems(), ['Reply', 'New task from this message', 'Copy', 'Edit', 'Remember why…', 'Delete']);
+  assert.deepEqual(await menuItems(), ['Reply', 'New task from this message', 'Edit', 'Remember why…', 'Delete']);
   await shot('references-01-menu-light');
   await menu.getByRole('menuitem', { name: 'Remember why…' }).click();
   const dialog = page.locator('dialog.remember-why[open]');

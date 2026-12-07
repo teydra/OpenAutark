@@ -16,6 +16,7 @@
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -116,16 +117,28 @@ test('Team › People: add as a plain form, no invite, rights, remove one who ne
   };
   const scopesOf = async () => (await rpc.call('people.list')).find((person) => person.id === anna.id).scopes;
   assert.doesNotMatch((await row.textContent()) ?? '', /spaces|Starts chats|tasks for agents/, 'no permission jargon on the row');
+  // the dialog may close before the PC has the change: wait for the PC's own answer
+  const saved = async (want) => {
+    for (const until = Date.now() + 10_000; !isDeepStrictEqual(await scopesOf(), want) && Date.now() < until;) await page.waitForTimeout(50);
+    assert.deepEqual(await scopesOf(), want);
+  };
   assert.deepEqual(await scopesOf(), { spaces: 'all', startChats: true, assignAgents: true }, 'a new person works with every agent');
-  await rights((edit) => edit.getByRole('checkbox', { name: 'Works with your agents' }).uncheck());
-  assert.deepEqual(await scopesOf(), { spaces: [], startChats: true, assignAgents: true });
+  // the first change comes the moment the dialog stands (a quick hand): the form is filled before it can be touched
+  await page.evaluate(() => {
+    new MutationObserver((_, watch) => {
+      const check = [...document.querySelectorAll('dialog[open].person-dialog .check-row')].find((el) => el.textContent.trim() === 'Works with your agents');
+      if (check) { watch.disconnect(); check.querySelector('input').click(); }
+    }).observe(document.body, { childList: true, subtree: true, attributes: true });
+  });
+  await rights((edit) => edit.getByRole('checkbox', { name: 'Works with your agents', checked: false }).waitFor({ timeout: 5_000 }));
+  await saved({ spaces: [], startChats: true, assignAgents: true });
   await rights((edit) => edit.getByRole('checkbox', { name: 'Works with your agents' }).check());
-  assert.deepEqual(await scopesOf(), { spaces: 'all', startChats: true, assignAgents: true });
+  await saved({ spaces: 'all', startChats: true, assignAgents: true });
   await rights(async (edit) => {
     await edit.getByRole('checkbox', { name: 'Starts chats and groups' }).uncheck();
     await edit.getByRole('checkbox', { name: 'Gives tasks to agents' }).uncheck();
   });
-  assert.deepEqual(await scopesOf(), { spaces: 'all', startChats: false, assignAgents: false });
+  await saved({ spaces: 'all', startChats: false, assignAgents: false });
 
   // 4. 640×480 and phone width of the owner's Team view.
   await size(640, 480);
@@ -138,6 +151,8 @@ test('Team › People: add as a plain form, no invite, rights, remove one who ne
   await noOverflow('at phone width');
   await size(1280, 820);
   await page.waitForTimeout(600);
+  await row.waitFor({ timeout: 5_000 });
+  assert.equal(await invited.getByRole('button', { name: 'Invited (1)' }).getAttribute('aria-expanded'), 'true', 'Invited, opened by hand, stays open across the phone width and back');
 
   // 5. Remove (she never joined): she leaves the team.
   await personMenu('Remove');

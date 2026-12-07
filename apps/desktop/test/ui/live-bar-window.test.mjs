@@ -68,8 +68,9 @@ test('live bar: who works for the chat, above the composer; nothing in the histo
   await page.locator('.composer').waitFor({ timeout: 15_000 });
   assert.equal(await page.locator('.live-bar').count(), 0, 'nobody works: no bar');
 
-  // Both agents work in this chat (native tools that never end by themselves).
-  const routed = (event, agentId) => event.active.find((run) => run.agentId === agentId && run.conversationId === chat.id && run.modelName && run.effort);
+  // Both agents work for this chat (native tools that never end by themselves): since rebuild tasks P2 (986d6dc6) a task's run
+  // lives in the task's own room and works FOR the chat it was started from – its `chats` (runtime/chat/live.ts), not its conversationId.
+  const routed = (event, agentId) => event.active.find((run) => run.agentId === agentId && run.chats?.includes(chat.id) && run.conversationId !== chat.id && run.modelName && run.effort);
   const bothRouted = rpc.waitFor('agent.activity', (event) => Boolean(routed(event, manager.id) && routed(event, quill.id)), 60_000);
   await rpc.call('tasks.create', { conversationId: chat.id, title: 'Plan the launch [[hang:bash]]', to: manager.id });
   await rpc.call('tasks.create', { conversationId: chat.id, title: 'Draft the post [[hang:bash]]', to: quill.id });

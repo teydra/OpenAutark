@@ -19,6 +19,7 @@
 
 import { signal } from '@preact/signals';
 import { isId } from '../../shared/ids.ts';
+import { isStamp } from '../../shared/stamp.ts';
 import { isLocalDate } from '../../shared/model/calendar.ts';
 
 export type Route =
@@ -72,7 +73,8 @@ export function parseRoute(hash: string): Route {
     case 'calls': return { view: 'calls' }; // Calls rebuilt 07.12.2026: the Calls page
     case 'tasks': {
       const search = new URLSearchParams(query);
-      const task = isId(parts[1]) ? parts[1] : search.get('task') || undefined; // an older link's ?task=; an old filter name is no task
+      // A task's id is task_… or, for a new one, a stamp (04.12.2026) – without it a reload, a Back or a #/tasks/<id> link lost the task.
+      const task = isId(parts[1]) || isStamp(parts[1]) ? parts[1] : search.get('task') || undefined; // an older link's ?task=; an old filter name is no task
       const owner = search.get('owner') || undefined;
       const date = search.get('date') ?? undefined;
       return { ...tasksRoute(isLocalDate(date) ? date : undefined), ...(task ? { task } : {}), ...(owner ? { owner } : {}) };

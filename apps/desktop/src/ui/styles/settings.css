@@ -267,6 +267,8 @@ dialog.dialog.voice-words-dialog { height: min(560px, calc(100vh - 2 * var(--dia
   display: -webkit-box; height: 36px; margin: 0; overflow: hidden; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1)));
   overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
 }
+/* phone width: three lines – the hint needs them in a wider fallback font (Linux) at 375 px; still a fixed box, nothing moves */
+@media (max-width: 719px) { .secret-band-line { height: max(54px, calc(54px * var(--ui-text, 1))); -webkit-line-clamp: 3; line-clamp: 3; } }
 .secret-band-line.error { color: var(--danger); }
 .secret-band-line.ok { color: var(--success); }
 .secret-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; margin-bottom: 4px; }

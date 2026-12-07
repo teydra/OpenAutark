@@ -105,6 +105,9 @@ test('Settings › Devices: Company ID and My ID, Enter a code, a request with t
     await enter.getByRole('button', { name: 'Join' }).click();
     await enter.locator('.remote-error').waitFor({ timeout: 30_000 });
   });
+  // a long reason stays in the one reserved line (cut with an ellipsis); its whole text is the tooltip
+  const reason = enter.locator('.remote-error');
+  assert.equal(await reason.getAttribute('title'), (await reason.textContent()).trim(), 'the whole reason as tooltip');
   await shot('devices-02b-nobody');
 
   // Tower enters My ID: the request row with the same code; Accept… opens the form, Accept there makes Tower a device row.

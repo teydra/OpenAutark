@@ -4,7 +4,9 @@
    its Accept form. Rows reuse settings.css (.set-row, .dot), the form fields team.css (.agent-field); light and dark come
    through the tokens; everything wraps at phone width.
    Owns: `remote-*`, `scan-actions` and `recover-company`. Never: literal colors (tokens only). */
-#settings-devices .set-row-hint, #settings-add-device .set-row-hint { text-wrap: pretty; }
+/* text-wrap is a shorthand that also sets text-wrap-mode: on a reserved hint (Row reserve: one line, ellipsis) it would
+   undo settings.css's nowrap and let a long error grow the row – so only the free hints get 'pretty' */
+#settings-devices .set-row-hint:not(.reserved), #settings-add-device .set-row-hint:not(.reserved) { text-wrap: pretty; }
 
 /* the codes: digits in groups of three, Copy, QR – the QR opens in its box as the row's last cell */
 .remote-id-row > .set-row-control { flex-wrap: nowrap; }
