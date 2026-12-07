@@ -5,6 +5,33 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.35
+
+Calls are rebuilt: a call sheet, a Calls page, an in-call screen with mute, Stop and hang-up, an incoming card, a call
+pill, and a call card with the transcript in the chat afterwards. "Stop" (or "Stopp") said in a call stops the agents'
+work at once; a question that starts with "Warte"/"wait" no longer does. After a stop the voice answers one word,
+"Stopped." ("Gestoppt."); on a caller's or an app's line it never claims to stop the work. When the person hangs up right
+after speaking, the voice still waits up to 2.5 s for those last words and they reach the agent like any line. The Audio
+Port says when a plan login already carries its 2 calls. chat.call rings the devices I pick, with sound or
+display only; call.invite rings a colleague by name, call.leave leaves. Settings › Calls sets per device whether it rings
+with sound, shows the call only or never rings, and at night it shows the call only. Live voice with a ChatGPT plan is
+one switch at the Codex account in Settings › Models ("Live voice with my ChatGPT plan"), off by default and unofficial;
+without it a call uses the free voice, or a realtime API key when paid use is on.
+Google plan: Settings › Models › "Google plan" installs Google Antigravity when it is missing and opens Google's sign-in
+for a personal Google account (one per PC); Google Workspace accounts run through the Gemini CLI, several side by side,
+each with its own home. A used-up daily quota rests that account (or model) until midnight Pacific and the next one
+takes over.
+Smaller changes: Keenable web search; companies open side by side (the window stays open, every company in the taskbar
+jump list, dock menu and tray); after a start that set older data aside, what still means the same (memory notes,
+shared skills, theme, defaults, secrets this key still opens) is taken over once and the person is asked before an agent
+tries the rest (<data>/old-data/REPORT.md); Settings › Models names the login of each account row and a removed login
+stays removed; Back from a task returns to where it was opened; phone sync asks a waking page again at once; a connector
+for a closed local app says "not running" instead of failing; the Windows update helper never starts a missing installer
+and starts the installed version again; security updates for ws, tar, dompurify and cross-spawn.
+
+What an older version may have left behind: nothing to repair. Calls need a device setting before a ring test: in
+Settings › Calls, a PC or phone that should stay quiet gets "Display only".
+
 ## 0.3.34
 
 A new standard agent prompt: one "How I work" for every agent in a clearer order (getting it done, how my mind works,
