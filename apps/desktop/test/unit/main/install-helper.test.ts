@@ -14,7 +14,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import os from 'node:os';
 import path from 'node:path';
 import {
-  LINUX_HELPER_SCRIPT, LOCK_NAME, LOCK_STALE_MS, WAIT_SECONDS, WINDOWS_HELPER_SCRIPT, helperLaunch, installWithHelper, linuxHelper, spawnHelper, takeInstallLock, windowsHelper,
+  LINUX_HELPER_SCRIPT, LOCK_NAME, LOCK_STALE_MS, SETUP_LINK_NAME, WAIT_SECONDS, WINDOWS_HELPER_SCRIPT, helperLaunch, installWithHelper, linuxHelper, spawnHelper, takeInstallLock, windowsHelper,
   type HelperLaunch, type InstallHelperDeps,
 } from '../../../src/main/updates/install-helper.ts';
 import type { Updater } from '../../../src/main/updates/update-service.ts';
@@ -229,6 +229,29 @@ test('Windows helper, really run through spawnHelper: waits for the process, the
   assert.match(lines[4], /INSTALL FAILED: the setup ended with exit code 1; the installed version starts again$/);
   assert.match(lines[5], /the app file is missing after the install; nothing to start$/);
   assert.equal(existsSync(lock), false, 'freed once the installer ended');
+});
+
+test('Windows helper, really run: a missing installer is never started – the lock is freed and the installed version starts again', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
+  // teydra/OpenAutark#27: `start` on a missing file falls back to ShellExecute, whose "cannot find" dialog kept the helper alive.
+  const dir = path.join(tmp, 'win missing');
+  mkdirSync(dir);
+  const system32 = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
+  const exe = path.join(dir, 'Autark.exe');
+  copyFileSync(path.join(system32, 'whoami.exe'), exe); // a stand-in for the installed app: ends at once
+  const logFile = path.join(dir, 'update-helper.log');
+  const lock = path.join(dir, LOCK_NAME);
+  const app = await startNaturallyExitingApp(500);
+  const launch = windowsHelper({ pid: app.pid!, installer: path.join(dir, 'autark-windows-x64.exe') /* never written: cleaned or quarantined */, exe, logFile, lock, processes: noProcesses(dir) });
+  await new Promise<void>((resolve, reject) => spawnHelper(launch, dir, { started: resolve, failed: reject, ended: () => undefined }));
+  const read = () => (existsSync(logFile) ? readFileSync(logFile, 'utf8').trim().split(/\r?\n/) : []);
+  for (let i = 0; i < 120 && read().length < 3; i++) await new Promise(resolve => setTimeout(resolve, 250));
+  const lines = read();
+  assert.equal(lines.length, 3, lines.join('\n'));
+  assert.match(lines[1], /the installer is missing; update left for the next try$/);
+  assert.match(lines[2], /the installed version started again; the update did not land$/);
+  assert.equal(lines.some(line => line.includes('installer starts')), false, 'no installer ran');
+  assert.equal(existsSync(lock), false, 'the lock is freed for the next try');
+  assert.equal(existsSync(path.join(dir, SETUP_LINK_NAME)), false, 'no setup link was made');
 });
 
 test('one install at a time: the first company takes the lock, a second does not, a stale one is taken over', () => {
