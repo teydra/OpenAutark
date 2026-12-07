@@ -6,8 +6,9 @@
 // creating agent's. Its origin: the input's, else the chat it was started from (a task's room: that task's origin), else its
 // quest's, else the creating run's (or that run's task's), else 'todo-list' (the person) or 'system'. `assignedBy` (§2.7):
 // the person whose chat line started it gave it – they read it and hear how it ends. A to-do placed under a task goes into
-// that task's quest (tasks/quests.ts: a top-level to-do that gets one becomes a quest). The owner is resolved before (team
-// goes through tasks/give.ts pickOwner – TaskService.createTo). Its owner hears of it at once (lifecycle.created).
+// that task's quest (tasks/quests.ts: a top-level to-do that gets one becomes a quest). The owner is resolved before; a 'team'
+// row is stored at once without one (row first, owner after – task router 07.12.2026) and placed by the watcher (tasks/give.ts
+// placeTask), so a crash in the pick loses nothing. Its owner hears of it at once (lifecycle.created).
 // 04.12.2026: a new task's id is this device's next stamp (numbers syncedId; the old task_ shape while stamps are off); its
 // room keeps that id, so task rooms are numbered like chats.
 // Owns: building and inserting a new task. Never: gives a task to an unknown or archived agent, leaves it without an
@@ -31,7 +32,8 @@ import { checklistLedger } from '../../shared/model/task-plan.ts';
 import { chatTitleFor } from '../chat/titles.ts';
 
 /** `anchor`: the message a to-do made from an ask block points to (tasks/human.ts) – it keeps that message's chat. */
-export interface CreateOptions { anchor?: Message; clientId?: string; runtimeWidget?: boolean }
+/** `team` (a 'team' row): the composer's team label its placing is narrowed to (ledger.team). */
+export interface CreateOptions { anchor?: Message; clientId?: string; runtimeWidget?: boolean; team?: string }
 
 /** The creating agent's running turns (none for the person or the system; a failing lookup is none). */
 function runsOf(t: TaskServiceImpl, createdBy: string) {
@@ -69,7 +71,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
     if (existing) return t.views([existing])[0];
   }
   const assigneeKind = input.assigneeKind ?? (input.assigneeId ? 'agent' : 'human');
-  if (assigneeKind === 'team') throw new WorkforceError('bad_request', 'A task gets its owner first (TaskService.createTo picks one for "team").');
+  const team = assigneeKind === 'team'; // row first, owner after (task router 07.12.2026): the watcher places it (tasks/give.ts placeTask)
   const kind = input.kind ?? 'todo';
   if (kind === 'quest' && input.parentId) throw new WorkforceError('bad_request', 'A quest never sits in another quest.');
   const given = input.parentId ? t.repo.get(input.parentId) : undefined;
@@ -81,7 +83,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
     if (!owner || owner.archivedAt !== undefined) throw new WorkforceError('not_found', 'Agent not found.');
   }
   const receiver = assigneeKind === 'agent' ? { kind: 'agent' as const, id: input.assigneeId! } : { kind: 'human' as const, ...(input.assigneeId && input.assigneeId !== HUMAN_ID ? { id: input.assigneeId } : {}) };
-  checkMayGive(s, input.createdBy, receiver, { widget: input.widget });
+  if (!team) checkMayGive(s, input.createdBy, receiver, { widget: input.widget }); // a 'team' row's give is checked when it is placed
   const now = s.clock.now();
   const armed = input.widget && assigneeKind === 'human' ? prepareWidget(input.widget, now, options.runtimeWidget ? SYSTEM_ID : input.createdBy, dayZone(s)) : undefined;
   const task: Task = {
@@ -90,6 +92,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
     ledger: {
       movedAt: now, ...(input.checklist?.length ? checklistLedger(input.checklist) : input.plan?.length ? { plan: input.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) } : {}),
       ...(input.item ? { item: { ...input.item } } : {}), ...(input.again ? { again: input.again } : {}),
+      ...(team && options.team?.trim() ? { team: options.team.trim() } : {}),
     },
     sort: now, rev: 0, createdAt: now, updatedAt: now,
   };

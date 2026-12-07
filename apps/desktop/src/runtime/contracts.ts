@@ -164,8 +164,10 @@ export interface TaskService {
   get(id: string): TaskView | undefined;
   /** The owner is set (an agent, the person or a colleague). A task never enters a chat (rebuild tasks P2): `conversationId` is the chat it was started from – its origin. `clientId`: a retry answers the first; `runtimeWidget`: the widget is the runtime's own. */
   create(input: CreateTaskInput & { createdBy: string }, options?: { clientId?: string; runtimeWidget?: boolean }): TaskView;
-  /** New work for `to` ("me", "team", an agent, the person or a colleague by id) – "team" picks one owner now (tasks/give.ts). */
+  /** New work for `to` ("me", "team", an agent, the person or a colleague by id) – "team" is stored at once and the watcher places it (row first, owner after – tasks/give.ts). */
   createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: { team?: string; route?: Omit<NextRoute, 'at' | 'reason'> }): Promise<TaskView>;
+  /** A 'team' row once placed: waits for the watcher's placing here and returns the task; `route` goes to its new agent owner. */
+  placed(id: string, route?: Omit<NextRoute, 'at' | 'reason'>, by?: string): Promise<TaskView | undefined>;
   /** Fields; status 'waiting' with waitingOn sets a wait, 'open' ends it (a person's 'open' reopens finished work); plan, fact. */
   update(id: string, patch: TaskPatch, by: string, rev?: number): TaskView;
   /** Gives the task to `to` (as createTo); the receiver hears at once, the giver hears how it ends. */
@@ -207,6 +209,8 @@ export interface TaskService {
 
 /** The follow-up of each turn of an owner on its task, and the start (tasks/watch.ts – the watcher). */
 export interface OwnershipService {
+  /** Places a 'team' row on this PC (row first, owner after – tasks/give.ts placeTask), once at a time per row; resolves when done or not this PC's. */
+  place?(taskId: string): Promise<void>;
   /**
    * `progressed`: the task moved in the turn, or a call did something (agents/turn-types.ts effectful) – it decides
    * between going on now and the doubling pause. Outcome 'stopped': the person stopped the turn – the task pauses.
