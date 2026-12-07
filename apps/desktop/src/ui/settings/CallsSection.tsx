@@ -4,7 +4,7 @@
 // happens at night (the quiet hours, else 22:00–07:00: display only, or phones may ring for urgent calls), the stop and
 // continue words (prefilled with every language's, editable; empty = those again) and the Audio Port (off by
 // default; on shows its address and a token to copy – never printed on the page).
-// The per-account switch "Use this ChatGPT plan for calls" lives at that account (the voice package), not here.
+// The per-account switch "Live voice with my ChatGPT plan" lives at that account (the voice package), not here.
 // Owns: this page's rows. Never: decides a ring or a stop (the runtime reads these keys, runtime/settings/call-keys.ts).
 
 import { useEffect, useState } from 'preact/hooks';

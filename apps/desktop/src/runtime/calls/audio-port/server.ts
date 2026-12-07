@@ -17,6 +17,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { AUDIO_PORT_FRAME_BYTES, AUDIO_PORT_RATE, type AudioPortClientFrame, type AudioPortServerFrame, type AudioSource } from '../../../shared/model/call-live.ts';
 import type { CallDevice, RealtimeOut } from '../../../shared/model/call.ts';
+import { PLAN_VOICE_LABEL } from '../../../shared/model/plan-voice.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { CallLog } from '../call-log.ts';
 import { personSource } from '../live/stop-detector.ts';
@@ -173,7 +174,7 @@ class PortLink {
     const candidates = voice?.candidates() ?? [];
     const auto = autoEngine(candidates);
     if (voice && TRANSPORT[auto] === 'webrtc') { await this.attachWebrtc(voice, conversationId, take); return; }
-    if (auto === 'talker') throw new WorkforceError('unavailable', 'The Audio Port needs a live voice: turn on "Use this ChatGPT plan for calls" on a Codex account, or allow realtime voice with an API key. The free voice has no port leg yet.');
+    if (auto === 'talker') throw new WorkforceError('unavailable', `The Audio Port needs a live voice: turn on "${PLAN_VOICE_LABEL}" on a Codex account, or allow realtime voice with an API key. The free voice has no port leg yet.`);
     if (!personSource(this.source)) throw new WorkforceError('unavailable', 'This voice cannot carry a caller yet: it takes everything it hears for your own voice. Audio of a caller or an app needs ChatGPT Live or GPT-Live; your own voice attaches with source "person".');
     await this.attachSocket(conversationId, take);
   }

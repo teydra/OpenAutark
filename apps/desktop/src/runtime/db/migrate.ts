@@ -79,7 +79,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 127, name: 'one-company', sql: oneCompanyColumns, run: oneCompany }, // one company 02.12.2026: users.facts (names where the record lives elsewhere), token-only browsers and person phones in the devices list
   { version: 128, name: 'check-in', sql: checkIn }, // 04.12.2026: the check-in's wakes of its earlier source and the library's voter id go
   { version: 129, name: 'account-hold', sql: accountHold }, // 06.12.2026: accounts.hold – why an account switched itself off (a payment problem)
-  { version: 130, name: 'account-plan-voice', sql: accountPlanVoice }, // 07.12.2026 calls P4b: accounts.plan_voice – "Use this ChatGPT plan for calls"
+  { version: 130, name: 'account-plan-voice', sql: accountPlanVoice }, // 07.12.2026 calls P4b: accounts.plan_voice – "Live voice with my ChatGPT plan"
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

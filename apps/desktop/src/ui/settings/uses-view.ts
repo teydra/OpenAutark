@@ -34,7 +34,7 @@ export const NOTHING = '';
 /** The model option that swaps the cell to a text field. */
 export const OTHER = 'other…';
 
-export interface UseOption { value: string; label: string; hint?: string }
+export interface UseOption { value: string; label: string; hint?: string; disabled?: boolean }
 
 export interface UseRowView {
   provider: string;
@@ -118,9 +118,20 @@ const fitHint = (now: UseNow | undefined, value: string): string | undefined => 
   return fit ? FIT_WORDS[fit] : undefined;
 };
 
-/** The provider select: None while nothing serves, the accounts, This PC, Off; what runs now is always among them. */
-export function providerOptions(use: ModelUse, now: UseNow | undefined, models: readonly ModelInfo[], accounts: readonly Account[], entries?: ProviderEntries): UseOption[] {
-  const options: UseOption[] = servingAccounts(use, models, accounts, entries).map((account) => ({ value: account.id, label: account.label }));
+/**
+ * 07.12.2026 (Konrad, window-test finding): while paid use is off (settings.json routing.allowPaidFallback, the hard lock of
+ * runtime/accounts/paid-lock.ts) a key billed per use cannot serve a call – the Voice row shows it, but disabled, with why
+ * and where paid use is turned on, instead of a pick the runtime would quietly refuse.
+ */
+export const PAID_OFF_HINT = 'Billed per use, and paid use is off – turn it on in settings.json: routing.allowPaidFallback';
+
+/** A voice key the paid-use lock holds back now. */
+const paidLocked = (use: ModelUse, account: Account, paidOn: boolean): boolean => use === 'voice' && !paidOn && accountCharge(account) === 'paid';
+
+/** The provider select: None while nothing serves, the accounts, This PC, Off; what runs now is always among them. `paidOn`: routing.allowPaidFallback. */
+export function providerOptions(use: ModelUse, now: UseNow | undefined, models: readonly ModelInfo[], accounts: readonly Account[], entries?: ProviderEntries, paidOn = true): UseOption[] {
+  const options: UseOption[] = servingAccounts(use, models, accounts, entries).map((account) =>
+    (paidLocked(use, account, paidOn) ? { value: account.id, label: account.label, hint: PAID_OFF_HINT, disabled: true } : { value: account.id, label: account.label }));
   if (now?.accountId && !options.some((option) => option.value === now.accountId)) {
     options.push({ value: now.accountId, label: accounts.find((account) => account.id === now.accountId)?.label ?? now.accountId });
   }
@@ -193,7 +204,7 @@ function hintOf(use: ModelUse, now: UseNow | undefined, pull: LocalSpeechPull | 
 }
 
 /** One row (`now` undefined: models.uses has not answered). `pull`: the last event of the local model this row is about. */
-export function useRowView(use: ModelUse, now: UseNow | undefined, models: readonly ModelInfo[], accounts: readonly Account[], offers: readonly LocalSpeechOffer[], pull: LocalSpeechPull | undefined, canDownload: boolean, entries?: ProviderEntries): UseRowView {
+export function useRowView(use: ModelUse, now: UseNow | undefined, models: readonly ModelInfo[], accounts: readonly Account[], offers: readonly LocalSpeechOffer[], pull: LocalSpeechPull | undefined, canDownload: boolean, entries?: ProviderEntries, paidOn = true): UseRowView {
   const provider = providerOf(now);
   const options = modelOptions(use, provider, now, models, accounts, offers, entries);
   const target = now?.action?.kind === 'download-model' ? now.action.target : undefined;
@@ -203,7 +214,7 @@ export function useRowView(use: ModelUse, now: UseNow | undefined, models: reado
       : now.kind === 'none' || now.action?.kind === 'ai' || now.gone ? { kind: 'ai', label: SET_UP_WITH_AI, disabled: false }
         : undefined;
   return {
-    provider, providers: now ? providerOptions(use, now, models, accounts, entries) : UNANSWERED,
+    provider, providers: now ? providerOptions(use, now, models, accounts, entries, paidOn) : UNANSWERED,
     model: now ? now.modelId ?? (options[0]?.value ?? NOTHING) : NOTHING, models: now ? options : UNANSWERED,
     modelFixed: !now || now.kind === 'none' || now.kind === 'off',
     hint: hintOf(use, now, pull, offers), state: now?.state ?? 'pending', ...(button ? { button } : {}),

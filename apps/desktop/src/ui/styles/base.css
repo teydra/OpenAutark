@@ -243,6 +243,8 @@ select.select:disabled { opacity: var(--disabled-opacity); }
 }
 .select-option { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 6px 10px; border-radius: 8px; cursor: default; user-select: none; }
 .select-option.active { background: var(--hover); }
+.select-option[aria-disabled="true"] .select-option-label { color: var(--muted); }
+.select-option[aria-disabled="true"].active { background: transparent; }
 .select-option-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
 .select-option-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .select-option-text small { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.35; }

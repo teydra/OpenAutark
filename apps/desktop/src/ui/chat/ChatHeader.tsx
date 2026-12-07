@@ -10,8 +10,9 @@
 // second header inside it). Phone: Back as the lead and the cells [call][chat tabs][feedback] at the row's end (the
 // feedback cell as on every phone row, feedback/cell.tsx; the details sheet keeps its own top line). Who works and what comes from the chat's running runs
 // (lib/working.ts runsIn) – the same line on every device –, a running split group as one entry (B-057).
-// 04.12.2026 (a task opens as the normal chat): a task's room has Back as its lead on the desktop too (to where the task
-// was opened from – tasks/jump.ts closeTask; a recording not sent yet asks first), the task's state as its resting line
+// 04.12.2026 (a task opens as the normal chat): a task's room has Back as its lead on the desktop too (to where the person
+// came from – a chat, the page, a link, the side pane –, the Tasks page only on a cold start straight into the task:
+// tasks/jump.ts closeTask; a recording not sent yet asks first), the task's state as its resting line
 // (chat-face.tsx chatSubtitle), the task's menu on its title (chat-actions.ts) and "Task details" as its panel's name.
 // Owns: the chat header's data and title markup. Never: shows provider logos or invented titles.
 

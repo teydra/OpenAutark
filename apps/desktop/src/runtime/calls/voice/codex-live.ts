@@ -1,6 +1,6 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.2, package P4): the codex-live engine – GPT-Live on a ChatGPT plan
 // through a Codex login (model gpt-live-1.1-codex). Not an official OpenAI way: it runs only on an account whose owner
-// turned on "Use this ChatGPT plan for calls" (Account.planVoice, off by default), and every place that offers it says so.
+// turned on "Live voice with my ChatGPT plan" (Account.planVoice, off by default), and every place that offers it says so.
 // The login's access token is read at the moment the call is created (login-token.ts) and lives only in this call's route.
 // HTTP 401/403 → LOGIN_NEEDS_SIGN_IN (engine-choice.ts then takes the next engine with one caption line).
 // Owns: that engine. Never: refreshes the login, logs or returns the token, opens without the leg's offer.

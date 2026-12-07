@@ -20,6 +20,8 @@ export interface SelectOption<T extends string> {
   label: string;
   /** One quiet line under the label (list only). */
   hint?: string;
+  /** Shown but not choosable – its hint says why (e.g. a key billed per use while paid use is off). */
+  disabled?: boolean;
 }
 
 export interface SelectProps<T extends string> {
@@ -47,7 +49,7 @@ function NativeSelect<T extends string>(props: SelectProps<T>) {
   return (
     <select id={props.id} class={props.class ?? 'select'} aria-label={props.label} value={props.value} disabled={props.disabled}
       onChange={(event) => props.onChange((event.currentTarget as HTMLSelectElement).value as T)}>
-      {props.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      {props.options.map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
     </select>
   );
 }
@@ -76,7 +78,7 @@ function ListSelect<T extends string>(props: SelectProps<T>) {
   const choose = (index: number, refocus = true) => {
     close(refocus);
     const option = options[index];
-    if (option && option.value !== props.value) props.onChange(option.value);
+    if (option && !option.disabled && option.value !== props.value) props.onChange(option.value);
   };
 
   // Inside a dialog: the top layer, before it is measured (lib/top-layer.ts).
@@ -168,6 +170,7 @@ function ListSelect<T extends string>(props: SelectProps<T>) {
             id={optionId(index)}
             role="option"
             aria-selected={index === selected}
+            aria-disabled={option.disabled ? 'true' : undefined}
             class={`select-option${index === state.active ? ' active' : ''}${index === selected ? ' selected' : ''}`}
             onPointerMove={() => { if (state.active !== index) setState({ open: true, active: index }); }}
             onClick={() => choose(index)}

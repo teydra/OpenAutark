@@ -23,7 +23,7 @@ test('Back closes layers first, then goes up, and is done on Tasks', () => {
   assert.equal(nextBack({ view: 'chat', id: 'c1' }, { ...none, sheet: true, panel: true }), 'sheet');
   assert.deepEqual(nextBack({ view: 'chat', id: 'c1' }, none), { view: 'chats' });
   assert.deepEqual(nextBack({ view: 'team', agentId: 'ag_1' }, none), { view: 'team' });
-  assert.deepEqual(nextBack({ view: 'tasks', task: 'tk_1' }, none), { view: 'tasks' });
+  assert.equal(nextBack({ view: 'tasks', task: 'tk_1' }, none), 'task', 'an open task closes as its header\'s Back does (tasks/jump.ts closeTask)');
   assert.deepEqual(nextBack({ view: 'settings', section: 'devices' }, none), { view: 'settings' });
   assert.deepEqual(nextBack({ view: 'settings' }, none), { view: 'tasks' });
   assert.deepEqual(nextBack({ view: 'chats' }, none), { view: 'tasks' });
