@@ -38,7 +38,8 @@ test('the DESIGN table: hits', () => {
 test('"stop" or a stop phrase that is a clause of its own stops: at an end of the utterance or set off by a mark, a dash or a no', () => {
   for (const text of ['Kannst du bitte aufhören, hör auf', 'Stopp. Nein, hör auf', 'Nein, stopp', 'Okay, stopp', 'stop it', 'Warte, warte, hör auf', 'Hör auf damit',
     'Okay stopp', 'Jetzt hör auf!', 'Hör auf, was machst du da?', 'Das reicht - hör auf', 'Das reicht – stopp', 'Lass das nein hör auf', 'Mach ruhig. Hör auf.', 'I told you, stop it', "No, don't do that",
-    'Hör auf, bevor was passiert', 'Wenn ich das sehe, nein, hör auf', 'Wenn du fertig bist. Hör auf.']) {
+    'Hör auf, bevor was passiert', 'Wenn ich das sehe, nein, hör auf', 'Wenn du fertig bist. Hör auf.',
+    'Hör bitte auf', 'Nein, hör jetzt endlich auf', 'Mach das bitte nicht']) {
     const t = detector();
     say(t, text);
     assert.equal(t.hits.filter((hit) => hit.verdict === 'stop').length, 1, `"${text}" stops once`);
@@ -47,7 +48,7 @@ test('"stop" or a stop phrase that is a clause of its own stops: at an end of th
 
 test('a stop phrase that is only a part of a question or of a longer clause, or waits on a condition, stops nothing', () => {
   for (const text of ['Kannst du das nicht machen?', 'Can you stop that server?', 'Warte, wie heißt die Datei?', 'Ich hör auf zu tippen, wenn du fertig bist', 'Der Bus hält an der Haltestelle',
-    'Wenn der Test fertig ist, hör auf', 'Aber wenn er rot ist, stopp', 'Hör auf, wenn der Test fertig ist', 'There is no stop', 'Hör auf deine Mutter, okay?', 'Er sagt, hold on']) {
+    'Wenn der Test fertig ist, hör auf', 'Aber wenn er rot ist, stopp', 'Hör auf, wenn der Test fertig ist', 'There is no stop', 'Hör auf deine Mutter, okay?', 'Er sagt, hold on', 'Hör bitte zu', 'Hör mal, wie das klingt']) {
     const t = detector();
     say(t, text);
     t.timers.advance(1_000);

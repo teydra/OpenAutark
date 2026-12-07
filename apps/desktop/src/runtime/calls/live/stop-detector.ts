@@ -10,7 +10,7 @@
 // - a waiting word or phrase ("warte", "wait", "halt", "cancel", "abbrechen", "hold on") only when the finished utterance
 //   holds nothing else ("Warte, wie heißt die Datei?" is a question);
 // - a single stop word said twice within 3 s, each on its own ("Stop. Nein, stop.").
-// A "no" or "please" before it changes nothing ("Nein, stopp"). Words count with their boundaries: "Stoppuhr" and
+// A "no" or "please" before it changes nothing ("Nein, stopp"), nor a "bitte" or "jetzt" inside a phrase ("Hör bitte auf"). Words count with their boundaries: "Stoppuhr" and
 // "Stopp-Button" are other words, and a stop word inside a sentence ("Der Stopp ist kaputt", "Can you stop the build?") is
 // no hit. Resume: a resume word or phrase that is the whole utterance ("weiter", "go on").
 // Owns: the word rules, the pause and the twice window. Never: what a stop does (stop.ts), settings reads (live-wiring.ts).
@@ -30,6 +30,8 @@ const BEFORE = new Set(['nein', 'nee', 'no', 'bitte', 'please']);
 const AFTER = new Set(['damit', 'bitte', 'please', 'jetzt', 'now', 'mal']);
 /** What may open a clause that holds a stop ("Okay stopp", "Jetzt hör auf"). */
 const OPENING = new Set([...BEFORE, 'okay', 'ok', 'jetzt', 'now']);
+/** What may stand inside a stop phrase ("Hör jetzt auf", "Mach das bitte nicht"). */
+const INSIDE = new Set(['bitte', 'jetzt', 'mal', 'endlich', 'please']);
 /** Phrases that ask to wait: like "warte", a stop only when nothing else is said. */
 const WAITING = new Set(['hold on']);
 /** A clause beside a stop that starts with one of these is its condition: the stop is meant for later. */
@@ -64,16 +66,27 @@ function phrase(text: string): string[] {
   return tokens(text).map((token) => token.word);
 }
 
+/** How many words from `at` the phrase takes up, fillers inside it counted; 0: it does not stand there. */
+function span(all: string[], at: number, item: string[]): number {
+  let i = at;
+  for (const [k, word] of item.entries()) {
+    while (k > 0 && all[i] !== word && INSIDE.has(all[i])) i += 1;
+    if (all[i] !== word) return 0;
+    i += 1;
+  }
+  return i - at;
+}
+
 /** Nothing but stop words and what may stand around them, and among them one that `counts`. */
 function holdsOnly(all: string[], phrases: string[][], singles: Set<string>, counts: (hit: string[]) => boolean): boolean {
   let found = false;
   let counted = false;
   for (let i = 0; i < all.length;) {
-    const hit = phrases.find((item) => item.every((word, k) => all[i + k] === word)) ?? (singles.has(all[i]) ? [all[i]] : undefined);
+    const hit = phrases.find((item) => span(all, i, item) > 0) ?? (singles.has(all[i]) ? [all[i]] : undefined);
     if (hit) {
       found = true;
       counted ||= counts(hit);
-      i += hit.length;
+      i += span(all, i, hit);
       if (hit.length === 1 && SHARP.has(hit[0]) && (all[i] === 'it' || all[i] === 'that')) i += 1; // "stop it" is "stop"
     } else if (OPENING.has(all[i]) || (found && AFTER.has(all[i]))) i += 1;
     else return false;
