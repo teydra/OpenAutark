@@ -1,17 +1,17 @@
 [
   {
-    "tag": "v0.3.34",
-    "version": "0.3.34",
+    "tag": "v0.3.35",
+    "version": "0.3.35",
     "date": "2026-12-07",
-    "title": "Version 0.3.34",
-    "summary": "<p>Autark 0.3.34 for Windows, macOS, Linux and Android – a new standard agent prompt, private input agents never see, and many smaller fixes.</p><p>What's new</p><ul><li>Agents: a new standard prompt – a clearer order, each rule once, fewer and shorter messages, and a reported bug gets what was found and done, not an apology.</li><li>Input secrets: a lock pattern, a tap-only keypad or a signature is recorded once by you on the phone (Autark app) or a Windows PC; agents replay it by its handle without ever seeing it, and refuse – touching nothing – when the screen looks different.</li><li>Feedback: attach any file (a log, a PDF), not only photos.</li><li>Media list: real thumbnails for images and a poster frame for videos.</li><li>Phone: swipe a message to reply.</li><li>Sending files between PCs goes on from where it stopped after a dropped link (sha256 checked).</li><li>A linked PC counts as back only after its link stayed up, so a flapping link no longer wakes every agent.</li><li>A hung side-browser tab restarts itself and keeps its sign-ins.</li><li>A plan refused for a payment problem pauses itself with one to-do.</li><li>Settings › Models shows accounts in the order they are used, which one runs now, and which are switched off.</li><li>Better public-skill hits in knowledge.find.</li><li>Mail connector: a refused login is retried, without risking a lockout.</li><li>Codex: a stuck code-mode process recovers by itself.</li><li>Feedback reports are sealed for the team's new key.</li></ul><p>Platforms</p><ul><li>Windows 0.3.34, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS 0.3.34 (universal, Developer ID signed and notarized: the DMG for a new install, the ZIP for the in-app update).</li><li>Linux 0.3.34 (AppImage).</li><li>Android 0.3.34 (full and lite APK, versionCode 36), same signer as before. Update the PC first, then its phones.</li></ul>",
+    "title": "Version 0.3.35",
+    "summary": "<p>Autark 0.3.35 for Windows, macOS, Linux and Android – calls are rebuilt, and many problems people had are fixed.</p><p>What's new</p><ul><li>Calls, rebuilt: a real call screen with mute, a Stop button, \"add someone\" and hang-up. After the call, the chat shows a call card with the whole transcript. Say \"Stop\" and the work stops at once. Agents can ring a colleague by name.</li><li>Live voice with your ChatGPT plan: you can switch it on in Settings → Models, at your ChatGPT account (\"Live voice with my ChatGPT plan\"). It is marked unofficial – OpenAI does not offer this, so it may stop working any day.</li><li>Google plan: Settings → Models has a \"Google plan\" button. It installs Google Antigravity if it is missing and opens the Google sign-in. Several Google Workspace accounts can work side by side. When one account uses up its daily limit, the next one takes over.</li><li>Keenable web search: agents can search the web with Keenable (thanks to the Keenable team for this contribution).</li><li>Settings → Calls: choose for each device if it rings with sound, shows the call only, or never rings – and at night it only shows the call.</li><li>Several companies side by side: opening another company keeps this window open, and every company is in the taskbar, dock menu and tray.</li><li>After a fresh start, Autark takes over what still fits from your old data (notes, skills, settings, secrets) and asks you before an agent tries the rest.</li></ul><p>Fixed</p><ul><li>A question like \"Warte, wie heißt die Datei?\" during a call stopped the work. Now only \"Stop\" stops it.</li><li>If you hung up right after speaking, your last sentence was lost. Now it still reaches the agent.</li><li>After \"Stop\", the voice sometimes said \"Sure, pausing now\". Now it answers one word: \"Stopped.\" (\"Gestoppt.\" in German).</li><li>With two calls already running on your ChatGPT login, the Audio Port asked you to turn on live voice. Now it says the login is busy.</li><li>Back from a task went to the task list. Now it goes back to where you came from – on the PC and on the phone.</li><li>The Windows update helper showed a \"cannot find\" window when the installer was gone, and Autark did not start again. Now it starts the installed version again.</li><li>A connector for a closed desktop app (like Blender or KiCad) showed an error at every start. Now it says the app is not running and how to start it.</li><li>Plans with no 5-hour limit showed an empty \"5-hour limit · –\" bar. It is gone.</li><li>Settings → Models did not show which login an account row was, and a removed login could come back. Now each row names its login, and a removed login stays removed.</li><li>The phone app could miss lists after it woke up, and asked a sleeping page every 2.5 minutes. Both are fixed.</li><li>In the voice settings, a key that costs money could be picked while paid use was off. Now it is greyed out and says why.</li><li>Many small window fixes: task links open again after a reload, a long chat no longer squeezes the live bar, a data export no longer fails when a file changes.</li><li>Security updates for four libraries (ws, tar, dompurify, cross-spawn).</li></ul><p>Platforms</p><ul><li>Windows 0.3.35, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS 0.3.35 (universal, Developer ID signed and notarized: the DMG for a new install, the ZIP for the in-app update).</li><li>Linux 0.3.35 (AppImage).</li><li>Android 0.3.35 (full and lite APK, versionCode 37), same signer as before. Update the PC first, then its phones.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.34-mac-universal-notarized.dmg · 305 MB",
+        "label": "Autark-0.3.35-mac-universal-notarized.dmg · 306 MB",
         "href": "/get/mac"
       },
       {
@@ -19,7 +19,7 @@
         "href": "/get/mac-zip"
       },
       {
-        "label": "autark-linux-x64.AppImage · 153 MB",
+        "label": "autark-linux-x64.AppImage · 154 MB",
         "href": "/get/linux"
       },
       {
@@ -33,6 +33,46 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.35",
+      "link": "https://openautark.com/changelog/#v0.3.35",
+      "published": "2026-12-07T18:56:11+00:00",
+      "description": "Autark 0.3.35 for Windows, macOS, Linux and Android: calls are rebuilt, and many problems people had are fixed. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-07",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.34",
+    "version": "0.3.34",
+    "date": "2026-12-07",
+    "title": "Version 0.3.34",
+    "summary": "<p>Autark 0.3.34 for Windows, macOS, Linux and Android – a new standard agent prompt, private input agents never see, and many smaller fixes.</p><p>What's new</p><ul><li>Agents: a new standard prompt – a clearer order, each rule once, fewer and shorter messages, and a reported bug gets what was found and done, not an apology.</li><li>Input secrets: a lock pattern, a tap-only keypad or a signature is recorded once by you on the phone (Autark app) or a Windows PC; agents replay it by its handle without ever seeing it, and refuse – touching nothing – when the screen looks different.</li><li>Feedback: attach any file (a log, a PDF), not only photos.</li><li>Media list: real thumbnails for images and a poster frame for videos.</li><li>Phone: swipe a message to reply.</li><li>Sending files between PCs goes on from where it stopped after a dropped link (sha256 checked).</li><li>A linked PC counts as back only after its link stayed up, so a flapping link no longer wakes every agent.</li><li>A hung side-browser tab restarts itself and keeps its sign-ins.</li><li>A plan refused for a payment problem pauses itself with one to-do.</li><li>Settings › Models shows accounts in the order they are used, which one runs now, and which are switched off.</li><li>Better public-skill hits in knowledge.find.</li><li>Mail connector: a refused login is retried, without risking a lockout.</li><li>Codex: a stuck code-mode process recovers by itself.</li><li>Feedback reports are sealed for the team's new key.</li></ul><p>Platforms</p><ul><li>Windows 0.3.34, signed with Certum (installer, blockmap and latest.yml).</li><li>macOS 0.3.34 (universal, Developer ID signed and notarized: the DMG for a new install, the ZIP for the in-app update).</li><li>Linux 0.3.34 (AppImage).</li><li>Android 0.3.34 (full and lite APK, versionCode 36), same signer as before. Update the PC first, then its phones.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.34-mac-universal-notarized.dmg · 305 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 153 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {
