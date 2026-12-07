@@ -2,9 +2,11 @@
 // PC that holds the call writes (runtime/calls/live/hub.ts) and sends as the event 'calls.state' on the call's chat. It
 // keeps the newest `seq` per call (an older state that arrives late is dropped), loads a running call's state once when
 // calls.live names it (calls.state), and forgets a call when calls.live no longer lists it. The screens' actions go
-// through here: Stop (calls.stop), Continue (calls.resume), the person's role taps (calls.role) and + Add (calls.invite),
-// and the engines a call could use (calls.engines). A linked PC on an older Autark answers 'Unknown method' to the newer ones: then\n// (and only then) a screen shows one plain notice (runtimeNote) and, for engines, today's one voice.
-// Dev and test builds only (the desktop window of an app that is not packaged): localStorage 'autark.demoCall' = {"state":"normal"|"stopped"|"quiet"|"api","chat":"<id>","ring":"sound"|"display","recent":true}
+// through here: Continue after a stop (calls.resume; a stop is said – "Stop"), the person's role taps (calls.role) and
+// + Add (calls.invite), and the engines a call could use (calls.engines). A linked PC on an older Autark answers 'Unknown
+// method' to the newer ones: then (and only then) a screen shows one plain notice naming that PC (runtimeNote) and, for
+// engines, today's one voice.
+// Dev and test builds only (the desktop window of an app that is not packaged): localStorage 'autark.demoCall' = {"state":"normal"|"stopped"|"quiet"|"api","chat":"<id>","ring":"sound"|"display","recent":true,"limit":"limit until Thu 08:38"}
 // shows a fixed state of fake-live.ts in that chat (no audio, no runtime); its actions change only that copy.
 // Owns: that signal, its loading and the actions' calls. Never: decides roles, stops or engines (the runtime does).
 
@@ -13,7 +15,7 @@ import type { CallLiveState, CallRole, CallScope, RecentCall, VoiceEngineId, Voi
 import { rpc } from '../lib/rpc.ts';
 import { RpcError, errorText } from '../lib/rpc-error.ts';
 import { bridge } from '../lib/platform.ts';
-import { settings, updateSettings } from '../lib/store.ts';
+import { settings, systemInfo, updateSettings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { liveCalls } from '../chat/call/call-notices.ts';
 import { todayEngines } from './call-sheet-model.ts';
@@ -22,7 +24,8 @@ import { DEMO_STATES, fakeLive, fakeRecent, fakeRing, FAKE_ENGINES, type DemoSta
 
 // ------------------------------------------------------------------ the demo (dev and tests)
 
-interface Demo { state?: DemoState; chat?: string; ring?: 'sound' | 'display'; recent?: boolean }
+/** `limit`: ChatGPT Live is at its plan's limit, with these words ("limit until Thu 08:38"). */
+interface Demo { state?: DemoState; chat?: string; ring?: 'sound' | 'display'; recent?: boolean; limit?: string }
 
 function readDemo(): Demo | null {
   if (!bridge?.development) return null; // an installed app, a phone or a browser never shows the demo (its Accept does nothing)
@@ -80,9 +83,20 @@ export function oldRuntime(error: unknown): boolean {
   return error instanceof RpcError && error.code === 'not_found' && /unknown method/i.test(error.message);
 }
 
-/** The one plain line a screen shows when a call method failed: the older-PC notice, else the runtime's own words. */
+/**
+ * The one plain line a screen shows when a call method failed: the older-PC notice, else the runtime's own words. 1.4.7679
+ * (owner 07.12.2026: "da steht, dass es ein neueres Autark braucht am PC, aber da ist das neueste installiert"): the PC this
+ * device talks to is named with its version – a phone links through any PC of the company, not always the one just updated.
+ */
 export function runtimeNote(error: unknown): string {
-  return oldRuntime(error) ? 'This PC runs an older Autark. Update it to use this.' : errorText(error);
+  return oldRuntime(error) ? olderPc('this') : errorText(error);
+}
+
+/** "teydra-linux runs Autark 0.3.34, which can't do this yet. …" – the PC this device talks to, by name and version. */
+function olderPc(what: string): string {
+  const info = systemInfo.peek();
+  const pc = info?.deviceName?.trim().slice(0, 40) || 'The PC this device talks to';
+  return `${pc} runs Autark ${info?.version ?? 'in an older version'}, which can't do ${what} yet. It works once Autark there is updated.`;
 }
 
 let watching = false;
@@ -132,6 +146,7 @@ export async function loadRecent(limit = 30): Promise<{ calls: RecentCall[]; not
  * ('Unknown method') gets today's one voice, with `note` saying so; any other failure shows no engine and the runtime's words.
  */
 export async function loadEngines(conversationId: string): Promise<{ engines: VoiceEngineOffer[]; auto?: VoiceEngineId; note?: string }> {
+  if (demo?.limit) return { engines: FAKE_ENGINES.map((offer) => (offer.id === 'codex-live' ? { ...offer, available: false, why: demo.limit } : offer)), auto: 'talker' };
   if (demo) return { engines: FAKE_ENGINES, auto: 'codex-live' };
   try {
     return await rpc.call('calls.engines', { conversationId });
@@ -172,7 +187,7 @@ export async function startScoped(params: { conversationId: string; scope?: Call
   if (!params.scope) { await talkIn(params.conversationId); return params.conversationId; }
   const opened = await rpc.call('calls.start', params).catch((error: unknown) => {
     // an older PC refuses `scope` as a bad parameter: say what to do instead of the bare refusal
-    if (error instanceof RpcError && error.code === 'bad_request') throw new Error('This PC runs an older Autark. Update it to call picked agents or everyone.');
+    if (error instanceof RpcError && error.code === 'bad_request') throw new Error(olderPc('calls to picked agents or everyone'));
     throw error;
   });
   if (opened.live) putLive(opened.live);
@@ -184,22 +199,6 @@ export async function startScoped(params: { conversationId: string; scope?: Call
 function change(callId: string, edit: (state: CallLiveState) => CallLiveState): void {
   const kept = states.peek().get(callId);
   if (kept) putLive({ ...edit(kept), seq: kept.seq + 1 });
-}
-
-/** The Stop button: the in-call agents' turns stop and hold (DESIGN §5.5). */
-export function stopCall(callId: string): void {
-  if (demo) {
-    change(callId, (state) => {
-      const working = state.agents.filter((agent) => agent.role === 'in' && agent.working);
-      return {
-        ...state,
-        agents: state.agents.map((agent) => (working.includes(agent) ? { ...agent, held: true, working: false, speaking: false } : { ...agent, speaking: false })),
-        stop: { at: Date.now(), by: 'button', agents: working.map((agent) => agent.agentId), doing: Object.fromEntries(working.map((agent) => [agent.agentId, agent.doing ?? 'working'])) },
-      };
-    });
-    return;
-  }
-  void rpc.call('calls.stop', { callId }).catch((error: unknown) => toastError(error, 'Not stopped'));
 }
 
 /** Continue after a stop. */

@@ -1,11 +1,10 @@
 // A call is one value in its chat (owner 04.11.2026: "ein Anrufprotokoll … auf diese Bubble … draufklicken"): one quiet
 // status row per call, written only by the PC of the device the person calls from. calls.start opens it (or returns the
-// device's call open in that chat); its meta.call (shared/model/call.ts CallRecord) is the call: id, the device
-// (participant 'device:<key>', name), startedAt, endedAt and the lines – every line after the row in that chat (the
-// person's, every agent's answer, also one synced from the agent's home PC; a quiet line only with this call's id), the
-// newest CALL_LINES. The row syncs like any message; one writer means no conflicts. It ends with calls.end, its device's
-// connection closing, or this runtime stopping (then at the next start, endLeftOpen, at its last line). A line follows its
-// row for good: an edit gives it the new text, a deletion takes it out – in every call row this PC wrote, also by sync.
+// device's call open in that chat); its meta.call (shared/model/call.ts CallRecord) is the call: its stamp id, the device
+// (participant 'device:<key>', name), startedAt, endedAt and the lines – the newest CALL_LINES rows marked with its id
+// (3.1.91: the person's, each agent's answer, also one synced from its home PC). It syncs like any message; one writer.
+// It ends with calls.end, its device's connection closing, or this runtime stopping (then at the next start, endLeftOpen,
+// at its last line). A line follows its row for good: an edit or deletion reaches every call row this PC wrote.
 // B-081: a device takes a call (it answers an agent's ring, ring.ts, or takes over from another device): the row becomes
 // that device's and this PC writes it from then on. A PC whose open call shows another holder in the synced row lets it go
 // without an end (`gone`): a late line of the old device still joins that call instead of opening a second bubble.
@@ -27,7 +26,8 @@
 // 'calls'/'open') and who is told of an end. Never: audio, wakes, rings, a line's own row or another PC's call row.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { SYSTEM_ID, newId } from '../../shared/ids.ts';
+import { SYSTEM_ID } from '../../shared/ids.ts';
+import { syncedId } from '../numbers/index.ts';
 import { CALL_LINES, callHolder, callMember, callRecord, callState, type CallDevice, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -102,7 +102,7 @@ export class CallLog {
     }
     if (!s.chats.get(conversationId)) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId } });
     const now = s.clock.now();
-    const id = newId('call', now);
+    const id = syncedId(s.db, 'call', now); // 3.1.91: a call's id is a stamp like a chat's or a task's ("1.3.812")
     const text = `Call from ${device.name}`;
     const pc = thisPc(s);
     const record: CallRecord = { id, participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...personHere(s), startedAt: now, lines: [] };

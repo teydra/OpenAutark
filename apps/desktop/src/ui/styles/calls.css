@@ -88,7 +88,18 @@
   color: var(--call-fg); font: inherit; font-size: calc(12px * var(--ui-text, 1)); cursor: pointer;
 }
 .call-engine-badge[data-paid=api] { color: var(--call-warn); }
-.call-engine-badge[data-unofficial]::after { content: ' · unofficial'; color: var(--call-muted); }
+.call-engine-badge { display: inline-flex; align-items: center; }
+.call-engine-badge[data-unofficial]::after { content: '\00a0· unofficial'; color: var(--call-muted); }
+.call-engine-badge > .icon { order: 1; margin-left: 4px; } /* the switch's caret last, after "· unofficial" */
+/* the voice switch's list (EngineLine.tsx VoiceSwitch): one row per voice, the chosen one ticked, one that can't run greyed with why */
+.call-voice-list { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.call-voice-list > p { margin: 4px 8px; font-size: calc(12px * var(--ui-text, 1)); }
+.call-voice-option { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 8px 6px 28px; border-radius: 8px; text-align: left; position: relative; }
+.call-voice-option:hover:not(:disabled) { background: var(--hover); }
+.call-voice-option:disabled { cursor: default; opacity: .7; }
+.call-voice-option > .muted { font-size: calc(12px * var(--ui-text, 1)); }
+.call-voice-option::before { content: ''; position: absolute; left: 9px; top: 6px; font-weight: 600; }
+.call-voice-option[aria-checked=true]::before { content: '✓'; }
 .call-engine-details dl { display: grid; gap: 6px; margin: 0; }
 .call-engine-details dl > div { display: grid; grid-template-columns: 90px 1fr; gap: 8px; }
 .call-engine-details dt { color: var(--muted); }
@@ -159,8 +170,6 @@
 }
 .in-call .call-control::after { display: none; } /* the card's mute slash; here the pressed look says it */
 .in-call .call-control:disabled { opacity: .45; cursor: default; }
-.in-call .call-control.stop { background: var(--call-stop-bg); color: var(--call-stop-fg); }
-.in-call .call-control.stop:hover:not(:disabled) { background: var(--call-stop-bg-hover); }
 .in-call .call-control.audio .call-audio-line { min-height: 0; padding: 0; color: inherit; }
 .in-call .call-control.audio .call-audio-line:hover { background: none; }
 .in-call.panel .call-control { height: 52px; }
