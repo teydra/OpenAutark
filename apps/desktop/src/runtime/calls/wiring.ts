@@ -22,8 +22,6 @@ import { RealtimeCalls } from './realtime/session.ts';
 import { Rings } from './ring.ts';
 import { CallTalker } from './talker.ts';
 import { stopAudioPort, wireAudioPort } from './audio-port/wiring.ts';
-import { wireFloor } from './floor/wiring.ts';
-import { wireMeetings } from '../meetings/wiring.ts';
 import { stopGate, wireGate } from './live/gate-wiring.ts';
 import { stopLive, wireLive } from './live/live-wiring.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from './voice/wiring.ts';
@@ -58,8 +56,6 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   wireGate(services, parts);
   wireVoice(services, parts);
   wireAudioPort(services, parts);
-  wireFloor(services, parts);
-  wireMeetings(services, parts);
   return parts;
 }
 

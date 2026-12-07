@@ -5,7 +5,7 @@
 // Owns: shapes and constants only. Never: logic, keys or tokens.
 
 import type { StopSignal } from '../flow/pending.ts'; // the part of an AbortSignal shared code may name (an AbortSignal fits)
-import type { FloorSettings, FloorState, MeetingState, MouthState } from './call-floor.ts';
+import type { FloorSettings, FloorState } from './call-floor.ts';
 import type { CallState } from './call.ts';
 import type { VoiceMouth } from './call-voice-keys.ts';
 
@@ -90,7 +90,7 @@ export interface CallVoiceState {
 export { LAST_WORDS_MS, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type VoiceMouth } from './call-voice-keys.ts';
 
 /** Where a piece of audio came from. Only person-mic and person may stop agents or count as the person's instruction. */
-export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}` | `guest:${string}`;
+export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}`;
 
 export interface CallCaptionLine {
   at: number;
@@ -140,7 +140,7 @@ export interface RosterCard {
 }
 
 export interface CallMediaState {
-  leg: 'device' | 'audio-port' | 'meeting';
+  leg: 'device' | 'audio-port';
   /** The device holding the media (callHolder form, shared/model/call.ts). */
   holder: string;
   transport: VoiceTransport;
@@ -164,9 +164,8 @@ export interface CallLiveState {
   /** The newest ≤ 6 lines for the caption. */
   caption: CallCaptionLine[];
   media: CallMediaState;
+  /** Who wants to speak and who is next; only while the call has an agent besides the lead (call-floor.ts). */
   floor?: FloorState;
-  mouths?: MouthState[];
-  meeting?: MeetingState;
   /** Grows with every change (screens drop older states). */
   seq: number;
 }
@@ -192,7 +191,7 @@ export interface CallSummary {
 
 export interface CallDeltaLine {
   at: number;
-  who: 'person' | 'voice' | 'agent' | 'caller' | 'app' | 'system' | 'guest';
+  who: 'person' | 'voice' | 'agent' | 'caller' | 'app' | 'system';
   name: string;
   text: string;
   /** voice lines: words spoken, and 'all' or the last words the person heard before cutting in. */
@@ -393,6 +392,7 @@ export interface CallSettings {
   /** The Audio Port on 127.0.0.1 (off by default). */
   audioPort: boolean;
   audioPortNumber?: number;
+  /** Turn-taking between agents (call-floor.ts); absent = FLOOR_SETTINGS_DEFAULT. */
   floor?: Partial<FloorSettings>;
 }
 export const CALL_SETTINGS_DEFAULT: CallSettings = { ringNight: 'display', audioPort: false };
