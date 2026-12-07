@@ -71,5 +71,6 @@ export function cutsLeg(session: LiveVoiceSession, cut: () => void): LiveVoiceSe
     inform: (text, key) => session.inform(text, key), tell: (text) => session.tell(text), redirect: (text) => session.redirect(text), setQuiet: (quiet) => session.setQuiet(quiet), close: () => session.close(),
     ...(session.sendAudio ? { sendAudio: (pcm: Uint8Array) => session.sendAudio!(pcm) } : {}),
     ...(session.typed ? { typed: (text: string) => session.typed!(text) } : {}),
+    ...(session.drain ? { drain: (maxMs: number) => session.drain!(maxMs) } : {}),
   };
 }

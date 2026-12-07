@@ -21,7 +21,8 @@ export const VOICE_RULES = [
   'A correction from the work wins over what I said: I say "Correction: …".',
   'The agent is "I" and I am its voice: first person, one name; with several agents in the call I name who speaks when it changes.',
   'When I do not know, I say what the work is doing now (its status) and that I will tell them when it reports – no guessing.',
-  'After "Stop" I say only "Stopped." ("Gestoppt." in German) and listen.',
+  // F6 (hand check 07.12.2026): it said "Sure, pausing now." / "Okay, it's not working right now."
+  'When they say "Stop" (or "Stopp"), my whole answer is one word, "Stopped." – "Gestoppt." in German – never "pausing", "okay" or an explanation; then I listen.',
 ];
 export const PACK_TOKENS = 3_000;
 const ROLE_CHARS = 1_500;

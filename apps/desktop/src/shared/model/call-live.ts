@@ -271,8 +271,17 @@ export interface LiveVoiceSession {
   /** New standing instructions from now on. */
   redirect(instructions: string): void;
   setQuiet(quiet: boolean): void;
+  /**
+   * The person hung up: the voice is silent and answers nothing more, but the transcript of their last words comes about
+   * 1 s after the speech – resolves once that line went out (heard) or after `maxMs`. The same promise for every caller;
+   * close() still ends the session at once. Engines without it close at once.
+   */
+  drain?(maxMs: number): Promise<void>;
   close(): void;
 }
+
+/** How long a hung-up call's voice waits for the transcript of the last words (hand check 07.12.2026 F2: 1.0–1.3 s). */
+export const LAST_WORDS_MS = 2_500;
 
 export interface LiveVoiceEngine {
   readonly id: VoiceEngineId;
