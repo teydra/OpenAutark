@@ -88,8 +88,9 @@
   color: var(--call-fg); font: inherit; font-size: calc(12px * var(--ui-text, 1)); cursor: pointer;
 }
 .call-engine-badge[data-paid=api] { color: var(--call-warn); }
-.call-engine-badge[data-unofficial]::after { content: ' · unofficial'; color: var(--call-muted); }
-.call-engine-badge > .icon { margin-left: 4px; vertical-align: -1px; }
+.call-engine-badge { display: inline-flex; align-items: center; }
+.call-engine-badge[data-unofficial]::after { content: '\00a0· unofficial'; color: var(--call-muted); }
+.call-engine-badge > .icon { order: 1; margin-left: 4px; } /* the switch's caret last, after "· unofficial" */
 /* the voice switch's list (EngineLine.tsx VoiceSwitch): one row per voice, the chosen one ticked, one that can't run greyed with why */
 .call-voice-list { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .call-voice-list > p { margin: 4px 8px; font-size: calc(12px * var(--ui-text, 1)); }
