@@ -1,0 +1,248 @@
+// The task router (07.12.2026): pickOwner's context – each target's card with its "## My role", open work and chats, the
+// similar open work, the router's own instructions – the one-line why in the task's room and ledger.routed, the unsure path
+// to the personal manager with the router's two best, a routed task given on (the misroute log), and the decision hub's
+// explain answers (reason, second) with the larger context a request may ask for.
+// Owns: these assertions only. Never: real engines.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import type { DecisionRequest, DecisionResult, RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { myRole, routeContext, uniqueLabels, ROUTE_CONTEXT_CHARS } from '../../../src/runtime/router/context.ts';
+import { readCompanyPicture } from '../../../src/runtime/router/picture.ts';
+import { routeLine } from '../../../src/runtime/tasks/give.ts';
+import { DecisionHub } from '../../../src/runtime/decision/service.ts';
+import { schemaFor, systemFor, LlmDecisionBackend } from '../../../src/runtime/decision/llm-fallback.ts';
+import type { ToolContext } from '../../../src/runtime/tools/types.ts';
+import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
+import { quickCreate } from '../../../src/runtime/tasks/quick.ts';
+import { agent, harness } from '../chat/harness.ts';
+
+const SYSTEM_MD = (who: string, role: string) => `# Who I am\nI am ${who}.\n\n## My role\n${role}\n\n## What I have here\n- nothing of note`;
+
+type Answer = (request: DecisionRequest) => Partial<DecisionResult>;
+
+/** A company like the real one, in short: a personal manager (the oldest top-level lead – owners.ts responsibleManager), a head of software with a builder, the person's twin. */
+function company(answer: Answer) {
+  const asked: DecisionRequest[] = [];
+  const decisions = {
+    available: () => true,
+    decide: async (request: DecisionRequest): Promise<DecisionResult> => { asked.push(request); return { confidence: 0, by: 'test', ...answer(request) }; },
+  };
+  const h = harness({ decisions: decisions as never });
+  const logs: Array<{ message: string; data?: Record<string, unknown> }> = [];
+  (h.services as unknown as Record<string, unknown>).log = { debug() {}, info: (message: string, data?: Record<string, unknown>) => logs.push({ message, data }), warn() {}, error() {} };
+  (h.services as unknown as Record<string, unknown>).prompts = { text: (name: string) => (name === 'router' ? 'I am the router of this company.' : '') };
+  h.org.add(agent('ag_lukas', 'Lukas', { role: 'Personal manager · head of staff', template: 'manager', createdAt: 1, instructions: SYSTEM_MD('Lukas', 'The person\'s contact for whatever spans areas.') }));
+  h.org.add(agent('ag_konrad', 'Konrad', { role: 'Head of Software & Product', template: 'head', createdAt: 2, instructions: SYSTEM_MD('Konrad', 'I own that the products ship: releases, GitHub, builds, servers.') }));
+  h.org.add(agent('ag_jonas', 'Jonas', { role: 'Main builder', managerId: 'ag_konrad', instructions: SYSTEM_MD('Jonas', 'I write the app code.') }));
+  h.org.add(agent('ag_leo', 'Leo', { role: 'The person\'s twin', managerId: 'ag_lukas', instructions: SYSTEM_MD('Leo', 'I hold the archive of everything the person wrote.') }));
+  const label = (name: string) => (request: DecisionRequest) => request.options!.find((option) => option.startsWith(`${name} –`))!;
+  const lines = (taskId: string) => h.db.all<{ meta: string }>(`SELECT meta FROM messages WHERE task_id = ? OR conversation_id = ?`, [taskId, taskId])
+    .map((row) => JSON.parse(row.meta) as { status?: { type: string; text: string; details?: Record<string, unknown> } })
+    .map((meta) => meta.status).filter((status) => status?.type === 'handoff');
+  /** New "team" work as every entry point makes it: the row first, then the watcher's placing (row first, owner after). */
+  const route = async (input: { title: string; notes?: string; spaceId?: string }, by = HUMAN_ID) => {
+    const row = await h.tasks.createTo({ notes: '', ...input, createdBy: by }, 'team');
+    return (await h.tasks.placed(row.id))!;
+  };
+  return { ...h, asked, logs, label, lines, route };
+}
+
+test('myRole keeps the "## My role" part of a SYSTEM.md as one short paragraph, and nothing without one', () => {
+  assert.equal(myRole(SYSTEM_MD('Konrad', 'I own releases.\n\n- and GitHub')), 'I own releases. - and GitHub');
+  assert.equal(myRole('# Who I am\nNo role part.'), '');
+  assert.ok(myRole(`## My role\n${'x'.repeat(2000)}`).length <= 450);
+});
+
+test('labels stay unique: a repeated name gets its id\'s tail', () => {
+  const out = uniqueLabels([{ id: 'ag_one1', label: 'Mia – Dev' }, { id: 'ag_two2', label: 'Mia – Dev' }, { id: 'ag_x', label: 'Ida' }]);
+  assert.equal(new Set(out.map((target) => target.label)).size, 3);
+  assert.equal(out[2].label, 'Ida');
+});
+
+test('the router sees each target\'s card – role, "## My role", open work, chats, who leads and who is the personal manager – and its own instructions', async () => {
+  const h = company((request) => ({ choice: h.label('Konrad')(request), confidence: 0.9, reason: 'Konrad – GitHub and forks are Software & Product.' }));
+  h.tasks.create({ title: 'Release 0.3.36 bauen', assigneeKind: 'agent', assigneeId: 'ag_konrad', createdBy: HUMAN_ID });
+  h.chats.create({ title: 'Ops alerts – Software', agentIds: ['ag_konrad'], createdBy: HUMAN_ID });
+  await h.route({ title: 'Review all GitHub forks and the open PR' });
+  assert.equal(h.asked.length, 1);
+  const request = h.asked[0];
+  assert.equal(request.purpose, 'route');
+  assert.equal(request.explain, true);
+  assert.equal(request.instructions, 'I am the router of this company.');
+  assert.equal(request.contextChars, ROUTE_CONTEXT_CHARS);
+  assert.deepEqual(request.options, ['Lukas – Personal manager · head of staff', 'Konrad – Head of Software & Product', 'Jonas – Main builder', 'Leo – The person\'s twin']);
+  const context = request.context!;
+  assert.match(context, /## The work\nFrom: the person – the owner of this company\n/);
+  assert.match(context, /Title: Review all GitHub forks and the open PR/);
+  assert.match(context, /### Konrad – Head of Software & Product\nagent · lead of an area · reports to the person · 1 open · free\nRole: I own that the products ship: releases, GitHub, builds, servers\.\nOpen work: Release 0\.3\.36 bauen\nChats: Ops alerts – Software/);
+  assert.match(context, /### Lukas – Personal manager · head of staff\nagent · personal manager – gets what spans areas or is unclear/);
+  assert.match(context, /### Jonas – Main builder\nagent · specialist · reports to Konrad/);
+  assert.match(context, /### Leo – The person's twin\nagent · specialist · reports to Lukas · 0 open · free\nRole: I hold the archive/);
+});
+
+test('the pick gets the task\'s own files by their ids, so a way that can see them reads them', async () => {
+  const h = company((request) => ({ choice: h.label('Konrad')(request), confidence: 0.9, reason: 'Konrad – a software screenshot.' }));
+  const fileId = 'a'.repeat(64);
+  const row = await h.tasks.createTo({ title: 'Fix what this shows', notes: '', createdBy: HUMAN_ID, files: [{ fileId, name: 'shot.png', mime: 'image/png', size: 10 }] }, 'team');
+  await h.tasks.placed(row.id);
+  assert.deepEqual(h.asked[0].files, [fileId]);
+  await h.route({ title: 'No files here' });
+  assert.equal(h.asked[1].files, undefined);
+});
+
+test('a sure pick: the owner gets it, the why stands in the handoff line of the task\'s room, the pick in ledger.routed', async () => {
+  const h = company((request) => ({ choice: h.label('Konrad')(request), confidence: 0.86, reason: 'Konrad – GitHub and forks are Software & Product.', second: { choice: h.label('Jonas')(request), reason: 'Jonas – he writes the code.' } }));
+  const task = await h.route({ title: 'Review all GitHub forks and the open PR' });
+  assert.deepEqual([task.assigneeKind, task.assigneeId], ['agent', 'ag_konrad']);
+  assert.equal(task.ledger.team, undefined, 'a placed row keeps no team label');
+  assert.equal(task.ledger.routed?.to, 'ag_konrad');
+  assert.equal(task.ledger.routed?.unsure, undefined);
+  const [line] = h.lines(task.id);
+  assert.ok(line, 'a handoff line in the task\'s room');
+  assert.match(line.text, /→ Konrad · Konrad – GitHub and forks are Software & Product\.$/);
+  assert.deepEqual((line.details?.routed as { confidence: number }).confidence, 0.86);
+});
+
+test('unsure: the personal manager gets it with the router\'s two best and why – never a random agent', async () => {
+  const h = company((request) => ({ choice: h.label('Leo')(request), confidence: 0.4, reason: 'Leo – it names the person\'s own words.', second: { choice: h.label('Konrad')(request), reason: 'Konrad – GitHub is software.' } }));
+  const task = await h.route({ title: 'Look at what people say about us' });
+  assert.deepEqual([task.assigneeKind, task.assigneeId], ['agent', 'ag_lukas']);
+  assert.deepEqual([task.ledger.routed?.to, task.ledger.routed?.unsure], ['ag_lukas', true]);
+  const [line] = h.lines(task.id);
+  assert.match(line!.text, /→ Lukas · Unsure – Lukas \(personal manager\) decides: Leo \(it names the person's own words\) or Konrad \(GitHub is software\)\.$/);
+  assert.ok(task.ledger.facts?.some((fact) => fact.startsWith('Unsure – Lukas (personal manager) decides: Leo')), 'the owner reads the two best in its facts');
+});
+
+test('unsure work with a space goes to that space\'s lead, and the line says so; without a space the personal manager', async () => {
+  const h = company((request) => ({ choice: h.label('Jonas')(request), confidence: 0.3, reason: 'Jonas – maybe code.', second: { choice: h.label('Leo')(request), reason: 'Leo – maybe words.' } }));
+  h.org.add(agent('ag_mara', 'Mara', { role: 'Head of Shop', template: 'head', createdAt: 3, spaceId: 'sp_shop', instructions: SYSTEM_MD('Mara', 'I run the shop.') }));
+  const inSpace = await h.route({ title: 'Check the shop texts', spaceId: 'sp_shop' });
+  assert.equal(inSpace.assigneeId, 'ag_mara');
+  assert.match(h.lines(inSpace.id)[0]!.text, /→ Mara · Unsure – Mara \(lead of this space\) decides: Jonas \(maybe code\) or Leo \(maybe words\)\.$/);
+  assert.match(h.asked[0].context!, /### Lukas – Personal manager · head of staff\nagent · personal manager/, 'the personal manager stays the one without a space');
+  const loose = await h.route({ title: 'Check the texts' });
+  assert.equal(loose.assigneeId, 'ag_lukas');
+  assert.match(h.lines(loose.id)[0]!.text, /Unsure – Lukas \(personal manager\) decides/);
+});
+
+test('row first, owner after: the task stands at once as a "team" row, and the placing gives it its owner later', async () => {
+  let answer!: (result: Partial<DecisionResult>) => void;
+  const h = company(() => ({}));
+  (h.services as unknown as { decisions: unknown }).decisions = { available: () => true, decide: (request: DecisionRequest) => new Promise<DecisionResult>((resolve) => { h.asked.push(request); answer = (result) => resolve({ confidence: 0, by: 'test', ...result }); }) };
+  const row = await h.tasks.createTo({ title: 'Review all GitHub forks', notes: '', createdBy: HUMAN_ID }, 'team');
+  assert.equal(row.assigneeKind, 'team', 'stored before any pick');
+  assert.equal(h.tasks.get(row.id)?.assigneeKind, 'team');
+  const placing = h.tasks.placed(row.id);
+  while (!h.asked.length) await new Promise((resolve) => setImmediate(resolve));
+  answer({ choice: h.label('Konrad')(h.asked[0]), confidence: 0.9, reason: 'Konrad – GitHub is Software & Product.' });
+  assert.equal((await placing)?.assigneeId, 'ag_konrad');
+  assert.equal(h.asked.length, 1, 'one placing, however many ask for it');
+});
+
+test('the same task gets the same owner through each entry point: the Tasks page, a typed line, tasks.add and a give to "team"', async () => {
+  const h = company((request) => ({ choice: h.label('Konrad')(request), confidence: 0.9, reason: 'Konrad – GitHub is Software & Product.' }));
+  for (const agentRow of h.org.agents.values()) agentRow.team = 'Core';
+  const title = 'Review all GitHub forks and the open PR';
+  const page = await h.route({ title }); // the Tasks page: tasks.create {to: "team"} → createTo
+  const typed = await quickCreate(h.services as RuntimeServices, { text: title, target: { kind: 'team', id: 'Core' } } as never, HUMAN_ID);
+  const fromLine = (await h.tasks.placed(typed.task.id))!;
+  const ctx = { agent: h.org.get('ag_leo')!, runId: 'run_1', mode: 'manager', services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {} } as unknown as ToolContext;
+  const out = await taskTools.find((tool) => tool.name === 'tasks.add')!.run({ title, for: 'team', doneWhen: 'Each fork reviewed' } as never, ctx);
+  const added = h.tasks.get(JSON.parse(String((out.content[0] as { text?: string }).text)).taskId)!;
+  const mine = h.tasks.create({ title, assigneeKind: 'human', createdBy: HUMAN_ID });
+  await h.tasks.give(mine.id, 'team', HUMAN_ID);
+  const given = (await h.tasks.placed(mine.id))!;
+  for (const task of [page, fromLine, added, given]) {
+    assert.deepEqual([task.assigneeKind, task.assigneeId, task.ledger.routed?.why], ['agent', 'ag_konrad', 'Konrad – GitHub is Software & Product.'], task.id);
+  }
+  assert.equal(h.asked.length, 4, 'one router pick per task, through the one placing');
+});
+
+test('an agent asks the router with tasks.add {for: "team"}: the answer names the owner and the router\'s why', async () => {
+  const h = company((request) => ({ choice: h.label('Jonas')(request), confidence: 0.8, reason: 'Jonas – a clear code fix in his own craft.' }));
+  const ctx = { agent: h.org.get('ag_konrad')!, runId: 'run_1', mode: 'manager', services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {} } as unknown as ToolContext;
+  const out = await taskTools.find((tool) => tool.name === 'tasks.add')!.run({ title: 'Fix the login crash', for: 'team', doneWhen: 'Login works again' } as never, ctx);
+  const answer = JSON.parse(String((out.content[0] as { text?: string }).text));
+  assert.equal(answer.owner, 'Jonas (ag_jonas)');
+  assert.equal(answer.routed, 'Jonas – a clear code fix in his own craft.');
+  assert.ok(!h.asked[0].options!.some((option) => option.startsWith('Konrad')), 'never the giver');
+});
+
+test('"none", an unknown answer or no answer at all goes to the personal manager too', async () => {
+  for (const answer of [{ choice: 'none', confidence: 0.9 }, { choice: 'Somebody – else', confidence: 0.9 }, {}] as Array<Partial<DecisionResult>>) {
+    const h = company(() => answer);
+    const task = await h.route({ title: 'Something' });
+    assert.equal(task.assigneeId, 'ag_lukas', JSON.stringify(answer));
+  }
+});
+
+test('a routed task its pick gives on is logged as a misroute; a normal give is not', async () => {
+  const h = company((request) => ({ choice: h.label('Leo')(request), confidence: 0.9, reason: 'Leo – the person\'s words.' }));
+  const task = await h.route({ title: 'Review the forks' });
+  assert.equal(task.assigneeId, 'ag_leo');
+  await h.tasks.give(task.id, 'ag_konrad', 'ag_leo', { note: 'GitHub is Konrad\'s area.' });
+  const misroutes = h.logs.filter((entry) => entry.message === 'routed task given on');
+  assert.deepEqual(misroutes.map((entry) => [entry.data?.routedTo, entry.data?.to]), [['ag_leo', 'ag_konrad']]);
+  await h.tasks.give(task.id, 'ag_jonas', 'ag_konrad');
+  assert.equal(h.logs.filter((entry) => entry.message === 'routed task given on').length, 1, 'only leaving the router\'s pick counts');
+});
+
+test('the line names the decider and the two best; a sure line is the reason itself', () => {
+  const s = { org: { get: (id: string) => ({ id, name: id.replace('ag_', '') }) } } as never;
+  assert.equal(routeLine(s, 'ag_konrad', { why: 'konrad – GitHub.', confidence: 0.9, by: 'x' }), 'konrad – GitHub.');
+  assert.equal(routeLine(s, 'ag_lukas', { why: '', confidence: 0.2, by: 'x', unsure: true }), 'Unsure – lukas places it.');
+});
+
+test('routeContext stays inside its limit and puts the company picture last', () => {
+  const h = harness();
+  const targets = Array.from({ length: 60 }, (_, index) => ({ id: `ag_${index}`, kind: 'agent' as const, label: `Agent ${index}`, description: 'x'.repeat(900) }));
+  const text = routeContext(h.services as RuntimeServices, { title: 'T', notes: '', from: 'the person' }, targets, 'PICTURE');
+  assert.ok(text.length <= ROUTE_CONTEXT_CHARS);
+  const small = routeContext(h.services as RuntimeServices, { title: 'T', notes: '', from: 'the person', files: [{ name: 'shot.png' }] }, targets.slice(0, 2), 'Konrad ships 0.3.36.');
+  assert.match(small, /Files: shot\.png/);
+  assert.match(small, /## The company now\nKonrad ships 0\.3\.36\.$/);
+});
+
+test('the company picture reads empty until the digest writes one', async () => {
+  assert.equal(await readCompanyPicture(), '');
+});
+
+test('decision hub, explain: reason and second come back mapped to the caller\'s options; "none", the pick itself or an unknown second are left out', async () => {
+  let raw: DecisionResult = { choice: 'konrad – software', confidence: 0.8, by: 'b', reason: '  Konrad –\n GitHub.  ', second: { choice: 'LEO – TWIN', reason: 'Leo – words.' } };
+  let seen: DecisionRequest | undefined;
+  const hub = new DecisionHub({ backends: [{ id: 'b', available: () => true, decide: async (request) => { seen = request; return raw; } }] });
+  const options = ['Konrad – Software', 'Leo – Twin'];
+  const out = await hub.decide({ purpose: 'route', type: 'choice', question: 'Who?', options, explain: true, instructions: 'Route it.', context: 'c'.repeat(30_000), contextChars: 32_000 });
+  assert.deepEqual([out.choice, out.reason, out.second], ['Konrad – Software', 'Konrad – GitHub.', { choice: 'Leo – Twin', reason: 'Leo – words.' }]);
+  assert.equal(seen?.context?.length, 30_000, 'the asked context limit holds');
+  assert.equal(seen?.instructions, 'Route it.');
+  for (const second of [{ choice: 'none' }, { choice: 'Konrad – Software' }, { choice: 'Ida' }]) {
+    raw = { ...raw, second };
+    assert.equal((await hub.decide({ purpose: 'route', type: 'choice', question: 'Who?', options, explain: true })).second, undefined, second.choice);
+  }
+  const plain = await hub.decide({ purpose: 'route', type: 'choice', question: 'Who?', options, context: 'c'.repeat(30_000) });
+  assert.equal(plain.reason, undefined, 'without explain no reason');
+  assert.equal(seen?.context?.length, 12_000, 'the default limit');
+  const huge = await hub.decide({ purpose: 'route', type: 'choice', question: 'Who?', options, context: 'c'.repeat(50_000), contextChars: 99_000 });
+  assert.equal(huge.choice, 'Konrad – Software');
+  assert.equal(seen?.context?.length, 40_000, 'at most 40k');
+});
+
+test('LLM way, explain: the caller\'s instructions follow the generic lines; the schema asks for reason and second', async () => {
+  const request: DecisionRequest = { purpose: 'route', type: 'choice', question: 'Who?', options: ['A', 'B'], instructions: 'I am the router.', explain: true };
+  const system = systemFor(request);
+  assert.match(system, /^I am a decision function[\s\S]*\n\nI am the router\.\n\n"reason" says/);
+  const schema = schemaFor(request) as { required: string[]; properties: { second: { properties: { choice: { enum: string[] } } } } };
+  assert.deepEqual(schema.required, ['choice', 'confidence', 'reason', 'second']);
+  assert.deepEqual(schema.properties.second.properties.choice.enum, ['A', 'B', '']);
+  assert.deepEqual((schemaFor({ ...request, explain: undefined }) as { required: string[] }).required, ['choice', 'confidence']);
+  let given = '';
+  const backend = new LlmDecisionBackend(async (input) => { given = input.system; return { text: '', structured: { choice: 'A', confidence: 0.9, reason: 'A – fits.', second: { choice: 'B', reason: 'B – close.' } }, by: 'm' }; });
+  const answer = await backend.decide(request, new AbortController().signal);
+  assert.equal(given, system);
+  assert.deepEqual([answer.choice, answer.reason, answer.second], ['A', 'A – fits.', { choice: 'B', reason: 'B – close.' }]);
+  const empty = await backend.decide(request, new AbortController().signal).then(() => new LlmDecisionBackend(async () => ({ text: '', structured: { choice: 'A', confidence: 0.9, reason: '', second: { choice: '', reason: '' } }, by: 'm' })).decide(request, new AbortController().signal));
+  assert.deepEqual([empty.reason, empty.second], [undefined, undefined]);
+});

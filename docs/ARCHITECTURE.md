@@ -1679,6 +1679,13 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   model connected, a small chat model of what is connected stands in, and every surface says so: `models.uses` gives
   the note "No decision model yet – <model>, a chat model, answers these calls", the state `setup` and the action "Set
   up with AI". Agents hand a bounded choice to it with the `decide` tool (2–255 options → choice, none fit, or unsure).
+* **The lean ChatGPT-plan call** (07.12.2026, `engines/lean-codex.ts`): one Responses request on the plan login to the
+  endpoint the Codex CLI talks to – our instructions and our input, `tools: []`, nothing stored, no session. A task's
+  pictures go as images, its documents as cut text. Measured on one small routing question: `codex exec` 16,662 input
+  tokens, stripped as far as it goes 2,324, this request 58. The endpoint is undocumented, so it is only a preferred way:
+  the task router's picks (purpose `route`) take it first while the Decisions use is on `auto` and a plan has quota left
+  (`routing/helper-default.ts` `helperPlans`); otherwise, and after any failure, the decision model answers the same
+  question. Never an API key.
 * **One model system – providers, keys, models, ten uses** (`shared/model/models-uses.ts`, `routing/uses-settings.ts`,
   `shared/model/providers-connect.ts`; owner 01.11.: provider, then API key, then the models to choose, in one simple
   system). A connection is a provider plus a key (or a plan found on this PC, or a local server); every connection lists
