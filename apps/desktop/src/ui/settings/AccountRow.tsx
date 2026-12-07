@@ -1,5 +1,5 @@
-// One connection (plan, API key, local server): its name and state chip, one hint line (provider, plan, e-mail,
-// address, key source, when a paused plan is back, how many models it lists), the two limit bars of a Codex or Claude
+// One connection (plan, API key, local server): its name and state chip, whose login it is (its whole address on a line
+// of its own), one hint line (provider, plan, address, key source, when a paused plan is back, how many models it lists), the two limit bars of a Codex or Claude
 // Code plan, its models when shown, one fixed action slot (Sign in while it needs it, else Codex "Use reset (N)", else
 // B-083's "Plan credits" switch on a key that can hold a plan's monthly API credits – shared/model/charge.ts
 // creditsPossible –, its hint as a wrapped line under the hint line, there in both states and readable on the phone, else
@@ -17,7 +17,8 @@
 // payment problem says "Off: payment problem" with a line of what the provider said (providers.ts billingHint).
 // 07.12.2026 (calls rebuilt P4b): a Codex plan login the switch "Use this ChatGPT plan for calls" (Account.planVoice, off
 // until the person turns it on) with its line "Unofficial – OpenAI does not offer this; it may stop working any day."
-// 24.11.2026: the hint line shows the e-mail address masked ("s…@gmail.com", ui/lib/email-mask.ts), its title the whole line.
+// 07.12.2026: the address is no longer masked – with two plans of a provider the mask did not say which login a row is, so a
+// person took the wrong one; this is their own settings page. Sign out asks first: it signs the login out for the whole PC.
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
 import '../../shared/api/methods-provider-history.ts'; // privacy.purgeProviderHistory (module augmentation)
@@ -35,12 +36,11 @@ import { models } from '../lib/store.ts';
 import { shortModelName } from '../chat/live-text.ts';
 import { serviceOfAccount } from '../../shared/model/providers-connect.ts';
 import { pushToast } from '../lib/toasts.ts';
-import { emailMasker } from '../lib/email-mask.ts';
 import { Button } from '../lib/ui.tsx';
 import { extraUsageView } from './extra-usage.ts';
 import { ApiCredits } from './ApiCredits.tsx';
 import { act, ActionButton, Row, Toggle, useBusy } from './controls.tsx';
-import { inTerminal, recheckOnFocus, removeText, repairText, signInStarted, startLogin } from './account-actions.ts';
+import { inTerminal, recheckOnFocus, removeText, repairText, signInStarted, signOutText, startLogin } from './account-actions.ts';
 import { billingHint, needsSignIn, planLabel, PROVIDER_NAMES, runningLabel, SIGN_IN, SIGN_OUT, stateLabel } from './providers.ts';
 
 /** The plans accounts.add gives another sign-in profile (cli-homes.ts); the login found on this PC is one of them too. Gemini CLI and Copilot CLI have one per PC. */
@@ -103,14 +103,14 @@ export function modelsOf(account: Pick<Account, 'id'>, list: readonly ModelInfo[
 }
 
 /** The hint line: what the account is and why it waits, with its provider's name where the label does not say it. */
-function hintOf(account: Account, repair: string | undefined, count: number, mask: (email: string) => string): string {
+function hintOf(account: Account, repair: string | undefined, count: number): string {
   const cli = account.auth === 'cli';
   const providerName = serviceOfAccount(account)?.name ?? PROVIDER_NAMES[account.provider] ?? account.provider;
   const now = Date.now();
   const reset = quotaResetAt(account.limits, now);
   return [
     account.label.toLocaleLowerCase().includes(providerName.toLocaleLowerCase()) ? undefined : providerName,
-    repair, planLabel(account.plan), account.email ? mask(account.email) : undefined, account.baseUrl && !cli ? account.baseUrl : undefined,
+    repair, planLabel(account.plan), account.baseUrl && !cli ? account.baseUrl : undefined,
     account.auth === 'env' && !repair ? `Key from ${account.envVar}` : undefined, account.detected ? 'found on this PC' : undefined,
     account.state === 'cooling' && account.coolingUntil && account.coolingUntil > (reset ?? now) ? `Available again ${resetClock(account.coolingUntil, now)}` : undefined,
     count ? `${count} model${count === 1 ? '' : 's'}` : undefined,
@@ -119,10 +119,10 @@ function hintOf(account: Account, repair: string | undefined, count: number, mas
 
 /**
  * `siblings`: the same provider's accounts in the router's order (providers.ts groupAccounts; Move up / down swaps the
- * priority with the neighbour – it decides among plans whose week resets at the same time and among keys); `mask`: the
- * screen's e-mail mask (default: the siblings'); `running`: the turns this account carries now ("Running now · 2 turns").
+ * priority with the neighbour – it decides among plans whose week resets at the same time and among keys); `running`: the
+ * turns this account carries now ("Running now · 2 turns").
  */
-export function AccountRow(props: { account: Account; siblings: readonly Account[]; mask?: (email: string) => string; running?: number }) {
+export function AccountRow(props: { account: Account; siblings: readonly Account[]; running?: number }) {
   const { account, siblings } = props;
   const [busy, run] = useBusy();
   const [showModels, setShowModels] = useState(false);
@@ -153,12 +153,15 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
     const label = next.trim() || PROVIDER_NAMES[account.provider] || account.provider;
     if (label !== account.label) await run(() => rpc.call('accounts.update', { id: account.id, label }));
   };
-  const signOut = () => void run(async () => {
-    await rpc.call('accounts.logout', { id: account.id });
-    if (!inTerminal(account.provider)) return;
-    pushToast({ title: 'Sign-out started', body: 'Finish it in the terminal window that opened, then come back here.' });
-    recheckOnFocus(account.id, 'out');
-  });
+  const signOut = async () => {
+    if (!(await confirm({ title: `Sign out of ${account.label}?`, body: signOutText(account), confirmLabel: 'Sign out', danger: true }))) return;
+    await run(async () => {
+      await rpc.call('accounts.logout', { id: account.id });
+      if (!inTerminal(account.provider)) return;
+      pushToast({ title: 'Sign-out started', body: 'Finish it in the terminal window that opened, then come back here.' });
+      recheckOnFocus(account.id, 'out');
+    });
+  };
   // one more plan of this provider, with its own sign-in profile; Move up / down sets which runs first
   const addAnother = () => void run(async () => {
     const added = await rpc.call('accounts.add', { provider: account.provider });
@@ -178,8 +181,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const signIn = cli && SIGN_IN[account.provider] !== undefined;
   const plan = cli && isPlanProvider(account.provider);
   const repair = account.state === 'needs_login' && !signIn ? repairText(account) : undefined;
-  const hint = hintOf(account, repair, listed.length, props.mask ?? emailMasker(siblings.map((entry) => entry.email)));
-  const fullHint = hintOf(account, repair, listed.length, (email) => email);
+  const hint = hintOf(account, repair, listed.length);
   const extra = extraUsageView(account); // a plan login: the switch for the provider's extra usage, or why it has none
   const credits = creditsPossible(account); // an Anthropic/OpenAI key: no sign-in, no reset in its slot
   const menu = (): MenuSection[] => {
@@ -191,7 +193,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
     ];
     if (cli && OWN_HOMES.has(account.provider)) actions.push({ label: 'Add another account', onSelect: addAnother });
     if (signIn) actions.push({ label: 'Sign in', onSelect: () => void startLogin(account.id) });
-    if (cli && SIGN_OUT.has(account.provider)) actions.push({ label: 'Sign out', disabled: account.state === 'needs_login', onSelect: signOut });
+    if (cli && SIGN_OUT.has(account.provider)) actions.push({ label: 'Sign out', disabled: account.state === 'needs_login', onSelect: () => void signOut() });
     actions.push({ label: account.enabled ? 'Disable' : 'Enable', onSelect: () => update({ enabled: !account.enabled }) });
     const danger: MenuItem[] = [];
     if (account.provider === 'claude' && account.home) danger.push({ label: 'Delete histories', danger: true, onSelect: () => void purge() });
@@ -207,7 +209,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}${running ? ' running' : ''}`} menu={menu}
       label={<><span>{account.label}</span> {running ? <span class="state-chip running">{running}</span> : <span class={`state-chip ${stateClass}`}>{stateLabel(account, now)}</span>}</>}
       hint={<>
-        <div class="account-hint" title={fullHint}>{hint}</div>
+        {account.email && <div class="account-login">Login: {account.email}</div>}
+        <div class="account-hint" title={hint}>{hint}</div>
         {billing && <div class="account-billing-hint">{billing}</div>}
         {credits && <div class="account-credits-hint">{CREDITS_HINT}</div>}
         {credits && account.provider === 'compatible' && isDashScopeBaseUrl(account.baseUrl) && <div class="account-credits-hint">{COMPATIBLE_CREDITS_NOTE}</div>}
