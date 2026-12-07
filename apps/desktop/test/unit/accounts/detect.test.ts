@@ -41,6 +41,7 @@ test('detect: CLIs with version and login state, keys stripped from their enviro
     { provider: 'codex', path: '/bin/codex', version: '0.129.0', loggedIn: true, method: 'chatgpt' },
     { provider: 'claude', path: '/bin/claude', version: '2.1.0', loggedIn: true, method: 'claude' },
     { provider: 'gemini-cli' }, // the ACP plan CLIs report their provider id (PR8)
+    { provider: 'antigravity' },
     { provider: 'copilot' },
     { provider: 'kimi-cli' }, // B-044: Kimi Code on the ACP engine
   ]);
