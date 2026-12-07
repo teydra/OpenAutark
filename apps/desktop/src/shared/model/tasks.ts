@@ -24,7 +24,7 @@ export type TaskStatus = 'open' | 'waiting' | 'done' | 'dropped';
 export type TaskKind = 'quest' | 'todo';
 export const TASK_KINDS: readonly TaskKind[] = ['quest', 'todo'];
 
-/** 'team' is only on rows an older PC still sends: the watcher gives such a task an owner (runtime/tasks/watch.ts). */
+/** 'team': stored, not yet placed – the watcher gives such a row its owner (runtime/tasks/watch.ts place). */
 export type AssigneeKind = 'team' | 'agent' | 'human';
 
 /**
@@ -88,6 +88,8 @@ export interface TaskLedger {
   escalated?: { since: number; level: number }; // the stuck escalation told up to this step (1 manager, 2 head) for the standstill since (tasks/stuck-escalation.ts)
   changes?: TaskChange[]; // the last logged changes within 24 hours (the undo's source; runtime/tasks/changes.ts)
   givers?: string[]; // A4 (04.12.2026): who handed it on, oldest first, each once, the last 5 (runtime/tasks/give.ts) – each hears how it ends
+  team?: string; // task router (07.12.2026): a 'team' row's team label (the composer's team chip) – its placing picks among that team's agents only
+  routed?: { to: string; at: number; why: string; unsure?: true }; // task router (07.12.2026): whom the router gave it to ('human' = the person), its line why and whether it was unsure – the pick a later owner is measured against (runtime/tasks/give.ts); the handoff line in its room shows it
 }
 
 /**

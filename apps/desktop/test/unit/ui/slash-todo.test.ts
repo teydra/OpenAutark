@@ -11,7 +11,7 @@ import { rpc } from '../../../src/ui/lib/rpc.ts';
 const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
 (rpc as unknown as { call: unknown }).call = async (method: string, params: Record<string, unknown>) => {
   calls.push({ method, params });
-  return { tasks: [{ id: 'task_new00001', title: 'Milch kaufen', assigneeKind: 'human' }], assistantId: 'ag_mia', failed: [] };
+  return { tasks: [{ id: 'task_new00001', title: 'Milch kaufen', assigneeKind: 'human' }], failed: [] };
 };
 const { SLASH_COMMANDS, parseSlash, runSlash } = await import('../../../src/ui/chat/composer/slash.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');

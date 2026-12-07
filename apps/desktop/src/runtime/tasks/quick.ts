@@ -1,16 +1,14 @@
 // The one intake of a person's line (Quests round 20.11.2026, quickCreate – the function tasks.addLine runs per line:
 // the Tasks page's field, a clicked calendar slot, the phone's bubble and to-do button, the float bar, a colleague's
-// device). Rebuild tasks P5 (30.11.2026, owner's answer Q1): a typed job goes to the person's assistant
-// (day/assistant.ts) – it stands at once as the assistant's own task (title = first line, notes = the rest –
-// todo-draft.ts –, the files kept on its row, a time the person gave in its notes: agent work has no time of its own),
-// and the assistant does it or splits it into parts and hands them on. A line with a time the person confirmed (a phrase
-// they used, a calendar slot – `at`) goes on their own calendar: it is their own to-do, as before P5, their assistant woken
-// once to sort it (it may hand on what an agent can do). "Only me" (`private` – the line's own choice, else Settings ›
-// day.aiHelps off) makes it the person's own to-do: chat-free, a plain "Done" widget, in the quest they picked, at the
-// time they confirmed (`at`/`minutes`); their assistant is woken once to sort it into a quest or give it a time and never
-// hands it on. Without an assistant (none hired, no manager either) the line is the person's own to-do too – nothing is
-// lost. Send to…: a `target` other than "me" hands it straight to that agent, branch, team or person
-// (handOver) with `priority`, `spaceId`, the picked quest and its files; a time and length go with it to a colleague.
+// device). A line that names nobody goes to "team" (task router, 07.12.2026): stored at once (title = first line, notes =
+// the rest – todo-draft.ts –, the files kept on its row, a time the person gave in its notes: agent work has no time of
+// its own) and placed by the router (tasks/give.ts); no agent is a fixed first stop. A line with a time the person
+// confirmed (a phrase they used, a calendar slot – `at`) goes on their own calendar: it is their own to-do. "Only me"
+// (`private` – the line's own choice, else Settings › day.aiHelps off) makes it the person's own to-do too: chat-free, a
+// plain "Done" widget, in the quest they picked, at the time they confirmed (`at`/`minutes`). A line that stays theirs
+// wakes nobody; without any agent every line stays theirs – nothing is lost. Send to…: a `target` other than "me" hands
+// it straight to that agent, branch, team or person (handOver) with `priority`, `spaceId`, the picked quest and its
+// files; a time and length go with it to a colleague.
 // Every task made here gets the person's words with the files as its first log line (its room – a part's: its top
 // task's), delivered to nobody: its owner hears of the task once (lifecycle.created). A retried post (same clientId)
 // answers the first task and makes and wakes nothing again.
@@ -26,7 +24,7 @@ import { daySettingsOf } from '../../shared/model/day-settings.ts';
 import type { CreateTaskInput, TaskView } from '../../shared/model/tasks.ts';
 import type { QuickTaskParams, QuickTaskResult, QuickTaskTarget } from '../../shared/model/task-center.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { personalAssistant, wakeAssistant } from '../day/assistant.ts';
+import { checkMayGive } from '../people/task-rules.ts';
 import { dayZone } from '../day/clock.ts';
 import { todoWhen } from '../context/time.ts';
 import type { CreateOptions } from './create.ts';
@@ -50,13 +48,17 @@ export function quickFiles(db: Deps['db'], taskId: string): Attachment[] {
   try { return new TaskRepo(db).get(taskId)?.files ?? []; } catch { return []; }
 }
 
-/** Who gets a line that names nobody and is not "Only me": the member's assistant, else nobody (it stays theirs). */
-export function defaultReceiver(s: Pick<RuntimeServices, 'org'>, by: string): QuickTaskTarget | undefined {
-  const assistant = personalAssistant(s, isPersonId(by) ? by : HUMAN_ID);
-  return assistant ? { kind: 'agent', id: assistant.id } : undefined;
+/**
+ * Who gets a line that names nobody and is not "Only me" (task router, 07.12.2026): "team" – the router picks its owner
+ * (tasks/give.ts pickOwner), the assistant one candidate among the others, not a hard-wired first stop. Without an agent
+ * `by` may give work to (none at all, or a colleague without agents of theirs) nobody: it stays theirs.
+ */
+export function defaultReceiver(s: Pick<RuntimeServices, 'org' | 'db' | 'chats'> & Partial<Pick<RuntimeServices, 'people'>>, by: string = HUMAN_ID): QuickTaskTarget | undefined {
+  const may = (id: string) => { try { checkMayGive(s, by, { kind: 'agent', id }); return true; } catch { return false; } };
+  return s.org.list().some((agent) => agent.archivedAt === undefined && (!isPersonId(by) || may(agent.id))) ? { kind: 'team', id: '' } : undefined;
 }
 
-/** One line of tasks.addLine as a task now – their assistant's, whom they sent it to, or their own (see the header). */
+/** One line of tasks.addLine as a task now – the router's to place, whom they sent it to, or their own (see the header). */
 export async function quickCreate(s: Deps, input: QuickInput, by: string): Promise<QuickTaskResult> {
   const text = input.text.trim();
   const attachments = input.attachments ?? [];
@@ -82,8 +84,7 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
     ...(input.quest ? { parentId: input.quest } : {}), ...(onlyMe ? { private: true } : {}), ...(attachments.length ? { files: attachments } : {}),
   }, clientId ? { clientId } : {});
   firstLine(s, task.id, text, attachments, by);
-  const assistantId = wakeAssistant(s, isPersonId(by) ? by : HUMAN_ID, [{ taskId: task.id, text, timed: input.at !== undefined }], 'tasks.addLine');
-  return { task: s.tasks.get(task.id) ?? task, ...(assistantId ? { assistantId } : {}) };
+  return { task: s.tasks.get(task.id) ?? task };
 }
 
 /** "Only me" by default is off while the assistant helps with the lines (Settings › day.aiHelps, default on; unreadable: on). */
@@ -108,7 +109,7 @@ function firstLine(s: Deps, taskId: string, text: string, attachments: Attachmen
   }
 }
 
-/** The person's pick – an agent (their assistant by default), a manager's branch, a team or (the owner's) a colleague. */
+/** The person's pick or "team" – an agent, a manager's branch, a team or (the owner's) a colleague. */
 async function handOver(s: Deps, input: QuickInput & { target: QuickTaskTarget }, line: Line, by: string): Promise<TaskView> {
   const tasks = s.tasks as unknown as CreatingTasks;
   const { target } = input;

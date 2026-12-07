@@ -162,9 +162,10 @@ function turnOn(ctx: ToolContext, questId: string): boolean {
 /** What every write answers: the task, its kind, owner, state and quest. */
 export function answer(ctx: ToolContext, task: Task, extra: Record<string, unknown> = {}): Record<string, unknown> {
   const owner = ownerOf(task);
+  const routed = task.ledger.routed?.to === owner ? task.ledger.routed.why : undefined; // "team": the router's why (tasks/give.ts)
   return {
     ok: true, taskId: task.id, kind: task.kind, owner: owner === ctx.agent.id ? 'me' : `${nameOf(ctx.services, owner)} (${owner})`, status: task.status,
-    ...(task.parentId ? { quest: task.parentId } : {}), ...extra,
+    ...(routed ? { routed } : {}), ...(task.parentId ? { quest: task.parentId } : {}), ...extra,
   };
 }
 

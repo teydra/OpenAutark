@@ -178,15 +178,3 @@ export function pageLists(input: ListsInput): PageLists {
   done.sort((a, b) => (a.task.completedAt ?? 0) - (b.task.completedAt ?? 0));
   return { needs: { cards: input.cards, tasks: needs, count: input.cards.filter((card) => !card.later).length + needs.length }, yours, working, waiting, done };
 }
-
-/** The assistant the input line woke for new to-dos (tasks.addLine's answer): who, when, which. */
-export interface Told { agentId: string; at: number; ids: readonly string[] }
-
-/** A small allowance for the clocks of this device and the PC that runs the agent. */
-const CLOCK_SLACK_MS = 5_000;
-
-/** The agent sorting this to-do now: the told assistant while a run of it that started after it was told is live. */
-export function sortingAgent(told: Told | null, taskId: string, activity: ReadonlyArray<{ agentId: string; startedAt: number }>): string | undefined {
-  if (!told || !told.ids.includes(taskId)) return undefined;
-  return activity.some((run) => run.agentId === told.agentId && run.startedAt >= told.at - CLOCK_SLACK_MS) ? told.agentId : undefined;
-}

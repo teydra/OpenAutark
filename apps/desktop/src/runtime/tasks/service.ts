@@ -31,7 +31,7 @@ import { taskViews } from './views.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { applyDepends, checkDepends } from './depends.ts';
 import { answerByReply } from './reply-answer.ts';
-import { giveTask, pickOwner, receiverOf, type GiveInput } from './give.ts';
+import { giveTask, receiverOf, type GiveInput } from './give.ts';
 import { applyUndo, recordChange, undoable } from './changes.ts';
 import { checkKind, checkMove, checkReopen } from './quests.ts';
 import { dropThread, threadEvent } from './thread.ts';
@@ -44,7 +44,7 @@ import { answerCard, laterCard, type CardAnswer } from './cards.ts';
 import { nameOf } from './names.ts';
 
 export type TaskDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'chats' | 'wakes'>
-  & Partial<Pick<RuntimeServices, 'org' | 'subconscious' | 'scheduler' | 'notifications' | 'log' | 'dispatcher' | 'catalog' | 'people' | 'settings' | 'decisions'>>;
+  & Partial<Pick<RuntimeServices, 'org' | 'subconscious' | 'scheduler' | 'notifications' | 'log' | 'dispatcher' | 'catalog' | 'people' | 'settings' | 'decisions' | 'ownership'>>;
 
 /** A wait as a caller gives it (since is set here). */
 export type WaitInput = Omit<TaskWait, 'since'>;
@@ -121,16 +121,33 @@ export class TaskServiceImpl implements TaskService {
   }
 
   /**
-   * New work for `to` ("me", "team", an agent, the person or a colleague by id): "team" picks one owner now (`team`
-   * narrows it to that team's agents); `route` is what the work needs from its first turn on.
+   * New work for `to` ("me", "team", an agent, the person or a colleague by id). "team": row first, owner after (owner
+   * 07.12.2026) – the task is stored at once as a 'team' row (`team` narrows its placing to that team's agents) and the
+   * watcher places it (tasks/give.ts placeTask); whoever wants the owner in its answer awaits `placed`. `route` is what
+   * the work needs from its first turn on (for "team": the caller's, once placed).
    */
   async createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options: CreateOptions & { team?: string; route?: GiveInput['route'] } = {}): Promise<TaskView> {
-    let receiver = receiverOf(to, input.createdBy);
-    if (receiver.kind === 'team') receiver = await pickOwner(this, { title: input.title, notes: input.notes ?? '', spaceId: input.spaceId }, input.createdBy, options.team);
-    const owner = receiver.kind === 'agent' ? { assigneeKind: 'agent' as const, assigneeId: receiver.id } : { assigneeKind: 'human' as const, ...(receiver.kind === 'human' && receiver.id ? { assigneeId: receiver.id } : {}) };
+    const receiver = receiverOf(to, input.createdBy);
+    if (receiver.kind === 'team') {
+      const view = this.create({ ...input, assigneeKind: 'team' }, options);
+      void this.s.ownership?.place?.(view.id); // the one placing (the watcher dedups with its own listener)
+      return view;
+    }
+    const owner = receiver.kind === 'agent' ? { assigneeKind: 'agent' as const, assigneeId: receiver.id } : { assigneeKind: 'human' as const, ...(receiver.id ? { assigneeId: receiver.id } : {}) };
     const view = this.create({ ...input, ...owner }, options);
     if (receiver.kind === 'agent' && options.route) setTaskRoute(this.s.db, receiver.id, view.id, { ...options.route, reason: `given by ${nameOf(this.s, input.createdBy)}`, at: this.s.clock.now() });
     return view;
+  }
+
+  /**
+   * A 'team' row once the watcher placed it (row first, owner after): waits for its placing on this PC – the router's
+   * pick, a few seconds – and returns the task as it stands; with `route`, the effort its new agent owner works at.
+   */
+  async placed(id: string, route?: GiveInput['route'], by?: string): Promise<TaskView | undefined> {
+    try { await this.s.ownership?.place?.(id); } catch (error) { this.s.log?.warn('placing a task failed', { taskId: id, error: String(error) }); }
+    const task = this.repo.get(id);
+    if (task && route && task.assigneeKind === 'agent' && task.assigneeId) setTaskRoute(this.s.db, task.assigneeId, id, { ...route, reason: `given by ${nameOf(this.s, by ?? task.assignedBy ?? task.createdBy)}`, at: this.s.clock.now() });
+    return task ? this.views([task])[0] : undefined;
   }
 
   /**
@@ -212,15 +229,15 @@ export class TaskServiceImpl implements TaskService {
   }
 
   /**
-   * Gives task `id` to `to` ("me", "team", an agent, the person or a colleague by id); "team" picks one owner now. An agent
+   * Gives task `id` to `to` ("me", "team", an agent, the person or a colleague by id); "team" stores it as a 'team' row
+   * the watcher places (row first, owner after – await `placed` for its owner). An agent
    * never gives an "Only me" task to an agent or the team (onlyMeLine) – the person does that themselves if they want to.
    */
   async give(id: string, to: string, by: string, input: { note?: string; effort?: Effort; fact?: string } = {}): Promise<TaskView> {
     const task = this.require(id);
     const route = input.effort ? { effort: input.effort } : undefined;
-    let receiver = receiverOf(to, by);
+    const receiver = receiverOf(to, by);
     if (task.private && receiver.kind !== 'human' && !isHumanActor(by)) throw new WorkforceError('conflict', onlyMeLine(), { details: { taskId: id } });
-    if (receiver.kind === 'team') receiver = await pickOwner(this, task, by);
     const give: GiveInput = { ...(input.note ? { note: input.note } : {}), ...(route ? { route } : {}), ...(input.fact ? { fact: input.fact } : {}) };
     return giveTask(this, id, receiver, by, give);
   }
