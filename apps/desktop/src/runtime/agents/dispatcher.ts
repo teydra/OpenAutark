@@ -7,7 +7,7 @@
 //   wakes done (released instead on shutdown/urgent abort) → idle → pump again → nothing ran: quiet pickup (K4).
 // Guarantees: at most ONE running turn per agent on its main lane. One capacity rule (07.11.2026, B-080 for splits): every
 // turn starts at once – an agent's own and each of its splits; no global limit for any lane, no slot FIFO, no RAM
-// admission; an agent runs at most SPLIT_LIMITS.runningPerAgent (4) of its parts at a time.
+// admission; an agent runs at most settings ai.partsAtOnce (default 8, up to 100 – splits/at-once.ts) of its parts at a time.
 // B-057 S12 (dispatch-lanes.ts): an agent's splits run on lanes of their own beside its main lane (startSplit – started at
 // once, or 'busy' at its own four, dispatch-lanes.ts); every lane's end fires the waiting splits (onLaneFree); haltAll and stop() cover the lanes; interrupt() never stops a
 // split (the person's Stop in a chat ends them through the split service – rpc/handlers/messages.ts messages.stop), but every
@@ -52,7 +52,7 @@
 import type { Dispatcher, RuntimeServices, SplitLane } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
-import { SPLIT_LIMITS } from '../../shared/model/splits.ts';
+import { partsAtOnce } from '../splits/at-once.ts';
 import {
   addPick, answeredNote, groupWakes, isStaleHandOver, isStaleMessageGroup, isUrgent, nextGroup, ridersOf, settleWithin, taskFacts,
   waitsFor, wakeIds, type UrgentPick, type WakeGroup,
@@ -305,7 +305,7 @@ export class DispatcherImpl implements Dispatcher {
   accountsUsable(agentId: string): boolean { return this.accounts.usable(agentId); }
 
   /** B-080: how many of its parts an agent runs at once – the one bound on parallel turns (system.resources shows it). */
-  capacity(): number { return SPLIT_LIMITS.runningPerAgent; }
+  capacity(): number { let services; try { services = this.deps.services(); } catch { services = undefined; } return partsAtOnce(services); }
 
   /** K4 round 3: a person's quiet line (or a colleague's quiet answer to an @question in a group) reached chats of these agents (chat/delivery.ts) – one with no turn running picks it up QUIET_DELAY_MS later (an answer: QUIET_ANSWER_DELAY_MS, chat/quiet-pickup.ts). */
   quietArrived(agentIds: readonly string[]): void {

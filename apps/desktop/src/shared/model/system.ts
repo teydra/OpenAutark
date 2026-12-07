@@ -5,6 +5,7 @@
 import type { CallSettings, VoiceEngineId } from './call-live.ts';
 import type { ProviderEntry } from './provider-entries.ts';
 import { securityDefaults, type SecuritySettings } from './security-settings.ts';
+import { partsAtOnceOf } from './splits.ts';
 
 export interface Profile {
   name: string; // the person (CEO)
@@ -156,11 +157,13 @@ export const TEAM_LANGUAGES: readonly TeamLanguage[] = ['same', 'english'];
 
 export interface AiSettings {
   language?: TeamLanguage;
+  /** Owner 07.12.2026: how many of its parts an agent runs at once (shared/model/splits.ts PARTS_AT_ONCE). */
+  partsAtOnce?: number;
 }
 
-/** Settings › AI with its defaults (the team writes in the person's language). */
+/** Settings › AI with its defaults (the team writes in the person's language; PARTS_AT_ONCE.default parts at once). */
 export function aiOf(settings: Pick<Settings, 'ai'> | undefined): Required<AiSettings> {
-  return { language: settings?.ai?.language === 'english' ? 'english' : 'same' };
+  return { language: settings?.ai?.language === 'english' ? 'english' : 'same', partsAtOnce: partsAtOnceOf(settings?.ai?.partsAtOnce) };
 }
 
 /** The company's security settings: the stored section, or Trust AI mode's defaults when a file has none yet. */
@@ -274,7 +277,7 @@ export interface ResourceState {
   freeMemoryMb: number;
   totalMemoryMb: number;
   cpuCount: number;
-  heavySlots: number; // B-080: the parts an agent runs at once (SPLIT_LIMITS.runningPerAgent); no lane has a global limit
+  heavySlots: number; // B-080: the parts an agent runs at once (settings ai.partsAtOnce); no lane has a global limit
   heavyInUse: number; // running heavy processes (engine CLIs)
   queued: number; // due wakes not run yet
   processes: Array<{ kind: string; pid: number; accountId?: string; idleMs: number }>;

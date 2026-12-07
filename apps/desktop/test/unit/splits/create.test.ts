@@ -1,5 +1,5 @@
 // B-057 track A: what create() refuses, before anything is written, with one clear sentence each – the goal and the
-// 1–12 parts, titles/briefs/returns within SPLIT_LIMITS, context, model (same | cheap | strong | a known, usable catalog
+// 1–100 parts, titles/briefs/returns within SPLIT_LIMITS, context, model (same | cheap | strong | a known, usable catalog
 // model), effort, temperature (B-083), `after` naming only earlier parts, a worktree without a working folder, the
 // active groups per agent, a fresh part's needs (Halb 21.11.2026: check | chain | judgment, stored as its model word; a
 // fork's plays no part); and what it stores (trimmed texts, 'same' as no model, catalog ids). B-083: a part's own call
@@ -49,8 +49,8 @@ test('the input checks, each with a clear sentence, and nothing is stored', () =
   const w = world();
   const create = (parts: unknown, goal: unknown = 'Goal') => refusal(() => w.splits.create(w.ctx(), { goal, parts } as never));
   const cases: Array<[unknown, RegExp, string?]> = [
-    [[], /^Give 1–12 parts \(got 0\)\.$/],
-    [Array.from({ length: 13 }, (_, index) => part(`P${index}`)), /^Give 1–12 parts \(got 13\)\.$/],
+    [[], /^Give 1–100 parts \(got 0\)\.$/],
+    [Array.from({ length: 101 }, (_, index) => part(`P${index}`)), /^Give 1–100 parts \(got 101\)\.$/],
     [[{ brief: 'x' }], /^Part #1's title is missing\.$/],
     [[part('x'.repeat(SPLIT_LIMITS.titleChars + 1))], /^Part #1's title is 81 characters long; at most 80\.$/],
     [[{ title: 'A', brief: '   ' }], /^Part #1's brief is empty\.$/],
@@ -70,7 +70,7 @@ test('the input checks, each with a clear sentence, and nothing is stored', () =
     [[part('A', { needs: undefined })], /^Part #1 starts fresh: needs says what its hardest step asks: check \(.+\), chain \(.+\) or judgment \(.+\)\.$/],
     [[part('A', { model: 'same', needs: undefined })], /^Part #1 starts fresh: needs says/],
     [[part('A', { needs: 'hard' as never })], /^Part #1: needs says what its hardest step asks: check/],
-    ['not a list', /^Give 1–12 parts \(got none\)\.$/],
+    ['not a list', /^Give 1–100 parts \(got none\)\.$/],
   ];
   for (const [parts, pattern, code] of cases) {
     const found = create(parts);
