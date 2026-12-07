@@ -189,6 +189,25 @@ test('sideband: codex events become one heard line and one said line, in order; 
   assert.equal(log.at(-1), 'closed:');
 });
 
+test('sideband: a user turn the answer split into pieces is heard piece by piece, never once more whole (hand check 07.12.2026)', () => {
+  const { session, socket, log } = sideband();
+  socket.emit('open');
+  socket.message({ type: 'session.input_transcript.delta', delta: 'Warte, wie' });
+  socket.message({ type: 'session.output_transcript.delta', delta: 'Mhm.' });
+  socket.message({ type: 'session.input_transcript.delta', delta: ' heißt die' });
+  socket.message({ type: 'session.output_transcript.delta', delta: ' Ja?' });
+  socket.message({ type: 'session.input_transcript.delta', delta: ' Datei?' });
+  socket.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Warte, wie heißt die Datei?' } });
+  const heard = log.filter((line) => line.startsWith('heard:'));
+  assert.deepEqual(heard, ['heard:Warte, wie', 'heard:heißt die', 'heard:Datei?']);
+  // The next turn, said in one piece, is the provider's transcript again.
+  socket.message({ type: 'session.turn.done', turn: { role: 'assistant', transcript: 'Mhm. Ja?' } });
+  socket.message({ type: 'session.input_transcript.delta', delta: 'Stop' });
+  socket.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Stopp.' } });
+  assert.equal(log.filter((line) => line.startsWith('heard:')).at(-1), 'heard:Stopp.');
+  session.close();
+});
+
 test('sideband: what is sent before the socket opens waits; inform with the same key and text goes once; long context is chunked', () => {
   const { session, socket } = sideband();
   session.inform('Ava is on the build.', 'status');

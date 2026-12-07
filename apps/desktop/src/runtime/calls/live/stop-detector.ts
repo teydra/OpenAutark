@@ -9,7 +9,8 @@
 //   ("Wenn der Test fertig ist, hör auf");
 // - a waiting word or phrase ("warte", "wait", "halt", "cancel", "abbrechen", "hold on") only when the finished utterance
 //   holds nothing else ("Warte, wie heißt die Datei?" is a question);
-// - a single stop word said twice within 3 s, each on its own ("Stop. Nein, stop.").
+// - "stop" / "stopp" said twice within 3 s, each on its own ("Stop. Nein, stop."); a waiting word twice is no stop by
+//   itself ("Warte, wie …?" heard once as a piece and once whole – hand check 07.12.2026).
 // A "no" or "please" before it changes nothing ("Nein, stopp"), nor a "bitte" or "jetzt" inside a phrase ("Hör bitte auf"). Words count with their boundaries: "Stoppuhr" and
 // "Stopp-Button" are other words, and a stop word inside a sentence ("Der Stopp ist kaputt", "Can you stop the build?") is
 // no hit. Resume: a resume word or phrase that is the whole utterance ("weiter", "go on").
@@ -133,7 +134,8 @@ export function readUtterance(text: string, words: StopWords, final: boolean): S
   const whole = (item: string[]) => item.length === all.length && item.every((word, k) => all[k] === word);
   if (words.resume.map(phrase).some((item) => item.length && whole(item))) return 'resume';
   // A phrase only once the utterance is over: a pause after it is how a longer sentence starts.
-  if (final && (holdsOnly(all, multi, singles, (hit) => hit.length > 1) || ownClause(said, multi, singles))) return 'stop';
+  // A finished utterance of nothing but stop and waiting words stops ("Warte, warte", "Hör auf, hör auf").
+  if (final && (holdsOnly(all, multi, singles, () => true) || ownClause(said, multi, singles))) return 'stop';
   const start = all.findIndex((word) => !BEFORE.has(word));
   if (start < 0 || !singles.has(all[start])) return undefined;
   if (!SHARP.has(all[start])) return final && all.length === start + 1 ? 'stop' : undefined;
@@ -150,7 +152,8 @@ export function readUtterance(text: string, words: StopWords, final: boolean): S
 function singleCount(text: string, words: StopWords): number {
   const singles = new Set(words.stop.map(phrase).filter((item) => item.length === 1).map((item) => item[0]));
   const said = tokens(text);
-  return said.filter((token, i) => singles.has(token.word) && (i === 0 || token.mark || said[i - 1].mark || singles.has(said[i - 1].word))).length;
+  // Only "stop" / "stopp" count twice: a waiting word ("warte", "wait") asks for a moment and stops only as the whole utterance.
+  return said.filter((token, i) => singles.has(token.word) && SHARP.has(token.word) && (i === 0 || token.mark || said[i - 1].mark || singles.has(said[i - 1].word))).length;
 }
 
 export interface StopDetectorDeps {
@@ -196,7 +199,7 @@ export class StopDetector {
     this.counted = 0;
     if (already) return;
     const verdict = readUtterance(text, this.deps.words(), true);
-    if (verdict === 'stop' || verdict === 'first' || twice) this.hit('stop');
+    if (verdict === 'stop' || verdict === 'first' || twice) { this.hit('stop'); this.fired = false; } // the utterance is over: the next one may stop again
     else if (verdict === 'resume') this.deps.onHit('resume', this.deps.now());
   }
 
