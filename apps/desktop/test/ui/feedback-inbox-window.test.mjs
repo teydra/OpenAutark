@@ -114,6 +114,7 @@ test('feedback privacy is available before sending; the team inbox reads text an
 
   const second = { text: 'A second report without an attachment.' };
   seed('fc-window-test-two', { kind: 'idea', text: second.text });
+  await inbox.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished))); // the boxes at rest: the dialog opens with a short scale
   await expectStable(page, ['.feedback-inbox', '.feedback-inbox-list', '.feedback-inbox-refresh'], async () => {
     await inbox.getByRole('button', { name: 'Refresh', exact: true }).click();
     await inbox.locator('.feedback-inbox-row').filter({ hasText: second.text }).waitFor();
