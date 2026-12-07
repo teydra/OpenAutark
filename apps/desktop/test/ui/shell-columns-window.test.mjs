@@ -246,7 +246,8 @@ test('persistent desktop columns and real browser pane tabs', { timeout: 180_000
     contents.sendInputEvent({ type: 'keyUp', keyCode: 'k', modifiers: ['control'] });
   }, current.id);
   await page.locator('dialog[open]').waitFor();
-  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.filter((view) => view.constructor.name === 'WebContentsView' && view.getVisible()).length), 0, 'the browser hides behind the palette');
+  // the page tells the main process, which hides the view: wait for it
+  await wait(async () => (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.filter((view) => view.constructor.name === 'WebContentsView' && view.getVisible()).length)) === 0, 'the browser hides behind the palette');
   await page.keyboard.press('Escape');
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.evaluate(() => { location.hash = '#/settings'; }); await shot('05-columns-settings-dark');

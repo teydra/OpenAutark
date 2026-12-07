@@ -101,6 +101,8 @@ jobs:
         run: |
           node node_modules/playwright/cli.js install --with-deps chromium
           sudo apt-get install -y --no-install-recommends gnome-keyring libsecret-tools
+          # Ubuntu 24.04 bars unprivileged user namespaces; Electron's sandbox needs them where a test starts it as it is
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build
         run: |
           node node_modules/electron/install.js # Electron 45 no longer downloads its binary in npm ci

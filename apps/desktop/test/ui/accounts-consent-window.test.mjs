@@ -265,7 +265,8 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   await where.getByRole('button', { name: 'Use', exact: true }).click();
   await group.locator('.account-row.provider-codex').waitFor({ timeout: 10_000 });
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.useFound', params: { key: 'codex:default', thisPcOnly: true } });
-  assert.equal(await group.locator('.found-row', { hasText: 'Found: Codex' }).count(), 0, 'the offer is gone');
+  // the offer leaves with the page's next look at the PC (it rescans when an account comes), which may follow the row
+  await group.locator('.found-row', { hasText: 'Found: Codex' }).waitFor({ state: 'detached', timeout: 10_000 });
   const codex = group.locator('.account-row.provider-codex');
   assert.equal(await codex.getByRole('switch', { name: 'Codex on all PCs of this company', exact: true }).getAttribute('aria-checked'), 'false', 'the person chose only this PC');
   // calls P4b (8642c9a0): a Codex plan also has "Use this ChatGPT plan for calls" – off until the person turns it on

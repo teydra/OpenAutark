@@ -90,6 +90,8 @@ test('the composer stays on screen, enabled and sending while agents work (chat 
     await shot(`composer-always-chat-${w}`);
   }
   await size(900, 560);
+  // from the phone width back to the desktop's the shell mounts anew: type once that is done, into the field that stays
+  await page.locator('.mobile-shell').waitFor({ state: 'detached', timeout: 10_000 });
   const field = page.locator('.composer-input');
   await field.fill('Where do we stand?');
   await field.press('Enter');

@@ -114,7 +114,7 @@ function Card(props: { layout: Layout }) {
   return (
     <span class="tour-card" style={place(card)}>
       <span class="tour-card-line strong" style={{ top: `${email.y - card.y - 20}px` }}>Anna Meyer</span>
-      <span class="tour-card-line tour-private" data-private="email" style={{ top: `${email.y - card.y - 1}px` }}>anna.meyer@example.com</span>
+      <span class="tour-card-line tour-private" data-private="email" style={{ top: `${email.y - card.y - 1}px` }}>anna@example.com</span>
       <span class="tour-card-line tour-private" data-private="phone" style={{ top: `${phone.y - card.y - 1}px` }}>+43 660 1234567</span>
     </span>
   );
