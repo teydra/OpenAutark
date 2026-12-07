@@ -7,6 +7,8 @@
 
 /* ---------------------------------------------------------------- account rows */
 .account-hint { min-height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 07.12.2026: whose login the row is – the whole address, wrapped, never cut off */
+.account-login { color: var(--text); overflow-wrap: anywhere; text-wrap: wrap; user-select: text; }
 /* 06.12.2026: a plan switched off for a payment problem – what the provider said, wrapped, readable on the phone. */
 .account-billing-hint { color: var(--danger); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); overflow-wrap: anywhere; text-wrap: wrap; }
 .account-limits { display: grid; gap: 6px; margin-top: 4px; max-width: 460px; }
@@ -51,7 +53,7 @@
 }
 /* a plan login on offer (ModelSetup FoundRow): the two choices side by side in the control column */
 .found-actions { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; }
-.set-row.found-row .set-row-label { font-weight: 500; }
+.set-row.found-row .set-row-label { font-weight: 500; overflow-wrap: anywhere; white-space: normal; }
 /* the decision is made: a declined login is a quiet line, not an open question */
 .set-row.found-row.declined .set-row-label { color: var(--secondary); font-weight: 400; }
 /* the slot sits on the label's line (not centred on label, hint and bars) */
