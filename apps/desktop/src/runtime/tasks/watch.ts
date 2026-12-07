@@ -31,7 +31,7 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { isFinished, isPaused, type Task, ownerOf } from '../../shared/model/tasks.ts';
 import type { OwnershipService, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
-import { firesHere, homeElsewhere, links } from '../devices/sync/home.ts';
+import { companyHere, homeElsewhere } from '../devices/sync/home.ts';
 import { DueTimer } from '../people/due-timer.ts';
 import type { Timers } from '../schedules/scheduler.ts';
 import { installReceipt, wakeInstaller } from '../system/install-record.ts';
@@ -306,12 +306,9 @@ export class TaskWatcher implements OwnershipService {
     return this.peopleHere();
   }
 
-  /** The people's rings and ownerless rows are this PC's: the CEO PC with the smallest id among those not gone (home.ts firesHere), never an employee's PC. */
+  /** The people's rings and ownerless rows are this PC's when it does the company's work done once (home.ts companyHere). */
   private peopleHere(): boolean {
-    try {
-      if (links(this.s.db).some(({ link }) => link.kind === 'employer')) return false;
-      return firesHere(this.s, HUMAN_ID);
-    } catch { return true; }
+    try { return companyHere(this.s); } catch { return true; }
   }
 
   private active(agentId: string): boolean {

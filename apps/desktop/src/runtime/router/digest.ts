@@ -4,12 +4,13 @@
 // what the person still waits for. It lies in <data>/company-picture.md (router/picture-file.ts): the task router reads
 // it, and so can every agent; it goes nowhere else. Nothing new: no call, only the file's time moves on. A run that
 // fails leaves the picture as it was, and the next one starts where it stopped. No setting.
-// An employee's PC writes none: it holds only that person's part of the company.
+// One PC writes it, so its tokens are paid once: the one that places the router's work (devices/sync/home.ts companyHere)
+// – never an employee's PC. The CEO's other PCs write none.
 // Owns: the model's instructions, when a run is due and what it stores. Never: picks the model (router/digest-model.ts),
 // reads chats itself, or wakes anyone.
 
 import type { RuntimeServices, Scheduler } from '../contracts.ts';
-import { DevicesRepo } from '../devices/repo.ts';
+import { companyHere } from '../devices/sync/home.ts';
 import { collectDigestInput, type DigestInputDeps } from './digest-input.ts';
 import { loadPicture, storePicture, PICTURE_MAX, PICTURE_STALE_MS } from './picture-file.ts';
 
@@ -37,7 +38,7 @@ At most 3,400 characters in all, so short lines. Plain English, also where the l
 /** The one call of a run (router/digest-model.ts). */
 export type PictureAsk = (call: { system: string; input: string; signal: AbortSignal }) => Promise<{ text: string; model: string; inputTokens?: number }>;
 
-export type DigestDeps = DigestInputDeps & Pick<RuntimeServices, 'paths' | 'clock' | 'log'>;
+export type DigestDeps = DigestInputDeps & Pick<RuntimeServices, 'paths' | 'clock' | 'log'> & Partial<Pick<RuntimeServices, 'devices'>>;
 
 export type PictureRun = 'written' | 'unchanged' | 'skipped';
 
@@ -51,13 +52,13 @@ export function pictureText(answer: string, asOf: string): string {
   return `${head}${body}`;
 }
 
-const onEmployeePc = (s: DigestDeps): boolean => {
-  try { return new DevicesRepo(s.db).list().some((device) => device.joinedAs === 'employee'); } catch { return false; }
+const writesHere = (s: DigestDeps): boolean => {
+  try { return companyHere(s); } catch { return true; }
 };
 
 /** One run. Throws when the model gives nothing; the stored picture then stays. */
 export async function writeCompanyPicture(s: DigestDeps, ask: PictureAsk, signal: AbortSignal = new AbortController().signal): Promise<PictureRun> {
-  if (onEmployeePc(s)) return 'skipped';
+  if (!writesHere(s)) return 'skipped';
   const now = s.clock.now();
   const stored = loadPicture(s.paths.data);
   const previous = stored && now - stored.through <= PICTURE_STALE_MS ? stored : undefined;
