@@ -4,8 +4,8 @@
 // short ones goes to longer ones; a cut part ends with a pointer to agents.split_results {groupId, idx}), a part's
 // worker notes (its brief, and the results of the parts it builds on, bounded alike), and the full text of a group or
 // part for agents.split_results. A part with its own worktree lists its branch, the diff stat and the merge hint.
-// B-080: a part that waits says why – queuedReason (the runner sets it on a ready part beyond its agent's
-// parts at once, settings ai.partsAtOnce; the person reads it as the part's reason), WAIT_TEXT (no account now, holds.ts) – and the
+// B-080: a part that waits says why – QUEUED_TEXT (the runner sets it on a ready part beyond its agent's
+// parts at once, settings ai.partsAtOnce – no number in it, so a changed setting never leaves a stale one; the person reads it as the part's reason), WAIT_TEXT (no account now, holds.ts) – and the
 // agent reads it in its own words (statusText). B-083: agents.split_results {steps: n} – a part's last n steps (its
 // commands: tool, short subject, whether it failed) from its newest run (stepsText); the part's texts call the agent
 // that split "my origin" (design/principle.md Ultra PART).
@@ -28,10 +28,8 @@ import { ANSWER_ITEM } from '../agents/publishing.ts';
 import { runsBySplit } from './views.ts';
 import { WAIT_TEXT } from './holds.ts';
 
-/** B-080: the reason of a ready part that waits for one of its agent's running parts to end (Split.error while queued);
- *  `atOnce`: the agent's parts at once when it was set (at-once.ts). */
-export const queuedReason = (atOnce: number): string => `${atOnce} of its agent's parts run at once; it starts as soon as one ends.`;
-const QUEUED_REASON = /^(\d+) of its agent's parts run at once; it starts as soon as one ends\.$/;
+/** B-080: the reason of a ready part that waits for one of its agent's running parts to end (Split.error while queued). */
+export const QUEUED_TEXT = "All the parts its agent runs at once (Settings › AI) are running; it starts as soon as one ends.";
 export const DEFAULT_RETURNS = 'a concise result my origin can merge';
 export const RESULTS_TITLE = '# Split results';
 export const RESULTS_LEAD = 'Parts of me have ended and come back: their last words, and what they did on the way, step by step as their record kept it. '
@@ -188,8 +186,7 @@ function statusText(split: Split): string {
 
 /** B-080: why a queued part waits, as I read it. */
 function queuedText(error: string | undefined): string {
-  const queued = error ? QUEUED_REASON.exec(error) : null;
-  if (queued) return `waiting – ${queued[1]} of my parts run at once; this one starts when one ends`;
+  if (error === QUEUED_TEXT) return 'waiting – all the parts I run at once are running; this one starts when one ends';
   if (error === WAIT_TEXT) return 'waiting for an account';
   return error ? `waiting – ${error}` : 'not started yet';
 }

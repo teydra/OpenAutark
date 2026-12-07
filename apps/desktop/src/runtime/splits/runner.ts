@@ -3,7 +3,7 @@
 // for its parts starts at that call – FIXES-3 B1: on Claude Code it records the session that turn runs on as it stood
 // before it, the dispatcher's activity naming its engine and model) – parts without `after` are queued, the others wait;
 // ready parts start on their own dispatcher lanes at once (pump → dispatcher.startSplit; no global limit, at most
-// settings ai.partsAtOnce per agent (at-once.ts) – B-080: a part beyond that waits with queuedReason as its reason, one write, cleared
+// settings ai.partsAtOnce per agent (at-once.ts) – B-080: a part beyond that waits with QUEUED_TEXT as its reason, one write, cleared
 // when it starts; 'busy' or 'refused' leaves them queued until a lane frees – the dispatcher's onLaneFree calls pump
 // again). A split is marked running (attempt counted) before
 // startSplit, so a lane that ends at once still finds it running; an answer other than 'started' puts it back.
@@ -37,7 +37,7 @@ import { coalesceKey, returned, settle } from './gather.ts';
 import { PUT_BACK, mayPutBack, putBack, putBackByRestart } from './reconcile.ts';
 import { SplitHolds, WAIT_TEXT } from './holds.ts';
 import { recordedParent } from './fork.ts';
-import { queuedReason } from './results.ts';
+import { QUEUED_TEXT } from './results.ts';
 import { partsAtOnce } from './at-once.ts';
 import { PAID_FALLBACK_OFF } from '../accounts/paid-lock.ts';
 
@@ -156,7 +156,7 @@ export class SplitRunner {
         if (this.opening.has(split.id) || onLane.has(split.id)) continue;
         const group = groupOf(split.groupId);
         if (!group || group.status !== 'running') continue;
-        if (running >= atOnce) { this.noteWaiting(split, atOnce, changed); continue; }
+        if (running >= atOnce) { this.noteWaiting(split, changed); continue; }
         if (split.worktree && !this.folders.has(split.id)) { this.openFolder(split, group); running++; continue; }
         if (this.startOne(dispatcher, split) !== 'started') break; // busy or refused: this agent waits for a free lane
         running++;
@@ -165,10 +165,10 @@ export class SplitRunner {
     }
   }
 
-  /** B-080: a ready part beyond its agent's parts at once says why it waits (queuedReason) – once; a reason already set stays. */
-  private noteWaiting(split: Split, atOnce: number, changed: Set<string>): void {
+  /** B-080: a ready part beyond its agent's parts at once says why it waits (QUEUED_TEXT) – once; a reason already set stays. */
+  private noteWaiting(split: Split, changed: Set<string>): void {
     if (split.error) return;
-    this.core.repo.updateSplit(split.id, { error: queuedReason(atOnce) });
+    this.core.repo.updateSplit(split.id, { error: QUEUED_TEXT });
     changed.add(split.groupId);
   }
 

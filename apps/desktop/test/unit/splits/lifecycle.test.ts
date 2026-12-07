@@ -8,6 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SPLIT_LIMITS, type SplitGroupView } from '../../../src/shared/model/splits.ts';
+import { QUEUED_TEXT } from '../../../src/runtime/splits/results.ts';
 import { CHAT, PARENT, part, splitAndEnd, world } from './fixture.ts';
 
 test('a group waits for the end of the turn that split, then its parts run on lanes', () => {
@@ -105,7 +106,7 @@ test('owner 07.12.2026: 20 parts in one call are accepted and run up to the sett
   assert.equal(w.lanes.started.length, 12, 'twelve at once');
   const waiting = w.splits.list({ groupId })[0].splits.filter((split) => split.status === 'queued');
   assert.equal(waiting.length, 8);
-  assert.equal(waiting[0].error, "12 of its agent's parts run at once; it starts as soon as one ends.");
+  assert.equal(waiting[0].error, QUEUED_TEXT);
   w.settings.ai.partsAtOnce = 14; // a changed setting holds from the next start on
   w.lanes.end(w.lanes.started[0], 'done', { answer: 'x' });
   assert.equal(w.lanes.started.length, 15, 'one ended and the bound rose by two: three more start');

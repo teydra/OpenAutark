@@ -1,12 +1,14 @@
 // Settings › AI (owner 02.12.2026, "ein Platz dafür, wie die KI arbeitet"): (1) the team's standard system prompt "How I work"
 // with where it comes from, a read-only view and one edit for the whole team; (2) the language the team writes in (a switch
 // in settings.json `ai.language`) and the language text agents read in every turn; (3) the updates Autark fetches from
-// GitHub – last check, the texts in use, the tasks from Autark, "Check now". Every text has three levels – the standard,
+// GitHub – last check, the texts in use, the tasks from Autark, "Check now"; (4) how many parts of itself an agent runs at
+// once (`ai.partsAtOnce`, owner 07.12.2026 "Machen wir mal 100, dem Maximum"; the range is PARTS_AT_ONCE). Every text has three levels – the standard,
 // the company's copy (here) and an agent's copy (the agent's prompt view); the copy highest up stands.
 // A session that may not change the company's settings sees everything read-only (canEditOwnerSettings, as on Security).
 // Owns: the page's order. Never: decides which copy stands – the runtime does (texts.company).
 
 import { aiOf } from '../../shared/model/system.ts';
+import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
 import type { TeamLanguage } from '../../shared/model/system.ts';
 import type { FeedView, TextBlock } from '../../shared/api/methods-texts.ts';
 import { relative } from '../lib/format.ts';
@@ -14,7 +16,7 @@ import { isPersonSession } from '../lib/people.ts';
 import { rpc } from '../lib/rpc.ts';
 import { canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { settings, updateSettings } from '../lib/store.ts';
-import { ActionButton, Group, Note, Row, Segmented, act, useAsync } from './controls.tsx';
+import { ActionButton, Group, Note, PxField, Row, Segmented, act, useAsync } from './controls.tsx';
 import { TextEditor } from './ai-text-edit.tsx';
 import { companyLine } from './ai-texts.ts';
 
@@ -68,7 +70,13 @@ function UpdatesGroup(props: { editable: boolean }) {
 export function AiPage() {
   const current = settings.value;
   const editable = canEditOwnerSettings();
-  const language = aiOf(current ?? undefined).language;
+  const { language, partsAtOnce } = aiOf(current ?? undefined);
+  const setPartsAtOnce = (value: number): number => {
+    if (!editable || !Number.isFinite(value)) return partsAtOnce;
+    const next = Math.min(PARTS_AT_ONCE.max, Math.max(PARTS_AT_ONCE.min, Math.round(value)));
+    if (next !== partsAtOnce) void act(() => updateSettings({ ai: { partsAtOnce: next } }), 'Could not save');
+    return next;
+  };
   const texts = useAsync(() => rpc.call('texts.company'), [language]);
   const block = (id: string) => texts.data?.find((entry) => entry.id === id);
   const lock = !editable ? (isPersonSession() ? 'Set by the owner of the organisation' : settingsLockNote()) : undefined;
@@ -88,6 +96,11 @@ export function AiPage() {
             onChange={(value) => { if (editable && value !== language) void act(() => updateSettings({ ai: { language: value } }), 'Could not save'); }} />
         </Row>
         <CompanyText block={block('language')} editable={editable} rows={5} onSaved={reload} />
+      </Group>
+      <Group title="Parts at once" hint={`An agent can split its work into parts of itself that run side by side. This many run at once per agent (${PARTS_AT_ONCE.min}–${PARTS_AT_ONCE.max}); more wait for one to end. Each part is its own AI session: while this PC is low on memory, a part waits before it starts.`}>
+        <Row label="Parts per agent at once">
+          <PxField label="Parts per agent at once" unit="" value={partsAtOnce} min={PARTS_AT_ONCE.min} max={PARTS_AT_ONCE.max} onCommit={setPartsAtOnce} />
+        </Row>
       </Group>
       <UpdatesGroup editable={editable} />
     </>
