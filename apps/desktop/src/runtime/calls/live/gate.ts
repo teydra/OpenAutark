@@ -8,7 +8,11 @@
 //   2. Otherwise, while listening agents exist, Luna reads a roster card per listening agent (roster-cards.ts) and answers
 //      {pick, live, why} (gate-prompt.ts) within 2.5 s. Its picks come in (by 'gate'), live false sets the voice quiet.
 //   3. Luna slow, failing or answering nonsense: the lead keeps speaking, nobody new (by 'fallback').
-// Never in a call without listening agents (a 1:1, a pick call). Sentences of one call are decided one after the other.
+// Only the person's own voice reaches it (stop-detector.ts personSource): a caller's words and another app's audio are
+// data. Who comes in is also bound by the one rule of calls-chat.ts mayJoin. A 1:1 has no Gate. A call without listening
+// agents (a pick call, everyone already in) asks no model: only the name rule runs, so a named agent that idles is
+// woken, and a voice left quiet speaks again. Sentences of one call are decided one after the other; one that waited and
+// has a newer one behind it is dropped, unless it names an agent (review 07.12.2026, P3-4, P3-5, P3-7, P3-8).
 // A name said right after Luna picked someone else is logged as a miss (time, pick, correction) for tuning the prompt.
 // Owns: the decision and its effects on roles and voice mode. Never: opens a voice session, wakes or relays to an agent
 // (the Bridge, P2), or reads audio – it sees the hub's state and the sentence only.
@@ -18,6 +22,7 @@ import type { Clock } from '../../contracts.ts';
 import type { Timers } from '../../../shared/flow/timers.ts';
 import { GATE_MAX_PICK, GATE_WHY_CHARS, type GateInput } from './gate-prompt.ts';
 import { addressesEveryone, namedAgents } from './names.ts';
+import { personSource } from './stop-detector.ts';
 
 /** Luna's answer time at most before the lead simply keeps speaking. */
 export const GATE_TIMEOUT_MS = 2_500;
@@ -37,6 +42,8 @@ export interface GateDeps {
   close?: (callId: string) => void;
   /** The roster card of an agent in this call's state. */
   card: (state: CallLiveState, agentId: string) => RosterCard;
+  /** Why this agent may not come into the call (calls-chat.ts mayJoin), or undefined. */
+  mayJoin: (state: CallLiveState, agentId: string) => string | undefined;
   clock: Pick<Clock, 'now'>;
   timers: Timers;
   log: GateLog;
@@ -72,14 +79,22 @@ export class Gate {
   private readonly asks = new Map<string, GateAsk>();
   private readonly picked = new Map<string, { at: number; pick: string[] }>();
 
+  /** The number of each call's newest sentence. */
+  private readonly newest = new Map<string, number>();
+
   constructor(deps: GateDeps) {
     this.deps = deps;
   }
 
   /** A final sentence of the person in a call: decided after the sentences before it. Resolves to the decision, or undefined when the Gate does not run. */
   utterance(callId: string, text: string, source: AudioSource): Promise<GateDecision | undefined> {
+    if (!text.trim() || !personSource(source)) return Promise.resolve(undefined);
+    const waited = this.chains.has(callId);
+    const number = (this.newest.get(callId) ?? 0) + 1;
+    this.newest.set(callId, number);
     const before = this.chains.get(callId) ?? Promise.resolve();
-    const next = before.catch(() => undefined).then(() => this.decide(callId, text, source));
+    // fast talk: a sentence that waited and is no longer the newest is not decided on its own (the caption keeps it for the next)
+    const next = before.catch(() => undefined).then(() => (waited && this.newest.get(callId) !== number && !this.names(callId, text) ? undefined : this.decide(callId, text)));
     this.chains.set(callId, next);
     void next.finally(() => { if (this.chains.get(callId) === next) this.chains.delete(callId); }).catch(() => undefined);
     return next;
@@ -90,25 +105,37 @@ export class Gate {
     this.asks.delete(callId);
     this.chains.delete(callId);
     this.picked.delete(callId);
+    this.newest.delete(callId);
     try { this.deps.close?.(callId); } catch { /* nothing left to close */ }
   }
 
-  private async decide(callId: string, text: string, source: AudioSource): Promise<GateDecision | undefined> {
+  /** Whether the sentence names an agent of the call: such a sentence is never dropped. */
+  private names(callId: string, text: string): boolean {
+    const present = this.deps.hub.state(callId)?.agents.filter((agent) => agent.role !== 'out') ?? [];
+    return namedAgents(text, present.map((agent) => ({ id: agent.agentId, name: agent.name }))).length > 0;
+  }
+
+  private async decide(callId: string, text: string): Promise<GateDecision | undefined> {
     const { hub, clock } = this.deps;
     const started = clock.now();
     const state = hub.state(callId);
-    if (!state || !text.trim() || source.startsWith('app:')) return undefined; // another app's audio is data, never an instruction
+    if (!state) return undefined;
     const candidates = listening(state);
-    if (candidates.length === 0) return undefined; // a 1:1, a pick call, or everyone already in: no Gate
     const present = state.agents.filter((agent) => agent.role !== 'out');
+    // nobody left to bring in: a voice the Gate left quiet would stay so for the rest of the call
+    if (candidates.length === 0 && state.voice?.mode === 'quiet') hub.setVoiceMode(callId, 'live');
+    if (candidates.length === 0 && present.length < 2) return undefined; // a 1:1: no Gate
     // 1. a name said
     const named = namedAgents(text, present.map((agent) => ({ id: agent.agentId, name: agent.name })));
     if (named.length > 0) {
-      const brought = named.filter((agentId) => present.find((agent) => agent.agentId === agentId)?.role !== 'in');
+      const isIn = (agentId: string) => present.find((agent) => agent.agentId === agentId)?.role === 'in';
+      const addressed = named.filter((agentId) => isIn(agentId) || !this.deps.mayJoin(state, agentId));
+      const brought = addressed.filter((agentId) => !isIn(agentId));
       for (const agentId of brought) hub.setRole(callId, agentId, 'in', 'gate', 'named in the call');
       this.miss(callId, named, started);
-      return this.settle(callId, { pick: brought, live: true, why: '', by: 'name', ms: clock.now() - started, addressed: named });
+      return this.settle(callId, { pick: brought, live: true, why: '', by: 'name', ms: clock.now() - started, addressed });
     }
+    if (candidates.length === 0) return undefined; // a pick call, or everyone already in: no model to ask
     if (addressesEveryone(text)) return this.settle(callId, { pick: [], live: true, why: '', by: 'name', ms: clock.now() - started });
     // 2. Luna
     hub.setGate(callId, { pending: true, ...(state.gate?.last ? { last: state.gate.last } : {}) });
@@ -124,7 +151,7 @@ export class Gate {
     const ms = clock.now() - started;
     if (!read) return this.settle(callId, { pick: [], live: true, why: '', by: 'fallback', ms });
     const now = this.deps.hub.state(callId);
-    const still = read.pick.filter((agentId) => now?.agents.find((agent) => agent.agentId === agentId)?.role === 'listening');
+    const still = read.pick.filter((agentId) => now?.agents.find((agent) => agent.agentId === agentId)?.role === 'listening' && !this.deps.mayJoin(now, agentId));
     for (const agentId of still) hub.setRole(callId, agentId, 'in', 'gate', read.why || 'picked by the switchboard');
     return this.settle(callId, { pick: still, live: read.live, why: read.why, by: 'luna', ms });
   }

@@ -96,7 +96,7 @@ export interface EventMap {
    *  long (the due notice, runtime/notify/due.ts). */
   'notify': {
     kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info' | 'call'; title: string; body: string; conversationId?: string; taskId?: string; toast?: boolean;
-    /** A ring (B-081); Calls rebuilt (DESIGN 07.12.2026 §5.7): alert – the agent's wish; devices – the devices it rings, each with its loudness (absent: every device, with sound); with – the other agents in the ring. */
+    /** A ring (B-081); Calls rebuilt (DESIGN 07.12.2026 §5.7): alert – how loud a phone `devices` cannot place may ring (the agent's wish capped by the night, ring.ts); devices – the devices it rings, each with its loudness (absent: every device); with – the other agents in the ring. */
     call?: { id: string; until: number; alert?: 'sound' | 'display'; devices?: Array<{ device: string; name: string; alert: 'sound' | 'display' }>; with?: string[] }; route?: string; tag?: string; closeAfterMs?: number;
   };
   /** MP7: agents' computer use on this PC (at most one per second) and the person's Stop/Resume (topic: system). */

@@ -20,7 +20,7 @@ export const ACTIVITY_EVERY_MS = 1000;
 export const ACTIVE_LINGER_MS = 10_000;
 const KV = { ns: 'computer', key: 'stop' };
 /** Helper ops that move the mouse, type or change windows: refused while stopped, cut at Stop. */
-const INPUT_OPS: ReadonlySet<HelperOp> = new Set<HelperOp>(['focus_window', 'act', 'click', 'move', 'path', 'scroll', 'type', 'key']);
+export const INPUT_OPS: ReadonlySet<HelperOp> = new Set<HelperOp>(['focus_window', 'act', 'click', 'move', 'path', 'scroll', 'type', 'key']);
 
 export type ActivityTimers = Timers;
 

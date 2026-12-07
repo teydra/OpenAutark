@@ -6,6 +6,7 @@
 
 import type { VoiceToolName } from '../../../shared/model/call-live.ts';
 import type { Bridge } from './bridge.ts';
+import { mayJoin } from './calls-chat.ts';
 import type { Digest } from './digest.ts';
 import type { CallLive, LiveEntry } from './hub.ts';
 import type { CallStops } from './stop.ts';
@@ -56,6 +57,8 @@ export async function voiceTool(parts: VoiceToolParts, entry: LiveEntry, name: V
     case 'bring_in': {
       const agentId = findAgent(hub, entry, str(args.agent, 120));
       if (!agentId) return 'Only an agent of this chat can come in.';
+      const refused = mayJoin(hub.services(), entry.state, agentId, 'gate');
+      if (refused) return `${hub.nameOf(entry, agentId)} cannot come in: ${refused}.`;
       hub.setRole(callId, agentId, 'in', 'gate', str(args.why, 200) || undefined);
       return `${hub.nameOf(entry, agentId)} is in the call now.`;
     }
