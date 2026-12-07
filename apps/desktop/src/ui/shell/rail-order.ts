@@ -9,6 +9,7 @@
 
 import { computed, signal } from '@preact/signals';
 import { os } from '../lib/platform.ts';
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import type { MenuSection } from '../lib/popover.tsx';
 import { can } from '../lib/session.ts';
 import { preferences, updatePreferences } from '../lib/store.ts';
@@ -17,7 +18,7 @@ import { DEFAULT_NAV_ORDER, dropNav, isDefaultNav, moveNav, navToSave, orderNav 
 import type { RailKey } from './nav-order.ts';
 
 /** The rail's (and the phone tabs') destinations in the person's order. */
-export const navOrder = computed<RailKey[]>(() => orderNav(DEFAULT_NAV_ORDER, preferences.value.navOrder));
+export const navOrder = computed<RailKey[]>(() => orderNav(DEFAULT_NAV_ORDER, preferences.value.navOrder).filter((key) => key !== 'calls' || !iosStoreTextOnly())); // the iPhone Store build has no calls
 
 const dragged = signal<RailKey | null>(null);
 /** The destination the dragged one would land on (its drop marker). */

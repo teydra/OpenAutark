@@ -23,6 +23,7 @@ import { DayGroup } from './calendar-day.tsx';
 import { CalendarsGroup } from './calendar-sources.tsx';
 import { Group } from './controls.tsx';
 import { DevicesGroup } from './DevicesGroup.tsx';
+import { CallsSection } from './CallsSection.tsx';
 import { FeedbackPage } from './FeedbackPage.tsx';
 import { GeneralPage } from './GeneralPage.tsx';
 import { ModelSetup } from './ModelSetup.tsx';
@@ -88,6 +89,7 @@ const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
   ai: AiPage,
   apps: AppsPage,
   skills: SkillsPage,
+  calls: CallsSection,
   devices: DevicesGroup,
   feedback: FeedbackPage,
   about: AboutPage,

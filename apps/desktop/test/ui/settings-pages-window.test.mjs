@@ -34,7 +34,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
-const PAGES = ['General', 'Models', 'Calendar', 'Secrets', 'Security', 'Apps', 'Skills & memory', 'Devices', 'Feedback', 'About'];
+const PAGES = ['General', 'Models', 'Calendar', 'Secrets', 'Security', 'Apps', 'Skills & memory', 'Calls', 'Devices', 'Feedback', 'About']; // Calls rebuilt 07.12.2026: Settings → Calls
 
 test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-settings-pages-'));
