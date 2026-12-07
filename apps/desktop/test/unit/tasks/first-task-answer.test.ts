@@ -39,7 +39,7 @@ test('the failing case: a Tasks-page task closed quietly – the closing words s
   const h = rig();
   const { task } = await quickCreate(h.services, { text: ASK, target: { kind: 'agent', id: h.tom.id } }, HUMAN_ID);
   // what Opus did on 0.3.35: the checklist only as closing words, the task closed quiet, its result pointing at "the chat"
-  h.tasks.finish(task.id, { status: 'done', result: 'Checkliste im Chat geschickt.', quiet: true }, h.tom.id);
+  h.tasks.finish(task.id, { status: 'done', summary: 'Checkliste im Chat geschickt.', quiet: true }, h.tom.id);
   await h.turn(h.tom.id, task.id, LIST);
   const tom = h.lines(task.id).filter((message) => message.authorId === h.tom.id);
   assert.deepEqual(tom.map((message) => [message.body, message.silent]), [[LIST, false]], 'one visible line of the owner with the closing words');
