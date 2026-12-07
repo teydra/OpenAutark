@@ -8,8 +8,8 @@ import type { CacheTokens } from '../engines/types.ts';
 
 export interface DecisionBackend {
   readonly id: string;
-  /** Can answer now. Must be cheap (no network). */
-  available(): boolean;
+  /** Can answer now – this request, when one is given. Must be cheap (no network). */
+  available(request?: DecisionRequest): boolean;
   /** Raw answer; the service validates options and clamps confidence. */
   decide(request: DecisionRequest, signal: AbortSignal): Promise<DecisionResult>;
 }
@@ -24,6 +24,8 @@ export type StructuredRunner = (input: {
   system: string;
   prompt: string;
   schema?: Record<string, unknown>;
+  /** Stored files the call may look at (ids); a runner without eyes for them ignores them. */
+  files?: readonly string[];
   signal?: AbortSignal;
   /** SG: a higher effort than the helper default (e.g. 'medium' after an unsure low-effort answer). */
   effort?: Effort;
