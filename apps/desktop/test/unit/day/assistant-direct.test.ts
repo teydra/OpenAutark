@@ -18,7 +18,7 @@ test('an assistant that reports to the person is their assistant', () => {
   const f = dayFixture();
   f.org.add(manager());
   f.org.add(assistant());
-  assert.equal(personalAssistant({ org: f.org }, HUMAN_ID)?.id, 'ag_twin');
+  assert.equal(personalAssistant({ org: f.org as never }, HUMAN_ID)?.id, 'ag_twin');
 });
 
 test('an assistant that reports to another agent is not: nothing goes to it by itself, the personal manager stands in', () => {
@@ -26,7 +26,7 @@ test('an assistant that reports to another agent is not: nothing goes to it by i
   f.org.add(manager());
   f.org.add(assistant('ag_mgr'));
   assert.equal(ownAssistant(f.org.list(), HUMAN_ID), undefined);
-  assert.equal(personalAssistant({ org: f.org }, HUMAN_ID)?.id, 'ag_mgr');
+  assert.equal(personalAssistant({ org: f.org as never }, HUMAN_ID)?.id, 'ag_mgr');
 });
 
 test('the personal manager: the top of the org first, then the manager template, then the oldest', () => {

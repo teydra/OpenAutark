@@ -10,7 +10,6 @@ import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { BRIEF_INTERRUPTION_MS, interruptionNote, recordTurnInput } from '../../../src/runtime/agents/interruption-context.ts';
 import { RECAP_TITLE } from '../../../src/runtime/context/recent-actions.ts';
 import { restartNote } from '../../../src/runtime/agents/restart-note.ts';
-import { restartNote } from '../../../src/runtime/agents/restart-note.ts';
 import { buildTurn, noteLines, planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { noteLabel } from '../../../src/runtime/agents/note-label.ts';
 import { dueText } from '../../../src/runtime/context/time.ts';
