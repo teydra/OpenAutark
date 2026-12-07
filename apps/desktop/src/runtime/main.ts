@@ -123,7 +123,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const offOldData = startOldData(s);
   // 07.12.2026: every few hours a cheap model writes who is on what into <data>/company-picture.md, for the task router and
   // the team (router/digest.ts); not in the offline demo.
-  const offPicture = options.fakeEngine ? undefined : startCompanyPicture(s, pictureModel(s));
+  const offPicture = options.fakeEngine ? undefined : startCompanyPicture(s, core.scheduler, pictureModel(s));
   s.texts?.start(); // the text feed: 30 s after the start, then every 6 h, and before each fold
   // Demo/test mode: one account served by the deterministic fake engine, so the app works offline.
   if (options.fakeEngine && !s.accounts.list().some((account) => account.provider === 'compatible')) {

@@ -11,14 +11,13 @@
 import type { RuntimeServices } from '../contracts.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { collectDigestInput, type DigestInputDeps } from './digest-input.ts';
-import { loadPicture, storePicture, PICTURE_MAX } from './picture-file.ts';
+import { loadPicture, storePicture, PICTURE_MAX, PICTURE_STALE_MS } from './picture-file.ts';
 
 export const PICTURE_EVERY_MS = 3 * 3_600_000;
 /** The first look after a start, once the app has settled. */
 export const PICTURE_FIRST_MS = 5 * 60_000;
-/** How far back the first picture reads, and how old a picture may be to be built on. */
+/** How far back the first picture reads. */
 const FIRST_REACH_MS = 24 * 3_600_000;
-const BUILD_ON_MS = 48 * 3_600_000;
 
 export const PICTURE_SYSTEM = `I write the company picture of a company of people and AI agents: a short, current digest. The task router reads it to decide who gets a new piece of work, and colleagues read it to see who is on what.
 
@@ -61,8 +60,8 @@ export async function writeCompanyPicture(s: DigestDeps, ask: PictureAsk, signal
   if (onEmployeePc(s)) return 'skipped';
   const now = s.clock.now();
   const stored = loadPicture(s.paths.data);
-  const previous = stored && now - stored.through <= BUILD_ON_MS ? stored : undefined;
-  const since = previous?.through ?? now - (stored ? BUILD_ON_MS : FIRST_REACH_MS);
+  const previous = stored && now - stored.through <= PICTURE_STALE_MS ? stored : undefined;
+  const since = previous?.through ?? now - (stored ? PICTURE_STALE_MS : FIRST_REACH_MS);
   const input = collectDigestInput(s, since, now, previous?.text ?? '');
   if (!input) {
     if (previous) storePicture(s.paths.data, { ...previous, at: now, through: now });
@@ -79,22 +78,18 @@ export async function writeCompanyPicture(s: DigestDeps, ask: PictureAsk, signal
   return 'written';
 }
 
+/** The runtime's one timer (schedules/scheduler.ts). */
+export interface JobTimer { every(everyMs: number, at: number, run: () => Promise<unknown>): () => void }
+
 /** Runs it every few hours, the first time when the last picture is that old; returns the stop. */
-export function startCompanyPicture(s: DigestDeps, ask: PictureAsk, options: { everyMs?: number; firstMs?: number } = {}): () => void {
-  const every = options.everyMs ?? PICTURE_EVERY_MS;
-  const first = options.firstMs ?? PICTURE_FIRST_MS;
+export function startCompanyPicture(s: DigestDeps, timer: JobTimer, ask: PictureAsk): () => void {
   const stop = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const arm = (ms: number) => {
-    timer = setTimeout(() => void run(), ms);
-    timer.unref?.();
-  };
-  const run = async () => {
+  const now = s.clock.now();
+  const last = loadPicture(s.paths.data)?.at;
+  const wait = last === undefined ? PICTURE_FIRST_MS : Math.min(PICTURE_EVERY_MS, Math.max(PICTURE_FIRST_MS, last + PICTURE_EVERY_MS - now));
+  const off = timer.every(PICTURE_EVERY_MS, now + wait, async () => {
     try { await writeCompanyPicture(s, ask, stop.signal); }
     catch (error) { if (!stop.signal.aborted) s.log.warn('company picture not written', { error: String(error) }); }
-    if (!stop.signal.aborted) arm(every);
-  };
-  const last = loadPicture(s.paths.data)?.at;
-  arm(last === undefined ? first : Math.min(every, Math.max(first, last + every - s.clock.now())));
-  return () => { stop.abort(); clearTimeout(timer); };
+  });
+  return () => { stop.abort(); off(); };
 }

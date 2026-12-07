@@ -5,17 +5,14 @@
 // Owns: reading the current picture. Never: writes it (the digest job does) or sends it outside this PC.
 
 import type { RuntimeServices } from '../contracts.ts';
-import { loadPicture } from './picture-file.ts';
+import { loadPicture, PICTURE_STALE_MS } from './picture-file.ts';
 
 export type PictureDeps = Partial<Pick<RuntimeServices, 'paths' | 'db' | 'log' | 'clock'>>;
-
-/** A picture the digest has not looked at for this long says too little about now. */
-const STALE_MS = 48 * 3_600_000;
 
 /** The current company picture, '' when there is none. Never throws. */
 export async function readCompanyPicture(s?: PictureDeps): Promise<string> {
   try {
     const picture = s?.paths?.data ? loadPicture(s.paths.data) : undefined;
-    return picture && (s?.clock?.now() ?? Date.now()) - picture.at <= STALE_MS ? picture.text : '';
+    return picture && (s?.clock?.now() ?? Date.now()) - picture.at <= PICTURE_STALE_MS ? picture.text : '';
   } catch { return ''; }
 }

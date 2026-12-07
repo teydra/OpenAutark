@@ -10,6 +10,8 @@ import { writeAtomic } from '../root/text-doc.ts';
 
 /** The most characters of a picture: the router takes this much of it (router/context.ts). */
 export const PICTURE_MAX = 4000;
+/** A picture not looked at for this long says too little about now: it is neither read nor built on. */
+export const PICTURE_STALE_MS = 48 * 3_600_000;
 
 export interface Picture {
   /** The picture itself (Markdown). */

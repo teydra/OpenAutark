@@ -10,7 +10,8 @@ import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { collectDigestInput, shared, DIGEST_LIMITS } from '../../../src/runtime/router/digest-input.ts';
-import { pictureText, startCompanyPicture, writeCompanyPicture, PICTURE_SYSTEM, type DigestDeps, type PictureAsk } from '../../../src/runtime/router/digest.ts';
+import { pictureText, startCompanyPicture, writeCompanyPicture, PICTURE_EVERY_MS, PICTURE_FIRST_MS, PICTURE_SYSTEM, type DigestDeps, type PictureAsk } from '../../../src/runtime/router/digest.ts';
+import { SchedulerImpl, type SchedulerDeps } from '../../../src/runtime/schedules/scheduler.ts';
 import { readCompanyPicture } from '../../../src/runtime/router/picture.ts';
 import { formatPicture, loadPicture, parsePicture, pictureFile, PICTURE_MAX } from '../../../src/runtime/router/picture-file.ts';
 
@@ -210,21 +211,38 @@ test('the answer becomes the picture: dated, without a fence, cut at a line to w
   assert.equal(parsePicture('just some text'), undefined);
 });
 
-test('the schedule: the first run when the last picture is as old as the interval, then one per interval, none after the stop', async () => {
+test('the schedule: a job of the one timer – first when the last picture is as old as the interval, then one per interval, none after the stop', async () => {
   const c = company();
   const m = model();
   c.chat('ch_one', ['human', 'ag_dev']);
   c.say('ch_one', 'human', 'work');
-  const stop = startCompanyPicture(c.deps, m.ask, { everyMs: 60_000, firstMs: 5 });
-  await new Promise((resolve) => setTimeout(resolve, 120));
+  const armed: Array<{ run: () => void; ms: number }> = [];
+  const reported: Array<number | undefined> = [];
+  const scheduler = new SchedulerImpl({ db: c.deps.db, clock: c.deps.clock, wakes: { onChange: () => () => {}, dueAgents: () => [], dueBetween: () => [], nextDueAfter: () => undefined } } as unknown as SchedulerDeps,
+    { timers: { set: (run: () => void, ms: number) => armed.push({ run, ms }), clear: () => {} }, nextDue: { report: (at?: number) => reported.push(at) } });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const fire = async () => { c.later(armed.at(-1)!.ms); armed.at(-1)!.run(); await settle(); };
+
+  const stop = startCompanyPicture(c.deps, scheduler, m.ask);
+  scheduler.start();
+  assert.equal(armed.at(-1)!.ms, PICTURE_FIRST_MS);
+  await fire();
   assert.equal(m.asked.length, 1);
-  stop();
-  c.say('ch_one', 'human', 'more work', { at: c.now() });
+  assert.equal(armed.at(-1)!.ms, PICTURE_EVERY_MS);
   c.later(1);
-  const again = startCompanyPicture(c.deps, m.ask, { everyMs: 60_000, firstMs: 5 });
-  await new Promise((resolve) => setTimeout(resolve, 60));
-  assert.equal(m.asked.length, 1, 'a picture just written is not written again at the next start');
-  again();
+  c.say('ch_one', 'human', 'more work', { at: c.now() });
+  await fire();
+  assert.equal(m.asked.length, 2);
+  stop();
+  const left = armed.length;
+  scheduler.tick();
+  assert.equal(armed.length, left, 'after the stop nothing arms the timer for it');
+
+  c.later(HOUR);
+  startCompanyPicture(c.deps, scheduler, m.ask);
+  assert.equal(armed.at(-1)!.ms, PICTURE_EVERY_MS - HOUR, 'a picture written an hour ago is due when it is three hours old');
+  assert.ok(reported.every((at) => at === undefined), 'the job never starts a closed app');
+  await scheduler.stop();
   c.close();
 });
 
