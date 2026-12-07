@@ -1,6 +1,6 @@
 // The words the connectors service gives the AI and the person: what a connector needs when it wants a
 // sign-in or a key, a failure without its secrets, and a connector's address as the person recognises it.
-// Owns: clip, hasAuthorization, signInText, mailRefusedText, errorText, addressOf. Never: a token, header, env value,
+// Owns: clip, hasAuthorization, signInText, mailRefusedText, errorText, notRunning, failureText, addressOf. Never: a token, header, env value,
 // response body or address from an error (only the host of an http server).
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -31,6 +31,21 @@ export function errorText(error: unknown, name: string): string {
   if (error instanceof McpProtocolError) return `${name} answered with an error (code ${error.code}).`;
   if (error instanceof WorkforceError) return clip(error.message);
   return `Could not connect to ${name}.`;
+}
+
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/** #29 (from desquerteur/Autark-Plus bdd68b0): a local http server (127.0.0.1, localhost, [::1]) that refused the
+ *  connection – its desktop app (Fusion, Blender, KiCad …) is simply closed. A state, not a failure. */
+export function notRunning(error: unknown, connector: Connector): boolean {
+  if (!(error instanceof McpTransportError) || !error.refused || connector.transport !== 'http') return false;
+  try { return LOOPBACK.has(new URL(connector.url ?? '').hostname); } catch { return false; }
+}
+
+/** A failed connect as the AI and the person read it: a closed local app says to start it, the rest as errorText. */
+export function failureText(error: unknown, connector: Connector): string {
+  if (notRunning(error, connector)) return `${connector.name} is not running – nothing answers at ${addressOf(connector)}. Start it, then reconnect.`;
+  return errorText(error, connector.name);
 }
 
 /** What the person recognises: an http server's host, a command's name, a mailbox's address. */
