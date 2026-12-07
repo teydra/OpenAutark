@@ -72,6 +72,10 @@ export const SECTIONS: readonly SectionInfo[] = [
   { id: 'skills', title: 'Skills & memory', icon: 'folder', file: { path: 'skills', label: 'Open the skills folder', base: 'workspace' }, requires: ['skills.list'], keywords: [
     'skills', 'skill', 'new skill', 'descriptions', 'memory', 'memories', 'knowledge', 'library', 'open folder', 'modes', 'mode',
   ] },
+  { id: 'calls', title: 'Calls', icon: 'phone', file: SETTINGS_FILE, requires: [], keywords: [ // Calls rebuilt 07.12.2026 (DESIGN §2.8)
+    'call', 'calls', 'ring', 'ringing', 'night', 'quiet', 'display only', 'stop words', 'stop', 'continue', 'voice for calls', 'engine', 'chatgpt plan', 'api key',
+    'free voice', 'audio port', 'connect other apps', 'port', 'token',
+  ] },
   { id: 'devices', title: 'Devices', icon: 'monitor', file: SETTINGS_FILE, requires: [], keywords: [
     'this pc', 'company id', 'my id', 'enter a code', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone', 'connection', 'accept connection requests', 'requests', 'accept',
     'devices', 'pairing', 'code', 'qr', 'scan', 'tailscale', 'phone', 'pwa', 'web app', 'revoke', 'remove a device', 'communication only', 'new company id', 'relay', 'meeting server',

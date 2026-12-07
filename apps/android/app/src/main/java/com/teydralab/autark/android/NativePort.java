@@ -35,6 +35,8 @@
 // current, error?} and its 'call.audioRoute' {route} switches and is answered with the same message (CallAudioRoute); the same message
 // goes to the page again when a headset comes or goes; 'status' says audioRoute:true so the page knows. An accepted ring's call:
 // 'voice.live' also tells CallSession (MainActivity.voiceLive) – the Accept's route, #/chat/<id>?answer=<call>&autoAudio=1, is the page's cue.
+// The page takes that cue only after asking {t:'call.accepted'}, answered {t:'call.accepted', callId} with the ring whose Accept was
+// tapped here ('' when none): an address alone never opens the microphone (calls review U-1, 07.12.2026).
 // FCMWSZNH 24.11.2026: 'paste' {name, mime, data (base64)} – a picture from the keyboard's clipboard row (KeyboardContent) – goes to the page, which pastes it into its focused field. Never: addJavascriptInterface, a second port, a message from another origin, a picture of anything but
 // the app's window, or the plan login to the page.
 package com.teydralab.autark.android;
@@ -169,6 +171,12 @@ final class NativePort {
     /** Owner 25.11.2026: this phone's anonymous usage count – the switch and its words – to the page, which shows it in Settings › Security and answers a tap with {t:'usage', on}. */
     private void sendUsage() {
         try { send(new JSONObject().put("t", "usage").put("on", UsageCount.on(activity)).put("text", UsageText.SENTENCE)); } catch (JSONException ignored) { /* never for these values */ }
+    }
+
+    /** The ring whose Accept was tapped on this phone ('' when none): the page answers an accept address only for this call. */
+    private void sendAccepted() {
+        String id = CallSession.callId();
+        try { send(new JSONObject().put("t", "call.accepted").put("callId", id == null ? "" : id)); } catch (JSONException ignored) { /* never for a string */ }
     }
 
     /** 28.11.2026: the phone's "Include phone audio" switch and its words to the page (Settings › General), in English like the page. */
@@ -390,6 +398,7 @@ final class NativePort {
             case "voice.live": voice(in.optBoolean("on"), text(in, "kind")); break;
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;
+            case "call.accepted": sendAccepted(); break;
             case "update.idle": listener.updateIdle(in.optLong("id"), Boolean.TRUE.equals(in.opt("ready"))); break;
             case "phoneAudio": if (in.has("on")) PhoneAudio.set(activity, in.optBoolean("on")); sendPhoneAudio(); break;
             case "mix.start": mixStart(text(in, "id")); break;

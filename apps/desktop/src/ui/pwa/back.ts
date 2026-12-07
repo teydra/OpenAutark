@@ -36,6 +36,7 @@ export function nextBack(current: Route, open: Layers): 'overlay' | 'sheet' | 'p
     case 'tasks': return current.task ? { view: 'tasks' } : false; // the page is the tab root
     case 'settings': return current.section ? { view: 'settings' } : { view: 'tasks' };
     case 'chats': return { view: 'tasks' };
+    case 'calls': return { view: 'tasks' }; // Calls rebuilt 07.12.2026: a tab root like Chats
   }
 }
 

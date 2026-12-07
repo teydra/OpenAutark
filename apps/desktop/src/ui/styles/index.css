@@ -8,6 +8,7 @@
 @import "./header.css"; /* B-044: one header for every zone (lib/header.tsx) and the notice band */
 @import "./chat.css";
 @import "./call.css"; /* B-085: the floating call card and a call's row in the chat */
+@import "./calls.css"; /* Calls rebuilt 07.12.2026: the call sheet, in-call screen, pill, incoming card, Calls page */
 @import "./chat-tree.css"; /* B-078: sub-chats under their parent */
 @import "./chat-area.css"; /* B-072: a chat's area – its tabs above the messages */
 @import "./live-bar.css"; /* 13.11.2026: who works for the chat, above the composer */

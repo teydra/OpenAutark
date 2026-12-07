@@ -1,0 +1,95 @@
+// Calls rebuilt (DESIGN 07.12.2026 §2.4): the in-call screen's rules (src/ui/calls/in-call-model.ts) on the fake live
+// states (src/ui/calls/fake-live.ts): who is in (lead first), who listens ("Listening: Cleo, Dan +8"), who knocks, the
+// Digest line under each face, the Stop banner, the caption (partial and cut-by-barge-in lines), Luna's line for 5 s,
+// the engine badge with "unofficial" and the price, the pill and the green bar.
+// Owns: these assertions. Never: renders (test/ui/calls-incall-window.test.mjs).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fakeLive } from '../../../src/ui/calls/fake-live.ts';
+import {
+  andList, captionView, costLine, digestLine, engineBadge, engineDetails, gateLine, inAgents, knockingAgents, listeningLine,
+  pillLine, resumeWordFor, runningLine, stopBanner, titleLine,
+} from '../../../src/ui/calls/in-call-model.ts';
+
+const NOW = Date.UTC(2026, 11, 7, 14, 0, 0);
+
+test('roster: the lead first, then by when they came in; listeners by name in one line; the knocking agent apart', () => {
+  const state = fakeLive('normal', 'c1', NOW);
+  assert.deepEqual(inAgents(state).map((agent) => agent.name), ['Ava', 'Ben']);
+  const swapped = { ...state, lead: 'agent-ben' };
+  assert.deepEqual(inAgents(swapped).map((agent) => agent.name), ['Ben', 'Ava'], 'the lead picks up first, whoever came first');
+  assert.equal(listeningLine(state), 'Listening: Cleo, Dan +8');
+  assert.deepEqual(knockingAgents(state).map((agent) => agent.name), ['Noel']);
+  assert.equal(listeningLine({ agents: state.agents.filter((agent) => agent.role !== 'listening') }), undefined);
+});
+
+test('the Digest line: what it does, "working", "idle", and "on hold (was: …)" after a stop', () => {
+  assert.equal(digestLine({ doing: 'running tests · 2m', working: true }), 'running tests · 2m');
+  assert.equal(digestLine({ working: true }), 'working');
+  assert.equal(digestLine({}), 'idle');
+  assert.equal(digestLine({ held: true, doing: 'x' }, 'running tests'), 'on hold (was: running tests)');
+  assert.equal(digestLine({ held: true }), 'on hold');
+});
+
+test('the Stop banner names whose work is on hold and the resume word of the language', () => {
+  const stopped = fakeLive('stopped', 'c1', NOW);
+  assert.equal(stopBanner(stopped, 'weiter'), 'Stopped · Ava\'s work is on hold. Explain, then say "weiter" – or tap Continue.');
+  assert.equal(stopBanner(fakeLive('normal', 'c1', NOW), 'weiter'), undefined);
+  const two = { ...stopped, stop: { ...stopped.stop!, agents: ['agent-ava', 'agent-ben'] } };
+  assert.match(stopBanner(two, 'continue')!, /^Stopped · Ava and Ben's work is on hold\. Explain, then say "continue"/);
+  assert.equal(resumeWordFor(undefined, 'de-DE'), 'weiter');
+  assert.equal(resumeWordFor(undefined, 'en'), 'continue');
+  assert.equal(resumeWordFor(['los'], 'en'), 'los', 'the person\'s own word first');
+  assert.equal(andList(['Ava', 'Ben', 'Cleo']), 'Ava, Ben and Cleo');
+});
+
+test('the caption: the last three lines; a partial line greyed; a voice line cut by barge-in split into heard and unheard', () => {
+  const lines = captionView(fakeLive('normal', 'c1', NOW).caption);
+  assert.equal(lines.length, 3);
+  assert.deepEqual(lines.map((line) => line.side), ['person', 'agent', 'person']);
+  assert.equal(lines[1].heard, 'Okay, auf dem Server.');
+  assert.equal(lines[1].unheard, ' Ich sag es Ben gleich.');
+  assert.equal(lines[2].partial, true);
+  assert.equal(lines[0].unheard, '', 'a person\'s line is all heard');
+  assert.equal(captionView(fakeLive('normal', 'c1', NOW).caption, 1).length, 1);
+});
+
+test('Luna: "is listening…" while it decides, its pick for 5 s, then nothing', () => {
+  const quiet = fakeLive('quiet', 'c1', NOW);
+  assert.equal(gateLine(quiet, NOW), 'Luna is listening…');
+  const decided = { ...quiet, gate: { ...quiet.gate!, pending: false } };
+  assert.equal(gateLine(decided, NOW + 4_000, NOW), 'Luna: Ben – only listening for now');
+  assert.equal(gateLine(decided, NOW + 6_000, NOW), undefined);
+  assert.equal(gateLine({ agents: [] }, NOW), undefined);
+});
+
+test('the engine badge and its details: "unofficial" for the plan voice, the money so far for an API key', () => {
+  const plan = fakeLive('normal', 'c1', NOW).voice!;
+  assert.equal(engineBadge(plan), 'ChatGPT Live');
+  assert.equal(engineBadge({ ...plan, mode: 'quiet' }), 'ChatGPT Live · quiet');
+  assert.equal(engineBadge(undefined), 'Connecting…');
+  assert.equal(costLine(plan, 0), 'your plan · unofficial');
+  const api = fakeLive('api', 'c1', NOW).voice!;
+  assert.equal(costLine(api, 250_000, 0.05), 'API key · ~$0.05/min · 4:10 so far ≈ $0.21');
+  assert.equal(costLine({ paid: 'free' }, 0), 'free');
+  const rows = Object.fromEntries(engineDetails(plan, 60_000));
+  assert.equal(rows.Voice, 'ChatGPT Live');
+  assert.equal(rows.Model, 'gpt-live-1.1-codex');
+  assert.equal(rows.Cost, 'your plan · unofficial');
+  assert.equal(rows['Words spoken'], '312');
+  assert.equal(rows.Mode, 'live');
+});
+
+test('title, the pill and the green bar', () => {
+  const state = fakeLive('normal', 'c1', NOW);
+  assert.equal(titleLine('Leadership', state.startedAt, NOW), 'Leadership · 3:12');
+  assert.equal(pillLine(state, NOW), '3:12 Ava');
+  assert.equal(runningLine(state, NOW), 'In call · Ava, Ben · 3:12');
+});
+
+test('no voice named by the runtime: connecting, or the voice chat this device runs', () => {
+  assert.equal(engineBadge(undefined), 'Connecting…');
+  assert.equal(engineBadge(undefined, true), 'Voice chat');
+  assert.equal(engineBadge({ engine: 'talker', mode: 'live' }, true), 'Free voice', 'a named voice wins');
+});

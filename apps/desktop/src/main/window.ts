@@ -174,6 +174,7 @@ export class MainWindow {
         safeDialogs: true,
         spellcheck: true,
         devTools: deps.devTools,
+        ...(deps.devTools ? { additionalArguments: ['--autark-development'] } : {}), // the preload tells the UI: a development or test run
       },
     });
     this.window = window;
