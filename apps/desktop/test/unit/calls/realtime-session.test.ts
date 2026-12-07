@@ -21,7 +21,7 @@ import { callRecord } from '../../../src/shared/model/call.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { RealtimeCalls } from '../../../src/runtime/calls/realtime/session.ts';
 import type { Timers } from '../../../src/shared/flow/timers.ts';
-import { NO_REALTIME_ACCOUNT, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeVoice, voiceAgent } from '../../../src/runtime/calls/realtime/setup.ts';
+import { NO_REALTIME_ACCOUNT, otherAgents, realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeVoice, voiceAgent } from '../../../src/runtime/calls/realtime/setup.ts';
 import { wsConnect } from '../../../src/runtime/calls/wiring.ts';
 import { agent, harness } from '../chat/harness.ts';
 
@@ -107,7 +107,7 @@ test('a realtime session: audio both ways, quiet transcripts, hand-over, the age
   const realtime = new RealtimeCalls({ services: () => h.services, log: h.log, connect: wsConnect, timers: h.timers });
   await assert.rejects(realtime.open(h.solo.id, PC), new RegExp(NO_REALTIME_ACCOUNT.slice(0, 30)));
   withAccount(h.services, fake.url);
-  await assert.rejects(realtime.open(h.empty.id, PC), /this chat has neither/);
+  await assert.rejects(realtime.open(h.empty.id, PC), /this chat has none/); // calls rebuilt 07.12.2026: only a chat without any agent refuses
   const device = new AbortController();
   const opened = await realtime.open(h.solo.id, PC, device.signal);
   assert.equal(opened.model, 'gpt-realtime-mini');
@@ -199,7 +199,9 @@ test('in a default 1:1 with more agents: it speaks as the pair\'s agent; a colle
   h.chats.send({ conversationId: h.direct.id, authorId: 'ag_ava', authorKind: 'agent', body: 'I checked the cut.' });
   assert.deepEqual(realtimeHistory(h.services, h.direct.id, 'ag_ben'), [{ role: 'user', text: '(Ava wrote) I checked the cut.' }]);
   const realtime = new RealtimeCalls({ services: () => h.services, log: h.log, connect: wsConnect, timers: h.timers });
-  await assert.rejects(realtime.open(h.group.id, PC), /this chat has neither/);
+  // Calls rebuilt (07.12.2026): a group no longer refuses – the one voice speaks as the chat's lead and names the other agent.
+  assert.equal(realtimeAgent(h.services, h.group.id), 'ag_ben');
+  assert.match(realtimeInstructions(h.services, 'ag_ben', h.group.id, otherAgents(h.services, h.group.id, 'ag_ben')), /This call has more agents: Ava/);
   const opened = await realtime.open(h.direct.id, PC, new AbortController().signal);
   assert.equal(opened.agentId, 'ag_ben');
   await fake.until(() => fake.received.some((event) => event.type === 'session.update'));

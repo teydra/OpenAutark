@@ -15,7 +15,8 @@
 // B-081: open with a callId takes that call (call-log.ts take) once the provider is open (a failed start leaves the ring
 // ringing for the voice conversation): it answers an agent's ring – the voice speaks as the caller and opens with its
 // line – or takes the call over (this chat's session of it on another device here then ends; a session whose call row
-// shows another holder, also by sync, ends TAKEN_OVER). A ring in a chat with more agents is the voice conversation's.
+// shows another holder, also by sync, ends TAKEN_OVER). A ring in a chat with more agents: the voice speaks as the caller for the
+// whole team and names the others (calls rebuilt, 07.12.2026).
 // Owns: the sessions, their bounded event queues and the chat lines they write. Never: keeps audio, prices
 // anything (the provider bills) or lets another device use a session.
 
@@ -31,7 +32,7 @@ import { chatWakeKey } from '../../chat/delivery.ts';
 import type { CallLog, Taken } from '../call-log.ts';
 import { adapterFor } from './adapters.ts';
 import type { SocketFactory, VoiceEngine, VoiceEngineSession } from './engine.ts';
-import { agentNote, colleagueName, realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeRefusal, realtimeVocabulary, realtimeVoice } from './setup.ts';
+import { agentNote, colleagueName, otherAgents, realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeRefusal, realtimeVocabulary, realtimeVoice } from './setup.ts';
 import { assertChargeAllowed } from '../../accounts/paid-lock.ts';
 
 export { agentNote } from './setup.ts';
@@ -120,7 +121,7 @@ export class RealtimeCalls {
       session.off.push(this.s.bus.on('settings.updated', () => { try { mayCost(); } catch (error) { this.end(session, (error as Error).message); } }));
       session.engine = await engine.open({
         model: choice.model,
-        instructions: realtimeInstructions(this.s, agentId, conversationId),
+        instructions: realtimeInstructions(this.s, agentId, conversationId, otherAgents(this.s, conversationId, agentId)),
         voice: realtimeVoice(this.s.org.get(agentId)?.voice, choice.account),
         history: realtimeHistory(this.s, conversationId, agentId),
         handOver: true,

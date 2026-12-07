@@ -77,13 +77,15 @@ test('another device takes the call over: the first session ends TAKEN_OVER, her
   assert.equal(h.record().endedAt, undefined, 'the call goes on there');
 });
 
-test('a ring in a chat with more agents is the voice conversation\'s: realtime refuses before it takes anything', async () => {
+// Calls rebuilt (07.12.2026): this test asserted the old refusal ("several agents" – the voice conversation took such a ring).
+test('a ring in a chat with more agents: the voice speaks as the caller for the whole team and names the others', async () => {
   const h = setup({ group: true });
-  await assert.rejects(h.realtime.open(h.chat.id, PC, undefined, 'call_ring'), (error: Error & { code?: string }) => error.code === 'unavailable' && /several agents/.test(error.message));
-  assert.equal(h.opened.length, 0, 'no provider opened');
-  assert.deepEqual([h.record().participant, h.record().ring?.answeredAt], ['agent:ag_ava', undefined], 'it still rings');
-  const taken = h.log.take(h.chat.id, 'call_ring', PC); // the voice conversation's take (calls.start)
-  assert.equal(taken.answered, true);
+  const opened = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
+  assert.equal(opened.agentId, 'ag_ava', 'the caller, not the chat\'s lead');
+  assert.equal(h.opened.length, 1);
+  assert.match(h.opened[0].config.instructions, /I am Ava/);
+  assert.match(h.opened[0].config.instructions, /This call has more agents: Ben/);
+  assert.deepEqual([h.record().participant, h.record().ring?.answeredAt], ['device:pc', h.clock.now()], 'the ring is answered');
 });
 
 test('a realtime start that fails leaves the ring ringing: the voice conversation\'s take still answers it', async () => {

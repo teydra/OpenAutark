@@ -59,7 +59,9 @@ export const ENTRIES = [
 
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */
 export const KNOWN_ORPHANS = {
-  // none today (04.12.2026: StepList and ResultView were deleted with the task view)
+  // calls rebuilt (07.12.2026): the voice engines wait for the wiring of the call's voice (voice/wiring.ts wireVoice, package P4)
+  'src/runtime/calls/voice/socket-voice.ts': 'the socket voice engine – voice/wiring.ts imports it (calls rebuilt, P4)',
+  'src/runtime/calls/voice/talker-voice.ts': 'the free voice engine – voice/wiring.ts imports it (calls rebuilt, P4)',
 };
 
 const MODULE = /\.(?:ts|tsx|mjs|css)$/;
