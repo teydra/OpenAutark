@@ -1,8 +1,7 @@
 // The Tasks page as the work surface, its runtime half (rebuild tasks P5, plan §2.4–2.6, 30.11.2026; task router
 // 07.12.2026): a line that names nobody goes to "team" – stored at once, the router places it with its why –, its first
 // log line the person's words with the files, the owner woken once, a resend answering the first; a time the person
-// confirmed keeps it theirs, on their calendar; "Only me" keeps it the person's own to-do (their assistant sorts it,
-// never hands it on); with no agent at all it stays theirs. Progress is quiet: an agent's line in a task's room without a level draws no one (no dot,
+// confirmed keeps it theirs, on their calendar; "Only me" keeps it the person's own to-do (nobody is woken); with no agent at all it stays theirs. Progress is quiet: an agent's line in a task's room without a level draws no one (no dot,
 // no push), unless it asks (an ask block), names the person (@) or is marked push – a chat stays as it was.
 // Owns: these assertions only. Never: real engines or the UI.
 
@@ -35,7 +34,6 @@ test('a line that names nobody goes to the router: stored at once, placed with i
   assert.deepEqual(defaultReceiver(h.s), { kind: 'team', id: '' });
   const made = await h.quick('Order the 40 mm screws\nand check whether another shop is cheaper', { clientId: 'line-1', attachments: [SHOT] });
   assert.equal(made.task.title, 'Order the 40 mm screws');
-  assert.equal(made.assistantId, undefined, 'no sorting wake: the router places it');
   const placed = (await h.s.tasks.placed(made.task.id))!;
   assert.deepEqual([placed.assigneeKind, placed.assigneeId, placed.ledger.routed?.why], ['agent', 'ag_mia', 'Mia – orders and shopping are hers.']);
   assert.deepEqual(h.lines(made.task.id).map((line) => [line.authorId, line.body, line.attachments.map((file) => file.name)]),
@@ -46,12 +44,12 @@ test('a line that names nobody goes to the router: stored at once, placed with i
   assert.equal(h.lines(made.task.id).length, 1, 'and writes no second line');
 });
 
-test('"Only me" stays the person\'s own to-do (their assistant sorts it); a chosen receiver gets it; no assistant: it stays theirs', async () => {
+test('"Only me" stays the person\'s own to-do, waking nobody; a chosen receiver gets it; no assistant: it stays theirs', async () => {
   const h = world();
   const own = await h.quick('Water the plants', { private: true });
   assert.equal(own.task.assigneeKind, 'human');
   assert.equal(own.task.private, true);
-  assert.equal(own.assistantId, 'ag_mia', 'the assistant sorts it, never hands it on');
+  assert.equal(h.wakesOf('ag_mia').length, 0, 'nobody sorts it');
   assert.deepEqual(h.lines(own.task.id).map((line) => line.body), ['Water the plants'], 'its first log line too');
   const sent = await h.quick('Cut the trailer', { target: { kind: 'agent', id: 'ag_tom' } });
   assert.equal(sent.task.assigneeId, 'ag_tom');
@@ -59,8 +57,7 @@ test('"Only me" stays the person\'s own to-do (their assistant sorts it); a chos
   assert.equal(me.task.assigneeKind, 'human', '"Me" is the person\'s own');
   const at = h.clock.now() + 3_600_000;
   const timed = await h.quick('Call the tax advisor', { at, minutes: 30 });
-  assert.deepEqual([timed.task.assigneeKind, timed.task.at, timed.task.private, timed.assistantId], ['human', at, undefined, 'ag_mia'],
-    'a time the person confirmed keeps the line theirs, on their calendar – their assistant sorts it (and may hand it on)');
+  assert.deepEqual([timed.task.assigneeKind, timed.task.at, timed.task.private], ['human', at, undefined], 'a time the person confirmed keeps the line theirs, on their calendar');
   assert.deepEqual(defaultReceiver(world(false).s), { kind: 'team', id: '' }, 'no assistant: the router places it all the same');
   const alone = world(false, false);
   assert.equal(defaultReceiver(alone.s), undefined);

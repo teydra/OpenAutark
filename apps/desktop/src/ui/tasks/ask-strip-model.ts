@@ -10,6 +10,7 @@
 
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { YES_NO, isImportantAsk } from '../../shared/blocks/catalog.ts';
+import { ownerOf } from '../../shared/model/tasks.ts';
 
 /** At most this many answer buttons (the strip keeps one fixed line). */
 export const STRIP_ANSWERS = 3;
@@ -23,7 +24,7 @@ export const lineRoomOf = (todo: Pick<TaskView, 'id' | 'parentId' | 'conversatio
 /** Someone's open question to the person with a line to go to (no reminder of their own, no mini-app, no colleague's). */
 function isOpenAsk(todo: RoomTodo): boolean {
   const type = String(todo.widget?.type ?? '');
-  return todo.assigneeKind === 'human' && (todo.assigneeId ?? 'human') === 'human' && todo.status !== 'done' && todo.status !== 'dropped' && Boolean(todo.messageId)
+  return todo.assigneeKind === 'human' && ownerOf(todo) === 'human' && todo.status !== 'done' && todo.status !== 'dropped' && Boolean(todo.messageId)
     && type !== '' && type !== 'timer' && type !== 'app' && todo.createdBy !== 'human';
 }
 

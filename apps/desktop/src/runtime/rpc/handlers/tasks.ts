@@ -10,7 +10,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { validateBlock } from '../../../shared/blocks/validate.ts';
 import type { UiBlock } from '../../../shared/blocks/catalog.ts';
-import { TASK_KINDS, TODO_REPEATS, type CreateTaskInput, stillRuns, type Schedule, type ScheduleSpec, type Task, type TaskFilter, type TaskStatus, type TaskView } from '../../../shared/model/tasks.ts';
+import { TASK_KINDS, TODO_REPEATS, type CreateTaskInput, type Schedule, type ScheduleSpec, type Task, type TaskFilter, type TaskStatus, type TaskView } from '../../../shared/model/tasks.ts';
 import type { TaskPatch } from '../../tasks/service.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { answerWithSecrets } from '../../secrets/capture.ts';
@@ -363,7 +363,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const list = ctx.services.scheduler.list({ conversationId: optId(o, 'conversationId'), ownerId: optId(o, 'ownerId') });
     const agent = ctx.scope.kind === 'agent' || (ctx.scope.kind === 'owner' && ctx.scope.agentId !== undefined);
-    return (optBool(o, 'all') ?? !agent) ? list : list.filter(stillRuns); // what no longer runs reaches an agent when it asks
+    return (optBool(o, 'all') ?? !agent) ? list : list.filter((schedule) => schedule.active); // what no longer runs reaches an agent when it asks
   });
   table.add('schedules.update', { agent: 'open', params: {
     type: 'object',

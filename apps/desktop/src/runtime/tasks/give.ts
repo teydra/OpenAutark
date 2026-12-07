@@ -28,7 +28,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
-import { isFinished, isPaused, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Effort } from '../../shared/model/providers.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
@@ -42,6 +42,7 @@ import { recordChange } from './changes.ts';
 import { agentTarget, personTarget, routeContext, ROUTE_CONTEXT_CHARS, uniqueLabels, type Target } from '../router/context.ts';
 import { readCompanyPicture } from '../router/picture.ts';
 import '../contracts/people.ts';
+import { nameOf } from './names.ts';
 import '../contracts/open-fs.ts';
 
 /**
@@ -79,14 +80,6 @@ export function receiverOf(id: string, by: string): Receiver {
 /** The receiver's id as stored (the owner's to-do has none). */
 export const receiverId = (to: Receiver): string => to.kind === 'agent' ? to.id : to.kind === 'human' ? to.id ?? HUMAN_ID : 'team';
 
-/** A name for notes and lines. */
-export function nameOf(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>, id: string): string {
-  if (id === HUMAN_ID) { try { return s.settings?.get().profile.name?.trim() || 'the person'; } catch { return 'the person'; } }
-  if (id === SYSTEM_ID) return 'Autark';
-  if (isPersonId(id)) return s.people?.nameOf(id) ?? 'a colleague';
-  return s.org?.get(id)?.name ?? id;
-}
-
 /** Open (and waiting) work per owner, for the pick ("Ida (QA) · 3 open"). */
 function loads(s: Pick<RuntimeServices, 'db'>): Map<string, number> {
   const rows = s.db.all<{ who: string | null; n: number }>(
@@ -110,7 +103,7 @@ function busyNow(s: TaskServiceImpl['s']): ReadonlySet<string> {
  * Who decides work the router was unsure about (owner 07.12.2026): with `spaceId` the lead of that space, else (and
  * without a space) the personal manager – who gets work that spans areas or is unclear (owners.ts responsibleManager).
  */
-function personalManager(t: TaskServiceImpl, by: string, spaceId?: string): Agent | undefined {
+function unsureDecider(t: TaskServiceImpl, by: string, spaceId?: string): Agent | undefined {
   const found = t.s.org ? responsibleManager(t.s.org, spaceId) : undefined;
   return found && mayGiveTo(t, by, found.id) ? found : undefined;
 }
@@ -159,8 +152,8 @@ function routerInstructions(s: TaskServiceImpl['s']): string {
  */
 export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | 'notes' | 'spaceId'> & Partial<Pick<Task, 'files'>>, by: string, team?: string): Promise<Receiver> {
   const s = t.s;
-  const manager = personalManager(t, by, task.spaceId); // unsure work with a space: its lead; else the personal manager
-  const personal = task.spaceId ? personalManager(t, by) : manager;
+  const manager = unsureDecider(t, by, task.spaceId); // unsure work with a space: its lead; else the personal manager
+  const personal = task.spaceId ? unsureDecider(t, by) : manager;
   const targets = candidates(t, by, team, personal?.id);
   const fallback = (routed?: Routed): Receiver => {
     const to = ruleOwner(t, by, manager, targets);
@@ -254,7 +247,7 @@ export const GIVERS_KEPT = 5;
  * watcher's pick) hands nothing on.
  */
 export function giversAfter(task: Pick<Task, 'createdBy' | 'assignedBy' | 'ledger' | 'assigneeKind' | 'assigneeId'>, by: string): string[] {
-  const owner = task.assigneeKind === 'agent' ? task.assigneeId : task.assigneeId ?? HUMAN_ID;
+  const owner = ownerOf(task);
   const first = task.assignedBy ?? task.createdBy;
   const known = task.ledger.givers?.length ? task.ledger.givers : first === owner ? [] : [first];
   const chain = [...known, by].filter((id) => id && id !== SYSTEM_ID);
@@ -370,7 +363,7 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
  * real run 20.11.: two wakes, one with 4 output tokens).
  */
 export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
-  const owner = task.assigneeKind === 'agent' ? task.assigneeId : task.assigneeId ?? HUMAN_ID;
+  const owner = ownerOf(task);
   if (!owner || task.assigneeKind === 'team') return;
   const title = excerpt(task.title, 120);
   if (task.assigneeKind === 'agent') {

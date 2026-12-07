@@ -329,7 +329,7 @@ export class DesktopUpdates {
    * B-080 (host op app.install – app.install / system.install): a build from a file installs the way an update does – the
    * file must exist, then the same drain, then the relaunch helper with this installer (Windows: its Setup .exe; Linux:
    * the AppImage moved over $APPIMAGE) and quit. macOS refuses. A helper that cannot start resumes the app; any refusal
-   * before it tells the runtime (system.prepareRestart {cancel}), which answers the install record it kept (tasks/recover-notes.ts).
+   * before it tells the runtime (system.prepareRestart {cancel}), which answers the install record it kept (system/install-record.ts).
    */
   async installFile(installer: string): Promise<void> {
     const own = this.deps.install;

@@ -47,10 +47,10 @@ test('the chip says the state the person sees: Working, Needs you, Paused, Waiti
   assert.equal(word({ steps: [view({ id: 'task_2', ...mine, at: NOW + 3 * 86_400_000 })] }), 'Open', 'a part of theirs for a later day waits');
 });
 
-test('the toast names who got the task: its agent owner, else the assistant that sorts it, else the person', () => {
+test('the toast names who got the task: its agent owner, "Auto" while it is being placed, else the person', () => {
   const name = (id: string) => ({ ag_mia: 'Mia', ag_max: 'Max' })[id] ?? id;
   assert.equal(receiverName({ tasks: [view({ assigneeId: 'ag_max' })] }, name), 'Max');
-  assert.equal(receiverName({ tasks: [view({ assigneeKind: 'human', assigneeId: undefined })], assistantId: 'ag_mia' }, name), 'Mia');
+  assert.equal(receiverName({ tasks: [view({ assigneeKind: 'team', assigneeId: undefined })] }, name), 'Auto');
   assert.equal(receiverName({ tasks: [view({ assigneeKind: 'human', assigneeId: undefined })] }, name), 'You');
 });
 

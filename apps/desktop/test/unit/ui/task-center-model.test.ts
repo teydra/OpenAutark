@@ -75,8 +75,8 @@ test('"Me" (B-041): a recipient right after Auto that names the person, its labe
   assert.equal(TO_TASKS, '→ Tasks');
 });
 
-test('the receiver chip (rebuild tasks P5): nothing picked is the assistant – "Only me" while "AI helps" is off –, "Me" is "Only me", anyone else gets it', () => {
-  assert.deepEqual(lineReceiver(undefined, true), { onlyMe: false }, 'no target: the runtime gives it to the assistant');
+test('the receiver chip (rebuild tasks P5): nothing picked is Autark picking – "Only me" while "AI helps" is off –, "Me" is "Only me", anyone else gets it', () => {
+  assert.deepEqual(lineReceiver(undefined, true), { onlyMe: false }, 'no target: the runtime picks the owner');
   assert.deepEqual(lineReceiver(undefined, false), { onlyMe: true });
   assert.deepEqual(lineReceiver(ME_TARGET, true), { onlyMe: true });
   assert.deepEqual(lineReceiver({ kind: 'agent', id: 'ag_vic' }, false), { target: { kind: 'agent', id: 'ag_vic' }, onlyMe: false });

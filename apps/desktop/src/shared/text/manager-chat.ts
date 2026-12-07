@@ -9,20 +9,22 @@ import { HUMAN_ID } from '../ids.ts';
 import { isManager } from '../model/agent-kind.ts';
 import { directPair, type ConversationSummary } from '../model/chat.ts';
 import type { Agent } from '../model/org.ts';
+import { byId, depthOf } from '../model/org-chain.ts';
 import { chatSection } from './chat-sections.ts';
 
 /** What the chat rule looks at (a ConversationSummary has it). */
 export type ManagerChatInput = Pick<ConversationSummary, 'id' | 'settings' | 'members' | 'createdAt' | 'archivedAt' | 'task'>;
 
 /**
- * The first Manager – the person's personal manager: the seed agent (manager template first, B-078: a department head
- * beside it is never taken for it; else any manager by model/agent-kind.ts), top of the org, oldest first.
+ * The person's personal manager – the one answer everywhere (07.12.2026): among the managers (model/agent-kind.ts) the
+ * top of the org first, then the manager template (B-078: a department head beside it is never taken for it), oldest first.
  */
 export function managerAgent(list: readonly Agent[]): Agent | undefined {
+  const map = byId(list);
   return list
     .filter((agent) => !agent.archivedAt && isManager(agent, list))
-    .sort((a, b) => Number(a.template !== 'manager') - Number(b.template !== 'manager')
-      || Number(Boolean(a.managerId)) - Number(Boolean(b.managerId)) || a.createdAt - b.createdAt)[0];
+    .sort((a, b) => depthOf(map, a) - depthOf(map, b) || Number(a.template !== 'manager') - Number(b.template !== 'manager')
+      || a.createdAt - b.createdAt || a.id.localeCompare(b.id))[0];
 }
 
 /**

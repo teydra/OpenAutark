@@ -86,7 +86,7 @@ export interface Host {
   /** MM7: long start work is about to run before the runtime is ready (applying a staged restore); the host waits longer. */
   extendBoot?(reason: 'restore'): Promise<void>;
   /**
-   * B-080 (app.install, system.install – tasks/recover-notes.ts installBuild): installs the Autark build `installer` on this
+   * B-080 (app.install, system.install – system/install-record.ts installBuild): installs the Autark build `installer` on this
    * PC the way an update installs – main answers, then drains this runtime, runs the installer and starts the new version.
    * Missing on hosts without the app (headless: the person or the service manager installs there).
    */
@@ -99,7 +99,7 @@ export interface Host {
   removeCompany?(input: { id: string | null; name?: string }): Promise<{ ok: true }>;
   /**
    * App version and whether running packaged; `companies` (B-072): where the companies on this PC live; `start` (B-078): this
-   * company's `--start=` flag; `pid` (B-080): the app's own process – an install ends it (tasks/recover-notes.ts).
+   * company's `--start=` flag; `pid` (B-080): the app's own process – an install ends it (system/install-record.ts).
    */
   app: { version: string; packaged: boolean; resourcesDir: string; dataDir: string; executable: string; companies?: AppInfo['companies']; start?: CompanyStart; pid?: number };
 }

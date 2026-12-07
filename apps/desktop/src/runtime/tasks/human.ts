@@ -47,7 +47,6 @@ import { answerFiles, fileNames } from './answer-files.ts';
 import { releaseAppFiles } from './app-files.ts';
 import { authorOf, evidenceFor, postAnswer } from './answer-receipt.ts';
 import { blockTodo } from './block-todo.ts';
-import { toTask } from './repo.ts';
 import { threadOf } from './thread.ts';
 import { declineFrom, declineTodo } from './decline.ts';
 import { nextRepeat, prepareWidget, repeatOf, repeats } from './timers.ts';
@@ -60,6 +59,7 @@ import { relayAnswer } from '../security/answer-relay.ts'; // Umzug H2: an answe
 import { currentCaller } from '../rpc/caller.ts';
 import type { ApprovalAnswer } from '../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { toTask } from '../../shared/model/from-row.ts';
 
 const DAY_MS = 86_400_000;
 /** The context a chat block's to-do keeps from its message (A3 rule 2). */

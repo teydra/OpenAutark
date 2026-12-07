@@ -2,7 +2,7 @@
 // to-dos, with their count –, Other, AI only), a quest's colour from its id (eight hues), the quests a to-do can move
 // into, the person's open to-dos in order (overdue and today first, timed by time, the rest by age, then Later), their
 // "Done today", and the lists by state (rebuild tasks P5): Needs you (needsYou and the cards), Yours, Working, Waiting,
-// Done today – one job in one list, a task with parts one row; ?owner= and Other narrow them; who is sorting a new line.
+// Done today – one job in one list, a task with parts one row; ?owner= and Other narrow them.
 // Owns: these assertions only. Never: the DOM, rpc or a real clock.
 
 import { test } from 'node:test';
@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import type { Schedule, Task } from '../../../src/shared/model/tasks.ts';
 import { waitingCards } from '../../../src/shared/model/waiting-cards.ts';
 import {
-  HUES, doerOf, doneToday, forYou, nextNote, pageLists, questChoices, questHue, questLines, questProgress, sortingAgent, type ListsInput,
+  HUES, doerOf, doneToday, forYou, nextNote, pageLists, questChoices, questHue, questLines, questProgress, type ListsInput,
 } from '../../../src/ui/tasks/page-model.ts';
 
 const NOW = Date.UTC(2026, 10, 20, 8, 40);
@@ -166,12 +166,4 @@ test('notes and progress: a task\'s next note about it or its parts; progress co
   const soon = reminder({ nextAt: NOW + 60_000 });
   assert.equal(nextNote([soon], new Set(['task_x'])), undefined, 'not about the task');
   assert.deepEqual(questProgress([task({ status: 'done' }), task(), task({ status: 'dropped' })]), { done: 1, total: 2 });
-});
-
-test('"<assistant> is sorting…": only on the told to-dos, only while a run of it that began after the line is live', () => {
-  const told = { agentId: 'ag_paula', at: NOW, ids: ['task_new00001'] };
-  assert.equal(sortingAgent(told, 'task_new00001', [{ agentId: 'ag_paula', startedAt: NOW + 2000 }]), 'ag_paula');
-  assert.equal(sortingAgent(told, 'task_new00001', [{ agentId: 'ag_paula', startedAt: NOW - 60_000 }]), undefined, 'an older run is other work');
-  assert.equal(sortingAgent(told, 'task_other0001', [{ agentId: 'ag_paula', startedAt: NOW + 2000 }]), undefined);
-  assert.equal(sortingAgent(null, 'task_new00001', []), undefined);
 });

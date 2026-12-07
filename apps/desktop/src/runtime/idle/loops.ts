@@ -11,8 +11,8 @@ import type { RuntimeServices } from '../contracts.ts';
 import { isFinished, type TaskView } from '../../shared/model/tasks.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { nextNoteOn } from '../context/quest-text.ts';
-import { nameOf } from '../tasks/give.ts';
 import { isCheckInWake } from './check-in.ts';
+import { nameOf } from '../tasks/names.ts';
 
 /** One open loop: a task of mine, or a person's line my last turn left unanswered. */
 export type Loop = { kind: 'task'; id: string; title: string } | { kind: 'line'; chatId: string; who: string };

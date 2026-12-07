@@ -1,8 +1,7 @@
 // The person's line (Quests round 20.11.2026, runtime/tasks/quick.ts – the one intake): a task at once. Rebuild tasks P5
-// (30.11.2026): no target and not "Only me" – their assistant's task (it does it or splits and hands it on), unless it
-// carries a time they confirmed (then their own, on their calendar, their assistant sorting it); "Only me" – their own
-// to-do, in a quest, at a time they confirmed, their assistant sorting it, never handing it on; a target other than 'me'
-// – straight to that agent, manager's branch, team or person of the organisation.
+// (07.12.2026): no target and not "Only me" – "team", the router places it, unless it carries a time they confirmed (then
+// their own, on their calendar); "Only me" – their own to-do, in a quest, at a time they confirmed; a target other than
+// 'me' – straight to that agent, manager's branch, team or person of the organisation.
 // Joins Methods by module augmentation.
 // Owns: the shapes only. Never: behaviour or a second task store.
 
@@ -22,7 +21,7 @@ export interface QuickTaskTarget {
 
 /**
  * One line of the person's text as runtime/tasks/quick.ts quickCreate takes it (tasks.addLine makes each line through it):
- * a task now – their assistant's by default (rebuild tasks P5), the target's, or their own with "Only me".
+ * a task now – the router's to place by default, the target's, or their own with "Only me".
  */
 export interface QuickTaskParams {
   text: string;
@@ -37,7 +36,7 @@ export interface QuickTaskParams {
   minutes?: number;
   /** The quest the to-do goes into. */
   quest?: string;
-  /** "Only me": the person does it themselves; the AI keeps it in view and never takes it over. Absent: Settings › day.aiHelps (on: the assistant gets it). */
+  /** "Only me": the person does it themselves; the AI keeps it in view and never takes it over. Absent: Settings › day.aiHelps (on: Autark picks who does it). */
   private?: boolean;
   /** Idempotency key: a retried post returns the task the first one made. */
   clientId?: string;
@@ -45,8 +44,6 @@ export interface QuickTaskParams {
 
 export interface QuickTaskResult {
   task: TaskView;
-  /** The assistant that was woken to sort it, when one was. */
-  assistantId?: string;
 }
 
 /**
@@ -90,8 +87,6 @@ export type LineDevice = (typeof LINE_DEVICES)[number];
 export interface AddLineResult {
   /** The to-dos that stand, in the order of the lines. */
   tasks: TaskView[];
-  /** The assistant that was woken to sort them, when one was. */
-  assistantId?: string;
   /** The titles of the lines that did not stand (the others did; send those again). */
   failed: string[];
 }
