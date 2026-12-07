@@ -225,7 +225,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const plansFrame = [...frame, '.first-run-card .model-setup-plan', '.first-run-card .model-setup-plan + .model-setup-plan', '.first-run-card .model-setup-buttons .first-run-link', '.first-run-actions button.primary'];
   const codex = buttons.locator('button.model-setup-plan', { hasText: 'Codex plan' });
   const claude = buttons.locator('button.model-setup-plan', { hasText: 'Claude plan' });
-  await expectStable(page, plansFrame, async () => { await codex.click(); await waitStatus(/^Installing Codex – this takes about a minute…$/); });
+  await expectStable(page, plansFrame, async () => { await codex.click(); await waitStatus(/^Connecting your Codex plan – this takes about a minute…$/); });
   assert.equal(await codex.getAttribute('aria-busy'), 'true', 'busy on the pressed button');
   assert.equal(await claude.getAttribute('aria-busy'), null, 'and on that one only');
   await shot('first-run-04a-plan-installing');
@@ -293,7 +293,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(await ai.locator('.account-row.plan.provider-codex').count(), 2, 'both accounts remain connected');
   assert.deepEqual(await page.evaluate(() => window.__planFake.calls.filter((method) => method === 'accounts.try' || method === 'accounts.login')), [], 'neither sign-in sent a model turn or replaced an account');
   // Claude plan: a failed install says why in the same line, red; nothing moves.
-  await expectStable(page, plansFrame, async () => { await claude.click(); await waitStatus(/^Installing Claude Code – this takes about a minute…$/); });
+  await expectStable(page, plansFrame, async () => { await claude.click(); await waitStatus(/^Connecting your Claude plan – this takes about a minute…$/); });
   await waitHeld('accounts.install');
   const scansFailed = await detects();
   await expectStable(page, plansFrame, async () => {
@@ -356,6 +356,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await size(1280, 820);
   await page.waitForTimeout(400);
 
+  await about.getByRole('combobox', { name: 'Language' }).selectOption('de');
   // Start: the profile is saved, nobody is created, the Manager's chat opens with its two opening lines – F07 the start
   // line in the person's name, then the Manager's first message directly below it (B-090: both written by the app, no
   // turn) – and the Manager answers the person's reply; that first turn reads the start line too.
@@ -364,6 +365,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const chatId = await page.evaluate(() => decodeURIComponent(location.hash.slice('#/chat/'.length)));
   const done = await settings();
   assert.deepEqual([done.profile.name, done.profile.company], ['Test Person', 'Test GmbH']);
+  assert.equal(done.profile.language, 'de', 'Start saves the selected language');
   assert.deepEqual(done.onboarding, { completed: true, step: 'done' });
   assert.equal(done.security?.mode, 'trust', 'Start writes the Trust AI defaults');
   assert.equal(done.library?.publish, false, 'unticked: sharing in the public library is off');
@@ -381,7 +383,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.match(startLine.body, /^(Sent by Autark|Von Autark gesendet|Envoyé par Autark|Enviado por Autark)\b/, 'the start line, in the PC language');
   const welcome = messages.filter((message) => message.authorId === manager.id);
   assert.equal(welcome.length, 1, "the Manager's first message, once");
-  assert.match(welcome[0].body, /^(Hi|Hallo|Bonjour|Hola) Test Person, .*\n1\. \*\*/s, 'in the PC language, with the numbered questions');
+  assert.match(welcome[0].body, /^Hallo Test Person, [^\n]+\n\n- \*\*Oder gib mir einfach eine kleine erste Aufgabe\*\*/, 'the German greeting offers one small job before its optional questions');
   assert.equal(welcome[0].seq, startLine.seq + 1, "the Manager's first message directly below the start line");
   assert.deepEqual(messages.map((message) => message.id), [startLine.id, welcome[0].id], 'nothing else in the chat');
   assert.ok(messages.every((message) => !message.runId), 'both written by the app, no model run');

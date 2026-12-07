@@ -106,9 +106,9 @@ test('Start calls onboarding.start without params and opens the Manager\'s chat'
   assert.deepEqual(route.value, { view: 'chat', id: 'cv_first' }, "the Manager's chat opens");
 });
 
-test('About you asks only the name and the company – kept in the draft over a remount – and no permission question', () => {
+test('About you asks for name, company and language, but not permissions', () => {
   const card = readFileSync(path.join(root, 'src/ui/onboarding/AboutCard.tsx'), 'utf8');
-  assert.deepEqual([...card.matchAll(/<(?:span|label) class="field-label"[^>]*>(.*?)<\/(?:span|label)>/g)].map((match) => match[1]), ['Your name', 'Company']);
+  assert.deepEqual([...card.matchAll(/<(?:span|label) class="field-label"[^>]*>(.*?)<\/(?:span|label)>/g)].map((match) => match[1]), ['Your name', 'Company', 'Language']);
   assert.doesNotMatch(card, /<textarea|firstTask/, 'no first-request field');
   assert.match(card, /useState\(draft\.name \?\? profile\?\.name \?\? ''\)/, 'a remount (desktop ↔ phone shell) starts from the draft');
   assert.match(card, /draft\.company = next/, 'every change is kept in the draft');
