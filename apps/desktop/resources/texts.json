@@ -152,8 +152,8 @@
    "minApp": "0.3.34"
   },
   "skills/app-guide/SKILL.md": {
-   "v": 3,
-   "sha256": "7a69b09cf1ec6eec55227a351838c55a84ec182c77c3bf8fae63713f46795830",
+   "v": 6,
+   "sha256": "357dde32f2a58124c1623eb8d1879b73a88f408780eb94421224b330f2122c0c",
    "minApp": "0.3.34"
   },
   "skills/app-look/SKILL.md": {

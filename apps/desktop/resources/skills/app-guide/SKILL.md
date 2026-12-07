@@ -59,12 +59,10 @@ cover is one RPC call away (`wf call rpc.methods`; with params `wf call <method>
 `'<json>' | wf call <method> -`), and a new channel such as Signal is a small script: skills `app-data-model`, `chat-bridge`.
 
 ## Models and accounts
-- Engines: Claude Code (Claude plan), Codex (ChatGPT plan), Google Antigravity ("Google plan": personal Google
-  accounts, one per PC), the plan CLIs Gemini CLI (Google Workspace Code Assist licences – Google refuses personal
-  accounts there since June 2026; several accounts side by side, the next takes over when one used up its day), Kimi
-  Code and Copilot CLI, API
-  keys (OpenAI, Anthropic, OpenRouter, Gemini, xAI, DeepSeek or any compatible base URL) and local servers (Ollama,
-  LM Studio, llama.cpp, vLLM). Logins happen in the official CLIs; plan logins on this PC are found and used.
+- Engines: Claude Code (Claude plan), Codex (ChatGPT plan), Antigravity (Google plan), Kimi Code, Gemini CLI
+  (Workspace), Copilot CLI, API keys (OpenAI, Anthropic, OpenRouter, Gemini, xAI, DeepSeek or a compatible base URL)
+  and local servers (Ollama, LM Studio, llama.cpp, vLLM). Logins happen in official CLIs; plan logins here are
+  found and used.
 - One login is enough to start. Routing picks the model where a context starts and the effort and account per turn,
   from curated model ratings and the plans' remaining quota (Claude Code first by default); I name another model with
   `model.set` (a model or a need: stronger, cheaper, faster …), and it runs from my next context and stays my model until I, my lead or the person names another. Small models do background work such as compaction and decisions. To connect
