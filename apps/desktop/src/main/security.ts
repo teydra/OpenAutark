@@ -5,7 +5,7 @@
 // and the 15 s media arming. Never: touches Electron or decides anything from page-supplied
 // claims (facts come from Electron's own event objects).
 
-import { routeSandboxUrl } from './protocols/rules.ts';
+import { parseBlobUrl, routeSandboxUrl } from './protocols/rules.ts';
 
 /** Arming window after mediaArm (a user gesture) for getUserMedia/getDisplayMedia. */
 export const MEDIA_ARM_MS = 15_000;
@@ -59,9 +59,17 @@ export function mainFrameNavigation(url: string): NavigationDecision {
   return external ? { allow: false, openExternal: external } : { allow: false };
 }
 
-/** Sub-frames may only load ```app mini-tools (wf-sandbox://app/…), views of <data>/pages (wf-sandbox://page/…) or blank documents. */
+/** Chromium's built-in PDF viewer (a fixed component extension id): the frames it opens inside a PDF's frame. */
+export const PDF_VIEWER_ORIGIN = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/';
+
+/**
+ * Sub-frames may only load ```app mini-tools (wf-sandbox://app/…), views of <data>/pages (wf-sandbox://page/…) or blank
+ * documents – and (issue #1, 07.12.2026) one stored file (wf-file://<blob id>, the Media tab's PDF) with the PDF viewer's
+ * own frames; without those the viewer stays a blank grey page (checked in Electron 45.4.1).
+ */
 export function subFrameNavigationAllowed(url: string): boolean {
   if (url === 'about:blank' || url === 'about:srcdoc') return true;
+  if (parseBlobUrl(url) || url.startsWith(PDF_VIEWER_ORIGIN)) return true;
   const kind = routeSandboxUrl(url)?.kind;
   return kind === 'app' || kind === 'page';
 }
