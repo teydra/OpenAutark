@@ -68,7 +68,7 @@ function Face(props: { chat: ConversationSummary | undefined; bar: boolean; titl
   if (!props.bar || members.length < 2 || chat.settings.image) return <span class="calls-face"><ChatFace chat={chat} size={40} /></span>;
   return (
     <span class="calls-face pair" aria-hidden="true">
-      {members.map((member) => <AgentAvatar key={member.memberId} agentId={member.memberId} size={30} />)}
+      {members.map((member) => <AgentAvatar key={member.memberId} agentId={member.memberId} size={28} />)}
     </span>
   );
 }

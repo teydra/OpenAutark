@@ -219,10 +219,10 @@
 .calls-entry { display: flex; align-items: center; gap: 8px; min-height: 64px; padding: 0 12px 0 0; }
 .calls-entry.bar { min-height: 68px; margin: 4px 10px; padding-right: 10px; border-radius: 14px; background: var(--hover); }
 .calls-entry.row:hover { background: var(--hover); }
-.calls-entry.selected { background: var(--selected); }
+.calls-entry.selected { background: var(--selected); box-shadow: inset 0 0 0 1.5px var(--focus); } /* a bar is grey already: the ring says which chat is open */
 .calls-open { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; align-self: stretch; padding: 8px 0 8px 16px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .calls-entry.bar .calls-open { padding-left: 10px; }
-.calls-face { display: grid; place-items: center; flex: none; width: 44px; height: 44px; }
+.calls-face { display: grid; place-items: center; flex: none; width: 42px; height: 42px; }
 .calls-face.pair { position: relative; }
 .calls-face.pair > * { position: absolute; box-shadow: 0 0 0 2px var(--surface); }
 .calls-face.pair > :first-child { top: 0; left: 0; }
@@ -233,7 +233,8 @@
 .calls-count { color: var(--muted); }
 .calls-entry.unseen .calls-title { font-weight: 700; color: var(--text); }
 .calls-line { display: flex; align-items: center; gap: 5px; overflow: hidden; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); white-space: nowrap; }
-.calls-line > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+/* the narrow PC list: the line takes a second line rather than losing its time and length */
+.calls-line > span:last-child { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
 .calls-line.missed { color: var(--danger); }
 .calls-line.live { color: var(--success); font-weight: 600; }
 .calls-again { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--text); cursor: pointer; }
