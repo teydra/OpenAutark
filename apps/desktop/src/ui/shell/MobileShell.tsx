@@ -57,6 +57,8 @@ import { WorkspacePane } from '../workspace/WorkspacePane.tsx';
 import { ProfileButton } from './ProfileMenu.tsx';
 import { UpdateButton } from './UpdateButton.tsx';
 import { StatusLine } from './StatusLine.tsx';
+import { CallPillRow } from '../calls/CallPill.tsx';
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { phoneView } from './views.ts';
 import type { RailKey } from './nav-order.ts';
 import { navOrder } from './rail-order.ts';
@@ -139,6 +141,7 @@ export function MobileShell() {
     <div class={`mobile-shell${pushed ? ' pushed' : ''}${view.ownHeader ? ' own-header' : ''}`}>
       {!view.ownHeader && <TopRow key={view.key} view={view} />}
       <StatusLine />
+      {!iosStoreTextOnly() && <CallPillRow />} {/* Calls rebuilt: the shrunk call's pill, in its own row like the status line */}
       <main class="mobile-main" id="main" ref={main}>
         {view.body}
       </main>

@@ -59,13 +59,13 @@ export function IncomingCall() {
       </div>
       <div class="incoming-actions">
         <button type="button" class="call-round decline" aria-label="Decline" onClick={() => { hide(); void declineRing(call.callId); }}>
-          <Icon name="phone-disconnect" size={22} /><span>Decline</span>
+          <span class="call-round-dot"><Icon name="phone-disconnect" size={22} /></span><span>Decline</span>
         </button>
         <button type="button" class="call-round text" aria-label="Answer by text" onClick={() => { hide(); navigate({ view: 'chat', id: call.conversationId }); void declineRing(call.callId); }}>
-          <Icon name="chat-text" size={22} /><span>Answer by text</span>
+          <span class="call-round-dot"><Icon name="chat-text" size={22} /></span><span>Answer by text</span>
         </button>
         <button type="button" class="call-round accept" aria-label="Accept" onClick={() => { hide(); acceptRing(call); }}>
-          <Icon name="phone" size={22} /><span>Accept</span>
+          <span class="call-round-dot"><Icon name="phone" size={22} /></span><span>Accept</span>
         </button>
       </div>
     </section>,

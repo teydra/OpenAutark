@@ -50,7 +50,7 @@ import { FeedbackMenu } from '../feedback/FeedbackMenu.tsx'; // B-055 Q4: the me
 import { ColumnResize } from './ColumnResize.tsx';
 import { desktopBubble } from './DesktopBubbleHandle.tsx';
 import { TourDialog } from '../tour/TourDialog.tsx'; // B-055: the feedback tour (replay)
-import { CallLayer } from '../calls/CallPill.tsx'; // Calls rebuilt 07.12.2026: the phone's in-call screen and pill
+import { CallLayer } from '../calls/CallPill.tsx'; // Calls rebuilt 07.12.2026: the phone's in-call screen (its pill: MobileShell.tsx)
 import { IncomingCall } from '../calls/IncomingCall.tsx';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 

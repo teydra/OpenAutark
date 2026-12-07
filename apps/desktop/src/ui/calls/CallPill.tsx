@@ -1,7 +1,8 @@
 // Calls rebuilt (DESIGN 07.12.2026 §2.4, owner: "the call stays with me while I look at other things"): the phone's call
 // layer. While this device talks in a call whose live state is known, the in-call screen (InCall.tsx) fills the phone
-// screen over the stack; ▾ or the phone's Back shrinks it to a green pill in the top row ("● 3:12 Ava") that every screen
-// shows, and a tap on the pill brings the screen back. A call that starts opens the screen once by itself. On a PC the
+// screen over the stack; ▾ or the phone's Back shrinks it to a green pill ("● 3:12 Ava") that every screen shows – in its own
+// row under the top row (CallPillRow, placed by MobileShell.tsx), so it covers none of the row's cells – and a tap on the
+// pill brings the screen back. A call that starts opens the screen once by itself. On a PC the
 // call lives in its chat (the docked panel or the floating card, chat/call/CallCard.tsx) – this layer draws nothing there.
 // Owns: the phone's full screen / pill switch. Never: starts or ends audio (CallHeader.tsx hangUp), changes the call.
 
@@ -39,14 +40,19 @@ export function CallLayer() {
     if (!open) return;
     return addBackLayer({ open: () => inCallOpen.peek() !== null, close: () => { inCallOpen.value = null; } });
   }, [open]);
-  if (!state) return null;
+  if (!state || !open) return null;
   const minimize = () => { inCallOpen.value = null; };
   return createPortal(
-    open
-      ? <div class="in-call-layer"><InCall state={state} layout="phone" onMinimize={minimize} onHangUp={() => hangUp(state.conversationId, state.callId)} /></div>
-      : <CallPill state={state} onOpen={() => { inCallOpen.value = state.callId; }} />,
+    <div class="in-call-layer"><InCall state={state} layout="phone" onMinimize={minimize} onHangUp={() => hangUp(state.conversationId, state.callId)} /></div>,
     document.body,
   );
+}
+
+/** The pill's row under the phone's top row while the call screen is shrunk (MobileShell.tsx places it). */
+export function CallPillRow() {
+  const state = isMobile.value ? myCall() : undefined;
+  if (!state || inCallOpen.value === state.callId) return null;
+  return <div class="call-pill-row"><CallPill state={state} onOpen={() => { inCallOpen.value = state.callId; }} /></div>;
 }
 
 /** "● 3:12 Ava" – the running call, one tap away from every screen. */
