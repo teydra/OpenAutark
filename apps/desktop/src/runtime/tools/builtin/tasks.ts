@@ -30,7 +30,7 @@ import type { ToolContext, ToolDef } from '../types.ts';
 import { EFFORT_PROPERTY, WHEN_PROPERTY, failure, json } from '../types.ts';
 import { HUMAN_ID, TASK_REF } from '../../../shared/ids.ts';
 import { askProblem, type UiBlock } from '../../../shared/blocks/catalog.ts';
-import { isFinished, type Evidence, type Task, type TaskResult, type TaskWait } from '../../../shared/model/tasks.ts';
+import { isFinished, type Evidence, type Task, type TaskResult, type TaskWait, ownerOf } from '../../../shared/model/tasks.ts';
 import { readChecklist, settleItems, type PlanItem } from '../../../shared/model/task-plan.ts';
 import { askBackLine, droppedAsk } from '../../tasks/cards.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
@@ -40,7 +40,7 @@ import { postAsk } from '../../tasks/human.ts';
 import { rateLine } from '../../library/used.ts'; // 04.12.2026: the closing answer asks for a rating of a public skill used
 import { askTarget } from '../../people/ask-target.ts';
 import { chatIfAny, clip, defineTool, internal } from './util.ts';
-import { isQuest, ownerOf } from '../../context/quest-text.ts';
+import { isQuest } from '../../context/quest-text.ts';
 import { AGENT_TIME, DAY_LENGTH, QUEST_TIME, answer, isPerson, keepPersonLine, personTimeRefused, questOf, receiverOf, requireTask, startedBy, timeOf, turnTask } from './tasks-util.ts';
 import { isDayOnly } from '../../../shared/model/day-settings.ts';
 import { namesFor, nameOf } from '../../tasks/names.ts';
