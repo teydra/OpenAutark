@@ -11,7 +11,7 @@ import { callRecord } from '../../../src/shared/model/call.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { callLogOf, createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
-import { ALREADY_NOTE, CALL_NOTE, MOVED_NOTE, RINGING_NOTE, callTools } from '../../../src/runtime/tools/builtin/call-tool.ts';
+import { ALREADY_NOTE, CALL_NOTE, MOVED_NOTE, RINGING_NOTE, callTools, ringingNote } from '../../../src/runtime/tools/builtin/call-tool.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeVoice } from '../calls/voice-fake.ts';
 
@@ -43,17 +43,18 @@ test('it rings in the run\'s chat with the person, with the agents I bring; the 
   const { result } = await h.call({ why: 'Logo decision', say: 'Gerd, kurz zum Logo.', with: ['Ben'] }, h.withPerson.id);
   assert.equal(result?.ok, true);
   assert.equal(result?.chatId, h.withPerson.id);
-  assert.deepEqual(result?.online, { pcs: 1, phones: 0 });
-  assert.equal(result?.until, new Date(h.clock.now() + 45_000).toISOString());
-  assert.equal(result?.note, CALL_NOTE);
+  assert.equal(result?.state, 'ringing');
+  assert.deepEqual(result?.ringing, [{ device: 'pc', name: 'This PC', alert: 'sound' }], 'Calls rebuilt: the result names what rings and how loud');
+  assert.equal(result?.untilIso, new Date(h.clock.now() + 45_000).toISOString());
+  assert.equal(result?.note, ringingNote([{ device: 'pc', name: 'This PC', alert: 'sound' }]));
   const record = h.ringRow(h.withPerson.id)!;
   assert.equal(record.id, result?.callId);
   assert.deepEqual([record.ring?.by, record.ring?.why, record.ring?.say, record.agents], ['ag_ava', 'Logo decision', 'Gerd, kurz zum Logo.', ['ag_ava', 'ag_ben']]);
   const again = await h.call({ why: 'Something else' }, h.withPerson.id);
-  assert.deepEqual(again.result, { ok: true, already: 'ringing', callId: record.id, chatId: h.withPerson.id, note: RINGING_NOTE });
+  assert.deepEqual(again.result, { ok: true, callId: record.id, state: 'already', ringing: [], skipped: [], note: RINGING_NOTE, chatId: h.withPerson.id });
   callLogOf(h.services)!.take(h.withPerson.id, record.id, { key: 'pc', name: 'Office PC' }); // they picked up
   const running = await h.call({ why: 'Something else' }, h.withPerson.id);
-  assert.deepEqual(running.result, { ok: true, already: 'running', callId: record.id, chatId: h.withPerson.id, note: ALREADY_NOTE });
+  assert.deepEqual(running.result, { ok: true, callId: record.id, state: 'already', ringing: [], skipped: [], note: ALREADY_NOTE, chatId: h.withPerson.id });
 });
 
 test('a run in a chat without the person rings in my default 1:1 with them; with takes agents of that chat only', async (t) => {
@@ -66,13 +67,13 @@ test('a run in a chat without the person rings in my default 1:1 with them; with
   const members = h.chats.members(result?.chatId).map((member) => member.memberId).sort();
   assert.deepEqual(members, [HUMAN_ID, 'ag_ava'].sort());
   assert.equal(h.ringRow(result?.chatId)?.ring?.why, 'Budget');
-  assert.equal(result?.note, `${CALL_NOTE} ${MOVED_NOTE}`, 'the result says it rings in my 1:1, not in the chat I am in');
+  assert.equal(result?.note, `${ringingNote(result?.ringing)} ${MOVED_NOTE}`, 'the result says it rings in my 1:1, not in the chat I am in');
   const none = await h.call({ why: '  ' });
   assert.match(none.error ?? '', /why says what the call is about/);
 });
 
 test('the texts are mine: first person, an option, one hint line', () => {
-  assert.match(tool.description, /^Rings the person on all their PCs and phones and talks with them in my live voice\. For what a talk settles faster than messages, when they likely have time; a decline or no answer comes back to me as a turn\.$/);
+  assert.match(tool.description, /^Rings the person and talks with them in my live voice – on the devices I choose \(default: their phones and a PC they use now\), with sound or display only\. For what a talk settles faster than messages, when they likely have time; a decline or no answer comes back to me as a turn\. In a call they are in already, I knock there\.$/);
   for (const text of [tool.description, CALL_NOTE, RINGING_NOTE, ALREADY_NOTE, MOVED_NOTE]) assert.doesNotMatch(text, /\b(must|allowed|only if|ask first|never)\b/i);
   assert.match(CALL_NOTE, /my live voice/);
   assert.doesNotMatch(RINGING_NOTE, /read aloud/, 'lines written while it rings are read in the chat, not aloud');

@@ -2708,6 +2708,21 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   The environment's "Calling:" line names
   the option where `chat.call` is offered; `team-coordination` ("Reaching the person") and `design-together` name it
   too. An employee's seat PC neither rings nor lists the owner's calls; ringing an employee is not built yet.
+* **Calls rebuilt – Gate, ringing, agent tools** (P3, DESIGN 07.12.2026 §5.6–5.7; `runtime/calls/live/`): a call starts
+  with `calls.start {scope}` – `chat` (lead in, the chat's other agents listening), `pick` (the picked agents in, nobody
+  listening; beyond this chat it lives in the standing "Calls" chat, `calls-chat.ts`) or `system` (the personal
+  manager in as switchboard, every other agent listening, in "Calls"); `start-scope.ts` maps it to the hub's roles. The
+  Gate (`gate.ts`, wired in `gate-wiring.ts`) hears each final sentence: a name said (`names.ts`, spelling and sound
+  variants) brings that agent in; else, while agents listen, one Luna ask on the helper lane (`gate-prompt.ts`, roster
+  cards ≤ 240 characters, `roster-cards.ts`) picks ≤ 2 within 2.5 s or the lead keeps speaking alone. Listening agents
+  cost nothing – no wake, no turn, no voice session. RingPolicy (`ring-policy.ts`, pure) decides a ring: knock in the
+  person's call, join a running ring (two agents at most, then queued), 3 rings an hour, one per agent per 30 min
+  unless urgent, devices `auto` (phones + a PC in use, `presence.ts`) or named, loudness per device (its setting, the
+  night: display only unless urgent phone rings are allowed). `ring-person.ts` acts on it; `ring.ts` rings exactly the
+  planned devices – the row's `ring.alert/devices/urgent`, the PC's notice silent for display, pushes per loudness, the
+  `notify` event's `call.devices` for the Android app. Agent tools: `chat.call {devices?, alert?, urgent?}` returns
+  what rang where (`ChatCallResult`), `call.invite` brings agents in (or knocks), rings people, `call.leave` steps back.
+  The person's RPCs: `calls.role`, `calls.invite`, `calls.recent` (`rpc/handlers/calls-ring.ts`).
 * **Media** (`runtime/media`): a library row (+FTS over name, description, tags) for every stored file, one probe lane
   (size, duration, pages); `media.search/describe/uses/delete`. Generation of images, speech, music, sound effects
   and video through the function models (`generate.ts`: OpenAI-compatible, Gemini, ElevenLabs, fal.ai, images on the

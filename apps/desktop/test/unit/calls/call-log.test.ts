@@ -227,6 +227,9 @@ test('rpc: calls.start and calls.end with the connection\'s device; its connecti
   assert.ok(record(own.callId).endedAt !== undefined, 'the phone\'s connection closed');
 });
 
+/** The start answer without the live state and the engine offer the rebuilt calls add (own tests: calls/live, calls/voice). */
+const bare = (answer: unknown): Record<string, unknown> => { const { live: _live, voice: _voice, ...rest } = answer as Record<string, unknown>; return rest; };
+
 test('B-081 rpc: calls.live lists a ring; calls.start with its id answers it with the opening line, another device takes it over; calls.decline', async (t) => {
   const table = s1Table();
   calls(table);
@@ -242,8 +245,8 @@ test('B-081 rpc: calls.live lists a ring; calls.start with its id answers it wit
   const rung = await rings.ring({ conversationId: chat.id, agentId: 'ag_jonas', why: 'Budget', say: 'Kurz zum Budget.' });
   const listed = await phone.call<{ calls: Array<{ callId: string; state: string }> }>('calls.live');
   assert.deepEqual(listed.calls.map((call) => [call.callId, call.state]), [[rung.callId, 'ringing']]);
-  assert.deepEqual(await phone.call('calls.start', { conversationId: chat.id, callId: rung.callId }), { callId: rung.callId, holder: '/device:dev_phone', say: 'Kurz zum Budget.' });
-  assert.deepEqual(await owner.call('calls.start', { conversationId: chat.id, callId: rung.callId }), { callId: rung.callId, holder: '/device:pc' }, 'the PC window takes it over');
+  assert.deepEqual(bare(await phone.call('calls.start', { conversationId: chat.id, callId: rung.callId })), { callId: rung.callId, holder: '/device:dev_phone', say: 'Kurz zum Budget.' });
+  assert.deepEqual(bare(await owner.call('calls.start', { conversationId: chat.id, callId: rung.callId })), { callId: rung.callId, holder: '/device:pc' }, 'the PC window takes it over');
   const other = f.chats.create({ agentIds: ['ag_jonas'], createdBy: HUMAN_ID });
   const second = await rings.ring({ conversationId: other.id, agentId: 'ag_jonas', why: 'Later' });
   assert.deepEqual(await owner.call('calls.decline', { callId: second.callId }), { ok: true });
@@ -414,9 +417,9 @@ test('rpc: calls.start with join joins the running call beside the holder (joine
   const record = (id: string) => f.chats.messages(chat.id, { limit: 20 }).map((m) => callRecord(m)).find((call) => call?.id === id)!;
   const { callId } = await owner.call<{ callId: string }>('calls.start', { conversationId: chat.id });
   await assert.rejects(phone.call('calls.start', { conversationId: chat.id, join: true }), /join/);
-  assert.deepEqual(await phone.call('calls.start', { conversationId: chat.id, callId, join: true }), { callId, holder: '/device:dev_phone', joined: true });
-  assert.deepEqual(await phone.call('calls.start', { conversationId: chat.id }), { callId, holder: '/device:dev_phone', joined: true }, 'the voice conversation\'s own start finds it');
-  assert.deepEqual(await owner.call('calls.start', { conversationId: chat.id }), { callId, holder: '/device:pc' }, 'the holder');
+  assert.deepEqual(bare(await phone.call('calls.start', { conversationId: chat.id, callId, join: true })), { callId, holder: '/device:dev_phone', joined: true });
+  assert.deepEqual(bare(await phone.call('calls.start', { conversationId: chat.id })), { callId, holder: '/device:dev_phone', joined: true }, 'the voice conversation\'s own start finds it');
+  assert.deepEqual(bare(await owner.call('calls.start', { conversationId: chat.id })), { callId, holder: '/device:pc' }, 'the holder');
   assert.deepEqual(record(callId).joined?.map((device) => device.participant), ['device:dev_phone']);
   phone.detach();
   assert.deepEqual([record(callId).joined, record(callId).endedAt], [undefined, undefined], 'only the phone left');

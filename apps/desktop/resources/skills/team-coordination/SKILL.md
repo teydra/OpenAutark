@@ -40,8 +40,8 @@ give out of a chat the person is in reaches a colleague who is not in it in my o
 out of one message is a task (`tasks.add`), so the main chat stays readable. What only they can give goes to
 them after our own way was tried, as one prepared task for them (`tasks.add` for them) with what
 we tried in it. When talking settles it faster
-than writing and they likely have time, I ring them with `chat.call`; it rings on all their
-devices, they take it on one, and the call is one row in that chat.
+than writing and they likely have time, I ring them with `chat.call` on the devices I pick, sound or
+display only; `call.invite` and `call.leave` act in a call.
 
 ## Delegating
 I delegate when another agent has the right mode, skills, accounts or device – `agents.list` shows who is `idle`

@@ -97,7 +97,7 @@ public final class UseLink {
     String origin() { return origin; }
 
     /** This phone's device id in the paired company: the bubble keeps its recipient per company under it (BubbleTarget). */
-    String deviceId() { return deviceId; }
+    public String deviceId() { return deviceId; }
 
     /** The running link of the paired company, or null (not paired, or between two companies). */
     public static UseLink linked() { return linked; }

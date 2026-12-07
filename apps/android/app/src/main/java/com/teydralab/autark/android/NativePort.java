@@ -31,6 +31,10 @@
 // 'mix.stop' {id}, a newer 'mix.start' and a page that goes end it.
 // task_zz5dc291 01.12.2026: the page's 'clip' {id} (a tap on "Paste picture from clipboard") – ClipPicture reads the
 // clipboard's picture then and answers 'clip' {id, name, mime, data} or {id, problem}; 'status' says clip:true.
+// 07.12.2026 (calls rebuild P3): the page's 'call.audioRoutes' is answered {t:'call.audioRoutes', routes:['earpiece'|'speaker'|'bluetooth'…],
+// current, error?} and its 'call.audioRoute' {route} switches and is answered with the same message (CallAudioRoute); the same message
+// goes to the page again when a headset comes or goes; 'status' says audioRoute:true so the page knows. An accepted ring's call:
+// 'voice.live' also tells CallSession (MainActivity.voiceLive) – the Accept's route, #/chat/<id>?answer=<call>&autoAudio=1, is the page's cue.
 // FCMWSZNH 24.11.2026: 'paste' {name, mime, data (base64)} – a picture from the keyboard's clipboard row (KeyboardContent) – goes to the page, which pastes it into its focused field. Never: addJavascriptInterface, a second port, a message from another origin, a picture of anything but
 // the app's window, or the plan login to the page.
 package com.teydralab.autark.android;
@@ -110,6 +114,8 @@ final class NativePort {
     private static final java.util.concurrent.atomic.AtomicInteger SYNC_PORTS = new java.util.concurrent.atomic.AtomicInteger();
     private int syncGeneration, syncProbe;
     private WebView view;
+    /** The page's audio picker hears devices come and go (CallAudioRoute.watch). */
+    private android.media.AudioDeviceCallback routeWatch;
     private JSONObject companies;
     private JSONObject status;
     private String crash;
@@ -157,6 +163,7 @@ final class NativePort {
         sendPhoneAudio();
         BubblePull.listen(activity, bubble); // sends the current state to this page at once
         sendCrash();
+        routeWatch = CallAudioRoute.watch(activity, main, () -> send(CallAudioRoute.message(activity, null))); // a headset comes or goes: the page's audio picker hears
     }
 
     /** Owner 25.11.2026: this phone's anonymous usage count – the switch and its words – to the page, which shows it in Settings › Security and answers a tap with {t:'usage', on}. */
@@ -271,7 +278,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             if (limitUntil > 0) status.put("limit", limitUntil);
@@ -346,6 +353,8 @@ final class NativePort {
         attached = null;
         sink = null;
         if (voice) voice(false, null);
+        CallAudioRoute.unwatch(activity, routeWatch);
+        routeWatch = null;
         mixStop(null);
         if (port != null) { try { port.close(); } catch (IllegalStateException ignored) { /* already closed */ } }
         port = null;
@@ -379,6 +388,8 @@ final class NativePort {
             case "usage": if (in.has("on")) UsageCount.set(activity, in.optBoolean("on")); sendUsage(); break;
             case "hear": hear(text(in, "id"), text(in, "data"), text(in, "mime"), text(in, "language")); break;
             case "voice.live": voice(in.optBoolean("on"), text(in, "kind")); break;
+            case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
+            case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;
             case "update.idle": listener.updateIdle(in.optLong("id"), Boolean.TRUE.equals(in.opt("ready"))); break;
             case "phoneAudio": if (in.has("on")) PhoneAudio.set(activity, in.optBoolean("on")); sendPhoneAudio(); break;
             case "mix.start": mixStart(text(in, "id")); break;
