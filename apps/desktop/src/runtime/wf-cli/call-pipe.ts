@@ -5,9 +5,10 @@
 // port directly (tests, another runtime). After stdin ends it waits until the audio sent has played and the voice has
 // been quiet for --tail seconds (default 4), then ends the call.
 //   ffmpeg -i in.wav -f s16le -ar 24000 -ac 1 - | wf call pipe --chat 4.1.11 | ffplay -f s16le -ar 24000 -ac 1 -
+// wf-cli takes node: builtins only, so the socket is Node's own WebSocket (Node 22+; Electron 45) and the token rides in the URL's
+// ?token= (the port takes it there as well as in a header) – the URL is never printed.
 // Owns: that command's options and its stream loop. Never: prints the token, or writes text to stdout (it is audio).
 
-import WebSocket from 'ws';
 import { text, type Parsed } from './args.ts';
 import { CliError } from './errors.ts';
 import type { Ctx } from './commands.ts';
@@ -55,7 +56,10 @@ export async function callPipe(ctx: Ctx, io: PipeIo = processIo): Promise<void> 
     token ??= info.token;
     if (!token) throw new CliError('forbidden', 'The Audio Port\'s token is only given to this PC\'s own connection; pass --token.');
   }
-  const ws = new WebSocket(url, { headers: { Authorization: `Bearer ${token}` }, maxPayload: 64 * 1024 });
+  const address = new URL(url);
+  address.searchParams.set('token', token);
+  const ws = new WebSocket(address.href);
+  ws.binaryType = 'arraybuffer';
   await new Promise<void>((resolve, reject) => {
     let attachedAt = 0;
     let sentBytes = 0;
@@ -83,16 +87,18 @@ export async function callPipe(ctx: Ctx, io: PipeIo = processIo): Promise<void> 
       let data = carry ? Buffer.concat([carry, chunk]) : chunk;
       carry = null;
       if (data.byteLength % 2) { carry = data.subarray(data.byteLength - 1); data = data.subarray(0, data.byteLength - 1); }
-      for (let at = 0; at < data.byteLength; at += 960) { const piece = data.subarray(at, at + 960); sentBytes += piece.byteLength; ws.send(piece, { binary: true }); }
+      for (let at = 0; at < data.byteLength; at += 960) { const piece = data.subarray(at, at + 960); sentBytes += piece.byteLength; ws.send(new Uint8Array(piece)); }
     };
-    ws.on('open', () => ws.send(JSON.stringify({ t: 'attach', ...(options.chat ? { chatId: options.chat } : { callId: options.call }), source: options.source })));
-    ws.on('unexpected-response', (_request, response) => finish(new CliError(response.statusCode === 401 ? 'forbidden' : 'unavailable', `The Audio Port refused the connection (HTTP ${response.statusCode}).`)));
-    ws.on('error', (error) => finish(new CliError('unavailable', `The Audio Port could not be reached: ${error.message}`)));
-    ws.on('close', () => finish());
-    ws.on('message', (data, binary) => {
-      if (binary) { if (loud(data as Buffer)) lastAudio = Date.now(); io.stdout.write(data as Buffer); return; }
+    let opened = false;
+    ws.addEventListener('open', () => { opened = true; ws.send(JSON.stringify({ t: 'attach', ...(options.chat ? { chatId: options.chat } : { callId: options.call }), source: options.source })); });
+    // Node's WebSocket hides the HTTP status of a refused upgrade: before open it is a wrong token, the port's switch or its address
+    ws.addEventListener('error', () => finish(new CliError('unavailable', opened ? 'The Audio Port connection broke.' : 'The Audio Port refused the connection or could not be reached (is it on, and is the token current?).')));
+    ws.addEventListener('close', () => finish());
+    ws.addEventListener('message', (message: MessageEvent) => {
+      const data = message.data as unknown;
+      if (typeof data !== 'string') { const pcm = new Uint8Array(data as ArrayBuffer); if (loud(pcm)) lastAudio = Date.now(); io.stdout.write(pcm); return; }
       let frame: Record<string, unknown>;
-      try { frame = JSON.parse(String(data)) as Record<string, unknown>; } catch { return; }
+      try { frame = JSON.parse(data) as Record<string, unknown>; } catch { return; }
       if (frame.t === 'attached') {
         attachedAt = Date.now();
         io.note(`attached: call ${String(frame.callId)} in chat ${String(frame.conversationId)}`);

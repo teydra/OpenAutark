@@ -255,7 +255,7 @@ export class LiveSideband implements LiveVoiceSession {
   private flushHeard(): void {
     const text = this.heardText.trim();
     this.heardText = '';
-    if (!text) return;
+    if (!/[\p{L}\p{N}]/u.test(text)) return; // Live splits a user turn: a lone "." or "?" is no line of its own
     this.lastHeard = text;
     this.userFlushed = true;
     this.options.events.heard(text, 'person-mic');

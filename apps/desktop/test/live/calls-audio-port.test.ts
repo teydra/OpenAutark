@@ -2,7 +2,7 @@
 // `wf call pipe` (its code, with --url/--token) into the port on 127.0.0.1, the port starts a call in a test chat, the
 // runtime's WebRTC leg carries it to codex-live, and the call's audio comes back out of the pipe as a reply WAV; the
 // chat gets the heard and said lines. Needs AUTH_FILE (a Codex login's auth.json – read, never printed) and CLIP (a mono
-// 24 kHz WAV). Optional REPLY_WAV. Skipped without them.
+// 24 kHz WAV). Optional REPLY_WAV. Opt-in: WORKFORCE_LIVE=1; skipped without them.
 
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -24,7 +24,7 @@ import { realConnect, realFetch, wavPcm, writeWav } from './calls-harness.ts';
 const auth = process.env.AUTH_FILE;
 const clip = process.env.CLIP;
 
-test('Audio Port: wf call pipe → port → codex-live → reply audio out of the pipe', { skip: !auth || !clip ? 'needs AUTH_FILE and CLIP' : false, timeout: 120_000 }, async () => {
+test('Audio Port: wf call pipe → port → codex-live → reply audio out of the pipe', { skip: process.env.WORKFORCE_LIVE !== '1' || !auth || !clip ? 'live: set WORKFORCE_LIVE=1, AUTH_FILE and CLIP' : false, timeout: 120_000 }, async () => {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));
   const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID, lead: 'ag_ava' });
