@@ -124,6 +124,7 @@ const api: WorkforceDesktopApi = {
     onKey: listener => listen<[BrowserKeyEvent]>(WORKSPACE_BROWSER.key, listener), // a browser shortcut pressed inside a page, or the page menu's Send page to chat
   },
   platform: process.platform,
+  development: process.argv.includes('--autark-development'), // main/window.ts adds it only when the app is not packaged
   titleBarHeight: TITLE_BAR_HEIGHT,
   setTitleBarLayout: layout => { ipcRenderer.send(IPC.titleBarLayout, layout === 'compact' ? 'compact' : 'columns'); },
   setTitleBarDim: dim => { ipcRenderer.send(IPC.titleBarDim, dim === true); },

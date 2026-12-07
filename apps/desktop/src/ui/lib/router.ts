@@ -1,5 +1,5 @@
 // Hash router for the single shell. Views:
-//   #/tasks[/<taskId>][?date=<YYYY-MM-DD>][&owner=<agentId>] (the default) · #/chats · #/chat/<id>
+//   #/tasks[/<taskId>][?date=<YYYY-MM-DD>][&owner=<agentId>] (the default) · #/chats · #/chat/<id> · #/calls (the Calls page)
 //   · #/team[/<agentId>] · #/team/<agentId>/work · #/team/<agentId>/prompt · #/team/<agentId>/split/<splitId> · #/team/person/<personId>
 //   · #/team/person/new (F13: Add person – a page, person ids are 'per_…')
 //   · #/settings[/<page>]  (a split's page under its agent; a Settings page, or an older name mapped to the page that
@@ -9,7 +9,8 @@
 // "All tasks"). Any other address opens the Tasks page.
 // 'chats' is the phone list view; on desktop it shows the last chat or the empty main slot. F11 16.11.2026: an agent's
 // `work` page – what it does now, its active tasks and its log. An in-app `<a href="#/…">` navigates through routeLink.
-// '#/chat/<id>?call=1' (owner 18.11.2026, the floating to-do button) also asks for that chat's call (callRequest).
+// '#/chat/<id>?call=1' (owner 18.11.2026, the floating to-do button) also asks for that chat's call (callRequest);
+// '#/chat/<id>?answer=<callId>&autoAudio=1' (the Android app's Accept, 07.12.2026) answers that call (answerRequest).
 // A chat route to a task's room ('#/chat/<task id>' – a search hit, a notification tap) opens the task, its one address
 // (so the sidebar and tab stay on Tasks): as soon as the store knows the chat is a task's room (ConversationSummary.task –
 // the runtime's mark, rebuild tasks P1; never the id's form) – roomOpensTask, applied by lib/store-events.ts.
@@ -22,6 +23,7 @@ import { isLocalDate } from '../../shared/model/calendar.ts';
 
 export type Route =
   | { view: 'chats' }
+  | { view: 'calls' }
   | { view: 'chat'; id: string }
   | { view: 'tasks'; task?: string; date?: string; owner?: string }
   | { view: 'team'; agentId?: string; personId?: string; splitId?: string; work?: true; prompt?: true; addPerson?: true }
@@ -30,7 +32,7 @@ export type Route =
 export type RouteView = Route['view'];
 
 /** The Settings pages (settings/sections.ts holds their titles and keywords), in nav order. */
-export const SETTINGS_PAGES = ['general', 'models', 'calendar', 'scheduled', 'secrets', 'security', 'ai', 'apps', 'skills', 'devices', 'feedback', 'about'] as const;
+export const SETTINGS_PAGES = ['general', 'models', 'calendar', 'scheduled', 'secrets', 'security', 'ai', 'apps', 'skills', 'calls', 'devices', 'feedback', 'about'] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 export const DEFAULT_SETTINGS_PAGE: SettingsPage = 'general';
 
@@ -42,6 +44,7 @@ const PAGE_OF: Readonly<Record<string, SettingsPage>> = {
   schedules: 'scheduled', schedule: 'scheduled', // owner 21.11.2026: Settings › Scheduled
   permissions: 'security', access: 'security', // owner 16.11.2026: Settings › Security holds the PC access
   remote: 'devices', phone: 'devices', android: 'devices',
+  ring: 'calls', ringing: 'calls', 'audio-port': 'calls', // Calls rebuilt 07.12.2026: Settings › Calls
   profile: 'general', appearance: 'general', notifications: 'general', customize: 'general',
   advanced: 'about', updates: 'about', privacy: 'about', backup: 'about',
 };
@@ -66,6 +69,7 @@ export function parseRoute(hash: string): Route {
   switch (parts[0]) {
     case 'chat': return parts[1] ? { view: 'chat', id: parts[1] } : { view: 'chats' };
     case 'chats': return { view: 'chats' };
+    case 'calls': return { view: 'calls' }; // Calls rebuilt 07.12.2026: the Calls page
     case 'tasks': {
       const search = new URLSearchParams(query);
       const task = isId(parts[1]) ? parts[1] : search.get('task') || undefined; // an older link's ?task=; an old filter name is no task
@@ -156,11 +160,33 @@ export function back(): void {
 /** Owner 18.11.2026 (the floating to-do button): the chat whose call starts once its header shows (CallHeader.tsx). */
 export const callRequest = signal<string | null>(null);
 
-/** '#/chat/<id>?call=1' asks for that chat's call: the request is noted and the address loses its query. */
+/** Calls rebuilt (P3 Android, 07.12.2026): a ring accepted in the phone's own call screen – the chat, the call, and whether the app already let the page play audio without a tap. */
+export interface AnswerRequest { conversationId: string; callId: string; autoAudio: boolean }
+
+/** The accept address the call layer takes (calls/CallPill.tsx takeAnswer): answered only when the Android app confirms it. */
+export const answerRequest = signal<AnswerRequest | null>(null);
+
+/** '#/chat/<id>?answer=<callId>&autoAudio=1' – the Android app's Accept – as a request; null for any other address. */
+export function answerOfRoute(hash: string): AnswerRequest | null {
+  const next = parseRoute(hash);
+  const query = hash.split('?')[1];
+  if (next.view !== 'chat' || !query) return null;
+  const search = new URLSearchParams(query);
+  const callId = search.get('answer');
+  return callId ? { conversationId: next.id, callId, autoAudio: search.get('autoAudio') === '1' } : null;
+}
+
+/**
+ * '#/chat/<id>?call=1' asks for that chat's call; '#/chat/<id>?answer=<callId>&autoAudio=1' is the Android app's Accept
+ * (answered only when the app confirms it, calls/accepted-call.ts). The request is noted and the address loses its query, so Back or a reload never asks again.
+ */
 export function takeCallRoute(hash: string): void {
   const next = parseRoute(hash);
-  if (next.view !== 'chat' || !/[?&]call=1(&|$)/.test(hash)) return;
-  callRequest.value = next.id;
+  if (next.view !== 'chat') return;
+  const answer = answerOfRoute(hash);
+  if (answer) answerRequest.value = answer;
+  else if (/[?&]call=1(&|$)/.test(hash)) callRequest.value = next.id;
+  else return;
   history.replaceState(null, '', formatRoute(next));
 }
 
@@ -173,6 +199,7 @@ export function startRouter(): void {
 /** Convenience helpers used across the app. */
 export const go = {
   chat: (id: string) => navigate({ view: 'chat', id }),
+  calls: () => navigate({ view: 'calls' }),
   agent: (agentId: string) => navigate({ view: 'team', agentId }),
   /** B-057: a split's page under its agent. */
   split: (agentId: string, splitId: string) => navigate({ view: 'team', agentId, splitId }),

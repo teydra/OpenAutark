@@ -2,7 +2,7 @@
 // the app-owned system chats), agents, Settings (F20: also the pages a query finds by their keywords or what they hold –
 // settings/settings-words.ts –, opened with the settings search set to it) and actions (new chat, new task in this chat, Tasks, feedback, the
 // feedback tour's replay "Watch how it works", "Set up team again" for the owner while a Manager exists, "Stop all
-// agent work" / "Resume agent work"). Actions this connection may not call are left out (shell/gates.ts
+// agent work" / "Resume agent work"), and calls (Calls rebuilt 07.12.2026: "Call everyone", "Call <agent>"). Actions this connection may not call are left out (shell/gates.ts
 // paletteActions). Matching: a label that starts with or contains the query, then a hint; a loose subsequence only
 // for 3+ characters starting at a word ("nwc" → New chat); the matched words are marked. The list keeps one
 // height, so typing never resizes it.
@@ -34,6 +34,9 @@ import { openTour } from '../tour/open.ts';
 import { toggleSidebar } from './WindowBar.tsx';
 import { resumeAllWork, stopAllWork, watchWorkStop, workStop } from './work-stop.ts';
 import { comboLabel } from '../lib/hotkeys.ts';
+import type { CallScope } from '../../shared/model/call-live.ts';
+import { toastError } from '../lib/toasts.ts';
+import { startScoped } from '../calls/call-live-store.ts';
 
 interface Entry {
   id: string;
@@ -80,7 +83,22 @@ function buildEntries(): Entry[] {
     .map((agent) => ({ id: `g:${agent.id}`, group: 'Agents', label: agent.name, hint: agent.role, icon: 'user', run: () => go.agent(agent.id) }));
   const settingsEntry: Entry = { id: 's:settings', group: 'Settings', label: 'Settings', hint: comboLabel('mod+,'), icon: 'gear-six', run: () => go.settings() };
   const pages: Entry[] = visibleSections(can).map((section) => ({ id: `s:${section.id}`, group: 'Settings', label: section.title, hint: 'Settings', icon: section.icon, run: () => go.settings(section.id) }));
-  return [...actions, ...chats, ...agentEntries, settingsEntry, ...pages];
+  return [...actions, ...callEntries(), ...chats, ...agentEntries, settingsEntry, ...pages];
+}
+
+/** Calls rebuilt (DESIGN 07.12.2026 §2.2): "Call everyone" starts a whole-system call, "Call <name>" a call with that agent. */
+function callEntries(): Entry[] {
+  if (iosStoreTextOnly() || !can('calls.start')) return [];
+  const call = (scope: CallScope) => () => {
+    void startScoped({ conversationId: '', scope })
+      .then((home) => { if (home) navigate({ view: 'chat', id: home }); })
+      .catch((error: unknown) => toastError(error, 'Call not started'));
+  };
+  return [
+    { id: 'k:everyone', group: 'Calls', label: 'Call everyone', hint: 'Luna brings in who\'s needed', icon: 'phone', run: call({ kind: 'system' }) },
+    ...agents.value.filter((agent) => !agent.archivedAt)
+      .map((agent): Entry => ({ id: `k:${agent.id}`, group: 'Calls', label: `Call ${agent.name}`, hint: agent.role, icon: 'phone', run: call({ kind: 'pick', members: [agent.id] }) })),
+  ];
 }
 
 function score(entry: Entry, query: string): number {

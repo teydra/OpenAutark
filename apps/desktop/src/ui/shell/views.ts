@@ -1,7 +1,8 @@
 // The one route table (a fixed frame draws the surfaces and header rows, the views hand over content and cell
 // data): for every route what the desktop frame's side and main zones show and what the phone stack shows.
 // Shell.tsx, Sidebar.tsx and MobileShell.tsx draw the zones from it; nothing else switches on the route.
-//   side  – the sidebar's content and its header as data (the navs: Chats, Team, the Tasks page's quests, Settings)
+//   side  – the sidebar's content and its header as data (the navs: Chats, Team, the Tasks page's quests, Settings;
+//           the Calls page keeps the chat list beside it)
 //   main  – the main zone's content; `header` when the route hands its header row over as data (the empty
 //           #/chats). Without it the view draws its own top row with lib/header.tsx.
 //   phone – the stack: tab root or pushed (back, no tab bar), the top row's title, the body, the nav's header
@@ -45,6 +46,7 @@ import { PromptView } from '../team/PromptView.tsx'; // #/team/<agentId>/prompt
 import { Settings, settingsSectionTitle } from '../settings/Settings.tsx';
 import { SettingsNav, settingsNavHeader } from '../settings/SettingsNav.tsx';
 import { chatRouteAllowed } from './gates.ts';
+import { CallsPage } from '../calls/CallsPage.tsx'; // Calls rebuilt 07.12.2026: #/calls
 
 /** A zone's header row as data (lib/header.tsx props; the frame sets the zone). */
 export type HeaderSource = () => HeaderProps;
@@ -108,6 +110,7 @@ function teamBody(current: Extract<Route, { view: 'team' }>): { key: string; bod
 }
 
 const EMPTY_CHATS: HeaderSource = () => ({ title: '' });
+const CALLS_HEADER: HeaderSource = () => ({ title: DESTINATIONS.calls });
 
 function mainView(current: Route): ZoneView {
   switch (current.view) {
@@ -115,6 +118,7 @@ function mainView(current: Route): ZoneView {
     case 'chats': return { key: 'chats', body: h('div', { class: 'main-empty' }), header: EMPTY_CHATS };
     case 'team': return teamBody(current);
     case 'settings': return { key: 'settings', body: h(Settings, null) };
+    case 'calls': return { key: 'calls', body: h(CallsPage, null), header: CALLS_HEADER };
     default: return current.task ? taskBody(current.task) : tasksBody();
   }
 }
@@ -167,6 +171,7 @@ export function phoneView(current: Route): PhoneView {
       return { ...chat, pushed, title: pushed ? '' : tabTitle({ view: 'tasks' }), back: null, ownHeader: ownsTopRow(current) };
     }
     case 'chats': return { key: 'chats', body: h(ChatList, null), pushed, title: tabTitle(current), back: null, header: chatListHeader, ownHeader: false };
+    case 'calls': return { key: 'calls', body: h(CallsPage, null), pushed, title: tabTitle(current), back: null, ownHeader: false };
     case 'tasks': {
       if (pushed && current.task) return { ...taskBody(current.task), pushed, title: '', back: null, ownHeader: true }; // the task's chat: its own row with Back
       const page = tasksBody();

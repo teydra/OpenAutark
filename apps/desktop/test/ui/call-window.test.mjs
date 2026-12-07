@@ -2,7 +2,7 @@
 // seats, floor, call history and recap went) in an isolated test profile with the demo engine, Chromium's fake
 // microphone fed with silence (no utterance is cut, nothing is sent) and a localhost fake speech-to-text server
 // (registered as a local 'vllm' account, like e2e/runtime-speech.test.mjs):
-//   * the call cell "Talk" in a first and then a second chat starts the voice conversation: the open chat's shows on
+//   * the call cell "Call" (its sheet's main button) in a first and then a second chat starts the voice conversation: the open chat's shows on
 //     its call card ("Connecting…" / "Listening · 0:05", Hang up – B-085), the other chat's in the status line over the
 //     main zone ("<chat> · on hold", with End); the cell turns "End voice" in the same box – the header's cells do not move;
 //   * opening the first chat makes it the listening one (the focused chat listens; the other goes on hold in the line);
@@ -97,7 +97,12 @@ test('call cell: two voice conversations, the focused chat listens, End per chat
   };
 
   const cell = page.locator('.chat-header [data-cell="call"]');
-  const talk = cell.locator('button[aria-label="Talk"]');
+  // Calls rebuilt (DESIGN §2.1): the cell "Call" opens the call sheet; its main button starts the chat's call as Talk did
+  const callButton = cell.locator('button[aria-label="Call"]');
+  const talk = {
+    waitFor: (options) => callButton.waitFor(options),
+    click: async () => { await callButton.click(); await page.locator('.call-sheet .call-main').click({ timeout: 10_000 }); },
+  };
   const endVoice = cell.locator('button[aria-label="End voice"]');
   const voiceLines = page.locator('.status-host .status-note[data-notice^="voice:"]');
   const lineTexts = async () => (await voiceLines.locator('.status-text').allTextContents()).map((text) => text.trim());
@@ -108,7 +113,10 @@ test('call cell: two voice conversations, the focused chat listens, End per chat
     }
     assert.fail(`timed out: ${what} (${JSON.stringify(await lineTexts())})`);
   };
-  const headerCells = ['.chat-header [data-cell="call"]', '.chat-header .frame-header-title', '.chat-header [data-cell="browser"]', '.composer', '.message-scroller'];
+  const headerCells = ['.chat-header [data-cell="call"]', '.chat-header .frame-header-title', '.chat-header [data-cell="browser"]'];
+  // DESIGN §2.4: a wide chat docks the in-call panel at its right once the live state is there – the messages and the
+  // composer make room for it, so only the header row is held still; the panel never covers the composer.
+  const panel = page.locator('.chat-view .in-call.panel');
   // B-085: the open chat's call shows on its call card (chat/call/CallCard.tsx) – the status line keeps only the others
   const card = page.locator('.chat-view .call-card');
   const cardSays = async (pattern, what) => {
@@ -128,6 +136,9 @@ test('call cell: two voice conversations, the focused chat listens, End per chat
     await endVoice.waitFor({ timeout: 20_000 });
   });
   await cardSays(LISTENS, 'the first chat talks on its card');
+  await panel.waitFor({ timeout: 15_000 });
+  const [composerBox, panelBox] = [await page.locator('.composer').boundingBox(), await panel.boundingBox()];
+  assert.ok(composerBox.x + composerBox.width <= panelBox.x + 1, `the docked panel lies beside the composer (${composerBox.x + composerBox.width} > ${panelBox.x})`);
   assert.deepEqual(await lineTexts(), [], 'the open chat\'s call is no status line');
   // The call is one bubble in the chat, written by this PC (B-085: a compact card whose accessible name is the title;
   // its toggle reads "Transcript").
@@ -151,7 +162,9 @@ test('call cell: two voice conversations, the focused chat listens, End per chat
   await waitLines((now) => now.length === 1 && /Launch plan · on hold$/.test(now[0]), 'the older chat on hold in the status line');
   await cardSays(LISTENS, 'the newer one listens on its card');
   assert.equal(await voiceLines.getByRole('button', { name: 'End', exact: true }).count(), 1, 'End on the other chat\'s line');
-  assert.equal(await card.getByRole('button', { name: 'Hang up', exact: true }).count(), 1, 'Hang up on the open chat\'s card');
+  assert.equal(await page.locator('.chat-view').getByRole('button', { name: 'Hang up', exact: true }).count(), 1, 'one Hang up for the open chat\'s call (the docked panel\'s, else the card\'s)');
+  const [noteBox, dockBox] = [await voiceLines.first().boundingBox(), await panel.boundingBox()];
+  assert.ok(noteBox.x + noteBox.width <= dockBox.x + 1, `the status line ends beside the docked panel (${noteBox.x + noteBox.width} > ${dockBox.x})`);
   await shot('call-01-two-light');
   const geometry = await page.evaluate(() => {
     const line = document.querySelector('.status-host .status-note[data-notice^="voice:"]').getBoundingClientRect();

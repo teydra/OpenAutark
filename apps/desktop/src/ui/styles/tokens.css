@@ -141,10 +141,14 @@
   --wf-space: 8px;
   --wf-c1: #3c5d86; --wf-c2: #b5593d; --wf-c3: #315d49; --wf-c4: #7b4967; --wf-c5: #5f6335; --wf-c6: #5b448c;
   --wf-c7: #2f6f7a; --wf-c8: #8a5a12; /* c7, c8: the Tasks page's quests only (charts and mini-apps cycle c1–c6) */
-  /* B-085: a call's fixed dark palette in both themes (call.css) */
-  --call-bg: #121519; --call-fg: #f2f4f7; --call-muted: #a9b0b9; --call-agent: #5fc48c; --call-person: #8db3ff; --call-quiet: #ffffff26;
-  --call-control: #ffffff1a; --call-control-hover: #ffffff2e; --call-danger: #d9473f; --call-danger-hover: #e8584f;
-  --call-edge: #ffffff14; --call-shadow: 0 10px 34px #0000004d;
+  /* Calls follow the theme (07.12.2026: a call screen is light in the light theme – it was a fixed dark palette in both): ink on a
+     filled call button, an API voice's and a knock's amber, work on hold, the cut-off words of a voice line, the Stop control and
+     the banner's Continue, Accept; the dark values are in the two dark blocks below */
+  --call-bg: var(--elevated); --call-fg: var(--text); --call-muted: var(--secondary); --call-agent: var(--success); --call-person: var(--remote); --call-quiet: #0000001f;
+  --call-control: var(--hover); --call-control-hover: var(--selected); --call-danger: #cf3f37; --call-danger-hover: #b9342d;
+  --call-edge: var(--line); --call-shadow: 0 10px 34px #00000026;
+  --call-on-fill: #fff; --call-warn: var(--warn); --call-warn-edge: color-mix(in srgb, var(--warn) 40%, transparent); --call-warn-bg: color-mix(in srgb, var(--warn) 10%, transparent); --call-held: var(--danger);
+  --call-unheard: color-mix(in srgb, var(--text) 25%, transparent); --call-stop-bg: #cf3f371f; --call-stop-bg-hover: #cf3f3733; --call-stop-fg: var(--danger); --call-stop-ink: #7a1d18; --call-accept: #1f8a4c; --call-main-ink: #fff;
 }
 
 /* dark values, shared by explicit dark and system-dark */
@@ -179,7 +183,11 @@
   --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%23ececec' fill-opacity='.55' d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
   --wf-c1: #8fb3e6; --wf-c2: #e6a186; --wf-c3: #8fd0ab; --wf-c4: #d9a5c4; --wf-c5: #c8cc8c; --wf-c6: #b9a6ec;
   --wf-c7: #7fc9d4; --wf-c8: #e0bd73;
-  --call-bg: #16191e; --call-edge: #ffffff1f; --call-shadow: 0 10px 34px #00000080;
+  --call-bg: #16191e; --call-fg: #f2f4f7; --call-muted: #a9b0b9; --call-agent: #5fc48c; --call-person: #8db3ff; --call-quiet: #ffffff26;
+  --call-control: #ffffff1a; --call-control-hover: #ffffff2e; --call-danger: #d9473f; --call-danger-hover: #e8584f;
+  --call-edge: #ffffff1f; --call-shadow: 0 10px 34px #00000080;
+  --call-on-fill: #fff; --call-warn: #f3c37a; --call-warn-edge: #f3c37a66; --call-warn-bg: #f3c37a1a; --call-held: #f3a39e;
+  --call-unheard: #ffffff40; --call-stop-bg: #d9473f33; --call-stop-bg-hover: #d9473f55; --call-stop-fg: #ff8e87; --call-stop-ink: #7a1d18; --call-accept: #2f9e5e; --call-main-ink: #0b2315;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -206,7 +214,11 @@
     --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%23ececec' fill-opacity='.55' d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
     --wf-c1: #8fb3e6; --wf-c2: #e6a186; --wf-c3: #8fd0ab; --wf-c4: #d9a5c4; --wf-c5: #c8cc8c; --wf-c6: #b9a6ec;
     --wf-c7: #7fc9d4; --wf-c8: #e0bd73;
-    --call-bg: #16191e; --call-edge: #ffffff1f; --call-shadow: 0 10px 34px #00000080;
+    --call-bg: #16191e; --call-fg: #f2f4f7; --call-muted: #a9b0b9; --call-agent: #5fc48c; --call-person: #8db3ff; --call-quiet: #ffffff26;
+    --call-control: #ffffff1a; --call-control-hover: #ffffff2e; --call-danger: #d9473f; --call-danger-hover: #e8584f;
+    --call-edge: #ffffff1f; --call-shadow: 0 10px 34px #00000080;
+    --call-on-fill: #fff; --call-warn: #f3c37a; --call-warn-edge: #f3c37a66; --call-warn-bg: #f3c37a1a; --call-held: #f3a39e;
+    --call-unheard: #ffffff40; --call-stop-bg: #d9473f33; --call-stop-bg-hover: #d9473f55; --call-stop-fg: #ff8e87; --call-stop-ink: #7a1d18; --call-accept: #2f9e5e; --call-main-ink: #0b2315;
   }
 }
 

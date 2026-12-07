@@ -4,8 +4,7 @@
    (the message scroller's anchor --status-top); in a column too narrow for both (the phone too) at the foot of the
    messages, and over the foot of the area's page while the area takes the column. It never takes room from anything, so
    nothing moves when it comes or goes, and its contents keep their slots (a reserved Mute slot, a two-line caption).
-   Its palette is a fixed dark one in both themes (the --call-* tokens in tokens.css) – a call reads as a call, not as a
-   notice.
+   Its palette is the --call-* tokens in tokens.css, which follow the theme (07.12.2026: light means light).
    Owns: the card and the call row. Never: colour values (tokens.css) or the event-line styles of other rows (chat.css). */
 
 /* ---------------------------------------------------------------- the floating card */
@@ -54,7 +53,7 @@
 }
 .call-control:hover { background: var(--call-control-hover); }
 .call-control:focus-visible { outline: 2px solid var(--call-fg); outline-offset: 2px; }
-.call-control[aria-pressed=true] { background: var(--call-fg); color: var(--call-bg); } /* pressed: white with a dark icon */
+.call-control[aria-pressed=true] { background: var(--call-fg); color: var(--call-bg); } /* pressed: the card's colours swapped */
 .call-control::after { /* the slash over the microphone, drawn only while muted (its box is the same in every state) */
   content: ''; position: absolute; width: 22px; height: 2px; border-radius: 1px; background: currentColor; transform: rotate(-45deg);
   box-shadow: 0 0 0 1.5px var(--call-fg); opacity: 0;
