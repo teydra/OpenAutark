@@ -206,10 +206,10 @@ test('the start message: the person\'s words on their side, an agent\'s title, n
 
 test('the task\'s facts lead its details panel and hold everything the old head and Details showed', () => {
   assert.match(read('chat/ChatDetails.tsx'), /<div class="chat-details">\n\s+\{chat\.task && <TaskFacts roomId=\{chat\.id\} \/>\}/, 'first, above the chat\'s own sections');
-  assert.match(read('chat/ChatHeader.tsx'), /chat\.task \? 'Task details' : 'Chat details'/);
+  assert.match(read('chat/ChatHeader.tsx'), /chat\.task \? t\('chat\.taskDetails'\) : t\('chat\.chatDetails'\)/);
   const facts = read('tasks/TaskFacts.tsx');
-  for (const piece of ['<FactsActions', 'Give to…', 'menuOfTask(props.task)', '<TimeChip', 'Important', 'Only me', 'repeats {repeats}', '<TaskAge', 'task.doneWhen', 'quest-progress', '<AiWeek',
-    '<TaskPlan', '<RunAgain', '<TodoWidget', 'Parts', '<PartRow', 'No parts yet.', 'ai-note', 'Started by', '<EarlierLines']) {
+  for (const piece of ['<FactsActions', "t('tasks.assign')", 'menuOfTask(props.task)', '<TimeChip', "t('tasks.important')", "t('tasks.onlyMe')", 'repeats {repeats}', '<TaskAge', 'task.doneWhen', 'quest-progress', '<AiWeek',
+    '<TaskPlan', '<RunAgain', '<TodoWidget', "t('tasks.parts')", '<PartRow', "t('tasks.noParts')", 'ai-note', "t('tasks.startedBy')", '<EarlierLines']) {
     assert.ok(facts.includes(piece), `the facts: ${piece}`);
   }
   assert.match(facts, /const routed = at && at !== roomId \? at : undefined;/, 'the part the route names is folded open');
