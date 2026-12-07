@@ -154,7 +154,7 @@
   "skills/app-guide/SKILL.md": {
    "v": 6,
    "sha256": "357dde32f2a58124c1623eb8d1879b73a88f408780eb94421224b330f2122c0c",
-   "minApp": "0.3.34"
+   "minApp": "0.3.35"
   },
   "skills/app-look/SKILL.md": {
    "v": 1,
@@ -359,7 +359,7 @@
   "skills/team-coordination/SKILL.md": {
    "v": 4,
    "sha256": "53714c1f76673b4d0dc3682dfeee125966611c28eff290e43c12e0b90bf1eb17",
-   "minApp": "0.3.34"
+   "minApp": "0.3.35"
   },
   "skills/telegram-setup/SKILL.md": {
    "v": 1,
