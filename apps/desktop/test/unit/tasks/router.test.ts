@@ -82,6 +82,16 @@ test('the router sees each target\'s card – role, "## My role", open work, cha
   assert.match(context, /### Leo – The person's twin\nagent · specialist · reports to Lukas · 0 open · free\nRole: I hold the archive/);
 });
 
+test('the pick gets the task\'s own files by their ids, so a way that can see them reads them', async () => {
+  const h = company((request) => ({ choice: h.label('Konrad')(request), confidence: 0.9, reason: 'Konrad – a software screenshot.' }));
+  const fileId = 'a'.repeat(64);
+  const row = await h.tasks.createTo({ title: 'Fix what this shows', notes: '', createdBy: HUMAN_ID, files: [{ fileId, name: 'shot.png', mime: 'image/png', size: 10 }] }, 'team');
+  await h.tasks.placed(row.id);
+  assert.deepEqual(h.asked[0].files, [fileId]);
+  await h.route({ title: 'No files here' });
+  assert.equal(h.asked[1].files, undefined);
+});
+
 test('a sure pick: the owner gets it, the why stands in the handoff line of the task\'s room, the pick in ledger.routed', async () => {
   const h = company((request) => ({ choice: h.label('Konrad')(request), confidence: 0.86, reason: 'Konrad – GitHub and forks are Software & Product.', second: { choice: h.label('Jonas')(request), reason: 'Jonas – he writes the code.' } }));
   const task = await h.route({ title: 'Review all GitHub forks and the open PR' });

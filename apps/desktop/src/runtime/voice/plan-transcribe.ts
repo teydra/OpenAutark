@@ -103,7 +103,7 @@ async function readLogin(account: Account): Promise<PlanLogin | undefined> {
 }
 
 /** The account's own Codex server refreshes its login (the official CLI owns it); false when that did not work. */
-async function refresh(s: RuntimeServices, account: Account): Promise<boolean> {
+export async function refreshPlanLogin(s: RuntimeServices, account: Account): Promise<boolean> {
   try {
     const engine = s.engines.get('codex');
     if (!engine.realtime) return false;
@@ -131,7 +131,7 @@ export const planTranscribe: PlanTranscription = async (s, ref, language, fetchF
       }, upload);
     } catch (error) {
       const rejected = error instanceof WorkforceError && error.details?.status === 401;
-      if (!rejected || attempt > 0 || !await refresh(s, account)) throw error;
+      if (!rejected || attempt > 0 || !await refreshPlanLogin(s, account)) throw error;
     }
   }
 };
@@ -158,7 +158,7 @@ export async function phoneLogin(s: RuntimeServices, fresh: boolean, now: number
   const account = planAccount(s);
   if (!account) throw new WorkforceError('unavailable', 'No ChatGPT plan login is signed in here.');
   const refreshed = async () => {
-    if (!await refresh(s, account)) throw new WorkforceError('unavailable', 'The ChatGPT plan login could not be refreshed here.');
+    if (!await refreshPlanLogin(s, account)) throw new WorkforceError('unavailable', 'The ChatGPT plan login could not be refreshed here.');
     return readLogin(account);
   };
   let login = fresh ? await refreshed() : await readLogin(account);

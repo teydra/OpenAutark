@@ -51,7 +51,7 @@ export interface HelperPick {
 }
 
 /** Codex plan logins that may serve helper calls now (not an API-key login, quota left). */
-export function helperPlans(s: RuntimeServices): Set<string> {
+export function helperPlans(s: Pick<RuntimeServices, 'accounts' | 'clock'>): Set<string> {
   const now = s.clock.now();
   let accounts;
   try { accounts = s.accounts.candidates('codex'); } catch { return new Set(); }
