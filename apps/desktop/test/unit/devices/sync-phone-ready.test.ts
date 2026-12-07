@@ -6,10 +6,35 @@ import { followPhones } from '../../../src/runtime/devices/sync/service.ts';
 import { isCall, type SecureChannel } from '../../../src/shared/link/index.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
+import type { Timers } from '../../../src/shared/flow/timers.ts';
 import { makePc, Net, record, type Pc } from './sync-net.ts';
 
 // Drain the immediate call/cancel/reply work, not the held response or retry timeout.
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise<void>((done) => setImmediate(done)); };
+
+/** LinkRetry's timers by hand: advance() runs what falls due, in order, on the PC's clock. */
+function manualTimers(clock: { now(): number; advance(ms: number): void }) {
+  const due: Array<{ at: number; fn: () => void }> = [];
+  const timers: Timers = {
+    set: (fn, ms) => { const timer = { at: clock.now() + ms, fn }; due.push(timer); return timer; },
+    clear: (handle) => { const at = due.indexOf(handle as (typeof due)[number]); if (at >= 0) due.splice(at, 1); },
+  };
+  const advance = async (ms: number) => {
+    const end = clock.now() + ms;
+    for (;;) {
+      due.sort((a, b) => a.at - b.at);
+      const next = due[0];
+      if (!next || next.at > end) break;
+      due.shift();
+      clock.advance(next.at - clock.now());
+      next.fn();
+      await settle();
+    }
+    clock.advance(end - clock.now());
+    await settle();
+  };
+  return { timers, advance };
+}
 
 function rig() {
   const net = new Net();
@@ -18,6 +43,8 @@ function rig() {
   const phones = new PhoneLinks({ bus, log: services.log, scope: () => ({} as ClientScope), rpc: { attach: () => () => {} } });
   services.devices.call = phones.call.bind(phones);
   services.devices.online = phones.online.bind(phones);
+  const manual = manualTimers(pc.h.clock);
+  pc.sync.engine.linkRetry.timers = manual.timers;
   const off = followPhones(services, { engine: pc.sync.engine, refresh: () => {} });
 
   const addPhone = (id: string, n: number) => {
@@ -28,6 +55,7 @@ function rig() {
     let closed = () => {};
     const calls: number[] = [];
     const cancels: unknown[] = [];
+    let awake = false; // a page in front answers the lists at once; a sleeping one never sees them
     const wire = {
       closed: false,
       onMessage: (fn: typeof deliver) => { deliver = fn; },
@@ -38,6 +66,7 @@ function rig() {
           if (frame.method === 'sync.lists') {
             assert.equal(typeof frame.id, 'number');
             calls.push(Number(frame.id));
+            if (awake) queueMicrotask(() => deliver({ id: frame.id, result: {} }));
           } else queueMicrotask(() => deliver({ id: frame.id, result: { seen: {}, all: {} } }));
         } else if (frame && typeof frame === 'object' && 'cancel' in frame) cancels.push(frame.cancel);
       },
@@ -47,10 +76,13 @@ function rig() {
     return {
       calls, cancels, deliver: (frame: unknown) => deliver(frame),
       page: (gen: number, front: boolean) => deliver({ t: 'sync.page', gen, front, ready: front }),
+      /** The page comes to the front: it answers from now on, then says it is ready (its app's probe). */
+      wake: (gen: number) => { awake = true; deliver({ t: 'sync.page', gen, front: true, ready: true }); },
+      hop: (call: number, phase: 'posted' | 'page', gen: number, front: boolean) => deliver({ t: 'sync.lists-hop', id: call, phase, gen, front }),
       reply: (call: number, result = {}) => deliver({ id: call, result }),
     };
   };
-  return { pc, addPhone, stop: () => { off(); pc.sync.engine.stop(); phones.closeAll(); } };
+  return { pc, addPhone, advance: manual.advance, stop: () => { off(); pc.sync.engine.stop(); phones.closeAll(); } };
 }
 
 test('a resumed page retries only its stalled lists call immediately, never applying the late reply', async (t) => {
@@ -62,7 +94,9 @@ test('a resumed page retries only its stalled lists call immediately, never appl
   await settle();
   assert.equal(a.calls.length, 1);
   assert.equal(b.calls.length, 1);
-  // A fast ready signal should leave a healthy in-flight exchange alone.
+  // A fast ready signal should leave a healthy in-flight exchange alone: the page reported the call.
+  a.hop(a.calls[0], 'posted', 2, true);
+  a.hop(a.calls[0], 'page', 2, true);
   a.page(2, true);
   await settle();
   assert.equal(a.calls.length, 1);
@@ -106,6 +140,83 @@ test('fresh page readiness skips the failed catch-up backoff, without retrying a
   phone.page(1, true);
   await settle();
   assert.equal(phone.calls.length, 2);
+});
+
+// Live trace 06.12.2026: a phone in the background never sees the lists call; when its page comes to the front, the
+// catch-up must end within 2 s – not when the lost call's 120 s deadline runs out.
+test('a phone that ignores the lists until its page is in front catches up within 2 s of saying so', async (t) => {
+  const { pc, addPhone, advance, stop } = rig();
+  t.after(stop);
+  const phone = addPhone('dev_phone', 2);
+  phone.page(1, false);
+  await settle();
+  assert.equal(phone.calls.length, 1); // the sleeping page never gets it
+  pc.h.clock.advance(5_000); // well before the link-up's slow mark (SLOW_MS) and the call's deadline
+  phone.wake(1);
+  await advance(2_000);
+  assert.ok(pc.sync.engine.steady('dev_phone'), 'caught up within 2 s of the page coming to the front');
+  assert.equal(phone.calls.length, 2);
+  assert.deepEqual(phone.cancels, [phone.calls[0]]);
+});
+
+test('a ready page keeps a lists call it reported or that crossed its probe; one sent to an older page goes again at once', async (t) => {
+  const { pc, addPhone, advance, stop } = rig();
+  t.after(stop);
+  const phone = addPhone('dev_phone', 2);
+  phone.page(1, false);
+  await settle();
+  phone.page(1, true); // ready – and the call crossed the probe: the page reports it within moments
+  phone.hop(phone.calls[0], 'page', 1, true);
+  await advance(2_000);
+  assert.equal(phone.calls.length, 1);
+  phone.reply(phone.calls[0]);
+  await settle();
+  assert.ok(pc.sync.engine.steady('dev_phone'));
+
+  const other = addPhone('dev_other', 3);
+  other.page(1, false);
+  await settle();
+  other.hop(other.calls[0], 'posted', 1, false); // handed to page 1, which then reloaded
+  other.wake(2);
+  await settle(); // no grace: the new page can never answer it
+  assert.equal(other.calls.length, 2);
+  assert.ok(pc.sync.engine.steady('dev_other'));
+});
+
+test('a phone whose page sleeps is not asked every 30 s: its wake links at once, a safety round stays', async (t) => {
+  const { pc, addPhone, advance, stop } = rig();
+  t.after(stop);
+  const lines: Array<[string, unknown]> = [];
+  const info = pc.h.services.log.info.bind(pc.h.services.log);
+  pc.h.services.log.info = (message, data) => { lines.push([message, data]); info(message, data); };
+  const timeout = { code: 'timeout', message: 'The phone did not answer in time.' }; // what the call's own deadline says
+  const phone = addPhone('dev_phone', 2);
+  phone.page(1, false); // this app says when its page wakes
+  await settle();
+  phone.deliver({ id: phone.calls[0], error: timeout });
+  await settle();
+  assert.ok(!pc.sync.engine.linked('dev_phone'));
+  await advance(4 * 60_000);
+  assert.equal(phone.calls.length, 1, 'no new 120 s call while the page sleeps');
+  assert.ok(lines.some(([message]) => message === 'sync waits for the phone\'s page'));
+  await advance(61_000);
+  assert.equal(phone.calls.length, 2, 'a safety round after PACE.asleep.first');
+  phone.deliver({ id: phone.calls[1], error: timeout });
+  await settle();
+  await advance(9 * 60_000);
+  assert.equal(phone.calls.length, 2, 'the safety round doubles');
+  phone.wake(1);
+  await advance(2_000);
+  assert.equal(phone.calls.length, 3);
+  assert.ok(pc.sync.engine.steady('dev_phone'));
+
+  // An app that never says when its page wakes (before 0.3.31) keeps the link pace: its waiting call is what reaches it.
+  const old = addPhone('dev_old', 3);
+  await settle();
+  old.deliver({ id: old.calls[0], error: timeout });
+  await settle();
+  await advance(1_000);
+  assert.equal(old.calls.length, 2);
 });
 
 test('phone catch-up logs bounded anonymous phases and only accepts hops for its pending lists call', async (t) => {

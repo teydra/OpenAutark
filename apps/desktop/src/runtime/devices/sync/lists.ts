@@ -16,6 +16,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import type { Renumbered, UserEntry, DeviceEntry } from '../../numbers/types.ts';
 import type { Link, SyncEngine } from './engine.ts';
 import { isJoin, joinFor, listsOf, mayJoin, type Join, type Lists } from './switch.ts';
+import { watchListsHops } from '../phones/page-state.ts';
 
 export const LISTS_METHOD = 'sync.lists';
 
@@ -31,12 +32,16 @@ function listsIn(value: unknown, member = false): Lists {
 /** This side of a link-up's first step: send my lists, take the other's answer – or the join it placed this device with (a move counts in engine.epoch). */
 export async function takeLists(engine: SyncEngine, link: Link): Promise<void> {
   const trace = link.trace;
-  if (trace) link.lists = { at: engine.s.clock.now(), cancel: new AbortController() };
-  const signal = link.lists?.cancel.signal;
-  const unwatch = signal && trace?.watch(signal);
+  const lists: Link['lists'] = trace ? (link.lists = { at: engine.s.clock.now(), cancel: new AbortController() }) : undefined;
+  const signal = lists?.cancel.signal;
+  // The phone's hops for this call: the page generation it went to, and whether the page itself got it (link-retry.ts).
+  const unwatch = signal && watchListsHops(signal, (hop, state) => {
+    if (hop === 'page') lists!.page = true; else lists!.posted = state.gen;
+    trace?.phase(hop, state);
+  });
   trace?.phase('lists');
   try { await exchangeLists(engine, link, signal); }
-  finally { unwatch?.(); link.lists = undefined; }
+  finally { unwatch?.(); if (link.lists === lists) link.lists = undefined; }
 }
 
 async function exchangeLists(engine: SyncEngine, link: Link, signal?: AbortSignal): Promise<void> {
