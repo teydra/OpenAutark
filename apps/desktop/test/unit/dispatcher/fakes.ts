@@ -4,6 +4,7 @@
 // 04.12.2026 (idle mark, DESIGN B1): a fake turn ends with <idle/> (outcome idle) unless the test says otherwise – a turn
 // without it is not done and arms its check-in (runtime/idle/turn-end.ts, test/unit/idle/turn-end.test.ts).
 
+import type { RestartLimit } from '../../../src/runtime/agents/restart-guard.ts';
 import { harness, tick } from '../chat/harness.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
 import type { TurnOutcome, TurnRequest } from '../../../src/runtime/agents/turn-types.ts';
@@ -51,7 +52,7 @@ export class FakeExecutor {
   }
 }
 
-export function setup() {
+export function setup(options: { restartLimit?: Partial<RestartLimit> } = {}) {
   const h = harness();
   const org = Object.assign(h.org, {
     /** The person sets the agent's status (a pause, or none) – what agents.update does. */
@@ -75,7 +76,7 @@ export function setup() {
   const awake = { acquired: 0, released: 0 };
   Object.assign(h.services.host, { keepAwake: () => { awake.acquired++; return () => { awake.released++; }; } });
   const executor = new FakeExecutor();
-  const dispatcher = new DispatcherImpl({ services: () => h.services, executor });
+  const dispatcher = new DispatcherImpl({ services: () => h.services, executor, restartLimit: options.restartLimit }); // AF-001: restartLimit
   h.services.dispatcher = dispatcher;
   h.scheduler.start();
   return { ...h, org, working, runItems, finishedRuns, runStatus, awake, executor, dispatcher };
