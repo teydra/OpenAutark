@@ -235,6 +235,12 @@ export async function loadAll(): Promise<void> {
 
 // ------------------------------------------------------------------ settings helpers
 
+let unanswered = 0; // this page's settings changes the PC has not answered yet
+
+/** The PC's settings, from an event or an answer. Never over a newer change of this page that is still on its way: an older
+ *  state would show again for a moment, and the next step (a column divider's arrow key) would start from it (07.12.2026). */
+export function receiveSettings(next: Settings): void { if (!unanswered) settings.value = next; }
+
 /** Optimistic settings change (local first, then persisted; reverts on error). */
 export async function updateSettings(patch: SettingsPatch): Promise<void> {
   const before = settings.value;
@@ -245,12 +251,17 @@ export async function updateSettings(patch: SettingsPatch): Promise<void> {
     }
     settings.value = next as unknown as Settings;
   }
+  unanswered++;
+  let saved: Settings;
   try {
-    settings.value = await rpc.call('settings.update', patch);
+    saved = await rpc.call('settings.update', patch);
   } catch (error) {
     settings.value = before;
     throw error;
+  } finally {
+    unanswered--;
   }
+  receiveSettings(saved);
 }
 
 export const updatePreferences = (patch: Partial<Preferences>): Promise<void> => updateSettings({ preferences: patch });

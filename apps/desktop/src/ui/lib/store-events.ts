@@ -20,7 +20,7 @@ import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
 import {
   accounts, activity, allAgents, conversationMap, conversations, dropMessage, forgetChat, loadAll, models,
-  putMessage, removeById, roomOf, route, settings, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, usage,
+  putMessage, receiveSettings, removeById, roomOf, route, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, usage,
 } from './store.ts';
 import { dropTask, putTask, taskViews } from './task-map.ts';
 import { openWork } from './working.ts';
@@ -127,7 +127,7 @@ export function wireEvents(): void {
   rpc.on('models.updated', (list) => { models.value = list; });
 
   // system
-  rpc.on('settings.updated', (value) => { settings.value = value; });
+  rpc.on('settings.updated', receiveSettings);
   rpc.on('update.state', (state) => { updateState.value = state; }); // also right after every (re)connect's subscribe (runtime/rpc/server.ts KEPT): a phone has no other way to read it
   rpc.on('notify', (note) => {
     // OS notifications and their sound are main's job; in-window we show a toast for what matters (a to-do, a

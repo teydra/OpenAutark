@@ -168,3 +168,13 @@ test('reply modes: an \'all\' agent hears an un-addressed line too, a \'mentions
   t.post(HUMAN_ID, 'Anyone?');
   assert.deepEqual(t.woken(), ['ag_lin'], 'Tom is top but answers only when mentioned; Mara has a manager in the chat');
 });
+
+test('reply modes: in a group of two agents a colleague\'s un-addressed line does not wake a \'mentions\' agent', () => {
+  const t = team({ ag_mara: 'ag_tom' }, ['ag_tom', 'ag_mara']);
+  setReplyMode(t.services, t.chat.id, 'ag_mara', 'mentions', HUMAN_ID);
+  t.clear();
+  t.post('ag_tom', 'Done with the draft.');
+  assert.deepEqual(t.woken(), [], 'Mara answers only when mentioned, though she is the one agent left besides the author');
+  t.post('ag_tom', '@Mara please look', { mentions: ['ag_mara'] });
+  assert.deepEqual(t.woken(), ['ag_mara'], 'her @mention still wakes her');
+});

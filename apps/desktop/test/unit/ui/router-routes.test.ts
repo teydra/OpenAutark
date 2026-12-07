@@ -24,6 +24,10 @@ test('KI-Texte: an agent\'s whole system prompt is #/team/<id>/prompt, and Setti
 test('#/tasks/<id>: the open to-do or quest; an older ?task= opens it too; an old Work filter is no task', () => {
   assert.deepEqual(parseRoute(`#/tasks/${TASK}`), { view: 'tasks', task: TASK });
   assert.deepEqual(parseRoute(`#/tasks?task=${TASK}`), { view: 'tasks', task: TASK });
+  // A new task's id is a stamp (04.12.2026): a reload, a Back or a link must open it all the same.
+  assert.deepEqual(parseRoute('#/tasks/2.3.158'), { view: 'tasks', task: '2.3.158' });
+  assert.equal(formatRoute(parseRoute('#/tasks/1.1.8')), '#/tasks/1.1.8');
+  assert.deepEqual(parseRoute('#/tasks/1.2'), { view: 'tasks' });
   assert.deepEqual(parseRoute('#/tasks/done?owner=ag_mara'), { view: 'tasks', owner: 'ag_mara' });
   assert.deepEqual(parseRoute('#/tasks/for-you'), { view: 'tasks' });
   assert.deepEqual(parseRoute(`#/tasks/${TASK}?date=2026-11-21&owner=ag_mara`), { view: 'tasks', task: TASK, date: '2026-11-21', owner: 'ag_mara' });

@@ -10,6 +10,7 @@
 // Owns: these rows. Never: resolves a use (the runtime does), or words a row (uses-view.ts).
 
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { signal } from '@preact/signals';
 import { MODEL_CHOICES, MODEL_CHOICE_LABELS } from '../../shared/model/model-guide.ts';
 import { MODEL_USES, USE_LABELS, type ModelUse, type UseNow } from '../../shared/model/models-uses.ts';
 import type { RoutingSettings } from '../../shared/model/system.ts';
@@ -29,6 +30,9 @@ import { Icon } from '../lib/ui.tsx';
 
 const COST_MODES: Array<Option<RoutingSettings['costMode']>> = MODEL_CHOICES.map((value) => ({ value, label: MODEL_CHOICE_LABELS[value] }));
 const STATE_WORD: Readonly<Record<string, string>> = { ready: 'Ready', setup: 'Needs one step', off: 'Off', pending: '' };
+/** "Advanced" opened by hand this session – outside the component, so a resize across the phone width (the page mounts
+ *  again in the other layout) keeps it as the person left it. */
+const advancedOpen = signal(false);
 
 function save(write: UseWrite | undefined): void {
   if (!write) return;
@@ -127,7 +131,8 @@ export function ModelUses() {
   }, []);
   const byUse = new Map((list.data ?? []).map((now) => [now.use, now]));
   const setRouting = (patch: Partial<RoutingSettings>) => void act(() => updateSettings({ routing: patch }), 'Could not save');
-  const [advanced, setAdvanced] = useState(false);
+  const advanced = advancedOpen.value;
+  const setAdvanced = (next: boolean) => { advancedOpen.value = next; };
   const status = modelsStatus(list.data);
   const shown = advanced || settingsSearch.value.trim() !== ''; // a search must find the rows behind "Advanced"
   return (

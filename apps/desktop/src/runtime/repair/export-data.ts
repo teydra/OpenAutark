@@ -1,7 +1,7 @@
 // A private, streaming ZIP of a stopped company's local data. No traversal of links or junctions.
 // Owns: The per-company archive and its transient-file exclusions.
 import { randomUUID } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { lstat, mkdir, readdir, realpath, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { PassThrough } from 'node:stream';
@@ -47,7 +47,16 @@ export async function exportCompanyData(source: string, downloads: string, now: 
       const name = relative ? `${relative}/${entry.name}` : entry.name;
       const full = path.join(root, name);
       if (entry.isDirectory()) { zip.addEmptyDirectory(name); await walk(name); }
-      else if (entry.isFile()) zip.addFile(full, name);
+      else if (entry.isFile()) {
+        // read as it is when its turn comes, its size counted while reading: yazl's addFile takes the size now and fails the
+        // whole export ("file data stream has unexpected number of bytes") when a file still being written changes meanwhile
+        const stats = await lstat(full);
+        zip.addReadStreamLazy(name, { mtime: stats.mtime, mode: stats.mode }, (done) => {
+          const file = createReadStream(full);
+          file.on('error', (error) => zip.emit('error', error)); // as addFile does: a read error ends the export, never the process
+          done(null, file);
+        });
+      }
     }
   };
   try {

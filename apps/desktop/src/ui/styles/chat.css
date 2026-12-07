@@ -191,6 +191,9 @@
   flex: 1 1 auto; min-height: 0; padding: 12px 0 24px; overflow: hidden auto; scrollbar-gutter: stable both-edges; overscroll-behavior: contain; scroll-padding-bottom: 24px;
   -webkit-mask-image: var(--mask-fade-top-foot); mask-image: var(--mask-fade-top-foot);
 }
+/* In the chat the list takes what is left (basis 0, not its content's height): else a long chat shares every shortfall
+   with the parts under it and squeezes the live bar (live-bar.css flex 0 1) even in a tall window. */
+.chat-column > .message-scroller { flex-basis: 0; }
 .message-column { display: flex; flex-direction: column; min-height: 100%; }
 .message-column > :first-child { margin-top: auto; }
 .older-loading { display: flex; justify-content: center; padding: 6px 0 16px; color: var(--muted); }

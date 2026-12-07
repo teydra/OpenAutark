@@ -49,6 +49,7 @@
 .tasks-seg.icons button.on::after { background: currentColor; }
 .tasks-toolbar { display: flex; flex: none; align-items: center; min-height: 48px; padding: 2px 8px 2px 4px; border-bottom: 1px solid var(--line); }
 .tasks-toolbar .frame-header-text { font-size: calc(15px * var(--ui-text, 1)); font-weight: 600; }
+.frame-header.quest-nav-head .frame-header-text { font-size: calc(15px * var(--ui-text, 1)); font-weight: 600; line-height: max(20px, calc(20px * var(--ui-text, 1))); } /* the page's heading size, not the side zone's 17 px */
 
 /* the small month (its popover) */
 .month-pop { width: 260px; padding: 8px; }

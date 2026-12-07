@@ -88,10 +88,15 @@ function matchesPerson(person: Person, query: string): boolean {
   return person.name.toLowerCase().includes(q) || person.title.toLowerCase().includes(q);
 }
 
+/** Invited opened or closed by hand this session (undefined: by itself) – outside the component, so a resize across the
+ *  phone width (another layout mounts the nav again) keeps it as the person left it. */
+const invitedOpen = signal<boolean | undefined>(undefined);
+
 /** F14: "Invited (n)" – the owner's people who never joined, collapsed (open while one of them is the open page). */
 function InvitedGroup(props: { activeId?: string }) {
   const list = invitedPeople.value;
-  const [open, setOpen] = useState<boolean | undefined>(undefined); // undefined: by itself (open on one of theirs)
+  const open = invitedOpen.value;
+  const setOpen = (next: boolean) => { invitedOpen.value = next; };
   if (!list.length) return null;
   const shown = open ?? list.some((person) => person.id === props.activeId);
   return (
