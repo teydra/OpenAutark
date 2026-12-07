@@ -42,6 +42,7 @@ import { saveRepairNotes } from '../agents/turn-finish.ts';
 import { chatWakeKey } from '../chat/delivery-route.ts';
 import type { ChatOpener, KeptChat } from '../decision/engine-runner.ts';
 import { actsOn } from './call-verdict.ts';
+import { liveOf } from './live/live-wiring.ts';
 import { noLane, sayNoLane } from './no-lane.ts';
 import { voiceAgent } from './realtime/setup.ts';
 import { flat, voiceAloudNote, voiceEndAsk, voiceLine, voiceQuietNote, voiceRunNote, voiceSystem, type TalkTeam } from './talker-prompt.ts';
@@ -314,6 +315,8 @@ export class CallTalker {
     const s = this.s;
     const last = lines.at(-1);
     const to = entry.team ? agentId : undefined; // with a team the line goes to the one who spoke
+    const bridge = entry.callId ? liveOf(s)?.bridge : undefined; // calls rebuilt (P2): the Bridge hands it over with the call's lines since the agent's cursor
+    if (bridge && await bridge.voiceRead(entry.callId, agentId, pass, mode)) return;
     const text = handOver(mode, entry.conversationId, lines, answer.say, pass);
     const steered = await Promise.resolve(s.dispatcher.relay?.(agentId, entry.conversationId, text, mode)).catch(() => false);
     if (steered) return;
@@ -393,8 +396,11 @@ export class CallTalker {
     const silent = !read && verdict !== undefined && readVoice(verdict.text).silent === true;
     const acts = read ?? new Map((silent ? [] : entry.team ? entry.team.inCall.map((agent) => agent.id) : [entry.agentId]).map((id) => [id, '']));
     s.log.info('call end verdict', { conversationId: entry.conversationId, callId: entry.callId, agents: agents.length, act: acts.size, read: read !== undefined, silent });
+    const bridge = entry.callId ? liveOf(s)?.bridge : undefined;
     for (const agent of agents) {
-      try { saveRepairNotes(s, agent.id, MAIN_THREAD, [block]); } catch (error) { s.log.warn('call block not kept', { agentId: agent.id, error: String(error) }); }
+      const own = bridge?.endBlock(entry.callId, agent.id); // P2: from the agent's cursor (null: it read every line); undefined: the whole block
+      const kept = own === undefined ? block : own;
+      if (kept) { try { saveRepairNotes(s, agent.id, MAIN_THREAD, [kept]); } catch (error) { s.log.warn('call block not kept', { agentId: agent.id, error: String(error) }); } }
       if (!acts.has(agent.id)) continue;
       try { s.wakes.wake({ agentId: agent.id, reason: 'message', conversationId: entry.conversationId, note: callWake(acts.get(agent.id)), coalesceKey: `call:${entry.callId}` }); } catch (error) {
         s.log.warn('call wake failed', { agentId: agent.id, error: String(error) });

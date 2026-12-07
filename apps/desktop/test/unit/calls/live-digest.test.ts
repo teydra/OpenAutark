@@ -1,0 +1,107 @@
+// What the voice sees of the work (DESIGN calls §5.4): the Digest line from run.item events – targets from the call's
+// arguments, never the model's words –, pushed to the voice as one status per agent (the same key replaces it) at most every
+// 10 s, so its context does not grow with the work; the context pack within 3k tokens and the role within 1,500 characters;
+// the standing rules; the voice tools agent_status, bring_in and pass_on.
+// Owns: these assertions only.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { agent } from '../chat/harness.ts';
+import type { RunItem } from '../../../src/shared/model/runs.ts';
+import { DIGEST_EVERY_MS } from '../../../src/runtime/calls/live/digest.ts';
+import { PACK_TOKENS, VOICE_RULES, contextPack, roleOf, voiceInstructions } from '../../../src/runtime/calls/live/voice-context.ts';
+import { estimateTokens } from '../../../src/runtime/calls/live/delta-render.ts';
+import { VOICE, fakeSession, liveSetup } from './live-fixture.ts';
+
+function working(s: ReturnType<typeof liveSetup>, runId = 'run_d') {
+  s.bus.emit('agent.activity', { active: [{ agentId: 'ag_ava', runId, startedAt: s.clock.now(), conversationId: 'task_1', note: '' }] });
+  let seq = 0;
+  const items: RunItem[] = [];
+  s.services.runs = { ...s.services.runs, items: () => items } as typeof s.services.runs;
+  return (kind: RunItem['kind'], name: string, data: Record<string, unknown>) => {
+    const item: RunItem = { id: `ri_${++seq}`, runId, seq, kind, name, data, createdAt: s.clock.now() };
+    items.push(item);
+    s.bus.emit('run.item', item);
+  };
+}
+
+test("the Digest: code only – the command's first two words, never the model's words; one status per agent, at most every 10 s", () => {
+  const s = liveSetup();
+  const entry = s.startCall();
+  const session = fakeSession();
+  s.hub.attachVoice('call_1', session, VOICE);
+  const statuses = () => session.said.filter((line) => line.startsWith('inform[status:ag_ava]'));
+  const item = working(s);
+  assert.equal(statuses().length, 1, "a turn's start goes at once");
+  item('tool_call', 'shell.exec', { callId: 'c1', args: JSON.stringify({ command: 'npm test --watch' }), summary: 'I believe the flaky test is fixed now' });
+  const doing = entry.state.agents.find((one) => one.agentId === 'ag_ava')?.doing ?? '';
+  assert.match(doing, /^Ava: working 0s · step 1 · now: running "npm test"$/);
+  assert.equal(statuses().length, 1, 'a new kind of tool within 10 s waits');
+  s.timers.advance(DIGEST_EVERY_MS);
+  assert.equal(statuses().length, 2);
+  assert.equal(statuses()[1], 'inform[status:ag_ava]: Status of Ava: working 10s · step 1 · now: running "npm test"');
+  item('tool_result', 'shell.exec', { callId: 'c1', ok: false, summary: 'the tests failed because of my bad idea' });
+  s.timers.advance(DIGEST_EVERY_MS);
+  assert.equal(statuses().at(-1), 'inform[status:ag_ava]: Status of Ava: working 20s · step 1 · last: ran "npm test" · 1 tool error');
+  for (const line of [...session.said, ...entry.state.agents.map((one) => one.doing ?? '')]) assert.doesNotMatch(line, /flaky|believe|bad idea/, 'never the model\'s words');
+  item('tool_call', 'web.fetch', { callId: 'c2', args: JSON.stringify({ url: 'https://example.com/private/path?q=1' }) });
+  const web = entry.state.agents.find((one) => one.agentId === 'ag_ava')?.doing ?? '';
+  assert.match(web, /now: opening example\.com · last: ran "npm test"/, "a URL's host only");
+  assert.doesNotMatch(web, /private|q=1/);
+});
+
+test("the voice's context does not grow with the work: 500 tool calls in 5 minutes give ≤ 31 status pushes of ≤ 600 characters under one key", () => {
+  const s = liveSetup();
+  const entry = s.startCall();
+  const session = fakeSession();
+  s.hub.attachVoice('call_1', session, VOICE);
+  const item = working(s);
+  const kinds = ['shell.exec', 'files.read', 'files.write', 'web.fetch', 'browser.open'];
+  for (let i = 0; i < 500; i++) {
+    const name = kinds[i % kinds.length];
+    item('tool_call', name, { callId: `c${i}`, args: JSON.stringify({ command: `step ${i} ${'x'.repeat(2_000)}`, path: `/repo/${'deep/'.repeat(300)}file${i}.ts`, url: `https://host${i}.example/${'p/'.repeat(500)}` }) });
+    item('tool_result', name, { callId: `c${i}`, ok: i % 7 !== 0 });
+    s.timers.advance(600);
+  }
+  const statuses = session.said.filter((line) => line.startsWith('inform['));
+  assert.ok(statuses.length <= 31, `${statuses.length} pushes`);
+  assert.ok(statuses.every((line) => line.startsWith('inform[status:ag_ava]')), 'one key: each replaces the one before');
+  assert.ok(statuses.every((line) => line.length <= 600 + 'inform[status:ag_ava]: Status of '.length));
+  assert.ok((entry.state.agents.find((one) => one.agentId === 'ag_ava')?.doing ?? '').length <= 600);
+  console.log(`[budget] 500 tool calls → ${statuses.length} status pushes, longest ${Math.max(...statuses.map((line) => line.length))} chars`);
+});
+
+test('the context pack stays within 3k tokens; the role within 1,500 characters; the standing rules are all there', () => {
+  const s = liveSetup();
+  s.org.add(agent('ag_ava', 'Ava', { instructions: `# How I work\nstuff\n## My role\n${'I build the release. '.repeat(400)}\n## What I have here\nsecret-ish details` }));
+  for (let i = 0; i < 8; i++) s.tasks.create({ conversationId: s.work, title: `Task ${i} ${'long title '.repeat(30)}`, assigneeId: 'ag_ava', createdBy: 'human' });
+  for (let i = 0; i < 40; i++) s.chats.send({ conversationId: s.call, body: `Line ${i} ${'words '.repeat(120)}`, authorId: 'human', deliver: false } as never);
+  const entry = s.startCall();
+  const role = roleOf(s.services, 'ag_ava');
+  assert.ok(role.length <= 1_500 && role.startsWith('I build the release.'));
+  assert.doesNotMatch(role, /What I have here|secret-ish/);
+  const pack = contextPack(s.hub, entry, s.digest);
+  assert.ok(estimateTokens(pack) <= PACK_TOKENS, `${estimateTokens(pack)} tokens`);
+  assert.match(pack, /### Ava/);
+  assert.equal((pack.match(/"Task \d/g) ?? []).length, 5, 'its top 5 open tasks');
+  assert.match(pack, /Line 39/, 'the newest chat lines stay');
+  const rules = voiceInstructions(s.hub, entry);
+  assert.match(rules, /^I am the live voice of Ava in a call with Lena\./);
+  for (const rule of VOICE_RULES) assert.ok(rules.includes(rule));
+});
+
+test('voice tools: agent_status reads the Digest, bring_in puts an agent of the chat in, pass_on next hands over', async () => {
+  const s = liveSetup();
+  const entry = s.startCall();
+  s.hub.attachVoice('call_1', fakeSession(), VOICE);
+  const item = working(s);
+  item('tool_call', 'files.read', { callId: 'c1', args: JSON.stringify({ path: 'C:/repo/src/call-row.ts' }) });
+  const status = await s.hub.parts!.toolCall(entry, 'agent_status', {});
+  assert.match(status, /^Ava: working 0s · step 1 · now: reading call-row\.ts\nLast steps: Read call-row\.ts$/);
+  assert.equal(await s.hub.parts!.toolCall(entry, 'agent_status', { agent: 'Ben' }), 'Ben is not working right now.');
+  assert.match(await s.hub.parts!.toolCall(entry, 'agent_status', { agent: 'Nobody' }), /do not know/);
+  assert.equal(await s.hub.parts!.toolCall(entry, 'bring_in', { agent: 'ben', why: 'he built it' }), 'Ben is in the call now.');
+  assert.equal(entry.state.agents.find((one) => one.agentId === 'ag_ben')?.role, 'in');
+  assert.match(await s.hub.parts!.toolCall(entry, 'bring_in', { agent: 'Zed' }), /Only an agent of this chat/);
+  assert.match(await s.hub.parts!.toolCall(entry, 'pass_on', { mode: 'next', note: '' }), /empty/);
+});

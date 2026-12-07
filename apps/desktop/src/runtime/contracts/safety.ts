@@ -98,6 +98,8 @@ export interface McpHub {
   handle?(token: string | undefined, body: unknown, headers?: Record<string, string | undefined>): Promise<{ status: number; body?: unknown; headers?: Record<string, string> }>;
   /** Shutdown: aborts in-flight calls and forgets all leases. */
   close?(): void;
+  /** A live call's "now": aborts the run's in-flight calls of tools that only wait (ToolDef.waits); returns how many. */
+  cutWaits?(runId: string): number;
 }
 
 export interface FileStore {

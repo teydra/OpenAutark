@@ -126,6 +126,7 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'message.removed':
     case 'external.mention': // C8
     case 'notes.updated': // wave 3: a new version of the chat's shared notes (shared/model/notes.ts)
+    case 'calls.state': // calls rebuilt (P2): a call's live state goes to its chat's readers (shared/model/call-live.ts)
       return `chat:${value.conversationId ?? ''}`;
     case 'conversation.upserted':
     case 'conversation.removed':

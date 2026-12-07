@@ -167,6 +167,8 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   requires?: ToolRequirement;
   /** Can run on a linked PC (forwarded by DeviceService); the registry adds the `device` argument. */
   remote?: boolean;
+  /** It only waits and has no outside effect: a call's "now" may cut it (McpHub.cutWaits, DESIGN calls §5.3). */
+  waits?: true;
   /** Withhold a prior result that may have been recorded before the current output policy. Never re-run it. */
   suppressResultReplay?(): boolean;
   /** The journal's one-line summary; without it the journal shows the tool's name. */

@@ -77,6 +77,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'companies.': 'company firm firma profile other', // B-075: the companies on this PC; tools.call with company acts in one
   decide: 'choose choice pick option decision',
   'chat.call': 'call ring phone talk voice speak', // B-081
+  'call.say': 'call voice say speak tell correct live', // calls rebuilt (P2)
   'ui.help': 'rich answer block chart table mini-app widget',
   'feedback.report': 'bug idea problem report maker developer feedback screen',
 };

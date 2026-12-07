@@ -33,6 +33,7 @@ import { addKeysSaved } from '../../secrets/text-capture.ts';
 import { callLogOf, talkerOf } from '../../calls/wiring.ts';
 import { callDevice } from './calls.ts';
 import { todos } from '../../agents/chat-out.ts';
+import { stopInChat } from '../../agents/stop-in-chat.ts';
 import { repairNotesOf } from '../../../shared/blocks/parse.ts'; // 04.12.2026: an agent's wf hears of an ask block that became nothing
 
 const EFFORTS: readonly Effort[] = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
@@ -112,19 +113,6 @@ function modelOf(o: Obj): string | undefined {
   const model = optText(o, 'model', { max: 200 });
   if (model !== undefined && model !== 'auto' && !HINT_ID.test(model)) bad('model', 'a model id or auto');
   return model;
-}
-
-/** Agents to stop in a chat: running there now (dispatcher), or still streaming a message. */
-export function runningIn(services: RuntimeServices, conversationId: string, agentId?: string): string[] {
-  const out = new Set<string>();
-  for (const item of services.dispatcher.activity()) {
-    if (!item.split && item.conversationId === conversationId && (!agentId || item.agentId === agentId)) out.add(item.agentId); // B-057: a split's lane is stopped through its group
-  }
-  for (const message of services.chats.messages(conversationId, { limit: 30 })) {
-    if (message.state === 'streaming' && message.authorKind === 'agent' && (!agentId || message.authorId === agentId)) out.add(message.authorId);
-  }
-  if (agentId) out.add(agentId);
-  return [...out];
 }
 
 /** The newest `limit` lines before `beforeSeq`; `settled`: without a run's live row (its answer comes when it is done) – the page then reads on past such rows, so it is full while older lines exist. */
@@ -249,14 +237,7 @@ export function registerMessages(table: HandlerTable): void {
     const o = input(params);
     const who = actorOf(ctx);
     const conversationId = who.reads(id(o, 'conversationId')).chat.id;
-    const only = optId(o, 'agentId');
-    const agents = runningIn(ctx.services, conversationId, only);
-    await Promise.all(agents.map((agentId) => ctx.services.dispatcher.interrupt(agentId, conversationId)));
-    // B-057 S13: the person's Stop also ends the splits of this chat – of an agent whose only work here is splits, too.
-    // Only here: dispatcher.interrupt never stops splits (a task's end or take-back must not end unrelated groups).
-    try { ctx.services.splits?.stop({ conversationId, ...(only ? { agentId: only } : {}) }, who.id); } catch (error) {
-      ctx.services.log.warn('stopping the splits of a chat failed', { conversationId, error: String(error) });
-    }
+    await stopInChat(ctx.services, conversationId, optId(o, 'agentId'), who.id); // the same stop a call's "Stop" uses (agents/stop-in-chat.ts)
     return { ok: true };
   });
   table.add('messages.retry', { agent: 'open', params: { type: 'object', properties: { messageId: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {

@@ -50,7 +50,7 @@ export interface McpHttpResponse {
 interface LeaseState {
   ctx: LeaseContext;
   controller: AbortController;
-  inflight: Map<string, AbortController>; // JSON-RPC request id → call (notifications/cancelled)
+  inflight: Map<string, { call: AbortController; tool: string }>; // JSON-RPC request id → call (notifications/cancelled, cutWaits)
   specs?: ToolSpec[]; // offered tools, computed once per lease (mode is fixed for a run)
   tools?: readonly string[]; // the names the turn offers (S2: a resumed session's own)
 }
@@ -91,6 +91,22 @@ export class Mcp implements McpHub {
   /** Number of live leases (diagnostics). */
   active(): number {
     return this.leases.size;
+  }
+
+  /** A call's "now" (DESIGN calls §5.3): aborts the run's in-flight calls of tools that only wait (ToolDef.waits) –
+   *  each returns its normal "stopped" result and the model reads the steer next. Tools with outside effects run on. */
+  cutWaits(runId: string): number {
+    const tools = this.deps.services().tools;
+    let cut = 0;
+    for (const lease of this.leases.values()) {
+      if (lease.ctx.runId !== runId) continue;
+      for (const { call, tool } of lease.inflight.values()) {
+        if (!tools.get(tool)?.waits || call.signal.aborted) continue;
+        call.abort(new WorkforceError('cancelled', 'Stopped: a live call had something new for me.'));
+        cut++;
+      }
+    }
+    return cut;
   }
 
   /** Shutdown: aborts every in-flight call and forgets all leases. */
@@ -177,7 +193,7 @@ export class Mcp implements McpHub {
     if (method !== 'notifications/cancelled' || !params) return;
     const requestId = params.requestId;
     if (typeof requestId !== 'string' && typeof requestId !== 'number') return;
-    lease.inflight.get(String(requestId))?.abort(new WorkforceError('cancelled', 'The client cancelled the call.'));
+    lease.inflight.get(String(requestId))?.call.abort(new WorkforceError('cancelled', 'The client cancelled the call.'));
   }
 
   private async request(lease: LeaseState, id: JsonRpcId, method: string, params: Record<string, unknown>): Promise<Reply> {
@@ -234,7 +250,10 @@ export class Mcp implements McpHub {
     const services = this.deps.services();
     const call = new AbortController();
     const key = String(id);
-    lease.inflight.set(key, call);
+    // tools.call runs another tool: remember the one that runs, so cutWaits sees a wait behind it.
+    const inner = name === 'tools.call' && typeof args.name === 'string' ? args.name : name;
+    const entry = { call, tool: inner };
+    lease.inflight.set(key, entry);
     try {
       const signal = AbortSignal.any([lease.controller.signal, call.signal]);
       const output = await services.tools.call(name, args, { ...lease.ctx, signal, status: () => {} }, this.callId(params));
@@ -244,7 +263,7 @@ export class Mcp implements McpHub {
       services.log.warn('mcp tool call failed', { tool: name, runId: lease.ctx.runId, error: clip(error instanceof Error ? error.message : String(error), 300) });
       return rpcResult(id, errorResult(toErrorData(error).message));
     } finally {
-      if (lease.inflight.get(key) === call) lease.inflight.delete(key);
+      if (lease.inflight.get(key) === entry) lease.inflight.delete(key);
     }
   }
 

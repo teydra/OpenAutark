@@ -49,6 +49,7 @@ import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { SessionStore } from '../agents/sessions.ts'; // Halb 21.11.2026: my context's size in "## Now"
 import { isSplitThread } from '../../shared/model/splits.ts';
 import { teamNowSection } from '../idle/presence.ts'; // 04.12.2026: "## My team now"
+import { callSection } from './call-section.ts'; // calls rebuilt (P2): "## Live call"
 
 export interface VolatileInput {
   agent: Agent;
@@ -142,6 +143,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
   const sections: Array<[string, () => string]> = [
     ['now', () => nowSection(services, input, zone)],
     ['split', () => (split ? splitSection(agent, split) : '')], // B-057 S5: who it is, its part, the other parts, its rules
+    ['call', () => (split ? '' : callSection(services, agent.id))], // calls rebuilt (P2): "## Live call" – who is in, what was said since my last step
     ['environment', () => environmentNow(services, { agent, mode })],
     ['models', () => modelsFactsLine(services)], // B-089: the connected models with price, smarts and how a turn is paid (B-078 D16)
     ['work-nearby', () => workNearbySection(services, { agent, taskId })], // B-055 G (Q11): at most 3 lines / 300 chars, '' when no one works nearby
