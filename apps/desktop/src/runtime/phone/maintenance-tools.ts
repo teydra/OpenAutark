@@ -55,7 +55,7 @@ export function maintenanceTools(driver: MaintenancePhone): ToolDef[] {
     }),
     defineTool<Args<'apps'>>({
       ...adb, name: 'phone.apps',
-      description: 'Lists apps or enables, disables, force-stops, uninstalls or clears one Android package on a phone over ADB. Uninstall and clear cannot be undone.',
+      description: 'Lists apps or enables, disables, force-stops, uninstalls or clears one Android package on a phone over ADB. Uninstall and clear cannot be undone: first confirm the serial (its model shows in phone.status) and the exact package name.',
       inputSchema: schema({ serial, action: enumOf(...APP_ACTIONS), package: string(255, 'Required except for list.'), filter: string(255, 'Case-insensitive package search, for list only.'), thirdParty: { type: 'boolean', description: 'For list only: omit system apps.' } }, ['action']),
       describe: (args, ctx) => action('Android apps: ' + label(args.action) + ' ' + label(args.package) + ' on ' + (label(args.serial) || 'the ADB phone'), ctx, ['list', 'enable', 'disable'].includes(args.action)),
       run: ({ serial, ...args }, ctx) => run(serial, { kind: 'apps', ...args }, ctx),
@@ -72,8 +72,9 @@ export function maintenanceTools(driver: MaintenancePhone): ToolDef[] {
       run: ({ serial, ...args }, ctx) => run(serial, { kind: 'logcat', ...args }, ctx),
     }),
     defineTool<EmulatorArgs>({
-      // A host tool: an SDK may be installed even before there is an ADB or an app phone.
-      ...common, name: 'phone.emulator',
+      // Offered like every phone.* tool: where adb is installed on this PC or an app phone is linked
+      // (an SDK with the emulator brings its platform-tools adb), so a PC without phones offers no phone tool.
+      ...adb, name: 'phone.emulator',
       description: 'Lists Android virtual devices, boots one with or without a window, stops one Autark started, or reports online emulator connections on this PC.',
       inputSchema: schema({ action: enumOf(...EMULATOR_ACTIONS), avd: string(120, 'Virtual device name from list; required for boot and stop.'), headless: { type: 'boolean', description: 'Boot only; default true (no window or sound).' } }, ['action']),
       describe: (args, ctx) => action('Android emulator: ' + label(args.action) + ' ' + label(args.avd), ctx, args.action === 'list' || args.action === 'status'),

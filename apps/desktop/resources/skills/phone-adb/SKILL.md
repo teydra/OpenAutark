@@ -85,6 +85,7 @@ the person must turn on Phone use in the app on that phone first.
   display state comes from Android; it does not independently verify the physical panel.
 - `phone.install` installs one APK in the selected PC's workspace; Android SDK Build-Tools are needed.
 - `phone.setting` reads or sets one Android setting. `phone.apps` lists or changes one app;
-  uninstall and clear cannot be undone. `phone.logcat` reads a bounded tail of logs.
+  uninstall and clear cannot be undone, so first confirm the serial (its model shows in `phone.status`)
+  and the exact package name. `phone.logcat` reads a bounded tail of logs.
 - `phone.emulator` works on the selected PC with the Android SDK Emulator. It lists AVDs, boots an
   AVD, reports ADB connections and stops only emulators Autark started in this runtime.
