@@ -73,7 +73,7 @@ export interface HubDeps {
   services: () => RuntimeServices;
   log: CallSource;
   timers: Timers;
-  /** The stop and resume words now (settings calls.stopWords / resumeWords, else the language's). */
+  /** The stop and resume words now (settings calls.stopWords / resumeWords, else every language's). */
   words?: () => StopWords;
 }
 
@@ -346,7 +346,7 @@ export class CallLive implements CallLiveHub {
   private words(): StopWords {
     if (this.deps.words) return this.deps.words();
     const settings = quiet(() => this.s.settings.get(), undefined);
-    const base = defaultWords(settings?.profile?.language);
+    const base = defaultWords();
     return { stop: settings?.calls?.stopWords?.length ? settings.calls.stopWords : base.stop, resume: settings?.calls?.resumeWords?.length ? settings.calls.resumeWords : base.resume };
   }
 

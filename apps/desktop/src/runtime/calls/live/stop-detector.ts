@@ -1,17 +1,18 @@
 // The spoken "Stop" of a live call (DESIGN calls §5.5): reads the person's partial and final transcripts – only theirs
-// (person-mic, person); never app or caller audio – and says when they stopped the work or let it go on. A false stop
-// kills work, so a hit is: "stop" / "stopp" (also "stop it") as the whole utterance, or as the FIRST words followed by a
-// pause (≥ 250 ms without a newer partial, or a mark like "," "." "!" the transcriber writes for one) or the end; any
-// other single stop word ("warte", "wait", "halt", "cancel", "abbrechen") and "hold on" only as the whole finished
-// utterance ("Warte, wie heißt die Datei?" is a question); a single stop word said twice within 3 s, each on its own
-// ("Stop. Nein, stop."); any other stop phrase of two or more words anywhere ("hör auf", "mach das nicht"). Words count
-// with their boundaries: "Stoppuhr" and "Stopp-Button" are other words, and a stop word inside a sentence ("Der Stopp ist
-// kaputt", "Can you stop the build?") is no hit. Resume: a resume word or phrase that is the whole utterance ("weiter",
-// "go on").
+// (person-mic, person); never app or caller audio – and says when they stopped the work or let it go on. The default words
+// are every language's together, whatever the app's language. A false stop kills work, so a hit is: "stop" / "stopp" (also
+// "stop it", "stop that") as the whole utterance, or as the FIRST words followed by a pause (≥ 250 ms without a newer
+// partial, or a mark like "," "." "!" the transcriber writes for one) or the end; any other single stop word ("warte",
+// "wait", "halt", "cancel", "abbrechen") and every stop phrase ("hör auf", "mach das nicht", "hold on") only when the
+// finished utterance holds nothing else ("Warte, wie heißt die Datei?" and "Kannst du das nicht machen?" are questions);
+// a "no" or "please" before it changes nothing ("Nein, stopp"). A single stop word said twice within 3 s, each on its own
+// ("Stop. Nein, stop."). Words count with their boundaries: "Stoppuhr" and "Stopp-Button" are other words, and a stop word
+// inside a sentence ("Der Stopp ist kaputt", "Can you stop the build?") is no hit. Resume: a resume word or phrase that is
+// the whole utterance ("weiter", "go on").
 // Owns: the word rules, the pause and the twice window. Never: what a stop does (stop.ts), settings reads (live-wiring.ts).
 
 import type { Timers } from '../../flow/timers.ts';
-import { RESUME_WORDS, STOP_WORDS, type AudioSource } from '../../../shared/model/call-live.ts';
+import { RESUME_WORDS, STOP_WORDS, defaultCallWords, type AudioSource } from '../../../shared/model/call-live.ts';
 
 /** A pause after a lone first stop word that makes it a stop. */
 export const STOP_PAUSE_MS = 250;
@@ -19,17 +20,17 @@ export const STOP_PAUSE_MS = 250;
 export const STOP_TWICE_MS = 3_000;
 /** The words that already stop as the first word before a pause. */
 const SHARP = new Set(['stop', 'stopp']);
-/** Phrases that mean "wait": like "wait", they count only as the whole utterance. */
-const WHOLE_ONLY = new Set(['hold on']);
+/** Words that may stand before a stop without changing it ("Nein, stopp", "Bitte hör auf"). */
+const BEFORE = new Set(['nein', 'nee', 'no', 'bitte', 'please']);
+/** And after a stop phrase ("hör auf damit"). */
+const AFTER = new Set(['damit', 'bitte', 'please', 'jetzt', 'now', 'mal']);
 
 export interface StopWords { stop: readonly string[]; resume: readonly string[] }
 export type StopVerdict = 'stop' | 'resume';
 
-/** The words of a language, with English beside it (the app's own language; people mix them). */
-export function defaultWords(language: string | undefined): StopWords {
-  const lang = (language ?? 'en').slice(0, 2).toLowerCase();
-  const pick = (table: Record<string, string[]>) => [...new Set([...(table[lang] ?? []), ...table.en])];
-  return { stop: pick(STOP_WORDS), resume: pick(RESUME_WORDS) };
+/** The words when the settings name none: every language's. */
+export function defaultWords(): StopWords {
+  return { stop: defaultCallWords(STOP_WORDS), resume: defaultCallWords(RESUME_WORDS) };
 }
 
 /** Only the person's own voice may stop agents (§5.9: a port leg the user marked as their own voice is 'person'). */
@@ -53,12 +54,15 @@ function phrase(text: string): string[] {
   return tokens(text).map((token) => token.word);
 }
 
-function contains(words: string[], wanted: string[]): boolean {
-  if (!wanted.length || wanted.length > words.length) return false;
-  for (let i = 0; i + wanted.length <= words.length; i++) {
-    if (wanted.every((word, k) => words[i + k] === word)) return true;
+/** Nothing but stop words and what may stand around them, at least one stop phrase among them. */
+function onlyStopPhrases(all: string[], phrases: string[][], singles: Set<string>): boolean {
+  let found = false;
+  for (let i = 0; i < all.length;) {
+    const hit = phrases.find((item) => item.every((word, k) => all[i + k] === word));
+    if (hit) { found = true; i += hit.length; } else if (singles.has(all[i]) || BEFORE.has(all[i]) || (found && AFTER.has(all[i]))) i += 1;
+    else return false;
   }
-  return false;
+  return found;
 }
 
 /** What one text says on its own: 'stop', 'resume', 'first' (a "stop" so far on its own – a stop once a pause follows) or nothing. */
@@ -69,16 +73,15 @@ export function readUtterance(text: string, words: StopWords, final: boolean): S
   const singles = new Set(words.stop.map(phrase).filter((item) => item.length === 1).map((item) => item[0]));
   const multi = words.stop.map(phrase).filter((item) => item.length > 1);
   const whole = (item: string[]) => item.length === all.length && item.every((word, k) => all[k] === word);
-  const waits = (item: string[]) => WHOLE_ONLY.has(item.join(' '));
-  if (multi.some((item) => !waits(item) && contains(all, item))) return 'stop';
   if (words.resume.map(phrase).some((item) => item.length && whole(item))) return 'resume';
-  if (final && multi.some((item) => waits(item) && whole(item))) return 'stop';
-  if (!singles.has(all[0])) return undefined;
-  // A weak word only once the utterance is over and holds nothing else: a pause after "Warte" is how a question starts.
-  if (!SHARP.has(all[0])) return final && all.length === 1 ? 'stop' : undefined;
-  const lead = all[1] === 'it' ? 2 : 1; // "stop it" is "stop"
-  if (all.length === lead) return final ? 'stop' : 'first';
-  if (said[lead - 1].mark) return 'stop'; // "Stop, nimm den Server" – the transcriber heard the pause
+  // A phrase or a weak word only once the utterance is over and holds nothing else: a pause after it is how a question starts.
+  if (final && onlyStopPhrases(all, multi, singles)) return 'stop';
+  const start = all.findIndex((word) => !BEFORE.has(word));
+  if (start < 0 || !singles.has(all[start])) return undefined;
+  if (!SHARP.has(all[start])) return final && all.length === start + 1 ? 'stop' : undefined;
+  const end = start + (all[start + 1] === 'it' || all[start + 1] === 'that' ? 2 : 1); // "stop it" is "stop"
+  if (all.length === end) return final ? 'stop' : 'first';
+  if (said[end - 1].mark) return 'stop'; // "Stop, nimm den Server" – the transcriber heard the pause
   return undefined;
 }
 

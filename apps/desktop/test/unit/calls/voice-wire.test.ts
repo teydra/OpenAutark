@@ -186,3 +186,44 @@ test('a socket voice stamps what it hears with its leg\'s source: a caller is ne
   provider!.heard?.('Stop everything.');
   assert.deepEqual(sources, ['caller:front desk', 'caller:front desk']);
 });
+
+test('the app\'s language does not limit the stop words: German in an English app, English in a German one', async () => {
+  for (const [language, said] of [['en', 'Stopp. Nein, hör auf'], ['de', 'stop it']]) {
+    let events: LiveVoiceEvents | undefined;
+    const live: EngineCandidate = { offer: { id: 'codex-live', label: 'ChatGPT Live', paid: 'plan', available: true }, model: 'live' } as EngineCandidate;
+    const s = setup({ engine: () => ({ id: 'codex-live', open: async (_config, sink) => { events = sink; return { session: fakeSession(), answer: 'v=0' }; } }) }, () => [live]);
+    Object.assign(s.services, { settings: { ...s.services.settings, get: () => ({ profile: { name: 'Ben', language }, voice: {}, routing: { allowPaidFallback: true } }) } });
+    await s.voices.connect(CALL, 'pc', 'v=0');
+    const { run } = await avaWorks(s);
+    events!.heard(said, 'person-mic');
+    await stopped(s, run);
+    s.voices.stop();
+  }
+});
+
+test('a long post reaches each voice capped inside exactly one wrapper: "… more in the chat" stands within it', async () => {
+  const post = 'The build log says "ok". '.repeat(80); // 2,000 characters
+  const count = (text: string) => text.split('[Chat note').length - 1;
+
+  const did: string[] = [];
+  const engine: VoiceEngine = { id: 'fake', open: async () => ({ sendAudio: () => undefined, interrupt: () => undefined, addText: (_role, text) => { did.push(text); }, close: () => undefined }) };
+  const socket = setup({ socketEngine: () => engine });
+  await socket.voices.openSocket({ callId: CALL, conversationId: socket.call, leg: 'pc', agentId: 'ag_ava', candidate: socketCandidate(ACCOUNT, CONFIG.model), config: CONFIG, onAudio: () => undefined, onInterrupt: () => undefined }, {});
+  socket.chats.send({ conversationId: socket.call, authorId: 'ag_ava', authorKind: 'agent', body: post });
+  const note = did.find((text) => text.includes('The build log'))!;
+  assert.equal(count(note), 1);
+  assert.ok(note.endsWith('… more in the chat"'), 'the closing quote is whole');
+  assert.ok(note.length < 1_000);
+  socket.voices.stop();
+
+  const session = fakeSession();
+  const live: EngineCandidate = { offer: { id: 'codex-live', label: 'ChatGPT Live', paid: 'plan', available: true }, model: 'live' } as EngineCandidate;
+  const rtc = setup({ engine: () => ({ id: 'codex-live', open: async () => ({ session, answer: 'v=0' }) }) }, () => [live]);
+  await rtc.voices.connect(CALL, 'pc', 'v=0');
+  rtc.chats.send({ conversationId: rtc.call, authorId: 'ag_ava', authorKind: 'agent', body: post });
+  const told = session.said.find((line) => line.includes('The build log'))!;
+  assert.equal(count(told), 1);
+  assert.ok(told.endsWith('… more in the chat\n"""'), 'the wrapper is whole');
+  assert.ok(told.length < 1_000);
+  rtc.voices.stop();
+});

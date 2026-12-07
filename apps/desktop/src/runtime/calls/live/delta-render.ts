@@ -14,7 +14,7 @@ export interface DeltaView {
   /** The agent reading it. */
   selfName: string;
   role: 'in' | 'listening';
-  /** The person's name ("Stanislaus"). */
+  /** The person's name (the owner's). */
   person: string;
   /** "14:02:11" in the person's zone. */
   time(ms: number): string;

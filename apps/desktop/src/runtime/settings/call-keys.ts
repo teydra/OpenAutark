@@ -1,7 +1,7 @@
 // settings.json section `calls` and the key voice.engine (Calls rebuilt, workspace DESIGN.md 07.12.2026 §2.8 and §5.2,
 // shared/model/call-live.ts CallSettings): how each device may ring, night ringing, the stop and resume words, the Audio
 // Port – described as schema.ts describes every section, and checked here (validate.ts calls validateCalls). The section
-// is optional: absent, or any key absent, reads as CALL_SETTINGS_DEFAULT and the language's STOP_WORDS / RESUME_WORDS.
+// is optional: absent, or any key absent, reads as CALL_SETTINGS_DEFAULT and every language's STOP_WORDS / RESUME_WORDS.
 // Owns: these key definitions and their checks. Never: reads files, decides a ring or a stop (runtime/calls/live).
 
 import { CALL_SETTINGS_DEFAULT, type CallSettings, type VoiceEngineId } from '../../shared/model/call-live.ts';
@@ -24,7 +24,7 @@ export const VOICE_ENGINE_KEY: KeyDef = {
 
 const words = (key: 'stopWords' | 'resumeWords', about: string): KeyDef => ({
   key, about, type: 'array',
-  allowed: `a list of up to ${CALL_WORDS_MAX} words or phrases, each up to ${CALL_WORD_CHARS} characters, or null (the defaults of your language)`,
+  allowed: `a list of up to ${CALL_WORDS_MAX} words or phrases, each up to ${CALL_WORD_CHARS} characters, or null (the built-in German and English words)`,
   schema: { maxItems: CALL_WORDS_MAX, items: { type: 'string', minLength: 1, maxLength: CALL_WORD_CHARS } },
 });
 
@@ -37,7 +37,7 @@ export const CALLS_SECTION: SectionDef = {
       schema: { maxProperties: CALL_DEVICES_MAX, additionalProperties: { type: 'string', enum: [...RING] } } },
     { key: 'ringNight', type: 'string', options: ['display', 'phone-sound'], default: CALL_SETTINGS_DEFAULT.ringNight,
       about: 'At night (notifications.quietHours, else 22:00–07:00): display = every ring without sound, phone-sound = phones may ring with sound for urgent calls' },
-    words('stopWords', 'Words that stop the agents\' work in a call: a single word counts at the start of what you say, two or more words anywhere'),
+    words('stopWords', 'Words that stop the agents\' work in a call: "stop" at the start of what you say; every other word or phrase when you say nothing else with it'),
     words('resumeWords', 'Words that let the agents go on after a stop, when they are all you say'),
     { key: 'audioPort', type: 'boolean', options: [true, false], default: CALL_SETTINGS_DEFAULT.audioPort,
       about: 'The Audio Port: other apps on this PC (127.0.0.1 only, with a token) can send and hear a call\'s audio' },
