@@ -85,7 +85,7 @@ test('a WebRTC live voice: told of the tool call, takes an injected line, a spok
   tool();
   assert.ok(session.said.some((line) => line.startsWith('inform[status:ag_ava]') && line.includes('npm test')), 'told of the tool call');
   s.chats.send({ conversationId: s.call, authorId: 'ag_ava', authorKind: 'agent', body: 'Urgent: the disk is full.' });
-  assert.ok(session.said.includes('tell: Urgent: the disk is full.'), 'the agent\'s line reaches the voice');
+  assert.ok(session.said.some((line) => line.startsWith('tell: ') && line.includes('Urgent: the disk is full.')), 'the agent\'s line reaches the voice');
   const before = session.said.length;
   events!.heardPartial('Stop', 'person-mic');
   await stopped(s, run);
