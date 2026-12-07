@@ -29,7 +29,8 @@ import type { MessagePortMain } from 'electron';
 import { IPC } from '../shared/api/desktop.ts';
 import { appInfo, appPaths } from './app-paths.ts';
 import { Capture, windowLayers } from './capture.ts';
-import { callCompany, companyArgs, openCompany, spawnApp, startFlag, stopOtherCompanies } from './companies.ts';
+import { callCompany, companyArgs, openCompany, remainingCompanies, selfCommand, spawnApp, startFlag, stopOtherCompanies } from './companies.ts';
+import { electronCompanyMenus } from './company-menus.ts'; // 07.12.2026: companies side by side – the taskbar, dock and tray list
 import { removeCompany, sweepRemoved } from './company-remove.ts';
 import { desktopIpcDeps } from './desktop-ipc.ts';
 import { hiddenWindows } from './hidden-windows.ts';
@@ -108,7 +109,8 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const company = options.company;
   const companies = options.companies ?? undefined;
   const start = testMode ? undefined : startFlag(process.argv); // B-078: the "+" menu's --start=join (none in a test profile)
-  const title = () => (company ? `${productName} – ${companyLabel(settings.current?.profile, company)}` : productName);
+  let several = companies ? remainingCompanies(companies).length > 1 : false; // 07.12.2026: then the first company names itself too
+  const title = () => (company || several ? `${productName} – ${companyLabel(settings.current?.profile, company)}` : productName);
   let updates: DesktopUpdates | null = null;
   const renderer = new RendererLink({
     onReadyChange: () => updates?.reevaluate(),
@@ -144,12 +146,13 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     onResumeWork: () => { void workStop.resume(); }, onBubble: show => { floatBar?.bar.setHidden(!show); }, // 19.11.2026: Show/Hide bubble
   });
   let badge = 0;
-  /** B-072: another company names itself in the window title and the tray tooltip ("Autark – <label>"). */
+  /** B-072: another company (07.12.2026: every one, once there are several) names itself in the window title and the tray tooltip ("Autark – <label>"). */
   const retitle = () => {
-    if (!company) return;
     appWindow?.browserWindow?.setTitle(title());
     tray.setBadge(badge); // the tooltip reads the name again
   };
+  const companyMenus = companies ? electronCompanyMenus({ app, Menu }, { platform, current: company, list: async () => (await link.rpc.call('companies.list')).companies, command: selfCommand, spawn: spawnApp,
+    show: () => appWindow?.show(), setTray: items => tray.setCompanies(items), onSeveral: next => { if (next !== several) { several = next; retitle(); } }, log: line => log.line(line) }) : null;
   const workNotices: object[] = []; // the last stop notice (host-services.ts keeps its own the same way)
   // B-072: "Stop all agent work" stops every company on this PC – one of them holds the global shortcut (companies.ts)
   const workRpc: WorkStopRpc = {
@@ -186,7 +189,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       notice.show();
     },
   }) : Promise.resolve([]));
-  if (companies) app.on('second-instance', () => { void sweepCompanies(); });
+  if (companies) app.on('second-instance', () => { void sweepCompanies(); void companyMenus?.refresh(); });
   // B-081: the AI cursor over this PC's screen while an agent moves the real pointer (computer use; Windows)
   const screenCursor = new ScreenCursor({
     rpc: link.rpc, platform, displays: () => screen.getAllDisplays(), toDip: point => screen.screenToDipPoint(point), open: electronCursorOverlays({ BrowserWindow, log: line => log.line(line) }),
@@ -222,8 +225,8 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       navigate: request => renderer.sendWhenLoaded(IPC.navigate, request),
     },
     onBadge: count => { badge = count; tray.setBadge(count); },
-    // B-072: switching companies (companies.ts): that company's window opens, this one goes to the tray
-    openCompany: companies ? args => openCompany(args, { dir: companies.dir, current: company, spawn: spawnApp, show: () => appWindow?.show(), hide: () => appWindow?.browserWindow?.hide() }) : undefined,
+    // B-072: opening a company (companies.ts): its window opens – 07.12.2026: beside this one, which stays open
+    openCompany: companies ? args => openCompany(args, { dir: companies.dir, current: company, spawn: spawnApp, show: () => appWindow?.show() }) : undefined,
     // 16.11.2026: taking a company off this PC (company-remove.ts); this one quits after the answer where it goes itself
     removeCompany: companies ? args => removeCompany(args, {
       companies, current: company, now: Date.now, visible: () => appWindow?.browserWindow?.isVisible() ?? false, spawn: spawnApp, quit: () => app.quit(),
@@ -262,6 +265,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     if (status.state === 'up') void settings.start().catch(error => log.line(`settings not loaded: ${errorText(error)}`));
     if (status.state === 'up') void workStop.start().catch(error => log.line(`agent work stop state not loaded: ${errorText(error)}`));
     if (status.state === 'up') void screenCursor.start().catch(error => log.line(`screen cursor not started: ${errorText(error)}`)); // B-081
+    if (status.state === 'up') void companyMenus?.refresh(); // 07.12.2026: the companies in the taskbar, dock and tray
     if (status.state === 'restarting' || status.state === 'stopped') { host.releaseAll(); workStop.reset(); caster.stopAll(); }
   });
 
@@ -319,7 +323,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const stopPowerSource = reportPowerSource(powerMonitor, source => link.power(source)); // mains or battery for the runtime's one keep-awake rule (runtime/day/keep-awake.ts)
   settings.onChange((next, previous) => {
     const changed = changedPreferences(next, previous), prefs = settings.preferences();
-    if (next.profile?.company !== previous?.profile?.company || next.profile?.name !== previous?.profile?.name) retitle();
+    if (next.profile?.company !== previous?.profile?.company || next.profile?.name !== previous?.profile?.name) { retitle(); void companyMenus?.refresh(); }
     if (changed.includes('theme')) appWindow?.applyTheme(prefs.theme);
     if (changed.includes('openAtLogin')) void applyLauncher(prefs.openAtLogin, launcher); // B-044: "Keep agents running"
     if (changed.includes('autoDownloadUpdates')) desktopUpdates.autoDownloadChanged();
@@ -340,7 +344,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       media.disarm();
       // Close ≠ quit: the tray and the runtime (agents) keep running; the tray's Quit ends them (20.11.2026: no toggle for it).
     },
-    onFocus: () => desktopUpdates.focused(), // at most one update check per 15 min (update-service.ts)
+    onFocus: () => { desktopUpdates.focused(); companyMenus?.focused(); }, // at most one update check per 15 min (update-service.ts); the company list every 30 s
     log: line => log.line(line),
   });
   appWindow = mainWindow;

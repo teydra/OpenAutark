@@ -2,7 +2,8 @@
 // Menu: Open, Quit – and while the runtime is up "Stop all agent work" (with its shortcut while that is
 // registered), after it "Resume agent work" (the emergency stop, main/work-stop.ts). Tooltip: product
 // name plus the open count from the runtime badge and the emergency-stop line. Owner 19.11.2026: "Show bubble" / "Hide bubble"
-// turns the floating bubble (float-bar.ts) on and off, once it runs (setBubble).
+// turns the floating bubble (float-bar.ts) on and off, once it runs (setBubble). 07.12.2026: with more than one company on
+// this PC the companies stand above Quit (company-menus.ts; setCompanies) – the current one ticked, a pick opens that one beside.
 // Owns: the Tray object and its icon representations. Never: business state, imports electron
 // at runtime (index.ts passes Tray/Menu/nativeImage in).
 
@@ -36,11 +37,12 @@ export function trayTooltip(name: string, count: number, work: TrayWorkStop = nu
 }
 
 /** The tray menu: Open, Show/Hide bubble (once the bubble runs: `bubble` = it shows), the emergency stop (or its Resume), Quit. */
-export function trayMenu(deps: Pick<AppTrayDeps, 'onOpen' | 'onQuit' | 'onStopWork' | 'onResumeWork' | 'onBubble'>, work: TrayWorkStop = null, bubble: boolean | null = null): MenuItemConstructorOptions[] {
+export function trayMenu(deps: Pick<AppTrayDeps, 'onOpen' | 'onQuit' | 'onStopWork' | 'onResumeWork' | 'onBubble'>, work: TrayWorkStop = null, bubble: boolean | null = null, companies: MenuItemConstructorOptions[] = []): MenuItemConstructorOptions[] {
   const items: MenuItemConstructorOptions[] = [{ label: 'Open', click: () => deps.onOpen() }];
   if (bubble !== null && deps.onBubble) items.push({ label: bubble ? 'Hide bubble' : 'Show bubble', click: () => deps.onBubble?.(!bubble) });
   if (work?.kind === 'ready' && deps.onStopWork) items.push({ label: 'Stop all agent work', ...(work.shortcut ? { accelerator: WORK_STOP_KEYS, registerAccelerator: false } : {}), click: () => deps.onStopWork?.() });
   if (work?.kind === 'stopped' && deps.onResumeWork) items.push({ label: 'Resume agent work', click: () => deps.onResumeWork?.() });
+  if (companies.length) items.push({ type: 'separator' }, ...companies);
   items.push({ type: 'separator' }, { label: 'Quit', click: () => deps.onQuit() });
   return items;
 }
@@ -65,6 +67,7 @@ export class AppTray {
   private count = 0;
   private work: TrayWorkStop = null;
   private bubble: boolean | null = null;
+  private companies: MenuItemConstructorOptions[] = [];
 
   constructor(deps: AppTrayDeps) {
     this.deps = deps;
@@ -75,7 +78,7 @@ export class AppTray {
     const { electron } = this.deps;
     const tray = new electron.Tray(trayIcon(electron, this.deps.iconPath, this.deps.platform));
     tray.setToolTip(trayTooltip(this.deps.name, this.count, this.work));
-    tray.setContextMenu(electron.Menu.buildFromTemplate(trayMenu(this.deps, this.work, this.bubble)));
+    tray.setContextMenu(electron.Menu.buildFromTemplate(trayMenu(this.deps, this.work, this.bubble, this.companies)));
     // Windows/Linux: a left click opens the window (macOS shows the menu on click).
     if (this.deps.platform !== 'darwin') tray.on('click', () => this.deps.onOpen());
     this.tray = tray;
@@ -100,11 +103,17 @@ export class AppTray {
     this.refresh();
   }
 
+  /** The companies on this PC as menu items (company-menus.ts), none while there is only one. */
+  setCompanies(items: MenuItemConstructorOptions[]): void {
+    this.companies = items;
+    this.refresh();
+  }
+
   private refresh(): void {
     if (!this.tray) return;
     try {
       this.tray.setToolTip(trayTooltip(this.deps.name, this.count, this.work));
-      this.tray.setContextMenu(this.deps.electron.Menu.buildFromTemplate(trayMenu(this.deps, this.work, this.bubble)));
+      this.tray.setContextMenu(this.deps.electron.Menu.buildFromTemplate(trayMenu(this.deps, this.work, this.bubble, this.companies)));
     } catch { /* destroyed */ }
   }
 

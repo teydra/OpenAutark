@@ -68,7 +68,7 @@ export interface HostOps {
   'media.image': { args: { fileId: string; mime?: string; maxPx?: number; region?: ImageRegion; cover?: ImageRegion[]; maxBytes?: number }; result: NormalizedImage };
   /** 17.11.2026: a light copy of a stored video (blob id) made by main's hidden preview window (main/media-preview.ts) – H.264/MP4, short edge ≤ 720, ≈ 2.5 Mbit/s, index in front (PREVIEW_LIMITS); the result names a temp file the runtime stores and removes. */
   'media.preview': { args: { fileId: string; mime?: string }; result: VideoPreview };
-  /** B-072: opens a company on this PC (main/companies.ts; create: a new folder first); this window goes to the tray. */
+  /** B-072: opens a company on this PC (main/companies.ts; create: a new folder first); this window stays open beside it. */
   'company.open': { args: { id?: string | null; create?: boolean; start?: CompanyStart }; result: { ok: true; id: string | null } };
   /**
    * 16.11.2026: takes a company off this PC (main/company-remove.ts): marks it, stops it, moves its folder to the recycle
