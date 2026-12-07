@@ -13,11 +13,20 @@
 // (joined). calls.end makes only this device leave; the call ends with the last one (call-log.ts).
 // Team-Call 21.11.2026: calls.peers names the other people's PC windows this window talks to in its call; calls.signal
 // sends one WebRTC signal to one of them (calls/call-peer.ts).
+// Calls rebuilt (DESIGN 07.12.2026 §2.3): calls.start's `scope` – chat, pick or system – sets where the call lives (a
+// system call and a pick beyond this chat in the standing "Calls" chat) and who is in or listening (calls/live/
+// start-scope.ts); an answered ring starts with its agents in. The answer carries the live state (`live`, whose
+// conversationId says where the call lives) and the engine offer (`voice`, P4).
 // Owns: param checks and the device identity. Never: provider protocol or audio.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { callHolder, callSignal, type CallDevice } from '../../../shared/model/call.ts';
+import type { CallLiveState, CallScope, VoiceEngineId } from '../../../shared/model/call-live.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
+import { callHub } from '../../calls/live/hub-of.ts';
+import { ringColleague } from '../../calls/live/ring-person.ts';
+import { configureCall, ringRoles, startPlace } from '../../calls/live/start-scope.ts';
+import { voiceOffer } from '../../calls/voice/wiring.ts';
 import { callLogOf, realtimeOf, ringsOf } from '../../calls/wiring.ts';
 import { registerPersonVoice } from '../../people/rpc-voice.ts';
 import { callerDeviceName } from '../device-name.ts';
@@ -33,6 +42,20 @@ function modelId(o: Obj): string | undefined {
   const value = optText(o, 'model', { max: 80 });
   if (value !== undefined && !MODEL_ID.test(value)) bad('model', 'a model id');
   return value;
+}
+
+const VOICE_ENGINES: readonly VoiceEngineId[] = ['codex-live', 'gpt-live', 'gpt-realtime', 'gemini-live', 'talker'];
+
+/** Calls rebuilt §2.3: whom the call reaches – chat (default), pick {members}, system. */
+function callScope(o: Obj): CallScope | undefined {
+  const raw = o['scope'];
+  if (raw === undefined || raw === null) return undefined;
+  const scope = input(raw);
+  const kind = oneOf(scope, 'kind', ['chat', 'pick', 'system'] as const);
+  if (kind !== 'pick') return { kind };
+  const members = scope['members'];
+  if (!Array.isArray(members) || members.length === 0 || members.length > 40 || !members.every((m) => typeof m === 'string' && m.length > 0 && m.length <= 128)) bad('scope', 'pick: members, 1–40 ids');
+  return { kind, members: members as string[] };
 }
 
 /** The calling device: this PC ('pc') or the paired phone/browser. */
@@ -64,26 +87,50 @@ export function register(table: HandlerTable): void {
       conversationId: { type: ['string', 'null'], maxLength: 128 },
       callId: { type: ['string', 'null'], maxLength: 64 },
       join: { type: ['boolean', 'null'] },
+      scope: { type: ['object', 'null'] },
+      engine: { type: ['string', 'null'], enum: [...VOICE_ENGINES, null] },
     },
     additionalProperties: false,
-  } }, (params, ctx) => {
+  } }, async (params, ctx) => {
     const o = input(params);
-    const conversationId = id(o, 'conversationId');
+    const requested = id(o, 'conversationId');
     const take = optText(o, 'callId', { max: 64 });
     const join = optBool(o, 'join');
     if (join && !take) bad('join', 'join: true only together with a callId');
+    const scope = callScope(o);
+    const engine = o['engine'] === undefined || o['engine'] === null ? undefined : oneOf(o, 'engine', VOICE_ENGINES);
     const log = callLog(ctx);
     const device = callDevice(ctx);
-    const answer = (callId: string, say?: string) => {
+    const hub = callHub(ctx.services);
+    // Calls rebuilt §2.3: a system call and a pick beyond this chat live in the standing "Calls" chat – only with the live
+    // hub, which tells the device where (live.conversationId); without it every call is today's call in this chat.
+    const place = !take && hub ? startPlace(ctx.services, requested, scope) : { conversationId: requested, scope: 'chat' as const, people: [] as string[] };
+    const conversationId = place.conversationId;
+    const answer = (callId: string, say?: string, live?: CallLiveState) => {
       const holder = log.who(device.key);
       const record = log.record(conversationId, callId);
-      return { callId, holder, ...(say ? { say } : {}), ...(record && callHolder(record) !== holder ? { joined: true as const } : {}) };
+      const voice = voiceOffer(ctx.services, conversationId, device.key, engine);
+      return {
+        callId, holder, ...(say ? { say } : {}), ...(record && callHolder(record) !== holder ? { joined: true as const } : {}),
+        ...(live ?? hub?.state(callId) ? { live: live ?? hub!.state(callId)! } : {}), ...(voice ? { voice } : {}),
+      };
     };
-    if (!take) return answer(log.start(conversationId, device, ctx.signal));
+    if (!take) {
+      const callId = log.start(conversationId, device, ctx.signal);
+      const live = place.scope === 'chat' ? undefined : configureCall(hub, callId, place, ctx.services.log);
+      for (const person of place.people) {
+        const state = hub?.state(callId);
+        if (state) await ringColleague(ctx.services, state, state.lead, person, 'The person calls you into a call').catch(() => undefined);
+      }
+      return answer(callId, undefined, live);
+    }
     if (join) { log.joinDevice(conversationId, take, device, ctx.signal); return answer(take); }
     const taken = log.take(conversationId, take, device, ctx.signal);
     const opening = taken.answered ? ringsOf(ctx.services)?.answered(conversationId, taken.callId) : undefined;
-    return answer(taken.callId, opening?.say);
+    const record = taken.answered ? log.record(conversationId, taken.callId) : undefined;
+    const ringed = record ? ringRoles(record) : undefined;
+    const live = ringed ? configureCall(hub, taken.callId, { scope: 'chat', ...ringed }, ctx.services.log) : undefined;
+    return answer(taken.callId, opening?.say, live);
   });
   table.add('calls.end', { agent: 'open', params: {
     type: 'object',

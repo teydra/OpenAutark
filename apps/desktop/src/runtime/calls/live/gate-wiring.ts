@@ -1,12 +1,73 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.6–5.7, package P3): wires the Gate (Luna decides which agents come
-// into a call) and the RingPolicy into today's calls (runtime/calls/wiring.ts createCalls calls wireGate after wireLive;
-// stopCalls calls stopGate). The contract's first version (PR-0) leaves it empty: calls behave as before until P3 fills it.
+// into a call) into today's calls (runtime/calls/wiring.ts createCalls calls wireGate after wireLive; stopCalls calls
+// stopGate). The Gate hears each final sentence of the person through the hub (onUtterance) and asks Luna on the helper
+// lane – the talker's lane (decision/engine-runner.ts createChatOpener), one kept conversation per call with the answer
+// form GATE_SCHEMA, effort low – so its stable system text stays cached for the call. A call's end closes it. An agent
+// that turns `in` in a call of the standing "Calls" chat becomes a member there (calls-chat.ts). Without a hub (tests,
+// headless, before P2) nothing is wired and calls behave as before.
 // Owns: that wiring. Never: the Gate's or the ring policy's logic, another package's wiring.
 
+import type { RuntimeServices } from '../../contracts.ts';
+import { createChatOpener, type ChatOpener, type KeptChat } from '../../decision/engine-runner.ts';
+import { realTimers } from '../../flow/timers.ts';
 import type { CallParts } from '../wiring.ts';
+import { isCallsChat, joinCallsChat } from './calls-chat.ts';
+import { Gate, GATE_TIMEOUT_MS, type GateAsk } from './gate.ts';
+import { GATE_SCHEMA, GATE_SYSTEM, gateLine } from './gate-prompt.ts';
+import { callHub } from './hub-of.ts';
+import { rosterCard } from './roster-cards.ts';
 
-/** Starts the Gate and the ring policy for this runtime (PR-0: nothing yet). */
-export function wireGate(_services: object, _calls: CallParts): void {}
+interface Wired { gate: Gate; off: Array<() => void>; chats: Map<string, KeptChat> }
+const wired = new WeakMap<object, Wired>();
 
-/** Shutdown of the Gate (PR-0: nothing yet). */
-export function stopGate(_services: object): void {}
+/** One call's Luna conversation as the Gate asks it: the structured answer, else the text. */
+export function lunaAsk(opener: ChatOpener, chats: Map<string, KeptChat>, callId: string): GateAsk {
+  let chat = chats.get(callId);
+  if (!chat) {
+    chat = opener({ purpose: 'call gate', system: GATE_SYSTEM, effort: 'low', schema: GATE_SCHEMA, history: { lines: 0, chars: 0 }, label: 'call gate' });
+    chat.open();
+    chats.set(callId, chat);
+  }
+  const kept = chat;
+  return async (input, signal) => {
+    const said = await kept.say({ input: gateLine(input), signal, deadlineMs: GATE_TIMEOUT_MS });
+    return said.structured ?? said.text;
+  };
+}
+
+/** Starts the Gate for this runtime; options.opener for tests. */
+export function wireGate(services: object, calls: CallParts, options: { opener?: ChatOpener } = {}): void {
+  const s = services as RuntimeServices;
+  const hub = callHub(services);
+  if (!hub || wired.has(services)) return;
+  const chats = new Map<string, KeptChat>();
+  let opener = options.opener;
+  const gate = new Gate({
+    hub,
+    ask: (callId) => lunaAsk(opener ??= createChatOpener(s), chats, callId),
+    close: (callId) => { chats.get(callId)?.close(); chats.delete(callId); },
+    card: (state, agentId) => rosterCard(s, state, agentId),
+    clock: s.clock,
+    timers: realTimers,
+    log: s.log,
+  });
+  const off = [
+    hub.onUtterance((callId, text, source) => { void gate.utterance(callId, text, source).catch((error: unknown) => s.log.warn('gate failed', { callId, error: String(error) })); }),
+    hub.onChange((state) => {
+      if (!isCallsChat(s, state.conversationId)) return;
+      for (const agent of state.agents) if (agent.role === 'in') { try { joinCallsChat(s, state.conversationId, agent.agentId); } catch (error) { s.log.warn('calls chat: member not added', { error: String(error) }); } }
+    }),
+    calls.log.onEnd((_conversationId, callId) => gate.end(callId)),
+  ];
+  wired.set(services, { gate, off, chats });
+}
+
+/** Shutdown of the Gate: listeners off, every call's Luna conversation closed. */
+export function stopGate(services: object): void {
+  const entry = wired.get(services);
+  if (!entry) return;
+  for (const off of entry.off.splice(0)) off();
+  for (const chat of entry.chats.values()) chat.close();
+  entry.chats.clear();
+  wired.delete(services);
+}

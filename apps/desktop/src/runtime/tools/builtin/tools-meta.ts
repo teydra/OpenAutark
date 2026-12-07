@@ -78,6 +78,8 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   decide: 'choose choice pick option decision',
   'chat.call': 'call ring phone talk voice speak', // B-081
   'call.say': 'call voice say speak tell correct live', // calls rebuilt (P2)
+  'call.invite': 'call bring join add pull knock ring invite', // Calls rebuilt (P3)
+  'call.leave': 'call leave background hang up step back', // Calls rebuilt (P3)
   'ui.help': 'rich answer block chart table mini-app widget',
   'feedback.report': 'bug idea problem report maker developer feedback screen',
 };
