@@ -1,5 +1,6 @@
 # Owns: checking every push and pull request from the sources of this repository – the desktop app's typecheck per
-# layer, its import boundaries and its unit tests on Linux; real RTC on Linux and real TCP binds on Windows.
+# layer, its import boundaries, its unit tests and all its window tests on Linux; real RTC on Linux and real TCP binds
+# on Windows.
 # Never: uses a secret, writes to the repository, builds or publishes a release package.
 name: Build from source
 
@@ -33,7 +34,23 @@ jobs:
           python3 .github/release-ci/desktop-snapshot.py "$RUNNER_TEMP/desktop.zip"
           python3 .github/release-ci/desktop-snapshot.py "$RUNNER_TEMP/desktop-copy.zip"
           cmp "$RUNNER_TEMP/desktop.zip" "$RUNNER_TEMP/desktop-copy.zip"
+  # The one required status for Linux (branch protection names "check"): green only when both jobs below are. It must run
+  # always – GitHub counts a skipped required check as passed.
   check:
+    needs: [unit, window]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Unit and window jobs succeeded
+        env:
+          UNIT: ${{ needs.unit.result }}
+          WINDOW: ${{ needs.window.result }}
+        run: |
+          echo "unit=$UNIT window=$WINDOW"
+          test "$UNIT" = success && test "$WINDOW" = success
+
+  unit:
     runs-on: ubuntu-24.04
     # 30 was enough until the runners' Ubuntu mirror slowed down (24.11.2026: playwright's --with-deps took 22 min for its
     # fonts; three runs in a row were cancelled at 30 min just before or in Real RTC).
@@ -53,27 +70,55 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - run: npm ci --no-fund --no-audit
       - run: npm run check # typecheck, boundaries and the unit tests
+      - name: 'Real RTC (Node: PC to PC and the guards; no WebRTC on phones since 02.12.2026)'
+        run: npm run test:real-rtc
 
+  # Every window test in test/ui, in real Electron windows, split by file over four runners. A new *.test.mjs file is
+  # picked up by itself. Skipped here (they say so in the log): b058-dictation (real recordings and models),
+  # video-preview (a private video) and linux-keyring-appimage (a built AppImage).
+  window:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45 # the same slow-mirror margin as above
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
       - name: Install Electron test system dependencies
-        run: node node_modules/playwright/cli.js install --with-deps chromium
-      - name: First-run Electron window
+        run: |
+          node node_modules/playwright/cli.js install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends gnome-keyring libsecret-tools
+      - name: Build
         run: |
           node node_modules/electron/install.js # Electron 45 no longer downloads its binary in npm ci
-          node scripts/build.mjs --only main,preload,runtime,ui
-          # Without an unlocked Secret Service, Autark opens the repair screen instead of the first run.
-          sudo apt-get install -y --no-install-recommends gnome-keyring libsecret-tools
-          export XDG_DATA_HOME="$(mktemp -d "$RUNNER_TEMP/first-run-keyring.XXXXXXXX")"
+          node scripts/build.mjs # every target: some window tests start the headless runtime or the phone page
+      - name: Window tests (shard ${{ matrix.shard }} of 4)
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          # Without an unlocked Secret Service, Autark opens the repair screen instead of the app.
+          export XDG_DATA_HOME="$(mktemp -d "$RUNNER_TEMP/window-keyring.XXXXXXXX")"
           export XDG_CURRENT_DESKTOP=GNOME
           mkdir -p "$XDG_DATA_HOME/keyrings"
           printf login > "$XDG_DATA_HOME/keyrings/default"
           xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -euo pipefail -c '
             openssl rand -hex 32 | tr -d "\n" | gnome-keyring-daemon --daemonize --unlock --components=secrets
-            printf first-run-fixture | timeout 20 secret-tool store --label=Autark-CI-FirstRun app autark-ci-first-run
-            node --test test/ui/first-run-window.test.mjs
-            node --test test/ui/old-profile-window.test.mjs # 04.12.2026: a schema-91 profile goes aside, the first run says where
+            printf window-fixture | timeout 20 secret-tool store --label=Autark-CI-Window app autark-ci-window
+            node --test --test-concurrency=1 --test-shard="$SHARD/4" --test-reporter=spec "test/ui/**/*.test.mjs"
           '
-      - name: 'Real RTC (Node: PC to PC and the guards; no WebRTC on phones since 02.12.2026)'
-        run: npm run test:real-rtc
 
   native-tcp-windows:
     runs-on: windows-2025
