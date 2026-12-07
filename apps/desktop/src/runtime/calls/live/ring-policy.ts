@@ -91,6 +91,19 @@ function named(wanted: readonly string[], targets: readonly RingTarget[]): { fou
   return { found, unknown };
 }
 
+/**
+ * The limits for one person's rings (step 3): why this agent may not ring them now, or undefined. `recent` holds that
+ * person's rings; `urgentHelps` false where the caller has no `urgent` to offer (a colleague).
+ */
+export function ringLimit(agentId: string, recent: RingWorld['recent'], now: number, urgent: boolean, urgentHelps = true): string | undefined {
+  const hour = recent.filter((ring) => ring.at > now - 60 * 60_000);
+  if (hour.length >= RINGS_PER_HOUR) return `They were rung ${hour.length} times in the last hour (at most ${RINGS_PER_HOUR}). I write in the chat instead.`;
+  const mine = hour.filter((ring) => ring.by === agentId && ring.at > now - RING_AGENT_GAP_MS).sort((a, b) => b.at - a.at)[0];
+  if (!mine || urgent) return undefined;
+  const minutes = Math.ceil((mine.at + RING_AGENT_GAP_MS - now) / 60_000);
+  return `I rang them less than 30 minutes ago; I may ring again in ${minutes} min${urgentHelps ? ', or now with urgent: true when it cannot wait' : ''}.`;
+}
+
 /** The decision for one ring (DESIGN §5.7). */
 export function planRing(ask: RingAsk, world: RingWorld): RingPlan {
   const none = { devices: [] as RingDevice[], skipped: [] as RingPlan['skipped'] };
@@ -102,13 +115,8 @@ export function planRing(ask: RingAsk, world: RingWorld): RingPlan {
     return { outcome: 'queued', ...none, callId: world.ringing.callId, why: 'Two agents are ringing them now; my ring starts when that ring ends.' };
   }
   // 3. limits
-  const hour = world.recent.filter((ring) => ring.at > world.now - 60 * 60_000);
-  if (hour.length >= RINGS_PER_HOUR) return { outcome: 'refused', ...none, why: `They were rung ${hour.length} times in the last hour (at most ${RINGS_PER_HOUR}). I write in the chat instead.` };
-  const mine = hour.filter((ring) => ring.by === ask.agentId && ring.at > world.now - RING_AGENT_GAP_MS).sort((a, b) => b.at - a.at)[0];
-  if (mine && !ask.urgent) {
-    const minutes = Math.ceil((mine.at + RING_AGENT_GAP_MS - world.now) / 60_000);
-    return { outcome: 'refused', ...none, why: `I rang them less than 30 minutes ago; I may ring again in ${minutes} min, or now with urgent: true when it cannot wait.` };
-  }
+  const limit = ringLimit(ask.agentId, world.recent, world.now, ask.urgent);
+  if (limit) return { outcome: 'refused', ...none, why: limit };
   // 4. devices
   const skipped: RingPlan['skipped'] = [];
   let chosen: RingTarget[];
