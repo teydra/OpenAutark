@@ -2,7 +2,7 @@
 // isolated test profile:
 //   * a new profile opens on the Tasks page's place with the first-run layer (.first-run-view) at the choice card (step
 //     'tour', no step line; the feedback video also behind its "Watch how it works" link, tour-window.test.mjs covers the
-//     player) – "Set up my team" plays the video at once (B-090) and leads to the AI card ("Step 1 of 2"), whose Back returns to the choice; the
+//     player) – "Set up my team" goes directly to the AI card ("Step 1 of 2"), whose Back returns to the choice; the
 //     sidebar and the frame's header row stay where they always are;
 //   * "Connect to an existing company" opens the Connect card ("Enter a code" of Settings › Devices – identity-sync P5:
 //     no role, no code of its own yet) without writing a step; the frame does not move; Back returns to the choice;
@@ -159,13 +159,8 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   // "Set up my team" → the AI card ("Step 1 of 2"); its Back returns to the choice, and on again.
   const toAi = async () => {
     await setUpButton.click();
-    // B-090: the video opens and plays at once over the AI card; Esc closes it.
-    const video = page.locator('dialog.tour-dialog[open]');
-    await video.waitFor({ timeout: 10_000 });
-    assert.equal(await video.locator('.tour-poster').count(), 0, 'already playing, no poster');
-    await page.keyboard.press('Escape');
-    await video.waitFor({ state: 'detached', timeout: 5_000 });
     await page.locator('.first-run-card[data-card="first-run-ai"]').waitFor({ timeout: 15_000 });
+    assert.equal(await page.locator('dialog.tour-dialog[open]').count(), 0, 'Set up my team must not open the feedback video');
     assert.equal((await settings()).onboarding.step, 'ai');
     assert.equal((await page.locator('.first-run-step').textContent())?.trim(), 'Step 1 of 2');
   };
