@@ -35,7 +35,6 @@ import type { WakeReason } from '../../shared/model/runs.ts';
 import type { NotificationInput, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { responsibleManager, stopRuns } from './owners.ts';
-import { ownRequest } from './thread.ts';
 import { checkMayGive } from '../people/task-rules.ts';
 import { outcomeOf } from '../decision/service.ts';
 import { setTaskRoute, type NextRoute } from '../agents/next-route.ts';
@@ -377,7 +376,6 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   if (task.assigneeKind === 'agent') {
     if (owner === by && (task.kind === 'quest' || t.isRunning(task.id, owner))) return; // my own quest, or its own turn on it, knows
     tell(t.s, owner, { reason: 'task', taskId: task.id, ...(owner === by ? {} : { note: `${nameOf(t.s, by)} gave me "${title}".` }) });
-    if (isHumanActor(by)) ownRequest({ ...t.s, tasks: t }, task.id); // the person's words in its room are the new owner's to answer
     return;
   }
   if (owner === by) return; // the person's own to-do

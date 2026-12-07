@@ -33,7 +33,7 @@ import { dayZone } from '../day/clock.ts';
 import { todoWhen } from '../context/time.ts';
 import type { CreateOptions } from './create.ts';
 import { TaskRepo } from './repo.ts';
-import { ownRequest, threadOf } from './thread.ts';
+import { threadOf } from './thread.ts';
 import { restNotes } from './todo-draft.ts';
 
 export const MAX_QUICK_TEXT = 8000;
@@ -109,7 +109,6 @@ function firstLine(s: Deps, taskId: string, text: string, attachments: Attachmen
       conversationId: room, body: text || attachments.map((file) => file.name).join(', '), authorId: by, authorKind: 'human', taskId, deliver: false,
       ...(attachments.length ? { attachments } : {}),
     });
-    ownRequest(s, taskId); // its agent owner's own when it has one already; else give.ts tellGiven marks it once placed
   } catch (error) {
     s.log?.warn('the first line of a new task was not written', { taskId, error: String(error) });
   }

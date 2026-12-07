@@ -22,8 +22,7 @@
 // its "Earlier lines" (no line is moved: seqs and sync stay).
 // Owns: finding and making a task's thread, its members and lead, its event lines, which of its quoted lines a person
 // reads, which threads hold news for a person, whether a conversation is a task's room, which room a task's work happens
-// in, which task of a room an agent works on there, that the person's request there is its agent owner's own (ownRequest),
-// and removing a task's thread.
+// in, which task of a room an agent works on there, and removing a task's thread.
 // Never: changes the task or takes anyone out of its thread.
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -37,8 +36,6 @@ import { chatAccess, readsTask } from '../people/access.ts';
 import { activePerson } from '../people/repo.ts';
 import { personalAssistant } from '../day/assistant.ts';
 import { taskSpace } from './space.ts';
-import { markAddressed } from '../chat/addressed.ts';
-import { isHumanActor } from '../../shared/model/people.ts';
 
 type ThreadDeps = Pick<RuntimeServices, 'db' | 'chats' | 'tasks'> & Partial<Pick<RuntimeServices, 'org' | 'log'>>;
 
@@ -227,32 +224,6 @@ export function threadNews(s: Pick<RuntimeServices, 'db'>, memberId: string): st
          AND x.silent = 0 AND x.state != 'streaming' AND x.author_id != m.member_id)`,
     [memberId],
   ).map((row) => row.id);
-}
-
-/**
- * The person's request in a task's room is its agent owner's own (07.12.2026, Sara's first-task test on 0.3.35: a task
- * typed on the Tasks page ended "Done" and its answer stayed in the run log). The person's words stand there without a
- * delivery (tasks/quick.ts firstLine – its owner hears of the task once, lifecycle.created), so nothing marked them as
- * the owner's (chat/addressed.ts) and the safety net (agents/turn-finish.ts personChat) did not post its closing words.
- * Here they get that mark, as a person's routed line in a task's room does (chat/delivery-route.ts): the text lines of
- * the room that carry this task, written by the person who made or gave it. Run where such a line is stored and where
- * a person's task reaches an agent (give.ts tellGiven) – the router may place the task before or after its first line
- * stands. A hand-over between agents marks nothing: what the person did not ask of that agent stays out of their sight.
- * Never throws (logged).
- */
-export function ownRequest(s: Pick<RuntimeServices, 'db' | 'chats' | 'tasks'> & Partial<Pick<RuntimeServices, 'log' | 'clock'>>, taskId: string): void {
-  try {
-    const task = s.tasks.get(taskId);
-    const owner = task?.assigneeKind === 'agent' ? task.assigneeId : undefined;
-    if (!task || !owner) return;
-    const askers = new Set([task.createdBy, task.assignedBy].filter((id): id is string => isHumanActor(id)));
-    if (!askers.size) return;
-    for (const line of s.chats.messages(roomOf(task), { limit: 200 })) {
-      if (line.taskId === task.id && line.kind === 'text' && !line.silent && askers.has(line.authorId)) markAddressed(s, line, [owner]);
-    }
-  } catch (error) {
-    s.log?.warn('the request of a task was not marked as its owner\'s', { taskId, error: String(error) });
-  }
 }
 
 /** A removed task takes its room along – a part its thread from before P4 (nothing happens when it has none). */
