@@ -39,6 +39,16 @@ export interface DecisionRequest {
   /** Addition (RT9): the caller's stop (a stopped turn): the running backend call is aborted, no further
    * backend is tried and the answer is none (confidence 0, by 'stopped'). */
   signal?: AbortSignal;
+  /** Addition (task router, 07.12.2026): the caller's own instructions – what the decision is for and how to judge it
+   * (e.g. resources/prompts/router.md). A model backend gives them after its generic lines; the decision protocol ignores them. */
+  instructions?: string;
+  /** Addition (task router): a choice answer also says why in one line (`reason`) and names the next-best option (`second`). */
+  explain?: true;
+  /** Addition (task router): the context may be this long (the hub's default is 12,000 characters; at most 40,000). */
+  contextChars?: number;
+  /** Addition (task router): stored files (ids) the decision is about. A way that can see them reads the pictures and the
+   * documents' text (engines/lean-codex.ts); every other way ignores them. */
+  files?: string[];
 }
 
 export interface DecisionResult {
@@ -49,6 +59,10 @@ export interface DecisionResult {
   by: string; // backend/model
   /** Addition (RT9), choice requests only (DecisionHub sets it): what the answer means – see DecisionOutcome. */
   outcome?: DecisionOutcome;
+  /** Addition (task router), an `explain` choice only: why this option, in one short line. */
+  reason?: string;
+  /** Addition (task router), an `explain` choice only: the next-best option (one of the caller's, never "none") and why. */
+  second?: { choice: string; reason?: string };
 }
 
 /**
