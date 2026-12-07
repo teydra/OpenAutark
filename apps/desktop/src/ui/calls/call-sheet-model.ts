@@ -3,10 +3,10 @@
 // functions – who it offers (the chat's members, or with Whole system every agent and person of the company, agents
 // first, a search over both), the main button's label (1:1 "Call Ava", group "Call everyone here", picked "Call 2",
 // whole system "Call everyone"), the Luna line, what calls.start gets (scope: none for this chat, pick, system) and the engine line ("ChatGPT Live · your plan · unofficial", "GPT-Live · API key · ~$0.05/min",
-// "Free voice (slower)").
+// "Free voice (slower)"), and what a row of "+ Add" does in a running call.
 // Owns: these rules. Never: reads stores, renders, calls the runtime (CallSheet.tsx does).
 
-import type { CallScope, VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
+import type { CallLiveState, CallScope, VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
 
 /** One row of the sheet: an agent (with what it does now) or a person (with the devices that would ring). */
 export interface SheetMember {
@@ -78,6 +78,24 @@ export function namesLine(names: readonly string[], max = 4): string {
 export function startParams(input: { conversationId: string; wholeSystem: boolean; picked: readonly string[] }): { conversationId: string; scope?: CallScope } {
   const scope: CallScope | undefined = input.picked.length ? { kind: 'pick', members: [...input.picked] } : input.wholeSystem ? { kind: 'system' } : undefined;
   return { conversationId: input.conversationId, ...(scope ? { scope } : {}) };
+}
+
+/**
+ * A row of "+ Add" in a running call: its word and what a tap does (no `tap`: nothing). The runtime decides who may come in
+ * (calls-chat.ts mayJoin, ring-person.ts); the sheet only leaves out what it always refuses: ringing a person who is not
+ * in the call's chat. A 1:1 is private, so there the sheet has no Whole system at all (AddSheet.tsx).
+ */
+export function addRow(state: Pick<CallLiveState, 'agents' | 'people'>, member: Pick<SheetMember, 'id' | 'kind'>, inChat: ReadonlySet<string>): { label: string; tap?: 'in' | 'invite' } {
+  if (member.kind === 'person') {
+    const person = state.people.find((entry) => entry.id === member.id);
+    if (person?.state === 'in') return { label: 'In the call' };
+    if (person?.state === 'ringing') return { label: 'Ringing…' };
+    return inChat.has(member.id) ? { label: 'Ring', tap: 'invite' } : { label: 'Not in this chat' };
+  }
+  const role = state.agents.find((entry) => entry.agentId === member.id)?.role;
+  if (role === 'in') return { label: 'In the call' };
+  if (role === 'knocking') return { label: 'Let in', tap: 'in' };
+  return role === 'listening' ? { label: 'Bring in', tap: 'in' } : { label: 'Add', tap: 'invite' };
 }
 
 /** "$0.05" – a per-minute price for a label. */

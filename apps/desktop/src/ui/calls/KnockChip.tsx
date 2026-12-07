@@ -1,6 +1,7 @@
 // Calls rebuilt (DESIGN 07.12.2026 §2.6): an agent outside the call asked to join (call.invite on itself) – one chip per
-// knocking agent on the in-call screen: its face, "Noel wants to join – “I built that page”", Let in / Not now. The
-// voice asks the same out loud; "ja" there and Let in here are the same (calls.role in / out).
+// knocking agent on the in-call screen: its face, "Noel wants to join – “I built that page”", Let in / Not now
+// (calls.role in / out). The voice asks the same out loud, but an agent from outside the call's chat comes in only by this
+// tap (it then joins the chat) – a "yes" the voice heard does not do it (runtime/calls/live/calls-chat.ts mayJoin).
 // Owns: the chip. Never: decides who may knock (the runtime's ring rules).
 
 import type { CallAgentState } from '../../shared/model/call-live.ts';

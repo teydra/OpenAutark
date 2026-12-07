@@ -48,6 +48,7 @@
 .call-member-busy { display: inline-flex; align-items: center; gap: 4px; flex: none; max-width: 40%; overflow: hidden; color: var(--warn); font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; text-overflow: ellipsis; }
 .call-member-action { flex: none; padding: 3px 10px; border-radius: 12px; background: var(--hover); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }
 .call-members-empty { padding: 10px 8px; }
+.call-sheet-note { margin: 0; padding: 0 8px; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
 
 .call-sheet-lines { display: flex; flex-direction: column; gap: 4px; }
 .call-audio-line, .call-engine-line {

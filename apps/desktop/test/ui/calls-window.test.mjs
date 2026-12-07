@@ -233,6 +233,29 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   await banner.getByRole('button', { name: 'Continue' }).click();
   await banner.waitFor({ state: 'detached', timeout: 5_000 });
 
+  // + Add: a group call offers the whole system; a private 1:1 call stays between the two and says what to do instead
+  const addSheet = page.locator('.call-sheet');
+  const addButton = panel.getByRole('button', { name: 'Add to the call' });
+  const wholeSwitch = addSheet.getByRole('switch', { name: 'Whole system' });
+  await addButton.click();
+  await wholeSwitch.click();
+  assert.match(await addSheet.locator('.call-sheet-note').textContent(), /also joins this chat/);
+  await shot('pc-add-group');
+  await addSheet.getByRole('button', { name: 'Close' }).click();
+  const oneToOne = await rpc.call('chats.direct', { memberId: ava.id });
+  const oneToOneId = oneToOne.id ?? oneToOne.conversationId;
+  await demo({ state: 'normal', chat: oneToOneId });
+  await openChat({ id: oneToOneId });
+  await panel.waitFor({ timeout: 15_000 });
+  await addButton.click();
+  assert.match(await addSheet.locator('.call-sheet-note').textContent(), /private 1:1 call/);
+  assert.equal(await wholeSwitch.count(), 0, 'nobody else can come into a 1:1');
+  await shot('pc-add-private');
+  await addSheet.getByRole('button', { name: 'Close' }).click();
+  await demo({ state: 'normal', chat: group.id, recent: true });
+  await openChat(group);
+  await panel.waitFor({ timeout: 15_000 });
+
   // the Calls page shows the running call
   await go('#/calls', '.calls-page');
   assert.match(await page.locator('.calls-running').first().textContent(), /In call · Ava, Ben · \d+:\d{2}/);

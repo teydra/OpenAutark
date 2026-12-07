@@ -1,12 +1,12 @@
 // Calls rebuilt (DESIGN 07.12.2026 §2.1): the call sheet's rules (src/ui/calls/call-sheet-model.ts) – the main button's
 // label for a 1:1, a group, picked rows and the whole system; who is offered in a chat and with Whole system (agents
 // first, then people, searched over name and role); the Luna line; what calls.start gets (no scope for this chat's call,
-// pick, system); the engine line with its price and "unofficial".
+// pick, system); the engine line with its price and "unofficial"; what a row of "+ Add" does.
 // Owns: these assertions. Never: renders (test/ui/calls-sheet-window.test.mjs).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chosenEngine, engineLabel, lunaLine, mainButtonLabel, namesLine, offeredMembers, sheetEngines, startParams, todayEngines, type SheetMember } from '../../../src/ui/calls/call-sheet-model.ts';
+import { addRow, chosenEngine,engineLabel, lunaLine, mainButtonLabel, namesLine, offeredMembers, sheetEngines, startParams, todayEngines, type SheetMember } from '../../../src/ui/calls/call-sheet-model.ts';
 import { FAKE_ENGINES } from '../../../src/ui/calls/fake-live.ts';
 
 const ava: SheetMember = { id: 'a-ava', kind: 'agent', name: 'Ava', role: 'Head of Software' };
@@ -85,4 +85,18 @@ test('the sheet leaves ChatGPT Live out until a Codex account has the switch on 
   assert.ok(ids([{ provider: 'codex', planVoice: true }]).includes('codex-live'), 'switched on but not able to run now: listed with why');
   assert.ok(ids([], [...FAKE_ENGINES]).includes('codex-live'), 'the runtime says it can run: listed');
   assert.equal(ids([]).length, off.length - 1, 'every other voice stays');
+});
+
+test('+ Add: in, bring in, let in, add, ring – and a person outside the chat is not rung', () => {
+  const state = {
+    agents: [{ agentId: ava.id, role: 'in' }, { agentId: ben.id, role: 'knocking' }, { agentId: cleo.id, role: 'listening' }],
+    people: [],
+  } as unknown as Parameters<typeof addRow>[0];
+  const inChat = new Set([ava.id, max.id]);
+  assert.deepEqual(addRow(state, ava, inChat), { label: 'In the call' });
+  assert.deepEqual(addRow(state, ben, inChat), { label: 'Let in', tap: 'in' });
+  assert.deepEqual(addRow(state, cleo, inChat), { label: 'Bring in', tap: 'in' });
+  assert.deepEqual(addRow(state, { id: 'a-new', kind: 'agent' }, inChat), { label: 'Add', tap: 'invite' });
+  assert.deepEqual(addRow(state, max, inChat), { label: 'Ring', tap: 'invite' });
+  assert.deepEqual(addRow(state, abe, inChat), { label: 'Not in this chat' });
 });
