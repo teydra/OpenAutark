@@ -93,7 +93,7 @@ export interface Host {
   install?(installer: string): Promise<void>;
   /** 19.11.2026 (system.update): this PC's Update button – check the official feed, download and install; E4: the updater's verdict. Missing headless. */
   update?(): Promise<import('../shared/model/devices.ts').UpdateAnswer>;
-  /** B-072: opens a company on this PC (main/companies.ts): its window opens, this one goes to the tray. Missing headless. */
+  /** B-072: opens a company on this PC (main/companies.ts): its window opens beside this one. Missing headless. */
   openCompany?(input: { id?: string | null; create?: boolean; start?: CompanyStart }): Promise<{ ok: true; id: string | null }>;
   /** 16.11.2026: takes a company off this PC (main/company-remove.ts): it stops and its folder goes to the recycle bin. Missing headless. */
   removeCompany?(input: { id: string | null; name?: string }): Promise<{ ok: true }>;

@@ -2,7 +2,7 @@
 // own folder, the others "<first> Companies/<id>" beside it), the --company=<id> flag and its id check, the start
 // arguments of each company, and the host op company.open on real temp folders with a fake spawn: a new company is a
 // folder and then a start, the first company starts without the flag, the company that asks only shows its window,
-// the switch sends the asking window to the tray. HostServices routes the op and says 'unavailable' without it. The
+// the asking window stays open beside the other one (07.12.2026: side by side, nothing hidden). HostServices routes the op and says 'unavailable' without it. The
 // start command (the AppImage on Linux), the wake after an update from run-state.json, and the emergency stop of the
 // other companies against a local test server standing in for their runtimes. 16.11.2026: a company with the removal
 // mark is neither opened, woken nor started, and a plain start with the first one removed opens the next one left.
@@ -64,16 +64,15 @@ function bench(current: string | null, name: string) {
     current,
     spawn: (args) => { calls.push(`spawn ${args.join(' ')}`.trim()); },
     show: () => { calls.push('show'); },
-    hide: () => { calls.push('hide'); },
   };
   return { dir, calls, deps };
 }
 
-test('company.open: a new company is a folder, then its start; this window goes to the tray', () => {
+test('company.open: a new company is a folder, then its start; this window stays open beside it', () => {
   const b = bench(null, 'create');
   assert.deepEqual(openCompany({ create: true }, b.deps), { ok: true, id: 'company-2' });
   assert.ok(existsSync(path.join(b.dir, 'company-2')), 'the folder exists before the start');
-  assert.deepEqual(b.calls, ['spawn --company=company-2', 'hide']);
+  assert.deepEqual(b.calls, ['spawn --company=company-2'], 'nothing hidden: side by side');
   assert.deepEqual(openCompany({ create: true }, b.deps), { ok: true, id: 'company-3' }, 'the next free id');
   assert.deepEqual(openCompany({ create: true, id: 'teydra' }, b.deps), { ok: true, id: 'teydra' }, 'with an id: that folder');
   assert.ok(existsSync(path.join(b.dir, 'teydra')));
@@ -101,7 +100,7 @@ test('company.open: the first company starts without a flag, another by id; the 
   assert.deepEqual(openCompany({}, b.deps), { ok: true, id: null });
   assert.deepEqual(openCompany({ id: null }, b.deps), { ok: true, id: null });
   assert.deepEqual(openCompany({ id: 'company-5' }, b.deps), { ok: true, id: 'company-5' });
-  assert.deepEqual(b.calls, ['spawn', 'hide', 'spawn', 'hide', 'spawn --company=company-5', 'hide']);
+  assert.deepEqual(b.calls, ['spawn', 'spawn', 'spawn --company=company-5']);
   b.calls.length = 0;
   assert.deepEqual(openCompany({ id: 'company-2' }, b.deps), { ok: true, id: 'company-2' });
   assert.deepEqual(b.calls, ['show'], 'no second start, nothing hidden');

@@ -1,8 +1,8 @@
 // Several companies on one PC (B-072, owner 04.11.2026: "das sind nicht Accounts bei uns, sondern ... einfach neue Firmen"):
 // a company is one data folder with its own chats, agents, settings, secrets and linked devices. The first is the app's
 // own folder; every other one lies in "<first> Companies/<id>" beside it. companies.list names them; companies.open
-// switches: that company's window opens (it starts when it does not run) and this one goes to the tray, its agents keep
-// working. A new company starts with the normal first run; joining another company (Eine-ID: as a new member with its company ID, or as one of my devices with my ID) is connecting
+// opens one: that company's window opens (it starts when it does not run) beside this one (07.12.2026: side by side, no
+// more switch); every company's agents keep working with or without its window. A new company starts with the normal first run; joining another company (Eine-ID: as a new member with its company ID, or as one of my devices with my ID) is connecting
 // to that company's PC (remote.connect). B-075 (owner 04.11.2026, an agent could not find the other company): the company
 // asked names its own role and linked PCs in companies.list, and companies.tool runs one agent tool in it for an agent of
 // another company on this PC (tools.call with company – runtime/tools/placement.ts); both runtimes reach each other over
@@ -179,8 +179,8 @@ declare module '../api/methods.ts' {
     /** 16.11.2026: makes an export (or any backup folder) a new company on this PC; its window opens and its first start puts the data in. */
     'companies.import': { params: { path: string }; result: { ok: true; id: string } };
     /**
-     * B-072: switches to a company – id from companies.list, null or none = the first one – or starts a new one (create: true;
-     * with an id: that folder name). Its window opens, this one goes to the tray and keeps working. B-078: `start` with
+     * B-072: opens a company – id from companies.list, null or none = the first one – or starts a new one (create: true;
+     * with an id: that folder name). Its window opens beside this one, which stays open (07.12.2026). B-078: `start` with
      * create – 'join' opens the new company's first run at connecting by an ID.
      */
     'companies.open': { params: { id?: string | null; create?: boolean; start?: CompanyStart }; result: { ok: true; id: string | null } };

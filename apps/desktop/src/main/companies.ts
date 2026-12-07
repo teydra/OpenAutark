@@ -2,8 +2,9 @@
 // always was); every other one is "<first> Companies/<id>" beside it, never inside, where the first one's backup and
 // watcher would take it in. `--company=<id>` picks one before anything else (index.ts), so each company has its own
 // single-instance lock, runtime, tray and window. Opening a company starts this app again with its flag, detached; a
-// company that runs already shows its window ('second-instance'). The window it was asked from goes to the tray and
-// keeps working: that is the switch. The person's emergency stop reaches the other running companies too (their
+// company that runs already shows its window ('second-instance'). 07.12.2026 (owner: companies side by side): the window it
+// was asked from stays open beside it – no more switch that hides it (company-menus.ts lists every company in the
+// taskbar, dock and tray). The person's emergency stop reaches the other running companies too (their
 // runtime.json, owner token), and an update's relaunch of the company that pressed Update (F25: any company updates
 // itself) wakes the other ones the install ended. B-075: an
 // agent's call into another company goes runtime to runtime (runtime/root/companies.ts callCompany), not through here.
@@ -93,9 +94,14 @@ export function appCommand(args: string[], self: { execPath: string; appImage?: 
   return [self.execPath, [...(self.defaultApp ? self.argv.slice(1, 2) : []), ...args]];
 }
 
+/** This app's own command with `args` (appCommand for this process) – spawnApp's, and the taskbar list's (company-menus.ts). */
+export function selfCommand(args: string[]): [string, string[]] {
+  return appCommand(args, { execPath: process.execPath, appImage: process.env.APPIMAGE || undefined, defaultApp: process.defaultApp, argv: process.argv });
+}
+
 /** Starts this app again, detached. Throws only when the OS refuses at once. */
 export function spawnApp(args: string[]): void {
-  const [file, all] = appCommand(args, { execPath: process.execPath, appImage: process.env.APPIMAGE || undefined, defaultApp: process.defaultApp, argv: process.argv });
+  const [file, all] = selfCommand(args);
   const child = spawn(file, all, { detached: true, stdio: 'ignore' });
   child.on('error', () => {}); // ENOENT/EACCES arrive as an event: unhandled, main would show an error dialog
   child.unref();
@@ -106,7 +112,6 @@ export interface CompanyOpenDeps {
   current: string | null; // this process's company
   spawn(args: string[]): void;
   show(): void; // this company's window
-  hide(): void; // this company's window to the tray
 }
 
 /** The folder names inside `dir` (none when it is missing). */
@@ -136,8 +141,8 @@ export function openCompany(args: HostOps['company.open']['args'], deps: Company
     deps.show();
     return { ok: true, id };
   }
+  // 07.12.2026: this window stays open – the other company's window opens beside it (or comes to the front when it runs)
   try { deps.spawn([...companyArgs(id), ...(start ? [`${START_FLAG}${start}`] : [])]); } catch { throw new WorkforceError('unavailable', 'The company could not be started.'); }
-  deps.hide();
   return { ok: true, id };
 }
 
