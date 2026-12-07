@@ -50,12 +50,11 @@ test('the faces\' caption shows four names, then +N', () => {
   assert.equal(namesLine(['Ava', 'Ben', 'Cleo', 'Dan', 'Eva', 'Fay']), 'Ava · Ben · Cleo · Dan +2');
 });
 
-test('calls.start: this chat\'s call carries no scope (today\'s runtime), a pick its members in tap order, the whole system "system"', () => {
+test('calls.start: this chat\'s call carries no scope, a pick its members in tap order, the whole system "system"', () => {
   assert.deepEqual(startParams({ conversationId: 'c1', wholeSystem: false, picked: [] }), { conversationId: 'c1' });
   assert.deepEqual(startParams({ conversationId: 'c1', wholeSystem: false, picked: ['a-ben', 'a-ava'] }), { conversationId: 'c1', scope: { kind: 'pick', members: ['a-ben', 'a-ava'] } });
   assert.deepEqual(startParams({ conversationId: '', wholeSystem: true, picked: [] }), { conversationId: '', scope: { kind: 'system' } });
   assert.deepEqual(startParams({ conversationId: 'c1', wholeSystem: true, picked: ['p-max'] }), { conversationId: 'c1', scope: { kind: 'pick', members: ['p-max'] } });
-  assert.deepEqual(startParams({ conversationId: 'c1', wholeSystem: false, picked: [], engine: 'talker' }), { conversationId: 'c1', engine: 'talker' });
 });
 
 test('the engine line says the price of an API engine and "unofficial" where it is', () => {
@@ -72,7 +71,7 @@ test('the chosen engine: the person\'s pick when it can run, else Auto, else the
   assert.equal(chosenEngine([FAKE_ENGINES[1]], undefined, null), undefined);
 });
 
-test('before the runtime offers engines: today\'s one voice', () => {
+test('a linked PC on an older Autark: today\'s one voice', () => {
   assert.equal(todayEngines('auto')[0].id, 'gpt-realtime');
   assert.equal(todayEngines('off')[0].id, 'talker');
   assert.equal(todayEngines(undefined)[0].label, 'Free voice (slower)');

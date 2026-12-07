@@ -28,12 +28,13 @@ import { sql as syncUnitsOrder } from './migrations/125-sync-units-order.ts';
 import { run as oneCompany, sql as oneCompanyColumns } from './migrations/127-one-company.ts';
 import { sql as checkIn } from './migrations/128-check-in.ts';
 import { sql as accountHold } from './migrations/129-account-hold.ts';
+import { sql as accountPlanVoice } from './migrations/130-account-plan-voice.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
  * shipped entry. Only the highest applied version is recorded (`meta.schema`), and a listed version
  * at or below a profile's recorded one is never applied there – so a new migration always takes a
- * number above the highest one used so far (129 now).
+ * number above the highest one used so far (130 now).
  */
 export interface Migration {
   version: number;
@@ -78,6 +79,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 127, name: 'one-company', sql: oneCompanyColumns, run: oneCompany }, // one company 02.12.2026: users.facts (names where the record lives elsewhere), token-only browsers and person phones in the devices list
   { version: 128, name: 'check-in', sql: checkIn }, // 04.12.2026: the check-in's wakes of its earlier source and the library's voter id go
   { version: 129, name: 'account-hold', sql: accountHold }, // 06.12.2026: accounts.hold – why an account switched itself off (a payment problem)
+  { version: 130, name: 'account-plan-voice', sql: accountPlanVoice }, // 07.12.2026 calls P4b: accounts.plan_voice – "Use this ChatGPT plan for calls"
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

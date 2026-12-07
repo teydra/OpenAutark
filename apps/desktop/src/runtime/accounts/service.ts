@@ -68,7 +68,7 @@ import type { AcpLaunch } from '../engines/acp/process.ts';
 import { engineCwd } from '../system/paths.ts';
 import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { creditsPossible, extraUsageOf } from '../../shared/model/charge.ts';
+import { applySwitches } from './switches.ts';
 
 export type { SecretPort } from './connect.ts';
 export type { AccountServiceDeps, AddAccountInput } from './service-shape.ts';
@@ -231,7 +231,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   /** `credits` (B-083): the account holds a plan's monthly API credits – charged and routed like a plan (shared/model/charge.ts). */
-  update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'extraUsage' | 'thisPcOnly'>>): Account {
+  update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'extraUsage' | 'thisPcOnly'>> & { planVoice?: boolean }): Account {
     const account = this.require(id);
     const next: Account = { ...account };
     if (typeof patch.label === 'string' && patch.label.trim()) {
@@ -239,22 +239,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       if (this.file?.has(id)) this.file.rename(id, next.label);
     }
     if (typeof patch.priority === 'number' && Number.isFinite(patch.priority)) next.priority = Math.round(patch.priority);
-    if (patch.credits === true) {
-      // a mark elsewhere would book real pay-per-use spend as "plan, no charge"
-      if (!creditsPossible(account)) throw new WorkforceError('bad_request', 'Plan credits come with an Anthropic, OpenAI or OpenAI-compatible key (a subscription such as Qwen Token Plan).');
-      next.credits = true;
-    } else if (patch.credits === false) delete next.credits;
-    // 17.11.2026: a plan may go on past its limit on the provider's extra usage (billed by the provider) – the person's switch, off by default
-    if (patch.extraUsage === true) {
-      const can = extraUsageOf(account);
-      if (!can.ok) throw new WorkforceError('bad_request', can.why);
-      next.extraUsage = true;
-    } else if (patch.extraUsage === false) delete next.extraUsage;
-    // 17.11.2026: a plan login stays on this PC, or goes to all PCs of the company (the other PCs drop it when it comes back here only)
-    if (typeof patch.thisPcOnly === 'boolean') {
-      if (account.auth !== 'cli') throw new WorkforceError('bad_request', 'Only a plan login can stay on this PC.');
-      if (patch.thisPcOnly) next.thisPcOnly = true; else delete next.thisPcOnly;
-    }
+    applySwitches(account, next, patch); // credits, extra usage, this PC only, plan voice (switches.ts)
     if (typeof patch.enabled === 'boolean') { next.enabled = patch.enabled; if (!patch.enabled) next.state = 'disabled'; else if (next.state === 'disabled') next.state = 'unknown'; }
     const saved = this.save(next);
     // switched back on: checked again at once ('unknown' until the check answers – Settings says "Checking…")

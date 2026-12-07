@@ -1,0 +1,130 @@
+// Owns: host checks of how this phone treats an agent's ring (CallRingPlan; calls rebuild P3, DESIGN §5.7) – the event's call object
+// {id, until, alert?, devices?, with?}, the plan's table (alert × API level × cellular call × locked × what Telecom and the full-screen
+// permission allow), the Accept route and the "With: …" line – and the wiring that cannot be run here but can be read: the notice keeps
+// "AI voice (machine-generated)" on every ring, Decline is calls.decline, the manifest holds the three permissions, the Telecom service and
+// the phoneCall service type, the debug hook lives only in the debug source set. Never: claims a notice shows (that needs a phone).
+package com.teydralab.autark.android;
+
+import com.teydralab.autark.android.relay.Json;
+import java.util.List;
+import java.util.Map;
+
+public final class CallRingPlanTest {
+    private static int assertions;
+
+    private static void check(boolean ok, String what) {
+        assertions++;
+        if (!ok) throw new AssertionError(what);
+    }
+
+    private static String source(String path) throws java.io.IOException {
+        return new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(System.getProperty("autark.android"), path)), java.nio.charset.StandardCharsets.UTF_8).replace("\r\n", "\n");
+    }
+
+    private static Map<String, Object> call(String json) { return Json.object(json); }
+
+    private static final CallRingPlan.Phone UNLOCKED = new CallRingPlan.Phone(34, false, false, true, true);
+    private static final CallRingPlan.Phone LOCKED = new CallRingPlan.Phone(34, false, true, true, true);
+
+    public static void main(String[] args) throws Exception {
+        parsing();
+        plans();
+        routeAndLine();
+        wiring();
+        System.out.println(assertions + " call-ring assertions passed.");
+    }
+
+    private static void parsing() {
+        CallRingPlan.Ring plain = CallRingPlan.parse(call("{\"id\":\"call_1\",\"until\":1000}"), "dev_a");
+        check(plain != null && "call_1".equals(plain.callId) && plain.until == 1000 && plain.forThisPhone, "a ring of an older PC: id and until");
+        check(CallRingPlan.SOUND.equals(plain.alert), "alert absent = sound (older PCs)");
+        check(plain.with.isEmpty(), "no 'with' = rings alone");
+        check(CallRingPlan.DISPLAY.equals(CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5,\"alert\":\"display\"}"), null).alert), "alert 'display'");
+        check(CallRingPlan.SOUND.equals(CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5,\"alert\":\"sound\"}"), null).alert), "alert 'sound'");
+        check(CallRingPlan.DISPLAY.equals(CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5,\"alert\":\"LOUD\"}"), null).alert), "a word nobody knows is never louder than 'display'");
+        check(CallRingPlan.parse(call("{\"until\":5}"), null) == null && CallRingPlan.parse(call("{\"id\":\"\",\"until\":5}"), null) == null, "no id, no ring");
+        check(CallRingPlan.parse(call("{\"id\":\"a'b\",\"until\":5}"), null) == null && CallRingPlan.parse(call("{\"id\":\"a b\",\"until\":5}"), null) == null, "an id a route cannot carry is no ring");
+        check(CallRingPlan.parse(null, null) == null, "no call object");
+
+        // devices: this phone rings only when its own id is listed, with that entry's alert
+        String devices = "{\"id\":\"c\",\"until\":5,\"alert\":\"sound\",\"devices\":[{\"device\":\"dev_pc\",\"name\":\"PC\",\"alert\":\"display\"},{\"device\":\"dev_ph\",\"name\":\"Phone\",\"alert\":\"sound\"}]}";
+        CallRingPlan.Ring mine = CallRingPlan.parse(call(devices), "dev_ph");
+        check(mine.forThisPhone && CallRingPlan.SOUND.equals(mine.alert), "listed: its own entry's alert (sound)");
+        CallRingPlan.Ring quietEntry = CallRingPlan.parse(call(devices), "dev_pc");
+        check(quietEntry.forThisPhone && CallRingPlan.DISPLAY.equals(quietEntry.alert), "listed with 'display': display, whatever the call's own alert says");
+        check(!CallRingPlan.parse(call(devices), "dev_other").forThisPhone, "not listed: this phone does not ring");
+        check(!CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5,\"devices\":[]}"), "dev_ph").forThisPhone, "an empty list: no phone rings");
+        check(CallRingPlan.parse(call(devices), null).forThisPhone, "an id the phone does not know: it rings (a missed call is worse than one ring too many)");
+        check(CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5,\"alert\":\"display\",\"devices\":[{\"device\":\"dev_ph\",\"name\":\"P\"}]}"), "dev_ph").alert.equals(CallRingPlan.DISPLAY), "an entry without its own alert keeps the call's alert");
+
+        CallRingPlan.Ring with = CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5,\"with\":[\"Paula\",\" Clara \",\"\",7,\"Emil\",\"Leo\"]}"), null);
+        check(with.with.equals(List.of("Paula", "Clara", "Emil")), "names trimmed, empty and non-text dropped, at most " + CallRingPlan.WITH_MAX + ": " + with.with);
+
+        check(CallRingPlan.left(plain, 400) == 600 && CallRingPlan.left(plain, 1000) == 0 && CallRingPlan.left(plain, 2000) < 0, "time left");
+        CallRingPlan.Ring far = CallRingPlan.parse(call("{\"id\":\"c\",\"until\":10000000}"), null);
+        check(CallRingPlan.left(far, 0) == CallRingPlan.RING_MAX_MS, "a notice never rings longer than a minute, whatever the clocks say");
+        check(CallRingPlan.parse(call("{\"id\":\"c\",\"until\":0}"), null).until == 0, "until 0 = the ring is over");
+    }
+
+    private static CallRingPlan.Ring ring(String alert) {
+        return CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5" + (alert == null ? "" : ",\"alert\":\"" + alert + "\"") + "}"), null);
+    }
+
+    private static void plans() {
+        CallRingPlan.Plan sound = CallRingPlan.plan(ring("sound"), UNLOCKED);
+        check(sound.sound && CallRingPlan.CHANNEL_SOUND.equals(sound.channel) && sound.telecom && sound.callStyle && sound.fullScreen, "sound, phone in use: Telecom + CallStyle on 'calls' with the full-screen intent CallStyle needs (Android shows a heads-up while the phone is in use)");
+        CallRingPlan.Plan locked = CallRingPlan.plan(ring("sound"), LOCKED);
+        check(locked.fullScreen && locked.sound && locked.telecom, "sound, phone locked: full-screen call");
+        check(!CallRingPlan.plan(ring("sound"), new CallRingPlan.Phone(34, false, true, true, false)).fullScreen, "sound, locked, but Android 14 withheld the full-screen permission: heads-up only");
+        check(CallRingPlan.plan(ring(null), LOCKED).sound, "no alert (an older PC) rings with sound");
+
+        for (CallRingPlan.Phone phone : new CallRingPlan.Phone[] { UNLOCKED, LOCKED }) {
+            CallRingPlan.Plan display = CallRingPlan.plan(ring("display"), phone);
+            check(!display.sound && CallRingPlan.CHANNEL_QUIET.equals(display.channel) && !display.telecom && !display.fullScreen, "display: the quiet channel, no Telecom call, never a full-screen takeover");
+            check(!display.callStyle, "display: a plain notice with Accept/Decline (CallStyle needs a full-screen intent, which a display ring never carries)");
+        }
+        CallRingPlan.Plan cellular = CallRingPlan.plan(ring("sound"), new CallRingPlan.Phone(34, true, true, true, true));
+        check(!cellular.sound && !cellular.telecom && !cellular.fullScreen && CallRingPlan.CHANNEL_QUIET.equals(cellular.channel), "a cellular call running: display only, no Telecom, no full screen");
+        CallRingPlan.Plan refused = CallRingPlan.plan(ring("sound"), new CallRingPlan.Phone(34, false, false, false, true));
+        check(refused.sound && !refused.telecom && CallRingPlan.CHANNEL_SOUND.equals(refused.channel), "Telecom not permitted (no account, no permission): the notice rings alone, with sound");
+        CallRingPlan.Plan old = CallRingPlan.plan(ring("sound"), new CallRingPlan.Phone(30, false, true, true, true));
+        check(!old.callStyle && old.sound && old.telecom && old.fullScreen, "Android 11: the plain call notice (no CallStyle), the rest as on a newer phone");
+        check(!CallRingPlan.plan(ring("sound"), new CallRingPlan.Phone(25, false, false, true, true)).telecom, "below Android 8 there is no self-managed Telecom");
+        CallRingPlan.Ring toDisplay = ring("sound").display();
+        check(CallRingPlan.DISPLAY.equals(toDisplay.alert) && "c".equals(toDisplay.callId), "Telecom refused: the same ring, display only");
+    }
+
+    private static void routeAndLine() throws Exception {
+        check("#/chat/ch_1?answer=call_9&autoAudio=1".equals(CallRingPlan.acceptRoute("ch_1", "call_9")), "the Accept route");
+        check(PhoneRoutes.valid("#/chat/ch_1?answer=call_9&autoAudio=1") != null, "PhoneRoutes lets the Accept route open");
+        for (String bad : new String[] {"#/chat/ch_1?answer=call_9", "#/chat/ch_1?answer=call_9&autoAudio=0", "#/chat/ch_1?answer=a'b&autoAudio=1", "#/chat/ch_1?answer=&autoAudio=1",
+                "#/chat/ch_1?autoAudio=1&answer=c", "#/chats?answer=c&autoAudio=1", "#/chat/ch_1?answer=c&autoAudio=1&x=2"}) check(PhoneRoutes.valid(bad) == null, "not a route: " + bad);
+        check(PhoneRoutes.place("http://127.0.0.1:47920/#/chat/ch_1?answer=c&autoAudio=1") == null, "a recreated activity never answers again");
+        check(CallRingPlan.acceptRoute(null, "c") == null && CallRingPlan.acceptRoute("a b", "c") == null && CallRingPlan.acceptRoute("ch", "c'd") == null, "an id the route cannot carry: no route");
+        check("With: Paula".equals(CallRingPlan.withLine(List.of("Paula"), false)) && "With: Paula, Clara".equals(CallRingPlan.withLine(List.of("Paula", "Clara"), false)), "the With line");
+        check("Mit: Paula".equals(CallRingPlan.withLine(List.of("Paula"), true)) && CallRingPlan.withLine(List.of(), false) == null && CallRingPlan.withLine(null, false) == null, "German, and nothing for a ring alone");
+    }
+
+    /** What the device test proves on a phone, as far as the sources can say it. */
+    private static void wiring() throws Exception {
+        String base = "app/src/main/java/com/teydralab/autark/android/";
+        String notice = source(base + "CallNotice.java");
+        check(notice.contains("CallVoiceNote.TEXT"), "the machine-voice line stays on every ring notice");
+        check(notice.contains("\"calls.decline\""), "Decline is calls.decline");
+        check(notice.contains("CallRingPlan.CHANNEL_QUIET") || source(base + "CallRingPlan.java").contains("\"calls-quiet\""), "the quiet channel exists");
+        check(notice.contains("setFullScreenIntent") && notice.contains("Notification.CallStyle.forIncomingCall"), "CallStyle and the full-screen intent");
+        check(notice.indexOf("channel.setSound(null, null)") > 0 && notice.indexOf("channel.enableVibration(false)") > 0, "the quiet channel has neither sound nor vibration");
+        String manifest = source("app/src/main/AndroidManifest.xml");
+        for (String needed : new String[] {"android.permission.MANAGE_OWN_CALLS", "android.permission.USE_FULL_SCREEN_INTENT", "android.permission.FOREGROUND_SERVICE_PHONE_CALL",
+                "android.permission.BIND_TELECOM_CONNECTION_SERVICE", "android.telecom.ConnectionService", "remoteMessaging|microphone|mediaProjection|phoneCall", ".CallConnectionService", ".CallScreen"}) {
+            check(manifest.contains(needed), "manifest: " + needed);
+        }
+        check(source(base + "KeepAlive.java").contains("FOREGROUND_SERVICE_TYPE_PHONE_CALL"), "KeepAlive runs as a phone call");
+        String port = source(base + "NativePort.java");
+        check(port.contains("case \"call.audioRoute\"") && port.contains("case \"call.audioRoutes\""), "the page's two audio route messages");
+        check(source(base + "MainActivity.java").contains("CallSession.accepted(this, accepted)"), "the Accept tap reaches CallSession");
+        check(source(base + "CallAudioRoute.java").contains("setCommunicationDevice"), "audio route: Android 12's communication device");
+        check(!new java.io.File(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/DebugRing.java").exists()
+                && new java.io.File(System.getProperty("autark.android"), "app/src/debug/java/com/teydralab/autark/android/DebugRing.java").exists(), "the test hook lives in the debug source set only");
+    }
+}

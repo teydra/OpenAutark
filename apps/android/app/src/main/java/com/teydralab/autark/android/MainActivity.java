@@ -98,6 +98,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private final Handler keys = new Handler(Looper.getMainLooper());
     private long stoppedAt = -1;
     private boolean voiceLive, paused; // the page's voice is live (it runs on while paused); the activity is paused
+    /** The microphone question asked at an accepted ring's tap (PhoneChrome's own requests are 41–48; its grant waits for the page). */
+    private static final int CALL_MIC_REQUEST = 44;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -171,10 +173,22 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         String linked = ConnectionAddress.fromLink(intent.getDataString());
         if (linked != null) showPair(linked, companies.size() > 0);
         String route = AppNotices.route(intent);
+        String accepted = intent.getStringExtra(CallSession.EXTRA_ACCEPT);
+        if (accepted != null) { // calls rebuild P3: the Accept tap of a ring (notice, call screen or Telecom): audio runs inside this one tap
+            intent.removeExtra(CallSession.EXTRA_ACCEPT);
+            if (route != null && accepted.matches("[A-Za-z0-9._~-]{1,200}")) { Log.i("AutarkCall", "accept route=" + route); CallSession.accepted(this, accepted); askMicrophone(); }
+        }
         if (route != null) { if (pageUp) web.evaluateJavascript("location.hash='" + route + "'", null); else pendingRoute = route; }
         ShareIn.Shared shared = ShareIn.accept(intent);
         if (shared != null) { if (pageUp) port.share(shared.text, shared.files); else pendingShare = shared; }
         if (PhoneUseUpgrade.wanted(intent)) { intent.removeExtra(PhoneUseUpgrade.EXTRA); PhoneUseUpgrade.begin(this, updates::step); }
+    }
+
+    /** A call was accepted: the microphone's Android permission is asked now, at the tap, so the page's audio starts without a question of its own (the first call only). */
+    private void askMicrophone() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { android.Manifest.permission.RECORD_AUDIO }, CALL_MIC_REQUEST);
+        }
     }
 
     /** Show the first file request in the open app even when Android notifications are blocked. */
@@ -627,6 +641,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override public void voiceLive(boolean on, String kind) {
         voiceLive = on;
         optional(() -> KeepAlive.voice(this, on, kind));
+        optional(() -> CallSession.pageVoice(this, on)); // a call accepted from a ring: the page's voice live starts it, its end ends it
         if (!on && paused && web != null) web.onPause();
     }
 

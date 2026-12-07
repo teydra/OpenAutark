@@ -19,6 +19,8 @@
 // Calls rebuilt (DESIGN 07.12.2026 §2.1): while no call runs or rings here, a tap opens the call sheet (calls/CallSheet.tsx)
 // and its main button starts the call (a call of this chat starts as before; a pick or the whole system opens through
 // calls.start with its scope first). The cell's label is "Call". hangUp is the in-call screen's Hang up.
+// Calls rebuilt P4b: before both, when Auto's engine runs on WebRTC (calls.engines) the call starts on this device's media
+// leg (realtime-call.ts startLive); a leg that cannot connect hands its call to the voice conversation.
 // Owns: the cell's states and what a tap starts. Never: the voice loop (voice.ts) or realtime audio (realtime-call.ts).
 
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
@@ -38,7 +40,7 @@ import { CallCard } from './CallCard.tsx';
 import { CallSheet } from '../../calls/CallSheet.tsx';
 import { demo, dropLive, liveInChat, setTalkIn } from '../../calls/call-live-store.ts';
 import { liveCalls } from './call-notices.ts';
-import { discardRealtimeOutput, prepareRealtimeOutput, realtimeChat, startRealtime, stopRealtime } from './realtime-call.ts';
+import { discardRealtimeOutput, LiveFailed, liveEngine, prepareRealtimeOutput, realtimeChat, startLive, startRealtime, stopRealtime } from './realtime-call.ts';
 
 /** The call cell's id (`.frame-header [data-cell="call"]`). */
 export const CALL_CELL = 'call';
@@ -56,8 +58,23 @@ export function talking(conversationId: string): boolean {
 /** Starts the chat's voice mode from the tap: realtime voice when it is on, else (or when it fails) the voice conversation. */
 async function startCall(conversationId: string, callId?: string): Promise<void> {
   if (iosStoreTextOnly()) throw new Error('Voice calls are unavailable in this app.');
-  if (settings.peek()?.voice?.realtime !== 'auto') { await startVoice(conversationId, callId); return; }
+  // Calls rebuilt P4b: Auto's engine runs on WebRTC (ChatGPT Live on the plan, GPT-Live) – this device's media leg carries it;
+  // when it cannot connect, the voice conversation takes the call it opened (the runtime started the free voice for it)
   const output = prepareRealtimeOutput(); // inside the tap: mobile browsers keep a later one suspended
+  if (await liveEngine(conversationId)) {
+    try {
+      await startLive(conversationId, (reason) => {
+        if (!reason || reason === TAKEN_OVER) return; // the call ended, or goes on on another device
+        toastError(new Error(reason), 'Live voice ended');
+        void startVoice(conversationId); // the call goes on in the chat's voice conversation
+      }, output, callId);
+    } catch (error) {
+      discardRealtimeOutput(output);
+      await startVoice(conversationId, error instanceof LiveFailed ? error.callId : callId);
+    }
+    return;
+  }
+  if (settings.peek()?.voice?.realtime !== 'auto') { discardRealtimeOutput(output); await startVoice(conversationId, callId); return; }
   try {
     await startRealtime(conversationId, (reason) => {
       if (reason === TAKEN_OVER) return; // B-081: the call goes on on another device

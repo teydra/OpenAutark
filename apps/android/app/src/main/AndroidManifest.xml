@@ -2,7 +2,8 @@
 <!-- Owns: launcher, the home-screen shortcuts (Chats, Tasks: res/xml/shortcuts.xml), "Share to Autark" (SEND and
      SEND_MULTIPLE of text, images and any file: ShareIn), the pair link (App Links: https://openautark.com/pair/#<Remote ID>
      opens the app), foreground media permissions, network-change wake-ups (ACCESS_NETWORK_STATE), light haptics (VIBRATE),
-     the small foreground service while paired (KeepAlive, type remoteMessaging; microphone while voice is live,
+     the small foreground service while paired (KeepAlive, type remoteMessaging; microphone while voice is live, phoneCall while a
+     call accepted from a ring runs,
      mediaProjection while a dictation take hears the phone's sound – PhoneAudioAsk asks the person each take), the camera app's files for a capture the
      page asked for (CaptureFiles, not exported, a one-time grant per file), the phone's text-to-speech engines
      (PhoneSpeech), the phone-use AccessibilityService (reads
@@ -26,6 +27,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Calls rebuild P3 (07.12.2026): an agent's sound ring is a real incoming call – a self-managed ConnectionService
+         (CallConnectionService, MANAGE_OWN_CALLS), a full-screen call screen on a locked phone (CallScreen, USE_FULL_SCREEN_INTENT)
+         and, once the call is accepted, KeepAlive as a phone call (FOREGROUND_SERVICE_PHONE_CALL). -->
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <!-- "Include phone audio" (28.11.2026): a dictation take hears other apps' sound through a MediaProjection the person
          allows for that take (phoneuse/PhoneAudioAsk); KeepAlive holds the mediaProjection type meanwhile. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
@@ -71,7 +78,17 @@
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
-        <service android:name=".KeepAlive" android:exported="false" android:foregroundServiceType="remoteMessaging|microphone|mediaProjection" />
+        <service android:name=".KeepAlive" android:exported="false" android:foregroundServiceType="remoteMessaging|microphone|mediaProjection|phoneCall" />
+        <!-- The agent's ring as Android's own call (CallConnectionService/AutarkConnection): Telecom binds it; nothing else may. -->
+        <service android:name=".CallConnectionService" android:exported="true" android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.ConnectionService" />
+            </intent-filter>
+        </service>
+        <!-- The full-screen incoming call on a locked phone (CallScreen): over the lock screen, plain views, none of the app's content. -->
+        <activity android:name=".CallScreen" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:launchMode="singleInstance" android:taskAffinity="" android:excludeFromRecents="true"
+            android:showWhenLocked="true" android:turnScreenOn="true" />
         <provider android:name=".CaptureFiles" android:authorities="${applicationId}.capture"
             android:exported="false" android:grantUriPermissions="true" />
         <activity android:name=".phoneuse.UseDisclosure" android:exported="false" android:excludeFromRecents="true"

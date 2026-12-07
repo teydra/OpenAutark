@@ -23,9 +23,10 @@ export function CallsPage() {
   const button = useRef<HTMLButtonElement>(null);
   const [sheet, setSheet] = useState(false);
   const [recent, setRecent] = useState<RecentCall[] | null>(null);
+  const [note, setNote] = useState<string | undefined>();
   const [gone, setGone] = useState<readonly string[]>([]);
   const ended = liveCalls.value.length; // a call that ends or rings anew reloads the list
-  useEffect(() => { void loadRecent().then(setRecent); }, [ended]);
+  useEffect(() => { void loadRecent().then((answer) => { setRecent(answer.calls); setNote(answer.note); }); }, [ended]);
   const running = liveStates.value.filter((state) => state.state === 'running');
   const elsewhere = liveCalls.value.filter((call) => call.state === 'running' && !running.some((state) => state.callId === call.callId));
   const ringing = ringingNow(rings.value, now, talking).filter((call) => !gone.includes(call.callId));
@@ -64,7 +65,7 @@ export function CallsPage() {
         </div>
         <CallSheet open={sheet} onClose={() => setSheet(false)} anchor={button.current} wholeSystem />
         <h2 class="calls-heading">Recent</h2>
-        {recent === null ? <p class="muted calls-empty">Loading…</p> : !rows.length ? <p class="muted calls-empty">No calls yet.</p> : (
+        {recent === null ? <p class="muted calls-empty">Loading…</p> : note ? <p class="muted calls-empty" role="status">{note}</p> : !rows.length ? <p class="muted calls-empty">No calls yet.</p> : (
           <ul class="calls-recent">
             {rows.map((row) => (
               <li key={row.callId}>

@@ -158,12 +158,12 @@ export function CallSheet(props: CallSheetProps) {
   const [whole, setWhole] = useState(!!props.wholeSystem || !chat);
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [engines, setEngines] = useState<{ list: VoiceEngineOffer[]; auto?: VoiceEngineId; offered: boolean }>({ list: [], offered: false });
-  const [enginePick, setEnginePick] = useState<string | null>(pickedEngine);
+  const [engines, setEngines] = useState<{ list: VoiceEngineOffer[]; auto?: VoiceEngineId; note?: string }>({ list: [] });
+  const enginePick = pickedEngine(); // the setting voice.engine (Settings → Calls shows the same one)
   useEffect(() => {
     if (!props.open) return;
     setWhole(!!props.wholeSystem || !chat); setPicked([]);
-    void loadEngines(chat?.id ?? '').then((answer) => setEngines({ list: answer.engines, auto: answer.auto, offered: answer.offered }));
+    void loadEngines(chat?.id ?? '').then((answer) => setEngines({ list: answer.engines, auto: answer.auto, note: answer.note }));
   }, [props.open, chat?.id]);
   const members = useMemo(() => chatMembers(chat), [chat, knownAgentMap.value, activity.value]);
   const partner = chat ? chatPartner(chat) : undefined;
@@ -177,7 +177,7 @@ export function CallSheet(props: CallSheetProps) {
   const toggle = (id: string) => setPicked(picked.includes(id) ? picked.filter((entry) => entry !== id) : [...picked, id]);
   const start = () => {
     if (busy) return;
-    const params = startParams({ conversationId: chat?.id ?? '', wholeSystem: whole, picked, ...(engines.offered && enginePick && engine?.id === enginePick ? { engine: engine.id } : {}) });
+    const params = startParams({ conversationId: chat?.id ?? '', wholeSystem: whole, picked });
     setBusy(true);
     void startScoped(params)
       .then((home) => { props.onClose(); if (home && home !== chat?.id) navigate({ view: 'chat', id: home }); })
@@ -202,7 +202,8 @@ export function CallSheet(props: CallSheetProps) {
       </MemberList>
       <div class="call-sheet-lines">
         <AudioPicker />
-        <EngineLine engines={engines.list} chosen={engine} auto={engines.auto} onPick={(id) => { pickEngine(id); setEnginePick(id); }} />
+        <EngineLine engines={engines.list} chosen={engine} auto={engines.auto} onPick={pickEngine} isAuto={!enginePick} />
+        {engines.note && <p class="call-sheet-note muted" role="status">{engines.note}</p>}
       </div>
       <button type="button" class="button primary call-main" disabled={busy || (!whole && !members.length && !picked.length)} aria-busy={busy} data-scope={picked.length ? 'pick' : whole ? 'system' : 'chat'} onClick={start}>
         <Icon name="phone" size={18} /> {label}

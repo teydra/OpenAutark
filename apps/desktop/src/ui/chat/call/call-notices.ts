@@ -43,7 +43,7 @@ export function ringingHere(calls: readonly LiveCall[], context: Pick<CallNotice
 /**
  * Calls rebuilt (DESIGN 07.12.2026 §2.5): a ring plays its tone only when its alert is 'sound' – a display-only ring
  * (RingPolicy at night, or the device set to "Display only") shows the same line without any sound. A ring without an
- * alert (a runtime before the ring package) rings as before.
+ * alert (a linked PC on an older Autark) rings as before.
  */
 export function ringsAloud(call: Pick<LiveCall, 'alert'>): boolean {
   return call.alert === undefined || call.alert === 'sound';

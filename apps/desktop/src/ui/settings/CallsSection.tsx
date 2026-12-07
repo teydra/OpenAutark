@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 import { CALL_SETTINGS_DEFAULT, RESUME_WORDS, STOP_WORDS, type CallSettings, type VoiceEngineId } from '../../shared/model/call-live.ts';
+import { runtimeNote } from '../calls/call-live-store.ts';
 import { useDevices } from '../lib/devices.ts';
 import { rpc } from '../lib/rpc.ts';
 import { settings, updateSettings } from '../lib/store.ts';
@@ -91,10 +92,10 @@ export function CallsSection() {
 /** Connect other apps (Audio Port): off by default; on shows the address and a token to copy. */
 function AudioPortGroup(props: { on: boolean }) {
   const [port, setPort] = useState<{ url?: string; token?: string } | null>(null);
-  const [missing, setMissing] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const load = (rotate = false) => rpc.call('calls.audioPort', rotate ? { rotate: true } : {})
-    .then((answer) => { setPort(answer.on ? answer : null); setMissing(false); })
-    .catch(() => setMissing(true));
+    .then((answer) => { setPort(answer.on ? answer : null); setProblem(null); })
+    .catch((error: unknown) => setProblem(runtimeNote(error)));
   useEffect(() => { if (props.on) void load(); else setPort(null); }, [props.on]);
   const copy = (text: string | undefined) => { if (text) void navigator.clipboard.writeText(text).catch((error: unknown) => toastError(error, 'Not copied')); };
   return (
@@ -108,7 +109,7 @@ function AudioPortGroup(props: { on: boolean }) {
           <Row label="Token"><code class="call-port-token">••••••••</code><ActionButton variant="ghost" label="Copy" onClick={() => copy(port.token)} /><ActionButton variant="ghost" label="New token" onClick={() => void load(true)} /></Row>
         </>
       )}
-      {props.on && missing && <Note tone="muted">The Audio Port comes with the next runtime update.</Note>}
+      {props.on && problem && <Note tone="muted">{problem}</Note>}
     </Group>
   );
 }

@@ -1,0 +1,216 @@
+// Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.9/§9.3, package P4): the Audio Port and `wf call pipe` without a network
+// beyond 127.0.0.1 – the port refuses a wrong token or path, attaches a chat's call to a fake leg and a fake engine, frames
+// audio in 960-byte pieces both ways, passes the attach source on as the heard line's AudioSource, mutes and cuts at the
+// leg, ends on `end`; the control frames are read strictly; the pipe's options and its loudness check; G.711 round trip.
+// Owns: these checks. Never: a real engine, a real WebRTC leg or a token outside this test.
+
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { test } from 'node:test';
+import WebSocket from 'ws';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import type { LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
+import type { Account } from '../../../src/shared/model/providers.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { CallLog } from '../../../src/runtime/calls/call-log.ts';
+import { clientFrame, Framer } from '../../../src/runtime/calls/audio-port/frames.ts';
+import { muLawByte, muLawSample, MuLaw8ToPcm24, Pcm24ToMuLaw8 } from '../../../src/runtime/calls/audio-port/g711.ts';
+import { AudioPortServer, requestToken, type PortLeg } from '../../../src/runtime/calls/audio-port/server.ts';
+import type { RealtimeCalls } from '../../../src/runtime/calls/realtime/session.ts';
+import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import { parseArgs } from '../../../src/runtime/wf-cli/args.ts';
+import { callPipe, loud, pipeOptions } from '../../../src/runtime/wf-cli/call-pipe.ts';
+import type { Ctx } from '../../../src/runtime/wf-cli/commands.ts';
+import { agent, harness } from '../chat/harness.ts';
+import { fakeConnect, pcm } from './fake-socket.ts';
+
+const TOKEN = 'port-token-for-tests-123';
+
+class FakeSession implements LiveVoiceSession {
+  readonly transport = 'webrtc' as const;
+  closed = false;
+  interrupt(): void { /* */ }
+  inform(): void { /* */ }
+  tell(): void { /* */ }
+  redirect(): void { /* */ }
+  setQuiet(): void { /* */ }
+  close(): void { this.closed = true; }
+}
+
+class FakeLeg implements PortLeg {
+  sent: number[] = [];
+  muted = false;
+  cut = false;
+  answered = '';
+  closed = false;
+  readonly audio: (pcm: Uint8Array) => void;
+  constructor(audio: (pcm: Uint8Array) => void) { this.audio = audio; }
+  async offer(): Promise<string> { return 'v=0 offer'; }
+  async answer(sdp: string): Promise<void> { this.answered = sdp; }
+  send(data: Uint8Array): void { this.sent.push(data.byteLength); }
+  setMuted(on: boolean): void { this.muted = on; }
+  setOutputCut(on: boolean): void { this.cut = on; }
+  close(): void { this.closed = true; }
+}
+
+function port() {
+  const h = harness();
+  h.org.add(agent('ag_ava', 'Ava'));
+  const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID, lead: 'ag_ava' });
+  const plan = { id: 'acc_plan', provider: 'codex', label: 'Codex', auth: 'cli', home: 'h', planVoice: true, state: 'ok', priority: 1, enabled: true, detected: true, createdAt: 0 } as unknown as Account;
+  Object.assign(h.services, {
+    settings: { get: () => ({ profile: { name: 'Ben' }, voice: { realtime: 'off', vocabulary: [] }, calls: { audioPort: true } }) },
+    accounts: { list: () => [plan], get: () => plan, apiKey: async () => undefined },
+    catalog: { list: () => [] },
+  });
+  const services = h.services as unknown as RuntimeServices;
+  const log = new CallLog(() => services);
+  let events: LiveVoiceEvents | undefined;
+  const session = new FakeSession();
+  const engine = (): LiveVoiceEngine => ({ id: 'codex-live', open: async (_config, sink) => { events = sink; return { session, answer: 'v=0 answer' }; } });
+  const voice = new VoiceCalls({ services: () => services, log, fetch: async () => { throw new Error('no network'); }, connect: fakeConnect().connect, engine });
+  const legs: FakeLeg[] = [];
+  const server = new AudioPortServer({ services: () => services, log, realtime: {} as RealtimeCalls, voice: () => voice, token: async () => TOKEN, leg: (onAudio) => { const leg = new FakeLeg(onAudio); legs.push(leg); return leg; } });
+  return { h, chat, log, voice, server, legs, session, events: () => events! };
+}
+
+function client(url: string, headers: Record<string, string> = { Authorization: `Bearer ${TOKEN}` }) {
+  const ws = new WebSocket(url, { headers });
+  const frames: Array<Record<string, any>> = [];
+  const audio: number[] = [];
+  ws.on('message', (data, binary) => { if (binary) audio.push((data as Buffer).byteLength); else frames.push(JSON.parse(String(data))); });
+  const until = async (check: () => boolean, what: string) => { for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 10)); assert.ok(check(), what); };
+  return { ws, frames, audio, until };
+}
+
+const status = (url: string, headers: Record<string, string>) => new Promise<number>((resolve) => {
+  const ws = new WebSocket(url, { headers });
+  ws.on('unexpected-response', (_request, response) => resolve(response.statusCode ?? 0));
+  ws.on('open', () => { ws.close(); resolve(101); });
+  ws.on('error', () => resolve(-1));
+});
+
+test('the port takes only its token on its path (header or ?token=)', async () => {
+  const { server, voice } = port();
+  await server.listen(0);
+  try {
+    assert.equal(await status(server.url, { Authorization: 'Bearer wrong-token-000000' }), 401);
+    assert.equal(await status(server.url, {}), 401);
+    assert.equal(await status(server.url.replace('/calls/audio', '/other'), { Authorization: `Bearer ${TOKEN}` }), 404);
+    assert.equal(await status(`${server.url}?token=${TOKEN}`, {}), 101);
+    assert.equal(requestToken({ headers: { authorization: 'Bearer abc' }, url: '/calls/audio?token=xyz' }), 'abc');
+  } finally { server.close(); voice.stop(); }
+});
+
+test('attach starts a call with the port as its leg: audio in 960-byte frames both ways, source on the heard line, mute, cut, end', async () => {
+  const { chat, log, voice, server, legs, events } = port();
+  await server.listen(0);
+  const c = client(server.url);
+  try {
+    await new Promise((resolve) => c.ws.once('open', resolve));
+    c.ws.send(JSON.stringify({ t: 'attach', chatId: chat.id, source: 'app:OBS' }));
+    await c.until(() => c.frames.some((frame) => frame.t === 'attached'), 'attached');
+    const attached = c.frames.find((frame) => frame.t === 'attached')!;
+    assert.equal(attached.conversationId, chat.id);
+    assert.equal(attached.frameBytes, 960);
+    assert.equal(attached.rate, 24_000);
+    const callId = attached.callId as string;
+    assert.ok(log.running().some((call) => call.callId === callId), 'the call runs');
+    assert.equal(legs[0].answered, 'v=0 answer');
+
+    c.ws.send(Buffer.from(pcm(480)));
+    await c.until(() => legs[0].sent.length === 1, 'the port\'s audio reached the leg');
+    legs[0].audio(pcm(750)); // 1500 bytes: one frame now, 540 wait
+    legs[0].audio(pcm(210)); // +420 = 960: the second frame
+    await c.until(() => c.audio.length === 2, 'two frames out');
+    assert.deepEqual(c.audio, [960, 960]);
+
+    const sources: string[] = [];
+    voice.watch(callId, { heard: (_text, source) => sources.push(source) });
+    events().heard('Hello from the app', 'person-mic');
+    assert.deepEqual(sources, ['app:OBS'], 'the attach source, not the mic');
+    await c.until(() => c.frames.some((frame) => frame.t === 'transcript' && frame.final), 'transcript frame');
+
+    c.ws.send(JSON.stringify({ t: 'mute', on: true }));
+    await c.until(() => legs[0].muted, 'muted at the leg');
+    voice.cut(callId, true);
+    assert.equal(legs[0].cut, true, 'a stop cuts the port leg in the same tick');
+
+    c.ws.send(JSON.stringify({ t: 'attach', chatId: chat.id }));
+    await c.until(() => c.frames.some((frame) => frame.t === 'error'), 'a second attach is refused');
+    c.ws.send(JSON.stringify({ t: 'end' }));
+    await c.until(() => c.frames.some((frame) => frame.t === 'ended'), 'ended');
+    assert.equal(legs[0].closed, true);
+    await c.until(() => !log.running().some((call) => call.callId === callId), 'the call ended with its last leg');
+  } finally { c.ws.close(); server.close(); voice.stop(); }
+});
+
+test('wf call pipe through the port: stdin reaches the leg, the call\'s audio comes out on stdout, it ends after the quiet tail', async () => {
+  const { chat, log, voice, server, legs, events } = port();
+  await server.listen(0);
+  const pipe = (token: string, out: Uint8Array[], notes: string[]) => callPipe({ parsed: parseArgs(['call', 'pipe', '--chat', chat.id, '--url', server.url, '--token', token, '--tail', '0.5']), signal: new AbortController().signal } as unknown as Ctx,
+    { stdin: Readable.from([Buffer.from(pcm(2400))]), stdout: { write: (chunk) => out.push(chunk) }, note: (line) => notes.push(line) });
+  try {
+    await assert.rejects(pipe('wrong-token-0000000', [], []), /refused the connection/);
+    const out: Uint8Array[] = [];
+    const notes: string[] = [];
+    const running = pipe(TOKEN, out, notes);
+    for (let i = 0; i < 200 && !legs.length; i++) await new Promise((r) => setTimeout(r, 10));
+    for (let i = 0; i < 200 && legs[0].sent.reduce((a, b) => a + b, 0) < 4800; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(legs[0].sent.reduce((a, b) => a + b, 0), 4800, 'all of stdin reached the call');
+    legs[0].audio(pcm(960, () => 3000));
+    events().said('Hi Ben.', { words: 2 });
+    await running;
+    assert.equal(out.reduce((a, b) => a + b.byteLength, 0), 1920, 'the call\'s audio on stdout');
+    assert.ok(notes[0].startsWith('attached: call '), notes[0]);
+    assert.ok(notes.includes('said: Hi Ben.'));
+    assert.ok(!notes.join(' ').includes(TOKEN), 'the token is never printed');
+    for (let i = 0; i < 200 && log.running().length; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(log.running().length, 0, 'the call ended');
+  } finally { server.close(); voice.stop(); }
+});
+
+test('control frames are read strictly', () => {
+  assert.deepEqual(clientFrame('{"t":"attach","chatId":"4.1.11"}'), { t: 'attach', chatId: '4.1.11', source: 'person' });
+  assert.deepEqual(clientFrame('{"t":"attach","callId":"call_1","source":"caller:+49 (0) 1"}'), { t: 'attach', callId: 'call_1', source: 'caller:+49 (0) 1' });
+  assert.deepEqual(clientFrame('{"t":"mute","on":false}'), { t: 'mute', on: false });
+  assert.equal(typeof clientFrame('{"t":"attach","chatId":"a","callId":"b"}'), 'string');
+  assert.equal(typeof clientFrame('{"t":"attach","chatId":"a","source":"robot"}'), 'string');
+  assert.equal(typeof clientFrame('{"t":"attach","chatId":"a b/c"}'), 'string');
+  assert.equal(typeof clientFrame('{"t":"mute"}'), 'string');
+  assert.equal(typeof clientFrame('not json'), 'string');
+  assert.equal(typeof clientFrame('x'.repeat(2_001)), 'string');
+  const framer = new Framer();
+  assert.deepEqual(framer.push(new Uint8Array(1000)).map((frame) => frame.byteLength), [960]);
+  assert.deepEqual(framer.push(new Uint8Array(920)).map((frame) => frame.byteLength), [960]);
+});
+
+test('wf call pipe: one of --chat/--call, a source it knows, a port on this PC only; loud() tells voice from line silence', () => {
+  const parse = (...args: string[]) => pipeOptions(parseArgs(['call', 'pipe', ...args]));
+  assert.deepEqual(parse('--chat', '4.1.11'), { chat: '4.1.11', source: 'person', tailMs: 4000 });
+  assert.deepEqual(parse('--call', 'call_1', '--source', 'app:OBS', '--tail', '1.5'), { call: 'call_1', source: 'app:OBS', tailMs: 1500 });
+  assert.throws(() => parse(), /--chat <chat id> or --call/);
+  assert.throws(() => parse('--chat', 'a', '--call', 'b'), /one of them/);
+  assert.throws(() => parse('--chat', 'a', '--source', 'robot'), /--source/);
+  assert.throws(() => parse('--chat', 'a', '--url', 'ws://example.com:1/calls/audio'), /on this PC/);
+  assert.throws(() => parse('--chat', 'a', '--tail', '0'), /--tail/);
+  assert.equal(parse('--chat', 'a', '--url', 'ws://127.0.0.1:5000/calls/audio', '--token', 't').url, 'ws://127.0.0.1:5000/calls/audio');
+  assert.equal(loud(pcm(480, () => 30)), false, 'comfort noise is quiet');
+  assert.equal(loud(pcm(480, (i) => (i === 100 ? -4000 : 0))), true);
+});
+
+test('G.711 µ-law: 24 kHz PCM → 8 kHz µ-law → 24 kHz PCM keeps the signal', () => {
+  for (const sample of [0, 100, -100, 1000, -1000, 8000, -8000, 32000]) {
+    const back = muLawSample(muLawByte(sample));
+    assert.ok(Math.abs(back - sample) <= Math.max(8, Math.abs(sample) * 0.07), `${sample} → ${back}`);
+  }
+  const tone = pcm(2400, (i) => Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / 24_000)));
+  const ulaw = new Pcm24ToMuLaw8().push(tone);
+  assert.equal(ulaw.byteLength, 800, '3:1 down');
+  const out = new MuLaw8ToPcm24().push(ulaw);
+  assert.equal(out.byteLength, tone.byteLength, '1:3 up');
+  const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  let peak = 0;
+  for (let at = 0; at < out.byteLength; at += 2) peak = Math.max(peak, Math.abs(view.getInt16(at, true)));
+  assert.ok(peak > 6000 && peak < 9500, `the tone's level survives (${peak})`);
+});

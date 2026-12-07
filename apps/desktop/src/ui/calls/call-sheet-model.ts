@@ -2,8 +2,7 @@
 // everyone in this chat, or switch to calling anyone from the whole system"): the call sheet's words and choices as plain
 // functions – who it offers (the chat's members, or with Whole system every agent and person of the company, agents
 // first, a search over both), the main button's label (1:1 "Call Ava", group "Call everyone here", picked "Call 2",
-// whole system "Call everyone"), the Luna line, what calls.start gets (scope: none for this chat – today's runtime knows
-// it –, pick, system) and the engine line ("ChatGPT Live · your plan · unofficial", "GPT-Live · API key · ~$0.05/min",
+// whole system "Call everyone"), the Luna line, what calls.start gets (scope: none for this chat, pick, system) and the engine line ("ChatGPT Live · your plan · unofficial", "GPT-Live · API key · ~$0.05/min",
 // "Free voice (slower)").
 // Owns: these rules. Never: reads stores, renders, calls the runtime (CallSheet.tsx does).
 
@@ -72,14 +71,13 @@ export function namesLine(names: readonly string[], max = 4): string {
 }
 
 /**
- * What calls.start gets for the sheet's main button. A call of this chat carries no scope (the default – today's
- * runtime takes it as it is); picked rows → pick (in the chat, or in the standing "Calls" chat when Whole system is on –
- * the runtime decides the home, §2.3); Whole system without a pick → system. `engine` only when the person chose one and
- * the runtime offered it (calls.engines answered).
+ * What calls.start gets for the sheet's main button. A call of this chat carries no scope (the default); picked rows → pick (in the chat, or in the standing "Calls" chat when Whole system is on –
+ * the runtime decides the home, §2.3); Whole system without a pick → system. No engine goes along: the person's voice pick is the
+ * setting voice.engine, which the runtime reads when the call connects (call-live-store.ts pickEngine).
  */
-export function startParams(input: { conversationId: string; wholeSystem: boolean; picked: readonly string[]; engine?: VoiceEngineId }): { conversationId: string; scope?: CallScope; engine?: VoiceEngineId } {
+export function startParams(input: { conversationId: string; wholeSystem: boolean; picked: readonly string[] }): { conversationId: string; scope?: CallScope } {
   const scope: CallScope | undefined = input.picked.length ? { kind: 'pick', members: [...input.picked] } : input.wholeSystem ? { kind: 'system' } : undefined;
-  return { conversationId: input.conversationId, ...(scope ? { scope } : {}), ...(input.engine ? { engine: input.engine } : {}) };
+  return { conversationId: input.conversationId, ...(scope ? { scope } : {}) };
 }
 
 /** "$0.05" – a per-minute price for a label. */
@@ -102,8 +100,8 @@ export function chosenEngine(engines: readonly VoiceEngineOffer[], auto: VoiceEn
 }
 
 /**
- * Before the runtime offers engines (calls.engines, the voice package): the one voice today's call takes – realtime
- * voice with a key when settings.voice.realtime is 'auto', else the free voice.
+ * Only for a linked PC on an older Autark that has no calls.engines: the one voice its call takes – realtime voice with a key
+ * when settings.voice.realtime is 'auto', else the free voice.
  */
 export function todayEngines(realtime: 'auto' | 'off' | undefined): VoiceEngineOffer[] {
   return realtime === 'auto'

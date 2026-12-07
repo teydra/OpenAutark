@@ -5,11 +5,19 @@
 // start; the chat's other agents listen and speak when a line concerns their work (calls/talker.ts; such a team call goes
 // to the device's voice conversation, not realtime voice). A call that already rings or runs in that chat (running: its
 // PC reachable) is returned, not rung again. The result says how many of their PCs and phones it reaches now.
+// Calls rebuilt (DESIGN 07.12.2026 §3.2, §5.7; owner 07.12.2026: "The AI must be able to call the human: only on the
+// display (PC or phone), or with sound. It chooses which device(s) ring – one, or several."): `devices` names the devices
+// (ids, names or numbers from devices.list; default 'auto' – every phone and a PC they use now), `alert` sound or display
+// only, `urgent` passes the 30-minute limit and may let a phone sound at night when the person allowed it. RingPolicy
+// (calls/live/ring-policy.ts) decides; the result (ChatCallResult) says what rang where, what did not and why – or that I
+// knock in the call they are in, ring with another agent's ring, wait behind it, or may not ring now.
 // Registered in tools/builtin/index.ts (wave 3); found through tools.find.
 // Owns: the arguments and the chat choice. Never: rings without a chat with the person, or speaks in the call itself.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { RING_MS } from '../../../shared/model/call.ts';
+import type { ChatCallResult, RingDevice } from '../../../shared/model/call-live.ts';
+import { ringPerson } from '../../calls/live/ring-person.ts';
 import { findOrCreateDirect } from '../../chat/direct.ts';
 import { ringsOf } from '../../calls/wiring.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
@@ -21,7 +29,9 @@ const SAY_MAX = 600;
 const WITH_MAX = 5;
 
 /** My note in the result: what happens now (an option, in my words). */
-export const CALL_NOTE = `It rings on all their devices for ${RING_MS / 1000} s. When they pick up, my live voice opens with my first sentence (say, else why) and carries the talk; their words reach me as their lines in this chat. A decline or no answer comes back to me as a turn.`;
+export const CALL_NOTE = `It rings for ${RING_MS / 1000} s on the devices in ringing. When they pick up, my live voice opens with my first sentence (say, else why) and carries the talk; their words reach me as their lines in this chat. A decline or no answer comes back to me as a turn.`;
+/** Calls rebuilt: the ringing note names the devices and how loud ("Pixel (sound), Office PC (display only)"). */
+export const ringingNote = (devices: readonly RingDevice[]) => `${CALL_NOTE} Ringing: ${devices.map((one) => `${one.name} (${one.alert === 'sound' ? 'sound' : 'display only'})`).join(', ')}.`;
 export const RINGING_NOTE = 'My call already rings in this chat; when they pick up, my live voice opens with my first sentence. What I write there in a <chat> block now they read in the chat.';
 /** Added when the call rings in my 1:1 although another chat was meant: the person is not a member there. */
 export const MOVED_NOTE = 'It rings in my 1:1 with them, as they are not in that chat.';
@@ -52,9 +62,9 @@ function brought(ctx: ToolContext, conversationId: string, names: readonly strin
   return out;
 }
 
-const callPerson = defineTool<{ why: string; say?: string; with?: string[]; chatId?: string }>({
+const callPerson = defineTool<{ why: string; say?: string; with?: string[]; chatId?: string; devices?: 'auto' | string[]; alert?: 'sound' | 'display'; urgent?: boolean }>({
   name: 'chat.call',
-  description: 'Rings the person on all their PCs and phones and talks with them in my live voice. For what a talk settles faster than messages, when they likely have time; a decline or no answer comes back to me as a turn.',
+  description: 'Rings the person and talks with them in my live voice – on the devices I choose (default: their phones and a PC they use now), with sound or display only. For what a talk settles faster than messages, when they likely have time; a decline or no answer comes back to me as a turn. In a call they are in already, I knock there.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -62,6 +72,9 @@ const callPerson = defineTool<{ why: string; say?: string; with?: string[]; chat
       say: { type: 'string', maxLength: SAY_MAX, description: 'My first sentence; default why.' },
       with: { type: 'array', items: { type: 'string' }, maxItems: WITH_MAX, description: 'Agents of the chat in the call from the start.' },
       chatId: { type: 'string', description: 'Default this chat when the person is in it, else my 1:1 with them.' },
+      devices: { anyOf: [{ type: 'string', enum: ['auto'] }, { type: 'array', items: { type: 'string', maxLength: 120 }, minItems: 1, maxItems: 8 }], description: "'auto' (default): their phones and a PC they use now. Or device ids, names or numbers from devices.list – e.g. only the phone at night." },
+      alert: { type: 'string', enum: ['sound', 'display'], description: "sound (default) rings; display shows the call without any sound or vibration. At night every ring is display only unless they allowed urgent phone rings." },
+      urgent: { type: 'boolean', description: 'It cannot wait: passes the one-ring-per-30-min limit; at night a phone may sound if they allowed it.' },
     },
     required: ['why'], additionalProperties: false,
   },
@@ -79,10 +92,19 @@ const callPerson = defineTool<{ why: string; say?: string; with?: string[]; chat
     const agents = brought(ctx, conversationId, (args.with ?? []).slice(0, WITH_MAX));
     if (typeof agents === 'string') return failure(agents);
     const running = rings.current(conversationId);
-    if (running) return json({ ok: true, already: running.state, callId: running.callId, chatId: conversationId, note: running.state === 'ringing' ? RINGING_NOTE : ALREADY_NOTE });
+    if (running) {
+      const already: ChatCallResult = { callId: running.callId, state: 'already', ringing: [], skipped: [], note: running.state === 'ringing' ? RINGING_NOTE : ALREADY_NOTE };
+      return json({ ok: true, ...already, chatId: conversationId });
+    }
     const say = args.say?.replace(/\s+/g, ' ').trim();
-    const rung = await rings.ring({ conversationId, agentId: ctx.agent.id, why: why.slice(0, WHY_MAX), ...(say ? { say: say.slice(0, SAY_MAX) } : {}), agents });
-    return json({ ok: true, callId: rung.callId, chatId: conversationId, until: iso(rung.until), online: rung.online, note: moved ? `${CALL_NOTE} ${MOVED_NOTE}` : CALL_NOTE });
+    const devices = Array.isArray(args.devices) ? args.devices.map(String).filter((one) => one.trim()) : 'auto';
+    const result = await ringPerson(ctx.services, rings, {
+      conversationId, agentId: ctx.agent.id, why: why.slice(0, WHY_MAX), ...(say ? { say: say.slice(0, SAY_MAX) } : {}), agents,
+      devices: Array.isArray(devices) && devices.length === 0 ? 'auto' : devices, alert: args.alert === 'display' ? 'display' : 'sound', urgent: args.urgent === true,
+    });
+    if (result.state === 'refused') return json({ ok: false, ...result, chatId: conversationId });
+    const note = result.state === 'ringing' ? ringingNote(result.ringing) : result.note;
+    return json({ ok: true, ...result, chatId: conversationId, ...(result.until ? { untilIso: iso(result.until) } : {}), note: moved ? `${note} ${MOVED_NOTE}` : note });
   },
 });
 

@@ -1,0 +1,47 @@
+// Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.2, package P4): the ChatGPT login of a Codex account as the bearer of a
+// codex-live call – read fresh from the account's own Codex home (`<account.home>/auth.json`, auth_mode chatgpt) at the
+// moment a call is created. Codex itself refreshes that file; Autark never does (accounts/login-file.ts: a refresh here would
+// end Codex's own login), never keeps the token beyond the call's creation and sideband, never sends it to a device and
+// never writes it into a log, an error or a chat line (redactSecrets removes it from any provider text first).
+// Owns: that one read and the redaction. Never: refreshes, stores, logs or returns the token to anything but the engine.
+
+import { readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { WorkforceError } from '../../../shared/errors.ts';
+import type { Account } from '../../../shared/model/providers.ts';
+import { MAX_LOGIN_FILE, parseLogin } from '../../accounts/login-file.ts';
+
+/** The bearer of a ChatGPT-login call and the account header that goes with it. */
+export interface LoginToken { token: string; accountId: string }
+
+/** Read access for tests (a fake file system). */
+export interface TokenFiles { size(file: string): number; read(file: string): Buffer }
+
+const realFiles: TokenFiles = { size: (file) => statSync(file).size, read: (file) => readFileSync(file) };
+
+/** Why no call can open on this login, said to the person (no path, no id). */
+export const LOGIN_NEEDS_SIGN_IN = 'The ChatGPT login for calls needs a fresh sign-in in Codex.';
+
+/** The Codex account's ChatGPT login, read now. Throws a WorkforceError with a safe sentence when there is none. */
+export function readLoginToken(account: Pick<Account, 'provider' | 'home'>, files: TokenFiles = realFiles): LoginToken {
+  if (account.provider !== 'codex' || !account.home) throw new WorkforceError('unavailable', 'Only a Codex (ChatGPT) account can carry a call on its plan.');
+  const file = path.join(account.home, 'auth.json');
+  let bytes: Buffer;
+  try {
+    if (files.size(file) > MAX_LOGIN_FILE) throw new Error('too large');
+    bytes = files.read(file);
+  } catch { throw new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN); }
+  const json = parseLogin(bytes);
+  const tokens = json && typeof json.tokens === 'object' && json.tokens ? json.tokens as Record<string, unknown> : undefined;
+  const token = typeof tokens?.access_token === 'string' ? tokens.access_token : '';
+  const accountId = typeof tokens?.account_id === 'string' ? tokens.account_id : '';
+  if (!token || !accountId || (json?.auth_mode !== undefined && json.auth_mode !== 'chatgpt')) throw new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN);
+  return { token, accountId };
+}
+
+/** `text` with every secret replaced by [redacted] – for provider error texts before anything shows or logs them. */
+export function redactSecrets(text: string, secrets: ReadonlyArray<string | undefined>): string {
+  let out = text;
+  for (const secret of secrets) if (secret && secret.length >= 6) out = out.split(secret).join('[redacted]');
+  return out.replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/g, '$1[redacted]').replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*/g, '[redacted]');
+}

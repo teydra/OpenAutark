@@ -25,7 +25,10 @@
 // phone's sound (phoneAudio(), from phoneuse/PhoneAudioAsk right after the person's yes, while it is in front) the
 // service is also of type mediaProjection – Android hands out a MediaProjection only to such a service – and of type
 // microphone, its notice "Recording" with End (the take's own end); the type goes with the take (PhoneAudio.stop). Below
-// Android 14 the manifest's types hold anyway.
+// Android 14 the manifest's types hold anyway. 07.12.2026 (calls rebuild P3): a call accepted from a ring (nativeCall, CallSession –
+// the Accept tap has the app on screen) makes the service a phone call at once: types phoneCall and microphone, its notice "Call
+// running" with End (which also ends the session and Telecom's connection), until the page's voice is over; a type Android refuses
+// (phoneCall without a Telecom call, microphone from the background) goes first-refused-first and the plainer ones stay.
 // Never: connects, reads or sends anything, records itself, makes a projection, or posts its plain notice again while nothing changed.
 package com.teydralab.autark.android;
 
@@ -69,6 +72,8 @@ public final class KeepAlive extends Service {
     private static Runnable bubbleEnd;
     /** A take with the phone's sound runs (its End), or null. */
     private static Runnable phoneEnd;
+    /** A call accepted from a ring runs (CallSession, calls rebuild P3): the service is also of type phoneCall, and a call. */
+    private static boolean nativeCall;
     private boolean live;
     private String kind;
     /** The foreground type includes the microphone (the page's voice and the bubble's call). */
@@ -76,6 +81,9 @@ public final class KeepAlive extends Service {
     /** The mediaProjection type is wanted, and whether the running foreground has it. */
     private boolean projection;
     private boolean projecting;
+    /** The phoneCall type is wanted (an accepted ring's call), and whether the running foreground has it. */
+    private boolean phoneCallWanted;
+    private boolean phoneCall;
     private long since;
     private PowerManager.WakeLock awake;
     private AudioFocusRequest focus;
@@ -123,10 +131,20 @@ public final class KeepAlive extends Service {
         return false;
     }
 
+    /**
+     * A call accepted from a ring (CallSession.accepted, from the Accept tap that has the app on screen) runs or ended (main thread):
+     * the service is of type phoneCall and microphone and its notice "Call running" meanwhile – the page's own 'voice.live' then holds the
+     * same, and the call goes on when the screen goes off.
+     */
+    static void nativeCall(Context context, boolean on) {
+        nativeCall = on;
+        follow(context);
+    }
+
     private static void follow(Context context) {
         KeepAlive created = service;
         if (created != null) { created.apply(); return; }
-        if (!pageVoice && bubbleEnd == null) return;
+        if (!pageVoice && bubbleEnd == null && !nativeCall) return;
         Context app = context.getApplicationContext();
         try { app.startService(new Intent(app, KeepAlive.class).putExtra(LIVE, true)); }
         catch (RuntimeException refused) { /* not allowed from here: the voice runs as long as the app (or the bubble) stays */ }
@@ -142,6 +160,7 @@ public final class KeepAlive extends Service {
             if (phone != null) phone.run(); // a take with the phone's sound ends (its PhoneAudio.stop says so through phoneAudio)
             MainActivity shown = MainActivity.shown();
             if (pageVoice && (shown == null || !shown.voiceStop())) { pageVoice = false; pageKind = null; } // no page to ask: the notice goes by itself
+            if (nativeCall) { if (shown != null && !pageVoice) shown.voiceStop(); CallSession.end(this); } // an accepted ring's call ends with the page's voice and Telecom's connection
             apply();
             if (!running) stopSelf();
             return START_NOT_STICKY;
@@ -158,6 +177,8 @@ public final class KeepAlive extends Service {
         mic = false;
         projection = false;
         projecting = false;
+        phoneCall = false;
+        phoneCallWanted = false;
         running = false;
         if (service == this) service = null;
         super.onDestroy();
@@ -168,15 +189,17 @@ public final class KeepAlive extends Service {
     /** Follows what is wanted: voice live while the page's voice, the bubble's call or a take with the phone's sound runs
      *  (a call when the page has none and the bubble calls); the microphone type for all, mediaProjection for the last. */
     private void apply() {
-        boolean on = pageVoice || bubbleEnd != null || phoneEnd != null;
-        String what = pageVoice ? pageKind : bubbleEnd != null ? "call" : on ? "dictation" : null;
+        boolean on = pageVoice || bubbleEnd != null || phoneEnd != null || nativeCall;
+        String what = pageVoice ? pageKind : bubbleEnd != null || nativeCall ? "call" : on ? "dictation" : null;
         boolean project = phoneEnd != null;
-        if (on == live && Objects.equals(what, kind) && on == mic && project == projection) return;
+        boolean phone = nativeCall;
+        if (on == live && Objects.equals(what, kind) && on == mic && project == projection && phone == phoneCallWanted) return;
         if (on && !live) since = System.currentTimeMillis();
         live = on;
         kind = what;
         mic = on;
         projection = project;
+        phoneCallWanted = phone;
         hold(on);
         foreground();
     }
@@ -185,25 +208,31 @@ public final class KeepAlive extends Service {
     private void foreground() {
         Notification notice = live ? voiceNotice() : notification(this);
         projecting = false;
-        try {
-            if (Build.VERSION.SDK_INT >= 34) startForeground(ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING | (live && mic ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0)
-                    | (projection ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : 0));
-            else startForeground(ID, notice); // below 14: the manifest's types, microphone and mediaProjection included
-            running = true;
-            projecting = projection;
-        } catch (RuntimeException refused) {
-            // Android 14+ refuses mediaProjection without the person's yes just before, and the microphone type without
-            // the microphone permission or from the background.
-            if (projection && Build.VERSION.SDK_INT >= 34) {
-                try { startForeground(ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING | (live && mic ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0)); running = true; return; }
-                catch (RuntimeException alsoRefused) { /* below */ }
-            }
-            if (live && mic && Build.VERSION.SDK_INT >= 34) {
-                try { startForeground(ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING); running = true; return; }
-                catch (RuntimeException alsoRefused) { /* below */ }
-            }
-            if (!running) stopSelf();
+        phoneCall = false;
+        if (Build.VERSION.SDK_INT < 34) {
+            try { startForeground(ID, notice); running = true; projecting = projection; phoneCall = phoneCallWanted; } // below 14: the manifest's types, microphone, mediaProjection and phoneCall included
+            catch (RuntimeException refused) { if (!running) stopSelf(); }
+            return;
         }
+        // Android 14+ refuses mediaProjection without the person's yes just before, the microphone type without the microphone
+        // permission or from the background, phoneCall without a Telecom call it belongs to: each refused type goes, in this order.
+        boolean project = projection, call = phoneCallWanted, microphone = live && mic;
+        while (true) {
+            try {
+                startForeground(ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING | (microphone ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0)
+                        | (project ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : 0) | (call ? ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL : 0));
+                running = true;
+                projecting = project;
+                phoneCall = call;
+                return;
+            } catch (RuntimeException refused) {
+                if (project) project = false;
+                else if (call) call = false;
+                else if (microphone) microphone = false;
+                else break;
+            }
+        }
+        if (!running) stopSelf();
     }
 
     /** While voice is live: the CPU stays awake, and a call has the audio focus (other sound pauses). */

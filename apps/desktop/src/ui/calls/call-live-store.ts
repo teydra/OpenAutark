@@ -3,7 +3,7 @@
 // keeps the newest `seq` per call (an older state that arrives late is dropped), loads a running call's state once when
 // calls.live names it (calls.state), and forgets a call when calls.live no longer lists it. The screens' actions go
 // through here: Stop (calls.stop), Continue (calls.resume), the person's role taps (calls.role) and + Add (calls.invite),
-// and the engines a call could use (calls.engines – before the voice package answers it, today's one voice).
+// and the engines a call could use (calls.engines). A linked PC on an older Autark answers 'Unknown method' to the newer ones: then\n// (and only then) a screen shows one plain notice (runtimeNote) and, for engines, today's one voice.
 // Dev and tests: localStorage 'autark.demoCall' = {"state":"normal"|"stopped"|"quiet"|"api","chat":"<id>","ring":"sound"|"display","recent":true}
 // shows a fixed state of fake-live.ts in that chat (no audio, no runtime); its actions change only that copy.
 // Owns: that signal, its loading and the actions' calls. Never: decides roles, stops or engines (the runtime does).
@@ -11,8 +11,9 @@
 import { computed, effect, signal } from '@preact/signals';
 import type { CallLiveState, CallRole, CallScope, RecentCall, VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
 import { rpc } from '../lib/rpc.ts';
-import { settings } from '../lib/store.ts';
-import { toastError } from '../lib/toasts.ts';
+import { RpcError, errorText } from '../lib/rpc-error.ts';
+import { settings, updateSettings } from '../lib/store.ts';
+import { pushToast, toastError } from '../lib/toasts.ts';
 import { liveCalls } from '../chat/call/call-notices.ts';
 import { todayEngines } from './call-sheet-model.ts';
 import type { RingingCall } from './calls-page-model.ts';
@@ -72,8 +73,18 @@ if (demo?.state && DEMO_STATES.includes(demo.state)) putLive(fakeLive(demo.state
 
 // ------------------------------------------------------------------ loading
 
+/** The runtime answered 'Unknown method': it is older than this screen (a linked PC that was not updated yet). */
+export function oldRuntime(error: unknown): boolean {
+  return error instanceof RpcError && error.code === 'not_found' && /unknown method/i.test(error.message);
+}
+
+/** The one plain line a screen shows when a call method failed: the older-PC notice, else the runtime's own words. */
+export function runtimeNote(error: unknown): string {
+  return oldRuntime(error) ? 'This PC runs an older Autark. Update it to use this.' : errorText(error);
+}
+
 let watching = false;
-/** Set once calls.state answered "unknown method": this runtime has no live states yet (before the bridge package). */
+/** Set once calls.state answered "unknown method": this PC's runtime is older than the live states. */
 let noLiveState = false;
 const asked = new Set<string>();
 
@@ -91,7 +102,7 @@ export function watchLive(): void {
       asked.add(call.callId);
       void rpc.call('calls.state', { callId: call.callId }).then(putLive).catch((error: unknown) => {
         asked.delete(call.callId);
-        if (/unknown method|not found|method/i.test(String((error as Error)?.message ?? error))) noLiveState = true;
+        if (oldRuntime(error)) noLiveState = true;
       });
     }
   });
@@ -103,35 +114,40 @@ export const rings = computed<RingingCall[]>(() => {
   return liveCalls.value as RingingCall[];
 });
 
-/** Recent calls (calls.recent – the ring package); [] until the runtime answers it. */
-export async function loadRecent(limit = 30): Promise<RecentCall[]> {
-  if (demo?.recent) return fakeRecent(demo.chat, Date.now());
-  if (demo) return [];
+/** Recent calls (calls.recent). `note`: why there are none to show – an older PC, or the runtime's own error. */
+export async function loadRecent(limit = 30): Promise<{ calls: RecentCall[]; note?: string }> {
+  if (demo?.recent) return { calls: fakeRecent(demo.chat, Date.now()) };
+  if (demo) return { calls: [] };
   try {
-    return (await rpc.call('calls.recent', { limit })).calls;
-  } catch {
-    return [];
+    return { calls: (await rpc.call('calls.recent', { limit })).calls };
+  } catch (error) {
+    return { calls: [], note: runtimeNote(error) };
   }
 }
 
-/** The engines a call in `conversationId` could use now; `offered`: the runtime answered (so a pick may go into calls.start). */
-export async function loadEngines(conversationId: string): Promise<{ engines: VoiceEngineOffer[]; auto?: VoiceEngineId; offered: boolean }> {
-  if (demo) return { engines: FAKE_ENGINES, auto: 'codex-live', offered: false };
+/**
+ * The engines a call in `conversationId` could use now and the one Auto takes (calls.engines). Only a PC on an older Autark
+ * ('Unknown method') gets today's one voice, with `note` saying so; any other failure shows no engine and the runtime's words.
+ */
+export async function loadEngines(conversationId: string): Promise<{ engines: VoiceEngineOffer[]; auto?: VoiceEngineId; note?: string }> {
+  if (demo) return { engines: FAKE_ENGINES, auto: 'codex-live' };
   try {
-    const answer = await rpc.call('calls.engines', { conversationId });
-    return { engines: answer.engines, auto: answer.auto, offered: true };
-  } catch {
-    return { engines: todayEngines(settings.peek()?.voice?.realtime), offered: false };
+    return await rpc.call('calls.engines', { conversationId });
+  } catch (error) {
+    return { engines: oldRuntime(error) ? todayEngines(settings.peek()?.voice?.realtime) : [], note: runtimeNote(error) };
   }
 }
 
-/** The engine this device picked last (null: Auto). */
-export const ENGINE_KEY = 'autark.callEngine';
-export function pickedEngine(): string | null {
-  try { return localStorage.getItem(ENGINE_KEY); } catch { return null; }
+/**
+ * The voice the person picked (null: Auto). One source of truth: the setting Settings → Calls shows (voice.engine), which the
+ * runtime reads when the call connects – a pick in the sheet is that setting, not a copy of it.
+ */
+export function pickedEngine(): VoiceEngineId | null {
+  const engine = settings.value?.voice?.engine;
+  return engine && engine !== 'auto' ? engine : null;
 }
 export function pickEngine(id: VoiceEngineId | null): void {
-  try { if (id) localStorage.setItem(ENGINE_KEY, id); else localStorage.removeItem(ENGINE_KEY); } catch { /* private mode: not remembered */ }
+  void updateSettings({ voice: { engine: id ?? 'auto' } }).catch((error: unknown) => toastError(error, 'Voice not changed'));
 }
 
 // ------------------------------------------------------------------ actions
@@ -145,14 +161,18 @@ export function setTalkIn(start: typeof talkIn): void { talkIn = start; }
  * opens first (calls.start with its scope – the runtime picks its chat, the standing "Calls" chat for the whole system),
  * then this device talks in that call. Returns the chat the call lives in.
  */
-export async function startScoped(params: { conversationId: string; scope?: CallScope; engine?: VoiceEngineId }): Promise<string> {
+export async function startScoped(params: { conversationId: string; scope?: CallScope }): Promise<string> {
   if (demo) {
     // the demo starts nothing; it shows what would go to calls.start (the UI tests read it)
     document.documentElement.dataset.demoCallStart = JSON.stringify(params);
     return params.conversationId;
   }
-  if (!params.scope && !params.engine) { await talkIn(params.conversationId); return params.conversationId; }
-  const opened = await rpc.call('calls.start', params);
+  if (!params.scope) { await talkIn(params.conversationId); return params.conversationId; }
+  const opened = await rpc.call('calls.start', params).catch((error: unknown) => {
+    // an older PC refuses `scope` as a bad parameter: say what to do instead of the bare refusal
+    if (error instanceof RpcError && error.code === 'bad_request') throw new Error('This PC runs an older Autark. Update it to call picked agents or everyone.');
+    throw error;
+  });
   if (opened.live) putLive(opened.live);
   const home = opened.live?.conversationId ?? params.conversationId;
   await talkIn(home, opened.callId);
@@ -204,5 +224,8 @@ export function invite(callId: string, who: { agents?: string[]; people?: string
     for (const agentId of who.agents ?? []) setRole(callId, agentId, 'in');
     return;
   }
-  void rpc.call('calls.invite', { callId, ...who }).catch((error: unknown) => toastError(error, 'Not added'));
+  void rpc.call('calls.invite', { callId, ...who }).then((result) => {
+    // the runtime says who it did not add and why ("Ava – already in the call"); nothing to say when all went in
+    if (result.refused.length) pushToast({ title: 'Not added', body: result.refused.map((one) => `${one.name}: ${one.why}`).join('\n'), tone: 'error' });
+  }).catch((error: unknown) => toastError(error, 'Not added'));
 }
