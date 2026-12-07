@@ -13,34 +13,16 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { languageName } from '../context/prompt-stable.ts';
 import { renderTemplate } from '../context/templates.ts';
 import { securityOf } from '../../shared/model/system.ts';
+import { WELCOME_LANGUAGES, welcomeLanguage } from '../../shared/text/welcome-languages.ts';
 
 /** An own prompt far too long for one chat line is cut. */
 export const BRIEF_MAX = 3800;
 
-/** The languages the shipped message is written in; any other profile language gets English. */
-export const WELCOME_LANGUAGES = ['de', 'fr', 'es', 'en'] as const;
+export { WELCOME_LANGUAGES, welcomeLanguage } from '../../shared/text/welcome-languages.ts';
 
-/** Used when neither an own version nor the shipped prompt can be read: the shipped English text. */
-const FALLBACK = `{{#start}}
-Sent by Autark when I clicked Start: I've just set up my company here – let's begin.
-{{/start}}
-{{^start}}
-Hi{{#name}} {{name}}{{/name}}, I'm your Manager – your right hand in Autark. Before I start, a few quick questions. Answer whatever matters to you; whatever stays open I decide myself.
-
-1. **Language:** Which language do we speak with you – and which among ourselves in the team (notes, tasks, code)? For example everything in English, or internally English and with you in your own language.
-2. **Way of working:** How should we work – how independently, how often you hear from us, what matters most to you?
-3. **Setup:** {{^secure}}This PC is fully open to us. Shall I set it up completely myself right away – install what is missing, connect your apps and accounts, set everything up the way we need it?{{/secure}}{{#secure}}On this PC I work in my own area. Shall I set myself up there completely right away and connect your apps and accounts?{{/secure}}
-4. **Names:** What should your team members be called – human names like Emma or Noah, or by their role, such as "Programmer"?
-5. **Structure:** Do you already have ideas for how the team or your projects should be built – or shall I just start?
-
-As soon as you answer, I work the way you say: I get to know you – what is on this PC and on the web about you, your earlier conversations with other AIs (ChatGPT, Claude and others) and what they keep about you. For each real area of your work I build a head set up like me and working beside me; I stay your direct contact, and for parallel work I split myself (Ultra). The passwords saved in your browsers I move unread into the secrets catalog, so we can fill logins everywhere. And I look at which AI models carry us better – for the work, for decisions and for search by meaning – and what you already have for them. I keep your answers as agreements for the whole team. If I should wait, just say so – I start when you are ready.
-{{/start}}`;
-
-/** The shipped language section for a profile language ('de-AT' → 'de'; anything unknown → 'en'). */
-export function welcomeLanguage(code: string | undefined): (typeof WELCOME_LANGUAGES)[number] {
-  const base = (code ?? '').trim().toLowerCase().split(/[-_]/)[0];
-  return (WELCOME_LANGUAGES as readonly string[]).includes(base) ? base as (typeof WELCOME_LANGUAGES)[number] : 'en';
-}
+/** Used when neither an own version nor the shipped prompt can be read – then the app is already broken, so one short
+ *  line; the greeting's real text lives only in resources/prompts/onboarding.md (Vera 07.12.2026). */
+const FALLBACK = "Hi{{#name}} {{name}}{{/name}}, I'm your Manager. What should I do first?";
 
 /** The first chat's opening lines (each at most BRIEF_MAX characters): `start` in the person's voice ('' when the prompt has
  *  no start part) and `answer`, the Manager's first message below it ('' when the prompt renders to nothing). */
