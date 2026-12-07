@@ -1,4 +1,5 @@
-// The ONE timer of the runtime, armed for min(next due schedule, next future wake) and re-armed on every change,
+// The ONE timer of the runtime, armed for min(next due schedule, next future wake, next job of the runtime's own –
+// `every`, nothing stored and nothing the person sees) and re-armed on every change,
 // on power resume and after clock jumps – no polling loop. Due schedules are taken with a compare-and-swap on
 // next_at (+ lease marker), so an occurrence fires once even with two processes; catch-up after the PC was off
 // follows the spec's policy: 'once' (default, one late fire), 'all' (every missed occurrence, capped) or 'skip'
@@ -61,6 +62,7 @@ export class SchedulerImpl implements Scheduler {
   private flushQueued = false;
   private running = false;
   private settleUntil = 0; // the person's posts wait until then (after a start, resume or clock jump)
+  private readonly jobs = new Set<{ at: number; everyMs: number; run: () => Promise<unknown> }>();
 
   constructor(deps: SchedulerDeps, options: SchedulerOptions = {}) {
     this.s = deps;
@@ -104,6 +106,24 @@ export class SchedulerImpl implements Scheduler {
     return () => this.dueListeners.delete(listener);
   }
 
+  /** A job of the runtime's own: first at `at`, then `everyMs` after each run ended. Returns its removal. */
+  every(everyMs: number, at: number, run: () => Promise<unknown>): () => void {
+    const job = { at, everyMs, run };
+    this.jobs.add(job);
+    this.arm();
+    return () => { this.jobs.delete(job); this.arm(); };
+  }
+
+  private runJobs(now: number): void {
+    for (const job of this.jobs) {
+      if (job.at > now) continue;
+      job.at = Infinity; // not due again while it runs
+      void Promise.resolve().then(job.run)
+        .catch((error) => this.s.log?.warn('scheduler: job failed', { error: String(error) }))
+        .finally(() => { job.at = this.s.clock.now() + job.everyMs; this.arm(); });
+    }
+  }
+
   arm(): void {
     if (this.timer !== undefined) this.timers.clear(this.timer);
     this.timer = undefined;
@@ -116,8 +136,10 @@ export class SchedulerImpl implements Scheduler {
       .filter((t): t is number => t !== undefined);
     const due = candidates.length ? Math.min(...candidates) : undefined;
     try { this.o.nextDue?.report(due); } catch (error) { this.s.log?.warn('next-due report failed', { error: String(error) }); }
-    if (due === undefined) { this.expectedAt = undefined; return; }
-    const delay = Math.min(Math.max(due - now, 0), MAX_TIMER_MS);
+    // a job of the runtime's own never starts a closed app: it is not part of the next-due report
+    const next = Math.min(due ?? Infinity, ...[...this.jobs].map((job) => job.at));
+    if (next === Infinity) { this.expectedAt = undefined; return; }
+    const delay = Math.min(Math.max(next - now, 0), MAX_TIMER_MS);
     this.expectedAt = now + delay;
     this.timer = this.timers.set(() => { this.timer = undefined; this.tick('timer'); }, delay);
   }
@@ -139,6 +161,7 @@ export class SchedulerImpl implements Scheduler {
     const agents = this.s.wakes.dueBetween(this.wakeScanAt, now);
     this.wakeScanAt = now;
     this.announce(agents);
+    this.runJobs(now);
     this.arm();
   }
 
