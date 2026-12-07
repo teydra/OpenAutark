@@ -26,7 +26,7 @@ import { AppConnections } from './connections.ts';
 import type { AppsDeps } from './deps.ts';
 import { MailUpkeep } from './mail-upkeep.ts';
 import { type AttemptMode, type Item, realTimers, resolveHandles } from './service-parts.ts';
-import { addressOf, clip, errorText, hasAuthorization, mailRefusedText, signInText } from './texts.ts';
+import { addressOf, clip, failureText, hasAuthorization, mailRefusedText, notRunning, signInText } from './texts.ts';
 import { cleanServerText } from './tools-schema.ts';
 import { appToolDefs } from './tools.ts';
 import {
@@ -276,8 +276,8 @@ export class Apps implements AppsService {
       return this.beginSignIn(item, gen, error);
     }
     if (error instanceof ReconnectNeeded) return this.set(item, { status: 'signin', error: connector.transport === 'mail' ? mailRefusedText(connector, clip(error.message)) : clip(error.message) || signInText(connector) });
-    this.d.services.log?.warn('connector failed', { appId: connector.id, error: error instanceof Error ? error.name : 'error' });
-    this.set(item, { status: 'error', error: connector.resultProjection !== undefined && this.host.projectionEnabled?.() ? 'The protected connector could not connect.' : errorText(error, connector.name) });
+    this.d.services.log?.[notRunning(error, connector) ? 'info' : 'warn']('connector failed', { appId: connector.id, error: error instanceof Error ? error.name : 'error' }); // #29: a closed local app is no warning
+    this.set(item, { status: 'error', error: connector.resultProjection !== undefined && this.host.projectionEnabled?.() ? 'The protected connector could not connect.' : failureText(error, connector) });
   }
 
   /** Starts the browser sign-in ('waiting'); its end connects again ('ok') or says what is missing ('signin'). */
