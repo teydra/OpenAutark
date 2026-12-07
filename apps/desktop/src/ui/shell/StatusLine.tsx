@@ -10,6 +10,7 @@
 // (shell/notices.ts). At most three lines at once; the rest follow as earlier ones go.
 // Owns: the line markup and the shell's own providers. Never: a notice's order (notices.ts).
 
+import { t } from '../lib/i18n.ts';
 import { useState } from 'preact/hooks';
 import { rpc } from '../lib/rpc.ts';
 import { shownConversationId, conversationMap, loadError, loaded } from '../lib/store.ts';
@@ -41,8 +42,8 @@ const chatName = (id: string): string => {
 function workStopNotice(): Notice | null {
   const state = workStop.value;
   if (!state?.stopped) return null;
-  const actions: NoticeAction[] = can('work.resume') ? [{ label: 'Resume', run: () => resumeAllWork() }] : [];
-  return { id: 'work-stop', tone: 'warn', text: state.stoppedFrom ? `Agent work stopped from ${state.stoppedFrom}` : 'Agent work stopped', actions, priority: NOTICE_PRIORITY.workStop };
+  const actions: NoticeAction[] = can('work.resume') ? [{ label: t('shell.resume'), run: () => resumeAllWork() }] : [];
+  return { id: 'work-stop', tone: 'warn', text: state.stoppedFrom ? t('shell.stoppedFrom', { name: state.stoppedFrom }) : t('shell.workStopped'), actions, priority: NOTICE_PRIORITY.workStop };
 }
 
 function voiceNotices(): Notice[] {
@@ -54,9 +55,9 @@ function voiceNotices(): Notice[] {
     const id = session.conversationId;
     const phase = voicePhase(session, several);
     const actions: NoticeAction[] = [];
-    if (open !== id) actions.push({ label: 'Open', run: () => navigate({ view: 'chat', id }) });
-    else if (session.listening === false) actions.push({ label: 'Talk', run: () => focusVoice(id) });
-    actions.push({ label: 'End', run: () => stopVoice(id) });
+    if (open !== id) actions.push({ label: t('shell.open'), run: () => navigate({ view: 'chat', id }) });
+    else if (session.listening === false) actions.push({ label: t('shell.talk'), run: () => focusVoice(id) });
+    actions.push({ label: t('shell.end'), run: () => stopVoice(id) });
     return { id: `voice:${id}`, tone: 'info', text: phase ? `${chatName(id)} · ${phase}` : chatName(id), actions, priority: NOTICE_PRIORITY.voice };
   });
 }
@@ -64,8 +65,8 @@ function voiceNotices(): Notice[] {
 function realtimeNotice(): Notice | null {
   const id = realtimeChat.value;
   if (!id || shownConversationId.value === id) return null; // B-085: the open chat's call card shows it
-  const actions: NoticeAction[] = [{ label: 'Open', run: () => navigate({ view: 'chat', id }) }];
-  actions.push({ label: 'End', run: () => stopRealtime() });
+  const actions: NoticeAction[] = [{ label: t('shell.open'), run: () => navigate({ view: 'chat', id }) }];
+  actions.push({ label: t('shell.end'), run: () => stopRealtime() });
   return { id: `realtime:${id}`, tone: 'info', text: `${chatName(id)} · realtime voice`, actions, priority: NOTICE_PRIORITY.call };
 }
 
@@ -79,7 +80,7 @@ function toastNotices(): Notice[] {
       : task ? () => openTask(task) : place ? () => navigate(parseRoute(place)) : undefined;
     const own = toast.action; // B-082: the toast's own button (a kept recording's "Transcribe again")
     const actions = [...(own ? [{ label: own.label, run: () => { own.run(); dismissToast(toast.id); } }] : []),
-      ...(open ? [{ label: 'Open', run: () => { open(); dismissToast(toast.id); } }] : [])];
+      ...(open ? [{ label: t('shell.open'), run: () => { open(); dismissToast(toast.id); } }] : [])];
     return {
       id: `toast-${toast.id}`, tone: toast.tone === 'error' ? 'error' : 'info', text, detail: text, priority: NOTICE_PRIORITY.toast,
       ...(actions.length ? { actions } : {}),
@@ -128,7 +129,7 @@ export function StatusLine() {
         <div key={notice.id} class={`status-note tone-${notice.tone}`} data-notice={notice.id}>
           <span class="status-text" title={notice.detail ?? notice.text}>{notice.text}</span>
           {notice.actions?.map((action) => <Action key={action.label} action={action} />)}
-          {notice.onDismiss && <IconButton icon="x" label="Dismiss" size="small" iconSize={12} class="status-dismiss" onClick={notice.onDismiss} />}
+          {notice.onDismiss && <IconButton icon="x" label={t('shell.dismiss')} size="small" iconSize={12} class="status-dismiss" onClick={notice.onDismiss} />}
         </div>
       ))}
     </div>

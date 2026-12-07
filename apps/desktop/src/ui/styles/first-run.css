@@ -63,7 +63,7 @@
 .first-run-access > legend { padding: 0; margin-bottom: 6px; }
 .first-run-access-row {
   display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 11px 12px; border: 1px solid var(--line);
-  border-radius: var(--r-md); color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); line-height: max(20px, calc(20px * var(--ui-text, 1))); cursor: pointer;
+  border-radius: var(--r-md); color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: max(20px, calc(20px * var(--ui-text, 1))); cursor: pointer;
 }
 .first-run-access-row:hover { background: var(--hover); }
 .first-run-access-row.chosen { border-color: var(--text); color: var(--text); }

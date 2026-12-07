@@ -4,6 +4,7 @@
 // What a connection is added with (Provider list, addresses, key pages) is shared/model/providers-connect.ts.
 // Owns: labels and these display rules. Never: model lists or account state (the runtime).
 
+import { t } from '../lib/i18n.ts';
 import { foundHere, INSTALLABLE_CLIS, isAcpPlan, type Account, type DetectionReport, type ProviderId } from '../../shared/model/providers.ts';
 
 import { isUsableState } from '../../shared/model/plan-roles.ts';
@@ -144,7 +145,7 @@ export interface CliRowView {
 /**
  * One "On this PC" row for a CLI the scan looked for: its name, what it says and the one action it
  * offers. The account of the CLI's default home (detected, or an ACP plan added here) wins over the
- * scan's sign-in state (a sign-in finished since the last scan). A missing CLI says 'Not installed'
+ * scan's sign-in state (a sign-in finished since the last scan). A missing CLI says t('setup.notInstalled')
  * (Install only where Workforce can install it – B-044: every CLI keeps its row, so a rescan never
  * inserts one). An installed ACP plan CLI whose sign-in the scan could not tell (a
  * slow first start, an unexpected answer) offers 'add': this row is its only way in (Add account
@@ -160,9 +161,9 @@ export function cliRowView(cli: DetectionReport['clis'][number], accounts: reado
   const signIn = SIGN_IN[provider] !== undefined;
   const dismissed = cli.dismissed === true && !account && loggedIn === true && signIn; // removed by the person
   const unknown = installed && loggedIn === undefined && (provider === 'codex' || provider === 'claude');
-  const state = !installed ? 'Not installed' : claudeFreePlan(account) ? FREE_PLAN_ROW
-    : loggedIn ? `Signed in${cli.method ? ` · ${cli.method}` : ''}${dismissed ? ' · not used by Autark' : ''}`
-      : loggedIn === false ? 'Not signed in' : unknown ? 'Installed · sign-in unknown' : 'Installed';
+  const state = !installed ? t('setup.notInstalled') : claudeFreePlan(account) ? FREE_PLAN_ROW
+    : loggedIn ? `${t('setup.signedInTag')}${cli.method ? ` · ${cli.method}` : ''}${dismissed ? ` · ${t('setup.notUsed')}` : ''}`
+      : loggedIn === false ? t('setup.notSignedIn') : unknown ? t('setup.signInUnknown') : t('setup.installed');
   const action = !installed ? (INSTALLABLE.has(provider) ? 'install' : undefined) : loggedIn === false && signIn ? 'sign-in' : dismissed ? 'add-again'
     : loggedIn === undefined && !account && isAcpPlan(provider) ? 'add' : unknown ? 'check' : undefined;
   return { name, hint: [state, cli.version].filter(Boolean).join(' · '), action, account };

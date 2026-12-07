@@ -4,6 +4,7 @@
 // sound or shows only on the display).
 // Owns: these rules. Never: reads stores or the clock (callers pass `now`), renders.
 
+import { t } from '../lib/i18n.ts';
 import { callLength, type LiveCall } from '../../shared/model/call.ts';
 import type { RecentCall, RingAlert } from '../../shared/model/call-live.ts';
 import { listTime, time } from '../lib/format.ts';
@@ -33,7 +34,7 @@ export interface IncomingView { title: string; why?: string; with?: string; open
 
 /** The incoming-call screen's words for a ringing call. */
 export function incomingView(call: RingingCall): IncomingView {
-  const name = call.agentName ?? 'An agent';
+  const name = call.agentName ?? t('calls.anAgent');
   const alert = call.alert ?? 'sound';
   return {
     title: `${name} calls`,
@@ -41,7 +42,7 @@ export function incomingView(call: RingingCall): IncomingView {
     ...(call.also?.length ? { with: `With: ${call.also.join(', ')}` } : {}),
     ...(call.say ? { opening: `${name} will start with: “${call.say}”` } : {}),
     alert,
-    ...(alert === 'display' ? { quietNote: 'Display only – no sound' } : {}),
+    ...(alert === 'display' ? { quietNote: t('calls.displayOnlyNoSound') } : {}),
   };
 }
 

@@ -5,6 +5,7 @@
 // A server the PC scan found fills the local form.
 // Owns: this form. Never: keeps a typed key after the form closes or echoes it anywhere.
 
+import { t } from '../lib/i18n.ts';
 import { useState } from 'preact/hooks';
 import type { ProviderProtocol } from '../../shared/model/provider-entries.ts';
 import type { ProviderId } from '../../shared/model/providers.ts';
@@ -34,8 +35,8 @@ async function testText(params: { provider: ProviderId; baseUrl?: string; apiKey
 function KeyPageLink(props: { page: string | undefined }) {
   const page = props.page;
   return page
-    ? <button type="button" class="first-run-link add-key-link" title={page} onClick={() => openExternal(page)}>Get a key</button>
-    : <span class="first-run-link add-key-link inert" aria-hidden="true">Get a key</span>;
+    ? <button type="button" class="first-run-link add-key-link" title={page} onClick={() => openExternal(page)}>{t('setup.getKey')}</button>
+    : <span class="first-run-link add-key-link inert" aria-hidden="true">{t('setup.getKey')}</span>;
 }
 
 /** `found`: a server the PC scan saw (its provider and address fill the local form). */
@@ -66,25 +67,25 @@ export function ConnectionForm(props: { kind: FormKind; onDone: () => void; foun
     props.onDone();
   });
   const id = `add-${props.kind}`;
-  const hint = props.kind === 'api' ? 'The key is stored encrypted on this PC' : 'A model server on this PC or in your network';
+  const hint = props.kind === 'api' ? t('setup.storedKey') : t('setup.serverHint');
   return (
     <div class="add-account inline-form">
-      <span class="field-label">Provider</span>
-      <Select label="Provider" value={service} onChange={pick}
+      <span class="field-label">{t('setup.provider')}</span>
+      <Select label={t('setup.provider')} value={service} onChange={pick}
         options={services.map((entry) => ({ value: entry.id, label: entry.name, ...(entry.note ? { hint: entry.note } : {}) }))} />
-      <span class="field-label">Protocol</span>
-      <Select label="Protocol" value={view.protocol} disabled={!view.protocolEditable} onChange={(next) => { setProtocol(next as ProviderProtocol); setStatus(EMPTY); }}
+      <span class="field-label">{t('setup.protocol')}</span>
+      <Select label={t('setup.protocol')} value={view.protocol} disabled={!view.protocolEditable} onChange={(next) => { setProtocol(next as ProviderProtocol); setStatus(EMPTY); }}
         options={view.protocolEditable ? PROTOCOL_OPTIONS.slice(0, -1) : PROTOCOL_OPTIONS} />
-      <span class="field-label add-key-label"><label for={`${id}-key`}>API key</label><KeyPageLink page={view.service?.keyPage} /></span>
+      <span class="field-label add-key-label"><label for={`${id}-key`}>{t('setup.apiKey')}</label><KeyPageLink page={view.service?.keyPage} /></span>
       <input id={`${id}-key`} class="input" type="password" autocomplete="off" placeholder={view.needsKey ? '' : 'Optional'} value={key}
         onInput={(event) => { setKey(value(event)); setStatus(EMPTY); }} />
       <label class="field-label" for={`${id}-url`}>URL</label>
       <input id={`${id}-url`} class="input" type="url" placeholder="https://llm.example.com/v1" value={view.url} readOnly={!view.urlEditable}
         onInput={(event) => { setUrl(value(event)); setStatus(EMPTY); }} />
-      <DialogActions message={testing ? 'Testing…' : status.text || hint} tone={(!testing && status.text && status.tone) || 'muted'}>
-        <Button variant="secondary" onClick={props.onDone}>Cancel</Button>
-        <Button variant={status.failedTest ? 'primary' : 'secondary'} busy={testing} disabled={!view.testable || busy} onClick={runTest}>Test</Button>
-        <Button variant={status.failedTest ? 'secondary' : 'primary'} busy={busy} disabled={!view.valid || testing} onClick={submit}>Add</Button>
+      <DialogActions message={testing ? t('setup.testing') : status.text || hint} tone={(!testing && status.text && status.tone) || 'muted'}>
+        <Button variant="secondary" onClick={props.onDone}>{t('setup.cancel')}</Button>
+        <Button variant={status.failedTest ? 'primary' : 'secondary'} busy={testing} disabled={!view.testable || busy} onClick={runTest}>{t('setup.test')}</Button>
+        <Button variant={status.failedTest ? 'secondary' : 'primary'} busy={busy} disabled={!view.valid || testing} onClick={submit}>{t('setup.add')}</Button>
       </DialogActions>
     </div>
   );

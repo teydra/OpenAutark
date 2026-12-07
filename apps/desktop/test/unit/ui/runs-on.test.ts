@@ -46,5 +46,5 @@ test('the agent page, the team list and the live bar name the PC', () => {
   const read = (file: string) => readFileSync(path.join(ui, file), 'utf8');
   assert.match(read('team/AgentProfile.tsx'), /<dt>Runs on<\/dt>/);
   assert.match(read('team/TeamTree.tsx'), /where && !where\.here \? `on \$\{where\.name\}` : ''/);
-  assert.match(read('chat/LiveBarMore.tsx'), /This runs on \{pcLabel\(run\.deviceId!\)\}; its steps are there\./);
+  assert.match(read('chat/LiveBarMore.tsx'), /\{t\('chat\.runsOn'\)\} \{pcLabel\(run\.deviceId!\)\}; its steps are there\./);
 });

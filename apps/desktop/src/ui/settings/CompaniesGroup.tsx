@@ -13,6 +13,7 @@
 // Owns: these rows, the import pick and the two confirmations. Never: removes, exports or imports anything itself (the
 // runtime and main do).
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useState } from 'preact/hooks';
 import type { CompanyEntry } from '../../shared/model/companies.ts';
 import { confirm, Dialog, DialogActions } from '../lib/dialog.tsx';
@@ -29,27 +30,27 @@ import { companyList } from './settings-lists.ts';
 /** "+" › Import a company and the group's Import…: a picked export (or backup folder) becomes a new company here; its window opens. */
 export async function importCompany(): Promise<void> {
   const pick = bridge?.files.pickFolder;
-  const path = pick && await act(() => pick('restore'), 'Could not choose a folder');
-  if (path) await act(() => rpc.call('companies.import', { path }), 'Could not import the company');
+  const path = pick && await act(() => pick('restore'), t('general.chooseFolderError'));
+  if (path) await act(() => rpc.call('companies.import', { path }), t('general.importError'));
 }
 
 /** Export… : the company into a new folder inside a picked one (also the profile menu's ⋯). */
 export async function exportCompany(entry: CompanyEntry): Promise<void> {
   const pick = bridge?.files.pickFolder;
-  const dir = pick && await act(() => pick('backup'), 'Could not choose a folder');
+  const dir = pick && await act(() => pick('backup'), t('general.chooseFolderError'));
   if (!dir) return;
-  const done = await act(() => rpc.call('companies.export', { id: entry.id, dir }), 'Could not export the company');
+  const done = await act(() => rpc.call('companies.export', { id: entry.id, dir }), t('general.exportError'));
   if (done) {
     pushToast({
       title: `${entry.label} exported`, body: `${done.path} – secrets.csv holds ${plural(done.secrets, 'secret')} readable: keep the folder private`,
-      action: { label: 'Show', run: () => void act(() => rpc.call('files.openPath', { path: done.path }), 'Could not open it') },
+      action: { label: t('general.show'), run: () => void act(() => rpc.call('files.openPath', { path: done.path }), t('general.openError')) },
     }, 12_000);
   }
 }
 
 async function removeCompany(entry: CompanyEntry): Promise<boolean> {
-  const done = await act(() => rpc.call('companies.remove', { id: entry.id }), 'Could not remove the company');
-  if (done) pushToast({ title: `${entry.label} is being removed`, body: 'Its folder goes to the recycle bin once it has stopped.' });
+  const done = await act(() => rpc.call('companies.remove', { id: entry.id }), t('general.removeError'));
+  if (done) pushToast({ title: `${entry.label} is being removed`, body: t('general.deleteHint') });
   return !!done;
 }
 
@@ -59,11 +60,11 @@ const untold = (entry: CompanyEntry) => (entry.running === false ? ' It does not
 
 /** Leave (also the profile menu's ⋯): one question naming what happens, then companies.remove; true when it goes. */
 export async function leaveCompany(entry: CompanyEntry): Promise<boolean> {
-  const others = entry.role === 'employee' ? 'The firm keeps the company' : 'Your linked PCs keep the company';
+  const others = entry.role === 'employee' ? t('general.companyStays') : t('general.otherPcsKeep');
   const body = entry.running === false
     ? `Its folder on this PC goes to the recycle bin. ${others}.${untold(entry)}`
     : `Its folder on this PC goes to the recycle bin, and the PCs it is linked with drop this one. ${others}.${handOver(entry)}`;
-  return await confirm({ title: `Leave ${entry.label}?`, body, confirmLabel: 'Leave', danger: true }) && removeCompany(entry);
+  return await confirm({ title: `Leave ${entry.label}?`, body, confirmLabel: t('general.leave'), danger: true }) && removeCompany(entry);
 }
 
 /** Delete's two questions (also from the profile menu's ⋯): what goes (with Export first…), then the name typed. */
@@ -85,20 +86,20 @@ export function DeleteDialog(props: { entry: CompanyEntry | null; onClose: () =>
             {`Export it first to open it again in Autark elsewhere.${handOver(entry)}${untold(entry)}`}
           </p>
           <DialogActions>
-            <button type="button" class="button secondary" onClick={props.onClose}>Cancel</button>
-            <Button variant="secondary" busy={busy} onClick={() => void run(() => exportCompany(entry))}>Export first…</Button>
-            <button type="button" class="button danger-fill" disabled={busy} onClick={() => setStep(2)}>Continue</button>
+            <button type="button" class="button secondary" onClick={props.onClose}>{t('general.cancel')}</button>
+            <Button variant="secondary" busy={busy} onClick={() => void run(() => exportCompany(entry))}>{t('general.exportFirst')}</Button>
+            <button type="button" class="button danger-fill" disabled={busy} onClick={() => setStep(2)}>{t('general.continue')}</button>
           </DialogActions>
         </>
       )}
       {entry && step === 2 && (
         <form onSubmit={(event) => { event.preventDefault(); void remove(); }}>
           <p class="dialog-text">{`Second question: type the company's name. Only the recycle bin brings ${entry.label} back.`}</p>
-          <input class="input dialog-field" value={typed} aria-label="Company name" placeholder={entry.label} maxLength={120} autoFocus
+          <input class="input dialog-field" value={typed} aria-label={t('general.companyName')} placeholder={entry.label} maxLength={120} autoFocus
             onInput={(event) => setTyped((event.currentTarget as HTMLInputElement).value)} />
           <DialogActions>
-            <button type="button" class="button secondary" onClick={props.onClose}>Cancel</button>
-            <Button variant="danger" class="danger-fill" busy={busy} disabled={!named} onClick={() => void remove()}>Delete</Button>
+            <button type="button" class="button secondary" onClick={props.onClose}>{t('general.cancel')}</button>
+            <Button variant="danger" class="danger-fill" busy={busy} disabled={!named} onClick={() => void remove()}>{t('general.delete')}</Button>
           </DialogActions>
         </form>
       )}
@@ -118,11 +119,11 @@ export function CompaniesGroup() {
     if (await leaveCompany(entry)) void load();
   };
   return (
-    <Group title="Companies" id="settings-companies" actions={bridge?.files.pickFolder && <Button variant="ghost" class="small" onClick={() => void importCompany()}>Import…</Button>}>
+    <Group title={t('general.companies')} id="settings-companies" actions={bridge?.files.pickFolder && <Button variant="ghost" class="small" onClick={() => void importCompany()}>{t('general.import')}</Button>}>
       {list.map((entry) => (
         <Row key={entry.folder} label={entry.label} hint={only ? `${companyLine(entry)} · the only company on this PC` : companyLine(entry)} reserve>
-          {bridge?.files.pickFolder && <Button variant="ghost" class="small" onClick={() => void exportCompany(entry)} disabled={!entry.current && entry.running === false}>Export company…</Button>}
-          <Button variant="ghost" class="small" disabled={only} onClick={() => void remove(entry)}>{leaves(entry) ? 'Leave' : 'Delete'}</Button>
+          {bridge?.files.pickFolder && <Button variant="ghost" class="small" onClick={() => void exportCompany(entry)} disabled={!entry.current && entry.running === false}>{t('general.exportCompany')}</Button>}
+          <Button variant="ghost" class="small" disabled={only} onClick={() => void remove(entry)}>{leaves(entry) ? t('general.leave') : t('general.delete')}</Button>
         </Row>
       ))}
       <DeleteDialog entry={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); void load(); }} />

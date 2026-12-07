@@ -6,6 +6,7 @@
 // Owns: sidebar/workspace toggles, the workspace and feedback cells. Never: view content, the pane itself or
 // the feedback menu.
 
+import { t } from '../lib/i18n.ts';
 import { FeedbackButton } from '../feedback/FeedbackButton.tsx';
 import { IconButton } from '../lib/ui.tsx';
 import { preferences, updatePreferences } from '../lib/store.ts';
@@ -33,7 +34,7 @@ export function WorkspaceCell() {
   const dot = workspaceAttention.value && !open;
   return (
     <span class="frame-header-cell frame-workspace-cell" data-cell="workspace">
-      <IconButton icon="browsers" label="Browser" title={open ? 'Hide browser' : 'Show browser'} iconSize={18}
+      <IconButton icon="browsers" label={t('shell.browser')} title={open ? t('shell.hideBrowser') : t('shell.showBrowser')} iconSize={18}
         pressed={open} class="frame-header-button" aria-controls="workspace" aria-expanded={open} onClick={toggleWorkspace} />
       {dot && <span class="frame-header-badge dot" aria-hidden="true" />}
     </span>

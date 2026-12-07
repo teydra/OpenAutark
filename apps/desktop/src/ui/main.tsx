@@ -6,6 +6,7 @@
 // Owns: startup order and the few global effects (theme-color, the theme.css style). Never: view logic, data
 // shaping or anything a component could own.
 
+import { language } from './lib/i18n.ts';
 import './styles/index.css';
 import { render } from 'preact';
 import { effect } from '@preact/signals';
@@ -56,6 +57,7 @@ async function boot(): Promise<void> {
   watchTheme();
   syncThemeColor();
   startRouter();
+  effect(() => { document.documentElement.lang = language.value; });
   startNativePort(); startPhoneShell(); // the Android app's port (B-084, before any await: its hello comes at page load)
   watchLayout();
   if (platform === 'pwa') {

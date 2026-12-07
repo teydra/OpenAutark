@@ -7,6 +7,7 @@
 // The per-account switch "Live voice with my ChatGPT plan" lives at that account (the voice package), not here.
 // Owns: this page's rows. Never: decides a ring or a stop (the runtime reads these keys, runtime/settings/call-keys.ts).
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useState } from 'preact/hooks';
 import { CALL_SETTINGS_DEFAULT, RESUME_WORDS, STOP_WORDS, defaultCallWords, type CallSettings, type VoiceEngineId } from '../../shared/model/call-live.ts';
 import { runtimeNote } from '../calls/call-live-store.ts';
@@ -17,27 +18,27 @@ import { toastError } from '../lib/toasts.ts';
 import { ActionButton, CLEAR, Group, Note, Row, Segmented, Select, TextField, Toggle, act, type Option } from './controls.tsx';
 
 type EngineChoice = 'auto' | VoiceEngineId;
-const ENGINES: Array<Option<EngineChoice>> = [
-  { value: 'auto', label: 'Auto', hint: 'The first that can run: your ChatGPT plan (if switched on for calls), an API key engine, then the free voice' },
-  { value: 'codex-live', label: 'ChatGPT plan', hint: 'Unofficial – may stop working; OpenAI does not offer this officially' },
-  { value: 'gpt-live', label: 'API key engine', hint: 'Fast and natural; costs money per minute' },
-  { value: 'talker', label: 'Free voice', hint: 'Slower, costs nothing' },
+const engines = (): Array<Option<EngineChoice>> => [
+  { value: 'auto', label: t('calls.auto'), hint: t('calls.engineOrder') },
+  { value: 'codex-live', label: t('calls.plan'), hint: t('calls.unofficial') },
+  { value: 'gpt-live', label: t('calls.apiEngine'), hint: t('calls.paidHint') },
+  { value: 'talker', label: t('calls.freeVoiceShort'), hint: t('calls.freeHint') },
 ];
 type Ring = 'sound' | 'display' | 'never';
-const RINGS: Array<Option<Ring>> = [
-  { value: 'sound', label: 'Ring with sound' },
-  { value: 'display', label: 'Display only' },
-  { value: 'never', label: 'Never' },
+const rings = (): Array<Option<Ring>> => [
+  { value: 'sound', label: t('calls.sound') },
+  { value: 'display', label: t('calls.displayOnly') },
+  { value: 'never', label: t('calls.never') },
 ];
-const NIGHT: Array<Option<CallSettings['ringNight']>> = [
-  { value: 'display', label: 'Display only' },
-  { value: 'phone-sound', label: 'Phone may ring for urgent calls' },
+const night = (): Array<Option<CallSettings['ringNight']>> => [
+  { value: 'display', label: t('calls.displayOnly') },
+  { value: 'phone-sound', label: t('calls.urgent') },
 ];
 
 const listOf = (text: string) => text.split(',').map((word) => word.trim()).filter(Boolean);
 
 function save(patch: Partial<CallSettings>): void {
-  void act(() => updateSettings({ calls: patch }), 'Could not save');
+  void act(() => updateSettings({ calls: patch }), t('calls.saveError'));
 }
 
 export function CallsSection() {
@@ -50,32 +51,32 @@ export function CallsSection() {
   const ringOf = (id: string): Ring => calls.devices?.[id] ?? 'sound'; // unset: phones with sound, PCs with sound by day (the night row)
   return (
     <>
-      <Group title="Voice for calls">
-        <Row label="Voice" hint={ENGINES.find((option) => option.value === engine)?.hint}>
-          <Select label="Voice for calls" value={engine} options={ENGINES} onChange={(value) => void act(() => updateSettings({ voice: { engine: value } }), 'Could not save')} />
+      <Group title={t('calls.voiceForCalls')}>
+        <Row label={t('calls.voice')} hint={engines().find((option) => option.value === engine)?.hint}>
+          <Select label={t('calls.voiceForCalls')} value={engine} options={engines()} onChange={(value) => void act(() => updateSettings({ voice: { engine: value } }), t('calls.saveError'))} />
         </Row>
-        <Note tone="muted">A paid or unofficial voice runs only when you switch it on: the ChatGPT plan at its account (Settings › Models), an API key engine with realtime voice on.</Note>
+        <Note tone="muted">{t('calls.engineHint')}</Note>
       </Group>
-      <Group title="Ringing" hint="How each device may ring when an agent calls you">
+      <Group title={t('calls.ringing')} hint={t('calls.ringingHint')}>
         {ringing.map((device) => (
           <Row key={device.id} label={device.name} hint={device.kind === 'phone' ? 'Phone' : 'PC'}>
-            <Select label={`Ringing on ${device.name}`} value={ringOf(device.id)} options={RINGS}
+            <Select label={`Ringing on ${device.name}`} value={ringOf(device.id)} options={rings()}
               onChange={(value) => save({ devices: { ...calls.devices, [device.id]: value } })} />
           </Row>
         ))}
-        {!ringing.length && <Note tone="muted">Your devices show here once they are connected.</Note>}
-        <Row label="At night" hint="Your quiet hours, else 22:00–07:00">
-          <Segmented label="At night" value={calls.ringNight} options={NIGHT} onChange={(value) => save({ ringNight: value })} />
+        {!ringing.length && <Note tone="muted">{t('calls.noDevices')}</Note>}
+        <Row label={t('calls.atNight')} hint={t('calls.quietHours')}>
+          <Segmented label={t('calls.atNight')} value={calls.ringNight} options={night()} onChange={(value) => save({ ringNight: value })} />
         </Row>
       </Group>
-      <Group title="Stop words" hint="Say one of these in a call, on its own, and the agents' work stops. Then explain; a continue word lets them go on.">
-        <Row label="Stop" stack>
-          <TextField wide label="Stop words" value={stop.join(', ')} onCommit={(text) => save({ stopWords: listOf(text).length ? listOf(text) : CLEAR })} />
+      <Group title={t('calls.stopWords')} hint={t('calls.stopWordsHint')}>
+        <Row label={t('calls.stop')} stack>
+          <TextField wide label={t('calls.stopWords')} value={stop.join(', ')} onCommit={(text) => save({ stopWords: listOf(text).length ? listOf(text) : CLEAR })} />
         </Row>
-        <Row label="Continue" stack>
-          <TextField wide label="Continue words" value={resume.join(', ')} onCommit={(text) => save({ resumeWords: listOf(text).length ? listOf(text) : CLEAR })} />
+        <Row label={t('calls.continue')} stack>
+          <TextField wide label={t('calls.continueWords')} value={resume.join(', ')} onCommit={(text) => save({ resumeWords: listOf(text).length ? listOf(text) : CLEAR })} />
         </Row>
-        <Note tone="muted">Separate words with commas. Empty: the built-in German and English words again.</Note>
+        <Note tone="muted">{t('calls.wordHint')}</Note>
       </Group>
       <AudioPortGroup on={calls.audioPort} />
     </>
@@ -90,16 +91,16 @@ function AudioPortGroup(props: { on: boolean }) {
     .then((answer) => { setPort(answer.on ? answer : null); setProblem(null); })
     .catch((error: unknown) => setProblem(runtimeNote(error)));
   useEffect(() => { if (props.on) void load(); else setPort(null); }, [props.on]);
-  const copy = (text: string | undefined) => { if (text) void navigator.clipboard.writeText(text).catch((error: unknown) => toastError(error, 'Not copied')); };
+  const copy = (text: string | undefined) => { if (text) void navigator.clipboard.writeText(text).catch((error: unknown) => toastError(error, t('calls.copyError'))); };
   return (
-    <Group title="Connect other apps (Audio Port)" hint="Other apps on this PC can send and hear a call's audio – only from this PC, only with the token">
-      <Row label="Audio Port">
-        <Toggle label="Audio Port" checked={props.on} onChange={(value) => save({ audioPort: value })} />
+    <Group title={t('calls.connectApps')} hint={t('calls.audioHint')}>
+      <Row label={t('calls.audioPort')}>
+        <Toggle label={t('calls.audioPort')} checked={props.on} onChange={(value) => save({ audioPort: value })} />
       </Row>
       {props.on && port?.url && (
         <>
-          <Row label="Address"><code class="call-port-url">{port.url}</code><ActionButton variant="ghost" label="Copy" onClick={() => copy(port.url)} /></Row>
-          <Row label="Token"><code class="call-port-token">••••••••</code><ActionButton variant="ghost" label="Copy" onClick={() => copy(port.token)} /><ActionButton variant="ghost" label="New token" onClick={() => void load(true)} /></Row>
+          <Row label={t('calls.address')}><code class="call-port-url">{port.url}</code><ActionButton variant="ghost" label={t('calls.copy')} onClick={() => copy(port.url)} /></Row>
+          <Row label={t('calls.token')}><code class="call-port-token">••••••••</code><ActionButton variant="ghost" label={t('calls.copy')} onClick={() => copy(port.token)} /><ActionButton variant="ghost" label={t('calls.newToken')} onClick={() => void load(true)} /></Row>
         </>
       )}
       {props.on && problem && <Note tone="muted">{problem}</Note>}

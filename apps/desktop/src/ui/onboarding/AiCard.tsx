@@ -23,6 +23,7 @@
 // not on this card.
 // Owns: this card and its two lines. Never: settings writes (the uses stay as they are; Settings › Models picks one).
 
+import { t } from '../lib/i18n.ts';
 import { useState } from 'preact/hooks';
 import { accounts, models } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
@@ -33,23 +34,23 @@ import { goStep } from './first-run.ts';
 import { Card } from './parts.tsx';
 
 /** Where a task's content goes (the AI you connect) and where dictation and calls go (their own route): a lead-in and its text. */
-export const PROVIDER_HEAD = 'Where your content goes:';
-export const PROVIDER_TEXT = 'Your messages and whatever agents read for a task – files, images, web pages – go to the AI you connect: OpenAI (ChatGPT plan), Anthropic (Claude plan), Google (Google plan) or your API service. A model server you run yourself receives them instead.';
-export const VOICE_HEAD = 'Dictation and calls:';
-export const VOICE_TEXT = 'With a ChatGPT plan connected, recordings go to OpenAI, which keeps a copy – even if you work with Claude. Without one, this computer transcribes them; if it can\'t, a connected AI may get the audio. You can change this in Settings › Models.';
 
 export function AiCard() {
+  const PROVIDER_HEAD = t('setup.dataHeading');
+  const PROVIDER_TEXT = t('setup.data');
+  const VOICE_HEAD = t('setup.voiceHeading');
+  const VOICE_TEXT = t('setup.voiceData');
   const [busy, setBusy] = useState<'next' | 'back' | null>(null);
   const silent = noUsableModel(models.value, accounts.value);
   const move = (which: 'next' | 'back') => {
     setBusy(which);
     goStep(which === 'next' ? nextStep('ai') : previousStep('ai'))
-      .catch((error) => toastError(error, which === 'next' ? 'Could not continue' : 'Could not go back')).finally(() => setBusy(null));
+      .catch((error) => toastError(error, which === 'next' ? t('setup.continueError') : t('setup.backError'))).finally(() => setBusy(null));
   };
   return (
-    <Card id="first-run-ai" title="AI" actions={<>
-      <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => move('back')}>Back</Button>
-      <Button variant="primary" busy={busy === 'next'} disabled={silent || busy !== null} title={silent ? 'Connect one AI first' : undefined} onClick={() => move('next')}>Continue</Button>
+    <Card id="first-run-ai" title={t('setup.ai')} actions={<>
+      <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => move('back')}>{t('setup.back')}</Button>
+      <Button variant="primary" busy={busy === 'next'} disabled={silent || busy !== null} title={silent ? t('setup.connectFirst') : undefined} onClick={() => move('next')}>{t('setup.continue')}</Button>
     </>}>
       <div class="first-run-rows"><ModelSetup /></div>
       <p class="first-run-note"><span class="first-run-note-head">{PROVIDER_HEAD}</span> {PROVIDER_TEXT}</p>

@@ -122,7 +122,7 @@ test('the sheet: one button per plan, the texts the contract names, the result h
   const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   const read = (file: string) => readFileSync(path.join(app, 'src', file), 'utf8');
   const sheet = read('ui/settings/SignInSheet.tsx');
-  for (const text of ['Copy code and sign in', 'Device sign-in off? Turn it on once in ChatGPT › Settings › Security.', 'Open sign-in', 'Code from the page', '>Done<']) {
+  for (const text of ["t('setup.copyCode')", "t('setup.deviceSignInHint')", "t('setup.openSignIn')", "t('setup.codeFromPage')", "t('setup.done')"]) {
     assert.ok(sheet.includes(text), `"${text}"`);
   }
   assert.match(sheet, /<Dialog /, 'the existing dialog primitive');

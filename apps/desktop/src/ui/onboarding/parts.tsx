@@ -5,9 +5,9 @@
 
 import type { ComponentChildren } from 'preact';
 
-export function Card(props: { id: string; title: string; children: ComponentChildren; actions: ComponentChildren; busy?: boolean }) {
+export function Card(props: { id: string; title: string; children: ComponentChildren; actions: ComponentChildren; busy?: boolean; lang?: string }) {
   return (
-    <section class="first-run-card" aria-labelledby={`${props.id}-title`} aria-busy={props.busy || undefined} data-card={props.id}>
+    <section class="first-run-card" aria-labelledby={`${props.id}-title`} aria-busy={props.busy || undefined} data-card={props.id} lang={props.lang}>
       <h2 class="first-run-title" id={`${props.id}-title`}>{props.title}</h2>
       <div class="first-run-body">{props.children}</div>
       <div class="first-run-actions">{props.actions}</div>

@@ -7,6 +7,7 @@
 // paid engine the cost lock refuses – with one caption line (fallbackLine).
 // Owns: that order and the offer labels. Never: opens a session, reads a key or a token.
 
+import { FREE_VOICE_LABEL } from '../../../shared/model/free-voice.ts';
 import type { VoiceEngineId, VoiceEngineOffer, VoiceTransport } from '../../../shared/model/call-live.ts';
 import { PLAN_LIVE_PER_LOGIN } from '../../../shared/model/call-live.ts';
 import type { Account } from '../../../shared/model/providers.ts';
@@ -72,7 +73,7 @@ export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   out.push(socketOffer('gpt-realtime', !google && socket ? socket.model : DEFAULT_REALTIME_MODEL, 0.1, google ? elsewhere : socketWhy));
   out.push(socketOffer('gemini-live', google ? socket!.model : 'gemini-live', 0.02, google ? socketWhy : elsewhere));
 
-  out.push({ model: 'talker', offer: { id: 'talker', model: 'talker', label: 'Free voice', paid: 'free', available: true } });
+  out.push({ model: 'talker', offer: { id: 'talker', model: 'talker', label: FREE_VOICE_LABEL, paid: 'free', available: true } });
   const pick = input.pick && input.pick !== 'auto' ? out.find((candidate) => candidate.offer.id === input.pick && candidate.offer.available) : undefined;
   return pick ? [pick, ...out.filter((candidate) => candidate !== pick)] : out;
 }

@@ -7,6 +7,7 @@
 // Scheduled (settings/ScheduleDialog.tsx) uses the same block for its rule; there it has no × (the dialog closes itself).
 // Owns: the block. Never: the text, the send or the form → spec step (schedule-form.ts, schedule-mode.ts).
 
+import { t } from '../../lib/i18n.ts';
 import { Icon } from '../../lib/ui.tsx';
 import { Segmented } from '../../settings/controls.tsx';
 import { whenText } from '../details/Schedules.tsx';
@@ -35,34 +36,34 @@ export function ScheduleBar(props: { form: ScheduleForm; editing?: boolean; next
   const text = (field: 'date' | 'time' | 'clock' | 'cron' | 'every' | 'start' | 'end') => (event: Event) => set({ [field]: (event.currentTarget as HTMLInputElement).value });
 
   return (
-    <div class="schedule-bar" role="group" aria-label="Schedule" onKeyDown={(event) => { if (onLeave && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onLeave(); } }}>
+    <div class="schedule-bar" role="group" aria-label={t('chat.schedule')} onKeyDown={(event) => { if (onLeave && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onLeave(); } }}>
       <div class="schedule-row">
-        <Segmented label="When" value={form.kind} onChange={(kind) => set({ kind })} options={[{ value: 'once', label: 'Once' }, { value: 'repeat', label: 'Repeat' }]} />
-        {form.kind === 'repeat' && <Segmented label="Repeat" value={form.repeat} onChange={(repeat) => set({ repeat })}
-          options={[{ value: 'days', label: 'Days' }, { value: 'every', label: 'Interval' }, { value: 'cron', label: 'Advanced' }]} />}
-        {onLeave && <button type="button" class="icon-button small schedule-close" aria-label="Leave schedule mode" title="Back to a normal message (Esc)" onClick={onLeave}><Icon name="x" size={16} /></button>}
+        <Segmented label={t('chat.when')} value={form.kind} onChange={(kind) => set({ kind })} options={[{ value: 'once', label: t('chat.once') }, { value: 'repeat', label: t('chat.repeat') }]} />
+        {form.kind === 'repeat' && <Segmented label={t('chat.repeat')} value={form.repeat} onChange={(repeat) => set({ repeat })}
+          options={[{ value: 'days', label: t('chat.days') }, { value: 'every', label: t('chat.interval') }, { value: 'cron', label: t('chat.advanced') }]} />}
+        {onLeave && <button type="button" class="icon-button small schedule-close" aria-label={t('chat.exitSchedule')} title={t('chat.normalMessage')} onClick={onLeave}><Icon name="x" size={16} /></button>}
       </div>
 
       <div class="schedule-row">
         {form.kind === 'once' && <>
-          <input type="date" class="input schedule-date" aria-label="Date" value={form.date} min={todayIn(now, form.tz)} onInput={text('date')} />
-          <input type="time" class="input schedule-time" aria-label="Time" value={form.time} onInput={text('time')} />
+          <input type="date" class="input schedule-date" aria-label={t('chat.date')} value={form.date} min={todayIn(now, form.tz)} onInput={text('date')} />
+          <input type="time" class="input schedule-time" aria-label={t('chat.time')} value={form.time} onInput={text('time')} />
         </>}
         {form.kind === 'repeat' && form.repeat === 'every' && <>
-          <span class="schedule-label">Every</span>
-          <input type="number" class="input schedule-number" aria-label="Every" min={1} step={1} inputMode="numeric" value={form.every} onInput={text('every')} />
-          <select class="select schedule-unit" aria-label="Unit" value={form.unit} onChange={(event) => set({ unit: (event.currentTarget as HTMLSelectElement).value as ScheduleForm['unit'] })}>
+          <span class="schedule-label">{t('chat.every')}</span>
+          <input type="number" class="input schedule-number" aria-label={t('chat.every')} min={1} step={1} inputMode="numeric" value={form.every} onInput={text('every')} />
+          <select class="select schedule-unit" aria-label={t('chat.unit')} value={form.unit} onChange={(event) => set({ unit: (event.currentTarget as HTMLSelectElement).value as ScheduleForm['unit'] })}>
             {UNITS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
           </select>
         </>}
         {form.kind === 'repeat' && form.repeat === 'days' && <>
-          <div class="schedule-days" role="group" aria-label="Days">
+          <div class="schedule-days" role="group" aria-label={t('chat.days')}>
             {DAYS.map(({ day, letter, name }) => (
               <button key={day} type="button" class="schedule-day" aria-label={name} title={name} aria-pressed={form.days.includes(day)} onClick={() => toggleDay(day)}>{letter}</button>
             ))}
           </div>
           <span class="schedule-label">at</span>
-          <input type="time" class="input schedule-time" aria-label="Time" value={form.clock} onInput={text('clock')} />
+          <input type="time" class="input schedule-time" aria-label={t('chat.time')} value={form.clock} onInput={text('clock')} />
         </>}
         {form.kind === 'repeat' && form.repeat === 'cron' && <>
           <span class="schedule-label">Cron</span>
@@ -75,16 +76,16 @@ export function ScheduleBar(props: { form: ScheduleForm; editing?: boolean; next
           <button key={pick.key} type="button" class="chip schedule-pick" disabled={pick.disabled} onClick={() => set({ date: pick.date, time: pick.time })}>{pick.label}</button>
         ))}
         {form.kind === 'repeat' && <>
-          <label class="schedule-field" title="Optional: the first run is not before this">
-            <span class="schedule-label">Starts</span>
-            <input type="datetime-local" class="input schedule-start" aria-label="Starts" value={form.start} onInput={text('start')} />
+          <label class="schedule-field" title={t('chat.optionalStart')}>
+            <span class="schedule-label">{t('chat.starts')}</span>
+            <input type="datetime-local" class="input schedule-start" aria-label={t('chat.starts')} value={form.start} onInput={text('start')} />
           </label>
-          <label class="schedule-field" title="Optional: the last day it runs">
-            <span class="schedule-label">Ends</span>
-            <input type="date" class="input schedule-end" aria-label="Ends" value={form.end} min={todayIn(now, form.tz)} onInput={text('end')} />
+          <label class="schedule-field" title={t('chat.optionalEnd')}>
+            <span class="schedule-label">{t('chat.ends')}</span>
+            <input type="date" class="input schedule-end" aria-label={t('chat.ends')} value={form.end} min={todayIn(now, form.tz)} onInput={text('end')} />
           </label>
           <button type="button" class={`chip schedule-clear${form.start || form.end ? '' : ' idle'}`} tabIndex={form.start || form.end ? 0 : -1}
-            onClick={() => set({ start: '', end: '' })}>Clear</button>
+            onClick={() => set({ start: '', end: '' })}>{t('chat.clear')}</button>
         </>}
       </div>
 

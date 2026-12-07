@@ -13,6 +13,7 @@
 // (PWA). The compact item uses the native title instead of the side pill.
 // Owns: the control. Never: checks for updates itself (main does, see UpdatesBridge).
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon, Popover, Ring, Spinner } from '../lib/ui.tsx';
 import { systemInfo, updateState } from '../lib/store.ts';
@@ -34,7 +35,7 @@ async function run(action: 'apply' | 'defer'): Promise<void> {
   try {
     await bridge?.updates?.[action]();
   } catch (error) {
-    toastError(error, 'Update failed');
+    toastError(error, t('shell.updateError'));
   }
 }
 
@@ -71,17 +72,17 @@ export function UpdateButton(props: { compact?: boolean }) {
         {glyph === 'download' && <Icon name="download-simple" size={21} />}
         {glyph === 'progress' && <Ring value={percent} size={36} stroke={3}><span class="tabular">{percent}%</span></Ring>}
         {glyph === 'ready' && <Icon name="check" size={20} />}
-        {glyph === 'restarting' && <Spinner size={20} label="Installing" />}
+        {glyph === 'restarting' && <Spinner size={20} label={t('shell.installing')} />}
         {glyph === 'retry' && <Icon name="arrow-clockwise" size={20} />}
       </button>
       {!props.compact && (hover || installing) && !open && <span class="rail-tooltip" role={installing ? 'status' : 'tooltip'}>{label}</span>}
-      <Popover anchor={ref.current} open={open && status === 'downloaded'} onClose={() => setOpen(false)} placement={props.compact ? 'bottom-end' : 'right-end'} class="update-popover" label="Update">
-        <p class="update-title">{state.availableVersion ? `Version ${state.availableVersion}` : 'Update ready'}</p>
-        {countdown > 0 && <p class="muted tabular">Restarting in {seconds} s</p>}
+      <Popover anchor={ref.current} open={open && status === 'downloaded'} onClose={() => setOpen(false)} placement={props.compact ? 'bottom-end' : 'right-end'} class="update-popover" label={t('shell.update')}>
+        <p class="update-title">{state.availableVersion ? `Version ${state.availableVersion}` : t('shell.updateReady')}</p>
+        {countdown > 0 && <p class="muted tabular">{t('shell.restartIn')} {seconds} s</p>}
         {countdown === 0 && state.message && <p class="muted">{state.message}</p>}
         <div class="update-actions">
-          <button type="button" class="button ghost" onClick={() => { setOpen(false); void run('defer'); }}>Later</button>
-          <button type="button" class="button primary" onClick={() => { setOpen(false); void run('apply'); }}>Restart</button>
+          <button type="button" class="button ghost" onClick={() => { setOpen(false); void run('defer'); }}>{t('shell.later')}</button>
+          <button type="button" class="button primary" onClick={() => { setOpen(false); void run('apply'); }}>{t('shell.restart')}</button>
         </div>
       </Popover>
     </div>

@@ -80,7 +80,7 @@ test('no answer in time and no port: a line too, never a hang', async () => {
 
 test('the composer offers it in Plus after Take photo and attaches the File like a photo; a line goes to a toast', () => {
   const plus = readFileSync(path.join(UI, 'chat/composer/PlusMenu.tsx'), 'utf8');
-  assert.match(plus, /\.\.\.\(actions\.pastePicture && clipPictureAvailable\(\) \? \[\{ label: 'Paste picture from clipboard', onSelect: actions\.pastePicture \}\] : \[\]\)/);
+  assert.match(plus, /\.\.\.\(actions\.pastePicture && clipPictureAvailable\(\) \? \[\{ label: t\('chat\.pastePhoto'\), onSelect: actions\.pastePicture \}\] : \[\]\)/);
   const composer = readFileSync(path.join(UI, 'chat/Composer.tsx'), 'utf8');
   assert.match(composer, /const got = await requestClipPicture\(\);\n\s+if \(typeof got === 'string'\) pushToast\(\{ title: got, tone: 'info' \}, 5000\);\n\s+else void addFiles\(\[got\]\);/);
   assert.match(composer, /pastePicture: \(\) => void pasteClipPicture\(\),/);

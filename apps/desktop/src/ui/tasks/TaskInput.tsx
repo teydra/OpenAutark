@@ -13,6 +13,7 @@
 // A task opens as its chat now: a part is added there ("+ › Task"), so this field names no task to add to.
 // Owns: the field's markup and its submit. Never: decides who does what (the receiver does) or makes the tasks itself.
 
+import { t } from '../lib/i18n.ts';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { findTimes, type TimePhrase } from '../../shared/text/when.ts';
 import { dayZone } from '../lib/day-store.ts';
@@ -41,7 +42,7 @@ export async function submitLine(scope: PageScope, slotAt?: number): Promise<boo
   const sent = await sendLine(text, line.choice.peek(), { ...(target ? { target } : {}), private: onlyMe, files: line.files.peek() }, slotAt);
   if (!sent) return false; // the call failed whole: the line stays as it was
   const given = sent.tasks.find((task) => !isMine(task));
-  if (given) pushToast({ title: `${sent.tasks.length > 1 ? `${sent.tasks.length} tasks` : 'Task'} → ${doerName(doerOf(given))}` }, 3000);
+  if (given) pushToast({ title: `${sent.tasks.length > 1 ? `${sent.tasks.length} tasks` : t('tasks.task')} → ${doerName(doerOf(given))}` }, 3000);
   clearLine(line);
   if (sent.failed.length) line.text.value = sent.failed.join('\n'); // what did not stand stays to try again
   return !sent.failed.length;
@@ -99,7 +100,7 @@ export function TaskInput(props: { scope: PageScope }) {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !isMobile.value) { event.preventDefault(); void submit(); }
   };
   const has = text.trim().length > 0 || line.files.value.length > 0;
-  const placeholder = mic.active ? 'Listening…' : 'What should be done?';
+  const placeholder = mic.active ? t('tasks.listening') : t('tasks.placeholder');
   return (
     <form class="task-input" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <div class="task-input-row">
@@ -108,13 +109,13 @@ export function TaskInput(props: { scope: PageScope }) {
         <div class="task-input-box">
           <Marks text={text} phrases={phrases} used={used} mirror={mirror} />
           <textarea ref={field} class="task-input-field" rows={1} value={text} maxLength={4000} disabled={busy} placeholder={placeholder}
-            aria-label="New task"
+            aria-label={t('tasks.new')}
             onInput={(event) => { line.text.value = (event.currentTarget as HTMLTextAreaElement).value; }}
             onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = (event.currentTarget as HTMLTextAreaElement).scrollTop; }}
             onKeyDown={onKeyDown} />
         </div>
         <MicCell draftKey={micKey} size="small" hideWithoutText disabled={busy} onToggle={() => void mic.toggle()} />
-        <IconButton icon="arrow-up" size="small" label="Give" type="submit" class="task-input-go"
+        <IconButton icon="arrow-up" size="small" label={t('tasks.give')} type="submit" class="task-input-go"
           disabled={busy || uploads > 0 || (!has && !mic.active && !mic.transcribing)} />
       </div>
       <div class="task-input-chips">
@@ -123,11 +124,11 @@ export function TaskInput(props: { scope: PageScope }) {
         {used && (
           <span class="task-chip when">
             <Icon name="bell" size={13} />{phraseText(used, now, zone)}
-            <button type="button" class="task-chip-x" aria-label="Remove the time" title="Remove the time" onClick={() => { line.choice.value = drop(line.choice.peek(), used); }}>×</button>
+            <button type="button" class="task-chip-x" aria-label={t('tasks.removeTime')} title={t('tasks.removeTime')} onClick={() => { line.choice.value = drop(line.choice.peek(), used); }}>×</button>
           </span>
         )}
         {phrases.filter((phrase) => phrase !== used).map((phrase) => (
-          <button key={phraseKey(phrase) + phrase.start} type="button" class="task-chip open" title="Use this time"
+          <button key={phraseKey(phrase) + phrase.start} type="button" class="task-chip open" title={t('tasks.useTime')}
             onClick={() => { line.choice.value = pick(line.choice.peek(), phrase); }}>
             {phraseText(phrase, now, zone)}
           </button>

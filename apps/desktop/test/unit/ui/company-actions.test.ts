@@ -63,7 +63,7 @@ test('the profile menu: a ⋯ on every company row opens its menu in the same pl
   assert.match(menu, /<DeleteDialog entry=\{deleting\}/, 'Delete asks its two questions here too');
   assert.match(menu, /if \(action === 'profile'\) go\.settings\('general'\);\n\s*else if \(action === 'devices'\) go\.settings\('devices'\);\n\s*else if \(action === 'models'\) go\.settings\('models'\);/, 'account pages that exist, no new settings');
   const group = read('settings', 'CompaniesGroup.tsx');
-  assert.match(group, /export async function leaveCompany\(entry: CompanyEntry\): Promise<boolean> \{[\s\S]*?confirm\(\{ title: `Leave \$\{entry\.label\}\?`, body, confirmLabel: 'Leave', danger: true \}\) && removeCompany\(entry\);/, 'one question naming what happens, then companies.remove');
+  assert.match(group, /export async function leaveCompany\(entry: CompanyEntry\): Promise<boolean> \{[\s\S]*?confirm\(\{ title: `Leave \$\{entry\.label\}\?`, body, confirmLabel: t\('general\.leave'\), danger: true \}\) && removeCompany\(entry\);/, 'one question naming what happens, then companies.remove');
   assert.match(group, /drop this one/);
   assert.match(group, /const untold = \(entry: CompanyEntry\) => \(entry\.running === false \? ' It does not run, so PCs it may be linked with are not told/, 'review fix: a company that does not run says plainly that its PCs hear nothing');
   assert.match(group, /\$\{handOver\(entry\)\}\$\{untold\(entry\)\}/, 'in the first question of Delete too');

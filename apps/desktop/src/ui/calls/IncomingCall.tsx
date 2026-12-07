@@ -6,6 +6,7 @@
 // right beside the status line's ring notice. Accept is one tap: it answers and the in-call screen follows.
 // Owns: the card. Never: rings or decides a ring's loudness (the runtime's RingPolicy), plays sound.
 
+import { t } from '../lib/i18n.ts';
 import { useState } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import { AI_VOICE_NOTICE } from '../../shared/model/call.ts';
@@ -30,7 +31,7 @@ function agentIdOf(name: string | undefined): string | undefined {
 /** Declines a ring (the demo only hides it). */
 export function declineRing(callId: string): Promise<unknown> {
   if (demo) return Promise.resolve();
-  return rpc.call('calls.decline', { callId }).catch((error: unknown) => toastError(error, 'Call not declined'));
+  return rpc.call('calls.decline', { callId }).catch((error: unknown) => toastError(error, t('calls.declineError')));
 }
 
 /** Accepts a ring: opens its chat and answers there (one tap). */
@@ -58,14 +59,14 @@ export function IncomingCall() {
         <p class="call-ai-voice">{AI_VOICE_NOTICE}{view.quietNote ? ` · ${view.quietNote}` : ''}</p>
       </div>
       <div class="incoming-actions">
-        <button type="button" class="call-round decline" aria-label="Decline" onClick={() => { hide(); void declineRing(call.callId); }}>
-          <span class="call-round-dot"><Icon name="phone-disconnect" size={22} /></span><span>Decline</span>
+        <button type="button" class="call-round decline" aria-label={t('calls.decline')} onClick={() => { hide(); void declineRing(call.callId); }}>
+          <span class="call-round-dot"><Icon name="phone-disconnect" size={22} /></span><span>{t('calls.decline')}</span>
         </button>
-        <button type="button" class="call-round text" aria-label="Answer by text" onClick={() => { hide(); navigate({ view: 'chat', id: call.conversationId }); void declineRing(call.callId); }}>
-          <span class="call-round-dot"><Icon name="chat-text" size={22} /></span><span>Answer by text</span>
+        <button type="button" class="call-round text" aria-label={t('calls.answerText')} onClick={() => { hide(); navigate({ view: 'chat', id: call.conversationId }); void declineRing(call.callId); }}>
+          <span class="call-round-dot"><Icon name="chat-text" size={22} /></span><span>{t('calls.answerText')}</span>
         </button>
-        <button type="button" class="call-round accept" aria-label="Accept" onClick={() => { hide(); acceptRing(call); }}>
-          <span class="call-round-dot"><Icon name="phone" size={22} /></span><span>Accept</span>
+        <button type="button" class="call-round accept" aria-label={t('calls.accept')} onClick={() => { hide(); acceptRing(call); }}>
+          <span class="call-round-dot"><Icon name="phone" size={22} /></span><span>{t('calls.accept')}</span>
         </button>
       </div>
     </section>,

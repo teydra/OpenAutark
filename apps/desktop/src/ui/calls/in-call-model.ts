@@ -7,6 +7,7 @@
 // API key with the money so far / free, voice mode, words spoken).
 // Owns: these rules. Never: reads stores or the clock (callers pass `now`), renders.
 
+import { t } from '../lib/i18n.ts';
 import { callLength } from '../../shared/model/call.ts';
 import type { CallAgentState, CallCaptionLine, CallLiveState, CallVoiceState } from '../../shared/model/call-live.ts';
 
@@ -53,8 +54,8 @@ export function andList(names: readonly string[]): string {
 export function stopBanner(state: Pick<CallLiveState, 'stop' | 'agents'>, resumeWord: string): string | undefined {
   const stop = state.stop;
   if (!stop) return undefined;
-  const names = stop.agents.map((id) => state.agents.find((agent) => agent.agentId === id)?.name ?? 'The agent');
-  const whose = names.length ? `${andList(names)}'s work is on hold` : 'The voice is quiet';
+  const names = stop.agents.map((id) => state.agents.find((agent) => agent.agentId === id)?.name ?? t('calls.theAgent'));
+  const whose = names.length ? `${andList(names)}'s work is on hold` : t('calls.voiceQuiet');
   return `Stopped · ${whose}. Explain, then say "${resumeWord}" – or tap Continue.`;
 }
 
@@ -85,7 +86,7 @@ export function captionView(lines: readonly CallCaptionLine[], count = 3): Capti
 export function gateLine(state: Pick<CallLiveState, 'gate' | 'agents'>, now: number, decidedAt?: number): string | undefined {
   const gate = state.gate;
   if (!gate) return undefined;
-  if (gate.pending) return 'Luna is listening…';
+  if (gate.pending) return t('calls.lunaListening');
   const last = gate.last;
   if (!last || !last.pick.length || decidedAt === undefined || now - decidedAt > 5_000) return undefined;
   const names = last.pick.map((id) => state.agents.find((agent) => agent.agentId === id)?.name ?? id);
@@ -93,7 +94,7 @@ export function gateLine(state: Pick<CallLiveState, 'gate' | 'agents'>, now: num
 }
 
 const ENGINE_NAMES: Record<CallVoiceState['engine'], string> = {
-  'codex-live': 'ChatGPT Live', 'gpt-live': 'GPT-Live', 'gpt-realtime': 'Realtime', 'gemini-live': 'Gemini Live', talker: 'Free voice',
+  'codex-live': 'ChatGPT Live', 'gpt-live': 'GPT-Live', 'gpt-realtime': 'Realtime', 'gemini-live': 'Gemini Live', get talker() { return t('calls.freeVoiceShort'); },
 };
 
 /**
@@ -101,7 +102,7 @@ const ENGINE_NAMES: Record<CallVoiceState['engine'], string> = {
  * runtime names no voice for the chat's plain voice conversation: while this device runs it, the badge says "Voice chat".
  */
 export function engineBadge(voice: Pick<CallVoiceState, 'engine' | 'mode'> | undefined, conversation = false): string {
-  if (!voice) return conversation ? 'Voice chat' : 'Connecting…';
+  if (!voice) return conversation ? t('calls.voiceChat') : t('calls.connecting');
   return `${ENGINE_NAMES[voice.engine]}${voice.mode === 'quiet' ? ' · quiet' : ''}`;
 }
 
@@ -109,7 +110,7 @@ export function engineBadge(voice: Pick<CallVoiceState, 'engine' | 'mode'> | und
 export function costLine(voice: Pick<CallVoiceState, 'paid' | 'unofficial' | 'costUsd'>, ranMs: number, perMinuteUsd?: number): string {
   if (voice.paid === 'plan') return `your plan${voice.unofficial ? ' · unofficial' : ''}`;
   if (voice.paid === 'free') return 'free';
-  const parts = ['API key'];
+  const parts = [t('calls.apiKey')];
   if (perMinuteUsd !== undefined) parts.push(`~$${perMinuteUsd.toFixed(2)}/min`);
   if (voice.costUsd !== undefined) parts.push(`${callLength(ranMs)} so far ≈ $${voice.costUsd.toFixed(2)}`);
   return parts.join(' · ');
@@ -117,16 +118,16 @@ export function costLine(voice: Pick<CallVoiceState, 'paid' | 'unofficial' | 'co
 
 /** The engine badge's details, row by row (label, value). */
 export function engineDetails(voice: CallVoiceState | undefined, ranMs: number, perMinuteUsd?: number, conversation = false): Array<[string, string]> {
-  if (!voice) return [['Voice', conversation ? 'Voice chat on this device' : 'Connecting…']];
+  if (!voice) return [[t('calls.voice'), conversation ? t('calls.localVoice') : t('calls.connecting')]];
   const rows: Array<[string, string]> = [
-    ['Voice', ENGINE_NAMES[voice.engine]],
+    [t('calls.voice'), ENGINE_NAMES[voice.engine]],
     ['Model', voice.model],
   ];
   if (voice.account) rows.push(['Account', voice.account]);
   rows.push(['Cost', costLine(voice, ranMs, perMinuteUsd)]);
   if (voice.planStatus) rows.push(['Plan', voice.planStatus]);
   rows.push(['Mode', voice.mode === 'quiet' ? 'quiet – speaks only when asked' : 'live']);
-  rows.push(['Words spoken', String(voice.wordsSpoken)]);
+  rows.push([t('calls.wordCount'), String(voice.wordsSpoken)]);
   return rows;
 }
 

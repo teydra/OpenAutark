@@ -6,6 +6,8 @@
 // "Free voice (slower)"), and what a row of "+ Add" does in a running call.
 // Owns: these rules. Never: reads stores, renders, calls the runtime (CallSheet.tsx does).
 
+import { FREE_VOICE_LABEL } from '../../shared/model/free-voice.ts';
+import { t } from '../lib/i18n.ts';
 import type { CallLiveState, CallScope, VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
 
 /** One row of the sheet: an agent (with what it does now) or a person (with the devices that would ring). */
@@ -55,14 +57,14 @@ export interface MainButtonInput {
 export function mainButtonLabel(input: MainButtonInput): string {
   if (input.picked.length === 1) return `Call ${input.picked[0]}`;
   if (input.picked.length > 1) return `Call ${input.picked.length}`;
-  if (input.wholeSystem) return 'Call everyone';
-  return input.direct ? `Call ${input.direct}` : 'Call everyone here';
+  if (input.wholeSystem) return t('calls.everyone');
+  return input.direct ? `Call ${input.direct}` : t('calls.everyoneHere');
 }
 
 /** "Luna listens and brings in who's needed" when the call would reach more than one agent without a pick. */
 export function lunaLine(input: { agents: number; wholeSystem: boolean; picked: number }): string | undefined {
   if (input.picked > 0) return undefined;
-  return input.wholeSystem || input.agents > 1 ? "Luna listens and brings in who's needed" : undefined;
+  return input.wholeSystem || input.agents > 1 ? t('calls.lunaHint') : undefined;
 }
 
 /** "Ava · Ben · Cleo" – the faces' caption, at most `max` names then "+N". */
@@ -88,14 +90,14 @@ export function startParams(input: { conversationId: string; wholeSystem: boolea
 export function addRow(state: Pick<CallLiveState, 'agents' | 'people'>, member: Pick<SheetMember, 'id' | 'kind'>, inChat: ReadonlySet<string>): { label: string; tap?: 'in' | 'invite' } {
   if (member.kind === 'person') {
     const person = state.people.find((entry) => entry.id === member.id);
-    if (person?.state === 'in') return { label: 'In the call' };
-    if (person?.state === 'ringing') return { label: 'Ringing…' };
-    return inChat.has(member.id) ? { label: 'Ring', tap: 'invite' } : { label: 'Not in this chat' };
+    if (person?.state === 'in') return { label: t('calls.onCall') };
+    if (person?.state === 'ringing') return { label: t('calls.ringingNow') };
+    return inChat.has(member.id) ? { label: t('calls.ring'), tap: 'invite' } : { label: t('calls.notInChat') };
   }
   const role = state.agents.find((entry) => entry.agentId === member.id)?.role;
-  if (role === 'in') return { label: 'In the call' };
-  if (role === 'knocking') return { label: 'Let in', tap: 'in' };
-  return role === 'listening' ? { label: 'Bring in', tap: 'in' } : { label: 'Add', tap: 'invite' };
+  if (role === 'in') return { label: t('calls.onCall') };
+  if (role === 'knocking') return { label: t('calls.letIn'), tap: 'in' };
+  return role === 'listening' ? { label: t('calls.bringIn'), tap: 'in' } : { label: t('calls.add'), tap: 'invite' };
 }
 
 /** "$0.05" – a per-minute price for a label. */
@@ -104,10 +106,10 @@ function usd(value: number): string {
 }
 
 /** The engine line: its label, the price for an API engine, "unofficial" where it is (every place that shows it says so). */
-export function engineLabel(offer: Pick<VoiceEngineOffer, 'label' | 'paid' | 'perMinuteUsd' | 'unofficial'>): string {
-  const parts = [offer.label];
+export function engineLabel(offer: Pick<VoiceEngineOffer, 'label' | 'paid' | 'perMinuteUsd' | 'unofficial'> & Partial<Pick<VoiceEngineOffer, 'id'>>): string {
+  const parts = [offer.id === 'talker' ? t('calls.freeVoice') : offer.label];
   if (offer.paid === 'api' && offer.perMinuteUsd !== undefined) parts.push(`~${usd(offer.perMinuteUsd)}/min`);
-  if (offer.unofficial) parts.push('unofficial');
+  if (offer.unofficial) parts.push(t('calls.unofficialLabel'));
   return parts.join(' · ');
 }
 
@@ -132,6 +134,6 @@ export function chosenEngine(engines: readonly VoiceEngineOffer[], auto: VoiceEn
  */
 export function todayEngines(realtime: 'auto' | 'off' | undefined): VoiceEngineOffer[] {
   return realtime === 'auto'
-    ? [{ id: 'gpt-realtime', model: 'realtime', label: 'Realtime voice · API key', paid: 'api', available: true }]
-    : [{ id: 'talker', model: 'talker', label: 'Free voice (slower)', paid: 'free', available: true }];
+    ? [{ id: 'gpt-realtime', model: 'realtime', label: t('calls.realtime'), paid: 'api', available: true }]
+    : [{ id: 'talker', model: 'talker', label: FREE_VOICE_LABEL, paid: 'free', available: true }];
 }

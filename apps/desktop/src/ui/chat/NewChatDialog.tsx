@@ -7,6 +7,7 @@
 // Owns: the dialog and startChat (creating and opening a planned chat; also "New chat" on an agent's or a person's
 // page, team/MemberChats.tsx). Never: invents titles or fills the topic.
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { AgentAvatar, Button, Dialog, Icon } from '../lib/ui.tsx';
 import { agentMap, agents, upsertChat } from '../lib/store.ts';
@@ -33,7 +34,7 @@ export async function startChat(plan: NewChatPlan): Promise<boolean> {
     navigate({ view: 'chat', id: chat.id });
     return true;
   } catch (error) {
-    toastError(error, 'Chat could not be created');
+    toastError(error, t('chat.createError'));
     return false;
   }
 }
@@ -75,12 +76,12 @@ export function NewChatDialog() {
     setBusy(false);
   };
 
-  const searchLabel = people.length ? 'Search agents and people' : 'Search agents';
+  const searchLabel = people.length ? t('chat.searchMembers') : t('chat.searchAgents');
   return (
-    <Dialog open={!!request} onClose={close} title="New chat" width={440} class="new-chat">
+    <Dialog open={!!request} onClose={close} title={t('chat.newChat')} width={440} class="new-chat">
       <input ref={searchRef} class="input" type="text" placeholder={searchLabel} aria-label={searchLabel} value={query}
         onInput={(event) => setQuery((event.target as HTMLInputElement).value)} />
-      <div class="agent-choices" role="listbox" aria-multiselectable="true" aria-label="Members">
+      <div class="agent-choices" role="listbox" aria-multiselectable="true" aria-label={t('chat.members')}>
         {list.map((choice) => {
           const on = selected.includes(choice.id);
           return (
@@ -94,15 +95,15 @@ export function NewChatDialog() {
             </button>
           );
         })}
-        {!list.length && <p class="empty-state">No one found</p>}
+        {!list.length && <p class="empty-state">{t('chat.noMembers')}</p>}
       </div>
-      <label class="field-label" for="new-chat-topic">Topic (optional)</label>
+      <label class="field-label" for="new-chat-topic">{t('chat.topic')}</label>
       <input id="new-chat-topic" class="input" type="text" value={topic} maxLength={120}
         onInput={(event) => setTopic((event.target as HTMLInputElement).value)}
         onKeyDown={(event) => { if (event.key === 'Enter') void create(); }} />
       <div class="dialog-actions">
-        <Button variant="secondary" onClick={close}>Cancel</Button>
-        <Button variant="primary" busy={busy} disabled={!canCreate} onClick={() => void create()}>Start chat</Button>
+        <Button variant="secondary" onClick={close}>{t('chat.cancel')}</Button>
+        <Button variant="primary" busy={busy} disabled={!canCreate} onClick={() => void create()}>{t('chat.startChat')}</Button>
       </div>
     </Dialog>
   );

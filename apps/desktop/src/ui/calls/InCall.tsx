@@ -10,6 +10,7 @@
 // Owns: the screen's markup and its clock. Never: starts or ends audio (the chat header's start and end), changes state
 // itself (call-live-store.ts actions).
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { AI_VOICE_NOTICE } from '../../shared/model/call.ts';
 import type { CallLiveState } from '../../shared/model/call-live.ts';
@@ -52,7 +53,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
   const addAnchor = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
   const chat = conversationMap.value.get(state.conversationId);
-  const title = chat ? chatTitle(chat) : 'Call';
+  const title = chat ? chatTitle(chat) : t('calls.call');
   const knocking = knockingAgents(state);
   const caption = captionView(state.caption, state.stop ? 2 : 3);
   const muted = callMuted.value;
@@ -61,10 +62,10 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
   return (
     <section class={`in-call ${props.layout}${stopped ? ' stopped' : ''}${state.voice?.mode === 'quiet' ? ' quiet' : ''}`} aria-label={`Call in ${title}`} data-call={state.callId}>
       <header class="in-call-head">
-        {props.onMinimize && <button type="button" class="icon-button small" aria-label="Shrink the call" title="Shrink the call" onClick={props.onMinimize}><Icon name="caret-down" size={18} /></button>}
+        {props.onMinimize && <button type="button" class="icon-button small" aria-label={t('calls.shrink')} title={t('calls.shrink')} onClick={props.onMinimize}><Icon name="caret-down" size={18} /></button>}
         <span class="in-call-title tabular">{titleLine(title, state.startedAt, now)}</span>
         <VoiceSwitch conversationId={state.conversationId} voice={state.voice} ranMs={now - state.startedAt} conversation={voiceSessions.value.some((chat) => chat.conversationId === state.conversationId)} />
-        <button ref={addAnchor} type="button" class="icon-button small" aria-label="Add to the call" title="Add to the call" onClick={() => setAdding(!adding)}>
+        <button ref={addAnchor} type="button" class="icon-button small" aria-label={t('calls.addToCall')} title={t('calls.addToCall')} onClick={() => setAdding(!adding)}>
           <Icon name="plus" size={18} />
         </button>
       </header>
@@ -86,8 +87,8 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
           <Icon name="microphone" size={20} /><span>{muted ? 'Unmute' : 'Mute'}</span>
         </button>
         <span class="call-control audio"><AudioPicker compact /><span>{audioControlLabel(phoneRoutes.value)}</span></span>
-        <button type="button" class="call-control hang-up" aria-label="Hang up" title="Hang up" onClick={props.onHangUp}>
-          <Icon name="phone-disconnect" size={20} /><span>End</span>
+        <button type="button" class="call-control hang-up" aria-label={t('calls.hangUp')} title={t('calls.hangUp')} onClick={props.onHangUp}>
+          <Icon name="phone-disconnect" size={20} /><span>{t('calls.end')}</span>
         </button>
       </div>
       <AddSheet state={state} open={adding} onClose={() => setAdding(false)} anchor={addAnchor.current} />

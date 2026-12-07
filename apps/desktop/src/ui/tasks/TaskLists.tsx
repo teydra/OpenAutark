@@ -8,6 +8,7 @@
 // say why (shell/connection-line.ts).
 // Owns: the sections and their heads. Never: what goes where (page-model.ts pageLists) or a row's markup.
 
+import { t } from '../lib/i18n.ts';
 import type { ComponentChildren } from 'preact';
 import type { Task } from '../../shared/model/tasks.ts';
 import { Icon } from '../lib/ui.tsx';
@@ -42,47 +43,47 @@ export function TaskLists(props: TaskListsProps) {
   const theirs = (row: Row) => <WorkRow key={row.task.id} row={row} index={index} now={now} selected={props.selected === row.task.id} />;
   const yours = lists.yours.now.length + lists.yours.later.length;
   const other = otherOnly.value && (
-    <span class="tasks-sec-filter">· Other<button type="button" class="task-chip-x" aria-label="Show all" title="Show all" onClick={() => { otherOnly.value = false; }}>×</button></span>
+    <span class="tasks-sec-filter">· Other<button type="button" class="task-chip-x" aria-label={t('tasks.showAll')} title={t('tasks.showAll')} onClick={() => { otherOnly.value = false; }}>×</button></span>
   );
   return (
     <>
       {props.owner && (
         <p class="tasks-owner">
-          Only {doerName(props.owner)}'s work
-          <button type="button" class="task-chip-x" aria-label="Show everyone's work" title="Show everyone's work" onClick={clearOwner}>×</button>
+          {t('tasks.only')} {doerName(props.owner)}'s work
+          <button type="button" class="task-chip-x" aria-label={t('tasks.allWork')} title={t('tasks.allWork')} onClick={clearOwner}>×</button>
         </p>
       )}
-      <Head title="Needs you" count={count(lists.needs.count)}>{other}</Head>
+      <Head title={t('tasks.needsYou')} count={count(lists.needs.count)}>{other}</Head>
       <WaitingCards cards={lists.needs.cards} now={now} />
-      <ul class="todo-rows" aria-label="Needs you">
+      <ul class="todo-rows" aria-label={t('tasks.needsYou')}>
         {lists.needs.tasks.map(mine)}
-        {!lists.needs.count && <li class="tasks-empty">{loading ?? 'Nothing needs you right now.'}</li>}
+        {!lists.needs.count && <li class="tasks-empty">{loading ?? t('tasks.nothingNeedsYou')}</li>}
       </ul>
       {yours > 0 && (
         <>
-          <Head title="Yours" count={count(yours)} />
-          <ul class="todo-rows" aria-label="Yours">
+          <Head title={t('tasks.yours')} count={count(yours)} />
+          <ul class="todo-rows" aria-label={t('tasks.yours')}>
             {lists.yours.now.map(mine)}
-            {lists.yours.later.length > 0 && <li class="tasks-sec later" aria-hidden="true">Later</li>}
+            {lists.yours.later.length > 0 && <li class="tasks-sec later" aria-hidden="true">{t('tasks.later')}</li>}
             {lists.yours.later.map(mine)}
           </ul>
         </>
       )}
-      <Head title="Working" count={count(lists.working.length)} />
-      <ul class="todo-rows work-rows" aria-label="Working">
+      <Head title={t('tasks.working')} count={count(lists.working.length)} />
+      <ul class="todo-rows work-rows" aria-label={t('tasks.working')}>
         {lists.working.map(theirs)}
         {!lists.working.length && <li class="tasks-empty">{loading ?? `Nobody is working on a task${props.owner ? ' here' : ''} right now.`}</li>}
       </ul>
       {lists.waiting.length > 0 && (
         <>
-          <Head title="Waiting" count={count(lists.waiting.length)} />
-          <ul class="todo-rows work-rows" aria-label="Waiting">{lists.waiting.map(theirs)}</ul>
+          <Head title={t('tasks.waiting')} count={count(lists.waiting.length)} />
+          <ul class="todo-rows work-rows" aria-label={t('tasks.waiting')}>{lists.waiting.map(theirs)}</ul>
         </>
       )}
       <button type="button" class={`tasks-fold${doneOpen.value ? ' open' : ''}`} aria-expanded={doneOpen.value} onClick={() => toggle(doneOpen)}>
-        <Icon name="caret-right" size={14} />Done today{loading === null && ` (${lists.done.length})`}
+        <Icon name="caret-right" size={14} />{t('tasks.doneToday')}{loading === null && ` (${lists.done.length})`}
       </button>
-      {doneOpen.value && <ul class="todo-rows" aria-label="Done today">{lists.done.map((entry) => (entry.row ? theirs(entry.row) : mine(entry.task)))}</ul>}
+      {doneOpen.value && <ul class="todo-rows" aria-label={t('tasks.doneToday')}>{lists.done.map((entry) => (entry.row ? theirs(entry.row) : mine(entry.task)))}</ul>}
     </>
   );
 }

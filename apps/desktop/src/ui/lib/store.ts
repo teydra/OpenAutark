@@ -22,6 +22,7 @@ import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Account, ModelInfo, UsageSummary } from '../../shared/model/providers.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { Preferences, Settings, SettingsPatch, SystemInfo, UpdateState } from '../../shared/model/system.ts';
+import { settings } from './settings-state.ts';
 import { rpc, RpcError } from './rpc.ts';
 import { route } from './router.ts';
 import { isMobile } from './platform.ts';
@@ -69,7 +70,7 @@ export const agents = computed(() => allAgents.value.filter((agent) => agent.arc
 export const archivedAgents = computed(() => allAgents.value.filter((agent) => agent.archivedAt !== undefined).sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0)));
 /** The open work and For you: computed from the window's one task map (lib/task-map.ts, Einfach-Runde 2 point 14). */
 export { tasks, todos };
-export const settings = signal<Settings | null>(null);
+export { settings };
 export const accounts = signal<Account[]>([]);
 /** AF-024 (Autark-Plus #24): account id → why its own sign-in was refused (account.sign_in_failed), until it works. */
 export const signInFailures = signal<Readonly<Record<string, { message: string; at: number }>>>({});

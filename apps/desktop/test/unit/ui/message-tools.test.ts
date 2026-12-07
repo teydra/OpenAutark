@@ -45,8 +45,8 @@ test('Copy selection uses only marked text touching the message', () => {
 
 test('the menu: Copy selection is offered only with a selection; no Select text sheet of ours (a finger selects natively)', () => {
   const actions = read('src/ui/chat/MessageActions.tsx');
-  assert.match(actions, /const selected = menuSelection\(open\);[^\n]*\n\s*if \(selected && message\.body && message\.state !== 'streaming'\) items\.push\(\{ label: 'Copy selection', onSelect: \(\) => void copy\(selected\) \}\);/);
-  assert.doesNotMatch(actions, /items\.push\(\{ label: 'Copy',/);
+  assert.match(actions, /const selected = menuSelection\(open\);[^\n]*\n\s*if \(selected && message\.body && message\.state !== 'streaming'\) items\.push\(\{ label: t\('chat\.copySelection'\), onSelect: \(\) => void copy\(selected\) \}\);/);
+  assert.doesNotMatch(actions, /items\.push\(\{ label: t\('chat\.copy'\),/);
   assert.doesNotMatch(actions, /Select text|selectText/, 'FCMWSYY3: the phone\'s own selection and copy bar');
   assert.match(read('src/ui/chat/MessageItem.tsx'), /const build = \(open: MenuOpen\) => messageMenu\(message, open, \{ edit: \(\) => setEditing\(true\) \}\);\s*const menu = useContextMenu\(build, \{ touchByButton: true \}\);/, '17.11.2026: a finger selects natively, the menu is the More button');
   const menu = read('src/ui/lib/context-menu.tsx');
@@ -65,12 +65,12 @@ test('the meta row: Copy and Reply on finished text messages only, after the tim
   assert.equal(copyable(message({ body: '  ' })), false, 'nothing to copy');
   const actions = read('src/ui/chat/MessageActions.tsx');
   assert.match(actions, /if \(message\.kind !== 'text' \|\| message\.state === 'streaming'\) return null;/);
-  assert.match(actions, /<IconButton icon="copy" label="Copy" size="small" iconSize=\{14\} class="message-tool" onClick=\{\(\) => void copy\(message\.body\)\} \/>/);
-  assert.match(actions, /\{final && canReply\(message\) && <IconButton icon="arrow-bend-up-left" label="Reply" [^>]*class="message-tool" onClick=\{\(\) => \{ reply\(message\); \}\} \/>\}/);
+  assert.match(actions, /<IconButton icon="copy" label=\{t\('chat\.copy'\)\} size="small" iconSize=\{14\} class="message-tool" onClick=\{\(\) => void copy\(message\.body\)\} \/>/);
+  assert.match(actions, /\{final && canReply\(message\) && <IconButton icon="arrow-bend-up-left" label=\{t\('chat\.reply'\)\} [^>]*class="message-tool" onClick=\{\(\) => \{ reply\(message\); \}\} \/>\}/);
   const item = read('src/ui/chat/MessageItem.tsx');
   assert.match(item, /<div class="message-actions">\s*\{props\.own && <MessageTools message=\{message\} menu=\{props\.menu\} \/>\}/, 'own bubble: before the markers, the time keeps the edge');
   // Owner 24.11.2026 (task_3x012n3a, "wie bei WhatsApp"): the own bubble's ticks come right after its time, at the edge.
-  assert.match(item, /imported<\/span>\}\s*\{props\.own && props\.receipt && <ReceiptMark state=\{props\.receipt\} on=\{props\.receiptOn\} \/>\}\s*\{!props\.own && <MessageTools message=\{message\} menu=\{props\.menu\} \/>\}\s*<\/div>/, 'others: after the time');
+  assert.match(item, /\{t\('chat\.imported'\)\}<\/span>\}\s*\{props\.own && props\.receipt && <ReceiptMark state=\{props\.receipt\} on=\{props\.receiptOn\} \/>\}\s*\{!props\.own && <MessageTools message=\{message\} menu=\{props\.menu\} \/>\}\s*<\/div>/, 'others: after the time');
   assert.match(item, /<Actions message=\{message\} own=\{human\} menu=\{build\} receipt=\{props\.receipt\} receiptOn=\{props\.receiptOn\} \/>/);
 });
 

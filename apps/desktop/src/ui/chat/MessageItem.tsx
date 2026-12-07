@@ -24,6 +24,7 @@
 // text shows masked, its files as names, and while a take is still transcribed its typed text and the words heard so far.
 // Owns: message chrome. Never: renders untrusted HTML itself (MessageBody sanitizes).
 
+import { t } from '../lib/i18n.ts';
 import { memo } from 'preact/compat';
 import { useMemo, useState } from 'preact/hooks';
 import { messageLevel, type Message } from '../../shared/model/chat.ts';
@@ -66,13 +67,13 @@ function Failure(props: { message: Message }) {
   const [busy, setBusy] = useState(false);
   const retry = async () => {
     setBusy(true);
-    try { await rpc.call('messages.retry', { messageId: message.id }); } catch (error) { toastError(error, 'Retry failed'); } finally { setBusy(false); }
+    try { await rpc.call('messages.retry', { messageId: message.id }); } catch (error) { toastError(error, t('chat.retryFailed')); } finally { setBusy(false); }
   };
   return (
     <div class={`message-failure state-${message.state}`} role="status">
       <Icon name={message.state === 'failed' ? 'warning-circle' : 'stop'} size={14} />
       <span>{message.meta.error ?? (message.state === 'failed' ? 'Failed' : 'Stopped')}</span>
-      <button type="button" class="text-button" disabled={busy} onClick={() => void retry()}>Retry</button>
+      <button type="button" class="text-button" disabled={busy} onClick={() => void retry()}>{t('chat.retry')}</button>
     </div>
   );
 }
@@ -92,16 +93,16 @@ function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen)
   return (
     <div class="message-actions">
       {props.own && <MessageTools message={message} menu={props.menu} />}
-      {level === 'important' && <span class="important-marker" title="Important"><Icon name="exclamation-mark" size={12} /></span>}
-      {level === 'silent' && !message.meta.call && <Icon name="bell-slash" size={12} class="silent-marker" title="Silent" />}
-      {message.meta.ultra === true && <Icon name="lightning" size={12} class="ultra-marker" title="Ultra suggested" />}
-      {message.meta.via === 'schedule' && <Icon name="clock" size={12} title="Scheduled" />}
+      {level === 'important' && <span class="important-marker" title={t('chat.important')}><Icon name="exclamation-mark" size={12} /></span>}
+      {level === 'silent' && !message.meta.call && <Icon name="bell-slash" size={12} class="silent-marker" title={t('chat.silent')} />}
+      {message.meta.ultra === true && <Icon name="lightning" size={12} class="ultra-marker" title={t('chat.ultra')} />}
+      {message.meta.via === 'schedule' && <Icon name="clock" size={12} title={t('chat.scheduled')} />}
       {message.meta.via === 'voice' && <Icon name={message.meta.call ? 'phone' : 'microphone'} size={12} title={message.meta.call ? `Said in the call · ${message.meta.call.name}` : 'Voice'} />}
-      {fromBridgeOwner(message) && <Icon name="chat-text" size={12} title={bridgeKind(message) === 'telegram' ? 'Sent from Telegram' : 'Sent from a linked messenger'} />}
+      {fromBridgeOwner(message) && <Icon name="chat-text" size={12} title={bridgeKind(message) === 'telegram' ? t('chat.telegram') : t('chat.messenger')} />}
       <ModelTag message={message} />
       <time class="tabular" dateTime={new Date(message.createdAt).toISOString()} title={`${fullDate(message.createdAt)}${via}`}>{time(message.createdAt)}</time>
-      {message.editedAt !== undefined && <span class="edited-marker" title={`Edited ${fullDate(message.editedAt)}`}>edited</span>}
-      {message.meta.imported === true && <span class="edited-marker" title="Imported from a chat folder (another device or an export)">imported</span>}
+      {message.editedAt !== undefined && <span class="edited-marker" title={`Edited ${fullDate(message.editedAt)}`}>{t('chat.edited')}</span>}
+      {message.meta.imported === true && <span class="edited-marker" title={t('chat.importHint')}>{t('chat.imported')}</span>}
       {props.own && props.receipt && <ReceiptMark state={props.receipt} on={props.receiptOn} />}
       {!props.own && <MessageTools message={message} menu={props.menu} />}
     </div>
@@ -117,7 +118,7 @@ function KeysLine(props: { message: Message; count: number; shown: boolean; onSh
       <Icon name="key" size={12} />
       <span>{keysLine(props.count)}</span>
       <button type="button" class="text-button message-keys-show" onClick={() => props.onShow(!props.shown)}>{props.shown ? 'Hide' : 'Show'}</button>
-      {canSaveFrom(props.message) && <button type="button" class="text-button" disabled={busy} onClick={() => void save()}>Save as secret</button>}
+      {canSaveFrom(props.message) && <button type="button" class="text-button" disabled={busy} onClick={() => void save()}>{t('chat.saveSecret')}</button>}
     </div>
   );
 }
@@ -136,10 +137,10 @@ function SendingLine(props: { message: Message }) {
         {message.attachments.length > 0 && (
           <div class="pending-files">{message.attachments.map((file) => <span key={file.fileId} class="pending-file"><Icon name="paperclip" size={12} />{file.name}</span>)}</div>
         )}
-        {!text && !message.attachments.length && <div class="pending-text muted">{transcribing ? 'Transcribing…' : ' '}</div>}
+        {!text && !message.attachments.length && <div class="pending-text muted">{transcribing ? t('chat.transcribing') : ' '}</div>}
       </div>
       <div class="message-actions">
-        {transcribing && (text || message.attachments.length > 0) && <span class="pending-note">Transcribing…</span>}
+        {transcribing && (text || message.attachments.length > 0) && <span class="pending-note">{t('chat.transcribing')}</span>}
         <time class="tabular" dateTime={new Date(message.createdAt).toISOString()}>{time(message.createdAt)}</time>
         <ReceiptMark state={pending ?? 'sending'} />
       </div>
@@ -177,8 +178,8 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; receiptO
           {open
             ? <button type="button" class="author-name" onClick={open}>{agentName(message.authorId)}</button>
             : <span class="author-name">{message.authorKind === 'external' ? message.authorId.split(':').pop() : agentName(message.authorId)}</span>}
-          {isExternalAgent(message.authorId) && <span class="author-tag">{isAutomaticSender(message.authorId) ? 'Automatic' : 'External agent'}</span>}
-          {part && <span class="author-tag" title="The part of this task the line is about">{part}</span>}
+          {isExternalAgent(message.authorId) && <span class="author-tag">{isAutomaticSender(message.authorId) ? 'Automatic' : t('chat.externalAgent')}</span>}
+          {part && <span class="author-tag" title={t('chat.taskPart')}>{part}</span>}
         </div>
       )}
       <div class={`message-content${editing ? ' editing' : ''}`}>
@@ -214,7 +215,7 @@ function StatusLineRow(props: { message: Message; text: string }) {
   const who = message.meta.status?.details?.taskId === message.conversationId && message.authorKind === 'agent' ? agentName(message.authorId) : '';
   const parts = <><span>{who ? `${who} · ${props.text}` : props.text}</span><time class="tabular">{time(message.createdAt)}</time></>;
   if (!taskId) return <div class={kind} data-message-id={message.id}>{parts}</div>;
-  return <button type="button" class={`${kind} open`} data-message-id={message.id} title="Open the task" onClick={() => openTask(taskId)}>{parts}</button>;
+  return <button type="button" class={`${kind} open`} data-message-id={message.id} title={t('chat.openTask')} onClick={() => openTask(taskId)}>{parts}</button>;
 }
 
 /** Consecutive status lines: earlier lines fold in place. C6: notices for agents are left out. */

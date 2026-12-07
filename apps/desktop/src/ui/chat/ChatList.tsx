@@ -26,13 +26,14 @@
 // (NewChatDialog), draws header markup (lib/header.tsx does) or defines which chat goes where
 // (shared/text/chat-sections.ts, archive.ts).
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import { AgentAvatar, Icon } from '../lib/ui.tsx';
 import type { HeaderProps } from '../lib/header.tsx';
 import { Marked } from '../lib/mark.tsx';
-import { DESTINATIONS } from '../lib/vocab.ts';
+import { destination } from '../lib/vocab.ts';
 import { activeConversationId, agentMap, agentName, agents, conversationMap, conversations } from '../lib/store.ts';
 import { draftText } from './composer/draft.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
@@ -69,9 +70,9 @@ const search = signal({ open: false, query: '' });
 export function chatListHeader(): HeaderProps {
   const state = search.value;
   return {
-    title: DESTINATIONS.chats,
+    title: destination('chats'),
     search: {
-      label: 'Search chats and people', placeholder: 'Name, role or chat', open: state.open, query: state.query,
+      label: t('chat.search'), placeholder: t('chat.searchHint'), open: state.open, query: state.query,
       onQuery: (query) => { search.value = { ...search.peek(), query }; },
       onOpenChange: (open) => { search.value = { ...search.peek(), open }; },
     },
@@ -187,7 +188,7 @@ export function ChatList() {
     <div class="chat-list">
       {canStartChat() && (
         <button type="button" class="sidebar-action" onClick={() => { newChatOpen.value = {}; }}>
-          <Icon name="plus" size={18} /> New chat
+          <Icon name="plus" size={18} /> {t('chat.newChat')}
         </button>
       )}
       <div class="chat-rows" role="list">
@@ -195,7 +196,7 @@ export function ChatList() {
       </div>
       {people.length > 0 && (
         <div class="search-hits people-hits">
-          <div class="menu-title">People</div>
+          <div class="menu-title">{t('chat.people')}</div>
           {people.map((agent) => {
             const team = teamLine(agent, agentName);
             return (
@@ -208,7 +209,7 @@ export function ChatList() {
                     {team && <span class="people-hit-team">{team}</span>}
                   </span>
                 </button>
-                <button type="button" class="button secondary people-hit-message" onClick={() => messageMember(agent.id)}>Message</button>
+                <button type="button" class="button secondary people-hit-message" onClick={() => messageMember(agent.id)}>{t('chat.message')}</button>
               </div>
             );
           })}
@@ -216,7 +217,7 @@ export function ChatList() {
       )}
       {hits.length > 0 && (
         <div class="search-hits">
-          <div class="menu-title">Messages</div>
+          <div class="menu-title">{t('chat.messages')}</div>
           {hits.map((hit) => {
             const author = hitAuthor(hit.message);
             const known = conversationMap.value.get(hit.message.conversationId);
@@ -235,9 +236,9 @@ export function ChatList() {
         </div>
       )}
       <Folded label={`Older than ${RECENT_DAYS} days`} storageKey="wf.olderChatsOpen" class="team-activity older-chats" chats={older} activeId={activeId} reveal={!!q} mark={q} />
-      <Folded label="Team activity"storageKey="wf.teamActivityOpen" class="team-activity" chats={section('team')} activeId={activeId} reveal={!!q} mark={q} />
+      <Folded label={t('chat.activity')}storageKey="wf.teamActivityOpen" class="team-activity" chats={section('team')} activeId={activeId} reveal={!!q} mark={q} />
       {/* Same look as Team activity (its spacing comes from .team-activity). */}
-      <Folded label="Archived" storageKey="wf.archivedOpen" class="team-activity archived-chats" chats={section('archived')} activeId={activeId} reveal={!!q} mark={q} />
+      <Folded label={t('chat.archived')} storageKey="wf.archivedOpen" class="team-activity archived-chats" chats={section('archived')} activeId={activeId} reveal={!!q} mark={q} />
     </div>
   );
 }

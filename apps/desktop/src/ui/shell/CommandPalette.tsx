@@ -9,6 +9,7 @@
 // Phone: full screen with Back at the start of the search row.
 // Owns: the palette dialog, ranking and keyboard navigation. Never: implements the actions' business logic.
 
+import { language, t } from '../lib/i18n.ts';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon, IconButton, Dialog } from '../lib/ui.tsx';
@@ -25,7 +26,7 @@ import { settingsWords, useSettingsWords } from '../settings/settings-words.ts';
 import { settingsSearch } from '../settings/SettingsNav.tsx';
 import { composerFill, newChatOpen, paletteOpen } from '../lib/shell-state.ts';
 import { shownConversationId } from '../lib/store.ts';
-import { DESTINATIONS } from '../lib/vocab.ts';
+import { destination } from '../lib/vocab.ts';
 import { setupAgainAllowed, startSetupAgain } from '../onboarding/setup-again.ts';
 import { paletteActions } from './gates.ts';
 import type { PaletteActionId } from './gates.ts';
@@ -51,21 +52,21 @@ function buildEntries(): Entry[] {
   const chatId = shownConversationId.value;
   const allowed = paletteActions(chatId);
   const own: Array<Entry & { id: PaletteActionId }> = [
-    { id: 'a:new-chat', group: 'Actions', label: 'New chat', icon: 'plus', run: () => { newChatOpen.value = {}; } },
-    ...(chatId ? [{ id: 'a:new-task' as const, group: 'Actions', label: 'New task in this chat', icon: 'chat-text' as IconName, run: () => { composerFill.value = { conversationId: chatId, text: '/task ' }; /* only into an empty composer */ } }] : []),
-    { id: 'a:tasks', group: 'Actions', label: DESTINATIONS.tasks, icon: 'list-checks', run: () => go.tasks() },
-    ...(isMobile.value ? [] : [{ id: 'a:sidebar' as const, group: 'Actions', label: 'Toggle sidebar', icon: 'sidebar-simple' as IconName, run: toggleSidebar }]), // the phone stack has no sidebar
-    ...(iosStoreTextOnly() ? [] : [{ id: 'a:feedback' as const, group: 'Actions', label: 'Feedback', icon: 'megaphone' as IconName, run: openFeedback }]), // not "Send": a build without a sender saves only
+    { id: 'a:new-chat', group: 'Actions', label: t('shell.newChat'), icon: 'plus', run: () => { newChatOpen.value = {}; } },
+    ...(chatId ? [{ id: 'a:new-task' as const, group: 'Actions', label: t('shell.newChatTask'), icon: 'chat-text' as IconName, run: () => { composerFill.value = { conversationId: chatId, text: '/task ' }; /* only into an empty composer */ } }] : []),
+    { id: 'a:tasks', group: 'Actions', label: destination('tasks'), icon: 'list-checks', run: () => go.tasks() },
+    ...(isMobile.value ? [] : [{ id: 'a:sidebar' as const, group: 'Actions', label: t('shell.sidebarToggle'), icon: 'sidebar-simple' as IconName, run: toggleSidebar }]), // the phone stack has no sidebar
+    ...(iosStoreTextOnly() ? [] : [{ id: 'a:feedback' as const, group: 'Actions', label: t('shell.feedback'), icon: 'megaphone' as IconName, run: openFeedback }]), // not "Send": a build without a sender saves only
     // the emergency stop (no Stop in the chat): Stop while work may run, Resume while stopped
     ...(workStop.value?.stopped
-      ? [{ id: 'a:work-resume' as const, group: 'Actions', label: 'Resume agent work', icon: 'arrow-clockwise' as IconName, run: () => { void resumeAllWork(); } }]
-      : [{ id: 'a:work-stop' as const, group: 'Actions', label: 'Stop all agent work', icon: 'stop-circle' as IconName, run: () => { void stopAllWork(); } }]),
+      ? [{ id: 'a:work-resume' as const, group: 'Actions', label: t('shell.resumeWork'), icon: 'arrow-clockwise' as IconName, run: () => { void resumeAllWork(); } }]
+      : [{ id: 'a:work-stop' as const, group: 'Actions', label: t('shell.stopWork'), icon: 'stop-circle' as IconName, run: () => { void stopAllWork(); } }]),
   ];
   const setup: Entry[] = setupAgainAllowed() // the same confirmed flow as Team's Add › Start setup again
-    ? [{ id: 'a:setup', group: 'Actions', label: 'Set up team again', icon: 'users-three', run: () => { void startSetupAgain(); } }]
+    ? [{ id: 'a:setup', group: 'Actions', label: t('shell.setupAgain'), icon: 'users-three', run: () => { void startSetupAgain(); } }]
     : [];
   // B-055: the feedback tour's replay (ui/tour/TourDialog.tsx), also on Settings › Feedback
-  const tour: Entry = { id: 'a:tour', group: 'Actions', label: 'Watch how it works', icon: 'play', run: () => openTour() };
+  const tour: Entry = { id: 'a:tour', group: 'Actions', label: t('shell.watch'), icon: 'play', run: () => openTour() };
   const actions: Entry[] = [
     ...own.filter((entry) => allowed.has(entry.id)),
     ...setup,
@@ -75,14 +76,14 @@ function buildEntries(): Entry[] {
     .filter((chat) => !chat.archivedAt && chatSection(chat) !== 'system' && !isTaskRoom(chat)) // a task's room opens in its task
     .sort((a, b) => (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0))
     .map((chat) => ({
-      id: `c:${chat.id}`, group: 'Chats', label: chatTitle(chat) || 'Untitled chat', hint: chatSection(chat) === 'team' ? 'Team activity' : undefined,
+      id: `c:${chat.id}`, group: 'Chats', label: chatTitle(chat) || t('shell.untitled'), hint: chatSection(chat) === 'team' ? t('shell.activity') : undefined,
       icon: 'chat-circle', run: () => navigate({ view: 'chat', id: chat.id }),
     }));
   const agentEntries: Entry[] = agents.value
     .filter((agent) => !agent.archivedAt)
     .map((agent) => ({ id: `g:${agent.id}`, group: 'Agents', label: agent.name, hint: agent.role, icon: 'user', run: () => go.agent(agent.id) }));
-  const settingsEntry: Entry = { id: 's:settings', group: 'Settings', label: 'Settings', hint: comboLabel('mod+,'), icon: 'gear-six', run: () => go.settings() };
-  const pages: Entry[] = visibleSections(can).map((section) => ({ id: `s:${section.id}`, group: 'Settings', label: section.title, hint: 'Settings', icon: section.icon, run: () => go.settings(section.id) }));
+  const settingsEntry: Entry = { id: 's:settings', group: 'Settings', label: t('shell.settings'), hint: comboLabel('mod+,'), icon: 'gear-six', run: () => go.settings() };
+  const pages: Entry[] = visibleSections(can).map((section) => ({ id: `s:${section.id}`, group: 'Settings', label: section.title, hint: t('shell.settings'), icon: section.icon, run: () => go.settings(section.id) }));
   return [...actions, ...callEntries(), ...chats, ...agentEntries, settingsEntry, ...pages];
 }
 
@@ -92,10 +93,10 @@ function callEntries(): Entry[] {
   const call = (scope: CallScope) => () => {
     void startScoped({ conversationId: '', scope })
       .then((home) => { if (home) navigate({ view: 'chat', id: home }); })
-      .catch((error: unknown) => toastError(error, 'Call not started'));
+      .catch((error: unknown) => toastError(error, t('shell.callError')));
   };
   return [
-    { id: 'k:everyone', group: 'Calls', label: 'Call everyone', hint: 'Luna brings in who\'s needed', icon: 'phone', run: call({ kind: 'system' }) },
+    { id: 'k:everyone', group: 'Calls', label: t('shell.callEveryone'), hint: t('shell.lunaBrings'), icon: 'phone', run: call({ kind: 'system' }) },
     ...agents.value.filter((agent) => !agent.archivedAt)
       .map((agent): Entry => ({ id: `k:${agent.id}`, group: 'Calls', label: `Call ${agent.name}`, hint: agent.role, icon: 'phone', run: call({ kind: 'pick', members: [agent.id] }) })),
   ];
@@ -128,9 +129,14 @@ function settingsHits(query: string, scored: ReadonlyArray<{ entry: Entry; s: nu
     .filter((section) => !titled.has(`s:${section.id}`))
     .map((section) => ({
       s: 2,
-      entry: { id: `s:${section.id}:holds`, group: 'Settings', label: section.title, hint: 'Settings', icon: section.icon, run: () => { settingsSearch.value = query; go.settings(section.id); } },
+      entry: { id: `s:${section.id}:holds`, group: 'Settings', label: section.title, hint: t('shell.settings'), icon: section.icon, run: () => { settingsSearch.value = query; go.settings(section.id); } },
     }));
 }
+
+const GROUP_LABELS: Partial<Record<string, import('../lib/i18n.ts').TextKey>> = {
+  Actions: 'shell.paletteActions', Chats: 'nav.chats', Calls: 'nav.calls', People: 'shell.palettePeople',
+  Agents: 'shell.paletteAgents', Settings: 'shell.settings', Apps: 'shell.paletteApps',
+};
 
 export function CommandPalette() {
   const open = paletteOpen.value;
@@ -139,7 +145,7 @@ export function CommandPalette() {
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (open) watchWorkStop(); }, [open]); // the brake entry knows whether work is stopped
-  const entries = useMemo(() => (open ? buildEntries() : []), [open, workStop.value?.stopped]);
+  const entries = useMemo(() => (open ? buildEntries() : []), [open, workStop.value?.stopped, language.value]);
   const q = query.trim().toLowerCase();
   useSettingsWords(open && q !== ''); // F20: what the settings pages hold, read while the query holds text
   const scored = entries.map((entry) => ({ entry, s: score(entry, q) }));
@@ -170,8 +176,8 @@ export function CommandPalette() {
   return (
     <Dialog open={open} onClose={close} class="palette" width={560}>
       <div class="palette-search">
-        {isMobile.value ? <IconButton icon="arrow-left" label="Close" iconSize={20} class="palette-back" onClick={close} /> : <Icon name="magnifying-glass" size={18} />}
-        <input ref={inputRef} class="palette-input" placeholder="Search" value={query} aria-label="Search commands"
+        {isMobile.value ? <IconButton icon="arrow-left" label={t('shell.close')} iconSize={20} class="palette-back" onClick={close} /> : <Icon name="magnifying-glass" size={18} />}
+        <input ref={inputRef} class="palette-input" placeholder={t('shell.search')} value={query} aria-label={t('shell.searchCommands')}
           role="combobox" aria-expanded="true" aria-controls="palette-list"
           onInput={(event) => setQuery((event.target as HTMLInputElement).value)} onKeyDown={onKeyDown} />
       </div>
@@ -191,7 +197,7 @@ export function CommandPalette() {
             </div>
           );
         })}
-        {!results.length && <p class="empty-state palette-empty">No results</p>}
+        {!results.length && <p class="empty-state palette-empty">{t('shell.noResults')}</p>}
       </div>
     </Dialog>
   );

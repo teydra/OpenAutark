@@ -31,6 +31,7 @@
 // layer (pwa/back.ts). B-084: on a phone a pull down on a tab root refreshes (pwa/pull-refresh.ts).
 // Owns: the phone frame, its top row, the tab bar and the global sheet. Never: view content or which view a route shows.
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useRef } from 'preact/hooks';
 import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
 import { Icon } from '../lib/ui.tsx';
@@ -41,7 +42,7 @@ import { forYouCount, messagesFor, route } from '../lib/store.ts';
 import { navigate } from '../lib/router.ts';
 import type { Route } from '../lib/router.ts';
 import { platform } from '../lib/platform.ts';
-import { DESTINATIONS } from '../lib/vocab.ts';
+import { destination } from '../lib/vocab.ts';
 import { paletteOpen } from '../lib/shell-state.ts';
 import { feedbackCell } from '../feedback/cell.tsx';
 import { workspaceAttention } from '../workspace/attention.ts';
@@ -75,12 +76,12 @@ const TABS: Readonly<Record<RailKey, Tab>> = {
 
 const UPDATE: HeaderCell = { id: 'update', slot: <UpdateButton compact /> };
 const PROFILE: HeaderCell = { id: 'profile', slot: <ProfileButton size={30} placement="bottom-end" /> };
-const PALETTE: HeaderCell = { id: 'search', icon: 'magnifying-glass', label: 'Search', onClick: () => { paletteOpen.value = true; } };
+const palette = (): HeaderCell => ({ id: 'search', icon: 'magnifying-glass', label: t('shell.search'), onClick: () => { paletteOpen.value = true; } });
 
 /** The Browser cell (the desktop app, and the phone showing its PC's pane): the global tabs as the pushed sheet (a dot while an agent's new tab waits there). */
 function browserCell(): HeaderCell {
   return {
-    id: 'browser', icon: 'browsers', label: 'Browser', badge: workspaceAttention.value ? 'dot' : undefined,
+    id: 'browser', icon: 'browsers', label: t('shell.browser'), badge: workspaceAttention.value ? 'dot' : undefined,
     onClick: () => { workspaceAttention.value = false; phonePaneOpen.value = true; },
   };
 }
@@ -90,11 +91,11 @@ function TopRow(props: { view: PhoneView }) {
   const { view } = props;
   const nav = view.header?.();
   const lead = view.back === 'tasks' ? backCell(() => navigate({ view: 'tasks' }))
-    : view.back === 'settings' ? { ...backCell(() => navigate({ view: 'settings' })), label: 'All settings' } : undefined;
+    : view.back === 'settings' ? { ...backCell(() => navigate({ view: 'settings' })), label: t('shell.allSettings') } : undefined;
   // the update slot first: it takes no room while empty (mobile.css), and when an update arrives it opens left of
   // the magnifier – search and the profile keep their place at the caption controls, the title only gets shorter
   const desktop = platform === 'desktop';
-  const cells = [...(desktop ? [UPDATE] : []), nav?.search ? searchCell(nav.search) : PALETTE, ...(desktop || phonePane() ? [browserCell()] : []), feedbackCell(), PROFILE]; // pushed screens draw their own row (views.ts)
+  const cells = [...(desktop ? [UPDATE] : []), nav?.search ? searchCell(nav.search) : palette(), ...(desktop || phonePane() ? [browserCell()] : []), feedbackCell(), PROFILE]; // pushed screens draw their own row (views.ts)
   return <Header zone="phone" class="mobile-top" lead={lead} title={view.title} search={nav?.search} cells={cells} />;
 }
 
@@ -117,8 +118,8 @@ const replyPullCheck = {
 /** The global space's surface: a pushed screen over the stack, under the status line (mobile.css). */
 function PhonePane() {
   return (
-    <section class="phone-pane" aria-label="Workspace" id="workspace">
-      <Header zone="phone" lead={{ ...backCell(() => { phonePaneOpen.value = false; }), label: 'Close browser' }} title="Browser" cells={[feedbackCell()]} />
+    <section class="phone-pane" aria-label={t('shell.workspace')} id="workspace">
+      <Header zone="phone" lead={{ ...backCell(() => { phonePaneOpen.value = false; }), label: t('shell.closeBrowser') }} title={t('shell.browser')} cells={[feedbackCell()]} />
       <StatusLine /> {/* the sheet covers the shell's own line: this one sits in its flow under its row, so the tabs stay free (task_73gq3c97) */}
       <WorkspacePane space={GLOBAL_SPACE} />
     </section>
@@ -146,7 +147,7 @@ export function MobileShell() {
         {view.body}
       </main>
       {!pushed && (
-        <nav class="tab-bar" aria-label="Main" style={{ '--tabs': String(tabs.length) }}>
+        <nav class="tab-bar" aria-label={t('shell.main')} style={{ '--tabs': String(tabs.length) }}>
           {tabs.map((tab) => {
             const active = tab.match(current);
             return (
@@ -155,7 +156,7 @@ export function MobileShell() {
                   <Icon name={tab.icon} size={22} />
                   {tab.key === 'tasks' && badge > 0 && <span class="tab-badge tabular">{badge > 99 ? '99+' : badge}</span>}
                 </span>
-                <span class="tab-label">{DESTINATIONS[tab.key]}</span>
+                <span class="tab-label">{destination(tab.key)}</span>
               </button>
             );
           })}

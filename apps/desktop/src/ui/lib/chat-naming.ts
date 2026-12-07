@@ -11,6 +11,7 @@
 // (runtime/chat/titles.ts chatTitleFor), never "Untitled chat".
 // Owns: these per-viewer views of a chat for the UI. Never: stores or derives stored titles (the runtime does).
 
+import { t } from './i18n.ts';
 import type { ConversationSummary, Member } from '../../shared/model/chat.ts';
 import { everyTask } from '../../shared/model/tasks.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -76,7 +77,7 @@ export function chatSubtitle(chat: ChatMembers): string {
  *  task's room "Write in this task…" (rebuild tasks P5, plan §2.5: a line there goes to the task's owner, @name reaches
  *  anyone else in it – the person never picks whom to talk to). */
 export function composerPlaceholder(chat: ChatNaming & ChatMembers, scheduling = false): string {
-  if (chat.task) return 'Write in this task…';
+  if (chat.task) return t('chat.writeTask');
   const partner = chatPartner(chat);
-  return `${scheduling ? 'Scheduled message for' : 'Message'} ${(partner && memberName(partner.memberId)) || chatTitle(chat)}`;
+  return t(scheduling ? 'chat.scheduleTo' : 'chat.writeTo', { name: (partner && memberName(partner.memberId)) || chatTitle(chat) });
 }

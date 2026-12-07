@@ -1,6 +1,7 @@
 // Owns: the desktop sidebar's bubble handle, pointer capture and visibility state from main.
 // Never: places the native floating window or decides which PC owns it.
 
+import { t } from '../lib/i18n.ts';
 import type { ComponentChildren } from 'preact';
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
@@ -43,7 +44,7 @@ export function DesktopBubbleHandle() {
   useEffect(() => () => finish(), []);
   return (
     <button type="button" class={`desktop-bubble-handle${out ? ' out' : ''}`}
-      aria-label="Show or move the floating Autark bubble" title="Click to show the bubble, drag to move it"
+      aria-label={t('shell.bubble')} title={t('shell.bubbleHint')}
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary) return;
         swept.current = false;

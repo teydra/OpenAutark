@@ -60,7 +60,7 @@ test('wiring: an older task card is the chip, a rendered text draws its spots, t
   assert.doesNotMatch(src('chat/MessageItem.tsx'), /ThreadLink|threadsByAnchor/, 'no reply line under a message');
   assert.match(src('blocks/markdown.tsx'), /useTaskChips\(root, html\)/);
   assert.match(src('blocks/markdown.tsx'), /ADD_ATTR: \[[^\]]*'data-task'/, 'the sanitizer keeps the spot');
-  assert.match(src('chat/MessageActions.tsx'), /label: 'New task from this message', onSelect: \(\) => void newTaskFrom\(message\)/);
+  assert.match(src('chat/MessageActions.tsx'), /label: t\('chat\.taskFromMessage'\), onSelect: \(\) => void newTaskFrom\(message\)/);
   assert.doesNotMatch(src('chat/MessageActions.tsx'), /Start thread|Open thread/);
   assert.match(src('chat/message-task.ts'), /rpc\.call\('tasks\.addLine', \{ text: '', clientId: `msg-\$\{message\.id\}`, from: \{ message: message\.id \} \}\)/);
   assert.match(src('lib/shell-state.ts'), /export type ChatPanel = 'details';/, 'no thread panel');

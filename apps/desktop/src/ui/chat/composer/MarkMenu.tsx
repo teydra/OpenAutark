@@ -6,6 +6,7 @@
 // focus leaves both. Buttons keep the focus in the field (no keyboard flicker on the phone); only the input takes it.
 // Owns: the menu and applying a choice to the draft. Never: the span rules (draft-marks.ts) or the highlight (MarkLayer.tsx).
 
+import { t } from '../../lib/i18n.ts';
 import type { RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { SpanMark } from '../../../shared/voice/marks.ts';
@@ -64,7 +65,7 @@ export function MarkMenu(props: {
 
   const alts = [...mark.alts].sort((a, b) => b.pct - a.pct);
   return (
-    <div ref={root} class="mark-menu" role="dialog" aria-label="Other words for this place"
+    <div ref={root} class="mark-menu" role="dialog" aria-label={t('chat.wordSuggestions')}
       onMouseDown={(event) => { if (!(event.target instanceof HTMLInputElement)) event.preventDefault(); }}
       onFocusOut={(event) => { if (!(event.relatedTarget instanceof Node && (root.current?.contains(event.relatedTarget) || event.relatedTarget === field.current))) onClose(); }}>
       {alts.map((alt, i) => (
@@ -73,10 +74,10 @@ export function MarkMenu(props: {
         </button>
       ))}
       <form class="mark-own" onSubmit={(event) => { event.preventDefault(); apply(own.trim(), true); }}>
-        <input class="mark-own-input" value={own} placeholder="Your word" aria-label="Your word"
+        <input class="mark-own-input" value={own} placeholder={t('chat.yourWord')} aria-label={t('chat.yourWord')}
           onInput={(event) => setOwn((event.target as HTMLInputElement).value)}
           onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); field.current?.focus({ preventScroll: true }); } }} />
-        <button type="submit" class="mark-own-apply" aria-label="Apply" disabled={!own.trim()}><Icon name="arrow-right" size={16} /></button>
+        <button type="submit" class="mark-own-apply" aria-label={t('chat.apply')} disabled={!own.trim()}><Icon name="arrow-right" size={16} /></button>
       </form>
     </div>
   );

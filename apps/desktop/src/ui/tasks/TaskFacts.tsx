@@ -10,6 +10,7 @@
 // Owns: the facts' markup and which part is folded open. Never: the room's lines (MessageList), the tool's body
 // (TodoWidget.tsx), the menus' items (task-menu.ts, todo-menu.ts) or the task's data (lib/task-map.ts).
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useState } from 'preact/hooks';
 import type { Task } from '../../shared/model/tasks.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -57,9 +58,9 @@ function FactsActions(props: { task: Task }) {
   const give = giveTo(view);
   return (
     <div class="facts-actions">
-      {done && <button type="button" class="facts-act" onClick={done}><Icon name="check" size={14} />Done</button>}
-      {give.length > 0 && <button type="button" class="facts-act" aria-haspopup="menu" onClick={(event) => menuAt(event, give)}>Give to…</button>}
-      <IconButton icon="dots-three" size="small" label="More" aria-haspopup="menu" onClick={(event) => menuAt(event, menuOfTask(props.task))} />
+      {done && <button type="button" class="facts-act" onClick={done}><Icon name="check" size={14} />{t('tasks.done')}</button>}
+      {give.length > 0 && <button type="button" class="facts-act" aria-haspopup="menu" onClick={(event) => menuAt(event, give)}>{t('tasks.assign')}</button>}
+      <IconButton icon="dots-three" size="small" label={t('tasks.more')} aria-haspopup="menu" onClick={(event) => menuAt(event, menuOfTask(props.task))} />
     </div>
   );
 }
@@ -77,7 +78,7 @@ function AiWeek(props: { task: Task; parts: readonly Task[]; now: number }) {
   const since = wallTime(weekOf(wallOf(props.now, zone).date)[0], 0, zone);
   const week = useWeekTime(props.task, props.parts, since);
   if (!week?.runs) return null;
-  return <span class="quest-week">AI this week <b class="tabular">{week.partial ? 'at least ' : ''}{minutesText(week.ms / 60_000)}</b></span>;
+  return <span class="quest-week">{t('tasks.aiThisWeek')} <b class="tabular">{week.partial ? 'at least ' : ''}{minutesText(week.ms / 60_000)}</b></span>;
 }
 
 /** "Run again" on a finished task: a fresh copy with its checklist unticked and the same owners, opened at once. */
@@ -88,7 +89,7 @@ function RunAgain(props: { task: Task }) {
     <button type="button" class="task-again" disabled={busy} onClick={async () => {
       setBusy(true);
       try { const copy = await runAgain(props.task); if (copy) openTask(copy.id); } finally { setBusy(false); }
-    }}><Icon name="arrow-clockwise" size={14} />Run again</button>
+    }}><Icon name="arrow-clockwise" size={14} />{t('tasks.runAgain')}</button>
   );
 }
 
@@ -104,12 +105,12 @@ function EarlierLines(props: { partId: string }) {
     ensureConversation(partId).then((chat) => { if (alive) setFound(Boolean(chat)); }, () => undefined);
     return () => { alive = false; };
   }, [partId]);
-  useEffect(() => { if (open) loadMessages(partId).catch((error) => toastError(error, 'The earlier lines could not be loaded')); }, [partId, open]);
+  useEffect(() => { if (open) loadMessages(partId).catch((error) => toastError(error, t('tasks.earlierError'))); }, [partId, open]);
   if (!found) return null;
   return (
     <div class="facts-earlier">
       <button type="button" class="status-line toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name={open ? 'caret-down' : 'caret-right'} size={11} /><span>Earlier lines</span>
+        <Icon name={open ? 'caret-down' : 'caret-right'} size={11} /><span>{t('tasks.earlier')}</span>
       </button>
       {open && <MessageList conversationId={partId} loading={false} />}
     </div>
@@ -144,7 +145,7 @@ function PartRow(props: { task: Task; roomId: string; open: boolean; onToggle: (
         <div class="facts-part-body">
           <TaskAge task={task} now={now} />
           {task.notes.trim() && <Markdown text={task.notes} class="task-notes" />}
-          {task.doneWhen && <p class="quest-done-when"><b>Done when:</b> {task.doneWhen}</p>}
+          {task.doneWhen && <p class="quest-done-when"><b>{t('tasks.doneWhen')}</b> {task.doneWhen}</p>}
           <TaskPlan task={task} />
           {isMine(task) && !ownLine && <TodoWidget task={asView(task)} now={now} />}
           <FactsActions task={task} />
@@ -177,16 +178,16 @@ export function TaskFacts(props: { roomId: string }) {
   const note = nextNote(schedules.value, new Set([task.id, ...parts.map((part) => part.id)]));
   const noteWhen = note?.nextAt !== undefined ? whenOf({ at: note.nextAt, minutes: 1 }, now, zone)?.text : undefined;
   return (
-    <section class="task-facts" aria-label="Task" style={split ? { '--qc': `var(--wf-c${questHue(task.id)})` } : undefined}>
+    <section class="task-facts" aria-label={t('tasks.task')} style={split ? { '--qc': `var(--wf-c${questHue(task.id)})` } : undefined}>
       <FactsActions task={task} />
       <div class="facts-chips">
         <TimeChip task={task} now={now} editable={task.assigneeKind === 'human' && !finished} />
-        {task.priority > 0 && <span class="task-chip important"><Icon name="exclamation-mark" size={12} />Important</span>}
-        {task.private && <span class="task-chip" title="You do this one; the AI keeps it in view"><Icon name="user" size={12} />Only me</span>}
+        {task.priority > 0 && <span class="task-chip important"><Icon name="exclamation-mark" size={12} />{t('tasks.important')}</span>}
+        {task.private && <span class="task-chip" title={t('tasks.youDo')}><Icon name="user" size={12} />{t('tasks.onlyMe')}</span>}
         {repeats && <span class="task-chip">repeats {repeats}</span>}
       </div>
       <TaskAge task={task} now={now} />
-      {task.doneWhen && <p class="quest-done-when"><b>Done when:</b> {task.doneWhen}</p>}
+      {task.doneWhen && <p class="quest-done-when"><b>{t('tasks.doneWhen')}</b> {task.doneWhen}</p>}
       {split && (
         <div class="quest-progress">
           <span class="quest-stats">
@@ -201,18 +202,18 @@ export function TaskFacts(props: { roomId: string }) {
       {toolHere(task, roomId) && <TodoWidget task={asView(task)} now={now} />}
       {split && (
         <>
-          <h4 class="detail-label">Parts</h4>
+          <h4 class="detail-label">{t('tasks.parts')}</h4>
           <ul class="quest-rows">
             {parts.map((part) => (
               <PartRow key={part.id} task={part} roomId={roomId} open={openPart === part.id} now={now}
                 onToggle={() => setOpenPart(openPart === part.id ? undefined : part.id)} />
             ))}
-            {!parts.length && <li class="tasks-empty">No parts yet.</li>}
+            {!parts.length && <li class="tasks-empty">{t('tasks.noParts')}</li>}
           </ul>
         </>
       )}
       {note && <p class="ai-note"><Icon name="bell" size={13} /><b>{agentName(note.ownerId)} · next note{noteWhen ? ` ${noteWhen}` : ''}:</b> {note.payload.note ?? note.title}</p>}
-      <p class="detail-created">Started by {task.createdBy === HUMAN_ID ? 'you' : agentName(task.createdBy)} · {momentText(task.createdAt, now, zone)}</p>
+      <p class="detail-created">{t('tasks.startedBy')} {task.createdBy === HUMAN_ID ? 'you' : agentName(task.createdBy)} · {momentText(task.createdAt, now, zone)}</p>
     </section>
   );
 }

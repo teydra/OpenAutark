@@ -9,6 +9,7 @@
 // 20.11.2026) – one click, the menu stays closed.
 // Owns: the menu. Never: uploads or sends itself (callbacks do).
 
+import { t } from '../../lib/i18n.ts';
 import { useRef, useState } from 'preact/hooks';
 import type { ConversationSummary } from '../../../shared/model/chat.ts';
 import { Menu } from '../../lib/ui.tsx';
@@ -39,21 +40,21 @@ export function PlusMenu(props: { chat: ConversationSummary; actions: PlusAction
   const [open, setOpen] = useState(false);
   const { actions } = props;
   const items: MenuItem[] = [
-    { label: 'Files & folders', onSelect: actions.pickFiles },
-    { label: 'Photos & videos', onSelect: actions.pickImages },
-    ...(actions.takePhoto ? [{ label: 'Take photo', onSelect: actions.takePhoto }] : []),
-    ...(actions.pastePicture && clipPictureAvailable() ? [{ label: 'Paste picture from clipboard', onSelect: actions.pastePicture }] : []),
-    ...(iosStoreTextOnly() ? [] : [{ label: 'Record audio', onSelect: actions.recordAudio }]), // the iPhone Store build records no audio
-    { label: 'Record video', onSelect: actions.recordVideo },
-    ...(can('secrets.capture') && actions.secret ? [{ label: 'Secret', onSelect: actions.secret }] : []),
-    ...(can('tasks.addLine') ? [{ label: 'Task', onSelect: actions.makeTask }] : []), // 04.12.2026: the Task entry goes through tasks.addLine (slash.ts)
+    { label: t('chat.files'), onSelect: actions.pickFiles },
+    { label: t('chat.media'), onSelect: actions.pickImages },
+    ...(actions.takePhoto ? [{ label: t('chat.takePhoto'), onSelect: actions.takePhoto }] : []),
+    ...(actions.pastePicture && clipPictureAvailable() ? [{ label: t('chat.pastePhoto'), onSelect: actions.pastePicture }] : []),
+    ...(iosStoreTextOnly() ? [] : [{ label: t('chat.recordAudio'), onSelect: actions.recordAudio }]), // the iPhone Store build records no audio
+    { label: t('chat.recordVideo'), onSelect: actions.recordVideo },
+    ...(can('secrets.capture') && actions.secret ? [{ label: t('chat.secret'), onSelect: actions.secret }] : []),
+    ...(can('tasks.addLine') ? [{ label: t('chat.task'), onSelect: actions.makeTask }] : []), // 04.12.2026: the Task entry goes through tasks.addLine (slash.ts)
   ];
   const cancel = takeCancel(props.chat.id);
   return (
     <>
-      <PlusCancel buttonRef={ref} class="composer-plus" label="Add" expanded={open} onClick={() => setOpen(!open)}
+      <PlusCancel buttonRef={ref} class="composer-plus" label={t('chat.add')} expanded={open} onClick={() => setOpen(!open)}
         cancel={cancel && { label: cancel.label, run: () => { setOpen(false); cancel.run(); } }} />
-      <Menu anchor={ref.current} open={open && !cancel} onClose={() => setOpen(false)} placement="top-start" width={260} label="Add"
+      <Menu anchor={ref.current} open={open && !cancel} onClose={() => setOpen(false)} placement="top-start" width={260} label={t('chat.add')}
         sections={[{ items }, { items: sendMenuItems(actions) }]} />
     </>
   );

@@ -9,6 +9,7 @@
 // Owns: the sheet's frame (bottom sheet / popover), its body and what the main button starts. Never: the rules of who
 // and which label (call-sheet-model.ts), the call's audio (the chat header's start).
 
+import { t } from '../lib/i18n.ts';
 import type { ComponentChildren } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -129,14 +130,14 @@ export function MemberList(props: { chat: SheetMember[]; wholeSystem: boolean; o
       <div class="call-scope-row">
         {props.canSwitch !== false && (
           <button type="button" class="call-scope-switch" role="switch" aria-checked={props.wholeSystem} onClick={() => props.onWholeSystem(!props.wholeSystem)}>
-            <span class="call-switch-track" aria-hidden="true"><span class="call-switch-knob" /></span> Whole system
+            <span class="call-switch-track" aria-hidden="true"><span class="call-switch-knob" /></span> {t('calls.wholeSystem')}
           </button>
         )}
-        {props.wholeSystem && <input class="call-search" type="search" placeholder="Search" aria-label="Search agents and people" value={query} onInput={(event) => setQuery((event.target as HTMLInputElement).value)} />}
+        {props.wholeSystem && <input class="call-search" type="search" placeholder={t('calls.search')} aria-label={t('calls.searchPeople')} value={query} onInput={(event) => setQuery((event.target as HTMLInputElement).value)} />}
       </div>
-      <ul class="call-members" aria-label={props.wholeSystem ? 'Everyone in the company' : 'In this chat'}>
+      <ul class="call-members" aria-label={props.wholeSystem ? t('calls.everyoneCompany') : t('calls.inChat')}>
         {props.children(rows)}
-        {!rows.length && <li class="muted call-members-empty">{props.wholeSystem ? 'Nobody matches.' : 'Nobody else is in this chat.'}</li>}
+        {!rows.length && <li class="muted call-members-empty">{props.wholeSystem ? t('calls.noMatches') : t('calls.nobodyElse')}</li>}
       </ul>
     </>
   );
@@ -182,14 +183,14 @@ export function CallSheet(props: CallSheetProps) {
     setBusy(true);
     void startScoped(params)
       .then((home) => { props.onClose(); if (home && home !== chat?.id) navigate({ view: 'chat', id: home }); })
-      .catch((error: unknown) => toastError(error, 'Call not started'))
+      .catch((error: unknown) => toastError(error, t('calls.startError')))
       .finally(() => setBusy(false));
   };
   return (
-    <SheetFrame open={props.open} onClose={props.onClose} anchor={props.anchor} label="Call" onEnter={start}>
+    <SheetFrame open={props.open} onClose={props.onClose} anchor={props.anchor} label={t('calls.call')} onEnter={start}>
       <header class="call-sheet-head">
-        <strong>Call{chat && !whole ? <span class="muted"> · {chatTitle(chat)}</span> : null}</strong>
-        <button type="button" class="icon-button small" aria-label="Close" onClick={props.onClose}><Icon name="x" size={16} /></button>
+        <strong>{t('calls.call')}{chat && !whole ? <span class="muted"> · {chatTitle(chat)}</span> : null}</strong>
+        <button type="button" class="icon-button small" aria-label={t('calls.close')} onClick={props.onClose}><Icon name="x" size={16} /></button>
       </header>
       {faces.length > 0 && (
         <div class="call-sheet-faces">
@@ -209,7 +210,7 @@ export function CallSheet(props: CallSheetProps) {
       <button type="button" class="button primary call-main" disabled={busy || (!whole && !members.length && !picked.length)} aria-busy={busy} data-scope={picked.length ? 'pick' : whole ? 'system' : 'chat'} onClick={start}>
         <Icon name="phone" size={18} /> {label}
       </button>
-      {demo && <p class="muted call-demo-note">Demo call – nothing rings.</p>}
+      {demo && <p class="muted call-demo-note">{t('calls.demo')}</p>}
     </SheetFrame>
   );
 }

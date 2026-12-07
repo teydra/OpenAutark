@@ -6,6 +6,7 @@
 // other page that matches.
 // Owns: the page list and the search text. Never: renders page content or header markup.
 
+import { t } from '../lib/i18n.ts';
 import { signal } from '@preact/signals';
 import { Icon } from '../lib/icons.tsx';
 import type { HeaderProps } from '../lib/header.tsx';
@@ -25,9 +26,9 @@ const searchOpen = signal(false);
 export function settingsNavHeader(): HeaderProps {
   const query = settingsSearch.value;
   return {
-    title: 'Settings',
+    title: t('general.settings'),
     search: {
-      label: 'Search settings', placeholder: 'Search settings', open: searchOpen.value || query !== '', query,
+      label: t('general.search'), placeholder: t('general.searchPlaceholder'), open: searchOpen.value || query !== '', query,
       onQuery: (text) => { settingsSearch.value = text; wantSettingsWords(text.trim() !== ''); }, // its lists only while it holds text
       onOpenChange: (open) => { searchOpen.value = open; },
       onSubmit: (text) => {
@@ -47,7 +48,7 @@ export function SettingsNav() {
   const found = new Set(searchSections(settingsSearch.value, visibleSections(can), settingsWords.value).map((section) => section.id));
   const matches = visibleSections(can).filter((section) => found.has(section.id) || (section.id === current && pageHits.value > 0));
   return (
-    <nav class="settings-nav" aria-label="Settings pages">
+    <nav class="settings-nav" aria-label={t('general.pages')}>
       <ul class="settings-nav-list">
         {matches.map((section) => (
           <li key={section.id}>
@@ -58,7 +59,7 @@ export function SettingsNav() {
             </button>
           </li>
         ))}
-        {!matches.length && <li class="settings-nav-empty">No matching settings</li>}
+        {!matches.length && <li class="settings-nav-empty">{t('general.noMatches')}</li>}
       </ul>
     </nav>
   );

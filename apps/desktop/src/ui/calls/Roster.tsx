@@ -6,6 +6,7 @@
 // ringing as a line of names.
 // Owns: the roster's markup and its menus. Never: changes roles itself (call-live-store.ts setRole).
 
+import { t } from '../lib/i18n.ts';
 import { useRef, useState } from 'preact/hooks';
 import type { CallAgentState, CallLiveState } from '../../shared/model/call-live.ts';
 import { Avatar, AgentAvatar } from '../lib/avatar.tsx';
@@ -28,14 +29,14 @@ export function Face(props: { agentId: string; name: string; size: number; worki
 function InFace(props: { state: CallLiveState; agent: CallAgentState; size: number }) {
   const { agent, state } = props;
   const menu = useContextMenu(() => [{ items: [
-    { label: 'Send to background', icon: 'arrow-down', onSelect: () => setRole(state.callId, agent.agentId, 'listening') },
-    { label: 'Show work', icon: 'terminal-window', onSelect: () => go.work(agent.agentId) },
-  ] }, { items: [{ label: 'Remove from call', icon: 'x', danger: true, onSelect: () => setRole(state.callId, agent.agentId, 'out') }] }]);
+    { label: t('calls.background'), icon: 'arrow-down', onSelect: () => setRole(state.callId, agent.agentId, 'listening') },
+    { label: t('calls.showWork'), icon: 'terminal-window', onSelect: () => go.work(agent.agentId) },
+  ] }, { items: [{ label: t('calls.remove'), icon: 'x', danger: true, onSelect: () => setRole(state.callId, agent.agentId, 'out') }] }]);
   const line = digestLine(agent, state.stop?.doing[agent.agentId]);
   return (
     <li class={`call-in${agent.speaking ? ' speaking' : ''}${agent.held ? ' held' : ''}`} data-agent={agent.agentId} {...menu}>
       <span class="call-in-face"><Face agentId={agent.agentId} name={agent.name} size={props.size} working={agent.working} /></span>
-      <span class="call-in-name">{agent.name}{agent.agentId === state.lead && <span class="call-lead" title="Picks up first"> · lead</span>}</span>
+      <span class="call-in-name">{agent.name}{agent.agentId === state.lead && <span class="call-lead" title={t('calls.picksUpFirst')}> · lead</span>}</span>
       <button type="button" class="call-in-doing" title={`What ${agent.name} does now – open the work`} onClick={() => go.work(agent.agentId)}>{line}</button>
       {agent.why && agent.by !== 'start' && <span class="call-in-why">{agent.by === 'gate' ? 'Luna' : agent.by.startsWith('agent:') ? 'brought in' : 'added'} – {agent.why}</span>}
     </li>
@@ -51,7 +52,7 @@ export function Roster(props: { state: CallLiveState; now: number; compact?: boo
   const people = state.people.filter((person) => person.state === 'in' || person.state === 'ringing');
   return (
     <div class="call-roster">
-      <ul class="call-in-list" aria-label="In the call" data-count={faces.length}>
+      <ul class="call-in-list" aria-label={t('calls.onCall')} data-count={faces.length}>
         {faces.map((agent) => <InFace key={agent.agentId} state={state} agent={agent} size={props.compact ? 44 : faces.length > 2 ? 56 : 72} />)}
       </ul>
       {people.length > 0 && <p class="call-people">{people.map((person) => `${person.name}${person.state === 'ringing' ? ' (ringing)' : ''}`).join(' · ')}</p>}
@@ -71,14 +72,14 @@ function ListeningLine(props: { state: CallLiveState; text: string }) {
       <button ref={anchor} type="button" class="call-listening" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span>{props.text}</span><Icon name="caret-right" size={12} />
       </button>
-      <Popover anchor={anchor.current} open={open} onClose={() => setOpen(false)} placement="bottom-start" label="Listening in the background" width={300} class="call-listening-list">
-        <p class="muted">In the background – they hear the call at their next turn and cost nothing now.</p>
+      <Popover anchor={anchor.current} open={open} onClose={() => setOpen(false)} placement="bottom-start" label={t('calls.listens')} width={300} class="call-listening-list">
+        <p class="muted">{t('calls.backgroundHint')}</p>
         <ul>
           {agents.map((agent) => (
             <li key={agent.agentId}>
               <Face agentId={agent.agentId} name={agent.name} size={28} />
               <span class="call-listening-name">{agent.name}<span class="muted"> · {digestLine(agent)}</span></span>
-              <button type="button" class="button secondary small" onClick={() => setRole(props.state.callId, agent.agentId, 'in')}>Bring in</button>
+              <button type="button" class="button secondary small" onClick={() => setRole(props.state.callId, agent.agentId, 'in')}>{t('calls.bringIn')}</button>
             </li>
           ))}
         </ul>

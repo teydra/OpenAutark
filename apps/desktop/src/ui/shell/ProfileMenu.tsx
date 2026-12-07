@@ -17,6 +17,7 @@
 // Owns: the bubble and menu. Never: edits the profile itself (the AI or Settings does), opens or switches a company
 // itself (main does, through companies.open; on the phone the app, pwa/phone-companies.ts).
 
+import { t } from '../lib/i18n.ts';
 import { useRef, useState } from 'preact/hooks';
 import type { CompanyEntry, CompanyStart } from '../../shared/model/companies.ts';
 import { companyDetail, companyMenuName } from '../../shared/model/companies.ts';
@@ -42,8 +43,8 @@ import { QuotaRail } from './QuotaRail.tsx';
 /** The command palette's Feedback: the header cell's menu (after its screenshot). */
 export { openFeedback };
 
-const ITEMS: MenuItem[] = [
-  { label: 'Settings', hint: comboLabel('mod+,'), onSelect: () => go.settings() },
+const items = (): MenuItem[] => [
+  { label: t('shell.settings'), hint: comboLabel('mod+,'), onSelect: () => go.settings() },
 ];
 
 /** The companies on this PC (Settings' list too, settings-lists.ts), kept between openings: the menu opens at its full height. */
@@ -51,14 +52,14 @@ const companies = companyList.items;
 const loadCompanies = companyList.reload;
 
 function openCompany(params: { id: string | null } | { create: true; start: CompanyStart }): void {
-  rpc.call('companies.open', params).catch((error: unknown) => toastError(error, 'Could not open the company'));
+  rpc.call('companies.open', params).catch((error: unknown) => toastError(error, t('shell.companyError')));
 }
 
 /** The company menu's "+" (B-078): each one starts a new company folder; its first run opens that way (`--start=`). */
-const ADD_ITEMS: MenuItem[] = [
-  { label: 'New company', description: 'Your own, with its own first run', onSelect: () => openCompany({ create: true, start: 'new' }) },
-  { label: 'Connect to an existing company', description: 'Enter a code – its Company ID, or your My ID', onSelect: () => openCompany({ create: true, start: 'join' }) },
-  { label: 'Import a company', description: 'An export from Autark, as a new company here', onSelect: () => { void importCompany(); } }, // 16.11.2026
+const addItems = (): MenuItem[] => [
+  { label: t('shell.newCompany'), description: t('shell.newCompanyHint'), onSelect: () => openCompany({ create: true, start: 'new' }) },
+  { label: t('shell.join'), description: t('shell.joinHint'), onSelect: () => openCompany({ create: true, start: 'join' }) },
+  { label: t('shell.importCompany'), description: t('shell.importHint'), onSelect: () => { void importCompany(); } }, // 16.11.2026
 ];
 
 /** The companies (the current one ticked; shared names get an ordinal – companyDetail), each with its ⋯; none where there is no list (a test profile, the PWA). */
@@ -96,7 +97,7 @@ function CompanyPic(props: { company: PhoneCompany }) {
   );
 }
 
-const ADD_COMPANY: MenuItem = { label: 'Add a company', icon: 'plus', description: 'Scan or type another company\'s code', onSelect: () => { addCompany(); } };
+const addCompanyItem = (): MenuItem => ({ label: t('shell.addCompany'), icon: 'plus', description: t('shell.addCompanyHint'), onSelect: () => { addCompany(); } });
 
 /** The phone sheet's sections: the paired companies with "Add a company" under them, then Settings. */
 function phoneSections(list: PhoneCompany[]): MenuSection[] {
@@ -107,7 +108,7 @@ function phoneSections(list: PhoneCompany[]): MenuSection[] {
     checked: company.current,
     onSelect: () => { if (!company.current) switchCompany(company.id); },
   }));
-  return [{ items: [...rows, ADD_COMPANY] }, { items: ITEMS }];
+  return [{ items: [...rows, addCompanyItem()] }, { items: items() }];
 }
 
 export function ProfileButton(props: { size?: number; placement?: 'right-end' | 'bottom-end' }) {
@@ -117,7 +118,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const [acting, setActing] = useState<CompanyEntry | null>(null); // the company whose ⋯ menu is open
   const [deleting, setDeleting] = useState<CompanyEntry | null>(null);
   const profile = settings.value?.profile;
-  const name = profile?.name || 'Profile';
+  const name = profile?.name || t('shell.profile');
   const canAdd = companies.value.length > 0;
   const phone = inNativeApp(); // the page is the app's own (owner 27.11.2026; Android or the native iPhone app): it always has the companies
   const current = phoneCompanies.value.find((company) => company.current);
@@ -139,12 +140,12 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
         <span class="profile-name">{name}</span>
         {headCompany && <span class="profile-company">{headCompany}</span>}
       </button>
-      {canAdd && <IconButton icon="plus" label="Add a company" class="profile-add" onClick={() => { setOpen(false); setAdding(true); }} />}
+      {canAdd && <IconButton icon="plus" label={t('shell.addCompany')} class="profile-add" onClick={() => { setOpen(false); setAdding(true); }} />}
     </div>
   );
   return (
     <>
-      <button ref={ref} type="button" class="profile-button" aria-label="Profile menu" aria-haspopup="menu" aria-expanded={open} onClick={() => { if (!open) loadCompanies(); setOpen(!open); }}>
+      <button ref={ref} type="button" class="profile-button" aria-label={t('shell.profileMenu')} aria-haspopup="menu" aria-expanded={open} onClick={() => { if (!open) loadCompanies(); setOpen(!open); }}>
         <HumanAvatar size={props.size ?? 36} />
       </button>
       <Menu
@@ -154,20 +155,20 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
         placement={props.placement ?? 'right-end'}
         width={256}
         class="profile-menu"
-        label="Profile"
+        label={t('shell.profile')}
         header={
           <>
             {head}
             {isMobile.value && <div class="profile-quota"><QuotaRail /></div>}
           </>
         }
-        sections={phone ? phoneSections(phoneCompanies.value) : [...companySections(companies.value, setActing), { items: ITEMS }]}
+        sections={phone ? phoneSections(phoneCompanies.value) : [...companySections(companies.value, setActing), { items: items() }]}
       />
       <Menu anchor={ref.current} open={!!acting} onClose={() => setActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={acting ? companyMenuName(acting.label, acting.folder) : undefined}
         header={acting && <div class="company-head"><span class="profile-name">{companyMenuName(acting.label, acting.folder)}</span><span class="profile-company">{companyLine(acting, false)}</span></div>}
         sections={acting ? [{ items: companyMenu(acting, { only: companies.value.length < 2, canExport: !!bridge?.files.pickFolder }).map((row) => ({ ...row, onSelect: () => companyAction(acting, row.action, setDeleting) })) }] : []} />
       <DeleteDialog entry={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); loadCompanies(); }} />
-      <Menu anchor={ref.current} open={adding} onClose={() => setAdding(false)} placement={props.placement ?? 'right-end'} width={280} class="profile-menu" label="Add a company" sections={[{ items: ADD_ITEMS }]} />
+      <Menu anchor={ref.current} open={adding} onClose={() => setAdding(false)} placement={props.placement ?? 'right-end'} width={280} class="profile-menu" label={t('shell.addCompany')} sections={[{ items: addItems() }]} />
     </>
   );
 }

@@ -10,10 +10,10 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { QuickTaskTarget } from '../../shared/model/task-center.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { DESTINATIONS } from '../lib/vocab.ts';
+import { destination } from '../lib/vocab.ts';
 
 /** Where the person's own items go: the line a route, a recipient and an intake part show. */
-export const TO_TASKS = `→ ${DESTINATIONS.tasks}`;
+export const TO_TASKS = '→ Tasks';
 
 // ------------------------------------------------------------------ recipients
 
@@ -52,7 +52,7 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 
 /** "Me" (B-041): the person's own post – the split puts every part on their Tasks page (shared/model/task-center.ts). */
 export const ME_TARGET: QuickTaskTarget = { kind: 'me', id: HUMAN_ID };
-export const ME_RECIPIENT: Recipient = { target: ME_TARGET, label: 'Me', hint: TO_TASKS };
+export const ME_RECIPIENT: Recipient = { target: ME_TARGET, label: 'Me', get hint() { return `→ ${destination('tasks')}`; } };
 
 /**
  * The recipient menu: agents by name, managers with reports as branches, team names (Agent.team) as

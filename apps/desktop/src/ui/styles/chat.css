@@ -326,7 +326,7 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 /* ---------------------------------------------------------------- catch-up
    the "New messages" divider and the "↓ N new" pill (UnreadDivider.tsx) */
 .unread-block { margin: 0 0 var(--msg-gap); scroll-margin-top: 8px; }
-.unread-divider { display: flex; align-items: center; gap: 10px; min-height: 20px; color: var(--badge-bg); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }
+.unread-divider { display: flex; align-items: center; gap: 10px; min-height: 20px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }
 .unread-divider::before, .unread-divider::after { content: ''; flex: 1 1 auto; height: 1px; background: color-mix(in srgb, var(--badge-bg) 40%, transparent); }
 /* zero-height sticky dock at the end of the column: the pill floats at the bottom of the visible part */
 .new-pill-dock { position: sticky; bottom: 12px; z-index: 2; display: flex; align-items: flex-end; justify-content: center; height: 0; pointer-events: none; }

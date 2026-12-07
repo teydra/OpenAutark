@@ -10,6 +10,7 @@
 // to its own steps; for whoever may read splits).
 // Owns: that box. Never: loads anything while closed, or shows more than the run journaled.
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useRef } from 'preact/hooks';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import { Icon } from '../lib/ui.tsx';
@@ -44,10 +45,10 @@ export function LiveBarMore(props: { run: AgentActivity; name: string }) {
   return (
     <div class="live-bar-more" id={`live-more-${run.runId}`}>
       <div class="live-bar-steps" ref={box} onScroll={onScroll} tabIndex={0} aria-label={`What ${name} did`}>
-        {!here ? <p class="live-bar-note">This runs on {pcLabel(run.deviceId!)}; its steps are there.</p>
+        {!here ? <p class="live-bar-note">{t('chat.runsOn')} {pcLabel(run.deviceId!)}; its steps are there.</p>
           : error ? <p class="live-bar-note">{error}</p>
-          : items === null ? <p class="live-bar-note">Loading…</p>
-          : items.length === 0 ? <p class="live-bar-note">No steps yet.</p>
+          : items === null ? <p class="live-bar-note">{t('chat.loading')}</p>
+          : items.length === 0 ? <p class="live-bar-note">{t('chat.noSteps')}</p>
           : <RunItemList items={items} live window={WINDOW} />}
       </div>
       {run.split && here && can('splits.list') && <div class="live-bar-parts"><SplitGroupRows groupId={run.split.groupId} /></div>}
@@ -56,7 +57,7 @@ export function LiveBarMore(props: { run: AgentActivity; name: string }) {
           {here && (
             <button type="button" class="live-bar-watch" onClick={() => openAgentBrowser(run.agentId)} title={`Open ${name}'s area: what it does, live`}>
               <Icon name="monitor" size={14} />
-              <span>Watch live</span>
+              <span>{t('chat.watch')}</span>
             </button>
           )}
           {task && (

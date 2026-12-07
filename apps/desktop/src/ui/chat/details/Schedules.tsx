@@ -9,7 +9,7 @@
 // Owns: the panel. Never: builds specs or creates schedules.
 
 import type { Schedule } from '../../../shared/model/tasks.ts';
-import { fullDate, locale, resetTime, time } from '../../lib/format.ts';
+import { fullDate, weekdayTime, resetTime, time } from '../../lib/format.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { agentName, isMobile } from '../../lib/store.ts';
@@ -32,12 +32,11 @@ const KIND: Record<Schedule['kind'], { icon: IconName; label: string }> = {
   reminder: { icon: 'bell', label: 'Reminder' },
 };
 
-const weekdayTime = new Intl.DateTimeFormat(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 
 /** Today → '18:00', this week → 'Mon 18:00', later → '20 Oct, 18:00'. */
 export function whenText(ms: number, now = Date.now()): string {
   if (new Date(ms).toDateString() === new Date(now).toDateString()) return time(ms);
-  if (ms > now && ms - now < 6 * 86_400_000) return weekdayTime.format(ms);
+  if (ms > now && ms - now < 6 * 86_400_000) return weekdayTime(ms);
   return resetTime(ms);
 }
 

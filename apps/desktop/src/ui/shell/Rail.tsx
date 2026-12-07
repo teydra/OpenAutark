@@ -3,13 +3,14 @@
 // right-click menu, rail-order.ts) and, from the bottom up, Profile → weekly quotas → Update (only when relevant).
 // Owns: rail layout and destination highlighting. Never: sidebar content or the order rule (nav-order.ts, rail-order.ts).
 
+import { t } from '../lib/i18n.ts';
 import { IconButton } from '../lib/ui.tsx';
 import type { IconName } from '../lib/ui.tsx';
 import { forYouCount, preferences, route } from '../lib/store.ts';
 import { navigate } from '../lib/router.ts';
 import type { RouteView } from '../lib/router.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
-import { DESTINATIONS } from '../lib/vocab.ts';
+import { destination as destinationLabel } from '../lib/vocab.ts';
 import { openChats } from './navigation.ts';
 import type { RailKey } from './nav-order.ts';
 import { dropSide, isDragged, navDrag, navMenu, navOrder, onNavKey } from './rail-order.ts';
@@ -44,21 +45,21 @@ function RailItem(props: { id: RailKey }) {
     <div class={`rail-item${side ? ` drop-${side}` : ''}${isDragged(id) ? ' dragging' : ''}`} data-nav={id} {...menu} {...navDrag(id)}>
       <IconButton
         icon={destination.icon}
-        label={DESTINATIONS[id]}
+        label={destinationLabel(id)}
         pressed={current}
         aria-current={current ? 'page' : undefined}
         aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
         onClick={destination.open}
         onKeyDown={(event) => onNavKey(id, event)}
       />
-      {badge > 0 && <span class="rail-badge tabular" aria-label={`${badge} in ${DESTINATIONS.tasks}`}>{badge > 99 ? '99+' : badge}</span>}
+      {badge > 0 && <span class="rail-badge tabular" aria-label={t('shell.taskBadge', { count: badge })}>{badge > 99 ? '99+' : badge}</span>}
     </div>
   );
 }
 
 export function Rail() {
   return (
-    <nav class="rail" aria-label="Main">
+    <nav class="rail" aria-label={t('shell.main')}>
       <div class="rail-header">{(!desktopBubble.value.available || !preferences.value.sidebarOpen) && <SidebarToggle />}</div>
       <div class="rail-top">
         {navOrder.value.map((id) => <RailItem key={id} id={id} />)}

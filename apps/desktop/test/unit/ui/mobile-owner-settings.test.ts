@@ -36,7 +36,7 @@ test('both settings views use the gate; host-window controls keep their desktop 
   // Owner 12.11.: my secure phone changes the PC's login/tray behaviour too, labelled "On your PC:"; a locked phone does not see them.
   assert.ok(general.includes('const remote = !bridge && !locked;'), 'PC rows reach only an unlocked phone');
   assert.ok(general.includes('{(bridge || remote) && ('), 'PC login/tray controls show on the PC or an authorised phone');
-  assert.ok(general.includes('On your PC: '), 'PC login/tray controls are not mistaken for phone OS settings');
+  assert.ok(general.includes("t('general.onPc', { hint })"), 'PC login/tray controls are not mistaken for phone OS settings');
 });
 
 test('photo change needs profile authority plus small and chunked upload methods; removal does not', () => {
@@ -61,6 +61,6 @@ test('photo change needs profile authority plus small and chunked upload methods
     assert.ok(source.includes('{photoUpload && <button'));
     assert.ok(source.includes('if (!canUploadOwnerPhoto()) return;'));
     assert.ok(source.includes('{!locked && <button type="button" class="button ghost small"'), 'remove only needs profile authority');
-    assert.ok(source.includes('Uploading a photo needs file access'));
+    assert.ok(source.includes("t('general.photoAccess')"));
   } finally { session.value = null; }
 });

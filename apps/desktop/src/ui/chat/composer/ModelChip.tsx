@@ -15,6 +15,7 @@
 // temperature (pickPatch). A connection that may not change the chat sees a plain label.
 // Owns: the chip and its menu. Never: changes the agent's identity or global defaults, or routes.
 
+import { t } from '../../lib/i18n.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ConversationSettings, ConversationSummary } from '../../../shared/model/chat.ts';
 import type { Effort, ModelInfo } from '../../../shared/model/providers.ts';
@@ -37,7 +38,7 @@ const AUTO_AT = 0.5;
 /** B-083 (live 09.11.2026, owner 09.11.: thinking stays on): where a suggested temperature reaches – the runtime's TEMPERATURE_FACT for the person. */
 export const TEMPERATURE_TIP = 'Thinking comes first, so a temperature goes only where it costs none: to the API and local models that take one. Claude and Codex keep their own setting – older Claude models take one only without thinking, the newer ones none, Codex not at all; there the agent varies its drafts.';
 
-async function save(chat: ConversationSummary, patch: Patch, failed = 'Model could not be changed'): Promise<boolean> {
+async function save(chat: ConversationSummary, patch: Patch, failed = t('chat.modelError')): Promise<boolean> {
   try {
     await rpc.call('chats.update', { id: chat.id, settings: patch });
     return true;
@@ -110,9 +111,9 @@ function TemperatureRow(props: { value: number | undefined; onSave: (value: numb
     void props.onSave(value).then((saved) => { if (!saved) setDraft(undefined); });
   };
   return (
-    <div class={`temp-row${shown === undefined ? ' auto' : ''}`} role="group" aria-label="Temperature" title={TEMPERATURE_TIP}>
-      <span class="temp-label">Temperature</span>
-      <input class="temp-slider" type="range" min={0} max={1} step={0.1} value={shown ?? AUTO_AT} aria-label="Temperature"
+    <div class={`temp-row${shown === undefined ? ' auto' : ''}`} role="group" aria-label={t('chat.temperature')} title={TEMPERATURE_TIP}>
+      <span class="temp-label">{t('chat.temperature')}</span>
+      <input class="temp-slider" type="range" min={0} max={1} step={0.1} value={shown ?? AUTO_AT} aria-label={t('chat.temperature')}
         aria-valuetext={tempText(shown)} onInput={(event) => setDraft(tenths(event))} onChange={(event) => commit(tenths(event))}
         onPointerUp={(event) => { if (shown === undefined) commit(tenths(event)); }} />
       <span class="temp-value">{tempText(shown)}</span>
@@ -151,7 +152,7 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
   const pick = (id: string) => { setOpen(false); void save(chat, pickPatch(settings, agentId, id)); };
   const saveTemperature = (value: number | undefined) => save(chat, {
     temperatures: value === undefined ? without(settings.temperatures, agentId) : { ...(settings.temperatures ?? {}), [agentId]: value },
-  }, 'Temperature could not be changed');
+  }, t('chat.temperatureError'));
   const label = (
     <span class="chip-label">
       {chosen ? shortName(chosen) : AUTO}{after && <span class="sub">{` ${after}`}</span>}
@@ -165,16 +166,16 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
   const rows = list.map((model) => <ModelRow key={model.id} model={model} selected={chosen === model.id} onPick={() => pick(model.id)} />);
   // the catalog lists the newest of each family first, the older versions after them (runtime/models/order.ts)
   const older = list.findIndex((model) => model.newer);
-  if (older >= 0) rows.splice(older, 0, <p key="older" class="menu-title" role="presentation">Older versions</p>);
+  if (older >= 0) rows.splice(older, 0, <p key="older" class="menu-title" role="presentation">{t('chat.olderVersions')}</p>);
 
   return (
     <>
-      <button ref={ref} type="button" class="chip model-chip" aria-haspopup="menu" aria-expanded={open} title="Model" onClick={() => setOpen(!open)}>
+      <button ref={ref} type="button" class="chip model-chip" aria-haspopup="menu" aria-expanded={open} title={t('chat.model')} onClick={() => setOpen(!open)}>
         {label}
         <Icon name="caret-down" size={12} class="chip-caret" />
       </button>
-      <Popover anchor={ref.current} open={open} onClose={() => setOpen(false)} placement="top-end" width={300} class="menu model-menu" role="menu" label="Model">
-        <input class="input menu-search" type="text" placeholder="Search models" aria-label="Search models" value={query} autoFocus
+      <Popover anchor={ref.current} open={open} onClose={() => setOpen(false)} placement="top-end" width={300} class="menu model-menu" role="menu" label={t('chat.model')}>
+        <input class="input menu-search" type="text" placeholder={t('chat.searchModels')} aria-label={t('chat.searchModels')} value={query} autoFocus
           onInput={(event) => setQuery((event.target as HTMLInputElement).value)} />
         <div class="model-list">
           {!q && (
@@ -185,10 +186,10 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
             </button>
           )}
           {rows}
-          {q && !list.length && <p class="empty-state">No models</p>}
+          {q && !list.length && <p class="empty-state">{t('chat.noModels')}</p>}
         </div>
         <TemperatureRow key={agentId} value={temperature} onSave={saveTemperature} />
-        <div class="menu-section effort-row" role="group" aria-label="Effort">
+        <div class="menu-section effort-row" role="group" aria-label={t('chat.effort')}>
           {efforts.map((value) => (
             <button type="button" key={value} class={`effort${effort === value ? ' on' : ''}`} aria-pressed={effort === value}
               onClick={() => void save(chat, { efforts: effort === value ? without(settings.efforts, agentId) : { ...(settings.efforts ?? {}), [agentId]: value } })}>

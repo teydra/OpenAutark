@@ -3,11 +3,12 @@
 // placeholder of the same text and size, so a link that comes or goes never moves a neighbour.
 // Owns: this cell's markup. Never: keeps, logs or shows the address itself.
 
+import { t } from '../lib/i18n.ts';
 import { openExternal } from '../lib/platform.ts';
 
-export const OPEN_SIGN_IN = 'Open sign-in page';
 
 export function SignInLink(props: { url?: string; class?: string }) {
+  const OPEN_SIGN_IN = t('setup.signInPage');
   const extra = props.class ? ` ${props.class}` : '';
   const url = props.url;
   return url

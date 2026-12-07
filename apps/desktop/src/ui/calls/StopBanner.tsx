@@ -3,6 +3,7 @@
 // "Stopped · Ava's work is on hold. Explain, then say "weiter" – or tap Continue." with Continue (calls.resume).
 // Owns: the banner. Never: stops or resumes by itself.
 
+import { t } from '../lib/i18n.ts';
 import type { CallLiveState } from '../../shared/model/call-live.ts';
 import { settings } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
@@ -17,7 +18,7 @@ export function StopBanner(props: { state: CallLiveState }) {
     <div class="call-stop-banner" role="alert">
       <Icon name="stop" size={16} />
       <span>{text}</span>
-      <button type="button" class="button small call-continue" onClick={() => resumeCall(props.state.callId)}>Continue</button>
+      <button type="button" class="button small call-continue" onClick={() => resumeCall(props.state.callId)}>{t('calls.continue')}</button>
     </div>
   );
 }

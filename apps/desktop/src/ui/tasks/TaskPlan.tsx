@@ -3,6 +3,7 @@
 // (04.12.2026: jump.ts openTask). The list is written as lines through the guarded update; the runtime keeps each item's
 // id, owner and task by its words (task-plan.ts).
 // Owns: the checklist's rendering and the toggle. Never: marks the task itself done.
+import { t } from '../lib/i18n.ts';
 import { useState } from 'preact/hooks';
 import type { Task } from '../../shared/model/tasks.ts';
 import { planProgress, readChecklist, writePlan } from '../../shared/model/task-plan.ts';
@@ -37,8 +38,8 @@ export function TaskPlan(props: { task: Task }) {
     } finally { setBusy(false); }
   };
   return (
-    <section aria-label="Checklist">
-      <h4 class="detail-label">Checklist</h4>
+    <section aria-label={t('tasks.checklist')}>
+      <h4 class="detail-label">{t('tasks.checklist')}</h4>
       <PlanSummary task={task} />
       <ul class="task-plan">
         {plan.map((item, index) => (
@@ -59,8 +60,8 @@ export function TaskPlan(props: { task: Task }) {
                 setBusy(true);
                 try { await handOverItem(task, item.id, to); } finally { setBusy(false); }
               }}>
-                <option value="">Hand over</option>
-                <option value="human">Me</option>
+                <option value="">{t('tasks.handOver')}</option>
+                <option value="human">{t('tasks.me')}</option>
                 {recipients.map((recipient) => <option key={recipient.target.id} value={recipient.target.id}>{recipient.label}</option>)}
               </select>
             )}

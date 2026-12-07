@@ -6,13 +6,14 @@
 // its newest line in view); the header's Chat tabs cell opens and closes it (ChatHeader.tsx), per chat.
 // Owns: that section. Never: tab logic (workspace/pages.ts) or whether it is open (lib/shell-state.ts).
 
+import { t } from '../lib/i18n.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { chatSpace } from '../../shared/api/workspace-browser.ts';
 import { WorkspacePane } from '../workspace/WorkspacePane.tsx';
 
 export function ChatArea(props: { chat: ConversationSummary }) {
   return (
-    <section class="chat-area" aria-label="Chat tabs">
+    <section class="chat-area" aria-label={t('chat.tabs')}>
       <WorkspacePane key={props.chat.id} space={chatSpace(props.chat.id)} />
     </section>
   );

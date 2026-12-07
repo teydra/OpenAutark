@@ -20,6 +20,7 @@
 // (connectionFacts) and the down timer (watchConnection). Never: renders (StatusLine.tsx via notices.ts connectionNotice,
 // ChatHeader.tsx via connectionAway), reconnects or pairs itself.
 
+import { t } from '../lib/i18n.ts';
 import { computed, effect, signal } from '@preact/signals';
 import { LOST_TEXT, rpc } from '../lib/rpc.ts';
 import type { ConnectionStatus } from '../lib/rpc.ts';
@@ -92,19 +93,19 @@ export function awayText(facts: ConnectionFacts): string | null {
   if (!facts.desktop && facts.floor && facts.status !== 'open') return floorText(facts.floor);
   if (facts.status === 'open' || !facts.down) return null;
   if (!facts.desktop && (facts.refused === 4401 || facts.refused === 4404)) return null; // it needs the person: connectionLine says it
-  if (facts.desktop) return facts.loaded ? 'Autark’s engine is not answering · reconnecting by itself' : 'Autark’s engine is starting…';
+  if (facts.desktop) return facts.loaded ? t('shell.reconnect') : t('shell.starting');
   const asOf = facts.cachedAt ?? (facts.loaded ? facts.downSince : null);
   const why = facts.limit && facts.limit > facts.now ? relayLimitText(facts.limit, time) : 'reconnecting by itself';
-  return `${facts.pc || 'Your PC'} not reachable · ${why}${asOf ? ` · as of ${logTime(asOf, facts.now)}` : ''}`;
+  return `${facts.pc || t('shell.yourPc')} not reachable · ${why}${asOf ? ` · as of ${logTime(asOf, facts.now)}` : ''}`;
 }
 
 /** The status line's line, or null while all is well, within the grace, or while an open chat's header says it. */
 export function connectionLine(facts: ConnectionFacts, act: ConnectionActions): Notice | null {
   const line = (tone: Notice['tone'], text: string, actions: NoticeAction[]): Notice => ({ id: 'connection', tone, text, detail: text, actions, priority: CONNECTION_PRIORITY });
   if (!facts.desktop && (facts.refused === 4401 || facts.refused === 4404)) {
-    const pc = facts.pc || 'Your PC';
+    const pc = facts.pc || t('shell.yourPc');
     const text = facts.refused === 4404 ? `${pc} doesn't know this phone yet` : `${pc} no longer accepts this phone`;
-    return line('warn', text, facts.phoneApp ? [{ label: 'Pair again', run: act.pairAgain }] : []);
+    return line('warn', text, facts.phoneApp ? [{ label: t('shell.pairAgain'), run: act.pairAgain }] : []);
   }
   if (facts.status === 'open') {
     return facts.loadError && facts.loadError !== facts.lostText ? line('error', facts.loadError, []) : null;
@@ -148,7 +149,7 @@ export const connectionAway = computed(() => awayText(connectionFacts({ status: 
  */
 export function unloadedText(facts: Pick<ConnectionFacts, 'loaded' | 'status' | 'down' | 'pc' | 'desktop'>): string | null {
   if (facts.loaded) return null;
-  if (facts.desktop || facts.status === 'open' || !facts.down) return 'Loading…';
+  if (facts.desktop || facts.status === 'open' || !facts.down) return t('shell.loading');
   return `Waiting for ${facts.pc || 'your PC'}…`;
 }
 
@@ -158,7 +159,7 @@ export const notLoaded = computed(() => (loaded.value ? null : unloadedText(conn
 /** The one quiet toast for what did not go out while the connection was away (lib/toasts.ts unsent), or null. */
 export function unsentToast(titles: readonly string[]): { title: string; body: string; tone: 'info' } | null {
   if (!titles.length) return null;
-  return { title: titles.length === 1 ? 'Not sent while the connection was away' : `${titles.length} things not sent while the connection was away`, body: titles.join(' · '), tone: 'info' };
+  return { title: titles.length === 1 ? t('shell.offlineSend') : `${titles.length} things not sent while the connection was away`, body: titles.join(' · '), tone: 'info' };
 }
 
 /** The grace before the away state shows: COLD_GRACE_MS until the connection was open once, then DOWN_GRACE_MS. */

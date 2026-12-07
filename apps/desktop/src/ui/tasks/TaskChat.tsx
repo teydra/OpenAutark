@@ -5,6 +5,7 @@
 // part; "Can't do…" opens them too, for the reason field. The room is found or made by chats.thread (runtime/tasks/thread.ts).
 // Owns: that hand-over. Never: a layout of its own, the lines or the facts' markup.
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useState } from 'preact/hooks';
 import { conversationMap, roomOf, upsertChat } from '../lib/store.ts';
 import { RpcError, rpc } from '../lib/rpc.ts';
@@ -33,7 +34,7 @@ export function TaskChat(props: { taskId: string }) {
     }, (error: unknown) => {
       if (!alive) return;
       if (error instanceof RpcError && error.code === 'not_found') setGone(taskId);
-      else toastError(error, 'This task could not be opened');
+      else toastError(error, t('tasks.openError'));
     });
     return () => { alive = false; };
   }, [taskId]);
@@ -42,7 +43,7 @@ export function TaskChat(props: { taskId: string }) {
   const reason = declining.value === taskId;
   useEffect(() => { if (room && (room !== taskId || reason)) setChatPanel(room, 'details'); }, [room, taskId, reason]);
 
-  if (task === null || gone === taskId) return <ChatPlaceholder lead={chatLead({ task: true })}><EmptyState>This task is gone.</EmptyState></ChatPlaceholder>;
+  if (task === null || gone === taskId) return <ChatPlaceholder lead={chatLead({ task: true })}><EmptyState>{t('tasks.gone')}</EmptyState></ChatPlaceholder>;
   if (!room || !conversationMap.value.has(room)) return <ChatPlaceholder lead={chatLead({ task: true })}><Spinner /></ChatPlaceholder>;
   return <ChatView key={room} conversationId={room} />;
 }

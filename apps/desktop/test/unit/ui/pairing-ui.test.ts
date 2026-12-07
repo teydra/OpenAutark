@@ -41,10 +41,10 @@ test('one island: "Enter a code" and the running request are the same rows on th
   assert.match(code('settings/DevicesGroup.tsx'), /\{can\('remote\.connect'\) && <JoinCode outgoing=\{props\.remote\?\.outgoing\} \/>\}/);
   const card = code('onboarding/ConnectCard.tsx');
   assert.match(card, /\{can\('remote\.connect'\) && <JoinCode outgoing=\{remote\.data\?\.outgoing\} \/>\}/);
-  assert.match(card, /title="Connect to an existing company"/);
+  assert.match(card, /title=\{t\('setup\.join'\)\}/);
   assert.doesNotMatch(card, /goStep|IncomingRow|IdRows/, 'no step written here; a company being set up has no codes and takes no requests');
   assert.match(card, /const done = settings\.value\?\.onboarding\.step === 'done';\n\s*useEffect\(\(\) => \{ if \(done\) props\.onClose\(\); \}, \[done\]\);/);
-  assert.match(code('onboarding/ChoiceCard.tsx'), /title="Connect to an existing company"/);
+  assert.match(code('onboarding/ChoiceCard.tsx'), /title=\{t\('setup\.join'\)\}/);
   assert.match(code('onboarding/FirstRun.tsx'), /if \(start === 'join' && /);
   const rows = code('settings/connect-rows.tsx');
   assert.match(rows, /await rpc\.call\('remote\.connect', \{ code: code\.digits, \.\.\.\(name \? \{ name \} : \{\}\) \}\);/, 'the checked 9 digits, my profile name as the name I propose');

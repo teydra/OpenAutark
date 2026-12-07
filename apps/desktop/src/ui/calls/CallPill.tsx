@@ -8,6 +8,7 @@
 // here – only after the app confirms that Accept and while the call still rings (accepted-call.ts).
 // Owns: the phone's full screen / pill switch, answering an accepted ring. Never: starts or ends audio (CallHeader.tsx hangUp), changes the call.
 
+import { t } from '../lib/i18n.ts';
 import { useEffect } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import type { CallLiveState } from '../../shared/model/call-live.ts';
@@ -85,7 +86,7 @@ export function CallPill(props: { state: CallLiveState; onOpen(): void }) {
     <button type="button" class={`call-pill${stopped ? ' stopped' : ''}`} aria-label={`Back to the call${stopped ? ' (work stopped)' : ''}`} onClick={props.onOpen}>
       <span class="call-pill-dot" aria-hidden="true" />
       <span class="tabular">{pillLine(props.state, now)}</span>
-      {stopped && <><Icon name="stop" size={12} /><span>Stopped</span></>}
+      {stopped && <><Icon name="stop" size={12} /><span>{t('calls.stopped')}</span></>}
     </button>
   );
 }

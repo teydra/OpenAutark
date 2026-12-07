@@ -28,31 +28,31 @@ test('the companies come from companies.list, only in the desktop window', () =>
 test('one section: the companies (the current one ticked), then Settings; B-078: the "+" beside the company name adds one three ways', () => {
   assert.match(source, /checked: company\.current/);
   assert.match(source, /if \(!company\.current\) openCompany\(\{ id: company\.id \}\)/, 'picking the current one does nothing');
-  assert.match(source, /\{ label: 'New company', [^\n]*openCompany\(\{ create: true, start: 'new' \}\) \}/);
-  assert.match(source, /\{ label: 'Connect to an existing company', description: 'Enter a code – its Company ID, or your My ID', onSelect: \(\) => openCompany\(\{ create: true, start: 'join' \}\) \}/, 'P5: one way, the code typed decides');
+  assert.match(source, /\{ label: t\('shell\.newCompany'\), [^\n]*openCompany\(\{ create: true, start: 'new' \}\) \}/);
+  assert.match(source, /\{ label: t\('shell\.join'\), description: t\('shell\.joinHint'\), onSelect: \(\) => openCompany\(\{ create: true, start: 'join' \}\) \}/, 'P5: one way, the code typed decides');
   assert.doesNotMatch(source, /PC as yours|Connect with an ID/, 'the words of before are gone');
-  assert.match(source, /\{ label: 'Import a company', [^\n]*importCompany\(\)/);
+  assert.match(source, /\{ label: t\('shell\.importCompany'\), [^\n]*importCompany\(\)/);
   assert.doesNotMatch(source, /start: 'mine'|start: 'employee'|as my other device|as employee/, 'no role to pick');
-  assert.equal(source.match(/^ {2}\{ label: '/gm)?.length, 4, 'Settings + the three of the "+"');
-  assert.match(source, /<IconButton icon="plus" label="Add a company"[^\n]*onClick=\{\(\) => \{ setOpen\(false\); setAdding\(true\); \}\}/, 'the "+" opens the add menu in the same place');
-  assert.match(source, /<Menu anchor=\{ref\.current\} open=\{adding\}[^\n]*sections=\{\[\{ items: ADD_ITEMS \}\]\}/);
-  assert.match(source, /rpc\.call\('companies\.open', params\)\.catch\(\(error: unknown\) => toastError\(error, 'Could not open the company'\)\)/);
+  assert.equal(source.match(/^ {2}\{ label: t\('shell\./gm)?.length, 4, 'Settings + the three of the "+"');
+  assert.match(source, /<IconButton icon="plus" label=\{t\('shell\.addCompany'\)\}[^\n]*onClick=\{\(\) => \{ setOpen\(false\); setAdding\(true\); \}\}/, 'the "+" opens the add menu in the same place');
+  assert.match(source, /<Menu anchor=\{ref\.current\} open=\{adding\}[^\n]*sections=\{\[\{ items: addItems\(\) \}\]\}/);
+  assert.match(source, /rpc\.call\('companies\.open', params\)\.catch\(\(error: unknown\) => toastError\(error, t\('shell\.companyError'\)\)\)/);
   assert.match(source, /if \(!list\.length\) return \[\];/, 'no list (a test profile): no section');
-  assert.match(source, / : \[\.\.\.companySections\(companies\.value, setActing\), \{ items: ITEMS \}\]\}/, 'Settings stays last');
-  assert.match(source, /const ITEMS: MenuItem\[\] = \[\n  \{ label: 'Settings', hint: comboLabel\('mod\+,'\), onSelect: \(\) => go\.settings\(\) \},\n\];/);
+  assert.match(source, / : \[\.\.\.companySections\(companies\.value, setActing\), \{ items: items\(\) \}\]\}/, 'Settings stays last');
+  assert.match(source, /const items = \(\): MenuItem\[\] => \[\n  \{ label: t\('shell\.settings'\), hint: comboLabel\('mod\+,'\), onSelect: \(\) => go\.settings\(\) \},\n\];/);
   assert.doesNotMatch(source, /Forget this phone'/, 'B-084: Forget moved to Settings › Devices');
   assert.doesNotMatch(source, /forgetThisPhone/);
 });
 
 test('B-084 the phone sheet inside the Android app and the native iPhone app: photo, name, one status line, the paired companies, Add a company, Settings', () => {
   assert.match(source, /const phone = inNativeApp\(\);/, 'the page is the app\'s own: no path for an app without the port');
-  assert.match(source, /sections=\{phone \? phoneSections\(phoneCompanies\.value\) : \[\.\.\.companySections\(companies\.value, setActing\), \{ items: ITEMS \}\]\}/, 'the desktop path is unchanged');
-  assert.match(source, /return \[\{ items: \[\.\.\.rows, ADD_COMPANY\] \}, \{ items: ITEMS \}\];/, 'companies, Add a company, then Settings');
+  assert.match(source, /sections=\{phone \? phoneSections\(phoneCompanies\.value\) : \[\.\.\.companySections\(companies\.value, setActing\), \{ items: items\(\) \}\]\}/, 'the desktop path is unchanged');
+  assert.match(source, /return \[\{ items: \[\.\.\.rows, addCompanyItem\(\)\] \}, \{ items: items\(\) \}\];/, 'companies, Add a company, then Settings');
   assert.match(source, /lead: <CompanyPic company=\{company\} \/>/, 'each company with its picture');
   assert.match(source, /checked: company\.current,\n\s*onSelect: \(\) => \{ if \(!company\.current\) switchCompany\(company\.id\); \}/, 'the current one ticked; a pick lets the app switch');
   assert.match(source, /\{avatar \? <img src=\{avatar\} alt="" \/> : <span>\{avatarInitials\(companyMenuName\(name\)\)\}<\/span>\}/, 'the card photo, else initials');
   assert.match(source, /data-color=\{paletteIndex\(id\)\}/, 'on a colour from the id');
-  assert.match(source, /const ADD_COMPANY: MenuItem = \{ label: 'Add a company', icon: 'plus', description: 'Scan or type another company\\'s code', onSelect: \(\) => \{ addCompany\(\); \} \};/);
+  assert.match(source, /const addCompanyItem = \(\): MenuItem => \(\{ label: t\('shell\.addCompany'\), icon: 'plus', description: 'Scan or type another company\\'s code', onSelect: \(\) => \{ addCompany\(\); \} \}\);/);
   assert.match(source, /<span class="profile-status">\{statusLine\(companyMenuName\(current\?\.name \?\? profile\?\.company\), phoneStatus\.value\)\}<\/span>/, 'the status line is words only: there is no PC picker (owner 27.11.2026)');
   assert.doesNotMatch(source, /showPcs/);
   assert.match(source, /<HumanAvatar size=\{40\} \/>/);

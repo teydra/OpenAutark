@@ -4,6 +4,7 @@
 // tap (it then joins the chat) – a "yes" the voice heard does not do it (runtime/calls/live/calls-chat.ts mayJoin).
 // Owns: the chip. Never: decides who may knock (the runtime's ring rules).
 
+import { t } from '../lib/i18n.ts';
 import type { CallAgentState } from '../../shared/model/call-live.ts';
 import { setRole } from './call-live-store.ts';
 import { Face } from './Roster.tsx';
@@ -11,12 +12,12 @@ import { Face } from './Roster.tsx';
 export function KnockChip(props: { callId: string; agent: CallAgentState }) {
   const { agent } = props;
   return (
-    <div class="call-knock" role="group" aria-label={`${agent.name} wants to join`}>
+    <div class="call-knock" role="group" aria-label={t('calls.wantsIn', { name: agent.name })}>
       <Face agentId={agent.agentId} name={agent.name} size={28} />
-      <span class="call-knock-text"><strong>{agent.name}</strong> wants to join{agent.why ? <> – “{agent.why}”</> : null}</span>
+      <span class="call-knock-text">{t('calls.wantsIn', { name: agent.name })}{agent.why ? <> – “{agent.why}”</> : null}</span>
       <span class="call-knock-actions">
-        <button type="button" class="button primary small" onClick={() => setRole(props.callId, agent.agentId, 'in')}>Let in</button>
-        <button type="button" class="button ghost small" onClick={() => setRole(props.callId, agent.agentId, 'out')}>Not now</button>
+        <button type="button" class="button primary small" onClick={() => setRole(props.callId, agent.agentId, 'in')}>{t('calls.letIn')}</button>
+        <button type="button" class="button ghost small" onClick={() => setRole(props.callId, agent.agentId, 'out')}>{t('calls.notNow')}</button>
       </span>
     </div>
   );

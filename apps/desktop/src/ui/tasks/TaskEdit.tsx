@@ -5,6 +5,7 @@
 // 04.12.2026: the title is renamed in a dialog (task-menu.ts renameTask) – no title edited in place any more.
 // Owns: the time chip and its field. Never: the details' frame (TaskFacts.tsx) or the calls (page-actions.ts).
 
+import { t } from '../lib/i18n.ts';
 import { useRef, useState } from 'preact/hooks';
 import type { Task } from '../../shared/model/tasks.ts';
 import { findTimes, type TimePhrase } from '../../shared/text/when.ts';
@@ -16,11 +17,11 @@ import { setTime } from './page-actions.ts';
 import { phraseText, whenOf } from './when-text.ts';
 
 function hintOf(text: string, phrases: readonly TimePhrase[], used: TimePhrase | undefined): string {
-  if (!text.trim()) return 'Type a day or a time';
-  if (used) return 'Enter sets it';
-  if (phrases.length > 1) return 'Pick the time you mean';
-  if (phrases.length === 1) return 'Click the day to use it';
-  return 'No time found in it';
+  if (!text.trim()) return t('tasks.enterDay');
+  if (used) return t('tasks.enterSets');
+  if (phrases.length > 1) return t('tasks.pickTime');
+  if (phrases.length === 1) return t('tasks.pickDay');
+  return t('tasks.timeNotFound');
 }
 
 /** The small field under the time chip. */
@@ -41,26 +42,26 @@ function TimeField(props: { task: Task; onDone: () => void }) {
   };
   return (
     <form class="time-field" onSubmit={(event) => { event.preventDefault(); if (used && !busy) void save(used); }}>
-      <input class="input" type="text" value={text} maxLength={200} autoFocus disabled={busy} aria-label="New time"
-        placeholder="Tomorrow 15:00 · Fri · /9:30"
+      <input class="input" type="text" value={text} maxLength={200} autoFocus disabled={busy} aria-label={t('tasks.newTime')}
+        placeholder={t('tasks.timeExample')}
         onInput={(event) => { setText((event.currentTarget as HTMLInputElement).value); }}
         onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); props.onDone(); } }} />
       <div class="time-field-chips">
         {used && (
           <span class="task-chip when">{phraseText(used, now, zone)}
-            <button type="button" class="task-chip-x" aria-label="Not this time" title="Not this time" onClick={() => setChoice(drop(choice, used))}>×</button>
+            <button type="button" class="task-chip-x" aria-label={t('tasks.notThisTime')} title={t('tasks.notThisTime')} onClick={() => setChoice(drop(choice, used))}>×</button>
           </span>
         )}
         {phrases.filter((phrase) => phrase !== used).map((phrase) => (
-          <button key={`${phrase.start}:${phrase.text}`} type="button" class="task-chip open" title="Set this time" disabled={busy} onClick={() => void save(phrase)}>
+          <button key={`${phrase.start}:${phrase.text}`} type="button" class="task-chip open" title={t('tasks.setThisTime')} disabled={busy} onClick={() => void save(phrase)}>
             {phraseText(phrase, now, zone)}
           </button>
         ))}
         <span class="task-input-hint">{hintOf(text, phrases, used)}</span>
       </div>
       <div class="w-actions">
-        <Button type="submit" variant="primary" busy={busy} disabled={!used}>Set</Button>
-        {task.at !== undefined && <Button type="button" variant="ghost" disabled={busy} onClick={() => void save(null)}>No time</Button>}
+        <Button type="submit" variant="primary" busy={busy} disabled={!used}>{t('tasks.set')}</Button>
+        {task.at !== undefined && <Button type="button" variant="ghost" disabled={busy} onClick={() => void save(null)}>{t('tasks.noTime')}</Button>}
       </div>
     </form>
   );
@@ -77,8 +78,8 @@ export function TimeChip(props: { task: Task; now: number; editable: boolean }) 
   if (!props.editable) return when ? <span class={tone}>{text}</span> : null;
   return (
     <>
-      <button ref={ref} type="button" class={`${tone} time`} aria-haspopup="dialog" aria-expanded={open} title="Set the time" onClick={() => setOpen(!open)}>{text}</button>
-      <Popover anchor={ref.current} open={open} onClose={() => setOpen(false)} placement="bottom-start" class="time-pop" label="Time" width={300}>
+      <button ref={ref} type="button" class={`${tone} time`} aria-haspopup="dialog" aria-expanded={open} title={t('tasks.setTime')} onClick={() => setOpen(!open)}>{text}</button>
+      <Popover anchor={ref.current} open={open} onClose={() => setOpen(false)} placement="bottom-start" class="time-pop" label={t('tasks.time')} width={300}>
         <TimeField task={task} onDone={() => setOpen(false)} />
       </Popover>
     </>

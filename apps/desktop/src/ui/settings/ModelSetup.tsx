@@ -12,6 +12,7 @@
 // below, their row installs the CLI and starts its sign-in (accounts.add). The first run's card lists them only when found.
 // Owns: this layout and its PC scan (accounts.detect, again after a plan flow). Never: a flow's steps (plan-setup.ts).
 
+import { t } from '../lib/i18n.ts';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { envKeyProvider, type DetectionReport, type FoundLogin } from '../../shared/model/providers.ts';
@@ -53,14 +54,14 @@ function CliRow(props: { cli: Cli; scanned: boolean; onChanged: () => void }) {
     else pushToast({ title: `${view.name}: ${stateLabel(added)}` });
   });
   const need = action === 'install' ? ROW_INSTALLS.get(provider) : undefined;
-  const hint = !props.scanned ? 'Looking…' : need ? `${view.hint} · ${busy ? 'installing…' : need}` : view.hint;
+  const hint = !props.scanned ? t('setup.looking') : need ? `${view.hint} · ${busy ? 'installing…' : need}` : view.hint;
   return (
     <Row class="cli-row" label={view.name} hint={hint} reserve>
       <span class="account-slot">
-        {need && <ActionButton label="Install" busy={busy} onClick={() => add(false)} />}
-        {(action === 'sign-in' || action === 'add') && <ActionButton label="Sign in" busy={busy} onClick={() => add(false)} />}
-        {action === 'add-again' && <ActionButton label="Add again" busy={busy} onClick={() => add(true)} />}
-        {action === 'check' && <ActionButton label="Check again" busy={busy} onClick={props.onChanged} />}
+        {need && <ActionButton label={t('setup.install')} busy={busy} onClick={() => add(false)} />}
+        {(action === 'sign-in' || action === 'add') && <ActionButton label={t('setup.signIn')} busy={busy} onClick={() => add(false)} />}
+        {action === 'add-again' && <ActionButton label={t('setup.addAgain')} busy={busy} onClick={() => add(true)} />}
+        {action === 'check' && <ActionButton label={t('setup.checkAgain')} busy={busy} onClick={props.onChanged} />}
       </span>
     </Row>
   );
@@ -75,8 +76,8 @@ function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; onChanged: (
   const [busy, run] = useBusy();
   const text = foundText(found, props.cli);
   const name = PROVIDER_NAMES[found.provider] ?? found.provider;
-  const from = found.where === 'this-pc' ? 'It is signed in on this PC.'
-    : found.declined ? 'The sign‑in is on this PC.' : 'Another company on this PC made this sign‑in.';
+  const from = found.where === 'this-pc' ? t('setup.signedIn')
+    : found.declined ? t('setup.signInHere') : t('setup.signInOtherCompany');
   // 17.11.2026 (Konrad #109): "Use" asks where the login goes; only "On all PCs of this company" syncs it.
   // 0.3.20 (Konrad #830, 24.11.2026): they are the person's own PCs \u2013 "On all PCs of this company" is the preselected answer.
   const use = async () => {
@@ -84,29 +85,29 @@ function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; onChanged: (
       title: `Use ${name} in this company?`,
       body: `${found.email ? `Login: ${found.email}. ` : ''}${from} Where should it be used?`,
       choices: [
-        { value: 'company', label: 'On all PCs of this company', hint: 'The account and its sign\u2011in go to every PC of this company' },
-        { value: 'pc', label: 'Only on this PC', hint: 'The company\'s other PCs get neither the account nor the sign\u2011in' },
+        { value: 'company', label: t('setup.allPcs'), hint: t('setup.allPcsHint') },
+        { value: 'pc', label: t('setup.onlyHere'), hint: t('setup.onlyHereHint') },
       ],
-      value: 'company', confirmLabel: 'Use',
+      value: 'company', confirmLabel: t('setup.useAccount'),
     });
     if (where === null) return;
     await run(async () => {
       const added = await rpc.call('accounts.useFound', { key: found.key, thisPcOnly: where === 'pc' });
       accounts.value = await rpc.call('accounts.list');
       props.onChanged();
-      pushToast({ title: `${name}: ${stateLabel(added)}`, body: where === 'pc' ? 'Used on this PC only.' : 'Used on all PCs of this company.' });
+      pushToast({ title: `${name}: ${stateLabel(added)}`, body: where === 'pc' ? t('setup.usedHere') : t('setup.usedEverywhere') });
     });
   };
   const decline = () => void run(async () => {
     await rpc.call('accounts.declineFound', { key: found.key });
     props.onChanged();
-    pushToast({ title: `${name} not used here`, body: 'Still signed in on this PC.' });
+    pushToast({ title: `${name} not used here`, body: t('setup.stillSignedIn') });
   });
   return (
     <Row class={`found-row${found.declined ? ' declined' : ''}`} label={text.label} hint={text.hint}>
       <span class="found-actions">
-        <ActionButton variant={found.declined ? 'secondary' : 'primary'} label="Use" busy={busy} onClick={() => void use()} />
-        {!found.declined && <ActionButton label="Not here" disabled={busy} onClick={decline} />}
+        <ActionButton variant={found.declined ? 'secondary' : 'primary'} label={t('setup.useAccount')} busy={busy} onClick={() => void use()} />
+        {!found.declined && <ActionButton label={t('setup.notHere')} disabled={busy} onClick={decline} />}
       </span>
     </Row>
   );
@@ -125,7 +126,7 @@ function EnvKeyRow(props: { name: string }) {
   });
   return (
     <Row label={PROVIDER_NAMES[provider] ?? provider} hint={`Key in ${name}${typed ? ' · already connected with another key' : ''}`} reserve>
-      <span class="account-slot"><ActionButton label="Use" busy={busy} onClick={use} /></span>
+      <span class="account-slot"><ActionButton label={t('setup.useAccount')} busy={busy} onClick={use} /></span>
     </Row>
   );
 }
@@ -166,8 +167,8 @@ export function ModelSetup(props: { children?: ComponentChildren; everyPlan?: bo
       {report?.envKeys.map((name) => <EnvKeyRow key={name} name={name} />)}
       <div class="model-setup-buttons">
         <PlanButtons report={() => report} />
-        <Button variant="secondary" class="small" aria-pressed={form === 'api'} onClick={() => toggle('api')}>API key</Button>
-        <Button variant="secondary" class="small" aria-pressed={form === 'local'} onClick={() => toggle('local')}>Local server</Button>
+        <Button variant="secondary" class="small" aria-pressed={form === 'api'} onClick={() => toggle('api')}>{t('setup.apiKey')}</Button>
+        <Button variant="secondary" class="small" aria-pressed={form === 'local'} onClick={() => toggle('local')}>{t('setup.localServer')}</Button>
         <SignInLink url={view?.url} />
       </div>
       <p class={`model-setup-status${view?.tone ? ` ${view.tone}` : ''}`} role="status" title={view?.text}>{view?.text ?? ''}</p>

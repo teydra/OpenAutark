@@ -7,6 +7,7 @@
 // runtime ends the first run (onboarding step 'done'); this card closes with it. Back returns to the choice card.
 // Owns: this card. Never: copies data from another device or says it will, or ends the first run itself.
 
+import { t } from '../lib/i18n.ts';
 import { useEffect } from 'preact/hooks';
 import { can } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
@@ -20,7 +21,7 @@ export function ConnectCard(props: { onClose: () => void }) {
   const done = settings.value?.onboarding.step === 'done';
   useEffect(() => { if (done) props.onClose(); }, [done]);
   return (
-    <Card id="first-run-connect" title="Connect to an existing company" actions={<Button variant="secondary" onClick={props.onClose}>Back</Button>}>
+    <Card id="first-run-connect" title={t('setup.join')} actions={<Button variant="secondary" onClick={props.onClose}>{t('setup.back')}</Button>}>
       <div class="first-run-rows">
         {can('remote.connect') && <JoinCode outgoing={remote.data?.outgoing} />}
       </div>

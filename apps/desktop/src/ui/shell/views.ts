@@ -17,18 +17,19 @@
 // connection that may not read chats gets the Tasks page there too.
 // Owns: route → view mapping, the phone's title and push rule. Never: layout chrome, header markup or view content.
 
+import { t } from '../lib/i18n.ts';
 import { h } from 'preact';
 import type { ComponentChildren } from 'preact';
 import { Header } from '../lib/header.tsx';
 import type { HeaderProps, HeaderZone } from '../lib/header.tsx';
 import type { Route } from '../lib/router.ts';
-import { DESTINATIONS } from '../lib/vocab.ts';
+import { destination } from '../lib/vocab.ts';
 import type { NavKey } from '../lib/vocab.ts';
 import { ChatView } from '../chat/ChatView.tsx';
 import { ChatList, chatListHeader } from '../chat/ChatList.tsx';
 import { FirstRun } from '../onboarding/FirstRun.tsx';
 import { firstRunActive } from '../onboarding/first-run.ts';
-import { FIRST_RUN_TITLE } from '../onboarding/first-run-model.ts';
+import { firstRunTitle } from '../onboarding/first-run-model.ts';
 import { TasksPage } from '../tasks/TasksPage.tsx';
 import { TaskChat } from '../tasks/TaskChat.tsx';
 import { roomOf } from '../lib/store.ts';
@@ -110,7 +111,7 @@ function teamBody(current: Extract<Route, { view: 'team' }>): { key: string; bod
 }
 
 const EMPTY_CHATS: HeaderSource = () => ({ title: '' });
-const CALLS_HEADER: HeaderSource = () => ({ title: DESTINATIONS.calls });
+const CALLS_HEADER: HeaderSource = () => ({ title: destination('calls') });
 
 function mainView(current: Route): ZoneView {
   switch (current.view) {
@@ -143,10 +144,10 @@ export function desktopViews(current: Route): DesktopViews {
 
 /** The top row's title of a tab: the destination's name, Settings for the settings list. */
 export function tabTitle(current: Route): string {
-  if (current.view === 'settings') return 'Settings';
-  if (current.view === 'tasks' && firstRunActive()) return FIRST_RUN_TITLE; // the computer's header says the same
+  if (current.view === 'settings') return t('shell.settings');
+  if (current.view === 'tasks' && firstRunActive()) return firstRunTitle(); // the computer's header says the same
   const key: NavKey = current.view === 'chat' ? 'chats' : current.view;
-  return DESTINATIONS[key];
+  return destination(key);
 }
 
 /** Pushed screens: a chat, an open task (its chat), an agent, a person and Add person. */

@@ -16,6 +16,7 @@
 // Who works and what comes from the chat's running runs (lib/working.ts runsIn), as in the header.
 // Owns: the row markup. Never: list ordering (ChatList does).
 
+import { t } from '../lib/i18n.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { Icon } from '../lib/ui.tsx';
 import { ChatFace, chatPartner, chatTitle, partnerPage } from '../lib/chat-face.tsx';
@@ -81,9 +82,9 @@ export function ChatRow(props: { chat: ConversationSummary; active: boolean; mut
         </button>
       )}
       {page
-        ? <span class="chat-row-avatar to-agent" title={page.kind === 'agent' ? 'Open agent' : 'Open profile'}
+        ? <span class="chat-row-avatar to-agent" title={page.kind === 'agent' ? t('chat.openAgent') : t('chat.openProfile')}
           onClick={(event) => { event.stopPropagation(); if (page.kind === 'agent') go.agent(page.id); else go.person(page.id); }}><ChatFace chat={chat} size={props.child ? 28 : 36} /></span>
-        : <span class="chat-row-avatar to-details" title="Chat details"
+        : <span class="chat-row-avatar to-details" title={t('chat.chatDetails')}
           onClick={(event) => { event.stopPropagation(); openDetails(chat.id); }}><ChatFace chat={chat} size={props.child ? 28 : 36} /></span>}
       <button type="button" class="chat-row-open" onClick={() => navigate({ view: 'chat', id: chat.id })}>
         <span class="chat-row-line">
@@ -92,7 +93,7 @@ export function ChatRow(props: { chat: ConversationSummary; active: boolean; mut
         </span>
         <span class="chat-row-line">
           <span class={`row-preview${chat.draft ? ' draft' : ''}`}>{!preview ? <>&nbsp;</> : props.mark ? <Marked text={matchWindow(preview, props.mark)} query={props.mark} /> : preview}</span>
-          {chat.pinned && <Icon name="push-pin" size={12} class="row-pin" title="Pinned" />}
+          {chat.pinned && <Icon name="push-pin" size={12} class="row-pin" title={t('chat.pinned')} />}
           {!props.muted && (
             <span class="unread-slot">
               {chat.unread > 0 && <span class={`unread-badge tabular${important ? ' important' : ''}`} aria-label={`${chat.unread} unread${important ? ', important' : ''}`}>{chat.unread > 99 ? '99+' : chat.unread}</span>}

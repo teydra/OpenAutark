@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { USAGE_LINE } from '../../../src/ui/settings/usage-count.ts';
+import { UI_WORDS } from '../../../src/ui/lib/ui-words.ts';
 import { SECTIONS } from '../../../src/runtime/settings/schema.ts';
 
 test('settings.json keeps section usage, key count, marked unused – old files still load', () => {
@@ -12,6 +12,8 @@ test('settings.json keeps section usage, key count, marked unused – old files 
   assert.deepEqual(section?.keys.map((key) => [key.key, key.type]), [['count', 'boolean']]);
   assert.match(section?.keys[0].about ?? '', /^Unused since 02\.12\.2026/);
 });
+
+const USAGE_LINE = UI_WORDS['setup.usage'].en;
 
 test('the first run\'s line says what goes out', () => {
   for (const word of ['hourly', 'platform', 'no ID', 'no version', 'no content', 'IP address']) assert.ok(USAGE_LINE.includes(word), word);

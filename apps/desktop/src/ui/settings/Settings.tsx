@@ -6,6 +6,7 @@
 // Owns: page → component mapping and when the search marks are applied. Never: setting values – every row is a view on settings.json,
 // a file of the data folder, or an RPC; the AI edits the same.
 
+import { language, t } from '../lib/i18n.ts';
 import type { ComponentType } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import { Boundary } from '../blocks/Boundary.tsx';
@@ -55,13 +56,13 @@ function ModelsPage() {
   const running = useAccountsRunning();
   return (
     <>
-      {providers && <Group title="Providers" id="settings-models">
+      {providers && <Group title={t('general.providers')} id="settings-models">
         <ModelSetup everyPlan>
           {others.flatMap(({ accounts: list }) => list.map((account) => <AccountRow key={account.id} account={account} siblings={list} running={running[account.id]} />))}
         </ModelSetup>
       </Group>}
       {providers && <ModelUses />}
-      <Group title="Voice" id="settings-voice">
+      <Group title={t('general.voice')} id="settings-voice">
         <ReadingVoiceRow />
         <LearnedWordsRow />
       </Group>
@@ -106,6 +107,7 @@ export function Settings() {
   const Content = CONTENT[info.id];
   const body = useRef<HTMLDivElement>(null);
   const search = settingsSearch.value;
+  const locale = language.value;
   useEffect(() => { if (body.current) body.current.scrollTop = 0; }, [info.id]);
   useEffect(() => () => clearSearchMarks(), []); // the page went: its marks go
   // Re-apply the marks while searching (content may render late, so observe changes briefly).
@@ -124,15 +126,15 @@ export function Settings() {
       if (pending) return;
       pending = requestAnimationFrame(() => { pending = 0; apply(); });
     });
-    observer.observe(el, { childList: true, subtree: true });
+    observer.observe(el, { childList: true, subtree: true, characterData: true });
     const stop = setTimeout(() => observer.disconnect(), 3000);
     return () => { observer.disconnect(); clearTimeout(stop); if (pending) cancelAnimationFrame(pending); };
-  }, [search, info.id]);
+  }, [search, info.id, locale]);
   return (
     <div class="settings-view">
       {!isMobile.value && <Header zone="main" class="settings-top" title={info.title}
-        lead={{ id: 'back', icon: 'arrow-left', label: 'Back to workspace', onClick: closeSettings }}
-        near={can('system.root') ? [{ id: 'open-file', icon: info.file.path.includes('.') ? 'file' : 'folder', label: info.file.label, onClick: () => void openInTab(info.file.path, info.file.base), contextMenu: () => [{ items: [{ label: 'Open with system', onSelect: () => void openInData(info.file.path, info.file.base) }] }] }] : []} />}
+        lead={{ id: 'back', icon: 'arrow-left', label: t('general.backWorkspace'), onClick: closeSettings }}
+        near={can('system.root') ? [{ id: 'open-file', icon: info.file.path.includes('.') ? 'file' : 'folder', label: info.file.label, onClick: () => void openInTab(info.file.path, info.file.base), contextMenu: () => [{ items: [{ label: t('general.systemOpen'), onSelect: () => void openInData(info.file.path, info.file.base) }] }] }] : []} />}
       <div class="settings-body" ref={body}>
         <div class="settings-content" data-section={info.id}>
           <Boundary key={info.id}><Content /></Boundary>

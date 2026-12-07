@@ -6,10 +6,11 @@
 /** The main destinations' keys. */
 export type NavKey = 'tasks' | 'chats' | 'calls' | 'team';
 
-/** The main destinations by nav key, in the order of the desktop rail and the phone tabs (Tasks · Chats · Calls · Team). */
-export const DESTINATIONS: Readonly<Record<NavKey, string>> = {
-  tasks: 'Tasks',
-  chats: 'Chats',
-  calls: 'Calls', // Calls rebuilt 07.12.2026 (DESIGN §2.2): Tasks · Chats · Calls · Team
-  team: 'Team',
-};
+import { t, type TextKey } from './i18n.ts';
+
+/** The main destinations in rail and phone-tab order. */
+const DESTINATIONS = {
+  tasks: 'nav.tasks', chats: 'nav.chats', calls: 'nav.calls', team: 'nav.team',
+} as const satisfies Readonly<Record<NavKey, TextKey>>;
+
+export const destination = (key: NavKey): string => t(DESTINATIONS[key]);

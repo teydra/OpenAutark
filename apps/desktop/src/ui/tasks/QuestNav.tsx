@@ -8,6 +8,7 @@
 // 04.12.2026: the owner removed the "+" and the "New task with parts" menu item; the receiver decides whether a line needs parts.
 // Owns: this column. Never: the lists' rules (page-model.ts) or header markup (lib/header.tsx).
 
+import { t } from '../lib/i18n.ts';
 import { useEffect } from 'preact/hooks';
 import type { CalendarSource } from '../../shared/model/calendar.ts';
 import type { HeaderProps } from '../lib/header.tsx';
@@ -26,18 +27,18 @@ import { asView } from './work-model.ts';
 
 /** The quest column's header data: "Tasks". */
 export function questNavHeader(): HeaderProps {
-  return { title: 'Tasks', class: 'quest-nav-head' };
+  return { title: t('tasks.tasks'), class: 'quest-nav-head' };
 }
 
 const connect = () => void setUpWithAi(connectCalendarRequest());
-const connectItem = { label: 'Connect a calendar…', onSelect: connect };
+const connectItem = () => ({ label: t('tasks.connectCalendar'), onSelect: connect });
 
 function sourceMenu(source: CalendarSource): MenuSection[] {
   const needs = source.status === 'reconnect' || source.status === 'error';
-  return [{ items: [...(needs ? [{ label: 'Reconnect…', onSelect: () => void setUpWithAi(`Reconnect the calendar "${source.label}" to the Tasks page. `) }] : []), connectItem] }];
+  return [{ items: [...(needs ? [{ label: t('tasks.reconnect'), onSelect: () => void setUpWithAi(`Reconnect the calendar "${source.label}" to the Tasks page. `) }] : []), connectItem()] }];
 }
 
-const STATUS: Partial<Record<CalendarSource['status'], string>> = { error: 'Sync failed', reconnect: 'Needs a new sign-in', syncing: 'Syncing…' };
+const STATUS: Partial<Record<CalendarSource['status'], string>> = { get error() { return t('tasks.syncError'); }, get reconnect() { return t('tasks.newSignIn'); }, get syncing() { return t('tasks.syncing'); } };
 
 function SourceRow(props: { source: CalendarSource }) {
   const { source } = props;
@@ -68,25 +69,25 @@ export function QuestNav() {
   useEffect(() => watchSources(), []);
   const lists = questLines(taskIndex.value);
   const open = shownConversationId.value; // the open task's room: the quest itself or the task of an open part
-  const menu = useContextMenu(() => [{ items: [connectItem] }]);
+  const menu = useContextMenu(() => [{ items: [connectItem()] }]);
   return (
     <div class="sidebar-section quest-nav" {...menu}>
-      <h3 class="quest-label">With you</h3>
+      <h3 class="quest-label">{t('tasks.withYou')}</h3>
       {lists.withYou.map((line) => <QuestItem key={line.quest.id} line={line} mine open={open === line.quest.id} />)}
       <button type="button" class="quest-item" aria-pressed={otherOnly.value} onClick={() => { otherOnly.value = !otherOnly.value; }}>
         <span class="task-dot" aria-hidden="true" />
-        <span class="quest-name">Other</span>
+        <span class="quest-name">{t('tasks.other')}</span>
         <span class="quest-count tabular">{lists.other}</span>
       </button>
-      {lists.aiOnly.length > 0 && <h3 class="quest-label">AI only</h3>}
+      {lists.aiOnly.length > 0 && <h3 class="quest-label">{t('tasks.aiOnly')}</h3>}
       {lists.aiOnly.map((line) => <QuestItem key={line.quest.id} line={line} mine={false} open={open === line.quest.id} />)}
       {sources.value.length > 0 && (
         <>
-          <h3 class="quest-label">Calendars</h3>
+          <h3 class="quest-label">{t('tasks.calendars')}</h3>
           <ul class="quest-sources">{sources.value.map((source) => <SourceRow key={source.id} source={source} />)}</ul>
         </>
       )}
-      <button type="button" class="sidebar-action" onClick={connect}>Connect a calendar…</button>
+      <button type="button" class="sidebar-action" onClick={connect}>{t('tasks.connectCalendar')}</button>
     </div>
   );
 }

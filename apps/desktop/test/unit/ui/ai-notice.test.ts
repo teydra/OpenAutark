@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
-import { AI_NOTICE_ID, AI_NOTICE_TEXT, aiNotice, type AiNoticeInput } from '../../../src/ui/onboarding/ai-notice.ts';
+import { AI_NOTICE_ID, aiNotice, type AiNoticeInput } from '../../../src/ui/onboarding/ai-notice.ts';
 import { resetClock } from '../../../src/ui/lib/limits.ts';
 import { NOTICE_PRIORITY } from '../../../src/ui/shell/notices.ts';
 
@@ -22,7 +22,7 @@ test('after the first run with nothing that answers: one warn line on the Tasks 
   const notice = aiNotice(input({ accounts: [account({ state: 'needs_login' })] }), () => opened.push('models'));
   assert.equal(notice?.id, AI_NOTICE_ID);
   assert.equal(notice?.text, "No AI is connected yet – your team can't start.");
-  assert.equal(AI_NOTICE_TEXT, notice?.text);
+  assert.equal("No AI is connected yet – your team can't start.", notice?.text);
   assert.equal(notice?.tone, 'warn');
   assert.equal(notice?.priority, NOTICE_PRIORITY.setup);
   assert.equal(notice?.onDismiss, undefined, 'a status, not an offer to dismiss');

@@ -15,6 +15,7 @@
 // Never: records (blocks/ui/recorder.ts) or uploads (record-take.ts) itself, or keeps the camera or microphone open
 // once the bar closed.
 
+import { t } from '../../lib/i18n.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { duration } from '../../blocks/ask.ts';
@@ -93,9 +94,9 @@ function RecordBar(props: BarProps) {
       rec.reset();
       onClose();
     } catch (error) {
-      if (!alive.current) { toastError(error, 'Recording not attached'); return; } // it waits for the chat's next visit
+      if (!alive.current) { toastError(error, t('chat.recordError')); return; } // it waits for the chat's next visit
       setProgress(null);
-      setFailed(error instanceof Error && error.message ? error.message : 'The upload failed.');
+      setFailed(error instanceof Error && error.message ? error.message : t('chat.uploadError'));
     }
   };
   useEffect(() => { if (rec.take && fresh.current) { fresh.current = false; void attach(); } }, [rec.take]);
@@ -115,7 +116,7 @@ function RecordBar(props: BarProps) {
   };
   const close = async () => {
     if (progress !== null) return; // an attach ends by itself
-    if ((recording || rec.take) && !(await confirm({ title: 'Discard recording?', body: 'It is not attached yet.', confirmLabel: 'Discard', danger: true }))) return;
+    if ((recording || rec.take) && !(await confirm({ title: t('chat.discardQuestion'), body: t('chat.notAttached'), confirmLabel: t('chat.discard'), danger: true }))) return;
     rec.discard();
     onClose();
   };
@@ -131,8 +132,8 @@ function RecordBar(props: BarProps) {
       <span class="record-live">
         <span class="record-clock">
           <span class={`w-record-dot${rec.started ? '' : ' is-starting'}`} aria-hidden="true" />
-          {rec.started ? duration(rec.elapsed) : 'Starting…'}
-          {words.wpm && <span class="muted" title="Words per minute"> · {words.wpm} wpm</span>}
+          {rec.started ? duration(rec.elapsed) : t('chat.starting')}
+          {words.wpm && <span class="muted" title={t('chat.wordsPerMinute')}> · {words.wpm} {t('chat.wpm')}</span>}
         </span>
         <span class="w-live-words" title={LIVE_TITLE}><span>{liveLine(words, rec.started)}</span></span>
       </span>
@@ -140,20 +141,20 @@ function RecordBar(props: BarProps) {
   }
   else if (rec.state === 'error') { status = rec.error; tone = ' error'; }
   else if (rec.state === 'ready') status = <RecordDevice mode={mode} choice={rec.devices} onChoose={rec.chooseDevice} />;
-  else status = props.file ? 'Attaching…' : mode === 'audio' ? 'Starting microphone…' : 'Starting camera…';
+  else status = props.file ? t('chat.attaching') : mode === 'audio' ? t('chat.startMic') : t('chat.startCamera');
 
   let primary: { label: string; onClick?: () => void };
-  if (attaching || rec.take) primary = { label: 'Attach', onClick: attaching ? undefined : () => void attach() };
-  else if (recording) primary = { label: 'Stop', onClick: rec.stop };
-  else if (rec.state === 'error') primary = { label: 'Try again', onClick: () => { fresh.current = true; void rec.prepare(); } };
-  else if (rec.state === 'ready' && mode === 'video') primary = { label: 'Record', onClick: rec.start };
-  else primary = { label: props.file ? 'Attach' : mode === 'audio' ? 'Stop' : 'Record' }; // the device is opening
-  const secondary = rec.take && !attaching ? { label: 'Retake', onClick: retake }
-    : rec.state === 'ready' && mode === 'video' ? { label: 'Photo', onClick: () => void photo() } : null;
+  if (attaching || rec.take) primary = { label: t('chat.attach'), onClick: attaching ? undefined : () => void attach() };
+  else if (recording) primary = { label: t('chat.stop'), onClick: rec.stop };
+  else if (rec.state === 'error') primary = { label: t('chat.tryAgain'), onClick: () => { fresh.current = true; void rec.prepare(); } };
+  else if (rec.state === 'ready' && mode === 'video') primary = { label: t('chat.record'), onClick: rec.start };
+  else primary = { label: props.file ? t('chat.attach') : mode === 'audio' ? t('chat.stop') : t('chat.record') }; // the device is opening
+  const secondary = rec.take && !attaching ? { label: t('chat.retake'), onClick: retake }
+    : rec.state === 'ready' && mode === 'video' ? { label: t('chat.photo'), onClick: () => void photo() } : null;
   const mirrored = rec.facing ? rec.facing === 'user' : true; // a selfie view; a camera facing away is not mirrored
 
   return (
-    <div class={`record-bar mode-${mode}`} role="group" aria-label={mode === 'audio' ? 'Record audio' : 'Record video'}
+    <div class={`record-bar mode-${mode}`} role="group" aria-label={mode === 'audio' ? t('chat.recordAudio') : t('chat.recordVideo')}
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); void close(); } }}>
       {mode === 'video' && (
         <div class="record-preview">
@@ -165,7 +166,7 @@ function RecordBar(props: BarProps) {
       {secondary && <Button variant="secondary" onClick={secondary.onClick}>{secondary.label}</Button>}
       <Button variant="primary" class="record-primary" icon={primary.label === 'Stop' && recording ? 'stop' : undefined}
         busy={!primary.onClick} onClick={primary.onClick}>{primary.label}</Button>
-      <IconButton icon="x" label={recording || rec.take ? 'Discard recording' : 'Close'} size="small" iconSize={16} disabled={attaching} onClick={() => void close()} />
+      <IconButton icon="x" label={recording || rec.take ? t('chat.discardRecording') : 'Close'} size="small" iconSize={16} disabled={attaching} onClick={() => void close()} />
     </div>
   );
 }
@@ -200,7 +201,7 @@ export function useRecordSlot(conversationId: string, addPhotos: (files: File[])
   };
   const start = (mode: RecordKind) => {
     if (holdsTake(conversationId)) {
-      pushToast({ title: attachingIn.peek().has(conversationId) ? 'The recording is still being attached' : 'Attach or discard the recording first', tone: 'info' }, 4000);
+      pushToast({ title: attachingIn.peek().has(conversationId) ? t('chat.stillAttaching') : t('chat.attachOrDiscard'), tone: 'info' }, 4000);
       return;
     }
     if ((mode === 'video' && phoneCamera()) || !canRecordLive(mode)) capture(mode);

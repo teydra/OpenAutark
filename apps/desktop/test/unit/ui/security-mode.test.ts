@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SECURE_NOTICE_ACTION, SECURE_NOTICE_ID, SECURE_NOTICE_PRIORITY, SECURE_NOTICE_TEXT, secureNotice, type SecureNoticeInput } from '../../../src/ui/onboarding/ai-notice.ts';
+import { SECURE_NOTICE_ID, SECURE_NOTICE_PRIORITY, secureNotice, type SecureNoticeInput } from '../../../src/ui/onboarding/ai-notice.ts';
 import { SECURE_MODE_LINE, setSecurityMode, TRUST_MODE_LINE } from '../../../src/ui/onboarding/security-mode.ts';
 import { NOTICE_PRIORITY } from '../../../src/ui/shell/notices.ts';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
@@ -29,9 +29,9 @@ test('Secure mode after the first run: one quiet info line that opens Settings â
   assert.ok(notice);
   assert.equal(notice.id, SECURE_NOTICE_ID);
   assert.equal(notice.tone, 'info');
-  assert.equal(notice.text, SECURE_NOTICE_TEXT);
+  assert.equal(notice.text, 'Secure mode: the app asks you before the team goes beyond what you opened.');
   assert.ok(Object.values(NOTICE_PRIORITY).every((priority) => priority > SECURE_NOTICE_PRIORITY), 'lowest priority');
-  assert.deepEqual(notice.actions?.map((action) => action.label), [SECURE_NOTICE_ACTION]);
+  assert.deepEqual(notice.actions?.map((action) => action.label), ['Security settings']);
   notice.actions?.[0].run();
   assert.equal(opened, 1);
   assert.equal(notice.onDismiss, undefined, 'a state, no Dismiss');

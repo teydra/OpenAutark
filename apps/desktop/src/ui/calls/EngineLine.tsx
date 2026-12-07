@@ -5,6 +5,7 @@
 // voices and the details: engine, model, account, plan or API key with the money so far, voice mode, words spoken.
 // Owns: the line, its list, the switch and its details. Never: chooses an engine for the runtime (calls.start does).
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CallVoiceState, VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
 import { Menu, Popover } from '../lib/popover.tsx';
@@ -20,7 +21,7 @@ export function EngineLine(props: { engines: readonly VoiceEngineOffer[]; chosen
   const chosen = props.chosen;
   const items = props.engines.map((offer) => ({
     label: engineLabel(offer),
-    description: offer.available ? (offer.id === props.auto ? 'Auto picks this one' : undefined) : offer.why ?? 'Not available now',
+    description: offer.available ? (offer.id === props.auto ? t('calls.autoPick') : undefined) : offer.why ?? t('calls.unavailable'),
     checked: !props.isAuto && offer.id === chosen?.id,
     disabled: !offer.available,
     onSelect: () => { props.onPick(offer.id); setOpen(false); },
@@ -28,11 +29,11 @@ export function EngineLine(props: { engines: readonly VoiceEngineOffer[]; chosen
   return (
     <>
       <button ref={anchor} type="button" class="call-engine-line" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span class="muted">Voice:</span> <span class="call-engine-name" data-paid={chosen?.paid}>{chosen ? engineLabel(chosen) : 'No voice can run now'}</span>
+        <span class="muted">{t('calls.voiceLabel')}</span> <span class="call-engine-name" data-paid={chosen?.paid}>{chosen ? engineLabel(chosen) : t('calls.noVoice')}</span>
         <Icon name="caret-down" size={12} />
       </button>
-      <Menu anchor={anchor.current} open={open} onClose={() => setOpen(false)} placement="top-start" label="Voice for this call" width={320}
-        sections={[{ title: 'Voice for this call', items }, { items: [{ label: 'Auto', description: 'The first that can run (Settings → Calls)', checked: props.isAuto, onSelect: () => { props.onPick(null); setOpen(false); } }] }]} />
+      <Menu anchor={anchor.current} open={open} onClose={() => setOpen(false)} placement="top-start" label={t('calls.chooseVoice')} width={320}
+        sections={[{ title: t('calls.chooseVoice'), items }, { items: [{ label: t('calls.auto'), description: t('calls.firstAvailable'), checked: props.isAuto, onSelect: () => { props.onPick(null); setOpen(false); } }] }]} />
     </>
   );
 }
@@ -56,22 +57,22 @@ export function VoiceSwitch(props: { conversationId: string; voice: CallVoiceSta
   return (
     <>
       <button ref={anchor} type="button" class="call-engine-badge" data-paid={voice?.paid} data-unofficial={voice?.unofficial ? '' : undefined} aria-expanded={open}
-        aria-haspopup="dialog" title="Voice" onClick={() => setOpen(!open)}>
+        aria-haspopup="dialog" title={t('calls.voice')} onClick={() => setOpen(!open)}>
         {engineBadge(voice, props.conversation)}<Icon name="caret-down" size={12} />
       </button>
-      <Popover anchor={anchor.current} open={open} onClose={() => setOpen(false)} placement="bottom-end" label="Voice of this call" width={300} class="call-engine-details">
-        <div class="call-voice-list" role="radiogroup" aria-label="Voice">
-          {!offers && <p class="muted">Loading voices…</p>}
+      <Popover anchor={anchor.current} open={open} onClose={() => setOpen(false)} placement="bottom-end" label={t('calls.callVoice')} width={300} class="call-engine-details">
+        <div class="call-voice-list" role="radiogroup" aria-label={t('calls.voice')}>
+          {!offers && <p class="muted">{t('calls.loadingVoices')}</p>}
           {offers?.note && <p class="muted">{offers.note}</p>}
           {offers?.engines.map((offer) => (
             <button key={offer.id} type="button" role="radio" class="call-voice-option" aria-checked={offer.id === chosen} disabled={!offer.available}
               onClick={() => pickEngine(offer.id)}>
               <span>{engineLabel(offer)}</span>
-              {!offer.available && <span class="muted">{offer.why ?? 'Not available now'}</span>}
+              {!offer.available && <span class="muted">{offer.why ?? t('calls.unavailable')}</span>}
             </button>
           ))}
           {voice && chosenOffer && chosenOffer.id !== voice.engine && <p class="muted">
-            {chosenOffer.available ? 'Your pick takes over when you call next.' : `Meanwhile: ${engineBadge(voice)}.`}
+            {chosenOffer.available ? t('calls.nextVoice') : `Meanwhile: ${engineBadge(voice)}.`}
           </p>}
         </div>
         <dl>

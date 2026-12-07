@@ -11,6 +11,7 @@
 // a chat is not there yet or is gone.
 // Owns: chat layout, read marking and the catch-up start. Never: message rendering details (MessageList/Item).
 
+import { t } from '../lib/i18n.ts';
 import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { chatSpace } from '../../shared/api/workspace-browser.ts';
@@ -57,7 +58,7 @@ export function ChatView(props: { conversationId: string }) {
   useEffect(() => {
     loading.value = true;
     loadMessages(conversationId)
-      .catch((error) => toastError(error, 'Messages could not be loaded'))
+      .catch((error) => toastError(error, t('chat.loadFailed')))
       .finally(() => { loading.value = false; });
   }, [conversationId]);
 
@@ -91,7 +92,7 @@ export function ChatView(props: { conversationId: string }) {
     return () => document.removeEventListener('visibilitychange', shown);
   }, [conversationId, lastSeq, chat?.unread, live]);
 
-  if (!chat) return <ChatPlaceholder lead={chatLead()}>{gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />}</ChatPlaceholder>;
+  if (!chat) return <ChatPlaceholder lead={chatLead()}>{gone.value ? <EmptyState>{t('chat.unavailable')}</EmptyState> : <Spinner />}</ChatPlaceholder>;
 
   return (
     <div class={`chat-view${panel ? ' with-panel' : ''}`}>

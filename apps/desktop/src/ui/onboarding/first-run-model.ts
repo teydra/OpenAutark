@@ -7,6 +7,7 @@
 // that the Connect card (ConnectCard.tsx, "Enter a code") ends the layer once joining sets the step 'done' (the runtime does).
 // Owns: these pure checks. Never: reads signals, calls the runtime or renders.
 
+import { t } from '../lib/i18n.ts';
 import { welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import type { Account, AccountState, ModelInfo } from '../../shared/model/providers.ts';
 import type { OnboardingStep, Settings } from '../../shared/model/system.ts';
@@ -17,7 +18,7 @@ export const CARDS = ['ai', 'about'] as const satisfies readonly OnboardingStep[
 /** The choice card's step (B-085; the id is the former feedback-tour step's, so stored settings need no migration). */
 export const TOUR_STEP: OnboardingStep = 'tour';
 /** The layer's title: the computer's header row and the phone's top row. */
-export const FIRST_RUN_TITLE = 'Set up';
+export const firstRunTitle = (): string => t('setup.setupTitle');
 
 
 /** The layer shows on this window: settings loaded, step not 'done', the owner's window, not a preview page. */
@@ -43,7 +44,7 @@ export function previousStep(step: OnboardingStep): OnboardingStep {
 /** "Step 2 of 2" ('' for the choice, which is no numbered card). */
 export function stepText(step: OnboardingStep): string {
   if (step === TOUR_STEP) return '';
-  return `Step ${Math.max(0, indexOf(step)) + 1} of ${CARDS.length}`;
+  return t('setup.step', { current: Math.max(0, indexOf(step)) + 1, total: CARDS.length });
 }
 
 /** Account states that may still serve a model (cooling ends, unknown is not checked yet). */

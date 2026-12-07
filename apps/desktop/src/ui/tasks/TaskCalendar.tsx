@@ -10,6 +10,7 @@
 // now); a past day is only read (no slot clicks, no drags). On one column another day's head carries "Today" beside its note; at 360 px the head wraps (the note takes a second line) – nothing leaves the screen.
 // Owns: the grid's markup, the drag and the slot click. Never: what a day shows (calendar-model.ts) or the calls.
 
+import { t } from '../lib/i18n.ts';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { calendarWindow, dayZone } from '../lib/day-store.ts';
 import { agentName } from '../lib/store.ts';
@@ -117,7 +118,7 @@ function DayGrid(props: CalendarProps) {
   };
   return (
     <>
-      <div class="cal-allday" aria-label="Without a time">
+      <div class="cal-allday" aria-label={t('tasks.unscheduled')}>
         {view.allDay.map((item) => (
           <button key={item.id} type="button" class={`cal-chip ${item.kind}`} style={{ '--qc': item.hue ? `var(--wf-c${item.hue})` : 'var(--muted)' }}
             onClick={() => { if (item.taskId) openTask(item.taskId); }}><KindMark kind={item.kind} size={12} />{item.title}</button>
@@ -178,11 +179,11 @@ function WeekGrid(props: CalendarProps) {
 export function TaskCalendar(props: CalendarProps) {
   const week = props.span === 'week';
   return (
-    <section class="task-cal" aria-label="Calendar">
+    <section class="task-cal" aria-label={t('tasks.calendar')}>
       <div class="cal-head">
         <span class="cal-head-day">{week ? `Week of ${dayWord(weekOf(props.date)[0], props.today)}` : headTitle(props.date)}</span>
-        {props.todayButton && props.date !== props.today && <button type="button" class="day-list-today" onClick={() => backToToday(props.scope)}>Today</button>}
-        <span class="cal-head-note">{week ? '✓ = done' : 'Logbook before now'}</span>
+        {props.todayButton && props.date !== props.today && <button type="button" class="day-list-today" onClick={() => backToToday(props.scope)}>{t('tasks.today')}</button>}
+        <span class="cal-head-note">{week ? '✓ = done' : t('tasks.logbook')}</span>
       </div>
       {week ? <WeekGrid {...props} /> : <DayGrid {...props} />}
     </section>

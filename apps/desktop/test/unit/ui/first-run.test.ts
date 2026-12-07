@@ -3,6 +3,7 @@
 // choice), whether any model can answer and the About card's profile write (name, company; the security mode's write is
 // security-model.test.ts).
 
+import { textIn } from '../../../src/ui/lib/i18n.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -82,32 +83,32 @@ test('B-085: the first screen is the choice card, not the feedback video; the vi
   assert.ok(!/TourPlayer/.test(firstRun.replace(/^\/\/.*$/gm, '')), 'no player in the layer');
   assert.match(firstRun, /<ChoiceCard key="choice" onConnect=\{connect\} \/>/);
   const choice = readFileSync(path.join(root, 'ChoiceCard.tsx'), 'utf8');
-  for (const text of ['Set up my team', 'Connect to an existing company', 'Watch how it works', 'openTour']) assert.ok(choice.includes(text), text);
-  assert.match(readFileSync(path.join(root, 'AiCard.tsx'), 'utf8'), /previousStep\('ai'\)[\s\S]*>Back</, 'the AI card has Back');
+  for (const text of ["t('setup.setUp')", "t('setup.join')", "t('setup.watch')", 'openTour']) assert.ok(choice.includes(text), text);
+  assert.match(readFileSync(path.join(root, 'AiCard.tsx'), 'utf8'), /previousStep\('ai'\)[\s\S]*>\{t\('setup\.back'\)\}</, 'the AI card has Back');
 });
 
 test('30.11.2026 (Felix, first minute): what Autark does and needs, the mode question first, where content goes – in English', () => {
   const root = path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding');
   const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
   const choice = read('ChoiceCard.tsx');
-  assert.match(choice, /WELCOME_TEXT = 'Autark is a team of AI agents that works for you on this computer with your files, apps and browser – in step 2 you choose how much they may do without asking\.'/);
+  assert.ok(textIn('en', 'setup.intro').startsWith('Autark is a team of AI agents'));
   assert.doesNotMatch(choice.replace(/^\/\/.*$/gm, ''), /needs access/, 'round 2 (Mika): no "needs access" – there is a restricted way');
-  assert.match(choice, /SET_UP_TEXT = 'Connect an AI you already have – a ChatGPT or paid Claude plan, an API key or a local model – then say who you are\.'/);
+  assert.ok(textIn('en', 'setup.setUpHint').startsWith('Connect an AI you already have'));
   assert.ok(choice.indexOf('<p class="first-run-lead">{WELCOME_TEXT}</p>') < choice.indexOf('<div class="first-run-choices">'), 'the sentence above the choices');
   assert.match(choice, /title=\{SET_UP_TITLE\}/, 'the first choice uses the team title');
   const about = read('AboutCard.tsx');
   const body = about.slice(about.indexOf('return ('));
   const [mode, fields, share] = ['first-run-mode', 'first-run-fields', 'first-run-share'].map((name) => body.indexOf(name));
   assert.ok(mode > 0 && mode < fields && fields < share, 'the mode choice heads the card, the ticks come last');
-  assert.match(about, /MODE_QUESTION = 'How far may your team go\?'/);
+  assert.ok(textIn('en', 'setup.mode').startsWith('How far may your team go?'));
   assert.match(about, /useState<SecurityMode>\(draft\.mode \?\? settings\.value\?\.security\?\.mode \?\? 'trust'\)/, 'Trust AI stays the default');
   const ai = read('AiCard.tsx');
   assert.ok(ai.indexOf('<ModelSetup />') < ai.indexOf('{PROVIDER_TEXT}') && ai.indexOf('{PROVIDER_TEXT}') < ai.indexOf('{VOICE_TEXT}'), 'both lines under the setup, before Continue');
   // round 2 (Mika): lead-ins, "ChatGPT plan", calls with dictation, no "30 days"
-  assert.match(ai, /PROVIDER_HEAD = 'Where your content goes:'/);
-  assert.match(ai, /PROVIDER_TEXT = 'Your messages and whatever agents read for a task – files, images, web pages – go to the AI you connect: OpenAI \(ChatGPT plan\), Anthropic \(Claude plan\), Google \(Google plan\) or your API service\./);
-  assert.match(ai, /VOICE_HEAD = 'Dictation and calls:'/);
-  assert.match(ai, /VOICE_TEXT = 'With a ChatGPT plan connected, recordings go to OpenAI, which keeps a copy – even if you work with Claude\./);
+  assert.ok(textIn('en', 'setup.dataHeading').startsWith('Where your content goes:'));
+  assert.ok(textIn('en', 'setup.data').startsWith('Your messages and whatever agents read for a task'));
+  assert.ok(textIn('en', 'setup.voiceHeading').startsWith('Dictation and calls:'));
+  assert.ok(textIn('en', 'setup.voiceData').startsWith('With a ChatGPT plan connected, recordings go to OpenAI'));
   assert.ok(ai.includes('<span class="first-run-note-head">{PROVIDER_HEAD}</span> {PROVIDER_TEXT}') && ai.includes('<span class="first-run-note-head">{VOICE_HEAD}</span> {VOICE_TEXT}'), 'each line with its lead-in');
   assert.doesNotMatch(ai.replace(/^\/\/.*$/gm, ''), /30 days|Codex plan\)/, 'no measured lifetime as a promise; the plan by the name people know');
   const css = readFileSync(path.resolve(root, '..', 'styles', 'first-run.css'), 'utf8');

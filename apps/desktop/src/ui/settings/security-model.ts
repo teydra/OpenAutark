@@ -6,6 +6,7 @@
 // "Who uses this PC" row's choices and one-sentence hints (pcUse).
 // Owns: these words and rules. Never: reads signals, calls the runtime or renders.
 
+import { t } from '../lib/i18n.ts';
 import {
   CRITICAL_TOPICS, MAX_SCOPE_ITEMS, SECURE_EXTRA_TOPICS, SECURITY_LABELS, SECURITY_SWITCHES, TRUST_SWITCHES, securityDefaults, siteOfUrl,
   type ApprovalAnswer, type PcUse, type SecurityMode, type SecuritySettings, type SecuritySwitch, type SecurityTopic,
@@ -30,8 +31,8 @@ import { isStamp } from '../../shared/stamp.ts';
  * shop's own Buy button. Messages that ask: chat bridges (bridges/tools.ts), connected apps (apps/tools.ts app://).
  */
 export const MODE_ROWS: ReadonlyArray<{ id: SecurityMode; title: string; text: string }> = [
-  { id: 'trust', title: 'Trust AI', text: 'Without asking, agents change files anywhere your account can, run commands, use your apps, browser, phone and stored passwords, and message, post and spend money in your name. Written agreements guide them; you can change them in Settings › Security.' },
-  { id: 'secure', title: 'Secure', text: 'Without asking, agents work in their own folders, search the web and hire, change or archive agents. The app asks before they use your other files, commands, apps, your phone, stored passwords, messages through connected apps or a new website. On a website you have allowed, they can click and send without being asked again. The app blocks stored cards and its spending tools.' },
+  { id: 'trust', get title() { return t('setup.trustTitle'); }, get text() { return t('setup.trustText'); } },
+  { id: 'secure', get title() { return t('setup.secureTitle'); }, get text() { return t('setup.secureText'); } },
 ];
 
 export const modeTitle = (mode: SecurityMode): string => MODE_ROWS.find((row) => row.id === mode)?.title ?? mode;

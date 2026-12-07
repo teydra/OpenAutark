@@ -24,6 +24,7 @@
 // monitor then re-reads plans that are due. A runtime timer covers usage in other apps too.
 // Owns: the badges and the details card. Never: invents values (unknown or a passed reset → "–"), polls, or names the provider in text.
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { UsageSummary } from '../../shared/model/providers.ts';
 import { Popover } from '../lib/ui.tsx';
@@ -98,7 +99,7 @@ function Details(props: { entry: UsageSummary; next?: UsageSummary }) {
         );
       })}
       {resets !== undefined && <p class="usage-reset">{resetsAvailableText(resets, nextCredit(limits?.resets, now))}</p>}
-      {entry.active && next && <p class="usage-reset">Next: {planName(next)}</p>}
+      {entry.active && next && <p class="usage-reset">{t('shell.next')} {planName(next)}</p>}
     </div>
   );
 }

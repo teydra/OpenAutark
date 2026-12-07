@@ -1,30 +1,44 @@
 // Formatting helpers for times, dates, sizes and short texts (also an agent's live note: a bare tool
-// name reads as what it does, workNote). Words (weekdays, months, "1 minute
-// ago") are English like the rest of the UI; numbers follow the person's region (24 h clock,
-// day/month order) – e.g. de-AT → en-AT.
+// name reads as what it does, workNote). Display words follow the profile, region follows the browser.
 // Owns: display formatting only. Never: parses user input into dates (schedules do that).
 
+import { computed } from '@preact/signals';
+import { browserLanguage, language, type UiLanguage } from './i18n.ts';
 import { toolDoing } from '../../shared/text/step-label.ts';
 
-/** English with the region of the browser locale (falls back to plain English). */
-export function uiLocale(language: string | undefined): string {
+/** UI wording with the region of the browser locale (e.g. English in Austria keeps a 24 h clock). */
+export function uiLocale(browser: string | undefined, words: UiLanguage = 'en'): string {
   try {
-    const region = language ? new Intl.Locale(language).maximize().region : undefined;
-    if (region) return Intl.DateTimeFormat.supportedLocalesOf(`en-${region}`).length ? `en-${region}` : 'en';
+    const region = browser ? new Intl.Locale(browser).maximize().region : undefined;
+    if (region) return Intl.DateTimeFormat.supportedLocalesOf(`${words}-${region}`).length ? `${words}-${region}` : words;
   } catch { /* malformed tag */ }
-  return 'en';
+  return words;
 }
 
-export const locale = uiLocale(typeof navigator === 'undefined' ? undefined : navigator.language);
-const timeFmt = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
-/** The region's clock has AM/PM ("09:17 PM"): a time-only slot needs the wider room (call.css). */
-export const clock12 = /^h1[12]$/.test(timeFmt.resolvedOptions().hourCycle ?? '');
-const dayFmt = new Intl.DateTimeFormat(locale, { weekday: 'short' });
-const dateFmt = new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit' });
-const fullFmt = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
-const resetFmt = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const dayMonthFmt = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
-const relFmt = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+const formatters = computed(() => {
+  const words = language.value;
+  const locale = uiLocale(browserLanguage(), words);
+  const clock = words === 'de' ? { hourCycle: 'h23' as const } : {};
+  const hours = { hour: '2-digit', minute: '2-digit', ...clock } as const;
+  const date = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, options);
+  return {
+    locale,
+    time: date(hours),
+    weekdayTime: date({ weekday: 'short', ...hours }),
+    timeWithSeconds: date({ ...hours, second: '2-digit' }),
+    weekday: date({ weekday: 'short' }),
+    date: date({ day: '2-digit', month: '2-digit' }),
+    full: date({ dateStyle: 'medium', timeStyle: 'short', ...clock }),
+    reset: date({ day: 'numeric', month: 'short', ...hours }),
+    dayMonth: date({ day: 'numeric', month: words === 'de' ? 'long' : 'short' }),
+    relative: new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }),
+  };
+});
+
+export const weekdayTime = (ms: number): string => formatters.value.weekdayTime.format(ms);
+export const timeWithSeconds = (ms: number): string => formatters.value.timeWithSeconds.format(ms);
+/** The region's clock has AM/PM: a time-only slot needs wider room (call.css). */
+export const clock12 = (): boolean => /^h1[12]$/.test(formatters.value.time.resolvedOptions().hourCycle ?? '');
 
 const DAY = 86_400_000;
 
@@ -36,37 +50,37 @@ function startOfDay(ms: number): number {
 
 /** "14:05" */
 export function time(ms: number): string {
-  return timeFmt.format(ms);
+  return formatters.value.time.format(ms);
 }
 
 /** Full date and time for tooltips. */
 export function fullDate(ms: number): string {
-  return fullFmt.format(ms);
+  return formatters.value.full.format(ms);
 }
 
 /** List-row time: today → "14:05", yesterday → "Yesterday", this week → "Mon", else "12.10". */
 export function listTime(ms: number | undefined, now = Date.now()): string {
   if (!ms) return '';
   const days = Math.round((startOfDay(now) - startOfDay(ms)) / DAY);
-  if (days <= 0) return timeFmt.format(ms);
-  if (days === 1) return relFmt.format(-1, 'day').replace(/^./, (c) => c.toUpperCase());
-  if (days < 7) return dayFmt.format(ms);
-  return dateFmt.format(ms);
+  if (days <= 0) return formatters.value.time.format(ms);
+  if (days === 1) return formatters.value.relative.format(-1, 'day').replace(/^./, (c) => c.toUpperCase());
+  if (days < 7) return formatters.value.weekday.format(ms);
+  return formatters.value.date.format(ms);
 }
 
 /** A moment in a short log, said once: today "19:57", any other day the date with the time, "16.11. 19:57". */
 export function logTime(ms: number, now = Date.now()): string {
-  return startOfDay(ms) === startOfDay(now) ? timeFmt.format(ms) : `${dateFmt.format(ms)} ${timeFmt.format(ms)}`;
+  return startOfDay(ms) === startOfDay(now) ? formatters.value.time.format(ms) : `${formatters.value.date.format(ms)} ${formatters.value.time.format(ms)}`;
 }
 
 /** "in 3 h", "5 min ago" … */
 export function relative(ms: number, now = Date.now()): string {
   const diff = ms - now;
   const abs = Math.abs(diff);
-  if (abs < 60_000) return relFmt.format(0, 'second');
-  if (abs < 3_600_000) return relFmt.format(Math.round(diff / 60_000), 'minute');
-  if (abs < DAY) return relFmt.format(Math.round(diff / 3_600_000), 'hour');
-  return relFmt.format(Math.round(diff / DAY), 'day');
+  if (abs < 60_000) return formatters.value.relative.format(0, 'second');
+  if (abs < 3_600_000) return formatters.value.relative.format(Math.round(diff / 60_000), 'minute');
+  if (abs < DAY) return formatters.value.relative.format(Math.round(diff / 3_600_000), 'hour');
+  return formatters.value.relative.format(Math.round(diff / DAY), 'day');
 }
 
 /**
@@ -74,17 +88,17 @@ export function relative(ms: number, now = Date.now()): string {
  * "in 2 days", never the rounded "tomorrow" of relative().
  */
 export function relativeDay(ms: number, now = Date.now()): string {
-  return relFmt.format(Math.round((startOfDay(ms) - startOfDay(now)) / DAY), 'day');
+  return formatters.value.relative.format(Math.round((startOfDay(ms) - startOfDay(now)) / DAY), 'day');
 }
 
 /** "30 Oct" – a day without its time, the month as a word (the reset dates' style) */
 export function dayMonth(ms: number): string {
-  return dayMonthFmt.format(ms);
+  return formatters.value.dayMonth.format(ms);
 }
 
 /** "20 Oct, 14:27" */
 export function resetTime(ms: number): string {
-  return resetFmt.format(ms);
+  return formatters.value.reset.format(ms);
 }
 
 export function fileSize(bytes: number): string {
@@ -122,7 +136,7 @@ export function plainPreview(markdown: string, max = 140): string {
 
 export function money(amount: number, currency: string): string {
   try {
-    return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount);
+    return new Intl.NumberFormat(formatters.value.locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount);
   } catch {
     return `${amount} ${currency}`;
   }

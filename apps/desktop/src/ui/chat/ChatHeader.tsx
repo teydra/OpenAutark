@@ -16,6 +16,7 @@
 // (chat-face.tsx chatSubtitle), the task's menu on its title (chat-actions.ts) and "Task details" as its panel's name.
 // Owns: the chat header's data and title markup. Never: shows provider logos or invented titles.
 
+import { t } from '../lib/i18n.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { Icon } from '../lib/ui.tsx';
 import { ChatFace, chatPartner, chatSubtitle, chatTitle, partnerPage } from '../lib/chat-face.tsx';
@@ -40,7 +41,7 @@ import { feedbackCell } from '../feedback/cell.tsx';
 import { connectionAway } from '../shell/connection-line.ts';
 
 /** The details panel's name: a task's room's is the task's. */
-export const panelTitle = (chat: Pick<ConversationSummary, 'task'>): string => (chat.task ? 'Task details' : 'Chat details');
+export const panelTitle = (chat: Pick<ConversationSummary, 'task'>): string => (chat.task ? t('chat.taskDetails') : t('chat.chatDetails'));
 
 /** Back from the open task – after "Discard recording?" when its tool holds a take not sent yet. */
 function leaveTask(): void {
@@ -80,8 +81,8 @@ function ChatTitle(props: { chat: ConversationSummary }) {
           <span class="chat-title">{chatTitle(chat)}</span>
           <Icon name={open ? 'caret-up' : 'caret-down'} size={12} class="chat-title-caret" />
         </button>
-        <div class="chat-sub" data-clock={clock12 ? '12' : undefined}>
-          {away ? <span class="chat-resting chat-away" title={away}><span class="away-long">{away}</span><span class="away-short" aria-hidden="true">Offline</span></span> : status
+        <div class="chat-sub" data-clock={clock12() ? '12' : undefined}>
+          {away ? <span class="chat-resting chat-away" title={away}><span class="away-long">{away}</span><span class="away-short" aria-hidden="true">{t('chat.offline')}</span></span> : status
             ? <LiveLine text={status} short={liveShort(solo, runs, nameOf)} names={liveNames(solo, runs, nameOf)} open={linesOpen(runIds)} onToggle={() => toggleLines(runIds)} />
             : resting && <span class="chat-resting">{resting}</span>}
         </div>
@@ -97,7 +98,7 @@ function useChatHeader(chat: ConversationSummary): HeaderProps {
   const title = <ChatTitle chat={chat} />;
   const open = chatAreaOpen.value;
   const tabs = (id: string): HeaderCell => ({
-    id, icon: 'globe', label: 'Chat tabs', pressed: open, expanded: open, badge: !open && chatAttention.value === chat.id ? 'dot' : undefined, onClick: () => toggleChatArea(chat.id),
+    id, icon: 'globe', label: t('chat.tabs'), pressed: open, expanded: open, badge: !open && chatAttention.value === chat.id ? 'dot' : undefined, onClick: () => toggleChatArea(chat.id),
   });
   if (isMobile.value) return { zone: 'main', class: 'chat-header', lead: chatLead(chat), title, cells: [call, tabs('workspace'), feedbackCell()] };
   return {

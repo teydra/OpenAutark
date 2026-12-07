@@ -21,5 +21,5 @@ test('the PC window shows the setting; a phone keeps to its own light/dark whate
 test('Settings › General: the Theme row only in the PC window', () => {
   const general = readFileSync(new URL('../../../src/ui/settings/GeneralPage.tsx', import.meta.url), 'utf8');
   // The group stays for the text size and the rest; only the Theme row sits behind the PC-window check.
-  assert.match(general, /<Group title="Appearance">\s*\{bridge && \( \/\/ feedback 16\.11\.2026 F15[^\n]*\n\s+<Row label="Theme"/); // [^\n]* takes a \r too
+  assert.match(general, /<Group title=\{t\('general\.appearance'\)\}>\s*\{bridge && \( \/\/ feedback 16\.11\.2026 F15[^\n]*\n\s+<Row label=\{t\('general\.theme'\)\}/); // [^\n]* takes a \r too
 });

@@ -19,7 +19,7 @@ import { platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { isMobile, settings } from '../lib/store.ts';
-import { FIRST_RUN_TITLE, TOUR_STEP, stepText } from './first-run-model.ts';
+import { firstRunTitle, TOUR_STEP, stepText } from './first-run-model.ts';
 import { AboutCard } from './AboutCard.tsx';
 import { AiCard } from './AiCard.tsx';
 import { ChoiceCard } from './ChoiceCard.tsx';
@@ -48,7 +48,7 @@ export function FirstRun() {
     : step === 'ai' ? <AiCard key="ai" /> : <AboutCard key="about" />;
   return (
     <div class="first-run-view">
-      {!isMobile.value && <Header zone="main" class="first-run-header" title={FIRST_RUN_TITLE} />}
+      {!isMobile.value && <Header zone="main" class="first-run-header" title={firstRunTitle()} />}
       <div class="first-run-scroll">
         <div class="first-run-column">
           <p class="first-run-step" aria-live="polite">{stepText(step)}</p>

@@ -4,9 +4,8 @@
 // notifications (the sound – to-dos, blockers and important
 // messages always arrive, notify/service.ts) and behaviour (start at login – desktop window only; closing the window
 // always keeps agents running in the tray, the tray's Quit ends them (20.11.2026: no second toggle for that) –, keep this
-// PC awake without keeping the screen on, Enter sends). Language and time zone come from the PC; the AI notices the
-// language the person speaks and keeps profile.language and profile.notes itself (skill app-settings). The removed rows'
-// keys stay in settings.json for the AI. Every row is a view on settings.json. A securely paired owner phone
+// PC awake without keeping the screen on, Enter sends). Language reads and writes profile.language (also used in setup).
+// Time zone follows the PC. The team's internal language is a separate setting on the AI page. Every row is a view on settings.json. A securely paired owner phone
 // also edits profile and day, and (owner 12.11.2026) the PC's own start at login, marked as changing the PC (the automatic
 // update download sits in About, beside the version, on every device); colleagues and plain-LAN devices do not.
 // 16.11.2026: last, the companies on this PC like accounts – export, import, leave, delete (CompaniesGroup.tsx).
@@ -16,6 +15,8 @@
 // task_ss5jx8n6: Behavior says in one line when no bash runs on the Windows PC (bash-view.ts).
 // Owns: these rows and their mapping onto Settings fields. Never: invents options without effect.
 
+import { WELCOME_LANGUAGES, WELCOME_LANGUAGE_NAMES } from '../../shared/text/welcome-languages.ts';
+import { t } from '../lib/i18n.ts';
 import type { NotificationSettings, Preferences, Profile } from '../../shared/model/system.ts';
 import { HumanAvatar } from '../lib/avatar.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
@@ -32,93 +33,103 @@ import { LABELS, labelPx, setSize, TEXT, textPx } from '../lib/text-size.ts';
 import { act, CLEAR, Group, PxField, Row, Segmented, TextField, Toggle } from './controls.tsx';
 import { paceChoices } from './pace-options.ts';
 
-const START_HINT = 'Opens the app when the PC starts and keeps agents working in the background';
-const THEMES = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] as const;
+const themes = () => [{ value: 'system', label: t('general.system') }, { value: 'light', label: t('general.light') }, { value: 'dark', label: t('general.dark') }] as const;
 
 export function GeneralPage() {
   const value = settings.value;
   if (!value) return null;
   const profile = value.profile;
+  const lang = profile.language.trim().toLowerCase().split(/[-_]/)[0];
+  const knownLanguage = WELCOME_LANGUAGES.some((code) => code === lang);
+  const languageLabel = t('general.language');
   const prefs = value.preferences;
   const notes = value.notifications;
-  const setProfile = (patch: Partial<Profile>) => act(() => updateSettings({ profile: patch }), 'Could not save');
-  const setPrefs = (patch: Partial<Preferences>) => act(() => updateSettings({ preferences: patch }), 'Could not save');
-  const setNotes = (patch: Partial<NotificationSettings>) => act(() => updateSettings({ notifications: patch }), 'Could not save');
+  const setProfile = (patch: Partial<Profile>) => act(() => updateSettings({ profile: patch }), t('general.saveError'));
+  const setPrefs = (patch: Partial<Preferences>) => act(() => updateSettings({ preferences: patch }), t('general.saveError'));
+  const setNotes = (patch: Partial<NotificationSettings>) => act(() => updateSettings({ notifications: patch }), t('general.saveError'));
   const locked = !canEditOwnerSettings();
   const photoUpload = canUploadOwnerPhoto();
   const lockNote = settingsLockNote();
   const person = isPersonSession();
   const installed = systemInfo.value?.packaged === true; // the launcher registers only in the installed app
   const pcOs = bridge ? os : systemInfo.value?.platform === 'win32' ? 'windows' : 'other'; // the PC's, not this phone's
-  const start = pcOs === 'windows' ? 'Start with Windows' : 'Start at login';
+  const start = pcOs === 'windows' ? t('general.startWindows') : t('general.startLogin');
   const remote = !bridge && !locked; // my secure phone changes the PC's behaviour from here
-  const onPc = (hint: string) => (remote ? `On your PC: ${hint}` : hint);
+  const onPc = (hint: string) => remote ? t('general.onPc', { hint }) : hint;
+  const startHint = t('general.startHint');
   const phoneAudio = usePhoneAudio();
   const bash = bashRowView(systemInfo.value); // task_ss5jx8n6: a Windows PC where no bash runs
 
   const pickPhoto = () => {
     if (!canUploadOwnerPhoto()) return;
     void pickFiles({ accept: 'image/*' }).then(([file]) => {
-      if (file) void act(async () => { const ref = await uploadFile(file); await updateSettings({ profile: { avatarFileId: ref.fileId } }); }, 'Could not upload photo');
+      if (file) void act(async () => { const ref = await uploadFile(file); await updateSettings({ profile: { avatarFileId: ref.fileId } }); }, t('general.photoError'));
     });
   };
 
   return (
     <>
-      <Group title="Profile" hint={locked ? (person ? 'Your name and title are set by the owner of the organisation' : lockNote) : undefined}>
-        <Row label="Photo" hint={!locked && !photoUpload ? 'Uploading a photo needs file access on this device' : undefined}>
+      <Group title={t('general.profile')} hint={locked ? (person ? t('general.profileLocked') : lockNote) : undefined}>
+        <Row label={languageLabel} hint={lang !== 'de' && lang !== 'en' ? t('general.languageFallback') : undefined}>
+          <select class="set-select" aria-label={languageLabel} value={knownLanguage ? lang : profile.language} disabled={locked}
+            onChange={(event) => void setProfile({ language: event.currentTarget.value })}>
+            {!knownLanguage && <option value={profile.language}>{profile.language}</option>}
+            {WELCOME_LANGUAGES.map((code) => <option key={code} value={code} lang={code}>{WELCOME_LANGUAGE_NAMES[code]}</option>)}
+          </select>
+        </Row>
+        <Row label={t('general.photo')} hint={!locked && !photoUpload ? t('general.photoAccess') : undefined}>
           <div class="set-inline">
             <HumanAvatar size={36} />
-            {photoUpload && <button type="button" class="button secondary small" onClick={pickPhoto}>Change</button>}
-            {!locked && <button type="button" class="button ghost small" disabled={!profile.avatarFileId} onClick={() => void setProfile({ avatarFileId: CLEAR })}>Remove</button>}
+            {photoUpload && <button type="button" class="button secondary small" onClick={pickPhoto}>{t('general.change')}</button>}
+            {!locked && <button type="button" class="button ghost small" disabled={!profile.avatarFileId} onClick={() => void setProfile({ avatarFileId: CLEAR })}>{t('general.remove')}</button>}
           </div>
         </Row>
-        <Row label="Your name"><TextField label="Your name" value={profile.name} disabled={locked} onCommit={(name) => void setProfile({ name: name.trim() })} /></Row>
-        <Row label="Company" hint="Used by your agents"><TextField label="Company" value={profile.company} disabled={locked} onCommit={(company) => void setProfile({ company: company.trim() })} /></Row>
+        <Row label={t('general.name')}><TextField label={t('general.name')} value={profile.name} disabled={locked} onCommit={(name) => void setProfile({ name: name.trim() })} /></Row>
+        <Row label={t('general.company')} hint={t('general.usedByAgents')}><TextField label={t('general.company')} value={profile.company} disabled={locked} onCommit={(company) => void setProfile({ company: company.trim() })} /></Row>
       </Group>
 
-      <Group title="Appearance">
+      <Group title={t('general.appearance')}>
         {bridge && ( // feedback 16.11.2026 F15: a phone follows its own light/dark (lib/theme.ts), so the setting is the PCs'
-          <Row label="Theme" hint="More of the look is theme.css in the data folder – ask your AI" reserve>
-            <Segmented label="Theme" value={prefs.theme} options={[...THEMES]} onChange={(theme) => void setPrefs({ theme })} />
+          <Row label={t('general.theme')} hint={t('general.themeHint')} reserve>
+            <Segmented label={t('general.theme')} value={prefs.theme} options={[...themes()]} onChange={(theme) => void setPrefs({ theme })} />
           </Row>
         )}
         {/* owner 21.11.2026: two text sizes in px, kept on this device (lib/text-size.ts) */}
-        <Row label="Labels size" hint={`Headings, chat names, setting names and other short texts · ${LABELS.min}–${LABELS.max} px, ${LABELS.base} by default`}>
-          <PxField label="Labels size" value={labelPx.value} min={LABELS.min} max={LABELS.max} onCommit={(px) => setSize(LABELS, px)} />
+        <Row label={t('general.labelSize')} hint={t('general.labelsHint', { min: LABELS.min, max: LABELS.max, base: LABELS.base })}>
+          <PxField label={t('general.labelSize')} value={labelPx.value} min={LABELS.min} max={LABELS.max} onCommit={(px) => setSize(LABELS, px)} />
         </Row>
-        <Row label="Text size" hint={`Chats, prompts and other long texts · ${TEXT.min}–${TEXT.max} px, ${TEXT.base} by default${bridge ? ` – also ${os === 'mac' ? '⌘' : 'Ctrl'} + and −` : ''}`}>
-          <PxField label="Text size" value={textPx.value} min={TEXT.min} max={TEXT.max} onCommit={(px) => setSize(TEXT, px)} />
-        </Row>
-      </Group>
-
-      <Group title="Notifications">
-        <Row label="Sound" hint="To-dos for you, blockers and important messages always arrive">
-          <Toggle label="Sound" checked={notes.sound} onChange={(sound) => void setNotes({ sound })} />
-        </Row>
-        <Row label="While an agent uses this PC" hint="A line at the bottom says who and what, with Watch to open the screen">
-          <Toggle label="Show a line while an agent uses this PC" checked={notes.computerUse} onChange={(computerUse) => void setNotes({ computerUse })} />
+        <Row label={t('general.textSize')} hint={t('general.textHint', { min: TEXT.min, max: TEXT.max, base: TEXT.base }) + (bridge ? t('general.sizeKeys', { key: os === 'mac' ? '⌘' : 'Ctrl' }) : '')}>
+          <PxField label={t('general.textSize')} value={textPx.value} min={TEXT.min} max={TEXT.max} onCommit={(px) => setSize(TEXT, px)} />
         </Row>
       </Group>
 
-      <Group title="Behavior">
+      <Group title={t('general.notifications')}>
+        <Row label={t('general.sound')} hint={t('general.soundHint')}>
+          <Toggle label={t('general.sound')} checked={notes.sound} onChange={(sound) => void setNotes({ sound })} />
+        </Row>
+        <Row label={t('general.computerUse')} hint={t('general.computerUseHint')}>
+          <Toggle label={t('general.computerUseToggle')} checked={notes.computerUse} onChange={(computerUse) => void setNotes({ computerUse })} />
+        </Row>
+      </Group>
+
+      <Group title={t('general.behavior')}>
         {(bridge || remote) && (
-          <Row label={start} hint={onPc(installed ? START_HINT : `${START_HINT} – in the installed app`)} disabled={!installed}>
+          <Row label={start} hint={onPc(installed ? startHint : t('general.installedOnly', { hint: startHint }))} disabled={!installed}>
             <Toggle label={start} checked={prefs.openAtLogin} disabled={!installed} onChange={(openAtLogin) => void setPrefs({ openAtLogin })} />
           </Row>
         )}
         {(bridge || remote) && (
-          <Row label="Keep this PC awake" hint={onPc('Stays awake on mains power; on battery only for active turns or queued night work. The screen may turn off.')}>
-            <Toggle label="Keep this PC awake" checked={prefs.keepPcAwake} onChange={(keepPcAwake) => void setPrefs({ keepPcAwake })} />
+          <Row label={t('general.awake')} hint={onPc(t('general.awakeHint'))}>
+            <Toggle label={t('general.awake')} checked={prefs.keepPcAwake} onChange={(keepPcAwake) => void setPrefs({ keepPcAwake })} />
           </Row>
         )}
         {(bridge || remote) && (
-          <Row label="Wait when memory is low" hint={onPc('Wait before starting more agent turns when memory is low. Running turns are not stopped.')}>
-            <Toggle label="Wait when memory is low" checked={prefs.memoryAwareTurns !== false} onChange={(memoryAwareTurns) => void setPrefs({ memoryAwareTurns })} />
+          <Row label={t('general.memory')} hint={onPc(t('general.memoryHint'))}>
+            <Toggle label={t('general.memory')} checked={prefs.memoryAwareTurns !== false} onChange={(memoryAwareTurns) => void setPrefs({ memoryAwareTurns })} />
           </Row>
         )}
-        <Row label="Pointer speed" hint={locked ? lockNote : onPc('How fast the agents move the mouse in your style: Like you = the speed of your recorded hand; Default: 1 in the browsers, 0.5 for this PC')}>
-          <Segmented label="Pointer speed" {...paceChoices(value.pointer?.pace)} onChange={(next) => { if (!locked) void act(() => updateSettings({ pointer: { pace: next === 'default' ? CLEAR : Number(next) } }), 'Could not save'); }} />
+        <Row label={t('general.pointer')} hint={locked ? lockNote : onPc(t('general.pointerHint'))}>
+          <Segmented label={t('general.pointer')} {...paceChoices(value.pointer?.pace)} onChange={(next) => { if (!locked) void act(() => updateSettings({ pointer: { pace: next === 'default' ? CLEAR : Number(next) } }), t('general.saveError')); }} />
         </Row>
         {phoneAudio && ( // 28.11.2026 (task_ce8270pp): this phone's own switch, kept by the Android app (lib/phone-audio.ts)
           <Row label={phoneAudio.title} hint={phoneAudio.text} disabled={!phoneAudio.available}>
@@ -126,8 +137,8 @@ export function GeneralPage() {
           </Row>
         )}
         {bridge && ( // 26.11.2026, owner: no "Enter sends" on the phone – it is a keyboard setting of the PC
-          <Row label="Enter sends" hint={prefs.enterSends ? 'Shift+Enter for a new line' : 'Ctrl+Enter sends'}>
-            <Toggle label="Enter sends" checked={prefs.enterSends} onChange={(enterSends) => void setPrefs({ enterSends })} />
+          <Row label={t('general.enter')} hint={prefs.enterSends ? t('general.newLine') : t('general.ctrlEnter')}>
+            <Toggle label={t('general.enter')} checked={prefs.enterSends} onChange={(enterSends) => void setPrefs({ enterSends })} />
           </Row>
         )}
         <BrokerRow />

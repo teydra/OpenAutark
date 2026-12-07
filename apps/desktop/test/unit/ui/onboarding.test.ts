@@ -108,7 +108,7 @@ test('Start calls onboarding.start without params and opens the Manager\'s chat'
 
 test('About you asks for name, company and language, but not permissions', () => {
   const card = readFileSync(path.join(root, 'src/ui/onboarding/AboutCard.tsx'), 'utf8');
-  assert.deepEqual([...card.matchAll(/<(?:span|label) class="field-label"[^>]*>(.*?)<\/(?:span|label)>/g)].map((match) => match[1]), ['Your name', 'Company', 'Language']);
+  assert.deepEqual([...card.matchAll(/<(?:span|label) class="field-label"[^>]*>(.*?)<\/(?:span|label)>/g)].map((match) => match[1]), ["{t('setup.name')}", "{t('setup.company')}", "{t('general.language')}"]);
   assert.doesNotMatch(card, /<textarea|firstTask/, 'no first-request field');
   assert.match(card, /useState\(draft\.name \?\? profile\?\.name \?\? ''\)/, 'a remount (desktop ↔ phone shell) starts from the draft');
   assert.match(card, /draft\.company = next/, 'every change is kept in the draft');

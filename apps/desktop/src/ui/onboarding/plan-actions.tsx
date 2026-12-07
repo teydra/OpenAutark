@@ -5,13 +5,14 @@
 // Owns: wiring the flow to the runtime, the accounts and refused-sign-in signals, timers and the window's focus, and the buttons.
 // Never: the flow's steps or texts (plan-setup.ts) or settings writes.
 
+import { t } from '../lib/i18n.ts';
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import type { DetectionReport } from '../../shared/model/providers.ts';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, signInFailures } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
-import { PLAN_LABELS, PLAN_PROVIDERS, startPlanSetup, type PlanEnv, type PlanFlow, type PlanProvider, type PlanView } from './plan-setup.ts';
+import { PLAN_PROVIDERS, startPlanSetup, type PlanEnv, type PlanFlow, type PlanProvider, type PlanView } from './plan-setup.ts';
 
 const PLAN_RPC: PlanEnv['rpc'] = {
   install: (provider) => rpc.call('accounts.install', { provider }),
@@ -57,13 +58,15 @@ export function usePlanRescan(onFinished: () => void): void {
 }
 
 /** "Claude plan", "Codex plan" and "Google plan"; busy on the running one only. */
+const PLAN_BUTTON_KEYS = { claude: 'setup.planClaude', codex: 'setup.planCodex', antigravity: 'setup.planGoogle' } as const;
+
 export function PlanButtons(props: { report: () => DetectionReport | null; disabled?: boolean }) {
   const { running } = planFlow.value;
   return (
     <>
       {PLAN_PROVIDERS.map((provider) => (
         <Button key={provider} variant="secondary" class="small model-setup-plan" busy={running === provider} disabled={props.disabled}
-          onClick={() => startPlan(provider, props.report)}>{PLAN_LABELS[provider]}</Button>
+          onClick={() => startPlan(provider, props.report)}>{t(PLAN_BUTTON_KEYS[provider])}</Button>
       ))}
     </>
   );

@@ -8,6 +8,7 @@
 // registerShellNotices calls registerAiNotice once per app start). No account notice before the snapshots or
 // during setup, or where the connection cannot read the accounts.
 
+import { t } from '../lib/i18n.ts';
 import { effect, signal } from '@preact/signals';
 import { MEDIA_ONLY_PROVIDERS, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { isUsableState } from '../../shared/model/plan-roles.ts';
@@ -21,10 +22,7 @@ import { NOTICE_PRIORITY, registerNotice, type Notice } from '../shell/notices.t
 import { noUsableModel } from './first-run-model.ts';
 
 export const AI_NOTICE_ID = 'no-ai';
-export const AI_NOTICE_TEXT = "No AI is connected yet – your team can't start.";
 export const SECURE_NOTICE_ID = 'secure-mode';
-export const SECURE_NOTICE_TEXT = 'Secure mode: the app asks you before the team goes beyond what you opened.';
-export const SECURE_NOTICE_ACTION = 'Security settings';
 /** Below every other line: a standing state, never pushing a to-do or a status out of the three shown. */
 export const SECURE_NOTICE_PRIORITY = 10;
 
@@ -48,14 +46,14 @@ export function aiNotice(input: AiNoticeInput, connect: () => void, now = Date.n
   const reset = firstQuotaReset(input.accounts, now);
   if (reset !== undefined) return {
     id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup,
-    text: 'Model accounts used up until ' + resetClock(reset, now),
-    actions: [{ label: 'Use another account', run: connect }],
+    text: t('setup.limit', { time: resetClock(reset, now) }),
+    actions: [{ label: t('setup.otherAccount'), run: connect }],
   };
   if (!input.tasks || !noUsableModel(input.models, input.accounts)) return null;
   return {
     id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup,
-    text: AI_NOTICE_TEXT,
-    actions: [{ label: 'Connect', run: connect }],
+    text: t('setup.noAi'),
+    actions: [{ label: t('setup.connect'), run: connect }],
   };
 }
 
@@ -84,8 +82,8 @@ export function secureNotice(input: SecureNoticeInput, open: () => unknown): Not
   if (!s || !input.loaded || !input.writable || s.onboarding.step !== 'done' || securityOf(s).mode !== 'secure') return null;
   return {
     id: SECURE_NOTICE_ID, tone: 'info', priority: SECURE_NOTICE_PRIORITY,
-    text: SECURE_NOTICE_TEXT,
-    actions: [{ label: SECURE_NOTICE_ACTION, run: open }],
+    text: t('setup.secureNotice'),
+    actions: [{ label: t('setup.securitySettings'), run: open }],
   };
 }
 

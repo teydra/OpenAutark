@@ -2,6 +2,7 @@
 // start → slash commands. Keyboard: ↑/↓ choose, Enter/Tab accept, Escape dismiss.
 // Owns: token detection and the suggestion list. Never: sends or edits other state.
 
+import { t } from '../../lib/i18n.ts';
 import { useState } from 'preact/hooks';
 import type { ConversationSummary } from '../../../shared/model/chat.ts';
 import { AgentAvatar, Icon } from '../../lib/ui.tsx';
@@ -65,7 +66,7 @@ export function useSuggestions() {
 export function SuggestionList(props: { items: Suggestion[]; active: number; onPick: (item: Suggestion) => void; onHover: (index: number) => void }) {
   if (!props.items.length) return null;
   return (
-    <div class="suggestions popover-inline" role="listbox" aria-label="Suggestions">
+    <div class="suggestions popover-inline" role="listbox" aria-label={t('chat.suggestions')}>
       {props.items.map((item, index) => (
         <button type="button" role="option" aria-selected={index === props.active} key={item.key} class="suggestion-row"
           onMouseDown={(event) => { event.preventDefault(); props.onPick(item); }} onMouseMove={() => props.onHover(index)}>

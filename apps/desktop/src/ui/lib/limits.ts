@@ -10,12 +10,11 @@ import { quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import type { Account, AccountLimits, LimitResets, LimitWindow, ResetCredit } from '../../shared/model/providers.ts';
 import type { ResetOutcome } from '../../shared/api/methods-providers.ts';
-import { locale, relative, relativeDay, resetTime, time } from './format.ts';
+import { weekdayTime, relative, relativeDay, resetTime, time } from './format.ts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const WINDOW_LABELS: Record<string, string> = { '5h': '5-hour limit', weekly: 'Weekly', '1d': 'Daily' };
-const dayTimeFmt = new Intl.DateTimeFormat(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 
 /** "5-hour limit", "Weekly", "Weekly · Opus"; any other window keeps its runtime name. */
 export function windowLabel(name: string): string {
@@ -75,7 +74,7 @@ export function fiveHourOf(limits: AccountLimits | undefined, now: number): { le
 export function resetClock(resetsAt: number, now: number): string {
   const ms = resetsAt - now;
   if (ms < DAY) return time(resetsAt);
-  return ms < 7 * DAY ? dayTimeFmt.format(resetsAt) : resetTime(resetsAt);
+  return ms < 7 * DAY ? weekdayTime(resetsAt) : resetTime(resetsAt);
 }
 
 export function quotaLabel(limits: AccountLimits | undefined, now: number, includedOnly = false): string | undefined {

@@ -58,7 +58,7 @@ test('the Plus menu greys nothing out: Task is always there and fills "/task " i
   const plus = read('chat/composer/PlusMenu.tsx');
   const slash = read('chat/composer/slash.ts');
   assert.doesNotMatch(plus + slash, /disabled:/, 'no menu entry carries disabled');
-  assert.match(plus, /\{ label: 'Task', onSelect: actions\.makeTask \}/);
+  assert.match(plus, /\{ label: t\('chat\.task'\), onSelect: actions\.makeTask \}/);
   const composer = read('chat/Composer.tsx');
   assert.doesNotMatch(composer, /canMakeTask/);
   assert.match(composer, /if \(!body\) composerFill\.value = \{ conversationId: chat\.id, text: '\/task ' \}/);
@@ -84,11 +84,11 @@ test('a ticked level reads as ticked: rows with `checked` are menuitemcheckbox, 
 
 test('F23: Plus offers Photos & videos, Record audio and Record video; Take photo where the camera app takes it (a phone)', () => {
   const plus = read('chat/composer/PlusMenu.tsx');
-  const entries = [...plus.matchAll(/label: '([^']+)', onSelect: actions\.(\w+)/g)].map((match) => `${match[1]} → ${match[2]}`);
-  assert.deepEqual(entries, ['Files & folders → pickFiles', 'Photos & videos → pickImages', 'Take photo → takePhoto',
-    'Paste picture from clipboard → pastePicture', 'Record audio → recordAudio',
-    'Record video → recordVideo', 'Secret → secret', 'Task → makeTask']);
-  assert.match(plus, /\.\.\.\(actions\.takePhoto \? \[\{ label: 'Take photo'/, 'Take photo only where it is given');
+  const entries = [...plus.matchAll(/label: t\('chat\.([^']+)'\), onSelect: actions\.(\w+)/g)].map((match) => `${match[1]} → ${match[2]}`);
+  assert.deepEqual(entries, ['files → pickFiles', 'media → pickImages', 'takePhoto → takePhoto',
+    'pastePhoto → pastePicture', 'recordAudio → recordAudio',
+    'recordVideo → recordVideo', 'secret → secret', 'task → makeTask']);
+  assert.match(plus, /\.\.\.\(actions\.takePhoto \? \[\{ label: t\('chat\.takePhoto'\)/, 'Take photo only where it is given');
   const bar = read('chat/composer/RecordBar.tsx');
   assert.match(bar, /takePhoto: phoneCamera\(\) \? \(\) => capture\('image'\) : undefined/);
   assert.match(bar, /if \(\(mode === 'video' && phoneCamera\(\)\) \|\| !canRecordLive\(mode\)\) capture\(mode\)/, 'a phone\'s video is the camera app\'s');
@@ -108,7 +108,7 @@ test('F23: the RecordBar is one row of fixed cells; audio records at once, a fre
   assert.match(bar, /if \(mode === 'audio' && rec\.state === 'ready'\) rec\.start\(\);/);
   assert.match(bar, /if \(rec\.take && fresh\.current\) \{ fresh\.current = false; void attach\(\); \}/);
   assert.match(bar, /if \(rec\.resumable && !fresh\.current\) rec\.resume\(\);/, 'an unsent take comes back as the take');
-  assert.match(bar, /confirm\(\{ title: 'Discard recording\?'/, '× asks while a take is at stake');
+  assert.match(bar, /confirm\(\{ title: t\('chat\.discardQuestion'\)/, '× asks while a take is at stake');
   assert.match(bar, /useRecorder\(mode, \{ draftKey: key \}\)/);
   assert.match(read('blocks/ui/recorder.ts'), /resume, forget, reset, discard \};/);
   const css = read('styles/composer.css');

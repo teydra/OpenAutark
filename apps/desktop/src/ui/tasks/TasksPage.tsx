@@ -15,6 +15,7 @@
 // Owns: the page's layout and what it hands its parts. Never: data of its own (page-data.ts, lib/store.ts,
 // lib/day-store.ts) or the parts' markup.
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Task } from '../../shared/model/tasks.ts';
 import { wallOf, wallTime } from '../../shared/text/when.ts';
@@ -78,7 +79,7 @@ function QuestChips(props: { index: ReadonlyMap<string, Task> }) {
   return (
     <div class="quest-chips">
       {lists.withYou.map((line) => <QuestChip key={line.quest.id} line={line} />)}
-      {lists.other > 0 && <button type="button" class="quest-chip" aria-pressed={otherOnly.value} onClick={() => { otherOnly.value = !otherOnly.value; }}>Other</button>}
+      {lists.other > 0 && <button type="button" class="quest-chip" aria-pressed={otherOnly.value} onClick={() => { otherOnly.value = !otherOnly.value; }}>{t('tasks.other')}</button>}
     </div>
   );
 }
@@ -89,13 +90,13 @@ function Found(props: { index: ReadonlyMap<string, Task>; selected: string | nul
   const hits = searchHits(props.index.values(), useFound(query), query);
   return (
     <>
-      <h3 class="tasks-sec">Found <span class="tabular">{hits.length}</span></h3>
-      <ul class="todo-rows" aria-label="Found">
+      <h3 class="tasks-sec">{t('tasks.found')} <span class="tabular">{hits.length}</span></h3>
+      <ul class="todo-rows" aria-label={t('tasks.found')}>
         {hits.map((task) => {
           const quest = task.parentId ? props.index.get(task.parentId) : undefined;
           return <TodoRow key={task.id} task={task} quest={quest?.kind === 'quest' ? quest : undefined} now={props.now} selected={props.selected === task.id} />;
         })}
-        {!hits.length && <li class="tasks-empty">Nothing found.</li>}
+        {!hits.length && <li class="tasks-empty">{t('tasks.notFound')}</li>}
       </ul>
     </>
   );
@@ -149,7 +150,7 @@ export function TasksPage(props: { scope?: PageScope }) {
     <TaskCalendar scope={scope} date={date} today={today} span={wide ? calendarSpan.value : 'day'} lookup={lookup} hidden={hiddenSources.value} now={now} readOnly={past} todayButton={!wide} />
   );
   const list = (
-    <section class="tasks-list" aria-label="Tasks">
+    <section class="tasks-list" aria-label={t('tasks.tasks')}>
       {onToday && !searching && <NextUp lines={nextUp(rows, now, zone, lookup, hiddenSources.value)} wide={wide} />}
       {!past && <TaskInput scope={scope} />}
       {(phone || scope === 'pane') && <QuestChips index={index} />}
@@ -165,7 +166,7 @@ export function TasksPage(props: { scope?: PageScope }) {
     <div ref={root} class={`tasks-page${wide ? ' wide' : ' narrow'}${scope === 'pane' ? ' in-pane' : ''}`}>
       {scope === 'main' && !phone ? <Header zone="main" class="tasks-header" title={head} search={searchState()} /> : <div class="tasks-toolbar">{head}</div>}
       <div class="tasks-cols">
-        {wide ? <>{list}<aside class="tasks-side" aria-label="Calendar">{calendar}</aside></>
+        {wide ? <>{list}<aside class="tasks-side" aria-label={t('tasks.calendar')}>{calendar}</aside></>
           : oneColumn.value === 'calendar' ? <div class="tasks-side single">{calendar}</div> : list}
       </div>
     </div>

@@ -18,6 +18,7 @@
 // status line says why (connection-line.ts).
 // Owns: layout composition, the caption assignment and global hotkeys. Never: view content.
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
 import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
@@ -141,8 +142,8 @@ function DesktopShell() {
             <StatusLine />
           </main>
           {showPane && (
-            <aside class="global-pane" aria-label="Workspace" id="workspace">
-              <ColumnResize label="Resize workspace" class="workspace-resize" width={paneWidth} min={280} max={800} defaultWidth={400} direction={-1}
+            <aside class="global-pane" aria-label={t('shell.workspace')} id="workspace">
+              <ColumnResize label={t('shell.resizeWorkspace')} class="workspace-resize" width={paneWidth} min={280} max={800} defaultWidth={400} direction={-1}
                 onLive={(value) => { paneLive.value = value; }} onSave={(value) => updatePreferences({ workspaceWidth: value })} />
               <WorkspacePane space={GLOBAL_SPACE} />
             </aside>

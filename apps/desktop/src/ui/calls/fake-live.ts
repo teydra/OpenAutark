@@ -4,6 +4,7 @@
 // A window shows one of them when localStorage 'autark.demoCall' names it (call-live-store.ts) – nothing else reads them.
 // Owns: these values. Never: reaches the runtime, starts audio.
 
+import { FREE_VOICE_LABEL } from '../../shared/model/free-voice.ts';
 import type { CallLiveState, RecentCall, VoiceEngineOffer } from '../../shared/model/call-live.ts';
 import type { LiveCall } from '../../shared/model/call.ts';
 
@@ -70,7 +71,7 @@ export function fakeLive(name: DemoState, conversationId: string = DEMO_CHAT, no
 export const FAKE_ENGINES: VoiceEngineOffer[] = [
   { id: 'codex-live', model: 'gpt-live-1.1-codex', label: 'ChatGPT Live · your plan', paid: 'plan', unofficial: true, available: true },
   { id: 'gpt-live', model: 'gpt-live-1.1', label: 'GPT-Live · API key', paid: 'api', perMinuteUsd: 0.05, available: false, why: 'paid use is off' },
-  { id: 'talker', model: 'gpt-6-luna', label: 'Free voice (slower)', paid: 'free', available: true },
+  { id: 'talker', model: 'gpt-6-luna', label: FREE_VOICE_LABEL, paid: 'free', available: true },
 ];
 
 /** An agent's ring as calls.live lists it. */

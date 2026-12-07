@@ -12,6 +12,7 @@
 // changed. Here is the current one." in it, or says "Nothing waits on this answer any more." (runtime/tasks/cards.ts).
 // Owns: the cards' markup and what a click left in them. Never: the bundling (waiting-cards.ts) or the answer itself (runtime/tasks/cards.ts).
 
+import { t } from '../lib/i18n.ts';
 import { useState } from 'preact/hooks';
 import { oneLine } from '../../shared/blocks/answer-text.ts';
 import { askView, type AskView } from '../../shared/model/ask-view.ts';
@@ -31,7 +32,7 @@ import { noteWhenText } from './when-text.ts';
 /** "Lena asks", "Lena and Ben ask", "Lena, Ben and 2 more ask". */
 export function askers(from: readonly string[], nameOf: (id: string) => string = agentName): string {
   const names = from.map(nameOf);
-  if (!names.length) return 'Someone asks';
+  if (!names.length) return t('tasks.someoneAsks');
   if (names.length === 1) return `${names[0]} asks`;
   if (names.length === 2) return `${names[0]} and ${names[1]} ask`;
   return `${names[0]}, ${names[1]} and ${names.length - 2} more ask`;
@@ -71,35 +72,35 @@ function Card(props: { card: WaitingCard; held?: Held; at: number; now: number; 
       return true;
     } catch (error) {
       const current = changedCard(error);
-      if (current === undefined) { toastError(error, 'Could not send the answer'); return false; }
+      if (current === undefined) { toastError(error, t('tasks.answerError')); return false; }
       props.onHeld(current ? { item: current, at: props.at, notice: CARD_CHANGED } : { item: card, at: props.at, notice: CARD_GONE });
       return true;
     }
   });
   const openLine = () => { const id = card.askId ?? card.waiting[0]; if (id) openTask(id); };
   const count = card.waiting.length;
-  const answers = card.kind === 'ready' ? [<button key="y" type="button" class="wcard-btn primary" onClick={() => answer({}, 'Yes, ready')}>Yes, ready</button>]
+  const answers = card.kind === 'ready' ? [<button key="y" type="button" class="wcard-btn primary" onClick={() => answer({}, t('tasks.yesReady'))}>{t('tasks.yesReady')}</button>]
     : card.kind === 'accept' ? [
-        <button key="a" type="button" class="wcard-btn primary" onClick={() => answer({}, 'Accept')}>Accept</button>,
-        <button key="d" type="button" class="wcard-btn" onClick={() => answer({ decline: true }, 'Decline')}>Decline</button>,
+        <button key="a" type="button" class="wcard-btn primary" onClick={() => answer({}, t('tasks.accept'))}>{t('tasks.accept')}</button>,
+        <button key="d" type="button" class="wcard-btn" onClick={() => answer({ decline: true }, t('tasks.decline'))}>{t('tasks.decline')}</button>,
       ]
     : card.kind === 'choice' ? (card.options ?? []).map((option, index) => (
         <button key={option.value} type="button" class={`wcard-btn${index === 0 ? ' primary' : ''}`} onClick={() => answer({ choice: option.value }, option.label)}>{option.label}</button>
       ))
-    : [<button key="o" type="button" class="wcard-btn primary" onClick={openLine} disabled={!card.askId}>Open</button>];
+    : [<button key="o" type="button" class="wcard-btn primary" onClick={openLine} disabled={!card.askId}>{t('tasks.open')}</button>];
   const controls = held?.notice === CARD_GONE ? null : replying ? (
     <form class="wcard-reply" onSubmit={(event) => { event.preventDefault(); if (text.trim()) void answer({ reply: text.trim() }, oneLine(text.trim(), 160)); }}>
-      <textarea rows={2} value={text} placeholder="Your answer" aria-label="Your answer" onInput={(event) => setText((event.currentTarget as HTMLTextAreaElement).value)} autoFocus />
+      <textarea rows={2} value={text} placeholder={t('tasks.yourAnswer')} aria-label={t('tasks.yourAnswer')} onInput={(event) => setText((event.currentTarget as HTMLTextAreaElement).value)} autoFocus />
       <div class="wcard-actions">
-        <button type="submit" class="wcard-btn primary" disabled={busy || !text.trim()}>Send</button>
-        <button type="button" class="wcard-btn" onClick={() => { setReplying(false); setText(''); }}>Cancel</button>
+        <button type="submit" class="wcard-btn primary" disabled={busy || !text.trim()}>{t('tasks.send')}</button>
+        <button type="button" class="wcard-btn" onClick={() => { setReplying(false); setText(''); }}>{t('tasks.cancel')}</button>
       </div>
     </form>
   ) : (
     <div class="wcard-actions" aria-disabled={busy}>
       {answers}
-      {card.kind !== 'open' && card.kind !== 'accept' && <button type="button" class="wcard-btn" onClick={() => setReplying(true)}>Reply</button>}
-      {!card.later && <button type="button" class="wcard-btn quiet" onClick={() => run(() => laterCard(card.taskIds))}>Later</button>}
+      {card.kind !== 'open' && card.kind !== 'accept' && <button type="button" class="wcard-btn" onClick={() => setReplying(true)}>{t('tasks.reply')}</button>}
+      {!card.later && <button type="button" class="wcard-btn quiet" onClick={() => run(() => laterCard(card.taskIds))}>{t('tasks.later')}</button>}
     </div>
   );
   return (
@@ -119,7 +120,7 @@ export function WaitingCards(props: { cards: readonly WaitingCard[]; now: number
   const shown = all ? list : list.slice(0, CARDS_SHOWN);
   const rest = list.length - shown.length;
   return (
-    <section class="wcards" aria-label="Waiting on you">
+    <section class="wcards" aria-label={t('tasks.waitingOnYou')}>
       <ul class="wcard-list">
         {shown.map((entry, index) => (
           <Card key={entry.key} card={entry.item} held={held.get(entry.key)} at={index} now={props.now}
@@ -127,7 +128,7 @@ export function WaitingCards(props: { cards: readonly WaitingCard[]; now: number
         ))}
       </ul>
       {(rest > 0 || all) && list.length > CARDS_SHOWN && (
-        <button type="button" class="wcards-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show less' : `See all ${list.length}`}</button>
+        <button type="button" class="wcards-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t('tasks.less') : `See all ${list.length}`}</button>
       )}
     </section>
   );

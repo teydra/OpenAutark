@@ -5,6 +5,7 @@
 // Owns: the side zone's structure and its width preference. Never: navigation contents or which
 // nav a route shows (views.ts).
 
+import { t } from '../lib/i18n.ts';
 import { updatePreferences } from '../lib/store.ts';
 import { ColumnResize } from './ColumnResize.tsx';
 import { Header } from '../lib/header.tsx';
@@ -23,12 +24,12 @@ export function Sidebar(props: { view: DesktopViews['side']; width: number; onLi
   // Owner 01.12.2026: the bubble icon stands top left, left of the title, and the sidebar toggle right beside it
   // (header.css .has-lead-pair); without the bubble the rail keeps the toggle (Rail.tsx).
   return <>
-    <aside class="sidebar" aria-label="Sidebar">
+    <aside class="sidebar" aria-label={t('shell.sidebar')}>
       <Header key={view.key} {...header} zone="side" lead={bubble ? desktopBubbleLead(<SidebarToggle />) : header.lead}
         class={bubble ? [header.class, 'has-lead-pair'].filter(Boolean).join(' ') : header.class} />
       <div class="sidebar-body" key={view.key}>{view.body}</div>
     </aside>
-    <ColumnResize label="Resize sidebar" class="sidebar-resize" width={props.width} min={SIDEBAR_MIN} max={SIDEBAR_MAX}
+    <ColumnResize label={t('shell.resizeSidebar')} class="sidebar-resize" width={props.width} min={SIDEBAR_MIN} max={SIDEBAR_MAX}
       defaultWidth={SIDEBAR_DEFAULT} onLive={props.onLiveWidth} onSave={(width) => updatePreferences({ sidebarWidth: width })} />
   </>;
 }

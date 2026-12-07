@@ -4,6 +4,7 @@
 // in the footer's reserved message line. Mounted once by the model setup; the PC never opens it.
 // Owns: this sheet's markup. Never: keeps or logs a code.
 
+import { t } from '../lib/i18n.ts';
 import { useState } from 'preact/hooks';
 import { Dialog, DialogActions } from '../lib/dialog.tsx';
 import { openExternal } from '../lib/platform.ts';
@@ -29,20 +30,20 @@ export function SignInSheet() {
     try { await submitCode(text.trim()); } finally { setBusy(false); setText(''); }
   };
   return (
-    <Dialog open={!!sheet} onClose={close} title={label ? `Sign in to ${label}` : 'Sign in'} width={400} class="sign-in-sheet">
+    <Dialog open={!!sheet} onClose={close} title={label ? `Sign in to ${label}` : t('setup.signIn')} width={400} class="sign-in-sheet">
       {sheet?.code ? (
         <>
           <p class="sign-in-code">{sheet.code}</p>
-          <p class="sign-in-hint">Device sign-in off? Turn it on once in ChatGPT › Settings › Security.</p>
-          <DialogActions><Button variant="primary" class="small" onClick={copyAndOpen}>Copy code and sign in</Button></DialogActions>
+          <p class="sign-in-hint">{t('setup.deviceSignInHint')}</p>
+          <DialogActions><Button variant="primary" class="small" onClick={copyAndOpen}>{t('setup.copyCode')}</Button></DialogActions>
         </>
       ) : (
         <form onSubmit={(event) => void submit(event)}>
-          <Button variant="secondary" class="sign-in-open" onClick={() => sheet && openExternal(sheet.url)}>Open sign-in</Button>
-          <input class="input dialog-field" value={text} aria-label="Code from the page" placeholder="Code from the page" maxLength={4096}
+          <Button variant="secondary" class="sign-in-open" onClick={() => sheet && openExternal(sheet.url)}>{t('setup.openSignIn')}</Button>
+          <input class="input dialog-field" value={text} aria-label={t('setup.codeFromPage')} placeholder={t('setup.codeFromPage')} maxLength={4096}
             autoComplete="off" autoCapitalize="off" spellcheck={false} onInput={(event) => setText((event.currentTarget as HTMLInputElement).value)} />
           <DialogActions message={sheet?.failed ? CODE_FAILED : ''}>
-            <Button variant="primary" class="small" busy={busy} disabled={!text.trim()} onClick={() => void submit()}>Done</Button>
+            <Button variant="primary" class="small" busy={busy} disabled={!text.trim()} onClick={() => void submit()}>{t('setup.done')}</Button>
           </DialogActions>
         </form>
       )}

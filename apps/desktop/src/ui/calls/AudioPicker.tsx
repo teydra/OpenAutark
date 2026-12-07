@@ -9,6 +9,7 @@
 // where to turn it on.
 // Owns: the picker and the Audio Port hint. Never: stores the choice, opens or routes audio itself.
 
+import { t } from '../lib/i18n.ts';
 import { useRef, useState } from 'preact/hooks';
 import { Menu, Popover, type MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
@@ -22,7 +23,7 @@ import { askPhoneRoutes, phoneRoutes, routeLabel, setPhoneRoute } from './phone-
 
 type Devices = Awaited<ReturnType<typeof listDevices>>;
 
-const nameOf = (list: readonly MediaDeviceInfo[], id: string | undefined) => (id && list.find((device) => device.deviceId === id)?.label) || 'Default';
+const nameOf = (list: readonly MediaDeviceInfo[], id: string | undefined) => (id && list.find((device) => device.deviceId === id)?.label) || t('calls.default');
 
 /** "Speaker: Default · Mic: Default ▾" and its menu. */
 export function AudioPicker(props: { compact?: boolean }) {
@@ -36,36 +37,36 @@ export function AudioPicker(props: { compact?: boolean }) {
   const pick = (key: keyof AudioChoice, id: string) => {
     setOpen(false);
     void (key === 'input' ? setInput(id || undefined) : setOutput(id || undefined))
-      .catch((error: unknown) => toastError(error, key === 'input' ? 'Microphone not changed' : 'Speaker not changed'))
+      .catch((error: unknown) => toastError(error, key === 'input' ? t('calls.micError') : t('calls.speakerError')))
       .finally(() => setChoice(audioChoice()));
   };
   const toggle = () => { if (!open) { void listDevices().then(setDevices); setChoice(audioChoice()); askPhoneRoutes(); } setOpen(!open); };
   const routes = phoneRoutes.value;
   const section = (title: string, key: keyof AudioChoice): MenuSection => ({
     title,
-    items: [{ id: '', label: 'Default' }, ...(key === 'input' ? devices.inputs : devices.outputs).map((device) => ({ id: device.deviceId, label: device.label || 'Unnamed device' }))]
+    items: [{ id: '', label: t('calls.default') }, ...(key === 'input' ? devices.inputs : devices.outputs).map((device) => ({ id: device.deviceId, label: device.label || t('calls.unnamedDevice') }))]
       .map((device) => ({ label: device.label, checked: (choice[key] ?? '') === device.id, onSelect: () => pick(key, device.id) })),
   });
   // the Android app routes the call's sound itself: its routes stand in for the speaker list the web view cannot pick
   const routeSection: MenuSection | undefined = routes?.routes.length ? {
-    title: 'Sound from',
+    title: t('calls.soundFrom'),
     items: routes.routes.map((route) => ({ label: routeLabel(route), checked: route === routes.current, onSelect: () => { setPhoneRoute(route); setOpen(false); } })),
   } : undefined;
   const sections: MenuSection[] = [
     ...(routeSection ? [routeSection] : output ? [section('Speaker', 'output')] : []),
     section('Microphone', 'input'),
-    { items: [{ label: 'Connect another app…', icon: 'plugs', onSelect: () => { setOpen(false); setPort(true); } }] },
+    { items: [{ label: t('calls.connectApp'), icon: 'plugs', onSelect: () => { setOpen(false); setPort(true); } }] },
   ];
   const sound = routes?.current ? `Sound: ${routeLabel(routes.current)} · ` : '';
   const label = `${sound}${!sound && output ? `Speaker: ${nameOf(devices.outputs, choice.output)} · ` : ''}Mic: ${nameOf(devices.inputs, choice.input)}`;
   return (
     <>
-      <button ref={anchor} type="button" class={`call-audio-line${props.compact ? ' compact' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-label="Audio devices" onClick={toggle}>
+      <button ref={anchor} type="button" class={`call-audio-line${props.compact ? ' compact' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-label={t('calls.devices')} onClick={toggle}>
         <Icon name="speaker-high" size={16} />
         {!props.compact && <span>{label}</span>}
         <Icon name="caret-down" size={12} />
       </button>
-      <Menu anchor={anchor.current} open={open} onClose={() => setOpen(false)} placement="top-start" label="Audio devices" width={300} sections={sections} />
+      <Menu anchor={anchor.current} open={open} onClose={() => setOpen(false)} placement="top-start" label={t('calls.devices')} width={300} sections={sections} />
       <AudioPortHint anchor={anchor.current} open={port} onClose={() => setPort(false)} />
     </>
   );
@@ -76,14 +77,14 @@ function AudioPortHint(props: { anchor: HTMLElement | null; open: boolean; onClo
   const [state, setState] = useState<{ on: boolean; url?: string; note?: string } | null>(null);
   if (props.open && state === null) void rpc.call('calls.audioPort', {}).then((answer) => setState({ on: answer.on, url: answer.url })).catch((error: unknown) => setState({ on: false, note: runtimeNote(error) }));
   return (
-    <Popover anchor={props.anchor} open={props.open} onClose={() => { props.onClose(); setState(null); }} placement="top-start" label="Connect another app" width={320} class="call-port-hint">
-      <p><strong>Connect another app</strong></p>
+    <Popover anchor={props.anchor} open={props.open} onClose={() => { props.onClose(); setState(null); }} placement="top-start" label={t('calls.connectOtherApp')} width={320} class="call-port-hint">
+      <p><strong>{t('calls.connectOtherApp')}</strong></p>
       {state?.on && state.url
         ? <><p class="muted">Another app on this PC can talk in this call over the Audio Port:</p><code class="call-port-url">{state.url}</code>
           <pre class="call-port-snippet">{'ffmpeg -i in.wav -f s16le -ar 24000 -ac 1 - | wf call pipe --chat <chat> | ffplay -f s16le -ar 24000 -ac 1 -'}</pre></>
         : state?.note ? <p class="muted" role="status">{state.note}</p>
         : <><p class="muted">Pick a virtual cable (for example VB-Audio's "CABLE Input") as the speaker above, or turn on the Audio Port for apps that speak PCM.</p>
-          <button type="button" class="button secondary small" onClick={() => { props.onClose(); go.settings('calls'); }}>Settings → Calls</button></>}
+          <button type="button" class="button secondary small" onClick={() => { props.onClose(); go.settings('calls'); }}>{t('calls.callSettings')}</button></>}
     </Popover>
   );
 }

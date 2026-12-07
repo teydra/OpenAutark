@@ -5,6 +5,7 @@
 // 07.12.2026: the runtime refuses everyone else), so there is no Whole system there, only one line saying what to do instead.
 // Owns: the + Add sheet. Never: decides whether an agent may join (the runtime).
 
+import { t } from '../lib/i18n.ts';
 import { useState } from 'preact/hooks';
 import type { CallLiveState } from '../../shared/model/call-live.ts';
 import { conversationMap } from '../lib/store.ts';
@@ -24,10 +25,10 @@ export function AddSheet(props: { state: CallLiveState; open: boolean; onClose()
     else invite(props.state.callId, member.kind === 'person' ? { people: [member.id] } : { agents: [member.id] });
   };
   return (
-    <SheetFrame open={props.open} onClose={props.onClose} anchor={props.anchor} label="Add to the call">
+    <SheetFrame open={props.open} onClose={props.onClose} anchor={props.anchor} label={t('calls.addToCall')}>
       <header class="call-sheet-head">
-        <strong>Add to the call</strong>
-        <button type="button" class="icon-button small" aria-label="Close" onClick={props.onClose}><Icon name="x" size={16} /></button>
+        <strong>{t('calls.addToCall')}</strong>
+        <button type="button" class="icon-button small" aria-label={t('calls.close')} onClick={props.onClose}><Icon name="x" size={16} /></button>
       </header>
       <MemberList chat={members} wholeSystem={whole && !direct} onWholeSystem={setWhole} canSwitch={!direct}>
         {(rows) => rows.map((member) => {
@@ -35,8 +36,8 @@ export function AddSheet(props: { state: CallLiveState; open: boolean; onClose()
           return <MemberRow key={member.id} member={member} action={row.label} onTap={() => { if (row.tap) run(member, row.tap); }} />;
         })}
       </MemberList>
-      {direct && <p class="call-sheet-note">This is a private 1:1 call. To add others, start a group call.</p>}
-      {!direct && whole && <p class="call-sheet-note">An agent you add also joins this chat. A person must be in the chat first.</p>}
+      {direct && <p class="call-sheet-note">{t('calls.privateHint')}</p>}
+      {!direct && whole && <p class="call-sheet-note">{t('calls.addHint')}</p>}
     </SheetFrame>
   );
 }

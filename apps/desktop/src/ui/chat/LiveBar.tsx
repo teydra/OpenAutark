@@ -18,6 +18,7 @@
 // steps open inside it and scroll there, never moving the rows above the click.
 // Owns: the bar's markup, which lines are open, its kept height and its clock. Never: invents a step, or shows work the running runs do not list.
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
@@ -96,7 +97,7 @@ export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
   };
   return (
     <div class={`live-bar${lines ? ' open' : ''}`} style={height ? { height: `${height}px` } : undefined} onClickCapture={keep}
-      role="status" aria-label="Working now">
+      role="status" aria-label={t('chat.working')}>
       {runs.map((run) => {
         const name = agentName(run.agentId);
         const text = lineText(run);
@@ -107,7 +108,7 @@ export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
           <div key={run.runId} class="live-bar-item">
             <div class="live-bar-row">
               <button type="button" class="live-bar-caret" aria-expanded={isOpen} aria-controls={`live-more-${run.runId}`}
-                aria-label={isOpen ? `Close what ${name} does` : `Open what ${name} does`} onClick={() => toggle(run.runId)}>
+                aria-label={isOpen ? t('chat.closeWork', { name }) : t('chat.openWork', { name })} onClick={() => toggle(run.runId)}>
                 <Icon name={isOpen ? 'caret-up' : 'caret-down'} size={12} />
               </button>
               <button type="button" class="live-bar-line" data-run-id={run.runId} onClick={() => go.work(run.agentId)}

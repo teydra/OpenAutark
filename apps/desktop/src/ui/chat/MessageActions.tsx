@@ -14,6 +14,7 @@
 // Owns: the menu entries, the meta row's two tools and the inline editor. Never: decides who may edit (the runtime
 // refuses others' messages) or renders the message itself (MessageItem).
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Message } from '../../shared/model/chat.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -41,15 +42,15 @@ const canDelete = (message: Message) => own(message) && can('messages.delete');
 
 async function remove(message: Message): Promise<void> {
   const ok = await confirm({
-    title: 'Delete message?', confirmLabel: 'Delete', danger: true,
-    body: 'It is removed from this chat. Agents that already read it are told that it was deleted.',
+    title: t('chat.deleteQuestion'), confirmLabel: t('chat.delete'), danger: true,
+    body: t('chat.deleteHint'),
   });
   if (!ok) return;
-  try { await rpc.call('messages.delete', { id: message.id }); } catch (error) { toastError(error, 'Message not deleted'); }
+  try { await rpc.call('messages.delete', { id: message.id }); } catch (error) { toastError(error, t('chat.notDeleted')); }
 }
 
 async function copy(text: string): Promise<void> {
-  try { await navigator.clipboard.writeText(text); pushToast({ title: 'Copied', tone: 'info' }, 1500); } catch (error) { toastError(error, 'Copy failed'); }
+  try { await navigator.clipboard.writeText(text); pushToast({ title: t('chat.copied'), tone: 'info' }, 1500); } catch (error) { toastError(error, t('chat.copyFailed')); }
 }
 
 /** B-080: a message's files as menu entries – Open <name>, and on the desktop Show <name> in folder. */
@@ -68,19 +69,19 @@ function fileItems(message: Message): MenuItem[] {
 export function messageMenu(message: Message, open: MenuOpen, actions: { edit: () => void }): MenuSection[] {
   const files = fileItems(message);
   const items: MenuItem[] = [];
-  if (canReply(message)) items.push({ label: 'Reply', onSelect: () => { reply(message); } });
+  if (canReply(message)) items.push({ label: t('chat.reply'), onSelect: () => { reply(message); } });
   // Rebuild tasks P6: a side topic that needs work is a task – the message through the one task door (message-task.ts)
   const chat = conversationMap.peek().get(message.conversationId);
   if (canReply(message) && chat && !chat.settings.system && can('tasks.addLine')) {
-    items.push({ label: 'New task from this message', onSelect: () => void newTaskFrom(message) });
+    items.push({ label: t('chat.taskFromMessage'), onSelect: () => void newTaskFrom(message) });
   }
   const selected = menuSelection(open); // read now: the menu's own clicks may move the selection
-  if (selected && message.body && message.state !== 'streaming') items.push({ label: 'Copy selection', onSelect: () => void copy(selected) });
+  if (selected && message.body && message.state !== 'streaming') items.push({ label: t('chat.copySelection'), onSelect: () => void copy(selected) });
   const secret = markedSecret(message, selected);
-  if (secret) items.push({ label: 'Save as secret', onSelect: () => void saveAsSecret(message, secret) });
-  if (canEdit(message)) items.push({ label: 'Edit', onSelect: actions.edit });
-  if (can('references.remember') && offersRemember(message, HUMAN_ID)) items.push({ label: 'Remember why…', onSelect: () => { rememberTarget.value = message; } });
-  if (canDelete(message)) items.push({ label: 'Delete', danger: true, onSelect: () => void remove(message) });
+  if (secret) items.push({ label: t('chat.saveSecret'), onSelect: () => void saveAsSecret(message, secret) });
+  if (canEdit(message)) items.push({ label: t('chat.edit'), onSelect: actions.edit });
+  if (can('references.remember') && offersRemember(message, HUMAN_ID)) items.push({ label: t('chat.remember'), onSelect: () => { rememberTarget.value = message; } });
+  if (canDelete(message)) items.push({ label: t('chat.delete'), danger: true, onSelect: () => void remove(message) });
   return files.length ? [{ items: files }, { items }] : [{ items }];
 }
 
@@ -95,10 +96,10 @@ export function MessageTools(props: { message: Message; menu?: (open: MenuOpen) 
   const final = message.state === 'final';
   return (
     <>
-      {copyable(message) && <IconButton icon="copy" label="Copy" size="small" iconSize={14} class="message-tool" onClick={() => void copy(message.body)} />}
-      {final && canReply(message) && <IconButton icon="arrow-bend-up-left" label="Reply" size="small" iconSize={14} class="message-tool" onClick={() => { reply(message); }} />}
+      {copyable(message) && <IconButton icon="copy" label={t('chat.copy')} size="small" iconSize={14} class="message-tool" onClick={() => void copy(message.body)} />}
+      {final && canReply(message) && <IconButton icon="arrow-bend-up-left" label={t('chat.reply')} size="small" iconSize={14} class="message-tool" onClick={() => { reply(message); }} />}
       {final && props.menu && (
-        <IconButton icon="dots-three" label="More" size="small" iconSize={14} class="message-tool" aria-haspopup="menu" onClick={(event) => {
+        <IconButton icon="dots-three" label={t('chat.more')} size="small" iconSize={14} class="message-tool" aria-haspopup="menu" onClick={(event) => {
           const box = (event.currentTarget as HTMLElement).getBoundingClientRect(); // the phone's menu: the button's, not a long press's
           openContextMenu(box.left, box.bottom, props.menu!({ touch: false, at: (event.currentTarget as HTMLElement).closest<HTMLElement>('.message') }));
         }} />
@@ -122,7 +123,7 @@ export function InlineEdit(props: { message: Message; onDone: () => void }) {
     if (text === message.body) { onDone(); return; }
     setBusy(true);
     let saved = false;
-    try { await rpc.call('messages.edit', { id: message.id, body: text }); saved = true; } catch (error) { toastError(error, 'Message not changed'); }
+    try { await rpc.call('messages.edit', { id: message.id, body: text }); saved = true; } catch (error) { toastError(error, t('chat.notChanged')); }
     setBusy(false);
     if (saved) onDone();
   };
@@ -134,12 +135,12 @@ export function InlineEdit(props: { message: Message; onDone: () => void }) {
 
   return (
     <div class="message-edit">
-      <textarea ref={field} class="message-edit-input" rows={1} value={text} aria-label="Edit message" readOnly={busy}
+      <textarea ref={field} class="message-edit-input" rows={1} value={text} aria-label={t('chat.editMessage')} readOnly={busy}
         onInput={(event) => setText((event.target as HTMLTextAreaElement).value)} onKeyDown={onKeyDown} />
       <div class="message-edit-actions">
-        <span class="message-edit-hint">Esc to cancel · {modKey}Enter to save</span>
-        <button type="button" class="button secondary" onClick={onDone}>Cancel</button>
-        <button type="button" class="button primary" disabled={busy || !text.trim()} onClick={() => void save()}>Save</button>
+        <span class="message-edit-hint">{t('chat.escCancel')} {modKey}{t('chat.enterSave')}</span>
+        <button type="button" class="button secondary" onClick={onDone}>{t('chat.cancel')}</button>
+        <button type="button" class="button primary" disabled={busy || !text.trim()} onClick={() => void save()}>{t('chat.save')}</button>
       </div>
     </div>
   );

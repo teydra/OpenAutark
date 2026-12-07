@@ -36,7 +36,7 @@ test('a pick is a suggestion: modelHints, the old hard pin goes; Auto clears mod
 test('only the newest of each family unless searched or chosen; "Older versions" above the first older one shown', () => {
   assert.match(chip, /model\.id === chosen \|\| \(isChatModel\(model\) && \(q \|\| !model\.newer\)\)/);
   assert.match(chip, /const older = list\.findIndex\(\(model\) => model\.newer\);/);
-  assert.match(chip, /rows\.splice\(older, 0, <p key="older" class="menu-title" role="presentation">Older versions<\/p>\)/);
+  assert.match(chip, /rows\.splice\(older, 0, <p key="older" class="menu-title" role="presentation">\{t\('chat\.olderVersions'\)\}<\/p>\)/);
 });
 
 test('the temperature row: slider 0–1 in tenths saved on change, value in a fixed cell, Auto; directly above the effort row', () => {
@@ -57,7 +57,7 @@ test('the temperature row: slider 0–1 in tenths saved on change, value in a fi
 
 test('B-083 (live 09.11.): the temperature row\'s title says where a temperature reaches – the same fact the agent reads; no layout change', async () => {
   const { TEMPERATURE_FACT } = await import('../../../src/runtime/engines/http/temperature.ts');
-  assert.match(chip, /<div class=\{`temp-row\$\{shown === undefined \? ' auto' : ''\}`\} role="group" aria-label="Temperature" title=\{TEMPERATURE_TIP\}>/, 'a title only');
+  assert.match(chip, /<div class=\{`temp-row\$\{shown === undefined \? ' auto' : ''\}`\} role="group" aria-label=\{t\('chat\.temperature'\)\} title=\{TEMPERATURE_TIP\}>/, 'a title only');
   const tip = /export const TEMPERATURE_TIP = '([^']+)';/.exec(chip)?.[1] ?? '';
   for (const fact of ['comes first, so a temperature goes only where it costs none', 'API and local models that take one', 'Claude and Codex keep their own setting', 'older Claude models take one only without thinking, the newer ones none, Codex not at all']) {
     assert.ok(tip.includes(fact), `tooltip: ${fact}`);

@@ -18,7 +18,7 @@ import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { toastError } from '../lib/toasts.ts';
 import { shownConversationId, agents, conversations, isMobile } from '../lib/store.ts';
-import { DESTINATIONS } from '../lib/vocab.ts';
+import { destination } from '../lib/vocab.ts';
 import { AgentAvatar, EmptyState, Icon, type IconName } from '../lib/ui.tsx';
 import { canOpenChat } from '../tasks/jump.ts';
 import { byActivity } from '../chat/list-order.ts';
@@ -114,7 +114,7 @@ export function NewTabPage(props: { id: string }) {
   return (
     <div class="new-tab">
       <ul class="new-tab-list" aria-label="Open in this tab">
-        {!isMobile.value && <Row icon="list-checks" label={DESTINATIONS.tasks} onClick={() => open({ kind: 'tasks' })} />}
+        {!isMobile.value && <Row icon="list-checks" label={destination('tasks')} onClick={() => open({ kind: 'tasks' })} />}
         <Row icon="file-text" label="Notes" onClick={notes} />
         {can('media.list') && <Row icon="image" label="Media" onClick={() => open({ kind: 'media' })} />}
         {can('files.listPath') && <Row icon="folder" label="Files" onClick={files} side={rootPcs().length ? <PcCells id={id} space={space} /> : undefined} />}

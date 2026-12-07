@@ -38,7 +38,7 @@ test('R40: the split-part page and the phone browser sheet end with it too', () 
   assert.match(split[0], /cells=\{phoneFeedbackCells\(\)\}/, 'the split page: on the phone only, the computer frame has its own');
   const sheet = read('shell/MobileShell.tsx').match(/<Header zone="phone" lead=\{\{ \.\.\.backCell[^\n]*\/>/g) ?? [];
   assert.equal(sheet.length, 1, 'the browser sheet row');
-  assert.match(sheet[0], /title="Browser" cells=\{\[feedbackCell\(\)\]\}/);
+  assert.match(sheet[0], /title=\{t\('shell\.browser'\)\} cells=\{\[feedbackCell\(\)\]\}/);
 });
 
 const PHONE: FeedbackInboxItem = {

@@ -10,12 +10,11 @@
 
 import type { JSX } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { fileSize, fullDate, locale } from '../lib/format.ts';
+import { fileSize, fullDate, timeWithSeconds } from '../lib/format.ts';
 import { Popover } from '../lib/ui.tsx';
 import { activityRows, appCalls } from './app-calls.ts';
 import type { ActivityRow, CallResult } from './app-calls.ts';
 
-const clock = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const RESULT_TEXT: Record<CallResult, string> = {
   pending: 'running', ok: '', error: 'failed', limited: 'refused: too many calls', 'too-large': 'refused: too large', invalid: 'not understood',
 };
@@ -60,7 +59,7 @@ export function AppActivity(props: { frame: string }) {
                   <span>{row.label}{row.count > 1 ? ` ×${row.count}` : ''}</span>
                   <small>{details(row)}</small>
                 </span>
-                <time class="menu-hint" dateTime={new Date(row.at).toISOString()} title={fullDate(row.at)}>{clock.format(row.at)}</time>
+                <time class="menu-hint" dateTime={new Date(row.at).toISOString()} title={fullDate(row.at)}>{timeWithSeconds(row.at)}</time>
               </div>
             ))}
           </div>

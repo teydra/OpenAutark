@@ -26,6 +26,7 @@
 // (lib/field/), shared with a message's edit, the Tasks page's line and the feedback form.
 // Owns: input handling and when to send (the send itself: composer/send.ts). Never: message rendering or chat settings UI.
 
+import { t } from '../lib/i18n.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ConversationSummary, MessageLevel } from '../../shared/model/chat.ts';
 import { Icon } from '../lib/ui.tsx';
@@ -155,7 +156,7 @@ export function Composer(props: { chat: ConversationSummary }) {
         const attachment = isMedia(file) ? await uploadMedia(file, file.name, chat.id) // a recording or video: chunked, no 20 MB cap
           : await uploadFile(file, undefined, { conversationId: chat.id }); // F-52: a person's file goes into this chat
         updateDraft(chat.id, { attachments: [...draft.value.attachments, attachment] });
-      } catch (error) { toastError(error, 'Upload failed'); }
+      } catch (error) { toastError(error, t('chat.uploadFailed')); }
       setUploading((current) => { const index = current.indexOf(file.name); return index === -1 ? current : [...current.slice(0, index), ...current.slice(index + 1)]; });
     }
   };
@@ -166,7 +167,7 @@ export function Composer(props: { chat: ConversationSummary }) {
       try {
         const refs = await bridge.files.pick(images ? 'images' : 'files');
         if (refs.length) updateDraft(chat.id, { attachments: [...draft.value.attachments, ...refs.map(toAttachment)] });
-      } catch (error) { toastError(error, 'Upload failed'); }
+      } catch (error) { toastError(error, t('chat.uploadFailed')); }
       return;
     }
     void pickFiles({ multiple: true, ...(images ? { accept: 'image/*,video/*' } : {}) }).then(addFiles);
@@ -295,7 +296,7 @@ export function Composer(props: { chat: ConversationSummary }) {
   };
   const sendMenu = useContextMenu(() => [{ items: sendMenuItems(sendActions) }]);
   // Schedule mode: the same round cell with a clock (a wider label would move the model and the mic)
-  const primary = <button type="button" class="send-button" aria-label={scheduling ? 'Schedule' : 'Send'} title={scheduling ? 'Schedule' : undefined} {...sendMenu}
+  const primary = <button type="button" class="send-button" aria-label={scheduling ? t('chat.schedule') : t('chat.send')} title={scheduling ? t('chat.schedule') : undefined} {...sendMenu}
     disabled={(scheduling ? !scheduleReady : controls.primary === 'send-disabled') || sending || uploading.length > 0 || record.held}
     onClick={() => void (scheduling ? scheduleNow() : send())}><Icon name={scheduling ? 'clock' : 'arrow-up'} size={19} /></button>;
 
