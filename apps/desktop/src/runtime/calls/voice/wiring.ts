@@ -23,7 +23,7 @@ const realFetch: LiveFetch = (url, init) => fetch(url, init as RequestInit) as u
 /** Starts the voice engines for this runtime. */
 export function wireVoice(services: object, calls: CallParts, options: { fetch?: LiveFetch } = {}): void {
   const s = services as RuntimeServices;
-  voices.set(services, new VoiceCalls({ services: () => s, log: calls.log, fetch: options.fetch ?? realFetch, connect: wsConnect, hub: () => liveHubOf(services) }));
+  voices.set(services, new VoiceCalls({ services: () => s, log: calls.log, fetch: options.fetch ?? realFetch, connect: wsConnect, hub: () => liveHubOf(services), talker: (conversationId, callId) => startTalker(services, conversationId, callId) }));
   talkers.set(services, calls.talker);
 }
 

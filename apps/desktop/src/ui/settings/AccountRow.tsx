@@ -15,6 +15,8 @@
 // (shared/model/account-order.ts) and a running account says "Running now · N turns" in place of its state chip; a
 // switched-off one says "Switched off" (never a quota) and its action slot offers "Switch on"; one the provider refused for a
 // payment problem says "Off: payment problem" with a line of what the provider said (providers.ts billingHint).
+// 07.12.2026 (calls rebuilt P4b): a Codex plan login the switch "Use this ChatGPT plan for calls" (Account.planVoice, off
+// until the person turns it on) with its line "Unofficial – OpenAI does not offer this; it may stop working any day."
 // 24.11.2026: the hint line shows the e-mail address masked ("s…@gmail.com", ui/lib/email-mask.ts), its title the whole line.
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
@@ -46,6 +48,8 @@ const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'kimi-cli']);
 /** B-083: the "Plan credits" switch's hint – routing spends them like a plan and before any paying key (accounts/candidates.ts,
  *  routing/pool.ts), not before a plan with quota left. */
 const CREDITS_HINT = 'Prepaid credits from a plan – used like a plan, before paying keys; they expire monthly';
+/** 07.12.2026 calls P4b (DESIGN §5.2): what the Codex plan's call switch says every time – its use is not offered by OpenAI. */
+const PLAN_VOICE_HINT = 'Calls speak with ChatGPT Live on this plan. Unofficial – OpenAI does not offer this; it may stop working any day.';
 /** 24.11.2026: a compatible key's plan credits are a subscription such as Alibaba's Qwen Token Plan, which runs here only as an agent tool – shown only for a DashScope address (dashscope-host.ts). */
 const COMPATIBLE_CREDITS_NOTE = 'Alibaba Qwen Token Plan covers agent tools such as Autark; direct API calls are excluded from its Personal plan';
 
@@ -123,7 +127,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const [busy, run] = useBusy();
   const [showModels, setShowModels] = useState(false);
   const listed = modelsOf(account, models.value);
-  const update = (patch: { enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean }) => void run(() => rpc.call('accounts.update', { id: account.id, ...patch }));
+  const update = (patch: { enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean }) => void run(() => rpc.call('accounts.update', { id: account.id, ...patch }));
   const index = siblings.indexOf(account);
   // swap priorities with the neighbour so the order is explicit and stable
   const move = (dir: -1 | 1) => {
@@ -228,6 +232,15 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
               <span>On all PCs of this company</span>
             </label>
             <div class="account-share-hint">{account.thisPcOnly === true ? 'Only this PC uses it' : 'The account and its sign-in go to every PC of this company'}</div>
+          </div>
+        )}
+        {cli && account.provider === 'codex' && (
+          <div class="account-share account-voice">
+            <label class="account-share-switch">
+              <Toggle label={`Use ${account.label} for calls`} checked={account.planVoice === true} disabled={busy} onChange={(planVoice) => update({ planVoice })} />
+              <span>Use this ChatGPT plan for calls</span>
+            </label>
+            <div class="account-share-hint">{PLAN_VOICE_HINT}</div>
           </div>
         )}
         <div class="account-foot">
