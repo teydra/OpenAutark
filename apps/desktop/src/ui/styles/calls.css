@@ -209,34 +209,41 @@
 .call-round.accept .call-round-dot { background: var(--call-accept); color: var(--call-on-fill); }
 .incoming-call.pc .call-round-dot { width: 44px; height: 44px; }
 
-/* ---------------------------------------------------------------- the Calls page */
-.calls-page { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; background: var(--surface); }
-.calls-scroll { display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto; min-height: 0; overflow: auto; box-sizing: border-box; width: 100%; max-width: 720px; margin: 0 auto; padding: 16px; }
-.calls-running {
-  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 12px;
-  background: var(--success); color: var(--call-on-fill); font: inherit; font-weight: 600; text-align: left; cursor: pointer;
-}
-.calls-running > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; } /* the whole line, on two lines when it must: never cut off */
-.calls-running.stopped { background: var(--danger-fill); }
-.calls-running-back { display: inline-flex; align-items: center; gap: 4px; flex: none; font-weight: 400; }
-.calls-ringing { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--elevated); }
-.calls-ringing-words { flex: 1; min-width: 0; }
-.calls-start { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0 8px; text-align: center; }
-.calls-big { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 200px; min-height: 52px; border-radius: 26px; font-size: calc(17px * var(--ui-text, 1)); background: var(--success); border-color: var(--success); color: var(--call-on-fill); }
-.calls-start > p { margin: 0; max-width: 360px; font-size: calc(13px * var(--ui-text, 1)); }
-.calls-heading { margin: 8px 0 0; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; }
-.calls-empty { margin: 0; }
-.calls-recent { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.calls-row {
-  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 6px; border: 0; border-bottom: 1px solid var(--line);
-  background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
-}
-.calls-row:hover { background: var(--hover); }
-.calls-row-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.calls-row-who, .calls-row-outcome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.calls-row-outcome { font-size: calc(12px * var(--ui-text, 1)); }
-.calls-row-side { display: flex; flex-direction: column; align-items: flex-end; flex: none; font-size: calc(12px * var(--ui-text, 1)); }
-.calls-row.missed, .calls-row.missed .calls-row-who, .calls-missed { color: var(--danger); }
+/* ---------------------------------------------------------------- the Calls page (3.1.91, Felix's CALLS-PAGE.md) */
+/* one entry per chat: a 1:1 a plain row, a group a grey bar with the same parts; the call button on the right */
+.calls-page { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.calls-scroll { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: auto; box-sizing: border-box; width: 100%; max-width: 720px; margin: 0 auto; padding: 4px 0 16px; }
+.calls-note { margin: 12px 16px; }
+.calls-day { margin: 12px 16px 4px; color: var(--secondary); font-size: calc(12.5px * var(--ui-text, 1)); font-weight: 500; }
+.calls-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.calls-entry { display: flex; align-items: center; gap: 8px; min-height: 64px; padding: 0 12px 0 0; }
+.calls-entry.bar { min-height: 68px; margin: 4px 10px; padding-right: 10px; border-radius: 14px; background: var(--hover); }
+.calls-entry.row:hover { background: var(--hover); }
+.calls-entry.selected { background: var(--selected); }
+.calls-open { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; align-self: stretch; padding: 8px 0 8px 16px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.calls-entry.bar .calls-open { padding-left: 10px; }
+.calls-face { display: grid; place-items: center; flex: none; width: 44px; height: 44px; }
+.calls-face.pair { position: relative; }
+.calls-face.pair > * { position: absolute; box-shadow: 0 0 0 2px var(--surface); }
+.calls-face.pair > :first-child { top: 0; left: 0; }
+.calls-face.pair > :last-child { right: 0; bottom: 0; }
+.calls-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.calls-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(15.5px * var(--ui-text, 1)); }
+.calls-title { font-weight: 600; }
+.calls-count { color: var(--muted); }
+.calls-entry.unseen .calls-title { font-weight: 700; color: var(--text); }
+.calls-line { display: flex; align-items: center; gap: 5px; overflow: hidden; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); white-space: nowrap; }
+.calls-line > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.calls-line.missed { color: var(--danger); }
+.calls-line.live { color: var(--success); font-weight: 600; }
+.calls-again { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--text); cursor: pointer; }
+.calls-again:hover { background: var(--selected); }
+.calls-entry.bar .calls-again { background: var(--surface); box-shadow: var(--shadow-raised); }
+.calls-pill { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--success); color: var(--call-on-fill); font: inherit; font-weight: 600; cursor: pointer; }
+.calls-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: auto; padding: 32px 24px; text-align: center; }
+.calls-empty > p { max-width: 300px; margin: 0 0 8px; }
+.calls-empty-disc { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--hover); color: var(--muted); }
+.calls-new-button { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; border: 0; border-radius: 20px; background: var(--text); color: var(--surface); font: inherit; font-weight: 600; cursor: pointer; }
 
 /* ---------------------------------------------------------------- the call bubble's summary (§2.7) */
 .call-summary { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0 12px 8px 54px; list-style: none; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }

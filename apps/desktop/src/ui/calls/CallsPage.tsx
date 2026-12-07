@@ -1,90 +1,179 @@
-// Calls rebuilt (DESIGN 07.12.2026 §2.2, owner: "outside a chat there is a call button too – at least on the phone, on the
-// PC ideally as well"): the Calls destination (#/calls – a phone tab and a rail entry). Top to bottom: the running call
-// as a green bar ("In call · Ava, Ben · 3:12 · Back to call"), calls ringing now (Accept / Decline), the big Call button
-// (the call sheet in Whole-system mode, nothing picked: "Call everyone"), and the recent calls – who, when, how long, the
-// one-line outcome; a tap opens the call's chat; missed calls in red.
-// Owns: the page's markup. Never: starts audio itself (the sheet and IncomingCall.tsx do), keeps calls (calls.recent).
+// 3.1.91 (owner 07.12.2026 21:13: "auf der Phone Call-Seite alle Calls … so Balken sind für die Chats … daneben kann man
+// auch noch mal anrufen"; Felix's CALLS-PAGE.md, mocks calls-phone.png / calls-desktop.png): the Calls destination
+// (#/calls – a phone tab and a rail item). One entry per chat with calls, newest first in day sections (calls-list-model.ts):
+// a group chat is a grey bar, a 1:1 a plain row, both with the same parts – face, name (" · 3" calls), the call item's own
+// words with its direction, and a call button on the right. A tap on the entry opens that chat at its newest call
+// (#/calls/<chatId>: the desktop keeps this list beside it, the phone pushes the chat with Back to Calls); the button calls
+// that chat again (the call sheet's main button's path, startScoped). A live call shows Join (or Open where this device
+// talks), a ringing one Accept. The 1:1 chats nobody called yet follow, so anyone can be called from here. The header's New
+// call opens the call sheet for the whole company. Showing the page counts its missed calls as seen (the tab's badge).
+// Owns: the page's markup and header. Never: keeps calls (calls-list-store.ts), words them (the model), starts audio itself.
 
-import { useEffect, useRef, useState } from 'preact/hooks';
-import type { RecentCall } from '../../shared/model/call-live.ts';
+import { useEffect, useState } from 'preact/hooks';
+import { signal } from '@preact/signals';
+import type { ConversationSummary } from '../../shared/model/chat.ts';
+import type { LiveCall } from '../../shared/model/call.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
+import type { HeaderProps } from '../lib/header.tsx';
 import { navigate } from '../lib/router.ts';
-import { Icon } from '../lib/ui.tsx';
+import { AgentAvatar, Avatar, Icon } from '../lib/ui.tsx';
+import { ChatFace, chatSubtitle, chatTitle } from '../lib/chat-face.tsx';
+import { conversationMap, conversations, isMobile, route } from '../lib/store.ts';
+import { focusMessage } from '../lib/shell-state.ts';
+import { toastError } from '../lib/toasts.ts';
+import { DESTINATIONS } from '../lib/vocab.ts';
 import { liveCalls } from '../chat/call/call-notices.ts';
-import { talking } from '../chat/call/CallHeader.tsx';
-import { inCallOpen, liveStates, loadRecent, rings } from './call-live-store.ts';
+import { answerCall, talking } from '../chat/call/CallHeader.tsx';
+import { demo, inCallOpen, liveInChat, startScoped } from './call-live-store.ts';
 import { CallSheet } from './CallSheet.tsx';
-import { recentRows, ringingNow } from './calls-page-model.ts';
-import { runningLine } from './in-call-model.ts';
+import { callSections, notCalledYet, type CallEntry } from './calls-list-model.ts';
+import { callsSeenAt, loadCalls, markCallsSeen, recentCalls, recentNote } from './calls-list-store.ts';
 import { useNow } from './InCall.tsx';
-import { acceptRing, declineRing } from './IncomingCall.tsx';
+import { acceptRing } from './IncomingCall.tsx';
+
+/** The header's search (its field takes the title's place) and the New call sheet's anchor (open while set). */
+const search = signal({ open: false, query: '' });
+const newCall = signal<HTMLElement | null>(null);
+
+/** The Calls header: "Calls", the search and New call (the side zone's row on a computer, the top row on a phone). */
+export function callsListHeader(): HeaderProps {
+  const state = search.value;
+  return {
+    title: DESTINATIONS.calls,
+    search: {
+      label: 'Search calls', placeholder: 'Name of a chat', open: state.open, query: state.query,
+      onQuery: (query) => { search.value = { ...search.peek(), query }; },
+      onOpenChange: (open) => { search.value = { ...search.peek(), open, ...(open ? {} : { query: '' }) }; },
+    },
+    cells: [{ id: 'new-call', icon: 'phone-plus', label: 'New call', class: 'calls-new', onClick: (event) => { newCall.value = event.currentTarget as HTMLElement; } }],
+  };
+}
+
+/** Opens a chat at its newest call: in the Calls route (the list stays on a computer; Back returns here on a phone). */
+function openEntry(conversationId: string, itemId: string | undefined): void {
+  if (itemId) focusMessage.value = { conversationId, messageId: itemId };
+  navigate({ view: 'calls', chat: conversationId });
+}
+
+/** Calls the chat again – the call sheet's main button's path (this device talks in that chat's call). */
+function callAgain(conversationId: string): void {
+  void startScoped({ conversationId }).catch((error: unknown) => toastError(error, 'Call not started'));
+}
+
+/** The entry's face: a 1:1 its partner, a bar two of its members overlapping, a chat this device does not hold its name. */
+function Face(props: { chat: ConversationSummary | undefined; bar: boolean; title: string }) {
+  const { chat } = props;
+  if (!chat) return <span class="calls-face"><Avatar name={props.title} seed={props.title} size={40} /></span>;
+  const members = chat.members.filter((member) => !member.leftAt && member.memberId !== HUMAN_ID).slice(0, 2);
+  if (!props.bar || members.length < 2 || chat.settings.image) return <span class="calls-face"><ChatFace chat={chat} size={40} /></span>;
+  return (
+    <span class="calls-face pair" aria-hidden="true">
+      {members.map((member) => <AgentAvatar key={member.memberId} agentId={member.memberId} size={30} />)}
+    </span>
+  );
+}
+
+/** The trail: Join or Open while the call runs, Accept while it rings, else call again. */
+function Trail(props: { entry: CallEntry; live: LiveCall | undefined; title: string }) {
+  const { entry, live } = props;
+  const id = entry.conversationId;
+  if (entry.state === 'ringing' && live?.state === 'ringing') {
+    return <button type="button" class="calls-pill accept" onClick={() => acceptRing(live)}><Icon name="phone" size={16} /> Accept</button>;
+  }
+  if (entry.state === 'running') {
+    if (talking(id) || (demo && liveInChat(id))) return <button type="button" class="calls-pill join" onClick={() => { inCallOpen.value = entry.last.callId; openEntry(id, entry.last.itemId); }}><Icon name="phone" size={16} /> Open</button>;
+    const join = () => { void answerCall(id, live?.callId ?? entry.last.callId, true); };
+    return <button type="button" class="calls-pill join" onClick={join}><Icon name="phone" size={16} /> Join</button>;
+  }
+  return (
+    <button type="button" class="calls-again" aria-label={`Call ${props.title} again`} title="Call again" onClick={() => callAgain(id)}>
+      <Icon name="phone" size={21} />
+    </button>
+  );
+}
+
+function Entry(props: { entry: CallEntry; selected: boolean }) {
+  const { entry, selected } = props;
+  const chat = conversationMap.value.get(entry.conversationId);
+  const title = chat ? chatTitle(chat) : entry.last.title || 'Call';
+  const live = liveCalls.value.find((call) => call.conversationId === entry.conversationId);
+  const devices = !isMobile.value && entry.state === 'running' ? entry.last.devices ?? live?.device : undefined;
+  const tone = entry.state === 'missed' ? ' missed' : entry.state === 'running' || entry.state === 'ringing' ? ' live' : '';
+  return (
+    <li class={`calls-entry ${entry.variant}${selected ? ' selected' : ''}${entry.unseen ? ' unseen' : ''}`} data-chat={entry.conversationId} data-state={entry.state}>
+      <button type="button" class="calls-open" aria-current={selected ? 'true' : undefined} onClick={() => openEntry(entry.conversationId, entry.last.itemId)}>
+        <Face chat={chat} bar={entry.variant === 'bar'} title={title} />
+        <span class="calls-words">
+          <span class="calls-name"><span class="calls-title">{title}</span>{entry.count > 1 && <span class="calls-count"> · {entry.count}</span>}</span>
+          <span class={`calls-line tabular${tone}`}>
+            {tone === ' live' ? <span class="call-pill-dot" aria-hidden="true" /> : <Icon name={entry.incoming ? 'phone-incoming' : 'phone-outgoing'} size={14} />}
+            <span>{entry.line}{devices ? ` · on ${devices}` : ''}</span>
+          </span>
+        </span>
+      </button>
+      <Trail entry={entry} live={live} title={title} />
+    </li>
+  );
+}
+
+/** A 1:1 nobody called yet: its face, name and role, and the call button. */
+function Uncalled(props: { chat: ConversationSummary }) {
+  const { chat } = props;
+  const title = chatTitle(chat);
+  return (
+    <li class="calls-entry row uncalled" data-chat={chat.id}>
+      <button type="button" class="calls-open" onClick={() => openEntry(chat.id, undefined)}>
+        <span class="calls-face"><ChatFace chat={chat} size={40} /></span>
+        <span class="calls-words">
+          <span class="calls-name"><span class="calls-title">{title}</span></span>
+          <span class="calls-line">{chatSubtitle(chat)}</span>
+        </span>
+      </button>
+      <button type="button" class="calls-again" aria-label={`Call ${title}`} title="Call" onClick={() => callAgain(chat.id)}><Icon name="phone" size={21} /></button>
+    </li>
+  );
+}
 
 export function CallsPage() {
   const now = useNow();
-  const button = useRef<HTMLButtonElement>(null);
-  const [sheet, setSheet] = useState(false);
-  const [recent, setRecent] = useState<RecentCall[] | null>(null);
-  const [note, setNote] = useState<string | undefined>();
-  const [gone, setGone] = useState<readonly string[]>([]);
-  const ended = liveCalls.value.length; // a call that ends or rings anew reloads the list
-  useEffect(() => { void loadRecent().then((answer) => { setRecent(answer.calls); setNote(answer.note); }); }, [ended]);
-  const running = liveStates.value.filter((state) => state.state === 'running');
-  const elsewhere = liveCalls.value.filter((call) => call.state === 'running' && !running.some((state) => state.callId === call.callId));
-  const ringing = ringingNow(rings.value, now, talking).filter((call) => !gone.includes(call.callId));
-  const rows = recentRows(recent ?? [], now);
-  const back = (conversationId: string, callId: string) => { inCallOpen.value = callId; navigate({ view: 'chat', id: conversationId }); };
+  const [seenAt] = useState(() => callsSeenAt.peek()); // bold stays for what was new when the page opened
+  const calls = recentCalls.value;
+  useEffect(() => { void loadCalls(); }, []);
+  useEffect(() => { markCallsSeen(); }, [calls]);
+  const query = search.value.query;
+  const chats = conversationMap.value;
+  const current = route.value;
+  const selectedChat = current.view === 'calls' ? current.chat : undefined;
+  const nameOf = (id: string, fallback: string) => { const chat = chats.get(id); return chat ? chatTitle(chat) : fallback; };
+  const sections = callSections(calls ?? [], (id) => chats.get(id), now, { seenAt, query, title: (id, call) => nameOf(id, call.title) });
+  const others = notCalledYet(conversations.value, calls ?? [], { query, title: (chat) => nameOf(chat.id, '') }) as ConversationSummary[];
+  const empty = calls !== null && !sections.length && !others.length;
   return (
     <div class="calls-page">
       <div class="calls-scroll">
-        {running.map((state) => (
-          <button key={state.callId} type="button" class={`calls-running${state.stop ? ' stopped' : ''}`} onClick={() => back(state.conversationId, state.callId)}>
-            <span class="call-pill-dot" aria-hidden="true" />
-            <span class="tabular">{runningLine(state, now)}{state.stop ? ' · Stopped' : ''}</span>
-            <span class="calls-running-back">Back to call <Icon name="caret-right" size={12} /></span>
-          </button>
-        ))}
-        {elsewhere.map((call) => (
-          <button key={call.callId} type="button" class="calls-running" onClick={() => back(call.conversationId, call.callId)}>
-            <span class="call-pill-dot" aria-hidden="true" />
-            <span>In call{call.device ? ` on ${call.device}` : ''}{call.last ? ` · ${call.last.name}` : ''}</span>
-            <span class="calls-running-back">Open <Icon name="caret-right" size={12} /></span>
-          </button>
-        ))}
-        {ringing.map((call) => (
-          <div key={call.callId} class="calls-ringing" role="group" aria-label={`${call.agentName ?? 'An agent'} calls`}>
-            <Icon name="phone" size={18} />
-            <span class="calls-ringing-words"><strong>{call.agentName ?? 'An agent'} calls</strong>{call.why && <span class="muted"> · {call.why}</span>}</span>
-            <button type="button" class="button secondary small" onClick={() => { setGone([...gone, call.callId]); void declineRing(call.callId); }}>Decline</button>
-            <button type="button" class="button primary small" onClick={() => { setGone([...gone, call.callId]); acceptRing(call); }}>Accept</button>
+        {calls === null ? <p class="muted calls-note">Loading…</p> : recentNote.value && <p class="muted calls-note" role="status">{recentNote.value}</p>}
+        {empty && (query ? <p class="muted calls-note">No calls with “{query}”</p> : (
+          <div class="calls-empty">
+            <span class="calls-empty-disc"><Icon name="phone" size={30} /></span>
+            <strong>No calls yet</strong>
+            <p class="muted">Tap the phone in any chat to call. Every call shows up here.</p>
+            <button type="button" class="calls-new-button" onClick={(event) => { newCall.value = event.currentTarget; }}><Icon name="phone" size={16} /> New call</button>
           </div>
         ))}
-        <div class="calls-start">
-          <button ref={button} type="button" class="button primary calls-big" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(!sheet)}>
-            <Icon name="phone" size={22} /> Call
-          </button>
-          <p class="muted">Call everyone – Luna listens and brings in who's needed. Or pick who you want.</p>
-        </div>
-        <CallSheet open={sheet} onClose={() => setSheet(false)} anchor={button.current} wholeSystem />
-        <h2 class="calls-heading">Recent</h2>
-        {recent === null ? <p class="muted calls-empty">Loading…</p> : note ? <p class="muted calls-empty" role="status">{note}</p> : !rows.length ? <p class="muted calls-empty">No calls yet.</p> : (
-          <ul class="calls-recent">
-            {rows.map((row) => (
-              <li key={row.callId}>
-                <button type="button" class={`calls-row${row.missed ? ' missed' : ''}`} onClick={() => navigate({ view: 'chat', id: row.conversationId })}>
-                  <Icon name={row.missed ? 'phone-disconnect' : 'phone'} size={16} />
-                  <span class="calls-row-main">
-                    <span class="calls-row-who">{row.who}</span>
-                    {row.outcome && <span class="calls-row-outcome muted">{row.outcome}</span>}
-                  </span>
-                  <span class="calls-row-side tabular">
-                    <span class={row.missed ? 'calls-missed' : 'muted'}>{row.length}</span>
-                    <span class="muted">{row.when}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+        {sections.map((section) => (
+          <section key={section.title} class="calls-section" aria-label={section.title}>
+            <h3 class="calls-day">{section.title}</h3>
+            <ul class="calls-list">{section.entries.map((entry) => <Entry key={entry.conversationId} entry={entry} selected={selectedChat === entry.conversationId} />)}</ul>
+          </section>
+        ))}
+        {!!others.length && (
+          <section class="calls-section" aria-label="Not called yet">
+            <h3 class="calls-day">Not called yet</h3>
+            <ul class="calls-list">{others.map((chat) => <Uncalled key={chat.id} chat={chat} />)}</ul>
+          </section>
         )}
       </div>
+      <CallSheet open={newCall.value !== null} onClose={() => { newCall.value = null; }} anchor={newCall.value} wholeSystem />
     </div>
   );
 }

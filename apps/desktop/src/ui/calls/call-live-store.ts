@@ -6,7 +6,7 @@
 // + Add (calls.invite), and the engines a call could use (calls.engines). A linked PC on an older Autark answers 'Unknown
 // method' to the newer ones: then (and only then) a screen shows one plain notice naming that PC (runtimeNote) and, for
 // engines, today's one voice.
-// Dev and test builds only (the desktop window of an app that is not packaged): localStorage 'autark.demoCall' = {"state":"normal"|"stopped"|"quiet"|"api","chat":"<id>","ring":"sound"|"display","recent":true,"limit":"limit until Thu 08:38"}
+// Dev and test builds only (the desktop window of an app that is not packaged): localStorage 'autark.demoCall' = {"state":"normal"|"stopped"|"quiet"|"api","chat":"<id>","ring":"sound"|"display","recent":true,"recentIn":{"direct":"<id>","other":"<id>","itemId":"<message id>"},"limit":"limit until Thu 08:38"}
 // shows a fixed state of fake-live.ts in that chat (no audio, no runtime); its actions change only that copy.
 // Owns: that signal, its loading and the actions' calls. Never: decides roles, stops or engines (the runtime does).
 
@@ -25,7 +25,7 @@ import { DEMO_STATES, fakeLive, fakeRecent, fakeRing, FAKE_ENGINES, type DemoSta
 // ------------------------------------------------------------------ the demo (dev and tests)
 
 /** `limit`: ChatGPT Live is at its plan's limit, with these words ("limit until Thu 08:38"). */
-interface Demo { state?: DemoState; chat?: string; ring?: 'sound' | 'display'; recent?: boolean; limit?: string }
+interface Demo { state?: DemoState; chat?: string; ring?: 'sound' | 'display'; recent?: boolean; limit?: string; recentIn?: { direct?: string; other?: string; itemId?: string } }
 
 function readDemo(): Demo | null {
   if (!bridge?.development) return null; // an installed app, a phone or a browser never shows the demo (its Accept does nothing)
@@ -132,7 +132,11 @@ export const rings = computed<RingingCall[]>(() => {
 
 /** Recent calls (calls.recent). `note`: why there are none to show – an older PC, or the runtime's own error. */
 export async function loadRecent(limit = 30): Promise<{ calls: RecentCall[]; note?: string }> {
-  if (demo?.recent) return { calls: fakeRecent(demo.chat, Date.now()) };
+  if (demo?.recent) {
+    const running = demo.state ? liveStates.peek().filter((state) => state.state === 'running') : []; // the demo's call runs: the page lists it too
+    const live: RecentCall[] = running.map((state) => ({ callId: state.callId, conversationId: state.conversationId, title: '', startedAt: state.startedAt, state: 'running', agents: [], devices: 'PC' }));
+    return { calls: [...live, ...fakeRecent(demo.chat, Date.now(), demo.recentIn)] };
+  }
   if (demo) return { calls: [] };
   try {
     return { calls: (await rpc.call('calls.recent', { limit })).calls };

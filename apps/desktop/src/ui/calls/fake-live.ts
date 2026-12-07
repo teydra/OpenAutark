@@ -78,11 +78,17 @@ export function fakeRing(conversationId: string = DEMO_CHAT, now = T0, alert: 's
   return { callId: 'demo-ring', rowId: 'demo-ring-row', conversationId, state: 'ringing', agentName: 'Ava', why: 'The build is ready – which PC should sign it?', until: now + 40_000, alert, also: ['Ben'], say: 'Hi! Kurze Frage zum Build.' };
 }
 
-/** Recent calls for the Calls page: one missed, one with an outcome, one older. */
-export function fakeRecent(conversationId: string = DEMO_CHAT, now = T0): RecentCall[] {
+/**
+ * Recent calls for the Calls page: in the group (`conversationId`) one with an outcome and an older one, in `direct` (a 1:1)
+ * a missed ring, and in `other` one from yesterday – each in the group's chat when not given. `itemId`: the group's newest
+ * call's row (a window test names a real line, so the jump to it can be seen).
+ */
+export function fakeRecent(conversationId: string = DEMO_CHAT, now = T0, chats: { direct?: string; other?: string; itemId?: string } = {}): RecentCall[] {
+  const day = 24 * 3600_000;
   return [
-    { callId: 'r1', conversationId, title: 'Ava', startedAt: now - 25 * 60_000, state: 'missed', agents: ['Ava'] },
-    { callId: 'r2', conversationId, title: 'Leadership', startedAt: now - 3 * 3600_000, endedAt: now - 3 * 3600_000 + 262_000, state: 'ended', agents: ['Ava', 'Ben'], outcome: 'Ava: moves the build to the server' },
-    { callId: 'r3', conversationId, title: 'Ben', startedAt: now - 26 * 3600_000, endedAt: now - 26 * 3600_000 + 64_000, state: 'ended', agents: ['Ben'] },
+    { callId: 'r1', conversationId: chats.direct ?? conversationId, title: 'Ava', startedAt: now - 25 * 60_000, state: 'missed', agents: ['Ava'], ring: { until: now - 25 * 60_000 + 45_000 } },
+    { callId: 'r2', conversationId, title: 'Leadership', startedAt: now - 3 * 3600_000, endedAt: now - 3 * 3600_000 + 262_000, state: 'ended', agents: ['Ava', 'Ben'], outcome: 'Ava: moves the build to the server', ...(chats.itemId ? { itemId: chats.itemId } : {}) },
+    { callId: 'r3', conversationId: chats.other ?? conversationId, title: 'Ben', startedAt: now - day - 2 * 3600_000, endedAt: now - day - 2 * 3600_000 + 64_000, state: 'ended', agents: ['Ben'] },
+    { callId: 'r4', conversationId, title: 'Leadership', startedAt: now - 3 * day, endedAt: now - 3 * day + 48_000, state: 'ended', agents: ['Ava'] },
   ];
 }
