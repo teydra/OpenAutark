@@ -1,5 +1,5 @@
-// CLI accounts with homes of their own (Codex, Claude Code, Kimi Code, Gemini CLI – AF-024): adding one creates <accounts>/<provider>/<id>
-// (CODEX_HOME, CLAUDE_CONFIG_DIR, KIMI_CODE_HOME, GEMINI_CLI_HOME) and starts its sign-in; a sign-in that could not start keeps the account
+// CLI accounts with homes of their own (Codex, Claude Code, Kimi Code, Gemini CLI – AF-024, Grok Build – #28): adding one creates
+// <accounts>/<provider>/<id> (CODEX_HOME, CLAUDE_CONFIG_DIR, KIMI_CODE_HOME, GEMINI_CLI_HOME, GROK_HOME) and starts its sign-in; a sign-in that could not start keeps the account
 // and the error, and the next add of that provider retries that account. 16.11.2026: <accounts> (Paths.accounts) is this
 // PC's one folder of plan logins, outside every company's data folder (<Autark Companies>/logins): one home per login,
 // shared by every company on this PC. sharedLogins lists them, whichever company made them (accounts/adoption.ts adopts
@@ -132,9 +132,9 @@ export function defaultLogin(provider: ProviderId, env: NodeJS.ProcessEnv = proc
   if (!home) return {};
   // Claude Code keeps this file beside its default folder, and inside a folder CLAUDE_CONFIG_DIR names
   if (provider === 'claude') return claudeAccount(path.join(env.CLAUDE_CONFIG_DIR ? home : homeDir, '.claude.json'));
-  if (provider === 'codex') {
-    const login = loginIn('codex', home, 'auth.json')?.json;
-    return login ? named(loginEmail('codex', login), identity('codex', login)) : {};
+  if (provider === 'codex' || provider === 'grok-cli') {
+    const login = loginIn(provider, home, 'auth.json')?.json;
+    return login ? named(loginEmail(provider, login), identity(provider, login)) : {};
   }
   try { return named((JSON.parse(readFileSync(path.join(home, 'google_accounts.json'), 'utf8')) as { active?: unknown } | null)?.active, undefined); } catch { return {}; }
 }
@@ -147,7 +147,7 @@ export function sharedHome(accounts: string, provider: ProviderId, email: string
   return email ? sharedLogins(accounts).find((login) => login.provider === provider && sameEmail(login.email, email))?.home : undefined;
 }
 
-/** Whether accounts of `provider` get homes of their own (CODEX_HOME, CLAUDE_CONFIG_DIR, KIMI_CODE_HOME, GEMINI_CLI_HOME); else one sign-in per PC in the default home. */
+/** Whether accounts of `provider` get homes of their own (CODEX_HOME, CLAUDE_CONFIG_DIR, KIMI_CODE_HOME, GEMINI_CLI_HOME, GROK_HOME); else one sign-in per PC in the default home. */
 export function ownHomes(provider: ProviderId): boolean {
   return provider === 'codex' || provider === 'claude' || Boolean(acpProvider(provider)?.home);
 }
@@ -165,6 +165,7 @@ export function onePerPc(provider: ProviderId, own: boolean): boolean {
 export function defaultHome(provider: ProviderId, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string | undefined {
   if (provider === 'codex') return env.CODEX_HOME || path.join(home, '.codex');
   if (provider === 'claude') return env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
+  if (provider === 'grok-cli') return env.GROK_HOME || path.join(home, '.grok'); // #28 (Autark-Plus)
   return provider === 'gemini-cli' ? path.join(home, '.gemini') : undefined;
 }
 
@@ -183,7 +184,7 @@ export function loginDir(account: Pick<Account, 'provider' | 'home'>, env: NodeJ
  * in the Keychain, Copilot CLI and Kimi Code keep theirs in no file known here: none.
  */
 export function loginFiles(provider: ProviderId, platform: NodeJS.Platform = process.platform): readonly string[] {
-  if (provider === 'codex') return ['auth.json'];
+  if (provider === 'codex' || provider === 'grok-cli') return ['auth.json'];
   if (provider === 'claude') return platform === 'darwin' ? [] : ['.credentials.json'];
   return provider === 'gemini-cli' ? ['oauth_creds.json', 'google_accounts.json'] : [];
 }

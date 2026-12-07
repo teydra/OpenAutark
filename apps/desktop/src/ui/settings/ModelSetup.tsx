@@ -8,6 +8,8 @@
 // plan flow, and the sheet of a sign-in started from the phone (SignInSheet.tsx). Settings shows the use rows under it
 // (ModelUses.tsx).
 // 07.12.2026: a login's e-mail address shows whole, on a found row, in its "Use" question and on the account row.
+// #28 (Autark-Plus): Settings (`everyPlan`) lists Grok Build and Kimi Code also while they are missing; with no button
+// below, their row installs the CLI and starts its sign-in (accounts.add). The first run's card lists them only when found.
 // Owns: this layout and its PC scan (accounts.detect, again after a plan flow). Never: a flow's steps (plan-setup.ts).
 
 import type { ComponentChildren } from 'preact';
@@ -32,8 +34,11 @@ import { foundText } from './extra-usage.ts';
 
 type Cli = DetectionReport['clis'][number];
 
-/** The plans with a button; the others are listed only when found. */
+/** The plans with a button; the others are listed only when found (Settings: those of ROW_INSTALLS always). */
 const WITH_BUTTON: ReadonlySet<string> = new Set<string>(PLAN_PROVIDERS);
+
+/** The plans without a button that Autark installs from their row, and what a person needs to have for them. */
+const ROW_INSTALLS: ReadonlyMap<string, string> = new Map([['grok-cli', 'for SuperGrok or X Premium+'], ['kimi-cli', 'for a Kimi membership']]);
 
 /** A plan CLI without a connected account: its state, and the one action the buttons do not cover. */
 function CliRow(props: { cli: Cli; scanned: boolean; onChanged: () => void }) {
@@ -47,9 +52,12 @@ function CliRow(props: { cli: Cli; scanned: boolean; onChanged: () => void }) {
     if (needsSignIn(added)) signInStarted(added.id, added.provider, added);
     else pushToast({ title: `${view.name}: ${stateLabel(added)}` });
   });
+  const need = action === 'install' ? ROW_INSTALLS.get(provider) : undefined;
+  const hint = !props.scanned ? 'Looking…' : need ? `${view.hint} · ${busy ? 'installing…' : need}` : view.hint;
   return (
-    <Row class="cli-row" label={view.name} hint={props.scanned ? view.hint : 'Looking…'} reserve>
+    <Row class="cli-row" label={view.name} hint={hint} reserve>
       <span class="account-slot">
+        {need && <ActionButton label="Install" busy={busy} onClick={() => add(false)} />}
         {(action === 'sign-in' || action === 'add') && <ActionButton label="Sign in" busy={busy} onClick={() => add(false)} />}
         {action === 'add-again' && <ActionButton label="Add again" busy={busy} onClick={() => add(true)} />}
         {action === 'check' && <ActionButton label="Check again" busy={busy} onClick={props.onChanged} />}
@@ -122,7 +130,7 @@ function EnvKeyRow(props: { name: string }) {
   );
 }
 
-export function ModelSetup(props: { children?: ComponentChildren }) {
+export function ModelSetup(props: { children?: ComponentChildren; everyPlan?: boolean }) {
   const [report, setReport] = useState<DetectionReport | null>(null);
   const [scanned, setScanned] = useState(false);
   const [form, setForm] = useState<'api' | 'local' | null>(null);
@@ -152,7 +160,7 @@ export function ModelSetup(props: { children?: ComponentChildren }) {
           .map((found) => <FoundRow key={found.key} found={found} cli={cli} onChanged={() => void scan()} />);
         if (list.length) return [...list.map((account) => <AccountRow key={account.id} account={account} siblings={list} running={running[account.id]} />), ...offers];
         if (offers.length) return offers; // the offer says what the plan row would: signed in on this PC, not used here yet
-        return WITH_BUTTON.has(provider) || cli?.path ? [<CliRow key={provider} cli={cli ?? { provider }} scanned={scanned} onChanged={() => void scan(true)} />] : [];
+        return WITH_BUTTON.has(provider) || cli?.path || (props.everyPlan && ROW_INSTALLS.has(provider)) ?[<CliRow key={provider} cli={cli ?? { provider }} scanned={scanned} onChanged={() => void scan(true)} />] : [];
       })}
       {props.children}
       {report?.envKeys.map((name) => <EnvKeyRow key={name} name={name} />)}

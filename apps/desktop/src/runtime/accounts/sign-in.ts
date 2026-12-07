@@ -2,7 +2,8 @@
 // Codex and Claude Code log in headless – the CLI opens the browser itself, stopped after 5 min;
 // Kimi Code's `kimi login` (an OAuth device code the person reads there, B-044) runs in a visible
 // terminal window (terminal-login.ts), and so does Copilot CLI itself, where the person types /login
-// (no sign-out Workforce could start for either; Gemini CLI signs in through ACP, accounts/acp-plans.ts). A
+// (no sign-out Workforce could start for either; Gemini CLI signs in through ACP, accounts/acp-plans.ts). Grok Build's
+// `grok login` (#28: xAI's sign-in page, or a device code where no browser opens) runs in such a window too. A
 // finished sign-in process triggers an account check. Terminal windows may
 // stay open (and on macOS the launcher returns at once), so their accounts are also checked on
 // recheck() – the account service calls it on detection, which Settings asks for when the person
@@ -50,8 +51,9 @@ const FLOWS: Partial<Record<ProviderId, Flow>> = {
   claude: { login: ['auth', 'login', '--claudeai'], logout: ['auth', 'logout'], away: { args: ['auth', 'login', '--claudeai'], paste: true } },
   copilot: { login: [], terminal: true, agent: true },
   'kimi-cli': { login: ['login'], terminal: true },
+  'grok-cli': { login: ['login'], terminal: true }, // #28 (Autark-Plus)
 };
-/** The executable of a provider's CLI (Kimi Code's is `kimi`). */
+/** The executable of a provider's CLI (Kimi Code's is `kimi`, Grok Build's `grok`). */
 const cliOf = (provider: ProviderId): CliId => acpProvider(provider)?.cli ?? provider as CliId;
 const LOGIN_MS = 5 * 60_000;
 export const AWAY_MS = 15 * 60_000;

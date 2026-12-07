@@ -1,10 +1,10 @@
 // Plan logins as a kind of the version-vector sync (identity-sync P6b; sign in on one PC, the plan works on all of them;
 // owner 22.11.2026: plans "für alle in der Firma aktiviert … auf jedem PC verwendet werden können … Token müssen wirklich
 // schnell da sein"). One unit per CLI plan account: the files that hold its login (accounts/cli-homes.ts loginFiles –
-// Codex auth.json, Claude Code .credentials.json, Gemini CLI oauth_creds.json and google_accounts.json), read at send time
+// Codex and Grok Build auth.json, Claude Code .credentials.json, Gemini CLI oauth_creds.json and google_accounts.json), read at send time
 // like a secret's value – never in the unit index (only a digest counts as the change), a log or the kv store – and
 // travelling only inside the encrypted, key-pinned mesh channel; the login's own time (Codex last_refresh, Claude Code's
-// and Gemini CLI's token expiry, else the file's mtime) travels with it. Who gets which plan: access.ts planShared (the
+// and Gemini CLI's token expiry, Grok Build's create_time, else the file's mtime) travels with it. Who gets which plan: access.ts planShared (the
 // root logins:<plan> of the file engine, plan-peers.ts). A login with nothing to refresh with (an emptied one), one kept in
 // the macOS Keychain, one of a plan kept "Only on this PC" and one whose refresh token another plan's home on this PC holds
 // (one login in two accounts – the next refresh signed both out) never travels. A CLI rewrites its file when it

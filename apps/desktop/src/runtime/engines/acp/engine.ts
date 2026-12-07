@@ -125,8 +125,16 @@ export class AcpEngine implements Engine {
 
   async checkAccount(account: Account): Promise<AccountCheck> {
     let probed;
-    try { probed = await this.probe(account); }
-    catch (error) { return { state: 'error', message: error instanceof StartFailure ? error.message : `${account.label} could not start.` }; }
+    const reused = this.processes.has(account.id);
+    try {
+      probed = await this.probe(account);
+      // #28: an agent that reads its saved sign-in only when it starts (AcpLaunch.silentAuth) sees a sign-in made since
+      // then only in a new process: one that asks for it is stopped, and one that already ran is asked again, fresh.
+      if (probed.proc.launch.silentAuth && isAuthError(probed.error)) {
+        await probed.proc.dispose().catch(() => undefined);
+        if (reused) probed = await this.probe(account);
+      }
+    } catch (error) { return { state: 'error', message: error instanceof StartFailure ? error.message : `${account.label} could not start.` }; }
     const name = probed.proc.launch.name;
     if (!probed.error) return { state: 'ok' };
     if (isAuthError(probed.error)) return { state: 'needs_login', message: `Sign in to ${name}.` };
