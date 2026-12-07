@@ -7,7 +7,8 @@
 // group split in another chat named with that chat's title) one line per part: status, model · effort · temperature
 // (a working part's from its activity row – what its turn runs on now), a working part's last RECENT_STEPS steps (tool and
 // short subject) and its newest thought (owner 13.11.2026: I see what my parts do without asking), its last note to me and
-// the first line of its result once done. Splitting is
+// the first line of its result once done (08.12.2026: a group of more than PARTS_FULL parts shows only its working and
+// unfinished parts so, the rest as one count line per state – shownParts; what parts SAID is splits/live-lines.ts). Splitting is
 // the agent's own call: How I work names it (resources/prompts/standard-*.md); ULTRA_NOTE stays only for older messages
 // that carried the person's Ultra hint (render.ts, dispatch-steer.ts). B-075: these texts speak as the agent itself.
 // Owns: those texts and which sections a part leaves out. Never: carries a part's brief (the split turn's input notes
@@ -157,6 +158,38 @@ function partLine(services: ActiveServices, part: SplitView, live: AgentActivity
   return excerpt(`- #${part.idx} ${excerpt(part.title, 80)} – ${facts.join(' · ')}`, LINE_CHARS);
 }
 
+/** 08.12.2026 (with up to 100 parts a group's lines grew to ~64K characters a turn): a group up to PARTS_FULL parts shows each. */
+export const PARTS_FULL = 12;
+/** Beyond it: at most this many part lines – the working ones first, then those that ended without finishing. */
+export const NEEDS_SHOWN = 24;
+
+/** The state word a folded part is counted under. */
+function foldedState(part: SplitView): string {
+  switch (part.status) {
+    case 'running': return 'working';
+    case 'done': return 'done';
+    case 'pending': case 'queued': return 'not started yet';
+    default: return 'did not finish';
+  }
+}
+
+/**
+ * 08.12.2026: which parts of a group get their own line – every part in a group up to PARTS_FULL; in a bigger one the
+ * parts that need me (working, ended without finishing; NEEDS_SHOWN at most) – and the rest as one count line per state.
+ */
+export function shownParts(parts: readonly SplitView[]): { full: SplitView[]; folded?: string } {
+  if (parts.length <= PARTS_FULL) return { full: [...parts] };
+  const working = parts.filter((part) => part.status === 'running');
+  const unfinished = parts.filter((part) => part.status !== 'running' && foldedState(part) === 'did not finish');
+  const picked = new Set([...working, ...unfinished].slice(0, NEEDS_SHOWN).map((part) => part.id));
+  const full = parts.filter((part) => picked.has(part.id));
+  const counts = new Map<string, number>();
+  for (const part of parts) if (!picked.has(part.id)) counts.set(foldedState(part), (counts.get(foldedState(part)) ?? 0) + 1);
+  if (!counts.size) return { full };
+  const rest = parts.length - full.length;
+  return { full, folded: `- ${rest} more: ${[...counts].map(([state, count]) => `${count} ${state}`).join(', ')} – agents.split_results {"groupId", "idx"} shows one.` };
+}
+
 /**
  * R1-4 / B-083: "My parts" of an agent's own turn – its groups still at work (pending or running; B-080: from every chat,
  * this thread's first) with one line per part, so it knows what each part of it does, neither redoes their pieces nor
@@ -173,7 +206,8 @@ export function activeSplitsLine(services: ActiveServices, agentId: string, thre
     let view: SplitGroupView | undefined;
     try { view = services.splits?.list({ groupId: group.id, limit: 1 })[0]; } catch { view = undefined; }
     const head = `Group ${group.id} "${excerpt(group.goal, 120)}"${splitWhere(services, agentId, group, thread, conversationId)} – ${groupState(group)}:`;
-    return [head, ...(view?.splits ?? []).map((part) => partLine(services, part, live.find((item) => item.split?.id === part.id)))].join('\n');
+    const { full, folded } = shownParts(view?.splits ?? []);
+    return [head, ...full.map((part) => partLine(services, part, live.find((item) => item.split?.id === part.id))), ...(folded ? [folded] : [])].join('\n');
   });
   // A header, so a resumed session's delta names it "My parts" (agents/volatile-delta.ts sectionTitle).
   return `${ACTIVE_HEADER}\n${blocks.join('\n')}\n${ACTIVE_TAIL}`;
