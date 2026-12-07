@@ -213,9 +213,14 @@ export class LiveSideband implements LiveVoiceSession {
         const turn = turnOf(event);
         const transcript = typeof turn?.transcript === 'string' ? turn.transcript.trim() : '';
         if (turn?.role === 'user') {
+          const partly = this.turnFlushed; // an answer began mid-turn: pieces of this turn already went out as lines
+          this.turnFlushed = false;
           if (!this.heardText && this.userFlushed) return; // its words went out already (the answer began first)
-          this.heardText = transcript || this.heardText;
+          // Only the rest, never the whole turn again: a repeat would be a second line of the person (hand check 07.12.2026:
+          // "Warte, wie" + "heißt die" + "Warte, wie heißt die Datei" made the stop detector's twice rule stop the work).
+          if (!partly) this.heardText = transcript || this.heardText;
           this.flushHeard();
+          this.turnFlushed = false;
           return;
         }
         if (turn?.role === 'assistant') this.finishAnswer(transcript);
@@ -249,6 +254,8 @@ export class LiveSideband implements LiveVoiceSession {
 
   private lastHeard = '';
   private userFlushed = false;
+  /** A piece of the running user turn went out as a heard line (reset at that turn's turn.done). */
+  private turnFlushed = false;
   /** The provider reports turns (codex): an answer ends with its turn.done, not when the person starts talking. */
   private turns = false;
 
@@ -258,6 +265,7 @@ export class LiveSideband implements LiveVoiceSession {
     if (!/[\p{L}\p{N}]/u.test(text)) return; // Live splits a user turn: a lone "." or "?" is no line of its own
     this.lastHeard = text;
     this.userFlushed = true;
+    this.turnFlushed = true;
     this.options.events.heard(text, 'person-mic');
   }
 
