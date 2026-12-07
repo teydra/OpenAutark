@@ -10,8 +10,9 @@ import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import { openExternal, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
-import { accounts } from '../lib/store.ts';
+import { accounts, forgetSignInFailure } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
+import { clearPlanSignInError } from '../onboarding/plan-status.ts';
 import { showOpenedOnPc } from '../workspace/phone-tabs.ts';
 import { openAwaySignIn } from './away-sign-in.ts';
 import { act } from './controls.tsx';
@@ -91,6 +92,8 @@ const OPENS_OWN_BROWSER: ReadonlySet<ProviderId> = new Set<ProviderId>(['codex',
 
 /** Starts the official sign-in for an existing account; opens a returned URL the CLI does not open itself, and returns the result. */
 export async function startLogin(id: string, provider = findAccount(id)?.provider): Promise<({ started: boolean; url?: string } & AwaySignIn) | undefined> {
+  forgetSignInFailure(id);
+  clearPlanSignInError(id);
   const result = await act(() => rpc.call('accounts.login', { id }), 'Could not start sign-in');
   if (result?.url && !(provider && OPENS_OWN_BROWSER.has(provider))) {
     // 16.11.2026: from the phone the runtime already opened the page in the PC's pane (its answer returns to the PC) – one tab, the sheet shows it
