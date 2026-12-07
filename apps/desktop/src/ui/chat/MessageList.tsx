@@ -14,6 +14,8 @@
 // here, bounded, once the chat's own page is loaded – the one copy of that; a jump that finds no line ends quietly. A task's
 // room starts with its start message (TaskStart.tsx) once its first line is loaded; a short room that cannot scroll up asks
 // for its older lines by itself.
+// Redesign PR 5: an own line sent while an agent of the chat works carries its send state ("Wird gleich berücksichtigt" →
+// "Berücksichtigt", send-state.ts) from the chat's running runs and the line's receipt.
 // Owns: windowing, scroll anchoring, paging to a jump's line, the divider's place and the pill count.
 // Never: message markup (MessageItem), the grouping into rows (message-rows.ts) or what counts as new (catch-up.ts).
 
@@ -22,6 +24,8 @@ import type { VNode } from 'preact';
 import { agentMap, conversationMap, historyComplete, isSending, listIsLive, loadOlder, messagesFor, systemInfo } from '../lib/store.ts';
 import { receiptFor } from './receipts.ts';
 import { useLineReceipts } from './line-receipts.ts';
+import { sendStateFor } from './send-state.ts';
+import { runsIn } from '../lib/working.ts';
 import { focusMessage } from '../lib/shell-state.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Spinner } from '../lib/ui.tsx';
@@ -226,6 +230,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const nodes: VNode[] = [];
   const divider = () => <UnreadDivider key="unread-divider" count={info!.count} />;
   const members = conversationMap.value.get(conversationId)?.members ?? [];
+  const runs = runsIn(conversationId);
   for (const row of rows) {
     if (info && rowHas(row, info.dividerBefore)) nodes.push(divider());
     const held = row.kind === 'message' ? receipts[row.message.id] : undefined;
@@ -233,7 +238,10 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     nodes.push(row.kind === 'call'
       ? <CallTranscript key={row.callId} messages={row.messages} />
       : row.kind === 'message'
-      ? <MessageItem key={row.message.id} message={row.message} receipt={receipt} receiptOn={held?.on} />
+      ? (() => {
+        const send = sendStateFor(row.message, receipt, runs);
+        return <MessageItem key={row.message.id} message={row.message} receipt={receipt} receiptOn={held?.on} sendState={send?.state} sendFor={send?.agentId} />;
+      })()
       : <StatusGroup key={row.messages[0].id} messages={row.messages} />);
   }
 

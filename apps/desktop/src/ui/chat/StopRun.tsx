@@ -5,12 +5,14 @@
 // 20.11.2026 (2F66178A): in a chat's line it names that line's agent and chat too, so the runtime stops what the line
 // shows even when its run id is a moment behind (rpc/handlers/org.ts stopShown). A Stop that went through while its line
 // still shows after AGAIN_MS offers Stop again (the button lives only while its run is shown: a run that goes takes it along).
+// Redesign PR 5: the words come from ui-words.ts ("Stopp" / "Stop"); in the chat's working bar it is a bordered pill (live-bar.css).
 // Owns: that button. Never: stops another run than its own, or all agent work (shell/work-stop.ts).
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Icon } from '../lib/ui.tsx';
+import { t } from '../lib/i18n.ts';
 
 /** After a Stop went through, its line still showing this long offers Stop again. */
 export const AGAIN_MS = 5_000;
@@ -26,13 +28,13 @@ export function StopRun(props: { runId: string; name: string; class?: string; sh
     try {
       await rpc.call('runs.cancel', { runId: props.runId, ...props.shown });
       again.current = setTimeout(() => setStopping(false), AGAIN_MS);
-    } catch (err) { toastError(err, `Could not stop ${props.name}`); setStopping(false); }
+    } catch (err) { toastError(err, t('liveBar.stopFailed', { name: props.name })); setStopping(false); }
   };
   return (
     <button type="button" class={`stop-run${props.class ? ` ${props.class}` : ''}`} aria-busy={stopping || undefined} disabled={stopping}
-      title={`Stop ${props.name} now – others keep working`} aria-label={stopping ? `Stopping ${props.name}` : `Stop ${props.name}`} onClick={() => void stop()}>
-      <Icon name="stop-circle" size={14} />
-      <span>{stopping ? 'Stopping…' : 'Stop'}</span>
+      title={t('liveBar.stopTitle', { name: props.name })} aria-label={t(stopping ? 'liveBar.stoppingLabel' : 'liveBar.stopLabel', { name: props.name })} onClick={() => void stop()}>
+      <Icon name="stop" size={14} />
+      <span>{t(stopping ? 'liveBar.stopping' : 'liveBar.stop')}</span>
     </button>
   );
 }

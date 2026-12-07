@@ -24,11 +24,16 @@
 // Owner 24.11.2026 (task_ec8e4ztn): a Send while a take is still heard shows the line in the chat at once (pending-sends.ts).
 // Einfach-Runde 2 (point 29): the field's height, the file picker, the mic cell and the waveform are the text field island's
 // (lib/field/), shared with a message's edit, the Tasks page's line and the feedback form.
+// Redesign PR 5 (mock b-chat, Sara "keep" dictation-first): the row says what its two main buttons do – "Datei" (the file
+// picker at once, the same as + › Files & folders) and "Sprechen" (MicCell labelled; "Fertig" while it listens) – and Send
+// is the one round accent button. The + keeps everything else (photos, recordings, secret, task, how it goes out) and
+// stays the × that cancels a take: [Datei] [+] [spacer] [Model] [Sprechen] [Send].
 // Owns: input handling and when to send (the send itself: composer/send.ts). Never: message rendering or chat settings UI.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ConversationSummary, MessageLevel } from '../../shared/model/chat.ts';
 import { Icon } from '../lib/ui.tsx';
+import { t } from '../lib/i18n.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { composerPlaceholder } from '../lib/chat-naming.ts';
 import { isMobile, preferences } from '../lib/store.ts';
@@ -337,6 +342,9 @@ export function Composer(props: { chat: ConversationSummary }) {
           {openMark && <MarkMenu key={`${openMark.start}:${openMark.end}`} conversationId={chat.id} field={fieldRef} layer={layerRef} mark={openMark} onClose={() => setOpenMark(null)} onCaret={setCaret} />}
         </div>
         <div class="composer-actions">
+          <button type="button" class="composer-attach" title={t('composer.attachTitle')} onClick={() => void pickAttachments(false)}>
+            <Icon name="paperclip" size={16} /><span>{t('composer.attach')}</span>
+          </button>
           <PlusMenu chat={chat} actions={{
             pickFiles: () => void pickAttachments(false),
             pickImages: () => void pickAttachments(true),
@@ -348,7 +356,7 @@ export function Composer(props: { chat: ConversationSummary }) {
           }} />
           <div class="composer-spacer"><Wave state={waveState(chat.id)} look={WAVE_FIELD} class="dictation-wave" /></div>
           <ModelChip chat={chat} agentId={agentId} openSignal={modelSignal} />
-          <MicCell draftKey={chat.id} onToggle={() => void (dictating.peek() === chat.id ? dictateIntoDraft() : startDictation(chat.id, targetOf(fieldRef.current)))} />
+          <MicCell draftKey={chat.id} labelled onToggle={() => void (dictating.peek() === chat.id ? dictateIntoDraft() : startDictation(chat.id, targetOf(fieldRef.current)))} />
           {primary}
         </div>
       </div>

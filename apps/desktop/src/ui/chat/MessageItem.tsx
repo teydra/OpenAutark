@@ -22,6 +22,10 @@
 // Einfach-Runde 29.11.2026: a line on its way (state 'sending', chat/pending-sends.ts) is an ordinary message of the list –
 // drawn here as the own bubble as it will stand, with the clock (Receipt.tsx) and no menu, no actions: a key in its
 // text shows masked, its files as names, and while a take is still transcribed its typed text and the words heard so far.
+// Redesign PR 5 (DESIGN.md §2.4-B): an own line sent while its agent works says so at the end of its meta row, in place
+// of the ticks – "Wird gleich berücksichtigt" (clock), then "Berücksichtigt" (check, success colour) once the agent's turn
+// read it (send-state.ts). The row keeps its height: nothing moves when it flips. The text carries the UI's language
+// (lang), so a long German word breaks with a hyphen at a syllable (chat.css hyphens), never in the middle of a word.
 // Owns: message chrome. Never: renders untrusted HTML itself (MessageBody sanitizes).
 
 import { memo } from 'preact/compat';
@@ -58,6 +62,8 @@ import { temperatureTitle } from './live-text.ts';
 import { ModelTagMark } from './ModelTagMark.tsx';
 import { canSaveFrom, keysIn, keysLine, maskedBody, saveAsSecret } from './message-keys.ts';
 import { ReceiptMark } from './Receipt.tsx';
+import { t, uiLanguage } from '../lib/i18n.ts';
+import type { SendState } from './send-state.ts';
 import type { Receipt } from './receipts.ts';
 import { pendingOf, sendingText } from './pending-sends.ts';
 
@@ -84,7 +90,19 @@ function ModelTag(props: { message: Message }) {
   return <ModelTagMark tag={messageModelTag(props.message, modelShortName)} />;
 }
 
-function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt; receiptOn?: string[] }) {
+/** "Wird gleich berücksichtigt" / "Berücksichtigt" (send-state.ts) – it stands where the ticks stand. */
+function SendStateMark(props: { state: SendState['state']; agentId: string }) {
+  const name = agentName(props.agentId);
+  const done = props.state === 'done';
+  return (
+    <span class={`send-state ${props.state}`} title={t(done ? 'sendState.doneTitle' : 'sendState.pendingTitle', { name })}>
+      <Icon name={done ? 'check-circle' : 'clock'} size={13} />
+      <span>{t(done ? 'sendState.done' : 'sendState.pending')}</span>
+    </span>
+  );
+}
+
+function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt; receiptOn?: string[]; sendState?: SendState['state']; sendFor?: string }) {
   const { message } = props;
   const warmth = temperatureTitle(message.meta.temperature); // B-083
   const via = message.meta.model ? ` · ${message.meta.model}${message.meta.effort ? ` ${message.meta.effort}` : ''}${warmth ? ` · ${warmth}` : ''}` : '';
@@ -102,7 +120,8 @@ function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen)
       <time class="tabular" dateTime={new Date(message.createdAt).toISOString()} title={`${fullDate(message.createdAt)}${via}`}>{time(message.createdAt)}</time>
       {message.editedAt !== undefined && <span class="edited-marker" title={`Edited ${fullDate(message.editedAt)}`}>edited</span>}
       {message.meta.imported === true && <span class="edited-marker" title="Imported from a chat folder (another device or an export)">imported</span>}
-      {props.own && props.receipt && <ReceiptMark state={props.receipt} on={props.receiptOn} />}
+      {props.own && props.sendState && props.sendFor ? <SendStateMark state={props.sendState} agentId={props.sendFor} />
+        : props.own && props.receipt && <ReceiptMark state={props.receipt} on={props.receiptOn} />}
       {!props.own && <MessageTools message={message} menu={props.menu} />}
     </div>
   );
@@ -147,7 +166,7 @@ function SendingLine(props: { message: Message }) {
   );
 }
 
-function MessageItemInner(props: { message: Message; receipt?: Receipt; receiptOn?: string[] }) {
+function MessageItemInner(props: { message: Message; receipt?: Receipt; receiptOn?: string[]; sendState?: SendState['state']; sendFor?: string }) {
   const { message } = props;
   const [editing, setEditing] = useState(false);
   const build = (open: MenuOpen) => messageMenu(message, open, { edit: () => setEditing(true) });
@@ -181,7 +200,7 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; receiptO
           {part && <span class="author-tag" title="The part of this task the line is about">{part}</span>}
         </div>
       )}
-      <div class={`message-content${editing ? ' editing' : ''}`}>
+      <div class={`message-content${editing ? ' editing' : ''}`} lang={uiLanguage()}>
         {message.replyTo && <ReplyQuote conversationId={message.conversationId} messageId={message.replyTo} />}
         {editing ? <InlineEdit message={message} onDone={() => setEditing(false)} />
           : message.body ? <MessageBody message={visible} /> : null}
@@ -190,7 +209,7 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; receiptO
         <SecretAttachments ids={message.meta.secrets} />
       </div>
       {(message.state === 'failed' || message.state === 'stopped') && <Failure message={message} />}
-      <Actions message={message} own={human} menu={build} receipt={props.receipt} receiptOn={props.receiptOn} />
+      <Actions message={message} own={human} menu={build} receipt={props.receipt} receiptOn={props.receiptOn} sendState={props.sendState} sendFor={props.sendFor} />
     </article>
   );
 }

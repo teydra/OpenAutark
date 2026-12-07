@@ -7,13 +7,16 @@
 // gives no text right now (lib/dictation.ts dictationNote); while this device's speech model still downloads ("Speech model
 // downloading NN %") every cell stays disabled with that title. `hideWithoutText`: a field that has no place for the reason
 // shows no mic where dictation gives no text at all. useDictationField puts the caret after the inserted words.
+// Redesign PR 5 (Sara "keep": dictation first): `labelled` – the chat composer's cell says what it does, "Sprechen", and
+// while it listens "Fertig" (the words go in); the busy states keep the same box, a spinner beside the word.
 // Owns: the cell and the caret hand-over. Never: dictation itself (chat/composer/voice.ts).
 
 import { iosStoreTextOnly } from '../store-text-only.ts';
 import type { RefObject } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { dictationNote } from '../dictation.ts';
-import { IconButton, Spinner } from '../ui.tsx';
+import { Icon, IconButton, Spinner } from '../ui.tsx';
+import { t } from '../i18n.ts';
 import type { DictationTarget } from '../../chat/composer/dictation-insert.ts';
 import { dictating, dictationCaret, dictationStarting, transcribing } from '../../chat/composer/voice.ts';
 
@@ -36,6 +39,8 @@ export interface MicCellProps {
   size?: 'small';
   disabled?: boolean;
   hideWithoutText?: boolean;
+  /** The chat composer: a labelled pill ("Sprechen" / "Fertig") instead of the bare icon. */
+  labelled?: boolean;
 }
 
 export function MicCell(props: MicCellProps) {
@@ -43,12 +48,24 @@ export function MicCell(props: MicCellProps) {
   const key = props.draftKey;
   const small = props.size === 'small';
   const busy = transcribing.value.has(key) ? 'Transcribing dictation' : dictationStarting.value === key ? 'Starting dictation' : '';
+  if (busy && props.labelled) return <button type="button" class="mic-pill dictation-busy" aria-label={busy} title={busy} disabled><Spinner size={16} label={busy} /><span>{t('composer.dictate')}</span></button>;
   if (busy) return <button type="button" class={`icon-button${small ? ' small' : ''} dictation-busy`} aria-label={busy} title={busy} disabled><Spinner size={small ? 14 : 16} label={busy} /></button>;
   const active = dictating.value === key;
   const note = active ? undefined : dictationNote();
   const loading = waitsForSpeechModel(note);
   if (props.hideWithoutText && note && !loading) return null;
   const label = active ? 'Stop dictation' : 'Dictate';
+  if (props.labelled) {
+    const word = t(active ? 'composer.dictateDone' : 'composer.dictate');
+    return (
+      <button type="button" class={`mic-pill${active ? ' selected' : ''}`} aria-pressed={active} aria-label={word}
+        title={note ?? t(active ? 'composer.dictateDoneTitle' : 'composer.dictateTitle')} disabled={props.disabled || loading}
+        onMouseDown={(event) => event.preventDefault()} // the field keeps its focus and caret
+        onClick={props.onToggle}>
+        <Icon name={active ? 'stop' : 'microphone'} size={16} /><span>{word}</span>
+      </button>
+    );
+  }
   return (
     <IconButton icon={active ? 'stop' : 'microphone'} {...(small ? { size: 'small' as const } : {})} label={label} pressed={active}
       title={note ?? label} disabled={props.disabled || loading}

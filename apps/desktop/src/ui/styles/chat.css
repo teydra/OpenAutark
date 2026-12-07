@@ -193,7 +193,12 @@
 .older-loading { display: flex; justify-content: center; padding: 6px 0 16px; color: var(--muted); }
 
 /* ---------------------------------------------------------------- messages */
-.message { position: relative; margin: 0 0 var(--msg-gap); line-height: 1.6; overflow-wrap: anywhere; user-select: text; }
+.message { position: relative; margin: 0 0 var(--msg-gap); line-height: 1.6; overflow-wrap: break-word; user-select: text; }
+/* Redesign PR 5: a long word wraps at a syllable with a hyphen (the text's lang, MessageItem.tsx), never in its middle
+   ("Samstagsangeb|ot" on a phone at large text). break-word only breaks a word wider than the whole line; links, paths
+   and code may still break anywhere – they have no syllables. */
+.message .message-content { hyphens: auto; -webkit-hyphens: auto; hyphenate-limit-chars: 10 4 4; }
+.message .message-content :is(a, code, pre, kbd, .file-card) { hyphens: manual; -webkit-hyphens: manual; overflow-wrap: anywhere; }
 .message-author { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 6px; }
 .author-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; line-height: max(20px, calc(20px * var(--ui-text, 1))); text-align: left; }
 button.author-name:hover { text-decoration: underline; text-underline-offset: 2px; }
@@ -201,7 +206,7 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 /* own messages: right, bubble on --hover, no name; time below */
 .message.human .message-content {
   width: fit-content; max-width: 90%; margin-left: auto; padding: 10px 16px;
-  border-radius: 18px; background: var(--hover);
+  border-radius: 18px; background: var(--accent-subtle); /* redesign PR 5: the accent once – own bubble, Send (mock b-chat) */
 }
 .message.human .message-content .md > p { margin-bottom: .5em; }
 .message.human .message-content .md > :last-child { margin-bottom: 0; }
@@ -308,6 +313,51 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .file-chip-name { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-chip-size { flex: none; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
 .file-chip > .icon-button.small { margin-right: 3px; }
+
+/* Redesign PR 5 (DESIGN.md §2.4-A, copied from OpenClaw's attachment card): a file of a sent message (Attachments.tsx
+   FileCard) – a 40 px type tile, the name on up to two lines, "PDF · 212 KB · 1 Seite", and two labelled pill buttons;
+   the body is the preview's click target. A narrow column puts the buttons under the name, side by side at full width
+   (44 px on touch); under 360 px the meta line goes – the words stay. */
+.attachment-files:has(.file-card) { flex-direction: column; align-items: stretch; gap: var(--space-2); }
+.file-card {
+  display: flex; align-items: center; gap: var(--space-3); box-sizing: border-box; width: 100%; max-width: 480px; padding: var(--space-3);
+  overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--bg-surface);
+}
+.file-card-body { display: flex; flex: 1 1 auto; align-items: center; gap: var(--space-3); min-width: 0; padding: 0; color: var(--text); text-align: left; border-radius: var(--radius-sm); }
+.file-card-body:focus-visible { box-shadow: var(--focus-ring); outline: none; }
+.file-card-icon { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-md); background: var(--bg-sunken); color: var(--text-secondary); }
+.file-card.kind-pdf .file-card-icon { background: var(--danger-subtle); color: var(--danger); }
+.file-card.kind-image .file-card-icon, .file-card.kind-video .file-card-icon { background: var(--info-subtle); color: var(--info); }
+.file-card-text { display: flex; flex-direction: column; gap: var(--space-0); min-width: 0; }
+.file-card-name {
+  display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  font-size: var(--fs-md); font-weight: var(--fw-strong); line-height: var(--lh-xs); overflow-wrap: anywhere;
+}
+.file-card-body:hover .file-card-name { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
+.file-card-meta { overflow: hidden; color: var(--text-muted); font-size: var(--fs-xs); line-height: var(--lh-xs); text-overflow: ellipsis; white-space: nowrap; }
+.file-card-actions { display: flex; flex: none; gap: var(--space-2); }
+.file-card-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: var(--control-h-sm); padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-full); background: var(--bg-surface); color: var(--text);
+  font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh-sm); white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.file-card-button:hover:not(:disabled) { background: var(--bg-hover); }
+.file-card-button:focus-visible { box-shadow: var(--focus-ring); outline: none; }
+.file-card-button:disabled { cursor: default; color: var(--text-muted); }
+@container chat-column (max-width: 560px) {
+  .file-card { flex-wrap: wrap; }
+  .file-card-body { flex-basis: 100%; }
+  .file-card-actions { flex: 1 1 100%; }
+  .file-card-actions > .file-card-button { flex: 1 1 0; }
+}
+@container chat-column (max-width: 359px) { .file-card-meta { display: none; } }
+@media (pointer: coarse) { .file-card-button { min-height: 44px; } }
+
+/* Redesign PR 5 (DESIGN.md §2.4-B): the send state of a line written while its agent works (MessageItem.tsx
+   SendStateMark), in the meta row where the ticks stand – 12 px, muted with a clock, then success with a check. */
+.send-state { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); color: var(--text-muted); font-size: var(--fs-xs); line-height: var(--lh-xs); white-space: nowrap; }
+.send-state.done { color: var(--success); }
 
 /* ---------------------------------------------------------------- new chat dialog */
 .new-chat .agent-choices { max-height: min(300px, 40vh); margin: 10px -8px 14px; padding: 0 2px; overflow-y: auto; overscroll-behavior: contain; }

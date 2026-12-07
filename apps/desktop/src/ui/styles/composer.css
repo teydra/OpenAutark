@@ -107,13 +107,33 @@ body:has(.mobile-shell) .popover .temp-row { min-height: 48px; }
 body:has(.mobile-shell) .popover .temp-row .temp-auto { min-height: 44px; padding-inline: 10px; }
 /* ---- end B-083 T2 */
 
-/* Primary round button: Send; empty or busy drafts are visibly disabled. */
+/* Primary round button: Send – the composer's one accent (redesign PR 5, mock b-chat); an empty or busy draft shows the
+   disabled colours (DESIGN.md §3 change 5: --bg-selected + muted, readable – not a faded orange). */
 .send-button {
   display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%;
-  background: var(--text); color: var(--surface); transition: opacity .12s;
+  background: var(--accent); color: var(--accent-ink); transition: background var(--dur-fast) var(--ease-out);
 }
-.send-button:hover:not(:disabled) { opacity: .86; }
-.send-button:disabled { opacity: .3; }
+.send-button:hover:not(:disabled) { background: var(--accent-hover); }
+.send-button:focus-visible { box-shadow: var(--focus-ring); outline: none; }
+.send-button:disabled { background: var(--bg-selected); color: var(--text-muted); }
+
+/* Redesign PR 5: the row's two labelled buttons – "Datei" (Composer.tsx) and "Sprechen" (lib/field/MicCell.tsx labelled) –
+   36 px pills with icon and word; Sprechen sits on a quiet tint, and while it listens it is the pressed state. */
+.composer-attach, .mic-pill {
+  display: inline-flex; align-items: center; gap: var(--space-1); height: 36px; padding: 0 var(--space-3); border-radius: var(--radius-full);
+  color: var(--text-secondary); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.composer-attach:hover, .mic-pill:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.composer-attach:focus-visible, .mic-pill:focus-visible { box-shadow: var(--focus-ring); outline: none; }
+.mic-pill { background: var(--bg-sunken); color: var(--text); }
+.mic-pill.selected { background: var(--bg-selected); color: var(--text); }
+.mic-pill:disabled { cursor: default; color: var(--text-muted); }
+/* a narrow composer (a phone, a small window, large text): the model chip gives way first (composer.css .model-chip),
+   then the labels' padding – the words stay */
+@container composer (max-width: 440px) {
+  .composer-attach, .mic-pill { padding: 0 var(--space-2); }
+}
 @keyframes wf-live { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--text) 8%, transparent); } }
 
 /* attachments being added (chips above the field) */

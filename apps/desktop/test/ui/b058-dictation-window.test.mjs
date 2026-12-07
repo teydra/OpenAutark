@@ -134,17 +134,17 @@ test('B-058 live: dictation through the fake microphone, a voice message, abilit
       const known = new Set((await rpc.call('media.list', { kind: 'audio' })).map((m) => m.fileId));
       const freeBefore = freeMb();
       const tappedAt = Date.now();
-      await composer.locator('button[aria-label="Dictate"]').click();
-      await composer.locator('button[aria-label="Stop dictation"]').waitFor({ timeout: 60_000 });
+      await composer.locator('button.mic-pill[aria-pressed="false"]').click();
+      await composer.locator('button.mic-pill[aria-pressed="true"]').waitFor({ timeout: 60_000 });
       const shownAt = Date.now();
       await page.waitForTimeout(Math.round((LEAD_S + recordingS / 2) * 1000));
       if (n === 1) await shot('b058-01-dictation-live', composer);
       const remaining = (LEAD_S + recordingS + TAIL_S - 0.5) * 1000 - (Date.now() - shownAt);
       if (remaining > 0) await page.waitForTimeout(Math.round(remaining));
-      await composer.locator('button[aria-label="Stop dictation"]').click();
+      await composer.locator('button.mic-pill[aria-pressed="true"]').click();
       const stoppedAt = Date.now();
       await page.waitForFunction((since) => Date.now() - since > 1000 && !document.querySelector('.composer [aria-label="Transcribing dictation"], .composer [aria-label="Starting dictation"]')
-        && !!document.querySelector('.composer button[aria-label="Dictate"]'), stoppedAt, { timeout: 600_000, polling: 250 });
+        && !!document.querySelector('.composer button.mic-pill[aria-pressed="false"]'), stoppedAt, { timeout: 600_000, polling: 250 });
       const text = (await field.inputValue()).trim();
       const doneAt = Date.now();
       const gum = (await page.evaluate(() => window.__b058.at(-1))) ?? {};

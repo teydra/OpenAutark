@@ -11,6 +11,11 @@
    Owns: .live-bar*, .stop-run. Never: colours outside tokens.css. */
 .stop-run { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: var(--r-xs); color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(16px, calc(16px * var(--ui-text, 1))); white-space: nowrap; }
 .stop-run:hover:not(:disabled) { background: var(--hover); color: var(--danger); }
+/* Redesign PR 5 (mock b-chat): in the working bar Stop is a labelled pill – a button you can see without hovering. */
+.live-bar-stop > .stop-run {
+  gap: var(--space-1); padding: 0 var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-full); background: var(--bg-surface);
+  color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-medium);
+}
 .stop-run:disabled { cursor: default; opacity: .8; }
 .live-bar {
   --col-inset: clamp(16px, 5cqi, 24px);
@@ -24,8 +29,8 @@
   display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 8px; border-radius: 8px;
   color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); text-align: left; white-space: nowrap;
 }
-.live-bar-stop { display: flex; flex: none; justify-content: flex-end; width: 92px; }
-.live-bar-stop > .stop-run { height: 28px; border-radius: 8px; }
+.live-bar-stop { display: flex; flex: none; justify-content: flex-end; width: calc(104px * var(--ui-text, 1)); }
+.live-bar-stop > .stop-run { height: 28px; }
 .live-bar-line:hover { background: var(--hover); color: var(--text); }
 .live-bar-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--success); animation: avatar-working 1.2s ease-in-out infinite alternate; }
 .live-bar-name { flex: 0 0 auto; max-width: 40%; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; } /* 17.11.2026 (Mika): never squeezed by a long text – "Theo", not "T." – only past 40% it is cut */

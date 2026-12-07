@@ -22,6 +22,9 @@ export const mediaKinds = signal<ReadonlyMap<string, MediaKind>>(new Map());
 /** What the library says about a video (file id → length and light copy): the chat's play chip shows the length, the media block streams the copy. */
 export const videoFacts = signal<ReadonlyMap<string, { durationMs?: number; previewFileId?: string }>>(new Map());
 
+/** Redesign PR 5: what the library says about a PDF (file id → page count) – the file card's "1 Seite". */
+export const docFacts = signal<ReadonlyMap<string, { pages: number }>>(new Map());
+
 /** True when the attachment is a recording of sound: `audio/*`, or a container type that may hold either and is one (see the header). */
 export function isRecording(attachment: Pick<Attachment, 'mime' | 'name' | 'fileId'>, kinds: ReadonlyMap<string, MediaKind> = mediaKinds.peek()): boolean {
   const type = attachment.mime.split(';')[0]!.trim().toLowerCase();
@@ -30,8 +33,16 @@ export function isRecording(attachment: Pick<Attachment, 'mime' | 'name' | 'file
   return kinds.get(attachment.fileId) === 'audio' || OWN_TAKE.test(attachment.name);
 }
 
-function learn(rows: ReadonlyArray<{ fileId: string; kind: MediaKind; durationMs?: number; previewFileId?: string }>): void {
+function learn(rows: ReadonlyArray<{ fileId: string; kind: MediaKind; durationMs?: number; previewFileId?: string; pages?: number }>): void {
   if (!rows.length) return;
+  const docs = new Map(docFacts.peek());
+  let docChanged = false;
+  for (const row of rows) {
+    if (!row.pages || docs.get(row.fileId)?.pages === row.pages) continue;
+    docs.set(row.fileId, { pages: row.pages });
+    docChanged = true;
+  }
+  if (docChanged) docFacts.value = docs;
   const clips = new Map(videoFacts.peek());
   let clipChanged = false;
   for (const row of rows) {
@@ -56,7 +67,7 @@ const askedFiles = new Set<string>();
  * attachments are asked for by their file ids too (once per file; a failed ask is tried again with the next call).
  */
 export function learnFiles(fileIds: readonly string[]): void {
-  const fresh = [...new Set(fileIds)].filter((id) => !askedFiles.has(id) && !videoFacts.peek().has(id) && !mediaKinds.peek().has(id));
+  const fresh = [...new Set(fileIds)].filter((id) => !askedFiles.has(id) && !videoFacts.peek().has(id) && !mediaKinds.peek().has(id) && !docFacts.peek().has(id));
   for (let at = 0; at < fresh.length; at += 100) {
     const batch = fresh.slice(at, at + 100);
     for (const id of batch) askedFiles.add(id);

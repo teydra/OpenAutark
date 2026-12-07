@@ -216,10 +216,10 @@ test('call cell: two voice conversations, the focused chat listens, End per chat
   // A dictation ends a running conversation first (one microphone).
   await talk.click();
   await cardSays(LISTENS, 'talking again');
-  await page.locator('.composer button[aria-label="Dictate"]').click();
+  await page.locator('.composer button.mic-pill[aria-pressed="false"]').click();
   await card.waitFor({ state: 'detached', timeout: 20_000 }); // the dictation ended the conversation
   assert.deepEqual(await lineTexts(), [], 'and no line stands for it');
-  await page.locator('.composer button[aria-label="Stop dictation"]').click({ timeout: 10_000 }).catch(() => undefined);
+  await page.locator('.composer button.mic-pill[aria-pressed="true"]').click({ timeout: 10_000 }).catch(() => undefined);
   await talk.waitFor({ timeout: 15_000 });
   await waitTitles((now) => now.length === 2 && now.every((title) => /^Call · .+ · \d+:\d{2}$/.test(title)), 'talking again was a second call, ended by the dictation');
   assert.ok((await callRows()).every((row) => typeof row.meta.call.endedAt === 'number'));

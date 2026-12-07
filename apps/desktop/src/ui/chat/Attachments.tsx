@@ -10,19 +10,27 @@
 // (meta.dictation.failed) shows "Transcribe again" beside its player (voice.retranscribe).
 // 17.11.2026 (the owner via Clara): a recording plays in the draft chip before it is sent and in the message after – also the app's own takes, which the runtime
 // stores as `video/webm` (it names a file by its bytes): lib/media-kinds.ts isRecording decides by the media library's kind or the take's name, not by the type alone.
+// Redesign PR 5 (DESIGN.md §2.4-A, Sara §10 "results aren't where people look", S2 "PDF no preview"): a file of a sent
+// message is a FileCard – type icon, name (two lines), "PDF · 212 KB · 1 Seite" (file-card.ts), and two labelled buttons:
+// "Öffnen" (the same as a click on the card: the preview in the chat's area, else the system app) and "Drucken" for a PDF
+// or picture on the desktop (file-print.ts: the system print dialog), "Speichern" otherwise. The 36 px chip stays for the
+// composer's draft files only.
 // Owns: attachment markup and these actions. Never: uploads (lib/files.ts), hearing (composer/voice.ts) or message state.
 
 import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
+import { t, uiLanguage } from '../lib/i18n.ts';
+import { CARD_ICON, cardKind, fileMeta, secondAction } from './file-card.ts';
+import { printAttachment } from './file-print.ts';
 import { fileUrlReady, useFileUrl } from '../lib/files.ts';
 import { fileSize } from '../lib/format.ts';
 import { durationLabel } from '../workspace/media-facts.ts';
 import { platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
-import { isRecording, learnFiles, learnKinds, mediaKinds, videoFacts } from '../lib/media-kinds.ts';
+import { docFacts, isRecording, learnFiles, learnKinds, mediaKinds, videoFacts } from '../lib/media-kinds.ts';
 import { heldKey, takeStore } from '../lib/take-store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { isAndroidApp } from '../pwa/native.ts';
@@ -100,6 +108,53 @@ function FileChip(props: { attachment: Attachment; conversationId?: string; onRe
   );
 }
 
+/** Save: on the desktop a named copy shown in its folder (files.open reveal); on a phone or in a browser the download. */
+function saveAttachment(attachment: Attachment): void {
+  if (platform === 'desktop') showAttachment(attachment); else void openFile(attachment);
+}
+
+/** A file of a sent message: the card (see the header). A click on its body is the same as "Öffnen". */
+function FileCard(props: { attachment: Attachment; conversationId?: string }) {
+  const { attachment } = props;
+  const [printing, setPrinting] = useState(false);
+  const language = uiLanguage();
+  const kind = cardKind(attachment);
+  const length = kind === 'video' ? videoFacts.value.get(attachment.fileId)?.durationMs : undefined;
+  const pages = kind === 'pdf' ? docFacts.value.get(attachment.fileId)?.pages : undefined;
+  const meta = fileMeta(attachment, { pages, ...(length ? { length: durationLabel(length) } : {}) }, language);
+  const second = secondAction(attachment, platform === 'desktop');
+  const name = attachment.name;
+  const open = () => openAttachment(attachment, props.conversationId);
+  const print = () => {
+    if (printing) return;
+    setPrinting(true);
+    printAttachment(attachment).catch((error: unknown) => toastError(error, t('chatFile.printFailed'))).finally(() => setPrinting(false));
+  };
+  return (
+    <div class={`file-card kind-${kind}`}>
+      <button type="button" class="file-card-body" title={t('chatFile.preview', { name })} onClick={open}>
+        <span class="file-card-icon" aria-hidden="true"><Icon name={CARD_ICON[kind]} size={24} /></span>
+        <span class="file-card-text">
+          <span class="file-card-name">{name}</span>
+          <span class="file-card-meta tabular">{meta}</span>
+        </span>
+      </button>
+      <span class="file-card-actions">
+        <button type="button" class="file-card-button" title={t('chatFile.openTitle', { name })} onClick={open}>
+          <Icon name="eye" size={16} /><span>{t('chatFile.open')}</span>
+        </button>
+        {second === 'print'
+          ? <button type="button" class="file-card-button" title={t('chatFile.printTitle', { name })} aria-busy={printing || undefined} disabled={printing} onClick={print}>
+              {printing ? <Spinner size={14} /> : <Icon name="printer" size={16} />}<span>{t('chatFile.print')}</span>
+            </button>
+          : <button type="button" class="file-card-button" title={t('chatFile.saveTitle', { name })} onClick={() => saveAttachment(attachment)}>
+              <Icon name="download-simple" size={16} /><span>{t('chatFile.save')}</span>
+            </button>}
+      </span>
+    </div>
+  );
+}
+
 /** The recording of a message whose dictation was not heard (meta.dictation.failed), when it may be heard again. */
 function unheardRecording(message: Message | undefined): string | undefined {
   const dictation = message?.meta.dictation as { fileId?: unknown; failed?: unknown } | undefined;
@@ -127,7 +182,8 @@ function HearAgain(props: { messageId: string }) {
 export function AttachmentList(props: { attachments: Attachment[]; conversationId?: string; message?: Message }) {
   useEffect(() => { learnKinds(props.conversationId); }, [props.conversationId]);
   // the same bytes sent in another chat belong to that chat's library row: ask for this message's own files by id
-  useEffect(() => { learnFiles(props.attachments.filter((attachment) => /^(video|audio)\//i.test(attachment.mime)).map((attachment) => attachment.fileId)); }, [props.attachments]);
+  // …and a PDF's page count for its card ("1 Seite")
+  useEffect(() => { learnFiles(props.attachments.filter((attachment) => /^(video|audio)\//i.test(attachment.mime) || cardKind(attachment) === 'pdf').map((attachment) => attachment.fileId)); }, [props.attachments]);
   const kinds = mediaKinds.value; // a probe that finishes later turns a file chip into a player
   const images = props.attachments.filter((attachment) => attachment.mime.startsWith('image/'));
   const audio = props.attachments.filter((attachment) => isRecording(attachment, kinds));
@@ -139,7 +195,7 @@ export function AttachmentList(props: { attachments: Attachment[]; conversationI
       {audio.map((attachment) => (attachment.fileId === unheard && props.message
         ? <div key={attachment.fileId} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><AudioPlayer attachment={attachment} /><HearAgain messageId={props.message.id} /></div>
         : <AudioPlayer key={attachment.fileId} attachment={attachment} />))}
-      {files.length > 0 && <div class="attachment-files">{files.map((attachment) => <FileChip key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} />)}</div>}
+      {files.length > 0 && <div class="attachment-files">{files.map((attachment) => <FileCard key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} />)}</div>}
     </div>
   );
 }
