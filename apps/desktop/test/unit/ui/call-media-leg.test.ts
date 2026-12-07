@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TAKEN_OVER, type LiveCall } from '../../../src/shared/model/call.ts';
 import { AUDIO_KEY, audioChoice, inputConstraints, rememberAudio, type ChoiceStore } from '../../../src/ui/chat/call/audio-devices.ts';
+import { VOICE_ENDED } from '../../../src/shared/model/call-live.ts';
 import { MediaLeg, OUTPUT_CUT, type LegAudio, type LegChannel, type LegPeer, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
 import { LiveFailed, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
@@ -124,6 +125,20 @@ test('media leg: a stop mutes the voice here and never reaches the provider; oth
   assert.deepEqual(channel.sent, ['{"type":"response.cancel"}']);
   leg.stop();
   assert.equal(h.listeners.has('calls.voiceControl'), false);
+});
+
+test('media leg: the runtime says the live voice ended – the leg ends with that reason and nothing goes to the provider', async () => {
+  const h = harness();
+  const e = events();
+  const leg = new MediaLeg(CALL, ME, h.deps, e.events);
+  await leg.start();
+  const channel = h.peer.channels[0].channel;
+  h.listeners.get('calls.voiceControl')!({ callId: CALL, event: { type: VOICE_ENDED, reason: 'The live voice ended – using the free voice' } });
+  assert.deepEqual(e.ends, ['The live voice ended – using the free voice']);
+  assert.deepEqual(channel.sent, []);
+  assert.equal(h.peer.closed, true);
+  assert.equal(h.mics[0].stream.tracks[0].stopped, true);
+  leg.stop();
 });
 
 test('media leg: Mute disables the microphone track, the meters drive the phase', async () => {

@@ -6,7 +6,8 @@
 // same way, with JSON frames for state (attached, speaking, transcript, error, ended). Engines: a WebRTC engine
 // (codex-live, gpt-live) through the runtime's own leg (rtc-leg.ts; NOTES-P4.md §3), else a socket engine through today's
 // realtime sessions (realtime/session.ts, device 'audio-port'); the talker has no port leg yet (the attach says so).
-// `source`: 'person' counts as the person's own voice; app:/caller: audio is data – it reaches the hub as that AudioSource.
+// `source`: only 'person', written out, counts as the person's own voice (unnamed: app:port); app:/caller: audio is data –
+// it reaches the hub as that AudioSource, and needs a WebRTC engine: the socket engines take every leg for the person.
 // Owns: the port's socket, its checks and one link per client. Never: a token in a log or a frame, a non-loopback client.
 
 import { createServer, type IncomingMessage, type Server } from 'node:http';
@@ -18,6 +19,7 @@ import { AUDIO_PORT_FRAME_BYTES, AUDIO_PORT_RATE, type AudioPortClientFrame, typ
 import type { CallDevice, RealtimeOut } from '../../../shared/model/call.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { CallLog } from '../call-log.ts';
+import { personSource } from '../live/stop-detector.ts';
 import type { RealtimeCalls } from '../realtime/session.ts';
 import { TRANSPORT, autoEngine } from '../voice/engine-choice.ts';
 import { AUDIO_PORT_LEG, type VoiceCalls } from '../voice/voice-calls.ts';
@@ -109,7 +111,7 @@ class PortLink {
   private callId: string | null = null;
   private leg: PortLeg | null = null;
   private realtimeId: string | null = null;
-  private source: AudioSource = 'person';
+  private source: AudioSource = 'app:port';
   private muted = false;
   private attaching = false;
   private closed = false;
@@ -161,7 +163,7 @@ class PortLink {
   }
 
   private async attach(frame: Extract<AudioPortClientFrame, { t: 'attach' }>): Promise<void> {
-    this.source = frame.source === 'person' ? 'person' : frame.source;
+    this.source = frame.source ?? 'app:port';
     const s = this.deps.services();
     const voice = this.deps.voice();
     const take = frame.callId;
@@ -172,6 +174,7 @@ class PortLink {
     const auto = autoEngine(candidates);
     if (voice && TRANSPORT[auto] === 'webrtc') { await this.attachWebrtc(voice, conversationId, take); return; }
     if (auto === 'talker') throw new WorkforceError('unavailable', 'The Audio Port needs a live voice: turn on "Use this ChatGPT plan for calls" on a Codex account, or allow realtime voice with an API key. The free voice has no port leg yet.');
+    if (!personSource(this.source)) throw new WorkforceError('unavailable', 'This voice cannot carry a caller yet: it takes everything it hears for your own voice. Audio of a caller or an app needs ChatGPT Live or GPT-Live; your own voice attaches with source "person".');
     await this.attachSocket(conversationId, take);
   }
 

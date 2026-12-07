@@ -15,6 +15,7 @@ import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { register as callsLive } from '../../../src/runtime/rpc/handlers/calls-live.ts';
 import { register as chats } from '../../../src/runtime/rpc/handlers/chats.ts';
 import { callSay } from '../../../src/runtime/tools/builtin/call-say.ts';
+import { findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 import { ClockTimers, FakeCallLog, VOICE, fakeSession, liveSetup } from './live-fixture.ts';
@@ -117,4 +118,25 @@ test('call.say on today\'s voice paths: my post in the call\'s chat (know: a sil
   assert.equal(none.out.isError, true);
   assert.match(none.text, /no live call/);
   assert.equal((await say(s, { text: '  ' })).out.isError, true);
+});
+
+test('call.say into a named call follows who may join it: not a member of its chat, or a private 1:1 – refused, nothing is said', async () => {
+  const s = liveSetup();
+  s.org.add(agent('ag_cid', 'Cid'));
+  const session = fakeSession();
+  s.startCall();
+  s.hub.attachVoice('call_1', session, VOICE);
+  const group = await say(s, { text: 'Let me in.', callId: 'call_1' }, 'ag_cid');
+  assert.equal(group.out.isError, true);
+  assert.match(group.text, /I cannot speak into this call: not in this chat/);
+  const direct = findOrCreateDirect(s.services, 'human', 'ag_ava');
+  s.log.records.set('call_d', { id: 'call_d', startedAt: s.clock.now(), participant: 'device:pc', name: 'Laptop', pc: 'pc' } as unknown as CallRecord);
+  s.log.start(direct, 'call_d');
+  const own = fakeSession();
+  s.hub.attachVoice('call_d', own, VOICE);
+  const private1 = await say(s, { text: 'Psst.', callId: 'call_d' }, 'ag_ben');
+  assert.match(private1.text, /private 1:1/);
+  assert.deepEqual([...session.said, ...own.said].filter((line) => line.startsWith('tell')), []);
+  assert.ok(!(await say(s, { text: 'Hi.', callId: 'call_d' }, 'ag_ava')).out.isError, 'its own agent may');
+  assert.ok(!(await say(s, { text: 'Hi all.', callId: 'call_1' }, 'ag_ben')).out.isError, 'a colleague of the chat may');
 });

@@ -88,7 +88,7 @@ export class Bridge {
     if (!entry) return false;
     if (entry.state.stop) {
       // While stopped nothing passes on; a hand-over after the person explained is the resume (§5.5).
-      if (entry.afterStop > 0) this.deps.hub.parts?.resume(entry, 'voice', text);
+      if (entry.afterStop > 0 && !outsideLast(entry)) this.deps.hub.parts?.resume(entry, 'voice', text);
       return true;
     }
     if (!entry.state.agents.some((agent) => agent.agentId === agentId && agent.role === 'in')) this.deps.hub.setRole(callId, agentId, 'in', 'gate', 'the voice handed work to it');
@@ -207,7 +207,8 @@ export class Bridge {
     this.take(entry, agentId, delta);
     // The person's words in the call answer a task of the agent that waits on them here (as a typed line would,
     // chat/delivery-route.ts): the wake carries that task, so it goes on instead of a chat turn beside it.
-    const waiting = this.waitingTask(callChat, agentId);
+    // A caller's or another app's words answer nothing the agent waits for from the person (review 07.12.2026 P4-1).
+    const waiting = outsideLast(entry) ? undefined : this.waitingTask(callChat, agentId);
     s.wakes.wake({ agentId, reason: 'message', conversationId: callChat, ...(waiting ? { taskId: waiting } : {}), note: renderSteer(delta, view, true), coalesceKey: `call:${entry.state.callId}` });
     if (run && mode === 'now') await s.dispatcher.urgent(agentId, callChat).catch((error: unknown) => s.log.warn('call bridge: urgent failed', { error: String(error) }));
   }
@@ -233,7 +234,7 @@ export class Bridge {
     return {
       selfName: this.deps.hub.nameOf(entry, agentId), role: 'in', person: this.deps.hub.person(),
       time: (ms) => `${clockText(ms, zone)}:${String(new Date(ms).getUTCSeconds()).padStart(2, '0')}`,
-      nameOf: (id) => this.deps.hub.nameOf(entry, id),
+      nameOf: (id) => this.deps.hub.nameOf(entry, id), ...(outsideLast(entry) ? { outside: true as const } : {}),
     };
   }
 
@@ -257,6 +258,15 @@ export class Bridge {
     const delta = this.delta(entry, agentId, 'next', undefined, true);
     return delta.lines.length ? renderSteer(delta, { ...this.view(entry, agentId), chatTitle: this.title(entry) }, true) : '';
   }
+}
+
+/** What was heard last came from outside the person: a caller, or another app's audio. */
+function outsideLast(entry: LiveEntry): boolean {
+  for (let i = entry.lines.length - 1; i >= 0; i--) {
+    const who = entry.lines[i].who;
+    if (who === 'person' || who === 'caller' || who === 'app') return who !== 'person';
+  }
+  return false;
 }
 
 function elapsed(ms: number): string {

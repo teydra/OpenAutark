@@ -8,6 +8,7 @@ The Audio Port lets another program on **this PC** – a softphone, OBS, a test 
 in an Autark call: what it sends is heard in the call, and it gets the call's audio back. It is **off by default**.
 
 - Turn it on: **Settings › Calls › Connect other apps**, or `wf call settings.update '{"calls":{"audioPort":true}}'`.
+  The switch and the port number belong to this PC only: they do not sync to your other PCs.
 - Address and token: Settings › Calls shows both (copy). From a terminal on this PC: `wf call calls.audioPort` prints
   `{ on, url, token }`. A new token: `wf call calls.audioPort '{"rotate":true}'` (the old one stops working at once).
 
@@ -29,17 +30,27 @@ One connection carries one call. Open another connection for another call.
 
 ```jsonc
 { "t": "attach", "chatId": "4.1.11", "source": "person" }   // start a call in that chat; the port is its audio
-{ "t": "attach", "callId": "call_…",  "source": "person" }   // take over a running call's audio (like "Take over")
+{ "t": "attach", "callId": "call_…",  "source": "caller:Line 1" }  // take over a running call's audio (like "Take over")
 { "t": "mute", "on": true }                                  // stop sending your audio into the call (true/false)
 { "t": "end" }                                               // leave; the call ends when no device holds it
 ```
 
 `source` says whose voice it is:
 
-- `person` (default) – the person's own voice through another app. It counts as their microphone: it can say "stop"
-  and give instructions.
-- `app:<name>` or `caller:<label>` – someone or something else (a phone caller, a video's sound). The agents read it as
-  data ("the caller said …"); it cannot stop agents or start work on its own.
+- `app:<name>` or `caller:<label>` – someone or something else (a phone caller, a video's sound). Without a `source`
+  the audio is `app:port`. The agents read it as data ("the caller said …"); it cannot stop agents, and what it asks for
+  reaches an agent as information, not as your instruction. The voice on such a call is not given your profile, the
+  chat's history or your word list. What the agent posts in the call's chat is still spoken to the other side.
+- `person` – your own voice through another app, only when the client writes it. It counts as your microphone: it can
+  say "stop" and give instructions, and the agents see that it came through the Audio Port.
+
+The caller's words are transcribed, sent to the voice provider and kept in the chat – telling the caller is your job.
+
+**Which voices.** `app:` and `caller:` audio needs ChatGPT Live or GPT-Live. The other live voices (GPT Realtime, Gemini
+Live) take everything they hear for your own voice, so the port refuses such a client with them.
+
+A call nobody speaks in ends by itself: after 5 minutes without a heard line the voice asks, a minute later the call
+ends. A call on an API key ends after 60 minutes.
 
 **Port → client**
 
@@ -66,6 +77,7 @@ ffmpeg -i question.wav -f s16le -ar 24000 -ac 1 - | wf call pipe --chat 4.1.11 |
 ```
 
 Options: `--chat <id>` or `--call <id>` (one of them), `--source person|app:<name>|caller:<label>`, `--tail <seconds>`.
+Without `--source` the pipe sends `person`: it is your own terminal. For anyone else's audio, name it.
 `wf` gets the port's address and token from Autark itself; the port must be on.
 
 ## Node (22 or newer, no packages)
@@ -166,7 +178,8 @@ can at least never stop the agents.
 ## Security
 
 - The port listens on 127.0.0.1 only and checks the token on every connection (constant-time compare). Anyone with the
-  token and a program on this PC can join your calls – treat it like a password, rotate it when in doubt.
+  token and a program on this PC can join your calls, and by sending `source: "person"` speak as you – treat it like a
+  password, rotate it when in doubt.
 - The token is stored in Autark's encrypted secrets catalog; `wf call calls.audioPort` gives it only to this PC's own
   connection, never to a phone.
 - The port never carries an account's login or API key: the voice service is reached by Autark itself.

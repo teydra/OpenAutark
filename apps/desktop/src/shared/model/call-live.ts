@@ -85,6 +85,9 @@ export interface CallVoiceState {
   planStatus?: string;
 }
 
+/** calls.voiceControl event for a device's media leg: the live voice ended, the call goes on in the free voice. */
+export const VOICE_ENDED = 'autark.voice_ended';
+
 /** Where a piece of audio came from. Only person-mic and person may stop agents or count as the person's instruction. */
 export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}`;
 

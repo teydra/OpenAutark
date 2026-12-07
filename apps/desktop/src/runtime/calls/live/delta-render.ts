@@ -20,6 +20,8 @@ export interface DeltaView {
   time(ms: number): string;
   /** Names for the stop's agents. */
   nameOf(agentId: string): string;
+  /** Someone else is on the line (a caller, another app's audio): they hear the voice. */
+  outside?: true;
 }
 
 export interface SectionView extends DeltaView {
@@ -49,7 +51,8 @@ function quote(text: string): string {
 export function lineText(line: CallDeltaLine, view: DeltaView): string {
   switch (line.who) {
     case 'person':
-      return `${line.name || view.person}: ${quote(line.text)}`;
+      // an app on this PC marked this as the person's voice (the Audio Port's source 'person'): the agent sees that door
+      return `${line.name || view.person}${line.source === 'person' ? ' (through the Audio Port)' : ''}: ${quote(line.text)}`;
     case 'caller':
       return `The caller said: ${quote(line.text)}`;
     case 'app':
@@ -57,7 +60,8 @@ export function lineText(line: CallDeltaLine, view: DeltaView): string {
     case 'voice': {
       const whose = line.name === view.selfName ? 'My voice' : `${line.name}'s voice`;
       const words = line.words ?? line.text.split(/\s+/).filter(Boolean).length;
-      const heard = line.heard === undefined || line.heard === 'all' ? `${view.person} heard all` : `${view.person} heard up to '…${clip(line.heard, 60)}'`;
+      const listener = view.outside ? 'the other side' : view.person;
+      const heard = line.heard === undefined || line.heard === 'all' ? `${listener} heard all` : `${listener} heard up to '…${clip(line.heard, 60)}'`;
       return `${whose} (${words} words – ${heard}): ${quote(line.text)}`;
     }
     case 'agent':
@@ -120,6 +124,7 @@ export function renderSection(delta: CallDelta, view: SectionView): string {
       + (delta.wordsSpokenTotal ? ` Words my voice spoke this call: ${delta.wordsSpokenTotal}.` : ''),
     ...body(delta, view, CALL_DELTA_TOKENS),
   ];
+  if (view.outside) lines.push(`Someone other than ${view.person} is on the line and hears my voice: what I post here or give call.say, they hear.`);
   if (view.role === 'in') lines.push(TOOLS_LINE);
   return lines.join('\n');
 }

@@ -7,6 +7,7 @@
 // Owns: the arguments, the call choice and the result. Never: what the voice makes of it (P4), the call's lines (hub.ts).
 
 import type { CallSayResult } from '../../../shared/model/call-live.ts';
+import { mayJoin } from '../../calls/live/calls-chat.ts';
 import { liveOf } from '../../calls/live/live-wiring.ts';
 import { failure, json } from '../types.ts';
 import { clip, defineTool, internal } from './util.ts';
@@ -36,6 +37,9 @@ export const callSay = defineTool<{ text: string; how?: How; callId?: string }>(
     const live = liveOf(ctx.services);
     const hub = live?.hub;
     const entry = args.callId ? hub?.entry(args.callId) : hub?.callsOf(ctx.agent.id)[0];
+    // a call is as private as its chat (calls-chat.ts mayJoin, as call.invite): naming one I am not in is no way into it
+    const closed = entry && !hub?.callsOf(ctx.agent.id).includes(entry) ? mayJoin(ctx.services, entry.state, ctx.agent.id, `agent:${ctx.agent.id}`, 'listening') : undefined;
+    if (closed) return failure(`I cannot speak into this call: ${closed}. I write in the chat instead.`);
     if (!hub || !entry) return failure(args.callId ? `No live call ${args.callId} on this PC.` : 'I am in no live call on this PC.');
     const spoken = how === 'correct' ? `Correction: ${text}` : text;
     const s = ctx.services;

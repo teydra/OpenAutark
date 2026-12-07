@@ -7,20 +7,25 @@
 // (liveHubOf → attachVoice); without a hub to the chat as today's realtime lines (realtime/session.ts shape) with a wake
 // for a hand-over, and the agents' written answers are told by the voice. A stop's interrupt cuts the voice at the leg
 // (cut: the port's leg drops it, a device hears calls.voiceControl). ≤ PLAN_LIVE_PER_LOGIN live
-// calls per ChatGPT login; a paid engine ends when the cost lock closes. Socket engines and the talker keep today's paths
-// (realtime/session.ts, talker.ts).
+// calls per ChatGPT login; a paid engine ends when the cost lock closes; a forgotten call ends by itself (call-limits.ts);
+// a voice that ends while its call goes on hands a device to the free voice. A leg that is not the person's own audio gets
+// the guarded voice of outside-leg.ts. Socket engines and the talker keep today's paths (realtime/session.ts, talker.ts).
 // Owns: the WebRTC sessions per call, their per-login count and their fallback order. Never: tokens or keys beyond the
 // engine's open(), audio (it runs on the leg).
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { AudioSource, CallLiveHub, CallVoiceState, LiveVoiceConfig, LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSession, VoiceEngineId, VoiceEngineOffer } from '../../../shared/model/call-live.ts';
+import { VOICE_ENDED, type AudioSource, type CallLiveHub, type CallVoiceState, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceEngineId, type VoiceEngineOffer } from '../../../shared/model/call-live.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import { spokenMeta } from '../../../shared/voice/conversation.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { chatWakeKey } from '../../chat/delivery.ts';
 import { withinPlan } from '../../accounts/paid-lock.ts';
+import { realTimers, type Timers } from '../../flow/timers.ts';
+import { personSource } from '../live/stop-detector.ts';
 import type { CallLog } from '../call-log.ts';
+import { CallLimits } from './call-limits.ts';
+import { guardOutside, outsideInstructions, outsideRequest, ownerName, type GuardedSession } from './outside-leg.ts';
 import type { SocketFactory } from '../realtime/engine.ts';
 import { agentNote, colleagueName, realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeRefusal, realtimeVocabulary, voiceAgent } from '../realtime/setup.ts';
 import { CodexLive, type LiveEngineDeps } from './codex-live.ts';
@@ -44,6 +49,8 @@ export interface VoiceCallsDeps {
   engine?: (candidate: EngineCandidate) => LiveVoiceEngine;
   /** P4b: a device leg found no engine – the free voice speaks after all (wiring.ts startTalker). */
   talker?: (conversationId: string, callId: string) => void;
+  /** Tests: the clock of a forgotten call's end. */
+  timers?: Timers;
 }
 
 interface Held {
@@ -56,7 +63,9 @@ interface Held {
   engine: VoiceEngineId;
   model: string;
   accountId?: string;
-  session?: LiveVoiceSession & { feed?(event: Record<string, unknown> | undefined): void };
+  session?: GuardedSession;
+  /** A final line was heard: the idle end starts over (call-limits.ts). */
+  heard?: () => void;
   off: Array<() => void>;
   told: Set<string>;
   /** Where its events go: the hub's sink (attachVoice), else the chat. */
@@ -72,10 +81,12 @@ export class VoiceCalls {
   private readonly watchers = new Map<string, Set<Partial<LiveVoiceEvents>>>();
   private readonly cutters = new Map<string, Set<(on: boolean) => void>>();
   private readonly offEnd: () => void;
+  private readonly limits: CallLimits;
 
   constructor(deps: VoiceCallsDeps) {
     this.deps = deps;
-    this.offEnd = deps.log.onEnd((_conversationId, callId) => this.end(callId));
+    this.limits = new CallLimits(deps.timers ?? realTimers, () => this.s.clock.now());
+    this.offEnd = deps.log.onEnd((_conversationId, callId) => { this.end(callId); this.limits.forget(callId); });
   }
 
   private get s(): RuntimeServices { return this.deps.services(); }
@@ -133,9 +144,10 @@ export class VoiceCalls {
       try {
         const engine = this.deps.engine?.(candidate) ?? this.engineFor(candidate, relay, (on) => this.cut(callId, on));
         const events = this.events(held, candidate);
-        const opened = await engine.open(this.config(candidate, conversationId, agentId), events, { offer });
+        const config = this.config(candidate, conversationId, agentId, held.source);
+        const opened = await engine.open(config, events, { offer });
         if (held.closed) { opened.session.close(); throw new WorkforceError('conflict', 'The call ended while its voice opened.'); }
-        held.session = opened.session as Session;
+        held.session = personSource(held.source) ? opened.session as Session : guardOutside(opened.session as Session, config.instructions);
         this.attach(held, candidate); // the hub has the session now: a stop can cut it before the first word
         this.guard(held, candidate);
         if (failed) this.note(held, fallbackLine(failed, candidate.offer.id));
@@ -227,12 +239,14 @@ export class VoiceCalls {
     return agentId;
   }
 
-  private config(candidate: EngineCandidate, conversationId: string, agentId: string): LiveVoiceConfig {
+  private config(candidate: EngineCandidate, conversationId: string, agentId: string, source: AudioSource): LiveVoiceConfig {
     const s = this.s;
+    const base = { engine: candidate.offer.id, model: candidate.model, voice: s.org.get(agentId)?.voice, context: '', tools: false };
+    // someone else is on the line: nothing of the person's – no SYSTEM.md, history or word list
+    if (!personSource(source)) return { ...base, instructions: outsideInstructions(s, agentId), history: [] };
     return {
-      engine: candidate.offer.id, model: candidate.model, voice: s.org.get(agentId)?.voice,
-      instructions: realtimeInstructions(s, agentId, conversationId), context: '',
-      history: realtimeHistory(s, conversationId, agentId), vocabulary: realtimeVocabulary(s), tools: false,
+      ...base, instructions: realtimeInstructions(s, agentId, conversationId),
+      history: realtimeHistory(s, conversationId, agentId), vocabulary: realtimeVocabulary(s),
     };
   }
 
@@ -255,6 +269,9 @@ export class VoiceCalls {
     const to = <K extends keyof LiveVoiceEvents>(name: K) => ((...args: unknown[]) => {
       if (!live()) return undefined;
       if (name === 'heard' || name === 'heardPartial') args = [args[0], held.source]; // the leg knows where its audio came from
+      if (name === 'heard') held.heard?.();
+      // what someone else on the line asks is no hand-over of the person's: said as theirs, and never "now"
+      if (name === 'delegated' && !personSource(held.source)) args = [outsideRequest(held.source, ownerName(this.s), String(args[0])), 'next'];
       for (const watcher of this.watchers.get(held.callId) ?? []) { try { (watcher[name] as ((...a: unknown[]) => unknown) | undefined)?.(...args); } catch { /* a watcher's own problem */ } }
       const sink = held.session ? this.attach(held, candidate) : this.chatSink(held); // an event before open() returned: the chat
       return (sink[name] as (...a: unknown[]) => unknown)(...args);
@@ -262,8 +279,29 @@ export class VoiceCalls {
     return {
       heardPartial: to('heardPartial'), heard: to('heard'), said: to('said'), speechStarted: to('speechStarted'), answerStarted: to('answerStarted'), answerDone: to('answerDone'),
       delegated: to('delegated'), toolCall: async () => 'Not available in this call.', usage: to('usage'), error: to('error'),
-      closed: (reason) => { const was = live(); if (!was) return; held.sink?.closed(reason); this.end(held.callId); if (reason) this.note(held, `The live voice ended: ${reason}`); },
+      closed: (reason) => { const was = live(); if (!was) return; held.sink?.closed(reason); this.end(held.callId); this.lost(held, reason); },
     };
+  }
+
+  /**
+   * The provider's side ended the voice (a lost control line, its session's length). While the call goes on, a device gets
+   * the free voice: the runtime starts it and the device's media leg hands over to its voice conversation.
+   */
+  private lost(held: Held, reason: string | undefined): void {
+    const running = this.deps.log.running().some((call) => call.callId === held.callId);
+    if (!running || held.leg === AUDIO_PORT_LEG || !this.deps.talker) { if (reason) this.note(held, `The live voice ended: ${reason}`); return; }
+    const line = `The live voice ended${reason ? `: ${reason}` : ''} – using the free voice`;
+    try { this.deps.talker(held.conversationId, held.callId); } catch { /* its own */ }
+    this.note(held, line);
+    try { this.s.bus.emit('calls.voiceControl', { callId: held.callId, event: { type: VOICE_ENDED, reason: line } }); } catch { /* no bus */ }
+  }
+
+  /** The call itself ends (call-limits.ts): a line in the chat says why. */
+  private hangUp(held: Held, why: string): void {
+    if (this.held.get(held.callId) !== held) return;
+    this.note(held, why);
+    try { this.deps.log.end(held.callId); } catch (error) { this.s.log.warn('call did not end', { callId: held.callId, error: String(error) }); }
+    this.end(held.callId);
   }
 
   /** Until P2's hub: today's realtime chat lines (realtime/session.ts), a hand-over wakes the agent. */
@@ -289,9 +327,16 @@ export class VoiceCalls {
     };
   }
 
-  /** Chat lines during the call (until P2's Bridge does it), and the cost lock for a paid engine. */
+  /** The forgotten call's end, chat lines during the call (until P2's Bridge does it), and the cost lock for a paid engine. */
   private guard(held: Held, candidate: EngineCandidate): void {
     const s = this.s;
+    const limits = this.limits.watch(held.callId, {
+      paid: candidate.offer.paid === 'api',
+      say: (line) => { try { held.session?.tell(line); } catch { /* the session went */ } },
+      end: (why) => this.hangUp(held, why),
+    });
+    held.heard = () => limits.heard();
+    held.off.push(() => limits.stop());
     if (!this.deps.hub?.()) {
       const line = (message: Message) => this.chatLine(held, message);
       held.off.push(s.bus.on('message.created', line), s.bus.on('message.updated', line));
