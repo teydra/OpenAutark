@@ -14,8 +14,8 @@
 // voice. A stop's interrupt cuts the voice at the leg (the port's leg drops it, a device hears calls.voiceControl, a socket
 // call's device gets an 'interrupted' event, the talker's running answer is cut). ≤ PLAN_LIVE_PER_LOGIN live calls per
 // ChatGPT login; a paid engine ends when the cost lock closes; a forgotten WebRTC call ends by itself (call-limits.ts). One
-// place decides which voice a call runs on: candidates() (engine-choice.ts); a live voice that ends while its call goes on
-// hands a device to the free voice. A leg that is not the person's own audio gets the guarded voice of outside-leg.ts.
+// place decides which voice a call runs on: candidates() (engine-choice.ts); a live voice that ends while its call goes on –
+// lost, or paid use switched off – hands a device to the free voice. A leg that is not the person's own audio gets the guarded voice of outside-leg.ts.
 // Owns: the voice sessions per call, their per-login count and their fallback order. Never: tokens or keys beyond the
 // engine's open(), audio (it runs on the leg).
 
@@ -77,8 +77,8 @@ export interface SocketCall {
   signal?: StopSignal;
 }
 
-/** What a device's realtime session gets back: the raw session (its own interrupt), whether the hub holds it, and its release. */
-export interface OpenedSocket { session: LiveVoiceSession; hub: boolean; close(): void }
+/** What a device's realtime session gets back: the raw session, whether the hub holds it, its release, and `lose` (end the voice, not the call). */
+export interface OpenedSocket { session: LiveVoiceSession; hub: boolean; close(): void; lose(reason: string): void }
 
 interface Held {
   callId: string;
@@ -222,7 +222,7 @@ export class VoiceCalls {
       throw error;
     }
     const raw = held.raw!;
-    return { session: raw, hub: held.viaHub === true, close: () => { if (this.held.get(callId) === held) this.end(callId); else { held.closed = true; try { raw.close(); } catch { /* closed */ } } } };
+    return { session: raw, hub: held.viaHub === true, close: () => { if (this.held.get(callId) === held) this.end(callId); else { held.closed = true; try { raw.close(); } catch { /* closed */ } } }, lose: (reason) => this.drop(held, reason) };
   }
 
   /**
@@ -374,12 +374,19 @@ export class VoiceCalls {
       heardPartial: to('heardPartial'), heard: to('heard'), said: to('said'), speechStarted: to('speechStarted'), answerStarted: to('answerStarted'), answerDone: to('answerDone'),
       // a tool of the hub's is the person's to use: none for someone else on the line
       delegated: to('delegated'), toolCall: async (name, args) => (live() && held.session && personSource(held.source) ? this.attach(held, candidate).toolCall(name, args) : 'Not available in this call.'), usage: to('usage'), error: to('error'),
-      closed: (reason) => { if (!live()) return; this.end(held.callId, reason); this.lost(held, reason); },
+      closed: (reason) => this.drop(held, reason),
     };
   }
 
+  /** The voice ends while nobody hung up: it closes, and the call is handed on (lost). A replaced or closed session: nothing. */
+  private drop(held: Held, reason: string | undefined): void {
+    if (this.held.get(held.callId) !== held || held.closed) return;
+    this.end(held.callId, reason);
+    this.lost(held, reason);
+  }
+
   /**
-   * The provider's side ended the voice (a lost control line, its session's length). While the call goes on, a device gets
+   * The voice ended by itself (a lost control line, its session's length) or paid use went off. While the call goes on, a device gets
    * the free voice: the runtime starts it and a WebRTC device's media leg hands over to its voice conversation. A caller
    * that writes its own lines (`own`) tells its device itself, and its end without a reason is no failure.
    */
@@ -419,7 +426,7 @@ export class VoiceCalls {
     if (candidate.offer.paid === 'api' && candidate.account) {
       const account = candidate.account;
       held.off.push(s.bus.on('settings.updated', () => {
-        if (!withinPlan(s.settings, [s.accounts.get(account.id) ?? account], s.clock.now()).length) { this.note(held, 'Paid use was switched off – the live voice ended.'); this.end(held.callId); }
+        if (!withinPlan(s.settings, [s.accounts.get(account.id) ?? account], s.clock.now()).length) this.drop(held, 'Paid use was switched off');
       }));
     }
   }

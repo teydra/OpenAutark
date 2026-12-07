@@ -61,7 +61,7 @@ create only what is missing.
    other branch, has another reviewer set or lets admins bypass; only then does it write the secrets there, not as repository
    secrets, so a workflow on another branch never sees them. Both jobs of `testflight.yml` name `environment: ios-release`.
    **Approving a run:** Juri or Felix clicks "Review deployments" → approve in the run, through the teydra login in the
-   browser – never Stanislaus. Needs
+   browser – never the owner. Needs
    `cryptography`, OpenSSL 3 and for writing `pynacl` plus a GitHub token that may administer the repository's environments and
    write their secrets. On Windows run it in WSL (or point `OPENSSL_BIN` at an OpenSSL 3).
 

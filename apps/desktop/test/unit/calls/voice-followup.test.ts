@@ -24,12 +24,13 @@ const DEVICE = { key: 'pc-1', name: 'PC' };
 const PORT = { key: 'audio-port', name: 'Audio Port' };
 
 function setup(account: Account = plan) {
+  const routing = { allowPaidFallback: true };
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));
   const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID, lead: 'ag_ava' });
   h.chats.send({ conversationId: chat.id, body: 'The alarm code is in the blue folder.', authorId: HUMAN_ID, authorKind: 'human', deliver: false });
   Object.assign(h.services, {
-    settings: { get: () => ({ profile: { name: 'Ben', language: 'German' }, voice: { realtime: 'auto', vocabulary: ['Zorblax'] }, routing: { allowPaidFallback: true } }) },
+    settings: { get: () => ({ profile: { name: 'Ben', language: 'German' }, voice: { realtime: 'auto', vocabulary: ['Zorblax'] }, routing }) },
     accounts: { list: () => [account], get: () => account, apiKey: async () => 'sk-test' },
     catalog: { list: () => [] },
   });
@@ -66,7 +67,8 @@ function setup(account: Account = plan) {
   };
   const running = (callId: string) => log.running().some((one) => one.callId === callId);
   const notes = () => h.chats.messages(chat.id, { limit: 50 }).map((message) => message.body);
-  return { h, chat, log, voice, timers, configs, sessions, handed, closed, talked, call, running, notes, events: () => events!, attached: () => attached! };
+  const paidOff = () => { routing.allowPaidFallback = false; h.bus.emit('settings.updated' as never, {} as never); };
+  return { paidOff, h, chat, log, voice, timers, configs, sessions, handed, closed, talked, call, running, notes, events: () => events!, attached: () => attached! };
 }
 
 test('P4-2: nobody heard for 5 minutes – the voice asks once, a minute later the call ends with a note', async () => {
@@ -173,6 +175,31 @@ test('P4-5: the live voice ends while the call runs – a device goes on with th
   assert.ok(s.notes().includes('The live voice ended: gone'));
   s.log.end(port, PORT.key);
   s.voice.stop();
+});
+
+test('P4-5: paid use switched off during a paid call – the same hand-over to the free voice, once; a plan voice goes on', async () => {
+  const s = setup(key);
+  const controls: unknown[] = [];
+  s.h.bus.on('calls.voiceControl' as never, ((payload: unknown) => controls.push(payload)) as never);
+  const callId = await s.call();
+  s.talked.length = 0;
+  s.paidOff();
+  const line = 'The live voice ended: Paid use was switched off – using the free voice';
+  assert.deepEqual(s.talked, [callId]);
+  assert.ok(s.notes().includes(line));
+  assert.deepEqual(controls, [{ callId, event: { type: VOICE_ENDED, reason: line } }]);
+  assert.equal(s.running(callId), true, 'the call goes on');
+  assert.equal(s.sessions[0].said.at(-1), 'close', 'the paid voice is closed');
+  assert.equal(s.voice.sessionOf(callId), undefined);
+  s.paidOff();
+  assert.deepEqual(s.talked, [callId]);
+  s.voice.stop();
+
+  const free = setup(plan);
+  const planCall = await free.call();
+  free.paidOff();
+  assert.ok(free.voice.sessionOf(planCall), 'a voice on a plan costs nothing extra');
+  free.voice.stop();
 });
 
 test('socket voices: the Audio Port\'s is named as its door; a device\'s own session hands to the free voice only on a failure', async () => {

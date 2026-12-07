@@ -27,7 +27,7 @@ const isAgent = (id: string) => id.startsWith('ag_');
 
 test('newChatPlan: "Start chat" always creates a new chat – an empty or blank topic never opens an existing 1:1 instead', () => {
   assert.equal(newChatPlan([], 'Launch', isAgent), null, 'nothing chosen: nothing to start');
-  // Regression 12.11.2026 (Stanislaus): one member and no name made no new chat – it opened the default 1:1.
+  // Regression 12.11.2026 (owner): one member and no name made no new chat – it opened the default 1:1.
   assert.deepEqual(newChatPlan(['ag_mara'], '', isAgent), { agentIds: ['ag_mara'], people: [] }, 'one agent, empty topic: a new untitled chat');
   assert.deepEqual(newChatPlan(['per_anna0000001'], '   ', isAgent), { agentIds: [], people: ['per_anna0000001'] }, 'one person, blank topic: a new untitled chat');
   assert.deepEqual(newChatPlan(['ag_mara'], ' \t\n ', isAgent), { agentIds: ['ag_mara'], people: [] }, 'whitespace only is no title');

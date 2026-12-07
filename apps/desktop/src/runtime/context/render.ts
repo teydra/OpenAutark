@@ -321,7 +321,7 @@ function modelLabel(ctx: RenderContext, id: string): string {
 }
 
 /**
- * 26.11.2026 – the words Stanislaus asked for ("this model might be good, for example for a part that executes the work, or
+ * 26.11.2026 – the words the owner asked for ("this model might be good, for example for a part that executes the work, or
  * for you yourself if a switch pays off"), worded by Noah. It rides on the person's line behind what they picked, so the
  * model, effort or temperature reads as a hint for this one message that switched nothing, never as an order.
  */

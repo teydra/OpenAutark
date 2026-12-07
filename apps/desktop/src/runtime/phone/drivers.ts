@@ -76,7 +76,7 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'>
     },
     open: async (serial, target, step) => { const to = await route(serial); return to.driver.open(to.serial, target, step); },
     say: async (serial, value, buttons, step) => { const to = await route(serial); return to.driver.say(to.serial, value, buttons, step); },
-    // Input secrets (Stanislaus 06.12.2026): recording and replay run through the Autark app only – its bubble, its Pause and ✕.
+    // Input secrets (owner 06.12.2026): recording and replay run through the Autark app only – its bubble, its Pause and ✕.
     record: async (serial, step) => { const to = await route(serial); if (!to.driver.record) throw new WorkforceError('unavailable', NEEDS_APP); return to.driver.record(to.serial, step); },
     gesture: async (serial, strokes, expect, step) => { const to = await route(serial); if (!to.driver.gesture) throw new WorkforceError('unavailable', NEEDS_APP); return to.driver.gesture(to.serial, strokes, expect, step); },
     pair: (address, code) => adb.pair(address, code),

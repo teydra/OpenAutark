@@ -31,7 +31,7 @@ function claude(id: string, label: string, priority: number, patch: Partial<Acco
 }
 const ids = (accounts: readonly Account[]) => accounts.map((account) => account.id);
 
-// The screen Stanislaus looked at: Team plan on top (priority 0), hello, … and Claude Code 5 (priority 4,
+// The screen the owner looked at: Team plan on top (priority 0), hello, … and Claude Code 5 (priority 4,
 // its week resets in 7 hours with 19 % left) at the very bottom.
 const team = claude('acc_team', 'Team plan', 0, { limits: { windows: [win('5h', 10, NOW + 3 * HOUR), win('weekly', 40, NOW + 4 * DAY)], readAt: NOW } });
 const hello = claude('acc_hello', 'hello', 1, { limits: { windows: [win('weekly', 55, NOW + 3 * DAY)], readAt: NOW } });

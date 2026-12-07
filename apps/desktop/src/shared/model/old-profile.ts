@@ -1,4 +1,4 @@
-// An old profile this version cannot open is moved aside at start (04.12.2026, Konrad/Stanislaus: no repair screen, no
+// An old profile this version cannot open is moved aside at start (04.12.2026, Konrad/owner: no repair screen, no
 // button): main/old-profile.ts renames the whole data folder to "<name>-old-<time>" beside it before anything opens a
 // file in it, and the fresh folder holds a small note (OLD_PROFILE_FILE) that the first run shows once in a line. The
 // plain-data shapes, the constants main and runtime share, the note's line and the RPC shape of onboarding.movedData,

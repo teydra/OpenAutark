@@ -314,7 +314,7 @@ export class SecretVault implements SecretService {
     const { row, group } = found;
     const name = group ? `${row.field ?? 'field'}' of '${group.label}` : row.label;
     if (!row.cipher) throw new WorkforceError('bad_request', `The secret '${name}' has no stored value.`);
-    refuseSink(row.kind, input, id); // Stanislaus 06.12.2026: input recordings only to enter_input (input-vault.ts)
+    refuseSink(row.kind, input, id); // owner 06.12.2026: input recordings only to enter_input (input-vault.ts)
     const refused = this.options.refuse?.({ kind: row.kind, groupKind: group?.kind, route: group ? group.route : row.route }, agentId);
     if (refused) throw new WorkforceError('forbidden', refused); // Sicher-Runde: card data in Secure mode
     const now = this.options.clock.now();

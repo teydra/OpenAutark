@@ -17,7 +17,7 @@ function setup() {
   const h = harness(); // Sat 17 Oct 2026 09:00 UTC
   h.org.add(agent('ag_mgr', 'Manager'));
   (h.services as RuntimeServices).settings = new SettingsStore({ db: h.db, bus: h.bus, clock: h.clock, env: { locale: 'en-US', timezone: 'UTC' } });
-  (h.services.settings as SettingsStore).update({ profile: { name: 'Stanislaus' } } as never);
+  (h.services.settings as SettingsStore).update({ profile: { name: 'Alex' } } as never);
   const lines = (id: string) => h.chats.get(id) ? h.chats.messages(id, { limit: 100 }).filter((line) => line.kind === 'status').map((line) => line.meta.status?.text) : [];
   return { ...h, lines };
 }
@@ -28,7 +28,7 @@ test('one line per update with who did it: time and notes together, a day withou
   h.tasks.update(todo.id, { at: Date.UTC(2026, 9, 18, 9, 0), minutes: 10, notes: 'Keine Uhrzeit genannt.' }, 'ag_mgr');
   assert.deepEqual(h.lines(todo.id), ['Time: Sun 18 Oct 09:00, 10 min · Notes updated (by Manager)'], 'one line for the whole update');
   h.tasks.update(todo.id, { at: Date.UTC(2026, 9, 18), minutes: null }, HUMAN_ID);
-  assert.equal(h.lines(todo.id).at(-1), 'Day: Sun 18 Oct (by Stanislaus)', 'the person\'s own change is history too');
+  assert.equal(h.lines(todo.id).at(-1), 'Day: Sun 18 Oct (by Alex)', 'the person\'s own change is history too');
   const quest = h.tasks.create({ kind: 'quest', title: 'Call mit Paul', assigneeKind: 'human', createdBy: HUMAN_ID });
   h.tasks.update(todo.id, { parentId: quest.id }, 'ag_mgr');
   assert.equal(h.lines(quest.id).at(-1), `morgen Paul schreiben, dass wir am Freitag einen Call haben · Moved to quest "Call mit Paul" (by Manager)`, 'a to-do of a quest: in the quest\'s room, naming the to-do (one log, P4)');
@@ -59,7 +59,7 @@ test('FIXREAL2 3: a change line that stands as its agent\'s own in the thread na
   const own = h.chats.messages(todo.id, { limit: 100 }).filter((line) => line.kind === 'status').at(-1)!;
   assert.deepEqual([own.meta.status?.text, own.authorId], ['Day: Sun 18 Oct · Notes updated', 'ag_sara'], 'its author says who: the day once, no echo');
   h.tasks.update(todo.id, { at: Date.UTC(2026, 9, 19) }, HUMAN_ID);
-  assert.equal(h.lines(todo.id).at(-1), 'Day: Mon 19 Oct (by Stanislaus)', 'the person\'s line stands as the system\'s: it names them');
+  assert.equal(h.lines(todo.id).at(-1), 'Day: Mon 19 Oct (by Alex)', 'the person\'s line stands as the system\'s: it names them');
   h.tasks.update(todo.id, { title: 'Paul schreiben' }, 'ag_mgr');
   assert.equal(h.lines(todo.id).at(-1), 'Title: "Paul schreiben" (by Manager)', 'an agent outside the thread is named');
   const made = h.tasks.create({ title: 'Belege sammeln', assigneeKind: 'human', createdBy: 'ag_mgr' });

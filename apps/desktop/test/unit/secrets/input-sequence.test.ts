@@ -1,4 +1,4 @@
-// The input-sequence value (Stanislaus 06.12.2026): built from a device's raw recording, stored as text and read back, and
+// The input-sequence value (owner 06.12.2026): built from a device's raw recording, stored as text and read back, and
 // the replay plan's rules – one common offset within limits, labels compared, lock and size checked. Owns: these
 // assertions only.
 

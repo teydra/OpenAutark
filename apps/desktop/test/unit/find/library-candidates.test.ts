@@ -107,10 +107,10 @@ test('a query about doing work wants public skills; proper names, ids and number
   for (const query of ['write a release checklist for an Electron app', 'edit a short video for YouTube Shorts', 'design a landing page', 'Design a landing page', 'Landing page design', 'engine session files cleanup disk space', 'Fülle bitte das PDF-Formular aus']) {
     assert.equal(wantsPublic(query), true, query);
   }
-  for (const query of ['Christina Vonblon', 'Stanislaus phone S23', 'Paula', 'paula', 'christina vonblon', 'Stanislaus home address', 'GitHub teydra org owner login', 'link phone Autark app to company Company ID', 'sec_github-token', 'Codex plan quota', '']) {
+  for (const query of ['Christina Vonblon', 'Alex phone S23', 'Paula', 'paula', 'christina vonblon', 'Alex home address', 'GitHub teydra org owner login', 'link phone Autark app to company Company ID', 'sec_github-token', 'Codex plan quota', '']) {
     assert.equal(wantsPublic(query), false, query);
   }
-  assert.deepEqual(queryShape('Stanislaus phone S23'), { work: false, plain: ['phone'], names: true });
+  assert.deepEqual(queryShape('Alex phone S23'), { work: false, plain: ['phone'], names: true });
   assert.deepEqual(queryShape('Write a release checklist'), { work: true, plain: ['write', 'release', 'checklist'], names: false });
   const own = [{ kind: 'product-skill' as const, title: 'garden-watering', description: 'Watering plan for balcony tomatoes' }];
   assert.equal(wantsPublic('balcony tomato watering'), true, 'three plain words, no own skill: the library may help');

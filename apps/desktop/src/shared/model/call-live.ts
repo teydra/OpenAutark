@@ -382,7 +382,7 @@ export interface CallSettings {
   audioPortNumber?: number;
 }
 export const CALL_SETTINGS_DEFAULT: CallSettings = { ringNight: 'display', audioPort: false };
-/** "stop" counts at the start of an utterance, every other word or phrase when nothing else is said (stop-detector.ts). */
+/** "stop" counts at the start of an utterance, "stop" and phrases as a clause of their own, the rest when nothing else is said (stop-detector.ts). */
 export const STOP_WORDS: Record<string, string[]> = {
   de: ['stop', 'stopp', 'halt', 'warte', 'abbrechen', 'hör auf', 'mach das nicht', 'nicht machen'],
   en: ['stop', 'wait', 'cancel', 'hold on', "don't do that", 'stop that'],

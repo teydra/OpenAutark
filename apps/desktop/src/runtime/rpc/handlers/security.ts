@@ -164,7 +164,7 @@ export function register(table: HandlerTable): void {
   });
   // B-044: the metadata files without a value ("value missing") and the files' quiet notices.
   table.add('secrets.folder', { agent: 'open', secure: true, params: { type: 'object', description: 'the metadata files without a stored value ("value missing") and the files\' quiet notices.', properties: {} } }, (_params, ctx) => ({ missing: ctx.services.secretFiles?.missing() ?? [], notices: ctx.services.secretFiles?.notices() ?? [] }));
-  // Stanislaus 06.12.2026: who recorded or replayed an input recording, when, where and with what result (Settings › Secrets).
+  // owner 06.12.2026: who recorded or replayed an input recording, when, where and with what result (Settings › Secrets).
   table.add('secrets.inputLog', { agent: 'open', secure: true, params: { type: 'object', description: 'an input recording\'s status and record/replay log – never its points or labels.', properties: { id: { type: 'string', maxLength: 128 } }, required: ['id'], additionalProperties: false } }, async (params, ctx) => {
     const vault = ctx.services.secrets;
     if (!vault.inputLog) throw new WorkforceError('unavailable', 'This PC cannot read input recordings.');

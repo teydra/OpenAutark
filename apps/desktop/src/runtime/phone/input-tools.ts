@@ -1,4 +1,4 @@
-// phone.record_input and phone.enter_input – input secrets on the phone (Stanislaus 06.12.2026: "irgendwas zeichnen oder
+// phone.record_input and phone.enter_input – input secrets on the phone (owner 06.12.2026: "irgendwas zeichnen oder
 // so, was ich nicht will, dass die KI das sieht … deswegen gehört das zum Secrets-Katalog"). The person records their own
 // taps or swipes once while the phone shows its red recording bar; Autark stores them as a secret of kind input-sequence
 // and the agent gets the handle and a description, never the points. A replay names the handle; Autark checks the screen

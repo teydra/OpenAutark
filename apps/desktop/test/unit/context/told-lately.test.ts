@@ -12,7 +12,7 @@ import { agent, harness } from '../chat/harness.ts';
 
 function office() {
   const h = harness();
-  h.services.settings = { get: () => ({ profile: { name: 'Stanislaus', timezone: 'UTC' } }) } as never;
+  h.services.settings = { get: () => ({ profile: { name: 'Alex', timezone: 'UTC' } }) } as never;
   for (const [id, name] of [['ag_lukas', 'Lukas'], ['ag_konrad', 'Konrad'], ['ag_paula', 'Paula']]) h.org.add(agent(id, name));
   const lukas = h.chats.create({ agentIds: ['ag_lukas'], createdBy: HUMAN_ID });
   const group = h.chats.create({ title: 'Leadership', agentIds: ['ag_lukas', 'ag_konrad', 'ag_paula'], createdBy: HUMAN_ID, lead: 'ag_lukas' });
@@ -36,7 +36,7 @@ test('colleagues\' lines to the person in the last 30 minutes, across chats, new
   assert.equal(lines[0], '## Told the person lately');
   assert.match(lines[1], /before I write about the same thing, I add only what is new/);
   assert.equal(lines.length, 4, section);
-  assert.match(lines[2], /^- \d\d:\d\d Lukas in a 1:1 with Stanislaus: "It was Konrad's phone helper; it swiped to check the bubble setting\."$/, 'a chat I am not in counts too');
+  assert.match(lines[2], /^- \d\d:\d\d Lukas in a 1:1 with Alex: "It was Konrad's phone helper; it swiped to check the bubble setting\."$/, 'a chat I am not in counts too');
   assert.match(lines[3], new RegExp(`^- \\d\\d:\\d\\d Paula in ${o.group.id} "Leadership": "Not me\\."$`));
   assert.doesNotMatch(section, /private|My own line|progress note|Between us/, 'no person\'s words, none of mine, no quiet line, no agents-only room');
 });

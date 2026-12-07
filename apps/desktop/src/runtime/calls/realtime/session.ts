@@ -11,7 +11,7 @@
 // with close(), the device's connection closing (also while the provider still connects), a provider failure, no device
 // pulling for a minute (idle) or the maximum length.
 // 30.11.2026 (feedback 3EF84743): the cost lock (accounts/paid-lock.ts) holds right before the connect, and switching paid
-// use off ends a session that costs.
+// use off ends a session that costs; the call goes on in the free voice (voice-calls.ts, as for a lost voice).
 // B-081: open with a callId takes that call (call-log.ts take) once the provider is open (a failed start leaves the ring
 // ringing for the voice conversation): it answers an agent's ring – the voice speaks as the caller and opens with its
 // line – or takes the call over (this chat's session of it on another device here then ends; a session whose call row
@@ -130,7 +130,12 @@ export class RealtimeCalls {
       // 30.11.2026 (feedback 3EF84743): the cost lock right before the provider is connected, and for as long as it talks.
       const mayCost = () => assertChargeAllowed(this.s.settings, this.s.accounts.get(choice.account.id) ?? choice.account, 'realtime voice session', { now: this.s.clock.now(), model: choice.model });
       mayCost();
-      session.off.push(this.s.bus.on('settings.updated', () => { try { mayCost(); } catch (error) { this.end(session, (error as Error).message); } }));
+      session.off.push(this.s.bus.on('settings.updated', () => {
+        try { mayCost(); } catch (error) {
+          session.handle?.lose((error as Error).message); // the call goes on: the free voice takes it, as for a lost voice
+          this.end(session, (error as Error).message); // no handle yet: still connecting
+        }
+      }));
       // Calls rebuilt: the provider session opens in the call's voice seam (voice/voice-calls.ts openSocket) and joins the hub, so a
       // spoken stop, the Digest's status lines and a redirect reach it; this class keeps the device's queue and the call's chat lines.
       const candidate = socketCandidate(choice.account, choice.model);

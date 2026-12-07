@@ -149,7 +149,7 @@ test('18.11: shell.exec returns a catalog value and a live key only as markers â
 test('18.11: a journal row of a native shell call from before is never replayed into a rebuilt Claude or Codex session', () => {
   const leaked = `DATABASE_PASSWORD=${CATALOG}\nSTRIPE_SECRET_KEY=${STRIPE}\n`;
   const items: RebuildItem[] = [
-    { itemId: 'm1', kind: 'm', role: 'user', text: '[18.11. 10:00] Stanislaus: check the payment setup' },
+    { itemId: 'm1', kind: 'm', role: 'user', text: '[18.11. 10:00] Alex: check the payment setup' },
     { itemId: 't2', kind: 't', role: 'tool', text: '', call: { own: true, name: 'Bash', args: { command: 'cat .env' }, callId: 'toolu_1', output: leaked }, origin: { engine: 'claude' } },
     { itemId: 't3', kind: 't', role: 'tool', text: '', call: { own: true, name: 'shell', args: { command: ['cat', '.env'] }, callId: 'call_2', output: leaked }, origin: { engine: 'codex' } },
     { itemId: 'a4', kind: 'a', role: 'assistant', text: 'The payment setup is complete.' },

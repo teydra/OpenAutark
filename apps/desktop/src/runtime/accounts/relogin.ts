@@ -124,7 +124,7 @@ export class Relogin implements ReloginService {
     if (fresh && (fresh.state !== 'needs_login' || fresh.enabled === false)) return;
     const now = s.clock.now();
     const times = (this.entry(s, account.id)?.times ?? []).filter((at) => now - at < DAY_MS);
-    // 0.3.19 (Stanislaus 23.11.2026): an account at its limit, cooling or running on extra usage is still signed in – it runs the
+    // 0.3.19 (owner 23.11.2026): an account at its limit, cooling or running on extra usage is still signed in – it runs the
     // team again at its reset, so it counts; only enabled turn accounts that are signed out or failing do not (before: isHealthy,
     // so at 12:37 a plan at its weekly limit read as "No other model account can run the team" and the person got the to-do)
     const otherUsable = turnAccounts(s.accounts.list()).some((other) => other.id !== account.id && isUsableState(other));

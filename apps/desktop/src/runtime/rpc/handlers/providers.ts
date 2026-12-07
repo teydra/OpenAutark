@@ -117,7 +117,7 @@ function policyScope(o: Obj): { agentId?: string; conversationId?: string } {
 }
 
 /**
- * B-083: an agent's start model with its origin – a changed pin names the person now ("Stanislaus set it on my page";
+ * B-083: an agent's start model with its origin – a changed pin names the person now ("Alex set it on my page";
  * cleanPolicy caps the name), an unchanged one keeps its own.
  */
 function withOrigin(ctx: HandlerContext, agentId: string, policy: ModelPolicy): ModelPolicy {

@@ -16,7 +16,7 @@ import { record } from './sync-net.ts';
 import { device, quiet, rowsOf, World, type Device } from './switch-rig.ts';
 
 const T = Date.UTC(2026, 10, 20, 9, 0, 0);
-const STAN = 'per_stan0001';
+const ALEX = 'per_stan0001';
 const SHARED = 'ch_shared000001';
 
 function hire(pc: Device, id: string, name: string, at: number): void {
@@ -32,17 +32,17 @@ const send = (pc: Device, chat: string, authorId: string, body: string, clientId
 function before() {
   const world = new World();
   const c = device(world, 'dev_orenda', { key: 'key_orenda', owner: 'Thomas Breitenbaum', at: T });
-  c.h.db.run(`INSERT INTO people (id, name, title, status, scopes, created_at, updated_at, joined_at) VALUES (?, 'Stanislaus Hees', 'Sales', 'active', '{}', ?, ?, ?)`, [STAN, T, T, T]);
+  c.h.db.run(`INSERT INTO people (id, name, title, status, scopes, created_at, updated_at, joined_at) VALUES (?, 'Alex Doe', 'Sales', 'active', '{}', ?, ?, ?)`, [ALEX, T, T, T]);
   hire(c, 'ag_olga', 'Olga', T);
   c.numbers.users(); // the person and the agent take their numbers
-  c.repo.upsert(record('dev_stan', { publicKey: 'key_stan', personId: STAN, pairedAt: T + 1_000, status: 'offline' }));
-  c.h.chats.create({ id: SHARED, title: 'Shared', agentIds: ['ag_olga'], people: [STAN], createdBy: 'human' });
-  send(c, SHARED, 'human', 'Hallo Stanislaus', 'msg_shared0000000001');
-  send(c, SHARED, STAN, 'Hallo Thomas', 'msg_shared0000000002');
+  c.repo.upsert(record('dev_alex', { publicKey: 'key_alex', personId: ALEX, pairedAt: T + 1_000, status: 'offline' }));
+  c.h.chats.create({ id: SHARED, title: 'Shared', agentIds: ['ag_olga'], people: [ALEX], createdBy: 'human' });
+  send(c, SHARED, 'human', 'Hallo Alex', 'msg_shared0000000001');
+  send(c, SHARED, ALEX, 'Hallo Thomas', 'msg_shared0000000002');
 
 
-  const e = device(world, 'dev_stan', { key: 'key_stan', owner: 'Stanislaus', at: T });
-  e.h.db.run(`INSERT INTO people (id, name, title, status, scopes, created_at, updated_at, joined_at) VALUES ('per_phone0001', 'Stanislaus Hees', '', 'active', '{}', ?, ?, ?)`, [T - 5_000, T - 5_000, T - 5_000]);
+  const e = device(world, 'dev_alex', { key: 'key_alex', owner: 'Alex', at: T });
+  e.h.db.run(`INSERT INTO people (id, name, title, status, scopes, created_at, updated_at, joined_at) VALUES ('per_phone0001', 'Alex Doe', '', 'active', '{}', ?, ?, ?)`, [T - 5_000, T - 5_000, T - 5_000]);
   hire(e, 'ag_martin', 'Martin', T - 10_000);
   hire(e, 'ag_lena', 'Lena', T - 9_000);
   hire(e, 'ag_olga', 'Olga', T); // the company's agent, as the old sync brought it
@@ -56,7 +56,7 @@ function before() {
   e.h.db.run(`UPDATE conversations SET created_by = 'owner' WHERE id = ?`, [SHARED]);
   e.h.db.run(`INSERT INTO members (conversation_id, member_id, kind, role, read_seq, joined_at) VALUES (?, 'owner', 'human', 'owner', 0, ?)`, [SHARED, T]);
   new KvRepo(e.h.db).set('sync.origin', `conversations/${SHARED}`, 'dev_orenda', T);
-  send(e, SHARED, 'owner', 'Hallo Stanislaus', 'msg_shared0000000001');
+  send(e, SHARED, 'owner', 'Hallo Alex', 'msg_shared0000000001');
   send(e, SHARED, 'human', 'Hallo Thomas', 'msg_shared0000000002');
   const own = e.h.chats.create({ title: 'Own', agentIds: ['ag_martin'], createdBy: 'human' }); // stamped under its own lists
   send(e, own.id, 'human', 'Mein eigenes');
@@ -75,14 +75,14 @@ test('an employee\'s PC from before switches at its first link: the company\'s l
   const kept = new Map(tables.map((table) => [table, rowsOf(e.h.db, table)]));
 
   e.engine.online('dev_orenda'); // the employer's PC came online: the switch first, then the link-up
-  c.engine.online('dev_stan');
+  c.engine.online('dev_alex');
   await quiet(world);
 
-  const stan = c.numbers.userOf(STAN)!.n;
-  const mine = c.numbers.deviceByKey('key_stan')!.n;
-  assert.deepEqual(e.numbers.self(), { user: stan, device: mine }, 'the person\'s user and the number the company gave this PC');
+  const alex = c.numbers.userOf(ALEX)!.n;
+  const mine = c.numbers.deviceByKey('key_alex')!.n;
+  assert.deepEqual(e.numbers.self(), { user: alex, device: mine }, 'the person\'s user and the number the company gave this PC');
   for (const user of c.numbers.users().filter((entry) => entry.status !== 'removed')) assert.equal(e.numbers.user(user.n)?.ref, user.ref, `user ${user.n} is the same on both`);
-  const top = Math.max(...[STAN, 'ag_olga', 'human'].map((ref) => c.numbers.userOf(ref)!.n));
+  const top = Math.max(...[ALEX, 'ag_olga', 'human'].map((ref) => c.numbers.userOf(ref)!.n));
   for (const ref of ['ag_martin', 'ag_lena', 'per_phone0001']) assert.ok(e.numbers.userOf(ref)!.n > top, `${ref} moved above the company's numbers`);
   for (const pc of [c, e]) {
     const users = pc.numbers.users().map((user) => user.n);
@@ -94,7 +94,7 @@ test('an employee\'s PC from before switches at its first link: the company\'s l
 
   // No two things under one id: the chat it stamped before is re-stamped; the CEO's chat of that stamp never reaches it.
   const ownNow = e.h.db.get<{ id: string }>(`SELECT id FROM conversations WHERE title = 'Own'`)!.id;
-  assert.equal(ownNow, `${stan}.${mine}.${own.id.split('.')[2]}`, 'its chat took its new numbers, its counter kept');
+  assert.equal(ownNow, `${alex}.${mine}.${own.id.split('.')[2]}`, 'its chat took its new numbers, its counter kept');
   assert.equal(e.h.chats.get(ceoOnly.id), undefined, 'the CEO\'s chat with the old stamp is not the person\'s');
   assert.equal(c.h.db.get(`SELECT 1 FROM conversations WHERE title = 'Own'`), undefined, 'the person\'s own chat stays on their PC');
   assert.equal(c.h.chats.get(ceoOnly.id)?.title, 'CEO only');
@@ -109,17 +109,17 @@ test('an employee\'s PC from before switches at its first link: the company\'s l
     }
   }
   for (const [kind, key] of [['conversations', ownNow], ['agents', 'ag_martin']]) {
-    assert.equal(e.h.db.get<{ src: string }>('SELECT src FROM sync_units WHERE kind = ? AND key = ?', [kind, key])?.src, `${stan}.${mine}`, `the sync's own version of ${key} moved with its numbers (1.1 is the CEO PC's now)`);
+    assert.equal(e.h.db.get<{ src: string }>('SELECT src FROM sync_units WHERE kind = ? AND key = ?', [kind, key])?.src, `${alex}.${mine}`, `the sync's own version of ${key} moved with its numbers (1.1 is the CEO PC's now)`);
   }
 
   // Each link is one company's: by the numbers list, access by user. The CEO PC's own link-up, refused while the employee's
   // PC had not switched, starts again as soon as the switched PC's link-up reaches it (lists.ts linkBack) – not after its
   // pause (PACE.link, a second and more), which a line the CEO writes meanwhile would wait for.
-  assert.deepEqual([e.engine.peer('dev_orenda')?.user.role, c.engine.peer('dev_stan')?.user.ref], ['ceo', STAN]);
+  assert.deepEqual([e.engine.peer('dev_orenda')?.user.role, c.engine.peer('dev_alex')?.user.ref], ['ceo', ALEX]);
   assert.ok(e.engine.steady('dev_orenda'), 'the employee\'s PC\'s link-up went to its end');
-  assert.ok(c.engine.steady('dev_stan'), 'and the CEO PC\'s, at once');
+  assert.ok(c.engine.steady('dev_alex'), 'and the CEO PC\'s, at once');
   assert.equal(linkOf(c.repo.get('dev_note'))?.kind, 'employee', 'the person\'s notebook came with the lists: the person\'s PC on the CEO\'s, never one of the CEO\'s own');
-  assert.equal(c.repo.get('dev_note')?.personId, STAN);
+  assert.equal(c.repo.get('dev_note')?.personId, ALEX);
   assert.equal(linkOf(e.repo.get('dev_note'))?.kind, 'ceo', 'on the person\'s PC: one of their own');
 });
 
@@ -127,13 +127,13 @@ test('after the switch the person sees exactly their part, in their own terms; t
   const { world, c, e } = before();
   t.after(() => { c.stop(); e.stop(); });
   e.engine.online('dev_orenda');
-  c.engine.online('dev_stan');
+  c.engine.online('dev_alex');
   await quiet(world);
-  const stan = c.numbers.userOf(STAN)!.n;
+  const alex = c.numbers.userOf(ALEX)!.n;
 
   // Names (the users list carries them): the CEO on the person's PC, the person's agents on the CEO's.
   assert.deepEqual([e.numbers.user(1)?.name, e.numbers.user(1)?.role], ['Thomas Breitenbaum', 'ceo'], 'the CEO by name, not "CEO"');
-  assert.deepEqual([e.numbers.user(stan)?.name, e.numbers.user(stan)?.role], ['Stanislaus', 'member'], 'its own user: the person');
+  assert.deepEqual([e.numbers.user(alex)?.name, e.numbers.user(alex)?.role], ['Alex', 'member'], 'its own user: the person');
   const martin = c.numbers.userOf('ag_martin');
   assert.deepEqual([martin?.name, martin?.kind, martin?.status], ['Martin', 'ai', 'active'], 'the person\'s agent by name on the CEO\'s PC, not a removed id');
   assert.match(c.numbers.legend(), /Martin \(AI\)/);
@@ -145,18 +145,18 @@ test('after the switch the person sees exactly their part, in their own terms; t
   assert.equal(there?.author_id, 'owner', 'the CEO is the owner on the person\'s PC');
   send(e, SHARED, 'human', 'Fast fertig');
   await quiet(world);
-  assert.equal(c.h.db.get<{ author_id: string }>(`SELECT author_id FROM messages WHERE body = 'Fast fertig'`)?.author_id, STAN, 'the person\'s line is theirs on the CEO\'s PC');
+  assert.equal(c.h.db.get<{ author_id: string }>(`SELECT author_id FROM messages WHERE body = 'Fast fertig'`)?.author_id, ALEX, 'the person\'s line is theirs on the CEO\'s PC');
 
   // New things with stamps on both sides meet under two ids: a chat the person starts with a company agent goes to the
   // company; a chat the CEO starts with the person reaches their PC.
   const started = e.h.chats.create({ title: 'Frage an Olga', agentIds: ['ag_olga'], createdBy: 'human' });
-  const forStan = c.h.chats.create({ title: 'Für Stanislaus', agentIds: [], people: [STAN], createdBy: 'human' });
+  const forAlex = c.h.chats.create({ title: 'Für Alex', agentIds: [], people: [ALEX], createdBy: 'human' });
   await quiet(world);
-  assert.notEqual(started.id, forStan.id);
-  assert.ok(started.id.startsWith(`${stan}.${c.numbers.deviceByKey('key_stan')!.n}.`), `the person's chat is stamped as theirs on their device (${started.id}), not as the CEO's`);
+  assert.notEqual(started.id, forAlex.id);
+  assert.ok(started.id.startsWith(`${alex}.${c.numbers.deviceByKey('key_alex')!.n}.`), `the person's chat is stamped as theirs on their device (${started.id}), not as the CEO's`);
   assert.equal(c.h.chats.get(started.id)?.title, 'Frage an Olga', 'the person\'s chat with the company\'s agent reached the company');
-  assert.equal(e.h.chats.get(forStan.id)?.title, 'Für Stanislaus', 'the CEO\'s chat with the person reached their PC');
-  assert.equal(e.h.db.get<{ created_by: string }>('SELECT created_by FROM conversations WHERE id = ?', [forStan.id])?.created_by, 'owner');
+  assert.equal(e.h.chats.get(forAlex.id)?.title, 'Für Alex', 'the CEO\'s chat with the person reached their PC');
+  assert.equal(e.h.db.get<{ created_by: string }>('SELECT created_by FROM conversations WHERE id = ?', [forAlex.id])?.created_by, 'owner');
   assert.equal(e.h.db.get(`SELECT 1 FROM conversations WHERE title = 'CEO only'`), undefined, 'never the company\'s private chats');
   assert.equal(c.h.db.get(`SELECT 1 FROM messages WHERE body = 'Mein eigenes'`), undefined, 'never the person\'s own work');
 });
@@ -165,12 +165,12 @@ test('a member\'s device cannot place the company\'s CEO PC: a join answer from 
   const { world, c, e } = before();
   t.after(() => { c.stop(); e.stop(); });
   e.engine.online('dev_orenda');
-  c.engine.online('dev_stan');
+  c.engine.online('dev_alex');
   await quiet(world);
   const lists = { users: e.numbers.users(), devices: e.numbers.devices({ withRemoved: true }) };
   // The member's PC answers the CEO PC's lists with a forged join (as if the CEO PC were its own) – the CEO PC keeps its place.
   e.handlers.set('sync.lists', async () => ({ ...lists, me: { user: e.numbers.self()!.user, device: c.numbers.self()!.device } }));
-  c.engine.online('dev_stan');
+  c.engine.online('dev_alex');
   await quiet(world);
   assert.deepEqual(c.numbers.self(), { user: 1, device: 1 }, 'still the CEO\'s device 1');
 });

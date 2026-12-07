@@ -1,4 +1,4 @@
-// Input secrets on the phone (Stanislaus 06.12.2026): phone.record_input stores the person's own touches as a secret of
+// Input secrets on the phone (owner 06.12.2026): phone.record_input stores the person's own touches as a secret of
 // kind input-sequence and gives the agent only the handle and a description; phone.enter_input replays it once after
 // checking size, app, layout and labels – a shifted layout is followed, a shuffled keypad or another screen is refused
 // with nothing touched, and a replay after which the screen looks the same marks it "check needed", so the next one needs

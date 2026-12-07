@@ -16,7 +16,7 @@ function installedChannel() {
 }
 const channel = process.env.WORKFORCE_PWA_CHANNEL || installedChannel();
 const shots = process.env.WORKFORCE_SHOTS;
-const QUEST = 'Kunden-Bots schneller machen: andere EU-Hosts probieren, Entscheidungsmodell und Absicherung einbauen (Stanislaus 26.11. 17:30)';
+const QUEST = 'Kunden-Bots schneller machen: andere EU-Hosts probieren, Entscheidungsmodell und Absicherung einbauen (owner 26.11. 17:30)';
 
 /** Every box of `selector`'s elements lies inside the viewport's width and the page does not scroll sideways. */
 async function inside(page, selector) {

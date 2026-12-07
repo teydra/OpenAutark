@@ -63,10 +63,10 @@ test('connect with sendOnly: an automatic member (ext:api:auto-…), its token r
   assert.ok(!JSON.stringify(s.f.db.all(`SELECT * FROM tokens`)).includes(token), 'only the hash is stored');
 
   assert.equal(externalMemberLabel(memberId), 'HostUp-alarm-automatic (automatic sender, not a person)');
-  const ctx = { services: { org: { get: () => undefined } } as unknown as RuntimeServices, agentId: 'ag_lena', humanName: 'Stanislaus', zone: 'UTC', now: 0 };
+  const ctx = { services: { org: { get: () => undefined } } as unknown as RuntimeServices, agentId: 'ag_lena', humanName: 'Alex', zone: 'UTC', now: 0 };
   assert.equal(authorName(ctx, { authorId: memberId, authorKind: 'external' }), 'HostUp-alarm-automatic (automatic sender, not a person)');
   assert.equal(authorName(ctx, { authorId: 'ext:api:0123456789:Research-Bot', authorKind: 'external' }), 'Research-Bot (external agent)', 'external agents read as before');
-  const services = { settings: { get: () => ({ profile: { name: 'Stanislaus' } }) }, org: { get: () => undefined } };
+  const services = { settings: { get: () => ({ profile: { name: 'Alex' } }) }, org: { get: () => undefined } };
   assert.equal(toolAuthorName({ services } as unknown as ToolContext, memberId), 'HostUp-alarm-automatic (automatic sender, not a person)');
 });
 
@@ -95,7 +95,7 @@ test('the send-only token posts into its own chat as itself – never as the per
   for (const method of ['chats.list', 'tasks.list', 'tasks.create', 'chats.members', 'messages.edit']) {
     assert.equal((await client.request(method, {})).error?.code, 'forbidden', method);
   }
-  const posing = await client.request('messages.send', { conversationId: s.chat.id, body: 'x', as: { key: 'stanislaus', name: 'Stanislaus Hees' } });
+  const posing = await client.request('messages.send', { conversationId: s.chat.id, body: 'x', as: { key: 'alex', name: 'Alex Doe' } });
   assert.equal(posing.error?.code, 'bad_request', 'an automatic sender posts only as itself');
   const important = await client.request('messages.send', { conversationId: s.chat.id, body: 'x', priority: 'important' });
   assert.equal(important.error?.code, 'bad_request', 'important only with trusted, as before');

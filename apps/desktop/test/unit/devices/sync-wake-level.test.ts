@@ -1,4 +1,4 @@
-// 07.11.2026 (Befund qa-2026-11-07: Stanislaus' important line from the notebook neither cut nor reached Jonas' running
+// 07.11.2026 (Befund qa-2026-11-07: the owner's important line from the notebook neither cut nor reached Jonas' running
 // turn on the server): a message's wake handed over to the agent's home PC (devices/sync/rows.ts wakeHere) is delivered
 // there by the line's level – important → dispatcher.urgent, normal → dispatcher.steer, quiet → the wake alone.
 // Owns: these assertions only. Never: a real mesh.

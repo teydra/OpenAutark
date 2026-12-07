@@ -68,7 +68,7 @@ export function factsText(entry: Pick<CatalogRow, 'stars' | 'votes' | 'repo' | '
 // ── When a find shows public skills at all (06.12.2026, review of 56 shown and 0 opened: the hits were noise – three skills
 // sharing one word with a question about a person's address). Public skills come only when the query is about doing work: it
 // carries a craft or task word – or, with no proper name in it and at least three ordinary words, when none of our own skills
-// fits it. A query of proper names, ids and numbers ("Christina Vonblon", "Stanislaus phone S23") gets none.
+// fits it. A query of proper names, ids and numbers ("Christina Vonblon", "Alex phone S23") gets none.
 
 /** Words that say "how is this kind of work done": task verbs and craft nouns, as stems (≥ 4 letters also match a longer word). */
 const WORK_STEMS = (
@@ -99,7 +99,7 @@ export function queryShape(query: string): { work: boolean; plain: string[]; nam
   query.trim().split(/\s+/).filter(Boolean).forEach((raw) => {
     const words = queryWords(raw, 4);
     if (!words.length) return; // filler
-    if (nameLike(raw, words)) { names = true; return; } // "Stanislaus", "S23", "GitHub"
+    if (nameLike(raw, words)) { names = true; return; } // "Alex", "S23", "GitHub"
     if (words.some(workWord)) work = true;
     for (const word of words) plain.add(word);
   });

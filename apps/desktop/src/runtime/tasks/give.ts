@@ -3,7 +3,7 @@
 //  - receiverOf: who a word names – "me", "team", an agent (id or name), the person (human, their name) or a colleague;
 //  - pickOwner ("team"): Autark picks one owner now – one cheap decision among the active agents and the colleagues the
 //    giver may give to (a colleague: only agents they work with), each with role, open work and whether it is free right
-//    now (Stanislaus 17.11.2026 "welche Mitarbeiter sind gerade aktiv und welcher passt"); a paused agent is no choice –
+//    now (owner 17.11.2026 "welche Mitarbeiter sind gerade aktiv und welcher passt"); a paused agent is no choice –
 //    its work would stand until the person resumes it; unsure, no model or
 //    fewer than two → the responsible manager; no agent at all → the giver keeps it (an agent or a colleague) or it
 //    lands on the person's own list;

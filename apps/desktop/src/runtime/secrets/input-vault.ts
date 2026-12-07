@@ -1,4 +1,4 @@
-// The vault's side of input recordings (input-sequence.ts; Stanislaus 06.12.2026), apart from service.ts: reading a stored
+// The vault's side of input recordings (input-sequence.ts; owner 06.12.2026), apart from service.ts: reading a stored
 // recording for the person's view, their OK for one more try, and the rule that such a value goes only to
 // phone.enter_input / computer.enter_input (and nothing else goes there).
 // Owns: those checks and the log view. Never: returns a point, a label or the value.

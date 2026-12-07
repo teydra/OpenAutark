@@ -1,4 +1,4 @@
-// Konrad 24.11.2026 (task_p539an77, task_pvw81gvy – Stanislaus: red banners "The page did not take that · Connection to
+// Konrad 24.11.2026 (task_p539an77, task_pvw81gvy – owner: red banners "The page did not take that · Connection to
 // the runtime was lost" and "Reconnecting" on every short drop): a drop under 5 s shows nothing; a longer one shows
 // exactly one quiet line (the status line's connection line, tone info), never a toast per failed action; the line goes
 // when the connection is back. Input made during the drop waits in order and goes once it is back (rpc.ts holds calls

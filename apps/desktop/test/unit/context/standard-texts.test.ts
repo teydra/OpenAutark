@@ -46,7 +46,7 @@ test('their attention is the scarcest thing: what they made and what I reach –
     assert.ok(text.includes('Their attention is the scarcest thing here'), name);
     assert.ok(text.includes('first look for in what they already made and in what'), name);
     assert.ok(text.includes('their linked phone among it'), name);
-    assert.match(text, /a phone with phone use off (I|we) request once, they confirm – the normal way/, `${name}: a phone without phone use is requested once, the person confirms (Stanislaus 25.11.2026 18:01)`);
+    assert.match(text, /a phone with phone use off (I|we) request once, they confirm – the normal way/, `${name}: a phone without phone use is requested once, the person confirms (owner 25.11.2026 18:01)`);
     assert.equal(text.split('request once, they confirm').length, 2, `${name}: the phone line stands once`);
     assert.match(text, /a task for them comes after (my|our) own way was tried, with what (I|we) tried in it, joins their open one on the same matter, and takes them seconds/, `${name}: questions for the person are bundled (Stufe A, Konrad 27.11.2026)`);
     assert.ok(!text.includes("I plan it into Alexandra's day"), `${name}: a task for them is no first way`);
@@ -76,7 +76,7 @@ test('their words are theirs, my reading is mine; what I learn is marked as mine
   assert.doesNotMatch(own, /What to keep to|One line to my manager or the person|The wake says so|First task:/);
 });
 
-test('we work in minutes: a time on our work comes from outside, a wait names who or what, the turn ends with a critical look (owner-voice 4, employees-real §5.4; Stanislaus 25.11.2026, VORHER M1–M4)', () => {
+test('we work in minutes: a time on our work comes from outside, a wait names who or what, the turn ends with a critical look (owner-voice 4, employees-real §5.4; owner 25.11.2026, VORHER M1–M4)', () => {
   const carrying = part(AGENT, '## Getting it done', '## How my mind works');
   // 06.12.2026 (owner's rewrite, no lead/doer switch inside the shared parts): one sentence for both kinds
   assert.ok(carrying.includes('We work in minutes; none of us has an evening or a tomorrow.'));
@@ -122,7 +122,7 @@ test('Stufe A (task system wave A, Konrad 27.11.2026): one word, task; its steps
   assert.doesNotMatch(follow, /morning/i, "the morning round is Felix' code and its wake text, not the prompt");
 });
 
-test('the organisation is as deep as its work, not two levels (Stanislaus 25.11.2026)', () => {
+test('the organisation is as deep as its work, not two levels (owner 25.11.2026)', () => {
   assert.ok(part(LEAD, '## Leading', '## Where things are').includes('The organisation is as deep as its work'));
   assert.doesNotMatch(LEAD, /two levels|a lead under a lead is one more relay/);
   const org = skill('org-setup-onboarding');

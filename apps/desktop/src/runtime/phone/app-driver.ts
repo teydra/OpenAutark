@@ -232,7 +232,7 @@ export class AppPhones implements PhoneDriver {
     return { serial: device, answer };
   }
 
-  /** Input secrets (Stanislaus 06.12.2026): the phone's recording state until the person's ✓ – their own touches in the app
+  /** Input secrets (owner 06.12.2026): the phone's recording state until the person's ✓ – their own touches in the app
    *  in front, each passed on to it – and what it reports: screen, app, the touches with the element under each, the
    *  clickable boxes. The phone's 'cancelled' (✕) and 'timeout' come back as they are. Never logged. */
   async record(serial: string | undefined, step?: PhoneStepOptions): Promise<RawRecording & { serial: string }> {
