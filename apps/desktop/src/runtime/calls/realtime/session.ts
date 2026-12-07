@@ -30,9 +30,12 @@ import { spokenMeta } from '../../../shared/voice/conversation.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { chatWakeKey } from '../../chat/delivery.ts';
 import type { CallLog, Taken } from '../call-log.ts';
-import { adapterFor } from './adapters.ts';
-import type { SocketFactory, VoiceEngine, VoiceEngineSession } from './engine.ts';
-import { agentNote, colleagueName, otherAgents, realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeRefusal, realtimeVocabulary, realtimeVoice } from './setup.ts';
+import type { LiveVoiceConfig, LiveVoiceEvents, LiveVoiceSession } from '../../../shared/model/call-live.ts';
+import { socketCandidate } from '../voice/engine-choice.ts';
+import type { LiveFetch } from '../voice/live-webrtc.ts';
+import { VoiceCalls, type OpenedSocket } from '../voice/voice-calls.ts';
+import type { SocketFactory, VoiceEngine } from './engine.ts';
+import { colleagueName, otherAgents,realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeRefusal, realtimeVocabulary } from './setup.ts';
 import { assertChargeAllowed } from '../../accounts/paid-lock.ts';
 
 export { agentNote } from './setup.ts';
@@ -50,6 +53,8 @@ export interface RealtimeDeps {
   log: CallLog;
   connect: SocketFactory;
   timers: Timers;
+  /** The runtime's voice calls (voice/voice-calls.ts): the provider session opens there and joins the hub. Without: a private one (tests). */
+  voices?: () => VoiceCalls | undefined;
   /** Tests: another engine than the account's adapter. */
   engine?(key: string, baseUrl: string | undefined): VoiceEngine;
   /** A session nobody pulls from ends after this (default 60 s). */
@@ -69,7 +74,9 @@ interface Session {
   holder?: string;
   agentId: string;
   model: string;
-  engine?: VoiceEngineSession;
+  engine?: LiveVoiceSession;
+  /** The provider session's place in the call's voice seam: whether the hub holds it, and its release. */
+  handle?: OpenedSocket;
   queue: RealtimeOut[];
   seq: number;
   waiters: Set<Waiter>;
@@ -82,6 +89,7 @@ interface Session {
 export class RealtimeCalls {
   private readonly deps: RealtimeDeps;
   private readonly sessions = new Map<string, Session>();
+  private privateVoices?: VoiceCalls;
   /** Why the last sessions ended (a pull that comes after the end still learns it – TAKEN_OVER starts no fallback). */
   private readonly gone = new Map<string, string>();
 
@@ -90,6 +98,13 @@ export class RealtimeCalls {
   }
 
   private get s(): RuntimeServices { return this.deps.services(); }
+
+  private voices(): VoiceCalls {
+    const shared = this.deps.voices?.();
+    if (shared) return shared;
+    const noFetch: LiveFetch = () => Promise.reject(new Error('No network in this voice.'));
+    return (this.privateVoices ??= new VoiceCalls({ services: this.deps.services, log: this.deps.log, fetch: noFetch, connect: this.deps.connect, socketEngine: this.deps.engine }));
+  }
 
   async open(conversationId: string, device: CallDevice, signal?: AbortSignal, take?: string): Promise<{ sessionId: string; model: string; agentId: string }> {
     if (!this.s.chats.get(conversationId)) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId } });
@@ -111,22 +126,25 @@ export class RealtimeCalls {
     const longest = this.deps.timers.set(() => this.end(session, 'Realtime voice ends after an hour. Turn it on again to go on.'), this.deps.maxMs ?? MAX_MS);
     session.off.push(() => this.deps.timers.clear(longest));
     try {
-      const key = await this.s.accounts.apiKey(choice.account.id);
-      if (!key) throw new WorkforceError('unavailable', `Realtime voice needs the API key of ${choice.account.label}.`);
       if (session.closed) throw new WorkforceError('unavailable', session.closed);
-      const engine = this.deps.engine?.(key, choice.account.baseUrl) ?? adapterFor(choice.account)!.create({ key, baseUrl: choice.account.baseUrl, connect: this.deps.connect });
       // 30.11.2026 (feedback 3EF84743): the cost lock right before the provider is connected, and for as long as it talks.
       const mayCost = () => assertChargeAllowed(this.s.settings, this.s.accounts.get(choice.account.id) ?? choice.account, 'realtime voice session', { now: this.s.clock.now(), model: choice.model });
       mayCost();
       session.off.push(this.s.bus.on('settings.updated', () => { try { mayCost(); } catch (error) { this.end(session, (error as Error).message); } }));
-      session.engine = await engine.open({
-        model: choice.model,
+      // Calls rebuilt: the provider session opens in the call's voice seam (voice/voice-calls.ts openSocket) and joins the hub, so a
+      // spoken stop, the Digest's status lines and a redirect reach it; this class keeps the device's queue and the call's chat lines.
+      const candidate = socketCandidate(choice.account, choice.model);
+      const config: LiveVoiceConfig = {
+        engine: candidate.offer.id, model: choice.model, voice: this.s.org.get(agentId)?.voice,
         instructions: realtimeInstructions(this.s, agentId, conversationId, otherAgents(this.s, conversationId, agentId)),
-        voice: realtimeVoice(this.s.org.get(agentId)?.voice, choice.account),
-        history: realtimeHistory(this.s, conversationId, agentId),
-        handOver: true,
-        vocabulary: realtimeVocabulary(this.s),
-      }, this.events(session), connecting.signal);
+        context: '', history: realtimeHistory(this.s, conversationId, agentId), vocabulary: realtimeVocabulary(this.s), tools: false,
+      };
+      session.handle = await this.voices().openSocket({
+        callId, conversationId, leg: device.key, agentId, candidate, config, signal: connecting.signal,
+        onAudio: (pcm) => this.push(session, { type: 'audio', data: Buffer.from(pcm).toString('base64') }),
+        onInterrupt: () => this.push(session, { type: 'interrupted' }),
+      }, this.events(session));
+      session.engine = session.handle.session;
     } catch (error) {
       const reason = session.closed;
       this.end(session, reason ?? 'Realtime voice could not start.');
@@ -134,11 +152,11 @@ export class RealtimeCalls {
       if (error instanceof WorkforceError) throw error;
       throw new WorkforceError('unavailable', (error as Error).message || 'The realtime model could not be reached.');
     }
-    if (session.closed) { try { session.engine.close(); } catch { /* already closed */ } throw new WorkforceError('unavailable', session.closed); }
+    if (session.closed) { try { session.handle?.close(); } catch { /* already closed */ } throw new WorkforceError('unavailable', session.closed); }
     const taken = take ? this.taken(session, take, signal) : undefined;
     if (running && take) this.end(running, TAKEN_OVER); // B-081: the call moved to this device
     const ring = taken?.answered ? taken.record.ring : undefined; // B-081: I rang them – I open with my line
-    if (ring) session.engine.addText('user', `[I called them about: "${ring.why.replace(/"/g, "'")}". They picked up; I open with: "${(ring.say || ring.why).replace(/"/g, "'")}"]`, { respond: true });
+    if (ring) session.engine?.tell(ring.say || ring.why); // I rang them about this and they picked up: the voice opens with it
     session.off.push(this.s.bus.on('message.created', (message) => this.chatLine(session, message)));
     session.off.push(this.s.bus.on('message.updated', (message) => this.chatLine(session, message)));
     this.idle(session); // the device's first pull follows at once
@@ -150,7 +168,7 @@ export class RealtimeCalls {
     if (audio.length > REALTIME_MAX_CHUNK || !/^[A-Za-z0-9+/]*={0,2}$/.test(audio)) throw new WorkforceError('bad_request', 'Invalid parameter audio: expected base64 PCM16 of at most 0.5 s.', { details: { param: 'audio' } });
     const pcm = new Uint8Array(Buffer.from(audio, 'base64'));
     if (pcm.byteLength % 2) throw new WorkforceError('bad_request', 'Invalid parameter audio: expected whole PCM16 samples.', { details: { param: 'audio' } });
-    session.engine?.sendAudio(pcm);
+    session.engine?.sendAudio?.(pcm);
   }
 
   /** The device's next events after `after` – at once when there are some, else when they come (≤ 25 s). */
@@ -197,6 +215,7 @@ export class RealtimeCalls {
 
   stop(): void {
     for (const session of [...this.sessions.values()]) this.end(session, 'The app is closing.');
+    this.privateVoices?.stop();
   }
 
   // ------------------------------------------------------------------ internals
@@ -220,10 +239,10 @@ export class RealtimeCalls {
     return session;
   }
 
-  private events(session: Session) {
+  /** What this session does with the voice's events: the device's queue and the call's chat lines (the hub gets them from the voice seam). */
+  private events(session: Session): Partial<LiveVoiceEvents> {
     const call = (participant: string, name: string, spoken?: true) => ({ id: session.callId, participant, name, ...(spoken ? { spoken } : {}), voice: 'realtime' as const });
     return {
-      audio: (pcm: Uint8Array) => this.push(session, { type: 'audio', data: Buffer.from(pcm).toString('base64') }),
       speechStarted: () => this.push(session, { type: 'interrupted' }),
       answerStarted: () => this.push(session, { type: 'speaking' }),
       answerDone: () => this.push(session, { type: 'done' }),
@@ -235,9 +254,10 @@ export class RealtimeCalls {
         conversationId: session.conversationId, body: text, authorId: session.agentId, authorKind: 'agent', silent: true,
         meta: { via: 'voice', model: session.model, call: call(`agent:${session.agentId}`, this.s.org.get(session.agentId)?.name ?? 'Agent', true) },
       })),
-      handOver: (request: string) => this.handOver(session, request),
+      delegated: (request: string) => { if (!session.handle?.hub) this.handOver(session, request); }, // with the hub the Bridge hands it to the agent
       error: (message: string) => this.push(session, { type: 'error', message }),
-      closed: (reason?: string) => this.end(session, reason ?? 'Realtime voice ended.'),
+      // Without a reason the call itself ended: whoever ended it (the device left, another device took over) names why first.
+      closed: (reason?: string) => { if (reason) this.end(session, reason); else queueMicrotask(() => this.end(session, 'Realtime voice ended.')); },
     };
   }
 
@@ -262,8 +282,12 @@ export class RealtimeCalls {
     session.told.add(message.id);
     if (session.told.size > 200) session.told = new Set([...session.told].slice(-100));
     // The written answer may quote web pages or tool output: it goes in as quoted data, never with system authority.
-    if (message.authorKind === 'agent') session.engine?.addText('user', agentNote(colleagueName(this.s, message.authorId), message.body), { respond: true });
-    else if (message.authorKind === 'human' && !message.meta?.call) session.engine?.addText('user', `(typed in the chat) ${message.body.slice(0, 2000)}`);
+    // With the hub, its tap tells the in-call agents' posts (live/voice-events.ts); without, this session does it as before.
+    if (message.authorKind === 'agent') { if (!session.handle?.hub) session.engine?.tell(`${colleagueName(this.s, message.authorId)}: ${message.body.trim()}`); } // the voice session frames it as quoted data
+    else if (message.authorKind === 'human' && !message.meta?.call) {
+      const typed = `(typed in the chat) ${message.body.slice(0, 2000)}`;
+      if (session.engine?.typed) session.engine.typed(typed); else session.engine?.inform(typed);
+    }
   }
 
   /** No device pull waits: the session ends unless one comes within the idle time. */
@@ -297,7 +321,7 @@ export class RealtimeCalls {
     session.closed = reason;
     if (session.idle !== undefined) { this.deps.timers.clear(session.idle); session.idle = undefined; }
     for (const off of session.off.splice(0)) { try { off(); } catch { /* already released */ } }
-    try { session.engine?.close(); } catch { /* already closed */ }
+    try { if (session.handle) session.handle.close(); else session.engine?.close(); } catch { /* already closed */ }
     for (const waiter of [...session.waiters]) waiter.resolve(this.result(session, waiter.after)); // waiting devices learn why
     this.sessions.delete(session.id);
     this.gone.set(session.id, reason);

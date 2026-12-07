@@ -71,6 +71,15 @@ export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   return pick ? [pick, ...out.filter((candidate) => candidate !== pick)] : out;
 }
 
+/** The socket engine a provider account serves: Gemini Live on a Google key, GPT Realtime on an OpenAI(-compatible) one. */
+export const socketEngineOf = (account: Pick<Account, 'provider'>): 'gpt-realtime' | 'gemini-live' => (account.provider === 'google' ? 'gemini-live' : 'gpt-realtime');
+
+/** The socket engine of a call a device opened (realtime/session.ts): the account and model the Voice use routes to, as a candidate. */
+export function socketCandidate(account: Account, model: string): EngineCandidate {
+  const id = socketEngineOf(account);
+  return { account, model, offer: { id, model, label: `${NAME[id]} · API key`, paid: 'api', perMinuteUsd: id === 'gpt-realtime' ? 0.1 : 0.02, available: true } };
+}
+
 /** The engine Auto takes (the first available – the talker at the latest). */
 export const autoEngine = (candidates: EngineCandidate[]): VoiceEngineId => candidates.find((candidate) => candidate.offer.available)?.offer.id ?? 'talker';
 
