@@ -3,10 +3,11 @@
 // functions – who it offers (the chat's members, or with Whole system every agent and person of the company, agents
 // first, a search over both), the main button's label (1:1 "Call Ava", group "Call everyone here", picked "Call 2",
 // whole system "Call everyone"), the Luna line, what calls.start gets (scope: none for this chat, pick, system) and the engine line ("ChatGPT Live · your plan · unofficial", "GPT-Live · API key · ~$0.05/min",
-// "Free voice (slower)"), and what a row of "+ Add" does in a running call.
+// "Free voice – runs on this PC, a bit slower"), and what a row of "+ Add" does in a running call.
 // Owns: these rules. Never: reads stores, renders, calls the runtime (CallSheet.tsx does).
 
 import type { CallLiveState, CallScope, VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
+import { FREE_VOICE_LABEL } from '../../shared/model/free-voice.ts';
 
 /** One row of the sheet: an agent (with what it does now) or a person (with the devices that would ring). */
 export interface SheetMember {
@@ -133,5 +134,5 @@ export function chosenEngine(engines: readonly VoiceEngineOffer[], auto: VoiceEn
 export function todayEngines(realtime: 'auto' | 'off' | undefined): VoiceEngineOffer[] {
   return realtime === 'auto'
     ? [{ id: 'gpt-realtime', model: 'realtime', label: 'Realtime voice · API key', paid: 'api', available: true }]
-    : [{ id: 'talker', model: 'talker', label: 'Free voice (slower)', paid: 'free', available: true }];
+    : [{ id: 'talker', model: 'talker', label: FREE_VOICE_LABEL, paid: 'free', available: true }];
 }
