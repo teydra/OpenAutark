@@ -32,6 +32,8 @@ pairs = [
     ('text', ['sidebar', 'accent-subtle'], 4.5), ('accent', ['sidebar', 'accent-subtle'], 3),
     ('accent', ['surface'], 4.5), ('accent-text', ['chrome'], 4.5), ('badge-fg', ['badge-bg'], 4.5),
     ('accent-text', ['surface'], 4.5),
+    ('accent-text', ['hover'], 4.5), ('accent-text', ['selected'], 4.5),
+    ('danger', ['sidebar'], 4.5), ('danger', ['hover'], 4.5), ('danger', ['selected'], 4.5),
     ('badge-fg', ['update-hover'], 4.5), ('danger-fill-fg', ['danger-fill'], 4.5),
     ('ink-on-status', ['danger-hover'], 4.5), ('ink-on-status', ['success'], 4.5),
     ('success', ['elevated'], 4.5), ('info', ['elevated'], 4.5),

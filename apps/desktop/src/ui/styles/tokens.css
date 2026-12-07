@@ -85,7 +85,7 @@
 
   --accent: var(--in-accent); --accent-ink: var(--in-accent-ink);
   --accent-hover:  color-mix(in srgb, var(--in-accent) 86%, var(--text));
-  --accent-text: color-mix(in srgb, var(--update) 92%, var(--text));
+  --accent-text: color-mix(in srgb, var(--update) 84%, var(--text));
   --accent-subtle: color-mix(in srgb, var(--in-accent) 10%, transparent);
   --success: var(--in-success); --warning: var(--in-warning); --danger: var(--in-danger); --info: var(--in-info);
   --success-subtle: color-mix(in srgb, var(--in-success) 10%, transparent);
