@@ -1,6 +1,6 @@
 // Owns: the few places of the phone UI that a notification, a home-screen shortcut or a share may open (#/chats,
 // #/tasks, #/chat/<id>, #/settings/<page>, the router's own hashes; the to-do button's call #/chat/<id>?call=1 and
-// its task #/tasks?task=<id>, phoneuse/TodoButton), and which 'notify' event becomes a phone
+// its task #/tasks?task=<id>, phoneuse/TodoButton; an accepted ring #/chat/<id>?answer=<call>&autoAudio=1, CallNotice), and which 'notify' event becomes a phone
 // notification (every kind but 'info', unless its chat is quiet: toast false) with its route (the notice's own place,
 // e.g. a connect request's #/settings/devices, else its chat, else #/tasks), tag and count (chat messages accumulate;
 // a task remains one outstanding notice; a notice's own route never carries a query). A notice's own tag (the due notice)
@@ -18,7 +18,8 @@ public final class PhoneRoutes {
     static String valid(String route) {
         if (route == null) return null;
         if (route.equals("#/chats") || route.equals("#/tasks")) return route;
-        return route.matches("#/chat/[A-Za-z0-9._~-]{1,200}(\\?call=1)?") || route.matches("#/tasks\\?task=[A-Za-z0-9._~-]{1,200}")
+        // '#/chat/<id>?answer=<call>&autoAudio=1': the Accept tap of a ring (CallRingPlan.acceptRoute) – the page answers that ring and starts its audio
+        return route.matches("#/chat/[A-Za-z0-9._~-]{1,200}(\\?call=1|\\?answer=[A-Za-z0-9._~-]{1,200}&autoAudio=1)?") || route.matches("#/tasks\\?task=[A-Za-z0-9._~-]{1,200}")
                 || route.matches("#/settings/[a-z-]{1,40}") ? route : null;
     }
 

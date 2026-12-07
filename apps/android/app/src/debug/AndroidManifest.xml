@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Owns: the debug build's test hook for an agent's ring (DebugRing). Debug builds only – a release build has no source set
+     of this name, so this receiver does not exist there. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver android:name=".DebugRing" android:exported="true">
+            <intent-filter>
+                <action android:name="com.teydralab.autark.android.DEBUG_RING" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
