@@ -1,5 +1,5 @@
 // Profile bubble (bottom of the rail) and its menu: name/company, the companies on this PC (B-072, desktop window only:
-// one picked opens its window and this one goes to the tray, its agents keep working) and Settings. B-078: a "+" beside
+// one picked opens its window beside this one – 07.12.2026: side by side – and every company's agents keep working) and Settings. B-078: a "+" beside
 // the company name opens the add menu in the same place – New company / Connect to an existing company (identity-sync P5:
 // the first run's "Enter a code" – a Company ID, or a My ID; no role to pick, the code decides) – each starts a new
 // company whose first run opens that way (companies.open start). 16.11.2026: the "+" also
