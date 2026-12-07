@@ -35,18 +35,16 @@
 
 import type { CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
-import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import type { Run } from '../../shared/model/runs.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { saveRepairNotes } from '../agents/turn-finish.ts';
 import { chatWakeKey } from '../chat/delivery-route.ts';
 import type { ChatOpener, KeptChat } from '../decision/engine-runner.ts';
-import { CALL_WAKE, callWake, handOver } from './call-hand-over.ts';
-import { actsOn } from './call-verdict.ts';
+import { CALL_WAKE, handOver } from './call-hand-over.ts';
+import { CALL_END_MS, endVerdict } from './call-end.ts';
 import { liveOf } from './live/live-wiring.ts';
 import { noLane, sayNoLane } from './no-lane.ts';
 import { voiceAgent } from './realtime/setup.ts';
-import { voiceAloudNote, voiceEndAsk, voiceLine, voiceQuietNote, voiceRunNote, voiceSystem, type TalkTeam } from './talker-prompt.ts';
+import { voiceAloudNote, voiceLine, voiceQuietNote, voiceRunNote, voiceSystem, type TalkTeam } from './talker-prompt.ts';
 import { readVoice, sayableSoFar, sentencesDone, type VoiceAnswer } from './voice-text.ts';
 import { VoiceRow } from './voice-row.ts';
 
@@ -57,7 +55,7 @@ export { CALL_WAKE, callWake, handOver } from './call-hand-over.ts'; // their ho
 /** One spoken line's answer must be there by then; afterwards the agent's own turn answers. */
 export const TALKER_TIMEOUT_MS = 12_000;
 /** The voice's last act after the call – the per-agent verdict – has its own budget; nobody waits for it. */
-export const CALL_END_MS = 30_000;
+export { CALL_END_MS };
 const BLOCK_LINES = 120;
 const BLOCK_CHARS = 12_000;
 
@@ -408,26 +406,13 @@ export class CallTalker {
     const agents = this.agentsOf(entry.conversationId);
     const block = this.callBlock(entry);
     if (!agents.length || !block) return;
-    const verdict = await entry.chat.say({ input: voiceEndAsk(agents), deadlineMs: CALL_END_MS }).catch((error: unknown) => {
-      s.log.info('call voice gave no end verdict', { conversationId: entry.conversationId, error: String(error) });
-      return undefined;
-    });
-    // FIXES-3b F2: the form of silence names nobody to act; a verdict that cannot be read otherwise (none came, or it names
-    // nobody): the agents who took part in the call look for themselves.
-    const read = verdict ? actsOn(verdict.text, agents) : undefined;
-    const silent = !read && verdict !== undefined && readVoice(verdict.text).silent === true;
-    const acts = read ?? new Map((silent ? [] : entry.team ? entry.team.inCall.map((agent) => agent.id) : [entry.agentId]).map((id) => [id, '']));
-    s.log.info('call end verdict', { conversationId: entry.conversationId, callId: entry.callId, agents: agents.length, act: acts.size, read: read !== undefined, silent });
     const bridge = entry.callId ? liveOf(s)?.bridge : undefined;
-    for (const agent of agents) {
-      const own = bridge?.endBlock(entry.callId, agent.id); // P2: from the agent's cursor (null: it read every line); undefined: the whole block
-      const kept = own === undefined ? block : own;
-      if (kept) { try { saveRepairNotes(s, agent.id, MAIN_THREAD, [kept]); } catch (error) { s.log.warn('call block not kept', { agentId: agent.id, error: String(error) }); } }
-      if (!acts.has(agent.id)) continue;
-      try { s.wakes.wake({ agentId: agent.id, reason: 'message', conversationId: entry.conversationId, note: callWake(acts.get(agent.id)), coalesceKey: `call:${entry.callId}` }); } catch (error) {
-        s.log.warn('call wake failed', { agentId: agent.id, error: String(error) });
-      }
-    }
+    await endVerdict(s, {
+      conversationId: entry.conversationId, callId: entry.callId, agents,
+      fallback: entry.team ? entry.team.inCall.map((agent) => agent.id) : [entry.agentId],
+      keep: (agentId) => { const own = bridge?.endBlock(entry.callId, agentId); return own === undefined ? block : own; }, // P2: from the agent's cursor (null: it read every line)
+      skip: (agentId) => bridge?.decided(entry.callId, agentId) === true,
+    }, (input) => entry.chat.say({ input, deadlineMs: CALL_END_MS }));
   }
 
   /** The call's lines as one block, as the agents read it. */

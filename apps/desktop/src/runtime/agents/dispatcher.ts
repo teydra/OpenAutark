@@ -230,7 +230,7 @@ export class DispatcherImpl implements Dispatcher {
   urgent(agentId: string, conversationId: string, taskId?: string): Promise<void> { return this.lines.urgent(agentId, conversationId, taskId); }
   steer(agentId: string, conversationId: string): Promise<boolean> { return this.lines.steer(agentId, conversationId); }
   hear(agentId: string, conversationId: string): Promise<boolean> { return this.lines.hear(agentId, conversationId); }
-  relay(agentId: string, conversationId: string, text: string, mode: 'now' | 'next'): Promise<boolean> { return this.lines.relay(agentId, conversationId, text, mode); }
+  relay(agentId: string, conversationId: string, text: string, mode: 'now' | 'next', options?: { pick?: boolean }): Promise<boolean> { return this.lines.relay(agentId, conversationId, text, mode, options); }
 
   /**
    * B-048 E4.2 – model.set now: the run ends at its next tool boundary like an urgent interrupt (its wakes

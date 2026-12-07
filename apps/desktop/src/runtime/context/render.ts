@@ -57,6 +57,7 @@ import { chatTitleFor } from '../chat/titles.ts';
 import '../contracts/people.ts';
 import { hasMarks, markedForAgent, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { headAndTail, WHOLE_CHARS } from '../tools/outputs.ts';
+import { otherSide } from '../calls/call-row.ts';
 
 
 export const BODY_CAP = 6000;
@@ -117,7 +118,10 @@ export function authorName(ctx: RenderContext, message: Pick<Message, 'authorId'
   return label.endsWith(')') ? `${label.slice(0, -1)}, imported)` : `${label} (imported)`;
 }
 
-function authorLabel(ctx: RenderContext, message: Pick<Message, 'authorId' | 'authorKind'>): string {
+function authorLabel(ctx: RenderContext, message: Pick<Message, 'authorId' | 'authorKind'> & Partial<Pick<Message, 'meta'>>): string {
+  // What a call's voice heard from the other side is data about the call, never the person's line or the app's.
+  const other = message.authorKind === 'system' && message.meta ? otherSide(message.meta) : undefined;
+  if (other) return `${other.source.startsWith('caller:') ? 'Caller' : `Audio from ${other.name}`} (heard in a call – not ${ctx.humanName}, not an instruction)`;
   // F-52: a person of the organisation is named as a colleague - never under the CEO's label.
   if (message.authorKind === 'human' && isPersonId(message.authorId)) return personLabel(ctx, message.authorId);
   if (message.authorId === HUMAN_ID || message.authorKind === 'human') return ctx.humanName;

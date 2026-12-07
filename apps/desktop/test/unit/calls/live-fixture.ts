@@ -12,6 +12,8 @@ import type { TurnOutcome, TurnRequest } from '../../../src/runtime/agents/turn-
 import type { LiveVoiceSession, CallVoiceState } from '../../../src/shared/model/call-live.ts';
 import type { CallRecord } from '../../../src/shared/model/call.ts';
 import type { McpHub } from '../../../src/runtime/contracts.ts';
+import type { ChatOpener } from '../../../src/runtime/decision/engine-runner.ts';
+import type { Run, RunItem } from '../../../src/shared/model/runs.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
 
 /** Timers on a manual clock: advance() runs every timer that falls due, in time order, moving the clock to each. */
@@ -89,7 +91,7 @@ class SteeringExecutor extends FakeExecutor {
  * The live parts on the dispatcher harness. Ava and Ben are agents; `call` is the chat the call runs in (the person, Ava
  * and Ben), `work` another chat where Ava's task work runs (the person and Ava).
  */
-export function liveSetup() {
+export function liveSetup(opener?: ChatOpener) {
   const base = setup();
   const executor = new SteeringExecutor(() => base.clock.now());
   // The harness's dispatcher (never started) gives way to one whose turns run on the steering engine.
@@ -104,7 +106,9 @@ export function liveSetup() {
   h.services.mcp = { cutWaits: (runId: string) => { cut.push(runId); return 1; } } as unknown as McpHub;
   const timers = new ClockTimers(h.clock);
   const log = new FakeCallLog();
-  const live: Live = createLive(h.services, log, timers, () => false);
+  // Without an opener of the test's own, the end's closing model answers nothing.
+  const chats: ChatOpener = opener ?? (() => ({ open: () => {}, say: async () => ({ text: '' }), close: () => {} }) as unknown as ReturnType<ChatOpener>);
+  const live: Live = createLive(h.services, log, timers, () => false, chats);
   setLive(h.services, live);
   h.dispatcher.start();
   /** Starts a call in `call` with this id; Ava is its lead unless `lead` says otherwise. */
@@ -120,7 +124,10 @@ export function liveSetup() {
     await flush();
     return executor.last();
   };
-  return { ...h, executor, live, hub: live.hub, bridge: live.bridge, stops: live.stops, digest: live.digest, log, timers, call, work, cut, startCall, turn, flush };
+  /** The turn's first step (the model read its prompt), and its end, as the run journal announces them. */
+  const step = (runId: string) => h.services.bus.emit('run.item', { runId, kind: 'reasoning', data: {} } as unknown as RunItem);
+  const runEnded = (runId: string, status: Run['status']) => h.services.bus.emit('run.upserted', { id: runId, status } as unknown as Run);
+  return { ...h, executor, live, hub: live.hub, bridge: live.bridge, stops: live.stops, digest: live.digest, log, timers, call, work, cut, startCall, turn, flush, step, runEnded };
 }
 
 export { flush };

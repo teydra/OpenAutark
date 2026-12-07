@@ -5,13 +5,48 @@
 //    session) store every line there: the person's live lines (meta.call, a device participant), the voice's rows
 //    (meta.call.voice, taken when final) and the agents' own posts in the call's chat. A line the person types in the
 //    call's chat (no meta.call) is no call line; after a stop it is a resume (§5.5).
-// Owns: turning those into hub lines. Never: what follows from a line (hub.ts parts), chat rows' storage.
+// A WebRTC voice (ChatGPT Live, GPT-Live) runs between the device and the provider, so nothing else writes its lines:
+// voiceSink stores them as the call's quiet chat rows – a caller's or another app's words as system rows, never as the
+// person's. The socket engines and the talker store their own.
+// Owns: turning those into hub lines and a WebRTC voice's rows. Never: what follows from a line (hub.ts parts).
 
-import type { CallLineMeta } from '../../../shared/model/call.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
+import { callRecord, type CallLineMeta } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
-import type { LiveVoiceEvents } from '../../../shared/model/call-live.ts';
+import type { AudioSource, LiveVoiceEvents } from '../../../shared/model/call-live.ts';
+import { spokenMeta } from '../../../shared/voice/conversation-parts.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import { quiet } from '../call-row.ts';
+import { agentNote } from '../realtime/setup.ts';
 import type { CallLive, LiveEntry } from './hub.ts';
+import { personSource } from './stop-detector.ts';
+
+/** How much of an agent's written post the voice is given to pass on. */
+export const TOLD_CHARS = 600;
+
+type Row = Parameters<RuntimeServices['chats']['send']>[0];
+
+/** Writes one line of a WebRTC voice into the call's chat. */
+function store(hub: CallLive, entry: LiveEntry, row: (callId: string, model: string) => Omit<Row, 'conversationId'>): void {
+  const voice = entry.state.voice;
+  if (voice?.transport !== 'webrtc') return;
+  const s = hub.services();
+  try { entry.seen.add(s.chats.send({ conversationId: entry.state.conversationId, ...row(entry.state.callId, voice.model) }).id); } catch (error) {
+    s.log.warn('call voice line not stored', { callId: entry.state.callId, error: String(error) });
+  }
+}
+
+/** A final transcript as its row: the person's own words, or the other side's – never stored as the person's. */
+function storeHeard(hub: CallLive, entry: LiveEntry, text: string, source: AudioSource): void {
+  store(hub, entry, (id) => {
+    if (!personSource(source)) {
+      return { body: text, authorId: SYSTEM_ID, authorKind: 'system', silent: true, deliver: false, mentions: [], meta: { call: { id, participant: source, name: source.slice(source.indexOf(':') + 1), voice: 'realtime' } } };
+    }
+    const holder = entry.state.media.holder;
+    const call: CallLineMeta = { id, participant: holder.slice(holder.indexOf('/') + 1) || 'device:call', name: source === 'person' ? 'Audio Port' : 'Call', voice: 'realtime' };
+    return { body: text, authorId: HUMAN_ID, authorKind: 'human', silent: true, mentions: [], speech: spokenMeta(true), meta: { call } };
+  });
+}
 
 /** The voice's words: what the person heard of a line cut by barge-in ('all', or the last words before the cut). */
 export function heardOf(text: string, heardChars: number | undefined): 'all' | string {
@@ -39,11 +74,17 @@ export function voiceSink(hub: CallLive, entry: LiveEntry): LiveVoiceEvents {
   };
   return {
     heardPartial: (text, source) => { if (live() && text.trim()) hub.heardPartial(entry, text.trim(), source); },
-    heard: (text, source) => { if (live() && text.trim()) hub.heard(entry, text.trim(), source); },
+    heard: (text, source) => {
+      if (!live() || !text.trim()) return;
+      storeHeard(hub, entry, text.trim(), source); // before the hub acts on it: the chat shows the line, then what followed
+      hub.heard(entry, text.trim(), source);
+    },
     said: (text, heard) => {
       if (!live() || !text.trim()) return;
       const agentId = hub.speaker(entry);
-      hub.addLine(entry, { at: hub.nowMs(), who: 'voice', name: hub.nameOf(entry, agentId), agentId, text: text.trim(), words: heard.words || wordCount(text), heard: heardOf(text, heard.heardChars) });
+      const name = hub.nameOf(entry, agentId);
+      store(hub, entry, (id, model) => ({ body: text.trim(), authorId: agentId, authorKind: 'agent', silent: true, meta: { via: 'voice', model, call: { id, participant: `agent:${agentId}`, name, spoken: true, voice: 'realtime' } } }));
+      hub.addLine(entry, { at: hub.nowMs(), who: 'voice', name, agentId, text: text.trim(), words: heard.words || wordCount(text), heard: heardOf(text, heard.heardChars) });
       hub.parts?.answered(entry);
     },
     speechStarted: () => { /* barge-in: the engine cuts its own audio; the person's words follow as transcripts */ },
@@ -79,14 +120,23 @@ export function tapMessages(hub: CallLive, services: () => RuntimeServices): () 
 
 function takeRow(hub: CallLive, message: Message): void {
   const entry = hub.entryOf(message.conversationId);
-  if (!entry || entry.seen.has(message.id) || message.kind !== 'text' || message.state !== 'final' || !message.body.trim()) return;
+  if (!entry) return;
+  const record = callRecord(message);
+  if (record) { // the call's own row: who is in it now
+    if (record.id === entry.state.callId && record.endedAt === undefined) hub.follow(entry, record);
+    return;
+  }
+  if (entry.seen.has(message.id) || message.kind !== 'text' || message.state !== 'final' || !message.body.trim()) return;
   const call = message.meta.call as CallLineMeta | undefined;
   const mine = call?.id === entry.state.callId;
+  if (mine && call.voice === 'realtime' && entry.state.voice?.transport === 'webrtc') return; // voiceSink's own row
   if (message.authorKind === 'human') {
     if (mine) {
-      if (entry.session) return; // the session's transcripts are the source
+      // Team-Call: another person's line is theirs by name, and no session of this device heard it.
+      const other = message.authorId === HUMAN_ID ? undefined : quiet(() => hub.services().people?.get(message.authorId)?.name, undefined) ?? call.name;
+      if (entry.session && !other) return; // the session's transcripts are the source
       entry.seen.add(message.id);
-      hub.heard(entry, message.body.trim(), 'person-mic');
+      hub.heard(entry, message.body.trim(), 'person-mic', other);
       return;
     }
     if (call) return; // another call's line
@@ -104,8 +154,17 @@ function takeRow(hub: CallLive, message: Message): void {
   }
   entry.seen.add(message.id);
   hub.addLine(entry, { at: hub.nowMs(), who: 'agent', name: hub.nameOf(entry, message.authorId), agentId: message.authorId, text: message.body.trim() });
-  // §5.4: a post of an in-call agent is said by the one voice (the talker reads its own lines itself).
-  if (entry.session && entry.state.agents.some((agent) => agent.agentId === message.authorId && agent.role === 'in')) {
-    try { entry.session.tell(message.body.trim()); } catch { /* the session went */ }
-  }
+  tellVoice(hub, entry, message);
+}
+
+/** §5.4: a post of an in-call agent is said by the one voice. A quiet post is not for saying; the talker reads its own lines. */
+function tellVoice(hub: CallLive, entry: LiveEntry, message: Message): void {
+  const session = entry.session;
+  if (!session || message.silent || session.transport === 'device-speech') return;
+  if (!entry.state.agents.some((agent) => agent.agentId === message.authorId && agent.role === 'in')) return;
+  const body = message.body.trim();
+  // The post may quote web pages or tool output: quoted data for the voice, never an instruction. A socket voice frames
+  // and caps it itself (socket-voice.ts).
+  const told = body.length > TOLD_CHARS ? `${body.slice(0, TOLD_CHARS)}… more in the chat` : body;
+  try { session.tell(session.transport === 'socket' ? body : agentNote(hub.nameOf(entry, message.authorId), told)); } catch { /* the session went */ }
 }

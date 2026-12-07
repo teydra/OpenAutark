@@ -126,6 +126,7 @@ test('the "## Live call" section: who is in, the new lines; the same lines for t
   ava.request.signal; // the same run
   sink.said('Er läuft noch.', { words: 3 });
   await s.flush();
+  s.step(ava.request.runId);
   ava.finish();
   await s.flush();
   await s.turn(s.work, 'next');
@@ -177,6 +178,7 @@ test('property: over random interleavings of lines, steps, relays that land or n
         const text = s.bridge.section('ag_ava');
         for (let again = Math.floor(rnd() * 3); again > 0; again--) assert.equal(s.bridge.section('ag_ava'), text, `seed ${seed}: the same turn's section again`);
         got.push({ via: 'section', text });
+        s.step(state.running); // the model read it
       }
       else if (pick < 0.72) state.running = undefined;
       else if (pick < 0.82) state.lands = !state.lands;
@@ -243,6 +245,8 @@ test('P4-6: the agent sees which door the person\'s words came through, and when
   const own = s.bridge.section('ag_ava');
   assert.match(own, / \(through the Audio Port\): "Start the build"/);
   assert.doesNotMatch(own, /is on the line and hears my voice/);
+  const row = s.chats.messages(s.call, { limit: 20 }).find((message) => message.body === 'Start the build');
+  assert.equal((row?.meta.call as { name?: string } | undefined)?.name, 'Audio Port', 'the chat row says so too');
   sink.heard('Hello?', 'caller:Line 1');
   sink.said('Hello, Ava here.', { words: 3 });
   const outside = s.bridge.section('ag_ben');

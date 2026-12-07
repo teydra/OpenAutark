@@ -1,5 +1,6 @@
 // The spoken Stop of a live call (runtime/calls/live/stop-detector.ts, DESIGN calls §5.5): the table of hits and no-hits,
-// the 250 ms pause after a lone first stop word, the twice rule, only the person's own voice, resume words.
+// the 250 ms pause after a lone first "stop", weak words only as the whole utterance, the twice rule, only the person's own
+// voice, resume words.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -27,7 +28,7 @@ function say(t: ReturnType<typeof detector>, text: string, source: AudioSource =
 }
 
 test('the DESIGN table: hits', () => {
-  for (const text of ['Stop.', 'Stopp!', 'Stop. Nein, stop.', 'Halt, warte', 'hör auf damit', 'mach das nicht', 'Stop', 'stop', 'Warte!', 'Kannst du bitte aufhören, hör auf', 'Wait, use the server', "Don't do that"]) {
+  for (const text of ['Stop.', 'Stopp!', 'Stopp', 'Stop. Nein, stop.', 'Stopp. Nein, hör auf', 'Nein, hör auf', 'stop it', 'Stop it.', 'Stop it, use the server', 'Stop, nimm den Server', 'Halt, warte', 'hör auf damit', 'mach das nicht', 'Stop', 'stop', 'Warte!', 'Halt', 'Wait.', 'cancel', 'Abbrechen!', 'Hold on.', 'Warte, warte', 'Kannst du bitte aufhören, hör auf', "Don't do that"]) {
     const t = detector();
     say(t, text);
     assert.equal(t.hits.filter((hit) => hit.verdict === 'stop').length, 1, `"${text}" stops once`);
@@ -35,10 +36,32 @@ test('the DESIGN table: hits', () => {
 });
 
 test('the DESIGN table: no hits – inside a word, not the first word, a sentence that only starts like one', () => {
-  for (const text of ['Stoppuhr', 'Der Stopp-Button ist kaputt', 'warte mal kurz ich überleg', 'Can you stop the build?', 'Stoppt der Build gleich?', 'Ich habe gestoppt', 'Bus-Haltestelle', 'the stopwatch is fine', 'Halte das fest']) {
+  for (const text of ['Stoppuhr', 'Der Stopp-Button ist kaputt', 'warte mal kurz ich überleg', 'Can you stop the build?', 'Stoppt der Build gleich?', 'Ich habe gestoppt', 'Bus-Haltestelle', 'the stopwatch is fine', 'Halte das fest',
+    'Warte, wie heißt die Datei?', 'Wait, what did he say?', 'Halt, wo liegt das?', 'Cancel, is that the button?', 'Abbrechen, steht da', 'Hold on, what is the file called?', 'Wait, use the server', 'How do I stop it from crashing?']) {
     const t = detector();
     say(t, text);
+    t.timers.advance(1_000);
     assert.deepEqual(t.hits, [], `"${text}" is no stop`);
+  }
+});
+
+test('a weak word with a long pause after it is no stop while the utterance still runs', () => {
+  for (const [first, rest] of [['Warte', 'Warte, wie heißt die Datei?'], ['Wait,', 'Wait, what did he say?'], ['Hold on', 'Hold on, which one?']]) {
+    const t = detector();
+    t.d.partial(first, 'person-mic');
+    t.timers.advance(1_000);
+    t.d.final(rest, 'person-mic');
+    assert.deepEqual(t.hits, [], `"${rest}"`);
+  }
+});
+
+test('a plain stop is decided on its partial: at once for a phrase or a mark, 250 ms after a lone "stop"', () => {
+  for (const [text, wait] of [['Stopp', STOP_PAUSE_MS], ['Stop', STOP_PAUSE_MS], ['stop it', STOP_PAUSE_MS], ['Nein, hör auf', 0], ['Stop, nein', 0]] as const) {
+    const t = detector();
+    const start = t.clock.now();
+    t.d.partial(text, 'person-mic');
+    t.timers.advance(wait);
+    assert.deepEqual(t.hits, [{ verdict: 'stop', at: start + wait }], `"${text}"`);
   }
 });
 
@@ -64,11 +87,11 @@ test('a lone first stop word on a partial stops after a 250 ms pause; a word tha
   assert.equal(t.hits.length, 1, 'its final adds nothing');
 
   const u = detector();
-  u.d.partial('Warte', 'person-mic');
+  u.d.partial('Stopp', 'person-mic');
   u.timers.advance(150);
-  u.d.partial('Warte mal', 'person-mic');
+  u.d.partial('Stopp mal', 'person-mic');
   u.timers.advance(1_000);
-  u.d.final('Warte mal, ich überleg', 'person-mic');
+  u.d.final('Stopp mal kurz die Uhr', 'person-mic');
   assert.deepEqual(u.hits, [], 'the next word came within the pause');
 });
 
@@ -85,9 +108,12 @@ test('twice within 3 s counts only stop words that stand on their own', () => {
 
   const v = detector();
   say(v, 'Wait, I mean');
-  assert.equal(v.hits.length, 1);
+  assert.equal(v.hits.length, 0, 'one weak word before a sentence is no stop');
   v.timers.advance(1_000);
   say(v, 'wait');
+  assert.equal(v.hits.length, 1, 'said twice within 3 s, each on its own');
+  v.timers.advance(1_000);
+  say(v, 'stop');
   assert.equal(v.hits.length, 2, 'a new utterance that is only a stop word stops again (the voice was told before)');
 });
 
@@ -102,8 +128,9 @@ test('resume words count only as the whole utterance', () => {
 
 test('words: hyphens and apostrophes keep one word; marks are seen', () => {
   assert.deepEqual(tokens("Stopp-Button, don't!").map((token) => [token.word, token.mark]), [['stopp-button', true], ["don't", true]]);
-  assert.equal(readUtterance('Halt, warte', WORDS, true), 'stop');
-  assert.equal(readUtterance('Halt', WORDS, false), 'first');
+  assert.equal(readUtterance('Halt', WORDS, false), undefined);
+  assert.equal(readUtterance('Halt', WORDS, true), 'stop');
+  assert.equal(readUtterance('Stopp', WORDS, false), 'first');
   assert.deepEqual(defaultWords('en').stop.includes('stopp'), false, 'English alone has no German words');
   assert.ok(defaultWords('de-AT').stop.includes('stop') && defaultWords('de-AT').stop.includes('hör auf'));
 });
