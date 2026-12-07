@@ -15,6 +15,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { kindOf } from '../../shared/model/agent-kind.ts';
 import { relatedWork } from '../tasks/related.ts';
+import { PICTURE_MAX } from './picture-file.ts';
 
 export type TargetKind = 'agent' | 'person' | 'node';
 
@@ -34,7 +35,7 @@ export const CHAT_TITLES = 4;
 const LABEL_CHARS = 78;
 const NOTES_CHARS = 1500;
 const SIMILAR = 5;
-export const PICTURE_CHARS = 4000;
+export const PICTURE_CHARS = PICTURE_MAX;
 /** The whole context the router asks with (the decision hub honours up to 40k). */
 export const ROUTE_CONTEXT_CHARS = 32_000;
 
