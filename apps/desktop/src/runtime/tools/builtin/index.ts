@@ -38,6 +38,7 @@ import { spendTools } from './spend.ts';
 import { libraryTools } from './library.ts';
 import { appInstallTools } from './app-install.ts';
 import { callTools } from './call-tool.ts'; // B-081: chat.call
+import { callSayTools } from './call-say.ts'; // calls rebuilt (P2): call.say
 
 export interface BuiltinDeps {
   shell?: ShellSpawn;
@@ -61,6 +62,7 @@ export function builtinTools(deps: BuiltinDeps = {}): ToolDef[] {
     ...libraryTools, // B-078: library.* (public library), found through tools.find
     ...appInstallTools, // B-080: app.install – a build installed the way an update installs, found through tools.find
     ...callTools, // B-081: chat.call – I ring the person on all their devices, found through tools.find
+    ...callSayTools, // calls rebuilt (P2): call.say – the live call's voice says, knows or corrects
     ...appsTools, // R64: apps.reconnect – a connector or mailbox connects again, found through tools.find
   ];
 }

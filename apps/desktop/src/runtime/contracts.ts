@@ -331,6 +331,10 @@ export interface Dispatcher {
   hear?(agentId: string, conversationId: string): Promise<boolean>;
   /** D15: a call's live voice relays `text` into the agent's running turn in that chat ('next': only where it lands at the next model request); false = not steered (calls/talker.ts). */
   relay?(agentId: string, conversationId: string, text: string, mode: 'now' | 'next'): Promise<boolean>;
+  /** Calls rebuilt (§5.5): no turn of the agent starts while any hold key stands; its wakes wait. `ms`: released by itself after. */
+  hold?(agentId: string, key: string, ms?: number): void;
+  /** Lifts one hold key; the agent's due wakes run once its last key is gone. False: no such hold. */
+  release?(agentId: string, key: string): boolean;
   /** The person's emergency stop (agents/work-stop.ts): no new turn while halted. */
   setHalted?(halted: boolean): void;
   /** Aborts every running turn at once as the person's Stop; their runs and when they ended. */

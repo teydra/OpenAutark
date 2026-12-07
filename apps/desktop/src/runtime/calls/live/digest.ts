@@ -1,0 +1,179 @@
+// The Digest (DESIGN calls §5.4): what the voice and the screens see of the work – one line per agent of a live call,
+// built from code only: the run's age, its step count, the tool it runs now and the last one it finished, with targets
+// taken from the call's arguments by shared/text/step-label.ts (a file's name, a URL's host, a command's first two
+// words, a task's title) – never the model's own words (the voice would repeat guesses). The line goes into
+// CallLiveState.agents[i].doing (the line under each face) and, for `in` agents, to the voice as one status item per
+// agent (session.inform, key status:<agentId>) on a meaningful change – a turn's start or end, a new kind of tool, a tool
+// error – at most every 10 s. recent() gives the last tool events for the voice's agent_status and "Show work".
+// Owns: the line and when it is pushed. Never: run journals' storage, what the voice says.
+
+import type { AgentActivity, RunItem } from '../../../shared/model/runs.ts';
+import { parsedArgs, stepLabel, type StepLabel } from '../../../shared/text/step-label.ts';
+import type { RuntimeServices } from '../../contracts.ts';
+import type { Timers } from '../../flow/timers.ts';
+import { quiet } from '../call-row.ts';
+import type { CallLive } from './hub.ts';
+
+/** A status push to the voice at most this often per agent. */
+export const DIGEST_EVERY_MS = 10_000;
+const LINE_CHARS = 600; // ≈ 150 tokens
+
+interface Work {
+  runId?: string;
+  startedAt?: number;
+  steps: number;
+  now?: { kind: string; text: string };
+  last?: string;
+  errors: number;
+  calls: Map<string, StepLabel>;
+  pushedKey?: string;
+  pushedAt: number;
+  timer?: unknown;
+}
+
+/** The target as the voice may say it: a command's first two words, a path's file name, a URL's host. */
+export function shortTarget(step: StepLabel): string {
+  const target = step.target.replace(/^"|"$/g, '');
+  if (step.kind === 'command') return `"${target.split(/\s+/).slice(0, 2).join(' ')}"`;
+  if (step.kind === 'read' || step.kind === 'edit' || step.kind === 'list') return target.split(/[\\/]/).filter(Boolean).at(-1) ?? target;
+  if (step.kind === 'web' || step.kind === 'browser') return target.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[/?#]/)[0] || target;
+  return target;
+}
+
+/** One tool call as a step label from its arguments only (no summary, no title: those may be the model's words). */
+export function digestStep(item: Pick<RunItem, 'name' | 'data'>): StepLabel {
+  const step = stepLabel(item.name, parsedArgs(item.data.args), { own: item.data.own === true });
+  return step.kind === 'agent' ? { ...step, target: 'a part of its work' } : step;
+}
+
+function age(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return s >= 60 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s` : `${s}s`;
+}
+
+export class Digest {
+  private readonly deps: { services: () => RuntimeServices; hub: CallLive; timers: Timers };
+  private readonly work = new Map<string, Work>();
+  private readonly runAgent = new Map<string, string>();
+  private readonly offs: Array<() => void> = [];
+
+  constructor(deps: { services: () => RuntimeServices; hub: CallLive; timers: Timers }) {
+    this.deps = deps;
+    const bus = deps.services().bus;
+    this.offs.push(bus.on('agent.activity', (event) => this.onActivity(event.active)), bus.on('run.item', (item) => this.onItem(item)));
+  }
+
+  private get s(): RuntimeServices { return this.deps.services(); }
+
+  stop(): void {
+    for (const off of this.offs.splice(0)) off();
+    for (const work of this.work.values()) this.deps.timers.clear(work.timer);
+    this.work.clear();
+  }
+
+  /** "Konrad: working 2m10s · step 14 · now: running "npm test" · last: edited call-row.ts"; undefined: idle. */
+  line(agentId: string, name: string): string | undefined {
+    const work = this.work.get(agentId);
+    if (!work?.runId) return undefined;
+    const parts = [`${name}: working ${age(this.s.clock.now() - (work.startedAt ?? this.s.clock.now()))}`, `step ${work.steps}`];
+    if (work.now) parts.push(`now: ${work.now.text}`);
+    if (work.last) parts.push(`last: ${work.last}`);
+    if (work.errors) parts.push(`${work.errors} tool error${work.errors === 1 ? '' : 's'}`);
+    const line = parts.join(' · ');
+    return line.length > LINE_CHARS ? `${line.slice(0, LINE_CHARS - 1)}…` : line;
+  }
+
+  /** The agent's last `n` tool events of its running (else newest) run, one line each – for agent_status and "Show work". */
+  recent(agentId: string, n = 10): string[] {
+    const runId = this.work.get(agentId)?.runId;
+    if (!runId) return [];
+    const items = quiet(() => this.s.runs.items(runId), [] as RunItem[]);
+    return items.filter((item) => item.kind === 'tool_call' || item.kind === 'error').slice(-n).map((item) => {
+      if (item.kind === 'error') return 'a tool error';
+      const step = digestStep(item);
+      return [step.verb || step.kind, shortTarget(step)].filter(Boolean).join(' ');
+    });
+  }
+
+  // ------------------------------------------------------------------ events
+
+  private watched(agentId: string): boolean {
+    return this.deps.hub.callsOf(agentId).length > 0;
+  }
+
+  private onActivity(active: AgentActivity[]): void {
+    const main = new Map(active.filter((run) => !run.split && !run.deviceId).map((run) => [run.agentId, run]));
+    for (const run of main.values()) this.runAgent.set(run.runId, run.agentId);
+    const agents = new Set<string>([...this.work.keys(), ...[...main.keys()].filter((id) => this.watched(id))]);
+    for (const agentId of agents) {
+      const run = main.get(agentId);
+      const work = this.workOf(agentId);
+      if (run && run.runId !== work.runId) Object.assign(work, { runId: run.runId, startedAt: run.startedAt, steps: 0, now: undefined, errors: 0, calls: new Map() });
+      else if (!run && work.runId) { this.runAgent.delete(work.runId); Object.assign(work, { runId: undefined, now: undefined }); }
+      else continue;
+      this.changed(agentId);
+    }
+  }
+
+  private onItem(item: RunItem): void {
+    const agentId = this.runAgent.get(item.runId);
+    if (!agentId || !this.watched(agentId)) return;
+    const work = this.workOf(agentId);
+    if (work.runId !== item.runId) return;
+    const callId = typeof item.data.callId === 'string' ? item.data.callId : '';
+    if (item.kind === 'tool_call') {
+      const step = digestStep(item);
+      work.steps++;
+      work.calls.set(callId, step);
+      work.now = { kind: step.kind, text: [step.active.toLowerCase(), shortTarget(step)].filter(Boolean).join(' ') };
+    } else if (item.kind === 'tool_result') {
+      const step = work.calls.get(callId);
+      work.calls.delete(callId);
+      if (step) work.last = [step.verb.toLowerCase(), shortTarget(step)].filter(Boolean).join(' ');
+      if (item.data.ok === false) work.errors++;
+      if (!work.calls.size) work.now = undefined;
+    } else if (item.kind === 'error') work.errors++;
+    else return;
+    this.changed(agentId);
+  }
+
+  private workOf(agentId: string): Work {
+    let work = this.work.get(agentId);
+    if (!work) { work = { steps: 0, errors: 0, calls: new Map(), pushedAt: 0 }; this.work.set(agentId, work); }
+    return work;
+  }
+
+  /** The line into every call's state; to the voice when it changed meaningfully. */
+  private changed(agentId: string): void {
+    const work = this.workOf(agentId);
+    for (const entry of this.deps.hub.callsOf(agentId)) {
+      const name = this.deps.hub.nameOf(entry, agentId);
+      const doing = this.line(agentId, name);
+      entry.state = { ...entry.state, agents: entry.state.agents.map((agent) => {
+        if (agent.agentId !== agentId) return agent;
+        const next = { ...agent };
+        delete next.doing;
+        delete next.working;
+        return { ...next, ...(doing ? { doing } : {}), ...(work.runId ? { working: true } : {}) };
+      }) };
+      this.deps.hub.touch(entry);
+    }
+    const key = `${work.runId ? 'working' : 'idle'}|${work.now?.kind ?? ''}|${work.errors}`;
+    if (key === work.pushedKey) return;
+    const wait = DIGEST_EVERY_MS - (this.s.clock.now() - work.pushedAt);
+    if (wait <= 0) { this.push(agentId); return; }
+    if (work.timer === undefined) work.timer = this.deps.timers.set(() => { work.timer = undefined; this.push(agentId); }, wait);
+  }
+
+  private push(agentId: string): void {
+    const work = this.workOf(agentId);
+    work.pushedKey = `${work.runId ? 'working' : 'idle'}|${work.now?.kind ?? ''}|${work.errors}`;
+    work.pushedAt = this.s.clock.now();
+    for (const entry of this.deps.hub.callsOf(agentId)) {
+      if (!entry.session || !entry.state.agents.some((agent) => agent.agentId === agentId && agent.role === 'in')) continue;
+      const name = this.deps.hub.nameOf(entry, agentId);
+      const text = this.line(agentId, name) ?? `${name}: not working right now.`;
+      quiet(() => entry.session?.inform(`Status of ${text}`, `status:${agentId}`), undefined);
+    }
+  }
+}
