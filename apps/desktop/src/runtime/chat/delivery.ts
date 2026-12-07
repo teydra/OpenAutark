@@ -105,6 +105,7 @@ import { chatTitleFor } from './titles.ts';
 import { isTaskRoom } from '../tasks/thread.ts';
 import { levelAllows } from '../notify/levels.ts';
 import { DictationWait, type DictationWaitDeps } from './delivery-dictation.ts';
+import { callLine } from '../../shared/model/call.ts';
 
 export { chatWakeKey, type DeliveryDeps } from './delivery-route.ts';
 
@@ -213,7 +214,7 @@ export class DeliveryServiceImpl implements DeliveryService {
 
   /** Every human member (not the author) of the chat is told, by one rule; a quiet line only the one it @mentions. */
   private notifyHumans(message: Message, members: Member[], isImportant: boolean): void {
-    if (message.authorId === SYSTEM_ID) return;
+    if (message.authorId === SYSTEM_ID || callLine(message)) return; // 3.1.91: a call's line is heard in the call, never pushed
     try {
       const chat = this.s.chats.get(message.conversationId);
       if (chat && chatSection({ settings: chat.settings, members }) === 'team') return; // muted under Team activity
