@@ -15,7 +15,7 @@ export const AUTH_REQUIRED = -32000;
 export const METHOD_NOT_FOUND = -32601;
 
 const AUTH_TEXT = /auth(entication|orization)? required|not (signed|logged) in|please (log|sign) ?in|unauthori[sz]ed|invalid credentials|login required/i;
-const LIMIT_TEXT = /rate.?limit|quota|usage limit|too many requests|\b429\b|resource.?exhausted/i;
+const LIMIT_TEXT = /rate.?limit|quota|usage limit|too many requests|\b429\b|resource.?exhausted|exhausted your/i; // AF-024 (Autark-Plus): "You have exhausted your capacity …"
 
 export class AcpRpcError extends Error {
   readonly rpcCode: number;
@@ -107,13 +107,16 @@ export function parseAgentInfo(result: unknown): AgentInfo {
   };
 }
 
+/** AF-024 (Autark-Plus #24): a freshly npm-installed Gemini CLI on Windows answered initialize only after 16–29.5 s. */
+export const INITIALIZE_TIMEOUT_MS = 90_000;
+
 /** Sends initialize; rejects when the agent speaks another protocol version. */
-export async function initialize(conn: AcpConnection, version: string): Promise<AgentInfo> {
+export async function initialize(conn: AcpConnection, version: string, timeoutMs = INITIALIZE_TIMEOUT_MS): Promise<AgentInfo> {
   const result = await conn.request('initialize', {
     protocolVersion: ACP_PROTOCOL_VERSION,
     clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
     clientInfo: { name: 'workforce', title: 'Autark', version },
-  }, 30_000);
+  }, timeoutMs);
   const info = parseAgentInfo(result);
   if (info.protocolVersion !== ACP_PROTOCOL_VERSION) throw new AcpRpcError('remote', -32600, 'The agent speaks an unsupported ACP version.');
   return info;

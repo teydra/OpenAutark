@@ -22,6 +22,7 @@ export type ProviderId =
   | 'vllm'
   | 'compatible' // any other OpenAI-compatible endpoint
   | 'gemini-cli' // Gemini plan (Google sign-in) via the official Gemini CLI on the ACP engine (PR8)
+  | 'antigravity' // Google account (free or a Google AI plan) via the official Antigravity CLI's `agy acp` on the ACP engine
   | 'copilot' // GitHub Copilot plan via the official Copilot CLI on the ACP engine (PR8)
   | 'kimi-cli' // Kimi Code membership via the official Kimi Code CLI on the ACP engine (B-044)
   | 'groq' // B-058: Groq API key (OpenAI-compatible: chat, /audio/transcriptions, /models) on the compatible engine
@@ -223,7 +224,7 @@ export interface FoundLogin {
 
 export interface DetectionReport {
   // `dismissed` (PR5): the person removed this login or server – detection no longer adds it ("Add again").
-  clis: Array<{ provider: 'codex' | 'claude' | 'gemini-cli' | 'copilot' | 'kimi-cli'; path?: string; version?: string; loggedIn?: boolean; method?: string; dismissed?: boolean }>;
+  clis: Array<{ provider: 'codex' | 'claude' | 'gemini-cli' | 'antigravity' | 'copilot' | 'kimi-cli'; path?: string; version?: string; loggedIn?: boolean; method?: string; dismissed?: boolean }>;
   localServers: Array<{ provider: 'ollama' | 'lmstudio' | 'llamacpp' | 'vllm'; baseUrl: string; models: string[]; dismissed?: boolean }>;
   envKeys: string[]; // names of provider env vars that are set (never values; ENV_KEY_PROVIDERS)
   found?: FoundLogin[]; // 17.11.2026: plan logins offered, not adopted (FoundLogin); absent in an old report
@@ -283,8 +284,12 @@ export function foundHere(account: Pick<Account, 'provider' | 'auth' | 'home' | 
 
 // ------------------------------------------------------------------ plan CLIs on the ACP engine (PR8)
 
-/** Gemini CLI, GitHub Copilot CLI and Kimi Code: plan accounts that run on the generic ACP engine (runtime/engines/acp/providers.ts). */
-export const ACP_PLAN_PROVIDERS: readonly ProviderId[] = ['gemini-cli', 'copilot', 'kimi-cli'];
+/** The plan CLIs Autark installs itself (accounts.install; AF-024 (Autark-Plus): Gemini CLI through npm). */
+export const INSTALLABLE_CLIS = ['claude', 'codex', 'gemini-cli', 'antigravity'] as const;
+export type InstallableCli = (typeof INSTALLABLE_CLIS)[number];
+
+/** Gemini CLI, Google Antigravity, GitHub Copilot CLI and Kimi Code: plan accounts that run on the generic ACP engine (runtime/engines/acp/providers.ts). */
+export const ACP_PLAN_PROVIDERS: readonly ProviderId[] = ['gemini-cli', 'antigravity', 'copilot', 'kimi-cli'];
 
 /**
  * An ACP plan: one sign-in per PC in the CLI's default home (Kimi Code: also isolated homes per

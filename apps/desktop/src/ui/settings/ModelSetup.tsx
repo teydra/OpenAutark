@@ -1,9 +1,9 @@
-// The model setup – the first run's AI card and Settings › Models show the same: the plans on this PC (Claude Code
-// and Codex always, Kimi Code / Gemini CLI / Copilot CLI when found) with their state – a connected one as its account
+// The model setup – the first run's AI card and Settings › Models show the same: the plans on this PC (Claude Code,
+// Codex and Google Antigravity always, Kimi Code / Gemini CLI / Copilot CLI when found) with their state – a connected one as its account
 // row (AccountRow.tsx, with its models); a plan login this PC found (or another company on it made) that is no account here
 // as a "Found: … – use in this company?" row with Use / Not here (17.11.2026: used and shared only after Use) –, `children` (Settings: the other connections), the provider key variables set on
-// this PC not in use yet (Use), one fixed row of four buttons –
-// Claude plan, Codex plan (plan-actions.tsx: add an account and sign in, install if needed), API key and Local server (both open
+// this PC not in use yet (Use), one fixed row of five buttons –
+// Claude plan, Codex plan, Google plan (plan-actions.tsx: add an account and sign in, install if needed), API key and Local server (both open
 // the one connection form inline under it, account-forms.tsx) – with the sign-in link cell and one status line for the
 // plan flow, and the sheet of a sign-in started from the phone (SignInSheet.tsx). Settings shows the use rows under it
 // (ModelUses.tsx).

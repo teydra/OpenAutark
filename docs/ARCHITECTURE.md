@@ -1549,7 +1549,7 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
 |---|---|
 | Codex | One long-lived `codex app-server` per account home (`CODEX_HOME`), persistent threads with our dynamic tools; workspace `.codex` config and the person's own MCP servers are not loaded (`isolation.ts`, `own-mcp.ts`); the finder picks the `codex.exe` that has `codex-code-mode-host.exe` beside it first (`accounts/executables.ts`; without that file no tool call of an agent can run); lean helper threads, cut after 8 model requests (`turn.ts`, `HELPER_REQUESTS`) and, with a structured output, after 90 s without a sign of the model once `turn/start` answered (`HELPER_SILENT_MS`; the app-server's echo of the turn's input is no sign); that cut and a thread – helper or agent, start, resume or fork – the app-server does not open within `THREAD_OPEN_MS` (120 s, `helper-thread.ts`; B-075: a cold app-server on a large `CODEX_HOME` needed ~65 s) end as the turn's own timeout, which cools no account (`accounts/failure.ts`; the turn's wake goes back, `agents/dispatch-runs.ts`), and the turn's signal (a Stop, a helper call's own limit) ends an open too (`untilStopped`); every new agent thread (`thread/start`, `thread/fork`, the rebuild and its probe) is stored with `threadSource: 'chatgpt_hidden'` (`HIDDEN_THREAD`, never on `thread/resume`), which the Codex desktop app leaves out of its sidebar, search and notifications – the server only stores the label (B-075); code mode (one `exec` tool, `code-mode.ts`); native fork; the app note (`app-note.ts`: one text item in the first turn of a thread, after Codex's own multi-agent note – §5.1); limit reads and banked resets |
 | Claude Code | One `claude -p` stream-json process per turn with the MCP hub (`--strict-mcp-config`, a hub call may take up to an hour); lean: our system prompt only and its built-in tools cut to the execution core, a helper turn without any built-in tool (`claude/lean.ts`); session resume; native fork; history purge |
-| ACP plan CLIs | Gemini CLI, Copilot CLI, Kimi Code on the generic ACP engine (`engines/acp`): one agent process per account, a stable MCP proxy per session |
+| ACP plan CLIs | Google Antigravity (`agy acp --process-per-session`; its login is in the OS keyring, one per PC), Gemini CLI (an added account has its own `GEMINI_CLI_HOME`), Copilot CLI, Kimi Code on the generic ACP engine (`engines/acp`): one agent process per account, a stable MCP proxy per session; a used-up daily quota rests the account or the one model until midnight Pacific (`engines/quota-wait.ts`) |
 | HTTP | OpenAI Responses, Anthropic Messages, OpenAI-compatible (Ollama, LM Studio, llama.cpp, vLLM, OpenRouter, …) – `engines/http` |
 | Fake | Deterministic demo/test engine (`fake.ts`, `WORKFORCE_FAKE_ENGINE=1` / `--fake`) |
 
@@ -2209,7 +2209,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   stored under the same id; only ids, counts and error codes are logged. **Plan logins** (`kinds/logins.ts`, B-075, owner
   04.11.: sign in once, the plan works on all his PCs; units since P6b): one unit per CLI plan – the files that hold its login
   (`accounts/cli-homes.ts` `loginFiles`: Codex `auth.json`, Claude Code `.credentials.json`, Gemini CLI `oauth_creds.json`
-  and `google_accounts.json`), read at send time (the index holds a digest only), travelling only inside the mesh channel to
+  and `google_accounts.json`, in the `.gemini` folder of the account's home), read at send time (the index holds a digest only), travelling only inside the mesh channel to
   every device that shares the plan (`plan-peers.ts planShared`, by users: a person's own devices and the CEO users' PCs every
   plan; a member's device the company's CLI plans with a login home of its own, whose refreshed login goes back; a member's
   own plans never leave their PC) – never to an agent, tool, prompt, the UI or a log. The write keeps the newer login by its
@@ -2218,7 +2218,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   home or this PC's own account of the same login (provider and e-mail); a refresh token another plan's home here holds is
   no plan's login (neither sent nor taken, B-080), one login is checked and written at a time, a sign-out mark (the home's
   `.autark-login.json`, kv `accounts.signed-out`) takes none until a new sign-in here; a folder watch makes a CLI's refresh
-  a change within a second. Copilot CLI and Kimi Code logins and Claude Code's on macOS (Keychain) do not travel. **Plan
+  a change within a second. Antigravity, Copilot CLI and Kimi Code logins and Claude Code's on macOS (Keychain) do not travel. **Plan
   readings** (`kinds/readings.ts`): a plan's limits are the plan's – the newest reading time wins in the write (turned into
   this PC's clock by the link's ping offset), so a PC whose own read fails shows what another read; state and cooling stay
   each PC's own. **Files** (`kinds/files.ts`, CEO users' PCs only): the root `data` – `theme.css`, `prompts/`, `modes/`,

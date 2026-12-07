@@ -12,7 +12,9 @@
 // Every CLI the service starts (scan, sign-ins) runs in the empty engine folder, never the process cwd;
 // Copilot CLI's sign-in window, an agent itself, in a new folder below temp each time (sign-in.ts).
 // Plan readings stay current through its AccountMonitor (monitor.ts), whose serial queue runs every check.
-// B-051: adding a Codex/Claude Code plan installs its missing CLI first (install.ts; a failed install creates
+// AF-024 (Autark-Plus): Gemini CLI accounts have homes of their own too (GEMINI_CLI_HOME), and an agent's refused sign-in
+// is announced with its reason (account.sign_in_failed). Google Antigravity is an ACP plan with one sign-in per PC.
+// B-051: adding a Codex, Claude Code, Gemini CLI or Antigravity plan installs its missing CLI first (install.ts; a failed install creates
 // nothing); add()/login({ page }) hand back the sign-in page the CLI printed (sign-in.ts, never stored); a plan
 // that cannot run agents (Claude Free, cli.ts planBlocked) is 'error' even from a background check.
 // B-066: API connections live in settings.json's `providers` section (provider-file.ts): an entry is an account with its
@@ -37,7 +39,7 @@
 
 import os from 'node:os';
 import type { AccountService as AccountServiceContract } from '../contracts.ts';
-import { DECISION_PROVIDER, MEDIA_ONLY_PROVIDERS, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
+import { DECISION_PROVIDER, MEDIA_ONLY_PROVIDERS, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
 import { AccountRepo } from './repo.ts';
 import { detect as scan } from './detect.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
@@ -52,7 +54,7 @@ import { DismissedLogins, dismissalKeys, serverKey, whoseKey } from './dismissed
 import { ProviderFile } from './provider-file.ts';
 import { Adoption, CLI_PROVIDERS } from './adoption.ts';
 import { AcpPlans } from './acp-plans.ts';
-import { CliHomes, defaultHome, defaultLogin, loginFiles, signedOut, whoseLogin } from './cli-homes.ts';
+import { CliHomes, defaultLogin, loginDir, loginFiles, signedOut, whoIn, whoseLogin } from './cli-homes.ts';
 import { loginIn } from './login-file.ts';
 import { twinMerges, type HomeLogin } from './twins.ts';
 import { AcpLaunches, acpProvider } from '../engines/acp/providers.ts';
@@ -120,7 +122,10 @@ export class AccountServiceImpl implements AccountServiceContract {
       whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
       scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, ...deps.detectDeps }),
     });
-    this.acp = new AcpPlans({ ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, engine: () => this.deps.engines().get('acp') });
+    this.acp = new AcpPlans({
+      ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, engine: () => this.deps.engines().get('acp'),
+      failed: (id, message) => this.deps.bus.emit('account.sign_in_failed', { id, message }), // AF-024 (Autark-Plus #24)
+    });
     this.resets = new Resets({ get: (id) => this.repo.get(id), engine: () => this.deps.engines().get('codex'), check: (id) => this.monitor.checkNow(id) });
     if (deps.settings) {
       this.file = new ProviderFile({
@@ -155,11 +160,11 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   private held(account: Account): HomeLogin {
-    const home = account.home ?? defaultHome(account.provider, this.env(), this.deps.homeDir ?? os.homedir());
+    const dir = loginDir(account, this.env(), this.deps.homeDir ?? os.homedir());
     const file = loginFiles(account.provider)[0];
-    if (!home || !file) return { at: 0 };
-    const who = whoseLogin(account.provider, home);
-    return { ...(who ? { who } : {}), at: loginIn(account.provider, home, file)?.at ?? 0 };
+    if (!dir || !file) return { at: 0 };
+    const who = account.home ? whoseLogin(account.provider, account.home) : whoIn(account.provider, dir);
+    return { ...(who ? { who } : {}), at: loginIn(account.provider, dir, file)?.at ?? 0 };
   }
 
   /** The ACP engine's resolver (createEngineRegistry `acp`): the agent an ACP plan account starts; undefined when its CLI is missing. */
@@ -216,9 +221,12 @@ export class AccountServiceImpl implements AccountServiceContract {
     const same = this.repo.list().filter((a) => a.provider === provider);
     const label = input.label?.trim().slice(0, 80) || (same.length ? `${PROVIDER_LABELS[provider]} ${same.length + 1}` : PROVIDER_LABELS[provider]!);
     // Kimi Code has a home variable: each added account gets its own home like Codex (cli-homes.ts).
-    if (AcpPlans.handles(provider) && !acpProvider(provider)?.home && input.envVar === undefined) return this.acp.add(provider, label);
+    if (AcpPlans.handles(provider) && !acpProvider(provider)?.home && input.envVar === undefined) {
+      if (provider === 'antigravity') await this.ensureCli(provider); // the Google plan: one click installs it too
+      return this.acp.add(provider, label);
+    }
     if (CLI_PROVIDERS.has(provider) && input.envVar === undefined) {
-      if (provider === 'codex' || provider === 'claude') await this.ensureCli(provider); // B-051 L3: install first, else nothing is created
+      if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli') await this.ensureCli(provider); // B-051 L3 (AF-024: Gemini CLI too): install first, else nothing is created
       return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true);
     }
     const connected = await connection({ ...input, label }, { env: this.env(), secrets: this.deps.secrets });
@@ -308,13 +316,11 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.deps.bus.emit('account.removed', { id: account.id, ...(twinOf ? { twinOf } : {}) });
   }
 
-  async install(provider: 'claude' | 'codex'): Promise<void> {
-    await installCli(provider, { supervisor: this.deps.supervisor, finder: this.deps.finder, env: this.deps.env, demo: this.deps.demo });
-    await this.detect(true);
-  }
+  /** AF-024 (Autark-Plus #24): answers once the CLI is there; the rescan (every CLI's status and ACP start) runs behind it. */
+  async install(provider: InstallableCli): Promise<void> { await this.ensureCli(provider); }
 
   /** B-051 L3: the plan's CLI before its account – throws the install error (nothing created); a fresh install rescans in the background. */
-  private async ensureCli(provider: 'claude' | 'codex'): Promise<void> {
+  private async ensureCli(provider: InstallableCli): Promise<void> {
     const installed = await installCli(provider, { supervisor: this.deps.supervisor, finder: this.deps.finder, env: this.deps.env, demo: this.deps.demo });
     if (installed) void this.detect(true).catch(() => undefined);
   }

@@ -26,7 +26,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { Account } from '../../../../shared/model/providers.ts';
-import { defaultHome, homeKey, loginFiles, ownHomes, sharedLogins, signedOut } from '../../../accounts/cli-homes.ts';
+import { homeKey, loginDir, loginFiles, onePerPc, sharedLogins, signedOut } from '../../../accounts/cli-homes.ts';
 import { identity, loginTime, parseLogin, refreshToken, signedIn, type Json } from '../../../accounts/login-file.ts';
 import { ROOTS, newerToken, writeWhole } from '../../files/index.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
@@ -35,8 +35,8 @@ import '../../../contracts/numbers.ts'; // services.numbers (module augmentation
 const LOGINS = ROOTS.logins;
 
 interface LoginFile { name: string; data: string }
-/** One account's login as it travels (`data`: the file's bytes, base64). */
-export interface Login { provider: string; email?: string; at: number; files: LoginFile[] }
+/** One account's login as it travels (`data`: the file's bytes, base64); `own` (AF-024): the sender's account has a home of its own. */
+export interface Login { provider: string; email?: string; at: number; files: LoginFile[]; own?: boolean }
 
 export interface LoginDeps {
   platform?: NodeJS.Platform;
@@ -64,7 +64,8 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
   const platform = deps.platform ?? process.platform;
   /** The CLI plans whose login is a file this PC knows (17.11.2026: never one kept on this PC). */
   const plans = () => s.accounts.list().filter((account) => account.auth === 'cli' && !account.thisPcOnly && loginFiles(account.provider, platform).length > 0);
-  const homeOf = (account: Account) => account.home ?? defaultHome(account.provider, deps.env ?? process.env, deps.homeDir ?? os.homedir());
+  /** The folder with the account's login files here (AF-024: a Gemini CLI home of its own keeps them in .gemini). */
+  const homeOf = (account: Account) => loginDir(account, deps.env ?? process.env, deps.homeDir ?? os.homedir());
   /** This device's user is a CEO (the numbers list): only between CEO users' PCs may a login find another plan of the same login. */
   const selfCeo = (): boolean => { const me = s.numbers?.self(); return me !== undefined && s.numbers?.user(me.user)?.role === 'ceo'; };
   let applying: Promise<unknown> = Promise.resolve();
@@ -81,7 +82,7 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     }
     const root = s.paths?.accounts;
     for (const shared of root ? sharedLogins(root, platform) : []) {
-      if (shared.provider === account.provider && !homes.has(homeKey(shared.home))) homes.set(homeKey(shared.home), { id: shared.id, home: shared.home });
+      if (shared.provider === account.provider && !homes.has(homeKey(shared.home))) homes.set(homeKey(shared.home), { id: shared.id, home: shared.home }); // Codex and Claude Code only: home = login folder
     }
     homes.delete(homeKey(home));
     for (const other of homes.values()) {
@@ -110,7 +111,8 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
       if (index === 0) at = loginTime(account.provider, json, info.mtimeMs);
       files.push({ name, data: bytes.toString('base64') });
     }
-    return { provider: account.provider, ...(account.email ? { email: account.email } : {}), at, files };
+    const own = account.provider === 'gemini-cli' && account.home ? { own: true } : {};
+    return { provider: account.provider, ...(account.email ? { email: account.email } : {}), at, files, ...own };
   };
 
   /** The login file in the home here with its time (0: no login in it, e.g. emptied). */
@@ -126,7 +128,7 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     const all = s.accounts.list().filter((account) => account.auth === 'cli' && account.provider === login.provider);
     const same = all.find((account) => account.id === id);
     if (ctx.from.user.role !== 'ceo' || !selfCeo()) return same; // from a member's PC (or the company toward a member) only that very plan
-    return same ?? all.find((account) => !ownHomes(account.provider) || (Boolean(login.email) && account.email === login.email));
+    return same ?? all.find((account) => (onePerPc(account.provider, Boolean(account.home)) && onePerPc(account.provider, login.own === true)) || (Boolean(login.email) && account.email === login.email));
   };
 
   const write = async (id: string, state: State, ctx: Ctx): Promise<'kept' | undefined> => {
@@ -148,6 +150,7 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     const twin = await heldElsewhere(target, first);
     if (twin) { s.log.warn('login of another plan here not taken', { account: target.id, holder: twin.id }); return undefined; }
     await mkdir(home, { recursive: true });
+    // AF-024: a new .gemini folder is watched from the next account change, which the check below brings
     for (const file of files) await writeWhole(path.join(home, file.name), file.bytes, { mode: 0o600 });
     s.log.info('login taken from a linked device', { account: target.id });
     if (!SETTLED.has(target.state)) void s.accounts.checkNow?.(target.id);

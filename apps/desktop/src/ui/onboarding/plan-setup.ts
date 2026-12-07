@@ -1,7 +1,10 @@
-// The model setup's two plan buttons (plan-actions.tsx) each add an account and start its official sign-in.
+// The model setup's three plan buttons (plan-actions.tsx) each add an account and start its official sign-in.
 // Install a missing CLI first, then accounts.add creates a separate sign-in profile. Existing accounts stay as
 // they are. Wait for this account's sign-in through events and a re-check on window focus (one 5-minute timer,
 // no polling), then report that it signed in. No model turn is sent, even when another account already works.
+// "Google plan" is Google Antigravity (personal Google accounts), which keeps one sign-in per PC: a second click names
+// the one that works. AF-024 (Autark-Plus #24): a refused sign-in ends the flow with the agent's reason, and the install
+// and the sign-in start each have a deadline, so a runtime call that never answers never leaves "Installing…" standing.
 // A newer flow cancels the running one: it stops at its next step and shows nothing. A sign-in started from the phone
 // opens its sheet (settings/away-sign-in.ts) and gets 15 minutes.
 // Owns: this flow, its steps and texts. Never: renders, writes settings, reads or logs a token or the sign-in address.
@@ -10,13 +13,15 @@ import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
 import type { Account, DetectionReport } from '../../shared/model/providers.ts';
 import { openAwaySignIn } from '../settings/away-sign-in.ts';
 
-export type PlanProvider = 'codex' | 'claude';
+export type PlanProvider = 'codex' | 'claude' | 'antigravity';
 
-/** The two buttons, in this order. */
-export const PLAN_PROVIDERS: readonly PlanProvider[] = ['claude', 'codex'];
-export const PLAN_LABELS: Record<PlanProvider, string> = { claude: 'Claude plan', codex: 'Codex plan' };
+/** The three buttons, in this order. */
+export const PLAN_PROVIDERS: readonly PlanProvider[] = ['claude', 'codex', 'antigravity'];
+export const PLAN_LABELS: Record<PlanProvider, string> = { claude: 'Claude plan', codex: 'Codex plan', antigravity: 'Google plan' };
 /** The program that is installed. */
-const CLI: Record<PlanProvider, string> = { codex: 'Codex', claude: 'Claude Code' };
+const CLI: Record<PlanProvider, string> = { codex: 'Codex', claude: 'Claude Code', antigravity: 'Google Antigravity' };
+const SIGNED_IN: Record<PlanProvider, string> = { codex: 'Codex account signed in', claude: 'Claude account signed in', antigravity: 'Google account signed in' };
+export const GOOGLE_ALREADY = 'Already signed in – Antigravity keeps one Google account per PC.';
 
 /** How long step 3 waits for the browser sign-in. */
 export const SIGN_IN_WAIT_MS = 5 * 60_000;
@@ -24,6 +29,12 @@ export const SIGN_IN_WAIT_MS = 5 * 60_000;
 export const AWAY_WAIT_MS = 15 * 60_000;
 export const SIGN_IN_TEXT = 'Finish signing in in your browser…';
 export const SIGN_IN_GAVE_UP = 'Sign-in did not finish – try again.';
+/** AF-024 (Autark-Plus #24): step 1's deadline – the runtime's 5-minute install stop (install.ts) plus a margin. */
+export const INSTALL_WAIT_MS = 6 * 60_000;
+/** … and the sign-in start's, above the runtime's own start budget (a slow CLI: 30 s `--help` + 90 s initialize). */
+export const START_WAIT_MS = 3 * 60_000;
+export const installTooLong = (provider: PlanProvider) => `Installing ${CLI[provider]} took too long. Check your connection and try again.`;
+export const startTooLong = (provider: PlanProvider) => `${CLI[provider]} did not start its sign-in in time – try again.`;
 
 export type PlanStep = 'install' | 'sign-in' | 'done';
 
@@ -54,7 +65,15 @@ export interface PlanEnv {
   focus: (fire: () => void) => () => void;
   /** Every step as it starts, and the end (never after a cancel). */
   show: (view: PlanView) => void;
+  /** Refused sign-ins by account id (lib/store.ts signInFailures): a new one ends the flow with its reason. */
+  failures?: { peek(): Failures; subscribe(fn: (value: Failures) => void): () => void };
+  /** The timer of the install's and the sign-in start's deadlines (`timer` stays the one of the browser wait). */
+  deadline?: (ms: number, fire: () => void) => () => void;
 }
+
+type Failures = Readonly<Record<string, { message: string; at: number }>>;
+/** How step 3 ends. */
+type Waited = Account | 'timeout' | 'gone' | 'cancelled' | { refused: string };
 
 export interface PlanFlow { done: Promise<PlanResult>; cancel(): void }
 
@@ -82,12 +101,18 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     return { ok: false, reason, message };
   };
 
-  /** Step 3: resolves with the account once it is settled (works, or the Free plan), 'gone' when it was removed, else 'timeout' / 'cancelled'. */
-  const waitSignedIn = (id: string, ms: number) => new Promise<Account | 'timeout' | 'gone' | 'cancelled'>((resolve) => {
+  /** A runtime call with a deadline: rejects with `message` when it has not answered after `ms`. */
+  const within = <T>(work: Promise<T>, ms: number, message: string) => new Promise<T>((resolve, reject) => {
+    const stop = env.deadline?.(ms, () => reject(new Error(message)));
+    work.then((value) => { stop?.(); resolve(value); }, (error: unknown) => { stop?.(); reject(error); });
+  });
+
+  /** Step 3: resolves with the account once it is settled (works, or the Free plan), its refusal, 'gone' when it was removed, else 'timeout' / 'cancelled'. */
+  const waitSignedIn = (id: string, ms: number, known: Failures) => new Promise<Waited>((resolve) => {
     let done = false;
     let seen = false;
     const stops: Array<() => void> = [];
-    const finish = (value: Account | 'timeout' | 'gone' | 'cancelled') => {
+    const finish = (value: Waited) => {
       if (done) return;
       done = true;
       abortWait = undefined;
@@ -104,6 +129,12 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
       if (settled(account)) finish(account);
     });
     if (done) off(); else stops.push(off);
+    if (done || !env.failures) return;
+    const unheard = env.failures.subscribe((all) => {
+      const failure = all[id];
+      if (failure && failure !== known[id]) finish({ refused: failure.message });
+    });
+    if (done) unheard(); else stops.push(unheard);
   });
 
   /** Add an account and wait only for its sign-in, regardless of any existing accounts. */
@@ -112,8 +143,9 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     let url: string | undefined;
     let away: AwaySignIn = {};
     show({ step: 'sign-in', text: SIGN_IN_TEXT });
+    const known = env.failures?.peek() ?? {}; // a refusal may arrive before add answers
     try {
-      const { signInUrl, code, paste, ...rest } = await env.rpc.add(provider);
+      const { signInUrl, code, paste, ...rest } = await within(env.rpc.add(provider), START_WAIT_MS, startTooLong(provider));
       account = rest;
       url = signInUrl;
       away = { code, paste };
@@ -126,10 +158,11 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     const onPhone = openAwaySignIn(fresh.id, { signInUrl: url, ...away });
     show({ step: 'sign-in', text: SIGN_IN_TEXT, url });
     // 3. the browser
-    const waited = await waitSignedIn(fresh.id, onPhone ? AWAY_WAIT_MS : SIGN_IN_WAIT_MS);
+    const waited = await waitSignedIn(fresh.id, onPhone ? AWAY_WAIT_MS : SIGN_IN_WAIT_MS, known);
     if (waited === 'cancelled' || cancelled) return CANCELLED;
     if (waited === 'timeout') return fail('sign-in', 'sign-in', SIGN_IN_GAVE_UP);
     if (waited === 'gone') return fail('sign-in', 'sign-in', 'The sign-in was removed – try again.');
+    if ('refused' in waited) return fail('sign-in', 'sign-in', waited.refused);
     return waited;
   };
 
@@ -139,13 +172,15 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     // 1. the program
     if (cliMissing(env.report(), provider)) {
       show({ step: 'install', text: `Installing ${CLI[provider]} – this takes about a minute…` });
-      try { await env.rpc.install(provider); } catch (error) { return cancelled ? CANCELLED : fail('install', 'install', messageOf(error, `Could not install ${CLI[provider]}.`)); }
+      try { await within(env.rpc.install(provider), INSTALL_WAIT_MS, installTooLong(provider)); } catch (error) { return cancelled ? CANCELLED : fail('install', 'install', messageOf(error, `Could not install ${CLI[provider]}.`)); }
       if (cancelled) return CANCELLED;
     }
+    // the Google plan that already works on this PC: the add answers with it again
+    const had = provider === 'antigravity' ? env.accounts.peek().find((entry) => entry.provider === provider && settled(entry))?.id : undefined;
     const account = await signIn();
     if (cancelled) return CANCELLED;
     if (isEnd(account)) return account;
-    show({ step: 'done', text: `${provider === 'codex' ? 'Codex' : 'Claude'} account signed in`, tone: 'ok' });
+    show({ step: 'done', text: account.id === had ? GOOGLE_ALREADY : SIGNED_IN[provider], tone: 'ok' });
     return { ok: true, accountId: account.id };
   };
 

@@ -34,7 +34,7 @@ import { Card } from './parts.tsx';
 
 /** Where a task's content goes (the AI you connect) and where dictation and calls go (their own route): a lead-in and its text. */
 export const PROVIDER_HEAD = 'Where your content goes:';
-export const PROVIDER_TEXT = 'Your messages and whatever agents read for a task – files, images, web pages – go to the AI you connect: OpenAI (ChatGPT plan), Anthropic (Claude plan) or your API service. A model server you run yourself receives them instead.';
+export const PROVIDER_TEXT = 'Your messages and whatever agents read for a task – files, images, web pages – go to the AI you connect: OpenAI (ChatGPT plan), Anthropic (Claude plan), Google (Google plan) or your API service. A model server you run yourself receives them instead.';
 export const VOICE_HEAD = 'Dictation and calls:';
 export const VOICE_TEXT = 'With a ChatGPT plan connected, recordings go to OpenAI, which keeps a copy – even if you work with Claude. Without one, this computer transcribes them; if it can\'t, a connected AI may get the audio. You can change this in Settings › Models.';
 

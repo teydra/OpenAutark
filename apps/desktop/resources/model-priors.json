@@ -131,6 +131,54 @@
       "strengths": { "cheap-chat": 0.6, "decision": 0.3, "chat": 0.2, "video-animation": -0.6 }
     },
     {
+      "match": "gemini-4-hydrogen*", "name": "Gemini 4 Hydrogen", "tier": "strong", "relCost": 0.08, "smarts": 83,
+      "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 1000000 },
+      "strengths": { "cheap-chat": 0.4, "coding": 0.4, "research": 0.4, "chat": 0.4 },
+      "note": "The model Google Antigravity offers (07.12.2026, our judgement: the Flash successor)."
+    },
+    {
+      "match": "gemini-2*-flash-lite*", "tier": "small", "relCost": 0.01, "smarts": 60,
+      "caps": { "vision": true, "tools": true, "structuredOutput": true },
+      "strengths": { "cheap-chat": 0.5, "decision": 0.2, "chat": 0.1, "coding": -0.4, "video-animation": -0.6 },
+      "note": "AF-024 (Autark-Plus): older Gemini Flash-Lite ids the Gemini CLI and the Gemini API list."
+    },
+    {
+      "match": "gemini-2*-flash*", "tier": "small", "relCost": 0.03, "smarts": 70,
+      "caps": { "vision": true, "tools": true, "structuredOutput": true },
+      "strengths": { "cheap-chat": 0.4, "chat": 0.3, "research": 0.2, "coding": 0.1 },
+      "note": "AF-024: older Gemini Flash ids."
+    },
+    {
+      "match": "gemini-2*-pro*", "tier": "strong", "relCost": 0.25, "smarts": 80,
+      "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 1000000 },
+      "strengths": { "research": 0.5, "coding": 0.4, "writing": 0.3, "chat": 0.3, "cheap-chat": -0.3 },
+      "note": "AF-024: older Gemini Pro ids."
+    },
+    {
+      "match": "gemini-*-flash-lite*", "tier": "small", "relCost": 0.02, "smarts": 66,
+      "caps": { "vision": true, "tools": true, "structuredOutput": true },
+      "strengths": { "cheap-chat": 0.6, "decision": 0.3, "chat": 0.2, "video-animation": -0.6 },
+      "note": "AF-024: any other Gemini Flash-Lite."
+    },
+    {
+      "match": "gemini-*-flash*", "tier": "strong", "relCost": 0.08, "smarts": 80,
+      "caps": { "vision": true, "tools": true, "structuredOutput": true },
+      "strengths": { "cheap-chat": 0.5, "coding": 0.4, "research": 0.4, "chat": 0.4 },
+      "note": "AF-024: any other Gemini Flash."
+    },
+    {
+      "match": "gemini-*-pro*", "tier": "frontier", "relCost": 0.3, "smarts": 88,
+      "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 1000000 },
+      "strengths": { "research": 0.6, "coding": 0.5, "writing": 0.4, "video-animation": 0.2, "cheap-chat": -0.4 },
+      "note": "AF-024: any other Gemini Pro."
+    },
+    {
+      "match": "auto-gemini*", "tier": "strong", "relCost": 0.15, "smarts": 82,
+      "caps": { "vision": true, "tools": true },
+      "strengths": { "research": 0.5, "coding": 0.4, "writing": 0.3, "chat": 0.4, "cheap-chat": 0.1 },
+      "note": "AF-024: Gemini CLI's automatic choice (Pro or Flash per request)."
+    },
+    {
       "match": "grok-4.7*", "name": "Grok 4.7", "tier": "strong", "relCost": 0.3, "smarts": 85,
       "caps": { "tools": true, "structuredOutput": true },
       "strengths": { "research": 0.3, "social-media": 0.3, "chat": 0.3 }
@@ -193,6 +241,12 @@
       "caps": { "tools": true },
       "strengths": { "research": 0.5, "coding": 0.4, "writing": 0.3, "chat": 0.3, "cheap-chat": -0.2 },
       "note": "Gemini CLI plan (PR8) when its agent offers no model list: the model Gemini CLI picks itself. Models it lists by id use the Gemini entries above."
+    },
+    {
+      "match": "antigravity:default", "tier": "strong", "relCost": 0.3,
+      "caps": { "tools": true },
+      "strengths": { "research": 0.5, "coding": 0.4, "writing": 0.3, "chat": 0.3, "cheap-chat": -0.2 },
+      "note": "Google Antigravity plan when its agent offers no model list: the model Antigravity picks itself."
     },
     {
       "match": "copilot:default", "tier": "strong", "relCost": 0.3,

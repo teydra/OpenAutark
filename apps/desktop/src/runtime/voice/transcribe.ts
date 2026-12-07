@@ -67,7 +67,7 @@ export type { FetchFn, Heard, HeardPart } from './transcribe-endpoint.ts';
 export type { HearOptions, Hearing } from './hear-file.ts';
 
 /** Providers without an OpenAI-compatible /audio/transcriptions (plans, CLIs, media-only APIs). */
-const NO_TRANSCRIPTION = new Set(['codex', 'claude', 'anthropic', 'gemini-cli', 'copilot', 'kimi-cli', 'elevenlabs', 'fal']);
+const NO_TRANSCRIPTION = new Set(['codex', 'claude', 'anthropic', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'elevenlabs', 'fal']);
 const NOT_SET_UP = 'Speech to text is not set up yet: nothing here can turn speech into text – no ChatGPT login, no model that listens, no transcription service and no downloaded speech model. Download a speech model (Settings › Models › Speech to text) or connect an OpenAI or OpenAI-compatible account with a transcription model.';
 const LOCAL_MISSING = 'You chose this device\'s own speech model for speech to text, and none is downloaded yet. Download one (Settings › Models › Speech to text) or choose another way.';
 /** A WAV up to this size is checked for voice before it is heard (a minute of 16 kHz PCM16 is 1.9 MB). */

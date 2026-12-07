@@ -9,7 +9,7 @@ import path from 'node:path';
 import { signal } from '@preact/signals';
 import type { Account, DetectionReport } from '../../../src/shared/model/providers.ts';
 import {
-  PLAN_LABELS, SIGN_IN_GAVE_UP, SIGN_IN_TEXT, SIGN_IN_WAIT_MS, cliMissing, startPlanSetup,
+  GOOGLE_ALREADY, INSTALL_WAIT_MS, PLAN_LABELS, SIGN_IN_GAVE_UP, SIGN_IN_TEXT, SIGN_IN_WAIT_MS, START_WAIT_MS, cliMissing, installTooLong, startPlanSetup, startTooLong,
   type PlanEnv, type PlanProvider, type PlanRpc, type PlanView,
 } from '../../../src/ui/onboarding/plan-setup.ts';
 
@@ -212,10 +212,45 @@ test('only an explicitly missing CLI triggers installation', () => {
   assert.equal(cliMissing(null, 'claude'), false);
 });
 
+test('AF-024: a refused sign-in ends the flow with its reason, also one that arrived before add answered', async () => {
+  const failures = signal<Record<string, { message: string; at: number }>>({});
+  const h = harness({ report: installed('antigravity'), rpc: { add: async () => {
+    failures.value = { acc_new: { message: 'Google refused it.', at: 1 } };
+    return account('acc_new', 'antigravity', { state: 'needs_login' });
+  } } });
+  const flow = startPlanSetup('antigravity', { ...h.env, failures });
+  assert.deepEqual(await flow.done, { ok: false, reason: 'sign-in', message: 'Google refused it.' });
+  assert.ok(h.timers.every((timer) => timer.cancelled));
+  assert.equal(h.focus.size, 0);
+});
+
+test('AF-024: an install or a sign-in start that never answers ends in a clear error', async () => {
+  const never = () => new Promise<never>(() => {});
+  for (const [rpc, report, ms, text] of [
+    [{ install: never }, missing('antigravity'), INSTALL_WAIT_MS, installTooLong('antigravity')],
+    [{ add: never }, installed('antigravity'), START_WAIT_MS, startTooLong('antigravity')],
+  ] as const) {
+    const h = harness({ report, rpc });
+    const deadlines: Array<{ ms: number; fire: () => void }> = [];
+    const flow = startPlanSetup('antigravity', { ...h.env, deadline: (after, fire) => { deadlines.push({ ms: after, fire }); return () => {}; } });
+    await until(() => deadlines.length === 1, 'a deadline runs');
+    assert.equal(deadlines[0].ms, ms);
+    deadlines[0].fire();
+    assert.equal((await flow.done as { message: string }).message, text);
+  }
+});
+
+test('Google plan: a second click names the sign-in this PC already has', async () => {
+  const existing = account('acc_g', 'antigravity');
+  const h = harness({ report: installed('antigravity'), accounts: [existing], rpc: { add: async () => existing } });
+  assert.deepEqual(await startPlanSetup('antigravity', h.env).done, { ok: true, accountId: 'acc_g' });
+  assert.equal(h.views.at(-1)!.text, GOOGLE_ALREADY);
+});
+
 test('the model setup retains the plan buttons and the reserved sign-in link cell', () => {
   const ui = path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui');
   const read = (file: string) => readFileSync(path.join(ui, file), 'utf8');
-  assert.deepEqual(PLAN_LABELS, { claude: 'Claude plan', codex: 'Codex plan' });
+  assert.deepEqual(PLAN_LABELS, { claude: 'Claude plan', codex: 'Codex plan', antigravity: 'Google plan' });
   const actions = read('onboarding/plan-actions.tsx');
   assert.ok(actions.includes('busy={running === provider}'), 'busy on the pressed button only');
   const setup = read('settings/ModelSetup.tsx');

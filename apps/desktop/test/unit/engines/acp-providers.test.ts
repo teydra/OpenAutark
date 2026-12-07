@@ -150,7 +150,8 @@ test('acp providers: Gemini CLI signs in through ACP authenticate, Copilot CLI w
   const auth = h.scripted.gemini.state.requests.filter((r: any) => r.method === 'authenticate');
   assert.deepEqual(auth.map((r: any) => r.params.methodId), ['oauth-personal']);
   assert.equal(h.accounts.get(gemini.id)?.state, 'ok', 'checked again when the sign-in ended');
-  assert.equal((await h.accounts.add({ provider: 'gemini-cli' })).id, gemini.id, 'one Gemini CLI account per PC');
+  assert.equal(gemini.home, path.join(PATHS.accounts, 'gemini-cli', gemini.id), 'AF-024: an added Gemini CLI account has its own home');
+  assert.deepEqual(h.folders.splice(0), [gemini.home]);
 
   const copilot = await h.accounts.add({ provider: 'copilot' });
   assert.equal(copilot.state, 'needs_login');
@@ -173,7 +174,12 @@ test('acp providers: Gemini CLI signs in through ACP authenticate, Copilot CLI w
   assert.equal(h.accounts.get(copilot.id)?.state, 'ok');
 
   await assert.rejects(h.accounts.logout(copilot.id), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
-  await h.accounts.remove(gemini.id); // its default home is never deleted (the service deletes no home)
+  await h.accounts.remove(gemini.id);
+  await h.accounts.detect(true);
+  await h.settle();
+  const own = await h.accounts.useFound('gemini-cli:default'); // the login of this PC, one per PC without a home
+  await h.settle();
+  await h.accounts.remove(own.id); // its default home is never deleted (the service deletes no home)
   assert.equal((await h.accounts.detect(true)).clis.find((cli) => cli.provider === 'gemini-cli')?.dismissed, true, 'detection does not add it back');
   await h.accounts.dispose();
   await h.registry.dispose();
@@ -209,7 +215,7 @@ test('acp providers: the "On this PC" row and the plan group in Settings', () =>
   // A plan with its own homes adds through Add account, never 'add'; its status command did not answer (runtime gaps 23.10.): it says so and offers a new scan.
   assert.deepEqual(cliRowView({ provider: 'codex', path: '/bin/codex' }, []), { name: 'Codex', hint: 'Installed · sign-in unknown', action: 'check', account: undefined });
   assert.equal(cliRowView({ provider: 'claude', path: '/bin/claude', version: '2.1.303', loggedIn: true }, [])?.action, undefined, 'a known login: nothing to check');
-  assert.deepEqual(cliRowView({ provider: 'gemini-cli' }, []), { name: 'Gemini CLI', hint: 'Not installed', action: undefined, account: undefined }, 'not installed: its fixed row, no Install (Workforce cannot install it)');
+  assert.deepEqual(cliRowView({ provider: 'gemini-cli' }, []), { name: 'Gemini CLI', hint: 'Not installed', action: 'install', account: undefined }, 'AF-024: Autark installs Gemini CLI');
   assert.deepEqual(cliRowView({ provider: 'codex' }, []), { name: 'Codex', hint: 'Not installed', action: 'install', account: undefined });
   assert.deepEqual([providerGroup('gemini-cli'), providerGroup('copilot'), PROVIDER_NAMES.copilot], ['plans', 'plans', 'Copilot CLI']);
   assert.deepEqual([SIGN_OUT.has('gemini-cli'), SIGN_OUT.has('copilot'), SIGN_OUT.has('codex')], [false, false, true]);
