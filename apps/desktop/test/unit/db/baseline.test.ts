@@ -1,7 +1,7 @@
 // The baseline (db/migrations/113-baseline.ts, round Schlank 26.11.2026): it is pinned to the schema the old chain
 // 001–113 left behind (the fingerprint was proved once against that chain, with every table's columns, keys, indexes and
 // rows); a new database takes it and every migration above it once; data below the supported floor (written before 0.3.9) is refused by
-// the start path without a copy, and by migrate() too – with the release that updates it and where to get it; so is a
+// the start path without a copy, and by migrate() too – with a backup-first repair message; so is a
 // first start in "Autark" while the old name's folder still holds the data (no empty database is made there); the
 // streaming rows' index serves its reads; the split tables keep their keys; a table rebuild step (foreignKeysOff, through
 // migrate()'s `more` with a deliberately broken step) that leaves a broken reference rolls back and turns foreign keys on again.
@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
-import { BASELINE, MIN_UPGRADE_SCHEMA, migrate, OLD_CHAIN_RELEASE, OLD_FOLDER, SCHEMA_VERSION, type Migration } from '../../../src/runtime/db/migrate.ts';
+import { BASELINE, MIN_UPGRADE_SCHEMA, migrate, OLD_FOLDER, olderData, SCHEMA_VERSION, type Migration } from '../../../src/runtime/db/migrate.ts';
 import { isUpgradeError, listUpgradeBackups, openDatabase, storedSchema, upgradePending } from '../../../src/runtime/db/upgrade.ts';
 
 const T = 1_700_000_000_000;
@@ -45,19 +45,23 @@ test('a new database takes the baseline and every migration above it, once', () 
   assert.deepEqual(master(stepwise), master(db));
 });
 
-/** The refusal's text for data at `schema`: the release that updates it and where it is. */
-const refusal = (at: number) => new RegExp(`This data is from an older Autark \\(schema ${at}\\)\\. Install Autark ${OLD_CHAIN_RELEASE.replace(/\./g, '\\.')} first \\(https://github\\.com/teydra/OpenAutark/releases/tag/v${OLD_CHAIN_RELEASE.replace(/\./g, '\\.')}\\) and start it once`);
+test('schema 91 repair guidance preserves the original and does not recommend an installer', () => {
+  const hint = olderData(91);
+  assert.match(hint, /schema 91/);
+  assert.match(hint, /Do not delete or overwrite the original data/);
+  assert.match(hint, /Back up the entire data folder/);
+  assert.doesNotMatch(hint, /install|https?:|0\.3\.(14|20)/i);
+});
 
-test('data from before 0.3.9 is refused with the release that updates it; nothing is copied or changed; from there on it updates', (t) => {
+test('data from before 0.3.9 is refused with a backup-first repair message; nothing is copied or changed; from there on it updates', (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-baseline-'));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   assert.equal(BASELINE, 113);
-  assert.equal(OLD_CHAIN_RELEASE, '0.3.20');
   const file = path.join(dir, 'workforce.db');
   const old = new Db(file);
   old.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT; INSERT INTO meta VALUES ('schema', '102');
             CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL); INSERT INTO agents VALUES ('ag_1', 'Mira');`);
-  const text = refusal(MIN_UPGRADE_SCHEMA - 1);
+  const text = /older Autark \(schema 102\).*Do not delete or overwrite the original data.*Back up the entire data folder/;
   assert.throws(() => migrate(old), text);
   assert.equal(schema(old), MIN_UPGRADE_SCHEMA - 1);
   old.close();
@@ -83,7 +87,7 @@ test('data from before 0.3.9 is refused with the release that updates it; nothin
   try { assert.equal(storedSchema(opened), SCHEMA_VERSION); } finally { opened.close(); }
 });
 
-test('a first start in "Autark" while the old name\'s folder still holds the data is refused with the release that moves it, without an empty database; a moved one opens', (t) => {
+test('a first start in "Autark" while the old name\'s folder still holds the data is refused with backup-first guidance, without an empty database; a moved one opens', (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-unmoved-'));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const data = path.join(dir, 'Autark');
@@ -94,9 +98,10 @@ test('a first start in "Autark" while the old name\'s folder still holds the dat
   const file = path.join(data, 'workforce.db');
   assert.throws(() => openDatabase({ file, dataDir: data, version: '0.3.21' }), (error: unknown) => {
     assert.ok(isUpgradeError(error) && error.stage === 'migration_failed');
-    assert.ok(error.message.includes(`"${OLD_FOLDER}"`));
-    assert.ok(error.message.includes('Install Autark 0.3.14 first (https://github.com/teydra/OpenAutark/releases/tag/v0.3.14)'), 'the release that moves the folder');
-    assert.ok(error.message.includes(`then Autark ${OLD_CHAIN_RELEASE} the same way`), 'and the one that updates what it leaves');
+    assert.match(error.message, /a folder from an older version of Autark/);
+    assert.ok(!error.message.includes(OLD_FOLDER));
+    assert.match(error.message, /Do not delete or overwrite the original data.*Back up the entire data folder/);
+    assert.doesNotMatch(error.message, /install|https?:|0\.3\.(14|20)/i);
     assert.ok(error.message.length <= 300, 'whole on the repair screen (repair/journal.ts keeps 300 characters)');
     return true;
   });

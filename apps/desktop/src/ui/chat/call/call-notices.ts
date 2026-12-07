@@ -11,14 +11,15 @@
 // only timer is one armed for the ring's end, so the line goes even before the runtime's next list.
 // It rings whatever the chat's notification level says: the call is the agent's own decision.
 // Team-Call 21.11.2026: registering also starts people audio (people-call.ts watchPeopleAudio) for the calls this window talks in.
+// 04.12.2026: the chat on screen is shownConversationId – an open task's room counts as open like any chat.
 // Owns: that signal, the provider, the tone. Never: decides a call's state (runtime/calls/ring.ts) or starts audio input.
 
+import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
-import { AI_VOICE_NOTICE, type LiveCall } from '../../../shared/model/call.ts';
-import { navigate } from '../../lib/router.ts';
+import { AI_VOICE_NOTICE, type LiveCall } from '../../../shared/model/call.ts';import { navigate } from '../../lib/router.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { liveList } from '../../lib/use-load.ts';
-import { activeConversationId } from '../../lib/store.ts';
+import { shownConversationId } from '../../lib/store.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { watchPeopleAudio } from './people-call.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice, type NoticeAction } from '../../shell/notices.ts';
@@ -37,6 +38,15 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 /** The calls that ring on this device now (not where it already talks in that chat). */
 export function ringingHere(calls: readonly LiveCall[], context: Pick<CallNoticeContext, 'now' | 'talking'>): LiveCall[] {
   return calls.filter((call) => call.state === 'ringing' && (call.until ?? 0) > context.now && !context.talking(call.conversationId));
+}
+
+/**
+ * Calls rebuilt (DESIGN 07.12.2026 §2.5): a ring plays its tone only when its alert is 'sound' – a display-only ring
+ * (RingPolicy at night, or the device set to "Display only") shows the same line without any sound. A ring without an
+ * alert (a linked PC on an older Autark) rings as before.
+ */
+export function ringsAloud(call: Pick<LiveCall, 'alert'>): boolean {
+  return call.alert === undefined || call.alert === 'sound';
 }
 
 /** The status line's call lines: a ring with Accept / Decline, a call on another device with Take over / Join. */
@@ -122,14 +132,15 @@ function watchCalls(talking: CallNoticeContext['talking']): void {
     if (armed !== undefined) clearTimeout(armed);
     armed = undefined;
     if (!ringing.length) { stopTone(); return; }
-    const until = Math.max(...ringing.map((call) => call.until ?? 0));
-    playTone(until);
+    const loud = ringing.filter(ringsAloud);
+    if (loud.length) playTone(Math.max(...loud.map((call) => call.until ?? 0))); else stopTone();
     armed = setTimeout(() => { armed = undefined; ringClock.value += 1; }, Math.max(0, Math.min(...ringing.map((call) => call.until ?? 0)) - Date.now()) + 50);
   });
 }
 
 /** Registers the provider (once per app start); `answer` and `talking` come from the chat header (CallHeader.tsx). */
 export function registerCallNotices(header: { answer: CallNoticeActions['answer']; talking: CallNoticeContext['talking'] }): () => void {
+  if (iosStoreTextOnly()) return () => {};
   watchCalls(header.talking);
   watchPeopleAudio(liveCalls, header.talking); // Team-Call: people in a call hear each other in every view
   const actions: CallNoticeActions = {
@@ -139,6 +150,6 @@ export function registerCallNotices(header: { answer: CallNoticeActions['answer'
   };
   return registerNotice(() => {
     void ringClock.value;
-    return callNotices(liveCalls.value, { now: Date.now(), open: activeConversationId.value, talking: header.talking }, actions);
+    return callNotices(liveCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking }, actions);
   });
 }

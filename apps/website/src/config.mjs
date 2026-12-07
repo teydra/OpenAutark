@@ -26,20 +26,13 @@ export const site = {
 // and the sentences about the working name and the coming release leave the site. README.md, "Beim Release".
 export const RENAMED = true;
 
-// The release channel before OpenAutark, private since 07.11.2026 (after the bridge release 0.3.3), so its releases are gone from the changelog.
-const OLD_REPO = 'teydra/proactive-agent-workforce-releases';
-
-const NAMES = RENAMED ? {
+const NAMES = {
   // Since the bridge release 0.3.3 the one public home is teydra/OpenAutark. These equal
   // apps/desktop/package.json (productName, artifactName, publish.repo) and apps/android. The site defaults to the Lite APK (no phone control by agents).
   // The full APK is linked separately. Both variants use the same package name.
   repo: 'teydra/OpenAutark',
   app: 'Autark',
-  files: { windows: 'autark-windows-x64.exe', macDmg: 'Autark-0.3.28-mac-universal-notarized.dmg', macZip: 'autark-mac-universal.zip', linux: 'autark-linux-x64.AppImage', android: 'autark-android-lite.apk', androidFull: 'autark-android.apk' },
-} : {
-  repo: OLD_REPO,
-  app: 'Proactive Agent Workforce',
-  files: { windows: 'workforce-windows-x64.exe', macDmg: 'workforce-mac-universal.dmg', macZip: 'workforce-mac-universal.zip', linux: 'workforce-linux-x64.AppImage', android: 'autark-android.apk' },
+  files: { windows: 'autark-windows-x64.exe', macDmg: 'Autark-0.3.34-mac-universal-notarized.dmg', macZip: 'autark-mac-universal-notarized.zip', linux: 'autark-linux-x64.AppImage', android: 'autark-android-lite.apk', androidFull: 'autark-android.apk' },
 };
 
 // What /get/mac serves: 'zip' or 'dmg'. 'dmg' only after the published DMG of that release passed its check on macOS.
@@ -82,23 +75,28 @@ export const release = {
   // build from the GitHub API when the network is available.
   fallback: {
     "windows": {
-      "version": "0.3.28",
-      "date": "2026-12-02",
-      "sizeMb": 146
+      "version": "0.3.34",
+      "date": "2026-12-07",
+      "sizeMb": 138
     },
     "mac": {
-      "version": "0.3.28",
-      "date": "2026-12-02",
-      "sizeMb": 272
+      "version": "0.3.34",
+      "date": "2026-12-07",
+      "sizeMb": 305
+    },
+    "macZip": {
+      "version": "0.3.34",
+      "date": "2026-12-07",
+      "sizeMb": 273
     },
     "linux": {
-      "version": "0.3.28",
-      "date": "2026-12-02",
+      "version": "0.3.34",
+      "date": "2026-12-07",
       "sizeMb": 153
     },
     "android": {
-      "version": "0.3.28",
-      "date": "2026-12-02",
+      "version": "0.3.34",
+      "date": "2026-12-07",
       "sizeMb": 6
     }
   },
@@ -111,7 +109,7 @@ export const platforms = [
   { id: 'windows', kind: 'pc', os: 'Windows', icon: 'windows', detail: 'Windows 10/11 · x64 installer', file: NAMES.files.windows },
   { id: 'mac', kind: 'pc', os: 'macOS', short: 'Mac', icon: 'apple', detail: `Universal · Apple silicon + Intel · ${macDownload.label}`, file: macDownload.file, alt: { label: 'ZIP', file: NAMES.files.macZip },
     // The preview label belongs to the macOS platform, not to a particular release.
-    versionLabel: 'macOS preview', versionNote: 'The DMG is notarized by Apple. The older ZIP is ad-hoc signed and not notarized.' },
+    versionLabel: 'macOS preview', versionNote: 'Apple notarized the app in both the DMG and ZIP.' },
   { id: 'linux', kind: 'pc', os: 'Linux', icon: 'linux', detail: 'x64 · AppImage', file: NAMES.files.linux },
   { id: 'android', kind: 'phone', os: 'Android', icon: 'android', detail: 'Android 8 or newer · APK', file: NAMES.files.android },
   { id: 'iphone', kind: 'phone', os: 'iPhone', icon: 'phone', detail: 'Web app · Home Screen · iOS 17 or newer', file: null },

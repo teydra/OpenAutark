@@ -36,6 +36,7 @@ import { listCompanies } from '../root/companies.ts'; // B-075
 import { linkedPhones, type LinkedPhone } from '../phone/linked.ts';
 import '../contracts/apps.ts'; // B-052: RuntimeServices.apps (the connected-apps line)
 import { pwshDir } from '../engines/wf-shim.ts'; // B-080 wave 3: the engines' PowerShell 7
+import { bashSentence, posixShell, type PosixShell } from '../engines/posix-shell.ts'; // task_ss5jx8n6
 import { PROVIDER_LABELS } from '../accounts/service-shape.ts';
 import { engineFor } from '../accounts/candidates.ts';
 import { isUsableState } from '../../shared/model/plan-roles.ts';
@@ -123,12 +124,16 @@ export const INSTRUCTION_FILES_LINE = 'My instructions are all in this prompt; a
  * text keeps its letters where $OutputEncoding is UTF-8 – shell.exec sets it (files.ts windowsShell), an engine's own
  * PowerShell 5.1 leaves it at ASCII – and (live 09.11.: python -c "…" lost its inner quotes) 5.1 drops a program's inner
  * double quotes.
+ * task_ss5jx8n6: where Git Bash is blocked by Smart App Control or fails (engines/posix-shell.ts, probed once per start),
+ * a last sentence names WSL's bash or says no bash runs here; a PC whose Git Bash works, or that has none, keeps the line.
  */
-export function windowsShellLine(platform: NodeJS.Platform, env: NodeJS.ProcessEnv = process.env, shell = false): string {
+export function windowsShellLine(platform: NodeJS.Platform, env: NodeJS.ProcessEnv = process.env, shell = false, posix: PosixShell | undefined = posixShell()): string {
   if (platform !== 'win32') return '';
   const python = 'Shells here: Python runs in UTF-8 (PYTHONUTF8=1) and finds the person\'s packages (tzdata …); `python -I` leaves both out, so my own scripts run as plain python and with -I I add -X utf8.';
-  if (pwshDir(env)) return `${python} My shell${shell ? ' and shell.exec are' : ' is'} PowerShell 7: text piped into programs and written by Set-Content stays UTF-8.`;
-  return `${python} PowerShell is Windows PowerShell 5.1: Get-Content and Set-Content read and write ANSI unless I pass -Encoding utf8, and text piped into a program arrives as ASCII (ä becomes ?) unless $OutputEncoding is UTF-8 – ${shell ? 'shell.exec sets it; ' : ''}in my engine's own PowerShell a command that pipes such text starts with $OutputEncoding=[Text.UTF8Encoding]::new($false). Windows PowerShell 5.1 hands a program its arguments without their inner double quotes, so code with quotes reaches python or node whole from a file.`;
+  const bash = bashSentence(posix);
+  const tail = bash ? ` ${bash}` : '';
+  if (pwshDir(env)) return `${python} My shell${shell ? ' and shell.exec are' : ' is'} PowerShell 7: text piped into programs and written by Set-Content stays UTF-8.${tail}`;
+  return `${python} PowerShell is Windows PowerShell 5.1: Get-Content and Set-Content read and write ANSI unless I pass -Encoding utf8, and text piped into a program arrives as ASCII (ä becomes ?) unless $OutputEncoding is UTF-8 – ${shell ? 'shell.exec sets it; ' : ''}in my engine's own PowerShell a command that pipes such text starts with $OutputEncoding=[Text.UTF8Encoding]::new($false). Windows PowerShell 5.1 hands a program its arguments without their inner double quotes, so code with quotes reaches python or node whole from a file.${tail}`;
 }
 
 /** English name of a language code ("de" → "German"); the code itself when unknown. */

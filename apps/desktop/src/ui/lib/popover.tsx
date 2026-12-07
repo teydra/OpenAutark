@@ -32,6 +32,8 @@ export interface PopoverProps {
   /** Lines the popover up sideways with this element instead of the anchor (a call line's menu ends under the
    *  call cell); the anchor stays the toggle, the vertical place and where Escape returns focus. */
   align?: HTMLElement | null;
+  /** Escape focus target: defaults to the anchor; null leaves focus alone. */
+  returnFocusTo?: HTMLElement | null;
   open: boolean;
   onClose: () => void;
   placement?: Placement;
@@ -130,14 +132,16 @@ export function Popover(props: PopoverProps) {
       if (ref.current?.contains(target) || props.anchor?.contains(target)) return;
       if ((target as Partial<Element>).closest?.('[data-keeps-popovers]') || covered(ref.current)) return;
       if (event.pointerType !== 'mouse') endTapHere();
-      props.onClose();
+      close.current();
     };
     const layerOf = (node: Element | null | undefined) => node?.closest('dialog[open]') ?? null;
     const onKey = (event: KeyboardEvent) => {
       const focused = layerOf(document.activeElement); // the keyboard in another dialog (one opened over this popover): its Escape
       if (event.key !== 'Escape' || (focused !== null && focused !== layerOf(ref.current)) || covered(ref.current)) return;
       // preventDefault: Escape closes only the popover, never a surrounding dialog (like lib/select.tsx).
-      event.preventDefault(); event.stopPropagation(); props.onClose(); props.anchor?.focus({ preventScroll: true });
+      event.preventDefault(); event.stopPropagation(); close.current();
+      const target = props.returnFocusTo === undefined ? props.anchor : props.returnFocusTo;
+      if (target?.isConnected) target.focus({ preventScroll: true });
     };
     document.addEventListener('pointerdown', onPointer, true);
     document.addEventListener('keydown', onKey, true);
@@ -145,7 +149,7 @@ export function Popover(props: PopoverProps) {
       document.removeEventListener('pointerdown', onPointer, true);
       document.removeEventListener('keydown', onKey, true);
     };
-  }, [props.open, props.anchor]);
+  }, [props.open, props.anchor, props.returnFocusTo]);
 
   if (!props.open) return null;
   return createPortal(

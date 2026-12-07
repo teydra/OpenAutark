@@ -10,6 +10,8 @@
 // lists live in lib/chat-lines.ts (re-exported here). phone-local 02.12.2026: inside a phone app (lib/local-store.ts) the chats,
 // their lines, the tasks, the agents and the people are its local store's (pwa/local-page.ts reads them in): loadAll asks only for
 // what no unit carries (session, settings, who works, accounts, usage, drafts, the calendar, the models).
+// 04.12.2026: a task opens as its room's chat (#/tasks/<id>) – `shownConversationId` is the chat on screen: the chat route's,
+// else the open task's room (`roomOf`); the open chat a reconnect keeps is that one.
 // Owns: the data signals, loaders and small upsert helpers.
 // Never: renders, or polls – freshness comes from events and reconnect reloads only.
 
@@ -35,7 +37,8 @@ import { behind, messages, newEpoch, putMessage, refreshSoon } from './chat-line
 import { readsLocal } from './local-store.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import { seedDrafts } from '../chat/composer/draft.ts';
-import { finishedWindow, replaceTasks, tasks, todos } from './task-map.ts';
+import { finishedWindow, replaceTasks, taskViews, tasks, todos } from './task-map.ts';
+import type { Task } from '../../shared/model/tasks.ts';
 
 export { route, isMobile };
 export { isSending, newestStoredSeq };
@@ -45,7 +48,19 @@ export {
 } from './chat-lines.ts';
 
 export const conversations = signal<ConversationSummary[]>([]);
+/** The chat route's chat – only for what is about the route (the Chats tab remembers it, the chat list marks it); whatever
+ *  asks which chat is on screen reads `shownConversationId` (a task's room counts, 04.12.2026). */
 export const activeConversationId = computed<string | null>(() => (route.value.view === 'chat' ? route.value.id : null));
+/** A task's room: its own id, a part's its top task's (one log per task – runtime/tasks/thread.ts roomOf). */
+export const roomOf = (task: Pick<Task, 'id' | 'parentId'>): string => task.parentId ?? task.id;
+/** The chat on screen: the chat route's, else the open task's room (the task's own id until its row is here). */
+export const shownConversationId = computed<string | null>(() => {
+  const at = route.value;
+  if (at.view === 'chat') return at.id;
+  if (at.view !== 'tasks' || !at.task) return null;
+  const task = taskViews.value.get(at.task);
+  return task ? roomOf(task) : at.task;
+});
 /** Every agent this device knows, archived ones too – the one agent list (Einfach-Runde 2, point 16); active and archived are filters on `archivedAt`. */
 export const allAgents = signal<Agent[]>([]);
 /** The agents to work with (not archived). */
@@ -108,7 +123,7 @@ export function upsertChat(chat: ConversationSummary, refresh = true): Conversat
 
 export function agentName(id: string): string {
   if (id === 'human') return selfIdentity(settings.value?.profile).name; // the caller, as the profile button names it
-  if (id === SYSTEM_ID) return 'Autark'; // the app's own to-dos (a sign-out, B-047 D10) – not "Former member" (Stanislaus 23.11.2026)
+  if (id === SYSTEM_ID) return 'Autark'; // the app's own to-dos (a sign-out, B-047 D10) – not "Former member" (owner 23.11.2026)
   return knownAgentMap.value.get(id)?.name ?? personName(id) ?? 'Former member'; // F-52: people of the organisation (lib/people.ts)
 }
 
@@ -149,7 +164,7 @@ export function ensureConversation(id: string): Promise<ConversationSummary | un
  * and dropped when it no longer exists.
  */
 function keepOpenChat(list: ConversationSummary[]): ConversationSummary[] {
-  const open = activeConversationId.value;
+  const open = shownConversationId.value;
   const held = open && !list.some((chat) => chat.id === open) ? conversationMap.value.get(open) : undefined;
   if (!held) return list;
   rpc.call('chats.get', { id: held.id }).then((chat) => { upsertChat(chat, false); }, (error: unknown) => {
@@ -201,7 +216,7 @@ export async function loadAll(): Promise<void> {
     // The Tasks page's calendar window (lib/day-store.ts; only what this connection may read).
     void loadDay(undefined, { tz: snapshot.settings.profile?.timezone });
     // Each chat's `last` goes into its list; lists lacking it catch up – the open chat first, then at most CATCH_UP_MAX.
-    const open = activeConversationId.value;
+    const open = shownConversationId.value;
     if (open && messages.has(open)) refreshSoon(open); // none in a phone app (chat-lines.ts)
     let caught = 0;
     for (const chat of snapshot.chats.filter((one) => one.last).sort((a, b) => (b.last?.createdAt ?? 0) - (a.last?.createdAt ?? 0))) {
@@ -242,5 +257,5 @@ export const updatePreferences = (patch: Partial<Preferences>): Promise<void> =>
 
 export const preferences = computed<Preferences>(() => settings.value?.preferences ?? {
   theme: 'system', sidebarOpen: true, sidebarWidth: 288,
-  workspaceOpen: false, workspaceWidth: 360, enterSends: true, openAtLogin: false, autoDownloadUpdates: false, keepPcAwake: true, navOrder: [],
+  workspaceOpen: false, workspaceWidth: 360, enterSends: true, openAtLogin: false, autoDownloadUpdates: false, keepPcAwake: true, memoryAwareTurns: true, navOrder: [],
 });

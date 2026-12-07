@@ -24,7 +24,7 @@ public final class ForgetJournalTest {
         // A Forget that ends normally, confirmed and proven: nothing is left.
         Map<String, String> prefs = new HashMap<>();
         ForgetJournal journal = new ForgetJournal(store(prefs));
-        journal.begin("c1", a);
+        journal.begin("c1", a, null);
         check("c1".equals(journal.leftover()) && a.equals(journal.leftoverOrigin()), "a begun Forget is found (a process that ends now finishes it at the next start)");
         check(journal.wipes().equals(Collections.singletonList(a)), "its origin is listed before anything is deleted");
         journal.ended("c1", a, true, true);
@@ -34,7 +34,7 @@ public final class ForgetJournalTest {
         check(prefs.isEmpty(), "and nothing stays in the prefs");
 
         // The PC not reached, the page storage not proven: both are said, the origin stays for the next start.
-        journal.begin("c2", b);
+        journal.begin("c2", b, null);
         journal.ended("c2", b, false, false);
         check(journal.leftover() == null, "the pairing went: no half-done Forget");
         check(journal.wipes().equals(Collections.singletonList(b)), "an unproven wipe keeps the origin listed");
@@ -48,9 +48,9 @@ public final class ForgetJournalTest {
 
         // The next start: never an origin a paired company uses, never the running Forget's.
         prefs.clear();
-        journal.begin("c1", a);
+        journal.begin("c1", a, null);
         journal.ended("c1", a, true, false);
-        journal.begin("c2", b);
+        journal.begin("c2", b, null);
         check(journal.due(Collections.<String>emptyList(), b).equals(Collections.singletonList(a)), "the running Forget's origin is left to it");
         check(journal.wipes().contains(b), "and stays listed for it");
         check(journal.due(Collections.singletonList(a), null).equals(Collections.singletonList(b)), "an origin a paired company uses is not handed out");
@@ -68,9 +68,9 @@ public final class ForgetJournalTest {
             @Override public String get(String key) { return m.get(key); }
             @Override public void put(String key, String value) { order.add(key); if (value == null) m.remove(key); else m.put(key, value); }
         });
-        watched.begin("c3", a);
-        check(order.equals(Arrays.asList(ForgetJournal.WIPE, ForgetJournal.ORIGIN, ForgetJournal.COMPANY)), "begin writes the origin's listing first, the company last");
-        watched.begin("c3", a);
+        watched.begin("c3", a, null);
+        check(order.equals(Arrays.asList(ForgetJournal.WIPE, ForgetJournal.ORIGIN, ForgetJournal.DEVICE, ForgetJournal.COMPANY)), "begin writes the origin's listing first, the company last");
+        watched.begin("c3", a, null);
         check(watched.wipes().size() == 1, "an origin is listed once");
 
         // An origin listed while its company was not removed yet (the process ended inside begin): the company stays paired,
@@ -106,7 +106,7 @@ public final class ForgetJournalTest {
         Companies again2 = new Companies(disk, store(new HashMap<>()));
         Map<String, String> owed = new HashMap<>();
         ForgetJournal forget = new ForgetJournal(store(owed));
-        forget.begin(drop, b);
+        forget.begin(drop, b, null);
         boolean saved = again2.removeNow(drop);
         if (saved) forget.ended(drop, b, true, true);
         disk.die();
@@ -117,7 +117,7 @@ public final class ForgetJournalTest {
 
         // A commit that fails: the removal is in memory only, the journal stays open – the next start finishes the Forget.
         disk.failing = true;
-        forget.begin(keep, a);
+        forget.begin(keep, a, null);
         boolean written = afterCrash.removeNow(keep);
         if (written) forget.ended(keep, a, true, true);
         check(!written && afterCrash.size() == 0, "a failed commit says so; in memory the company is gone (no company left: the gate cookie goes)");

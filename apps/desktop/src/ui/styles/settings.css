@@ -159,6 +159,7 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .state-chip.needs_login, .state-chip.cooling { color: var(--warn); }
 .state-chip.error { color: var(--danger); }
 .state-chip.disabled, .state-chip.unknown { color: var(--muted); }
+.state-chip.running { color: var(--success); font-weight: 600; }
 .masked {
   display: inline-block; min-width: 8ch; color: var(--secondary); font-family: var(--mono); font-size: calc(13px * var(--ui-text, 1));
   letter-spacing: 1px; white-space: nowrap; user-select: none;
@@ -295,3 +296,7 @@ dialog.dialog.voice-words-dialog { height: min(560px, calc(100vh - 2 * var(--dia
 .own-server-command { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--hover); }
 .own-server-command code { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: all; }
 .own-server-file { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); overflow-wrap: anywhere; }
+
+/* Settings › Secrets: an input recording's log (SecretForm InputRecordingLog). */
+.secret-input-log { display: grid; gap: 6px; }
+.secret-input-entries { margin: 0; padding-left: 18px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); max-height: 160px; overflow: auto; }

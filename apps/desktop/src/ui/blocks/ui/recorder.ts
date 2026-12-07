@@ -25,6 +25,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { openMicrophone } from '../../lib/microphone.ts';
 import { bridge, platform } from '../../lib/platform.ts';
+import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { dropTake as dropStored, loadTake, saveTake } from '../../pwa/idb.ts';
 import type { StoredTake } from '../../pwa/idb.ts';
 import { deviceConstraint, holdTake, releaseTake, rememberedDevice, takeBusy, useDeviceChoice } from './media-devices.ts';
@@ -54,7 +55,8 @@ function pickVideoType(): string | undefined {
 
 /** True when this browser can record live; otherwise the widget offers the OS recorder. */
 export function canRecordLive(mode: RecordMode): boolean {
-  if (typeof navigator === 'undefined' || !navigator.mediaDevices) return false;
+  // The iPhone Store build's app denies the page the microphone (PageBridge.swift): a video comes from the camera app there.
+  if (iosStoreTextOnly() || typeof navigator === 'undefined' || !navigator.mediaDevices) return false;
   if (mode === 'audio') return typeof AudioContext !== 'undefined' && typeof navigator.mediaDevices.getUserMedia === 'function'; // the app's capture, no MediaRecorder
   if (typeof MediaRecorder === 'undefined') return false;
   if (mode === 'screen') return platform === 'desktop' || typeof navigator.mediaDevices.getDisplayMedia === 'function';

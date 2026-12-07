@@ -8,6 +8,8 @@
 // work a text is about, the person's to-dos and what ended; a close can be quiet and carry its side work, its follow-ups
 // are what I set up in the same turn, and add/update take a priority (R2.13); an "Only me" to-do is read and helped
 // around, never given to an agent or closed by me, nor its quest while it is open.
+// 04.12.2026 (A4): a give to a colleague carries doneWhen; work given to me says from whom (· from the person); (C2) a close
+// asks once for a rating of a public skill I used.
 // Owns: these assertions only. Never: real engines or timers.
 
 import { test } from 'node:test';
@@ -21,6 +23,7 @@ import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { onlyMeLine } from '../../../src/runtime/tasks/service.ts';
 import { agent, harness } from '../chat/harness.ts';
+import { markUsed } from '../../../src/runtime/library/used.ts';
 
 function setup() {
   const h = harness(); // Sat 17 Oct 2026 09:00 UTC
@@ -149,7 +152,7 @@ test('a quest starts with quest "new"; a to-do goes into it, or into the quest o
   const h = setup();
   const quest = await h.run('tasks.add', { title: 'Windows signing', quest: 'new', doneWhen: 'Every installer is signed' });
   assert.equal(h.tasks.get(quest.data.taskId)!.kind, 'quest');
-  const first = await h.run('tasks.add', { title: 'Activate the certificate', for: 'Jonas', quest: quest.data.taskId });
+  const first = await h.run('tasks.add', { title: 'Activate the certificate', for: 'Jonas', doneWhen: 'The certificate is active at Certum', quest: quest.data.taskId });
   assert.equal(first.data.quest, quest.data.taskId);
   const second = await h.run('tasks.add', { title: 'Sign the first build', quest: first.data.taskId });
   assert.equal(second.data.quest, quest.data.taskId, 'a to-do\'s id means its quest');
@@ -193,7 +196,7 @@ test('tasks.list: my quests; one quest whole with its to-dos and thread; the ope
   h.tasks.create({ title: 'Release build with signing', parentId: quest.id, assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: 'ag_ida' });
   threadOf(h.services as RuntimeServices, quest.id);
   h.chats.send({ conversationId: quest.id, authorId: HUMAN_ID, body: 'Certum is active now.' });
-  assert.match((await h.run('tasks.list', {})).text, new RegExp(`^## My quests\\n- Windows signing · ${quest.id} · person: 1 open`));
+  assert.match((await h.run('tasks.list', {})).text, new RegExp(`^## My quests\\n- Windows signing · ${quest.id} · from the person · person: 1 open`));
   const whole = (await h.run('tasks.list', { id: quest.id })).text;
   assert.ok(whole.startsWith(`## Quest\n${quest.id} · open`), whole);
   assert.ok(whole.includes(`  - "Sign on the phone" · ${sign.id} · open since Sat 17 Oct`), whole);
@@ -219,11 +222,11 @@ test('tasks.list: every view shows the quest\'s next note, whoever set it – wh
 
   const jonasNote = 'next note Sun 18 Oct 09:00 (Jonas\'s)';
   const all = (await h.run('tasks.list', { who: 'all' })).text;
-  assert.ok(all.includes(`Windows signing · ${quest.id} · Jonas 1 · ${jonasNote}`), all);
-  assert.ok(all.includes(`Blog relaunch · ${bare.id} · me: 1 · no next note`), all);
+  assert.ok(all.includes(`Windows signing · ${quest.id} · from the person · Jonas 1 · ${jonasNote}`), all);
+  assert.ok(all.includes(`Blog relaunch · ${bare.id} · from the person · me: 1 · no next note`), all);
   const found = (await h.run('tasks.list', { search: 'Windows signing' })).text;
-  assert.ok(found.includes(`Windows signing · ${quest.id} · Jonas 1 · ${jonasNote}`), found);
-  assert.ok((await h.run('tasks.list', {})).text.includes(`Windows signing · ${quest.id} · Jonas 1 · ${jonasNote}`), 'my own list too: a colleague\'s note counts');
+  assert.ok(found.includes(`Windows signing · ${quest.id} · from the person · Jonas 1 · ${jonasNote}`), found);
+  assert.ok((await h.run('tasks.list', {})).text.includes(`Windows signing · ${quest.id} · from the person · Jonas 1 · ${jonasNote}`), 'my own list too: a colleague\'s note counts');
   const whole = (await h.run('tasks.list', { id: quest.id })).text;
   assert.ok(whole.includes('\nNext note Sun 18 Oct 09:00 (Jonas\'s).\n'), whole);
   assert.ok((await h.run('tasks.list', { id: build.id })).text.includes(`\nNext note Sun 18 Oct 09:00 (Jonas's) (on ${quest.id}).\n`), 'a to-do shows its quest\'s next note');
@@ -335,4 +338,16 @@ test('task_52zcqqxn: done or dropped on a task someone else already ended is an 
   const mine = h.tasks.create({ conversationId: h.chat.id, title: 'Sort the files', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
   assert.equal((await h.run('tasks.update', { id: mine.id, status: 'done', result: 'Sorted' }, h.ctx(mine.id))).error, false);
   assert.equal((await h.run('tasks.update', { id: mine.id, status: 'done', result: 'Sorted' }, h.ctx(mine.id))).error, false, 'my own repeat: as before');
+});
+
+test('closing a task asks once for a rating of the public skill I used on it (04.12.2026, C2)', async () => {
+  const h = setup();
+  markUsed(h.services as RuntimeServices, 'ag_ida', 'anthropics-skills-pdf');
+  const first = h.tasks.create({ title: 'Fill the tax form', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
+  const kept = await h.run('tasks.update', { id: first.id, notes: 'Page 2 first' });
+  assert.equal(kept.data.rate, undefined, 'only a close asks');
+  const closed = await h.run('tasks.update', { id: first.id, status: 'done', result: 'Filled and saved as form.pdf' });
+  assert.equal(closed.data.rate, 'I used public skill anthropics-skills-pdf on this: library.rate {id, stars, note} – one honest line helps every team.');
+  const second = h.tasks.create({ title: 'File the receipts', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
+  assert.equal((await h.run('tasks.update', { id: second.id, status: 'done', result: 'Filed' })).data.rate, undefined, 'once per entry');
 });

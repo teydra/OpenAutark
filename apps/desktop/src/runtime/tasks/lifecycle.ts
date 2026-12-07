@@ -21,6 +21,8 @@
 // Rebuild tasks P2 (30.11.2026): every wake and notice is on the task – an agent's turn runs in the task's room, a notice
 // opens the task –, never in a chat; a task created waiting on other tasks tells nobody yet: its owner hears when it is
 // free (tasks/depends.ts).
+// 04.12.2026 (A4 chains): the end is told to every giver of a task passed on (ledger.givers), nearest first, once each – no
+// longer only to the last; (A3) a new part that is an agent's ask has no "Part:" line – its asker's line stands there.
 // Owns: wakes, notifications and status lines that follow a task change.
 // Never: shows unchecked work as verified, wakes the one who made the change, or wakes archived agents.
 
@@ -53,8 +55,9 @@ export class TaskLifecycle {
 
   created(task: Task): void {
     // One log per task (P4): a new part stands in its task's room as one quiet line ("Part: Sign the build · Ida"); an ask
-    // made from a line's block needs none – that line stands there already.
-    if (task.parentId && !task.messageId) this.t.line(task, { type: 'note', text: `Part: ${excerpt(task.title, 60)} · ${nameOf(this.t.s, task.assigneeId ?? HUMAN_ID)}`, details: { taskId: task.id } }, task.createdBy);
+    // made from a line's block needs none – that line stands there already –, nor an agent's tasks.add ask: its asker's
+    // line follows at once (A3 rule 1, 04.12.2026, tasks/human.ts postAsk).
+    if (task.parentId && !task.messageId && !agentAsk(task)) this.t.line(task, { type: 'note', text: `Part: ${excerpt(task.title, 60)} · ${nameOf(this.t.s, task.assigneeId ?? HUMAN_ID)}`, details: { taskId: task.id } }, task.createdBy);
     if (task.status === 'waiting' && (task.waitingOn?.on !== 'task' || !task.dependsOn?.length)) {
       this.changed({ ...task, status: 'open', waitingOn: undefined }, task, task.createdBy);
       if (task.assigneeKind === 'agent') return; // work created in an explicit wait doesn't start now
@@ -132,21 +135,30 @@ export class TaskLifecycle {
     if (task.status === 'done') this.verification.start(task, by);
   }
 
-  /** Whoever gave the work hears how it ended – not the one who ended it, not its owner, nobody for a quiet end. */
+  /**
+   * Whoever handed the work on hears how it ended – each giver of its chain once, nearest first (A4 chains, 04.12.2026:
+   * ledger.givers, tasks/give.ts; a task never given on: its giver) – not the one who ended it, not its owner, nobody for
+   * a quiet end. A farther giver reads to whom it gave the task and who had it at the end.
+   */
   private tellGiver(task: Task, by: string, alreadyTold?: string): void {
-    const giver = giverOf(task);
+    if (task.result?.quiet) return;
     const owner = task.assigneeId ?? HUMAN_ID;
-    if (task.result?.quiet || giver === by || giver === owner || giver === SYSTEM_ID || giver === alreadyTold) return;
-    if (answeredTodo(task) && giver === task.createdBy) return; // the asker reads the person's own line
+    const chain = giversNearestFirst(task);
     const title = excerpt(task.title, 120);
     const word = task.status === 'done' ? 'done' : 'dropped';
-    if (isHumanActor(giver)) {
-      tell(this.t.s, isPersonId(giver) ? giver : HUMAN_ID, { kind: 'done', title: `${task.status === 'done' ? 'Done' : 'Dropped'}: ${excerpt(task.title, 80)}`, body: excerpt(task.result?.summary ?? '', 160), taskId: task.id });
-      return;
-    }
-    const onParent = this.whereOf(task, giver).taskId; // its own open task, else the ended task itself (its room)
-    const lines = [`"${title}" (${task.id}), which I gave ${nameOf(this.t.s, owner)}, is ${word}.`, ...endNote(task, true)];
-    tell(this.t.s, giver, { reason: 'child', taskId: onParent ?? task.id, key: onParent ? `task:${onParent}` : `child:${task.id}`, note: lines.join('\n') });
+    chain.forEach((giver, index) => {
+      if (giver === by || giver === owner || giver === SYSTEM_ID || giver === alreadyTold) return;
+      if (answeredTodo(task) && giver === task.createdBy) return; // the asker reads the person's own line
+      if (isHumanActor(giver)) {
+        tell(this.t.s, isPersonId(giver) ? giver : HUMAN_ID, { kind: 'done', title: `${task.status === 'done' ? 'Done' : 'Dropped'}: ${excerpt(task.title, 80)}`, body: excerpt(task.result?.summary ?? '', 160), taskId: task.id });
+        return;
+      }
+      const handedTo = index === 0 ? owner : chain[index - 1]; // nearest first: each gave it to the one before it in this list
+      const atEnd = handedTo === owner ? '' : ` – ${nameOf(this.t.s, owner)} had it at the end`;
+      const onParent = this.whereOf(task, giver).taskId; // its own open task, else the ended task itself (its room)
+      const lines = [`"${title}" (${task.id}), which I gave ${nameOf(this.t.s, handedTo)}, is ${word}${atEnd}.`, ...endNote(task, true)];
+      tell(this.t.s, giver, { reason: 'child', taskId: onParent ?? task.id, key: onParent ? `task:${onParent}` : `child:${task.id}`, note: lines.join('\n') });
+    });
   }
 
   /** Where another agent's turn about `task` runs – where its own work lives: its own open parent task (its room); else nowhere in particular. */
@@ -221,6 +233,17 @@ function dropWaitLine(t: TaskServiceImpl, task: Task): void {
   } catch (error) {
     t.s.log?.warn('the last wait line was not replaced', { taskId: task.id, error: String(error) });
   }
+}
+
+/** An agent's ask to a person (a person's to-do with a widget an agent made): its line in the room is the asker's own. */
+function agentAsk(task: Task): boolean {
+  return task.assigneeKind === 'human' && task.widget !== undefined && !isHumanActor(task.createdBy) && task.createdBy !== SYSTEM_ID;
+}
+
+/** Who handed `task` on, nearest first, each once: its giver (giverOf), then its chain (ledger.givers) back to the first. */
+function giversNearestFirst(task: Task): string[] {
+  const chain = [giverOf(task), ...[...(task.ledger.givers ?? [])].reverse()];
+  return chain.filter((id, index) => id && chain.indexOf(id) === index);
 }
 
 /** A to-do the person answered through its widget or declined: their own line in the chat says it (answer-receipt.ts). */

@@ -105,14 +105,15 @@ test('feedback.status: sending with a receiver; receiving only with the team key
 });
 
 
-test('feedback.context: the vault\'s and pattern redaction, the runtime log\'s diagnostics – for a chat device; a service without it answers the words as they are', async () => {
+test('feedback.context: the vault\'s and pattern redaction, never the runtime log (03.12.2026) – for a chat device; a service without it answers the words as they are', async () => {
   const { env, service } = setup();
-  env.setDiagnostics(true);
+  env.setDiagnostics(true); // the old "include diagnostics" switch no longer brings the log back
   const feedback = service();
   const context = feedback.context('The list jumps. password = hunter2');
   assert.match(context.text, /The list jumps/);
   assert.doesNotMatch(context.text, /hunter2/);
-  assert.match(context.diagnostics ?? '', /engine failed/);
+  assert.equal('diagnostics' in context, false, 'no log excerpt in the answer');
+  assert.doesNotMatch(JSON.stringify(context), /engine failed|sk-proj|alex/, 'nothing of the runtime log (it holds a warning here) is in it');
   const table = new HandlerTable(); registerApp(table);
   const entry = table.get('feedback.context')!;
   assert.equal(allowedScope(entry.rule, PHONE), true);

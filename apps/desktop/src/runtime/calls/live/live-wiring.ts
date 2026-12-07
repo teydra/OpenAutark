@@ -1,0 +1,91 @@
+// Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.1, package P2): wires the call's live state – the hub, the Bridge into
+// the agents' turns, the Digest of their work, the voice Stop – into today's calls (runtime/calls/wiring.ts createCalls
+// calls wireLive once the call rows, the realtime sessions, the talker and the rings exist; stopCalls calls stopLive).
+// One set per runtime; the hub hears the call log's start and end, the call's chat rows (voice-events.ts tapMessages)
+// and – once P4 attaches one – its voice session.
+// Owns: that wiring and the lookups liveHubOf / liveOf. Never: the parts' logic or another package's wiring.
+
+import type { CallLiveHub } from '../../../shared/model/call-live.ts';
+import type { RuntimeServices } from '../../contracts.ts';
+import { realTimers, type Timers } from '../../flow/timers.ts';
+import type { CallParts } from '../wiring.ts';
+import { voiceUsesTalker } from '../voice/wiring.ts';
+import { Bridge } from './bridge.ts';
+import { Digest } from './digest.ts';
+import { CallLive, type CallSource } from './hub.ts';
+import { CallStops } from './stop.ts';
+import { contextPack, voiceInstructions } from './voice-context.ts';
+import { createChatOpener, type ChatOpener } from '../../decision/engine-runner.ts';
+import { tapMessages } from './voice-events.ts';
+import { voiceTool } from './voice-tools.ts';
+
+/** The live parts of one runtime. */
+export interface Live {
+  hub: CallLive;
+  bridge: Bridge;
+  stops: CallStops;
+  digest: Digest;
+  stop(): void;
+}
+
+const lives = new WeakMap<object, Live>();
+
+/** Builds and connects the live parts (tests pass a fake call log, timers and model). */
+export function createLive(services: RuntimeServices, log: CallSource, timers: Timers = realTimers, talkerEnds?: (callId: string) => boolean, opener?: ChatOpener): Live {
+  const hub = new CallLive({ services: () => services, log, timers });
+  let made = opener;
+  const chats: ChatOpener = (request) => (made ??= createChatOpener(services))(request);
+  const bridge = new Bridge({ services: () => services, hub, timers, chats, talkerEnds: talkerEnds ?? ((callId) => voiceUsesTalker(services, callId)) });
+  const digest = new Digest({ services: () => services, hub, timers });
+  const stops = new CallStops({ services: () => services, hub, bridge, timers, rules: (entry) => voiceInstructions(hub, entry) });
+  const warn = (what: string) => (error: unknown) => services.log.warn(`call live: ${what} failed`, { error: String(error) });
+  hub.parts = {
+    utterance: (entry) => bridge.utterance(entry),
+    answered: (entry) => bridge.answered(entry),
+    delegated: (entry, agentId, text, mode) => { void bridge.voiceRead(entry.state.callId, agentId, text, mode).catch(warn('hand-over')); },
+    stop: (entry, by) => { void stops.stop(entry, by).catch(warn('stop')); },
+    resume: (entry, how, note) => { stops.resume(entry, how, note); },
+    roles: (entry) => {
+      if (!entry.session) return;
+      entry.session.redirect(voiceInstructions(hub, entry));
+      entry.session.inform(contextPack(hub, entry, digest), 'context');
+    },
+    // The stop first: what it decided for its agents, the end's verdict leaves alone.
+    ended: (entry, handOver) => { const decided = stops.ended(entry, handOver); bridge.end(entry, handOver, decided); },
+    toolCall: (entry, name, args) => voiceTool({ hub, bridge, stops, digest }, entry, name, args),
+  };
+  const untap = tapMessages(hub, () => services);
+  return {
+    hub, bridge, stops, digest,
+    stop: () => { untap(); digest.stop(); bridge.stop(); hub.stop(); },
+  };
+}
+
+/** Starts the live parts for this runtime. */
+export function wireLive(services: RuntimeServices, calls: CallParts): void {
+  if (lives.has(services)) return;
+  try { lives.set(services, createLive(services, calls.log)); } catch (error) {
+    services.log.warn('call live parts did not start', { error: String(error) });
+  }
+}
+
+/** Shutdown of the live parts. */
+export function stopLive(services: object): void {
+  lives.get(services)?.stop();
+  lives.delete(services);
+}
+
+/** The runtime's call hub (P3's Gate and tools, P4's voice calls reach it here), or undefined (tests, headless). */
+export function liveHubOf(services: object): CallLiveHub | undefined {
+  return lives.get(services)?.hub;
+}
+
+/** All live parts (the call.say tool, the calls.* RPC, the "## Live call" section, the talker's hand-over). */
+export function liveOf(services: object): Live | undefined {
+  return lives.get(services);
+}
+
+/** Tests: a runtime's live parts built by createLive, found as liveOf finds them. */
+export function setLive(services: object, live: Live | undefined): void {
+  if (live) lives.set(services, live); else lives.delete(services);
+}

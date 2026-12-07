@@ -9,6 +9,20 @@
 // up (a signalling tunnel, a refusal or a tunnel closed with 'quota') goes to the events as `limit` (Konrad #1425).
 // Never: trusts a box key its device's key did not sign, accepts tunnels, or makes this phone findable.
 import Foundation
+#if canImport(os)
+import os
+#endif
+
+/// The registration's steps with their ms since connect() began (Konrad 03.12.2026, Store-E2E 47128866125: "did not register" after
+/// 15 s on a slow runner – were the 15 s gone before the hello went out?). Fixed words and numbers only: no key, code or address.
+enum RelayTrace {
+    #if canImport(os)
+    private static let log = Logger(subsystem: "com.teydralab.autark", category: "relay")
+    static func step(_ what: StaticString, _ ms: Int64) { log.notice("relay \(String(describing: what), privacy: .public) +\(ms, privacy: .public) ms") }
+    #else
+    static func step(_ what: StaticString, _ ms: Int64) {}
+    #endif
+}
 
 public protocol RelayEvents: AnyObject {
     /// A device this phone sees came online (true) or left (false) at the server.
@@ -82,14 +96,22 @@ public final class RelayLink: WebSocketListener {
 
     /// Connects and registers; returns once the server said ready.
     public func connect(url: String) throws {
-        let link = try connector.connect(url: url, listener: self)
+        lock.lock(); startedAt = Clock.nowMs(); lock.unlock()
+        RelayTrace.step("connect", 0)
+        let link: WebSocketLink
+        do { link = try connector.connect(url: url, listener: self) } catch { RelayTrace.step("socket failed", sinceStart()); throw error }
+        RelayTrace.step("socket open", sinceStart())
         lock.lock(); socket = link; lock.unlock()
         link.start()
         do { _ = try ready.get(timeout: 15) } catch {
+            RelayTrace.step("register timeout or closed", sinceStart())
             close()
             throw AutarkError("The meeting server did not register this phone.")
         }
     }
+
+    private var startedAt: Int64 = 0
+    private func sinceStart() -> Int64 { lock.lock(); defer { lock.unlock() }; return Clock.nowMs() - startedAt }
 
     public var isUp: Bool { lock.lock(); defer { lock.unlock() }; return !downFlag && ready.isDone }
 
@@ -261,10 +283,13 @@ public final class RelayLink: WebSocketListener {
         guard let frame = try? Json.object(text), let type = Json.str(frame, "t") else { return }
         switch type {
         case "challenge":
-            guard let n = Json.str(frame, "n"), n.count <= 64 else { close(); return }
+            guard let n = Json.str(frame, "n"), n.count <= 64 else { RelayTrace.step("challenge refused", sinceStart()); close(); return }
+            RelayTrace.step("challenge", sinceStart())
             sendJson(hello(n, v2: Proofs.n(frame["max"]) >= 2))
+            RelayTrace.step("hello sent", sinceStart())
         case "ready":
             for entry in frame["online"] as? [Any] ?? [] { if let map = entry as? JSONObject { seen(map) } }
+            RelayTrace.step("ready", sinceStart())
             ready.complete(true)
         case "presence":
             if frame["online"] as? Bool == true { seen(frame) }
@@ -281,7 +306,7 @@ public final class RelayLink: WebSocketListener {
             sendJson(["t": "beat"] as JSONObject)
         default:
             let ref = Json.num(frame, "ref", -1)
-            if ref < 0 { return }
+            if ref < 0 { if type == "error" && !ready.isDone { RelayTrace.step("server error before ready", sinceStart()) }; return }
             lock.lock(); let future = pending[ref]; lock.unlock()
             future?.complete(frame)
         }
@@ -315,9 +340,11 @@ public final class RelayLink: WebSocketListener {
     }
 
     public func closed(_ reason: String) {
+        let ms = sinceStart()
         lock.lock()
         if downFlag { lock.unlock(); return }
         downFlag = true
+        if !ready.isDone { RelayTrace.step("socket closed before ready", ms) }
         let waiting = Array(pending.values)
         let open = Array(tunnels.values)
         tunnels.removeAll()

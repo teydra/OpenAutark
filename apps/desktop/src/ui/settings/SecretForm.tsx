@@ -8,8 +8,8 @@
 // Owns: this form and the band's foot (BandFoot). Never: displays, logs or keeps a value after saving.
 
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
-import type { SecretFileEntry, SecretGroup, SecretGroupKind, SecretInfo } from '../../shared/model/security.ts';
+import { useEffect, useState } from 'preact/hooks';
+import type { SecretFileEntry, SecretGroup, SecretGroupKind, SecretInfo, SecretInputLog } from '../../shared/model/security.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { Button } from '../lib/ui.tsx';
 import { Select, useBusy, type Option } from './controls.tsx';
@@ -83,6 +83,44 @@ function GroupFields(props: { draft: GroupDraft; onChange: (next: Partial<GroupD
   );
 }
 
+const when = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+const ACTION_WORDS: Record<SecretInputLog['entries'][number]['action'], string> = { record: 'Recorded', replay: 'Entered', refused: 'Refused', approved: 'Allowed again' };
+
+/** An input recording (owner 06.12.2026): no value to type here – it is recorded on its device. Its status, its
+ *  log (who recorded or replayed it, when, where, how it went) and, after a replay that seemed to fail, the person's OK
+ *  for one more try. Never shows a point or a label. */
+function InputRecordingLog(props: { id: string }) {
+  const [log, setLog] = useState<SecretInputLog | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [busy, run] = useBusy();
+  useEffect(() => {
+    let live = true;
+    rpc.call('secrets.inputLog', { id: props.id }).then((next) => { if (live) setLog(next); }, (failure) => { if (live) setError(errorText(failure)); });
+    return () => { live = false; };
+  }, [props.id]);
+  const approve = () => void run(async () => {
+    try { setLog(await rpc.call('secrets.inputApprove', { id: props.id })); } catch (failure) { setError(errorText(failure)); }
+  });
+  if (error) return <p class="secret-field-hint">{error}</p>;
+  if (!log) return <p class="secret-field-hint">Loading…</p>;
+  return (
+    <div class="secret-input-log">
+      <span class="field-label">Input recording · {log.device}</span>
+      <p class="secret-field-hint">
+        {log.status === 'check'
+          ? 'The last replay looked like it did not work. The AI tries again only after you allow it here (or on the phone when it asks).'
+          : 'Recorded on its device. To change it, ask the AI to record it again.'}
+      </p>
+      {log.status === 'check' && <Button variant="secondary" class="small" busy={busy} onClick={approve}>Allow one more try</Button>}
+      <ul class="secret-input-entries">
+        {log.entries.slice().reverse().map((entry, index) => (
+          <li key={`${entry.at}-${index}`}>{when(entry.at)} · {ACTION_WORDS[entry.action] ?? entry.action} · {entry.agent} · {entry.result}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function SecretForm(props: { target?: SecretTarget; onDone: () => void; onCancel: () => void }) {
   const { target } = props;
   const single = target?.type === 'single' ? target.info : undefined;
@@ -131,7 +169,9 @@ export function SecretForm(props: { target?: SecretTarget; onDone: () => void; o
             <Select label="Type" value={kind} options={NEW_KINDS} onChange={setKind} />
           </>
         )}
-        {grouped
+        {single?.kind === 'input-sequence'
+          ? <InputRecordingLog id={single.id} />
+          : grouped
           ? <GroupFields draft={draft} onChange={(next) => { if (next.fields) setFields(next.fields); if (next.removed) setRemoved(next.removed); }} />
           : (
             <>

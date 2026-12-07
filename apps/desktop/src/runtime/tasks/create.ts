@@ -8,10 +8,13 @@
 // the person whose chat line started it gave it – they read it and hear how it ends. A to-do placed under a task goes into
 // that task's quest (tasks/quests.ts: a top-level to-do that gets one becomes a quest). The owner is resolved before (team
 // goes through tasks/give.ts pickOwner – TaskService.createTo). Its owner hears of it at once (lifecycle.created).
+// 04.12.2026: a new task's id is this device's next stamp (numbers syncedId; the old task_ shape while stamps are off); its
+// room keeps that id, so task rooms are numbered like chats.
 // Owns: building and inserting a new task. Never: gives a task to an unknown or archived agent, leaves it without an
 // owner, or takes an origin from an agent's or a person's text (runtime code sets it).
 
-import { HUMAN_ID, SYSTEM_ID, newId } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import { syncedId } from '../numbers/index.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { CreateTaskInput, Task, TaskView } from '../../shared/model/tasks.ts';
@@ -82,7 +85,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   const now = s.clock.now();
   const armed = input.widget && assigneeKind === 'human' ? prepareWidget(input.widget, now, options.runtimeWidget ? SYSTEM_ID : input.createdBy, dayZone(s)) : undefined;
   const task: Task = {
-    id: newId('task', now), kind, title: input.title.trim(), notes: input.notes ?? '',
+    id: syncedId(s.db, 'task', now, input.createdBy), kind, title: input.title.trim(), notes: input.notes ?? '',
     status: 'open', assigneeKind, createdBy: input.createdBy, priority: input.priority ?? 0,
     ledger: {
       movedAt: now, ...(input.checklist?.length ? checklistLedger(input.checklist) : input.plan?.length ? { plan: input.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) } : {}),

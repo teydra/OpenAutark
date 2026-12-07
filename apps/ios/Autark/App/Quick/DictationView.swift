@@ -1,3 +1,4 @@
+#if !APP_STORE
 // Owns: the app's dictation sheet (DictateIntent, the Control Center's "Diktat", autark://dictate): it records with the microphone
 // (AVAudioRecorder, 16 kHz mono 16-bit WAV – the format every PC hears locally, as the Android bubble's pieces; AAC/m4a only a PC
 // with a window could hear) under a client id made when the take starts, and on "Senden" the take becomes a TASK through the one task
@@ -130,3 +131,5 @@ struct DictationView: View {
         }
     }
 }
+
+#endif

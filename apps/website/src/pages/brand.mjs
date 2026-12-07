@@ -1,7 +1,7 @@
 // Owns: /brand/, the name, marks, colours and type for press and partners.
 // Never: drawing the marks (brand.mjs).
 import { site, maker } from '../config.mjs';
-import { page, pageHero } from '../layout.mjs';
+import { page, pageHero, releaseLine } from '../layout.mjs';
 import { icon } from '../icons.mjs';
 import { wordmarkSvg, markSvg, appIconSvg, COLORS } from '../brand.mjs';
 
@@ -69,12 +69,12 @@ ${pageHero({ root, crumb: 'Brand', title: 'The mark that <em>starts on its own.<
       <h2 id="long">Long description</h2>
       <p>${site.name} gives one person the strength of a whole team. A manager agent receives your work and hands it to specialists for research, marketing, finance or the web, while a private secretary looks after your day. Agents talk to you in chats, take tasks from one inbox, delegate among themselves, and wake up on their own on schedules, messages and events, so work continues even when you are not watching.</p>
       <p>Instead of selling another AI subscription, ${site.name} runs on the plans people already have, through the official tools of each provider (OpenAI Codex for ChatGPT plans, Claude Code for paid Claude plans), and optionally on API keys or local models. Everything lives on the user’s own computer. The user chooses how far agents go: in Trust AI mode they work with the user’s rights and text steers them; in Secure mode the app asks before every command and refuses stored cards and its spending tools, though a purchase or post clicked on a website is not stopped by code. Settings, skills and memory are open files, so the AI can set up and extend the app by itself.</p>
-      <p>${site.name} is made by ${maker.company} in ${maker.location}, founded by ${maker.founder}. It grew up in ${maker.umbrella}, the Teydra Lab family of tools that let people stay above their agents, and was developed under the working name Proactive Agent Workforce.</p>
+      <p>${site.name} is made by ${maker.company} in ${maker.location}, founded by ${maker.founder}. It grew up in ${maker.umbrella}, the Teydra Lab family of tools that let people stay above their agents.</p>
       <h2 id="facts">Facts</h2>
       <table><tbody>
-        <tr><th>Product</th><td>${site.name} (working name: Proactive Agent Workforce)</td></tr>
+        <tr><th>Product</th><td>${site.name}</td></tr>
         <tr><th>Category</th><td>Desktop app · AI agents · productivity</td></tr>
-        <tr><th>Platforms</th><td>Windows, macOS and Linux, version ${rel.windows.version}</td></tr>
+        <tr><th>Platforms</th><td>${releaseLine(rel)}</td></tr>
         <tr><th>Price</th><td>Free download; AI usage billed by the user’s own providers</td></tr>
         <tr><th>Maker</th><td><a href="${maker.companyUrl}" rel="noopener">${maker.company}</a>, ${maker.location}</td></tr>
         <tr><th>Founder</th><td><a href="${maker.founderUrl}" rel="noopener">${maker.founder}</a></td></tr>

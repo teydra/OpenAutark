@@ -1,12 +1,12 @@
-// The keyring name of a data folder that came from the old product name ("Proactive Agent Workforce"; 0.3.0 moved the
-// folder to "Autark"). macOS and Linux derive the key that protects secrets and cookies from the app's name (Keychain item,
-// keyring entry), so a moved folder carries the old name in <data>/keyring-name: the app goes by it until `ready`
-// (Electron has read the keyring name by then) and by its own name afterwards, so titles and menus show the new name.
-// Windows keeps its key in `Local State` inside the folder; a fresh install has no marker.
-// Owns: reading the marker and the name until `ready`. Never: moves or writes data, imports electron at runtime.
+// Preserve the original storage key for renamed profiles. A foreground signed Mac start can
+// copy it to the real name. Collision or failure keeps the old identifier and the original item.
+// Remove this compatibility path only once all supported profiles and restore copies use Autark.
+// Owns: the startup name and marker transition. Never reads key material.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
+
+import { OLD_FOLDER } from '../shared/model/old-profile.ts';
 
 export const KEYRING_MARKER = 'keyring-name';
 
@@ -31,12 +31,28 @@ export interface KeyringApp {
 }
 
 /** The top of main/index.ts, before anything reads safeStorage. app.setName can change the default userData, so the folder stays pinned. */
-export function applyKeyringName(app: KeyringApp, platform: string = process.platform): void {
+export function applyKeyringName(
+  app: KeyringApp,
+  platform: string = process.platform,
+  copyOnMac?: () => 'copied' | 'unavailable' | 'denied',
+): 'denied' | void {
   if (!app.isPackaged || platform === 'win32') return;
   const dir = app.getPath('userData');
   const name = readMarker(dir);
   const own = app.getName();
   if (!name || name === own) return;
+  if (platform === 'darwin' && name === OLD_FOLDER && own === 'Autark' && copyOnMac) {
+    const result = copyOnMac();
+    if (result === 'denied') return 'denied'; // Do not immediately ask again via Electron.
+    if (result === 'copied') {
+      try {
+        unlinkSync(path.join(dir, KEYRING_MARKER));
+        return; // identical key bytes; neither the profile nor the original key was rewritten
+      } catch {
+        // The original marker is still present. Start with the original this time.
+      }
+    }
+  }
   app.setName(name);
   app.setPath('userData', dir);
   void app.whenReady().then(() => app.setName(own));

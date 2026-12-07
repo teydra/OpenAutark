@@ -52,10 +52,10 @@ test('the renderers: a path link or code span is a chip – data-path, the path 
   assert.equal(md('[**fett**](</srv/R&D notes/a.md> "old")'),
     '<p><a data-path="/srv/R&amp;D notes/a.md" title="/srv/R&amp;D notes/a.md"><strong>fett</strong></a></p>\n', 'label markup kept, escaped, the path as title');
   // FCMWO5R5: Paula's inline code – the file's name shows, the folders before it are hidden text
-  assert.equal(md('Datei: `C:\\Users\\Heess\\AppData\\Roaming\\Autark Companies\\company-2\\workspace\\podcast-ki-power\\Einwilligungserklaerung_Stanislaus_Hees.pdf`'),
-    '<p>Datei: <a data-path="C:\\Users\\Heess\\AppData\\Roaming\\Autark Companies\\company-2\\workspace\\podcast-ki-power\\Einwilligungserklaerung_Stanislaus_Hees.pdf"'
-    + ' title="C:\\Users\\Heess\\AppData\\Roaming\\Autark Companies\\company-2\\workspace\\podcast-ki-power\\Einwilligungserklaerung_Stanislaus_Hees.pdf">'
-    + '<span data-dir="">C:\\Users\\Heess\\AppData\\Roaming\\Autark Companies\\company-2\\workspace\\podcast-ki-power\\</span>Einwilligungserklaerung_Stanislaus_Hees.pdf</a></p>\n');
+  assert.equal(md('Datei: `C:\\Users\\Alex\\AppData\\Roaming\\Autark Companies\\company-2\\workspace\\podcast-ki-power\\Einwilligungserklaerung_Alex_Doe.pdf`'),
+    '<p>Datei: <a data-path="C:\\Users\\Alex\\AppData\\Roaming\\Autark Companies\\company-2\\workspace\\podcast-ki-power\\Einwilligungserklaerung_Alex_Doe.pdf"'
+    + ' title="C:\\Users\\Alex\\AppData\\Roaming\\Autark Companies\\company-2\\workspace\\podcast-ki-power\\Einwilligungserklaerung_Alex_Doe.pdf">'
+    + '<span data-dir="">C:\\Users\\Alex\\AppData\\Roaming\\Autark Companies\\company-2\\workspace\\podcast-ki-power\\</span>Einwilligungserklaerung_Alex_Doe.pdf</a></p>\n');
   assert.equal(md('See `C:\\Users\\ann\\Workforce\\` now'),
     '<p>See <a data-path="C:\\Users\\ann\\Workforce\\" title="C:\\Users\\ann\\Workforce\\" data-folder=""><span data-dir="">C:\\Users\\ann\\</span>Workforce<span data-dir="">\\</span></a> now</p>\n',
     'a folder: its icon, its name without the closing separator');

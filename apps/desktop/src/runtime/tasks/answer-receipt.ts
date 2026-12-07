@@ -10,7 +10,9 @@
 //   on the asker's own part of that task when it has one, tasks/thread.ts taskInRoom), and a turn
 //   it runs in that chat takes the line in at its next step (dispatcher.steer). It reads the line once, in the chat.
 // - B-054: a chat-free to-do has no chat – no message is posted (the answer stays on the to-do's row) and the
-//   author is woken with reason 'answer' on its task, the line and the files' paths as the note.
+//   author is woken with reason 'answer' on its task, the line and the files' paths as the note. 04.12.2026 (A3 rule 1):
+//   an agent's ask always answers in a room (its line's, else its own – tasks/human.ts), so for an ask this branch is only
+//   the fallback when no room could be made; the person's own chat-free to-dos keep it.
 // Only a real, active agent is woken: the person's own to-dos and host-made ones (approvals) have no author agent.
 // Also the evidence a completed to-do keeps (its files, else the summary).
 // Owns: the line, the wake and the evidence. Never: changes the task (the caller does).

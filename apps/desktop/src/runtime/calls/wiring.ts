@@ -5,6 +5,8 @@
 // chat.call tool and the context fold use (callLogOf, realtimeOf, talkerOf, ringsOf, inLiveCall); Team-Call 21.11.2026: the
 // mesh method between people's PCs (call-peer.ts). A call otherwise runs on the device (shared/voice/conversation.ts).
 // Shutdown: stopCalls (compose/lifecycle.ts); start-up: endCallsLeftOpen (main.ts reconciliation, after the sync listens).
+// Calls rebuilt (workspace DESIGN.md 07.12.2026 §6): createCalls hands today's objects (CallParts) to the new wirings –
+// live/live-wiring.ts, live/gate-wiring.ts, voice/wiring.ts, audio-port/wiring.ts –, and stopCalls stops them first.
 // Owns: that wiring. Never: provider protocol.
 
 import WebSocket from 'ws';
@@ -19,6 +21,10 @@ import { realTimers, type Timers } from '../flow/timers.ts';
 import { RealtimeCalls } from './realtime/session.ts';
 import { Rings } from './ring.ts';
 import { CallTalker } from './talker.ts';
+import { stopAudioPort, wireAudioPort } from './audio-port/wiring.ts';
+import { stopGate, wireGate } from './live/gate-wiring.ts';
+import { stopLive, wireLive } from './live/live-wiring.ts';
+import { stopVoice, voiceCallsOf, wireVoice } from './voice/wiring.ts';
 
 /** A ws client socket to the provider (no redirects, bounded frames). */
 export const wsConnect: SocketFactory = (url, headers) => new WebSocket(url, { headers, followRedirects: false, maxPayload: 4 * 1024 * 1024 }) as unknown as EngineSocket;
@@ -28,11 +34,15 @@ const realtimes = new WeakMap<object, RealtimeCalls>();
 const talkers = new WeakMap<object, CallTalker>();
 const rings = new WeakMap<object, Rings>();
 
-export function createCalls(services: RuntimeServices, options: { connect?: SocketFactory; timers?: Timers; voice?: ChatOpener; fetch?: PushFetch } = {}): { log: CallLog; realtime: RealtimeCalls; talker: CallTalker; rings: Rings } {
+/** Today's call objects of one runtime – what the rebuilt calls' wirings (live, gate, voice, audio port) plug into. */
+export interface CallParts { log: CallLog; realtime: RealtimeCalls; talker: CallTalker; rings: Rings }
+
+export function createCalls(services: RuntimeServices, options: { connect?: SocketFactory; timers?: Timers; voice?: ChatOpener; fetch?: PushFetch } = {}): CallParts {
   const log = new CallLog(() => services);
-  const realtime = new RealtimeCalls({ services: () => services, log, connect: options.connect ?? wsConnect, timers: options.timers ?? realTimers });
-  const talker = new CallTalker({ services: () => services, voice: options.voice ?? createChatOpener(services), calls: log });
-  log.onStart((conversationId, callId) => talker.started(conversationId, callId)); // the voice's session opens with the call (decision 7.1)
+  const realtime = new RealtimeCalls({ services: () => services, log, connect: options.connect ?? wsConnect, timers: options.timers ?? realTimers, voices: () => voiceCallsOf(services) });
+  // Calls rebuilt: the talker's voice joins the call's one voice seam (voice/voice-calls.ts holdTalker) whenever it holds a call;
+  // the voice's session opens with the call (decision 7.1) only when the talker is its voice – VoiceCalls decides that on the call's start.
+  const talker = new CallTalker({ services: () => services, voice: options.voice ?? createChatOpener(services), calls: log, opened: (conversationId, callId) => voiceCallsOf(services)?.holdTalker(conversationId, callId) });
   log.onEnd((conversationId, callId, handOver) => talker.ended(conversationId, callId, handOver)); // the voice's last act (decision 8.4)
   registerCallPeer(services); // Team-Call: join notes and WebRTC signals between people's PCs
   const ring = new Rings({ services: () => services, log, timers: options.timers ?? realTimers, fetch: options.fetch });
@@ -40,7 +50,13 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   realtimes.set(services, realtime);
   talkers.set(services, talker);
   rings.set(services, ring);
-  return { log, realtime, talker, rings: ring };
+  const parts: CallParts = { log, realtime, talker, rings: ring };
+  // Calls rebuilt (DESIGN 07.12.2026 §6): live state (P2), Gate and rings (P3), voice engines (P4), Audio Port (P4)
+  wireLive(services, parts);
+  wireGate(services, parts);
+  wireVoice(services, parts);
+  wireAudioPort(services, parts);
+  return parts;
 }
 
 /** The runtime's call rows, or undefined (tests, headless setups). */
@@ -71,6 +87,10 @@ export function realtimeOf(services: object): RealtimeCalls {
 
 /** Shutdown: realtime sessions close, the talker's unanswered lines go to the agent, open calls end at the next start. */
 export function stopCalls(services: object): void {
+  stopAudioPort(services);
+  stopVoice(services);
+  stopGate(services);
+  stopLive(services);
   realtimes.get(services)?.stop();
   rings.get(services)?.stop();
   rings.delete(services);

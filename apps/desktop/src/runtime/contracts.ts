@@ -75,7 +75,8 @@ export interface SettingsService {
 export interface OrgService {
   spaces(): Space[];
   saveSpace(input: Partial<Space> & { name: string }): Space;
-  list(options?: { includeArchived?: boolean }): Agent[];
+  /** includeArchived: with the archived agents that left a trace; untouched (06.12.2026) also those that left none. */
+  list(options?: { includeArchived?: boolean; untouched?: boolean }): Agent[];
   get(id: string): Agent | undefined;
   require(id: string): Agent;
   /** The agent's instructions: its SYSTEM.md now ('' without one) – the one place they live (agent-core). */
@@ -281,6 +282,8 @@ export interface WakeQueue {
   /** Addition (C3), optional so simple fakes stay valid: withdraws the unclaimed wake under a coalesce key
    *  (a provisional wake); false when none waits there (already claimed or gone). */
   cancelKey?(agentId: string, coalesceKey: string): boolean;
+  /** Optional as cancelKey: whether an unclaimed wake waits under a coalesce key. */
+  hasKey?(agentId: string, coalesceKey: string): boolean;
 }
 
 export interface Scheduler {
@@ -314,6 +317,8 @@ export interface Dispatcher {
   urgent(agentId: string, conversationId: string): Promise<void>;
   activity(): AgentActivity[];
   // --- additions (R3-D); optional so simple fakes stay valid
+  /** 06.12.2026: running turns per account id on this PC (accounts.running – owner-only, never in activity()). */
+  accountsInUse?(): Record<string, number>;
   /** B-083: a note into the agent's running turn `runId` (task_52zcqqxn: a colleague ended its task – tasks/owners.ts stopRuns). */
   tell?(agentId: string, runId: string, text: string, onLost?: () => void): Promise<unknown>;
   /** Stops one running turn by run id (RPC runs.cancel); false when it is not running here. */
@@ -327,7 +332,11 @@ export interface Dispatcher {
   /** B-080: a person's line in a group chat folded into the agent's running turn wherever it runs, without a pick or a waiting line (chat/delivery-route.ts). */
   hear?(agentId: string, conversationId: string): Promise<boolean>;
   /** D15: a call's live voice relays `text` into the agent's running turn in that chat ('next': only where it lands at the next model request); false = not steered (calls/talker.ts). */
-  relay?(agentId: string, conversationId: string, text: string, mode: 'now' | 'next'): Promise<boolean>;
+  relay?(agentId: string, conversationId: string, text: string, mode: 'now' | 'next', options?: { pick?: boolean }): Promise<boolean>;
+  /** Calls rebuilt (§5.5): no turn of the agent starts while any hold key stands; its wakes wait. `ms`: released by itself after. */
+  hold?(agentId: string, key: string, ms?: number): void;
+  /** Lifts one hold key; the agent's due wakes run once its last key is gone. False: no such hold. */
+  release?(agentId: string, key: string): boolean;
   /** The person's emergency stop (agents/work-stop.ts): no new turn while halted. */
   setHalted?(halted: boolean): void;
   /** Aborts every running turn at once as the person's Stop; their runs and when they ended. */

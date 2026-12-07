@@ -164,6 +164,15 @@ test('save_secret stores a field\'s value once and returns only the handle; save
   assert.equal(groups[0]!.kind, 'login');
   assert.equal(groups[0]!.source, 'stripe.com');
   assert.ok(!JSON.stringify(totp).includes('JBSWY3DPEHPK3PXP'));
+  // A manually selected login without provenance becomes discoverable by site after enrollment.
+  Object.assign(t.services.secrets, { groups: () => [{ id: 'existing', kind: 'login', label: 'Existing login' }] });
+  const enrolled = await tool(tools, 'browser.save_totp').run({ group: 'existing' }, t.ctx);
+  assert.equal(Boolean(enrolled.isError), false);
+  assert.equal(groups[1]!.source, 'stripe.com');
+  Object.assign(t.services.secrets, { list: () => [{ id: 'existing-totp', field: 'totp', kind: 'totp', group: { id: 'existing' } }] });
+  const refused = await tool(tools, 'browser.save_totp').run({ group: 'existing' }, t.ctx);
+  assert.equal(refused.isError, true);
+  assert.equal(groups.length, 2, 'regular setup cannot replace an existing stored key');
   await rig.browser.close();
 });
 

@@ -67,6 +67,9 @@ final class CompanyLink {
                 for (Map.Entry<String, String> entry : values.entrySet()) {
                     if (entry.getValue() == null) edit.remove(entry.getKey()); else edit.putString(entry.getKey(), entry.getValue());
                 }
+                // N5: a real change, so the whole memory state is written – also on a retry after a commit that failed (DiskCommit)
+                String sync = DiskCommit.next(prefs.getString(DiskCommit.KEY, null));
+                if (sync == null) edit.remove(DiskCommit.KEY); else edit.putString(DiskCommit.KEY, sync);
                 return edit.commit();
             }
         };

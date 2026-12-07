@@ -6,6 +6,9 @@
 // Ranking: score buckets of SCORE_BUCKET, then authority (skill > document > hint), then score, then id.
 // Runde „Halb“ 21.11.2026: an agent's find that names no folder reads what is the agent's to read (reachOf) – before, the whole
 // tree, so other agents' own notes came up as hits; the subconscious's thoughts file is no note and never a hit.
+// 04.12.2026: after the local list (cut to `limit` as before) up to three public library skills that pass the bar are appended
+// (find/library.ts, kind public-skill) – never in front of a local hit; `library:<id>` opens through open(). 06.12.2026: only
+// when the query is about doing work, or none of the local skills fits it (find/library.ts wantsPublic).
 // Owns: the merge, the ranking and an agent's default reach. Never: grants anything, stores query text, or opens anything by itself.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -18,10 +21,11 @@ import { noteCandidates, referenceCandidates, type FindCaller, type Found, type 
 import { GONE, openNote, openSkill, type OpenInput, type Opened } from './open.ts';
 import { catalogCandidates, openCatalog } from './catalog.ts';
 import { openSecret, secretCandidates } from './secrets.ts';
+import { libraryCandidates, openLibrary } from './library.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { queryFolders } from '../knowledge/acl.ts';
 
-export const ALL_KINDS: readonly FindKind[] = ['main-skill', 'product-skill', 'note', 'reference', 'document', 'secret'];
+export const ALL_KINDS: readonly FindKind[] = ['main-skill', 'product-skill', 'note', 'reference', 'document', 'secret', 'public-skill'];
 export type { FindCaller };
 export const MAX_LIMIT = 20;
 const SCORE_BUCKET = 0.05;
@@ -84,7 +88,12 @@ export class FindService {
       const [best, other] = known.score >= found.score ? [known, found] : [found, known];
       merged.set(found.id, { ...best, section: best.section ?? other.section, why: [...new Set([best.why, other.why].flatMap((why) => why.split(' · ')))].join(' · ') });
     }
-    return [...merged.values()].sort(rankOrder).slice(0, limit);
+    const local = [...merged.values()].sort(rankOrder).slice(0, limit);
+    // 04.12.2026: up to three public skills that pass the bar come after the local ones and never push one out (find/library.ts);
+    // 06.12.2026: only for a query about doing work, or one none of our own skills fits (the local list decides that)
+    const own = new Set(local.map((found) => found.id));
+    const publicOnes = (await quiet(() => libraryCandidates(services, caller, gather, local))).filter((found) => !own.has(found.id));
+    return [...local, ...publicOnes];
   }
 
   /** Opens one page of a candidate. */
@@ -98,6 +107,7 @@ export class FindService {
     else if (prefix === 'note' || prefix === 'ref') opened = openNote(services, caller, local, input); // references are knowledge rows
     else if (prefix === 'cat') opened = openCatalog(services, caller, local, input); // B-078: a home project entry
     else if (prefix === 'secret') opened = openSecret(services, local, input); // F19: a secrets catalog entry (handles, never a value)
+    else if (prefix === 'library') opened = await openLibrary(services, caller, local, input); // 04.12.2026: a public library entry (network)
     if (!opened) throw new WorkforceError('not_found', GONE);
     return { candidate: opened.candidate, text: opened.text, page: opened.page, pages: opened.pages, ...(opened.changed ? { changed: opened.changed } : {}), follow: [] };
   }
@@ -119,7 +129,7 @@ const ROOT_PASS = 100;
  * (memory-tree.ts scopeOfPath) – not other agents' own folders; `root` when notes lie directly in memory/ (company-wide too).
  * The whole tree when that cannot be read.
  */
-function reachOf(services: RuntimeServices, agentId: string): { folders: string[]; root: boolean } {
+export function reachOf(services: RuntimeServices, agentId: string): { folders: string[]; root: boolean } {
   try {
     const top = services.knowledge.memoryBrowse('');
     const free = top.folders.map((folder) => folder.path).filter((path) => !OWNED.has(path) && path !== 'company');

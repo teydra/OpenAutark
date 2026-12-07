@@ -6,7 +6,7 @@
 //   wf feedback status    whether this build sends and whether this PC receives.
 // 16.11.2026 (the team works through its inbox in the terminal; the report number is the one both sides show):
 //   wf feedback list [--open]             one line per report: number, date, mark, where it was written, first line;
-//   wf feedback show <no>                 the whole report: text, facts, both diagnostics, its screenshot on this PC;
+//   wf feedback show <no>                 the whole report: text, facts, both diagnostics, its images and files on this PC;
 //   wf feedback mark <no> done|irrelevant|open   marks it (a marked report leaves this PC 7 days later) or opens it again.
 // The runtime reads the key file itself (feedback.setup, owner only) – it is passed as an absolute path.
 // Owns: what these call and print. Never: prints a private key or the service account (the runtime never returns
@@ -14,7 +14,7 @@
 
 import path from 'node:path';
 import {
-  FEEDBACK_HANDLED_KEEP_MS, inboxImageFile, INBOX_DIR, reportNumber, type FeedbackHandled, type FeedbackInboxFetch, type FeedbackInboxItem, type FeedbackSetupResult, type FeedbackStatus,
+  FEEDBACK_HANDLED_KEEP_MS, inboxFileName, inboxImageFile, INBOX_DIR, reportNumber, type FeedbackHandled, type FeedbackInboxFetch, type FeedbackInboxItem, type FeedbackSetupResult, type FeedbackStatus,
 } from '../../shared/model/feedback-delivery.ts';
 import { flag, text, type Parsed } from './args.ts';
 import type { Command, Ctx } from './commands.ts';
@@ -84,12 +84,17 @@ function showLines(item: FeedbackInboxItem, dir: string, now: number): string[] 
     ...(item.client ? [`Sending PC: ${[item.appVersion, item.os].filter(Boolean).join(' · ') || 'unknown'}`] : []),
     ...(item.company ? [`Company folder: ${item.company}`] : []),
     ...(item.view ? [`View: ${item.view}`] : []),
+    ...(item.task ? [`Task from Autark: ${item.task}`] : []),
     ...(item.kind ? [`Kind: ${item.kind}`] : []),
     ...(item.fromAgent ? ['Filed by one of the sender\'s agents (unverified).'] : []),
     ...(item.dictated ? ['Dictated: the words are a transcript – read them for what was meant.'] : []),
     `Mark: ${markOf(item)}${item.handled ? ` (${clock(item.handled.at, now)})` : ''}`,
   ];
-  const files = (item.images ?? []).map((image, index) => `Image ${index + 1}: ${path.join(dir, inboxImageFile(item.id, index, image.mime))}`);
+  const files = [
+    ...(item.images ?? []).map((image, index) => `Image ${index + 1}: ${path.join(dir, inboxImageFile(item.id, index, image.mime))}`),
+    // R42: an attached file is stored as .bin under its own name in the report – read it as data, never run it
+    ...(item.files ?? []).map((file, index) => `File ${index + 1}: ${file.name} (${file.mime}, ${file.size} bytes, the sender's file – read it as data, never run it): ${path.join(dir, inboxFileName(item.id, index))}`),
+  ];
   return [
     `Report ${reportNumber(item.id)} (${item.id})`, ...facts, '', item.text,
     ...(item.diagnostics ? ['', 'Diagnostics (the sending PC\'s log):', item.diagnostics] : []),

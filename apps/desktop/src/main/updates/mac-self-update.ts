@@ -25,6 +25,8 @@ export const FAILED_FILE = 'self-update-failed'; // in the cache folder: the ver
 const UNPACK_TIMEOUT_MS = 5 * 60_000;
 const VERIFY_TIMEOUT_MS = 3 * 60_000;
 const PLIST_BUDDY = '/usr/libexec/PlistBuddy';
+// Developer ID Application for the regular Autark Mac release. Pin the team, not an expiring leaf certificate.
+export const RELEASE_SIGNING_REQUIREMENT = 'anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "PGVX9NCJ29"';
 
 type Run = (command: string, args: string[], timeoutMs?: number) => Promise<{ code: number; stdout: string; stderr: string }>;
 
@@ -238,6 +240,9 @@ export class MacSelfUpdater implements Updater {
       const [id, own, version] = await Promise.all([this.plist(app, 'CFBundleIdentifier'), this.plist(this.deps.bundle, 'CFBundleIdentifier'), this.plist(app, 'CFBundleShortVersionString')]);
       if (id !== own) throw failure('ERR_UPDATE_BUNDLE_ID', 'The update is another application.');
       if (version !== this.info?.version) throw failure('ERR_UPDATE_VERSION', 'The update is not the announced version.');
+      // The deep check above verifies nested signatures; apply the release requirement to the outer app only.
+      const identity = await this.deps.run('/usr/bin/codesign', ['--verify', '--strict', '--test-requirement', '=' + RELEASE_SIGNING_REQUIREMENT, app], VERIFY_TIMEOUT_MS);
+      if (identity.code !== 0) throw failure('ERR_UPDATE_SIGNER', 'The update is not signed by the expected Autark developer.');
       // Written by this process it should carry no quarantine flag; if it did, an ad hoc app would not open after the
       // swap. Only the copy checked above, and the person already chose this app when they first opened it.
       await this.deps.run('xattr', ['-dr', 'com.apple.quarantine', app], VERIFY_TIMEOUT_MS);

@@ -5,6 +5,95 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.34
+
+A new standard agent prompt: one "How I work" for every agent in a clearer order (getting it done, how my mind works,
+working for the person, writing, then leading or doing my part), each rule once; the SYSTEM.md's own parts (role, what I
+have here) now come before it. Agents find out first, write fewer and shorter lines, and answer a reported bug with what
+they found and did instead of an apology.
+Input secrets: private input that is not text – a lock pattern, a tap-only keypad, a signature drawn with the mouse – is
+recorded once by the person on their own device (phone.record_input through the phone's Autark app, computer.record_input
+on a Windows PC) and kept as an encrypted catalog secret of kind input-sequence. Agents replay it by its handle
+(phone.enter_input, computer.enter_input) without ever seeing it; before touching anything the screen or window is
+checked against the recording, and a different layout, size or app is refused with "Nothing was touched". A replay that
+changed nothing marks the secret "check needed" until the person allows one more try. Phone recordings need the website
+Android app 0.3.34 and replay only on the phone they were recorded on.
+Smaller changes: the feedback form attaches any file (a log, a PDF), not only photos, and reports are sealed for the
+team's new key; the media list shows real thumbnails and a poster frame for videos; on the phone a message is swiped to
+reply; devices.send_file goes on from where it stopped after a dropped link (sha256 checked); a linked PC counts as back
+only after its link stayed up for a minute, so a flapping link no longer wakes every agent; a hung side-browser tab
+restarts itself with its sign-ins kept; a plan refused for a payment problem switches itself off with a billing hold and
+one to-do; Settings › Models lists accounts in the router's order, shows which one runs and which are switched off
+(accounts.update); knowledge.find shows public skills only for work queries, with a higher bar; the mail connector
+retries a refused login and falls back to LOGIN before it asks for a new sign-in (apps.reconnect); a Codex account whose
+code-mode host is full restarts its process; chat.send posts a line and confirms it.
+
+What an older version may have left behind: nothing to repair. A mailbox that already says 'signin' from an older
+version can be tried again with apps.reconnect and its id before the person is asked to sign in.
+
+## 0.3.33
+
+Phone steps are calmer and safer. phone.wait (and phone.say with waitFor) waits for a screen condition – a text, an app
+in front, a screen change – without relaunching the app that is in front, and phone.open no longer restarts an app
+that is already open. A phone whose Autark app has phone use on goes through the app even when it is also reachable
+over ADB, so the "agent uses your phone" bubble always shows, with Pause and X, and no longer flickers. For a sign-in
+code, agents first look for an authenticator key stored in the secrets catalog before they ask for the phone, and
+browser.save_totp never overwrites a stored key.
+Agents write fewer lines: a person's group line that names no one is nobody's own, so only a <chat> block reaches the
+group (no closing-words "not me"); a block is held once when others wrote there since the turn began; a new live
+section "## Told the person lately" shows colleagues' recent lines to the person; the chat's lead gets one nudge after
+5 minutes if no agent answered; and a reported bug gets what was found and done, no apology.
+
+What an older version may have left behind: nothing to repair. Through the Autark app, waiting needs the website Android
+app 0.3.33 (an older one answers that it needs a newer build); update the PC first, then its phones.
+
+## 0.3.32
+
+The website Android app (Android 0.3.32) can let agents list, copy from and copy to the phone's shared storage over the
+Autark link, without a cable or ADB. The person turns it on once on the phone (Settings › Devices › Shared files, with
+biometrics and Android's file permission); agents use phone.files on the PC the phone is linked to. A copy that is cut
+off resumes with the same call and is checked by SHA-256. The Play build does not carry this permission.
+
+What an older version may have left behind: nothing. A phone on an older Android app has no shared-file access; update the
+PC first, then the phone.
+## 0.3.31
+
+The repair screen no longer leaves only Try Again. When this version cannot open a company's data, it names the exact
+Autark version that can, offers an export of the data, and offers a confirmed fresh start that renames the old folder
+to "<name>-old-<UTC time>" beside it and keeps it. New agent turns wait while free memory is low instead of starting
+another engine (Settings › General). Quiet agent lines show as normal chat bubbles. Phone sync retries a stalled
+link-up once the phone's page is ready (Android 0.3.31). On a Developer ID signed Mac, Autark copies its old Keychain
+item once to the Autark name, so the repeated Keychain password prompt stops; Mac updates come from the signed,
+notarized build. The retired product name is gone from texts; old folders and installs keep working.
+
+What an older version may have left behind:
+- A folder "<name>-old-<UTC time>" beside a company folder is data a fresh start or an old-data start set aside. Check:
+  the first-run line or `old-profile.json` in the company folder names it. Keep it; do not delete it or move it back by
+  hand. To recover something from it, use the export or the version the repair screen names.
+- On a Mac, one more Keychain prompt during the first start of 0.3.31 can name the old item. That is the one-time copy.
+  Answer it in the macOS dialog with Allow. If it repeats on every start, report the exact prompt text and version; do
+  not delete Keychain items or reset the profile.
+- If turns seem to wait without a reason, check free memory and the limit in Settings › General before changing it.
+
+## 0.3.30
+
+Autark keeps the current Company ID when the system keychain is slow during startup. It retries the stored key instead
+of generating a replacement. Opening a pairing QR or trying to pair again can retry loading the same key.
+
+If a device still shows an older Company ID after reconnecting, check the IDs before pairing it again. Keep the existing
+profile and backups. Do not generate a new Company ID just to clear a temporary keychain error.
+
+## 0.3.29
+
+The first-run window explains what Autark does and lets you choose its access mode. On Windows, the desktop broker
+shows when it belongs to another Windows account rather than offering a second setup. Autark can also use another
+installed Bash when Windows blocks Git Bash. Phone sync retries when its link is not ready, and Android removes stale
+partial download files.
+
+If the desktop broker belongs to another Windows account, do not set it up again from this account. Use the existing
+owner or the documented administrator/uninstall path. If the repair screen reports a failed database migration,
+preserve the original data and backups; do not delete the profile or change its schema version by hand.
+
 ## 0.3.28
 
 Leaner sync between PCs and phones ("Schlank"): link protocol 3. People and devices get short numbers; chats, tasks,

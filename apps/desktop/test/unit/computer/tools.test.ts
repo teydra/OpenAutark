@@ -28,10 +28,11 @@ const ctx = { agent: agent('ag_1', 'Mira'), runId: 'run_1', mode: 'computer', de
 test('every device tool exists with the right category, remote flag and visibility', () => {
   const expected = [
     'computer.screenshot', 'computer.windows', 'computer.ui_tree', 'computer.act', 'computer.click', 'computer.type', 'computer.key',
-    'computer.scroll', 'computer.drag', 'computer.wait', 'computer.batch', 'browser.open', 'browser.snapshot', 'browser.act', 'browser.screenshot', 'browser.extract',
+    'computer.scroll', 'computer.drag', 'computer.wait', 'computer.batch', 'computer.record_input', 'computer.enter_input', 'browser.open', 'browser.snapshot', 'browser.act', 'browser.screenshot', 'browser.extract',
     'browser.tabs', 'browser.batch', 'browser.find', 'browser.console', 'browser.network', 'browser.eval', 'browser.wait', // B-055 Q7 (track E)
     'phone.devices', 'phone.screenshot', 'phone.ui_tree', 'phone.tap', 'phone.swipe', 'phone.type', 'phone.key',
-    'phone.open', 'phone.say', 'phone.pair', 'phone.connect', 'phone.disconnect', 'devices.list', 'devices.send_file',
+    'phone.open', 'phone.say', 'phone.wait', 'phone.files', 'phone.pair', 'phone.connect', 'phone.disconnect', 'devices.list', 'devices.send_file',
+    'phone.record_input', 'phone.enter_input', // input secrets (owner 06.12.2026)
     'browser.save_totp', // X05: stores a 2FA key on this PC only
     'browser.save_secret', // B-044: stores a value of this PC's page as the agent's secret (local only)
   ];

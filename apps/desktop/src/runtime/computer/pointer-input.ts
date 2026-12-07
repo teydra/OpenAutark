@@ -21,9 +21,10 @@ import { DEFAULT_MOTION, isMotionStyle, type MotionStep, type MotionStyle } from
 import { POINTER_PERSON_TTL_MS, type PointerAction } from '../../shared/model/pointers.ts';
 import type { Point } from './geometry.ts';
 import type { CallOptions, HelperClient } from './helper.ts';
-import { TYPE_MS_PER_CHAR, type HelperOp } from './protocol.ts';
-import type { ComputerActivity } from './activity.ts';
-import { HUMAN_IDLE_SECONDS, humanActive, isPresenceRefusal, judgePresence, type Presence } from './presence.ts';
+import { TYPE_MS_PER_CHAR, type HelperOp, type WheelStop } from './protocol.ts';
+import { INPUT_OPS, type ComputerActivity } from './activity.ts';
+import { noteInjectedInput } from './injected.ts';
+import { HUMAN_IDLE_SECONDS, humanActive, humanActiveAfterScroll, isPresenceRefusal, judgePresence, type Presence } from './presence.ts';
 import type { ComputerCaller, PointerLease } from './lease.ts';
 import type { WindowMemory } from './window-memory.ts';
 import type { ScreenPointers } from './screen-pointers.ts';
@@ -68,12 +69,17 @@ export class PointerInput {
   /** The person's speed factor for this PC's pointer (a failing settings read counts as unset). */
   pace(): number | undefined { try { return this.deps.pace?.(); } catch { return undefined; } }
 
-  /** The helper every computer-use request goes through (ComputerService.helper), counting the requests it has in flight. */
+  /** The helper every computer-use request goes through (ComputerService.helper), counting the requests it has in flight and recording when we inject input (injected.ts). */
   counted(inner: HelperClient): HelperClient {
     return {
       call: async <T>(op: HelperOp, args?: Record<string, unknown>, options?: CallOptions): Promise<T> => {
         this.inFlight++;
-        try { return await inner.call<T>(op, args, options); } finally { this.inFlight--; }
+        const from = INPUT_OPS.has(op) ? this.deps.now() : undefined;
+        if (from !== undefined) noteInjectedInput(from, from + (options?.inputMs ?? 0)); // before it runs: a long path or text counts while it goes
+        try { return await inner.call<T>(op, args, options); } finally {
+          this.inFlight--;
+          if (from !== undefined) noteInjectedInput(from, this.deps.now());
+        }
       },
       running: () => inner.running(),
       dispose: () => inner.dispose(),
@@ -130,11 +136,12 @@ export class PointerInput {
 
   noteInjected(): void { this.lastInjectedAt = this.deps.now(); }
 
-  /** The helper's "the person moved the mouse mid-path" (nothing was pressed) as the presence refusal; any other error unchanged. */
+  /** The helper's "the person moved the mouse mid-path" (nothing was pressed; a wheel series may have turned in part) as the presence refusal; any other error unchanged. */
   humanRefusal(error: unknown): unknown {
     if (!(error instanceof WorkforceError) || error.details?.humanActive !== true) return error;
     if (this.deps.pointers.wired()) void this.cursorOfPerson();
-    return humanActive();
+    const wheel = error.details.wheel as WheelStop | undefined;
+    return wheel ? humanActiveAfterScroll(wheel) : humanActive();
   }
 
   /** An element click arrived at `at` (the helper's answer; else the centre of the observed rectangle). */

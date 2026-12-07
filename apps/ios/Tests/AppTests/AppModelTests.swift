@@ -71,10 +71,40 @@ final class AppModelTests: XCTestCase {
     func testAShotLinkAsksBeforeItSends() {
         let model = AppModel(store: MemoryStore(), connector: FakeRelay())
         model.start(arguments: [])
+#if APP_STORE
+        XCTAssertFalse(model.storeDraftReview.hasPhotoRequest)
+        model.openLink(URL(string: "autark://shot")!)
+        XCTAssertTrue(model.storeDraftReview.hasPhotoRequest, "opening a URL may only offer a local screenshot preview")
+        XCTAssertTrue(model.storeDraftReview.opened)
+        XCTAssertNil(model.storeDraftReview.selected)
+        XCTAssertFalse(model.storeDraftReview.approved)
+        XCTAssertFalse(model.storeDraftReview.sending)
+#else
         XCTAssertFalse(model.confirmShot)
         model.openLink(URL(string: "autark://shot")!)
         XCTAssertTrue(model.confirmShot, "any app or page can open the link: it asks, it never sends a screenshot by itself")
+#endif
     }
+
+#if APP_STORE
+    func testStoreApprovalBindsToPreviewAndCompany() throws {
+        let photo = OutFile(name: "synthetic.png", mime: "image/png", data: [1, 2, 3])
+        let changedPhoto = OutFile(name: "synthetic.png", mime: "image/png", data: [1, 2, 4])
+        let first = SharedPost(id: "s1-synthetic", chat: ChatRef(id: "one", title: "Work"),
+                               text: "Approved", files: [.init(name: photo.name, mime: photo.mime, stored: "0")],
+                               at: 1, clientId: "once")
+        let otherChat = SharedPost(id: first.id, chat: ChatRef(id: "two", title: "Other"),
+                                   text: first.text, files: first.files, at: first.at, clientId: first.clientId)
+        let otherText = SharedPost(id: first.id, chat: first.chat, text: "Changed after approval",
+                                   files: first.files, at: first.at, clientId: first.clientId)
+        let receipt = try StoreDraftApproval(post: first, company: "company-A", files: [photo])
+        XCTAssertTrue(receipt.matches(first, company: "company-A"))
+        XCTAssertFalse(receipt.matches(first, company: "company-B"))
+        XCTAssertFalse(receipt.matches(otherChat, company: "company-A"))
+        XCTAssertFalse(receipt.matches(otherText, company: "company-A"))
+        XCTAssertNotEqual(receipt, try StoreDraftApproval(post: first, company: "company-A", files: [changedPhoto]))
+    }
+#endif
 
     func testLaunchArgumentsOpenAFixedLevelForTheScreenshots() {
         let model = AppModel(store: MemoryStore(), connector: FakeRelay())

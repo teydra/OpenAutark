@@ -1,6 +1,6 @@
-/* B-078: sub-chats under their parent chat in the chat list (ui/chat/ChatList.tsx, ChatRow.tsx); Quests 20.11.2026: a
-   task's room in its view (TaskThread.tsx, ThreadPanel.tsx) – the box fills what the view gives it, the composer at its
-   bottom – and a person's line kept whole in it (KeptLine.tsx). Rebuild tasks P6: message threads are gone.
+/* B-078: sub-chats under their parent chat in the chat list (ui/chat/ChatList.tsx, ChatRow.tsx), and a person's line kept
+   whole in a task's room (KeptLine.tsx). Rebuild tasks P6: message threads are gone. 04.12.2026 (DESIGN-2 §2): a task's
+   room is the normal chat view (tasks/TaskChat.tsx) – it has no column rules of its own.
    Owns: these rules. Never: the row itself (chat.css), colours outside tokens.css, where the detail puts the box. */
 
 /* the caret sits in the row's left inset (16 px): it takes no room, so a row with sub-chats keeps every other cell where
@@ -19,13 +19,6 @@
 .chat-row.child { padding-left: 40px; }
 .chat-row.child .chat-row-avatar { width: 36px; place-items: center; }
 .mobile-main .chat-row.child { padding-left: 40px; }
-
-/* a task's room in its view: a chat column of its own (a chat-column container) */
-.task-thread { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 240px; }
-.task-thread > .thread-column { flex: 1 1 auto; }
-.task-thread > .spinner, .task-thread > .empty-state { margin: auto; }
-/* a part's own thread from before one log (TaskThread.tsx EarlierLines): one fold line, its lines read only under it */
-.task-earlier { display: flex; flex: none; flex-direction: column; max-height: 40%; padding: 4px var(--panel-x) 0; overflow: auto; }
 
 /* a person's line kept whole in a task's thread (KeptLine.tsx): who and when, the quoted words as written – folded after
    four lines (message-rows.ts KEPT_LINES), "Show all" opens the rest in place */

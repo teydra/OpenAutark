@@ -6,7 +6,7 @@
 
 import { computed, signal } from '@preact/signals';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../shared/voice/conversation.ts';
-import { activeConversationId } from './store.ts';
+import { shownConversationId } from './store.ts';
 
 export type ChatPanel = 'details';
 
@@ -30,7 +30,7 @@ const areas = perChat('wf.chatAreas', (value): value is true => value === true);
 
 /** Side panel of the open chat (remembered per chat on this device). */
 export const chatPanel = computed<ChatPanel | null>(() => {
-  const id = activeConversationId.value;
+  const id = shownConversationId.value;
   return id ? panels.kept.value[id] ?? null : null;
 });
 
@@ -44,7 +44,7 @@ export function toggleChatPanel(conversationId: string, panel: ChatPanel): void 
 
 /** The open chat's area is open (remembered per chat on this device). */
 export const chatAreaOpen = computed(() => {
-  const id = activeConversationId.value;
+  const id = shownConversationId.value;
   return id ? areas.kept.value[id] === true : false;
 });
 
@@ -100,7 +100,7 @@ export function voicePhase(chat: VoiceChat, several: boolean): string | undefine
 /** The open chat's live conversation, else the listening one; null when none runs (composer, update gate). */
 export const voiceSession = computed<VoiceChat | null>(() => {
   const list = voiceSessions.value;
-  const open = activeConversationId.value;
+  const open = shownConversationId.value;
   return list.find((chat) => chat.conversationId === open) ?? list[0] ?? null;
 });
 

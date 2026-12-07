@@ -2,21 +2,36 @@
 // Mode"; tested in test/unit/ui/security-model.test.ts): the words of both modes, the choices each switch offers, which
 // fields need the double confirm ("muss doppelt auf den Bestätigungsbutton klicken … jedes Mal"), what a mode switch
 // writes, the answers a waiting request offers, how a folder or app typed by the person is cleaned, and the Changes
-// group's line for any field the change log holds (fields it does not know are shown by their name).
+// group's line for any field the change log holds (fields it does not know are shown by their name). 02.12.2026: the
+// "Who uses this PC" row's choices and one-sentence hints (pcUse).
 // Owns: these words and rules. Never: reads signals, calls the runtime or renders.
 
 import {
   CRITICAL_TOPICS, MAX_SCOPE_ITEMS, SECURE_EXTRA_TOPICS, SECURITY_LABELS, SECURITY_SWITCHES, TRUST_SWITCHES, securityDefaults, siteOfUrl,
-  type ApprovalAnswer, type SecurityMode, type SecuritySettings, type SecuritySwitch, type SecurityTopic,
+  type ApprovalAnswer, type PcUse, type SecurityMode, type SecuritySettings, type SecuritySwitch, type SecurityTopic,
 } from '../../shared/model/security-settings.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 import type { SecurityActor } from '../../shared/model/security-log.ts';
 import { isStamp } from '../../shared/stamp.ts';
 
-/** The two modes, as the About card and the Security page name them, with the About card's sentence. */
+/**
+ * The two modes, as the About card and the Security page name them, with the About card's sentences.
+ * 30.11.2026 (Felix, Konrad's decision on Mika's first-minute finding): the rows say concretely what each mode lets the
+ * team do without asking, from the switches a first run writes (shared/model/security-settings.ts TRUST and SECURE,
+ * firstRunSecurity below): Trust AI opens every switch, money included, and only the agreement texts
+ * (resources/security/trust/) steer; Secure keeps the own folders, a web search (web 'chosen') and the team switch open,
+ * asks for the rest and holds money closed (runtime/security/policy.ts decide()). Change a default there, change these words.
+ * Round 2 (Mika's wording check, 30.11.2026): both rows start with what happens without asking. Secure says only what the
+ * gate holds today: `team` is hiring, changing and archiving (tool-gate.ts TEAM_TOOLS, agents.update of another agent);
+ * a step in a tab already open – a click, a form, its Send or Post – needs only web 'tab', open under 'chosen'
+ * (tool-gate.ts webNeed IN_TAB, policy.ts decide() case 'web'), and browser.act is category 'device', so neither
+ * `message` nor `publish` asks for it (those come only from communicate/publish tools and a connected app's writing
+ * tool); money is closed for the app's spending tools and stored cards (policy.ts decide(), vaultRefusal), not for a
+ * shop's own Buy button. Messages that ask: chat bridges (bridges/tools.ts), connected apps (apps/tools.ts app://).
+ */
 export const MODE_ROWS: ReadonlyArray<{ id: SecurityMode; title: string; text: string }> = [
-  { id: 'trust', title: 'Trust AI', text: 'Your team works everywhere on its own and follows the agreements you can read and change in Settings › Security.' },
-  { id: 'secure', title: 'Secure', text: 'Your team works freely in its own folders and searches the web; the app asks you before other files, commands, apps, your phone, stored sign-ins, connected messaging or a new website. On a website you have allowed, agents can click and send without asking again, and spending tools stay closed.' },
+  { id: 'trust', title: 'Trust AI', text: 'Without asking, agents change files anywhere your account can, run commands, use your apps, browser, phone and stored passwords, and message, post and spend money in your name. Written agreements guide them; you can change them in Settings › Security.' },
+  { id: 'secure', title: 'Secure', text: 'Without asking, agents work in their own folders, search the web and hire, change or archive agents. The app asks before they use your other files, commands, apps, your phone, stored passwords, messages through connected apps or a new website. On a website you have allowed, they can click and send without being asked again. The app blocks stored cards and its spending tools.' },
 ];
 
 export const modeTitle = (mode: SecurityMode): string => MODE_ROWS.find((row) => row.id === mode)?.title ?? mode;
@@ -42,6 +57,7 @@ export const SWITCH_HINT: Readonly<Record<SecuritySwitch, string>> = {
   team: 'Hiring, changing and archiving agents',
   money: 'Payments, subscriptions and stored cards',
   otherPcs: 'Tools and files that agents on other PCs use on this PC',
+  feedback: 'An agent reports what fails in Autark, sometimes with a screenshot (private parts blacked out); only the maker reads it. No = nothing is sent. Your Feedback button is separate.',
 };
 
 /**
@@ -50,8 +66,18 @@ export const SWITCH_HINT: Readonly<Record<SecuritySwitch, string>> = {
  */
 export const COMMANDS_OPEN_HINT = 'Open: commands run without asking and can read any file or send data anywhere this user can, including keys';
 
+/** A row of the page's head: a switch of the gate, or `pcUse` (who uses this PC – it chooses standard texts, it gates nothing). */
+export type RowKey = SecuritySwitch | 'pcUse';
+
+/** 02.12.2026: the line under "Who uses this PC", by value; both end with what the choice does to the standard texts. */
+export const PC_USE_HINT: Readonly<Record<PcUse, string>> = {
+  shared: 'You work on this PC too: the team treats your files, apps and windows as yours. This chooses the standard texts of "Operating apps on this PC" and "Changing and deleting files"; a text you wrote yourself stays.',
+  team: 'This PC is the team\'s own machine: it sets it up and cleans it as it needs. This chooses the standard texts of "Operating apps on this PC" and "Changing and deleting files"; a text you wrote yourself stays.',
+};
+
 /** The line under a switch in this mode with this value. */
-export function switchHint(mode: SecurityMode, key: SecuritySwitch, value: string): string {
+export function switchHint(mode: SecurityMode, key: RowKey, value: string): string {
+  if (key === 'pcUse') return PC_USE_HINT[value === 'team' ? 'team' : 'shared'];
   return mode === 'secure' && key === 'commands' && value === 'yes' ? COMMANDS_OPEN_HINT : SWITCH_HINT[key];
 }
 
@@ -65,16 +91,17 @@ const YES_ASK: readonly Choice[] = [{ value: 'yes', label: 'Yes' }, { value: 'as
 const YES_ASK_NO: readonly Choice[] = [...YES_ASK, { value: 'no', label: 'No' }];
 
 /** The choices a switch offers in Secure mode (files: everywhere or chosen folders; apps: all, chosen or ask). */
-export function switchChoices(key: SecuritySwitch): readonly Choice[] {
+export function switchChoices(key: RowKey): readonly Choice[] {
+  if (key === 'pcUse') return [{ value: 'shared', label: 'You too' }, { value: 'team', label: 'Only the team' }];
   if (key === 'read' || key === 'write') return [{ value: 'all', label: 'Everywhere' }, { value: 'chosen', label: 'Chosen folders' }];
   if (key === 'computer') return [{ value: 'yes', label: 'All apps' }, { value: 'chosen', label: 'Chosen apps' }, { value: 'ask', label: 'Ask' }];
   // 25.11.2026: searching stays open; a new site asks once and joins the list
   if (key === 'web') return [{ value: 'yes', label: 'All sites' }, { value: 'chosen', label: 'Chosen sites' }, { value: 'ask', label: 'Ask' }];
-  return key === 'otherPcs' ? YES_ASK_NO : YES_ASK;
+  return key === 'otherPcs' || key === 'feedback' ? YES_ASK_NO : YES_ASK;
 }
 
 /** The value's word ("Ask", "Chosen folders"), for a read-only row and the Changes group. */
-export function choiceLabel(key: SecuritySwitch, value: string): string {
+export function choiceLabel(key: RowKey, value: string): string {
   return switchChoices(key).find((choice) => choice.value === value)?.label ?? value;
 }
 
@@ -141,7 +168,7 @@ export function switchMode(current: SecuritySettings, to: SecurityMode): Securit
   const open = securityDefaults('trust');
   const untouched = SECURITY_SWITCHES.every((key) => TRUST_SWITCHES.includes(key) || current[key] === open[key])
     && !current.readFolders.length && !current.writeFolders.length && !current.computerApps.length && !current.webDomains?.length;
-  return untouched ? { ...securityDefaults('secure'), ...(current.otherPcs ? { otherPcs: current.otherPcs } : {}) } : { ...current, mode: 'secure' }; // otherPcs: both modes
+  return untouched ? { ...securityDefaults('secure'), ...(current.otherPcs ? { otherPcs: current.otherPcs } : {}), ...(current.feedback ? { feedback: current.feedback } : {}) } : { ...current, mode: 'secure' }; // otherPcs: both modes
 }
 
 /** The first run's write: that mode's defaults, unless the company already is in that mode (Set up again keeps it). */
@@ -210,7 +237,7 @@ const FIELD_NAMES: Readonly<Record<string, string>> = {
 };
 const VALUE_WORDS: Readonly<Record<string, string>> = {
   trust: 'Trust AI', secure: 'Secure', yes: 'Yes', ask: 'Ask', all: 'Everywhere', chosen: 'Chosen', on: 'On', off: 'Off',
-  whole: 'Full access', careful: 'Careful',
+  whole: 'Full access', careful: 'Careful', shared: 'You too', team: 'Only the team',
 };
 
 /** The name of a logged field: the switch's or topic's label (with or without a "security." / "topic." prefix), else the field. */

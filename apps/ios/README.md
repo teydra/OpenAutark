@@ -151,7 +151,7 @@ Solange die App läuft, werden die `notify`-Live-Rahmen des Geräts (Thema `syst
 bis die Senke ihn nahm; Vergessen meldet „kein Token mehr“. Die Senke der App (`PagePushSink`) schickt `{t:'push.token', token, env, bundle, platform:'apns'}` über den vorhandenen Port an die Seite (jeder neuen Seite nachgeliefert).
 `Info.plist` trägt `AutarkPushEnabled: false`: solange der Schalter aus ist, fragt nichts und registriert nichts.
 
-**Was fehlt und eine Entscheidung braucht (Konrad/Felix):** (1) das **Apple Developer Program** (Stanislaus, 99 USD/Jahr), die Push-Berechtigung `aps-environment` im signierten Profil und – für Anrufe – `com.apple.developer.usernotifications.time-sensitive`;
+**Was fehlt und eine Entscheidung braucht (Konrad/Felix):** (1) das **Apple Developer Program** (der Inhaber, 99 USD/Jahr), die Push-Berechtigung `aps-environment` im signierten Profil und – für Anrufe – `com.apple.developer.usernotifications.time-sensitive`;
 (2) **wer APNs sendet.** Die PCs sprechen heute nur Web Push (VAPID, `runtime/pwa/push.ts`) – eine `WKWebView`-App bekommt das nicht. APNs verlangt einen Schlüssel (.p8) des Entwicklerkontos, den ein PC der Nutzer nicht halten darf:
 es braucht einen kleinen Server (am ehesten der Treffpunkt, `services/remote-relay`), dem der PC „diese Mitteilung an dieses Gerät“ meldet (der Treffpunkt kennt die Geräteschlüssel); (3) auf dem PC einen Ort für das Token
 (Vorschlag: `phone.pushToken {token, env, bundle}`, an die Geräte-Zeile des Handys; `phone.forget` löscht es) und die Seite, die `push.token` weiterreicht; (4) `UIBackgroundModes: remote-notification` und ein stilles `clear`, damit gelesene
@@ -192,7 +192,8 @@ Das Gegenstück zur Android-Blase („<Agent> is using this phone“, Pause, ✕
 - **Steuerzentrale** (iOS 18, `ControlWidget`): „Autark öffnen“, „Screenshot senden“ (öffnet die App und gibt den neuesten Screenshot als Aufgabe) und „Diktat“.
 - **Sperrbildschirm-Widgets**: rund öffnet es die App, breit hat es die Knöpfe „Shot“ und „Diktat“.
 - **Share-Extension** `AutarkShare` für Bilder, Text und Links: Chat wählen, eine Zeile dazu, „Send“. Sie legt den Beitrag in die App Group `group.com.teydralab.autark` (`ShareInbox`), und die App sendet ihn, sobald ihr Link steht.
-- **Diktat**: Die App nimmt als 16-kHz-WAV auf (jeder PC hört das lokal, wie die Stücke der Android-Blase), unter einer `clientId`, die beim Aufnehmen entsteht. „Senden“ legt es als Aufgabe in die `ShareInbox`; beim Senden schreibt der PC es mit (`voice.transcribe`) und die Aufgabe trägt die Worte. Kann ihn niemand hören, trägt sie die Aufnahme. Ein Wiederholen nach verlorener Antwort ergibt keine zweite Aufgabe.
+- **Diktat (nur außerhalb des Store-Builds)**: Die App nimmt als 16-kHz-WAV auf und legt es unter einer festen `clientId` in die `ShareInbox`. Der gekoppelte Rechner transkribiert es entsprechend seiner Einstellung; ohne Transkript kann die Aufnahme als Aufgabenanhang mitgehen. Ein Wiederholen nach verlorener Antwort ergibt keine zweite Aufgabe.
+- **iPhone-Store-Build (`APP_STORE`)**: Kein Autark-Diktat (auch nicht über Kurzbefehl, Steuerelement, Eingabefeld oder Feedback) und keine Autark-Sprachgespräche. Die Webansicht erteilt keine Mikrofonfreigabe. Die App reicht weder Transkriptionsaufrufe der Seite noch Audio-Uploads des iPhones weiter. Bereits wartende Audio-Posts werden nicht übertragen und blockieren neue Text- oder Foto-Posts nicht. Texteingabe, schriftliches Feedback, QR-Scanner und Fotos bleiben. Desktop, Android, die separate Web-App und die Systemtastatur bleiben davon unberührt.
 - **Links**: `autark://open`, `autark://chat/<id>`, `autark://dictate`, `autark://shot` (fragt vor dem Senden nach: jede App und jede Webseite kann den Link öffnen).
 
 **Ziele.** `AutarkWidgets` (Widget-Erweiterung, **iOS 18**: eine WidgetBundle mit `#available` stürzt unter iOS 17 ab, Apple-Forum 759670/762688) und `AutarkShare` (Share-Extension, iOS 17) liegen in `Autark.app/PlugIns`. Unter iOS 17 läuft die App ohne Live Activity, Widgets und Steuerelemente.
@@ -222,7 +223,7 @@ Damit der PC ein iPhone sieht und bedient (Bildschirmfoto, Elementbaum, Tippen, 
 XCUITest-Ziel: **`AutarkRunnerUITests`** im eigenen Schema **`AutarkRunner`**, ohne Ziel-App (es bedient, was vorn ist). Der PC startet es über go-ios
 (`ios runtest`), gibt ein frisches Lauf-Token und einen Port mit, und spricht dann das eigene Protokoll **`workspace/apple-plattformen/PROTOKOLL-RUNNER.md` v1**
 (Vorspann `ATKRUN1\n`, Rahmen `u32be jsonLen | u32be binLen | JSON | Binäranhang`, beidseitiger HMAC-Nachweis). Entwurf und Begründungen:
-`workspace/apple-plattformen/RUNNER-DESIGN.md`. Kein Code, keine Namen, Pfade oder Begriffe aus Appiums WebDriverAgent (Entscheidung Stanislaus, 21.11.2026).
+`workspace/apple-plattformen/RUNNER-DESIGN.md`. Kein Code, keine Namen, Pfade oder Begriffe aus Appiums WebDriverAgent (Entscheidung des Inhabers, 21.11.2026).
 
 | Ort | Inhalt |
 |---|---|

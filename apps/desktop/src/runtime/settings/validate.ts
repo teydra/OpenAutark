@@ -22,6 +22,7 @@ import { DECLINED_LOGINS_MAX, DECLINED_LOGIN_CHARS, NAV_ORDER_MAX, NOTES_MAX, PA
 
 const STUN_URL = new RegExp(PATTERNS.stun); // F25: settings.devices.stun
 import { validateSecurity } from './security-keys.ts';
+import { validateCalls } from './call-keys.ts';
 
 type Plain = Record<string, unknown>;
 
@@ -125,7 +126,7 @@ export function validateSettings(s: Settings): void {
   oneOf(ui.theme, 'preferences.theme');
   intIn(ui.sidebarWidth, 'preferences.sidebarWidth');
   intIn(ui.workspaceWidth, 'preferences.workspaceWidth');
-  for (const key of ['sidebarOpen', 'workspaceOpen', 'enterSends', 'openAtLogin', 'autoDownloadUpdates', 'keepPcAwake'] as const) boolean(ui[key], `preferences.${key}`);
+  for (const key of ['sidebarOpen', 'workspaceOpen', 'enterSends', 'openAtLogin', 'autoDownloadUpdates', 'keepPcAwake', 'memoryAwareTurns'] as const) boolean(ui[key], `preferences.${key}`);
   if (ui.navOrder !== undefined && (!Array.isArray(ui.navOrder) || ui.navOrder.length > NAV_ORDER_MAX || ui.navOrder.some((key) => typeof key !== 'string' || !NAV_KEY.test(key)))) {
     bad('preferences.navOrder', `a list of up to ${NAV_ORDER_MAX} destination keys such as "tasks"`);
   }
@@ -149,6 +150,7 @@ export function validateSettings(s: Settings): void {
   optStr(v.ttsVoice, 'voice.ttsVoice');
   oneOf(v.realtime, 'voice.realtime');
   if (v.talker !== undefined) boolean(v.talker, 'voice.talker');
+  if (v.engine !== undefined) oneOf(v.engine, 'voice.engine'); // Calls rebuilt 07.12.2026
   for (const [key, purpose] of [['localStt', 'stt'], ['localTts', 'tts']] as const) { // B-047 D14: '' = none
     const id = v[key];
     if (id !== undefined && id !== '' && (typeof id !== 'string' || !localSpeechModel(id, purpose))) bad(`voice.${key}`, `'' or one of ${localSpeechIds(purpose).join(', ')}`);
@@ -168,6 +170,7 @@ export function validateSettings(s: Settings): void {
   boolean(s.feedback.includeDiagnostics, 'feedback.includeDiagnostics');
   if (s.library !== undefined) { if (!isPlain(s.library)) bad('library', 'an object'); boolean(s.library.publish, 'library.publish'); } // B-078
   if (s.usage !== undefined) { if (!isPlain(s.usage)) bad('usage', 'an object'); boolean(s.usage.count, 'usage.count'); } // 25.11.2026
+  if (s.ai !== undefined) { if (!isPlain(s.ai)) bad('ai', 'an object'); if (s.ai.language !== undefined) oneOf(s.ai.language, 'ai.language'); } // KI-Texte 02.12.2026
   if (s.security !== undefined) validateSecurity(s.security, bad); // owner 19.11.2026: the mode and its switches (security-keys.ts)
   boolean(s.pwa.enabled, 'pwa.enabled');
   oneOf(s.pwa.bind, 'pwa.bind');
@@ -184,6 +187,7 @@ export function validateSettings(s: Settings): void {
     const pace = s.pointer.pace;
     if (pace !== undefined && (typeof pace !== 'number' || !Number.isFinite(pace) || pace < PACE_MIN || pace > PACE_MAX)) bad('pointer.pace', `a number ${PACE_MIN}..${PACE_MAX}`);
   }
+  if (s.calls !== undefined) validateCalls(s.calls, bad); // Calls rebuilt 07.12.2026 (call-keys.ts)
   if (s.lifecycle !== undefined) validateLifecycle(s.lifecycle); // LIFECYCLE: retention days
   if (s.day !== undefined) validateDay(s.day);
   if (s.calendar !== undefined) {

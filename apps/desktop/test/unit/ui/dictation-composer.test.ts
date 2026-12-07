@@ -33,10 +33,10 @@ test('FCMWNSOZ: the + turns into the × that cancels a take, in the composer and
   assert.doesNotMatch(cell, /cancelTranscribing|name="x"|Cancel transcription/, 'the old spinner with × is gone');
   assert.match(cell, /class=\{`icon-button\$\{small \? ' small' : ''\} dictation-busy`\}[^>]*disabled/, 'starting and transcribing show a spinner, nothing to click');
   for (const file of ['src/ui/tasks/TaskInput.tsx', 'src/ui/feedback/FeedbackPanel.tsx']) assert.match(read(file), /<MicCell draftKey=\{[^}]+\} size="small" hideWithoutText/, `${file}: the same cell, small`);
-  const line = read('src/ui/tasks/LineExtras.tsx'); // the field's + (its file pick) and, in quest mode, a mark – both the × of a take
-  assert.match(line, /<PlusCancel mark cancel=\{props\.mic\.cancel\}/);
+  const line = read('src/ui/tasks/LineExtras.tsx'); // the field's + (its file pick) – the × of a take (04.12.2026: the quest mode's mark went)
+  assert.doesNotMatch(line, /<PlusCancel mark/);
   assert.match(line, /<PlusCancel class="task-input-plus"[^>]*cancel=\{props\.mic\.cancel\}/);
-  assert.match(read('src/ui/tasks/TaskInput.tsx'), /<LinePlus line=\{line\} mic=\{mic\} field=\{field\}/);
+  assert.match(read('src/ui/tasks/TaskInput.tsx'), /<LinePlus line=\{line\} mic=\{mic\}/);
   assert.match(read('src/ui/tasks/use-dictation.ts'), /cancel: takeCancel\(key\),/);
 });
 
@@ -51,7 +51,9 @@ test('the mic keeps the field focused and passes its caret; starting and transcr
 
 test('the AudioWorklet tap is its own bundle next to index.html (the CSP allows it as self)', () => {
   const build = read('scripts/build.mjs');
-  assert.match(build, /entryPoints: \['src\/ui\/lib\/pcm-worklet\.ts'\], outfile: 'app\/ui\/pcm-worklet\.js'/);
+  // output() is app/ui in the regular build (the iPhone Store build alone writes its own folder).
+  assert.match(build, /const uiOutput = iosStore \? 'app\/ios-store-ui' : 'app\/ui';/);
+  assert.match(build, /entryPoints: \['src\/ui\/lib\/pcm-worklet\.ts'\], outfile: output\('pcm-worklet\.js'\)/);
   assert.match(read('src/ui/lib/pcm-worklet.ts'), /export const PCM_TAP_MODULE = 'pcm-worklet\.js';/);
   assert.match(read('src/ui/lib/dictation.ts'), /\{ sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true \}/, 'dictation asks for 16 kHz, plain (no call processing)');
 });

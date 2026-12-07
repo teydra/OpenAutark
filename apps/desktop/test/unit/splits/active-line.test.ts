@@ -8,6 +8,7 @@
 // Owns: these checks. Never: an engine or the real dispatcher.
 
 import { test } from 'node:test';
+import { standardFile } from '../context/standard-file.ts'; // KI-Texte 02.12.2026: the one standard, read for a kind
 import assert from 'node:assert/strict';
 import { TOLD_ORIGIN, splitThread } from '../../../src/shared/model/splits.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -95,7 +96,7 @@ test('B-080: a group split in another chat stands in the section of a turn there
   const services = {
     ...w.services,
     chats: { get: (id: string) => (id === CHAT ? { id, title: 'Launch review', titleNamed: true, settings: {} } : undefined), members: () => [] },
-    settings: { get: () => ({ profile: { name: 'Stanislaus' } }) },
+    settings: { get: () => ({ profile: { name: 'Alex' } }) },
   } as unknown as RuntimeServices;
   assert.deepEqual(heads(activeSplitsLine(services, 'ag_ava', 'ch_team', 'ch_team')), [`Group ${there} "Round 2a" (split in "Launch review") – 0 of 2 done, 2 running:`]);
   assert.equal(activeSplitsLine(services, 'ag_ava', 'task:task_1', CHAT).includes('(split in'), false, 'another thread of the same chat: no chat name');
@@ -150,7 +151,7 @@ test('the volatile prompt: "My parts" in the agent\'s own turn while groups work
 
 test('Ultra is my own call, never a rule: How I work names my parts once, a short note on an older hinted message', () => {
   // Owner 08.11.2026: "Die soll es einfach selbst erkennen" – the composer's Ultra cell goes; the agent sees it for itself.
-  const how = readFileSync(path.join(RESOURCES, 'prompts', 'standard-agent.md'), 'utf8');
+  const how = standardFile('agent');
   const line = how.split('\n').find((text) => text.startsWith('- Parts of me (people call this Ultra) take pieces'))!; // 25.11.2026: opens with the parts, no longer with "I can work on several things at once and stay one"
   assert.ok(line, 'one bullet in How I work, the same in every mode');
   assert.match(line, /come back into me when they end/);

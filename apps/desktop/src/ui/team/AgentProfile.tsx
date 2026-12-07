@@ -9,6 +9,8 @@
 // The agent view passes `readOnly` for archived agents: then there is no Edit.
 // Owns: identity display and when the editor shows. Never: changes the model or schedules (own sections),
 // or shows invented status.
+// 04.12.2026: the status word is one of five – Working, Not finished, Stuck, Free, Paused – with a tooltip for the two that
+// stopped with work open (lib/working.ts shownPresence).
 
 import { useEffect, useState } from 'preact/hooks';
 import '../../shared/model/agent-core.ts'; // the 'agentCore.changed' event (module augmentation)
@@ -18,11 +20,11 @@ import { agentMap, agentName, agents, allAgents, tasks, todos, upsertById } from
 import { isPersonSession, peopleMap } from '../lib/people.ts';
 import { go } from '../lib/router.ts';
 import { relative } from '../lib/format.ts';
-import { AGENT_STATUS_LABELS, effectiveStatus } from './model.ts';
+import { AGENT_STATUS_LABELS } from './model.ts';
 import { AgentStatusAvatar, AiTag } from './parts.tsx';
 import { managerOf } from './people-model.ts';
 import { spaces } from './org-state.ts';
-import { isWorking, ownRun } from '../lib/working.ts';
+import { isWorking, ownRun, presenceOfAgent } from '../lib/working.ts';
 import { doingText } from '../chat/live-text.ts';
 import { everyTask } from '../../shared/model/tasks.ts';
 import { AgentEditor } from './AgentEditor.tsx';
@@ -84,7 +86,7 @@ export function AgentProfile(props: { agent: Agent; readOnly?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const live = ownRun(agent.id);
-  const status = effectiveStatus(agent, isWorking(agent.id));
+  const shown = presenceOfAgent(agent); // 04.12.2026: Working · Not finished · Stuck · Free · Paused
   const manager = managerOf(agent.managerId, { isAgent: (id) => agentMap.value.has(id), isPerson: (id) => peopleMap.value.has(id), personSession: isPersonSession() });
   const reports = agents.value.filter((entry) => entry.managerId === agent.id && !entry.archivedAt);
   const space = agent.spaceId ? spaces.value.find((entry) => entry.id === agent.spaceId) : undefined;
@@ -104,8 +106,8 @@ export function AgentProfile(props: { agent: Agent; readOnly?: boolean }) {
         <div class="agent-identity-text">
           <h1 class="agent-name">{agent.name}<AiTag /></h1>
           <p class="agent-role">{[agent.role, agent.team, space?.name].filter(Boolean).join(' · ')}</p>
-          <p class={`agent-status-line status-${status}`}>
-            <span class="agent-status-label">{AGENT_STATUS_LABELS[status]}</span>
+          <p class={`agent-status-line status-${shown.key}`}>
+            <span class="agent-status-label" title={shown.tip}>{shown.label}</span>
             {working && <span class="agent-status-now"> · {working}</span>}
             {note && <span> · {note}</span>}
             {live && <span class="muted"> · {relative(live.startedAt)}</span>}

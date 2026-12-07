@@ -21,6 +21,7 @@ import { WorkforceError, toErrorData } from '../../../shared/errors.ts';
 import { pendingCalls, type PendingCalls } from '../../../shared/flow/pending.ts';
 import { BEAT, isCall, isReply, type SecureChannel } from '../../../shared/link/index.ts';
 import type { Bus } from '../../bus.ts';
+import { listsHop, phonePage, type PhonePageState } from './page-state.ts';
 import type { Logger } from '../../contracts.ts';
 import type { RpcAttach, RpcConnection } from '../../http/types.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
@@ -42,33 +43,47 @@ export interface PhoneLinksDeps {
   beatMs?: number;
 }
 
+/** What a waiting call keeps: its method and the channel it went out on (set when it is written). */
+interface CallMeta { method: string; channel: SecureChannel | undefined; signal?: AbortSignal; files?: boolean }
+
 class PhoneLink {
   readonly deviceId: string;
   readonly channels: SecureChannel[] = [];
+  private readonly paths = new WeakMap<SecureChannel, 'direct' | 'relay'>();
   lastSent = 0;
   private readonly listeners: Array<(data: unknown) => void> = [];
   private readonly closers: Array<() => void> = [];
   private ended = false;
   detach: (() => void) | undefined;
-  readonly calls: PendingCalls<string>;
+  readonly calls: PendingCalls<CallMeta>;
   private readonly closed: (link: PhoneLink) => void;
+  private readonly onPage: (page: PhonePageState) => void;
+  private page?: PhonePageState;
 
-  constructor(deviceId: string, timers: Timers, closed: (link: PhoneLink) => void) {
+  constructor(deviceId: string, timers: Timers, closed: (link: PhoneLink) => void, onPage: (page: PhonePageState) => void) {
     this.deviceId = deviceId;
     this.closed = closed;
-    this.calls = pendingCalls<string>({ timers, deadline: CALL_MS, timeout: () => new WorkforceError('timeout', 'The phone did not answer in time.') });
+    this.onPage = onPage;
+    this.calls = pendingCalls<CallMeta>({ timers, deadline: CALL_MS, timeout: () => new WorkforceError('timeout', 'The phone did not answer in time.') });
   }
 
   /** The newest open channel: answers, live frames, beats and this PC's calls go there. */
-  current(): SecureChannel | undefined {
+  current(preferDirect = false): SecureChannel | undefined {
+    if (preferDirect) for (let i = this.channels.length - 1; i >= 0; i--) {
+      const channel = this.channels[i];
+      if (!channel.closed && this.paths.get(channel) === 'direct') return channel;
+    }
     for (let i = this.channels.length - 1; i >= 0; i--) if (!this.channels[i].closed) return this.channels[i];
     return undefined;
   }
 
   /** Sends one frame on the newest channel; a frame too large for the link is answered as an error naming it (B-087). */
-  send(frame: unknown): boolean {
-    const channel = this.current();
-    if (!channel) return false;
+  send(frame: unknown): boolean { return this.sendOn(frame) !== undefined; }
+
+  /** send, naming the channel the frame went out on (undefined: it went nowhere) – a call of this PC belongs to that channel. */
+  sendOn(frame: unknown, preferDirect = false): SecureChannel | undefined {
+    const channel = this.current(preferDirect);
+    if (!channel) return undefined;
     try {
       void channel.send(frame);
     } catch (error) {
@@ -76,10 +91,10 @@ class PhoneLink {
       if (error instanceof WorkforceError && typeof id === 'number') {
         try { void channel.send({ id, error: toErrorData(new WorkforceError('bad_request', `The answer did not fit the link. ${error.message}`)) }); } catch { /* closed */ }
       }
-      return false;
+      return undefined;
     }
     this.lastSent = Date.now();
-    return true;
+    return channel;
   }
 
   /** The RPC server's side of this phone. */
@@ -92,23 +107,44 @@ class PhoneLink {
     };
   }
 
-  add(channel: SecureChannel): void {
+  add(channel: SecureChannel, path?: 'direct' | 'relay'): void {
+    if (path) this.paths.set(channel, path);
     this.channels.push(channel);
-    channel.onMessage((message) => this.receive(message));
-    channel.onClose(() => this.drop(channel));
+    channel.onMessage((message) => this.receive(channel, message));
+    channel.onClose((_code, why) => this.drop(channel, why?.error === 'relay daily limit'));
     if (channel.closed) this.drop(channel);
   }
 
-  private receive(message: unknown): void {
+  private receive(channel: SecureChannel, message: unknown): void {
+    if (message && typeof message === 'object' && 't' in message && message.t === 'sync.page') {
+      const { gen, front, ready } = message as Partial<PhonePageState>;
+      if (channel !== this.current() || typeof gen !== 'number' || !Number.isSafeInteger(gen) || gen < 1 ||
+          typeof front !== 'boolean' || typeof ready !== 'boolean' || gen < (this.page?.gen ?? 0)) return;
+      if (this.page?.gen === gen && this.page.front === front && this.page.ready === ready) return;
+      this.onPage(this.page = { gen, front, ready });
+      return;
+    }
+    if (message && typeof message === 'object' && 't' in message && message.t === 'sync.lists-hop') {
+      const { id, phase, gen, front } = message as Record<string, unknown>;
+      if (typeof id !== 'number' || (phase !== 'posted' && phase !== 'page') ||
+          typeof gen !== 'number' || !Number.isSafeInteger(gen) || gen < 1 || typeof front !== 'boolean') return;
+      const call = this.calls.metaOf(id);
+      if (call?.channel === channel && call.method === 'sync.lists' && call.signal) listsHop(call.signal, phase, { gen, front });
+      return;
+    }
     if (isCall(message)) { for (const listener of this.listeners) listener(message); return; }
     if (!isReply(message)) return; // enrol and beats are other parts' (rendezvous/phone.ts); an old app's rtc hello goes unanswered
     if ('error' in message && message.error) this.calls.refuse(message.id, new WorkforceError(message.error.code ?? 'conflict', String(message.error.message ?? 'The phone refused it.'), { details: message.error.details }));
     else this.calls.answer(message.id, (message as { result?: unknown }).result);
   }
 
-  private drop(channel: SecureChannel): void {
+  private drop(channel: SecureChannel, quota = false): void {
     const at = this.channels.indexOf(channel);
     if (at >= 0) this.channels.splice(at, 1);
+    // A call went out on one channel and its answer comes back on that one: when it closes, its calls end now (not at their
+    // deadline) – the other channels' calls stay, and nothing is sent again (an effect must not run twice).
+    if (quota) this.calls.close(new WorkforceError('rate_limited', 'The meeting server reached its daily transfer limit.'), (meta) => meta.channel === channel && meta.files === true);
+    this.calls.close(new WorkforceError('unavailable', LINK_DROPPED), (meta) => meta.channel === channel);
     if (this.current() || this.ended) return;
     this.ended = true;
     this.calls.close(new WorkforceError('unavailable', LINK_DROPPED));
@@ -135,16 +171,18 @@ export class PhoneLinks {
   }
 
   /** A phone's channel (any way); refused when its row gives no scope any more. True when it serves now. */
-  add(channel: SecureChannel, deviceId: string): boolean {
+  add(channel: SecureChannel, deviceId: string, path?: 'direct' | 'relay'): boolean {
     const scope = this.deps.scope(deviceId);
     if (!scope) { channel.close(); return false; }
     let link = this.links.get(deviceId);
     const fresh = !link?.live;
     if (!link || !link.live) {
-      link = new PhoneLink(deviceId, this.timers, (gone) => this.closed(gone));
+      link = new PhoneLink(deviceId, this.timers, (gone) => this.closed(gone), (page) => {
+        try { phonePage(this.deps.bus, deviceId, page); } catch { /* a local sync listener cannot break the channel */ }
+      });
       this.links.set(deviceId, link);
     }
-    link.add(channel);
+    link.add(channel, path);
     if (!link.live) return false;
     if (fresh) {
       link.detach = this.deps.rpc.attach(link.connection(), scope);
@@ -167,9 +205,12 @@ export class PhoneLinks {
   call(deviceId: string, method: string, params: unknown, signal?: AbortSignal, timeoutMs?: number): Promise<unknown> {
     const link = this.links.get(deviceId);
     if (!link?.live) return Promise.reject(new WorkforceError('unavailable', 'The phone is not linked right now.', { details: { reachable: false } }));
+    const files = method === 'phoneUse.request' && (params as { op?: unknown } | null)?.op === 'files';
+    const meta: CallMeta = { method, channel: undefined, signal, files };
     return link.calls.call((id) => {
-      if (!link.send({ id, method, params })) throw new WorkforceError('unavailable', 'The phone is not linked right now.', { details: { reachable: false } });
-    }, { meta: method, deadline: timeoutMs, signal, stopped: (id, _meta, sent) => { if (sent) link.send({ cancel: id }); return new WorkforceError('cancelled', 'Cancelled.'); } });
+      meta.channel = link.sendOn({ id, method, params }, files);
+      if (!meta.channel) throw new WorkforceError('unavailable', 'The phone is not linked right now.', { details: { reachable: false } });
+    }, { meta, deadline: timeoutMs, signal, stopped: (id, _meta, sent) => { if (sent && meta.channel && !meta.channel.closed) void meta.channel.send({ cancel: id }); return new WorkforceError('cancelled', 'Cancelled.'); } });
   }
 
   /** Called with a phone's id when its link comes up (true) or its last channel ends (false). */

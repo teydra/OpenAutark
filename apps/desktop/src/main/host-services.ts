@@ -5,6 +5,7 @@
 // blockers held for the runtime, badge, and handing media jobs to the hidden media analyzer (media-analyzer.ts) and
 // a company switch to companies.ts (B-072), a watched side tab's ops to main/side-driver/caster.ts (B-076), and (B-080) the
 // install of a build from a file to updates-wiring.ts installFile – answered first, run on the next tick.
+// 04.12.2026: a notification's `taskId` may be a stamp (new tasks are numbered like chats); a bare stamp tag stays a chat id.
 // Never: restarts the runtime (runtime.restart/booting are RuntimeHost's), imports electron
 // (objects are injected so tests use fakes), logs secrets or cipher bytes, opens anything but
 // http(s)/mailto links, keeps a blocker after the runtime is gone.
@@ -81,6 +82,8 @@ export interface HostServicesDeps extends TimerHooks {
   install?(installer: string): Promise<void>;
   /** 19.11.2026: this PC's Update button pressed from another of the owner's PCs (updates-wiring.ts updateNow): its updater's verdict (E4). */
   update?(): Promise<HostOps['app.update']['result']>;
+  repairFresh?(schema?: number): void;
+  repairDownloads?(): string;
   /** Default process.platform (tests set it). */
   platform?: NodeJS.Platform;
 }
@@ -108,10 +111,10 @@ function text(value: unknown, name: string, max: number): string {
 export function navigateTarget(args: { conversationId?: unknown; taskId?: unknown; tag?: unknown }): NavigateRequest | null {
   const request: NavigateRequest = {};
   if (isId(args.conversationId, 'ch') || isStamp(args.conversationId)) request.conversationId = args.conversationId; // identity-sync P4: a new chat's id is a stamp
-  if (isId(args.taskId, 'task')) request.taskId = args.taskId;
+  if (isId(args.taskId, 'task') || isStamp(args.taskId)) request.taskId = args.taskId; // 04.12.2026: a new task's id is a stamp too
   if (!request.conversationId && !request.taskId) {
     if (isId(args.tag, 'task')) request.taskId = args.tag;
-    else if (isId(args.tag, 'ch') || isStamp(args.tag)) request.conversationId = args.tag; // tasks keep task_ ids until the tasks lane
+    else if (isId(args.tag, 'ch') || isStamp(args.tag)) request.conversationId = args.tag; // a bare stamp stays a chat id: a task's room opened as a chat opens its task (ui/lib/router.ts roomOpensTask)
   }
   return request.conversationId || request.taskId ? request : null;
 }
@@ -165,6 +168,13 @@ export class HostServices {
       case 'app.update': // 19.11.2026 (E4/E5): the updater's verdict after its check; the download and install follow after the answer (updates-wiring.ts)
         if (!this.deps.update) throw new WorkforceError('unavailable', 'This app cannot update itself here.');
         return this.deps.update();
+      case 'repair.fresh':
+        if (!this.deps.repairFresh) throw new WorkforceError('unavailable', 'Starting fresh is not available here.');
+        this.deps.repairFresh(typeof args.schema === 'number' && Number.isSafeInteger(args.schema) ? args.schema : undefined);
+        return { ok: true } satisfies Result<'repair.fresh'>;
+      case 'repair.downloads':
+        if (!this.deps.repairDownloads) throw new WorkforceError('unavailable', 'Downloads is not available here.');
+        return { path: this.deps.repairDownloads() } satisfies Result<'repair.downloads'>;
       // MM7: the runtime's own lifecycle is RuntimeHost's – it answers these before `handle` is asked.
       case 'runtime.restart':
       case 'runtime.booting': throw new WorkforceError('unavailable', 'The runtime host answers this request.');

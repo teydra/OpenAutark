@@ -255,7 +255,7 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
     await page.locator('.new-tab-row', { hasText: name }).first().click();
     await check();
   };
-  // Quests 20.11.2026: the pane's Tasks tab is the one Tasks page, narrow (its own selection; the main zone stays)
+  // Quests 20.11.2026: the pane's Tasks tab is the one Tasks page, narrow; 04.12.2026: a task opened there is its chat in the main zone
   await panel('Tasks', () => page.locator('.workspace-pane .tasks-page.in-pane').waitFor());
   assert.equal(await shown(), 'Tasks');
   assert.equal(await page.locator('.browser-strip-tab[data-tab^="web-"] ~ .browser-strip-tab', { hasText: 'New tab' }).count(), 0, 'no blank tab stays behind');
@@ -265,12 +265,12 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
   await scheme('dark'); await shot('09-tasks-dark'); await scheme('light');
   const paneRow = page.locator('.workspace-pane .tasks-page .todo-row .todo-open').first();
   if (await paneRow.count()) {
-    const hash = await page.evaluate(() => location.hash);
     await paneRow.click();
-    await page.locator('.workspace-pane .tasks-page .task-detail').waitFor();
-    assert.equal(await page.evaluate(() => location.hash), hash, 'the pane\'s detail leaves the main zone where it is');
+    await page.locator('.main-slot .chat-view .chat-header').waitFor();
+    assert.match(await page.evaluate(() => location.hash), /^#\/tasks\/[^?]+/, 'the task opens as its chat in the main zone');
+    assert.equal(await page.locator('.workspace-pane .tasks-page.in-pane').count(), 1, 'the pane stays on its Tasks page');
     await shot('12-tasks-detail-light');
-    await page.locator('.workspace-pane .task-detail').getByRole('button', { name: 'Close' }).click();
+    await page.locator('.main-slot .chat-header').getByRole('button', { name: 'Back' }).click();
   }
   await panel('Notes', () => page.locator('.pane-notes-field').waitFor());
   // B-078 (T6b): Screen and Activity left the new-tab list

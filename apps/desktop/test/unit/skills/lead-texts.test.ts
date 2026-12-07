@@ -8,10 +8,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { standardFile } from '../context/standard-file.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
 /** A shipped text with its line breaks folded, so a sentence can be found across wrapped lines. */
-const text = (file: string) => readFileSync(path.join(RESOURCES, file), 'utf8').replace(/\s+/g, ' ');
+const text = (file: string) => (file === 'prompts/standard-agent.md' ? standardFile('agent') : file === 'prompts/standard-manager.md' ? standardFile('manager') : readFileSync(path.join(RESOURCES, file), 'utf8')).replace(/\s+/g, ' '); // KI-Texte 02.12.2026: the one standard, read for a kind
 const skill = (name: string) => text(`skills/${name}/SKILL.md`);
 
 test('a lead leads through its brief: no "me included", proof with the maker, a good result closed without a line', () => {
@@ -44,7 +45,7 @@ test('one report, one voice, a quiet way: the task\'s result reports, the closin
   assert.match(text('prompts/standard-manager.md'), /As its lead I speak to \{\{user_name\}\} for it; a colleague's result reaches them through me/);
   const chats = skill('chats');
   assert.doesNotMatch(chats, /Everything I write is my thinking|not saved up for the end|`quiet` is for the record/);
-  assert.match(chats, /my closing words answer the person whose line started the turn when I wrote no block, else they reach nobody/);
+  assert.match(chats, /my closing words answer the person whose line to me started the turn when I wrote no block, else they reach nobody/);
   assert.match(chats, /the next round is the maker's/);
   assert.doesNotMatch(chats, /my subconscious or I set it/);
 });

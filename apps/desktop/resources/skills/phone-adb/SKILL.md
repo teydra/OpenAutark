@@ -68,3 +68,8 @@ port; otherwise I call `phone.connect` with the IP:port shown under Wireless deb
 - Coordinates differ by device and orientation - I take them from a fresh tree each time.
 - `phone.type` supports ASCII only: I type other characters in parts or pick suggestions.
 - Several phones connected: `serial` from `phone.devices` picks one.
+
+## Wait without touching the phone
+
+- If `phone.wait` is offered, I use `phone.wait {for: "unlocked", timeoutS: 60}` after asking in the chat. It does not wake the phone. For `for: "app"`, give the package name as `value`.
+- `phone.open` does not restart the foreground app, and does not launch when it can see a lock or authentication prompt. If the screen state is unknown, I look before taking another step. The person handles their own lock or authentication prompt.

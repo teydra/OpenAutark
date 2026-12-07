@@ -130,6 +130,19 @@ test('human wheel: whole-notch impulses that sum to dy, on time, within the help
   assert.ok(!long || long.at(-3)! <= MAX_WHEEL_MS);
 });
 
+test('a seed in the options gives the same click, wheel and drag request again, another seed another one – no Math.random mock', () => {
+  const from = { x: 20, y: 30 }, at = { x: 600, y: 420 }, to = { x: 900, y: 200 };
+  const plans = (seed: number) => [
+    clickPath(from, at, 'human', { seed }).args,
+    wheelPath(from, at, 'human', 0, 12, undefined, { seed }).args,
+    dragPath(from, at, to, 'human', { seed }).args,
+    dragPath(from, at, to, 'glide', { seed }).args,
+  ];
+  assert.deepEqual(plans(11), plans(11));
+  const [a, b] = [plans(11), plans(12)];
+  for (const i of [0, 1, 2]) assert.notDeepEqual(a[i], b[i], `plan ${i}`);
+});
+
 test('drags: to the start, pressed, along a path that never overshoots, as long as asked', () => {
   const from = { x: 100, y: 500 }, to = { x: 1500, y: 520 };
   for (let pointer = 0; pointer < 5; pointer += 1) {
@@ -187,6 +200,17 @@ test('the person moving the mouse mid-path is their priority: the presence refus
   // A drag the person cut mid-way passes on as it is: the effect needs a look.
   r.helper.answers.path = () => { throw new WorkforceError('conflict', 'The person moved the mouse during the drag, so it was let go early at 5,5. Look at the screen before you go on.'); };
   await assert.rejects(r.computer.drag({ x1: 0, y1: 0, x2: 50, y2: 0 }), (error: unknown) => !isPresenceRefusal(error) && /let go early/.test((error as Error).message));
+});
+
+test('a wheel series the person stopped says how many notches stay scrolled, not that nothing happened', async () => {
+  const r = rig();
+  r.helper.answers.path = () => { throw new WorkforceError('conflict', 'The person moved the mouse while the wheel was turning: 2 of 5 notches had turned and stay turned.', { details: { humanActive: true, wheel: { turned: 2, planned: 5 } } }); };
+  await assert.rejects(r.computer.scroll({ x: 300, y: 200, dy: 5, motion: 'human' }), (error: unknown) => {
+    assert.ok(isPresenceRefusal(error), 'still the presence refusal');
+    assert.match((error as Error).message, /stopped after 2 of 5 wheel notches, which stay scrolled\..*scroll only what is still missing/);
+    assert.deepEqual((error as WorkforceError).details, { wheel: { turned: 2, planned: 5 } });
+    return true;
+  });
 });
 
 test('an element click travels to the observed element; the helper bends the path onto its clickable point', async () => {

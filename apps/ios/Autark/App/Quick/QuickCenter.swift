@@ -37,6 +37,23 @@ enum QuickCenter {
         set { UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: lastKey) }
     }
 
+#if APP_STORE
+    @MainActor
+    static func stageStoreDraft(chat: ChatRef?, text: String, files: [OutFile]) throws {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else {
+            throw AutarkError("There is nothing to save.")
+        }
+        let post = try inbox.put(chat: chat, text: text, files: files)
+        let model = AppModel.shared
+        model.storeDraftReview.staged(post, model: model)
+    }
+
+    @MainActor
+    static func stageStoreLatestScreenshot(chat: ChatRef?, text: String) {
+        AppModel.shared.storeDraftReview.stageLatest(chat: chat, text: text)
+    }
+#endif
+
     // MARK: commands of the shared intents (QuickBridge)
 
     static func handle(_ command: QuickCommand) async {
@@ -50,6 +67,9 @@ enum QuickCenter {
         case .open(let chat):
             await MainActor.run { AppModel.shared.openChat(chat) }
         case .screenshot:
+#if APP_STORE
+            await stageStoreLatestScreenshot(chat: nil, text: "")
+#else
             await MainActor.run { AppModel.shared.openChat(nil) }
             do {
                 let shot = try await newestScreenshot()
@@ -58,8 +78,11 @@ enum QuickCenter {
             } catch {
                 await MainActor.run { AppModel.shared.quickNote = (error as? AutarkError)?.message ?? error.localizedDescription }
             }
+#endif
+#if !APP_STORE
         case .dictate:
             await MainActor.run { AppModel.shared.ensureStarted(); AppModel.shared.dictating = true }
+#endif
         }
     }
 
@@ -89,6 +112,7 @@ enum QuickCenter {
         return inbox.chats()
     }
 
+#if !APP_STORE
     /// The chat to send to: the one given, else the last one, else the first of the list.
     static func sendTarget(_ id: String?) async throws -> ChatRef {
         if let id = id {
@@ -129,10 +153,12 @@ enum QuickCenter {
         spawn("autark-share-inbox") { box.sendAll(link) }
     }
 
+#endif
+
     // MARK: the newest screenshot
 
     /// The newest screenshot of the photo library as PNG/JPEG bytes. Asks for read access once (only in the foreground).
-    static func newestScreenshot() async throws -> OutFile {
+    static func newestScreenshot(allowNetworkAccess: Bool = true) async throws -> OutFile {
         var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: .readWrite) }
         guard status == .authorized || status == .limited else { throw AutarkError("Allow Autark to read your photos to send the newest screenshot.") }
@@ -142,7 +168,7 @@ enum QuickCenter {
         options.fetchLimit = 1
         guard let asset = PHAsset.fetchAssets(with: .image, options: options).firstObject else { throw AutarkError("There is no screenshot on this phone yet.") }
         let request = PHImageRequestOptions()
-        request.isNetworkAccessAllowed = true
+        request.isNetworkAccessAllowed = allowNetworkAccess
         request.deliveryMode = .highQualityFormat
         request.isSynchronous = false
         return try await withCheckedThrowingContinuation { continuation in

@@ -2,7 +2,7 @@
 // isolated test profile:
 //   * a new profile opens on the Tasks page's place with the first-run layer (.first-run-view) at the choice card (step
 //     'tour', no step line; the feedback video also behind its "Watch how it works" link, tour-window.test.mjs covers the
-//     player) – "Set up a new company" plays the video at once (B-090) and leads to the AI card ("Step 1 of 2"), whose Back returns to the choice; the
+//     player) – "Set up my team" plays the video at once (B-090) and leads to the AI card ("Step 1 of 2"), whose Back returns to the choice; the
 //     sidebar and the frame's header row stay where they always are;
 //   * "Connect to an existing company" opens the Connect card ("Enter a code" of Settings › Devices – identity-sync P5:
 //     no role, no code of its own yet) without writing a step; the frame does not move; Back returns to the choice;
@@ -90,7 +90,8 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
-  await page.waitForSelector('.shell', { timeout: 60_000 });
+  await page.waitForSelector('.shell, .repair-card', { timeout: 60_000 });
+  assert.equal(await page.locator('.repair-card').count(), 0, 'First-run test needs a working desktop: ' + (await page.locator('.repair-card').allTextContents()).join(' '));
   await page.addInitScript(PLAN_FAKE); // off until the plan flow's part
   await page.reload();
   await page.waitForSelector('.shell', { timeout: 60_000 });
@@ -118,7 +119,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await choice.waitFor({ timeout: 10_000 });
   assert.equal((await page.locator('.first-run-step').textContent())?.trim(), '', 'no step line on the choice card');
   assert.equal(await layer.locator('.tour-player').count(), 0, 'no feedback video in the first run');
-  const setUpButton = choice.locator('button.first-run-choice', { hasText: 'Set up a new company' });
+  const setUpButton = choice.locator('button.first-run-choice', { hasText: 'Set up my team' });
   assert.ok(await setUpButton.isVisible(), 'the first choice');
   assert.ok(await choice.getByRole('button', { name: 'Watch how it works' }).isVisible(), 'the video link');
 
@@ -155,7 +156,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await choice.waitFor({ timeout: 10_000 });
   assert.equal((await settings()).onboarding.step, 'tour', 'Back writes no step');
 
-  // "Set up a new company" → the AI card ("Step 1 of 2"); its Back returns to the choice, and on again.
+  // "Set up my team" → the AI card ("Step 1 of 2"); its Back returns to the choice, and on again.
   const toAi = async () => {
     await setUpButton.click();
     // B-090: the video opens and plays at once over the AI card; Esc closes it.
@@ -314,14 +315,23 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await about.waitFor({ timeout: 15_000 });
   assert.equal((await settings()).onboarding.step, 'about');
   assert.equal((await page.locator('.first-run-step').textContent())?.trim(), 'Step 2 of 2');
+  const start = about.getByRole('button', { name: 'Start' });
+  const company = about.getByLabel('Company', { exact: true });
+  assert.ok(await company.evaluate((input) => input.required), 'Company is marked required');
+  assert.equal(await start.isDisabled(), true, 'Start waits for a company');
   // Name and company only: typing moves nothing.
   await expectStable(page, ['.first-run-card', '.first-run-actions'], async () => {
-    await about.getByLabel('Your name').fill('Test Person');
-    await about.getByLabel('Company').fill('Test GmbH');
+    await about.getByRole('textbox', { name: 'Your name', exact: true }).fill('Test Person');
+    await company.fill('   ');
+    assert.equal(await start.isDisabled(), true, 'a whitespace-only company does not count');
+    await company.fill('Test GmbH');
+    assert.equal(await start.isEnabled(), true, 'a company enables Start');
   });
   assert.equal(await about.locator('textarea').count(), 0, 'no first-request field');
-  // "Security" (owner 19.11.2026): two radio rows, Trust AI checked by default.
+  // The mode (owner 19.11.2026): two radio rows, Trust AI checked by default; 30.11.2026 (Felix, first minute) the card's
+  // first part, under "How far may your team go?".
   const access = about.locator('fieldset.first-run-access');
+  assert.match((await access.locator('legend').textContent())?.trim() ?? '', /^How far may your team go\? You can change this later in Settings › Security\.$/);
   assert.equal(await access.getByRole('radio').count(), 2, 'Trust AI and Secure');
   assert.equal(await access.getByRole('radio', { name: /^Trust AI/ }).isChecked(), true, 'Trust AI is the default');
   assert.equal(await access.getByRole('radio', { name: /^Secure/ }).isChecked(), false);
@@ -341,6 +351,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
     await page.waitForTimeout(500);
     await shot(`first-run-07-about-${label}`);
     await noScroll(label);
+    await start.click({ trial: true }); // reachable without actually finishing setup
   }
   await size(1280, 820);
   await page.waitForTimeout(400);
@@ -348,7 +359,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   // Start: the profile is saved, nobody is created, the Manager's chat opens with its two opening lines – F07 the start
   // line in the person's name, then the Manager's first message directly below it (B-090: both written by the app, no
   // turn) – and the Manager answers the person's reply; that first turn reads the start line too.
-  await about.getByRole('button', { name: 'Start' }).click();
+  await start.click();
   await page.waitForFunction(() => location.hash.startsWith('#/chat/'), undefined, { timeout: 20_000 });
   const chatId = await page.evaluate(() => decodeURIComponent(location.hash.slice('#/chat/'.length)));
   const done = await settings();

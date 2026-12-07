@@ -168,6 +168,9 @@ export class RemoteService {
   /** The Company ID and My ID (devices.list names them; absent until this device holds the company key and its numbers). */
   ids(): { companyId?: string; myId?: string } { return this.deps.company.ids(); }
 
+  /** 5.1.7: a stored company key the keychain was slow to open is loaded again (remote.qr); true once it is here. */
+  keyReady(): Promise<boolean> { return this.deps.company.keys.ready(); }
+
   /** "Enter a code": this device asks to join the company the code names. */
   connect(input: ConnectInput): Promise<RemoteOutgoing> { return this.joiner.connect(input); }
   /** The person's yes to an agent's request. */
@@ -215,7 +218,8 @@ export class RemoteService {
 
   /** Accepting requests: settings, the listener and the company – and this device holds the company key and its certificate. */
   private findable(): boolean {
-    try { return this.deps.findable() && Boolean(this.deps.company.cert()); } catch { return false; }
+    // 5.1.7: a stored key the keychain has not opened yet counts – a request loads it again (meaning, acceptDevice)
+    try { return this.deps.findable() && (Boolean(this.deps.company.cert()) || this.deps.company.keys.stored()); } catch { return false; }
   }
 
   private self(): JoinerInfo {
@@ -225,6 +229,7 @@ export class RemoteService {
 
   /** What `code` means here: this company's ID, or the Personal ID of a user this device answers for. */
   private async meaning(code: string): Promise<Meaning | undefined> {
+    if (!this.deps.company.keys.has()) await this.deps.company.keys.ready(); // 5.1.7: the stored key, loaded again
     if (code === this.deps.company.ids().companyId) return { kind: 'company' };
     const pub = this.deps.company.keys.pub();
     const users = this.deps.company.relay().users;
@@ -266,6 +271,7 @@ export class RemoteService {
   /** A LAN hello probe gets this device's public identity, certificate, the users it answers for and its company's name. */
   private hello(): Candidate | undefined {
     const cert = this.deps.company.cert();
+    if (!cert && this.findable()) void this.deps.company.keys.ready(); // 5.1.7: a probe loads the stored key again; the next one finds it
     if (!this.findable() || !cert) return undefined;
     const self = this.deps.mesh.selfInfo();
     let company = '';

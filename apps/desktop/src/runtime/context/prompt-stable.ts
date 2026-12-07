@@ -1,6 +1,7 @@
 // The STABLE system prompt, in reading order: (1) "# Who I am" (identity.md: facts of me and my place); (2) "# My SYSTEM.md"
-// (one line on its folder, then my whole standing text: the shipped standard's "# How I work" of my kind – read here, every
-// time, org/standard.ts – unless the file has its own, then the file without its comments: my role, what I have here); (3) "## My environment" (environment.ts);
+// (one line on its folder, then my whole standing text: the file without its comments – my role, what I have here – and
+// after it the shipped standard's "# How I work" of my kind – read here, every time, org/standard.ts – unless the file
+// has its own, which then stands there instead); (3) "## My environment" (environment.ts);
 // (4) "## Skills" (skills.md and my main skills); (5) "## More tools": a shortlist of tools my mode offers beyond the engine's
 // direct ones, one line each (tools-meta.ts moreToolsSection); (6) "## Rich answers" (shared/blocks/prompt.ts); (7) the
 // mode; (8) "## What <the person> and I agreed": the security mode and its texts (owner 19.11.2026,
@@ -40,7 +41,7 @@ import { moreToolsSection } from '../tools/builtin/tools-meta.ts';
 import { offeredTools as engineTools } from '../agents/session-key.ts';
 import path from 'node:path';
 import { SECURITY_DIR, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
-import { securityOf } from '../../shared/model/system.ts';
+import { aiOf, securityOf } from '../../shared/model/system.ts';
 import { securityTopics } from '../security/topics.ts';
 import { agreementsSection } from '../security/agreements.ts';
 
@@ -139,25 +140,36 @@ export function humanSection(services: RuntimeServices, agent: Agent, name: stri
   return own ? [`## From ${name}`, safe(() => services.secrets.redact(own), own)].join('\n') : '';
 }
 
+/**
+ * KI-Texte 02.12.2026: "## Language" – the language agreement (prompts/language.md: my own copy, the company's, else the
+ * standard of the variant Settings › AI chose – the team writes in the person's language, or English inside the team).
+ */
+export function languageSection(services: RuntimeServices, templates: PromptTemplates, agent: Agent, values: Readonly<Record<string, string>>): string {
+  const variant = safe(() => (aiOf(services.settings.get()).language === 'english' ? 'english' : undefined), undefined);
+  const text = safe(() => templates.renderText('language', values, { agentId: agent.id, ...(variant ? { variant } : {}) }), '');
+  return text ? ['## Language', text].join('\n') : '';
+}
+
 /** "## What <name> and I agreed": the security mode, its switches and texts (security/agreements.ts; '' when they cannot be read). */
-export function securitySection(services: RuntimeServices, name: string): string {
+export function securitySection(services: RuntimeServices, name: string, agentId?: string): string {
   return safe(() => {
     const topics = securityTopics(services);
-    const text = (mode: SecurityMode, topic: SecurityTopic) => { const own = topics.text(mode, topic); return safe(() => services.secrets.redact(own), own); };
+    const text = (mode: SecurityMode, topic: SecurityTopic) => { const own = topics.text(mode, topic, agentId); return safe(() => services.secrets.redact(own), own); };
     return agreementsSection({ security: securityOf(services.settings.get()), name, folder: (mode) => path.join(services.paths.data, SECURITY_DIR, mode), text });
   }, '');
 }
 
 /**
- * My SYSTEM.md as the prompt reads it: the comments gone, and – unless the file begins with its own "# How I work" – the
- * shipped standard's "# How I work" of my kind (org/standard.ts, agent-kind.ts) on top, read now, so a new release
- * reaches me with my next turn.
+ * My SYSTEM.md as the prompt reads it, the comments gone: first who I am in my work – my role and what I have here, the
+ * file's own part – then how I work (owner 06.12.2026: who one is and what one does there first, then how): the file's
+ * own "# How I work" when it begins with one, else the team's standard (org/standard.ts: its parts for my kind and this
+ * PC's mode; the app's own text or the company's copy), read now, so a new standard reaches me with my next turn.
  */
 export function systemMdText(services: RuntimeServices, templates: Pick<PromptTemplates, 'renderText'>, agent: Agent, values: Readonly<Record<string, string>>): string {
-  const file = coreInstructions(services, agent);
-  if (ownHowIWork(file).how) return file;
-  const how = safe(() => standardHow(templates, kindOf(agent, safe(() => services.org.list(), [] as Agent[])), values), '');
-  return [how, file].filter(Boolean).join('\n\n');
+  const own = ownHowIWork(coreInstructions(services, agent));
+  const mode = safe(() => securityOf(services.settings.get()).mode, 'trust' as const);
+  const how = own.how || safe(() => standardHow(templates, kindOf(agent, safe(() => services.org.list(), [] as Agent[])), values, mode), '');
+  return [own.rest, how].filter(Boolean).join('\n\n');
 }
 
 /** One section of the stable prompt under its fixed name (identity, system-md, environment, skills, more-tools, rich-answers, mode, security, human). */
@@ -177,7 +189,8 @@ export function stableSections(services: RuntimeServices, templates: PromptTempl
     { name: 'more-tools', text: moreToolsFor(services, input) },
     { name: 'rich-answers', text: blockLine(blockOptions(services, { agent, mode, route })) }, // one line; the quick reference is ui.help "blocks"
     { name: 'mode', text: modeSection(mode) },
-    { name: 'security', text: securitySection(services, values.user_name) }, // owner 19.11.2026: Trust AI mode or Secure mode
+    { name: 'security', text: securitySection(services, values.user_name, agent.id) }, // owner 19.11.2026: Trust AI mode or Secure mode
+    { name: 'language', text: languageSection(services, templates, agent, values) }, // KI-Texte 02.12.2026: how the team writes
     { name: 'human', text: humanSection(services, agent, values.user_name) }, // owner 15.11.2026: the person's own lines stand last
   ];
   return sections.filter((section) => section.text.trim());

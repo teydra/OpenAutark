@@ -19,6 +19,8 @@ export const HELPER_PROTOCOL = 4;
 export const APP_WINDOW = 'app_window';
 /** The error code of a path the person interrupted by moving the mouse (or pressing a button) before anything was pressed. */
 export const HUMAN_ACTIVE = 'human_active';
+/** 'path' with a target window (input secrets, review 06.12.2026): another window lies under a press point; nothing was pressed. */
+export const TARGET_COVERED = 'target_covered';
 
 /** What that input would hit: the app's top-level window, the pressed point, the element's rectangle, or the keyboard. */
 export interface AppWindowHit { window?: number; point?: { x: number; y: number }; rect?: [number, number, number, number]; keyboard?: boolean }
@@ -71,11 +73,16 @@ export interface HelperReady {
   dpiAware: boolean;
 }
 
+/** A wheel series the person stopped after it began: notches turned (they stay turned) of those planned. */
+export interface WheelStop { turned: number; planned: number }
+
 export interface HelperErrorData {
   code: string;
   message: string;
   /** With APP_WINDOW only. */
   app?: AppWindowHit;
+  /** With HUMAN_ACTIVE only, when wheel notches had already turned. */
+  wheel?: WheelStop;
 }
 
 export type HelperResponse =
@@ -119,6 +126,7 @@ export function classify(line: string): HelperMessage {
   const error = record.error as (Partial<HelperErrorData> & { app?: unknown }) | undefined;
   const code = typeof error?.code === 'string' ? error.code : 'internal';
   const app = code === APP_WINDOW ? appHit(error?.app) : undefined;
+  const wheel = code === HUMAN_ACTIVE ? wheelStop(error?.wheel) : undefined;
   return {
     kind: 'response',
     response: {
@@ -128,12 +136,21 @@ export function classify(line: string): HelperMessage {
         code,
         message: typeof error?.message === 'string' && error.message ? error.message : 'The computer-use helper failed.',
         ...(app ? { app } : {}),
+        ...(wheel ? { wheel } : {}),
       },
     },
   };
 }
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+/** The helper's `error.wheel`, only when it says that something turned (whole counts, never more than planned). */
+function wheelStop(value: unknown): WheelStop | undefined {
+  const item = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const { turned, planned } = item;
+  return Number.isInteger(turned) && Number.isInteger(planned) && (turned as number) > 0 && (planned as number) >= (turned as number)
+    ? { turned: turned as number, planned: planned as number } : undefined;
+}
 
 /** The helper's `error.app`, keeping only well-formed parts (an empty hit still means "a Workforce window"). */
 export function appHit(value: unknown): AppWindowHit {
@@ -177,7 +194,7 @@ export class LineDecoder {
 /** Maps a helper error code onto the shared error codes (unknown codes become 'internal'; APP_WINDOW is a refusal, HUMAN_ACTIVE a conflict). */
 export function errorCodeOf(code: string): 'bad_request' | 'not_found' | 'conflict' | 'forbidden' | 'unavailable' | 'timeout' | 'internal' {
   if (code === APP_WINDOW) return 'forbidden';
-  if (code === HUMAN_ACTIVE) return 'conflict';
+  if (code === HUMAN_ACTIVE || code === TARGET_COVERED) return 'conflict';
   switch (code) {
     case 'bad_request':
     case 'not_found':

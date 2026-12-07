@@ -27,7 +27,7 @@ import { mayReadMessage, mayReadTask } from '../../people/access.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
 import { TaskRepo, toTask } from '../../tasks/repo.ts';
-import { ownLoginFiles, removeLoginFiles } from './login-cleanup.ts';
+import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
 import { ScheduleRepo } from '../../schedules/repo.ts';
 import { deleteRows, getRow, toItem } from '../../knowledge/rows.ts';
@@ -285,7 +285,7 @@ const sameLogin = (db: Db, row: Wire): boolean => db.all<{ email: string | null 
 ).some((other) => !ownHomes(row.provider as ProviderId) || (Boolean(row.email) && other.email === row.email));
 
 const accounts: Table = {
-  name: 'accounts', skip: ['state', 'limits', 'cooling_until', 'checked_at', 'device_id', 'this_pc_only'], soft: ['home'], retract: true,
+  name: 'accounts', skip: ['state', 'limits', 'cooling_until', 'checked_at', 'device_id', 'this_pc_only', 'plan_voice'], soft: ['home'], retract: true,
   // A plan's login travels (kinds/logins.ts), also one this PC found in a CLI's default home; its home on another PC is that
   // PC's own folder for it (or the default home of a CLI with one sign-in per PC), and a login the other PC has itself
   // stays one account there. What else a PC found (an environment key, a local model server) stays on it.
@@ -303,8 +303,8 @@ const accounts: Table = {
   drop: (id, { s }) => {
     // 17.11.2026: the login files this PC copied for it go with the row (login-cleanup.ts), so no token stays where the person did not want it
     const account = s.accounts.get(id);
-    const files = account ? ownLoginFiles(s.paths.accounts, account, s.accounts.list()) : [];
-    void s.accounts.remove(id).then(() => removeLoginFiles(files)).catch((error: unknown) => s.log.warn('synced account not removed', { id, error: String(error) }));
+    const files = account ? droppedLoginFiles(s.host?.app, s.paths.accounts, account, s.accounts.list()) : [];
+    void s.accounts.remove(id, { synced: true }).then(() => removeLoginFiles(files)).catch((error: unknown) => s.log.warn('synced account not removed', { id, error: String(error) }));
   },
   emit: (id, { s }) => { const account = s.accounts.get(id); if (account) s.bus.emit('account.upserted', account); },
   // 22.11.2026 (owner: plans "für alle in der Firma aktiviert … auf jedem PC"): a plan on all PCs of this company goes to every

@@ -24,6 +24,9 @@
 // run over, the same agent's next one running, here or on another PC) stops what that chat's bar shows now – nothing
 // of it running any more tells the bar again (stopShown).
 // F13: hireInput, updateAgent and archiveAgent take who acts – the owner or a CEO person.
+// 04.12.2026: the person's Resume calls idle/turn-end.ts armIfOpen (a check-in for open work, due now); openWorkOf lists who stopped with
+// work open (idle/presence.ts) for the `open` list of agent.activity – agents.activity itself still answers the running runs
+// only (its result type and every caller stay as they are).
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { MAX_SYSTEM_MD } from '../../../shared/model/agent-core.ts';
@@ -44,6 +47,9 @@ import { isHumanActor, isPersonId } from '../../../shared/model/people.ts';
 import { maySeeSpace, ownersOwnAgent, visibleAgents } from '../../people/access.ts';
 import { personActivity } from '../../people/events.ts';
 import { viewAgent } from '../../people/perspective.ts';
+import { presenceOf } from '../../idle/presence.ts';
+import { armIfOpen } from '../../idle/turn-end.ts';
+import type { OpenWork } from '../../../shared/api/events.ts';
 
 const SPACE_KINDS = ['company', 'brand', 'private', 'custom'] as const;
 /** Fields the human may change through agents.update (identity, org place, model policy, the pause switch). */
@@ -260,8 +266,11 @@ export function updateAgent(params: unknown, ctx: HandlerContext, by: string): A
   }
   checkPlacement(ctx, patch, agentId);
   checkPause(ctx, patch, agentId);
+  const wasPaused = Object.hasOwn(patch, 'status') && ctx.services.org.get(agentId)?.status === 'paused';
   // Values are validated by the org service (names, avatars, policies, cycles).
-  return ctx.services.org.update(agentId, patch as AgentPatch, { by });
+  const updated = ctx.services.org.update(agentId, patch as AgentPatch, { by });
+  if (wasPaused && updated.status !== 'paused') armIfOpen(ctx.services, agentId, ctx.services.clock.now()); // the person's Resume: work left open gets a check-in now (idle/turn-end.ts)
+  return updated;
 }
 
 /** An agent's setup and place: the owner's own agents keep them as he set them (people/access.ts ownersOwnAgent). */
@@ -292,6 +301,23 @@ function checkPause(ctx: HandlerContext, patch: Record<string, unknown>, agentId
     throw new WorkforceError('bad_request', "Only 'paused' (Pause) or 'idle' (Resume) can be set here.", { details: { param: 'patch.status' } });
   }
   if (status === 'idle' && ctx.services.dispatcher?.activity().some((turn) => turn.agentId === agentId && !turn.deviceId)) patch.status = 'working';
+}
+
+/**
+ * The agents stopped with work open – presence 'open' (idle/presence.ts: not running, and open tasks, a check-in waiting or
+ * stuck) – for the `open` list of agent.activity (rpc/server.ts). Derived each time, never stored; [] when it cannot be read.
+ */
+export function openWorkOf(services: HandlerContext['services']): OpenWork[] {
+  try {
+    const working = new Set(allActivity(services.bus, services.dispatcher.activity()).map((run) => run.agentId));
+    const out: OpenWork[] = [];
+    for (const agent of services.org.list()) {
+      const presence = presenceOf(services, agent, working.has(agent.id));
+      if (presence.state !== 'open') continue;
+      out.push({ agentId: agent.id, open: presence.open, ...(presence.nextLookAt !== undefined ? { nextLookAt: presence.nextLookAt } : {}), ...(presence.stuck !== undefined ? { stuck: presence.stuck } : {}) });
+    }
+    return out;
+  } catch { return []; }
 }
 
 /** agents.archive by `by`, with an optional successor. */

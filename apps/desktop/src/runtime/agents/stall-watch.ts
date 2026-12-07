@@ -13,14 +13,18 @@
 // B-059: overrun() – the turn grew past its ceiling (agents/repeat-watch.ts) – cuts the attempt through the same signal
 // after its current step (at once when no call runs, else when the last running call ends), with code 'internal'
 // and details.overlong: no account failure, so no failover and no cooling. cutError is the error of either cut.
+// 04.12.2026 (DESIGN-2 §3): STALL_TOOL_MS is the one command cap (tools/timeout.ts MAX_COMMAND_SECONDS, an hour) and five
+// minutes – at 45 minutes a command the cap still allowed was cut as a stall.
 // Owns: the timing, the calls in flight and the cut. Never: decides failover, or cuts a turn the
 // dispatcher or the person already stopped (their abort wins: the parent signal).
 
 import { WorkforceError, type WorkforceErrorData } from '../../shared/errors.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
+import { MAX_COMMAND_SECONDS } from '../tools/timeout.ts';
 
 export const STALL_IDLE_MS = 10 * 60_000;
-export const STALL_TOOL_MS = 45 * 60_000;
+/** Silence allowed while a call runs: the longest a command may run, and five minutes for its end to arrive. */
+export const STALL_TOOL_MS = (MAX_COMMAND_SECONDS + 300) * 1000;
 export const STALL_MESSAGE = 'The engine stopped responding.';
 /** The error text of a turn cut because its account was switched off (no "sign in" or "api key" in it: accounts/failure.ts reads those as a sign-out). */
 export const SWITCHED_OFF_MESSAGE = 'The account was switched off.';
@@ -86,9 +90,9 @@ export class StallWatch {
   }
 
   /**
-   * 25.11.2026 (Stanislaus 24.11.: a plan switched off and "es geht manchmal nicht mehr weiter"): the account this attempt runs on
+   * 25.11.2026 (owner 24.11.: a plan switched off and "es geht manchmal nicht mehr weiter"): the account this attempt runs on
    * was switched off. A turn running on it, or waiting on it for a limit or a lost connection, would only end at the stall cut
-   * (10 min, 45 with a call running) – cut it now, with code 'unavailable' and details.switchedOff, so the failover rule applies
+   * (10 min, 65 with a call running) – cut it now, with code 'unavailable' and details.switchedOff, so the failover rule applies
    * (agents/turn.ts: another account when no tool ran or every effect is known) and the account is not cooled (accounts/failure.ts).
    * Once; nothing after another cut, the attempt's end or the parent's abort.
    */

@@ -1,24 +1,40 @@
-// Which chats a task surface may open and how the Tasks page's detail opens and closes (src/ui/tasks/jump.ts,
-// src/ui/tasks/page-state.ts): ordinary chats in the store open; the app-owned anchor chats – the task center's Inbox
-// and the To-do chat – never do, also once a conversation.upserted event or a lookup has put them into the store, so
-// their tasks open the task's detail instead. Quests 20.11.2026: the selection is the route's #/tasks/<id> – opened
-// from the page it is a history entry Back closes, a switch to another task replaces it, Close returns to the page's
-// calendar, a link straight to a task closes in place; the side pane keeps a selection of its own.
+// Which chats a task surface may open and how a task opens and closes (src/ui/tasks/jump.ts – 04.12.2026, a task opens
+// as the normal chat: openTask(id) is the one door): ordinary chats in the store open; the app-owned anchor chats – the task
+// center's Inbox and the To-do chat – never do, also once a conversation.upserted event or a lookup has put them into the
+// store, so their tasks open as the task instead. The open task is the route's #/tasks/<id> – opened from the page it is a
+// history entry Back closes, a switch to another task replaces it, closeTask returns to the page, a link straight to a task
+// closes in place. An open ask asked in a chat opens that chat at its line ("Can't do…" opens the task's own chat); a part
+// opens its task's room at its line (jumpToMessage only names the line: MessageList pages to it).
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ConversationSummary, SystemChat } from '../../../src/shared/model/chat.ts';
+import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { parseRoute } from '../../../src/ui/lib/router.ts';
+import { focusMessage } from '../../../src/ui/lib/shell-state.ts';
 import { conversations, route } from '../../../src/ui/lib/store.ts';
-import { canOpenChat, openTask, openTaskDetail } from '../../../src/ui/tasks/jump.ts';
-import { closeDetail, openDetail, selected, showDay, shownDay } from '../../../src/ui/tasks/page-state.ts';
+import { dropTask, putTask } from '../../../src/ui/lib/task-map.ts';
+import { canOpenChat, closeTask, jumpToMessage, openTask } from '../../../src/ui/tasks/jump.ts';
+import { declining, showDay, shownDay } from '../../../src/ui/tasks/page-state.ts';
 
 function chat(id: string, system?: SystemChat): ConversationSummary {
   return {
     id, title: id, members: [], settings: system ? { hiddenFromList: true, system } : {}, createdAt: 0, unread: 0, working: [],
   } as unknown as ConversationSummary;
 }
+
+function view(id: string, extra: Partial<TaskView> = {}): TaskView {
+  return {
+    id, kind: 'todo', title: id, notes: '', status: 'open', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: 'human', priority: 0,
+    sort: 0, rev: 1, createdAt: 1, updatedAt: 1, steps: [], progress: { done: 0, total: 0 }, conversationTitle: '', running: false, ...extra,
+  } as TaskView;
+}
+
+/** Tom's open question to the person, asked in `conversationId` at line `messageId`. */
+const ask = (id: string, conversationId: string, messageId: string) => view(id, {
+  assigneeKind: 'human', assigneeId: undefined, createdBy: 'ag_tom', conversationId, messageId, widget: { type: 'choice', options: ['A', 'B'] } as TaskView['widget'],
+});
 
 const A = 'task_aaaaaaaa01';
 const B = 'task_bbbbbbbb02';
@@ -41,7 +57,10 @@ function startAt(hash: string): void {
   entries.splice(0, entries.length, hash);
   at = 0;
   route.value = parseRoute(hash);
+  focusMessage.value = null;
 }
+
+const open = () => { const current = route.value; return current.view === 'tasks' ? current.task ?? null : null; };
 
 test('ordinary chats open; the Inbox and the To-do chat never do, even when they are in the store', () => {
   conversations.value = [chat('ch_lea'), chat('ch_inbox', 'inbox'), chat('ch_todo', 'todo'), chat('ch_customize', 'customize')];
@@ -52,59 +71,88 @@ test('ordinary chats open; the Inbox and the To-do chat never do, even when they
   assert.equal(canOpenChat('ch_unknown'), false, 'not in the store: not openable from here');
 });
 
-test('openTask: a task in the Inbox opens its detail on the Tasks page, not the hidden chat; Close shows the page', () => {
+test('openTask: an ask in the Inbox opens as the task, not the hidden chat; closeTask shows the page', () => {
   conversations.value = [chat('ch_lea'), chat('ch_inbox', 'inbox')];
+  putTask(ask(A, 'ch_inbox', 'msg_1'));
   startAt('#/tasks');
-  openTask({ id: A, conversationId: 'ch_inbox', messageId: 'msg_1' });
-  assert.equal(selected('main'), A);
+  openTask(A);
+  assert.equal(open(), A);
   assert.equal(location.hash, `#/tasks/${A}`);
   assert.ok(!entries.some((hash) => hash.includes('ch_inbox')), 'never navigates to the Inbox');
-  closeDetail('main');
-  assert.equal(location.hash, '#/tasks', 'Close shows the page');
-  assert.equal(selected('main'), null);
+  closeTask();
+  assert.equal(location.hash, '#/tasks', 'closing shows the page');
+  assert.equal(open(), null);
+  dropTask(A);
 });
 
-test('on the page: a row opens #/tasks/<id> as a new entry (the day kept), another row replaces it, Close and Back close it', () => {
+test('an open ask asked in a chat opens that chat at its line; "Can\'t do…" opens the task\'s own chat for the reason', () => {
+  conversations.value = [chat('ch_lea')];
+  putTask(ask(A, 'ch_lea', 'msg_7'));
+  startAt('#/tasks');
+  openTask(A);
+  assert.equal(location.hash, '#/chat/ch_lea');
+  assert.deepEqual(focusMessage.value, { conversationId: 'ch_lea', messageId: 'msg_7' }, 'its line, flashed (MessageList pages to it)');
+  startAt('#/tasks');
+  declining.value = A;
+  openTask(A);
+  assert.equal(location.hash, `#/tasks/${A}`, 'the reason is written in the task\'s chat');
+  declining.value = null;
+  dropTask(A);
+});
+
+test('a part opens its task\'s room at its line; jumpToMessage only names the line when that chat is on screen', () => {
+  putTask(view('tk_top', { kind: 'quest' }));
+  putTask(view('tk_part', { parentId: 'tk_top', assigneeKind: 'human', assigneeId: undefined, createdBy: 'ag_tom', messageId: 'msg_part' })); // a tool ask: its line in the room, no chat named
+  startAt('#/tasks');
+  openTask('tk_part');
+  assert.equal(location.hash, '#/tasks/tk_part');
+  assert.deepEqual(focusMessage.value, { conversationId: 'tk_top', messageId: 'msg_part' }, 'the part\'s line in the room');
+  focusMessage.value = null;
+  jumpToMessage('tk_top', 'msg_other');
+  assert.equal(location.hash, '#/tasks/tk_part', 'the room is on screen: no navigation');
+  assert.deepEqual(focusMessage.value, { conversationId: 'tk_top', messageId: 'msg_other' });
+  jumpToMessage('ch_lea', 'msg_9');
+  assert.equal(location.hash, '#/chat/ch_lea', 'another chat opens');
+  dropTask('tk_part');
+  dropTask('tk_top');
+});
+
+test('on the page: a row opens #/tasks/<id> as a new entry (the day kept), another row replaces it, closeTask and Back close it', () => {
   startAt('#/tasks?date=2026-11-21');
-  openDetail('main', A);
+  openTask(A);
   assert.deepEqual([...entries], ['#/tasks?date=2026-11-21', `#/tasks/${A}?date=2026-11-21`], 'the day stays');
-  openDetail('main', B);
+  openTask(B);
   assert.deepEqual([...entries], ['#/tasks?date=2026-11-21', `#/tasks/${B}?date=2026-11-21`], 'a switch replaces the entry');
-  closeDetail('main');
-  assert.equal(at, 0, 'Close went back to the page it was opened from');
-  assert.equal(selected('main'), null);
-  openDetail('main', A);
+  closeTask();
+  assert.equal(at, 0, 'closing went back to the page it was opened from');
+  assert.equal(open(), null);
+  openTask(A);
   (globalThis as unknown as { history: History }).history.back();
-  assert.equal(selected('main'), null, 'Back closes it the same way');
+  assert.equal(open(), null, 'Back closes it the same way');
   assert.equal(shownDay('main'), '2026-11-21');
 });
 
-test('a link straight to a task (a notification, a chat\'s "Open"): Close stays on the page and drops the task in place', () => {
+test('a link straight to a task (a notification, a chat\'s "Open"): closeTask stays on the page and drops the task in place', () => {
   startAt(`#/tasks/${A}`);
-  assert.equal(selected('main'), A);
-  closeDetail('main');
+  assert.equal(open(), A);
+  closeTask();
   assert.deepEqual([...entries], ['#/tasks']);
-  closeDetail('main'); // nothing open: nothing happens
+  closeTask(); // nothing open: nothing happens
   assert.deepEqual([...entries], ['#/tasks']);
   startAt('#/chat/ch_lea');
-  openTaskDetail(B);
+  openTask(B);
   assert.equal(location.hash, `#/tasks/${B}`);
-  closeDetail('main');
+  closeTask();
   assert.deepEqual([...entries], ['#/chat/ch_lea', '#/tasks']);
 });
 
-test('the day: shown in the route (today drops it); the side pane keeps its own selection and day', () => {
+test('the day: shown in the route (today drops it); the side pane keeps its own day', () => {
   startAt('#/tasks');
   showDay('main', '2026-11-22');
   assert.equal(location.hash, '#/tasks?date=2026-11-22');
   showDay('main', null);
   assert.equal(location.hash, '#/tasks');
-  openDetail('pane', A);
   showDay('pane', '2026-11-23');
-  assert.equal(selected('pane'), A);
   assert.equal(shownDay('pane'), '2026-11-23');
-  assert.equal(selected('main'), null, 'the main zone does not move');
-  assert.equal(location.hash, '#/tasks');
-  closeDetail('pane');
-  assert.equal(selected('pane'), null);
+  assert.equal(location.hash, '#/tasks', 'the main zone does not move');
 });

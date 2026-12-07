@@ -39,8 +39,16 @@ export function notedDevice(message: Message): { callId: string; device: CallJoi
   return { callId: details.callId, left: details.left === true, device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}) } };
 }
 
+/** A line a live voice heard from the other side of a call (the caller, another app's audio), stored as a system row (live/voice-events.ts). */
+export function otherSide(meta: Message['meta']): { source: string; name: string } | undefined {
+  const call = meta.call;
+  return call && /^(caller|app):/.test(call.participant ?? '') ? { source: call.participant, name: call.name } : undefined;
+}
+
 /** Who said a line, as the transcript names them. */
 function speaker(s: RuntimeServices, call: LineCall, message: Message): Pick<CallLine, 'from' | 'name'> {
+  const other = otherSide(message.meta);
+  if (message.authorKind === 'system' && other) return { from: other.source, name: other.name };
   if (message.authorKind === 'agent') return { from: `agent:${message.authorId}`, name: quiet(() => s.org.get(message.authorId)?.name, undefined) ?? 'Agent' };
   if (message.authorId === HUMAN_ID) {
     const said = message.meta.call?.participant;

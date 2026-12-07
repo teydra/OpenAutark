@@ -44,6 +44,7 @@ import android.util.Log;
 import android.view.KeyEvent;
 import android.webkit.CookieManager;
 import android.webkit.WebView;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.Toast;
@@ -78,6 +79,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private PhoneChrome chrome;
     private FrameLayout content;
     private UpdateBar updates;
+    private LinearLayout sharedFilesPrompt;
+    private String sharedFilesOffered;
     private SharedPreferences preferences;
     private Companies companies;
     private NativePort port;
@@ -95,6 +98,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private final Handler keys = new Handler(Looper.getMainLooper());
     private long stoppedAt = -1;
     private boolean voiceLive, paused; // the page's voice is live (it runs on while paused); the activity is paused
+    /** The microphone question asked at an accepted ring's tap (PhoneChrome's own requests are 41–48; its grant waits for the page). */
+    private static final int CALL_MIC_REQUEST = 44;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -111,6 +116,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         current = this;
         preferences = getSharedPreferences("pairing", MODE_PRIVATE);
         getSharedPreferences("connection", MODE_PRIVATE).edit().clear().apply(); // 0.1.0's https origin is no longer used
+        optional(() -> PhoneDownloads.sweep(this)); // cache parts of a process that ended mid-download (review of #67, point 7)
         companies = CompanyLink.companies(this, preferences);
         port = new NativePort(this, () -> origin, () -> link == null ? null : link.connection, this); // P8: the page's frames go over its link
         content = new FrameLayout(this);
@@ -167,14 +173,61 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         String linked = ConnectionAddress.fromLink(intent.getDataString());
         if (linked != null) showPair(linked, companies.size() > 0);
         String route = AppNotices.route(intent);
+        String accepted = intent.getStringExtra(CallSession.EXTRA_ACCEPT);
+        if (accepted != null) { // calls rebuild P3: the Accept tap of a ring (notice, call screen or Telecom): audio runs inside this one tap
+            intent.removeExtra(CallSession.EXTRA_ACCEPT);
+            if (route != null && accepted.matches("[A-Za-z0-9._~-]{1,200}")) { Log.i("AutarkCall", "accept route=" + route); CallSession.accepted(this, accepted); askMicrophone(); }
+        }
         if (route != null) { if (pageUp) web.evaluateJavascript("location.hash='" + route + "'", null); else pendingRoute = route; }
         ShareIn.Shared shared = ShareIn.accept(intent);
         if (shared != null) { if (pageUp) port.share(shared.text, shared.files); else pendingShare = shared; }
         if (PhoneUseUpgrade.wanted(intent)) { intent.removeExtra(PhoneUseUpgrade.EXTRA); PhoneUseUpgrade.begin(this, updates::step); }
     }
 
+    /** A call was accepted: the microphone's Android permission is asked now, at the tap, so the page's audio starts without a question of its own (the first call only). */
+    private void askMicrophone() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { android.Manifest.permission.RECORD_AUDIO }, CALL_MIC_REQUEST);
+        }
+    }
+
+    /** Show the first file request in the open app even when Android notifications are blocked. */
+    public static void offerSharedFiles(String device) {
+        on(shown -> shown.showSharedFilesPrompt(device));
+    }
+
+    private void showSharedFilesPrompt(String device) {
+        PhoneConnection.Paired paired = companies.current();
+        if (!inFront() || setup || paired == null || !device.equals(paired.deviceId) || device.equals(sharedFilesOffered)
+                || !(content.getParent() instanceof LinearLayout)) return;
+        LinearLayout root = (LinearLayout) content.getParent();
+        sharedFilesOffered = device;
+        LinearLayout row = new LinearLayout(this);
+        Button review = new Button(this); review.setText("Review AI access to shared files");
+        review.setOnClickListener(v -> sharedFiles());
+        row.addView(review, new LinearLayout.LayoutParams(0, -2, 1));
+        Button dismiss = new Button(this); dismiss.setText("Not now");
+        dismiss.setOnClickListener(v -> hideSharedFilesPrompt());
+        row.addView(dismiss);
+        sharedFilesPrompt = row;
+        root.addView(row, root.indexOfChild(content));
+    }
+
+    private void hideSharedFilesPrompt() {
+        if (sharedFilesPrompt != null && sharedFilesPrompt.getParent() instanceof LinearLayout) {
+            ((LinearLayout) sharedFilesPrompt.getParent()).removeView(sharedFilesPrompt);
+        }
+        sharedFilesPrompt = null;
+    }
+
+    @Override public void sharedFiles() {
+        hideSharedFilesPrompt();
+        PhoneConnection.Paired paired = companies.current();
+        if (paired != null) com.teydralab.autark.android.phoneuse.SharedFiles.open(this, paired.deviceId);
+    }
+
     /** True while this screen is open in front of the person (the large phone-use card shows only then). */
-    boolean inFront() { return port != null && !paused && !isFinishing() && !isDestroyed(); }
+    @Override public boolean inFront() { return port != null && !paused && !isFinishing() && !isDestroyed(); }
 
     private void createWebView() {
         web = PhoneWeb.create(this, () -> origin, this, (name, mime, data) -> port.paste(name, mime, data));
@@ -215,6 +268,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** The old company's page and link go; the link's sockets close on a thread of their own (CompanyLink.stop: the main
      *  thread may not write to the network – the 16.11.2026 crash on a company switch). */
     private void teardown() {
+        hideSharedFilesPrompt();
+        sharedFilesOffered = null;
         port.dispose(); // the old company's page (a late 'card' or 'switch') never reaches the next company
         if (link != null) link.stop(this);
         link = null;
@@ -283,6 +338,13 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** No device of the company confirmed phone.forget in time (or none was reached): what is left to do there. */
     static final String FORGET_NOT_ON_PC = "Forgotten on this phone. No device of the company confirmed it: remove this phone there too (Settings › Devices on a device of the company).";
 
+    /** N5: the phone could not confirm it wrote "this Forget began", so it stopped – the PC was not asked, nothing deleted. A commit
+     *  can say false after its write reached the disk (Konrad #371): then the next start finishes the Forget, so this never promises it stays paired. */
+    static final String FORGET_NOT_STARTED = "Forget stopped: this phone could not confirm that it saved the start of it. The company's devices were not asked and nothing was deleted; the company is still paired here for now. If the start was saved after all, Autark finishes this Forget the next time it opens and tells you. Try again; if it fails again, restart Autark first.";
+
+    /** N5: an earlier Forget of another company has not finished on this phone; starting this one would lose what it still owes. */
+    static final String FORGET_BUSY = "Nothing was changed: an earlier Forget has not finished on this phone yet. Restart Autark (it finishes at the start), then try again.";
+
     /** How long Forget waits for the company to remove this phone's row; a device that is not reached never holds it up longer. */
     static final long FORGET_PC_MS = 3_000;
 
@@ -306,6 +368,16 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             @Override public void put(String key, String value) {
                 if (value == null) prefs.edit().remove(key).commit(); else prefs.edit().putString(key, value).commit();
             }
+            @Override public boolean putNow(java.util.Map<String, String> values) { // N5: ForgetJournal.begin – one commit for the whole entry
+                SharedPreferences.Editor edit = prefs.edit();
+                for (java.util.Map.Entry<String, String> entry : values.entrySet()) {
+                    if (entry.getValue() == null) edit.remove(entry.getKey()); else edit.putString(entry.getKey(), entry.getValue());
+                }
+                // a real change, so the whole memory state is written – also on a retry after a commit that failed (DiskCommit)
+                String sync = DiskCommit.next(prefs.getString(DiskCommit.KEY, null));
+                if (sync == null) edit.remove(DiskCommit.KEY); else edit.putString(DiskCommit.KEY, sync);
+                return edit.commit();
+            }
         });
     }
 
@@ -323,7 +395,15 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         String gone = Entrance.originOf(companies.portOf(company)); // from the record: known with the entrance closed too
         forgetting = company;
         forgettingOrigin = gone;
-        journal(this).begin(company, gone);
+        ForgetJournal owed = journal(this);
+        boolean busy = owed.blocks(company); // another company's Forget is still open: its journal is never overwritten
+        // N5, fail-closed: the journal is on the disk before the PC is asked or anything is deleted; the device id names its bubble target (the list will not once the pairing is gone)
+        if (busy || !owed.begin(company, gone, companies.deviceIdOf(company))) {
+            forgetting = null;
+            forgettingOrigin = null;
+            new AlertDialog.Builder(this).setMessage(busy ? FORGET_BUSY : FORGET_NOT_STARTED).setPositiveButton("OK", null).show();
+            return;
+        }
         android.content.Context app = getApplicationContext();
         CompanyLink leaving = link != null && company.equals(link.company) ? link : null;
         if (leaving == null) { pcAnswered(app, company, gone, false); return; }
@@ -376,9 +456,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         PhoneWeb.forgetOrigin(web, gone, companies.size() == 0); // B1: the shared gate cookie only with the last company
         origin = null;
         pendingShare = null;
-        forgetKept(this, gone);
-        if (saved) journal(this).ended(company, gone, revoked, wiped);
-        else Log.w("Autark", "forget: the company list was not written; the next start finishes the Forget");
+        boolean kept = forgetKept(this, gone, journal(this), companies, company);
+        if (!journal(this).endedWhen(saved, kept, company, gone, revoked, wiped)) Log.w("Autark", "forget: the company list or the bubble's recipient was not written; the next start finishes the Forget");
         forgetting = null;
         forgettingOrigin = null;
         reopen();
@@ -393,17 +472,27 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         showPair(null, false);
     }
 
-    /** What the phone kept for the company on screen besides its web storage. */
-    private static void forgetKept(android.content.Context context, String gone) {
+    /** What the phone kept for the forgotten company besides its web storage; `rows` are the companies (the forgotten one may be off
+     *  the list already), `journal` still holds this Forget's device id. True once the bubble's recipient removal is on the disk. */
+    private static boolean forgetKept(android.content.Context context, String gone, ForgetJournal journal, Companies rows, String company) {
         ShareIn.clear();
         com.teydralab.autark.android.phoneuse.UseService.forgetDraft(context, gone); // written for this company (its outbox entries too): never to go out to the next one
         CaptureFiles.clear(context); // camera files the page or bubble asked for, not uploaded yet
         AppNotices.clear(context); // its message notices and a ringing call's notice
-        // task_244tjyzf: the bubble's recipients (chat ids and titles) are the companies' own – none stays after a Forget
+        // task_244tjyzf: the bubble's recipient (chat id and title) is the company's own and goes with it. N5: only this
+        // company's – another company's target stays (ForgetTargets: by the device id the Forget began with, never by prefix).
         SharedPreferences bubble = context.getSharedPreferences(com.teydralab.autark.android.phoneuse.BubbleTarget.PREFS, android.content.Context.MODE_PRIVATE);
-        SharedPreferences.Editor drop = bubble.edit();
-        for (String key : bubble.getAll().keySet()) if (com.teydralab.autark.android.phoneuse.BubbleTarget.isTargetKey(key)) drop.remove(key);
-        drop.apply();
+        // N5 commit order: the removal is on the disk (commit, never apply) before the journal may end; false keeps it open.
+        return ForgetTargets.dropNow(new ForgetTargets.Bubble() {
+            @Override public java.util.Collection<String> keys() { return bubble.getAll().keySet(); }
+            @Override public boolean removeNow(List<String> keys) {
+                SharedPreferences.Editor drop = bubble.edit();
+                for (String key : keys) drop.remove(key);
+                String sync = DiskCommit.next(bubble.getString(DiskCommit.KEY, null)); // a real change: the memory state reaches the disk
+                if (sync == null) drop.remove(DiskCommit.KEY); else drop.putString(DiskCommit.KEY, sync);
+                return drop.commit();
+            }
+        }, journal, rows, company);
     }
 
     /**
@@ -414,13 +503,12 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      */
     private static void forgetNative(android.content.Context app, Companies list, String company, String gone, boolean revoked, boolean wiped) {
         if (link != null && company.equals(link.company)) { link.stop(app); link = null; }
-        forgetKept(app, gone);
         SharedPreferences pairing = app.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE);
         Companies rows = list != null ? list : CompanyLink.companies(app, pairing);
+        boolean kept = forgetKept(app, gone, journal(app), rows, company);
         boolean saved = rows.removeNow(company); // B2: the pairing is off the disk before the journal ends
         PhoneWeb.forgetOriginStorage(gone, rows.size() == 0); // B1: another company's living page keeps the shared gate cookie
-        if (saved) journal(app).ended(company, gone, revoked, wiped);
-        else Log.w("Autark", "forget: the company list was not written; the next start finishes the Forget"); // the journal still names it
+        if (!journal(app).endedWhen(saved, kept, company, gone, revoked, wiped)) Log.w("Autark", "forget: the company list or the bubble's recipient was not written; the next start finishes the Forget"); // the journal still names it
         if (company.equals(forgetting)) { forgetting = null; forgettingOrigin = null; }
         if (link == null) optional(() -> KeepAlive.stop(app));
         if (rows.size() == 0) pairing.edit().remove("gate").apply();
@@ -553,6 +641,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override public void voiceLive(boolean on, String kind) {
         voiceLive = on;
         optional(() -> KeepAlive.voice(this, on, kind));
+        optional(() -> CallSession.pageVoice(this, on)); // a call accepted from a ring: the page's voice live starts it, its end ends it
         if (!on && paused && web != null) web.onPause();
     }
 
@@ -603,7 +692,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         AppNotices.resumed(true);
         optional(() -> AppNotices.clear(this));
         if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); }
-        if (web != null && !setup) web.onResume();
+        if (web != null && !setup) { web.onResume(); port.syncFront(true); }
         optional(() -> SelfUpdate.resumed(this, updates::step));
         optional(() -> SelfUpdate.maybeShowConfirm(this));
         optional(() -> PhoneUseUpgrade.resumed(this, updates::step)); // back from Android's "install unknown apps" switch
@@ -613,7 +702,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         // Owner 27.11.2026: a newer interface fetched file by file loads now, unless the page's voice is live (PhoneUi).
         optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) web.reload(); PhoneUi.resumed(this); });
     }
-    @Override protected void onPause() { paused = true; optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); UsageCount.paused(); AppNotices.resumed(false); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
+    @Override protected void onPause() { paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); UsageCount.paused(); AppNotices.resumed(false); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         String place = web == null || setup ? null : PhoneRoutes.place(web.getUrl());

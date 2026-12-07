@@ -26,6 +26,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
 import { againIn, PACE, type Pace } from '../../../shared/flow/again.ts';
 import { DevicesRepo } from '../repo.ts';
+import { LinkRetry } from './link-retry.ts';
 import { selfId } from './home.ts';
 import { claimable, mayHave, reached, shapeOut, whole, windowed, type Self } from './access.ts';
 import { Isolate } from './isolate.ts';
@@ -41,7 +42,7 @@ import { changed, stampExisting, stampLater, stampNow, unitOf } from './local.ts
 import { switchTo, takeLists } from './lists.ts';
 import { LINKED_NS } from './health.ts';
 import { KvRepo } from '../../store/kv.ts';
-import { newLink, type Link } from './link.ts';
+import { newLink, watchLinkUp, type Link } from './link.ts';
 
 export { SEEN_METHOD, TELL_MS } from './gossip.ts';
 export type { Link } from './link.ts';
@@ -94,7 +95,7 @@ export class SyncEngine {
   private readonly flushMs: number;
   private readonly retryPace: Pace;
   private flushing?: ReturnType<typeof setTimeout>;
-  private readonly tries = new Map<string, number>();
+  readonly linkRetry = new LinkRetry(this);
   /** Employers' PCs a switch is on its way with (switch.ts). */
   private readonly switching = new Set<string>();
   private warned = false;
@@ -221,8 +222,9 @@ export class SyncEngine {
       return;
     }
     const before = this.links.get(id);
-    if (before) { before.alive = false; before.settle(false); } // its calls in flight end; the new link starts over from the vectors
+    if (before) { before.alive = false; before.settle(false); before.lists?.cancel.abort(); } // the new link starts over from the vectors
     const link = newLink(peer);
+    this.linkRetry.start(link);
     this.links.set(id, link);
     void this.linkUp(link, self, look);
   }
@@ -233,30 +235,25 @@ export class SyncEngine {
     this.switching.add(id);
     void switchTo(this, id).then((joined) => {
       this.switching.delete(id);
-      if (joined) { this.tries.delete(id); this.online(id, look); } else this.later(id, look);
+      if (joined) { this.linkRetry.reset(id); this.online(id, look); } else this.linkRetry.later(id, look);
     });
-  }
-
-  /** `id` links up again after a growing pause (a broken link, a switch not done yet) – or after `ms` (0: its link-up reached me, lists.ts linkBack) – while online and not linked. */
-  later(id: string, look = true, ms?: number): void {
-    const tries = (this.tries.get(id) ?? 0) + (ms === undefined ? 1 : 0);
-    this.tries.set(id, tries);
-    const timer = setTimeout(() => { if (!this.links.get(id)?.alive && this.s.devices.online(id)) this.online(id, look); }, ms ?? againIn(tries, PACE.link));
-    (timer as { unref?: () => void }).unref?.();
   }
 
   /** A device's link went: its queue ends (what it lacks goes at its next link-up). */
   offline(id: string): void {
     const link = this.links.get(id);
-    if (link) { link.alive = false; link.settle(false); }
+    if (link) { link.alive = false; link.settle(false); link.lists?.cancel.abort(); }
     this.links.delete(id);
+    this.linkRetry.offline(id);
   }
 
-  /** Whether `id`'s link-up is complete and its link up. */
+  /** Whether `id`'s link-up is complete and its link up (steady) – or its link is live at all: its link-up runs or ran (linked). */
   steady(id: string): boolean { return Boolean(this.links.get(id)?.steady); }
+  linked(id: string): boolean { return Boolean(this.links.get(id)?.alive); }
 
   private async linkUp(link: Link, first: Self, look: boolean): Promise<void> {
-    let self = first;
+    let self = first; const unwatch = watchLinkUp(link, this.s.log); link.step = 'stamping'; // after SLOW_MS still on its way: it says once at which step
+    const trace = link.trace; trace?.phase('stamp');
     try {
       // What counts as history for a device that never synced (read there, waking nobody): what was here before the sync (at
       // 0) and what this device held as the link-up began, before anything waits.
@@ -267,9 +264,8 @@ export class SyncEngine {
       let before = this.own(self);
       let claim = only(before, claimable(self, link.peer));
       const stamping = this.stampLater(look); // the kinds read through the keychain (secrets): after the snapshot, before their pages
-      // The numbers lists first (lists.ts) – an employee's PC from before joins them there (switch.ts); a number that moved
-      // here moved our stamps too: look again.
-      const epoch = this.epoch;
+      // The numbers lists first (lists.ts) – an employee's PC from before joins them there (switch.ts); a number that moved here moved our stamps too: look again.
+      const epoch = this.epoch; link.step = 'lists';
       await this.enqueue(link, () => takeLists(this, link));
       if (this.epoch !== epoch) { // here or by the other side's call
         self = this.self() ?? self;
@@ -277,37 +273,39 @@ export class SyncEngine {
         start = before = this.own(self);
         claim = only(before, claimable(self, link.peer));
       }
-      const have = { seen: this.own(self), all: this.vectors.all() };
-      const answer = await this.enqueue(link, async () => (await this.s.devices.call(link.peer.id, HAVE_METHOD, have)) as { seen?: unknown; all?: unknown });
+      const have = { seen: this.own(self), all: this.vectors.all() }; link.step = 'have';
+      trace?.phase('have'); const answer = await this.enqueue(link, async () => (await this.s.devices.call(link.peer.id, HAVE_METHOD, have)) as { seen?: unknown; all?: unknown });
       this.gossip.heard(link, answer);
       this.gossip.merge(answer?.all, self);
       await stamping;
       const fresh = Object.keys(link.theirs).every((source) => deviceOfSource(source) === link.peer.device.n);
       const pairedAt = new DevicesRepo(this.s.db).get(link.peer.id)?.pairedAt ?? Infinity;
       const history = (unit: Indexed) => fresh && unit.at <= pairedAt && (unit.at === 0 || covers(start, unit.v));
+      trace?.phase('units');
       for (const kind of this.order) {
-        const first = link.alive ? this.units.lacking(kind, link.theirs) : [];
+        link.step = `units ${kind}`; const first = link.alive ? this.units.lacking(kind, link.theirs) : [];
         const send = (range?: Range, keys?: ReadonlySet<string>) => this.sendLacking(link, self, kind, history, range?.lo || range?.hi ? range : undefined, keys);
         // More than a leaf of what was here before the sync: the other may hold it already – digests before states (digest.ts).
         if (first.length > LEAF && first[LEAF].at === 0 && whole(self, link.peer)) await reconcile(this, link, kind, send);
         else if (first.length) await send();
       }
-      await this.enqueue(link, () => this.post(link, self, [], claim));
+      link.step = 'claim'; trace?.phase('claim'); await this.enqueue(link, () => this.post(link, self, [], claim));
       link.steady = true;
       link.pushed.clear();
       link.settle(true);
-      this.tries.delete(link.peer.id);
-      this.s.log.info('linked device caught up', { peer: link.peer.id, device: link.peer.device.n });
+      this.linkRetry.reset(link.peer.id);
+      trace?.phase('done'); this.s.log.info('linked device caught up', { peer: link.peer.id, device: link.peer.device.n });
       new KvRepo(this.s.db).set(LINKED_NS, String(link.peer.device.n), this.s.clock.now(), this.s.clock.now()); // STATUS.md: its last complete link-up (health.ts)
       this.onSteady?.(link.peer.id);
       void this.flush(); // what gathered meanwhile goes now, with a claim
       backfill(this, link, undefined, fresh); // a member's chats it may lack from before it was in them (a fresh device just got them all)
       backfillRecords(this, link); backfillHomes(this, link); // the records of agents the company moved there; a new home's project and sign-ins
     } catch (error) {
+      trace?.phase('failed');
       if (link.alive || this.links.get(link.peer.id) === link) this.s.log.info('link-up not complete', { peer: link.peer.id, error: errorText(error) });
       this.broke(link, error); // whatever stopped it (a failed call or a fault here): this link is done, the next starts from the vectors
       link.settle(false);
-    }
+    } finally { unwatch(); }
   }
 
   /** The units of `kind` (in `range`, of `keys`) `link`'s vector lacks, page by page – but what went live already. */
@@ -432,7 +430,7 @@ export class SyncEngine {
     this.s.log.info('sync link broke', { peer: id, error: errorText(error) });
     if (this.links.get(id) !== link) return;
     this.links.delete(id);
-    this.later(id, true, link.back ? 0 : undefined); // its link-up reached me meanwhile (back): the way is proven, again at once
+    this.linkRetry.later(id, true, link.back ? 0 : undefined); // its link-up reached me meanwhile (back): the way is proven, again at once
   }
 
   /** A call to `link`'s device after what is queued for it (vectors passed on, gossip.ts). */
@@ -443,7 +441,8 @@ export class SyncEngine {
   stop(): void {
     if (this.flushing) clearTimeout(this.flushing);
     this.gossip.stop();
-    for (const link of this.links.values()) { link.alive = false; link.settle(false); }
+    this.linkRetry.stop();
+    for (const link of this.links.values()) { link.alive = false; link.settle(false); link.lists?.cancel.abort(); }
     this.links.clear();
   }
 }

@@ -100,7 +100,7 @@ export function softwareLd(rel) {
     '@type': 'SoftwareApplication',
     '@id': `${site.url}/#software`,
     name: site.name,
-    alternateName: ['OpenAutark', 'Autark AI', 'Proactive Agent Workforce', 'Workforce'],
+    alternateName: ['OpenAutark', 'Autark AI'],
     sameAs: [release.repoUrl],
     license: 'https://www.apache.org/licenses/LICENSE-2.0',
     description: `${site.name} is a free desktop app that gives one person their own AI company: a manager, specialist agents and a private secretary that work proactively on the user's own computer, through the ChatGPT and Claude plans the user already has (via OpenAI Codex and Claude Code). The user chooses one of two modes: Trust AI, where agents work with the user's rights and text steers them, or Secure, where the app asks before every command. Settings, skills and memory are open files.`,
@@ -160,6 +160,7 @@ export function page({ slug = '', title, description, body, ld = [], heroDark = 
 <link rel="canonical" href="${url}">
 <meta name="robots" content="${noindex ? 'noindex,follow' : 'index,follow,max-image-preview:large,max-snippet:-1'}">
 <meta name="author" content="${maker.company}">
+<meta name="google-site-verification" content="auvL41drkjjbE08vbbMKI2zVhw4y4qy-F1MMePFU_MQ">
 <meta name="theme-color" content="${site.themeColor}">
 <meta name="color-scheme" content="light">
 <meta property="og:type" content="website">
@@ -215,7 +216,10 @@ export const stOf = (where) => (id) => {
 };
 
 // The line above a text page that says how to read those pills.
-export const legend = (rel) => `<p class="small muted" style="margin-bottom:40px;max-width:44em">No label: in the current public release (Windows, macOS and Linux ${rel.windows.version}).${release.renamed ? '' : ` ${statusPill('next')} built in development, ships with the next release.`} ${statusPill('planned')} not built yet.</p>`;
+// "Windows, macOS and Linux 0.3.30" while all three are on one version; else each version is named (the Mac download may wait for its notarized DMG).
+export const releaseLine = (rel) => (rel.mac.version === rel.windows.version ? `Windows, macOS and Linux ${rel.windows.version}` : `Windows and Linux ${rel.windows.version}, macOS ${rel.mac.version}`);
+export const releaseLineOr = (rel) => (rel.mac.version === rel.windows.version ? rel.windows.version : `Windows and Linux ${rel.windows.version}, macOS ${rel.mac.version}`);
+export const legend = (rel) => `<p class="small muted" style="margin-bottom:40px;max-width:44em">No label: in the current public release (${releaseLine(rel)}).${release.renamed ? '' : ` ${statusPill('next')} built in development, ships with the next release.`} ${statusPill('planned')} not built yet.</p>`;
 
 export function pageHero({ root, crumb, trail = [], title, lead, actions = '', dark = false }) {
   const between = trail.map(([name, s]) => `<a href="${root}${s}/">${name}</a><span>/</span>`).join('');

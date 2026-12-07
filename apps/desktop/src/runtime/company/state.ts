@@ -113,7 +113,7 @@ export class CompanyState {
     if (!grant) return false;
     const gen = Number.isSafeInteger(grant.gen) ? grant.gen as number : 0;
     const kind = this.deps.linkKind(from);
-    const has = this.deps.keys.has();
+    const has = this.deps.keys.has() || this.deps.keys.hasStoredRow();
     if (kind === 'colleague' || (has && kind !== 'employer' && !isCeoDevice(numbers, from))) return false;
     if (has && kind !== 'employer' && gen > this.deps.keys.gen() && !isCeoDevice(numbers, from)) return false;
     try { return await this.deps.keys.take(value, kind === 'employer'); } catch (error) {

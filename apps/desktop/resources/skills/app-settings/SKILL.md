@@ -35,7 +35,9 @@ is another one for good, I set `profile.language` to its code (`"de"`, `"en"` �
 texts follow. Anything more special – German for business, English for code reviews, "du" rather than "Sie", a name
 they like to be called – I write as one short line into `profile.notes` (up to 600 characters). Every agent reads both
 in "My environment" of its prompt, so I keep the note short and change it only when something really changed: each
-change renews every agent's cached prompt once. Tasks for the person, blockers and important messages always reach
+change renews every agent's cached prompt once. Which language the team writes among itself is Settings › AI:
+`ai.language` `"same"` (the person's language for everything) or `"english"` (English inside the team, the person's
+language toward them); when neither fits, the team's own words go into `prompts/language.md` (skill system-prompt). Tasks for the person, blockers and important messages always reach
 them; `notifications.sound` is the one switch they see. A line at the bottom of the window while an agent uses this
 PC's screen is off by default (`notifications.computerUse`, 17.11.2026: the person did not want it); I turn it on only
 when they ask for it.
@@ -50,7 +52,7 @@ tool `calendar.connect` – Google (sign-in with an own client under `calendar.g
 address), Outlook / Microsoft 365 / Teams (action 'microsoft': a sign-in link, with an own app under
 `calendar.microsoftClientId`; else the published ICS address), iCloud, Fastmail, Nextcloud, GMX, web.de, Posteo,
 mailbox.org (action 'caldav': the address and an app password saved first as a secret, passed as `secret://<id>`),
-anything else by ICS link (or `wf call calendar.addIcs '{"url":"…"}'`); a speech model of this PC downloads with
+anything else by ICS link – a secret one (Google's iCal address) saved as a secret and passed as `secret://<id>`; a speech model of this PC downloads with
 `wf call voice.localModels` / `wf call voice.pullLocal '{"id":"…"}'`; phone access from outside the network: skill
 `phone-access`.
 

@@ -20,7 +20,7 @@ import { Menu } from './popover.tsx';
 import type { MenuSection } from './popover.tsx';
 import { sendNative } from '../pwa/native-port.ts';
 
-interface OpenMenu { x: number; y: number; sections: MenuSection[]; host?: HTMLElement | null }
+interface OpenMenu { x: number; y: number; sections: MenuSection[]; host?: HTMLElement | null; opener?: HTMLElement | null }
 
 const current = signal<OpenMenu | null>(null);
 
@@ -29,10 +29,11 @@ const MOVE_SLOP = 10;
 /** Native controls keep their own right-click (text fields, links inside messages keep copy/paste). */
 const NATIVE = 'input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"], select';
 
-/** Opens the shared menu at a point (also usable from a ⋯ button: pass its rect's bottom-left). */
-export function openContextMenu(x: number, y: number, sections: MenuSection[], host?: HTMLElement | null): void {
+/** Opens the shared menu at a point (also usable from a ⋯ button: pass its rect's bottom-left). `opener`: the button
+ *  that opened it – Escape then returns the keyboard focus there (a right click has none and leaves focus as it is). */
+export function openContextMenu(x: number, y: number, sections: MenuSection[], host?: HTMLElement | null, opener?: HTMLElement | null): void {
   const filled = sections.filter((section) => section.items.length > 0);
-  if (filled.length) current.value = { x, y, sections: filled, host };
+  if (filled.length) current.value = { x, y, sections: filled, host, opener };
 }
 
 export function closeContextMenu(): void {
@@ -125,6 +126,7 @@ export function ContextMenuHost() {
       <Menu
         key={open ? `${open.x},${open.y}` : 'closed'}
         anchor={anchor}
+        returnFocusTo={open?.opener ?? null}
         open={open !== null}
         onClose={closeContextMenu}
         placement="bottom-start"

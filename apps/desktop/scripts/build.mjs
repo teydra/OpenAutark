@@ -18,6 +18,8 @@ const out = path.join(root, 'app');
 const args = process.argv.slice(2);
 const dev = args.includes('--dev');
 const only = args.includes('--only') ? args[args.indexOf('--only') + 1] : null;
+const iosStore = args.includes('--ios-store');
+if (iosStore && only !== 'ui') throw new Error('--ios-store requires --only ui');
 const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 // Feedback (B-055): the runtime reads the team's receiver from resources/feedback/receiver.json (written by
 // `wf feedback setup`, shipped with resources/**). 18.11.2026: the page gets its public part compiled in
@@ -37,7 +39,11 @@ const common = {
   minify: !dev,
   legalComments: 'linked',
   logLevel: 'warning',
-  define: { __APP_VERSION__: JSON.stringify(pkg.version), __FEEDBACK_RECEIVER__: JSON.stringify(feedbackReceiver()) },
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    __AUTARK_IOS_STORE_BUNDLE__: JSON.stringify(iosStore),
+    __FEEDBACK_RECEIVER__: JSON.stringify(iosStore ? null : feedbackReceiver()),
+  },
 };
 
 // Node bundles keep heavyweight or file-based deps external (installed as production deps).
@@ -60,10 +66,14 @@ const targets = {
   // 19.11.2026: the wake helper – Autark.exe run as Node (ELECTRON_RUN_AS_NODE) while the app is closed (main/sleeper.ts).
   sleeper: () => build({ ...common, entryPoints: ['src/runtime/devices/sleeper-main.ts'], outfile: 'app/sleeper.mjs', platform: 'node', format: 'esm', target: 'node24', banner: esmBanner }),
   ui: async () => {
+    const uiOutput = iosStore ? 'app/ios-store-ui' : 'app/ui';
+    // Store assets must not pick up a regular build's stale receiver-bearing chunks.
+    if (iosStore) await rm(uiOutput, { recursive: true, force: true });
+    const output = (file) => path.join(uiOutput, file);
     const app = await build({
       ...common,
       entryPoints: { main: 'src/ui/main.tsx' },
-      outdir: 'app/ui',
+      outdir: uiOutput,
       platform: 'browser',
       format: 'esm',
       target: 'chrome140',
@@ -76,17 +86,17 @@ const targets = {
     });
     // DEV5A: sw.js precaches main.css and the chunks main.js imports statically, under a cache
     // named by their content (scripts/sw-precache.mjs); paths are relative to root (the cwd here).
-    const precache = await swPrecacheDefines({ metafile: app.metafile });
-    await build({ ...common, define: { ...common.define, ...precache }, entryPoints: ['src/ui/pwa/sw.ts'], outfile: 'app/ui/sw.js', platform: 'browser', format: 'iife', target: 'chrome140' });
-    await build({ ...common, entryPoints: ['src/ui/sandbox/wf.ts'], outfile: 'app/ui/sandbox/wf.js', platform: 'browser', format: 'iife', target: 'chrome140' });
+    const precache = await swPrecacheDefines({ metafile: app.metafile, outdir: uiOutput });
+    await build({ ...common, define: { ...common.define, ...precache }, entryPoints: ['src/ui/pwa/sw.ts'], outfile: output('sw.js'), platform: 'browser', format: 'iife', target: 'chrome140' });
+    await build({ ...common, entryPoints: ['src/ui/sandbox/wf.ts'], outfile: output('sandbox/wf.js'), platform: 'browser', format: 'iife', target: 'chrome140' });
     // D13: the microphone tap's AudioWorklet module (lib/microphone.ts addModule('pcm-worklet.js'), next to index.html)
-    await build({ ...common, entryPoints: ['src/ui/lib/pcm-worklet.ts'], outfile: 'app/ui/pcm-worklet.js', platform: 'browser', format: 'esm', target: 'chrome140' });
-    await cp('src/ui/index.html', 'app/ui/index.html');
-    await cp('src/ui/pwa/manifest.webmanifest', 'app/ui/manifest.webmanifest');
-    await cp('assets/icons', 'app/ui/icons', { recursive: true });
-    await cp('assets/badge.png', 'app/ui/badge.png'); // the notices' status-bar badge (ui/pwa/sw.ts)
-    await cp('assets/icon.png', 'app/ui/icon.png');
-    await cp('assets/icon-maskable.png', 'app/ui/icon-maskable.png');
+    await build({ ...common, entryPoints: ['src/ui/lib/pcm-worklet.ts'], outfile: output('pcm-worklet.js'), platform: 'browser', format: 'esm', target: 'chrome140' });
+    await cp('src/ui/index.html', output('index.html'));
+    await cp('src/ui/pwa/manifest.webmanifest', output('manifest.webmanifest'));
+    await cp('assets/icons', output('icons'), { recursive: true });
+    await cp('assets/badge.png', output('badge.png')); // the notices' status-bar badge (ui/pwa/sw.ts)
+    await cp('assets/icon.png', output('icon.png'));
+    await cp('assets/icon-maskable.png', output('icon-maskable.png'));
   },
   // 17.11.2026: the page of main's hidden video preview window (main/media-preview.ts reads it as wf-file://media-preview/page.js), with mediabunny inside.
   mediapreview: () => build({ ...common, entryPoints: ['src/ui/preview/page.ts'], outfile: 'app/media-preview-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),

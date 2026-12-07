@@ -1,5 +1,5 @@
 // The Tasks page at 360 px in the phone-width PWA (Mika's S9 finding, 27.11.2026): an agent's work on the list (rebuild tasks P5:
-// under Waiting, the person's task speaking of its agent's part) and the task's view
+// under Waiting, the person's task speaking of its agent's part) and the task's details (its chat's sheet – 04.12.2026)
 // say when it was created and since when it is stuck, its checklist "☑ x/y", a wait of an earlier day with its date –
 // and a long title, wait and notes (an ID, a path) wrap inside the screen instead of running off its right edge.
 // The page's clock runs two days ahead of the runtime's, so the work made now is two days old there.
@@ -18,10 +18,10 @@ function installedChannel() {
 const channel = process.env.WORKFORCE_PWA_CHANNEL || installedChannel();
 const shots = process.env.WORKFORCE_SHOTS;
 const DAY = 24 * 3600_000;
-const TITLE = 'OVH: 120 € sofort zurückerstatten lassen (Stanislaus 27.11. 13:22: „Ich will natürlich nicht hundertzwanzig Euro zahlen“) CS17246974-Widerrufsticket-ohne-Leerzeichen-dazwischen';
-const WHY = 'OVH: Antwort auf Widerruf-Ticket CS17246974 (hello@ / OVH-Manager) unter C:\\Users\\Heess\\AppData\\Roaming\\Autark-Companies\\company-2\\workspace\\ovh-erstattung';
-const QUEST = 'Kunden-Bots schneller machen: andere EU-Hosts probieren, Entscheidungsmodell/Absicherung einbauen (Stanislaus 26.11. 17:30)';
-const NOTES ='Stanislaus will die OVH-Vorauszahlung nicht: Bestellung 2026-11-27-OVH-EU-WEST-PAR-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 zurück.\n\nhttps://www.ovh.com/manager/#/dedicated/billing/history/orders/details?orderId=123456789012345678901234567890';
+const TITLE = 'OVH: 120 € sofort zurückerstatten lassen (owner 27.11. 13:22: „Ich will natürlich nicht hundertzwanzig Euro zahlen“) CS17246974-Widerrufsticket-ohne-Leerzeichen-dazwischen';
+const WHY = 'OVH: Antwort auf Widerruf-Ticket CS17246974 (hello@ / OVH-Manager) unter C:\\Users\\Alex\\AppData\\Roaming\\Autark-Companies\\company-2\\workspace\\ovh-erstattung';
+const QUEST = 'Kunden-Bots schneller machen: andere EU-Hosts probieren, Entscheidungsmodell/Absicherung einbauen (owner 26.11. 17:30)';
+const NOTES ='Alex will die OVH-Vorauszahlung nicht: Bestellung 2026-11-27-OVH-EU-WEST-PAR-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 zurück.\n\nhttps://www.ovh.com/manager/#/dedicated/billing/history/orders/details?orderId=123456789012345678901234567890';
 
 /** Every element of `root` stays inside the viewport's width. */
 async function overflowOf(page, selector) {
@@ -47,7 +47,7 @@ test('the list and the task view show age, checklist and an older wait, and wrap
   const call = `[[tool:tasks.add ${JSON.stringify({ title: TITLE, notes: NOTES, plan, waiting: WHY, quest: quest.id, priority: 'urgent' })}]]`;
   const sent = await rpc.call('messages.send', { conversationId: chat.id, body: call });
   const reply = await rpc.waitFor(MESSAGE_EVENTS, (msg) => msg.conversationId === chat.id && msg.authorId === manager.id && msg.seq > sent.seq && msg.state === 'final', 30_000);
-  const id = /"taskId":"(task_\w+)"/.exec(reply.body ?? '')?.[1];
+  const id = /"taskId":"(task_\w+|\d+\.\d+\.\d+)"/ /* 04.12.2026: a new id may be a stamp */.exec(reply.body ?? '')?.[1];
   assert.ok(id, `the agent made its task (${String(reply.body).slice(0, 400)})`);
   const task = await rpc.call('tasks.get', { id });
   assert.equal(task.status, 'waiting', JSON.stringify(task).slice(0, 400));
@@ -74,12 +74,19 @@ test('the list and the task view show age, checklist and an older wait, and wrap
   if (shots) await page.screenshot({ path: path.join(shots, 'tasks-list-360.png') });
 
   await line.click();
-  const detail = view.locator('.task-detail');
-  await detail.waitFor();
-  const head = await detail.locator('.detail-body').innerText();
-  assert.match(head, /Created on \w{3} \d{1,2} \w{3}/);
-  assert.match(head, /Stuck since \w{3} \d{1,2} \w{3}/);
-  assert.match(head, /since \w{3} \d{1,2} \w{3} [\d:]+/);
+  // 04.12.2026 (a task opens as the normal chat): its chat; its facts in the details sheet – the part opened folds out
+  // there (TaskChat opens the details for a part) with its wait, "Created on …" and "Stuck since …"
+  const room = page.locator('.mobile-shell .chat-view');
+  await room.waitFor();
+  const facts = page.locator('.mobile-shell .chat-panel.sheet .task-facts');
+  if (!(await facts.count())) await room.locator('.chat-title-button').click();
+  await facts.waitFor();
+  const part = facts.locator('.facts-part', { hasText: 'CS17246974' });
+  if (!(await part.locator('.facts-part-body').count())) await part.locator('.quest-row').click();
+  const details = await part.innerText();
+  assert.match(details, /since \w{3} \d{1,2} \w{3} [\d:]+/, 'its wait with its date');
+  assert.match(details, /Created on \w{3} \d{1,2} \w{3}/);
+  assert.match(details, /Stuck since \w{3} \d{1,2} \w{3}/);
   assert.deepEqual(await overflowOf(page, '.mobile-shell'), { scroll: 0, out: [] });
   if (shots) await page.screenshot({ path: path.join(shots, 'tasks-detail-360.png') });
 });

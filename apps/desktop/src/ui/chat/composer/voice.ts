@@ -17,14 +17,16 @@
 //              appends), edits while recording move that place along (dictation-insert.ts) and the composer gets the
 //              caret after the words (dictationCaret). A dictated draft is sent marked as spoken (draft-speech.ts).
 //              Dictation and conversation share the one microphone: a dictation ends every conversation first.
+// 04.12.2026: the chat on screen is shownConversationId – an open task's room listens like any chat.
 // Owns: which conversation and take run and their state signals. Never: audio processing (lib/dictation.ts,
 // conversation-audio.ts) or the conversation loop (shared/voice/conversation.ts).
 
+import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
 import { voiceChats, voiceSession, voiceSessions, type VoiceChat } from '../../lib/shell-state.ts';
-import { activeConversationId, conversationMap, loaded, settings } from '../../lib/store.ts';
+import { conversationMap, loaded, settings, shownConversationId } from '../../lib/store.ts';
 import { chatTitle } from '../../lib/chat-naming.ts';
 import { can } from '../../lib/session.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
@@ -72,17 +74,16 @@ function conversation(): PageConversation {
   const made = createBrowserConversation(showVoiceState);
   page = made;
   effect(() => {
-    const open = activeConversationId.value;
+    const open = shownConversationId.value;
     if (open) focusVoice(open);
   });
   return made;
 }
 
-/**
- * Starts (or focuses) the conversation in `conversationId`; false when it could not start (shown as a toast). Call from
- * the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device).
- */
+/** Starts (or focuses) the conversation in `conversationId`; false when it could not start (shown as a toast; always in the iPhone
+ *  Store build, which has no voice). Call from the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device). */
 export async function startVoice(conversationId: string, callId?: string): Promise<boolean> {
+  if (iosStoreTextOnly()) return false;
   primeSpeech();
   if (dictating.peek() || dictationStarting.peek()) await cancelDictation(); // one microphone at a time
   if (!voiceSessions.peek().length) setCallMuted(false); // B-085: a new call starts unmuted, however the last one ended
@@ -134,8 +135,8 @@ let carets = 0;
  * (a field without chips): a piece held while the link is down is offered as a toast once uploaded, not as a chip.
  */
 export async function startDictation(conversationId: string, at?: DictationTarget, options: StopDictationOptions = {}): Promise<void> {
-  // A take of this chat still being transcribed comes first: its text lands in the draft before a new one.
-  if (dictating.value || dictationStarting.value || transcribing.value.has(conversationId)) return;
+  // A take of this chat still being transcribed comes first: its text lands in the draft before a new one (the iPhone Store build has no dictation).
+  if (iosStoreTextOnly() || dictating.value || dictationStarting.value || transcribing.value.has(conversationId)) return;
   dictationStarting.value = conversationId;
   try {
     page?.stopAll(); // one microphone at a time

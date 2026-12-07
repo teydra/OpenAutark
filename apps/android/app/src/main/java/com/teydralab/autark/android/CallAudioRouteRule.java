@@ -1,0 +1,60 @@
+// Owns: the three audio routes of a call the page knows – 'earpiece', 'speaker', 'bluetooth' (DESIGN §5.7, the page's
+// {t:'call.audioRoute', route} and {t:'call.audioRoutes'} → {routes, current}, which ui/chat/call/audio-devices.ts reads and
+// the in-call screen's audio picker shows) – and which of Android's output device types belongs to which. Wired and USB
+// headsets count as 'earpiece' (the personal route: sound in the ear, not in the room); a hearing aid and Bluetooth LE audio as
+// 'bluetooth'. Pure, so a host test pins it. Never: Android classes (the types are AudioDeviceInfo's numbers, written here).
+package com.teydralab.autark.android;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+
+public final class CallAudioRouteRule {
+    private CallAudioRouteRule() {}
+
+    public static final String EARPIECE = "earpiece", SPEAKER = "speaker", BLUETOOTH = "bluetooth";
+    /** The order the page lists the routes in. */
+    static final String[] ORDER = { EARPIECE, SPEAKER, BLUETOOTH };
+
+    // AudioDeviceInfo.TYPE_*
+    static final int BUILTIN_EARPIECE = 1, BUILTIN_SPEAKER = 2, WIRED_HEADSET = 3, WIRED_HEADPHONES = 4, BLUETOOTH_SCO = 7, BLUETOOTH_A2DP = 8,
+            USB_HEADSET = 22, HEARING_AID = 23, BUILTIN_SPEAKER_SAFE = 24, BLE_HEADSET = 26, BLE_SPEAKER = 27, BLE_BROADCAST = 30;
+
+    /** The route an output device type is, or null for a type a call does not use (HDMI, line, telephony…). */
+    public static String routeOf(int deviceType) {
+        switch (deviceType) {
+            case BUILTIN_EARPIECE: case WIRED_HEADSET: case WIRED_HEADPHONES: case USB_HEADSET: return EARPIECE;
+            case BUILTIN_SPEAKER: case BUILTIN_SPEAKER_SAFE: return SPEAKER;
+            case BLUETOOTH_SCO: case BLUETOOTH_A2DP: case HEARING_AID: case BLE_HEADSET: case BLE_SPEAKER: case BLE_BROADCAST: return BLUETOOTH;
+            default: return null;
+        }
+    }
+
+    /** True for one of the three words the page may ask for. */
+    public static boolean valid(String route) {
+        return EARPIECE.equals(route) || SPEAKER.equals(route) || BLUETOOTH.equals(route);
+    }
+
+    /** The routes the present output device types offer, once each, in the page's order. */
+    public static List<String> routes(Collection<Integer> deviceTypes) {
+        List<String> out = new ArrayList<>();
+        for (String route : ORDER) {
+            for (int type : deviceTypes) {
+                if (route.equals(routeOf(type))) { out.add(route); break; }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The route the call is on now. `communication` is the type of the device Android uses for calls (API 31+; -1 when unknown);
+     * below that `speakerphoneOn` and `scoOn` say it. A phone that knows nothing more is on its earpiece, or its speaker when it has no earpiece.
+     */
+    public static String current(int communication, boolean speakerphoneOn, boolean scoOn, List<String> available) {
+        String known = communication >= 0 ? routeOf(communication) : null;
+        if (known != null) return known;
+        if (scoOn && available.contains(BLUETOOTH)) return BLUETOOTH;
+        if (speakerphoneOn && available.contains(SPEAKER)) return SPEAKER;
+        return available.contains(EARPIECE) ? EARPIECE : available.contains(SPEAKER) ? SPEAKER : available.isEmpty() ? EARPIECE : available.get(0);
+    }
+}

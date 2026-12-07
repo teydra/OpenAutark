@@ -9,6 +9,7 @@
 import type { MethodName } from '../../shared/api/methods.ts';
 import type { IconName } from '../lib/icons.tsx';
 import { DEFAULT_SETTINGS_PAGE, type SettingsPage } from '../lib/router.ts';
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 
 export interface SectionInfo {
   id: SettingsPage;
@@ -58,13 +59,22 @@ export const SECTIONS: readonly SectionInfo[] = [
     'security', 'trust ai', 'trust', 'secure', 'secure mode', 'mode', 'access', 'full access', 'careful', 'permissions', 'sandbox',
     'folders', 'files', 'commands', 'computer use', 'apps', 'phone', 'money', 'spending', 'publish', 'messages', 'accounts',
     'agreements', 'requests', 'approve', 'robot', 'captcha', 'not a robot', 'every agent', 'all agents', 'library',
-    'usage', 'usage count', 'anonymous', 'counter', 'count', 'telemetry', 'analytics', 'privacy', 'statistics', // 25.11.2026: UsageGroup
+    'who uses this pc', 'shared pc', 'team pc', 'history', 'changes', // 02.12.2026: pcUse row, Changes group (the usage count has no switch any more)
+  ] },
+  // KI-Texte 02.12.2026: how the AI works – the team's "How I work", the language, the updates of these texts (AiPage.tsx).
+  { id: 'ai', title: 'AI', icon: 'sparkle', file: SETTINGS_FILE, requires: ['texts.company'], keywords: [
+    'ai', 'prompt', 'system prompt', 'how i work', 'how the ai works', 'instructions', 'language', 'english', 'same language', 'agreement',
+    'texts', 'standard', 'updates', 'github', 'check now', 'tasks from autark', 'team language',
   ] },
   { id: 'apps', title: 'Apps', icon: 'squares-four', file: { path: 'connectors/mcp.json', label: 'Open mcp.json' }, requires: ['apps.list'], keywords: [
     'apps', 'connected apps', 'connections', 'integrations', 'mcp', 'mcp servers', 'notion', 'linear', 'github', 'zapier', 'mail', 'mailbox', 'email', 'reconnect', 'sign in', 'tools', 'add by address', 'token', 'test',
   ] },
   { id: 'skills', title: 'Skills & memory', icon: 'folder', file: { path: 'skills', label: 'Open the skills folder', base: 'workspace' }, requires: ['skills.list'], keywords: [
     'skills', 'skill', 'new skill', 'descriptions', 'memory', 'memories', 'knowledge', 'library', 'open folder', 'modes', 'mode',
+  ] },
+  { id: 'calls', title: 'Calls', icon: 'phone', file: SETTINGS_FILE, requires: [], keywords: [ // Calls rebuilt 07.12.2026 (DESIGN §2.8)
+    'call', 'calls', 'ring', 'ringing', 'night', 'quiet', 'display only', 'stop words', 'stop', 'continue', 'voice for calls', 'engine', 'chatgpt plan', 'api key',
+    'free voice', 'audio port', 'connect other apps', 'port', 'token',
   ] },
   { id: 'devices', title: 'Devices', icon: 'monitor', file: SETTINGS_FILE, requires: [], keywords: [
     'this pc', 'company id', 'my id', 'enter a code', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone', 'connection', 'accept connection requests', 'requests', 'accept',
@@ -100,13 +110,18 @@ export function searchSections(text: string, sections: readonly SectionInfo[] = 
   });
 }
 
+/** A page this session may use; the iPhone Store build has no Feedback page (it sends no feedback). */
+function shown(section: SectionInfo, can: (method: MethodName) => boolean): boolean {
+  return section.requires.every(can) && !(section.id === 'feedback' && iosStoreTextOnly());
+}
+
 /** The pages this session may use, in order. */
 export function visibleSections(can: (method: MethodName) => boolean): SectionInfo[] {
-  return SECTIONS.filter((section) => section.requires.every(can));
+  return SECTIONS.filter((section) => shown(section, can));
 }
 
 /** The page #/settings/<id> shows on this connection: itself where the session may use it, else the first it may. */
 export function resolveVisibleSection(id: string | undefined, can: (method: MethodName) => boolean): SectionInfo {
   const wanted = sectionById(id);
-  return wanted.requires.every(can) ? wanted : visibleSections(can)[0] ?? wanted;
+  return shown(wanted, can) ? wanted : visibleSections(can)[0] ?? wanted;
 }

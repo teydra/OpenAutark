@@ -23,6 +23,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.34" date="2026-12-07"/>
+    <release version="0.3.33" date="2026-12-06"/>
+    <release version="0.3.32" date="2026-12-06"/>
+    <release version="0.3.31" date="2026-12-06"/>
+    <release version="0.3.30" date="2026-12-05"/>
     <release version="0.3.28" date="2026-12-02"/>
     <release version="0.3.27" date="2026-12-02"/>
     <release version="0.3.26" date="2026-12-01"/>

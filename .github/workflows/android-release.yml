@@ -105,6 +105,14 @@ jobs:
         with:
           node-version: '24.22.2'
           package-manager-cache: false # no cache feeds a release
+      # 03.12.2026: on a dispatch this file comes from the tag itself, so this is defense in depth beside the preflight's API
+      # check; the signing job holds the key and checks out nothing. A pull request is not a release and skips it.
+      - name: Require the tagged commit to be on main
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          node apps/desktop/scripts/require-main-ancestor.mjs --tag $env:GITHUB_REF_NAME
+          if ($LASTEXITCODE) { throw 'The tagged commit is not on main' }
       - name: Install the interface's pinned packages
         working-directory: apps/desktop
         shell: pwsh
@@ -119,6 +127,22 @@ jobs:
       - name: Resolve the libraries the host tests read from Gradle's cache
         shell: pwsh
         run: ./apps/android/gradlew.bat -p apps/android :app:compileSiteReleaseJavaWithJavac --no-daemon --max-workers=1
+      - name: Verify the shared-file permission stays out of both Play manifests
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          ./apps/android/gradlew.bat -p apps/android --no-daemon --max-workers=1 :app:processPlayReleaseMainManifest :app:processPlayPlayLiteMainManifest
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $paths = @(
+            'playRelease/processPlayReleaseMainManifest',
+            'playPlayLite/processPlayPlayLiteMainManifest'
+          )
+          foreach ($variant in $paths) {
+            $manifest = Get-Content -Raw "apps/android/app/build/intermediates/merged_manifest/$variant/AndroidManifest.xml"
+            if (-not $manifest -or $manifest -match 'MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|FilesDisclosure|requestLegacyExternalStorage') {
+              throw "Shared-file access leaked into $variant."
+            }
+          }
       - name: Host tests, interface, both website APKs without a key
         shell: pwsh
         run: pwsh -NoProfile -NonInteractive -File apps/android/build.ps1 -Release -Unsigned -Lite

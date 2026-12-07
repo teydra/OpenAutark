@@ -25,7 +25,11 @@ jobs:
           persist-credentials: false
       - name: Check the release guard syntax and archive the tracked desktop tree
         run: |
-          bash -n .github/release-ci/check-desktop-draft.sh
+          for script in check-desktop-draft mac-signed-feed mac-notarize mac-ci-sign; do
+            bash -n ".github/release-ci/$script.sh"
+          done
+          python3 .github/release-ci/test-mac-feed-manifest.py
+          python3 .github/release-ci/test-mac-sign-gate.py
           python3 .github/release-ci/desktop-snapshot.py "$RUNNER_TEMP/desktop.zip"
           python3 .github/release-ci/desktop-snapshot.py "$RUNNER_TEMP/desktop-copy.zip"
           cmp "$RUNNER_TEMP/desktop.zip" "$RUNNER_TEMP/desktop-copy.zip"
@@ -50,6 +54,24 @@ jobs:
       - run: npm ci --no-fund --no-audit
       - run: npm run check # typecheck, boundaries and the unit tests
 
+      - name: Install Electron test system dependencies
+        run: node node_modules/playwright/cli.js install --with-deps chromium
+      - name: First-run Electron window
+        run: |
+          node node_modules/electron/install.js # Electron 45 no longer downloads its binary in npm ci
+          node scripts/build.mjs --only main,preload,runtime,ui
+          # Without an unlocked Secret Service, Autark opens the repair screen instead of the first run.
+          sudo apt-get install -y --no-install-recommends gnome-keyring libsecret-tools
+          export XDG_DATA_HOME="$(mktemp -d "$RUNNER_TEMP/first-run-keyring.XXXXXXXX")"
+          export XDG_CURRENT_DESKTOP=GNOME
+          mkdir -p "$XDG_DATA_HOME/keyrings"
+          printf login > "$XDG_DATA_HOME/keyrings/default"
+          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -euo pipefail -c '
+            openssl rand -hex 32 | tr -d "\n" | gnome-keyring-daemon --daemonize --unlock --components=secrets
+            printf first-run-fixture | timeout 20 secret-tool store --label=Autark-CI-FirstRun app autark-ci-first-run
+            node --test test/ui/first-run-window.test.mjs
+            node --test test/ui/old-profile-window.test.mjs # 04.12.2026: a schema-91 profile goes aside, the first run says where
+          '
       - name: 'Real RTC (Node: PC to PC and the guards; no WebRTC on phones since 02.12.2026)'
         run: npm run test:real-rtc
 
@@ -76,8 +98,10 @@ jobs:
         run: node --test test/unit/main/bubble-owner.test.ts
       - name: Windows installer-helper and Markdown path fixtures
         run: node --test test/unit/main/install-helper.test.ts test/unit/media/absolute-paths.test.ts
+      - name: Old profile set aside on Windows (a real open handle blocks the rename; nothing moves)
+        run: node --test test/unit/main/old-profile.test.ts
       - name: Desktop broker scripts under Windows PowerShell (stub scripts and faked reads, no service, no UAC)
-        run: node --test --test-concurrency=1 test/unit/main/broker-setup.test.ts test/unit/main/broker-uninstall.test.ts test/unit/main/broker-integrity.test.ts
+        run: node --test --test-concurrency=1 test/unit/main/broker-setup.test.ts test/unit/main/broker-uninstall.test.ts test/unit/main/broker-integrity.test.ts test/unit/main/broker-setup-0329.test.ts
       - name: Real Windows shell jobs (background child on exit; reap on timeout, cancel, EOF)
         env:
           AUTARK_SHELL_JOB_TEST: '1'

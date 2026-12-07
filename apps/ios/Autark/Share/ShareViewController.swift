@@ -4,6 +4,8 @@
 // a signed build), so it leaves the post in the App Group inbox (ShareInbox) and the app sends it over the company's link the next time it
 // is connected (AppModel: UseLink up → QuickCenter.sendInbox) – the card says so.
 // Never: sends to a chat the person did not pick, or keeps more than the shared items.
+// App Store build (APP_STORE): the button reads "Save draft" and the card says the app keeps a draft to check and send – the write into
+// the inbox is the same; that the app then sends nothing from it unasked is the inbox's / the app's rule (ShareInbox, AppModel).
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -58,19 +60,28 @@ struct ShareCard: View {
                 if !files.isEmpty {
                     Section("Files") { ForEach(Array(files.enumerated()), id: \.offset) { _, file in Label(file.name, systemImage: file.mime.hasPrefix("image") ? "photo" : "doc") } }
                 }
-                Section { Text(line.isEmpty ? "Autark sends this as soon as the app is connected." : line).font(.footnote).foregroundStyle(.secondary) }
+                Section { Text(line.isEmpty ? ShareCard.hint : line).font(.footnote).foregroundStyle(.secondary) }
             }
             .navigationTitle("Autark")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Send", action: send).disabled(busy || chat == nil || inbox == nil || (text.isEmpty && files.isEmpty))
+                    Button(ShareCard.confirm, action: send).disabled(busy || chat == nil || inbox == nil || (text.isEmpty && files.isEmpty))
                 }
             }
             .task { await load() }
         }
     }
+
+#if APP_STORE
+    // App Store build: the card only keeps a draft; nothing goes out from here, and the person sends it in the app.
+    private static let confirm = "Save draft"
+    private static let hint = "Autark keeps this as a draft. Open Autark to check it and send it."
+#else
+    private static let confirm = "Send"
+    private static let hint = "Autark sends this as soon as the app is connected."
+#endif
 
     private func send() {
         guard let inbox = inbox, let chat = chat else { return }

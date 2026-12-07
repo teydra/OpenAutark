@@ -10,7 +10,7 @@ import type { AccountLimits, LimitResets, LimitWindow, ResetCredit } from '../..
 import { isRecord } from '../engines/shared.ts';
 import { windowScope } from '../../shared/model/plan-quota.ts';
 
-export { windowApplies, windowScope } from '../../shared/model/plan-quota.ts';
+export { weeklyWindow, windowApplies, windowScope } from '../../shared/model/plan-quota.ts';
 
 const ID = /^[a-zA-Z0-9_-]{1,80}$/;
 
@@ -172,12 +172,4 @@ export function mergeLimits(previous: AccountLimits | undefined, next: AccountLi
   // 30.11.2026: a report of extra usage outlives later one-window readings until its time; a whole reading replaces it.
   const overageUntil = next.overageUntil ?? (partial && (previous.overageUntil ?? 0) > next.readAt ? previous.overageUntil : undefined);
   return { windows: [...byName.values()], readAt: next.readAt, ...(resets ? { resets } : {}), ...(overageUntil !== undefined ? { overageUntil } : {}) };
-}
-
-/** The unnamed weekly window (never a 5h/session window). */
-export function weeklyWindow(limits: AccountLimits | undefined, now: number): LimitWindow | undefined {
-  const weekly = limits?.windows.find((w) => w.name === 'weekly');
-  if (!weekly) return undefined;
-  if (weekly.resetsAt !== undefined && weekly.resetsAt < now) return undefined; // expired reading: unknown
-  return weekly;
 }

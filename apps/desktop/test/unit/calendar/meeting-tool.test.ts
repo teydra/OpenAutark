@@ -31,13 +31,14 @@ function setup(options: Options = {}) {
   const w = world({ now: '08:00' });
   const chat = w.chat();
   const rows = options.rows ?? [];
-  const log = { put: [] as Array<{ input: MeetingInput; options?: { rowId?: string; sourceId?: string } }>, removed: [] as string[], replied: [] as Array<{ id: string; answer: MeetingReply; comment?: string }>, caldav: [] as unknown[], freeBusy: [] as string[][], signIns: 0 };
+  const log = { put: [] as Array<{ input: MeetingInput; options?: { rowId?: string; sourceId?: string } }>, removed: [] as string[], replied: [] as Array<{ id: string; answer: MeetingReply; comment?: string }>, caldav: [] as unknown[], ics: [] as unknown[], freeBusy: [] as string[][], signIns: 0 };
   const sources = {
     list: () => [MS, LINK],
     google: () => ({ configured: false, connected: false }),
     microsoft: () => ({ configured: true, connected: true, sourceId: 'cal_ms' }),
     connectMicrosoft: async () => { log.signIns++; return { authUrl: 'https://login.microsoftonline.com/x' }; },
     addCaldav: async (input: unknown) => { log.caldav.push(input); return { ...MS, id: 'cal_dav', kind: 'caldav', label: 'iCloud' }; },
+    addIcs: async (input: unknown) => { log.ics.push(input); return LINK; },
     row: (id: string) => rows.find((row) => row.id === id),
     writer: () => (options.writer ? options.writer : { source: MS }),
     putMeeting: async (_owner: string, input: MeetingInput, put?: { rowId?: string; sourceId?: string }) => {
@@ -241,4 +242,24 @@ test('calendar.connect caldav: the app password only as a secret:// handle, reso
   const tool = calendarTools.find((item) => item.name === 'calendar.connect')!;
   const action = tool.describe!({ action: 'caldav', password: 'secret://icloud_1', address: 'anna@icloud.com' } as never, {} as never);
   assert.ok(!JSON.stringify(action).includes('icloud_1') && !JSON.stringify(action).includes('anna@'), 'describe shows neither');
+});
+
+test('calendar.connect add_ics: a secret:// handle is resolved for the service only – the address is in no result, summary or journal', async () => {
+  const w = setup();
+  const address = 'https://calendar.google.com/calendar/ical/x%40group/private-0123abcd/basic.ics';
+  (w.s as unknown as { secrets: unknown }).secrets = { use: async (id: string, agentId: string) => { w.used.push(`${id}:${agentId}`); return ` ${address} `; }, list: () => [] };
+  const ok = await w.call('calendar.connect', { action: 'add_ics', url: ' secret://google_ical ', label: 'Team' });
+  assert.equal(ok.error, false, ok.text);
+  assert.deepEqual(w.used, ['google_ical:ag_mara']);
+  assert.deepEqual(w.log.ics, [{ url: address, label: 'Team' }], 'the service gets the address, trimmed');
+  assert.ok(!ok.text.includes('private-0123abcd') && !ok.text.includes('google_ical'), 'the result shows neither the address nor the handle');
+  const tool = calendarTools.find((item) => item.name === 'calendar.connect')!;
+  assert.ok(tool.hideArgs?.includes('url'), 'the journal never shows the url argument');
+  const action = tool.describe!({ action: 'add_ics', url: address } as never, {} as never);
+  assert.ok(!JSON.stringify(action).includes('private-0123abcd'), 'describe does not show it');
+
+  const plain = await w.call('calendar.connect', { action: 'add_ics', url: 'https://example.com/holidays.ics' });
+  assert.equal(plain.error, false, 'a plain address still works');
+  assert.deepEqual(w.log.ics.at(-1), { url: 'https://example.com/holidays.ics' });
+  assert.equal(w.used.length, 1, 'no vault read for a plain address');
 });

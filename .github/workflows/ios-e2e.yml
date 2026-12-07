@@ -2,8 +2,9 @@
 # the real meeting server run on the same runner; the app pairs with them in the Simulator (the person's My ID through the meeting server, the PC
 # accepts; the page's data then goes as frames over the link) and shows the phone UI it carries ITSELF (Tools/build-ui.sh puts apps/desktop's UI build into the app; the PC's own copy of
 # the UI is replaced by a marker, AUTARK_POISON_UI=1, so no interface request may reach it) with an open chat. Then the PC is stopped,
-# the app is quit and started cold, and its own interface must come up without any PC. Screenshots land in the artifact. The Simulator is
-# a pre-test, not a proof on a device.
+# the app is quit and started cold, and its own interface must come up without any PC. The repo and its run logs are public: the run
+# uploads no artifact and prints none of its files – the log shows fixed AUTARK-E2E-STATUS markers, test names and exit codes
+# (Konrad #403). The Simulator is a pre-test, not a proof on a device.
 #   job `pc`  (ubuntu, 1x minutes): installs, builds and starts the PC, sends "Hallo" into its chat and waits for the fake engine's answer.
 #   job `app` (macOS, 10x minutes): the same PC, plus the unsigned Simulator build of apps/ios and the UI test E2E/AutarkE2EUITests.swift,
 #   which pairs, waits for the page's chat, types "Hallo" into it, sends and waits for the Echo answer on screen (red if it cannot see them).
@@ -19,6 +20,11 @@ on:
       - 'apps/ios/**'
       - '.github/workflows/ios-e2e.yml'
   workflow_dispatch:
+    inputs:
+      store:
+        description: Test App Store UI and APP_STORE configuration (synthetic photo + text)
+        type: boolean
+        default: false
 
 concurrency:
   group: ios-e2e-${{ github.ref }}
@@ -47,20 +53,14 @@ jobs:
           OUT="$RUNNER_TEMP/pc-out"
           echo "Hallo" > "$OUT/send.txt"
           for _ in $(seq 1 60); do grep -q 'Echo: ' "$OUT/pc.log" && break; sleep 1; done
-          cat "$OUT/pc.log"
-          grep -q 'Echo: .*Hallo' "$OUT/pc.log"
+          # The repo and its run logs are public (Konrad 03.12.2026, #403): this workflow uploads no artifact and prints none of
+          # the run's files – the log carries fixed status markers and exit codes only.
+          if grep -q 'Echo: .*Hallo' "$OUT/pc.log"; then echo "AUTARK-E2E-STATUS echo-answer ok"; else echo "AUTARK-E2E-STATUS echo-answer missing"; exit 1; fi
       - name: Stop the PC
         if: always()
         run: |
-          OUT="$RUNNER_TEMP/pc-out"
-          touch "$OUT/stop"; sleep 3
-          echo "--- pc.stderr"; tail -40 "$OUT/pc.stderr" || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ios-e2e-pc-linux
-          path: ${{ runner.temp }}/pc-out/pc.*
-          retention-days: 2
+          touch "$RUNNER_TEMP/pc-out/stop"; sleep 3
+          echo "AUTARK-E2E-STATUS pc stopped"
 
   syntax:
     name: Swift syntax of the files the macOS run builds (Linux, 1x minutes)
@@ -88,6 +88,7 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
       HOMEBREW_NO_ANALYTICS: '1'
+      AUTARK_E2E_STORE: ${{ inputs.store && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -100,6 +101,8 @@ jobs:
           xcodebuild -version
 
       - name: The app's own phone interface (apps/desktop's UI build and its ui.json go into the app)
+        env:
+          AUTARK_IOS_STORE_UI: ${{ inputs.store && '1' || '0' }}
         run: |
           bash apps/ios/Tools/build-ui.sh "$GITHUB_WORKSPACE"
           test -f apps/ios/build/ui/index.html && test -f apps/ios/build/ui/ui.json
@@ -114,7 +117,8 @@ jobs:
         id: sim
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
+          import json, os, sys
+          store = os.environ.get("AUTARK_E2E_STORE") == "1"
           data = json.load(sys.stdin)["devices"]
           best = None
           for runtime, devices in data.items():
@@ -126,9 +130,13 @@ jobs:
               for device in devices:
                   if not device.get("isAvailable") or not device["name"].startswith("iPhone"):
                       continue
+                  if store and device["name"] not in ("iPhone 16 Pro Max", "iPhone 17 Pro Max"):
+                      continue
                   rank = (version, 1 if "Pro" in device["name"] and "Max" not in device["name"] else 0, device["name"])
                   if best is None or rank > best[0]:
                       best = (rank, device["udid"], device["name"], runtime)
+          if best is None:
+              sys.exit("No supported 6.9-inch Store simulator" if store else "No supported iPhone simulator")
           print(best[1])
           sys.stderr.write("simulator: %s on %s\n" % (best[2], best[3]))
           ')
@@ -139,17 +147,23 @@ jobs:
       - name: Build the app and the end-to-end test for the Simulator
         working-directory: apps/ios
         run: |
-          set -o pipefail
+          CONDITIONS="DEBUG AUTARK_SIM_E2E"
+          if [ "${{ inputs.store }}" = "true" ]; then CONDITIONS="$CONDITIONS APP_STORE"; fi
+          # The run log is public (Felix #217): the build's own output stays in build.log on the runner; only its exit code reaches the log.
+          STATUS=0
           xcodebuild build-for-testing \
             -project Autark.xcodeproj -scheme AutarkE2E \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
-            CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS="DEBUG AUTARK_SIM_E2E" \
-            2>&1 | tee "$RUNNER_TEMP/build.log" | tail -n 40
+            CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS="$CONDITIONS" \
+            > "$RUNNER_TEMP/build.log" 2>&1 || STATUS=$?
+          echo "AUTARK-E2E-STATUS build exit $STATUS"
+          exit "$STATUS"
 
       - name: Start the PC (its own copy of the phone interface is replaced by a marker)
         env:
           AUTARK_E2E_ACCEPT_AFTER_MS: '9000'
+          AUTARK_E2E_LISTS_TRACE: '1'
           AUTARK_POISON_UI: '1'
         run: bash apps/ios/Tools/pc-up.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out"
 
@@ -158,27 +172,10 @@ jobs:
         run: |
           bash Tools/e2e-sim.sh "${{ steps.sim.outputs.udid }}" "$RUNNER_TEMP/dd" "$RUNNER_TEMP/pc-out" "$GITHUB_WORKSPACE/screens"
 
-      - name: Logs
+      - name: Stop the PC
         if: always()
         run: |
-          OUT="$RUNNER_TEMP/pc-out"
-          echo "--- pc.log"; cat "$OUT/pc.log" || true
-          echo "--- pc.stderr"; tail -40 "$OUT/pc.stderr" || true
-          touch "$OUT/stop"
-          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 15m --style compact --predicate 'process == "Autark"' 2>&1 | grep -v -E 'ProcessSuspension|CFNetwork|com.apple.network|WebKit:Process|Connection refused|FrontBoard|BoardServices|runningboard|com.apple.xpc|UIKit:|xctest|Accessibility' | tail -n 300 > "$OUT/app.log" || true
-          cp "$OUT"/pc.* "$GITHUB_WORKSPACE/screens/" 2>/dev/null || true
-          cp "$OUT/app.log" "$GITHUB_WORKSPACE/screens/" 2>/dev/null || true
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ios-e2e-screens
-          path: |
-            screens/*.png
-            screens/*.txt
-            screens/app-status.json
-            screens/xcodebuild-test.log
-            screens/pc.*
-            screens/app.log
-          if-no-files-found: warn
-          retention-days: 3
+          # No artifact and none of the run's files in the log (Konrad #403): the screenshots, the PC's and the app's logs stay on
+          # the runner and go with it.
+          touch "$RUNNER_TEMP/pc-out/stop"; sleep 3
+          echo "AUTARK-E2E-STATUS pc stopped"

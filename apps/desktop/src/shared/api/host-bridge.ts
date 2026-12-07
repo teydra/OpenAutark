@@ -49,11 +49,13 @@ export interface HostOps {
   releaseAwake: { args: { id: number }; result: { ok: true } };
   setBadge: { args: { count: number }; result: { ok: true } };
   /** MM7: main answers, then stops this runtime and starts it again at once (e.g. to apply a staged restore). Answered by RuntimeHost. */
+  'repair.fresh': { args: { schema?: number }; result: { ok: true } };
+  'repair.downloads': { args: Record<string, never>; result: { path: string } };
   'runtime.restart': { args: Record<string, never>; result: { ok: true } };
   /** MM7: before `ready` – the runtime applies a staged restore (copies the data in), so main waits longer for `ready`. Answered by RuntimeHost. */
   'runtime.booting': { args: { reason: 'restore' }; result: { ok: true } };
   /** MM4: keyframes of a stored video (blob id) from main's hidden media analyzer window (main/media-analyzer.ts). */
-  'media.analyze': { args: { fileId: string; mime?: string; frames?: number }; result: Keyframes };
+  'media.analyze': { args: { fileId: string; mime?: string; frames?: number; edge?: number }; result: Keyframes };
   /** B-055: an agent works in the person's side browser (shared/model/side-browser.ts); answered by main/side-driver. Missing in main = 'unavailable'. */
   sideBrowser: { args: SideBrowserCall; result: SideBrowserResult };
   /** B-058 G6: a stored recording or video (blob id) decoded by main's media analyzer to 16 kHz mono PCM, from `startMs` for at most `maxMs` (AUDIO_DECODE_LIMITS). */
@@ -66,7 +68,7 @@ export interface HostOps {
   'media.image': { args: { fileId: string; mime?: string; maxPx?: number; region?: ImageRegion; cover?: ImageRegion[]; maxBytes?: number }; result: NormalizedImage };
   /** 17.11.2026: a light copy of a stored video (blob id) made by main's hidden preview window (main/media-preview.ts) – H.264/MP4, short edge ≤ 720, ≈ 2.5 Mbit/s, index in front (PREVIEW_LIMITS); the result names a temp file the runtime stores and removes. */
   'media.preview': { args: { fileId: string; mime?: string }; result: VideoPreview };
-  /** B-072: opens a company on this PC (main/companies.ts; create: a new folder first); this window goes to the tray. */
+  /** B-072: opens a company on this PC (main/companies.ts; create: a new folder first); this window stays open beside it. */
   'company.open': { args: { id?: string | null; create?: boolean; start?: CompanyStart }; result: { ok: true; id: string | null } };
   /**
    * 16.11.2026: takes a company off this PC (main/company-remove.ts): marks it, stops it, moves its folder to the recycle
@@ -100,7 +102,7 @@ export interface HostOps {
 }
 
 /** MM4: limits of `media.analyze` – frames per call, longest image edge, one job's time, jobs waiting behind it. */
-export const KEYFRAME_LIMITS = { frames: 12, defaultFrames: 6, edge: 768, jobMs: 30_000, waiting: 3 } as const;
+export const KEYFRAME_LIMITS = { frames: 12, defaultFrames: 6, edge: 768, minEdge: 64, jobMs: 30_000, waiting: 3 } as const; // R41: `edge` may be asked smaller (minEdge…edge) – a poster frame for the Media list
 
 /** MM4: one keyframe – a JPEG of the video at `atMs`; `scene` = chosen for a scene change (else to cover the time). */
 export interface Keyframe { atMs: number; scene: boolean; data: Uint8Array; width: number; height: number; mime: 'image/jpeg' }
@@ -141,7 +143,7 @@ export type HostOp = keyof HostOps;
 export const HOST_OPS: readonly HostOp[] = [
   'storage.ready', 'encrypt', 'decrypt', 'notify', 'openExternal', 'openPath', 'screenshot', 'displays', 'idleSeconds',
   'keepAwake', 'releaseAwake', 'setBadge',
-  'runtime.restart', 'runtime.booting', // MM7
+  'repair.fresh', 'repair.downloads', 'runtime.restart', 'runtime.booting', // MM7
   'media.analyze', // MM4
   'sideBrowser', // B-055
   'media.audio', 'media.image', // B-058

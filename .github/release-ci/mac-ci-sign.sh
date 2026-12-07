@@ -7,7 +7,7 @@
 # Environment for this invocation only: RUNNER_TEMP, GITHUB_WORKSPACE,
 # DEVELOPER_ID_P12_BASE64, DEVELOPER_ID_P12_PASSWORD, APPLE_TEAM_ID,
 # ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64; optional NOTARY_TIMEOUT.
-# Output: $RUNNER_TEMP/mac-ci-sign/out/Autark.dmg. No publication.
+# Requires RELEASE_TAG. Output: checked DMG, ZIP, update manifest and checksums in out/. No publication.
 set +x
 set -euo pipefail
 umask 077
@@ -37,13 +37,34 @@ status="$(spctl --status 2>&1)"
 printf '%s\n' "$status"
 [ "$status" = 'assessments enabled' ] || { echo 'Gatekeeper assessments must be enabled' >&2; exit 1; }
 
+# Emit only fixed stage names and numeric exit statuses. Raw command
+# diagnostics could contain paths, identity details or arguments.
+keychain_stage() {
+  local stage="$1" rc
+  shift
+  printf 'KEYCHAIN stage=%s status=begin\n' "$stage" >&2
+  if "$@" 2>/dev/null; then
+    printf 'KEYCHAIN stage=%s status=ok\n' "$stage" >&2
+    return 0
+  else
+    rc=$?
+    printf 'KEYCHAIN stage=%s status=failed exit=%d\n' "$stage" "$rc" >&2
+    return "$rc"
+  fi
+}
 PRIVATE=
 KEYCHAIN=
 MOUNT=
+PREV_KEYCHAINS=()
+SEARCH_LIST_SET=0
 cleanup() {
   local rc=$? failed=0 mount_dev private_dev
   trap - EXIT
   trap '' HUP INT TERM
+  # Put the user search list back exactly as it was before the temporary keychain was added.
+  if [ "$SEARCH_LIST_SET" = 1 ]; then
+    keychain_stage restore-search-list security list-keychains -d user -s ${PREV_KEYCHAINS[@]+"${PREV_KEYCHAINS[@]}"} >/dev/null || failed=1
+  fi
   if [ -n "$KEYCHAIN" ] && [ -e "$KEYCHAIN" ]; then
     security delete-keychain "$KEYCHAIN" || { echo 'Temporary keychain cleanup failed' >&2; failed=1; }
   fi
@@ -77,22 +98,41 @@ printf '%s' "$p12_b64" | base64 --decode > "$PRIVATE/cert.p12"
 unset p12_b64
 printf '%s' "$p8_b64" | base64 --decode > "$PRIVATE/key.p8"
 unset p8_b64
-security create-keychain -p "$pw" "$KEYCHAIN"
-security set-keychain-settings -lut 7200 "$KEYCHAIN"
-security unlock-keychain -p "$pw" "$KEYCHAIN"
-security import "$PRIVATE/cert.p12" -k "$KEYCHAIN" -P "$p12_password" -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+keychain_stage create security create-keychain -p "$pw" "$KEYCHAIN" >/dev/null
+keychain_stage settings security set-keychain-settings -lut 7200 "$KEYCHAIN" >/dev/null
+keychain_stage unlock security unlock-keychain -p "$pw" "$KEYCHAIN" >/dev/null
+# codesign finds the private key only through the user search list, even with --keychain
+# (run 47149052456: every keychain stage ok, then "The specified item could not be found in
+# the keychain"). Put the temporary keychain first for this run, keep the previous entries
+# behind it, and restore the previous list in cleanup - as apps/ios/Tools/testflight_signing.py does.
+keychain_stage read-search-list security list-keychains -d user > "$PRIVATE/search-list"
+while IFS= read -r entry; do
+  entry="${entry#"${entry%%[![:space:]]*}"}"
+  entry="${entry%\"}"
+  entry="${entry#\"}"
+  [ -z "$entry" ] || PREV_KEYCHAINS+=("$entry")
+done < "$PRIVATE/search-list"
+rm -f "$PRIVATE/search-list"
+SEARCH_LIST_SET=1
+keychain_stage set-search-list security list-keychains -d user -s "$KEYCHAIN" ${PREV_KEYCHAINS[@]+"${PREV_KEYCHAINS[@]}"} >/dev/null
+keychain_stage import-p12 security import "$PRIVATE/cert.p12" -k "$KEYCHAIN" -P "$p12_password" -T /usr/bin/codesign -T /usr/bin/security >/dev/null
 unset p12_password
 rm -f "$PRIVATE/cert.p12"
-# Same Apple intermediate as the proven baseline. Don't alter the user search list.
+# Same Apple intermediate as the proven baseline.
 curl -fsSL --retry 3 https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$PRIVATE/DeveloperIDG2CA.cer"
-if ! security import "$PRIVATE/DeveloperIDG2CA.cer" -k "$KEYCHAIN" >/dev/null; then
+if ! keychain_stage import-intermediate security import "$PRIVATE/DeveloperIDG2CA.cer" -k "$KEYCHAIN" >/dev/null; then
   echo 'Intermediate import did not succeed (may already be present); requiring a valid signing identity' >&2
 fi
-security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$KEYCHAIN" >/dev/null
+keychain_stage set-partition-list security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$KEYCHAIN" >/dev/null
 unset pw
-security find-identity -v -p codesigning "$KEYCHAIN" > "$PRIVATE/identities"
-identity="$(grep -F "($APPLE_TEAM_ID)" "$PRIVATE/identities" | grep 'Developer ID Application:' | awk '{print $2}')"
-[[ "$identity" =~ ^[A-F0-9]{40}$ ]]
+keychain_stage list-identities security find-identity -v -p codesigning "$KEYCHAIN" > "$PRIVATE/identities"
+select_identity() {
+  local candidate
+  candidate="$(grep -F "($APPLE_TEAM_ID)" "$PRIVATE/identities" | grep 'Developer ID Application:' | awk '{print $2}')" || return
+  [[ "$candidate" =~ ^[A-F0-9]{40}$ ]] || return
+  printf '%s\n' "$candidate"
+}
+identity="$(keychain_stage select-developer-id select_identity)"
 sign() { codesign --force --options runtime --timestamp --keychain "$KEYCHAIN" --sign "$identity" "$@"; }
 # The historical helper signs loose Mach-O first, frameworks, helper apps, then root.
 find "$APP" -type f -print0 > "$PRIVATE/files"
@@ -167,8 +207,11 @@ xattr -r -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");Safari;" "$F
 codesign --verify --deep --strict --verbose=2 "$FINAL_APP"
 xcrun stapler validate "$FINAL_APP"
 gatekeeper -a -vv "$FINAL_APP"
-# Do not expose a failed or unchecked image in out/.
-shasum -a 256 "$DMG"
-mkdir "$OUT"
-mv "$DMG" "$OUT/Autark.dmg"
-echo 'App and DMG checks passed; no release was made.'
+# Do not expose a failed or unchecked candidate in out/.
+tag="${RELEASE_TAG:?}"
+bash "$GITHUB_WORKSPACE/.github/release-ci/mac-signed-feed.sh" "$APP" "$PRIVATE/candidate" "$tag"
+dmg_name="Autark-${tag#v}-mac-universal-notarized.dmg"
+mv "$DMG" "$PRIVATE/candidate/$dmg_name"
+(cd "$PRIVATE/candidate" && shasum -a 256 "$dmg_name" autark-mac-universal-notarized.zip latest-mac.yml | tee SHA256SUMS)
+mv "$PRIVATE/candidate" "$OUT"
+echo 'DMG and updater ZIP checks passed; no release was published.'

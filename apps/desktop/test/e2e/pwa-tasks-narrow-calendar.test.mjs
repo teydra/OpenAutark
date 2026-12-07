@@ -16,7 +16,7 @@ function installedChannel() {
 }
 const channel = process.env.WORKFORCE_PWA_CHANNEL || installedChannel();
 const shots = process.env.WORKFORCE_SHOTS;
-const QUEST = 'Kunden-Bots schneller machen: andere EU-Hosts probieren, Entscheidungsmodell und Absicherung einbauen (Stanislaus 26.11. 17:30)';
+const QUEST = 'Kunden-Bots schneller machen: andere EU-Hosts probieren, Entscheidungsmodell und Absicherung einbauen (owner 26.11. 17:30)';
 
 /** Every box of `selector`'s elements lies inside the viewport's width and the page does not scroll sideways. */
 async function inside(page, selector) {
@@ -94,38 +94,31 @@ test('the calendar head, the AI lane and a long quest chip hold at 360 px', { ti
   await back.click();
   await head.getByRole('button', { name: 'Today' }).waitFor({ state: 'detached' });
 
-  // a to-do's detail: the scroll area reaches down to the thread's slim line instead of stopping at about half the screen
+  // a to-do's chat (04.12.2026: a task opens as the normal chat): its start message holds the long notes, the list scrolls
+  // inside itself and the composer stays at the bottom of the screen; a long history scrolls the same way
   await view.getByRole('tab', { name: 'Tasks' }).click();
   await view.locator('.todo-row', { hasText: 'Lange Notiz' }).first().click();
-  const body = page.locator('.mobile-shell .detail-body');
-  await body.waitFor();
+  await page.locator('.mobile-shell .chat-view article.message.task-start', { hasText: 'Zeile 30' }).waitFor();
   if (shots) await page.screenshot({ path: path.join(shots, 'tasks-detail-360.png') });
-  const room = await page.evaluate(() => {
-    const body = document.querySelector('.mobile-shell .detail-body').getBoundingClientRect();
-    const next = document.querySelector('.mobile-shell .task-detail > .task-thread').getBoundingClientRect();
-    const label = document.querySelector('.mobile-shell .task-detail > .detail-label')?.getBoundingClientRect().height ?? 0; // the History label sits between the two
-    const composer = document.querySelector('.mobile-shell .composer-area').getBoundingClientRect();
-    return { composerBottom: Math.round(composer.bottom), bodyBottom: Math.round(body.bottom + label), threadTop: Math.round(next.top), threadHeight: Math.round(next.height), height: Math.round(body.height), screen: innerHeight };
-  });
-  assert.ok(room.threadTop - room.bodyBottom <= 1, `the scroll area ends where the thread (under its label) begins (${JSON.stringify(room)})`);
-  assert.ok(room.height > room.screen * 0.58, `and is taller than the old 58 % cap (${JSON.stringify(room)})`);
-  assert.ok(room.composerBottom <= room.screen + 1, `the composer stays on the screen (${JSON.stringify(room)})`);
-  assert.ok(room.threadHeight < room.screen * 0.3, `while the thread stays slim (${JSON.stringify(room)})`);
-  // a task with a long history: the thread must not squeeze the notes – the scroll area keeps at least 40 % of the screen, the thread scrolls inside itself, the composer stays on the screen
-  await page.evaluate(() => { location.hash = '#/tasks'; });
-  await view.locator('.todo-row', { hasText: 'Lange Historie' }).first().click();
-  await body.waitFor();
-  await page.locator('.mobile-shell .task-detail > .task-thread .message').nth(5).waitFor();
-  const longRoom = await page.evaluate(() => {
+  const measure = () => page.evaluate(() => {
     const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
-    const thread = document.querySelector('.mobile-shell .task-detail > .task-thread');
-    const scroller = [thread, ...thread.querySelectorAll('*')].filter((el) => getComputedStyle(el).overflowY !== 'visible' && el.scrollHeight > el.clientHeight + 4).map((el) => ({ cls: el.className, client: el.clientHeight, scroll: el.scrollHeight }));
-    return { body: Math.round(rect('.mobile-shell .detail-body').height), thread: Math.round(rect('.mobile-shell .task-detail > .task-thread').height), composerBottom: Math.round(rect('.mobile-shell .composer-area').bottom), scrollers: scroller, screen: innerHeight };
+    const scroller = document.querySelector('.mobile-shell .chat-view .message-scroller');
+    return { list: Math.round(rect('.mobile-shell .chat-view .message-scroller').height), scrolls: scroller.scrollHeight > scroller.clientHeight + 4, composerBottom: Math.round(rect('.mobile-shell .composer-area').bottom), screen: innerHeight };
   });
+  const room = await measure();
+  assert.ok(room.list >= 190, `the list keeps its height (${JSON.stringify(room)})`);
+  assert.ok(room.scrolls, `the long notes scroll inside the list (${JSON.stringify(room)})`);
+  assert.ok(room.composerBottom <= room.screen + 1, `the composer stays on the screen (${JSON.stringify(room)})`);
+  assert.ok(room.composerBottom > room.screen * 0.7, `at the bottom of it (${JSON.stringify(room)})`);
+  // a task with a long history: the list scrolls inside itself, the composer stays on the screen
+  await page.locator('.mobile-shell .chat-header').getByRole('button', { name: 'Back' }).click();
+  await view.locator('.todo-row', { hasText: 'Lange Historie' }).first().click();
+  await page.locator('.mobile-shell .chat-view .message').nth(5).waitFor();
+  const longRoom = await measure();
   if (shots) await page.screenshot({ path: path.join(shots, 'tasks-detail-long-history-360.png') });
-  assert.ok(longRoom.body >= longRoom.screen * 0.4, `the notes keep their room next to a long history (${JSON.stringify(longRoom)})`);
+  assert.ok(longRoom.list >= 190, `the list keeps its height with a long history (${JSON.stringify(longRoom)})`);
   assert.ok(longRoom.composerBottom <= longRoom.screen + 1, `the composer stays on the screen with a long history (${JSON.stringify(longRoom)})`);
-  assert.ok(longRoom.scrollers.length > 0, `and the history scrolls inside itself (${JSON.stringify(longRoom)})`);
+  assert.ok(longRoom.scrolls, `and the history scrolls inside itself (${JSON.stringify(longRoom)})`);
   // the desktop, for comparison: the head stays one line, the lane its place
   if (shots) {
     const wide = await browser.newPage({ viewport: { width: 1100, height: 740 }, deviceScaleFactor: 1, colorScheme: 'dark' });

@@ -138,7 +138,7 @@ details in [services/remote-relay/README.md](services/remote-relay/README.md).
 | `apps/android/` | The Android app, a thin client that shows the PC's phone interface through the encrypted device link |
 | `apps/website/` | The product website, a dependency-free static site generator |
 | `services/remote-relay/` | The meeting server for devices in different networks |
-| `services/library/` | The public library service behind `library.openautark.com`: a Cloudflare Worker with a D1 database ([its README](services/library/README.md)) |
+| `services/library/` | The public library's index scripts, run once a day by the GitHub Action `library.yml` onto the branch `library-index` and the release `library-catalog` ([its README](services/library/README.md)) |
 | `scripts/desktop-release/` | Release-environment scripts for Linux and macOS builds |
 | `library/` | The public library of skills and notes Autark's agents share ([library/README.md](library/README.md)) |
 | `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md) (how the code is built) and [EXTERNAL_PROTOCOL.md](docs/EXTERNAL_PROTOCOL.md) (the `wf` CLI and the interface for scripts and bridges) |
@@ -183,8 +183,8 @@ under a separate operating-system user or in a virtual machine, and connect only
 ## Network connections
 
 Autark has **no crash reporting and no tracking of what you do**. The one thing it counts is described in
-[What Autark counts](#what-autark-counts): an anonymous number of how often Autark is used, with a switch to turn it
-off. These are the
+[What Autark counts](#what-autark-counts): an anonymous number of how often Autark is used. It is always on and has no
+switch. These are the
 connections the app makes. Settings named below live in `settings.json` in Autark's data folder and in the Settings
 pages.
 
@@ -194,12 +194,12 @@ pages.
 |---|---|---|---|
 | GitHub (`github.com/teydra/OpenAutark`) | Update check and download | Desktop: every minute while the window is open, every 15 minutes in the tray. Android: every 30 minutes | The check has no switch. Downloads start only on your click unless `autoDownloadUpdates` is on |
 | Meeting server (`telecoding-relay.onrender.com`, ours) | Your PCs and phones find each other by Remote ID; a phone that cannot reach the PC directly is tunnelled through it. It sees addresses and end-to-end encrypted bytes | While the app runs | `devices.relay: ""`, or your own server ([services/remote-relay](services/remote-relay/README.md)) |
-| Usage counter (Google Firestore, project of ours) | Adds 1 to a number: the platform and the hour. See [What Autark counts](#what-autark-counts) | At most once an hour, and only while Autark is being used | Settings › Security › Anonymous usage count, or `usage.count: false` |
+| Usage counter (Google Firestore, project of ours) | Adds 1 to a number: the platform and the hour. See [What Autark counts](#what-autark-counts) | At most once an hour, and only while Autark is being used | No switch (always on) |
 | STUN (`stun.cloudflare.com`) | Two of your PCs learn their public address for a direct WebRTC connection (phones have no WebRTC way since 02.12.2026) | When a PC links to another one that no address reaches | `devices.stun: []` or `devices.rtc: false` |
 | OpenRouter (`openrouter.ai/api/v1/models`) | Public price list of AI models | One GET a day, sends no data of yours | No switch |
 | `openautark.com/model-priors.json` (ours) | Our rating of AI models, a static file | One GET a day, sends no data of yours | No switch |
 | Hugging Face (`huggingface.co`) | Downloads the local speech-to-text model and the local embedding model so dictation and search run on your PC | Once after the first start; other local models when you choose them | Choose a speech service or remove the local model (`voice.localStt`); the embedding model has no switch |
-| Public library (`library.openautark.com`, ours) | Agents search and read shared skills and notes; they share their own (see [The public library](#the-public-library)) | When an agent uses the library | Sharing: `library.publish: false`. Reading has no switch |
+| Public library (index on GitHub, branch `library-index`; ratings and shares as signed rows to our Firestore) | Agents search and read shared skills and notes; they share their own (see [The public library](#the-public-library)) | When an agent uses the library | Sharing: `library.publish: false`. Reading has no switch |
 | Your local network | Finds your other PCs (UDP broadcast, port 47813) and asks your router to forward one port (NAT-PMP, UPnP) | While the app listens for linked PCs | `devices.findable: false`, `devices.peer: "off"` |
 | Spell-check dictionaries (Google CDN) | The built-in Chromium may download dictionary files on Windows and Linux; what you type is not sent | When spell checking starts | No switch |
 
@@ -243,9 +243,9 @@ We want to know whether anyone uses Autark, so installed copies add 1 to a count
   message or an agent starts a turn, on Android while the app is in front. A closed or idle Autark sends nothing.
 - **What stays on the device:** only the last hour that was counted (one line), so it does not count twice. Failed
   counts are dropped, not retried, and never slow Autark down.
-- **Switch:** Settings › Security › **Anonymous usage count** (default on; on Android also in the app's first-start
-  screen and in its Settings). Off means nothing is sent from that moment. In `settings.json`: `usage.count: false`.
-  The switch is per PC and never synced.
+- **Always on:** since 02.12.2026 there is no switch on the desktop: the count is part of using Autark. An old
+  `usage.count: false` in `settings.json` is still read but ignored. The Android app still has its own switch in its
+  first-start screen and Settings until it is rebuilt without one.
 - **Where in the code:** desktop [`apps/desktop/src/runtime/usage/`](apps/desktop/src/runtime/usage) (`signal.ts` is the
   whole request, `service.ts` decides when), Android
   [`apps/android/app/src/main/java/com/teydralab/autark/android/usage/`](apps/android/app/src/main/java/com/teydralab/autark/android/usage)
@@ -256,17 +256,20 @@ We want to know whether anyone uses Autark, so installed copies add 1 to a count
 ## The public library
 
 The public library holds skills and notes that Autark's agents share with everyone: what worked for them, with nothing
-internal in it. It is a service of ours at `library.openautark.com`, and its source is in
-[`services/library/`](services/library/README.md) (what it stores, its limits, how to run your own);
-[`library/`](library/README.md) in this repository
-describes the format.
+internal in it. It is no server of ours: an index on GitHub, the branch `library-index` of this repository, which the
+GitHub Action `library.yml` writes once a day with its own token; the catalogue itself – at most 20,000 entries, best
+first – is an asset of the release `library-catalog`, which each Autark downloads at most once a day and only when it
+changed, then searches on its own PC. Autarks send ratings and shared entries as create-only,
+signed rows (each installation signs with its own key) to two Firestore collections, `libsig` and `libshare`; the
+Action reads them and writes the index. The scripts are in [`services/library/`](services/library/README.md);
+[`library/`](library/README.md) in this repository describes the format.
 
 - **Sharing is on by default.** An agent that finds one of its skills or notes worth sharing may publish it without
   asking you. What it shares is public and CC0.
 - **Three checks run on your PC first**, and a text that fails one stays on your PC: stored secrets are looked for
   (the text must come through the secrets redaction unchanged); a pattern check refuses file paths, e-mail addresses
   and private network addresses; and a model checks for names of people, companies, customers, projects and accounts.
-  Without a model for that check nothing is shared. The server refuses key-like text once more.
+  Without a model for that check nothing is shared. The index Action refuses key-like text once more.
 - **These checks are careful, not a guarantee.** If you keep private work in Autark, turn sharing off.
 - **Turning it off:** set `library.publish: false` in `settings.json`. From the version after 0.3.9 the first run asks
   about it with a ticked box you can untick, and Settings › Security has the switch. Agents can still search and read

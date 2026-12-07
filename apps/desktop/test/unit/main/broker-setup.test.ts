@@ -147,7 +147,7 @@ test('a broker that would not stop (exit 4, D3CB074E) is failed, and the log say
   await r.control.start();
   await idle();
   assert.deepEqual(r.reports, [{ state: 'failed', code: 4, script: SCRIPT }]);
-  assert.equal(r.lines.at(-1), 'desktop broker setup failed (exit 4): the running broker service did not stop; a restart of Windows ends it, then Settings › General sets it up');
+  assert.equal(r.lines.at(-1), 'desktop broker setup failed (exit 4, reason: service_stop_stuck): the running broker did not stop (its service, or a process it started); a restart of Windows ends it, then Settings › General sets it up');
 });
 
 test('after Later, and after an app that ended while Windows was asking, the next start asks nothing', async () => {
@@ -286,7 +286,7 @@ test('a dialog that went away with its window, or could not show, runs nothing a
   assert.deepEqual(broken.shown.at(-1), { state: 'missing', why: 'failed' });
   assert.deepEqual(broken.kept.writes, []);
   assert.deepEqual(broken.runs(), []);
-  assert.equal(broken.lines.at(-1), 'desktop broker setup failed: no window');
+  assert.equal(broken.lines.at(-1), 'desktop broker setup failed (reason: internal_error)', 'the error\'s own words stay out of the log');
 });
 
 test('a check that cannot run asks nothing; a check that errs leads to an asked setup', async () => {
@@ -295,7 +295,7 @@ test('a check that cannot run asks nothing; a check that errs leads to an asked 
     await r.control.start();
     assert.equal(r.asked.times, 0);
     assert.deepEqual(r.reports, [{ state: 'failed', script: SCRIPT }]);
-    assert.match(r.lines.at(-1)!, /^desktop broker setup failed: install\.ps1 -Check did not run: /);
+    assert.equal(r.lines.at(-1), 'desktop broker setup failed (reason: powershell_not_started)');
   }
   const errs = rig({ checks: [1, 0] });
   await errs.control.start();

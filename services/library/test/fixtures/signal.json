@@ -1,0 +1,52 @@
+{
+  "about": "The signature contract of the public library (DESIGN-2 section 4 \"Signature\"), read by the tests of services/library and of the app. A test-only Ed25519 key made with node:crypto on 04.12.2026 – it signs nothing real. jwk is the whole key pair (d = the private 32 bytes, x = the public 32 bytes, base64url); pub = base64 of the 32 raw public bytes; key16 = the first 16 hex of sha256(raw public key). Each row is what an Autark sends (Firestore adds `at`); text is the exact UTF-8 text its sig signs.",
+  "jwk": {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "d": "oRsz4_ydGsdRa-cpZ5hMxs8FJ4ij74LrKhlKHeUsXYY",
+    "x": "KUklGyX2IL1dAuuG8LRTX7EattXvCnjRhzc0dGgvzZs"
+  },
+  "pub": "KUklGyX2IL1dAuuG8LRTX7EattXvCnjRhzc0dGgvzZs=",
+  "key16": "52c4f46b3a4a8ca4",
+  "rate": {
+    "row": {
+      "v": 1,
+      "t": "rate",
+      "entry": "pdf",
+      "stars": 4,
+      "note": "Clear steps; the table part needed one more try.",
+      "pub": "KUklGyX2IL1dAuuG8LRTX7EattXvCnjRhzc0dGgvzZs=",
+      "ts": 1796378400000,
+      "sig": "GDKV5dcLrfGDt5PkI5T74wqxyzT8D631MiGdgM/JuBpNk73A1rChNktjVLZif7pIi76j6AzIAH6ZzHTBUxpkDw=="
+    },
+    "text": "autark-library/1\nrate\npdf\n4\n1a8be1ecd2207328d311e1a1a27fda978eb65eb48c9caaba2ab681159857b99d\n1796378400000"
+  },
+  "use": {
+    "row": {
+      "v": 1,
+      "t": "use",
+      "entry": "pdf",
+      "pub": "KUklGyX2IL1dAuuG8LRTX7EattXvCnjRhzc0dGgvzZs=",
+      "ts": 1796378401000,
+      "sig": "OqmLTWMNaTAwWnxXKVE8pG0LgItM7L4Ke9SDjzWmDiKx6Hkuj3pDeNiuaXJEDuen5rg/d6Je2Aa0yf3dAZLUCA=="
+    },
+    "text": "autark-library/1\nuse\npdf\n0\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n1796378401000"
+  },
+  "share": {
+    "row": {
+      "v": 1,
+      "kind": "skill",
+      "name": "csv-cleanup",
+      "description": "Cleans a CSV file: one header row, trimmed cells, one date format.",
+      "body": "# CSV cleanup\n\nI read the file, keep one header row, trim every cell and write dates as YYYY-MM-DD. Then I say what I changed.",
+      "files": {
+        "templates/report.md": "# Report\n\n- rows read:\n- rows fixed:\n",
+        "checklist.txt": "one header row\ntrimmed cells\none date format\n"
+      },
+      "pub": "KUklGyX2IL1dAuuG8LRTX7EattXvCnjRhzc0dGgvzZs=",
+      "ts": 1796378402000,
+      "sig": "lxvmsirxExkMCYfgsd45QpC9r5be/EOyLsN7sxL9cpx+C/129C6vgii4s8SuRCrwegc92MGg6yLuLSK+XFY8CA=="
+    },
+    "text": "autark-library/1\nshare\nskill\ncsv-cleanup\n6abc1f3d1c87c062d2e35d9004633cc1a6bcfe2f3e394f873680eeb9f92b7a6a\n1796378402000"
+  }
+}

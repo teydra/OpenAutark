@@ -226,12 +226,22 @@ jobs:
           VERIFIED_ARCHIVE: ${{ steps.archive.outputs.verified_archive }}
           UPLOAD_DIGEST: ${{ needs.verify.outputs.artifact-digest }}
         run: python3 .github/release-ci/mac_verified_extract.py "$VERIFIED_ARCHIVE" "$UPLOAD_DIGEST"
-      - name: Sign and notarize one test DMG (no publication)
+      - name: Sign and notarize test DMG and ZIP (no publication)
         env:
           DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
           DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
         run: bash .github/release-ci/mac-ci-sign.sh
+
+      - name: Retain the checked Mac release candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mac-signed-release-candidate
+          path: ${{ runner.temp }}/mac-ci-sign/out
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error

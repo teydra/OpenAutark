@@ -9,10 +9,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_NAV_ORDER, dropNav, isDefaultNav, moveNav, navToSave, orderNav } from '../../../src/ui/shell/nav-order.ts';
 
-const KEYS = DEFAULT_NAV_ORDER;
+/** The order rules, shown on three destinations. */
+const KEYS = ['tasks', 'chats', 'team'] as const;
 
-test('the default order is Tasks, Chats, Team', () => {
-  assert.deepEqual([...KEYS], ['tasks', 'chats', 'team']);
+test('the default order is Tasks, Chats, Calls, Team (Calls rebuilt 07.12.2026)', () => {
+  assert.deepEqual([...DEFAULT_NAV_ORDER], ['tasks', 'chats', 'calls', 'team']);
+  assert.deepEqual(orderNav(DEFAULT_NAV_ORDER, []), ['tasks', 'chats', 'calls', 'team']);
+});
+
+test('an order saved before Calls existed keeps its order, Calls comes after it', () => {
+  assert.deepEqual(orderNav(DEFAULT_NAV_ORDER, ['team', 'tasks', 'chats']), ['team', 'tasks', 'chats', 'calls']);
+  assert.deepEqual(moveNav(orderNav(DEFAULT_NAV_ORDER, ['team', 'tasks', 'chats']), 'calls', -1), ['team', 'tasks', 'calls', 'chats'], 'and it can be moved like the others');
 });
 
 test('nothing saved shows the default order', () => {

@@ -175,7 +175,7 @@ test("RPC: the inbox is the owner's and the owner's secure phone's, setup the ow
   const widest: ClientScope = { kind: 'device', deviceId: 'dev_x', secure: true };
   const lan: ClientScope = { ...widest, secure: false };
   const person = { kind: 'person', personId: 'per_anna000000', deviceId: 'dev_anna00000001', tokenId: 'tok_1', secure: true } as unknown as ClientScope;
-  for (const method of ['feedback.inboxList', 'feedback.inboxFetch', 'feedback.inboxRemove', 'feedback.inboxMark', 'feedback.inboxImage'] as const) {
+  for (const method of ['feedback.inboxList', 'feedback.inboxFetch', 'feedback.inboxRemove', 'feedback.inboxMark', 'feedback.inboxImage', 'feedback.inboxFile'] as const) {
     const entry = table.get(method)!;
     assert.deepEqual(entry.rule, { secure: true }, method); // 16.11.2026: Settings › Feedback on the phone
     assert.equal(allowedScope(entry.rule, widest), true, method);

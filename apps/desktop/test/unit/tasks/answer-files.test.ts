@@ -22,7 +22,7 @@ const UNKNOWN = 'f'.repeat(64);
 
 /** An agent message with one ask block that became a to-do. */
 function askedBy(f: { chats: ReturnType<typeof rpcFixture>['chats']; tasks: ReturnType<typeof rpcFixture>['tasks'] }, chatId: string, agentId: string, block: string) {
-  const body = `Please:\n\`\`\`ui\n${block}\n\`\`\``;
+  const body = `Please – the launch video and its account need these from you before Friday:\n\`\`\`ui\n${block}\n\`\`\``; // A3: an ask says what it is about
   const message = f.chats.postAgentMessage(chatId, agentId, `run_${Math.random().toString(36).slice(2)}`, { body, state: 'final' });
   const blocks = uiBlocksOf(body);
   const [todo] = f.tasks.ingestBlocks(message, blocks.map((item) => item.block), blocks.map((item) => item.index));
@@ -35,7 +35,7 @@ test('a record answer: the person\'s line carries the recording, the context say
   t.after(f.cleanup);
   f.org.add(agent('ag_ava', 'Ava'));
   const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
-  const { message, todo } = askedBy(f, chat.id, 'ag_ava', '{"type":"record","important":true,"mode":"audio","script":"Hi there"}');
+  const { message, todo } = askedBy(f, chat.id, 'ag_ava', '{"type":"record","important":true,"mode":"audio","instructions":"Read the intro aloud, please.","script":"Hi there"}');
   const file = await f.services.files.put(new TextEncoder().encode('fake audio take'), 'voice.webm', 'audio/webm');
   const where = f.services.files.path(file.id);
   f.db.run('DELETE FROM wakes');
@@ -80,7 +80,7 @@ test('unknown file ids are dropped without an error; upload lists and form uploa
   assert.equal(f.tasks.get(upload.todo.id)?.result?.summary, 'Uploaded front.pdf, not-an-id');
   assert.deepEqual(f.tasks.get(upload.todo.id)?.result?.evidence, [{ kind: 'file', label: 'front.pdf', ref: a.id }]);
 
-  const unknown = askedBy(f, chat.id, 'ag_ava', '{"type":"record","important":true,"mode":"video"}');
+  const unknown = askedBy(f, chat.id, 'ag_ava', '{"type":"record","important":true,"mode":"video","instructions":"Film the desk for the intro, please."}');
   f.tasks.answer({ taskId: unknown.todo.id, answer: { file: UNKNOWN, seconds: 5 }, by: HUMAN_ID });
   const plain = f.chats.messages(chat.id).find((item) => item.kind === 'answer' && item.taskId === unknown.todo.id)!;
   assert.deepEqual(plain.attachments, [], 'an unknown recording attaches nothing');
@@ -104,7 +104,7 @@ test('an answered recording joins the chat\'s media, so the agent finds it there
   t.after(() => m.temp.cleanup());
   const { h, chat } = m;
   const asked: Message = h.chats.postAgentMessage(chat.id, 'ag_ada', 'run_1', {
-    body: 'Your take:\n```ui\n{"type":"record","important":true,"mode":"audio"}\n```', state: 'final',
+    body: 'Your take for the intro – the launch video starts with it:\n```ui\n{"type":"record","important":true,"mode":"audio","instructions":"Read the intro aloud, please."}\n```', state: 'final',
   });
   const blocks = uiBlocksOf(asked.body);
   const [todo] = h.tasks.ingestBlocks(asked, blocks.map((item) => item.block), blocks.map((item) => item.index));

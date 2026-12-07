@@ -56,7 +56,7 @@ export function waitTool(computer: ComputerService, refLabels: RefLabels, apps: 
       },
       additionalProperties: false,
     },
-    category: 'device', remote: true, requires: 'device',
+    category: 'device', remote: true, requires: 'device', waits: true,
     needs: { gate: 'computer', app: true },
     describe: (args, ctx) => device(args.text || args.title ? `Wait for "${String(args.text ?? args.title).slice(0, 60)}"` : `Wait ${seconds(args.ms ?? 0)} s`, ctx, true),
     async run(args, ctx) {

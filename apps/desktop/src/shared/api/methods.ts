@@ -23,6 +23,7 @@ import type { RestoreStatus } from '../model/restore.ts';
 import './methods-providers.ts';
 import './methods-security.ts';
 import './methods-security-mode.ts';
+import './methods-texts.ts';
 import './methods-devices.ts';
 import './methods-app.ts';
 import './methods-media.ts';

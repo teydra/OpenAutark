@@ -33,7 +33,10 @@ export interface SecretService {
    * Decrypts for in-process use by a tool at the last moment; never logged. Owner 29.10.2026: a secret works everywhere – any site, command, header or app; `domain` (where it
    * goes) is recorded in the log for the person, never judged. A 2FA key gives its current code.
    */
-  use(id: string, agentId: string, domain?: string): Promise<string>;
+  use(id: string, agentId: string, domain?: string, input?: boolean): Promise<string>;
+  /** owner 06.12.2026: an input recording's status and log (never its points or labels), for Settings › Secrets; with
+   *  pprove the person's OK for one more try after a replay that seemed to fail. */
+  inputLog?(id: string, approve?: boolean): Promise<import('../../shared/model/security.ts').SecretInputLog>;
   /**
    * PM6: a new random password for one agent, saved from the site's registrable domain (its source, no binding – 29.10.2026). X05: `username` creates the agent's own login, `groupId` fills
    * a login (`replace` an existing password or username).
@@ -95,6 +98,8 @@ export interface McpHub {
   handle?(token: string | undefined, body: unknown, headers?: Record<string, string | undefined>): Promise<{ status: number; body?: unknown; headers?: Record<string, string> }>;
   /** Shutdown: aborts in-flight calls and forgets all leases. */
   close?(): void;
+  /** A live call's "now": aborts the run's in-flight calls of tools that only wait (ToolDef.waits); returns how many. */
+  cutWaits?(runId: string): number;
 }
 
 export interface FileStore {

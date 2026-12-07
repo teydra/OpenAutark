@@ -1,0 +1,233 @@
+// Calls rebuilt (DESIGN 07.12.2026 §5.1, §9.1): the screens' copy of each running call's live state – the one value the
+// PC that holds the call writes (runtime/calls/live/hub.ts) and sends as the event 'calls.state' on the call's chat. It
+// keeps the newest `seq` per call (an older state that arrives late is dropped), loads a running call's state once when
+// calls.live names it (calls.state), and forgets a call when calls.live no longer lists it. The screens' actions go
+// through here: Stop (calls.stop), Continue (calls.resume), the person's role taps (calls.role) and + Add (calls.invite),
+// and the engines a call could use (calls.engines). A linked PC on an older Autark answers 'Unknown method' to the newer ones: then\n// (and only then) a screen shows one plain notice (runtimeNote) and, for engines, today's one voice.
+// Dev and test builds only (the desktop window of an app that is not packaged): localStorage 'autark.demoCall' = {"state":"normal"|"stopped"|"quiet"|"api","chat":"<id>","ring":"sound"|"display","recent":true}
+// shows a fixed state of fake-live.ts in that chat (no audio, no runtime); its actions change only that copy.
+// Owns: that signal, its loading and the actions' calls. Never: decides roles, stops or engines (the runtime does).
+
+import { computed, effect, signal } from '@preact/signals';
+import type { CallLiveState, CallRole, CallScope, RecentCall, VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
+import { rpc } from '../lib/rpc.ts';
+import { RpcError, errorText } from '../lib/rpc-error.ts';
+import { bridge } from '../lib/platform.ts';
+import { settings, updateSettings } from '../lib/store.ts';
+import { pushToast, toastError } from '../lib/toasts.ts';
+import { liveCalls } from '../chat/call/call-notices.ts';
+import { todayEngines } from './call-sheet-model.ts';
+import type { RingingCall } from './calls-page-model.ts';
+import { DEMO_STATES, fakeLive, fakeRecent, fakeRing, FAKE_ENGINES, type DemoState } from './fake-live.ts';
+
+// ------------------------------------------------------------------ the demo (dev and tests)
+
+interface Demo { state?: DemoState; chat?: string; ring?: 'sound' | 'display'; recent?: boolean }
+
+function readDemo(): Demo | null {
+  if (!bridge?.development) return null; // an installed app, a phone or a browser never shows the demo (its Accept does nothing)
+  try {
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem('autark.demoCall');
+    if (!raw) return null;
+    const demo = JSON.parse(raw) as Demo;
+    return demo && typeof demo === 'object' ? demo : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The demo this window shows (read once at start – a test sets it, then reloads). */
+export const demo: Demo | null = readDemo();
+
+// ------------------------------------------------------------------ the states
+
+const states = signal<ReadonlyMap<string, CallLiveState>>(new Map());
+
+/** Takes a state when it is newer than the one kept (seq grows with every change). */
+export function putLive(state: CallLiveState): void {
+  const kept = states.peek().get(state.callId);
+  if (kept && kept.seq > state.seq) return;
+  const next = new Map(states.peek());
+  next.set(state.callId, state);
+  states.value = next;
+}
+
+/** Forgets a call's state (it ended, or the demo hung up). */
+export function dropLive(callId: string): void {
+  if (!states.peek().has(callId)) return;
+  const next = new Map(states.peek());
+  next.delete(callId);
+  states.value = next;
+}
+
+/** Every running call's live state. */
+export const liveStates = computed(() => [...states.value.values()]);
+
+/** The running call in this chat, if the runtime sent its live state. */
+export function liveInChat(conversationId: string): CallLiveState | undefined {
+  return liveStates.value.find((state) => state.conversationId === conversationId && (state.state === 'running' || state.state === 'ringing'));
+}
+
+/** The phone's in-call screen is open over the stack for this chat's call (null: the pill shows instead). */
+export const inCallOpen = signal<string | null>(null);
+
+if (demo?.state && DEMO_STATES.includes(demo.state)) putLive(fakeLive(demo.state, demo.chat, Date.now()));
+
+// ------------------------------------------------------------------ loading
+
+/** The runtime answered 'Unknown method': it is older than this screen (a linked PC that was not updated yet). */
+export function oldRuntime(error: unknown): boolean {
+  return error instanceof RpcError && error.code === 'not_found' && /unknown method/i.test(error.message);
+}
+
+/** The one plain line a screen shows when a call method failed: the older-PC notice, else the runtime's own words. */
+export function runtimeNote(error: unknown): string {
+  return oldRuntime(error) ? 'This PC runs an older Autark. Update it to use this.' : errorText(error);
+}
+
+let watching = false;
+/** Set once calls.state answered "unknown method": this PC's runtime is older than the live states. */
+let noLiveState = false;
+const asked = new Set<string>();
+
+/** Follows the live states (idempotent): the event, and a load of each running call calls.live names. */
+export function watchLive(): void {
+  if (watching || demo) return;
+  watching = true;
+  rpc.on('calls.state', putLive);
+  effect(() => {
+    const running = liveCalls.value.filter((call) => call.state === 'running');
+    const ids = new Set(running.map((call) => call.callId));
+    for (const state of states.peek().values()) if (!ids.has(state.callId)) dropLive(state.callId);
+    for (const call of running) {
+      if (noLiveState || asked.has(call.callId)) continue;
+      asked.add(call.callId);
+      void rpc.call('calls.state', { callId: call.callId }).then(putLive).catch((error: unknown) => {
+        asked.delete(call.callId);
+        if (oldRuntime(error)) noLiveState = true;
+      });
+    }
+  });
+}
+
+/** The rings to show (calls.live; the demo's ring when it has one). */
+export const rings = computed<RingingCall[]>(() => {
+  if (demo?.ring) return [fakeRing(demo.chat, Date.now(), demo.ring)];
+  return liveCalls.value as RingingCall[];
+});
+
+/** Recent calls (calls.recent). `note`: why there are none to show – an older PC, or the runtime's own error. */
+export async function loadRecent(limit = 30): Promise<{ calls: RecentCall[]; note?: string }> {
+  if (demo?.recent) return { calls: fakeRecent(demo.chat, Date.now()) };
+  if (demo) return { calls: [] };
+  try {
+    return { calls: (await rpc.call('calls.recent', { limit })).calls };
+  } catch (error) {
+    return { calls: [], note: runtimeNote(error) };
+  }
+}
+
+/**
+ * The engines a call in `conversationId` could use now and the one Auto takes (calls.engines). Only a PC on an older Autark
+ * ('Unknown method') gets today's one voice, with `note` saying so; any other failure shows no engine and the runtime's words.
+ */
+export async function loadEngines(conversationId: string): Promise<{ engines: VoiceEngineOffer[]; auto?: VoiceEngineId; note?: string }> {
+  if (demo) return { engines: FAKE_ENGINES, auto: 'codex-live' };
+  try {
+    return await rpc.call('calls.engines', { conversationId });
+  } catch (error) {
+    return { engines: oldRuntime(error) ? todayEngines(settings.peek()?.voice?.realtime) : [], note: runtimeNote(error) };
+  }
+}
+
+/**
+ * The voice the person picked (null: Auto). One source of truth: the setting Settings → Calls shows (voice.engine), which the
+ * runtime reads when the call connects – a pick in the sheet is that setting, not a copy of it.
+ */
+export function pickedEngine(): VoiceEngineId | null {
+  const engine = settings.value?.voice?.engine;
+  return engine && engine !== 'auto' ? engine : null;
+}
+export function pickEngine(id: VoiceEngineId | null): void {
+  void updateSettings({ voice: { engine: id ?? 'auto' } }).catch((error: unknown) => toastError(error, 'Voice not changed'));
+}
+
+// ------------------------------------------------------------------ actions
+
+/** How this device starts talking in a chat's call – the chat header's start (chat/call/CallHeader.tsx registers it). */
+let talkIn: (conversationId: string, callId?: string) => Promise<void> = async () => { throw new Error('Calls are not ready yet.'); };
+export function setTalkIn(start: typeof talkIn): void { talkIn = start; }
+
+/**
+ * The sheet's main button: a call of this chat starts as today (this device talks in it); a pick or a whole-system call
+ * opens first (calls.start with its scope – the runtime picks its chat, the standing "Calls" chat for the whole system),
+ * then this device talks in that call. Returns the chat the call lives in.
+ */
+export async function startScoped(params: { conversationId: string; scope?: CallScope }): Promise<string> {
+  if (demo) {
+    // the demo starts nothing; it shows what would go to calls.start (the UI tests read it)
+    document.documentElement.dataset.demoCallStart = JSON.stringify(params);
+    return params.conversationId;
+  }
+  if (!params.scope) { await talkIn(params.conversationId); return params.conversationId; }
+  const opened = await rpc.call('calls.start', params).catch((error: unknown) => {
+    // an older PC refuses `scope` as a bad parameter: say what to do instead of the bare refusal
+    if (error instanceof RpcError && error.code === 'bad_request') throw new Error('This PC runs an older Autark. Update it to call picked agents or everyone.');
+    throw error;
+  });
+  if (opened.live) putLive(opened.live);
+  const home = opened.live?.conversationId ?? params.conversationId;
+  await talkIn(home, opened.callId);
+  return home;
+}
+
+function change(callId: string, edit: (state: CallLiveState) => CallLiveState): void {
+  const kept = states.peek().get(callId);
+  if (kept) putLive({ ...edit(kept), seq: kept.seq + 1 });
+}
+
+/** The Stop button: the in-call agents' turns stop and hold (DESIGN §5.5). */
+export function stopCall(callId: string): void {
+  if (demo) {
+    change(callId, (state) => {
+      const working = state.agents.filter((agent) => agent.role === 'in' && agent.working);
+      return {
+        ...state,
+        agents: state.agents.map((agent) => (working.includes(agent) ? { ...agent, held: true, working: false, speaking: false } : { ...agent, speaking: false })),
+        stop: { at: Date.now(), by: 'button', agents: working.map((agent) => agent.agentId), doing: Object.fromEntries(working.map((agent) => [agent.agentId, agent.doing ?? 'working'])) },
+      };
+    });
+    return;
+  }
+  void rpc.call('calls.stop', { callId }).catch((error: unknown) => toastError(error, 'Not stopped'));
+}
+
+/** Continue after a stop. */
+export function resumeCall(callId: string): void {
+  if (demo) {
+    change(callId, (state) => ({ ...state, stop: undefined, agents: state.agents.map((agent) => (agent.held ? { ...agent, held: false, working: true } : agent)) }));
+    return;
+  }
+  void rpc.call('calls.resume', { callId }).catch((error: unknown) => toastError(error, 'Not continued'));
+}
+
+/** The person's tap on an agent: bring in, send to background, remove, let a knocking agent in (in) or not (out). */
+export function setRole(callId: string, agentId: string, role: Exclude<CallRole, 'knocking'>): void {
+  if (demo) {
+    change(callId, (state) => ({ ...state, agents: state.agents.map((agent) => (agent.agentId === agentId ? { ...agent, role, by: 'person', since: Date.now() } : agent)) }));
+    return;
+  }
+  void rpc.call('calls.role', { callId, agentId, role }).then(putLive).catch((error: unknown) => toastError(error, 'Not changed'));
+}
+
+/** "+ Add": agents in, people rung. */
+export function invite(callId: string, who: { agents?: string[]; people?: string[] }): void {
+  if (demo) {
+    for (const agentId of who.agents ?? []) setRole(callId, agentId, 'in');
+    return;
+  }
+  void rpc.call('calls.invite', { callId, ...who }).then((result) => {
+    // the runtime says who it did not add and why ("Ava – already in the call"); nothing to say when all went in
+    if (result.refused.length) pushToast({ title: 'Not added', body: result.refused.map((one) => `${one.name}: ${one.why}`).join('\n'), tone: 'error' });
+  }).catch((error: unknown) => toastError(error, 'Not added'));
+}

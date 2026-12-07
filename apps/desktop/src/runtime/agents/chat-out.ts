@@ -9,7 +9,7 @@
 // A block to a chat the agent is no member of is not posted; the run log notes it in one line and the agent's next turn
 // reads it (its repair notes). A block posts once per run into each chat (by its addresses and text), however often it is
 // seen again; one that did not arrive gets another chance when it is written again after the text it came in (30.11.2026).
-// Owns: the block format (chatBlocks), the outbox of one run (ChatOutbox) and what it posted. Never: decides who is woken
+// Owns: the block format (chatBlocks), the idle mark's reading (stripIdle), the outbox of one run (ChatOutbox) and what it posted. Never: decides who is woken
 // or notified (delivery does), posts a block before its closing tag (but the final text's last open block, at the end).
 // 17.11.2026 (runtime fixes, BEFUND-RUNTIME-JAN §1): a whole text – a commentary segment before a tool call, or the final
 // text – ends its blocks: an open last block closes at its end, a block left open before the next opener closes there
@@ -31,15 +31,29 @@
 // turn is told to write a missing block again; only when it cannot be told, the next turn is (untold). Neither counts
 // as having addressed a chat, so the closing text still answers the person. Each chat of a block on its own: one that
 // fails never keeps the block from the others; a failed block may be written again (release).
+// 04.12.2026 (idle mark, DESIGN B1): chatBlocks also reads the mark – a line holding only `<idle/>` (`<idle>`, `<idle />`,
+// `<idle></idle>`), not inside a ``` fence, leaves `rest` and every block body (stripIdle), and `idle` is true for a whole
+// text – so the mark never reaches a chat, a spoken answer or the live bar; finishTurn puts it on the turn's outcome.
+// 06.12.2026 (owner: "hier schreiben jetzt irgendwie alle"; five agents answered one group line within a minute, none
+// seeing the others): the pre-send look. Just before a block posts into a chat, the lines others wrote there that this turn
+// has not seen – after the turn's own input and what was folded in (`seenSeq`), else since the outbox started – hold it
+// once: the running turn is told those lines and writes a new block or lets it go. One hold per chat and run, so it cannot
+// loop; the held words written again in the stream go out. A turn that can no longer be told (its final text, an engine
+// without steering) gets a wake with the held block instead (`wakeOnHold`); without that, the block posts as before.
+// A held block counts as addressed: its turn's closing words do not post in its place.
+
+// 06.12.2026 (feedback: a chat.send tool): where one line lands and how it posts is agents/chat-line.ts, shared with the
+// chat.send tool; this outbox keeps the block syntax, the once-per-run rule, the hold and the notes. Which lines count as new
+// is agents/pre-send.ts, shared with chat.send's own look.
 
 import type { RuntimeServices } from '../contracts.ts';
-import type { Message } from '../../shared/model/chat.ts';
-import { appTodosOf, uiBlocksOf } from '../../shared/blocks/parse.ts';
-import { importFiles } from '../media/outputs.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
 import { imitatedCall } from '../engines/rebuild-text.ts';
-import { isTaskRoom, threadOf } from '../tasks/thread.ts';
+import { lineTarget, postLine, type ChatLevel } from './chat-line.ts';
+import { lineList, linesSince, type NewLine } from './pre-send.ts';
 
-export type ChatLevel = 'normal' | 'push' | 'quiet';
+export { asks, todos, type ChatLevel } from './chat-line.ts';
+export type { NewLine } from './pre-send.ts';
 
 /** One addressed block: its chats, level, files (workspace paths, file ids or stored-at paths) and text. */
 export interface ChatBlock { to: string[]; level: ChatLevel; files: string[]; body: string }
@@ -56,6 +70,24 @@ function attributes(raw: string): Pick<ChatBlock, 'to' | 'level' | 'files'> {
   return { to, level, files };
 }
 
+/** 04.12.2026: a line that holds only the idle mark, and a ``` fence line (a mark inside a fence is quoted, not meant). */
+const IDLE_LINE = /^\s*<idle\s*\/?>(?:\s*<\/idle>)?\s*$/i;
+const FENCE_LINE = /^\s*```/;
+
+/** `text` without its idle-mark lines (outside ``` fences) and whether one was there; the text unchanged when none. */
+export function stripIdle(text: string): { text: string; idle: boolean } {
+  if (!/<idle/i.test(text)) return { text, idle: false };
+  let fenced = false;
+  let idle = false;
+  const kept = text.split('\n').filter((line) => {
+    if (FENCE_LINE.test(line)) { fenced = !fenced; return true; }
+    if (fenced || !IDLE_LINE.test(line)) return true;
+    idle = true;
+    return false;
+  });
+  return idle ? { text: kept.join('\n').trimEnd(), idle } : { text, idle: false }; // the blank line before the mark goes with it
+}
+
 /** An opener that addresses chats: it names to= and is no quote in prose (`<chat …>` right after a backtick). */
 const addressing = (text: string, match: RegExpMatchArray): boolean => /\bto\s*=/.test(match[1] ?? '') && text[(match.index ?? 0) - 1] !== '`';
 
@@ -64,13 +96,16 @@ const addressing = (text: string, match: RegExpMatchArray): boolean => /\bto\s*=
  * commentary segment or the final text) – an open block ends where the next opener begins, or at the end of the text.
  * Otherwise (a stream buffer) the last open block stays out of `blocks` (`open` is true), and an opener left open before
  * the next one is skipped: its own whole text posts it, it never takes a later block's closing tag.
+ * 04.12.2026: idle-mark lines leave `rest` and the bodies; `idle` – one was there – only for a whole text (`final`).
  */
-export function chatBlocks(text: string, options: { final?: boolean } = {}): { blocks: ChatBlock[]; rest: string; open: boolean } {
+export function chatBlocks(text: string, options: { final?: boolean } = {}): { blocks: ChatBlock[]; rest: string; open: boolean; idle: boolean } {
   const blocks: ChatBlock[] = [];
   const outside: string[] = [];
   const openers = [...text.matchAll(OPEN)].filter((match) => addressing(text, match));
   let at = 0;
   let open = false;
+  let marked = false;
+  const unmarked = (body: string): string => { const stripped = stripIdle(body); marked ||= stripped.idle; return stripped.text; };
   for (const [index, match] of openers.entries()) {
     const from = match.index ?? 0;
     if (from < at) continue; // inside an earlier block
@@ -84,11 +119,12 @@ export function chatBlocks(text: string, options: { final?: boolean } = {}): { b
     }
     const end = closed ? close : next >= 0 ? next : text.length;
     outside.push(text.slice(at, from));
-    blocks.push({ ...attributes(match[1] ?? ''), body: text.slice(start, end).trim() });
+    blocks.push({ ...attributes(match[1] ?? ''), body: unmarked(text.slice(start, end)).trim() });
     at = closed ? close + CLOSE.length : end;
   }
   outside.push(text.slice(at));
-  return { blocks, rest: outside.join('').replace(/\n{3,}/g, '\n\n').trim(), open };
+  const rest = unmarked(outside.join(''));
+  return { blocks, rest: rest.replace(/\n{3,}/g, '\n\n').trim(), open, idle: options.final === true && marked };
 }
 
 /** The repair note of a block to a chat I am no member of (the agent's next turn reads it). */
@@ -102,6 +138,14 @@ export const UNSEEN_NOTE = 'Text I wrote before a tool call reached Autark only 
 
 /** One block as the outbox knows it: posted once per run into each of its chats. */
 const blockKey = (block: ChatBlock) => `${block.level}|${block.to.join(',')}|${block.body}`;
+
+/** 06.12.2026: the line the running turn reads when its block to `to` is held (its own voice). */
+export const heldNote = (to: string, lines: readonly NewLine[]) =>
+  `My <chat to="${to}"> block is held: since my turn began, others wrote there – ${lineList(lines)}. If mine still adds something, I write it anew (or the same words again) and it goes out; if not, I let it go.`;
+
+/** 06.12.2026: the wake note when the turn could no longer be told – the lines stand in that chat above it. */
+export const heldWakeNote = (to: string, body: string) =>
+  `My <chat to="${to}"> block from the end of my last turn was held: others wrote there meanwhile, after what I had seen. It said: "${excerpt(body, 1500)}". If it still adds something to what is there now, I write it anew; if not, I end with only <idle/>.`;
 
 /** The outbox of one run: posts each block once, as soon as it is complete. */
 export class ChatOutbox {
@@ -131,17 +175,31 @@ export class ChatOutbox {
   private tell?: (line: string) => unknown;
   /** Whether this attempt's turn was already told about a summary: once per attempt, the run log keeps each one. */
   private toldUnseen = false;
+  /** 06.12.2026: chats a block of this run was held for (once each); a later block there posts without a look. */
+  readonly holds: string[] = [];
+  /** blockKeys that were held, with where: 'stream', or the number of the whole text (`texts`) they came in. */
+  private readonly heldKeys = new Map<string, 'stream' | number>();
+  /** Whole texts taken so far (take with whole). */
+  private texts = 0;
+  /** The highest seq of a chat this turn has seen (its input, lines folded in); undefined: none – lines since `started` count. */
+  private readonly seenSeq?: (conversationId: string) => number | undefined;
+  /** Whether a held block that the turn can no longer be told about wakes the agent (false: it posts as before). */
+  private readonly wakeOnHold: boolean;
+  private readonly started: number;
 
-  constructor(services: RuntimeServices, input: { agentId: string; runId: string; skip?: string }) {
+  constructor(services: RuntimeServices, input: { agentId: string; runId: string; skip?: string; seenSeq?: (conversationId: string) => number | undefined; wakeOnHold?: boolean }) {
     this.services = services;
     this.agentId = input.agentId;
     this.runId = input.runId;
     this.skip = input.skip;
+    this.seenSeq = input.seenSeq;
+    this.wakeOnHold = input.wakeOnHold ?? false;
+    this.started = services.clock.now();
   }
 
-  /** Whether the run addressed any chat (posted, or tried to). */
+  /** Whether the run addressed any chat (posted, held, or tried to). */
   get addressed(): boolean {
-    return this.posted.length > 0 || this.notes.length > 0;
+    return this.posted.length > 0 || this.notes.length > 0 || this.holds.length > 0;
   }
 
   /** A new attempt (runAttempt): its engine's steer, and a stream buffer without the last attempt's leftovers. */
@@ -207,61 +265,92 @@ export class ChatOutbox {
   }
 
   private take(text: string, whole: boolean, live: boolean): ChatBlock[] {
+    if (whole) this.texts++;
+    const source: 'stream' | number = whole ? this.texts : 'stream';
     const { blocks } = chatBlocks(text, { final: whole });
     for (const block of blocks) {
       const key = blockKey(block);
-      if (!block.body || this.seen.has(key)) continue;
+      if (!block.body) continue;
+      if (this.seen.has(key)) {
+        // A held block written again goes out: from the stream, which sees each written block once; from a whole text only
+        // when the stream never brought it and it is another text than the one it was held in (a whole text – a
+        // commentary segment, the final text – repeats what the stream already brought).
+        const held = this.heldKeys.get(key);
+        if (held === undefined || (whole && (held === 'stream' || held === this.texts))) continue;
+        this.heldKeys.delete(key);
+      }
       this.seen.add(key);
       // 30.11.2026 (feedback CC08DBC5): an address that cannot be read is told, never dropped in silence.
       if (!block.to.length) { this.note(UNREADABLE_NOTE, live); continue; }
       // 20.11.2026 (feedback 33b2e3af): a block that only imitates a call ("[ran …]") never reaches a chat, like a final text.
       if (imitatedCall(block.body)) { this.note(`My <chat to="${block.to.join(' ')}"> block only imitated a tool call ("[ran …]") and was not posted: nothing of it ran; a tool runs only as a real tool call.`, live); continue; }
       if (this.skip && block.to.includes(this.skip)) this.held.push(block);
-      this.queue = this.queue.then(() => this.post(block, live, key));
+      this.queue = this.queue.then(() => this.post(block, live, key, source));
     }
     return blocks;
   }
 
-  private member(conversationId: string): boolean {
-    try { return this.services.chats.members(conversationId).some((member) => member.memberId === this.agentId && !member.leftAt); } catch { return false; }
-  }
-
-  /** A task's room: made or joined now (tasks/thread.ts – a part's is its top task's); why not, in my words, when it cannot be. */
-  private joinRoom(taskId: string): { room: string } | { refused: string } {
-    try { return { room: threadOf(this.services, taskId, this.agentId).id }; } catch (error) {
-      return { refused: `My <chat to="${taskId}"> block was not posted: ${error instanceof Error ? error.message : String(error)}` };
+  /**
+   * 06.12.2026: the lines others wrote in `conversationId` that this turn has not seen – after `seenSeq` there, else since the
+   * outbox started; text lines only, none of mine, no quiet or streaming ones. A failing read holds nothing.
+   */
+  private newLines(conversationId: string): NewLine[] {
+    try {
+      return linesSince(this.services, this.agentId, conversationId, this.seenSeq?.(conversationId), this.started);
+    } catch (error) {
+      this.services.log.warn('the pre-send look failed', { runId: this.runId, conversationId, error: String(error) });
+      return [];
     }
   }
 
-  private async post(block: ChatBlock, live: boolean, key: string): Promise<void> {
+  /**
+   * 06.12.2026: holds `block` for `to` (once per chat and run): the running turn is told the lines it missed; when it can no
+   * longer be told, a wake brings them (`wakeOnHold`). False: nobody could be told – the block posts as before.
+   */
+  private async hold(block: ChatBlock, to: string, conversationId: string, news: NewLine[], key: string, source: 'stream' | number): Promise<boolean> {
+    this.holds.push(conversationId);
+    const line = heldNote(to, news);
+    const told = this.tell ? await Promise.resolve(this.tell(`[chat delivery] ${line}`)).catch(() => false) : false;
+    if (told !== false) {
+      this.heldKeys.set(key, source);
+      this.record(line, 'chat block held');
+      return true;
+    }
+    if (!this.wakeOnHold) { this.holds.pop(); return false; }
+    try {
+      this.services.wakes.wake({ agentId: this.agentId, reason: 'message', conversationId, note: heldWakeNote(to, block.body), coalesceKey: `held:${conversationId}` });
+    } catch (error) {
+      this.services.log.warn('the wake for a held block failed', { runId: this.runId, conversationId, error: String(error) });
+      this.holds.pop();
+      return false;
+    }
+    this.record(`${line} (My turn had ended: a new turn brings it.)`, 'chat block held');
+    return true;
+  }
+
+  private async post(block: ChatBlock, live: boolean, key: string, source: 'stream' | number = 'stream'): Promise<void> {
     for (const to of block.to) {
       const target = `${to}|${key}`;
       if (to === this.skip || this.delivered.has(target)) continue;
       // Each chat on its own: one that fails never keeps the block from the others, and the note names only it.
       try {
         // A task's id is its room – a part's line goes into its top task's room and names the part (one log per task, P4).
-        const joined = isTaskRoom(this.services, to) ? this.joinRoom(to) : undefined;
-        const conversationId = joined && 'room' in joined ? joined.room : to;
-        const refused = joined && 'refused' in joined ? joined.refused : !this.member(conversationId) ? notMemberNote(to) : undefined;
-        if (refused) {
+        const where = lineTarget(this.services, this.agentId, to);
+        if (!('conversationId' in where)) {
           this.failed.add(key);
-          this.note(refused, live);
+          this.note('refused' in where ? `My <chat to="${to}"> block was not posted: ${where.refused}` : notMemberNote(to), live);
           continue;
         }
-        const files = block.files.length ? await importFiles(this.services, this.agentId, block.files, conversationId) : undefined;
-        if (files?.errors.length) this.note(`Files of my block to ${to}: ${files.errors.join(' ')} The text went out without them.`, live);
-        const quiet = block.level === 'quiet' || (joined !== undefined && block.level === 'normal' && !asks(block.body)); // a task's room: quiet by default
-        const message = this.services.chats.send({
-          conversationId, body: block.body, authorId: this.agentId, authorKind: 'agent', runId: this.runId,
-          priority: block.level === 'push' ? 'important' : 'normal', silent: quiet,
-          ...(joined ? { taskId: to } : {}), ...(files?.attachments.length ? { attachments: files.attachments } : {}),
-        });
+        // 06.12.2026: the pre-send look – once per chat and run.
+        if (!this.holds.includes(where.conversationId)) {
+          const news = this.newLines(where.conversationId);
+          if (news.length && await this.hold(block, to, where.conversationId, news, key, source)) continue;
+        }
+        const { message, fileErrors } = await postLine(this.services, { agentId: this.agentId, runId: this.runId, to, target: where, level: block.level, body: block.body, files: block.files });
+        if (fileErrors.length) this.note(`Files of my block to ${to}: ${fileErrors.join(' ')} The text went out without them.`, live);
         this.delivered.add(target);
-        this.posted.push(conversationId);
+        this.posted.push(where.conversationId);
         this.sent.set(key, [...(this.sent.get(key) ?? []), message.id]);
-        // The message is out: a failing to-do step is only logged, never told as a block that did not arrive.
-        try { todos(this.services, message); }
-        catch (error) { this.services.log.warn('chat block to-dos failed', { runId: this.runId, messageId: message.id, error: String(error) }); }
       } catch (error) {
         this.failed.add(key);
         this.services.log.warn('chat block not posted', { runId: this.runId, error: String(error) });
@@ -286,21 +375,5 @@ export class ChatOutbox {
   private record(line: string, event: string): void {
     try { this.services.runs.item(this.runId, { kind: 'note', data: { chatOut: line }, effectStatus: 'none' }); } catch { /* the log line below stays */ }
     this.services.log.info(event, { runId: this.runId, note: line });
-  }
-}
-
-/** Whether a text asks the person something: an ask block or an ```app todo block in it (each becomes their to-do – todos()). */
-export function asks(body: string): boolean {
-  return uiBlocksOf(body).length > 0 || appTodosOf(body).length > 0;
-}
-
-/** Ask blocks and ```app todo blocks of a posted message become the person's to-dos, in their own savepoint (a failing one is logged). */
-export function todos(services: RuntimeServices, message: Message): void {
-  const blocks = uiBlocksOf(message.body);
-  if (!blocks.length && !appTodosOf(message.body).length) return;
-  try {
-    services.db.tx(() => services.tasks.ingestBlocks(message, blocks.map((item) => item.block), blocks.map((item) => item.index)));
-  } catch (error) {
-    services.log?.warn('chat block to-dos failed', { messageId: message.id, error: String(error) });
   }
 }

@@ -2,7 +2,7 @@
 // arbeiten") with the demo engine in an isolated profile. Three agents work on hanging tasks ([[hang:bash]]):
 //   * in the chat, with the live bar's lines open, at 1280×820, 900×560 and 640×480 the composer's field is on screen
 //     (inside the window), enabled and writable; a line sent then is delivered (it stands in the list);
-//   * in the task's detail (the slim line of its thread), with the thread's live bar open, the same at 900×560 and 640×480;
+//   * in the task's chat (04.12.2026: the normal chat – its composer), the same at 900×560 and 640×480;
 //   * no renderer errors.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
@@ -97,9 +97,9 @@ test('the composer stays on screen, enabled and sending while agents work (chat 
   assert.equal(await field.inputValue(), '', 'the field is empty after the send');
   await onScreen('chat after a send');
 
-  // --- the task's detail: its thread's slim line
+  // --- the task's chat (04.12.2026: a task opens as the normal chat – the same composer)
   await page.locator('.live-bar .live-bar-task', { hasText: task.title }).first().click();
-  await page.locator('.main-slot .tasks-page .task-detail').waitFor({ timeout: 15_000 });
+  await page.locator('.main-slot .chat-view .chat-title', { hasText: task.title }).waitFor({ timeout: 15_000 });
   for (const [w, h] of [[900, 560], [640, 480]]) {
     await size(w, h);
     await page.waitForTimeout(400);

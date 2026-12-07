@@ -8,7 +8,10 @@
 // voice.pullLocal (a download) is the owner's and – B-084 (D6) – the owner's phone's on a secure transport ('settings' + secure).
 // Never: implements feedback/onboarding/voice behaviour (extras do), or uploads anything.
 
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { AUDIO_TAGGER, localSpeechIds } from '../../../shared/model/local-speech-models.ts';
+import { OLD_PROFILE_FILE, parseOldProfileNote } from '../../../shared/model/old-profile.ts';
 import { readTheme } from '../../root/theme.ts';
 import { bad, input, onlyKeys, optText, text, type Obj } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
@@ -58,6 +61,19 @@ export function register(table: HandlerTable): void {
   } }, (_params, ctx) => { // "Set up team again" (owner only): the first-run layer again
     ctx.extras.onboarding.reset();
     return { ok: true };
+  });
+  // 04.12.2026: the desktop start set an old profile aside (main/old-profile.ts) – the first run says where it lies.
+  table.add('onboarding.movedData', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'Owner only: where the earlier data lies when this start set an old profile aside (<data>/old-profile.json; null: nothing was moved).',
+    properties: {},
+    additionalProperties: false,
+  } }, (_params, ctx) => {
+    try {
+      return { moved: parseOldProfileNote(readFileSync(path.join(ctx.services.paths.data, OLD_PROFILE_FILE), 'utf8')) ?? null };
+    } catch {
+      return { moved: null };
+    }
   });
   // B-044: the first-run cards are through – the Manager's first chat and the app's start text there as the person's line (owner only).
   table.add('onboarding.start', { agent: 'setup', secure: true, params: {

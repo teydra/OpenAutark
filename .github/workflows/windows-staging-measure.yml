@@ -1,0 +1,216 @@
+# Measures the unsigned 0.3.29 Windows candidate on a hosted runner.
+# No signing, package transfer, artifact, cache, release or tag changes.
+name: Windows staging - measure only
+run-name: Windows staging - measure 82eb4db5
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: windows-staging-measure
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    if: >-
+      github.repository == 'teydra/OpenAutark' && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      PINNED_SHA: '82eb4db5a9433fed885d0bd3b68792202129995d'
+      PINNED_VERSION: '0.3.29'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 82eb4db5a9433fed885d0bd3b68792202129995d
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Measure unsigned build and NSIS proxy (runner only)
+        shell: pwsh
+        working-directory: apps/desktop
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+            $logRoot = Join-Path $env:RUNNER_TEMP 'autark-windows-measure-local-logs'
+            $null = New-Item -ItemType Directory -Path $logRoot
+          } catch { [Console]::Error.WriteLine('WSM-PRE-001'); exit 1 }
+
+          function Get-UsedBytes {
+            $d = [IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady }
+            [long](($d | ForEach-Object { $_.TotalSize - $_.AvailableFreeSpace } | Measure-Object -Sum).Sum)
+          }
+          function Get-MemoryUsed {
+            $o = Get-CimInstance Win32_OperatingSystem
+            [long](($o.TotalVisibleMemorySize - $o.FreePhysicalMemory) * 1KB)
+          }
+          function Get-TreeBytes([string]$Path) {
+            if (!(Test-Path -LiteralPath $Path -PathType Container)) { return 0L }
+            [long]((Get-ChildItem -LiteralPath $Path -File -Recurse -Force | Measure-Object Length -Sum).Sum)
+          }
+          function Invoke-QuietChild([string]$Name,[string]$Command,[string[]]$Arguments,[bool]$Measure=$false) {
+            $si = [Diagnostics.ProcessStartInfo]::new()
+            $si.FileName = (Get-Command $Command -CommandType Application -TotalCount 1).Source
+            $si.WorkingDirectory = $PWD.Path
+            $si.UseShellExecute = $false
+            $si.RedirectStandardOutput = $true
+            $si.RedirectStandardError = $true
+            foreach ($arg in $Arguments) { $si.ArgumentList.Add($arg) }
+            foreach ($key in @($si.Environment.Keys)) {
+              if ($key -in 'GITHUB_ENV','GITHUB_OUTPUT','GITHUB_PATH','GITHUB_STATE','GITHUB_STEP_SUMMARY','GH_TOKEN','GITHUB_TOKEN' -or
+                  $key -like 'ACTIONS_RUNTIME_*' -or $key -like 'ACTIONS_CACHE_*' -or $key -eq 'ACTIONS_RESULTS_URL') {
+                $null = $si.Environment.Remove($key)
+              }
+            }
+            $stdout = $stderr = $p = $null
+            try {
+              $stdout = [IO.File]::Create((Join-Path $logRoot "$Name.stdout.txt"))
+              $stderr = [IO.File]::Create((Join-Path $logRoot "$Name.stderr.txt"))
+              $baseDisk = $baseMem = $peakDisk = $peakMem = 0L
+              if ($Measure) { $baseDisk = Get-UsedBytes; $baseMem = Get-MemoryUsed }
+              $sw = [Diagnostics.Stopwatch]::StartNew()
+              $p = [Diagnostics.Process]::Start($si)
+              $outCopy = $p.StandardOutput.BaseStream.CopyToAsync($stdout)
+              $errCopy = $p.StandardError.BaseStream.CopyToAsync($stderr)
+              do {
+                $done = $p.WaitForExit(1000)
+                if ($Measure) {
+                  $peakDisk = [Math]::Max($peakDisk, ((Get-UsedBytes) - $baseDisk))
+                  $peakMem = [Math]::Max($peakMem, ((Get-MemoryUsed) - $baseMem))
+                }
+              } until ($done)
+              [Threading.Tasks.Task]::WhenAll([Threading.Tasks.Task[]]@($outCopy,$errCopy)).GetAwaiter().GetResult()
+              Write-Host ("{0} exit_code={1}" -f $Name,$p.ExitCode)
+              if ($Measure) {
+                Write-Host ("{0} wall_ms={1} sampled_runner_disk_delta_peak_bytes={2} sampled_runner_memory_delta_peak_bytes={3}" -f $Name,$sw.ElapsedMilliseconds,$peakDisk,$peakMem)
+              }
+              if ($p.ExitCode -ne 0) { throw 'Child process failed.' }
+            } finally {
+              if ($p) { if (!$p.HasExited) { $p.Kill($true); $p.WaitForExit() }; $p.Dispose() }
+              if ($stdout) { $stdout.Dispose() }
+              if ($stderr) { $stderr.Dispose() }
+            }
+          }
+
+          $phase = 'preflight'
+          $preflightCode = 'WSM-PRE-900'
+          try {
+            $preflightCode = 'WSM-PRE-011'
+            $git = (Get-Command git.exe -CommandType Application -TotalCount 1).Source
+            $preflightCode = 'WSM-PRE-030'
+            Invoke-QuietChild 'source-head' $git @('rev-parse','HEAD')
+            $preflightCode = 'WSM-PRE-032'
+            $head = (Get-Content -Raw -LiteralPath (Join-Path $logRoot 'source-head.stdout.txt')).Trim()
+            $preflightCode = 'WSM-PRE-031'
+            if ($head -cne $env:PINNED_SHA) { throw 'Source mismatch.' }
+            $preflightCode = 'WSM-PRE-040'
+            Invoke-QuietChild 'main-fetch' $git @('fetch','--no-tags','--quiet','origin','+refs/heads/main:refs/preflight/main')
+            $preflightCode = 'WSM-PRE-041'
+            Invoke-QuietChild 'main-ancestry' $git @('merge-base','--is-ancestor',$env:PINNED_SHA,'refs/preflight/main')
+            $preflightCode = 'WSM-PRE-050'
+            $package = Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json
+            $preflightCode = 'WSM-PRE-051'
+            if ($package.version -cne $env:PINNED_VERSION) { throw 'Package version mismatch.' }
+            $preflightCode = 'WSM-PRE-060'
+            foreach ($setting in 'WIN_CSC_LINK','CSC_LINK','WIN_CSC_KEY_PASSWORD','CSC_KEY_PASSWORD','AUTARK_WINDOWS_SIGNING','AUTARK_MAC_SIGNING') {
+              if ([Environment]::GetEnvironmentVariable($setting)) { throw 'Unexpected signing configuration.' }
+            }
+            $preflightCode = 'WSM-PRE-070'
+            $node = (Get-Command node.exe -CommandType Application -TotalCount 1).Source
+            $preflightCode = 'WSM-PRE-072'
+            $npm = Join-Path (Split-Path -Parent $node) 'node_modules' 'npm' 'bin' 'npm-cli.js'
+            $preflightCode = 'WSM-PRE-073'
+            Invoke-QuietChild 'update-notes' $node @('scripts/update-note.mjs','--check')
+            $phase = 'npm-ci'
+            Invoke-QuietChild 'npm-ci' $node @($npm,'ci','--no-fund','--no-audit') $true
+            $phase = 'broker-build'
+            # Native PowerShell invocation as in S103 (WBD V1). Its private redirection is not the .NET launcher.
+            Write-Host 'broker-build sampling=not_sampled'
+            try {
+              $brokerPs = (Get-Command powershell.exe -CommandType Application -TotalCount 1).Source
+              $brokerOutputs = @('AutarkDesktopBroker.exe','AutarkWakeHelper.exe') |
+                ForEach-Object { Join-Path $PWD.Path "resources/broker/$_" }
+              foreach ($file in $brokerOutputs) {
+                if (Test-Path -LiteralPath $file -PathType Leaf) { [IO.File]::Delete($file) }
+                if (Test-Path -LiteralPath $file) { throw 'WSM-BROKER-010' }
+              }
+              $brokerLog = Join-Path $logRoot 'broker-build.native.txt'
+            } catch { throw 'WSM-BROKER-010' }
+
+            $brokerExit = & {
+              # The native child inherits the parent environment, so remove exactly the keys the old launcher stripped.
+              $savedBrokerEnv = @{}
+              try {
+                foreach ($entry in @(Get-ChildItem Env:)) {
+                  $key = $entry.Name
+                  if ($key -in 'GITHUB_ENV','GITHUB_OUTPUT','GITHUB_PATH','GITHUB_STATE','GITHUB_STEP_SUMMARY','GH_TOKEN','GITHUB_TOKEN' -or
+                      $key -like 'ACTIONS_RUNTIME_*' -or $key -like 'ACTIONS_CACHE_*' -or $key -eq 'ACTIONS_RESULTS_URL') {
+                    $savedBrokerEnv[$key] = $entry.Value
+                    Remove-Item -LiteralPath "Env:$key" -ErrorAction Stop
+                  }
+                }
+                $PSNativeCommandUseErrorActionPreference = $false
+                $global:LASTEXITCODE = $null
+                & $brokerPs -NoProfile -ExecutionPolicy Bypass -File resources/broker/build.ps1 *> $brokerLog
+                if ($null -eq $global:LASTEXITCODE) { throw 'WSM-BROKER-020' }
+                [int]$global:LASTEXITCODE
+              } catch { throw 'WSM-BROKER-020' }
+              finally {
+                foreach ($key in $savedBrokerEnv.Keys) {
+                  [Environment]::SetEnvironmentVariable($key,$savedBrokerEnv[$key],'Process')
+                }
+              }
+            }
+            Write-Host ("broker-build exit_code={0}" -f $brokerExit)
+            if ($brokerExit -ne 0) { throw 'WSM-BROKER-030' }
+            try {
+              foreach ($file in $brokerOutputs) {
+                $item = Get-Item -LiteralPath $file -ErrorAction Stop
+                if ($item.PSIsContainer -or $item.Length -lt 64 -or
+                    ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                  throw 'WSM-BROKER-040'
+                }
+                $exe = [IO.File]::OpenRead($file)
+                try {
+                  if ($exe.ReadByte() -ne 0x4d -or $exe.ReadByte() -ne 0x5a) { throw 'WSM-BROKER-040' }
+                } finally { $exe.Dispose() }
+              }
+            } catch { throw 'WSM-BROKER-040' }
+            Write-Host 'broker-build both_fresh_exes=1'
+            $phase = 'app-build'
+            Invoke-QuietChild 'app-build' $node @($npm,'run','build') $true
+            $phase = 'unsigned-unpacked'
+            $builder = Join-Path $PWD.Path 'node_modules' 'electron-builder' 'cli.js'
+            Invoke-QuietChild 'unsigned-unpacked' $node @($builder,'--win','nsis','--x64','--publish','never') $true
+            foreach ($file in 'Autark.exe','resources/app.asar','resources/elevate.exe','resources/app-update.yml','resources/app.asar.unpacked/resources/broker/AutarkDesktopBroker.exe','resources/app.asar.unpacked/resources/broker/AutarkWakeHelper.exe') {
+              if (!(Test-Path -LiteralPath (Join-Path 'dist/win-unpacked' $file) -PathType Leaf)) { throw 'Missing package component.' }
+            }
+            if ((Get-AuthenticodeSignature -LiteralPath 'dist/win-unpacked/Autark.exe').Status -ne 'NotSigned') { throw 'Unexpected application signature.' }
+            $phase = 'archive-size'
+            $unpacked = (Resolve-Path -LiteralPath 'dist/win-unpacked').Path
+            $zip = Join-Path $env:RUNNER_TEMP 'autark-measure-unpacked.zip'
+            [IO.Compression.ZipFile]::CreateFromDirectory($unpacked,$zip)
+            Write-Host ("unpacked_bytes={0} transfer_zip_proxy_bytes={1} full_dependency_tree_bytes={2}" -f (Get-TreeBytes $unpacked),(Get-Item -LiteralPath $zip).Length,(Get-TreeBytes 'node_modules'))
+
+            $phase = 'nsis-proxy'
+            $proxy = Join-Path $env:RUNNER_TEMP 'autark-nsis-proxy'
+            $env:TEMP = Join-Path $proxy 'tmp'
+            $env:TMP = $env:TEMP
+            $env:ELECTRON_BUILDER_CACHE = Join-Path $proxy 'builder-cache'
+            $null = New-Item -ItemType Directory -Path $env:TEMP,$env:ELECTRON_BUILDER_CACHE
+            # A separate output folder avoids counting replacements of the first installer as "no growth".
+            Invoke-QuietChild 'nsis-proxy' $node @('scripts/package-desktop.mjs','--win','nsis','--x64','--prepackaged',$unpacked,'--publish','never','--config.directories.output=dist-measure-nsis') $true
+            Write-Host ("nsis_proxy_output_bytes={0} nsis_proxy_cache_bytes={1} nsis_proxy_tmp_remaining_bytes={2}" -f (Get-TreeBytes 'dist-measure-nsis'),(Get-TreeBytes $env:ELECTRON_BUILDER_CACHE),(Get-TreeBytes $env:TEMP))
+          } catch {
+            try { [IO.File]::WriteAllText((Join-Path $logRoot 'failure.txt'),$_.ToString()) } catch {}
+            if ($phase -eq 'preflight') { [Console]::Error.WriteLine($preflightCode) }
+            elseif ($phase -eq 'broker-build' -and $_.Exception.Message -cmatch '^WSM-BROKER-(010|020|030|040)$') { [Console]::Error.WriteLine($_.Exception.Message) }
+            else { [Console]::Error.WriteLine("$phase failed; raw diagnostics retained on runner only") }
+            exit 1
+          }

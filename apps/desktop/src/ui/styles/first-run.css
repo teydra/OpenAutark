@@ -25,8 +25,9 @@
 .first-run-rows > .set-row:last-child { border-bottom: 0; }
 .first-run-rows .set-row-text { flex-basis: 160px; }
 .first-run-rows .set-row-control { flex-wrap: nowrap; }
-/* the first run only connects a plan: the extra-usage and "all PCs" switches and "Remove" (Settings › Models, 17.11.2026) stay out of this card, so its rows keep their height */
-.first-run-rows .account-extra, .first-run-rows .account-api-credits, .first-run-rows .account-share, .first-run-rows .account-foot { display: none; }
+/* the first run only connects a plan: the extra-usage and "all PCs" switches (Settings › Models, 17.11.2026) stay out of this card, so its rows stay short.
+   "Remove from this company" stays in view (07.12.2026): a person who takes the wrong login here must be able to take it back here. */
+.first-run-rows .account-extra, .first-run-rows .account-api-credits, .first-run-rows .account-share { display: none; }
 
 /* The "Open sign-in page" / "Get a key" link cell (onboarding/sign-in-link.tsx, settings/account-forms.tsx): the link, or an inert
    placeholder of the same text and size */
@@ -68,6 +69,17 @@
 .first-run-access-row > input { flex: none; margin: 3px 0 0; }
 .first-run-access-title { color: var(--text); font-weight: 600; }
 .first-run-share { margin-top: 8px; } /* 17.11.2026: the public-library tick under the access rows (AboutCard.tsx) */
+/* 30.11.2026 (Felix, first minute): the mode question heads About you; where to change it later stays quiet beside it */
+.first-run-mode { margin: 0 0 6px; }
+.first-run-mode > legend { color: var(--text); font-weight: 600; }
+.first-run-access-note { color: var(--muted); font-weight: 400; }
+/* 30.11.2026 (Felix, first minute): the welcome card's sentence (ChoiceCard.tsx) and the AI card's note on where content goes (AiCard.tsx) */
+.first-run-lead { margin: 0 0 4px; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); line-height: max(21px, calc(21px * var(--ui-text, 1))); }
+/* round 2 (Mika): the note reads at the choices' 13 px; its lead-in ("Where your content goes:") in the text colour */
+.first-run-note { margin: 0; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); line-height: max(19px, calc(19px * var(--ui-text, 1))); }
+.first-run-note + .first-run-note { margin-top: -4px; }
+.first-run-note-head { color: var(--text); }
+.first-run-moved { overflow-wrap: anywhere; } /* 04.12.2026: a long data folder path at phone width */
 
 @media (max-width: 640px) {
   .first-run-card { padding: 16px; }
@@ -91,3 +103,5 @@
 .mobile-shell .first-run-actions::before {
   content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 12px; background: var(--fade-above); pointer-events: none;
 }
+/* 02.12.2026: the usage count's line (no tick) sits a little below the ticks */
+.first-run-note.first-run-usage { margin-top: 8px; }

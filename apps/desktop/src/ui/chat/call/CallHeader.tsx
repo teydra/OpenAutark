@@ -16,8 +16,14 @@
 // beside the devices in it (calls.start with join) and then talks in it with the voice conversation – never realtime, whose
 // session would be a call of its own; when talking cannot start here, this device leaves again.
 // Team-Call 21.11.2026: while another person's call runs in the chat (LiveCall.others) the cell is Join – it joins them.
+// Calls rebuilt (DESIGN 07.12.2026 §2.1): while no call runs or rings here, a tap opens the call sheet (calls/CallSheet.tsx)
+// and its main button starts the call (a call of this chat starts as before; a pick or the whole system opens through
+// calls.start with its scope first). The cell's label is "Call". hangUp is the in-call screen's Hang up.
+// Calls rebuilt P4b: before both, when Auto's engine runs on WebRTC (calls.engines) the call starts on this device's media
+// leg (realtime-call.ts startLive); a leg that cannot connect hands its call to the voice conversation.
 // Owns: the cell's states and what a tap starts. Never: the voice loop (voice.ts) or realtime audio (realtime-call.ts).
 
+import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
 import type { ConversationSummary } from '../../../shared/model/chat.ts';
@@ -31,15 +37,17 @@ import { toastError } from '../../lib/toasts.ts';
 import { Icon } from '../../lib/ui.tsx';
 import { conversationAvailable, startVoice, stopVoice } from '../composer/voice.ts';
 import { CallCard } from './CallCard.tsx';
+import { CallSheet } from '../../calls/CallSheet.tsx';
+import { demo, dropLive, liveInChat, setTalkIn } from '../../calls/call-live-store.ts';
 import { liveCalls } from './call-notices.ts';
-import { discardRealtimeOutput, prepareRealtimeOutput, realtimeChat, startRealtime, stopRealtime } from './realtime-call.ts';
+import { discardRealtimeOutput, LiveFailed, liveEngine, prepareRealtimeOutput, realtimeChat, startLive, startRealtime, stopRealtime } from './realtime-call.ts';
 
 /** The call cell's id (`.frame-header [data-cell="call"]`). */
 export const CALL_CELL = 'call';
 
-/** This chat may talk on this connection (no system chats). */
+/** This chat may talk on this connection (no system chats; never in the iPhone Store build, which has no voice). */
 export function callable(chat: ConversationSummary): boolean {
-  return !chat.settings.system && conversationAvailable();
+  return !iosStoreTextOnly() && !chat.settings.system && conversationAvailable();
 }
 
 /** Voice or realtime voice runs in this chat on this device. */
@@ -49,8 +57,24 @@ export function talking(conversationId: string): boolean {
 
 /** Starts the chat's voice mode from the tap: realtime voice when it is on, else (or when it fails) the voice conversation. */
 async function startCall(conversationId: string, callId?: string): Promise<void> {
-  if (settings.peek()?.voice?.realtime !== 'auto') { await startVoice(conversationId, callId); return; }
+  if (iosStoreTextOnly()) throw new Error('Voice calls are unavailable in this app.');
+  // Calls rebuilt P4b: Auto's engine runs on WebRTC (ChatGPT Live on the plan, GPT-Live) – this device's media leg carries it;
+  // when it cannot connect, the voice conversation takes the call it opened (the runtime started the free voice for it)
   const output = prepareRealtimeOutput(); // inside the tap: mobile browsers keep a later one suspended
+  if (await liveEngine(conversationId)) {
+    try {
+      await startLive(conversationId, (reason) => {
+        if (!reason || reason === TAKEN_OVER) return; // the call ended, or goes on on another device
+        toastError(new Error(reason), 'Live voice ended');
+        void startVoice(conversationId); // the call goes on in the chat's voice conversation
+      }, output, callId);
+    } catch (error) {
+      discardRealtimeOutput(output);
+      await startVoice(conversationId, error instanceof LiveFailed ? error.callId : callId);
+    }
+    return;
+  }
+  if (settings.peek()?.voice?.realtime !== 'auto') { discardRealtimeOutput(output); await startVoice(conversationId, callId); return; }
   try {
     await startRealtime(conversationId, (reason) => {
       if (reason === TAKEN_OVER) return; // B-081: the call goes on on another device
@@ -65,6 +89,7 @@ async function startCall(conversationId: string, callId?: string): Promise<void>
 
 /** Owner 19.11.2026: this device joins the running call beside the devices in it, then talks in it (the voice conversation finds it). */
 async function joinCall(conversationId: string, callId: string): Promise<void> {
+  if (iosStoreTextOnly()) throw new Error('Voice calls are unavailable in this app.');
   await rpc.call('calls.start', { conversationId, callId, join: true });
   if (!(await startVoice(conversationId))) await rpc.call('calls.end', { callId }).catch(() => undefined);
 }
@@ -80,12 +105,40 @@ function endCall(conversationId: string): void {
   void stopVoice(conversationId);
 }
 
+setTalkIn(startCall); // Calls rebuilt: the call sheet's main button talks in its chat's call the way this cell did
+
+/** Calls rebuilt: Hang up on the in-call screen and the pill's screen – this device leaves the call (the demo's call is forgotten). */
+export function hangUp(conversationId: string, callId?: string): void {
+  if (demo) { if (callId) dropLive(callId); return; }
+  endCall(conversationId);
+}
+
+/** This device is in the chat's call – it talks there, or the demo shows a call in it. */
+function inCallHere(conversationId: string): boolean {
+  return talking(conversationId) || (!!demo && !!liveInChat(conversationId));
+}
+
 const LEAVE_CLASS = cellClass({ id: CALL_CELL, icon: 'phone-disconnect', label: 'End voice', tone: 'danger', class: 'call-cell call-leave' });
+const START_CLASS = cellClass({ id: CALL_CELL, icon: 'phone', label: 'Call', class: 'call-cell call-start' });
+
+/** Calls rebuilt (DESIGN §2.1): the cell while no call runs here – a tap opens the call sheet, whose main button starts the call. */
+function CallStart(props: { chat: ConversationSummary }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button ref={button} type="button" class={`icon-button ${START_CLASS}`} aria-label="Call" title="Call" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="phone" size={18} />
+      </button>
+      <CallSheet open={open} onClose={() => setOpen(false)} anchor={button.current} chat={props.chat} />
+    </>
+  );
+}
 
 /** The cell while this device talks here: End (the look of a danger cell) and the call card in this chat's column. */
 function CallLeave(props: { chat: ConversationSummary }) {
   const button = useRef<HTMLButtonElement>(null);
-  const end = () => endCall(props.chat.id);
+  const end = () => hangUp(props.chat.id, liveInChat(props.chat.id)?.callId);
   return (
     <>
       <button ref={button} type="button" class={`icon-button ${LEAVE_CLASS}`} aria-label="End voice" title="End voice" onClick={end}>
@@ -109,13 +162,14 @@ export function useCallCell(chat: ConversationSummary): HeaderCell {
     void startCall(chat.id).catch((error: unknown) => toastError(error)).finally(() => setBusy(false));
   }, [asked, chat.id]);
   if (!callable(chat)) return { id: CALL_CELL, placeholder: true };
-  if (talking(chat.id)) return { id: CALL_CELL, slot: <CallLeave chat={chat} /> };
+  if (inCallHere(chat.id)) return { id: CALL_CELL, slot: <CallLeave chat={chat} /> };
   const live = liveCalls.value.find((call) => call.conversationId === chat.id && (call.state === 'running' || (call.until ?? 0) > Date.now()));
+  if (!live && !busy) return { id: CALL_CELL, slot: <CallStart chat={chat} /> }; // Calls rebuilt: the call sheet
   const start = () => {
     setBusy(true);
     const started = live?.others ? answerCall(chat.id, live.callId, true) : startCall(chat.id, live?.callId); // Team-Call: another person's call is joined
     void started.catch((error: unknown) => toastError(error)).finally(() => setBusy(false));
   };
-  const label = live ? (live.state === 'ringing' ? 'Answer' : live.others ? 'Join' : 'Take over') : 'Talk';
+  const label = live ? (live.state === 'ringing' ? 'Answer' : live.others ? 'Join' : 'Take over') : 'Call';
   return { id: CALL_CELL, icon: 'phone', label, busy, class: 'call-cell call-start', onClick: start };
 }

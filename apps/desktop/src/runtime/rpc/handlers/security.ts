@@ -25,8 +25,10 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { LoginChoice, LoginFill } from '../../../shared/model/login-fill.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { registrableDomain } from '../../secrets/service.ts';
+// The one kind list (groups.ts): secrets.save takes every kind – an input recording's only to rename or describe one that
+// exists (its value is recorded on a device) –, a login's or card's field every kind but an input recording.
+import { FIELD_KINDS, SECRET_KINDS } from '../../secrets/groups.ts';
 
-const SECRET_KINDS: readonly SecretInfo['kind'][] = ['api_key', 'password', 'card', 'token', 'note', 'totp', 'text'];
 const GROUP_KINDS: readonly SecretGroupKind[] = ['login', 'card', 'other'];
 const SPEND_LIMIT = 1000;
 
@@ -69,7 +71,7 @@ function groupFields(o: Obj): SecretGroupFieldInput[] | undefined {
   return (o.fields as Obj[]).map((field) => {
     onlyKeys(field, ['id', 'field', 'kind', 'value'], 'fields[]');
     return {
-      id: optId(field, 'id'), field: text(field, 'field', { max: 40 }), kind: oneOf(field, 'kind', SECRET_KINDS),
+      id: optId(field, 'id'), field: text(field, 'field', { max: 40 }), kind: oneOf(field, 'kind', FIELD_KINDS),
       value: field.value === undefined || field.value === null ? undefined : text(field, 'value', { max: 4096, multiline: true, allowEmpty: true }),
     };
   });
@@ -111,7 +113,7 @@ export function register(table: HandlerTable): void {
     properties: {
       id: { type: ['string', 'null'], maxLength: 128 },
       label: { type: ['string', 'null'], maxLength: 120 },
-      kind: { type: 'string', enum: ['api_key', 'password', 'card', 'token', 'note', 'totp', 'text', null] },
+      kind: { type: 'string', enum: [...SECRET_KINDS, null] },
       value: { type: ['string', 'null'], maxLength: 16384 },
       hint: { type: ['string', 'null'], maxLength: 40 },
       route: { type: ['string', 'null'], maxLength: 40 },
@@ -122,10 +124,18 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const o = input(params);
      // nobody restricts a secret to sites or agents
+    const kind = oneOf(o, 'kind', SECRET_KINDS);
+    if (kind === 'input-sequence') {
+      const target = optId(o, 'id');
+      const stored = target ? ctx.services.secrets.list().find((info) => info.id === target) : undefined;
+      if (stored?.kind !== 'input-sequence' || (o.value !== undefined && o.value !== null && o.value !== '')) {
+        throw new WorkforceError('bad_request', 'An input recording is made on the device (an agent asks you to record it); here only its name and purpose change.');
+      }
+    }
     const saved = await ctx.services.secrets.save({
       id: optId(o, 'id'),
       label: text(o, 'label', { max: 120 }),
-      kind: oneOf(o, 'kind', SECRET_KINDS),
+      kind,
       value: o.value === undefined || o.value === null ? undefined : text(o, 'value', { max: 16_384, multiline: true }),
       hint: optText(o, 'hint', { max: 40, allowEmpty: true }),
       route: optText(o, 'route', { max: 40 }), tags: optStrings(o, 'tags', { maxItems: 12, max: 120 }),
@@ -154,6 +164,18 @@ export function register(table: HandlerTable): void {
   });
   // B-044: the metadata files without a value ("value missing") and the files' quiet notices.
   table.add('secrets.folder', { agent: 'open', secure: true, params: { type: 'object', description: 'the metadata files without a stored value ("value missing") and the files\' quiet notices.', properties: {} } }, (_params, ctx) => ({ missing: ctx.services.secretFiles?.missing() ?? [], notices: ctx.services.secretFiles?.notices() ?? [] }));
+  // owner 06.12.2026: who recorded or replayed an input recording, when, where and with what result (Settings › Secrets).
+  table.add('secrets.inputLog', { agent: 'open', secure: true, params: { type: 'object', description: 'an input recording\'s status and record/replay log – never its points or labels.', properties: { id: { type: 'string', maxLength: 128 } }, required: ['id'], additionalProperties: false } }, async (params, ctx) => {
+    const vault = ctx.services.secrets;
+    if (!vault.inputLog) throw new WorkforceError('unavailable', 'This PC cannot read input recordings.');
+    return vault.inputLog(id(input(params), 'id'));
+  });
+  // The person's OK only (person-secure): an agent never allows its own next try after a replay that seemed to fail.
+  table.add('secrets.inputApprove', { agent: 'person-secure', secure: true, params: { type: 'object', description: 'the person allows one more replay of an input recording marked check needed.', properties: { id: { type: 'string', maxLength: 128 } }, required: ['id'], additionalProperties: false } }, async (params, ctx) => {
+    const vault = ctx.services.secrets;
+    if (!vault.inputLog) throw new WorkforceError('unavailable', 'This PC cannot read input recordings.');
+    return vault.inputLog(id(input(params), 'id'), true);
+  });
   table.add('secrets.delete', { agent: 'accounts', secure: true, params: {
     type: 'object',
     description: 'The PC, or the owner\'s phone over a secure link (permissions): deletes a secret – or the file of a metadata entry without a value – and its file <data>/secrets/<id>.md.',

@@ -3,6 +3,9 @@
 // block) that is anchored to a message in a chat – this chat's first, else the newest of any chat. The answers: a
 // choice's options, a confirm's label, an older approve card's Yes / No (at most STRIP_ANSWERS); every other widget
 // only offers the reply.
+// 04.12.2026 (a task opens as the normal chat): in a task's room the strip is what of this task waits on the person – the
+// oldest open ask of the task or of one of its parts, important or not, with how many more wait (roomAsk); its line may
+// stand in the room or in another chat (lineRoomOf). A room without one keeps the rule above.
 // Owns: these rules (unit-tested in test/unit/task-center/ask-strip.test.ts). Never: imports the store, rpc or the DOM.
 
 import type { TaskView } from '../../shared/model/tasks.ts';
@@ -12,6 +15,23 @@ import { YES_NO, isImportantAsk } from '../../shared/blocks/catalog.ts';
 export const STRIP_ANSWERS = 3;
 
 type StripTodo = Pick<TaskView, 'id' | 'status' | 'priority' | 'widget' | 'messageId' | 'conversationId' | 'createdAt' | 'assigneeKind'>;
+type RoomTodo = StripTodo & Pick<TaskView, 'parentId' | 'createdBy' | 'assigneeId'>;
+
+/** The chat an ask's line stands in: its message's chat, else its task's room (a part's is its task's). */
+export const lineRoomOf = (todo: Pick<TaskView, 'id' | 'parentId' | 'conversationId'>): string => todo.conversationId ?? todo.parentId ?? todo.id;
+
+/** Someone's open question to the person with a line to go to (no reminder of their own, no mini-app, no colleague's). */
+function isOpenAsk(todo: RoomTodo): boolean {
+  const type = String(todo.widget?.type ?? '');
+  return todo.assigneeKind === 'human' && (todo.assigneeId ?? 'human') === 'human' && todo.status !== 'done' && todo.status !== 'dropped' && Boolean(todo.messageId)
+    && type !== '' && type !== 'timer' && type !== 'app' && todo.createdBy !== 'human';
+}
+
+/** In the room of task `roomId`: the oldest open ask of the task or its parts and how many more wait; undefined: none. */
+export function roomAsk<T extends RoomTodo>(todos: readonly T[], roomId: string): { todo: T; more: number } | undefined {
+  const asks = todos.filter((todo) => isOpenAsk(todo) && (todo.id === roomId || todo.parentId === roomId)).sort((a, b) => a.createdAt - b.createdAt);
+  return asks.length ? { todo: asks[0], more: asks.length - 1 } : undefined;
+}
 
 /** Open, important and anchored to a chat message. */
 export function isStripAsk(todo: StripTodo): boolean {

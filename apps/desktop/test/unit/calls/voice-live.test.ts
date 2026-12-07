@@ -1,0 +1,329 @@
+// Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.2/§9.3, package P4): the Live engines without a network – codex-live's
+// call creation (URL, headers, body, the call id from Location), the login read and its redaction (the token never shows in
+// an error or an event), the engine order with the cost lock, the sideband's event mapping (heard/said once, delegation),
+// the stop's playback cut, inform/tell, and VoiceCalls taking the next engine with one caption line when one fails.
+// Owns: these checks. Never: a real login, a socket or a fetch.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { WorkforceError } from '../../../src/shared/errors.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { PLAN_LIVE_PER_LOGIN, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
+import type { Account } from '../../../src/shared/model/providers.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { CallLog } from '../../../src/runtime/calls/call-log.ts';
+import { CodexLive } from '../../../src/runtime/calls/voice/codex-live.ts';
+import { autoEngine, engineCandidates, fallbackLine, tryOrder, type ChoiceInput, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
+import { chunks, CODEX_CALLS_URL, CODEX_LIVE_MODEL, createLiveCall, CUT_MAX_MS, LIVE_CHUNK_BYTES, LiveSideband, type LiveFetch, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
+import { LOGIN_NEEDS_SIGN_IN, readLoginToken, redactSecrets, type TokenFiles } from '../../../src/runtime/calls/voice/login-token.ts';
+import { OUTPUT_CUT, VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import { agent, harness } from '../chat/harness.ts';
+import { fakeConnect } from './fake-socket.ts';
+
+const TOKEN = 'fake-access-token-for-tests-0123456789';
+const LOGIN_ID = 'acct-test-0000';
+const OFFER = 'v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\n';
+const ANSWER = 'v=0\r\no=- 2 2 IN IP4 127.0.0.1\r\n';
+
+const config = (extra: Partial<LiveVoiceConfig> = {}): LiveVoiceConfig => ({ engine: 'codex-live', model: CODEX_LIVE_MODEL, voice: 'Cove', instructions: 'You are Ava.', context: '', history: [{ role: 'user', text: 'Hi Ava' }], tools: false, ...extra });
+
+interface Seen { url: string; headers: Record<string, string>; body: Record<string, any> }
+
+function fakeFetch(status: number, body: string, location = '/v1/realtime/calls/rtc_abc123'): { fetch: LiveFetch; seen: Seen[] } {
+  const seen: Seen[] = [];
+  const fetch: LiveFetch = async (url, init) => {
+    seen.push({ url, headers: init.headers, body: JSON.parse(init.body ?? '{}') });
+    return { status, headers: { get: (name) => name.toLowerCase() === 'location' ? location : null }, text: async () => body };
+  };
+  return { fetch, seen };
+}
+
+function recorder() {
+  const log: string[] = [];
+  const events: LiveVoiceEvents = {
+    heardPartial: () => undefined,
+    heard: (text) => log.push(`heard:${text}`),
+    said: (text) => log.push(`said:${text}`),
+    speechStarted: () => log.push('speech'),
+    answerStarted: () => log.push('answer'),
+    answerDone: () => log.push('done'),
+    delegated: (request, mode) => log.push(`delegated:${mode}:${request}`),
+    toolCall: async () => '',
+    usage: (usage) => log.push(`usage:${JSON.stringify(usage)}`),
+    error: (message) => log.push(`error:${message}`),
+    closed: (reason) => log.push(`closed:${reason ?? ''}`),
+  };
+  return { log, events };
+}
+
+const codexRoute = (): LiveRoute => ({ engine: 'codex-live', dialect: 'codex', model: CODEX_LIVE_MODEL, headers: { Authorization: `Bearer ${TOKEN}`, 'chatgpt-account-id': LOGIN_ID, 'OpenAI-Alpha': 'quicksilver=v2' }, secrets: [TOKEN, LOGIN_ID] });
+
+// ------------------------------------------------------------------ codex-live creation and the login
+
+test('codex-live creates the call with the leg\'s offer, the login headers and the session; the call id comes from Location', async () => {
+  const { fetch, seen } = fakeFetch(201, JSON.stringify({ sdp: ANSWER }));
+  const { connect, last } = fakeConnect();
+  const engine = new CodexLive({ provider: 'codex', home: 'C:/codex-home' }, { fetch, connect }, () => ({ token: TOKEN, accountId: LOGIN_ID }));
+  const { events } = recorder();
+  const opened = await engine.open(config(), events, { offer: OFFER });
+  assert.equal(opened.answer, ANSWER);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, CODEX_CALLS_URL);
+  assert.equal(seen[0].headers.Authorization, `Bearer ${TOKEN}`);
+  assert.equal(seen[0].headers['chatgpt-account-id'], LOGIN_ID);
+  assert.equal(seen[0].headers['OpenAI-Alpha'], 'quicksilver=v2');
+  for (const header of ['session-id', 'thread-id', 'x-session-id']) assert.match(seen[0].headers[header], /^[0-9a-f-]{36}$/);
+  assert.equal(seen[0].body.sdp, OFFER);
+  assert.equal(seen[0].body.session.model, CODEX_LIVE_MODEL);
+  assert.equal(seen[0].body.session.audio.output.voice, 'cove');
+  assert.deepEqual(seen[0].body.session.delegation, { type: 'client' });
+  assert.match(seen[0].body.session.instructions, /You are Ava\.[\s\S]*Person: Hi Ava/);
+  assert.equal(last().url, 'wss://api.openai.com/v1/live/rtc_abc123', 'the sideband attaches to the created call');
+  assert.equal(last().headers.Authorization, `Bearer ${TOKEN}`);
+  opened.session.close();
+});
+
+test('codex-live: 401/403 asks for a fresh sign-in, 429 says the plan has no voice time, and no error carries the token', async () => {
+  const { connect } = fakeConnect();
+  const login = () => ({ token: TOKEN, accountId: LOGIN_ID });
+  const open = (status: number, body: string) => new CodexLive({ provider: 'codex', home: 'h' }, { fetch: fakeFetch(status, body).fetch, connect }, login).open(config(), recorder().events, { offer: OFFER });
+  await assert.rejects(open(401, '{}'), (error: Error) => error instanceof WorkforceError && error.message === LOGIN_NEEDS_SIGN_IN);
+  await assert.rejects(open(403, '{}'), (error: Error) => error.message === LOGIN_NEEDS_SIGN_IN);
+  await assert.rejects(open(429, '{}'), /no voice time left/);
+  await assert.rejects(open(500, JSON.stringify({ error: { message: `bad bearer Bearer ${TOKEN} for ${LOGIN_ID}` } })), (error: Error) => {
+    assert.ok(!error.message.includes(TOKEN) && !error.message.includes(LOGIN_ID), 'the provider text is redacted');
+    assert.match(error.message, /ChatGPT Live didn't connect/);
+    return true;
+  });
+  await assert.rejects(new CodexLive({ provider: 'codex', home: 'h' }, { fetch: fakeFetch(201, '{}').fetch, connect }, login).open(config(), recorder().events, {}), /SDP offer/);
+});
+
+test('createLiveCall: an answer without SDP or call id is no call; a network error is redacted', async () => {
+  await assert.rejects(createLiveCall(codexRoute(), OFFER, {}, fakeFetch(201, '{}').fetch), /answered without a call/);
+  await assert.rejects(createLiveCall(codexRoute(), OFFER, {}, fakeFetch(201, JSON.stringify({ sdp: ANSWER }), '').fetch), /answered without a call/);
+  const failing: LiveFetch = async () => { throw new Error(`connect failed with ${TOKEN}`); };
+  await assert.rejects(createLiveCall(codexRoute(), OFFER, {}, failing), (error: Error) => !error.message.includes(TOKEN));
+});
+
+function files(content: Record<string, string>): TokenFiles {
+  return { size: (file) => { if (!(file in content)) throw new Error('ENOENT'); return content[file].length; }, read: (file) => Buffer.from(content[file]) };
+}
+
+test('the login is read from the Codex home at the call; anything but a ChatGPT login asks for a sign-in, without a path', () => {
+  const file = (body: unknown) => files({ [require_path('home')]: JSON.stringify(body) });
+  assert.deepEqual(readLoginToken({ provider: 'codex', home: 'home' }, file({ auth_mode: 'chatgpt', tokens: { access_token: TOKEN, account_id: LOGIN_ID } })), { token: TOKEN, accountId: LOGIN_ID });
+  for (const body of [{ auth_mode: 'apikey', tokens: { access_token: TOKEN, account_id: LOGIN_ID } }, { tokens: { access_token: TOKEN } }, { OPENAI_API_KEY: 'x' }]) {
+    assert.throws(() => readLoginToken({ provider: 'codex', home: 'home' }, file(body)), (error: Error) => error.message === LOGIN_NEEDS_SIGN_IN);
+  }
+  assert.throws(() => readLoginToken({ provider: 'codex', home: 'home' }, files({})), (error: Error) => error.message === LOGIN_NEEDS_SIGN_IN && !error.message.includes('home'));
+  assert.throws(() => readLoginToken({ provider: 'claude', home: 'home' } as never, files({})), /Only a Codex/);
+});
+
+function require_path(home: string): string { return `${home}${process.platform === 'win32' ? '\\' : '/'}auth.json`; }
+
+test('redactSecrets removes the secrets, any bearer and any JWT', () => {
+  const out = redactSecrets(`token ${TOKEN} acct ${LOGIN_ID} Authorization: Bearer abcdefghijklmnop123 other eyJabcdefghijk.eyJabcdefghijk.sig`, [TOKEN, LOGIN_ID]);
+  assert.ok(!out.includes(TOKEN) && !out.includes(LOGIN_ID) && !out.includes('abcdefghijklmnop123') && !out.includes('eyJabcdefghijk'));
+});
+
+// ------------------------------------------------------------------ the engine order and the cost lock
+
+const account = (id: string, extra: Partial<Account>): Account => ({ id, provider: 'codex', label: id, auth: 'cli', state: 'ok', priority: 1, enabled: true, detected: true, createdAt: 0, ...extra }) as Account;
+const plan = account('acc_plan', { provider: 'codex', home: 'h', planVoice: true });
+const key = account('acc_key', { provider: 'openai', auth: 'api_key' });
+const choice = (extra: Partial<ChoiceInput>): EngineCandidate[] => engineCandidates({ accounts: [plan, key], realtime: 'auto', mayBill: () => true, liveOn: () => 0, ...extra });
+const ids = (candidates: EngineCandidate[]) => candidates.filter((candidate) => candidate.offer.available).map((candidate) => candidate.offer.id);
+
+test('Auto: codex-live on a plan account first, then the paid engines while the cost lock lets them bill, the free voice last', () => {
+  assert.deepEqual(ids(choice({})), ['codex-live', 'gpt-live', 'talker']);
+  assert.equal(autoEngine(choice({})), 'codex-live');
+  const off = choice({ accounts: [{ ...plan, planVoice: undefined }, key] });
+  assert.equal(off[0].offer.available, false);
+  assert.match(off[0].offer.why!, /Use this ChatGPT plan for calls/);
+  assert.equal(off[0].offer.unofficial, true);
+  const locked = choice({ mayBill: () => false });
+  assert.deepEqual(ids(locked), ['codex-live', 'talker'], 'the cost lock keeps gpt-live out');
+  assert.equal(locked.find((candidate) => candidate.offer.id === 'gpt-live')!.offer.why, 'paid use is off');
+  assert.deepEqual(ids(choice({ realtime: 'off' })), ['codex-live', 'talker']);
+  const busy = choice({ liveOn: () => PLAN_LIVE_PER_LOGIN });
+  assert.equal(busy[0].offer.available, false, 'a third call on the login takes the next engine');
+  assert.equal(busy[0].offer.why, `${PLAN_LIVE_PER_LOGIN} calls already run on this login`);
+  assert.equal(autoEngine(busy), 'gpt-live');
+  assert.equal(autoEngine(choice({ accounts: [{ ...plan, state: 'needs_login' }], mayBill: () => false })), 'talker');
+  assert.deepEqual(choice({ pick: 'gpt-live' })[0].offer.id, 'gpt-live', 'the person\'s pick goes first when it can run');
+  assert.deepEqual(choice({ pick: 'gpt-live', mayBill: () => false })[0].offer.id, 'codex-live', 'a pick the lock refuses is no pick');
+  assert.deepEqual(tryOrder(choice({}), ['webrtc']).map((candidate) => candidate.offer.id), ['codex-live', 'gpt-live']);
+  assert.equal(fallbackLine('codex-live', 'talker'), 'ChatGPT Live didn\'t connect – using the free voice.');
+});
+
+// ------------------------------------------------------------------ the sideband
+
+function sideband(extra: { cut?: (on: boolean) => void } = {}) {
+  const { connect, last, sockets } = fakeConnect();
+  const { log, events } = recorder();
+  const timers: Array<{ ms: number; run: () => void; stopped: boolean }> = [];
+  const later = (ms: number, run: () => void) => { const timer = { ms, run, stopped: false }; timers.push(timer); return { stop: () => { timer.stopped = true; } }; };
+  const session = new LiveSideband({ route: codexRoute(), callId: 'rtc_abc123', events, connect, instructions: 'You are Ava.', later, ...extra });
+  return { session, socket: last(), sockets, log, timers };
+}
+
+test('sideband: codex events become one heard line and one said line, in order; a delegation hands the ask to the agent', () => {
+  const { session, socket, log } = sideband();
+  socket.emit('open');
+  socket.message({ type: 'session.input_transcript.delta', delta: 'Can you ' });
+  socket.message({ type: 'session.input_transcript.delta', delta: 'hear me?' });
+  socket.message({ type: 'session.turn.created', turn: { role: 'assistant' } });
+  socket.message({ type: 'session.output_transcript.delta', delta: 'Yep, loud ' });
+  socket.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Can you hear me?' } });
+  socket.message({ type: 'session.output_transcript.delta', delta: 'and clear.' });
+  socket.message({ type: 'session.turn.done', turn: { role: 'assistant', transcript: 'Yep, loud and clear.' } });
+  socket.message({ type: 'session.turn.done', turn: { role: 'user', transcript: '.' } });
+  socket.message({ type: 'session.input_transcript.delta', delta: 'Check the build' });
+  socket.message({ type: 'session.delegation.created', item: { id: 'del_1', target: 'client' } });
+  socket.message({ type: 'error', error: { message: `denied for Bearer ${TOKEN}` } });
+  assert.deepEqual(log, ['speech', 'heard:Can you hear me?', 'answer', 'said:Yep, loud and clear.', 'done', 'speech', 'heard:Check the build', 'delegated:now:Check the build', 'error:denied for Bearer [redacted]']);
+  session.tell('The build is green.');
+  assert.deepEqual(socket.sent.at(-1), { type: 'delegation.context.append', delegation_item_id: 'del_1', channel: 'speakable', content: [{ type: 'input_text', text: 'The build is green.' }] });
+  session.close();
+  assert.deepEqual(socket.sent.at(-1), { type: 'session.close' });
+  assert.equal(log.at(-1), 'closed:');
+});
+
+test('sideband: what is sent before the socket opens waits; inform with the same key and text goes once; long context is chunked', () => {
+  const { session, socket } = sideband();
+  session.inform('Ava is on the build.', 'status');
+  assert.equal(socket.sent.length, 0);
+  socket.emit('open');
+  session.inform('Ava is on the build.', 'status');
+  session.inform('Ava finished.', 'status');
+  assert.equal(socket.sent.length, 2);
+  assert.match(socket.sent[0].content[0].text, /Update \(status, replaces the earlier one\): Ava is on the build\./);
+  assert.match(socket.sent[1].content[0].text, /Ava finished\./);
+  session.inform('word '.repeat(300));
+  assert.ok(socket.sent.length >= 5 && socket.sent.slice(2).every((event) => Buffer.byteLength(event.content[0].text) <= LIVE_CHUNK_BYTES));
+  assert.ok(chunks('ä'.repeat(400), 100).every((piece) => Buffer.byteLength(piece) <= 100));
+  session.setQuiet(true);
+  assert.match(socket.sent.at(-1)!.session.instructions, /Quiet mode/);
+  session.close();
+});
+
+test('sideband: a lost control line is tried again, then the call ends with a reason that carries no secret', () => {
+  const { sockets, log } = sideband();
+  for (let round = 0; round < 5; round++) sockets.at(-1)!.close(1006);
+  assert.equal(sockets.length, 5);
+  assert.match(log.at(-1)!, /^closed:The call's control line was lost/);
+  assert.ok(!log.join(' ').includes(TOKEN));
+});
+
+test('a stop cuts the voice at the leg at once; the cut ends with the next answer, the person\'s words or the timer', () => {
+  const cuts: boolean[] = [];
+  const { session, socket, timers } = sideband({ cut: (on) => cuts.push(on) });
+  socket.emit('open');
+  socket.message({ type: 'session.turn.created', turn: { role: 'assistant' } });
+  socket.message({ type: 'session.output_transcript.delta', delta: 'A long answer' });
+  session.interrupt();
+  session.interrupt();
+  assert.deepEqual(cuts, [true], 'cut once, in the same tick');
+  assert.equal(timers.at(-1)!.ms, CUT_MAX_MS);
+  socket.message({ type: 'session.output_transcript.delta', delta: ' goes on' });
+  assert.deepEqual(cuts, [true], 'the rest of the cut answer stays cut');
+  socket.message({ type: 'session.turn.done', turn: { role: 'assistant', transcript: 'A long answer goes on' } });
+  socket.message({ type: 'session.turn.created', turn: { role: 'assistant' } });
+  assert.deepEqual(cuts, [true, false], 'its next answer ("Stopped.") plays');
+
+  session.interrupt(); // nothing is being said: the next answer plays
+  socket.message({ type: 'session.input_transcript.delta', delta: 'Wait' });
+  assert.deepEqual(cuts, [true, false, true, false], 'the person talks: the cut ends');
+
+  session.interrupt();
+  timers.at(-1)!.run();
+  assert.deepEqual(cuts, [true, false, true, false, true, false], 'at the latest after CUT_MAX_MS');
+  session.close();
+});
+
+// ------------------------------------------------------------------ VoiceCalls: the next engine, the cut to the device
+
+function calls(allowPaid: boolean) {
+  const h = harness();
+  h.org.add(agent('ag_ava', 'Ava'));
+  const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID, lead: 'ag_ava' });
+  Object.assign(h.services, {
+    settings: { get: () => ({ profile: { name: 'Ben' }, voice: { realtime: 'auto', vocabulary: [] }, routing: { allowPaidFallback: allowPaid } }) },
+    accounts: { list: () => [plan, key], get: (id: string) => [plan, key].find((one) => one.id === id), apiKey: async () => 'sk-test' },
+    catalog: { list: () => [] },
+  });
+  const services = h.services as unknown as RuntimeServices;
+  const log = new CallLog(() => services);
+  return { h, chat, services, log };
+}
+
+class FakeSession implements LiveVoiceSession {
+  readonly transport = 'webrtc' as const;
+  closed = false;
+  interrupt(): void { /* */ }
+  inform(): void { /* */ }
+  tell(): void { /* */ }
+  redirect(): void { /* */ }
+  setQuiet(): void { /* */ }
+  close(): void { this.closed = true; }
+}
+const session = () => new FakeSession();
+
+test('VoiceCalls: codex-live\'s login needs a sign-in → gpt-live takes the call, with one caption line', async () => {
+  const { h, chat, services, log } = calls(true);
+  const tried: string[] = [];
+  const opened = session();
+  const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async () => {
+    tried.push(candidate.offer.id);
+    if (candidate.offer.id === 'codex-live') throw new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN);
+    return { session: opened, answer: ANSWER };
+  } });
+  const voice = new VoiceCalls({ services: () => services, log, fetch: fakeFetch(500, '').fetch, connect: fakeConnect().connect, engine });
+  const device = { key: 'pc-1', name: 'PC' };
+  const callId = log.start(chat.id, device);
+  const result = await voice.connect(callId, device.key, OFFER);
+  assert.deepEqual(tried, ['codex-live', 'gpt-live']);
+  assert.equal(result.engine, 'gpt-live');
+  assert.equal(result.sdp, ANSWER);
+  const notes = h.chats.messages(chat.id, { limit: 50 }).filter((message) => message.body === fallbackLine('codex-live', 'gpt-live'));
+  assert.equal(notes.length, 1, 'one caption line, from the agent');
+  assert.equal(notes[0].authorId, 'ag_ava');
+  const controls: unknown[] = [];
+  h.bus.on('calls.voiceControl' as never, ((payload: unknown) => controls.push(payload)) as never);
+  voice.cut(callId, true);
+  assert.deepEqual(controls, [{ callId, event: { type: OUTPUT_CUT, on: true } }], 'a device leg hears the cut as calls.voiceControl');
+  voice.stop();
+  assert.equal(opened.closed, true);
+});
+
+test('VoiceCalls: with the cost lock on, a failing codex-live never falls to a paid engine', async () => {
+  const { chat, services, log } = calls(false);
+  const tried: string[] = [];
+  const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async () => { tried.push(candidate.offer.id); throw new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN); } });
+  const voice = new VoiceCalls({ services: () => services, log, fetch: fakeFetch(500, '').fetch, connect: fakeConnect().connect, engine });
+  assert.deepEqual(voice.engines().engines.filter((offer) => offer.available).map((offer) => offer.id), ['codex-live', 'talker']);
+  const device = { key: 'pc-1', name: 'PC' };
+  const callId = log.start(chat.id, device);
+  await assert.rejects(voice.connect(callId, device.key, OFFER), (error: Error) => error.message === LOGIN_NEEDS_SIGN_IN);
+  assert.deepEqual(tried, ['codex-live']);
+  voice.stop();
+});
+
+test('VoiceCalls P4b: a device leg that finds no live engine starts the free voice for its call; the Audio Port\'s does not', async () => {
+  const { chat, services, log } = calls(false);
+  const talked: Array<[string, string]> = [];
+  const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async () => { throw new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN); } });
+  const voice = new VoiceCalls({ services: () => services, log, fetch: fakeFetch(500, '').fetch, connect: fakeConnect().connect, engine, talker: (conversationId, callId) => { talked.push([conversationId, callId]); } });
+  const device = { key: 'pc-1', name: 'PC' };
+  const callId = log.start(chat.id, device);
+  assert.equal(voice.usesTalker(callId), false, 'Auto picked ChatGPT Live: the call opened without the talker');
+  await assert.rejects(voice.connect(callId, device.key, OFFER));
+  assert.deepEqual(talked, [[chat.id, callId]]);
+  log.end(callId, device.key);
+  const port = { key: 'audio-port', name: 'Audio Port' };
+  const portCall = log.start(chat.id, port);
+  await assert.rejects(voice.connect(portCall, port.key, OFFER));
+  assert.deepEqual(talked, [[chat.id, callId]], 'nothing would speak the talker\'s lines on the port');
+  voice.stop();
+});
+

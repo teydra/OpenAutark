@@ -2,6 +2,7 @@
 // in-process bus). Owns: event names → payload types and which topic carries them.
 // Never: sends full state snapshots for small changes – events are deltas. Who works for a chat travels in its
 // summary (ConversationSummary.live, conversation.upserted – runtime/chat/live.ts).
+// 04.12.2026: agent.activity also carries `open` – who stopped with work open (OpenWork, derived in runtime/idle/presence.ts).
 
 import type { Agent, Space } from '../model/org.ts';
 import type { ConversationSummary, Message } from '../model/chat.ts';
@@ -20,6 +21,9 @@ import type { PointerState } from '../model/pointers.ts'; // B-055
 import type { CalendarEvent } from '../model/calendar.ts';
 import type { LiveCall } from '../model/call.ts'; // B-081
 import type { Topic } from './protocol.ts';
+
+/** An agent not running that has work open (04.12.2026): `open` its open tasks, `nextLookAt` when its check-in comes, `stuck` since when (epoch ms). */
+export interface OpenWork { agentId: string; open: number; nextLookAt?: number; stuck?: number }
 
 export interface EventMap {
   // chats / messages
@@ -53,7 +57,9 @@ export interface EventMap {
    *  note alone is no agent.upserted. */
   'agent.upserted': Agent;
   'agent.removed': { id: string };
-  'agent.activity': { active: AgentActivity[] };
+  /** `open` (04.12.2026): the agents stopped with work open – not running, with open tasks, a check-in waiting or stuck
+   *  (runtime/idle/presence.ts; only the owner's windows and phones get it). */
+  'agent.activity': { active: AgentActivity[]; open?: OpenWork[] };
   'space.upserted': Space;
   'run.upserted': Run;
   'run.item': RunItem;
@@ -69,9 +75,9 @@ export interface EventMap {
   'pwa.updated': PwaState;
   'update.state': UpdateState; // forwarded from main (updater lives in main)
   /** F03 (16.11.2026): how the desktop broker's setup stands (main/broker-setup.ts, forwarded from main; 'later': the
-   *  person chose Later in Autark's dialog; 'unanswered': the Windows prompt got no answer in time, 02.12.2026); the computer
+   *  person chose Later in Autark's dialog; 'unanswered': the Windows prompt got no answer in time, 02.12.2026; 'other-user': it serves another Windows user of this PC, 03.12.2026); the computer
    *  tools say it while the secure desktop is out of reach (runtime/computer/broker.ts). */
-  'broker.setup': { state: 'installed' | 'later' | 'declined' | 'unanswered' | 'failed'; code?: number; script: string };
+  'broker.setup': { state: 'installed' | 'later' | 'declined' | 'unanswered' | 'failed' | 'other-user'; code?: number; script: string };
   'knowledge.upserted': KnowledgeItem;
   /** CTX5: items forgotten permanently – every version of the forgotten item's correction chain (topic: system). */
   'knowledge.removed': { ids: string[] };
@@ -90,7 +96,8 @@ export interface EventMap {
    *  long (the due notice, runtime/notify/due.ts). */
   'notify': {
     kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info' | 'call'; title: string; body: string; conversationId?: string; taskId?: string; toast?: boolean;
-    call?: { id: string; until: number }; route?: string; tag?: string; closeAfterMs?: number;
+    /** A ring (B-081); Calls rebuilt (DESIGN 07.12.2026 §5.7): alert – how loud a phone `devices` cannot place may ring (the agent's wish capped by the night, ring.ts); devices – the devices it rings, each with its loudness (absent: every device); with – the other agents in the ring. */
+    call?: { id: string; until: number; alert?: 'sound' | 'display'; devices?: Array<{ device: string; name: string; alert: 'sound' | 'display' }>; with?: string[] }; route?: string; tag?: string; closeAfterMs?: number;
   };
   /** MP7: agents' computer use on this PC (at most one per second) and the person's Stop/Resume (topic: system). */
   'computer.activity': ComputerActivityState;
@@ -120,11 +127,13 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'message.removed':
     case 'external.mention': // C8
     case 'notes.updated': // wave 3: a new version of the chat's shared notes (shared/model/notes.ts)
+    case 'calls.state': // calls rebuilt (P2): a call's live state goes to its chat's readers (shared/model/call-live.ts)
       return `chat:${value.conversationId ?? ''}`;
     case 'conversation.upserted':
     case 'conversation.removed':
     case 'bridge.upserted':
     case 'calls.live': // B-081: rings and running calls reach every chat-capable device
+    case 'calls.voiceControl': // calls rebuilt P4b: a live voice's stop reaches the device whose media leg holds the call (it checks the callId)
       return 'chats';
     case 'media.upserted':
       return value.conversationId ? `chat:${value.conversationId}` : 'chats';

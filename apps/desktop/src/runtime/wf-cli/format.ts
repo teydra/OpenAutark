@@ -5,9 +5,12 @@
 // Owns: line layouts, local times, author/assignee names, chat display names, and terminal-safe
 // text (terminalText/terminalJson – run.ts passes every printed line through them).
 // Never: talks to the runtime, decides exit codes or prints (callers write the lines).
+// 04.12.2026: formatAgents says what agents.list says – working, open (n tasks, next look), stuck since, idle, paused – from
+// the `open` list of agent.activity; the agent.activity event line names who has work open.
 
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
+import type { OpenWork } from '../../shared/api/events.ts';
 import { runsFor, type AgentActivity } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
@@ -171,17 +174,26 @@ export function formatTasks(tasks: readonly TaskView[], name: NameOf, now: numbe
 }
 
 /** One line per agent: its state – archived, paused, working (a running run in `active`) or idle –, manager and id. */
-export function formatAgents(agents: readonly Agent[], name: NameOf, active: readonly AgentActivity[] = []): string[] {
+export function formatAgents(agents: readonly Agent[], name: NameOf, active: readonly AgentActivity[] = [], open: readonly OpenWork[] = [], now = Date.now()): string[] {
   if (!agents.length) return ['No agents.'];
   const working = new Set(active.map((run) => run.agentId));
+  const left = new Map(open.map((entry) => [entry.agentId, entry]));
   return agents.map((agent) => {
     const parts = [agent.name];
     if (agent.role && agent.role !== agent.name) parts.push(agent.role);
-    parts.push(agent.archivedAt ? 'archived' : agent.status === 'paused' ? 'paused' : working.has(agent.id) ? 'working' : 'idle');
+    const stopped = left.get(agent.id);
+    parts.push(agent.archivedAt ? 'archived' : agent.status === 'paused' ? 'paused' : working.has(agent.id) ? 'working' : stopped ? openWords(stopped, now) : 'idle');
     parts.push(`reports to ${agent.managerId ? name(agent.managerId) : 'You'}`);
     parts.push(agent.id);
     return parts.join(' · ');
   });
+}
+
+/** "stuck since 13:10" · "open, not running (2 tasks, next look 14:32)" – the words of agents.list for an agent stopped with work open. */
+function openWords(entry: OpenWork, now: number): string {
+  if (entry.stuck !== undefined) return `stuck since ${clock(entry.stuck, now)}`;
+  const words = [entry.open ? `${entry.open} task${entry.open === 1 ? '' : 's'}` : '', entry.nextLookAt !== undefined ? `next look ${clock(entry.nextLookAt, now)}` : ''].filter(Boolean);
+  return `open, not running${words.length ? ` (${words.join(', ')})` : ''}`;
 }
 
 /** Frames that are streams, not news: skipped in human output (still printed with --json) – browser frames and a run's live row as it updates. */
@@ -216,7 +228,9 @@ function eventSummary(event: string, data: unknown, name: NameOf): string {
     }
     case 'agent.activity': {
       const active = Array.isArray(value.active) ? value.active as Array<{ agentId: string; note: string; step?: string }> : [];
-      return active.length ? active.map((entry) => `${name(entry.agentId)}: ${entry.step ?? entry.note}`).join('; ') : 'nobody working';
+      const open = Array.isArray(value.open) ? value.open as OpenWork[] : [];
+      const working = active.length ? active.map((entry) => `${name(entry.agentId)}: ${entry.step ?? entry.note}`).join('; ') : 'nobody working';
+      return open.length ? `${working} · open, not running: ${open.map((entry) => name(entry.agentId)).join(', ')}` : working;
     }
     case 'notify':
       return `${String(value.title ?? '')}: ${String(value.body ?? '')}`;

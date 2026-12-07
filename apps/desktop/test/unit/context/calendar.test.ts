@@ -1,14 +1,14 @@
 // "## My calendar" (src/runtime/context/calendar.ts) against the real scheduler and wake queue: '' when nothing of mine is
-// ahead; my "not done" check-in and my notes and posts that still run, soonest first, with time and what – a repeating
-// one with its rule; at most six lines with the header, the last counting the rest; another agent's times stay out; the
-// live block carries the section.
+// ahead; my check-in (runtime/idle/check-in.ts – 04.12.2026: it follows a turn without <idle/>) and my notes and posts that
+// still run, soonest first, with time and what – a repeating one with its rule; at most six lines with the header, the last
+// counting the rest; another agent's times stay out; the live block carries the section.
 // Owns: these assertions only. Never: real timers or engines.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, harness } from '../chat/harness.ts';
 import { calendarSection } from '../../../src/runtime/context/calendar.ts';
-import { sayNotDone } from '../../../src/runtime/wakes/not-done.ts';
+import { armCheckIn } from '../../../src/runtime/idle/check-in.ts';
 
 const H = 3_600_000;
 
@@ -36,10 +36,10 @@ test('my check-in and my notes and posts, soonest first, each with time and what
   const post = h.scheduler.create({ ownerId: 'ag_ida', kind: 'message', conversationId: h.chat.id, title: 'Standup', spec: { at: h.clock.now() + 3 * H }, payload: { body: 'Standup in 5.' } });
   const paused = h.note('Paused one.', H);
   h.scheduler.update(paused.id, { active: false }, 'human');
-  sayNotDone(h.services.wakes, { agentId: 'ag_ida', reason: 'Tom builds the report', dueAt: h.clock.now() + 30 * 60_000 });
+  armCheckIn(h.services.wakes, 'ag_ida', { dueAt: h.clock.now() + 30 * 60_000, note: 'My last turn ended without <idle/>.' });
   assert.equal(h.section(), [
     '## My calendar',
-    '- Sat 17 Oct 09:30 · check-in: I said I am not done – Tom builds the report (a turn of mine that ends without saying it again ends it)',
+    '- Sat 17 Oct 09:30 · my check-in: the last resort after a turn of mine ended without <idle/> or with work open and nothing else brings me back (a turn that ends with <idle/> and nothing open ends it)',
     `- Sat 17 Oct 10:00 · my note ${daily.id} (daily at 10:00): Look at the inbox.`,
     `- Sat 17 Oct 11:00 · my note ${once.id}: Call the bank back.`,
     `- Sat 17 Oct 12:00 · my post in ${h.chat.id} ${post.id}: Standup in 5.`,

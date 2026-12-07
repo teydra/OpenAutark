@@ -1,0 +1,36 @@
+// Owns: host checks of the three audio routes of a call (CallAudioRouteRule; calls rebuild P3): which Android output device type is
+// 'earpiece', 'speaker' or 'bluetooth', which routes a phone offers (once each, in the page's order) and which one is current when
+// Android names a communication device and when it only has the speakerphone and Bluetooth SCO switches. Never: switches a real route.
+package com.teydralab.autark.android;
+
+import java.util.List;
+
+public final class CallAudioRouteRuleTest {
+    private static int assertions;
+
+    private static void check(boolean ok, String what) {
+        assertions++;
+        if (!ok) throw new AssertionError(what);
+    }
+
+    public static void main(String[] args) {
+        check("earpiece".equals(CallAudioRouteRule.routeOf(1)) && "speaker".equals(CallAudioRouteRule.routeOf(2)), "built-in earpiece and speaker");
+        check("earpiece".equals(CallAudioRouteRule.routeOf(3)) && "earpiece".equals(CallAudioRouteRule.routeOf(4)) && "earpiece".equals(CallAudioRouteRule.routeOf(22)), "wired and USB headsets are the personal route");
+        check("bluetooth".equals(CallAudioRouteRule.routeOf(7)) && "bluetooth".equals(CallAudioRouteRule.routeOf(8)) && "bluetooth".equals(CallAudioRouteRule.routeOf(23)) && "bluetooth".equals(CallAudioRouteRule.routeOf(26)), "SCO, A2DP, hearing aid, LE headset");
+        check(CallAudioRouteRule.routeOf(9) == null && CallAudioRouteRule.routeOf(0) == null && CallAudioRouteRule.routeOf(-5) == null, "HDMI, unknown: no route");
+        check(CallAudioRouteRule.valid("speaker") && CallAudioRouteRule.valid("earpiece") && CallAudioRouteRule.valid("bluetooth") && !CallAudioRouteRule.valid("hdmi") && !CallAudioRouteRule.valid(null) && !CallAudioRouteRule.valid("Speaker"), "only the three words");
+
+        check(CallAudioRouteRule.routes(List.of(2, 1, 7, 2, 3)).equals(List.of("earpiece", "speaker", "bluetooth")), "each route once, in the page's order");
+        check(CallAudioRouteRule.routes(List.of(2)).equals(List.of("speaker")) && CallAudioRouteRule.routes(List.of()).isEmpty(), "a tablet: the speaker alone; nothing: nothing (CallAudioRoute adds the speaker)");
+        check(CallAudioRouteRule.routes(List.of(9, 15)).isEmpty(), "devices a call does not use are not routes");
+
+        List<String> all = List.of("earpiece", "speaker", "bluetooth");
+        check("bluetooth".equals(CallAudioRouteRule.current(7, false, false, all)), "Android 12: the communication device decides");
+        check("speaker".equals(CallAudioRouteRule.current(2, false, true, all)), "…even when the old switches say otherwise");
+        check("bluetooth".equals(CallAudioRouteRule.current(-1, false, true, all)) && "speaker".equals(CallAudioRouteRule.current(-1, true, false, all)), "before Android 12: SCO, then the speakerphone");
+        check("earpiece".equals(CallAudioRouteRule.current(-1, false, false, all)), "nothing set: the earpiece");
+        check("speaker".equals(CallAudioRouteRule.current(-1, false, false, List.of("speaker"))) && "earpiece".equals(CallAudioRouteRule.current(-1, false, false, List.of())), "a phone without earpiece is on its speaker");
+        check("earpiece".equals(CallAudioRouteRule.current(-1, false, true, List.of("earpiece", "speaker"))), "SCO on but no Bluetooth device offered: not bluetooth");
+        System.out.println(assertions + " call audio route assertions passed.");
+    }
+}

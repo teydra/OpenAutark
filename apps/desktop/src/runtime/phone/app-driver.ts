@@ -25,12 +25,17 @@ import { PHONE_BUTTON_MAX, PHONE_SAY_BUTTONS_MAX, PHONE_SAY_MAX, type PhoneUseAt
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block
 import { realTimers } from '../flow/timers.ts';
-import type { PhoneDriver, PhoneOpenTarget, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree } from './driver.ts';
+import type { PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTree } from './driver.ts';
+import { MAX_CLICKABLES, MAX_ELEMENTS, MAX_POINTS, MAX_STROKES, RECORD_SECONDS, REPLAY_MAX_MS, type Box, type RawRecording } from '../secrets/input-sequence.ts';
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
 
 export const APP_PHONE_TIMEOUT_MS = 20_000;
 /** A question in the bubble: the phone waits 60 s for ✓ or ✕, plus the way there and back. */
 export const APP_PHONE_ASK_TIMEOUT_MS = 75_000;
+/** An input recording: the person's RECORD_SECONDS on the phone, plus the way there and back (under the link's 120 s). */
+export const APP_PHONE_RECORD_TIMEOUT_MS = (RECORD_SECONDS + 20) * 1000;
+/** A replayed gesture may run this long on the phone (Android's own limit for one gesture is 60 s); buildValue refuses longer recordings. */
+const GESTURE_MAX_MS = REPLAY_MAX_MS;
 /** The most of a field's text a type step brings back (the app cuts it to this too). */
 export const FIELD_MAX = 300;
 
@@ -55,10 +60,10 @@ interface Attached { model?: string; screen?: { width: number; height: number };
  * What a step waiting for its phone keeps: the phone asked (only it may answer), the run it belongs to, how many of that
  * phone's sockets had ended when it went out (a timeout then names a drop meanwhile) and whether it changes the phone.
  */
-interface Step { deviceId: string; job?: string; drops: number; acts: boolean }
+interface Step { deviceId: string; job?: string; drops: number; acts: boolean; files?: boolean }
 
 /** Steps that only read the phone: repeating one changes nothing on it. */
-const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot']);
+const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot', 'state']);
 
 /** After a step was sent and no answer came (task_cjh2j9p3, 0.3.28): the PC cannot tell whether the phone ran it, so an
  *  acting step says it may have run and to look before repeating it – a second tap or a second typed text is real. */
@@ -92,7 +97,7 @@ const NOT_SENT = 'The step was not sent.';
 export const PHONE_IDLE_MS = 15_000;
 
 
-const KNOWN: ReadonlySet<string> = new Set(['bad_request', 'not_found', 'forbidden', 'conflict', 'unavailable', 'timeout', 'cancelled']);
+const KNOWN: ReadonlySet<string> = new Set(['bad_request', 'not_found', 'forbidden', 'conflict', 'unavailable', 'timeout', 'cancelled', 'rate_limited']);
 
 export class AppPhones implements PhoneDriver {
   private readonly deps: AppPhonesDeps;
@@ -159,9 +164,24 @@ export class AppPhones implements PhoneDriver {
     };
   }
 
+  async state(serial?: string, step?: PhoneStepOptions, aside = false): Promise<PhoneState> {
+    const device = this.pick(serial);
+    const sample = await this.ask(device, 'state', { aside }, step, 6_000).catch((error: unknown) => {
+      if (error instanceof WorkforceError && /^Unknown step state\b/i.test(error.message)) {
+        throw new WorkforceError('unavailable', 'Waiting needs a newer Autark website build on this phone.');
+      }
+      throw error;
+    }) as { interactive?: unknown; locked?: unknown; biometric?: unknown; pkg?: unknown; title?: unknown } | undefined;
+    if (typeof sample?.interactive !== 'boolean' || typeof sample.locked !== 'boolean' || typeof sample.biometric !== 'boolean') {
+      throw new WorkforceError('unavailable', 'The phone did not report its screen state.');
+    }
+    const pkg = str(sample.pkg, 200);
+    return { serial: device, interactive: sample.interactive, locked: sample.locked, biometric: sample.biometric, ...(pkg ? { front: { pkg, title: str(sample.title, 200) } } : {}) };
+  }
+
   async uiTree(serial?: string, step?: PhoneStepOptions): Promise<PhoneTree> {
     const device = this.pick(serial);
-    const tree = await this.ask(device, 'ui_tree', {}, step) as { nodes?: unknown; screen?: { width?: unknown; height?: unknown } };
+    const tree = await this.ask(device, 'ui_tree', step?.passive ? { passive: true } : {}, step) as { nodes?: unknown; screen?: { width?: unknown; height?: unknown } };
     const nodes = Array.isArray(tree?.nodes) ? tree.nodes.slice(0, 3000).map(safeNode) : [];
     const rendered = renderDump(nodes);
     const screen = tree?.screen && num(tree.screen.width) ? { width: num(tree.screen.width), height: num(tree.screen.height) } : screenOf(nodes);
@@ -188,10 +208,13 @@ export class AppPhones implements PhoneDriver {
     return typeof result?.key === 'string' ? result.key : name;
   }
 
-  async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<string> {
+  async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened> {
     const args = { ...(target.url ? { url: target.url } : {}), ...(target.package ? { package: target.package } : {}), ...(target.app ? { app: target.app } : {}) };
-    const result = await this.ask(this.pick(serial), 'open', args, step) as { opened?: unknown } | undefined;
-    return typeof result?.opened === 'string' ? result.opened : (target.url ?? target.package ?? target.app ?? '');
+    const result = await this.ask(this.pick(serial), 'open', args, step) as { opened?: unknown; already?: unknown; biometric?: unknown } | undefined;
+    const opened = typeof result?.opened === 'string' ? result.opened : (target.url ?? target.package ?? target.app ?? '');
+    if (result?.already === true) return { opened, already: true };
+    if (result?.biometric === true) return { opened, biometric: true };
+    return opened;
   }
 
   /** My line in the bubble (until the next one or the job's end); with `buttons` a question – the tapped label ('yes'
@@ -207,6 +230,40 @@ export class AppPhones implements PhoneDriver {
     if (!asks) return { serial: device };
     const answer = typeof result?.answer === 'string' && result.answer ? result.answer.slice(0, PHONE_BUTTON_MAX) : 'none';
     return { serial: device, answer };
+  }
+
+  /** Input secrets (owner 06.12.2026): the phone's recording state until the person's ✓ – their own touches in the app
+   *  in front, each passed on to it – and what it reports: screen, app, the touches with the element under each, the
+   *  clickable boxes. The phone's 'cancelled' (✕) and 'timeout' come back as they are. Never logged. */
+  async record(serial: string | undefined, step?: PhoneStepOptions): Promise<RawRecording & { serial: string }> {
+    const device = this.pick(serial);
+    const raw = await this.ask(device, 'record', { seconds: RECORD_SECONDS }, step, APP_PHONE_RECORD_TIMEOUT_MS).catch((error: unknown) => {
+      if (error instanceof WorkforceError && /^Unknown step record\b/i.test(error.message)) throw new WorkforceError('unavailable', 'Input recordings need a newer Autark app on this phone (it updates itself). Nothing was recorded.');
+      throw error;
+    }) as Record<string, unknown> | undefined;
+    return { serial: device, ...recordingOf(raw) };
+  }
+
+  /** One replay of strokes: the phone checks `expect` first and touches nothing when it does not hold. */
+  async gesture(serial: string | undefined, strokes: PhoneStroke[], expect: PhoneExpect, step?: PhoneStepOptions): Promise<void> {
+    const device = this.pick(serial);
+    const end = Math.max(0, ...strokes.map((stroke) => stroke.t + stroke.d));
+    if (!strokes.length || strokes.length > MAX_STROKES || end > GESTURE_MAX_MS) throw new WorkforceError('bad_request', `A replay holds 1–${MAX_STROKES} strokes and lasts at most ${GESTURE_MAX_MS / 1000} s. Nothing was touched.`);
+    const args = {
+      strokes: strokes.map((stroke) => ({ t: Math.round(stroke.t), d: Math.max(1, Math.round(stroke.d)), points: stroke.points.slice(0, MAX_POINTS).flatMap((point) => [Math.round(point.x), Math.round(point.y)]) })),
+      expect: { ...(expect.pkg ? { pkg: expect.pkg } : {}), ...(expect.locked !== undefined ? { locked: expect.locked } : {}), width: expect.width, height: expect.height, ...(expect.rotation !== undefined ? { rotation: expect.rotation } : {}) },
+      durationMs: end,
+    };
+    await this.ask(device, 'gesture', args, step, Math.max(this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, end + 8_000)).catch((error: unknown) => {
+      if (error instanceof WorkforceError && /^Unknown step gesture\b/i.test(error.message)) throw new WorkforceError('unavailable', 'Input recordings need a newer Autark app on this phone (it updates itself). Nothing was touched.');
+      throw error;
+    });
+  }
+
+  fileStep(serial: string | undefined, args: Record<string, unknown>, step?: PhoneStepOptions): Promise<unknown> {
+    const cleanup = args.action === 'abort' || args.action === 'pause';
+    const begin = args.action === 'pull' || args.action === 'push';
+    return this.ask(this.pick(serial), 'files', args, { by: step?.by, signal: step?.signal }, cleanup ? 3_000 : begin ? 90_000 : undefined);
   }
 
   // ---------------------------------------------------------------- internals
@@ -229,7 +286,7 @@ export class AppPhones implements PhoneDriver {
       if (step?.job) { this.used(step.job, deviceId); this.unidle(step.job); }
       this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}) });
     }, {
-      id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}), drops: this.drops.get(deviceId) ?? 0, acts: !READS.has(op) },
+      id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}), drops: this.drops.get(deviceId) ?? 0, files: op === 'files', acts: op === 'files' ? args.action === 'finish' && typeof args.sha256 === 'string' : !READS.has(op) },
       deadline: limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, signal: step?.signal, stopped: () => new WorkforceError('cancelled', 'Cancelled.'),
     });
   }
@@ -273,10 +330,11 @@ export class AppPhones implements PhoneDriver {
       const code = reply.error.code === 'off' ? 'unavailable' : KNOWN.has(reply.error.code) ? reply.error.code : 'conflict';
       // 'off' keeps the phone's own reason (no consent yet, a build without phone use) – only its bare "off" becomes PHONE_USE_OFF.
       const said = typeof reply.error.message === 'string' ? reply.error.message.trim() : '';
-      const message = reply.error.code === 'off'
+      const obsolete = this.steps.metaOf(reply.id)?.files && (/^Phone use is off|phone-use disclosure|Unknown step files/i.test(said));
+      const message = obsolete ? 'Shared files need a newer website build of Autark on this phone.' : reply.error.code === 'off'
         ? (!said || said.startsWith('Phone use is off') ? PHONE_USE_OFF : said.slice(0, 300))
         : String(reply.error.message ?? 'The phone refused this step.').slice(0, 300);
-      this.steps.refuse(reply.id, new WorkforceError(code as ErrorCode, message));
+      this.steps.refuse(reply.id, new WorkforceError(code as ErrorCode, message, reply.error.code === 'off' ? { details: { filesOff: true } } : {}));
       return;
     }
     this.steps.answer(reply.id, reply.result);
@@ -290,7 +348,7 @@ export class AppPhones implements PhoneDriver {
       this.drops.set(event.deviceId, (this.drops.get(event.deviceId) ?? 0) + 1); // a waiting step's timeout names the drop
       if (current.sockets > 0) return;
       this.attached.delete(event.deviceId);
-      this.steps.close((step) => new WorkforceError('unavailable', phoneGone(step.acts)), (step) => step.deviceId === event.deviceId);
+      this.steps.close((step) => new WorkforceError('unavailable', phoneGone(step.acts)), (step) => step.deviceId === event.deviceId && !step.files);
       return;
     }
     this.attached.set(event.deviceId, {
@@ -334,6 +392,30 @@ export function safeNode(value: unknown, index: number): PhoneNode {
   for (const [key, field] of fields) if (field !== undefined) (out as unknown as Record<string, unknown>)[key] = field;
   if (b && b[2] > b[0] && b[3] > b[1]) out.bounds = [b[0], b[1], b[2], b[3]];
   return out;
+}
+
+const boxOf = (value: unknown): Box | undefined => (Array.isArray(value) && value.length === 4 && value.every((n) => typeof n === 'number' && Number.isFinite(n)) ? [value[0], value[1], value[2], value[3]] as Box : undefined);
+
+/** The phone's recording answer, shape-checked (input-sequence.ts buildValue checks the rest). */
+export function recordingOf(raw: Record<string, unknown> | undefined): RawRecording {
+  const screen = (raw?.screen ?? {}) as Record<string, unknown>;
+  const elements = (Array.isArray(raw?.elements) ? raw.elements.slice(0, MAX_ELEMENTS) : []).map((value) => {
+    const element = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+    return { b: boxOf(element.b) ?? [0, 0, 1, 1] as Box, ...(str(element.cls, 80) ? { cls: str(element.cls, 80) } : {}), ...(str(element.id, 200) ? { id: str(element.id, 200) } : {}), ...(str(element.label, 120) ? { label: str(element.label, 120) } : {}) };
+  });
+  const strokes = (Array.isArray(raw?.strokes) ? raw.strokes.slice(0, MAX_STROKES + 1) : []).map((value) => {
+    const stroke = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+    const flat = Array.isArray(stroke.p) ? stroke.p : [];
+    const p: Array<[number, number, number, number]> = [];
+    for (let i = 0; i + 3 < flat.length && p.length < MAX_POINTS; i += 4) p.push([Number(flat[i]), Number(flat[i + 1]), Number(flat[i + 2]), Number(flat[i + 3])]);
+    return { t: Number(stroke.t) || 0, d: Number(stroke.d) || 0, p };
+  });
+  return {
+    screen: { w: num(screen.width), h: num(screen.height), ...(Number.isInteger(screen.rotation) ? { rotation: screen.rotation as number } : {}), ...(num(screen.density) ? { density: num(screen.density) } : {}) },
+    app: str(raw?.pkg, 200) ?? '', locked: raw?.locked === true, elements, strokes,
+    clickables: (Array.isArray(raw?.clickables) ? raw.clickables.slice(0, MAX_CLICKABLES) : []).map(boxOf).filter((b): b is Box => Boolean(b)),
+    changed: raw?.changed === true,
+  };
 }
 
 function num(value: unknown): number {

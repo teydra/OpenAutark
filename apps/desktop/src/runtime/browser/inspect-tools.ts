@@ -107,7 +107,7 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
       },
       additionalProperties: false,
     },
-    category: 'read', ...device,
+    category: 'read', ...device, waits: true,
     needs: { gate: 'web', web: 'tab' },
     describe: () => read('Wait for the browser page'),
     async run(args, ctx) {

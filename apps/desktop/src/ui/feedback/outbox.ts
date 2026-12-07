@@ -9,16 +9,18 @@
 //   doubling to 60 s (Einfach-Runde 29.11.2026) – while it stays held. A report the mailbox or this page refuses for good is deleted
 //   and put back into an empty draft, so its words are still there. Entries older than OUTBOX_MAX_AGE_MS go.
 // Owner 24.11.2026: every page sends itself, whatever state the link to the company's runtime is in; what only the window's own
-// runtime knows (its log's diagnostics, the company, the vault's values blacked out of the words) goes along when it answers
-// within CONTEXT_WAIT_MS (runtimeContext); late or missing, the report goes without it at once.
+// runtime knows (the company, the vault's values blacked out of the words – no log excerpt, 03.12.2026) goes along when it
+// answers within CONTEXT_WAIT_MS (runtimeContext); late or missing, the report goes without it at once.
 // Einfach-Runde 29.11.2026: feedback goes one way – each device writes its own row. There is no route through a PC any more
 // (feedback.create / feedback.send are gone, nothing is "saved on the PC"): this outbox is the only place a report waits, and
 // the only list of reports a page has. One send loop (lib/outbox.ts) and one waiting rule (shared/flow/again.ts).
 // Einfach-Runde 2 (30.11.2026, the update floor 0.3.21): what only builds up to 0.3.17 wrote is no longer read – an entry's
 // single `image`, a recording-only report held for words, a draft's box marks, its recordings and its flattened copy.
+// R42: an entry and the kept draft carry the attached files as they are (keptFiles checks a kept one again).
 // Owns: the outbox entries, the kept draft and their delivery. Never: sends a report without the person's Send, or keeps an
 // entry after the mailbox holds its row.
 
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { effect } from '@preact/signals';
 import type { FeedbackContext } from '../../shared/model/feedback-delivery.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
@@ -28,7 +30,7 @@ import { bridge } from '../lib/platform.ts';
 import { builtInReceiver, sendReport } from './direct.ts';
 import { announceSent } from './delivery.ts';
 import { CRASH_ONLY_TEXT, EMPTY_DRAFT, feedbackDraft, isEmptyDraft } from './draft.ts';
-import type { DraftPhoto, DraftPlace, FeedbackDraft } from './draft.ts';
+import type { DraftFile, DraftPhoto, DraftPlace, FeedbackDraft } from './draft.ts';
 import type { PaintMark } from './paint.ts';
 
 const ENTRY_PREFIX = 'feedback:';
@@ -51,6 +53,8 @@ export interface OutboxEntry {
   client: string;
   /** The report's images in order (flattened JPEG data URLs: the person's black marks are painted in). */
   images?: string[];
+  /** R42: attached files as they are (name, type, base64 bytes). */
+  files?: { name: string; mime: string; base64: string }[];
   /** The text is a dictation's transcript (owner 20.11.2026: a report carries words, never a recording). */
   dictated?: true;
   clientDiagnostics?: string;
@@ -84,8 +88,9 @@ function validEntry(value: unknown): value is OutboxEntry {
 export function draftOf(entry: OutboxEntry): FeedbackDraft {
   const words = entry.text === CRASH_ONLY_TEXT ? '' : entry.text;
   const photos: DraftPhoto[] = (entry.images ?? []).map((src, index) => ({ id: `${entry.clientId}-${index}`, src, marks: [] }));
+  const files = keptFiles((entry.files ?? []).map((file, index) => ({ ...file, id: `${entry.clientId}-f${index}` })));
   return {
-    ...EMPTY_DRAFT, text: words, photos, where: entry.where, dictated: entry.dictated === true,
+    ...EMPTY_DRAFT, text: words, photos, files, where: entry.where, dictated: entry.dictated === true,
     ...(entry.clientDiagnostics ? { diagnostics: entry.clientDiagnostics } : {}),
   };
 }
@@ -96,6 +101,17 @@ export function penMarks(marks: unknown): PaintMark[] {
   return marks.filter((mark): mark is PaintMark => {
     const m = mark as { tool?: unknown; width?: unknown; points?: unknown } | null;
     return m?.tool === 'pen' && Array.isArray(m.points) && typeof m.width === 'number';
+  });
+}
+
+/** R42: a kept draft's files (anything that is not a whole file is left out; the size is counted again from the bytes). */
+export function keptFiles(files: unknown): DraftFile[] {
+  if (!Array.isArray(files)) return [];
+  return files.flatMap((file): DraftFile[] => {
+    const f = file as Partial<DraftFile> | null;
+    if (!f || typeof f.id !== 'string' || typeof f.name !== 'string' || typeof f.mime !== 'string' || typeof f.base64 !== 'string' || !f.base64) return [];
+    const pad = f.base64.endsWith('==') ? 2 : f.base64.endsWith('=') ? 1 : 0;
+    return [{ id: f.id, name: f.name, mime: f.mime, base64: f.base64, size: Math.floor(f.base64.length * 3 / 4) - pad }];
   });
 }
 
@@ -133,11 +149,13 @@ export class FeedbackOutbox {
 
   /** Keeps an entry (memory at once, storage when it can) – before anything goes out. */
   put(entry: OutboxEntry): Promise<void> {
+    if (iosStoreTextOnly()) return Promise.reject(new Error('Feedback unavailable.'));
     return this.box.put(entry);
   }
 
   /** The entries waiting, oldest first; those older than OUTBOX_MAX_AGE_MS are deleted. */
   async pending(): Promise<OutboxEntry[]> {
+    if (iosStoreTextOnly()) return [];
     const now = this.deps.now();
     const live: OutboxEntry[] = [];
     for (const entry of await this.box.list()) {
@@ -149,6 +167,7 @@ export class FeedbackOutbox {
 
   /** Sends one entry (see the header); never two deliveries of the same entry at once. */
   async deliver(entry: OutboxEntry): Promise<Outcome> {
+    if (iosStoreTextOnly()) return { kind: 'held' };
     if (this.busy.has(entry.clientId)) return { kind: 'held' };
     this.busy.add(entry.clientId);
     try {
@@ -168,13 +187,14 @@ export class FeedbackOutbox {
 
   /** Delivers the waiting entries through the outbox's one loop: oldest first; the first held one ends the round (still no way out). */
   flush(onOutcome: (outcome: Outcome, entry: OutboxEntry) => void): Promise<void> {
+    if (iosStoreTextOnly()) return Promise.resolve();
     this.onOutcome = onOutcome;
     return this.delivery.run();
   }
 
   /** Flushes again after every (re)connect and when the device is online again (once). */
   watch(): void {
-    this.delivery.start();
+    if (!iosStoreTextOnly()) this.delivery.start();
   }
 
   remove(clientId: string): Promise<void> {
@@ -194,6 +214,7 @@ export class FeedbackOutbox {
     const kept: FeedbackDraft = {
       ...EMPTY_DRAFT, ...draft, marks: penMarks(draft.marks),
       photos: Array.isArray(draft.photos) ? draft.photos.map((photo) => ({ ...photo, marks: penMarks(photo.marks) })) : [],
+      files: keptFiles(draft.files),
     };
     return isEmptyDraft(kept) ? undefined : kept;
   }
@@ -201,6 +222,7 @@ export class FeedbackOutbox {
 
 /** What the window's own runtime adds to its send – undefined when it is not there or not quick (the report never waits for it). */
 export async function runtimeContext(text: string, call: (text: string) => Promise<FeedbackContext>, waitMs: number = CONTEXT_WAIT_MS): Promise<FeedbackContext | undefined> {
+  if (iosStoreTextOnly()) return undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -246,6 +268,7 @@ let restored: Promise<void> | null = null;
  * once the kept draft is back (what joins the draft – a crash report – waits for it, so it is never written over).
  */
 export function startFeedbackOutbox(): Promise<void> {
+  if (iosStoreTextOnly()) return Promise.resolve();
   if (restored) return restored;
   restored = (async () => {
     const kept = await feedbackOutbox.loadDraft();

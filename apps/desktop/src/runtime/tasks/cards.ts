@@ -1,6 +1,6 @@
 // The person's answers to a "Waiting on you" card (P7; the cards: shared/model/waiting-cards.ts):
 // - answerCard: one answer for every task on the card. Each waiting task gets the person's words in its thread as their
-//   own line and is open again; its agent owner hears it once for all of its tasks on the card ("Stanislaus answered …").
+//   own line and is open again; its agent owner hears it once for all of its tasks on the card ("Alex answered …").
 //   The person's own ask on the card is answered as its widget is (or done with the words; Decline drops it with them) –
 //   its maker hears that the usual way (answer-receipt.ts, lifecycle.ts), not twice.
 // - laterCard: "Later" puts it off – every wait keeps its reason and gets a follow-up (default tomorrow 09:00 local,
@@ -8,6 +8,9 @@
 //   any expired wait. Nothing disappears.
 // - askDropped: an ask to the person that ends dropped without their word (an agent dropped it, not a quest's close) asks
 //   back: its maker and its quest's owner hear it – the one who dropped it reads the same in its tool answer.
+// 04.12.2026 (A3): a card that changed before the answer arrived is no bare conflict any more – the error carries the card
+// that stands now (details.card; null when nothing waits on it), the UI swaps to it with "This question changed. Here is the
+// current one." An ask with a room line is answered there like a chat block (its person's line stands in the room).
 // Owns: those three. Never: answers for anyone but the person who tapped, or ends work that no longer waits.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
@@ -15,7 +18,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { isFinished, isPaused, type Task, type TaskView } from '../../shared/model/tasks.ts';
-import { askQuestion, questionOf, waitingCards } from '../../shared/model/waiting-cards.ts';
+import { CARD_CHANGED, CARD_GONE, askQuestion, questionOf, waitingCards, type WaitingCard } from '../../shared/model/waiting-cards.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { recordChange } from './changes.ts';
 import { nameOf, tell } from './give.ts';
@@ -37,11 +40,26 @@ function cardTasks(t: TaskServiceImpl, ids: readonly string[], by: string) {
   if (!ids.length || ids.length > MAX_CARD_TASKS) throw new WorkforceError('bad_request', `A card holds 1 to ${MAX_CARD_TASKS} tasks.`);
   const tasks = [...new Set(ids)].map((id) => t.repo.get(id));
   const live = tasks.filter((task): task is Task => !!task && !isFinished(task.status));
-  const [card, ...others] = waitingCards(live, t.s.clock.now(), by);
-  if (!card || others.length || card.taskIds.length !== tasks.length) {
-    throw new WorkforceError('conflict', 'This card changed. Check the current question and try again.');
-  }
+  const now = t.s.clock.now();
+  const [card, ...others] = waitingCards(live, now, by);
+  if (!card || others.length || card.taskIds.length !== tasks.length) throw changed(t, live, now, by);
   return { tasks: live, card };
+}
+
+/**
+ * The conflict of a card that changed before the answer arrived (A3, 04.12.2026): it carries the card that stands now for
+ * those tasks – details.card, read by shared/model/waiting-cards.ts changedCard – so the person sees the current question
+ * in place of the old one; null when nothing waits on that answer any more. Nothing was answered.
+ */
+function changed(t: TaskServiceImpl, live: readonly Task[], now: number, by: string): WorkforceError {
+  const ids = new Set(live.map((task) => task.id));
+  // The current card of these tasks, read over all open work (another wait may have joined the question meanwhile).
+  let card: WaitingCard | undefined;
+  try {
+    const open = t.repo.list({ status: ['open', 'waiting'], includeSteps: true, limit: MAX_CARD_TASKS });
+    card = waitingCards([...open, ...live.filter((task) => !open.some((row) => row.id === task.id))], now, by).find((item) => item.taskIds.some((id) => ids.has(id)));
+  } catch { card = undefined; }
+  return new WorkforceError('conflict', card ? CARD_CHANGED : CARD_GONE, { details: { card: card ?? null } });
 }
 
 /** The words of an answer: the person's own, else the button's. */

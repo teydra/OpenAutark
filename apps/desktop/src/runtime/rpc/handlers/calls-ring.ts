@@ -1,0 +1,125 @@
+// Calls rebuilt (workspace DESIGN.md 07.12.2026 §2.4, §2.6, §2.2, §6, package P3): the RPC methods of who is in a call and
+// who rings – shapes in shared/model/call-live.ts. Registered from handlers/index.ts.
+//   calls.role – the person's tap on a face: bring a listening agent in, send one to the background, remove it, let a
+//     knocking agent in ('in') or not ('out'); by 'person'.
+//   calls.invite – the person's "+ Add": agents in (by 'person'), colleagues of the call's chat rung into it.
+//     Both ways in ask calls-chat.ts mayJoin: the person's tap adds a group's missing member first; a 1:1 stays two.
+//   calls.recent – the Calls page: the newest call rows of every chat, with who was in and the end verdict.
+// The person's own devices only (this PC's window and their paired devices – callDevice), as every calls.* method.
+// Owns: those methods' params and scope. Never: the Gate's or the ring policy's logic (runtime/calls/live).
+
+import { WorkforceError } from '../../../shared/errors.ts';
+import { callRecord, callState } from '../../../shared/model/call.ts';
+import type { CallInviteResult, RecentCall } from '../../../shared/model/call-live.ts';
+import { activeAgents, mayJoin } from '../../calls/live/calls-chat.ts';
+import { callHub } from '../../calls/live/hub-of.ts';
+import { ringColleague } from '../../calls/live/ring-person.ts';
+import { input, oneOf, optNum, optStrings, text } from '../params.ts';
+import type { HandlerContext, HandlerTable } from '../table.ts';
+import { callDevice } from './calls.ts';
+
+const RECENT_MAX = 100;
+
+const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
+
+function hubOf(ctx: Pick<HandlerContext, 'services'>) {
+  const hub = callHub(ctx.services);
+  if (!hub) throw new WorkforceError('unavailable', 'Live calls are not available in this runtime.');
+  return hub;
+}
+
+function running(ctx: Pick<HandlerContext, 'services'>, callId: string) {
+  const state = hubOf(ctx).state(callId);
+  if (!state) throw new WorkforceError('not_found', 'This call is not running.', { details: { callId } });
+  return state;
+}
+
+/** The newest call rows (any chat), newest first – what the Calls page lists. */
+export function recentCalls(services: HandlerContext['services'], limit: number): RecentCall[] {
+  const rows = quiet(() => services.db.all<{ id: string }>(
+    `SELECT id FROM messages WHERE kind = 'status' AND json_extract(meta, '$.call.lines') IS NOT NULL ORDER BY created_at DESC LIMIT ?`, [limit]), []);
+  const now = services.clock.now();
+  const out: RecentCall[] = [];
+  for (const { id } of rows) {
+    const message = quiet(() => services.chats.message(id), undefined);
+    const record = message ? callRecord(message) : undefined;
+    if (!message || !record) continue;
+    const names = (record.agents ?? []).map((agentId) => quiet(() => services.org.get(agentId)?.name, undefined) ?? agentId);
+    const verdicts = record.summary?.verdicts;
+    const outcome = verdicts ? Object.entries(verdicts).map(([name, verdict]) => `${name}: ${verdict}`).join(' · ').slice(0, 200) : undefined;
+    out.push({
+      callId: record.id, conversationId: message.conversationId, title: quiet(() => services.chats.get(message.conversationId)?.title, undefined) ?? '',
+      startedAt: record.startedAt, ...(record.endedAt !== undefined ? { endedAt: record.endedAt } : {}), state: callState(record, now),
+      agents: record.summary?.in.length ? record.summary.in : names, ...(outcome ? { outcome } : {}),
+    });
+  }
+  return out;
+}
+
+export function register(table: HandlerTable): void {
+  table.add('calls.role', { agent: 'open', params: {
+    type: 'object',
+    description: 'The person\'s tap on an agent in a call: in (bring in, let a knocking agent in), listening (to the background) or out (remove, or not let in).',
+    properties: { callId: { type: ['string', 'null'], maxLength: 64 }, agentId: { type: ['string', 'null'], maxLength: 128 }, role: { type: 'string', enum: ['in', 'listening', 'out', null] } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    callDevice(ctx);
+    const callId = text(o, 'callId', { max: 64 });
+    const agentId = text(o, 'agentId', { max: 128 });
+    const role = oneOf(o, 'role', ['in', 'listening', 'out'] as const);
+    const state = running(ctx, callId);
+    const known = state.agents.some((agent) => agent.agentId === agentId) || activeAgents(ctx.services).some((agent) => agent.id === agentId);
+    if (!known) throw new WorkforceError('not_found', 'No such agent.', { details: { agentId } });
+    const closed = role === 'out' ? undefined : mayJoin(ctx.services, state, agentId, 'person', role);
+    if (closed) throw new WorkforceError('conflict', `This agent cannot come in: ${closed}.`, { details: { agentId } });
+    return hubOf(ctx).setRole(callId, agentId, role, 'person');
+  });
+  table.add('calls.invite', { agent: 'open', params: {
+    type: 'object',
+    description: 'The person\'s "+ Add" in a call: agents come in, colleagues of the call\'s chat are rung into it.',
+    properties: {
+      callId: { type: ['string', 'null'], maxLength: 64 },
+      agents: { type: ['array', 'null'], items: { type: 'string', maxLength: 128 }, maxItems: 20 },
+      people: { type: ['array', 'null'], items: { type: 'string', maxLength: 128 }, maxItems: 10 },
+      devices: {},
+      alert: { type: 'string', enum: ['sound', 'display', null] },
+    },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    const o = input(params);
+    callDevice(ctx);
+    const callId = text(o, 'callId', { max: 64 });
+    const state = running(ctx, callId);
+    const hub = hubOf(ctx);
+    const result: CallInviteResult = { added: [], knocked: [], ringing: [], refused: [] };
+    const agents = activeAgents(ctx.services);
+    for (const agentId of optStrings(o, 'agents', { maxItems: 20, max: 128 }) ?? []) {
+      const agent = agents.find((one) => one.id === agentId);
+      if (!agent) { result.refused.push({ name: quiet(() => ctx.services.org.get(agentId)?.name, undefined) ?? agentId, why: 'no active agent' }); continue; }
+      if (state.agents.find((one) => one.agentId === agentId)?.role === 'in') { result.refused.push({ name: agent.name, why: 'already in the call' }); continue; }
+      const closed = mayJoin(ctx.services, state, agentId, 'person');
+      if (closed) { result.refused.push({ name: agent.name, why: closed }); continue; }
+      hub.setRole(callId, agentId, 'in', 'person');
+      result.added.push(agent.name);
+    }
+    for (const person of optStrings(o, 'people', { maxItems: 10, max: 128 }) ?? []) {
+      const alert = o.alert === 'display' ? 'display' as const : 'sound' as const;
+      const rang = await ringColleague(ctx.services, hub.state(callId) ?? state, state.lead, person, 'The person adds you to the call', { alert, byPerson: true });
+      // the person reads this: whom it names by their name (an id nobody here knows stays as it is)
+      if ('why' in rang) result.refused.push({ name: quiet(() => ctx.services.people?.nameOf(person), undefined) ?? person, why: rang.why });
+      else result.ringing.push({ person: rang.person, devices: rang.devices });
+    }
+    return result;
+  });
+  table.add('calls.recent', { agent: 'open', params: {
+    type: 'object',
+    description: 'The Calls page: the newest calls of every chat, newest first, with who was in and the end verdict.',
+    properties: { limit: { type: ['integer', 'null'], minimum: 1, maximum: RECENT_MAX } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    callDevice(ctx);
+    return { calls: recentCalls(ctx.services, optNum(o, 'limit', { min: 1, max: RECENT_MAX }) ?? 30) };
+  });
+}

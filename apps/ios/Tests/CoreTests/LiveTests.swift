@@ -283,7 +283,7 @@ final class LiveTests: XCTestCase {
 
     func testUseLinkServesTheDevicesStepsAndCarriesCalls() throws {
         let (r, use) = try linked()
-        r.frames.answers["chats.list"] = { _ in [["id": "c1", "title": "Stanislaus"] as JSONObject] as [Any] }
+        r.frames.answers["chats.list"] = { _ in [["id": "c1", "title": "Alex"] as JSONObject] as [Any] }
         r.frames.answers["messages.send"] = { _ in nil }
         let got = BlockingQueue<PhoneUseResponder.Request>()
         use.onRequest = { got.offer($0) }
@@ -299,7 +299,7 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(((try answer.get(timeout: 3))?["result"] as? JSONObject)?["ok"] as? Bool, true, "the reply goes back on the call that asked")
         let refused = r.frames.call("phoneUse.request", ["op": "say"])
         XCTAssertEqual(Json.str((refused?["error"] as? JSONObject) ?? [:], "code"), "bad_request", "a step without id is refused")
-        XCTAssertEqual(QuickSend.chats(try use.request("chats.list", [:], timeoutMs: 3_000)), [ChatRef(id: "c1", title: "Stanislaus")])
+        XCTAssertEqual(QuickSend.chats(try use.request("chats.list", [:], timeoutMs: 3_000)), [ChatRef(id: "c1", title: "Alex")])
         XCTAssertThrowsError(try use.request("messages.send", [:], timeoutMs: 3_000)) { XCTAssertEqual(($0 as? AutarkError)?.message, "Not allowed here.") }
         XCTAssertTrue(use.forgetHere(timeoutMs: 3_000), "phone.forget: the device answered ok")
         XCTAssertEqual(r.frames.calls(UseLink.forgetMethod).count, 1)
@@ -417,9 +417,9 @@ final class LiveTests: XCTestCase {
         let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("autark-inbox-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let inbox = ShareInbox(folder: folder)
-        inbox.saveChats([ChatRef(id: "c_1", title: "Stanislaus", pinned: true, lastAt: 9)])
-        XCTAssertEqual(inbox.chats(), [ChatRef(id: "c_1", title: "Stanislaus", pinned: true, lastAt: 9)])
-        let first = try inbox.put(chat: ChatRef(id: "c_1", title: "Stanislaus"), text: "Link: https://example.com", files: [], now: 1)
+        inbox.saveChats([ChatRef(id: "c_1", title: "Alex", pinned: true, lastAt: 9)])
+        XCTAssertEqual(inbox.chats(), [ChatRef(id: "c_1", title: "Alex", pinned: true, lastAt: 9)])
+        let first = try inbox.put(chat: ChatRef(id: "c_1", title: "Alex"), text: "Link: https://example.com", files: [], now: 1)
         _ = try inbox.put(chat: ChatRef(id: "c_2", title: "Konrad"), text: "", files: [OutFile(name: "Bild 1/../x.jpg", mime: "image/jpeg", data: [9, 9])], now: 2)
         XCTAssertEqual(inbox.posts().map { $0.chat?.id }, ["c_1", "c_2"])
         XCTAssertEqual(inbox.files(of: inbox.posts()[1]), [OutFile(name: "Bild 1/../x.jpg", mime: "image/jpeg", data: [9, 9])])
@@ -429,9 +429,19 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(inbox.sendAll(failing), 0)
         XCTAssertEqual(inbox.posts().count, 2, "a failed post stays, and the ones after it wait")
         let caller = FakeCaller()
+        #if APP_STORE
+        // Store: sendAll sends nothing at all; each post goes only through its own confirmed send.
+        XCTAssertEqual(inbox.sendAll(caller), 0)
+        XCTAssertTrue(failing.calls.isEmpty && caller.calls.isEmpty)
+        XCTAssertEqual(inbox.posts().count, 2)
+        for post in inbox.posts() { try inbox.sendConfirmed(post, using: caller, allowed: { true }) }
+        XCTAssertEqual(inbox.posts(), [])
+        XCTAssertEqual(Json.str(caller.calls[0].1, "clientId"), first.clientId, "the post's own client id: a retry makes no second message")
+        #else
         XCTAssertEqual(inbox.sendAll(caller), 2)
         XCTAssertEqual(inbox.posts(), [])
         XCTAssertEqual(Json.str(caller.calls[0].1, "clientId"), first.clientId, "the post's own client id: a retry makes no second message")
+        #endif
     }
 
     /// Einfach-Runde 2 point 23: a quick way in without a chosen chat is a task through tasks.addLine {text, clientId, attachments}.
@@ -449,6 +459,41 @@ final class LiveTests: XCTestCase {
         XCTAssertThrowsError(try QuickSend.post(FakeCaller(), text: " ", files: [], clientId: "x"))
     }
 
+    #if APP_STORE
+    func testStoreAudioIsNotUploadedOrAttachedAndDoesNotBlockText() throws {
+        let caller = FakeCaller()
+        let wav = OutFile(name: "Dictation, 3 s.wav", mime: "application/octet-stream", data: [1, 2, 3])
+        let image = OutFile(name: "shot.png", mime: "image/png", data: [1, 2, 3])
+        XCTAssertThrowsError(try QuickSend.post(caller, text: "", files: [wav], clientId: "ios-store-stale"))
+        XCTAssertThrowsError(try QuickSend.send(caller, chat: "c_1", text: "Text", files: [image, wav], clientId: "ios-store-mixed"))
+        XCTAssertTrue(caller.calls.isEmpty)
+
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("autark-inbox-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let inbox = ShareInbox(folder: folder)
+        XCTAssertThrowsError(try inbox.put(chat: nil, text: "", files: [wav]))
+
+        let legacy = SharedPost(id: "old", chat: nil, text: "", files: [.init(name: wav.name, mime: wav.mime, stored: "0.wav")],
+                                at: 1, clientId: "ios-store-stale")
+        let dir = folder.appendingPathComponent("inbox/old")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try JSONEncoder().encode(legacy).write(to: dir.appendingPathComponent("post.json"))
+        try Data(wav.data).write(to: dir.appendingPathComponent("0.wav"))
+        let written = try inbox.put(chat: nil, text: "Written task", files: [], now: 2, clientId: "ios-store-text")
+        // Store: sendAll never sends or removes anything (a left post cannot be told from an old external one).
+        XCTAssertEqual(inbox.sendAll(caller), 0)
+        XCTAssertTrue(caller.calls.isEmpty)
+        XCTAssertEqual(inbox.posts(), [legacy, written])
+        // Only the explicit, confirmed send takes the written post; the old recording is never uploaded.
+        try inbox.sendConfirmed(written, using: caller, allowed: { true })
+        XCTAssertEqual(caller.calls.map { $0.0 }, ["tasks.addLine"])
+        XCTAssertNil(caller.calls.first?.1["attachments"])
+        XCTAssertEqual(inbox.posts(), [legacy])
+        XCTAssertThrowsError(try inbox.sendConfirmed(legacy, using: caller, allowed: { true }))
+        XCTAssertEqual(caller.calls.count, 1)
+        XCTAssertEqual(inbox.posts(), [legacy])
+    }
+    #else
     /// The dictation: a 16 kHz WAV is heard first and the to-do carries its words; heard by nobody it carries the recording.
     func testADictationGoesAsItsWordsOrAsTheRecording() throws {
         let wav = OutFile(name: QuickSend.dictationName(seconds: 42), mime: "audio/wav", data: Bytes(repeating: 0, count: 100))
@@ -489,4 +534,5 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(caller.calls.filter { $0.0 == "tasks.addLine" }.map { Json.str($0.1, "clientId") }, ["ios-take-1"], "the same id on the resend")
         XCTAssertFalse(caller.calls.contains { $0.0 == "messages.send" }, "a task is no chat line")
     }
+    #endif
 }

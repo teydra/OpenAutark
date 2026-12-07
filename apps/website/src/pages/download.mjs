@@ -2,7 +2,7 @@
 // per-platform pages at /download/<id>/ (src/platform.mjs).
 // Never: install wording (data/install.mjs) or file names (config.mjs).
 import { site, release, downloads, platforms, maker } from '../config.mjs';
-import { page, pageHero, esc, downloadButton, platformRows, countNotice } from '../layout.mjs';
+import { page, pageHero, esc, downloadButton, platformRows, countNotice, releaseLineOr } from '../layout.mjs';
 import { icon } from '../icons.mjs';
 import { platformPages } from '../platform.mjs';
 
@@ -11,13 +11,13 @@ export const subpages = platformPages;
 export default function downloadPage(rel) {
   const W = rel.windows;
   const mac = platforms.find((p) => p.id === 'mac');
-  const macZip = mac.file === mac.alt.file ? [] : [{ ...mac, os: 'macOS (ZIP)', file: mac.alt.file }];
+  const macZip = mac.file === mac.alt.file ? [] : [{ ...mac, id: 'macZip', os: 'macOS (ZIP)', file: mac.alt.file }];
   const checksummed = [...platforms.filter((p) => p.file).flatMap((p) => (p.id === 'mac' ? [p, ...macZip] : [p])), { id: 'android', os: 'Android', file: release.files.androidFull }];
   const { files, app } = release;
   const stable = downloads.map((d) => ({ ...d, url: `${site.url}/${d.path}` }));
   const short = {
     windows: `Code-signed. Windows may show a blue box once: choose <em>“More info”</em>, check that the publisher is <strong>Open Source Developer Meral Anna Hees</strong>, and only then choose <em>“Run anyway”</em>. Otherwise choose <em>“Don’t run”</em>. The install needs no admin rights; Windows then asks for one optional permission so agents can operate the screen. You can say <em>No</em>.`,
-    mac: `The Mac DMG is notarized; the older ZIP is not.`,
+    mac: `The Mac DMG is notarized; the ZIP is not.`,
     linux: `<code>chmod +x</code> and run. Needs libnss3 and libasound2 (Ubuntu 24.04: <code>sudo apt install libnss3 libasound2t64</code>), no libfuse2 needed. Plus a system keyring.`,
     android: `Allow installs from your browser once, then <em>Enter a code</em>: your My ID.`,
     iphone: `Open the web app in Safari, <em>Share</em> → <em>Add to Home Screen</em>, then <em>Enter a code</em>: your My ID. No App Store, no Apple account.`,
@@ -27,7 +27,7 @@ export default function downloadPage(rel) {
     slug: 'download',
     rel,
     title: `Download ${site.name}`,
-    description: `Download ${site.name} for Windows, macOS or Linux (${W.version}) and the Android app, free and without an account; on iPhone it is a web app on the Home Screen, no App Store needed. One page per platform with the install steps, plus requirements, checksums and permanent links.`,
+    description: `Download ${site.name} for Windows, macOS or Linux (${releaseLineOr(rel)}) and the Android app, free and without an account; on iPhone it is a web app on the Home Screen, no App Store needed. One page per platform with the install steps, plus requirements, checksums and permanent links.`,
     ld: [{
       '@type': 'ItemList', name: `${site.name} downloads`, numberOfItems: platforms.length,
       itemListElement: platforms.map((p, i) => ({ '@type': 'ListItem', position: i + 1, name: `${site.name} for ${p.os}`, url: `${site.url}/download/${p.id}/` })),
@@ -58,7 +58,7 @@ ${pageHero({
       </ul>
 
       <h2 id="steps">Install</h2>
-      <p>The Windows installer is code-signed; the Mac DMG is notarized; the older ZIP is not. Each system may still ask once. Each platform page shows exactly what you will see.</p>
+      <p>The Windows installer is code-signed; the Mac DMG is notarized; the ZIP is not. Each system may still ask once. Each platform page shows exactly what you will see.</p>
       <table>
         <tbody>${platforms.map((p) => `<tr><td><a href="${root}download/${p.id}/">${p.os}</a></td><td>${short[p.id]}</td></tr>`).join('')}</tbody>
       </table>

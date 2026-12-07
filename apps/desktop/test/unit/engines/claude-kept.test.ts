@@ -1,7 +1,7 @@
 // A call voice's kept Claude Code process (KI-Runde 17.11.2026, decision 7.1; src/runtime/engines/claude/kept.ts): a helper
 // turn with `keep` starts one process (our prompt only, no tools, nothing on disk), a later line with its ref is one more user
 // message in that same process with its text streamed back, a stopped line is interrupted inside it, and unload() at the
-// call's end ends its input so the CLI ends by itself. Before this, a kept line on Claude Code resumed a session the CLI had
+// call's end ends its input so the CLI ends by itself. 03.12.2026 (one conversation per agent for the subconscious's mind): at most MAX_KEPT\n// processes live – starting one more closes the idle one used least recently – and keepOpen hands the answer form to the CLI as\n// --json-schema. Before this, a kept line on Claude Code resumed a session the CLI had
 // never written (--no-session-persistence) and failed.
 // Owns: these assertions only. Never: a real Claude Code binary.
 
@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { turnInput } from './fakes.ts';
 import { claudeAccount, claudeSetup, until } from './claude-fixture.ts';
+import { MAX_KEPT } from '../../../src/runtime/engines/claude/kept.ts';
 
 const delta = (text: string) => ({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } });
 const assistant = (text: string) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
@@ -109,4 +110,48 @@ test('claude: a stopped line is interrupted inside the kept process, and the pro
   await h.engine.dispose();
   assert.equal(child.stdin.writableEnded, true, 'shutdown lets the kept process go');
   child.exit(0);
+});
+
+test('claude: at most MAX_KEPT kept processes live – a new one closes the idle process used least recently, and its owner hears that it is gone', async () => {
+  const h = claudeSetup({ exit: false, turn: (_call, session) => [result(session, 'Hallo.')] });
+  const refs: string[] = [];
+  for (let i = 0; i < MAX_KEPT; i++) {
+    h.clock.now += 1000;
+    refs.push((await h.engine.run(line(`Gespräch ${i}`).input)).session!.ref);
+  }
+  const procs = h.cli.of('turn');
+  assert.equal(procs.length, MAX_KEPT);
+  assert.deepEqual(procs.map((call) => call.child.stdin.writableEnded), Array(MAX_KEPT).fill(false), 'all four live: the limit is not passed yet');
+  // the oldest conversation speaks again: the next one to go is the second
+  h.clock.now += 1000;
+  procs[0].child.onLine = (message: any) => { if (message?.type === 'user') procs[0].child.send(result(refs[0], 'Noch da.')); };
+  assert.equal((await h.engine.run(line('Wieder das erste', { session: { ref: refs[0], generation: 1 } }).input)).text, 'Noch da.');
+  h.clock.now += 1000;
+  await h.engine.run(line('Gespräch fünf').input);
+  const all = h.cli.of('turn');
+  assert.equal(all.length, MAX_KEPT + 1, 'the fifth conversation started its own process');
+  assert.deepEqual(all.map((call) => call.child.stdin.writableEnded), [false, true, false, false, false], 'the idle one used least recently was closed – not the first, which spoke last but one');
+  const gone = await h.engine.run(line('Und das zweite?', { session: { ref: refs[1], generation: 1 } }).input);
+  assert.equal(gone.stop, 'error');
+  assert.equal(gone.error?.code, 'conflict', 'its owner hears the process is gone and says the line again on a new one');
+  assert.equal(h.cli.of('turn').length, MAX_KEPT + 1, 'and nothing starts on its own');
+  await h.engine.dispose();
+  for (const call of all) call.child.exit(0);
+});
+
+test('claude: keepOpen with an answer form starts the process with --json-schema, once for every line', async () => {
+  const h = claudeSetup({ exit: false, turn: (_call, session) => [result(session, '{}')] });
+  const schema = { type: 'object', properties: { effort: { type: 'string' } }, required: ['effort'] };
+  const opened = await h.engine.keepOpen!({ account: claudeAccount(), model: 'claude-haiku-5-5', effort: 'low', system: { stable: 'I am the mind.', volatile: '' }, cwd: '/fake-temp/helper', outputSchema: schema });
+  const [call] = h.cli.of('turn');
+  const args = call.args;
+  assert.deepEqual(JSON.parse(args[args.indexOf('--json-schema') + 1]), schema, 'the answer form goes in at the start');
+  assert.equal(args.filter((arg) => arg === '--json-schema').length, 1);
+  await h.engine.unload!(claudeAccount(), opened.ref);
+  call.child.exit(0);
+  const plain = claudeSetup({ exit: false, turn: (_call, session) => [result(session, 'Hallo.')] });
+  await plain.engine.keepOpen!({ account: claudeAccount(), model: 'claude-haiku-5-5', effort: 'low', system: { stable: 'I am the live voice.', volatile: '' }, cwd: '/fake-temp/helper' });
+  assert.ok(!plain.cli.of('turn')[0].args.includes('--json-schema'), 'no answer form, no schema');
+  await plain.engine.dispose();
+  plain.cli.of('turn')[0].child.exit(0);
 });

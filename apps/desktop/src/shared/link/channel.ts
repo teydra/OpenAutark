@@ -79,7 +79,7 @@ export class SecureChannel {
    * 'bad_request' WorkforceError (details.reachable false) for a message too large for one frame. The promise resolves
    * once the frame went to the wire (or the channel closed); it never rejects.
    */
-  send(message: unknown): Promise<void> {
+  send(message: unknown, onWritten?: () => void): Promise<void> {
     if (this.closed) throw new Error('Channel closed');
     const plain = utf8(JSON.stringify(message));
     if (plain.length + FRAME_OVERHEAD > MAX_FRAME) {
@@ -92,7 +92,10 @@ export class SecureChannel {
     this.unsent++;
     this.sending = this.sending.then(async () => {
       const body = await sealing;
-      if (!this.wireClosed) this.wire.send(concat(u64(counter), body));
+      if (!this.wireClosed) {
+        this.wire.send(concat(u64(counter), body));
+        try { onWritten?.(); } catch { /* a diagnostic must not close the channel */ }
+      }
     }).catch(() => this.close()).finally(() => { this.unsent--; });
     return this.sending;
   }

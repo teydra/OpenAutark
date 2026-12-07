@@ -58,11 +58,7 @@ export const ENTRIES = [
 ];
 
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */
-export const KNOWN_ORPHANS = {
-  // Rebuild tasks P6 (30.11.2026): the chat's task card that showed them is a chip now; the task's own view (P5, TaskView.tsx) takes them.
-  'src/ui/tasks/ResultView.tsx': 'a task\'s result with its evidence – for the task view (rebuild tasks P5)',
-  'src/ui/tasks/StepList.tsx': 'a task\'s parts as a checklist – for the task view (rebuild tasks P5)',
-};
+export const KNOWN_ORPHANS = {};
 
 const MODULE = /\.(?:ts|tsx|mjs|css)$/;
 // Statements only: an import or export at the start of a line, so import-like text in a string

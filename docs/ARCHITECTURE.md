@@ -7,7 +7,7 @@
 > `docs/plans/tasks.md`) are built: users and devices by number (`runtime/numbers`), one pairing flow with the Company
 > ID and My ID (`runtime/remote`, `runtime/company`), one version-vector sync for every unit (`devices/sync`, units and
 > `kinds/*`), a phone's link with the one frame set (`devices/phones`, `shared/link/frames.ts`), tasks in their own place
-> (`runtime/tasks`, `ui/tasks/TaskView.tsx`, `TaskLists.tsx`). Where a section below still names the roster, the 2-minute
+> (`runtime/tasks`, `ui/tasks/TaskChat.tsx`, `TaskLists.tsx`). Where a section below still names the roster, the 2-minute
 > catch-up, phone tokens, the browser pairing, task threads in chats or "For you"/"At work", the plans and the code win.
 
 ## 1. The product in one paragraph
@@ -253,14 +253,25 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   later; wakes for the same agent and key coalesce into one. One rank (`wakes/rank.ts`) orders the groups and decides
   which reason a merged row keeps (lower runs first, a tie keeps the older). A kind of wake is a field, never its note's
   words: a quiet pickup carries the origin `quiet` (`chat/quiet-pickup.ts` `isQuietWake`; Einfach-Runde 2 point 25).
-* **"Not done yet"** (`wakes/not-done.ts`, `tasks.remind {notDone, at?}`): an agent that ends a turn with its work still
-  open – after handing work on, while it waits on colleagues or its parts – arms ONE check-in wake per agent and thread
-  (key `not-done:<thread>`, origin `not-done`, default in 30 minutes): "I said I was not done: <reason>. Nothing woke me
-  since – I check where things stand." Another wake that comes first runs its turn as usual; every main turn that ends
-  done (or by the person's Stop) withdraws the check-in unless that turn said it again (`dispatch-runs.ts` →
-  `endUnlessRenewed`), so the heartbeat runs exactly while the agent keeps saying it, survives a restart (wakes table)
-  and travels with the agent's waiting wakes. Its live block shows it in **"## My calendar"** (`context/calendar.ts`: the
-  check-in and its schedules ahead – time and what, a repeating one with its rule – at most 6 lines, '' when none).
+* **The idle mark and the check-in** (`runtime/idle/`, 04.12.2026): an agent that has nothing left to move ends its turn
+  with `<idle/>` on a line of its own (`agents/chat-out.ts` reads it, `turn-finish.ts` puts it on the outcome; nobody
+  reads the mark). The check-in is one calm last resort: ONE wake per agent (key `check-in`, origin `check-in`, labelled
+  "my check-in"), armed at every end of a main-lane turn that leaves the agent not idle with nothing else to bring it
+  back – a turn that ended without the mark, or with it over open work, and a failed, crashed or cut one included –, due
+  30 minutes on, then 1 h, then 2 h (`againIn`, `PACE.quiet`; nothing pings inside a running turn – a long command,
+  parts at work and the engine's background work all count as working). `dispatch-runs.ts` calls `idle/turn-end.ts
+  turnEnded` from `finish`, after the turn's wakes are settled, with the one decision table: a split lane, a turn whose
+  wake went back (`back`), a call turn or a skipped one decide nothing; the person's Stop, a pause, parts still at work
+  or `<idle/>` with nothing open end it; three fruitless check-ins in a row, or twelve in a chain with no other wake, end
+  them (`MAX_ASKS`, `MAX_CHAIN`; count in kv `idle/<agent>`). **Nobody is told**: no wake to the lead, no notice to the
+  person – the agent shows as Stuck on Team, in its lead's "## My team now" and in STATUS.md, and a task of it that
+  stands still a day goes to its lead by the standstill rule (`tasks/stuck-escalation.ts`). One exception: a person's
+  line a turn left without any answer is looked at after one minute, once (`PERSON_WAIT_MS`). Resume arms one at once
+  and the runtime's start arms one 30 minutes on for every agent with open loops and no queued wake (`armIfOpen`; it
+  covers an app closed mid-turn). Presence – working, open, idle, paused – is derived each time, never stored
+  (`idle/presence.ts`): `agents.list`, the team view, a lead's "## My team now" and STATUS.md read it. Its live block
+  shows the check-in in **"## My calendar"** (`context/calendar.ts`: the check-in and its schedules ahead – time and
+  what, a repeating one with its rule – at most 6 lines, '' when none).
 * **The scheduler** (`schedules/scheduler.ts`) is the runtime's ONE timer: armed for the earliest of the next due
   schedule and the next future wake, re-armed on every change, on power resume and after clock jumps. It writes
   `next-due.json`, so the OS launcher can start a closed app for scheduled work.
@@ -271,7 +282,10 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   lines arrive under their own chat label, their cursors move and their wakes end only when the turn ends done. A person's
   line and a task group always keep a turn of their own, so each gets its answer in its own chat.
   At most one running turn per agent on its main lane and four splits per agent (`SPLIT_LIMITS.runningPerAgent`);
-  there is no global slot FIFO or RAM/disk-space admission threshold. Low disk space is information in the agent's
+  there is no fixed global slot count. The dispatcher holds additional main/split turns while available RAM is below
+  the greater of 1.5 GiB and 15% of system RAM (with a short reserve for recent starts). One turn still starts when none
+  runs, and a parent waiting for parts can start one needed part at a time under pressure. No running work is stopped.
+  General › Wait when memory is low can turn off admission on this PC. Low disk space is information in the agent's
   volatile environment (`context/environment.ts`, below 2 GB), so it can keep working and make room. Actual write
   failures follow the normal error paths. An agent homed on another linked CEO PC runs its turns there: `pump()`/`idle()` skip it
   here, and its due wakes are handed to that PC (`devices/sync/home.ts`, §8).
@@ -556,7 +570,7 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   person is a notes paragraph ("Prepared by <name>: …").
 * **Per turn** (`context/quest-text.ts`, `context/prompt-volatile.ts`): `## My quests` – one line per open quest I own,
   hold an open to-do in or gave, no cap (`title · task_… · person: n open (next: …) · me: n · <colleague> n · next note
-  <when>`), then `Other:` my lone to-dos; `## My calendar` – my "not done" check-in and my notes and posts ahead (§4.1,
+  <when>`), then `Other:` my lone to-dos; `## My calendar` – my check-in and my notes and posts ahead (§4.1,
   `context/calendar.ts`); the turn's own work as `## Current quest` or `## Current to-do` with the quest as
   it stands now (`questSnapshot`: done-when, every owner's open to-dos with waits and since when, the thread lines since my
   last line there); `## Related open work` when a person's new line is about others' open work (`relatedWork`, top 3). A
@@ -675,10 +689,10 @@ reminder is an agent's only "look again later"; a repeat lives in its spec, a pe
 a timer → its to-do's `at`). A spec is `at`, `cron` (croner, IANA zone, DST-safe) or `every`, plus times, window,
 exceptions and catch-up (`spec.ts`, zone math from `shared/text/when.ts`); an interval is stored anchored
 (`anchoredSpec`), so every PC computes the same runs – an older one without a start starts at its synced `createdAt`
-(bridge 0.3.24, the release it ships in, `bridge/interval-start-1129.ts`: on read and in `placeSchedules`, stored with the next write). Agents use `tasks.remind {text, at | repeat, about?, list?, cancel?,
-notDone?}` (`tools/builtin/tasks-remind.ts`; times through `when.ts`, words read in the person's zone) – their own time:
+(bridge 0.3.24, the release it ships in, `bridge/interval-start-1129.ts`: on read and in `placeSchedules`, stored with the next write). Agents use `tasks.remind {text, at | repeat, about?, list?,
+cancel?}` (`tools/builtin/tasks-remind.ts`; times through `when.ts`, words read in the person's zone) – their own time:
 a note once is how an agent waits (it wakes with "I am awake again – at <set> I set this note for <time>: <note>",
-`fire.ts reminderNote`), `notDone` the heartbeat of §4.1; each result echoes the next runs. A schedule another PC fires
+`fire.ts reminderNote`); the check-in after a turn without `<idle/>` comes by itself (§4.1); each result echoes the next runs. A schedule another PC fires
 shows its next run here too: `scheduler.ts` list/get fill a display `nextAt` (`firstFire`, never written), also in the
 synced `schedule.upserted`. **The agent page** (`ui/team/AgentDetails.tsx`) holds an agent's own schedules: the next three
 by next run, the rest (later ones, then the paused) under one "More (n)" fold, ended one-shots left off (one state rule
@@ -727,8 +741,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   match plus `tasks.list search`); the list – the input line, then by state (tasks rebuild P5, `TaskLists.tsx`,
   `page-model.ts pageLists`): **Needs you** (`WaitingOnYou.tsx` cards and the person's tasks that need them now),
   **Yours** (rows `TodoRow.tsx`), **Working** and **Waiting** (everyone else's jobs, `WorkRow.tsx`), **Done today**;
-  on the right the calendar, or the open task's view (`TaskView.tsx`) in its place (the list never moves). One column (a
-  phone, the side pane, a narrow window): List | Calendar, quests as chips, the detail as its own view.
+  on the right the calendar (the page is list and calendar only). An open task is the normal chat, not a page of its own (see
+  "The detail" below). One column (a phone, the side pane, a narrow window): List | Calendar, quests as chips.
 * **Each task once in the window** (Einfach-Runde 2, `ui/lib/task-map.ts`): one map by id holds every task the window knows
   – the open work, the to-dos, the finished window of today, tasks a view opened, every `task.upserted` – and nothing else is
   stored: a quest's steps are its rows by `parentId`; `tasks`, `todos`, Done today, the page's index and every detail or chat
@@ -741,13 +755,18 @@ rewords every scheduled message – an agent's too, still posted under its name 
   assistant decides; each non-empty line is its own to-do (dictation stays one line); text plus a click on a calendar
   slot = a to-do at that time. Its `+` is the Plus menu: Files…, Only me, Send to… (a colleague, agent or team –
   `target`). Enter → `tasks.addLine` (§4.3); the new rows read "<assistant> is sorting…" while it runs.
-* **The detail** (one view for every task, `TaskView.tsx` – it was TodoDetail and QuestDetail; `TaskEdit.tsx`, `TodoWidget.tsx`): the title edits in place, the
-  time chip opens a small field with the same phrase rule, notes as Markdown, the tool (the ask widget, a mini-app, the
-  recorder – its big teleprompter only while recording), and the thread (`ui/chat/TaskThread.tsx` with a slim "Write to
-  <lead> about this…" line). A quest shows its lead, done-when, n of m done, "AI this week" (its agents' turn time since
-  Monday, `quest-runs.ts`), its to-dos per owner, the next note and its thread. Menus: `todo-menu.ts` (Later, Repeat ›
-  Daily · Weekdays · Weekly, Show as, Can't do, Send to team, Only me, Important, Move to quest, Undo last change …) and
-  `task-menu.ts` for quests (Rename, Give to, Done, Reopen, Drop, Delete).
+* **The detail** (04.12.2026: a task opens as the normal chat – `#/tasks/<id>` shows `ChatView` for the task's room in
+  the main zone, a pushed screen on the phone, through `TaskChat` and `openTask(id)` in `ui/tasks/jump.ts`; the chat's own
+  header, message list, ask strip, live bar, composer and details panel). The start message (`TaskStart`) is drawn from
+  the task's row, never stored a second time: the creator's avatar and name, the title, the notes as Markdown, "Done when",
+  the task's files, and for the person's own open to-do its tool (`TodoWidget`: the ask widget, a mini-app, the recorder –
+  its big teleprompter only while recording); none when an ask's own line stands in the room. Title and menu are the
+  chat's header: Rename… opens the dialog, the menu holds the task's entries (`todo-menu.ts`: Later, Repeat › Daily ·
+  Weekdays · Weekly, Show as, Can't do, Send to team, Only me, Important, Move to quest, Undo last change …;
+  `task-menu.ts`: Rename, Give to, Done, Reopen, Drop, Delete) plus Mute, Mark read and Export. `TaskFacts` leads the
+  panel "Task details": age, done-when, n of m done, "AI this week" (its agents' turn time since Monday,
+  `quest-runs.ts`), the checklist, its parts (a part has no chat of its own – it opens its task's), the next note and the
+  time chip (`TaskEdit.tsx`). The ask strip above the composer shows the oldest open ask of the task or its parts.
 * **The calendar** (`TaskCalendar.tsx`, `calendar-model.ts`, data `ui/lib/day-store.ts`): a day grid and a week; the
   person's to-dos in their quest's colour (`--wf-c1…8`), dragged in 15-minute steps (`calendar.move` moves the to-do's
   `at`); connected calendars' events grey; done to-dos at the time they were done (a logbook); day-only to-dos in a strip
@@ -802,7 +821,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   agent reports to its creator unless a manager is named; a taken name gets a number. **SYSTEM.md is the agent's whole
   own standing text; the team's standard is not in it** (owner 14.11., `.local/offen-einfach-20261114/`; since 29.11.2026
   the standard no longer sits in the file as a comment): a hire starts from the role and "What I have here" parts of the
-  standard of its kind – `prompts/standard-manager.md` for a manager, `prompts/standard-agent.md` for everyone else –
+  team's standard – `prompts/standard.md`, its `{{#leads}}` parts for a manager or head, kept current from GitHub (`runtime/texts`) –
   rendered with the person's name and the hire's role: "## My role" (role line, the line "I start from the team's
   standard text … skill system-prompt", the template's or creator's text) and "## What I have here" (the fields the person
   and the agent change as plain lines: this PC, money "the way my skill money does", what goes out under the person's name,
@@ -1143,7 +1162,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   their message, `references.remember`) are memory files of scope `reference` (folder `references/<person>/`); agents use `references.find` and
   `references.capture`. No rights matrix: every agent reads them.
 * **Find** (`find/service.ts`): one ranked path over the knowledge catalog (skills of every root, the home project's files), memory notes, references and – kind `secret` since 16.11. (`find/secrets.ts`) – the secrets catalog: at most 3 entries the text names by id or by a word of their name, id or tags; opening one (`secret:<id>`) gives its catalog line, the full purpose and each field's handle, never a value, and counts as no use. The routing call's prompt names the secrets catalog as a reason to open (§5.4).
-* **Public library** (`library/hub.ts`, `library/publish.ts`, `tools/builtin/library.ts`): one server for every Autark, `services/library` (Cloudflare Worker + D1/FTS5 at library.openautark.com, no sign-in; an installation is a random id in kv `library/voter`). `library.find` / `library.open` / `library.publish` (checks first, CC0) / `library.rate`; `skills.save` with `from: <id>` writes the entry's files beside my own text and records `derived-from: library:<id>@<rev>`. It is not part of the knowledge catalog: a find there would send every query's words to a public server.
+* **Public library** (`library/hub.ts`, `library/key.ts`, `library/catalog.ts`, `library/publish.ts`, `tools/builtin/library.ts`): no server of ours. The index is the branch `library-index` of the GitHub repository (`catalog-meta.json`, `notes/`, `shared/`, `state/`) and its catalogue `catalog.json.gz`, an asset of the release `library-catalog` (release assets have no bandwidth limit; at most 20,000 entries, best first), written once a day by the Action `.github/workflows/library.yml` with the run's own token (`services/library`: `intake.mjs`, `crawl.mjs`, `build.mjs`). What an Autark sends are create-only Firestore rows, `libsig` (a rating or a use) and `libshare` (a shared entry), each signed with this installation's own Ed25519 key (`libraryKey`, kv `library/key`; its first 16 hex of sha256 name who rated or owns); the Action verifies the signatures and applies the daily limits. The app reads `catalog-meta.json` at most once in 24 h and downloads the catalogue into a local catalogue only when the meta's sha256 is new (the gz is checked against it); `library.find` searches only that, `library.open` reads the text at its pinned commit and checks its hash. `library.publish` (checks first, CC0, one `libshare` row) / `library.rate` (one `libsig` row, counted with the next daily run); `skills.save` with `from: <id>` writes the entry's files beside my own text and records `derived-from: library:<id>@<rev>`. The owner deploys the Firestore rules once. It is not part of the knowledge catalog, and no query's words leave the PC.
   - **The word index** (`knowledge/words.ts`) ranks them all: one in-memory SQLite FTS5 table per corpus.
   - Indexed: title, description and text, folded (ä→ae …), bm25 weights 10/4/1.
   - Query: up to 48 salient words of the query, long ones stemmed by the app's one stem (`shared/text/normalize.ts stem`, Quests-Runde 20.11.2026: also `-ieren/-ierung/-ation` to their root, so "Signierung" finds "signieren" and "Signatur"; the person's own search boxes use the same stem), a long compound also by its two parts where the index holds both, and the small DE/EN vocabulary, joined by OR.
@@ -2689,6 +2708,21 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   The environment's "Calling:" line names
   the option where `chat.call` is offered; `team-coordination` ("Reaching the person") and `design-together` name it
   too. An employee's seat PC neither rings nor lists the owner's calls; ringing an employee is not built yet.
+* **Calls rebuilt – Gate, ringing, agent tools** (P3, DESIGN 07.12.2026 §5.6–5.7; `runtime/calls/live/`): a call starts
+  with `calls.start {scope}` – `chat` (lead in, the chat's other agents listening), `pick` (the picked agents in, nobody
+  listening; beyond this chat it lives in the standing "Calls" chat, `calls-chat.ts`) or `system` (the personal
+  manager in as switchboard, every other agent listening, in "Calls"); `start-scope.ts` maps it to the hub's roles. The
+  Gate (`gate.ts`, wired in `gate-wiring.ts`) hears each final sentence: a name said (`names.ts`, spelling and sound
+  variants) brings that agent in; else, while agents listen, one Luna ask on the helper lane (`gate-prompt.ts`, roster
+  cards ≤ 240 characters, `roster-cards.ts`) picks ≤ 2 within 2.5 s or the lead keeps speaking alone. Listening agents
+  cost nothing – no wake, no turn, no voice session. RingPolicy (`ring-policy.ts`, pure) decides a ring: knock in the
+  person's call, join a running ring (two agents at most, then queued), 3 rings an hour, one per agent per 30 min
+  unless urgent, devices `auto` (phones + a PC in use, `presence.ts`) or named, loudness per device (its setting, the
+  night: display only unless urgent phone rings are allowed). `ring-person.ts` acts on it; `ring.ts` rings exactly the
+  planned devices – the row's `ring.alert/devices/urgent`, the PC's notice silent for display, pushes per loudness, the
+  `notify` event's `call.devices` for the Android app. Agent tools: `chat.call {devices?, alert?, urgent?}` returns
+  what rang where (`ChatCallResult`), `call.invite` brings agents in (or knocks), rings people, `call.leave` steps back.
+  The person's RPCs: `calls.role`, `calls.invite`, `calls.recent` (`rpc/handlers/calls-ring.ts`).
 * **Media** (`runtime/media`): a library row (+FTS over name, description, tags) for every stored file, one probe lane
   (size, duration, pages); `media.search/describe/uses/delete`. Generation of images, speech, music, sound effects
   and video through the function models (`generate.ts`: OpenAI-compatible, Gemini, ElevenLabs, fal.ai, images on the
@@ -2962,10 +2996,12 @@ area). On the phone, files open with the system app.
 **Agents' browsers – one tool surface, two transports** (`runtime/browser`):
 
 * **Own browser**: Playwright with one persistent Chrome/Edge profile per agent (`<data>/browser-profiles/<agentId>`,
-  its logins stay); runs off-screen, on the headless CLI host and on linked PCs (`service.ts`, `sessions.ts`).
+  its logins stay); runs off-screen, on the headless CLI host and on linked PCs (`service.ts`, `sessions.ts`). A move sample that is already late when its turn
+  comes is left out (`browser/motion.ts` `playMovePath`); the exact destination is still sent.
 * **The person's browser**: side tabs driven through the host op `sideBrowser` → `main/side-driver/*` over the
   DevTools protocol (accessibility snapshot, human-like steps with the shared motion model, console and network logs,
   wait without polling). An agent-opened tab carries its opener {agentId, agentName, chatId}.
+  A drag gives way when the driver detects the person's input, including while the button is held.
 * **The AI cursor** (B-081, `shared/model/agent-cursor.ts`): one look for an agent's pointer on every surface –
   `AGENT_CURSOR`, a rounded arrowhead with no stem in the agent's colour (`cursorColor(id)`), a white outline, a soft
   glow and a name pill beside it that never turns; `tilted(path)` adds a lean of up to 18° from the horizontal speed,
@@ -3370,11 +3406,11 @@ All paths below `code/apps/desktop/src` unless stated.
 | Database | `runtime/db/*` (`migrate.ts` with `BASELINE`, `upgrade.ts`, `migrations/113-baseline.ts`, `114-managed-paths.ts`), `runtime/store/*` |
 | Bridges (one-time, named by release) | `runtime/bridge/*` (`interval-start-1129.ts`, `message-client-id.ts`) |
 | Chats | `runtime/chat/*` (`publish-message.ts`; `live.ts` – who is working: the running runs with their step and chats, the other PCs' included), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `live-text.ts`, `list-order.ts`), `ui/lib/working.ts` |
-| Quests, to-dos, threads | `runtime/tasks/*` (`quests.ts`, `thread.ts`, `quick.ts` the one intake, `watch.ts`, `morning.ts`, `related.ts`), `runtime/context/quest-text.ts`, `runtime/tools/builtin/{tasks,tasks-list,tasks-remind,tasks-util}.ts`, `shared/model/tasks.ts`, UI `ui/tasks/*`, `ui/chat/TaskThread.tsx`, `ui/chat/KeptLine.tsx` |
+| Quests, to-dos, threads | `runtime/tasks/*` (`quests.ts`, `thread.ts`, `quick.ts` the one intake, `watch.ts`, `morning.ts`, `related.ts`), `runtime/context/quest-text.ts`, `runtime/tools/builtin/{tasks,tasks-list,tasks-remind,tasks-util}.ts`, `shared/model/tasks.ts`, UI `ui/tasks/*` (`TaskChat.tsx`, `TaskFacts.tsx`), `ui/chat/TaskStart.tsx`, `ui/chat/KeptLine.tsx` |
 | Wakes, scheduler, dispatcher, turns | `runtime/wakes/queue.ts`, `runtime/schedules/*`, `runtime/agents/*`, `runtime/runs/journal.ts` |
 | Fold, boundary, session start (B-092) | `runtime/context/ledger/fold.ts` (the agent's own `context.fold` / `context.list`, `## My context`, a part's copy), `agents/compaction-policy.ts` (`CACHE_COLD_MS`, `RUN_CEILING`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (start record), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{talker,voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
 | Splits | `runtime/splits/*`, `runtime/git/*`, UI `ui/splits/*` |
-| Tasks page, calendar, time phrases | UI `ui/tasks/*` (`TasksPage.tsx`, `TaskInput.tsx`, `TaskCalendar.tsx`, `TaskLists.tsx`, `TaskView.tsx`), `ui/lib/day-store.ts`, `runtime/day/*` (`assistant.ts`, `keep-awake.ts`, `clock.ts`), `runtime/calendar/*`, `runtime/tools/builtin/calendar.ts`, `shared/text/when.ts` (the one time parser and zone math), `shared/model/day-settings.ts` |
+| Tasks page, calendar, time phrases | UI `ui/tasks/*` (`TasksPage.tsx`, `TaskInput.tsx`, `TaskCalendar.tsx`, `TaskLists.tsx`, `TaskChat.tsx`, `TaskFacts.tsx`), `ui/lib/day-store.ts`, `runtime/day/*` (`assistant.ts`, `keep-awake.ts`, `clock.ts`), `runtime/calendar/*`, `runtime/tools/builtin/calendar.ts`, `shared/text/when.ts` (the one time parser and zone math), `shared/model/day-settings.ts` |
 | Org, agents, people | `runtime/org/*`, `runtime/people/*` (`access.ts` incl. the CEO layer; the co-CEO's methods are the one handlers of `rpc/handlers/org.ts` and `people.ts`), `runtime/portability/*`, `runtime/patterns/*`, UI `ui/team/*` (`PersonNew.tsx` Add person, `AgentWork.tsx`/`WorkNow.tsx`/`agent-work.ts` the Work page, `org-state.ts`) |
 | Prompt and context | `runtime/context/*`, `runtime/modes/*`, `resources/prompts` (incl. `agent-default.md`, `subconscious.md`), `resources/modes` |
 | Subconscious (§5.4) | `runtime/subconscious/*` (`route-turn.ts` the one call before a turn, `look.ts` its hits, `flow.ts` the asked run's loop, `tools.ts` its tools, `service.ts` which call runs when, `wake.ts` the checks, `exchange.ts`; `verify*.ts` the result check), `runtime/tools/builtin/subconscious.ts`, `shared/model/subconscious.ts` |

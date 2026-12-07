@@ -3,6 +3,7 @@
 // own call, so the checks for runs before and after a turn (words nobody reads, notes without a find) are gone with those runs.
 
 import assert from 'node:assert/strict';
+import { standardFile } from '../context/standard-file.ts'; // KI-Texte 02.12.2026: the one standard, read for a kind
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -15,7 +16,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources/prompts');
 const prompt = () => readFileSync(path.join(RESOURCES, 'subconscious.md'), 'utf8');
-const howIWork = () => readFileSync(path.join(RESOURCES, 'standard-agent.md'), 'utf8');
+const howIWork = () => standardFile('agent');
 
 function world(over: Partial<Record<string, unknown>> = {}) {
   const written: Array<{ title: string; text: string; path?: string }> = [];

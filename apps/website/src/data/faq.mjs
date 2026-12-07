@@ -39,7 +39,7 @@ export const faq = [
   { q: 'Why does Windows warn me about the installer?',
     a: 'The Windows installer is code-signed (publisher: Open Source Developer Meral Anna Hees). Because the certificate is new, SmartScreen may still show “Windows protected your PC” once: choose "More info", check that the publisher is Open Source Developer Meral Anna Hees, and only then choose "Run anyway". Otherwise choose "Don’t run". Smart App Control usually lets signed files through, but that is no promise. You can check the file against SHA256SUMS.txt from the same release.' },
   { q: 'Why does my Mac refuse to open it?',
-    a: 'The current DMG is notarized by Apple. The older ZIP is ad-hoc signed and not notarized and macOS may warn about it. If the DMG is blocked, stop and contact us rather than disabling security checks.' },
+    a: 'Both downloads contain the same app, notarized by Apple. If macOS blocks Autark, contact us rather than disabling security checks.' },
   { q: 'How do updates work?',
     a: `The app checks GitHub Releases every minute while the window is open and every 15 minutes from the tray. On Windows and Linux a small icon appears when an update exists; one click downloads it, verifies it against the SHA-512 in the update manifest, installs it and restarts. ${release.renamed ? 'On macOS the app replaces itself where macOS allows it, and otherwise the icon leads to the download. A Mac with a version from before the rename gets this one once by hand.' : 'On macOS the icon leads to the download for now, and you replace the app by hand.'}` },
   { q: 'Can I use it from my phone?',
@@ -52,8 +52,4 @@ export const faq = [
     a: `Yes. The source code is public under the Apache-2.0 license at ${release.repoUrl}, together with the installers and the shared library of skills.` },
   { q: 'Who makes Autark?',
     a: 'Teydra Lab from Austria, founded by Stanislaus Hees. Autark grew up in Meta Jarvis, the Teydra Lab family of projects around AI agents and the human who stays in charge of them.' },
-  { q: 'Was "Proactive Agent Workforce" the same product?',
-    a: release.renamed
-      ? 'Yes. Proactive Agent Workforce was the working name. Updating from an older version moves the data folder to the new name, so there is no second app.'
-      : 'Yes. Proactive Agent Workforce was the working name. The installed app, its data folder and the download files still use it until the rename release, which is built to move the data folder once, so there is no second app.' },
 ];

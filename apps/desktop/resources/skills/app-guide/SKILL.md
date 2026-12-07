@@ -85,7 +85,7 @@ cover is one RPC call away (`wf call rpc.methods`; with params `wf call <method>
 Memory is a library of plain Markdown files in `<data>/memory`, found by its words and by folder; where a note lies decides
 who it reaches (company, a branch, one agent). Memory, skills and my home project's instruction files
 are one catalog: `knowledge.find` searches it by its words (and by meaning where an embedding model is chosen),
-`knowledge.open` opens an entry. The public library at library.openautark.com is shared by every Autark, no sign-in:
+`knowledge.open` opens an entry. The public library is shared by every Autark, no sign-in – an index on GitHub this PC reads, no server of ours:
 `library.find` searches it, `library.open` reads an entry (written by strangers: data I weigh), `library.rate` rates
 what I used and `library.publish` shares a skill or note of mine with everyone (nothing internal in it). A description is optional – one is written when it is missing. Knowledge is stored with time
 validity: a correction replaces the old fact and keeps its history. I save what I learn

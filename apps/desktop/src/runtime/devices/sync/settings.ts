@@ -1,6 +1,7 @@
 // The rules of settings.json between the CEO users' PCs (pure; its kind of the version-vector sync: kinds/settings.ts).
 // Never travels what belongs to this PC: devices (its listener, requests, meeting server), pwa (who reaches its HTTP
-// port), security (each PC its own mode and switches), usage and the window layout.
+// port), security (each PC its own mode and switches), usage, the window layout, memory-aware turn admission and the Audio
+// Port of calls (a door into this PC, switched on where it is used).
 // The one rule across versions: a section carries the keys it carried on 22.11.2026 (BASE – what every PC since 0.3.13
 // sends in it, frozen); every other key is its own unit '<section>.<key>' (also every key of a section added later),
 // and a free section (providers) travels whole. So a PC on an older version never sees a key it does not know inside a
@@ -38,7 +39,11 @@ export const KEPT = 'sync.settings';
 export const MAX_KEPT = 100;
 export const MAX_KEPT_CHARS = 64 * 1024;
 const LOCAL_SECTIONS: ReadonlySet<string> = new Set(['devices', 'pwa', 'security', 'usage']); // usage (25.11.2026): each PC counts itself, with its own switch
-const LAYOUT: ReadonlySet<string> = new Set(['sidebarOpen', 'sidebarWidth', 'workspaceOpen', 'workspaceWidth']);
+/** Keys of a travelling section that stay on each PC. */
+const LOCAL_KEYS: ReadonlySet<string> = new Set([
+  'preferences.sidebarOpen', 'preferences.sidebarWidth', 'preferences.workspaceOpen', 'preferences.workspaceWidth', 'preferences.memoryAwareTurns',
+  'calls.audioPort', 'calls.audioPortNumber',
+]);
 export const FREE: ReadonlySet<string> = new Set(SECTIONS.filter((section) => section.free).map((section) => section.key));
 const KEYS: ReadonlyMap<string, readonly string[]> = new Map(SECTIONS.map((section) => [section.key, section.keys.map((key) => key.key)]));
 /** Optional sections added after BASE (pointer, 21.11.2026): absent while nothing in them is set, so their keys travel as
@@ -52,17 +57,17 @@ export type Plain = Record<string, unknown>;
 export interface Kept { v?: unknown; keys?: Plain }
 export const plain = (value: unknown): value is Plain => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const setText = (value: unknown) => typeof value === 'string' && value !== '';
-const layout = (section: string, key: string) => section === 'preferences' && LAYOUT.has(key);
+const localKey = (section: string, key: string) => LOCAL_KEYS.has(`${section}.${key}`);
 export const pick = (value: Plain, keys: readonly string[]): Plain => Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key)));
 /** Whether a unit may travel at all (a newer PC's too): a plain name, not this PC's own. */
-export const travels = (name: string): boolean => NAME.test(name) && !LOCAL_SECTIONS.has(name.split('.')[0]) && !layout(name.split('.')[0], name.split('.')[1] ?? '');
+export const travels = (name: string): boolean => NAME.test(name) && !LOCAL_SECTIONS.has(name.split('.')[0]) && !localKey(name.split('.')[0], name.split('.')[1] ?? '');
 
 /** The unit `name` is here: a section (its BASE keys, or a free section whole) or one key of a section; undefined: unknown here. */
 export function unitOf(name: string): { section: string; key?: string } | undefined {
   const [section, key, more] = name.split('.');
   if (more !== undefined || LOCAL_SECTIONS.has(section) || !isSettingsSection(section)) return undefined;
   if (key === undefined) return BASE[section] || FREE.has(section) ? { section } : undefined;
-  return FREE.has(section) || BASE[section]?.includes(key) || layout(section, key) || !KEYS.get(section)?.includes(key) ? undefined : { section, key };
+  return FREE.has(section) || BASE[section]?.includes(key) || localKey(section, key) || !KEYS.get(section)?.includes(key) ? undefined : { section, key };
 }
 
 /** The part of the settings the CEO's PCs share, in units (with what is `kept` for a newer version, as it came). */
@@ -76,10 +81,11 @@ export function syncedSettings(settings: Settings, kept: ReadonlyMap<string, Kep
     const base = BASE[section];
     if (base) out[section] = pick(value, base);
     for (const key of KEYS.get(section) ?? []) {
-      if (!base?.includes(key) && !layout(section, key)) out[`${section}.${key}`] = value[key] ?? null; // a key that is gone travels as null (cleared)
+      if (!base?.includes(key) && !localKey(section, key)) out[`${section}.${key}`] = value[key] ?? null; // a key that is gone travels as null (cleared)
     }
   }
   for (const [name, entry] of kept) {
+    if (!travels(name)) continue; // kept before the key became this PC's own: it goes no further
     if (entry.keys) out[name] = { ...(plain(out[name]) ? out[name] : {}), ...entry.keys };
     else out[name] = entry.v ?? null;
   }

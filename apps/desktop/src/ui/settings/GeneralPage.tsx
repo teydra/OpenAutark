@@ -13,6 +13,7 @@
 // 28.11.2026: inside the Android app, Behavior also shows the phone's own "Include phone audio" (lib/phone-audio.ts – the
 // app keeps it, not settings.json).
 // 01.12.2026: in the Windows app, Behavior says when the desktop broker is not set up and offers it (BrokerRow.tsx).
+// task_ss5jx8n6: Behavior says in one line when no bash runs on the Windows PC (bash-view.ts).
 // Owns: these rows and their mapping onto Settings fields. Never: invents options without effect.
 
 import type { NotificationSettings, Preferences, Profile } from '../../shared/model/system.ts';
@@ -25,12 +26,13 @@ import { bridge, os } from '../lib/platform.ts';
 import { canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
 import { settings, systemInfo, updateSettings } from '../lib/store.ts';
 import { BrokerRow } from './BrokerRow.tsx';
+import { bashRowView } from './bash-view.ts';
 import { CompaniesGroup } from './CompaniesGroup.tsx';
 import { LABELS, labelPx, setSize, TEXT, textPx } from '../lib/text-size.ts';
 import { act, CLEAR, Group, PxField, Row, Segmented, TextField, Toggle } from './controls.tsx';
+import { paceChoices } from './pace-options.ts';
 
 const START_HINT = 'Opens the app when the PC starts and keeps agents working in the background';
-const PACES = [{ value: 'default', label: 'Default' }, { value: '0.5', label: 'Fast' }, { value: '0.7', label: 'Quick' }, { value: '1', label: 'Like you' }, { value: '1.5', label: 'Slow' }] as const;
 const THEMES = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] as const;
 
 export function GeneralPage() {
@@ -52,6 +54,7 @@ export function GeneralPage() {
   const remote = !bridge && !locked; // my secure phone changes the PC's behaviour from here
   const onPc = (hint: string) => (remote ? `On your PC: ${hint}` : hint);
   const phoneAudio = usePhoneAudio();
+  const bash = bashRowView(systemInfo.value); // task_ss5jx8n6: a Windows PC where no bash runs
 
   const pickPhoto = () => {
     if (!canUploadOwnerPhoto()) return;
@@ -109,20 +112,26 @@ export function GeneralPage() {
             <Toggle label="Keep this PC awake" checked={prefs.keepPcAwake} onChange={(keepPcAwake) => void setPrefs({ keepPcAwake })} />
           </Row>
         )}
+        {(bridge || remote) && (
+          <Row label="Wait when memory is low" hint={onPc('Wait before starting more agent turns when memory is low. Running turns are not stopped.')}>
+            <Toggle label="Wait when memory is low" checked={prefs.memoryAwareTurns !== false} onChange={(memoryAwareTurns) => void setPrefs({ memoryAwareTurns })} />
+          </Row>
+        )}
         <Row label="Pointer speed" hint={locked ? lockNote : onPc('How fast the agents move the mouse in your style: Like you = the speed of your recorded hand; Default: 1 in the browsers, 0.5 for this PC')}>
-          <Segmented label="Pointer speed" value={String(value.pointer?.pace ?? 'default')} options={[...PACES]} onChange={(next) => { if (!locked) void act(() => updateSettings({ pointer: { pace: next === 'default' ? CLEAR : Number(next) } }), 'Could not save'); }} />
+          <Segmented label="Pointer speed" {...paceChoices(value.pointer?.pace)} onChange={(next) => { if (!locked) void act(() => updateSettings({ pointer: { pace: next === 'default' ? CLEAR : Number(next) } }), 'Could not save'); }} />
         </Row>
         {phoneAudio && ( // 28.11.2026 (task_ce8270pp): this phone's own switch, kept by the Android app (lib/phone-audio.ts)
           <Row label={phoneAudio.title} hint={phoneAudio.text} disabled={!phoneAudio.available}>
             <Toggle label={phoneAudio.title} checked={phoneAudio.on && phoneAudio.available} disabled={!phoneAudio.available} onChange={(on) => { setPhoneAudio(on); }} />
           </Row>
         )}
-        {bridge && ( // 26.11.2026, Stanislaus: no "Enter sends" on the phone – it is a keyboard setting of the PC
+        {bridge && ( // 26.11.2026, owner: no "Enter sends" on the phone – it is a keyboard setting of the PC
           <Row label="Enter sends" hint={prefs.enterSends ? 'Shift+Enter for a new line' : 'Ctrl+Enter sends'}>
             <Toggle label="Enter sends" checked={prefs.enterSends} onChange={(enterSends) => void setPrefs({ enterSends })} />
           </Row>
         )}
         <BrokerRow />
+        {bash && <Row label={bash.label} hint={bash.hint} />}
       </Group>
 
       <CompaniesGroup />

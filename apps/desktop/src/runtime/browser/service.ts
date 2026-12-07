@@ -20,7 +20,7 @@ import { activePage, BrowserSessions, openPages, type BrowserChange, type Sessio
 import { PERSON_USING, Takeovers, type UseContext } from './takeover.ts';
 import { snapshotChanges } from './diff.ts';
 import { isChallengeAnswer, isHumanCheck } from './human-check.ts';
-import { runSteps, type BatchStep } from './batch.ts';
+import { runSteps, type BatchStep, type StepOptions } from './batch.ts';
 import type { BatchOutcome, Mark, PageState, Reviewed, TabInfo } from './states.ts';
 import { takeHeld, withPass, type NavGuard } from './nav-guard.ts';
 
@@ -107,13 +107,15 @@ export class BrowserService {
     tab?: string; steps: BatchStep[]; motion?: MotionStyle; pace?: number; full?: boolean; use?: UseContext;
     /** A stored secret's value for the page's host (steps with `secretId`). */
     secret?: (id: string, host: string) => Promise<string>;
+    /** Browser-Ask: asked right before each step (batch.ts StepOptions.before). */
+    before?: StepOptions['before'];
   }): Promise<BatchOutcome> {
     if (!input.steps.length || input.steps.length > BATCH_MAX) throw new WorkforceError('bad_request', `A batch has 1 to ${BATCH_MAX} steps.`);
     const { session, page, tab } = await this.tabOf(agentId, input.tab, input.use);
     const before = this.mark(session, page);
     takeHeld(session);
     const run = await runSteps(page, input.steps, {
-      tab, motion: input.motion ?? DEFAULT_MOTION, pace: input.pace, timeoutMs: this.timeout(), file: (file) => workspaceFile(this.deps.paths.workspace, file), secret: input.secret,
+      tab, motion: input.motion ?? DEFAULT_MOTION, pace: input.pace, timeoutMs: this.timeout(), file: (file) => workspaceFile(this.deps.paths.workspace, file), secret: input.secret, before: input.before,
       stop: () => (this.takeovers.active(agentId) ? PERSON_USING : undefined),
     });
     const reviewed = await this.review(session, page, before, input.full);

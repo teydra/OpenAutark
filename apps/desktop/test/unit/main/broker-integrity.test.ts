@@ -14,10 +14,11 @@ test('broker path/ACL functions reject unsafe owners, writes and reparse ancesto
 test('broker stop is bounded: a stuck broker\'s own process is ended, a foreign PID never, else exit 4', { skip: process.platform !== 'win32' }, () => {
   const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'test/unit/main/broker-stop.ps1'], { encoding: 'utf8', windowsHide: true });
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  for (const pass of ['STOP_PENDING ends the broker process', 'normal stop without kill', 'foreign or missing PID is never ended']) assert.match(result.stdout, new RegExp(`PASS: ${pass}`));
+  for (const pass of ['STOP_PENDING ends the broker process and its worker', 'normal stop without kill', 'a worker left behind is ended', 'foreign or missing PID is never ended', 'only broker images and the service process itself count', '-Check state without WMI']) assert.match(result.stdout, new RegExp(`PASS: ${pass}`));
   const script = readFileSync('resources/broker/install.ps1', 'utf8');
   assert.doesNotMatch(script, /^\s*Stop-Service /m, 'no unbounded stop');
-  assert.match(script, /if \(\$stopStuck\) \{ exit 4 \}\s+exit 1/);
+  assert.doesNotMatch(script, /^\s*Stop-Process -Id \$procId/m, 'the service\'s PID alone is not the broker: Stop-BrokerProcesses ends it with the worker');
+  assert.match(script, /if \(\$stopStuck\) \{ exit 4 \}\s+if \(\$failure -is \[Security\.SecurityException\]\) \{ exit 6 \}\s+if \(\$stage\) \{ exit \$stage \}\s+exit 1/);
   assert.match(readFileSync('src/main/broker-setup.ts', 'utf8'), /export const STOP_STUCK_EXIT = 4;/);
 });
 

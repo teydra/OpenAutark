@@ -13,6 +13,7 @@ final class E2EDriver {
     private var busy = false
     private var blankSince: Date?
     private var reloads = 0
+    private var inactiveTicks = 0
 
     /// How many requests the app's own interface answered itself (UiFiles.served): the run's proof that the page came from the app.
     private let uiServed: () -> Int
@@ -47,7 +48,8 @@ final class E2EDriver {
         busy = true
         let drive = FileManager.default.fileExists(atPath: statusPath + ".go")
         let send = FileManager.default.fileExists(atPath: statusPath + ".send")
-        web.evaluateJavaScript(Self.probe(route: route, drive: drive, send: send)) { [weak self] result, _ in
+        let devices = FileManager.default.fileExists(atPath: statusPath + ".devices")
+        web.evaluateJavaScript(Self.probe(route: route, drive: drive, send: send, devices: devices)) { [weak self] result, _ in
             MainActor.assumeIsolated {
                 guard let self = self else { return }
                 self.busy = false
@@ -77,6 +79,12 @@ final class E2EDriver {
             blankSince = nil
         }
         state["bootstrapReloads"] = reloads
+        // Was the app in front the whole time? (0 active, 1 inactive, 2 background). A system overlay such as the keyboard tip
+        // must not make the scene inactive; the count says whether it ever did while this run was driving.
+        let appState = UIApplication.shared.applicationState
+        if appState != .active { inactiveTicks += 1 }
+        state["appState"] = appState.rawValue
+        state["inactiveTicks"] = inactiveTicks
         state["uiServed"] = uiServed()
         state["pid"] = Int(ProcessInfo.processInfo.processIdentifier)
         if let encoded = try? JSONSerialization.data(withJSONObject: state, options: .sortedKeys),
@@ -89,9 +97,19 @@ final class E2EDriver {
         try? json.write(toFile: statusPath, atomically: true, encoding: .utf8)
     }
 
-    private static func probe(route: String, drive: Bool, send: Bool) -> String {
-        """
-        (function (route, drive, allowSend) {
+    private static func probe(route: String, drive: Bool, send: Bool, devices: Bool) -> String {
+        #if APP_STORE
+        let store = "true"
+        #else
+        let store = "false"
+        #endif
+        return """
+        (function (route, drive, allowSend, store, devices) {
+          const devicesRoute = '#/settings/devices';
+          if (store && devices && location.hash !== devicesRoute) {
+            document.activeElement?.blur();
+            location.hash = devicesRoute;
+          }
           const s = window.__autarkSimE2E ||= { sent: false };
           const atChat = location.hash === route;
           function visible(el) {
@@ -105,6 +123,12 @@ final class E2EDriver {
             if (!r.width || !r.height || x <= 0 || y <= 0 || x >= innerWidth || y >= innerHeight) return false;
             return el.contains(document.elementFromPoint(x, y));
           }
+          const phoneSettings = store && devices && location.hash === devicesRoute
+            ? document.getElementById('settings-this-phone') : null;
+          const addDevice = phoneSettings ? document.getElementById('settings-add-device') : null;
+          const nativeHint = phoneSettings?.innerText.includes('Manage notification permission in iPhone Settings for Autark');
+          const noBrowserHint = !phoneSettings?.innerText.includes('Add to Home Screen');
+          const deviceSettingsReady = !!(nativeHint && noBrowserHint && addDevice?.innerText.includes('My ID'));
           const box = atChat ? document.querySelector('textarea.composer-input') : null;
           const canType = visible(box) && !box.disabled && !box.readOnly;
           const connectCard = /Connect this phone/.test(document.body?.innerText || '');
@@ -112,25 +136,58 @@ final class E2EDriver {
             Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'Hallo');
             box.dispatchEvent(new Event('input', { bubbles: true }));
           }
+          if (store && drive && canType && !s.photoStarted) {
+            s.photoStarted = true;
+            const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAbUlEQVR4nA3JQQEAMAgDMSQgoRIqAQlIqAQkndQt31QVXahwMcUWKa6oarpR42aabdJc/xAtJCxGrIg4/TBtZGzGrIk5/xh60OBhhh0y3PxYetHiZZZdstz+CB0UHCZsSLj8OPrQ4WOOPXLc8QAsMEQBIcmKGgAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+            const transfer = new DataTransfer();
+            transfer.items.add(new File([bytes], 'e2e-synthetic.png', {type:'image/png'}));
+            // Use an ordinary Event with synthetic clipboard data; WebKit may omit
+            // clipboardData on an untrusted ClipboardEvent. The real onPaste handles the file.
+            const paste = new Event('paste', {bubbles:true, cancelable:true});
+            Object.defineProperty(paste, 'clipboardData', {value: transfer});
+            box.dispatchEvent(paste);
+          }
+          const photoReady = !store || !!document.querySelector('.composer-area [aria-label="Remove e2e-synthetic.png"]');
           const button = atChat ? document.querySelector('button.send-button[aria-label="Send"]') : null;
-          const sendReady = canType && box.value === 'Hallo' && visible(button) && !button.disabled;
+          const sendReady = photoReady && canType && box.value === 'Hallo' && visible(button) && !button.disabled;
           if (allowSend && drive && sendReady && !connectCard && !s.sent) {
             s.sent = true;
             button.click();
           }
           const root = document.querySelector('#app');
           const blankShell = document.readyState === 'complete' && !!root && !root.children.length;
-          const texts = atChat ? Array.from(document.querySelectorAll('.message-body')).filter(visible).map(el => el.innerText.trim()) : [];
+          const messages = atChat ? [...document.querySelectorAll('.message-body')] : [];
+          const text = el => el.innerText.trim();
+          const isEcho = t => /^Echo:\\s*(?:\\[[^\\r\\n]*?\\]\\s+)?Hallo(?=\\s|$)/.test(t);
+          const human = messages.find(el => el.closest('article.human') && text(el) === 'Hallo');
+          const echo = messages.find(el => el.closest('article.agent') && isEcho(text(el)));
+          if (store && drive && s.sent && human && echo) {
+            // A photo makes the thread taller than the viewport. Inspect both rendered bubbles
+            // by scrolling as a user would; the phone should not need to show them at once.
+            if (document.activeElement === box) box.blur();
+            const target = s.halloSeen ? (echo.querySelector('p') || echo) : human;
+            if (!visible(target)) target.scrollIntoView({block: 'center', behavior: 'instant'});
+            if (!s.halloSeen && visible(human)) s.halloSeen = true;
+            else if (s.halloSeen && visible(target)) s.echoSeen = true;
+          }
+          const texts = messages.filter(visible).map(text);
           return JSON.stringify({
             phase: 'page', blankShell, rendered: !!root && root.children.length > 0, poisoned: (document.documentElement.outerHTML || '').includes('POISONED-PC-UI'), textLength: (document.body?.innerText || '').length, assetErrors: window.__autarkE2EAssetErrors || 0,
             notReachable: (document.body?.innerText || '').toLowerCase().includes('not reachable'),
             waitingFor: (document.body?.innerText || '').includes('Waiting for'),
             nothingHere: (document.body?.innerText || '').includes('Nothing for you here'),
-            atChat, composer: canType, connectCard, sendReady, sent: s.sent,
-            halloVisible: texts.includes('Hallo'),
-            echoVisible: texts.some(t => t.startsWith('Echo:') && t.endsWith('Hallo'))
+            atChat, deviceSettingsReady, composer: canType, connectCard, sendReady, photoReady, sent: s.sent,
+            store: window.__AUTARK_IOS_STORE_TEXT_ONLY__ === true,
+            halloVisible: texts.includes('Hallo'), echoVisible: texts.some(isEcho),
+            // Told apart when the echo is missing: never reached the page (no agent line in the DOM), or rendered but out of view.
+            humanLines: messages.filter(el => el.closest('article.human')).length,
+            agentLines: messages.filter(el => el.closest('article.agent')).length,
+            pendingLines: atChat ? document.querySelectorAll('article.pending-line').length : 0,
+            echoInDom: !!echo,
+            viewportHeight: Math.round((window.visualViewport && window.visualViewport.height) || innerHeight),
+            halloSeen: s.halloSeen === true, echoSeen: s.echoSeen === true
           });
-        })(\(route), \(drive ? "true" : "false"), \(send ? "true" : "false"))
+        })(\(route), \(drive ? "true" : "false"), \(send ? "true" : "false"), \(store), \(devices ? "true" : "false"))
         """
     }
 }

@@ -2,6 +2,7 @@
 // Owns: shapes of app-wide configuration and housekeeping data.
 // Never: secrets (they live in the secret store and are referenced by id).
 
+import type { CallSettings, VoiceEngineId } from './call-live.ts';
 import type { ProviderEntry } from './provider-entries.ts';
 import { securityDefaults, type SecuritySettings } from './security-settings.ts';
 
@@ -17,7 +18,7 @@ export interface Profile {
 
 /** B-078 (D13): the public skill library (runtime/knowledge, track T3). */
 export interface LibrarySettings {
-  /** Skills and notes worth sharing go to the public library at library.openautark.com, after the checks (default on). */
+  /** Skills and notes worth sharing go to the public library on GitHub for everyone (public, CC0), after the checks (default on). */
   publish: boolean;
 }
 
@@ -38,6 +39,8 @@ export interface Preferences {
   autoDownloadUpdates: boolean;
   /** 0.3.20: this device does not go to standby while the app runs on mains power, or at night while work is queued (runtime/day/keep-awake.ts, the one rule); the screen may still turn off. */
   keepPcAwake: boolean;
+  /** Queue additional turns while this device is low on available memory (default on). */
+  memoryAwareTurns: boolean;
   /** The person's order of the rail's destinations (ui/shell/nav-order.ts); [] or absent = the default order. */
   navOrder?: string[];
   /**
@@ -67,6 +70,8 @@ export interface VoiceSettings {
   realtime: 'auto' | 'off';
   /** A call without a real-time model: the Decisions model answers at once while the agent works (runtime/calls/talker.ts). false: the agent answers every line. Default on. */
   talker?: boolean;
+  /** Calls rebuilt (DESIGN 07.12.2026 §5.2): the call's voice engine – 'auto' (default) picks the first that can run. */
+  engine?: 'auto' | VoiceEngineId;
   /** The local speech-to-text model (shared/model/local-speech-models.ts id; '' or unset = none). */
   localStt?: string;
   /** The local text-to-speech voice model (same catalog; '' or unset = none – speechSynthesis reads). */
@@ -135,6 +140,27 @@ export interface Settings {
   security?: SecuritySettings;
   /** Company-local opt-in for explicitly configured MCP connector result projections. */
   apps?: { resultProjection: boolean };
+  /** KI-Texte 02.12.2026: how the AI works – Settings › AI (read it with aiOf); absent in settings read before it existed. */
+  ai?: AiSettings;
+  /** Calls rebuilt (DESIGN 07.12.2026 §2.8): ringing, stop words, the Audio Port; absent = CALL_SETTINGS_DEFAULT (shared/model/call-live.ts). */
+  calls?: CallSettings;
+}
+
+/**
+ * The language agreement's standard (prompts/language.md and its variants): 'same' = the team writes in the person's
+ * language too; 'english' = inside the team (notes, tasks, briefs, code) English, with the person their language. A
+ * company's own text (<data>/prompts/language.md) stands whatever this says.
+ */
+export type TeamLanguage = 'same' | 'english';
+export const TEAM_LANGUAGES: readonly TeamLanguage[] = ['same', 'english'];
+
+export interface AiSettings {
+  language?: TeamLanguage;
+}
+
+/** Settings › AI with its defaults (the team writes in the person's language). */
+export function aiOf(settings: Pick<Settings, 'ai'> | undefined): Required<AiSettings> {
+  return { language: settings?.ai?.language === 'english' ? 'english' : 'same' };
 }
 
 /** The company's security settings: the stored section, or Trust AI mode's defaults when a file has none yet. */
@@ -216,6 +242,19 @@ export interface SystemInfo {
    *  install did not land ("The update to X did not install · …"): its line stays until Dismiss and Settings › About shows it;
    *  `to` – the version it would have brought (main's updater does not install that one by itself again). */
   notice?: { id: string; text: string; at: number; failed?: true; to?: string };
+  /** task_ss5jx8n6: what runs bash on this Windows PC (runtime/engines/posix-shell.ts); absent elsewhere and until probed. */
+  posixShell?: PosixShellState;
+}
+
+/**
+ * What runs a POSIX script on a Windows PC: 'git-bash', WSL's bash, or 'none' (PowerShell only). `gitBash`: 'blocked' –
+ * Smart App Control stopped it (exit 0xC0E90002); 'failed' – another exit; 'missing' – none found.
+ */
+export interface PosixShellState {
+  kind: 'git-bash' | 'wsl' | 'none';
+  gitBash: 'ok' | 'blocked' | 'failed' | 'missing';
+  /** The WSL distribution bash runs in (kind 'wsl'). */
+  distro?: string;
 }
 
 /** The dedicated peer listener: open while a pairing is in flight or a PC is linked. */

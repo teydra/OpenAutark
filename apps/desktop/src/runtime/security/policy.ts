@@ -20,7 +20,7 @@ import type { SecurityMode } from '../../shared/model/security-settings.ts';
 import path from 'node:path';
 import { realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { otherPcsOf, SECURITY_DIR, SECURITY_LABELS, siteListed, siteOf, webDomainsOf, type ApprovalPlace, type SecuritySettings, type SecuritySwitch } from '../../shared/model/security-settings.ts';
+import { feedbackOf, otherPcsOf, SECURITY_DIR, SECURITY_LABELS, siteListed, siteOf, webDomainsOf, type ApprovalPlace, type SecuritySettings, type SecuritySwitch } from '../../shared/model/security-settings.ts';
 import { AGENT_CORE_DIR } from '../../shared/model/agent-core.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { ROOT_ENTRIES, ROOT_SECRETS } from '../root/layout.ts';
@@ -32,7 +32,7 @@ export const WINDOWS_DESKTOP_REFUSAL = 'Windows is waiting at the lock screen or
 
 export type Verdict = 'open' | 'ask' | 'closed';
 /** Why a step is closed for good (the refusal text says it). */
-export type ClosedWhy = 'money' | 'security' | 'own-window';
+export type ClosedWhy = 'money' | 'security' | 'own-window' | 'feedback';
 
 /** Where the company lives on this PC. */
 export interface Places {
@@ -176,6 +176,10 @@ export function decide(settings: SecuritySettings, places: Places, input: CheckI
       const value = otherPcsOf(settings);
       return result(value === 'yes' ? 'open' : value === 'ask' ? 'ask' : 'closed');
     }
+    case 'feedback': {
+      const value = feedbackOf(settings);
+      return value === 'no' ? result('closed', 'feedback', 'feedback') : result(allow(value));
+    }
     default:
       return result(allow(settings[input.capability]));
   }
@@ -262,6 +266,7 @@ export function closedText(why: ClosedWhy, name: string, pc = 'this PC'): string
   switch (why) {
     case 'money': return `${SECURITY_LABELS.money} is closed on ${pc} (Secure mode): the app refuses stored cards and its spending tools, whatever a chat says, and a payment it cannot see – a shop's saved card behind a Buy button – is just as much not mine to make. Where money is needed, I tell ${name} what it is for and how much, and they pay themselves.`;
     case 'security': return `Autark's security setup – the security settings and the texts in ${SECURITY_DIR}/ – is ${name}'s and stays closed to me in Secure mode on ${pc}; ${name} changes it in Settings › Security.`;
+    case 'feedback': return `Sending feedback to Autark's maker is switched off on ${pc}; nothing goes to the maker from here, by no other way either. What does not work I tell ${name}.`;
     case 'own-window': return `Autark's own window on ${pc} is not mine to operate in Secure mode; what I need there I do with my own tools or tell ${name}.`;
   }
 }

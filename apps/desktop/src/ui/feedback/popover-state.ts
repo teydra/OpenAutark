@@ -13,10 +13,11 @@
 // Owns: the open/close helpers, the overlay's visibility, the snapshot and the cell registry. Never: the overlay, the
 // form or sending.
 
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
 import { feedbackOpen } from '../lib/shell-state.ts';
 import { formatRoute, route } from '../lib/router.ts';
-import { activeConversationId } from '../lib/store.ts';
+import { shownConversationId } from '../lib/store.ts';
 import { canCaptureWindow, captureWindow } from './bridge.ts';
 import { feedbackDraft, shotFits, shotTaking } from './draft.ts';
 import type { DraftPlace, FeedbackDraft } from './draft.ts';
@@ -30,10 +31,10 @@ export const SNAPSHOT_WAIT_MS = 2000;
 /** Where the person is now (the report's context, feedbackOpen's value). */
 export function here(): DraftPlace {
   const current = route.peek();
-  return { view: formatRoute(current), conversationId: activeConversationId.peek() ?? undefined };
+  return { view: formatRoute(current), conversationId: shownConversationId.peek() ?? undefined };
 }
 
-export function openFeedback(): void { if (!feedbackOpen.value) feedbackOpen.value = here(); }
+export function openFeedback(): void { if (!iosStoreTextOnly() && !feedbackOpen.value) feedbackOpen.value = here(); }
 export function closeFeedback(): void { feedbackOpen.value = null; overlayShown.value = false; }
 
 // ---------------------------------------------------------------- the snapshot
@@ -106,6 +107,7 @@ async function prepare(): Promise<void> {
 export function watchFeedbackOpen(): () => void {
   let preparing = false;
   return effect(() => {
+    if (iosStoreTextOnly()) return;
     if (feedbackOpen.value === null) { pressed = false; if (overlayShown.peek()) overlayShown.value = false; return; }
     if (overlayShown.peek() || preparing) return;
     preparing = true;

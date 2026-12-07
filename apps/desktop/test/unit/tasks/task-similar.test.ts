@@ -1,3 +1,5 @@
+// The similar-work hint of tasks.add (tools/builtin/tasks.ts similarOpen): a related open title of the same owner or in a shared
+// quest is named, never refused. 04.12.2026: a give to a colleague carries doneWhen (A4).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { center, company } from '../task-center/fixture.ts';
@@ -28,7 +30,7 @@ test('a shared quest is sufficient even when the owners differ', async () => {
   company(h);
   const quest = await h.call('ag_tom', 'tasks.add', { title: 'Statusanzeige', quest: 'new' });
   const first = await h.call('ag_tom', 'tasks.add', { title: 'Haken: Nachricht angekommen und gelesen', quest: quest.data?.taskId });
-  const second = await h.call('ag_tom', 'tasks.add', { title: 'Nachricht angekommen/gelesen anzeigen', for: 'Lea', quest: quest.data?.taskId });
+  const second = await h.call('ag_tom', 'tasks.add', { title: 'Nachricht angekommen/gelesen anzeigen', for: 'Lea', doneWhen: 'Der Haken steht an jeder Nachricht', quest: quest.data?.taskId });
   assert.equal(second.error, false, second.text);
   assert.match(String(second.data?.similar), new RegExp(`Similar open: ${first.data?.taskId}`));
 });

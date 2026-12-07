@@ -3,6 +3,8 @@
 // A change here is a decision about who may do what – say it in the commit, never as a side effect of a merge. identity-sync
 // P8 (30.11.2026): a person's phone reads a file in pieces (files.piece, the same files as files.read) and its interface over
 // its link (phone.ui, phone.uiPiece – the device's own UI build) – no HTTP over a phone's channel any more.
+// Calls rebuilt P2 (07.12.2026): a person of the organisation sees a live call's state and stops or resumes it there (calls.*,
+// each also checks that the caller reads the call's chat).
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -14,7 +16,7 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 /** A person of the organisation (member), on plain LAN http or a secure transport alike. */
 const MEMBER = [
    'agents.activity', 'agents.list', 'browser.input', 'browser.navigate', 'browser.pull', 'browser.pullPart',
-   'browser.takeover', 'calendar.addIcs', 'calendar.removeSource', 'calendar.sources', 'chats.create', 'chats.direct',
+   'browser.takeover', 'calendar.addIcs', 'calendar.removeSource', 'calendar.sources', 'calls.resume', 'calls.state', 'calls.stop', 'chats.create', 'chats.direct',
    'chats.get', 'chats.list', 'chats.markRead', 'chats.members', 'chats.search', 'chats.thread', 'chats.threadNews',
    'events.subscribe', 'events.unsubscribe', 'files.get', 'files.piece', 'files.read', 'files.upload', 'files.uploadChunk',
    'messages.delete', 'messages.edit', 'messages.list', 'messages.send', 'messages.stop', 'models.list', 'notes.get',

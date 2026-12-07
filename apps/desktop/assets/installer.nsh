@@ -209,6 +209,7 @@
   Push $R0
   Push $R1
   ${GetFileName} "$INSTDIR" $R0
+  ; Keep recognizing the original install folder until upgrades from pre-rename Windows installs are no longer supported.
   ${If} $R0 == "Proactive Agent Workforce"
     ${GetParent} "$INSTDIR" $R1
     StrCpy $INSTDIR "$R1\${APP_FILENAME}"
@@ -256,7 +257,7 @@
         Pop $0
         ${If} $0 == 4
           ; install.ps1's STOP_STUCK_EXIT: the broker service would not stop (D3CB074E).
-          MessageBox MB_OK|MB_ICONEXCLAMATION "The desktop broker service did not stop. Restart Windows and uninstall again. App files are retained."
+          MessageBox MB_OK|MB_ICONEXCLAMATION "The desktop broker did not stop (its service, or a process it started). Restart Windows and uninstall again. App files are retained."
           SetErrorLevel 2
           Quit
         ${ElseIf} $0 != 0

@@ -1,0 +1,169 @@
+// Owns: what this phone does with an agent's ring – the decisions as pure Java so a host test proves them without a device
+// (calls rebuild P3, DESIGN §5.7; owner 07.12.2026: an agent rings him with sound or on the display only, on the devices
+// it chose, and Accept opens the call with audio in one tap). Input: the 'notify' event's call object {id, until, alert?,
+// devices?, with?} (apps/desktop shared/api/events.ts) and what the phone says of itself (API level, a cellular call, locked,
+// what Telecom and the full-screen permission allow). Output: the Ring (what to show) and the Plan (which channel, whether the
+// tone repeats, whether Android's own call machinery – the self-managed Telecom connection – and its full-screen call screen
+// are used, whether the CallStyle notification is). The route the Accept tap opens (#/chat/<id>?answer=<call>&autoAudio=1:
+// the page answers that ring and starts its audio inside the tap's own start) and the "With: Paula" line are made here too.
+// Rules: `alert` absent (an older PC) = sound; a word that is neither 'sound' nor 'display' = display (never louder than
+// asked); `devices` present = this phone rings only when its own device id is listed, with that entry's alert (an id the phone
+// does not know rings, a missed call is worse than a ring too many); a cellular call running = display only, never Telecom;
+// Telecom's own call screen only for a sound ring; full screen only for a sound ring on a locked phone that may use it.
+// Never: Android classes, a clock of its own, or a decision of the PC's RingPolicy (who rings when is the PC's).
+package com.teydralab.autark.android;
+
+import com.teydralab.autark.android.relay.Json;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+public final class CallRingPlan {
+    private CallRingPlan() {}
+
+    /** The channel of a sound ring ("Calls": the phone's ring tone and vibration). */
+    public static final String CHANNEL_SOUND = "calls";
+    /** The channel of a display-only ring ("Calls – quiet": a heads-up notice without sound or vibration). */
+    public static final String CHANNEL_QUIET = "calls-quiet";
+    public static final String SOUND = "sound";
+    public static final String DISPLAY = "display";
+    /** A ring lasts RING_MS (45 s) on the PC; a notice never rings longer than this, whatever the clocks say. */
+    public static final long RING_MAX_MS = 60_000;
+    /** The names of other agents in the line "With: …" are cut here, so a long ring still fits one line. */
+    static final int WITH_MAX = 3;
+
+    /** One ring for this phone. */
+    public static final class Ring {
+        public final String callId;
+        /** When the ring ends (ms since the epoch); 0 or past = it is over, the notice goes. */
+        public final long until;
+        /** The loudness the PC asked of this phone: {@link #SOUND} or {@link #DISPLAY}. */
+        public final String alert;
+        /** Names of the other agents ringing along; empty for none. */
+        public final List<String> with;
+        /** False when the PC's device list does not name this phone: no ring (an end signal still clears one). */
+        public final boolean forThisPhone;
+
+        Ring(String callId, long until, String alert, List<String> with, boolean forThisPhone) {
+            this.callId = callId;
+            this.until = until;
+            this.alert = alert;
+            this.with = with;
+            this.forThisPhone = forThisPhone;
+        }
+
+        /** The same ring on the display only (Telecom refused it, or a cellular call began). */
+        public Ring display() { return new Ring(callId, until, DISPLAY, with, forThisPhone); }
+    }
+
+    /** What the phone says of itself when the ring comes. */
+    public static final class Phone {
+        public final int sdk;
+        /** A cellular call is running or ringing (AudioManager mode IN_CALL / RINGTONE / CALL_SCREENING). */
+        public final boolean cellular;
+        /** The keyguard is up or the screen is off. */
+        public final boolean locked;
+        /** Telecom's self-managed account is registered and Telecom says an incoming call is permitted now. */
+        public final boolean telecomPermitted;
+        /** Android 14+ lets this app show a full-screen call screen (NotificationManager.canUseFullScreenIntent); before: true. */
+        public final boolean fullScreenAllowed;
+
+        public Phone(int sdk, boolean cellular, boolean locked, boolean telecomPermitted, boolean fullScreenAllowed) {
+            this.sdk = sdk;
+            this.cellular = cellular;
+            this.locked = locked;
+            this.telecomPermitted = telecomPermitted;
+            this.fullScreenAllowed = fullScreenAllowed;
+        }
+    }
+
+    /** How the ring shows. */
+    public static final class Plan {
+        /** {@link #CHANNEL_SOUND} or {@link #CHANNEL_QUIET}. */
+        public final String channel;
+        /** The ring tone repeats until the notice is touched or its time is over. */
+        public final boolean sound;
+        /** Android's call machinery: a self-managed Telecom connection rings, answers and holds the call. */
+        public final boolean telecom;
+        /** Notification.CallStyle.forIncomingCall (Android 12+); older: the plain call notice with Accept and Decline. */
+        public final boolean callStyle;
+        /** The notice carries a full-screen intent: Android shows the call screen at once on a locked phone. */
+        public final boolean fullScreen;
+
+        Plan(String channel, boolean sound, boolean telecom, boolean callStyle, boolean fullScreen) {
+            this.channel = channel;
+            this.sound = sound;
+            this.telecom = telecom;
+            this.callStyle = callStyle;
+            this.fullScreen = fullScreen;
+        }
+    }
+
+    /**
+     * The ring of a 'notify' event's `call` object for the phone with `deviceId` (null: not known), or null when it has no usable id.
+     * `now` is not needed: the ring's end is its `until`; the caller reads the clock.
+     */
+    public static Ring parse(Map<String, Object> call, String deviceId) {
+        if (call == null) return null;
+        String callId = Json.str(call, "id");
+        if (callId == null || callId.isEmpty() || !callId.matches("[A-Za-z0-9._~-]{1,200}")) return null;
+        String alert = alertOf(Json.str(call, "alert"));
+        boolean forThisPhone = true;
+        Object devices = call.get("devices");
+        if (devices instanceof List && deviceId != null && !deviceId.isEmpty()) {
+            forThisPhone = false;
+            for (Object entry : (List<?>) devices) {
+                if (!(entry instanceof Map)) continue;
+                @SuppressWarnings("unchecked") Map<String, Object> row = (Map<String, Object>) entry;
+                if (!deviceId.equals(Json.str(row, "device"))) continue;
+                forThisPhone = true;
+                String own = Json.str(row, "alert");
+                if (own != null) alert = alertOf(own);
+                break;
+            }
+        }
+        List<String> with = new ArrayList<>();
+        Object others = call.get("with");
+        if (others instanceof List) {
+            for (Object name : (List<?>) others) {
+                if (name instanceof String && !((String) name).trim().isEmpty() && with.size() < WITH_MAX) with.add(((String) name).trim());
+            }
+        }
+        return new Ring(callId, Json.num(call, "until", 0), alert, Collections.unmodifiableList(with), forThisPhone);
+    }
+
+    /** Absent = sound (an older PC); 'display' = display; any other word = display, never louder than asked. */
+    static String alertOf(String word) {
+        if (word == null) return SOUND;
+        return SOUND.equals(word) ? SOUND : DISPLAY;
+    }
+
+    /** Milliseconds this ring still lasts at `now` (at most {@link #RING_MAX_MS}); 0 or less: it is over. */
+    public static long left(Ring ring, long now) {
+        return Math.min(RING_MAX_MS, ring.until - now);
+    }
+
+    /** The decision: channel, Telecom, CallStyle, full screen. */
+    public static Plan plan(Ring ring, Phone phone) {
+        boolean sound = SOUND.equals(ring.alert) && !phone.cellular; // a cellular call running: display only
+        boolean telecom = sound && phone.telecomPermitted && phone.sdk >= 26;
+        boolean callStyle = phone.sdk >= 31 && sound; // a display ring has no full-screen intent, so Android refuses CallStyle for it: Accept/Decline as plain actions
+        // Android 12+ refuses a CallStyle notice that is neither a foreground service's nor carries a full-screen intent (seen on the
+        // emulator, 07.12.2026), so every sound ring carries one where allowed; Android itself shows only a heads-up while the phone is in use.
+        boolean fullScreen = sound && phone.fullScreenAllowed;
+        return new Plan(sound ? CHANNEL_SOUND : CHANNEL_QUIET, sound, telecom, callStyle, fullScreen);
+    }
+
+    /** The place the Accept tap opens: the call's chat, answering this ring with audio ('autoAudio' = the page starts its media leg without a second tap). */
+    public static String acceptRoute(String conversationId, String callId) {
+        if (conversationId == null || !conversationId.matches("[A-Za-z0-9._~-]{1,200}") || callId == null || !callId.matches("[A-Za-z0-9._~-]{1,200}")) return null;
+        return "#/chat/" + conversationId + "?answer=" + callId + "&autoAudio=1";
+    }
+
+    /** "With: Paula, Clara" (German "Mit: …"), or null for a ring alone. */
+    public static String withLine(List<String> with, boolean german) {
+        if (with == null || with.isEmpty()) return null;
+        return (german ? "Mit: " : "With: ") + String.join(", ", with);
+    }
+}

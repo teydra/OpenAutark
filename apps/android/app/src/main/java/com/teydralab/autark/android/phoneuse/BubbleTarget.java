@@ -7,10 +7,14 @@
 // recipient before any send and a tap on it changes it; a draft (words, shots, files) keeps the recipient it was shown
 // with; a send goes only to the chat the head showed when Send was tapped or the hold began – never to a newer target –
 // and a chat that is gone, archived or without an agent sends nothing (no other chat is guessed).
+// 04.12.2026: a task's room may have a stamp id now, so the id alone no longer tells it from a chat: the list and the summary
+// say it (`task: true`) – pickable and BubbleChat.target skip those; openedChat keeps skipping old task_ ids (a stamp opened
+// from a page address is taken as a chat; target() then refuses it when the summary says task).
 // Pure, so a host test pins it. Never: Android classes.
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -32,9 +36,22 @@ public final class BubbleTarget {
         return deviceId == null || deviceId.isEmpty() ? null : "target_name." + deviceId;
     }
 
-    /** Whether a key of PREFS is one of these (a Forget drops them all). */
+    /** Whether a key of PREFS is one of these targets (any company's). */
     public static boolean isTargetKey(String key) {
         return key != null && (key.startsWith("target.") || key.startsWith("target_name."));
+    }
+
+    /**
+     * The keys of `keys` (PREFS) a Forget of the company paired as `device` drops: that company's target and its title, and
+     * nothing of another company (N5, 4.12.2026: a Forget used to drop every company's target). `others` are the device ids of
+     * the companies that stay paired; a device id one of them shares keeps its keys. Without a device id nothing goes.
+     */
+    public static List<String> forgetKeys(Collection<String> keys, String device, Collection<String> others) {
+        List<String> out = new ArrayList<>();
+        String id = idKey(device), name = nameKey(device);
+        if (id == null || keys == null || (others != null && others.contains(device))) return out;
+        for (String key : keys) if (id.equals(key) || name.equals(key)) out.add(key);
+        return out;
     }
 
     /** The chat a page address shows (#/chat/<id>, a query left out), or null: any other place, or a task's own thread (task_…). */
@@ -100,7 +117,7 @@ public final class BubbleTarget {
                 if (!(entry instanceof Map)) continue;
                 Map<?, ?> chat = (Map<?, ?>) entry;
                 Object id = chat.get("id");
-                if (!(id instanceof String) || ((String) id).startsWith("task_")) continue;
+                if (!(id instanceof String) || ((String) id).startsWith("task_") || Boolean.TRUE.equals(chat.get("task"))) continue; // 04.12.2026: a stamped task room carries task: true
                 if (BubbleChat.target((String) id, chat) == null) continue;
                 found.add(chat);
             }

@@ -12,10 +12,10 @@ import type { CompanyStart } from '../shared/model/companies.ts'; // B-078
 export interface HostMedia {
   /**
    * Up to KEYFRAME_LIMITS.frames keyframes of a stored video (blob id): the opening shot, the
-   * biggest scene changes, then even coverage; JPEG ≤ 768 px with timestamps, in time order.
+   * biggest scene changes, then even coverage; JPEG ≤ 768 px (R41: or ≤ `edge`, KEYFRAME_LIMITS.minEdge…edge) with timestamps, in time order.
    * Rejects with a user-safe WorkforceError (format not supported, no picture, timeout, busy).
    */
-  keyframes(input: { fileId: string; mime?: string; frames: number }): Promise<Keyframes>;
+  keyframes(input: { fileId: string; mime?: string; frames: number; edge?: number }): Promise<Keyframes>;
   /**
    * B-058 G6: any recording or video the window can decode (blob id) as 16 kHz mono PCM16, from `startMs`
    * for at most `maxMs` (AUDIO_DECODE_LIMITS; a long MP3/OGG/WebM is read only up to the span, MP4/M4A/MOV
@@ -49,7 +49,8 @@ export interface Host {
   kind: 'electron' | 'node';
   /** Encrypts small secrets with the OS keychain (Electron safeStorage / DPAPI). */
   encrypt(plain: string): Promise<Uint8Array>;
-  decrypt(cipher: Uint8Array): Promise<string>;
+  /** `deadlineMs`: how long to wait for the keychain (Electron host; default 15 s) – a timeout rejects with WorkforceError 'timeout'. */
+  decrypt(cipher: Uint8Array, options?: { deadlineMs?: number }): Promise<string>;
   /** Native notification; resolves true when clicked. */
   notify(input: { title: string; body: string; silent?: boolean; tag?: string }): Promise<boolean>;
   openExternal(url: string): Promise<void>;
@@ -79,6 +80,9 @@ export interface Host {
    * themselves (headless: the person or the service manager restarts the process).
    */
   restart?(): Promise<void>;
+  /** Repair only: a full app relaunch moves the company after Chromium releases its locks. */
+  repairFresh?(schema?: number): Promise<void>;
+  repairDownloads?(): Promise<string>;
   /** MM7: long start work is about to run before the runtime is ready (applying a staged restore); the host waits longer. */
   extendBoot?(reason: 'restore'): Promise<void>;
   /**
@@ -89,7 +93,7 @@ export interface Host {
   install?(installer: string): Promise<void>;
   /** 19.11.2026 (system.update): this PC's Update button – check the official feed, download and install; E4: the updater's verdict. Missing headless. */
   update?(): Promise<import('../shared/model/devices.ts').UpdateAnswer>;
-  /** B-072: opens a company on this PC (main/companies.ts): its window opens, this one goes to the tray. Missing headless. */
+  /** B-072: opens a company on this PC (main/companies.ts): its window opens beside this one. Missing headless. */
   openCompany?(input: { id?: string | null; create?: boolean; start?: CompanyStart }): Promise<{ ok: true; id: string | null }>;
   /** 16.11.2026: takes a company off this PC (main/company-remove.ts): it stops and its folder goes to the recycle bin. Missing headless. */
   removeCompany?(input: { id: string | null; name?: string }): Promise<{ ok: true }>;

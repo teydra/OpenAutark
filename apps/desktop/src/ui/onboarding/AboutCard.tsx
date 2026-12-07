@@ -10,9 +10,13 @@
 // 17.11.2026 (owner 06.11.: sharing stays on by default; it must be seen and easy to turn off): under the mode rows one
 // ticked box, "Public library" – unticked, Start writes settings.library.publish false (Settings › Security has the switch).
 // The typed name, company, the mode choice and the tick survive a remount (desktop ↔ phone shell) and Back until Start.
-// 25.11.2026: below it a second ticked box, "Anonymous usage count" (settings.usage.count, runtime/usage; README › What Autark
-// counts) with what is sent – unticked, Start writes usage.count false (Settings › Security has the switch).
-// Owns: this card. Never: creates agents, changes a setting other than the profile, security, library.publish and usage.count, or
+// 25.11.2026: below it the anonymous usage count; since 02.12.2026 it has no tick – one line says what is counted
+// (settings/usage-count.ts; README › What Autark counts).
+// 30.11.2026 (Felix, Konrad's decision on Mika's first-minute finding, task_mp9q72bg): the mode choice comes first, above
+// the name and well before the two ticks, under the question "How far may your team go?" – the welcome card points here
+// ("in step 2 you choose how much it may do without asking"). Trust AI stays the default (owner 19.11.2026); its row says
+// concretely what it does without asking, with Secure right beside it (MODE_ROWS).
+// Owns: this card. Never: creates agents, changes a setting other than the profile, security and library.publish, or
 // draws the tour.
 
 import { useState } from 'preact/hooks';
@@ -21,16 +25,20 @@ import { settings, updateSettings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { firstRunSecurity, MODE_ROWS } from '../settings/security-model.ts';
-import { USAGE_TEXT, USAGE_TITLE, usageOn, usagePatch } from '../settings/usage-count.ts';
+import { USAGE_LINE } from '../settings/usage-count.ts';
 import { startSpotlight } from '../tour/Spotlight.tsx';
-import { libraryPatch, previousStep, profilePatch } from './first-run-model.ts';
+import { hasCompany, libraryPatch, previousStep, profilePatch } from './first-run-model.ts';
 import { finishFirstRun, goStep } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
 
 const value = (event: Event) => (event.currentTarget as HTMLInputElement).value;
 
 /** What the person typed and chose outlives a remount (the window switching between desktop and phone shell) until Start. */
-const draft: { name?: string; company?: string; mode?: SecurityMode; share?: boolean; usage?: boolean } = {};
+const draft: { name?: string; company?: string; mode?: SecurityMode; share?: boolean } = {};
+
+/** The mode choice's heading (the website's words) and where it can be changed later. */
+export const MODE_QUESTION = 'How far may your team go?';
+export const MODE_LATER = 'You can change this later in Settings › Security.';
 
 /** The tick's text (the README's "The public library" says the same in full). */
 export const SHARE_TITLE = 'Public library';
@@ -46,22 +54,21 @@ export function AboutCard() {
   const setMode = (next: SecurityMode) => { draft.mode = next; setModeState(next); };
   const [share, setShareState] = useState(draft.share ?? settings.value?.library?.publish !== false);
   const setShare = (next: boolean) => { draft.share = next; setShareState(next); };
-  const [usage, setUsageState] = useState(draft.usage ?? usageOn(settings.value)); // 25.11.2026: the anonymous usage count, on unless unticked
-  const setUsage = (next: boolean) => { draft.usage = next; setUsageState(next); };
   const [busy, setBusy] = useState<'start' | 'back' | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
 
+  const canStart = busy === null && hasCompany(company);
   const start = async () => {
+    if (!canStart) return;
     setBusy('start');
     setError(undefined);
     try {
       const patch = profilePatch(settings.value?.profile, name, company);
       const library = libraryPatch(settings.value?.library, share);
       const security = firstRunSecurity(settings.value?.security, mode);
-      const count = usagePatch(settings.value?.usage, usage);
-      if (patch || library || security || count) await updateSettings({ ...(patch ? { profile: patch } : {}), ...(library ? { library } : {}), ...(security ? { security } : {}), ...(count ? { usage: count } : {}) });
+      if (patch || library || security) await updateSettings({ ...(patch ? { profile: patch } : {}), ...(library ? { library } : {}), ...(security ? { security } : {}) });
       await finishFirstRun();
-      delete draft.name; delete draft.company; delete draft.mode; delete draft.share; delete draft.usage; // saved: a later "Set up again" starts from the settings
+      delete draft.name; delete draft.company; delete draft.mode; delete draft.share; // saved: a later "Set up again" starts from the settings
       startSpotlight(); // B-085: the short tour over the Manager's chat the first run just opened
     } catch (failure) { toastError(failure, 'Could not start'); setError('Could not start – try again.'); } finally { setBusy(null); }
   };
@@ -75,20 +82,10 @@ export function AboutCard() {
   return (
     <Card id="first-run-about" title="About you" actions={<>
       <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => void back()}>Back</Button>
-      <Button variant="primary" busy={busy === 'start'} disabled={busy !== null} onClick={() => void start()}>Start</Button>
+      <Button variant="primary" busy={busy === 'start'} disabled={!canStart} onClick={() => void start()}>Start</Button>
     </>}>
-      <div class="first-run-fields">
-        <label class="first-run-field">
-          <span class="field-label">Your name</span>
-          <input class="input" autocomplete="name" maxLength={120} value={name} onInput={(event) => setName(value(event))} />
-        </label>
-        <label class="first-run-field">
-          <span class="field-label">Company</span>
-          <input class="input" autocomplete="organization" maxLength={200} placeholder="Optional" value={company} onInput={(event) => setCompany(value(event))} />
-        </label>
-      </div>
-      <fieldset class="first-run-access">
-        <legend class="field-label">Security</legend>
+      <fieldset class="first-run-access first-run-mode">
+        <legend class="field-label">{MODE_QUESTION} <span class="first-run-access-note">{MODE_LATER}</span></legend>
         {MODE_ROWS.map((row) => (
           <label key={row.id} class={`first-run-access-row${mode === row.id ? ' chosen' : ''}`}>
             <input type="radio" name="first-run-mode" value={row.id} checked={mode === row.id} onChange={() => setMode(row.id)} />
@@ -96,14 +93,22 @@ export function AboutCard() {
           </label>
         ))}
       </fieldset>
+      <div class="first-run-fields">
+        <label class="first-run-field">
+          <span class="field-label">Your name</span>
+          <input class="input" autocomplete="name" maxLength={120} value={name} onInput={(event) => setName(value(event))} />
+        </label>
+        <div class="first-run-field">
+          <label class="field-label" for="first-run-company">Company</label>
+          <input id="first-run-company" class="input" required aria-describedby="first-run-company-help" autocomplete="organization" maxLength={200} placeholder="e.g. Studio North" value={company} onInput={(event) => setCompany(value(event))} />
+          <small id="first-run-company-help" class="first-run-access-note">Your agents use this name to know who they work for.</small>
+        </div>
+      </div>
       <label class={`first-run-access-row first-run-share${share ? ' chosen' : ''}`}>
         <input type="checkbox" checked={share} onChange={(event) => setShare(event.currentTarget.checked)} />
         <span class="first-run-access-text"><span class="first-run-access-title">{SHARE_TITLE}</span> – {SHARE_TEXT}</span>
       </label>
-      <label class={`first-run-access-row first-run-share${usage ? ' chosen' : ''}`}>
-        <input type="checkbox" checked={usage} onChange={(event) => setUsage(event.currentTarget.checked)} />
-        <span class="first-run-access-text"><span class="first-run-access-title">{USAGE_TITLE}</span> – {USAGE_TEXT}</span>
-      </label>
+      <p class="first-run-note first-run-usage">{USAGE_LINE}</p>
       <StatusLine text={error} tone="error" />
     </Card>
   );

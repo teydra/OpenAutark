@@ -117,7 +117,7 @@ function policyScope(o: Obj): { agentId?: string; conversationId?: string } {
 }
 
 /**
- * B-083: an agent's start model with its origin – a changed pin names the person now ("Stanislaus set it on my page";
+ * B-083: an agent's start model with its origin – a changed pin names the person now ("Alex set it on my page";
  * cleanPolicy caps the name), an unchanged one keeps its own.
  */
 function withOrigin(ctx: HandlerContext, agentId: string, policy: ModelPolicy): ModelPolicy {
@@ -169,6 +169,7 @@ function mayRefresh(params: unknown): boolean {
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- accounts
   table.add('accounts.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.accounts.list());
+  table.add('accounts.running', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.dispatcher.accountsInUse?.() ?? {});
   table.add('accounts.detect', { agent: 'open', secure: true, params: { type: 'object', properties: { force: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.detect(optBool(input(params), 'force') ?? false));
   table.add('accounts.add', { agent: 'accounts', secure: true, params: {
     type: 'object',
@@ -211,11 +212,12 @@ export function register(table: HandlerTable): void {
       credits: { type: ['boolean', 'null'] },
       extraUsage: { type: ['boolean', 'null'] },
       thisPcOnly: { type: ['boolean', 'null'] },
+      planVoice: { type: ['boolean', 'null'] },
     },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean } = {};
+    const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean } = {};
     const label = optText(o, 'label', { max: 80 });
     if (label !== undefined) patch.label = label;
     const priority = optNum(o, 'priority', { min: -10_000, max: 10_000 });
@@ -229,6 +231,9 @@ export function register(table: HandlerTable): void {
     if (extraUsage !== undefined) patch.extraUsage = extraUsage;
     const thisPcOnly = optBool(o, 'thisPcOnly'); // 17.11.2026: a plan login stays on this PC, or goes to the company's PCs (the person's choice either way)
     if (thisPcOnly !== undefined) { personOnly(ctx, 'Choosing where a sign-in is used'); patch.thisPcOnly = thisPcOnly; }
+    const planVoice = optBool(o, 'planVoice'); // 07.12.2026 calls P4b: a ChatGPT plan speaks in calls (unofficial) – the person's switch
+    if (planVoice === true) personOnly(ctx, 'Using a ChatGPT plan for calls');
+    if (planVoice !== undefined) patch.planVoice = planVoice;
     return ctx.services.accounts.update(id(o), patch);
   });
   // 23.11.2026 (task_pkzytj9m): "Let the AI set it up" – the personal manager's to-do for a Claude plan's monthly API credits

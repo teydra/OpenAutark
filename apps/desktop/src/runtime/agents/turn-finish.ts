@@ -33,6 +33,10 @@
 // (split-turn.ts). Unterbewusstsein v1 (14.11.2026): nothing of the subconscious runs after a turn.
 // B-083: the run names what the turn really ended on – its route after an in-turn switch – and its temperature; B-089: its
 // cached input, model calls and where the effort came from.
+// 04.12.2026 (idle mark, DESIGN B1): the outcome carries `idle` (the final text held a line <idle/> – chatBlocks reads it,
+// so it never reaches a chat, a spoken answer or the journaled Answer), `worked` (an effectful call ran), `unanswered` (the
+// chat of the person's line the `silent` rule found unanswered – a text of only <idle/> counts as none) and `call`; the
+// dispatcher hands them to runtime/idle/turn-end.ts.
 // Owns: those end-of-turn posts, repair notes, run status and outcome mapping.
 // Never: advances the cursor for failed/stopped turns (their input is delivered again), counts account limits,
 // sign-in/connection problems or user interrupts as model failures, lets a block that cannot become a to-do fail the turn
@@ -47,7 +51,7 @@ import { repairNotesOf } from '../../shared/blocks/parse.ts';
 import { takeTurnRead } from '../chat/turn-reads.ts';
 import { awaitsAnswer, journalAnswer } from './publishing.ts';
 import { addressedSeqs } from '../chat/addressed.ts';
-import { chatBlocks, todos, type ChatOutbox } from './chat-out.ts';
+import { chatBlocks, stripIdle, todos, type ChatOutbox } from './chat-out.ts';
 import { answeredAlready, MIMICKED_NOTE, onlyCallRecords, saidThisRun, silentNote } from './net-repeat.ts';
 import { healsItself, isOutage } from './outages.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
@@ -133,6 +137,8 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   let finalMessage: Message | undefined;
   let wait: TurnOutcome['wait']; // Einfach-Runde 2 point 3: the wake goes back (dispatch-runs.ts)
   let paused = false; // an account outage: no failure, no line – the run is cut and its work goes on
+  let idle = false; // 04.12.2026: the final text held <idle/> (chatBlocks) – runtime/idle/turn-end.ts reads it
+  let unanswered: string | undefined; // 04.12.2026: the person's line this turn left unanswered – an open loop
   // B-050 round 4: how far chat.read showed this turn its own chat completely – seen, like its input, once it ends done.
   const readTo = takeTurnRead(services, request.runId, conversationId);
 
@@ -167,7 +173,8 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   let answer = '';
   if (stop === 'done') {
     answer = result.text || attempt.streamed;
-    const { blocks, rest } = chatBlocks(answer, { final: true });
+    const { blocks, rest, idle: marked } = chatBlocks(answer, { final: true });
+    idle = marked;
     const mimicked = onlyCallRecords(rest); // BEFUND §3: a turn that "called" a tool by writing its record ran nothing
     const cursor = Math.max(turn.lastSeq, request.control.steeredSeq);
     const files = result.files ?? []; // engine outputs (e.g. generated images) reach a chat as attachments
@@ -202,7 +209,9 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       if (late) { const line = services.chats.postAgentMessage(conversationId!, agentId, request.runId, { body: late, meta }); todos(services, line); finalMessage ??= line; }
     });
     // 30.11.2026 (feedback 80A52336): a turn without any text while a person's line awaited it sends nothing – the next one is told.
-    const silent = awaited && !answer.trim() && !files.length && !saidThisRun(services, { runId: request.runId, agentId, chatId: awaited }) ? awaited : undefined;
+    // 04.12.2026: a text that held only <idle/> sent nothing either.
+    const silent = awaited && !stripIdle(answer).text.trim() && !files.length && !saidThisRun(services, { runId: request.runId, agentId, chatId: awaited }) ? awaited : undefined;
+    unanswered = silent;
     saveRepairNotes(services, agentId, thread, [...repairNotesOf(answer), ...(out?.notes ?? []), ...(out?.untold ?? []), ...(mimicked ? [MIMICKED_NOTE] : []), ...(silent ? [silentNote(silent)] : [])]);
   } else {
     // 30.11.2026: what did not arrive in this turn is told on the next one here too, a block cut off mid-way included.
@@ -239,7 +248,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     if (late) { const line = services.chats.postAgentMessage(conversationId!, agentId, request.runId, { body: late, meta }); todos(services, line); finalMessage ??= line; }
   }
   const visibility: AnswerVisibility = finalMessage || out?.posted.length ? 'notify' : 'internal';
-  journalAnswer(services, request.runId, answer, visibility, finalMessage?.id);
+  journalAnswer(services, request.runId, stripIdle(answer).text, visibility, finalMessage?.id); // 04.12.2026: the mark is no answer (a part's result reads this)
 
   const status: RunStatus = paused ? 'interrupted' : runStatus(stop); // an account outage is no failure: the run was cut, its work goes on
   const cost = priceTurn(services, turn, attempt, request.runId);
@@ -286,7 +295,11 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   }
 
   splitTurnEnded(services, plan, turn, request, attempt, status); // B-057: a split's end → the split service; the agent's own turn starts / gathers its groups
-  return { runId: request.runId, status, messageId: finalMessage?.id, error: status === 'failed' || paused ? result.error?.message : undefined, ...(wait ? { wait } : {}) };
+  const worked = (attempt.tools ?? []).some(effectful); // 04.12.2026: a check-in turn that worked starts its count over
+  return {
+    runId: request.runId, status, messageId: finalMessage?.id, error: status === 'failed' || paused ? result.error?.message : undefined, ...(wait ? { wait } : {}),
+    ...(idle ? { idle: true } : {}), ...(worked ? { worked: true } : {}), ...(unanswered ? { unanswered } : {}), ...(plan.callId ? { call: true } : {}),
+  };
 }
 
 /** Einfach-Runde 2 point 3: an account outage – a usage limit, nothing reachable, no setup to change (errorOutcome) – is no failure of the work. */

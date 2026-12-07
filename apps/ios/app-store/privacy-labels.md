@@ -1,0 +1,87 @@
+# App-Datenschutz („Privacy Nutrition Label“) der iPhone-App im App Store – Variante B
+
+Stand 04.12.2026, Juri, nach Veras Label aus dem Quelltext des Store-Builds (`STORE-PRIVACY-LABEL.md`, 04.12. 23:00; Konrad:
+wo etwas offen ist, lieber mehr angeben als zu wenig). Grundlage ist `8a095c99` (PR #150). Variante A („Data Not Collected“) ist
+verworfen, weil sie nicht belegt ist. Die Datei gilt für den App-Store-Build (Konfiguration Release, Flag `APP_STORE`), nicht für
+Debug-, Simulator- oder Nicht-Store-Builds. Das Manifest `Autark/Resources/PrivacyInfo.xcprivacy` sagt dasselbe wie diese Datei.
+**App Store Connect wird erst nach der Freigabe** auf genau diese eine Angabe gesetzt.
+
+Apples Maßstab (developer.apple.com/app-store/app-privacy-details): „Erfasst“ heißt, Daten verlassen das Gerät so, dass **wir oder ein
+Drittpartner** (dessen Code in der App steckt oder der in unserem Auftrag arbeitet) **länger darauf zugreifen können, als für die
+Bearbeitung der Anfrage in Echtzeit nötig ist**. Der eigene PC der Person ist weder „wir“ noch ein Drittpartner.
+
+## Kurzantwort
+
+**„Do you or your third-party partners collect data from this app?“ → Ja**, genau ein Datentyp:
+
+| Apple-Kategorie | Was konkret | Zweck | Mit Identität verknüpft | Tracking |
+|---|---|---|---|---|
+| **Identifiers › Device ID** | IP-Adresse beim Treffpunkt, öffentlicher Geräteschlüssel (dauerhaft je Gerät), Verbindungszeit | **App Functionality** (Verbindung zum eigenen PC herstellen) | **Nein** | **Nein** |
+
+Warum angegeben: Der Treffpunkt läuft bei Render hinter Cloudflare. Render hält IP-Daten laut eigener Datenschutzerklärung „as long as
+we need it“ und verarbeitet sie laut DPA (Z. 1.4, 6.2.4) als eigener Verantwortlicher. Apple zählt das als „erfasst“, sobald ein
+Drittpartner Daten länger lesbar hält, als die Anfrage braucht, und ordnet IP-Adressen nach ihrer Verwendung ein, z. B. als Device ID.
+
+Warum „nicht verknüpft“: Die App hat kein Konto, keinen Namen und keine E-Mail. Der Geräteschlüssel ist ein Gerätemerkmal, kein Konto,
+und der Treffpunkt kennt keine Person. Das ist eine Auslegung (Vera). Verlangt Apple auf Rückfrage „verknüpft“, stellen wir um.
+
+Manifest: `NSPrivacyCollectedDataTypes` mit genau einem Eintrag (`NSPrivacyCollectedDataTypeDeviceID`, Linked false, Tracking false,
+Zweck `NSPrivacyCollectedDataTypePurposeAppFunctionality`), `NSPrivacyTracking` false, `NSPrivacyTrackingDomains` leer,
+Required-Reason-API `UserDefaults` mit `CA92.1` (unverändert).
+
+Die drei Kategorien der Angabe in App Store Connect vom 03.12. (Kundensupport, Fotos, Diagnose) kommen **nicht** zurück, denn sie
+waren mit dem Feedback-Formular begründet, und das ist im Store-Build nicht vorhanden.
+
+## Was der Store-Build sendet und wie es eingeordnet ist
+
+| Weg | Was dort ankommt | Einordnung | Fundstelle |
+|---|---|---|---|
+| Eigener PC der Person (direkt oder über den Treffpunkt) | Chats, Fotos, Dokumente, Text, geteilte Inhalte | Ende-zu-Ende verschlüsselt an das eigene Gerät der Person: Handshake mit ephemerem X25519, beide Geräteschlüssel signieren, je Richtung ein AES-256-GCM-Schlüssel; nach dem Handshake keine Klartextframes. Der Treffpunkt leitet beim Umweg laut seinem Code-Kommentar nur diese verschlüsselten Frames weiter → nicht erfasst | `Core/PeerChannel.swift` (Kopf: „ephemeral X25519, both device keys sign the transcript, HKDF into one AES-256-GCM key per direction“; „Never: … a text frame after the handshake“), `services/remote-relay/src/relay.ts` Kopf („opaque binary frames (the devices' own end-to-end-encrypted peer channel)“), `Core/DirectPipe.swift` |
+| Treffpunkt-Server `wss://telecoding-relay.onrender.com/autark` | IP-Adresse und Port, öffentlicher Geräteschlüssel, Verbindungszeit; verschlüsselte Bytes beim Umweg | Unser Relay-Code hält das nur im Arbeitsspeicher, solange das Gerät verbunden ist, und schreibt laut Code keine Adressen, Schlüssel oder Inhalte in Logs oder auf Platte. Er gibt die gesehene Adresse an Geräte weiter, die das Gerät gekoppelt haben oder zur selben Firma gehören (Anwesenheit). Der Dienst läuft auf **Render** hinter dessen **Cloudflare**-Netz; beide verarbeiten Verbindungsdaten (IP, Zeit) unter eigenen Bedingungen. Render hält IP-Daten laut seiner Datenschutzerklärung „as long as we need it“, ohne feste Frist, und verarbeitet sie laut DPA (Z. 1.4, 6.2.4) als eigener Verantwortlicher (Vera, 04.12.). **Angegeben als Device ID, App Functionality, nicht verknüpft, kein Tracking** | `Core/ConnectionAddress.swift`, `services/remote-relay/src/relay.ts` (Kopf, `entry`/`presence`), `services/remote-relay/src/company.ts` Kopf („every device of a company sees the others online, with the address it is seen on“), openautark.com/privacy#meeting-server |
+| Oberflächen-Aktualisierung | – | Im Store-Build aus: `UiUpdate.updatesEnabled = false`, keine Schlüssel, kein Abruf; die Oberfläche kommt nur aus dem App-Bundle | `Core/UiUpdate.swift` (`#if APP_STORE`) |
+| Feedback-Formular | – | Im Store-Build nicht vorhanden (Einstellungen, Befehlspalette, `/feedback`, Versand und Warteschlange gesperrt); die CSP des Store-Builds erlaubt nur `connect-src 'self' blob:` | `apps/desktop/src/ui/feedback/*` (`iosStoreTextOnly()`), `Core/UiFiles.swift` Z. 27, `Tests/CoreTests/UiTests.swift` |
+| Sprache, Aufnahme, Anrufe | – | Im Store-Build gesperrt, in der Oberfläche und nativ (`StoreVoicePolicy`) | `Core/StoreVoicePolicy.swift` |
+| Nutzungssignal | – | Die iPhone-App sendet keines; Aktivität kann nur am verbundenen PC als dessen Nutzung zählen, das sendet der PC | `git grep usage` in `apps/ios`: kein Aufruf |
+| Push-Token | – | Aus (`AutarkPushEnabled: false`); wird Push eingeschaltet, ist das Label vorher neu zu prüfen | `project.yml`, `Core/PushRegistration.swift` |
+| Drittanbieter-Code | – | Einzige Paketabhängigkeit `apple/swift-crypto`; kein Analyse-, Absturz- oder Werbe-SDK | `Package.swift` |
+| Protokolle, Keychain, App-Group | – | Bleiben auf dem Gerät (`os.Logger`, `AfterFirstUnlockThisDeviceOnly`) | `Core/RelayLink.swift`, `Platform/KeychainStore.swift` |
+
+Daten, die Apple selbst über TestFlight, Absturzberichte mit Opt-in der Person oder die Systemeinstellungen erhebt, sind Apples
+Erhebung und gehören nicht in dieses Label.
+
+**Tracking: Nein.** Kein IDFA, kein AdSupport/AppTrackingTransparency, keine Tracking-Domains.
+
+## Freigabe und Nachträge (Vera, 04.12.)
+
+Variante B ist von Vera datenschutzseitig freigegeben (Konrads Ja), unter diesen Bedingungen:
+
+- Das Archiv des freigegebenen Builds enthält **genau ein** `*.xcprivacy`, mit dem Inhalt oben. `Tools/verify-archive.sh` druckt jeden
+  Datenschutz-Manifest des Archivs per `plutil -p` und bricht ab, wenn es nicht genau eines mit genau dieser Device-ID-Angabe ist.
+- App Store Connect wird erst nach Veras Gegenlesung der SHA und des Archivberichts auf diese eine Angabe gesetzt (Device ID ›
+  App Functionality › nicht verknüpft › kein Tracking).
+- Keine Änderung am Store-Build ohne erneute Prüfung (siehe unten).
+
+Offen sind noch einige Punkte. Sie können das Label nur verkleinern, und keiner davon hält die Angabe auf:
+
+1. Render: Log-Stream-Ziele, Aufbewahrung und Zugriff auf Dienst- und Edge-Protokolle mit IP. Anfrage am 04.12. gesendet.
+   Felix' Angabe (04.12., von Vera nicht bestätigt):
+   - Die Anwendungslogs der letzten zwei Tage zeigen keine Client-IPs.
+   - Ein Log-Stream-Ziel ist nicht eingerichtet.
+   - Der Tarif hält Dienstlogs 7 Tage und hat keine HTTP-Request-Logs.
+   - Render-interne Edge-Protokolle sind über unseren Zugang nicht einsehbar.
+
+   Antwortet Render, dass nichts länger gehalten wird, als die Verbindung braucht, kann die Angabe entfallen.
+2. Cloudflare: Zugriffs- oder Edge-Protokolle, die wir einsehen könnten.
+3. Region: Das Einstellungsfeld zeigt „Frankfurt (EU Central)“, der DNS-Name führt aber auf `gcp-us-west1-1.origin.onrender.com`. Bis
+   das geklärt ist, machen wir keine Aussage zur Region.
+4. Der laufende Relay-Stand ist noch gegen den geprüften Quellstand zu belegen (Deploy-Commit des Dienstes).
+
+## Wenn sich der Store-Build ändert
+
+Neu prüfen, bevor ein Build mit dieser Änderung hochgeladen wird: Feedback, Nutzungssignal oder Push im Store-Build, ein neues
+Paket oder SDK, ein neuer Netzwerkweg in `apps/ios` oder in der gebündelten Oberfläche, eine eigene Datenhaltung des Treffpunkts.
+
+## Weitere Pflicht aus 5.1.1(i): Datenschutz-Link in der App
+
+Settings › Devices › Connection verlinkt `https://openautark.com/privacy/#meeting-server` (`apps/desktop/src/ui/settings/connect-text.ts`).
+Konto-Löschung (5.1.1(v)) entfällt: Die App hat kein Konto.

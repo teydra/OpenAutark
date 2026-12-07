@@ -1,7 +1,6 @@
-/* Tasks in a chat and their shared parts (R3-U2): status glyphs, owner badges, the thin progress bar, the step
-   checklist (ChatGPT phone-photo style: round circles, check + strike-through, small grey secondary lines, no card
-   per item), results and follow-up chips, the task bubble in chats (also as a compact line and as a reference). The
-   Tasks page has its own sheets (tasks-page.css, tasks-detail.css).
+/* Tasks in a chat and their shared parts (R3-U2): status glyphs, owner badges, the thin progress bar, the task chip in
+   chats. 04.12.2026: the step checklist and the result block went with StepList and ResultView (a task opens as the
+   normal chat). The Tasks page has its own sheets (tasks-page.css, tasks-detail.css).
    Owns: these classes. Never: colors outside tokens.css, ask widget internals (widgets.css), shell geometry. */
 
 /* ---------------------------------------------------------------- glyphs and marks */
@@ -16,42 +15,6 @@
 .task-bar { position: relative; display: block; flex: 1 1 auto; min-width: 48px; height: 4px; overflow: hidden; border-radius: 2px; background: var(--field); } /* --field: the empty track stays visible on the dark surface too (--line nearly vanished there) */
 .task-bar-value { display: block; height: 100%; border-radius: inherit; background: var(--text); transition: width .3s ease; }
 
-
-/* ---------------------------------------------------------------- steps */
-.step-list { margin: 10px 0 0; padding: 0; list-style: none; }
-.step-row { display: flex; align-items: flex-start; gap: 12px; padding: 6px 0; }
-.step-toggle { display: grid; place-items: center; flex: none; width: 28px; height: 28px; margin: -4px; border-radius: 50%; }
-.step-toggle:hover .step-circle { border-color: var(--secondary); }
-.step-circle { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border: 1.5px solid var(--field); border-radius: 50%; color: var(--muted); font-size: calc(10px * var(--ui-text, 1)); line-height: 1; }
-.step-circle[data-status=done] { border-color: var(--text); background: var(--text); color: var(--surface); }
-.step-circle[data-status=working] { border-color: var(--secondary); color: var(--secondary); }
-.step-circle[data-status=waiting] { border-style: dashed; }
-.step-circle[data-status=needs_you] { border-color: var(--warn); color: var(--warn); }
-.step-number { font-weight: 600; }
-.step-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding-top: 1px; }
-.step-title { color: var(--text); font-size: calc(14px * var(--ui-text, 1)); line-height: 1.4; overflow-wrap: anywhere; }
-.step-row.done .step-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--field); }
-.step-row.dropped .step-title { color: var(--muted); }
-.step-sub { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.4; overflow-wrap: anywhere; }
-/* B-080: a step's text opens the step (StepList.tsx) – a pointer and an underline on hover, nothing moves; a done
-   step keeps its strike-through beside the underline */
-.step-open { cursor: pointer; text-align: left; }
-.step-open:hover .step-title { text-decoration: underline; text-underline-offset: 3px; }
-.step-row.done .step-open:hover .step-title { text-decoration-line: line-through underline; }
-
-/* ---------------------------------------------------------------- result */
-.task-result { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-.task-result-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: calc(12px * var(--ui-text, 1)); }
-.task-result-summary { color: var(--text); font-size: calc(14px * var(--ui-text, 1)); line-height: 1.55; }
-.task-result-also { margin-top: 8px; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
-.task-result-also ul { margin: 2px 0 0; padding-left: 18px; }
-.task-result-label { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }
-.task-followups { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.followup-anchor { display: inline-flex; max-width: 100%; }
-.followup-chip { border: 1px solid var(--line); font-size: calc(12px * var(--ui-text, 1)); }
-.followup-chip.paused { color: var(--muted); }
-.followup-chip.ended { color: var(--muted); text-decoration: line-through; }
-.followup-chip.static { cursor: default; }
 
 
 /* ---------------------------------------------------------------- a task in a chat: its live chip (TaskChip.tsx, rebuild
@@ -76,7 +39,6 @@ button.task-chip:hover { background: var(--hover); }
 .task-notes.clamped { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
 
 .text-button.inline { padding: 0; font-size: calc(12px * var(--ui-text, 1)); text-decoration: underline; text-underline-offset: 2px; }
-@media (pointer: coarse) { .step-toggle { width: 44px; height: 44px; margin: -12px; } }
 
 
 /* A whole checklist label is a 44-px touch target; row summaries stay on one line. */
@@ -101,10 +63,6 @@ button.task-chip:hover { background: var(--hover); }
 .wcard { padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: var(--r-xl); background: var(--surface); }
 .wcard.resting { border-left-color: var(--field); }
 .wcard[aria-busy=true] { opacity: var(--disabled-opacity); }
-.wcard-question { margin: 0; color: var(--text); font-size: calc(15px * var(--ui-text, 1)); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
-.wcard-open { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0; color: inherit; font: inherit; text-align: left; } /* the question opens its task – a 44 px target like the answers */
-.wcard-open:hover { text-decoration: underline; text-underline-offset: 2px; }
-.wcard-meta { margin: 4px 0 0; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.45; }
 .wcard-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .wcard-btn { max-width: 100%; overflow-wrap: anywhere; min-width: 44px; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 22px; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); }
 .wcard-btn:hover:not(:disabled) { background: var(--hover); }

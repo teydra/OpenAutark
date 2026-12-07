@@ -31,6 +31,12 @@
 // 'mix.stop' {id}, a newer 'mix.start' and a page that goes end it.
 // task_zz5dc291 01.12.2026: the page's 'clip' {id} (a tap on "Paste picture from clipboard") – ClipPicture reads the
 // clipboard's picture then and answers 'clip' {id, name, mime, data} or {id, problem}; 'status' says clip:true.
+// 07.12.2026 (calls rebuild P3): the page's 'call.audioRoutes' is answered {t:'call.audioRoutes', routes:['earpiece'|'speaker'|'bluetooth'…],
+// current, error?} and its 'call.audioRoute' {route} switches and is answered with the same message (CallAudioRoute); the same message
+// goes to the page again when a headset comes or goes; 'status' says audioRoute:true so the page knows. An accepted ring's call:
+// 'voice.live' also tells CallSession (MainActivity.voiceLive) – the Accept's route, #/chat/<id>?answer=<call>&autoAudio=1, is the page's cue.
+// The page takes that cue only after asking {t:'call.accepted'}, answered {t:'call.accepted', callId} with the ring whose Accept was
+// tapped here ('' when none): an address alone never opens the microphone (calls review U-1, 07.12.2026).
 // FCMWSZNH 24.11.2026: 'paste' {name, mime, data (base64)} – a picture from the keyboard's clipboard row (KeyboardContent) – goes to the page, which pastes it into its focused field. Never: addJavascriptInterface, a second port, a message from another origin, a picture of anything but
 // the app's window, or the plan login to the page.
 package com.teydralab.autark.android;
@@ -85,6 +91,7 @@ final class NativePort {
         /** The page's voice capture went live (on) or ended; kind 'call', 'dictation' or null. */
         void voiceLive(boolean on, String kind);
         void updateIdle(long request, boolean ready);
+        boolean inFront();
     }
 
     private static final String TAG = "AutarkPort";
@@ -106,7 +113,11 @@ final class NativePort {
     private final PhoneSpeech speech;
     private final PhoneDownloads downloads;
     private WebMessagePort port;
+    private static final java.util.concurrent.atomic.AtomicInteger SYNC_PORTS = new java.util.concurrent.atomic.AtomicInteger();
+    private int syncGeneration, syncProbe;
     private WebView view;
+    /** The page's audio picker hears devices come and go (CallAudioRoute.watch). */
+    private android.media.AudioDeviceCallback routeWatch;
     private JSONObject companies;
     private JSONObject status;
     private String crash;
@@ -145,6 +156,7 @@ final class NativePort {
         }, main);
         loaded.postWebMessage(new WebMessage("autark-port", new WebMessagePort[] { ends[1] }), Uri.parse(own));
         port = mine;
+        syncGeneration = SYNC_PORTS.incrementAndGet();
         view = loaded;
         if (companies != null) send(companies);
         if (status != null) send(status);
@@ -153,11 +165,18 @@ final class NativePort {
         sendPhoneAudio();
         BubblePull.listen(activity, bubble); // sends the current state to this page at once
         sendCrash();
+        routeWatch = CallAudioRoute.watch(activity, main, () -> send(CallAudioRoute.message(activity, null))); // a headset comes or goes: the page's audio picker hears
     }
 
     /** Owner 25.11.2026: this phone's anonymous usage count – the switch and its words – to the page, which shows it in Settings › Security and answers a tap with {t:'usage', on}. */
     private void sendUsage() {
         try { send(new JSONObject().put("t", "usage").put("on", UsageCount.on(activity)).put("text", UsageText.SENTENCE)); } catch (JSONException ignored) { /* never for these values */ }
+    }
+
+    /** The ring whose Accept was tapped on this phone ('' when none): the page answers an accept address only for this call. */
+    private void sendAccepted() {
+        String id = CallSession.callId();
+        try { send(new JSONObject().put("t", "call.accepted").put("callId", id == null ? "" : id)); } catch (JSONException ignored) { /* never for a string */ }
     }
 
     /** 28.11.2026: the phone's "Include phone audio" switch and its words to the page (Settings › General), in English like the page. */
@@ -267,7 +286,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             if (limitUntil > 0) status.put("limit", limitUntil);
@@ -305,6 +324,20 @@ final class NativePort {
     /** The link came back after a pause or a network change: the page refreshes its data. */
     void resume() { send(message("resume")); }
 
+    /** Android foreground alone is not readiness: the current page must echo the probe over this port. */
+    void syncFront(boolean front) {
+        syncProbe++;
+        if (front) {
+            try { send(new JSONObject().put("t", "sync.probe").put("probe", syncProbe)); }
+            catch (JSONException ignored) { /* fixed keys and an integer */ }
+        } else if (attached != null) attached.pageState(syncGeneration, false, false);
+    }
+
+    private void syncReady(int probe) {
+        if (attached == null || (probe != 0 && (probe != syncProbe || !listener.inFront()))) return;
+        attached.pageState(syncGeneration, listener.inFront(), true);
+    }
+
     /** Volume up and down together went down (true) or were let go (false): the page presses its feedback cell. */
     void feedback(boolean down) {
         try { send(new JSONObject().put("t", "feedback").put("down", down)); } catch (JSONException ignored) { /* never for these values */ }
@@ -328,6 +361,8 @@ final class NativePort {
         attached = null;
         sink = null;
         if (voice) voice(false, null);
+        CallAudioRoute.unwatch(activity, routeWatch);
+        routeWatch = null;
         mixStop(null);
         if (port != null) { try { port.close(); } catch (IllegalStateException ignored) { /* already closed */ } }
         port = null;
@@ -342,6 +377,8 @@ final class NativePort {
         try { in = new JSONObject(data == null ? "" : data); } catch (JSONException error) { Log.w(TAG, "not JSON"); return; }
         switch (in.optString("t")) {
             case "link": linkFrame(data); break;
+            case "sync.ready": syncReady(in.optInt("probe", 0)); break;
+            case "sync.lists-received": if (attached != null) attached.listsReceived(in.optLong("id", -1), syncGeneration, listener.inFront()); break;
             case "frame": frame(text(in, "key"), text(in, "html"), text(in, "policy")); break;
             case "colors": SystemBars.apply(text(in, "top"), text(in, "bottom")); break;
             case "speak": speech.speak(text(in, "id"), text(in, "text"), text(in, "lang")); break;
@@ -359,6 +396,9 @@ final class NativePort {
             case "usage": if (in.has("on")) UsageCount.set(activity, in.optBoolean("on")); sendUsage(); break;
             case "hear": hear(text(in, "id"), text(in, "data"), text(in, "mime"), text(in, "language")); break;
             case "voice.live": voice(in.optBoolean("on"), text(in, "kind")); break;
+            case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
+            case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;
+            case "call.accepted": sendAccepted(); break;
             case "update.idle": listener.updateIdle(in.optLong("id"), Boolean.TRUE.equals(in.opt("ready"))); break;
             case "phoneAudio": if (in.has("on")) PhoneAudio.set(activity, in.optBoolean("on")); sendPhoneAudio(); break;
             case "mix.start": mixStart(text(in, "id")); break;
@@ -378,7 +418,15 @@ final class NativePort {
         attached = current.pageLink();
         sink = new PageLink.Page() {
             @Override public void frame(java.util.Map<String, Object> frame) { sendText(mine, Json.write(Json.map("t", "link", "f", frame))); }
-            @Override public void state(boolean up, String pc) { sendText(mine, Json.write(pc == null ? Json.map("t", "link.state", "up", up) : Json.map("t", "link.state", "up", up, "pc", pc))); }
+            @Override public void syncLists(java.util.Map<String, Object> frame, java.util.function.BiConsumer<Integer, Boolean> posted) {
+                String text = Json.write(Json.map("t", "link", "f", frame));
+                main.post(() -> {
+                    if (port != mine) return;
+                    mine.postMessage(new WebMessage(text));
+                    posted.accept(syncGeneration, listener.inFront());
+                });
+            }
+            @Override public void state(boolean up, String pc) { sendText(mine, Json.write(pc == null ? Json.map("t", "link.state", "up", up, "syncReady", true) : Json.map("t", "link.state", "up", up, "syncReady", true, "pc", pc))); }
         };
         attached.attach(sink);
     }

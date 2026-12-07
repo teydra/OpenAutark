@@ -23,7 +23,7 @@ export const NOT_SENT_DESKTOP = 'Autark’s engine is not answering – nothing 
 export const NOT_SENT_PHONE = 'Your PC is not reachable right now – nothing was sent.';
 
 /**
- * Konrad 24.11.2026 (Stanislaus: "selbst wenn sie eine Sekunde abbricht, muss man nicht direkt so blöde Meldungen
+ * Konrad 24.11.2026 (owner: "selbst wenn sie eine Sekunde abbricht, muss man nicht direkt so blöde Meldungen
  * anzeigen"): an error that only says this window's connection was away – 'lost' (on its way when it broke: it may have
  * arrived) or 'unsent' (it waited for the connection and nothing went out) – never becomes a line of its own; the status
  * line's one connection line speaks for all of them (lib/toasts.ts toastError, shell/connection-line.ts). Null for any other error.

@@ -13,15 +13,15 @@ import type { Task } from '../../shared/model/tasks.ts';
 import { Icon } from '../lib/ui.tsx';
 import { notLoaded } from '../shell/connection-line.ts';
 import type { PageLists, WorkRow as Row } from './page-model.ts';
-import { clearOwner, doneOpen, otherOnly, toggle, type PageScope } from './page-state.ts';
+import { clearOwner, doneOpen, otherOnly, toggle } from './page-state.ts';
 import { TodoRow } from './TodoRow.tsx';
 import { WaitingCards } from './WaitingOnYou.tsx';
 import { doerName, WorkRow } from './WorkRow.tsx';
 
 export interface TaskListsProps {
-  scope: PageScope;
   lists: PageLists;
   index: ReadonlyMap<string, Task>;
+  /** The open task (the route's): its row is marked. */
   selected: string | null;
   now: number;
   owner?: string;
@@ -37,9 +37,9 @@ export function TaskLists(props: TaskListsProps) {
   const count = (n: number) => (loading === null ? n : undefined);
   const mine = (task: Task) => {
     const quest = task.parentId ? index.get(task.parentId) : undefined;
-    return <TodoRow key={task.id} task={task} scope={props.scope} quest={quest?.kind === 'quest' ? quest : undefined} now={now} selected={props.selected === task.id} />;
+    return <TodoRow key={task.id} task={task} quest={quest?.kind === 'quest' ? quest : undefined} now={now} selected={props.selected === task.id} />;
   };
-  const theirs = (row: Row) => <WorkRow key={row.task.id} scope={props.scope} row={row} index={index} now={now} selected={props.selected === row.task.id} />;
+  const theirs = (row: Row) => <WorkRow key={row.task.id} row={row} index={index} now={now} selected={props.selected === row.task.id} />;
   const yours = lists.yours.now.length + lists.yours.later.length;
   const other = otherOnly.value && (
     <span class="tasks-sec-filter">· Other<button type="button" class="task-chip-x" aria-label="Show all" title="Show all" onClick={() => { otherOnly.value = false; }}>×</button></span>
@@ -53,7 +53,7 @@ export function TaskLists(props: TaskListsProps) {
         </p>
       )}
       <Head title="Needs you" count={count(lists.needs.count)}>{other}</Head>
-      <WaitingCards scope={props.scope} cards={lists.needs.cards} now={now} />
+      <WaitingCards cards={lists.needs.cards} now={now} />
       <ul class="todo-rows" aria-label="Needs you">
         {lists.needs.tasks.map(mine)}
         {!lists.needs.count && <li class="tasks-empty">{loading ?? 'Nothing needs you right now.'}</li>}

@@ -2,13 +2,14 @@
 // the app-owned system chats), agents, Settings (F20: also the pages a query finds by their keywords or what they hold –
 // settings/settings-words.ts –, opened with the settings search set to it) and actions (new chat, new task in this chat, Tasks, feedback, the
 // feedback tour's replay "Watch how it works", "Set up team again" for the owner while a Manager exists, "Stop all
-// agent work" / "Resume agent work"). Actions this connection may not call are left out (shell/gates.ts
+// agent work" / "Resume agent work"), and calls (Calls rebuilt 07.12.2026: "Call everyone", "Call <agent>"). Actions this connection may not call are left out (shell/gates.ts
 // paletteActions). Matching: a label that starts with or contains the query, then a hint; a loose subsequence only
 // for 3+ characters starting at a word ("nwc" → New chat); the matched words are marked. The list keeps one
 // height, so typing never resizes it.
 // Phone: full screen with Back at the start of the search row.
 // Owns: the palette dialog, ranking and keyboard navigation. Never: implements the actions' business logic.
 
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon, IconButton, Dialog } from '../lib/ui.tsx';
 import type { IconName } from '../lib/ui.tsx';
@@ -23,7 +24,7 @@ import { searchSections, visibleSections } from '../settings/sections.ts';
 import { settingsWords, useSettingsWords } from '../settings/settings-words.ts';
 import { settingsSearch } from '../settings/SettingsNav.tsx';
 import { composerFill, newChatOpen, paletteOpen } from '../lib/shell-state.ts';
-import { activeConversationId } from '../lib/store.ts';
+import { shownConversationId } from '../lib/store.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { setupAgainAllowed, startSetupAgain } from '../onboarding/setup-again.ts';
 import { paletteActions } from './gates.ts';
@@ -33,6 +34,9 @@ import { openTour } from '../tour/open.ts';
 import { toggleSidebar } from './WindowBar.tsx';
 import { resumeAllWork, stopAllWork, watchWorkStop, workStop } from './work-stop.ts';
 import { comboLabel } from '../lib/hotkeys.ts';
+import type { CallScope } from '../../shared/model/call-live.ts';
+import { toastError } from '../lib/toasts.ts';
+import { startScoped } from '../calls/call-live-store.ts';
 
 interface Entry {
   id: string;
@@ -44,14 +48,14 @@ interface Entry {
 }
 
 function buildEntries(): Entry[] {
-  const chatId = activeConversationId.value;
+  const chatId = shownConversationId.value;
   const allowed = paletteActions(chatId);
   const own: Array<Entry & { id: PaletteActionId }> = [
     { id: 'a:new-chat', group: 'Actions', label: 'New chat', icon: 'plus', run: () => { newChatOpen.value = {}; } },
     ...(chatId ? [{ id: 'a:new-task' as const, group: 'Actions', label: 'New task in this chat', icon: 'chat-text' as IconName, run: () => { composerFill.value = { conversationId: chatId, text: '/task ' }; /* only into an empty composer */ } }] : []),
     { id: 'a:tasks', group: 'Actions', label: DESTINATIONS.tasks, icon: 'list-checks', run: () => go.tasks() },
     ...(isMobile.value ? [] : [{ id: 'a:sidebar' as const, group: 'Actions', label: 'Toggle sidebar', icon: 'sidebar-simple' as IconName, run: toggleSidebar }]), // the phone stack has no sidebar
-    { id: 'a:feedback', group: 'Actions', label: 'Feedback', icon: 'megaphone', run: openFeedback }, // not "Send": a build without a sender saves only
+    ...(iosStoreTextOnly() ? [] : [{ id: 'a:feedback' as const, group: 'Actions', label: 'Feedback', icon: 'megaphone' as IconName, run: openFeedback }]), // not "Send": a build without a sender saves only
     // the emergency stop (no Stop in the chat): Stop while work may run, Resume while stopped
     ...(workStop.value?.stopped
       ? [{ id: 'a:work-resume' as const, group: 'Actions', label: 'Resume agent work', icon: 'arrow-clockwise' as IconName, run: () => { void resumeAllWork(); } }]
@@ -79,7 +83,22 @@ function buildEntries(): Entry[] {
     .map((agent) => ({ id: `g:${agent.id}`, group: 'Agents', label: agent.name, hint: agent.role, icon: 'user', run: () => go.agent(agent.id) }));
   const settingsEntry: Entry = { id: 's:settings', group: 'Settings', label: 'Settings', hint: comboLabel('mod+,'), icon: 'gear-six', run: () => go.settings() };
   const pages: Entry[] = visibleSections(can).map((section) => ({ id: `s:${section.id}`, group: 'Settings', label: section.title, hint: 'Settings', icon: section.icon, run: () => go.settings(section.id) }));
-  return [...actions, ...chats, ...agentEntries, settingsEntry, ...pages];
+  return [...actions, ...callEntries(), ...chats, ...agentEntries, settingsEntry, ...pages];
+}
+
+/** Calls rebuilt (DESIGN 07.12.2026 §2.2): "Call everyone" starts a whole-system call, "Call <name>" a call with that agent. */
+function callEntries(): Entry[] {
+  if (iosStoreTextOnly() || !can('calls.start')) return [];
+  const call = (scope: CallScope) => () => {
+    void startScoped({ conversationId: '', scope })
+      .then((home) => { if (home) navigate({ view: 'chat', id: home }); })
+      .catch((error: unknown) => toastError(error, 'Call not started'));
+  };
+  return [
+    { id: 'k:everyone', group: 'Calls', label: 'Call everyone', hint: 'Luna brings in who\'s needed', icon: 'phone', run: call({ kind: 'system' }) },
+    ...agents.value.filter((agent) => !agent.archivedAt)
+      .map((agent): Entry => ({ id: `k:${agent.id}`, group: 'Calls', label: `Call ${agent.name}`, hint: agent.role, icon: 'phone', run: call({ kind: 'pick', members: [agent.id] }) })),
+  ];
 }
 
 function score(entry: Entry, query: string): number {

@@ -9,6 +9,7 @@
 // this turn's raw Responses items give its code-mode exec/wait calls as native tool events, and a call made inside a
 // script ("exec-" id) is marked nested on its tool_start (code-mode.ts). B-058: recordings as `localAudio` for a model
 // that hears audio (G7, reads.ts); a nested call's images steered into the running turn (G10, nestedImageSteer).
+// R63: a script that finds Codex's code-mode host full ends the turn as 'unavailable' (it runs again) and recycles the process.
 // A turn stopped before turn/start makes no model call (e.g. the emergency stop during a cold start).
 // A helper turn (engine.ts) whose model sends nothing for HELPER_SILENT_MS after turn/start answered is cut: a timeout, the call's own failure.
 // B-080: setTurnModel switches a started turn's model and effort (turn/settings/update, experimental: only 'applied' counts).
@@ -29,9 +30,10 @@ import { ERR, ToolNames, contextText, isRecord, nearestEffort, num, outputImages
 import type { Effort } from '../../../shared/model/providers.ts';
 import { normalizeCodexLimits } from '../../accounts/limits.ts';
 import { boundOutput } from '../output.ts';
-import { CodeCalls, hostMissingText, nestedImageSteer } from '../code-mode.ts'; // B-049 F9; B-058 G10 nested images
+import { CodeCalls, hostFullText, hostMissingText, nestedImageSteer } from '../code-mode.ts'; // B-049 F9; B-058 G10 nested images; R63
 import { codexHearsAudioNow } from './reads.ts'; // B-058 G7: recordings as localAudio for a model that hears them
 import { codexDown, providerDownMessage } from '../provider-outage.ts'; // B-059 #184
+import { billingError, billingText } from '../billing.ts'; // 06.12.2026
 import { orStopped } from './helper-thread.ts'; // B-080: turn/start waits on the turn's signal
 import { verifiedCli } from '../managed-path.ts'; // 0.3.19: the row mark only under a verified CLI
 
@@ -300,6 +302,7 @@ export async function runCodexTurn(args: {
         if (p.turnId === turnId && isRecord(p.item)) {
           code.raw(p.item);
           if (code.hostMissing !== undefined && !ended) { ended = true; onAbort(); } // no tool can run: the model would only try again and pay for it
+          if (code.hostFull && !ended) { ended = true; server.recycle('code-mode host full'); onAbort(); } // R63: the same until the process restarts
         }
         break;
       case 'error':
@@ -395,6 +398,7 @@ export async function runCodexTurn(args: {
     if (images.size) result.files = [...images.values()];
     if (compacted) result.compacted = true;
     if (code.hostMissing !== undefined) return { ...result, stop: 'error', error: { ...ERR.unavailable(hostMissingText(code.hostMissing)), details: { codeHost: true } } };
+    if (code.hostFull) return { ...result, stop: 'error', error: { ...ERR.unavailable(hostFullText), details: { codeCells: true } } }; // R63: runs again (healsItself)
     if (status === 'completed') {
       if (input.outputSchema) result.structured = tryJson(text.trim());
       return result;
@@ -405,6 +409,8 @@ export async function runCodexTurn(args: {
     const info = isRecord(error) ? error.codexErrorInfo : lastError?.info;
     if (info === 'usageLimitExceeded' || info === 'rateLimitExceeded') return { ...result, stop: 'limit', error: ERR.limit(undefined, { reason: info }) };
     if (info === 'unauthorized') return { ...result, stop: 'error', error: ERR.unavailable('Codex is not signed in for this account.') };
+    const said = isRecord(error) ? String(error.message ?? '') : lastError?.message;
+    if (billingText(said) || (typeof info === 'string' && /payment|billing/i.test(info))) return { ...result, stop: 'error', error: billingError('OpenAI', said) }; // 06.12.2026: a payment problem of the plan
     if (info === 'contextWindowExceeded') return { ...result, stop: 'error', error: { code: 'conflict', message: 'The conversation is too long for this session.', details: { rebase: true } } };
     if (codexDown(info)) return { ...result, stop: 'error', error: ERR.unavailable(providerDownMessage('OpenAI')) }; // B-059 #184: an outage, not a model failure
     return { ...result, stop: 'error', error: ERR.failed() };

@@ -17,7 +17,9 @@ struct AutarkWidgets: WidgetBundle {
         AutarkLockWidget()
         AutarkOpenControl()
         AutarkScreenshotControl()
+#if !APP_STORE
         AutarkDictateControl()
+#endif
     }
 }
 
@@ -100,13 +102,22 @@ struct AutarkScreenshotControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "com.teydralab.autark.control.screenshot") {
             ControlWidgetButton(action: ScreenshotControlIntent()) {
+#if APP_STORE
+                Label("Screenshot vorbereiten", systemImage: "camera.viewfinder")
+#else
                 Label("Screenshot senden", systemImage: "camera.viewfinder")
+#endif
             }
         }
+#if APP_STORE
+        .displayName("Screenshot vorbereiten")
+#else
         .displayName("Screenshot senden")
+#endif
     }
 }
 
+#if !APP_STORE
 struct AutarkDictateControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "com.teydralab.autark.control.dictate") {
@@ -117,3 +128,4 @@ struct AutarkDictateControl: ControlWidget {
         .displayName("Diktat")
     }
 }
+#endif

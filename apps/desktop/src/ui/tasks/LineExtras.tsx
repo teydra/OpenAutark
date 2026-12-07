@@ -1,7 +1,7 @@
 // The one field's + (review R2.8/R2.4; rebuild tasks P5, 30.11.2026: whom a line goes to is the receiver chip now –
 // RecipientMenu.tsx): a click picks files – they go with the new task, on its first log line and its row. While a take
-// records or is transcribed the + is the × that cancels it (chat/composer/PlusCancel.tsx); in quest mode it is only a mark
-// beside the field. The picked files show as removable chips in the field's one chip row ("Uploading…" while one goes up).
+// records or is transcribed the + is the × that cancels it (chat/composer/PlusCancel.tsx). The picked files show as removable chips in the field's one chip row ("Uploading…" while one goes up).
+// 04.12.2026: the owner removed the field's "task with parts" mode (its mark went); the receiver decides whether a line needs parts.
 // Owns: the file pick and the file chips. Never: sends the line (TaskInput.tsx) or routes it.
 
 import type { Attachment } from '../../shared/model/chat.ts';
@@ -23,10 +23,9 @@ async function addFiles(line: Line, list: File[], onBusy: (delta: number) => voi
   }
 }
 
-/** The field's +: the file pick, a mark in quest mode, the × while a take runs. */
-export function LinePlus(props: { line: Line; mic: FieldDictation; field: { current: HTMLElement | null }; questMode: boolean; onBusy: (delta: number) => void }) {
+/** The field's +: the file pick, the × while a take runs. */
+export function LinePlus(props: { line: Line; mic: FieldDictation; onBusy: (delta: number) => void }) {
   const { line } = props;
-  if (props.questMode) return <PlusCancel mark cancel={props.mic.cancel} label="New task with parts" class="task-input-plus" iconSize={16} onClick={() => props.field.current?.focus()} />;
   const pickLineFiles = async () => {
     if (!bridge) { void pickFiles({ multiple: true }).then((list) => addFiles(line, list, props.onBusy)); return; }
     try {

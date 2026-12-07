@@ -12,7 +12,7 @@ test('answers by blockIndex reach the right to-do when other fences come first',
   h.org.add(agent('ag_ava', 'Ava'));
   const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
   const body = [
-    'Two things:',
+    'Two things before I film the intro for the launch video:', // A3 (04.12.2026): what the asks are about
     '```app\n<p>preview</p>\n```',
     '```ui\n{"type":"nope"}\n```',
     '```ui\n{"type":"confirm","important":true,"instructions":"Plug in the camera"}\n```',

@@ -192,7 +192,7 @@ const EMBEDDING_NAME = /embed|(^|\/)(bge-|e5-|gte-)/i;
 const RERANK_NAME = /rerank/i;
 
 /** The real-time model a key of these providers talks with when its server lists none (runtime/calls/realtime/adapters.ts). */
-export const VOICE_DEFAULTS = { openai: 'gpt-realtime', google: 'gemini-3.8-live' } as const;
+export const VOICE_DEFAULTS = { openai: 'gpt-realtime-2.1', google: 'gemini-4-live' } as const; // calls rebuilt, DESIGN 07.12.2026 §5.2
 
 export function voiceDefault(provider: string): string | undefined {
   return Object.hasOwn(VOICE_DEFAULTS, provider) ? VOICE_DEFAULTS[provider as keyof typeof VOICE_DEFAULTS] : undefined;

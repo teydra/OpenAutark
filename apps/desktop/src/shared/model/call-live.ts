@@ -1,0 +1,435 @@
+// Calls rebuilt (workspace DESIGN.md, 07.12.2026): the shapes every part of the rebuilt call shares – the live state of
+// a call (CallLiveState: one per running call, written only by the PC that holds the call row, runtime/calls/live/hub.ts),
+// the Gate's and the Bridge's values, the voice engine seam (runtime/calls/voice), the Audio Port frames, the agent
+// tools' results, the call settings and the new calls.* methods and events.
+// Owns: shapes and constants only. Never: logic, keys or tokens.
+
+import type { StopSignal } from '../flow/pending.ts'; // the part of an AbortSignal shared code may name (an AbortSignal fits)
+import type { CallState } from './call.ts';
+
+// ------------------------------------------------------------------ who is in the call
+
+/** Whom a call reaches when it starts (calls.start). pick: chosen agents/people by id; system: everyone in the company. */
+export type CallScope =
+  | { kind: 'chat' }
+  | { kind: 'pick'; members: string[] }
+  | { kind: 'system' };
+
+/** in: the voice speaks for it and the Bridge feeds its turns · listening: background, no turns · knocking: asked to join · out. */
+export type CallRole = 'in' | 'listening' | 'knocking' | 'out';
+/** Who set a role: the call's start, the person (a tap), the Gate, or an agent (call.invite / call.leave / its own knock). */
+export type CallRoleBy = 'start' | 'person' | 'gate' | `agent:${string}`;
+
+export interface CallAgentState {
+  agentId: string;
+  name: string;
+  role: CallRole;
+  by: CallRoleBy;
+  /** Why it is here or knocks (≤ 200), shown on screen. */
+  why?: string;
+  since: number;
+  /** The Digest line (runtime/calls/live/digest.ts); absent: idle. */
+  doing?: string;
+  /** A main-lane turn of it runs now. */
+  working?: boolean;
+  /** Its work is on hold after a stop in this call. */
+  held?: boolean;
+  /** The voice speaks as this agent right now. */
+  speaking?: boolean;
+}
+
+export interface CallPersonState {
+  id: string;
+  name: string;
+  state: 'in' | 'ringing' | 'declined' | 'missed' | 'left';
+  /** Device names in the call or ringing. */
+  devices: string[];
+}
+
+// ------------------------------------------------------------------ the voice
+
+export type VoiceEngineId = 'codex-live' | 'gpt-live' | 'gpt-realtime' | 'gemini-live' | 'talker';
+/** webrtc: device ↔ provider direct (runtime creates the call) · socket: device ↔ runtime chunks ↔ provider · device-speech: the talker. */
+export type VoiceTransport = 'webrtc' | 'socket' | 'device-speech';
+
+/** How an engine is offered and shown (calls.engines, the engine line and badge). */
+export interface VoiceEngineOffer {
+  id: VoiceEngineId;
+  model: string;
+  /** "ChatGPT Live · your plan", "GPT-Live · API key", "Free voice". */
+  label: string;
+  paid: 'plan' | 'api' | 'free';
+  /** codex-live: not an official OpenAI way – every place that shows it says so. */
+  unofficial?: true;
+  /** API engines: list price per call minute, for the label ("~$0.05/min"). */
+  perMinuteUsd?: number;
+  available: boolean;
+  /** Why not available ("paid use is off", "2 calls already run on this login"). */
+  why?: string;
+}
+
+export interface CallVoiceState {
+  engine: VoiceEngineId;
+  model: string;
+  transport: VoiceTransport;
+  /** The account's label – never a token, an account id or an email. */
+  account?: string;
+  paid: 'plan' | 'api' | 'free';
+  unofficial?: true;
+  /** quiet: it listens and speaks only when addressed (Gate live: false). */
+  mode: 'live' | 'quiet';
+  wordsSpoken: number;
+  /** API engines: money so far at list price (an estimate). */
+  costUsd?: number;
+  /** codex-live: the plan's usage_limit status when the provider reports one. */
+  planStatus?: string;
+}
+
+/** calls.voiceControl event for a device's media leg: the live voice ended, the call goes on in the free voice. */
+export const VOICE_ENDED = 'autark.voice_ended';
+
+/** Where a piece of audio came from. Only person-mic and person may stop agents or count as the person's instruction. */
+export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}`;
+
+export interface CallCaptionLine {
+  at: number;
+  /** 'person' · 'voice:<agentId>' · 'caller:<label>' · 'app:<name>' · 'system'. */
+  from: string;
+  name: string;
+  text: string;
+  /** A partial transcript, still changing. */
+  partial?: true;
+  /** A voice line cut by barge-in: characters of text the person heard. */
+  heardChars?: number;
+  source?: AudioSource;
+}
+
+// ------------------------------------------------------------------ stop, Gate, media
+
+export interface CallStopState {
+  at: number;
+  by: 'word' | 'button' | 'voice';
+  /** The agents whose turns were stopped and are on hold. */
+  agents: string[];
+  /** What each was doing at the stop (its Digest "now"), for the resume note. */
+  doing: Record<string, string>;
+}
+
+/** One Gate decision (runtime/calls/live/gate.ts). */
+export interface GateDecision {
+  /** ≤ 2 agent ids to bring in. */
+  pick: string[];
+  /** Should the voice speak (false: quiet). */
+  live: boolean;
+  /** ≤ 80 characters, shown for 5 s ("it's about Instagram"). */
+  why: string;
+  by: 'name' | 'luna' | 'fallback';
+  ms: number;
+  /** Agents the person addressed by name with this utterance (the Bridge wakes them if idle). */
+  addressed?: string[];
+}
+
+/** The card Luna reads per candidate agent (~40 tokens), built by code. */
+export interface RosterCard {
+  agentId: string;
+  name: string;
+  role: string;
+  now?: string;
+  quests: string[];
+}
+
+export interface CallMediaState {
+  leg: 'device' | 'audio-port';
+  /** The device holding the media (callHolder form, shared/model/call.ts). */
+  holder: string;
+  transport: VoiceTransport;
+}
+
+/** The whole live state of a running call: every screen, the agents' "## Live call" section, the Bridge and the Gate read this one value. */
+export interface CallLiveState {
+  callId: string;
+  conversationId: string;
+  scope: CallScope['kind'];
+  state: CallState;
+  startedAt: number;
+  /** The agent whose voice picks up first. */
+  lead: string;
+  agents: CallAgentState[];
+  people: CallPersonState[];
+  voice?: CallVoiceState;
+  /** Set while agents are on hold after a stop. */
+  stop?: CallStopState;
+  gate?: { pending: boolean; last?: GateDecision };
+  /** The newest ≤ 6 lines for the caption. */
+  caption: CallCaptionLine[];
+  media: CallMediaState;
+  /** Grows with every change (screens drop older states). */
+  seq: number;
+}
+
+/** The newest lines a caption keeps. */
+export const CALL_CAPTION_LINES = 6;
+
+/** What the call bubble shows after the end (DESIGN §2.7): stored on the call row (CallRecord.summary) by the hub at the call's end. */
+export interface CallSummary {
+  /** Names of the agents that were in, and of those that only listened. */
+  in: string[];
+  listened: string[];
+  engine?: VoiceEngineId;
+  /** API engines: money at list price (an estimate). */
+  costUsd?: number;
+  /** When the person stopped the work (ms timestamps). */
+  stops: number[];
+  /** The end verdict per agent name, one line each ("yes – moves the build to the server"). */
+  verdicts?: Record<string, string>;
+}
+
+// ------------------------------------------------------------------ the Bridge
+
+export interface CallDeltaLine {
+  at: number;
+  who: 'person' | 'voice' | 'agent' | 'caller' | 'app' | 'system';
+  name: string;
+  text: string;
+  /** voice lines: words spoken, and 'all' or the last words the person heard before cutting in. */
+  words?: number;
+  heard?: 'all' | string;
+  source?: AudioSource;
+}
+
+/** Everything new in a call for one agent since its cursor – one renderer turns it into text (runtime/calls/live/delta-render.ts). */
+export interface CallDelta {
+  callId: string;
+  agentId: string;
+  from: number;
+  to: number;
+  lines: CallDeltaLine[];
+  /** Older lines left out to keep the budget ("…N earlier lines – in the chat"). */
+  collapsed: number;
+  /** The voice's own read: a pass_on note, a delegation request, the talker's <main> text. */
+  voiceRead?: { text: string; mode: 'next' | 'now' };
+  /** "Also in: Clara. Listening: Paula, Lukas +8." */
+  roster: string;
+  wordsSpokenTotal: number;
+  stop?: CallStopState;
+  mode: 'next' | 'now';
+}
+
+/** Token budget of one delta. */
+export const CALL_DELTA_TOKENS = 600;
+
+// ------------------------------------------------------------------ the voice engine seam (runtime/calls/voice)
+
+export type VoiceToolName = 'pass_on' | 'resume' | 'agent_status' | 'bring_in';
+
+export interface LiveVoiceConfig {
+  engine: VoiceEngineId;
+  model: string;
+  voice?: string;
+  /** Standing rules + who speaks (runtime/calls/live/voice-context.ts). */
+  instructions: string;
+  /** The context pack of the in-call agents (≤ 3k tokens). */
+  context: string;
+  history: Array<{ role: 'user' | 'assistant'; text: string }>;
+  vocabulary?: string;
+  language?: string;
+  quiet?: boolean;
+  /** Offer the voice tools where the engine has function tools. */
+  tools: boolean;
+}
+
+/** What a session reports; the hub (runtime/calls/live/hub.ts) is the sink. */
+export interface LiveVoiceEvents {
+  heardPartial(text: string, source: AudioSource): void;
+  heard(text: string, source: AudioSource): void;
+  /** A finished voice answer: its text, words spoken and how much the person heard (barge-in). */
+  said(text: string, heard: { words: number; heardChars?: number }): void;
+  speechStarted(): void;
+  answerStarted(): void;
+  answerDone(): void;
+  /** The voice hands work to the agent: GPT-Live delegation, the talker's <main>, realtime hand_over. */
+  delegated(request: string, mode: 'next' | 'now'): void;
+  /** A voice tool call; resolves to the text the model reads as the result. */
+  toolCall(name: VoiceToolName, args: Record<string, unknown>): Promise<string>;
+  usage(usage: { audioMs?: number; costUsd?: number; planStatus?: string }): void;
+  error(message: string): void;
+  closed(reason?: string): void;
+}
+
+export interface LiveVoiceSession {
+  readonly transport: VoiceTransport;
+  /** socket engines: mic audio, PCM16 LE mono 24 kHz. */
+  sendAudio?(pcm: Uint8Array): void;
+  /** Stop the current answer; playedMs of it were heard. */
+  interrupt(playedMs?: number): void;
+  /** A quiet fact for the voice; the same key replaces the earlier one (status lines). */
+  inform(text: string, key?: string): void;
+  /** Say this now, in the voice's own words. */
+  tell(text: string): void;
+  /** A line typed into the chat during the call: a person's own words as context, never system authority. */
+  typed?(text: string): void;
+  /** New standing instructions from now on. */
+  redirect(instructions: string): void;
+  setQuiet(quiet: boolean): void;
+  close(): void;
+}
+
+export interface LiveVoiceEngine {
+  readonly id: VoiceEngineId;
+  /** webrtc engines get the device's SDP offer and return the answer SDP. */
+  open(config: LiveVoiceConfig, events: LiveVoiceEvents, media: { offer?: string; source?: AudioSource }, signal?: StopSignal): Promise<{ session: LiveVoiceSession; answer?: string }>;
+}
+
+/** The hub as the other runtime parts use it (P3's Gate and tools, P4's voice calls). */
+export interface CallLiveHub {
+  state(callId: string): CallLiveState | undefined;
+  byChat(conversationId: string): CallLiveState | undefined;
+  /** The person's running call, wherever it is (RingPolicy: knock instead of ring). */
+  personCall(): CallLiveState | undefined;
+  /** After the call row opened with defaults (lead in, the chat's other agents listening): set scope, lead and roles. */
+  configure(callId: string, init: { scope: CallScope['kind']; lead?: string; roles?: Record<string, CallRole>; why?: string }): CallLiveState;
+  setRole(callId: string, agentId: string, role: CallRole, by: CallRoleBy, why?: string): CallLiveState;
+  setVoiceMode(callId: string, mode: 'live' | 'quiet'): void;
+  setGate(callId: string, gate: { pending: boolean; last?: GateDecision }): void;
+  setPeople(callId: string, people: CallPersonState[]): void;
+  /** VoiceCalls hands over the call's session; the hub returns the events sink for it. */
+  attachVoice(callId: string, session: LiveVoiceSession, voice: CallVoiceState): LiveVoiceEvents;
+  onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void;
+  onChange(listener: (state: CallLiveState) => void): () => void;
+}
+
+// ------------------------------------------------------------------ ringing
+
+export type RingAlert = 'sound' | 'display';
+
+export interface RingDevice { device: string; name: string; alert: RingAlert }
+
+/** RingPolicy's answer (runtime/calls/live/ring-policy.ts). */
+export interface RingPlan {
+  outcome: 'ring' | 'join-ring' | 'knock' | 'queued' | 'refused';
+  devices: RingDevice[];
+  skipped: Array<{ device: string; name: string; why: string }>;
+  /** refused / knock / queued: why, in a sentence for the agent. */
+  why?: string;
+  /** join-ring / knock: the call it joins. */
+  callId?: string;
+}
+
+// ------------------------------------------------------------------ agent tools' results
+
+export interface ChatCallResult {
+  callId: string;
+  state: 'ringing' | 'joined-ring' | 'knocked' | 'already' | 'queued' | 'refused';
+  ringing: RingDevice[];
+  skipped: Array<{ device: string; name: string; why: string }>;
+  until?: number;
+  note: string;
+}
+export interface CallInviteResult {
+  added: string[];
+  knocked: string[];
+  ringing: Array<{ person: string; devices: string[] }>;
+  refused: Array<{ name: string; why: string }>;
+}
+export interface CallLeaveResult { role: CallRole }
+export interface CallSayResult { queued: true; voiceMode: 'live' | 'quiet' }
+
+// ------------------------------------------------------------------ Audio Port (runtime/calls/audio-port)
+
+export const AUDIO_PORT_RATE = 24_000;
+/** 20 ms of PCM16 LE mono at 24 kHz. */
+export const AUDIO_PORT_FRAME_BYTES = 960;
+
+export type AudioPortClientFrame =
+  | { t: 'attach'; chatId?: string; callId?: string; source: 'person' | `app:${string}` | `caller:${string}` }
+  | { t: 'mute'; on: boolean }
+  | { t: 'end' };
+
+export type AudioPortServerFrame =
+  | { t: 'attached'; callId: string; conversationId: string; rate: typeof AUDIO_PORT_RATE; frameBytes: typeof AUDIO_PORT_FRAME_BYTES }
+  | { t: 'speaking'; who: string | null }
+  | { t: 'transcript'; who: string; text: string; final: boolean }
+  | { t: 'state'; state: Pick<CallLiveState, 'agents' | 'stop' | 'voice'> }
+  | { t: 'error'; message: string }
+  | { t: 'ended'; reason?: string };
+
+// ------------------------------------------------------------------ the Calls page
+
+export interface RecentCall {
+  callId: string;
+  conversationId: string;
+  title: string;
+  startedAt: number;
+  endedAt?: number;
+  state: CallState;
+  agents: string[];
+  /** The end verdict in one line ("Konrad: moves the build to the server"). */
+  outcome?: string;
+}
+
+// ------------------------------------------------------------------ settings (Settings.calls, shared/model/system.ts)
+
+export interface CallSettings {
+  /** Per device id: how it may ring. Unset: phones 'sound', PCs 'sound' by day. */
+  devices?: Record<string, 'sound' | 'display' | 'never'>;
+  /** At night (notifications.quietHours, else 22:00–07:00): everything display only, or phones may ring for urgent calls. */
+  ringNight: 'display' | 'phone-sound';
+  /** Unset: STOP_WORDS of every language (defaultCallWords). */
+  stopWords?: string[];
+  resumeWords?: string[];
+  /** The Audio Port on 127.0.0.1 (off by default). */
+  audioPort: boolean;
+  audioPortNumber?: number;
+}
+export const CALL_SETTINGS_DEFAULT: CallSettings = { ringNight: 'display', audioPort: false };
+/** "stop" counts at the start of an utterance, "stop" and phrases as a clause of their own, the rest when nothing else is said (stop-detector.ts). */
+export const STOP_WORDS: Record<string, string[]> = {
+  de: ['stop', 'stopp', 'halt', 'warte', 'abbrechen', 'hör auf', 'mach das nicht', 'nicht machen'],
+  en: ['stop', 'wait', 'cancel', 'hold on', "don't do that", 'stop that'],
+};
+export const RESUME_WORDS: Record<string, string[]> = {
+  de: ['weiter', 'mach weiter', 'passt weiter'],
+  en: ['go on', 'continue', 'carry on'],
+};
+/** The default words: every language's together, whatever the app's language – people speak one in an app set to another. */
+export const defaultCallWords = (table: Record<string, string[]>): string[] => [...new Set(Object.values(table).flat())];
+/** How long a stop holds agents at most. */
+export const CALL_HOLD_MS = 10 * 60_000;
+/** Live sessions one ChatGPT login may carry at the same time (decision 07.12.2026). */
+export const PLAN_LIVE_PER_LOGIN = 2;
+
+// ------------------------------------------------------------------ methods and events
+
+declare module '../api/methods.ts' {
+  interface Methods {
+    /** P2. The call's live state. */
+    'calls.state': { params: { callId: string }; result: CallLiveState };
+    /** P2. The Stop button: the in-call agents' turns stop and hold (DESIGN §5.5). */
+    'calls.stop': { params: { callId: string }; result: { stopped: string[] } };
+    /** P2. Continue after a stop; note: what the person typed, if anything. */
+    'calls.resume': { params: { callId: string; note?: string }; result: { resumed: string[] } };
+    /** P3. The person's tap: bring in, send to background, remove, let a knocking agent in (in) or not (out). */
+    'calls.role': { params: { callId: string; agentId: string; role: 'in' | 'listening' | 'out' }; result: CallLiveState };
+    /** P3. The person's "+ Add": agents in, people rung. */
+    'calls.invite': { params: { callId: string; agents?: string[]; people?: string[]; devices?: 'auto' | string[]; alert?: RingAlert }; result: CallInviteResult };
+    /** P3. The Calls page. */
+    'calls.recent': { params: { limit?: number }; result: { calls: RecentCall[] } };
+    /** P4. Which voice engines can run for a call in this chat now, and which Auto picks. */
+    'calls.engines': { params: { conversationId: string }; result: { engines: VoiceEngineOffer[]; auto: VoiceEngineId } };
+    /** P4. webrtc engines: the device's SDP offer → the provider's answer (the runtime creates the call with its credentials). */
+    'calls.voiceOffer': { params: { callId: string; sdp: string }; result: { sdp: string } };
+    /** P4. Fallback when the runtime has no sideband: the device relays the provider's data-channel events. */
+    'calls.voiceEvents': { params: { callId: string; events: unknown[] }; result: { ok: true } };
+    /** P4. The Audio Port's address; rotate: a new token (returned once). */
+    'calls.audioPort': { params: { rotate?: boolean }; result: { on: boolean; url?: string; token?: string } };
+  }
+}
+
+declare module '../api/events.ts' {
+  interface EventMap {
+    /** P2. A call's live state changed (topic: the call's chat). */
+    'calls.state': CallLiveState;
+    /** P4 fallback: control for the provider, to the holding device, which writes it to the data channel. */
+    'calls.voiceControl': { callId: string; event: unknown };
+  }
+}

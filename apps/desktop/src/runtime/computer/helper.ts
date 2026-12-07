@@ -6,7 +6,7 @@
 // Owns: start/ready handshake, the wire (the waiting requests, ids and deadlines are the one request/answer block,
 // shared/flow/pending.ts; each deadline from protocol.ts DEADLINE_MS – callers name only the input they plan), restart
 // after a hang or crash, a short cool-down after repeated start failures, and the helper's "the person moved the mouse
-// mid-path" as a 'conflict' with details.humanActive (B-055, HUMAN_ACTIVE).
+// mid-path" as a 'conflict' with details.humanActive (B-055, HUMAN_ACTIVE), and a window over a 'path' target as one with details.covered.
 // Einfach-Runde 2 (30.11.2026, point 9): a restart after a hang logs the op that hung, its deadline and every request still
 // waiting with its age – 41 restarts in company-2 said only {reason: 'timeout'}.
 // Sicher-Runde 19.11.2026: withGuardConfig keeps the helper's guard (Autark's windows, the allowed apps) current.
@@ -19,7 +19,7 @@ import { WINDOWS_DESKTOP_REFUSAL } from '../security/policy.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts';
 import { lazy, type Lazy } from '../../shared/flow/lazy.ts';
 import { realTimers } from '../flow/timers.ts';
-import { deadlineOf, encodeRequest, errorCodeOf, HELPER_PROTOCOL, HUMAN_ACTIVE, LineDecoder, type HelperMessage, type HelperOp, type HelperReady } from './protocol.ts';
+import { deadlineOf, encodeRequest, errorCodeOf, HELPER_PROTOCOL, HUMAN_ACTIVE, LineDecoder, TARGET_COVERED, type HelperMessage, type HelperOp, type HelperReady } from './protocol.ts';
 
 /** A request's options: its caller's stop, and the length of the input it plans (a path, typed text), which its deadline adds. */
 export interface CallOptions { inputMs?: number; signal?: AbortSignal }
@@ -177,9 +177,9 @@ export class WindowsHelper implements HelperClient {
     const response = message.response;
     this.process.touch();
     if (response.ok) { this.calls.answer(response.id, response.result); return; }
-    const { code, message: text } = response.error;
+    const { code, message: text, wheel } = response.error;
     this.calls.refuse(response.id, code === 'protected_desktop' ? new WorkforceError('forbidden', WINDOWS_DESKTOP_REFUSAL)
-      : new WorkforceError(errorCodeOf(code), text, code === HUMAN_ACTIVE ? { details: { humanActive: true } } : {}));
+      : new WorkforceError(errorCodeOf(code), text, code === HUMAN_ACTIVE ? { details: { humanActive: true, ...(wheel ? { wheel } : {}) } } : code === TARGET_COVERED ? { details: { covered: true } } : {}));
   }
 
   private now(): number { return this.deps.now?.() ?? Date.now(); }

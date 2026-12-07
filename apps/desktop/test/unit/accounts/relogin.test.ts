@@ -186,7 +186,7 @@ test('accounts.sign_in: the named or only signed-out account, the official sign-
   assert.equal(HUMAN_ID, 'human');
 });
 
-// 0.3.19 (Stanislaus 23.11.2026, task_0mvd0nrj): on 23.11. at 12:37 Claude Code 2 got the person's to-do "No other model account
+// 0.3.19 (owner 23.11.2026, task_0mvd0nrj): on 23.11. at 12:37 Claude Code 2 got the person's to-do "No other model account
 // can run the team" while the other plans were only at their limits, and it stayed open for hours after the sign-in because the plan
 // was at its weekly limit. Each of these was red before the fix.
 test('a sign-out while the other plans are only at their limits: the Manager signs it in, not the person', () => {

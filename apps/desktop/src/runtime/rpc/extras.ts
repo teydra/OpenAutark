@@ -67,6 +67,8 @@ export interface FeedbackApi {
     mark(id: string, as: FeedbackHandled | null): FeedbackInboxItem;
     /** Image `index` (0-based) of a stored report. */
     image(id: string, index: number): { mime: FeedbackImageType; dataBase64: string };
+    /** R42: file `index` (0-based) of a stored report; optional for fakes. */
+    file?(id: string, index: number): { name: string; mime: string; dataBase64: string };
   };
   /** B-055: wf feedback setup (owner only; runtime/feedback/setup.ts). */
   setup?(input: { project: string; apiKey: string; serviceAccountPath: string; rotate?: boolean }): Promise<FeedbackSetupResult>;
@@ -150,6 +152,8 @@ export interface RemoteApi {
   state(): import('../../shared/model/remote.ts').RemoteState;
   /** The Company ID and My ID, once here. */
   ids(): { companyId?: string; myId?: string };
+  /** Loads a stored company key again when the keychain was slow (5.1.7); true once this device holds it. */
+  keyReady?(): Promise<boolean>;
   /** "Enter a code": a Company ID or My ID; `name`: the name I propose for my person (Company ID). */
   connect(input: { code: string; name?: string }): Promise<import('../../shared/model/remote.ts').RemoteOutgoing>;
   /** The name I propose while my Company ID request waits. */

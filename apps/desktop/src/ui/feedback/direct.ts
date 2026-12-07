@@ -11,13 +11,15 @@
 // A report is its text (typed, or dictated – then its transcript, `dictated`) and its images: each one the screenshot or
 // photo flattened with the person's black marks painted in (outbox.ts), never the unpainted original beside it.
 // Text, view, place and the device's own diagnostics are redacted here (shared/secrets/redact-text.ts). The desktop window
-// may add what only its own runtime knows (outbox.ts runtimeContext: the log's last warnings, the company's folder, the vault's
-// values blacked out of the words) when that answers within a moment; without it the row goes at once.
+// may add what only its own runtime knows (outbox.ts runtimeContext: the company's folder, the vault's values blacked out of the
+// words) when that answers within a moment; without it the row goes at once. 03.12.2026: no log excerpt goes along, first send or
+// retry – letterOf takes only `text` and `company` from that answer, whatever else it carries.
 // Einfach-Runde 29.11.2026: feedback goes one way – each device writes its own row. The fallback through a PC (feedback.create
 // / feedback.send) is gone: a report this page cannot send yet waits in the page's outbox (outbox.ts) and goes by itself.
 // Owns: the payload, the seal and the create request of a page. Never: sends without a Send, sends anything but the sealed
 // bytes, reaches a host other than the mailbox, or goes through another device.
 
+import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { FEEDBACK_IMAGE_TYPES } from '../../shared/model/feedback-delivery.ts';
 import type { FeedbackContext, FeedbackImageType } from '../../shared/model/feedback-delivery.ts';
 import { letterJson, REPORT_TOO_LARGE } from '../../shared/feedback/payload.ts';
@@ -28,6 +30,8 @@ declare const __FEEDBACK_RECEIVER__: { publicKey: string; project: string; apiKe
 declare const __APP_VERSION__: string | undefined;
 
 export interface Receiver { publicKey: string; project: string; apiKey: string; endpoint?: string }
+
+declare const __AUTARK_IOS_STORE_BUNDLE__: boolean;
 
 const INFO = new TextEncoder().encode('workforce-feedback v1');
 const MAGIC = new TextEncoder().encode('WFB1');
@@ -42,7 +46,7 @@ export function builtInReceiver(): Receiver | null {
 
 /** Can this page send feedback at all: the team's receiver is built in. (Where it is not, the feedback entry points are not offered.) */
 export function canSendFeedback(receiver: Receiver | null = builtInReceiver()): boolean {
-  return receiver !== null;
+  return !iosStoreTextOnly() && receiver !== null;
 }
 
 const base64 = (bytes: Uint8Array): string => {
@@ -75,7 +79,7 @@ export async function sealWeb(publicKey: string, bytes: Uint8Array<ArrayBuffer>,
 
 /**
  * The letter's JSON bytes: the report as the team reads it (shared/feedback/payload.ts). context: what the window's runtime
- * added in time (its words with the vault blacked out, its log's diagnostics, its company); every text is redacted here again.
+ * added in time (its words with the vault blacked out, its company – never log diagnostics); every text is redacted here again.
  * Only the images the page flattened are in it (`images`: JPEG/PNG/WebP data URLs).
  */
 export function letterOf(entry: OutboxEntry, version: string, context?: Partial<FeedbackContext>): Uint8Array<ArrayBuffer> {
@@ -89,9 +93,9 @@ export function letterOf(entry: OutboxEntry, version: string, context?: Partial<
     ...(entry.where.view ? { view: entry.where.view } : {}),
     ...(entry.clientDiagnostics ? { clientDiagnostics: entry.clientDiagnostics } : {}),
     ...(entry.dictated ? { dictated: true } : {}),
-    ...(context?.diagnostics ? { diagnostics: context.diagnostics } : {}),
     ...(context?.company ? { company: context.company } : {}),
     images,
+    ...(entry.files?.length ? { files: entry.files } : {}),
   }, redactText);
   return new TextEncoder().encode(json);
 }
@@ -107,6 +111,8 @@ export class DirectFailed extends Error {
 
 /** Creates feedback/<id> in the mailbox (runtime/feedback/drop.ts dropSealed, from a page). */
 export async function dropWeb(receiver: Receiver, id: string, sealed: Uint8Array, createdAt: number, run: typeof fetch = fetch): Promise<void> {
+  if (typeof __AUTARK_IOS_STORE_BUNDLE__ !== 'undefined' && __AUTARK_IOS_STORE_BUNDLE__) throw new DirectFailed('Feedback unavailable.', false);
+  if (iosStoreTextOnly()) throw new DirectFailed('Feedback unavailable.', false);
   if (!DOCUMENT_ID.test(id)) throw new DirectFailed('Invalid feedback id.', true);
   const origin = receiver.endpoint ?? 'https://firestore.googleapis.com';
   const url = `${origin}/v1/projects/${encodeURIComponent(receiver.project)}/databases/(default)/documents/feedback?documentId=${encodeURIComponent(id)}&mask.fieldPaths=v&key=${encodeURIComponent(receiver.apiKey)}`;
@@ -130,6 +136,7 @@ export async function dropWeb(receiver: Receiver, id: string, sealed: Uint8Array
  * (receipt = its clientId) once the row is there; throws DirectFailed when it did not go (refused: for good; else later).
  */
 export async function sendReport(entry: OutboxEntry, receiver: Receiver | null = builtInReceiver(), run: typeof fetch = fetch, context?: Partial<FeedbackContext>): Promise<ReportLine> {
+  if ((typeof __AUTARK_IOS_STORE_BUNDLE__ !== 'undefined' && __AUTARK_IOS_STORE_BUNDLE__) || iosStoreTextOnly()) throw new DirectFailed('Feedback unavailable.', false);
   if (!receiver) throw new DirectFailed('Sending feedback is not set up in this version.', true);
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) throw new DirectFailed('This browser cannot encrypt the report here.', true);

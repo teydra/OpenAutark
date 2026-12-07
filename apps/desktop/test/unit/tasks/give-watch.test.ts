@@ -3,6 +3,7 @@
 // giver hearing the end, "team" picked now), waits and the person's line, pause and resume, to-dos waking their quest's
 // owner, and the watcher (tasks/watch.ts – no look on a timer of its own; the person's ring at a to-do's `at`, an
 // archived owner's work handed on, outage retries).
+// 04.12.2026: an ask says what it is about (A3), a give to a colleague its outcome (A4: doneWhen).
 // Owns: these assertions only. Never: real engines or timers.
 
 import { test } from 'node:test';
@@ -59,7 +60,7 @@ test('tasks.add for a colleague: they hear it at once, it goes into the quest of
   assert.match(wake?.note ?? '', /^Ida gave me "Login-Bug nachstellen"\./);
   assert.equal(h.tasks.get(mine.id)!.status, 'open', 'giving a to-do holds my own work back in nothing');
   const live = volatileSections(h.services as RuntimeServices, { agent: h.org.get('ag_ida')!, route: {} as never }).map((section) => section.text).join('\n\n');
-  assert.match(live, new RegExp(`## My quests\\n- Montagstest · ${mine.id} · Jonas 1 · no next note`));
+  assert.match(live, new RegExp(`## My quests\\n- Montagstest · ${mine.id} · from the person · Jonas 1 · no next note`)); // A4: work given to me says from whom
 });
 
 test('the giver hears the end with what it asked; the last to-do\'s end wakes the owner of its quest', async () => {
@@ -76,7 +77,7 @@ test('the giver hears the end with what it asked; the last to-do\'s end wakes th
 
 test('asking the person is a to-do for them: an ask without for goes to the person, the same open ask comes back once', async () => {
   const h = setup();
-  const ask = { title: 'Welche Geräte?', ask: { type: 'choice', options: ['PC', 'Android'] } };
+  const ask = { title: 'Welche Geräte?', notes: 'Ich richte die App auf den Geräten ein, die du nutzt.', ask: { type: 'choice', options: ['PC', 'Android'] } };
   const first = await h.run('tasks.add', ask, h.ctx());
   assert.match(first.owner, / \(human\)$/);
   const todo = h.tasks.get(first.taskId)!;
@@ -106,7 +107,7 @@ test('a wait on the person: their line in the task\'s chat wakes its owner with 
 test('tasks.update for: the new owner hears of it, the notes go with it; "me" takes it back', async () => {
   const h = setup();
   const task = h.tasks.create({ conversationId: h.chat.id, title: 'Release-Notes', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
-  const out = await h.run('tasks.update', { id: task.id, for: 'Jonas', notes: 'Die Liste liegt in notes/release.md' }, h.ctx('ag_ida', task.id));
+  const out = await h.run('tasks.update', { id: task.id, for: 'Jonas', notes: 'Die Liste liegt in notes/release.md', doneWhen: 'Die Release-Notes sind veröffentlicht' }, h.ctx('ag_ida', task.id));
   assert.equal(out.owner, 'Jonas (ag_jonas)');
   const given = h.tasks.get(task.id)!;
   assert.equal(given.assignedBy, 'ag_ida');
@@ -118,7 +119,7 @@ test('tasks.update for: the new owner hears of it, the notes go with it; "me" ta
 
 test('"team" with no decision model: the giver keeps it when no manager exists', async () => {
   const h = setup();
-  const out = await h.run('tasks.add', { title: 'Pakete zur Post', for: 'team' }, h.ctx());
+  const out = await h.run('tasks.add', { title: 'Pakete zur Post', for: 'team', doneWhen: 'Die Pakete sind abgegeben' }, h.ctx());
   assert.equal(out.owner, 'me');
 });
 
@@ -139,7 +140,7 @@ test('"team" with the decision model: it sees who fits and who is free right now
   h.org.add(agent('ag_paul', 'Paul', { role: 'Dev', status: 'paused' }));
   const chat = h.chats.create({ agentIds: ['ag_ida'], createdBy: HUMAN_ID });
   const ctx: ToolContext = { agent: h.org.get('ag_ida')!, runId: 'run_1', conversationId: chat.id, mode: 'general', services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {} };
-  const out = await taskTools.find((tool) => tool.name === 'tasks.add')!.run({ title: 'Login-Bug beheben', for: 'team' } as never, ctx);
+  const out = await taskTools.find((tool) => tool.name === 'tasks.add')!.run({ title: 'Login-Bug beheben', for: 'team', doneWhen: 'Der Login geht wieder' } as never, ctx);
   const result = JSON.parse(String((out.content[0] as { text?: string }).text));
   assert.equal(result.owner, 'Mara (ag_mara)');
   assert.equal(asked.length, 1);

@@ -1,4 +1,4 @@
-// 23.11.2026 (Stanislaus, Konrad task_pkzytj9m): a Claude plan's second way past its limit, under the extra-usage switch – the
+// 23.11.2026 (owner, Konrad task_pkzytj9m): a Claude plan's second way past its limit, under the extra-usage switch – the
 // monthly API credits Max and Ultra include (and Team; support.claude.com 17154008: a Console organization linked at claude.ai ›
 // Settings › Billing › API credits, spent with that organization's API keys, refilled monthly, lost unused), else honestly an
 // API key as reserve. The key becomes an Anthropic key account named "<plan> · API credits" (B-083 `credits` when the plan has

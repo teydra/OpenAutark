@@ -10,8 +10,12 @@
 // Quests 20.11.2026: "/todo text" is the Tasks page's input line – rebuild tasks P7: through the one task door itself
 // (tasks.addLine, from this chat: the task's origin), so it stands where the door's own default sends a line; one toast names
 // the task and who got it (message-task.ts receiverName), Open shows it.
+// 04.12.2026 (A2): "+ › Task" and "/task text" go through the same one door (tasks.addLine, this chat the origin – one
+// task per line, as the Tasks page's line), no tasks.create of their own; in a task's room each line becomes a part of
+// that task (`quest`: the room's id is its task's).
 // Owns: the command list, their effects and the level entries. Never: free-text interpretation (agents do).
 
+import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import type { MethodName } from '../../../shared/api/methods.ts';
 import { newId } from '../../../shared/ids.ts';
 import type { ConversationSummary, MessageLevel } from '../../../shared/model/chat.ts';
@@ -25,6 +29,7 @@ import { errorText } from '../../lib/rpc.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import type { MenuItem } from '../../lib/ui.tsx';
 import { receiverName } from '../message-task.ts';
+import { isTaskRoom } from '../threads.ts';
 
 /** What the Send entries do (the Plus menu and the Send button's right-click menu share them). */
 export interface SendActions {
@@ -58,7 +63,7 @@ export interface SlashCommand {
 }
 
 export const SLASH_COMMANDS: SlashCommand[] = [
-  { name: 'task', hint: 'Create a task', needs: ['tasks.create'] },
+  { name: 'task', hint: 'Create a task', needs: ['tasks.addLine'] },
   { name: 'model', hint: 'Choose model', needs: ['chats.update'] },
   { name: 'important', hint: 'Mark as important', needs: ['messages.send'] },
   { name: 'silent', hint: 'Send without notifying', needs: ['messages.send'] },
@@ -68,7 +73,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
 
 /** The commands this connection may run. */
 export function availableCommands(): SlashCommand[] {
-  return SLASH_COMMANDS.filter((command) => command.needs.every((method) => can(method)));
+  return SLASH_COMMANDS.filter((command) => (command.name !== 'feedback' || !iosStoreTextOnly()) && command.needs.every((method) => can(method)));
 }
 
 export function parseSlash(text: string): { name: string; arg: string } | null {
@@ -77,20 +82,17 @@ export function parseSlash(text: string): { name: string; arg: string } | null {
   return { name: match[1], arg: (match[2] ?? '').trim() };
 }
 
-/** Turns text into a task for the one owner Autark picks: first line = title, "- " lines = its plan, rest = notes. */
-export async function createTaskFromText(conversationId: string, text: string): Promise<boolean> {
-  const lines = text.split('\n');
-  const title = lines[0].trim();
-  if (!title) return false;
-  const steps: string[] = [];
-  const notes: string[] = [];
-  for (const line of lines.slice(1)) {
-    const step = /^\s*(?:[-*]|\d+[.)]|\[ \])\s+(.+)$/.exec(line);
-    if (step) steps.push(step[1].trim());
-    else notes.push(line);
-  }
+/**
+ * "+ › Task" / "/task text": the text through the one task door from this chat (the door's own receiver, one task per
+ * line); in a task's room each is a part of that task. One toast names the task and who got it. False: nothing made.
+ */
+export async function createTaskFromText(chat: Pick<ConversationSummary, 'id' | 'task'>, text: string): Promise<boolean> {
+  const line = text.trim();
+  if (!line) return false;
   try {
-    await rpc.call('tasks.create', { conversationId, title, to: 'team', plan: steps.length ? steps.slice(0, 20) : undefined, notes: notes.join('\n').trim() || undefined, clientId: newId('req') });
+    const result = await rpc.call('tasks.addLine', { text: line, clientId: newId('up'), from: { chat: chat.id }, ...(isTaskRoom(chat) ? { quest: chat.id } : {}) });
+    const task = result.tasks[0];
+    if (task) pushToast({ title: `✓ ${isTaskRoom(chat) ? 'Part' : 'Task'} → ${receiverName(result)}`, body: task.title, taskId: task.id, tone: 'info' });
     return true;
   } catch (error) {
     toastError(error, 'Task could not be created');
@@ -100,6 +102,7 @@ export async function createTaskFromText(conversationId: string, text: string): 
 
 /** "/feedback text": this device sends its own report (outbox → the mailbox); one toast: its number, or that it waits and goes by itself. */
 export async function feedbackFromText(text: string, conversationId: string): Promise<boolean> {
+  if (iosStoreTextOnly()) return false;
   const outcome = await submitEntry(textEntry(text, { ...here(), view: 'chat', conversationId }));
   if (outcome.kind === 'sent') announceSent(outcome.report);
   else if (outcome.kind === 'held') pushToast({ title: 'Feedback waits', body: heldText('browser') }, 6000);
@@ -120,7 +123,7 @@ export async function runSlash(command: { name: string; arg: string }, ctx: Slas
   const { arg } = command;
   switch (command.name) {
     case 'task':
-      return arg ? createTaskFromText(chat.id, arg) : false;
+      return arg ? createTaskFromText(chat, arg) : false;
     case 'model':
       ctx.openModelMenu();
       return true;
@@ -137,6 +140,7 @@ export async function runSlash(command: { name: string; arg: string }, ctx: Slas
         return true;
       } catch (error) { toastError(error); return false; }
     case 'feedback':
+      if (iosStoreTextOnly()) return false; // typed by hand: the Store build has no feedback (the list leaves it out)
       if (!arg) { feedbackOpen.value = { view: 'chat', conversationId: chat.id }; return true; }
       return feedbackFromText(arg, chat.id);
     default:

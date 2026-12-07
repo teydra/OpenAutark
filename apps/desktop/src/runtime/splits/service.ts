@@ -62,6 +62,8 @@ declare module '../contracts/splits.ts' {
     tellWaiting?(splitId: string, text: string): boolean;
     /** Decision 10: a line for run `runId` arrived – its waiting call answers now with what is there, its parts go on. Optional for fakes. */
     endWait?(runId: string): void;
+    /** Whether a live parent call is holding for this part. Optional for fakes. */
+    waitingForSplit?(splitId: string): boolean;
   }
 }
 
@@ -122,6 +124,8 @@ export class SplitServiceImpl implements SplitService {
     else this.read.set(input.runId, [...(this.read.get(input.runId) ?? []), ...shown.filter((split) => isTerminal(split.status)).map((split) => split.id)]);
     return { ended, text };
   }
+
+  waitingForSplit(splitId: string): boolean { return this.core.waits.waiting(splitId); }
 
   endWait(runId: string): void {
     this.core.waits.end(runId, 'early');

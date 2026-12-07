@@ -22,6 +22,8 @@
 // (the report is in this page's outbox). Every device sends itself, straight to the mailbox (outbox.ts); there is no "Send again":
 // a report that waits goes by itself.
 // Einfach-Runde 29.11.2026: feedback goes one way – each device writes its own row; nothing is saved on a PC, nothing asks a PC.
+// R42: the + picks any file – images become photos, anything else a file chip (attach.ts, FeedbackRows.tsx FilesRow); a file
+// past the limit stays out and the message slot says its size and the limit.
 // Owns: the dock's form and submitting it. Never: starts an app change, requests a login, opens a browser, discards
 // a failed submission or holds the app: nothing here blocks a close.
 
@@ -36,19 +38,18 @@ import { useAutoHeight } from '../lib/field/auto-height.ts';
 import { MicCell } from '../lib/field/MicCell.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { useFieldDictation } from '../tasks/use-dictation.ts';
-import { pickedImage } from './bridge.ts';
-import { addPhotos, appendDraftText, canSubmit, clearDraft, feedbackDraft, photoRoom, sentDraft, shownDraft, updateDraft } from './draft.ts';
-import { announceSent, heldText, PHOTO_ADD, PHOTO_HINT, sendLabel } from './delivery.ts';
+import { attachPicked } from './attach.ts';
+import { appendDraftText, canSubmit, clearDraft, feedbackDraft, fileRoom, photoRoom, sentDraft, shownDraft, updateDraft } from './draft.ts';
+import { announceSent, ATTACH_HINT, heldText, PHOTO_ADD, sendLabel } from './delivery.ts';
 import { FeedbackInboxEntry } from './FeedbackInbox.tsx';
 import { FeedbackPrivacyNote } from './FeedbackPrivacy.tsx';
-import { CrashRow } from './FeedbackRows.tsx';
+import { CrashRow, FilesRow } from './FeedbackRows.tsx';
 import { PlusCancel } from '../chat/composer/PlusCancel.tsx';
 import { announce, draftOf, feedbackOutbox } from './outbox.ts';
 import type { OutboxEntry, Outcome } from './outbox.ts';
 import { snapshotSettled } from './popover-state.ts';
 import { entryOf } from './report.ts';
 import { FEEDBACK_MIC } from './talk.ts';
-import { FEEDBACK_IMAGES_MAX } from '../../shared/model/feedback-delivery.ts';
 
 /** How long the form waits for the mailbox before it says the report waits in this page (the delivery goes on). */
 const FORM_WAIT_MS = 15_000;
@@ -146,20 +147,21 @@ export function FeedbackForm(props: { onClose: () => void; onInbox: () => void; 
   const picked = async (files: File[]) => {
     if (!files.length) return;
     try {
-      const room = photoRoom(feedbackDraft.peek());
-      addPhotos(await Promise.all(files.slice(0, room).map(pickedImage)));
-      setError(files.length > room ? `A report carries at most ${FEEDBACK_IMAGES_MAX} images.` : null);
+      setError(await attachPicked(files)); // R42: photos and any other file; the first reason one stayed out, with its size and the limit
     } catch (err) {
       setError(errorText(err));
     }
   };
   const phone = isMobile.value;
+  // the phone's narrow row has no room for a message, nor a row holding file chips (R42): it takes the note's line while it stands
+  const footMessage = phone || draft.files.length > 0;
   return (
     <div class="feedback-dock" role="group" aria-label="Feedback">
       <div class="feedback-dock-row">
         {props.tools}
+        <FilesRow draft={draft} disabled={busy} />
         <CrashRow draft={draft} disabled={busy} />
-        {!phone && <p class="feedback-message" role="alert" title={message ?? undefined}>{message}</p>}
+        {!footMessage && <p class="feedback-message" role="alert" title={message ?? undefined}>{message}</p>}
         <FeedbackInboxEntry shown onOpen={props.onInbox} />
       </div>
       <div class="feedback-dock-main">
@@ -167,9 +169,9 @@ export function FeedbackForm(props: { onClose: () => void; onInbox: () => void; 
           <Icon name="arrow-down" size={18} />
         </button>
         <div class="feedback-input">
-          <PlusCancel class="feedback-plus" iconSize={18} disabled={(busy || !photoRoom(draft)) && !taking}
+          <PlusCancel class="feedback-plus" iconSize={18} disabled={(busy || (!photoRoom(draft) && !fileRoom(draft))) && !taking}
             cancel={mic.cancel}
-            label={`${PHOTO_ADD} – ${PHOTO_HINT.toLowerCase()}`} onClick={() => void pickFiles({ accept: 'image/*', multiple: true }).then(picked)} />
+            label={`${PHOTO_ADD} – ${ATTACH_HINT}`} onClick={() => void pickFiles({ multiple: true }).then(picked)} />
           <textarea
             ref={field}
             class="set-textarea"
@@ -186,7 +188,7 @@ export function FeedbackForm(props: { onClose: () => void; onInbox: () => void; 
           {sendLabel(busy)}
         </button>
       </div>
-      {phone && message // the phone's narrow row has no room for it: a message takes the note's line while it stands
+      {footMessage && message
         ? <p class="feedback-message feedback-message-foot" role="alert" title={message}>{message}</p>
         : <FeedbackPrivacyNote />}
     </div>

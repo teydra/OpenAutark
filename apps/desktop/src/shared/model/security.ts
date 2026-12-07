@@ -18,7 +18,7 @@ export interface SecretInfo {
   /** Chat in which the human captured this secret. */
   conversationId?: string;
   label: string; // "Company Visa", "YouTube login"
-  kind: 'api_key' | 'password' | 'card' | 'token' | 'note' | 'totp' | 'text'; // X05: totp = a 2FA setup key (fills the current code), text = a group's non-secret part
+  kind: 'api_key' | 'password' | 'card' | 'token' | 'note' | 'totp' | 'text' | 'input-sequence'; // X05: totp = a 2FA setup key (fills the current code), text = a group's non-secret part; input-sequence = touches or clicks the person recorded on a device (owner 06.12.2026), replayed only by phone.enter_input / computer.enter_input
   hint?: string; // e.g. last 4 digits
   /** Local status only: this PC cannot open the stored value. Its ciphertext is kept until replaced. */
   unreadable?: true;
@@ -126,6 +126,9 @@ export interface SecretFileNotice { id: string; problem: SecretFileProblem; text
 export interface SecretFileEntry { id: string; name: string; purpose?: string; kind: SecretInfo['kind'] | SecretGroupKind; route: string; tags?: string[] }
 
 export interface SecretFolder { missing: SecretFileEntry[]; notices: SecretFileNotice[] }
+
+/** owner 06.12.2026: an input recording's status and its record/replay log for Settings › Secrets – never a point, a label or a count. */
+export interface SecretInputLog { status: 'ready' | 'check'; device: string; app: string; entries: Array<{ at: number; agent: string; device: string; action: 'record' | 'replay' | 'refused' | 'approved'; result: string }> }
 
 /** 29.10.2026: what a password import did (runtime/secrets/import.ts) – counts and names only, never a value. */
 export interface SecretImportSummary {

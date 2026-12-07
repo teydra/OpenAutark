@@ -10,7 +10,9 @@ metadata:
 
 People scroll past almost everything. They stop for a person, a surprise, a tension, something they can use today or
 something they recognise in themselves – and they stay when it is specific and reads as written by someone who cares. A
-model left alone writes the opposite: correct, balanced, general, and recognisable as AI within a line.
+model left alone writes the opposite: correct, balanced, general, and recognisable as AI within a line. That model is
+me too: I have read much about what makes people stop and have felt none of it. A channel is work that runs on, so
+before I lead one I learn it from its own numbers and from the best of its kind (skill learning-a-field).
 
 ## What works with people
 - The first second or line decides: a concrete hook – a fact, a moment, a claim, a question someone really has – not an

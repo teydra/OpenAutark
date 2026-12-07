@@ -425,11 +425,11 @@ test('an effort for a task in another chat – the preview shows what its next t
 test('B-083: the person\'s suggestion is information – my effort is stored and runs my next turn, the answer names their suggestion; else the answer is what the next turn runs', async () => {
   const h = await rt2Setup();
   h.seed(SOL, 'low', 'coding');
-  Object.assign(h.services.settings.get(), { profile: { ...h.services.settings.get().profile, name: 'Stanislaus' } });
+  Object.assign(h.services.settings.get(), { profile: { ...h.services.settings.get().profile, name: 'Alex' } });
   h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'Think this through.', effort: 'medium' }); // 26.11.2026: a pick is on one line only
   const chip = ok(await h.ask({ effort: 'xhigh' })) as unknown as { effort: string; suggestion?: string };
   assert.equal(chip.effort, 'xhigh', 'the preview runs on my request');
-  assert.equal(chip.suggestion, 'Stanislaus picked effort medium for their newest message – I take effort xhigh for this step.');
+  assert.equal(chip.suggestion, 'Alex picked effort medium for their newest message – I take effort xhigh for this step.');
   const says = (body: string) => h.chats.send({ conversationId: h.chat.id, authorId: 'human', body });
   says('Go on with the parser, please.');
   const mine = await h.turn();
@@ -446,7 +446,7 @@ test('B-083: the person\'s suggestion is information – my effort is stored and
   threadOf(h.services, elsewhere.id, AGENT);
   h.chats.send({ conversationId: elsewhere.id, authorId: 'human', body: 'Port it carefully.', effort: 'medium' });
   const named = ok(await h.ask({ effort: 'xhigh', task: elsewhere.id }, undefined, other.id)) as unknown as { suggestion?: string };
-  assert.equal(named.suggestion, `Stanislaus picked effort medium for their newest message in the chat of task ${elsewhere.id} – I take effort xhigh for task ${elsewhere.id}.`);
+  assert.equal(named.suggestion, `Alex picked effort medium for their newest message in the chat of task ${elsewhere.id} – I take effort xhigh for task ${elsewhere.id}.`);
   const onTask = await h.turn(elsewhere.id, 'go on', elsewhere.id, 'task'); // the room has the task's id
   assert.deepEqual([onTask.effort, onTask.by], ['xhigh', 'request'], 'in the task\'s own room');
 
@@ -454,7 +454,7 @@ test('B-083: the person\'s suggestion is information – my effort is stored and
   const tipped = h.chats.create({ agentIds: [AGENT], createdBy: 'human' });
   h.chats.send({ conversationId: tipped.id, authorId: 'human', body: 'Use Sol for this.', model: SOL });
   const opus = ok(await h.ask({ model: OPUS }, undefined, tipped.id)) as unknown as { modelId: string; suggestion?: string };
-  assert.deepEqual([opus.modelId, opus.suggestion], [OPUS, 'Stanislaus picked GPT-6.1 Sol for their newest message – I take Claude Opus 5.5 for this step.']);
+  assert.deepEqual([opus.modelId, opus.suggestion], [OPUS, 'Alex picked GPT-6.1 Sol for their newest message – I take Claude Opus 5.5 for this step.']);
   (h.services.accounts as unknown as FakeAccounts).markLimited('acc_claude', h.clock.now() + 3600_000);
   const limited = ok(await h.ask({ model: OPUS }, undefined, tipped.id)) as unknown as { modelId: string; suggestion?: string; instead?: string };
   assert.deepEqual([limited.modelId, limited.suggestion], [SOL, undefined], 'the preview stays on the model I am on');
@@ -545,7 +545,7 @@ test('tasks.add for a colleague with an effort: the task request exists before i
   const ctx = { agent: h.org.get(AGENT)!, runId: 'run_d', conversationId: h.chat.id, mode: 'coding', services: h.services, signal: new AbortController().signal, status() {} } as unknown as ToolContext;
   const create = taskTools.find((tool) => tool.name === 'tasks.add')!;
   const textOf = (result: { content: unknown[] }) => String((result.content[0] as { text?: string }).text);
-  const out = JSON.parse(textOf(await create.run({ title: 'Compare the parsers', for: 'ag_bo', effort: 'xhigh' } as never, ctx)));
+  const out = JSON.parse(textOf(await create.run({ title: 'Compare the parsers', for: 'ag_bo', doneWhen: 'A table of the parsers is in the notes.', effort: 'xhigh' } as never, ctx)));
   const row = h.db.get<{ value: string }>("SELECT value FROM kv WHERE ns = 'next_route_task' AND key = ?", [`ag_bo:${out.taskId}`]);
   assert.equal(JSON.parse(row!.value).effort, 'xhigh', 'stored before anything claims the wake');
   assert.match(JSON.parse(row!.value).reason, /^given by Ada$/, 'with who gave it – the route\'s reason names it');

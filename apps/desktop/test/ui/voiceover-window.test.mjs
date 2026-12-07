@@ -104,18 +104,20 @@ test('voice-over: video silent, lines follow its time, the take is a WAV from th
   assert.equal(todo.widget.mode, 'audio', 'a voice-over records the voice only');
   assert.equal(todo.widget.cues.length, 3);
 
-  /** Opens a to-do from the Tasks page's lists and returns its view's tool (beside the list, or in its place at phone width). */
+  /** Opens a to-do from the Tasks page's lists and returns where it is answered. */
   const tasksPage = page.locator('.tasks-page:not(.in-pane)');
-  const openOnTasks = async (id) => {
+  const openOnTasks = async (task) => {
     await go('#/tasks');
-    const row = tasksPage.locator(`.tasks-list .todo-row[data-task-id="${id}"]`);
+    // 04.12.2026 (a task opens as the normal chat): a voice-over asked in a chat block is an ask – a card row in the list (a
+    // recording is not answered in the row, so "Open"), which opens its chat at the block's message (tasks/jump.ts openTask)
+    const row = tasksPage.locator(`.tasks-list li.ask-row[data-task-id="${task.id}"]`);
     await row.waitFor({ timeout: 20_000 });
-    await row.locator('.todo-open').click();
-    const tool = tasksPage.locator('.task-detail .todo-tool');
+    await row.getByRole('button', { name: 'Open', exact: true }).click();
+    const tool = page.locator(`.chat-view [data-message-id="${task.messageId}"]`);
     await tool.waitFor({ timeout: 20_000 });
     return tool;
   };
-  const item = await openOnTasks(todo.id);
+  const item = await openOnTasks(todo);
   const widget = item.locator('.w-voice');
   await widget.waitFor({ timeout: 20_000 });
   const picture = widget.locator('video.w-voice-video');
@@ -187,7 +189,7 @@ test('voice-over: video silent, lines follow its time, the take is a WAV from th
   assert.ok(second.seq > 0);
   const phoneTodo = await rpc.waitFor('task.upserted', (changed) => changed.assigneeKind === 'human' && changed.widget?.type === 'record' && changed.id !== todo.id && changed.status !== 'done', 90_000);
   await size(390, 860);
-  const phoneItem = await openOnTasks(phoneTodo.id);
+  const phoneItem = await openOnTasks(phoneTodo);
   const phoneWidget = phoneItem.locator('.w-voice');
   await phoneWidget.getByRole('button', { name: 'Start microphone', exact: true }).waitFor({ timeout: 20_000 });
   await phoneWidget.getByRole('button', { name: 'Start microphone', exact: true }).click();

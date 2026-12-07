@@ -123,8 +123,18 @@ public enum QuickSend {
         chats(try caller.request("chats.list", [:], timeoutMs: callMs))
     }
 
+    /// Reject before ANY file is uploaded or queued (including legacy dictation WAVs).
+    fileprivate static func validateFiles(_ files: [OutFile]) throws {
+        #if APP_STORE
+        if files.contains(where: { StoreVoicePolicy.isAudio(name: $0.name, mime: $0.mime) }) {
+            throw AutarkError(StoreVoicePolicy.unavailable)
+        }
+        #endif
+    }
+
     /// Stores `file` on the PC (one call or pieces; `chat`: the chat it is for, nil for a task) and returns its attachment.
     public static func store(_ caller: RpcCaller, _ file: OutFile, chat: String?) throws -> JSONObject {
+        try validateFiles([file])
         var ref: Any?
         if file.data.count <= pieceBytes {
             ref = try caller.request("files.upload", upload(file), timeoutMs: callMs * 2)
@@ -143,6 +153,7 @@ public enum QuickSend {
     public static func send(_ caller: RpcCaller, chat: String, text: String, files: [OutFile], clientId: String) throws -> String {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if body.isEmpty && files.isEmpty { throw AutarkError("Nothing to send.") }
+        try validateFiles(files)
         var attachments = [JSONObject]()
         for file in files { attachments.append(try store(caller, file, chat: chat)) }
         let sent = try caller.request("messages.send", message(chat: chat, text: body, attachments: attachments, clientId: clientId), timeoutMs: callMs)
@@ -158,13 +169,16 @@ public enum QuickSend {
     public static func post(_ caller: RpcCaller, text: String, files: [OutFile], clientId: String) throws -> Any? {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if body.isEmpty && files.isEmpty { throw AutarkError("Nothing to send.") }
+        try validateFiles(files)
         var attachments = [JSONObject]()
         for file in files { attachments.append(try store(caller, file, chat: nil)) }
+        #if !APP_STORE
         if body.isEmpty, files.count == 1, files[0].mime == "audio/wav", let fileId = Json.str(attachments[0], "fileId"),
            let heard = (try? caller.request("voice.transcribe", ["fileId": fileId], timeoutMs: hearMs)) as? JSONObject,
            let words = Json.str(heard, "text")?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty {
             return try caller.request("tasks.addLine", line(text: words, attachments: [], clientId: clientId), timeoutMs: callMs)
         }
+        #endif
         return try caller.request("tasks.addLine", line(text: body, attachments: attachments, clientId: clientId), timeoutMs: callMs)
     }
 }
@@ -220,17 +234,23 @@ public final class ShareInbox {
     /// `clientId`: made once for the post (the dictation makes it when it is recorded).
     @discardableResult
     public func put(chat: ChatRef?, text: String, files: [OutFile], now: Int64 = Clock.nowMs(), clientId: String = QuickSend.clientId()) throws -> SharedPost {
+        try QuickSend.validateFiles(files)
         let id = "s" + String(now) + "-" + Crypto.b64url(Crypto.random(6))
         let dir = inbox.appendingPathComponent(id, isDirectory: true)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+#if APP_STORE && os(iOS)
+        let options: Data.WritingOptions = [.atomic, .completeFileProtection]
+#else
+        let options: Data.WritingOptions = .atomic
+#endif
         var stored = [SharedPost.File]()
         for (index, file) in files.enumerated() {
             let name = "\(index)-" + ShareInbox.safe(file.name)
-            try Data(file.data).write(to: dir.appendingPathComponent(name), options: .atomic)
+            try Data(file.data).write(to: dir.appendingPathComponent(name), options: options)
             stored.append(SharedPost.File(name: file.name, mime: file.mime, stored: name))
         }
         let post = SharedPost(id: id, chat: chat, text: text, files: stored, at: now, clientId: clientId)
-        try JSONEncoder().encode(post).write(to: dir.appendingPathComponent("post.json"), options: .atomic)
+        try JSONEncoder().encode(post).write(to: dir.appendingPathComponent("post.json"), options: options)
         return post
     }
 
@@ -257,8 +277,15 @@ public final class ShareInbox {
     /// Sends every post left (oldest first, also one put while it runs) over `caller` – into its chat, or as a task – with its own
     /// client id; a post that fails stays for the next time, the rest behind it. One run at a time: a second call waits for the
     /// first and sends what is left. Returns how many went.
+    /// App Store build: a no-op that returns 0 and touches nothing – no call on `caller`, no file or row removed. A post left in
+    /// the inbox cannot be told from an old one (an external intent, the share extension or an earlier build left it), so it
+    /// goes only through `sendConfirmed`, after the person saw it and agreed.
     @discardableResult
     public func sendAll(_ caller: RpcCaller) -> Int {
+        #if APP_STORE
+        _ = caller
+        return 0
+        #else
         ShareInbox.sending.lock()
         defer { ShareInbox.sending.unlock() }
         var went = Set<String>()
@@ -273,6 +300,63 @@ public final class ShareInbox {
             }
         }
         return went.count
+        #endif
+    }
+
+    /// What `sendConfirmed` throws when `allowed` said no (the person cancelled, the confirmation ended, the app left the
+    /// foreground …): nothing further was sent, the post stays in the inbox.
+    public static let notConfirmed = AutarkError("Nicht bestätigt – es wurde nichts (mehr) gesendet.")
+    /// What `sendConfirmed` throws when the saved post is no longer the one that was shown (changed, gone, a file missing).
+    public static let postChanged = AutarkError("Der Beitrag hat sich geändert oder ist nicht mehr da – es wurde nichts gesendet.")
+
+    /// Sends exactly `post` – the one the person saw and confirmed – over `caller`: into its chat, or as a task, under its own
+    /// stable client id (a repeat after a lost answer makes nothing twice). Only this send touches the inbox in the App Store build.
+    /// - The post must still be the same saved post (all of id, chat, text, files, time and client id equal to what is in the inbox now,
+    ///   every file there and readable, no file name leaving the post's folder) and, in the App Store build, carry no audio.
+    ///   Else it throws `postChanged` (or the voice policy's text) before any call.
+    /// - `allowed` is asked before the first call and again before EACH RPC (every upload piece, the final line): the first `false`
+    ///   throws `notConfirmed` and nothing more goes out. No retry, nothing queued: a stopped or failed send leaves the post and
+    ///   its files in the inbox (files the PC already took stay there; a later confirmed send with the same client id sends it whole).
+    /// - Only after the last call succeeded is this post's folder removed – never another post.
+    /// Runs on the caller's (non-main) thread and blocks until it ends, as `RpcCaller.request` does; one send at a time.
+    /// - `expectedFiles` (optional): the exact files (name, type, bytes, in order) the person's preview was made from; the files reloaded
+    ///   from the inbox must equal them, else `postChanged` before any call. nil: only the saved post itself is compared.
+    public func sendConfirmed(_ post: SharedPost, expectedFiles: [OutFile]? = nil, using caller: RpcCaller, allowed: @escaping @Sendable () -> Bool) throws {
+        ShareInbox.sending.lock()
+        defer { ShareInbox.sending.unlock() }
+        guard allowed() else { throw ShareInbox.notConfirmed }
+        let outFiles = try confirmedFiles(post)
+        if let expected = expectedFiles, expected != outFiles { throw ShareInbox.postChanged }
+        guard allowed() else { throw ShareInbox.notConfirmed }
+        let guarded = ConfirmedCaller(caller, allowed: allowed)
+        if let chat = post.chat { try QuickSend.send(guarded, chat: chat.id, text: post.text, files: outFiles, clientId: post.clientId) }
+        else { try QuickSend.post(guarded, text: post.text, files: outFiles, clientId: post.clientId) }
+        remove(post)
+    }
+
+    /// The post's files, only if `post` is still exactly what the inbox holds and all of it is readable.
+    private func confirmedFiles(_ post: SharedPost) throws -> [OutFile] {
+        func plain(_ name: String) -> Bool { !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.contains("\\") }
+        guard plain(post.id), !post.clientId.isEmpty, post.files.allSatisfy({ plain($0.stored) }), post.chat.map({ !$0.id.isEmpty }) ?? true,
+              posts().first(where: { $0.id == post.id }) == post
+        else { throw ShareInbox.postChanged }
+        #if APP_STORE
+        if post.files.contains(where: { StoreVoicePolicy.isAudio(name: $0.name, mime: $0.mime) }) { throw AutarkError(StoreVoicePolicy.unavailable) }
+        #endif
+        let loaded = files(of: post)
+        guard loaded.count == post.files.count else { throw ShareInbox.postChanged }
+        return loaded
+    }
+
+    /// Asks `allowed` before every request and fails (no call) the moment it says no.
+    private final class ConfirmedCaller: RpcCaller {
+        private let inner: RpcCaller
+        private let allowed: @Sendable () -> Bool
+        init(_ inner: RpcCaller, allowed: @escaping @Sendable () -> Bool) { self.inner = inner; self.allowed = allowed }
+        func request(_ method: String, _ params: JSONObject, timeoutMs: Int) throws -> Any? {
+            guard allowed() else { throw ShareInbox.notConfirmed }
+            return try inner.request(method, params, timeoutMs: timeoutMs)
+        }
     }
 
     static func safe(_ name: String) -> String {

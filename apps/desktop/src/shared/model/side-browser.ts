@@ -6,6 +6,7 @@
 // Owns: the call/answer shapes and their limits. Never: behaviour.
 
 import type { MotionStyle } from './pointer-motion.ts';
+import type { ExpectedTarget, TargetRead } from './commit-target.ts';
 
 export const SIDE_TEXT_MAX = 24_000;
 export const SIDE_STEPS_MAX = 20;
@@ -23,7 +24,8 @@ export const SIDE_ACT_BUDGET_MS = 35_000;
  */
 export const SIDE_CALL_MAX_MS = 120_000;
 
-export type SideAction = 'tabs' | 'open' | 'close' | 'snapshot' | 'find' | 'act' | 'screenshot' | 'text' | 'console' | 'network' | 'eval' | 'wait';
+/** `describe` (Browser-Ask, 05.12.2026): reads what the one step in `steps` would act on (`target`), runs nothing. */
+export type SideAction = 'tabs' | 'open' | 'close' | 'snapshot' | 'find' | 'act' | 'describe' | 'screenshot' | 'text' | 'console' | 'network' | 'eval' | 'wait';
 
 export type SideStepAction =
   | 'click' | 'double_click' | 'right_click' | 'hover' | 'fill' | 'type' | 'press' | 'select' | 'check' | 'uncheck'
@@ -45,6 +47,8 @@ export interface SideActStep {
   toRef?: string;
   toX?: number;
   toY?: number;
+  /** A step the person was asked about: the driver acts only while its element still has this role and name (else nothing happens). */
+  expect?: ExpectedTarget;
 }
 
 export interface SideBrowserCall {
@@ -118,4 +122,6 @@ export interface SideBrowserResult {
   humanCheck?: boolean;
   /** Refused because the person used this tab within the last 2 s. */
   personActive?: boolean;
+  /** describe: what the step's element is (null: nothing there to read, e.g. no focused element). */
+  target?: TargetRead | null;
 }

@@ -37,7 +37,7 @@
 
 import os from 'node:os';
 import type { AccountService as AccountServiceContract } from '../contracts.ts';
-import { DECISION_PROVIDER, MEDIA_ONLY_PROVIDERS, type Account, type AccountLimits, type DetectionReport, type EngineId, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
+import { DECISION_PROVIDER, MEDIA_ONLY_PROVIDERS, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
 import { AccountRepo } from './repo.ts';
 import { detect as scan } from './detect.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
@@ -48,11 +48,11 @@ import { SignIns } from './sign-in.ts';
 import { planBlocked } from './cli.ts';
 import { envKey } from './env-keys.ts';
 import { connection, handleId, vaultId } from './connect.ts';
-import { DismissedLogins, dismissalKeys, serverKey } from './dismissed.ts';
+import { DismissedLogins, dismissalKeys, serverKey, whoseKey } from './dismissed.ts';
 import { ProviderFile } from './provider-file.ts';
 import { Adoption, CLI_PROVIDERS } from './adoption.ts';
 import { AcpPlans } from './acp-plans.ts';
-import { CliHomes, defaultHome, loginFiles, signedOut, whoseLogin } from './cli-homes.ts';
+import { CliHomes, defaultHome, defaultLogin, loginFiles, signedOut, whoseLogin } from './cli-homes.ts';
 import { loginIn } from './login-file.ts';
 import { twinMerges, type HomeLogin } from './twins.ts';
 import { AcpLaunches, acpProvider } from '../engines/acp/providers.ts';
@@ -68,7 +68,7 @@ import type { AcpLaunch } from '../engines/acp/process.ts';
 import { engineCwd } from '../system/paths.ts';
 import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { creditsPossible, extraUsageOf } from '../../shared/model/charge.ts';
+import { applySwitches } from './switches.ts';
 
 export type { SecretPort } from './connect.ts';
 export type { AccountServiceDeps, AddAccountInput } from './service-shape.ts';
@@ -117,6 +117,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, env: deps.env, homeDir: deps.homeDir, login: (id, away) => this.login(id, { page: true, away }), require: (id) => this.require(id), mkdir: deps.mkdir });
     this.adoption = new Adoption({
       ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), checkOnce: (id) => this.monitor.checkOnce(id), env: () => this.env(), now: () => this.now(), demo: deps.demo,
+      whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
       scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, ...deps.detectDeps }),
     });
     this.acp = new AcpPlans({ ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, engine: () => this.deps.engines().get('acp') });
@@ -146,7 +147,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.merging = true;
     try {
       for (const { keep, home, drop } of twinMerges(this.repo.list(), (account) => this.held(account))) {
-        for (const twin of drop) this.forget(twin, keep.id);
+        for (const twin of drop) this.forget(twin, { twinOf: keep.id });
         if (home !== keep.home) this.save({ ...this.require(keep.id), home });
       }
     } catch (error) { this.deps.log?.warn('plan twins not merged', { error: String(error) }); }
@@ -231,7 +232,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   /** `credits` (B-083): the account holds a plan's monthly API credits – charged and routed like a plan (shared/model/charge.ts). */
-  update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'extraUsage' | 'thisPcOnly'>>): Account {
+  update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'extraUsage' | 'thisPcOnly'>> & { planVoice?: boolean }): Account {
     const account = this.require(id);
     const next: Account = { ...account };
     if (typeof patch.label === 'string' && patch.label.trim()) {
@@ -239,22 +240,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       if (this.file?.has(id)) this.file.rename(id, next.label);
     }
     if (typeof patch.priority === 'number' && Number.isFinite(patch.priority)) next.priority = Math.round(patch.priority);
-    if (patch.credits === true) {
-      // a mark elsewhere would book real pay-per-use spend as "plan, no charge"
-      if (!creditsPossible(account)) throw new WorkforceError('bad_request', 'Plan credits come with an Anthropic, OpenAI or OpenAI-compatible key (a subscription such as Qwen Token Plan).');
-      next.credits = true;
-    } else if (patch.credits === false) delete next.credits;
-    // 17.11.2026: a plan may go on past its limit on the provider's extra usage (billed by the provider) – the person's switch, off by default
-    if (patch.extraUsage === true) {
-      const can = extraUsageOf(account);
-      if (!can.ok) throw new WorkforceError('bad_request', can.why);
-      next.extraUsage = true;
-    } else if (patch.extraUsage === false) delete next.extraUsage;
-    // 17.11.2026: a plan login stays on this PC, or goes to all PCs of the company (the other PCs drop it when it comes back here only)
-    if (typeof patch.thisPcOnly === 'boolean') {
-      if (account.auth !== 'cli') throw new WorkforceError('bad_request', 'Only a plan login can stay on this PC.');
-      if (patch.thisPcOnly) next.thisPcOnly = true; else delete next.thisPcOnly;
-    }
+    applySwitches(account, next, patch); // credits, extra usage, this PC only, plan voice (switches.ts)
     if (typeof patch.enabled === 'boolean') { next.enabled = patch.enabled; if (!patch.enabled) next.state = 'disabled'; else if (next.state === 'disabled') next.state = 'unknown'; }
     const saved = this.save(next);
     // switched back on: checked again at once ('unknown' until the check answers – Settings says "Checking…")
@@ -296,21 +282,29 @@ export class AccountServiceImpl implements AccountServiceContract {
     } finally { this.signingOut.delete(id); }
   }
 
-  /** Drops this company's row; a plan's home stays – it is the login's, which other companies on this PC may use (it is dismissed here). */
-  async remove(id: string): Promise<void> {
+  /**
+   * Drops this company's row; a plan's home stays – it is the login's, which other companies on this PC may use (it is
+   * dismissed here). `synced`: a linked PC took the account back, so the dismissal stays this PC's own.
+   */
+  async remove(id: string, options: { synced?: boolean } = {}): Promise<void> {
     const account = this.require(id);
     if (this.file?.has(id)) { this.file.remove(id); return; } // the file's sync takes the account out; its key stays in the catalog
     await this.signIns.cancel(id);
     // the account's own typed key goes with it; a catalog entry it only names (a handle) stays the person's
     if (account.secretId && !handleId(account.secretId)) { try { this.deps.secrets.remove(account.secretId); } catch { /* already gone */ } }
-    this.forget(account);
+    this.forget(account, options);
   }
 
   /** `twinOf`: the row that stays for this login (mergeTwins) – no linked PC loses its row. */
-  private forget(account: Account, twinOf?: string): void {
+  private forget(account: Account, { twinOf, synced }: { twinOf?: string; synced?: boolean } = {}): void {
     this.resets.forget(account.id);
     this.repo.remove(account.id);
     for (const key of dismissalKeys(account)) this.dismissed.add(key); // detection must not add it back (a twin's login is the kept row's); "Add again" undoes this
+    // the login itself, not only its folder: another home of it is not offered as new – the person's own Remove on every PC of the company
+    if (account.auth === 'cli' && account.email && !twinOf) {
+      const who = account.home ? whoseLogin(account.provider, account.home) : defaultLogin(account.provider, this.env(), this.deps.homeDir ?? os.homedir()).who;
+      this.dismissed.add(whoseKey(account.provider, account.email, who), !synced);
+    }
     this.deps.bus.emit('account.removed', { id: account.id, ...(twinOf ? { twinOf } : {}) });
   }
 
@@ -352,6 +346,15 @@ export class AccountServiceImpl implements AccountServiceContract {
     if (state === 'needs_login' && this.retaking.has(id)) return false; // the newer login is in place; its check decides
     if (state === 'needs_login' && this.retake(account)) { this.retaking.add(id); void this.monitor.checkNow(id); return false; } // the default home's newer login
     this.save({ ...account, state });
+    this.monitor.publish();
+    return true;
+  }
+
+  /** 06.12.2026: off with its reason (a provider refused the plan for a payment problem), or – no hold – the reason cleared; true when it changed. */
+  setHold(id: string, hold?: AccountHold): boolean {
+    const account = this.repo.get(id);
+    if (!account || this.disposed || (hold ? !account.enabled : !account.hold)) return false;
+    this.save(hold ? { ...account, enabled: false, state: 'disabled', hold } : { ...account, hold: undefined });
     this.monitor.publish();
     return true;
   }

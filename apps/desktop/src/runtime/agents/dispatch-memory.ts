@@ -1,23 +1,22 @@
-// Admission for main turns and splits.
-// Einfach-Runde 2 point 4 (30.11.2026; owner: "nothing waits for no reason"): with too little memory a turn waits only while
-// one of Autark's own heavy processes is starting – a turn this gate just let through (its start window) or an engine CLI
-// the supervisor spawned in the last START_WINDOW_MS – and only until that one has started (its window's end, one timer;
-// an own process that ends wakes it too), never in a 1 s poll and never for a process that already runs. Low memory with
-// nothing of its own starting (198 of 246 waits in the logs: memory other programs hold) starts the turn at once. 30 s
-// stays the bound.
-// Owns: deciding when a new dispatched turn may start based on RAM headroom.
-// Never: changes which engine is selected or the lifetime of a running turn; polls.
+// One admission queue for the dispatcher's main and split turns, before routing and engine startup.
+// Under memory pressure, never stop running work and never stall the whole runtime: if no turn
+// holds admission, start one. A parent holding agents.split(wait: true) can start an awaited
+// part even under pressure, one split at a time (split turns cannot themselves wait this way).
+// Owns: deciding when the next dispatched turn may start based on available RAM.
+// Never: selects engines, caps engine memory or stops a running turn.
 import { execFileSync } from 'node:child_process';
-import { freemem } from 'node:os';
-import type { Supervisor } from '../system/supervisor.ts';
+import { freemem, totalmem } from 'node:os';
 
 const MIB = 1024 ** 2;
-// On 0.3.19: a cold Claude CLI was observed at ~290 MiB. Leave room for it
-// and ~730 MiB for the OS, shell work and small memory fluctuations.
-export const START_HEADROOM = 1024 * MIB;
-const START_COST = 300 * MIB;
+// A cold Claude CLI was measured around 290–350 MiB. Debit recent starts until the OS
+// reading is likely to reflect them, leaving additional headroom for the OS and tools.
+const START_COST = 350 * MIB;
 const START_WINDOW_MS = 5000;
-export const MAX_MEMORY_WAIT_MS = 30_000;
+const RECHECK_MS = 3000;
+
+export function startHeadroom(totalBytes: number): number {
+  return Math.max(1536 * MIB, Math.ceil(totalBytes * 0.15));
+}
 
 /**
  * Memory a new turn can use now, in bytes. os.freemem() is MemAvailable on Linux and the available physical memory on Windows,
@@ -55,78 +54,100 @@ export function parseVmStat(text: string): number | undefined {
 export interface MemoryDeps {
   free: () => number;
   now: () => number;
-  /** How long until the youngest of Autark's own heavy processes (an engine CLI) has started, in ms; 0: none is starting. */
-  starting: () => number;
-  /** Resolves after `ms`, when one of Autark's own processes ends, or when `signal` aborts – whichever comes first. */
-  until: (ms: number, signal: AbortSignal) => Promise<void>;
+  headroom: number;
+  enabled: () => boolean;
+  waitingForSplit: (splitId: string) => boolean;
+  schedule: (check: () => void) => () => void;
 }
 
-interface WaitNote {
-  freeMiB: number;
-  reservedMiB: number;
-  targetMiB: number;
-  waitedMs: number;
-  startingMs: number;
-}
-
-/** The gate's waiting on the real supervisor: its heavy leases in their first START_WINDOW_MS, and their end event. */
-export function supervisorMemory(supervisor: Pick<Supervisor, 'leases' | 'onEnd'>): MemoryDeps {
+export function systemTurnMemory(enabled: MemoryDeps['enabled'], waitingForSplit: MemoryDeps['waitingForSplit']): MemoryDeps {
   return {
     free: availableMemory,
     now: () => performance.now(),
-    starting: () => {
-      const now = Date.now(); // the supervisor's clock (LeaseInfo.startedAt)
-      let left = 0;
-      for (const lease of supervisor.leases()) if (lease.kind === 'heavy') left = Math.max(left, lease.startedAt + START_WINDOW_MS - now);
-      return left;
-    },
-    until: (ms, signal) => new Promise<void>((resolve) => {
-      const done = () => { clearTimeout(timer); off(); signal.removeEventListener('abort', done); resolve(); };
-      const timer = setTimeout(done, ms);
+    headroom: startHeadroom(totalmem()),
+    enabled,
+    waitingForSplit,
+    schedule: (check) => {
+      const timer = setTimeout(check, RECHECK_MS);
       timer.unref?.();
-      const off = supervisor.onEnd(done);
-      signal.addEventListener('abort', done, { once: true });
-    }),
+      return () => clearTimeout(timer);
+    },
   };
 }
 
-/** A small start-window debit stops a burst from all spending the same free-memory sample. */
+interface Admission {
+  runId: string;
+  split?: { splitId: string; parentRunId: string };
+  signal: AbortSignal;
+}
+
+type Release = () => void;
+interface WaitNote { freeMiB: number; reservedMiB: number; targetMiB: number }
+interface Waiter {
+  turn: Admission;
+  cancel: () => void;
+  resolve: (release?: Release) => void;
+}
+
 export class TurnMemoryGate {
-  private starts: number[] = [];
+  private readonly queue = new Set<Waiter>();
+  private readonly active = new Map<string, { startedAt: number; split: boolean }>();
+  private stopCheck?: () => void;
+
   private readonly deps: MemoryDeps;
-  constructor(deps: MemoryDeps) {
-    this.deps = deps;
+
+  constructor(deps: MemoryDeps) { this.deps = deps; }
+
+  /** Resolves with a release function on admission, or undefined if cancelled before starting. */
+  async acquire(turn: Admission, report: (note: WaitNote) => void): Promise<Release | undefined> {
+    if (turn.signal.aborted) return;
+    const { promise, resolve } = Promise.withResolvers<Release | undefined>();
+    const cancel = () => {
+      this.queue.delete(waiter);
+      resolve(undefined);
+      this.drain();
+    };
+    const waiter = { turn, resolve, cancel };
+    this.queue.add(waiter);
+    turn.signal.addEventListener('abort', cancel, { once: true });
+    const note = this.drain();
+    if (note && this.queue.has(waiter)) report(note);
+    return promise;
   }
 
-  async wait(signal: AbortSignal, report: (phase: 'waiting' | 'timeout', note: WaitNote) => void): Promise<void> {
-    const began = this.deps.now();
-    let reported = false;
-    while (!signal.aborted) {
-      const now = this.deps.now();
-      this.starts = this.starts.filter((until) => until > now);
-      const reserved = this.starts.length * START_COST;
-      const free = this.deps.free();
-      const waitedMs = now - began;
-      const windowLeft = reserved ? Math.min(...this.starts) - now : 0; // a turn this gate let through is still starting
-      const startingMs = Math.max(0, this.deps.starting());
-      // Enough room – or nothing of Autark's own is starting: waiting would win nothing.
-      if (free - reserved >= START_HEADROOM || (!windowLeft && !startingMs)) {
-        this.starts.push(now + START_WINDOW_MS);
-        return;
-      }
-      const note = { freeMiB: Math.round(free / MIB), reservedMiB: reserved / MIB, targetMiB: START_HEADROOM / MIB, waitedMs: Math.round(waitedMs), startingMs: Math.round(startingMs) };
-      if (waitedMs >= MAX_MEMORY_WAIT_MS) {
-        report('timeout', note);
-        this.starts.push(now + START_WINDOW_MS);
-        return;
-      }
-      if (!reported) {
-        reported = true;
-        report('waiting', note);
-      }
-      // Until the first starting one has started (its window ends) – the reading then shows what it took – or one ends.
-      const next = Math.min(...[windowLeft, startingMs].filter((ms) => ms > 0));
-      await this.deps.until(Math.max(0, Math.min(next, MAX_MEMORY_WAIT_MS - waitedMs)), signal);
+  private drain(): WaitNote | undefined {
+    this.stopCheck?.();
+    this.stopCheck = undefined;
+    if (!this.queue.size) return;
+    const enabled = this.deps.enabled();
+    const now = this.deps.now();
+    const free = enabled ? this.deps.free() : 0;
+    let reserved = 0;
+    let splitActive = false;
+    for (const active of this.active.values()) {
+      if (now - active.startedAt < START_WINDOW_MS) reserved += START_COST;
+      splitActive ||= active.split;
     }
+    while (this.queue.size) {
+      let next = this.queue.values().next().value;
+      if (enabled && this.active.size && free - reserved < this.deps.headroom) {
+        // Skip unrelated waiters only for a dependency of a live parent. A held part must
+        // never be the reason its parent cannot finish and give somebody else a turn.
+        next = splitActive ? undefined : [...this.queue].find(({ turn: { split } }) =>
+          split && this.active.has(split.parentRunId) && this.deps.waitingForSplit(split.splitId));
+        if (!next) break;
+      }
+      if (!next) break;
+      const { turn, cancel, resolve } = next;
+      this.queue.delete(next);
+      turn.signal.removeEventListener('abort', cancel);
+      this.active.set(turn.runId, { startedAt: now, split: Boolean(turn.split) });
+      reserved += START_COST;
+      splitActive ||= Boolean(turn.split);
+      resolve(() => { if (this.active.delete(turn.runId)) this.drain(); });
+    }
+    if (!this.queue.size) return;
+    this.stopCheck = this.deps.schedule(() => this.drain());
+    return { freeMiB: Math.round(free / MIB), reservedMiB: reserved / MIB, targetMiB: Math.round(this.deps.headroom / MIB) };
   }
 }

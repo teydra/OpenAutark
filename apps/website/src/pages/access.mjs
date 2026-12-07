@@ -36,7 +36,7 @@ const short = [
   ['chat', 'In Trust AI mode, text steers', 'Agents follow the agreements you can read and change, their rules and skills, and what you say. That is guidance, not a technical barrier. Three switches can make the app ask before its own tools spend, send messages or publish. They do not catch clicks on a website.'],
   ['key', 'Secret values stay out of prompts', 'Agents refer to a secret by its ID and the app fills the value in at the last moment. That protects against leaks, not against an agent set on getting a value.'],
   ['pc', 'Your data is stored on your PC', `No ${site.name} server holds your data, and there is no account with us. What your agents read for a task goes to the AI providers you connect.`],
-  ['hash', 'Windows is signed; the Mac DMG is notarized', 'The Windows installer is code-signed, though SmartScreen may warn once. The Mac DMG is notarized; the older ZIP is not.'],
+  ['hash', 'Windows is signed; the Mac DMG is notarized', 'The Windows installer is code-signed, though SmartScreen may warn once. The Mac DMG is notarized; the ZIP is not.'],
 ];
 
 export default function (rel) {
@@ -202,7 +202,7 @@ ${pageHero({
         </ul>
 
         ${h2('unsigned')}
-        <p>The Windows installer is code-signed (publisher: Open Source Developer Meral Anna Hees). Because the certificate is new, SmartScreen can still warn once; Smart App Control usually lets signed files through but promises nothing. The Mac DMG is notarized; the older ZIP is ad-hoc signed and not notarized. All steps are also on the <a href="${root}download/">download page</a>.</p>
+        <p>The Windows installer is code-signed (publisher: Open Source Developer Meral Anna Hees). Because the certificate is new, SmartScreen can still warn once; Smart App Control usually lets signed files through but promises nothing. Both Mac downloads contain the same app, notarized by Apple. All steps are also on the <a href="${root}download/">download page</a>.</p>
         <h3>Windows</h3>
         ${installSteps.windows()}
         <h3>macOS</h3>

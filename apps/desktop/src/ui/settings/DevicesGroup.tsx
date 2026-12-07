@@ -11,7 +11,7 @@
 // while it runs (connect-rows.tsx). The nearby list, connecting by address, the phone QR of one device and the browser
 // pairing of before are gone: a device joins only with a code, through any device of the company.
 // "Devices": one row per device – identity-sync P4: its number first (the one the legend, the AI and its tools say) and
-// whose it is in the line under it (its user by the legend's name) – with a right-click / long-press menu (Rename; Communication only – devices.commOnly, no
+// whose it is in the line under it (its user by the legend's name) – with a right-click / long-press menu – on a PC also behind a visible "…" button in the row, the same menu (Rename; Communication only – devices.commOnly, no
 // tools, computer use or agent runs there, the runtime's refusal is the toast; Remove – devices.revoke, offered only on a
 // CEO's device, removes it from the company everywhere); on touch a visible Remove in the row's fixed slot; a PC's line
 // ends with the app version it runs (F25, device-version.ts: "0.3.6 – behind <PC> 0.3.8"), then – Fest round 22.11.2026
@@ -32,7 +32,9 @@ import type { Device, UpdateAnswer } from '../../shared/model/devices.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
 import type { RemoteState } from '../../shared/model/remote.ts';
+import { openContextMenu } from '../lib/context-menu.tsx';
 import { confirm } from '../lib/dialog.tsx';
+import type { MenuSection } from '../lib/popover.tsx';
 import { listTime } from '../lib/format.ts';
 import { isPersonSession, people } from '../lib/people.ts';
 import { isMobile, platform } from '../lib/platform.ts';
@@ -43,7 +45,7 @@ import { updateState } from '../lib/store.ts';
 import { deviceList } from '../lib/devices.ts';
 import { disablePush, enablePush, installAvailable, isStandalone, promptInstall, pushStatus } from '../pwa/install.ts';
 import { act, ActionButton, Group, Row, Toggle, useAsync, useBusy } from './controls.tsx';
-import { forgetThisPhone, inHostedApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
+import { forgetThisPhone, inHostedApp, inNativeApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
 import { IOS_PHONE_USE } from '../pwa/hosted.ts';
 import { COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, linkHint, phoneDot, pushHint, unseenText } from './connect-text.ts';
 import { unseenDevices } from '../../shared/model/device-stale.ts';
@@ -114,13 +116,19 @@ function DeviceRow(props: { device: Device; people: Person[]; devices: Device[];
     : <><span class={`dot ${dot}`} aria-hidden="true" /> {device.n !== undefined && <span class="device-n" title={`Device ${device.n}`}>{device.n}</span>} {device.name}</>;
   const hint = [deviceHint(device, personName, listTime), commOnly ? COMM_ONLY : '', versionHint(device, props.devices), linkHint(device)];
   // B-084: on touch Remove is a visible button – always there on a removable row, so nothing shifts; the rest stays in the long-press menu
+  const sections = (): MenuSection[] => [{ items: [
+    ...(can('devices.rename') ? [{ label: 'Rename', onSelect: () => setRenaming(true) }] : []),
+    ...(can('devices.commOnly') && device.status !== 'revoked' ? [{ label: commOnly ? COMM_ONLY_OFF : COMM_ONLY, onSelect: () => void flipCommOnly() }] : []),
+    ...(removable ? [{ label: 'Remove', danger: true, onSelect: () => void remove() }] : []),
+  ] }];
+  // task_ke7pzza3: on a PC the same menu – the same builder, so the same rights and the same Remove confirmation – is also behind a visible "…" button (it was the right click only)
+  const more = !isMobile.value && sections()[0]!.items.length > 0
+    ? <button type="button" class="button ghost small device-more" aria-label={`More for ${device.name}`} aria-haspopup="menu" title="Rename or remove"
+      onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); openContextMenu(box.left, box.bottom, sections(), event.currentTarget.closest<HTMLElement>('dialog[open]'), event.currentTarget); }}>…</button>
+    : undefined;
   return (
     <Row class="device-row" label={label} hint={hint.filter(Boolean).join(' · ')} reserve
-      menu={() => [{ items: [
-        ...(can('devices.rename') ? [{ label: 'Rename', onSelect: () => setRenaming(true) }] : []),
-        ...(can('devices.commOnly') && device.status !== 'revoked' ? [{ label: commOnly ? COMM_ONLY_OFF : COMM_ONLY, onSelect: () => void flipCommOnly() }] : []),
-        ...(removable ? [{ label: 'Remove', danger: true, onSelect: () => void remove() }] : []),
-      ] }]}>
+      menu={sections}>
       {device.kind === 'pc' && (
         <span class="device-slot">
           {action === 'update' && <ActionButton label="Update" busy={props.updating} onClick={props.onUpdate} />}
@@ -128,6 +136,7 @@ function DeviceRow(props: { device: Device; people: Person[]; devices: Device[];
         </span>
       )}
       {isMobile.value && removable ? <button type="button" class="button ghost small danger" onClick={() => void remove()}>Remove</button> : undefined}
+      {more}
     </Row>
   );
 }
@@ -137,16 +146,17 @@ function DeviceRow(props: { device: Device; people: Person[]; devices: Device[];
 /** This browser's install and notifications ("On" = its device holds the subscription), Forget inside a phone app. */
 function BrowserRows() {
   const [busy, run] = useBusy();
-  const androidApp = isAndroidApp(); // the app shows notifications itself: no web push switch there
-  const status = useAsync(() => (androidApp ? Promise.resolve(undefined) : pushStatus()), []);
+  const nativeApp = inNativeApp(); // notifications belong to the native app, not its WebView
+  const androidApp = isAndroidApp();
+  const status = useAsync(() => (nativeApp ? Promise.resolve(undefined) : pushStatus()), []);
   const change = (on: boolean) => void run(async () => {
     const result = await (on ? enablePush() : disablePush());
     pushToast({ title: result.message, tone: result.ok ? 'info' : 'error' });
     status.set(await pushStatus().catch(() => 'off' as const));
   });
   const current = status.data;
-  const iosTab = (inHostedApp() || /iPhone|iPad|iPod/.test(navigator.userAgent)) && !isStandalone();
-  const hint = pushHint(current, { person: isPersonSession(), chat: can('messages.send'), iosTab, androidApp });
+  const iosTab = !nativeApp && (inHostedApp() || /iPhone|iPad|iPod/.test(navigator.userAgent)) && !isStandalone();
+  const hint = pushHint(current, { person: isPersonSession(), chat: can('messages.send'), iosTab, androidApp, nativeApp });
   return (
     <Group title={isMobile.value || isPhoneApp() ? 'This phone' : 'This browser'} id="settings-this-phone">
       {!isStandalone() && !isPhoneApp() && (
@@ -159,6 +169,11 @@ function BrowserRows() {
         {(current === 'off' || current === 'blocked') && <button type="button" class="button ghost small" disabled={busy} onClick={() => change(true)}>Turn on</button>}
       </Row>
       {inHostedApp() && <Row label="Phone use" hint={IOS_PHONE_USE} />}
+      {/\bAutarkSharedFiles\/1\b/.test(navigator.userAgent) && (
+        <Row label="Shared files" hint="Allow or stop file access and see recent requests on this phone">
+          <button type="button" class="button ghost small" onClick={() => { location.href = 'autark-app:shared-files'; }}>Manage</button>
+        </Row>
+      )}
       {isPhoneApp() && (
         <Row label="Forget this phone" hint={FORGET_HINT}>
           <button type="button" class="button ghost small danger" onClick={forgetThisPhone}>Forget</button>

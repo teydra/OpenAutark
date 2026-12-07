@@ -56,8 +56,9 @@ import { canFailover, liveRoute, runAttempt, sendsTemperature } from './turn-att
 import { effectsKnown } from '../context/recent-actions.ts';
 import { accountOutage, errorOutcome, finishTurn, saveRepairNotes, takeRepairNotes, waitAfter } from './turn-finish.ts';
 import { ChatOutbox } from './chat-out.ts';
+import { noteSeen } from './pre-send.ts';
 import { SessionStore } from './sessions.ts';
-import { accountFailure, recordAccountFailure } from '../accounts/failure.ts';
+import { accountFailure, recordAccountFailure, recordAccountSuccess } from '../accounts/failure.ts';
 import { failoverText } from './switch-line.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
 import { clockText, profileZone } from '../context/time.ts';
@@ -191,7 +192,16 @@ export class TurnExecutor {
     if (!plan.split && plan.nextModelAt !== undefined) takeNextModel(services.db, plan.agent.id, plan.nextModelAt); // the model I asked for had its boundary (or ran at once)
 
     // 13.11.2026: what the run writes into chats – its <chat> blocks, posted as they arrive (agents/chat-out.ts)
-    const out = new ChatOutbox(services, { agentId: plan.agent.id, runId: request.runId, ...(plan.callId && plan.conversationId ? { skip: plan.conversationId } : {}) });
+    // 06.12.2026 (pre-send look): what of a chat this turn has seen – its input and steered lines in its own chat, the lines folded in from others.
+    const ownChat = plan.conversationId;
+    const seenSeq = (chatId: string): number | undefined => chatId === ownChat
+      ? Math.max(request.control.lastSeq, request.control.steeredSeq)
+      : request.control.others?.get(chatId)?.seq;
+    const unseen = noteSeen(request.runId, seenSeq); // chat.send's look reads it (agents/pre-send.ts); a turn that throws is dropped with the oldest
+    const out = new ChatOutbox(services, {
+      agentId: plan.agent.id, runId: request.runId, seenSeq, wakeOnHold: !plan.split,
+      ...(plan.callId && plan.conversationId ? { skip: plan.conversationId } : {}),
+    });
     let attempt = await runAttempt(services, plan, turn, request, out);
 
     // Renew once (compaction + fresh session with the full projection) in the same run – only when
@@ -255,6 +265,7 @@ export class TurnExecutor {
     if (sessionEnded(attempt)) attempt = this.forgetSession(services, plan, turn, request, attempt);
     if (attempt.result.stop === 'done') out.segment(attempt.result.text || attempt.streamed, true); // the final text's blocks, its last open one closed
     await out.done();
+    unseen();
     const outcome = finishTurn(services, plan, turn, request, attempt, out);
     // A turn that ended with nothing of mine in it did not read these notes either: they wait for my next turn.
     if (attempt.result.stop !== 'done' && !attempt.toolCalls && !attempt.streamed.trim()) saveRepairNotes(services, plan.agent.id, plan.thread, repairNotes);
@@ -267,7 +278,10 @@ export class TurnExecutor {
    * calls, so ownership retries and later turns do not land on the same used-up or signed-out plan again.
    */
   private accountFailed(services: RuntimeServices, turn: RoutedTurn, attempt: AttemptResult): void {
-    try { recordAccountFailure(services, turn.account, turn.model, attempt.result); } catch (error) {
+    try {
+      if (attempt.result.stop === 'done') recordAccountSuccess(services, turn.account); // 06.12.2026: a payment hold ends with a turn that worked
+      else recordAccountFailure(services, turn.account, turn.model, attempt.result);
+    } catch (error) {
       services.log.warn('recording the account failure failed', { accountId: turn.account.id, failure: accountFailure(attempt.result), error: String(error) });
     }
   }

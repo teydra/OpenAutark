@@ -27,6 +27,9 @@ import { register as relay } from './relay.ts'; // the meeting server's state (d
 import { register as taskCenter } from './task-center.ts'; // quick tasks and "Send to…"
 import { register as references } from './references.ts'; // "Remember why…" (references.remember)
 import { register as calls } from './calls.ts'; // realtime voice sessions
+import { register as callsLive } from './calls-live.ts'; // Calls rebuilt (P2): calls.state / stop / resume
+import { register as callsRing } from './calls-ring.ts'; // Calls rebuilt (P3): calls.role / invite / recent
+import { register as callsVoice } from './calls-voice.ts'; // Calls rebuilt (P4): calls.engines / voiceOffer / voiceEvents / audioPort
 import { register as repair } from './repair.ts'; // 23.10.: repair screen after a broken upgrade or a crash loop (also served by repair/server.ts)
 import { register as people } from './people.ts'; // F-52: people of the organisation (owner admin, joining, person variants)
 import { register as providerHistory } from './provider-history.ts'; // wave 2: provider histories (Codex thread/delete, Claude Code purge)
@@ -48,6 +51,7 @@ import { register as securityMode } from './security-mode.ts'; // 19.11.2026: th
 import { register as securityApprovals } from './security-approvals.ts'; // 19.11.2026: security requests, answers, window apps
 import { register as voicePlan } from './voice-plan.ts'; // STIMME 21.11.2026: voice.planLogin – my phone hears dictation at the plan itself
 import { register as receipts } from './receipts.ts'; // identity-sync P6: sync.receipts – the version vectors as the chat's ticks
+import { register as texts } from './texts.ts'; // KI-Texte 02.12.2026: the text feed, an agent's prompt by parts, own copies of texts
 import { register as session } from './session.ts';
 
 /**
@@ -55,7 +59,7 @@ import { register as session } from './session.ts';
  * then the rest (portability.ts also registers agents.export/derive and system.backup/restore),
  * then session.ts (session.info reads the finished table at call time).
  */
-export const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, bridges, browser, sideView, pane, work, remote, relay, taskCenter, references, calls, repair, people, providerHistory, notes, agentCore, calendar, chatFiles, connectedApps, feedbackInbox, splits, abilities, pages, companies, sideTabs, phoneUse, uiFiles, securityMode, securityApprovals, voicePlan, receipts, rpcMethods, session];
+export const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, bridges, browser, sideView, pane, work, remote, relay, taskCenter, references, calls, callsLive, callsRing, callsVoice, repair, people, providerHistory, notes, agentCore, calendar, chatFiles, connectedApps, feedbackInbox, splits, abilities, pages, companies, sideTabs, phoneUse, uiFiles, securityMode, securityApprovals, voicePlan, receipts, texts, rpcMethods, session];
 
 export function createHandlerTable(): HandlerTable {
   const table = new HandlerTable();

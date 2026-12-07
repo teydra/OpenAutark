@@ -9,6 +9,7 @@
 // shows no mic where dictation gives no text at all. useDictationField puts the caret after the inserted words.
 // Owns: the cell and the caret hand-over. Never: dictation itself (chat/composer/voice.ts).
 
+import { iosStoreTextOnly } from '../store-text-only.ts';
 import type { RefObject } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { dictationNote } from '../dictation.ts';
@@ -38,6 +39,7 @@ export interface MicCellProps {
 }
 
 export function MicCell(props: MicCellProps) {
+  if (iosStoreTextOnly()) return null;
   const key = props.draftKey;
   const small = props.size === 'small';
   const busy = transcribing.value.has(key) ? 'Transcribing dictation' : dictationStarting.value === key ? 'Starting dictation' : '';

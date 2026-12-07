@@ -30,6 +30,19 @@ test('About keeps historical names without old Meta Jarvis links', async () => {
 });
 const ldOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
 
+test('Search Console: every built page of the site (not the separate /app/) carries the one verification tag in its <head>', () => {
+  const tag = '<meta name="google-site-verification" content="auvL41drkjjbE08vbbMKI2zVhw4y4qy-F1MMePFU_MQ">';
+  execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, env: { ...process.env, OFFLINE: '1' }, stdio: 'pipe' }); // CI runs the tests before the build
+  const all = readdirSync(join(root, 'dist'), { recursive: true }).map(String).filter((f) => f.endsWith('.html') && !/^(app|get)[\\/]/.test(f));
+  const pages = all.filter((f) => !readFileSync(join(root, 'dist', f), 'utf8').includes('http-equiv="refresh"')); // moved-address stubs have no real page
+  assert.ok(pages.length >= 19, `only ${pages.length} pages built`);
+  for (const f of pages) {
+    const html = readFileSync(join(root, 'dist', f), 'utf8');
+    const head = html.slice(0, html.indexOf('</head>'));
+    assert.equal(head.split(tag).length - 1, 1, `${f}: the tag must appear once in <head>`);
+  }
+});
+
 test('base path follows SITE_URL: / by default (openautark.com, B-084), a sub path for a shared host', () => {
   if (!process.env.SITE_URL) assert.equal(BASE, '/');
   const probe = `import('${pathToFileURL(join(root, 'src/layout.mjs')).href}').then((m) => process.stdout.write(m.BASE + ' ' + m.abs('download')))`;
@@ -215,7 +228,12 @@ test('after a version switch the built site names the previous release only in i
   execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, stdio: 'pipe' });
   const history = JSON.parse(readFileSync(join(root, 'src/data/release-history.json'), 'utf8'));
   const [current, previous] = history;
-  for (const os of ['windows', 'mac', 'linux', 'android']) assert.equal(release.fallback[os].version, current.version, os);
+  // The notarized Mac DMG may stay on its own, older version until a notarized DMG of the newest release is checked.
+  // Android may stay on its own, older version while a release leaves the APKs byte-identical (0.3.30: PC-only hotfix).
+  // The Mac ZIP is the update path (latest-mac.yml) and stays on its own, older version until a new ZIP is published; the notarized DMG of the newest release is the Mac download (0.3.30: Konrad 05.12.2026).
+  for (const os of ['windows', 'linux']) assert.equal(release.fallback[os].version, current.version, os);
+  if (release.fallback.macZip.version !== current.version) assert.ok(previous && history.slice(1).some((r) => r.version === release.fallback.macZip.version), 'the Mac ZIP stays on a version that has its own changelog entry');
+  if (release.fallback.android.version !== current.version) assert.ok(previous && history.slice(1).some((r) => r.version === release.fallback.android.version), 'Android stays on a version that has its own changelog entry');
   assert.ok(current.assets.every((a) => a.href?.startsWith('/get/')), 'the newest entry links the stable download addresses');
   assert.ok(history.slice(1).every((r) => (r.assets || []).every((a) => !a.href?.startsWith('/get/'))), 'older entries are plain labels');
   const siteDir = join(root, 'dist', ...BASE.split('/').filter(Boolean));
@@ -225,6 +243,18 @@ test('after a version switch the built site names the previous release only in i
     let t = readFileSync(join(root, 'dist', f), 'utf8');
     assert.ok(!/next[ _-]release/i.test(t), `${f}: nothing is announced as "next release"`);
     if (f.replaceAll('\\', '/').includes('changelog/')) continue;
+    // The notarized DMG keeps its own version while it differs: the Mac pages, the download overview and the privacy text name it on purpose.
+    const dmgOwn = release.fallback.mac.version !== current.version;
+    const androidOwn = release.fallback.android.version !== current.version; // the same for the unchanged Android APKs
+    const zipOwn = release.fallback.macZip.version !== current.version; // and for the Mac ZIP behind the update path
+    if (dmgOwn && /^(download\/mac\/|download\/index|privacy\/)/.test(f.replaceAll('\\', '/'))) continue;
+    if (androidOwn && /^(download\/android\/|download\/index)/.test(f.replaceAll('\\', '/'))) continue;
+    if (androidOwn) t = t.replace(/"android":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"android": \{\s*"version": "[^"]+"/, '').replace(/Android app [\d.]+ \(/, 'Android app (');
+    if (zipOwn) t = t.replace(/"macZip":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"zip": \{\s*"version": "[^"]+"/, '').replace(/ZIP \(version [\d.]+/, '').replace(/ZIP button downloads version [\d.]+ \(/, 'ZIP button downloads (').replace(/"macZip": \{\s*"version": "[^"]+"/, '');
+    if (dmgOwn) t = t.replaceAll('macOS stays at ' + release.fallback.mac.version, '').replaceAll('macOS ' + release.fallback.mac.version, '').replaceAll(release.files.macDmg, '').replace(/"mac":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"macos": \{\s*"version": "[^"]+"/, '').replace(/DMG \(version [\d.]+/, '').replace(/"macZip":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"zip": \{\s*"version": "[^"]+"/, '').replace(/ZIP \(version [\d.]+/, '');
+    // The privacy notice names the previous desktop version on purpose: it still attaches a log excerpt until updated.
+    t = t.replaceAll(`Desktop version ${previous.version} and earlier`, '');
+    t = t.replaceAll(`Desktop version ${previous.version} and later`, ''); // the same notice: 0.3.29 is where the automatic log excerpt ends
     t = t.replaceAll(`- v${previous.version} (${previous.llms?.date}): ${previous.llms?.url}`, '');
     assert.ok(!t.includes(previous.version), `${f}: still names ${previous.version}`);
   }
@@ -311,7 +341,7 @@ test('Mac page: the version reads "<version> (macOS preview)" with the not-notar
     const r = { ...rel, mac: { ...rel.mac, version }, sums: { ...rel.sums, [macFile]: 'a'.repeat(64) } }; // the overview table lists only files with a published SHA-256
     const pages = Object.fromEntries(platformPages(r).map((p) => [p.slug, p.html]));
     assert.ok(pages['download/mac'].includes(`<dd>${version} (macOS preview)</dd>`), `Mac version row for ${version}`);
-    assert.match(pages['download/mac'], /<\/dl>\s*<p[^>]*><strong>The DMG is notarized by Apple\. The older ZIP is ad-hoc signed and not notarized\.<\/strong><\/p>/);
+    assert.match(pages['download/mac'], /<\/dl>\s*<p[^>]*><strong>Apple notarized the app in both the DMG and ZIP\.<\/strong><\/p>/);
     const dl = await download(r);
     assert.ok(dl.includes(`<td>${version} (macOS preview)</td>`), 'download overview table');
   }

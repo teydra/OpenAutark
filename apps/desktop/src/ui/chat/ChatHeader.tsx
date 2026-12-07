@@ -10,6 +10,9 @@
 // second header inside it). Phone: Back as the lead and the cells [call][chat tabs][feedback] at the row's end (the
 // feedback cell as on every phone row, feedback/cell.tsx; the details sheet keeps its own top line). Who works and what comes from the chat's running runs
 // (lib/working.ts runsIn) – the same line on every device –, a running split group as one entry (B-057).
+// 04.12.2026 (a task opens as the normal chat): a task's room has Back as its lead on the desktop too (to where the task
+// was opened from – tasks/jump.ts closeTask; a recording not sent yet asks first), the task's state as its resting line
+// (chat-face.tsx chatSubtitle), the task's menu on its title (chat-actions.ts) and "Task details" as its panel's name.
 // Owns: the chat header's data and title markup. Never: shows provider logos or invented titles.
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
@@ -18,9 +21,12 @@ import { ChatFace, chatPartner, chatSubtitle, chatTitle, partnerPage } from '../
 import { Header, backCell } from '../lib/header.tsx';
 import type { HeaderCell, HeaderProps } from '../lib/header.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
-import { isMobile, knownAgentMap } from '../lib/store.ts';
+import { isMobile, knownAgentMap, route } from '../lib/store.ts';
 import { back, go } from '../lib/router.ts';
-import { chatAreaOpen, chatPanel, setChatPanel, toggleChatArea, toggleChatPanel, type ChatPanel } from '../lib/shell-state.ts';
+import { chatAreaOpen, chatPanel, setChatPanel, toggleChatArea, toggleChatPanel } from '../lib/shell-state.ts';
+import { taskViews } from '../lib/task-map.ts';
+import { closeTask } from '../tasks/jump.ts';
+import { letGoOfTake } from '../tasks/TodoWidget.tsx';
 import { LiveLine } from './LiveLine.tsx';
 import { linesOpen, toggleLines } from './LiveBar.tsx';
 import { clock12 } from '../lib/format.ts';
@@ -32,10 +38,20 @@ import { chatAttention } from '../workspace/attention.ts';
 import { feedbackCell } from '../feedback/cell.tsx';
 import { connectionAway } from '../shell/connection-line.ts';
 
-export const PANEL_TITLES: Record<ChatPanel, string> = { details: 'Chat details' };
+/** The details panel's name: a task's room's is the task's. */
+export const panelTitle = (chat: Pick<ConversationSummary, 'task'>): string => (chat.task ? 'Task details' : 'Chat details');
 
-/** The phone's Back (desktop: no lead). */
-export function chatLead(): HeaderCell | undefined {
+/** Back from the open task – after "Discard recording?" when its tool holds a take not sent yet. */
+function leaveTask(): void {
+  const at = route.peek();
+  const task = at.view === 'tasks' && at.task ? taskViews.peek().get(at.task) : undefined;
+  if (!task) { closeTask(); return; }
+  void letGoOfTake(task).then((ok) => { if (ok) closeTask(); });
+}
+
+/** The lead: Back from a task's room (desktop too), the phone's Back for any other chat (desktop: none). */
+export function chatLead(chat?: Pick<ConversationSummary, 'task'>): HeaderCell | undefined {
+  if (chat?.task) return backCell(leaveTask);
   return isMobile.value ? backCell(back) : undefined;
 }
 
@@ -82,10 +98,10 @@ function useChatHeader(chat: ConversationSummary): HeaderProps {
   const tabs = (id: string): HeaderCell => ({
     id, icon: 'globe', label: 'Chat tabs', pressed: open, expanded: open, badge: !open && chatAttention.value === chat.id ? 'dot' : undefined, onClick: () => toggleChatArea(chat.id),
   });
-  if (isMobile.value) return { zone: 'main', class: 'chat-header', lead: chatLead(), title, cells: [call, tabs('workspace'), feedbackCell()] };
+  if (isMobile.value) return { zone: 'main', class: 'chat-header', lead: chatLead(chat), title, cells: [call, tabs('workspace'), feedbackCell()] };
   return {
-    zone: 'main', class: 'chat-header', title, near: [call, tabs('browser')], cells: [],
-    panel: panel ? { title: PANEL_TITLES[panel], onClose: () => setChatPanel(chat.id, null) } : undefined,
+    zone: 'main', class: 'chat-header', lead: chatLead(chat), title, near: [call, tabs('browser')], cells: [],
+    panel: panel ? { title: panelTitle(chat), onClose: () => setChatPanel(chat.id, null) } : undefined,
   };
 }
 

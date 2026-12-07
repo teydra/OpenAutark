@@ -9,11 +9,14 @@ package com.teydralab.autark.android;
 import com.teydralab.autark.android.relay.Json;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 final class ForgetJournal {
     static final String COMPANY = "forget.company";
     static final String ORIGIN = "forget.origin";
+    static final String DEVICE = "forget.device";
     static final String WIPE = "forget.wipe";
     static final String NOTE = "forget.note";
     /** The person still has to hear: the PC did not confirm the sign-out. */
@@ -26,12 +29,48 @@ final class ForgetJournal {
     /** The app hands a store that writes at once (SharedPreferences.commit): a process may end right after a step. */
     ForgetJournal(Companies.Store store) { this.store = store; }
 
-    /** The person confirmed: from now on the company is forgotten, also when the screen or the process goes before the end. */
-    void begin(String company, String origin) {
-        addWipe(origin); // first: an origin is never left unlisted while its company is already gone
-        store.put(ORIGIN, origin);
-        store.put(COMPANY, company);
+    /** The person confirmed: from now on the company is forgotten, also when the screen or the process goes before the end.
+     *  `device` is this phone's device id in that company (the key of its bubble target): once its pairing is off the disk the
+     *  list no longer names it, and a Forget finished at a later start must still drop that company's target and no other.
+     *  N5, fail-closed: true only once the whole entry is on the disk (one commit that carries DiskCommit's change, so it is written
+     *  also on a retry after a commit that failed). False – a commit that failed, or another company's Forget still open – leaves
+     *  the journal in memory as it was and the caller changes nothing else (no PC sign-out, no deletion) and says so. A false
+     *  commit may still have reached the disk (Konrad #371), and the process may end before the rollback or the rollback's own
+     *  write may fail: then the disk holds this entry and the next start finishes the Forget the person confirmed (PC not
+     *  confirmed, said then) – a false is "not proven", never "not written". */
+    boolean begin(String company, String origin, String device) {
+        if (company == null || company.isEmpty() || blocks(company)) return false;
+        boolean again = company.equals(store.get(COMPANY)); // the same Forget once more (a screen came back): keep what it began with
+        String known = again ? store.get(DEVICE) : null;
+        String kept = device == null || device.isEmpty() ? known : device;
+        String firstOrigin = again && store.get(ORIGIN) != null ? store.get(ORIGIN) : origin;
+        Map<String, String> before = new LinkedHashMap<>();
+        before.put(WIPE, store.get(WIPE));
+        before.put(ORIGIN, store.get(ORIGIN));
+        before.put(DEVICE, store.get(DEVICE));
+        before.put(COMPANY, store.get(COMPANY));
+        List<String> origins = wipes();
+        if (origin != null && !origin.isEmpty() && !origins.contains(origin)) origins.add(origin);
+        Map<String, String> all = new LinkedHashMap<>(); // one commit, the origin listed and the company marked together
+        all.put(WIPE, origins.isEmpty() ? null : Json.write(origins));
+        all.put(ORIGIN, firstOrigin);
+        all.put(DEVICE, kept == null || kept.isEmpty() ? null : kept);
+        all.put(COMPANY, company);
+        if (store.putNow(all)) return true;
+        store.putNow(before); // the commit changed memory before it failed: memory goes back, so no Forget that was refused is left to finish at a later write
+        return false;
     }
+
+    /** True while a Forget of another company is open: its journal is never overwritten (it still owes that company's device id
+     *  and origin to the next start). A journal that was ended in memory but not on the disk is no such Forget – it ended only
+     *  after the pairing and the bubble's recipient were on the disk, so overwriting its leftover loses nothing. */
+    boolean blocks(String company) {
+        String open = store.get(COMPANY);
+        return open != null && !open.equals(company);
+    }
+
+    /** The device id the running or half-done Forget of `company` began with, or null (another company's, or none known). */
+    String deviceOf(String company) { return company != null && company.equals(store.get(COMPANY)) ? store.get(DEVICE) : null; }
 
     /** The company of a Forget that began and did not end (the process ended between), else null. */
     String leftover() { return store.get(COMPANY); }
@@ -41,10 +80,22 @@ final class ForgetJournal {
 
     /** The pairing is gone here: `revoked` the PC confirmed, `wiped` the page storage was proven empty (else it stays listed). */
     void ended(String company, String origin, boolean revoked, boolean wiped) {
-        if (company != null && company.equals(store.get(COMPANY))) { store.put(COMPANY, null); store.put(ORIGIN, null); }
+        if (company != null && company.equals(store.get(COMPANY))) { store.put(COMPANY, null); store.put(ORIGIN, null); store.put(DEVICE, null); }
         if (wiped) wiped(origin);
         if (!revoked) note(NOTE_PC);
         if (!wiped) note(NOTE_WIPE);
+    }
+
+    /** `ended` only once everything this Forget puts on the disk is there – the pairing's removal (`saved`) and the bubble's
+     *  recipient removal (`kept`, ForgetTargets.dropNow). False: nothing changes, the journal stays open with its device id, and the
+     *  next start repeats the Forget (every step of it is repeatable). Limit (Felix #434): true proves the pairing and the
+     *  recipient on the disk, not the journal's own end – ended() writes with put() and looks at no commit. An end that stays
+     *  in memory only leaves the entry on the disk: the next start repeats the already finished Forget (says once more that
+     *  the PC did not confirm it), or the next begin overwrites it (ForgetBeginTest GREEN 5). */
+    boolean endedWhen(boolean saved, boolean kept, String company, String origin, boolean revoked, boolean wiped) {
+        if (!saved || !kept) return false;
+        ended(company, origin, revoked, wiped);
+        return true;
     }
 
     /** Every origin whose page storage is still to be wiped. */
@@ -91,14 +142,6 @@ final class ForgetJournal {
         String note = store.get(NOTE);
         if (note == null || note.isEmpty()) store.put(NOTE, what);
         else if (!(',' + note + ',').contains(',' + what + ',')) store.put(NOTE, note + ',' + what);
-    }
-
-    private void addWipe(String origin) {
-        if (origin == null || origin.isEmpty()) return;
-        List<String> left = wipes();
-        if (left.contains(origin)) return;
-        left.add(origin);
-        store.put(WIPE, Json.write(left));
     }
 
     private static Object parse(String text) {

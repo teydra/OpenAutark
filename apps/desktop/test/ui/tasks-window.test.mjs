@@ -13,13 +13,14 @@
 //   * one Tasks destination: the rail's entries are Tasks · Chats · Team (the phone's tabs too);
 //   * a row's right-click: Later ›, Repeat › Daily · Weekdays · Weekly, Only me, Important, Rename…, Undo last change,
 //     Remove; "In 1 hour" moves its time;
-//   * a click on a row opens its task view where the calendar was – title 15 px, its tool, its log – and nothing in the
-//     list moves; the same field at the log's bottom ("Write in this task…", never "Untitled chat"); the title is edited
-//     in place and the time chip takes a typed time; × closes it; Week shows seven days, long titles whole words only;
-//   * "+" in the quest column: the line names a task with parts, Enter opens it; a line typed while it is open becomes a
-//     part; its row has the task menu (Rename…, Done, Drop, Delete) and "Rename…" puts the caret into its title;
-//   * light and dark at 1280 px, 390 px (one column: List | Calendar, the detail as its own view – its time chip works
-//     there too), no horizontal scroll, no renderer errors. SCREENSHOTS=<dir> keeps the screenshots.
+//   * a click on a row opens the task as the normal chat (04.12.2026) – its name in the chat header, its start message
+//     with the tool under it, the chat's composer ("Write in this task…", never "Untitled chat"); Rename… in the title's
+//     menu is a dialog, the time chip in its details ("Task details") takes a typed time; Back returns to the page; Week
+//     shows seven days, long titles whole words only;
+//   * a task with parts: its chat, its parts in its details (a row folds open); its row in the quest column has the task
+//     menu (Rename…, Done, Drop, Delete) and "Rename…" asks for the name;
+//   * light and dark at 1280 px, 390 px (one column: List | Calendar, the task's chat pushed – its time chip in the
+//     details sheet works there too), no horizontal scroll, no renderer errors. SCREENSHOTS=<dir> keeps the screenshots.
 // Run: heavy.sh node --test test/ui/tasks-window.test.mjs (needs a fresh build of main, preload, runtime and ui).
 
 import { test } from 'node:test';
@@ -90,7 +91,7 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   assert.equal((await page.locator('.sidebar .frame-header-text').first().textContent())?.trim(), 'Tasks');
   const fontOf = (locator) => locator.evaluate((el) => getComputedStyle(el).fontSize);
   assert.equal(await fontOf(page.locator('.sidebar .frame-header-text').first()), '15px', '"Tasks" in the page\'s heading size');
-  await page.locator('.sidebar [data-cell="new-quest"]').waitFor();
+  assert.equal(await page.locator('.sidebar [data-cell="new-quest"]').count(), 0, 'the quest column has no "+" (04.12.2026)');
   await view.locator('.task-input').waitFor();
   assert.match((await view.locator('.tasks-sec').first().textContent()) ?? '', /^Needs you\s*0$/);
   assert.equal((await view.locator('.tasks-fold').textContent())?.trim(), 'Done today (0)');
@@ -173,46 +174,52 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   await menu.getByRole('menuitem', { name: 'In 1 hour' }).click();
   await until(async () => /Today \d\d:\d\d/.test((await plants.locator('.todo-meta').textContent()) ?? ''), 'Later moved its time');
 
-  // 5. A click on a row: its detail where the calendar was; the list does not move; × closes it.
-  const steady = ['.main-slot .tasks-list', '.main-slot .task-input', '.main-slot .todo-row[data-task-id]', '.main-slot .tasks-side'];
-  await expectStable(page, steady, () => plants.locator('.todo-open').click());
-  const detail = view.locator('.tasks-side .task-detail');
-  await detail.waitFor();
-  assert.equal((await detail.locator('.detail-title').textContent())?.trim(), 'Water the plants');
-  assert.equal(await detail.locator('.detail-title').evaluate((el) => getComputedStyle(el).fontSize), '15px', 'one title size: 15 px in the detail');
+  // 5. A click on a row (04.12.2026, a task opens as the normal chat): its chat in the main zone – the task's name in the
+  // chat header, the start message (the person's words) with the tool under it, the chat's own composer ("Write in this
+  // task…"); the sidebar keeps the quest column; Back returns to the page.
   assert.equal(await plants.locator('.todo-title').evaluate((el) => getComputedStyle(el).fontSize), '14px', '14 px in the list');
-  await detail.locator('.task-thread').waitFor({ timeout: 15_000 });
-  const write = detail.locator('.task-thread textarea');
+  await plants.locator('.todo-open').click();
+  const room = page.locator('.main-slot .chat-view');
+  await room.waitFor({ timeout: 15_000 });
+  assert.equal((await room.locator('.chat-title').textContent())?.trim(), 'Water the plants', 'the task names its chat');
+  await room.locator('article.message.task-start', { hasText: 'Water the plants' }).waitFor({ timeout: 15_000 }); // the start message: the person's words
+  await room.locator('.task-start-tool .todo-tool').waitFor();
+  const write = room.locator('.composer-area textarea');
   await write.waitFor({ timeout: 15_000 });
-  assert.equal(await write.getAttribute('placeholder'), 'Write in this task…', 'the same field at the log\'s bottom');
-  assert.equal(await detail.locator('.task-thread .composer-area.slim').count(), 1, 'one slim line, no framed composer');
-  await detail.locator('.task-thread article.message', { hasText: 'Water the plants' }).waitFor({ timeout: 15_000 }); // its first log line: the person's words
-  await detail.locator('.todo-tool').waitFor();
-  assert.match(await page.evaluate(() => location.hash), /^#\/tasks\/task_/);
+  assert.equal(await write.getAttribute('placeholder'), 'Write in this task…');
+  assert.equal(await room.locator('.composer-area').count(), 1, 'the chat\'s own composer');
+  assert.equal(await page.locator('.sidebar .chat-rows').count(), 0, 'the sidebar keeps the quest column');
+  assert.match(await page.evaluate(() => location.hash), /^#\/tasks\/(task_|[1-9]\d*\.\d+\.[1-9])/); // 04.12.2026: a new task's id may be a stamp
   await shot('tasks-06-detail-light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('tasks-06-detail-dark');
   await page.emulateMedia({ colorScheme: 'light' });
 
-  // 5b. The person edits it (R2.6): the title where it stands (Enter saves), the time chip's field (a typed time, the line's rule).
-  const title = detail.locator('.detail-title');
-  await expectStable(page, steady, () => title.click());
-  await page.keyboard.press('End');
-  await page.keyboard.type(' and the balcony');
-  await page.keyboard.press('Enter');
-  await view.locator('.todo-row', { hasText: 'Water the plants and the balcony' }).waitFor({ timeout: 15_000 });
-  await detail.locator('button.task-chip.time').click();
+  // 5b. The person edits it (R2.6): Rename… in the title's menu (a dialog, as a chat's); the time chip in its details (a typed time, the line's rule).
+  await room.locator('.chat-head').click({ button: 'right' });
+  await menu.waitFor({ timeout: 5_000 });
+  await menu.getByRole('menuitem', { name: 'Rename…' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Task name').fill('Water the plants and the balcony');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await until(async () => (await room.locator('.chat-title').textContent())?.trim() === 'Water the plants and the balcony', 'the chat says the new name');
+  await room.locator('.chat-title-button').click();
+  const facts = room.locator('.chat-panel .task-facts');
+  await facts.waitFor({ timeout: 15_000 });
+  assert.equal(await room.locator('.chat-panel').getAttribute('aria-label'), 'Task details');
+  await facts.locator('button.task-chip.time').click();
   const timeField = page.locator('.popover.time-pop .input');
   await timeField.fill('morgen 15 Uhr');
   await page.locator('.popover.time-pop .task-chip.when').waitFor();
   await shot('fix-02-title-time-edit-light');
   await timeField.press('Enter');
-  await until(async () => /Tomorrow 15:00/.test((await plants.locator('.todo-meta').textContent()) ?? ''), 'the typed time on its row');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('fix-02-title-time-edit-dark');
   await page.emulateMedia({ colorScheme: 'light' });
-  await detail.getByRole('button', { name: 'Close' }).click();
+  await room.getByRole('button', { name: 'Back' }).click();
   await view.locator('.tasks-side .task-cal').waitFor();
+  await view.locator('.todo-row', { hasText: 'Water the plants and the balcony' }).waitFor({ timeout: 15_000 });
+  await until(async () => /Tomorrow 15:00/.test((await plants.locator('.todo-meta').textContent()) ?? ''), 'the typed time on its row');
 
   // 6. Week, then Day again; the head never moves; long titles break between words only (R2.14).
   for (const [text, inMinutes] of [['Steuerberater anrufen wegen der Umsatzsteuervoranmeldung', 60], ['Rechnungsprüfungsunterlagen zusammenstellen', 75]]) {
@@ -227,43 +234,39 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   await shot('fix-06-week-long-titles-light');
   await header.getByRole('tab', { name: 'Day' }).click();
 
-  // 7. A quest: "+" in the quest column, a name, Enter – its detail; a line typed while it is open goes into it.
-  await page.locator('.sidebar [data-cell="new-quest"] button').click();
-  await field.fill('Tax return 2026');
-  await field.press('Enter');
-  const quest = view.locator('.tasks-side .task-detail.quest');
-  await quest.waitFor({ timeout: 15_000 });
-  assert.equal((await quest.locator('.detail-title').textContent())?.trim(), 'Tax return 2026');
+  // 7. A quest (04.12.2026: no "+" in the quest column, no mode in the field – a task gets parts when someone adds one; here
+  // the calls make them): its chat opens; its parts stand in its details, a part's row folds open.
+  assert.equal(await page.locator('.sidebar [data-cell="new-quest"]').count(), 0, 'no "+" for a task with parts in the quest column');
+  const made = await rpc.call('tasks.create', { kind: 'quest', title: 'Tax return 2026' });
+  await rpc.call('tasks.addLine', { text: 'Collect the receipts', quest: made.id, private: true, clientId: 'ui-quest-part' });
+  await page.evaluate((id) => { location.hash = `#/tasks/${id}`; }, made.id);
+  await until(async () => (await room.locator('.chat-title').textContent())?.trim() === 'Tax return 2026', 'the quest\'s chat');
+  if (!(await room.locator('.chat-panel .task-facts').count())) await room.locator('.chat-title-button').click();
+  const part = room.locator('.chat-panel .task-facts .quest-row', { hasText: 'Collect the receipts' });
+  await part.waitFor({ timeout: 15_000 });
+  await part.click();
+  await room.locator('.chat-panel .facts-part.open').waitFor();
   await page.locator('.sidebar .quest-item', { hasText: 'Tax return 2026' }).waitFor();
-  assert.match((await view.locator('.task-chip.quest').textContent()) ?? '', /In Tax return 2026/);
-  await field.fill('Collect the receipts');
-  await pickReceiver('Only me');
-  await field.press('Enter');
-  await quest.locator('.quest-row', { hasText: 'Collect the receipts' }).waitFor({ timeout: 15_000 });
-  assert.match((await view.locator('.todo-row', { hasText: 'Collect the receipts' }).locator('.todo-meta').textContent()) ?? '', /Tax return 2026/);
   await shot('tasks-08-quest-light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('tasks-08-quest-dark');
   await page.emulateMedia({ colorScheme: 'light' });
-  await quest.getByRole('button', { name: 'Close' }).click();
+  await room.getByRole('button', { name: 'Back' }).click();
 
-  // 7b. The quest's menu (R2.2): its row's right-click – Rename…, Give to…, Done, Drop, Delete; Rename… puts the caret into its title.
+  // 7b. The quest's menu (R2.2): its row's right-click – Rename…, Give to…, Done, Drop, Delete; Rename… asks for the name.
   await page.locator('.sidebar .quest-item', { hasText: 'Tax return 2026' }).click({ button: 'right' });
   await menu.waitFor({ timeout: 5_000 });
   const questItems = (await menu.locator('[role^="menuitem"] .menu-label > span:first-child').allTextContents()).map((text) => text.trim());
   for (const entry of ['Rename…', 'Team – Autark picks', 'Done', 'Drop', 'Delete']) assert.ok(questItems.includes(entry), `the quest menu offers ${entry}: ${questItems.join(' | ')}`);
   await shot('fix-01-quest-menu-light');
   await menu.getByRole('menuitem', { name: 'Rename…' }).click();
-  await quest.waitFor({ timeout: 15_000 });
-  await until(() => quest.locator('.detail-title').evaluate((el) => document.activeElement === el), 'the title takes the caret');
   const longQuestTitle = 'Tax return 2026 – Finanzamt – collect supporting documents and check every receipt before filing';
-  await page.keyboard.type(longQuestTitle);
-  await page.keyboard.press('Enter');
+  await page.getByRole('dialog').getByLabel('Task name').fill(longQuestTitle);
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await page.locator('.sidebar .quest-item', { hasText: 'Finanzamt' }).waitFor({ timeout: 15_000 });
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('fix-01-quest-renamed-dark');
   await page.emulateMedia({ colorScheme: 'light' });
-  await quest.getByRole('button', { name: 'Close' }).click();
 
   // 8. The receiver chip (rebuild tasks P5): its menu offers Only me and – with agents – Send to…; a line sent to an agent
   // stands under "Working", and its view's log starts with the person's words.
@@ -284,9 +287,9 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
     await venue.waitFor({ timeout: 15_000 });
     assert.equal((await venue.locator('.ai-who').textContent())?.trim(), agent);
     await venue.locator('.work-open').click();
-    await detail.locator('.task-thread article.message', { hasText: 'Book the venue for the offsite' }).waitFor({ timeout: 15_000 });
+    await room.locator('article.message.task-start', { hasText: 'Book the venue for the offsite' }).waitFor({ timeout: 15_000 }); // its chat starts with the person's words
     await shot('tasks-09-working-view-light');
-    await detail.getByRole('button', { name: 'Close' }).click();
+    await room.getByRole('button', { name: 'Back' }).click();
   } else {
     await page.keyboard.press('Escape');
   }
@@ -319,15 +322,18 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('tasks-10-phone-dark');
   await phone.locator('.todo-row', { hasText: 'Water the plants' }).locator('.todo-open').click();
-  await page.locator('.mobile-shell .tasks-page .task-detail').waitFor();
-  assert.equal(await page.locator('.mobile-shell .tab-bar').count(), 0, 'the detail is a pushed view');
+  const phoneRoom = page.locator('.mobile-shell .chat-view');
+  await phoneRoom.waitFor();
+  assert.equal(await page.locator('.mobile-shell .tab-bar').count(), 0, 'the task\'s chat is a pushed view');
   await shot('tasks-11-phone-detail-dark');
-  await page.locator('.mobile-shell .task-detail button.task-chip.time').click(); // the time works on the phone too (R2.6)
+  await phoneRoom.locator('.chat-title-button').click(); // its details as the sheet
+  await page.locator('.mobile-shell .chat-panel.sheet .task-facts button.task-chip.time').click(); // the time works on the phone too (R2.6)
   await page.locator('.popover.time-pop .input').fill('/9:30');
   await page.locator('.popover.time-pop .task-chip.when').waitFor();
   await shot('fix-07-phone-time-edit-dark');
   await page.locator('.popover.time-pop .input').press('Escape');
-  await page.locator('.mobile-shell .task-detail').getByRole('button', { name: 'Close' }).click();
+  await page.locator('.mobile-shell .chat-panel-top').getByRole('button', { name: 'Close' }).click();
+  await phoneRoom.getByRole('button', { name: 'Back' }).click();
   await phone.getByRole('tab', { name: 'Calendar' }).click();
   await phone.locator('.task-cal').waitFor();
   await shot('tasks-12-phone-calendar-dark');

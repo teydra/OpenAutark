@@ -8,6 +8,10 @@
 // identity-sync P9 (30.11.2026): the Devices part – one line per device of the company with its link state and since when,
 // and a communication-only device an agent still runs on (root/status-devices.ts) – stands where "Linked PCs" stood; P6's
 // Sync line beside it says which device lags behind in the version-vector sync (devices/sync/health.ts).
+// 04.12.2026 (idle mark, DESIGN-2 §3): the Check-ins part – agents that stopped with work open (runtime/idle/presence.ts
+// checkInFacts): ok with none, else waits – their check-ins come by themselves, a stuck one shows on Team and a task of it
+// standing still a day goes to its lead (tasks/stuck-escalation.ts); nobody else is told, so it never needs the person.
+// Last in the page's order: the prompt's one line names it only when nothing else is wrong.
 // Owns: the facts' gathering from existing signals, the lines' words, the page's text, when it is written.
 // Never: a token, secret or account e-mail (labels go through cleanLabel), a check of its own that costs more than a read,
 // a throw out of the writer (a failure logs one warn), or a watcher owner.
@@ -34,6 +38,7 @@ import { linkedPhones } from '../phone/linked.ts';
 import { commOnlyHomes, deviceFacts, deviceLines, syncLine, type CommOnlyHome, type DeviceFact, type SyncFact } from './status-devices.ts';
 import { syncHealth } from '../devices/sync/health.ts';
 import { PHONE_RELAY_SHARE, RELAY_DAY_BUDGET } from '../devices/rendezvous/phone-traffic.ts';
+import { checkInFacts } from '../idle/presence.ts';
 import '../contracts/apps.ts'; // RuntimeServices.apps
 
 /** Events are gathered this long before STATUS.md is written (a little slower than the README's team changes). */
@@ -77,6 +82,8 @@ export interface StatusFacts {
   numbers?: { device?: number; user?: number };
   /** identity-sync P6: per device of the company how many changes its vector does not show yet, and its last complete link-up (devices/sync/health.ts). */
   sync?: SyncFact[];
+  /** 04.12.2026: the names of the agents open and not running (not stuck), and of the stuck ones (runtime/idle/presence.ts). */
+  checkIns?: { open: string[]; stuck: string[] };
   problems: Problem[];
 }
 
@@ -163,6 +170,15 @@ function bridgeLines(bridges: NonNullable<StatusFacts['bridges']>): StatusLine[]
   return out;
 }
 
+/** 04.12.2026: "Check-ins: 2 agents not finished, 1 stuck (Tom) – shown on Team; …" – see the header for the words. */
+function checkInLine(checkIns: NonNullable<StatusFacts['checkIns']>): StatusLine {
+  const part = 'Check-ins';
+  const { open, stuck } = checkIns;
+  if (!open.length && !stuck.length) return line('ok', part, 'no agent stopped with work open');
+  const said = [open.length ? `${plural(open.length, 'agent')} not finished` : '', stuck.length ? `${stuck.length} stuck (${names(stuck)})` : ''].filter(Boolean).join(', ');
+  return line('waits', part, `${said} – shown on Team; a task standing still a day goes to its lead`);
+}
+
 function bootLine(boot: NonNullable<StatusFacts['boot']>): StatusLine {
   const part = 'Start';
   if (boot.repair) return line('needs you', part, `the start is pinned to repair (${boot.repair}${boot.lastError ? `: ${boot.lastError}` : ''}) – the person presses Retry or restores data`);
@@ -198,6 +214,7 @@ export function statusLines(facts: StatusFacts): StatusLine[] {
       : line('fallback', 'Numbers', 'this device has no number yet – new things take old-shape ids until a start or a link gives one (runtime/numbers)'));
   }
   if (facts.disk) out.push(line('needs you', 'Disk', `only ${facts.disk.freeGb.toFixed(1)} GB free on this PC – make room (temp files, caches, build output)`));
+  if (facts.checkIns) out.push(checkInLine(facts.checkIns));
   return out;
 }
 
@@ -288,6 +305,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
   });
   facts.files = quiet(() => { const list = openFileProblems.list().map(({ label, problem }) => ({ label, problem })); return list.length ? list : undefined; });
   facts.numbers = quiet(() => (s.numbers ? s.numbers.self() ?? {} : undefined));
+  facts.checkIns = quiet(() => (s.org && s.tasks && s.wakes ? checkInFacts(s) : undefined)); // 04.12.2026: the idle mark's check-ins
   facts.disk = quiet(() => {
     const free = (sources.disk ?? freeBytes)(s.paths.data);
     return free !== undefined && free < DISK_TELL_BYTES ? { freeGb: Math.floor((free / GB) * 10) / 10 } : undefined;
@@ -297,7 +315,8 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
 }
 
 /** Bus events that can change a line (run.upserted only when the run failed or was interrupted). */
-const WATCHED: ReadonlySet<string> = new Set(['account.upserted', 'account.removed', 'device.upserted', 'numbers.changed', 'agent.upserted', 'relay.updated', 'pwa.updated', 'bridge.upserted', 'apps.changed', 'update.state', 'settings.updated', 'voice.pull', 'run.upserted']);
+// 04.12.2026: agent.activity – a turn that starts or ends moves the Check-ins part (gathered like every event, written only on a change).
+const WATCHED: ReadonlySet<string> = new Set(['account.upserted', 'account.removed', 'device.upserted', 'numbers.changed', 'agent.upserted', 'relay.updated', 'pwa.updated', 'bridge.upserted', 'apps.changed', 'update.state', 'settings.updated', 'voice.pull', 'run.upserted', 'agent.activity']);
 const FAIL_WARN = 'STATUS.md not written';
 
 export interface StatusMapDeps {

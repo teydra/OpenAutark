@@ -28,9 +28,32 @@ export const FEEDBACK_IMAGES_MAX = 6;
  * FEEDBACK_SEALED_LIMIT): whoever prepares them (the form, the agent's tool) sizes each to `imageBudget(count)`.
  */
 export const FEEDBACK_IMAGE_BUDGET = 600_000;
-/** One image's share of FEEDBACK_IMAGE_BUDGET when a report carries `count` images. */
-export function imageBudget(count: number): number {
-  return Math.floor(FEEDBACK_IMAGE_BUDGET / Math.min(FEEDBACK_IMAGES_MAX, Math.max(1, count)));
+/**
+ * R42 (the owner: "Dateien anhängen"): any file may ride along – a log, a PDF, a short clip – beside the images, inside the
+ * same one sealed letter (the mailbox row stays < 1 MB; there is no second row). Files cannot be shrunk the way images are
+ * re-encoded, so they have their own cap: at most FEEDBACK_FILES_MAX files of FEEDBACK_FILE_BYTES_MAX raw bytes together,
+ * and whatever they take comes off the images' budget (imageBudget) – so a report always fits.
+ */
+export const FEEDBACK_FILES_MAX = 4;
+export const FEEDBACK_FILE_BYTES_MAX = 400_000;
+/** One image's share of FEEDBACK_IMAGE_BUDGET when a report carries `count` images and `fileBytes` of files (raw). */
+export function imageBudget(count: number, fileBytes: number = 0): number {
+  const room = FEEDBACK_IMAGE_BUDGET - Math.min(FEEDBACK_FILE_BYTES_MAX, Math.max(0, fileBytes));
+  return Math.floor(room / Math.min(FEEDBACK_IMAGES_MAX, Math.max(1, count)));
+}
+/** A file's name as a report carries it: its last path part, no control characters, at most 120 characters ('file' when nothing is left). */
+export function feedbackFileName(name: string): string {
+  const base = (name.split(/[\\/]/).pop() ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120);
+  return base && base !== '.' && base !== '..' ? base : 'file';
+}
+/** A file's type as a report carries it: a plain `type/subtype`, else application/octet-stream. */
+export function feedbackFileMime(mime: string): string {
+  const value = mime.trim().toLowerCase();
+  return value.length <= 100 && /^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/.test(value) ? value : 'application/octet-stream';
+}
+/** A stored report's file `index` (0-based) beside its JSON in INBOX_DIR: <id>.f1.bin, <id>.f2.bin, … – never its own extension, so nothing a sender named runs by a double-click. */
+export function inboxFileName(id: string, index: number): string {
+  return `${id}.f${index + 1}.bin`;
 }
 /** Image types a report may carry (never SVG or anything a browser would run). */
 export const FEEDBACK_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
@@ -61,12 +84,11 @@ export interface FeedbackStatus {
 
 /**
  * `feedback.context` (owner 24.11.2026: the window sends by itself, no PC comes first): what only this runtime knows about
- * a report the window seals itself – its words with the vault's values blacked out, the runtime log's last warnings and
- * errors (redacted), this company's data folder. The window asks with a short timeout and sends without it when it is late.
+ * a report the window seals itself – its words with the vault's values blacked out and this company's data folder. Never a
+ * log excerpt (03.12.2026). The window asks with a short timeout and sends without it when it is late.
  */
 export interface FeedbackContext {
   text: string;
-  diagnostics?: string;
   company?: string;
 }
 
@@ -93,8 +115,12 @@ export interface FeedbackInboxItem {
   diagnostics?: string;
   /** The writing device's own diagnostics (an Android crash report), apart from the person's words. */
   clientDiagnostics?: string;
+  /** The task from Autark the sending agent worked on (its feed path). */
+  task?: string;
   /** The report's images in order (files: inboxImageFile); an item stored by an older build has its `screenshot` read as the first. */
   images?: { mime: FeedbackImageType; size: number }[];
+  /** R42: the report's files in order (stored as inboxFileName; name and type as the sender said – untrusted). */
+  files?: { name: string; mime: string; size: number }[];
   /** Feedback 16.11.2026: marked by the team – done (built) or not relevant; removed FEEDBACK_HANDLED_KEEP_MS after `at`. */
   handled?: { as: FeedbackHandled; at: number };
 }
@@ -144,6 +170,8 @@ declare module '../api/methods.ts' {
     'feedback.inboxMark': { params: { id: string; as: FeedbackHandled | null }; result: FeedbackInboxItem };
     /** Image `index` (0-based) of a stored report. */
     'feedback.inboxImage': { params: { id: string; index: number }; result: { mime: FeedbackImageType; dataBase64: string } };
+    /** File `index` (0-based) of a stored report (R42), with the name and type its sender gave. */
+    'feedback.inboxFile': { params: { id: string; index: number }; result: { name: string; mime: string; dataBase64: string } };
     /** wf feedback setup: keys into the vault, receiver.json, the rules to paste. */
     'feedback.setup': { params: { project: string; apiKey: string; serviceAccountPath: string; rotate?: boolean }; result: FeedbackSetupResult };
   }

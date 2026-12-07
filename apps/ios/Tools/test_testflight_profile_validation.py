@@ -33,9 +33,13 @@ class Content(unittest.TestCase):
         for key, value in cases:
             p = copy.deepcopy(self.p); p[key] = value
             with self.subTest(key=key, value=value), self.assertRaises(ValueError): self.check(p)
-        for key, value in [('application-identifier', 'wrong'), ('application-identifier', 'TEAM123456.*'), ('com.apple.developer.team-identifier', 'wrong'), ('com.apple.security.application-groups', []), ('get-task-allow', True), ('aps-environment', 'development')]:
+        for key, value in [('application-identifier', 'wrong'), ('application-identifier', 'TEAM123456.*'), ('com.apple.developer.team-identifier', 'wrong'), ('com.apple.security.application-groups', []), ('get-task-allow', True)]:
             p = copy.deepcopy(self.p); p['Entitlements'][key] = value
             with self.subTest(key=key), self.assertRaises(ValueError): self.check(p)
+
+    def test_app_profile_without_push_is_valid(self):
+        p = copy.deepcopy(self.p); del p['Entitlements']['aps-environment']
+        self.assertEqual(self.check(p), UUID)
 
     def test_extensions(self):
         for bundle in BUNDLES[1:]:

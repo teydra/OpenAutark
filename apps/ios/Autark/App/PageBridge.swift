@@ -15,10 +15,16 @@ import SwiftUI
 import UIKit
 import WebKit
 import AutarkCore
+#if AUTARK_SIM_E2E && targetEnvironment(simulator)
+import os
+#endif
 
 @MainActor
 final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     static let handlerName = "autark"
+    #if AUTARK_SIM_E2E && targetEnvironment(simulator)
+    private static let rpcTrace = Logger(subsystem: "com.teydralab.autark", category: "rpc-socket")
+    #endif
 
     /// The channel's JavaScript: hello() hands the page a fresh MessagePort, send(text) goes to the page through it.
     static let script = """
@@ -88,6 +94,15 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         configuration.userContentController = controller
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
+        #if APP_STORE
+        // The bundled UI knows before its first render; this flag is not an enforcement boundary.
+        let storeFlag = "Object.defineProperty(window, '__AUTARK_IOS_STORE_TEXT_ONLY__', {value: true});"
+        controller.addUserScript(WKUserScript(source: storeFlag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        #endif
+        #if AUTARK_SIM_E2E && targetEnvironment(simulator)
+        let rpcTraceFlag = "Object.defineProperty(window, '__autarkE2ERpcTrace', {value: true});"
+        controller.addUserScript(WKUserScript(source: rpcTraceFlag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        #endif
         controller.addUserScript(WKUserScript(source: PageBridge.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller.add(WeakHandler(self), name: PageBridge.handlerName)
         webView.navigationDelegate = self
@@ -167,6 +182,9 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     /// Sends one JSON message to the page; 'companies' and 'status' are kept and sent again to every new page.
     func send(_ message: [String: Any]) {
+        #if APP_STORE
+        if let type = message["t"] as? String, StoreVoicePolicy.blocksNativeEvent(type) { return }
+        #endif
         guard let text = encode(message) else { return }
         switch message["t"] as? String {
         case "companies": lastCompanies = text
@@ -306,8 +324,30 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
               let object = try? Json.object(text), let type = Json.str(object, "t") else { return }
         portAlive = true
         switch type {
-        case "link": if let frame = object["f"] as? JSONObject { link?.fromPage(frame) } // P8: the page's frames, straight to its link
+        case "link":
+            guard let frame = object["f"] as? JSONObject else { return }
+            #if APP_STORE
+            if let refusal = StoreVoicePolicy.refusal(for: frame) {
+                send(["t": "link", "f": refusal])
+                return
+            }
+            #endif
+            #if APP_STORE
+            if StoreVoicePolicy.blocksFeedback(frame) { return } // malformed/notification: never forward
+            #endif
+            link?.fromPage(frame)
+        #if AUTARK_SIM_E2E && targetEnvironment(simulator)
+        case "e2e.rpc-socket":
+            switch Json.str(object, "event") {
+            case "open": Self.rpcTrace.notice("rpc socket open")
+            case "unavailable": Self.rpcTrace.notice("rpc socket unavailable")
+            default: break
+            }
+        #endif
         case "download": if let file = downloads.chunk(object) { share(file) }
+        #if APP_STORE
+        case "feedback", "crash": return
+        #endif
         default: onMessage?(type, object)
         }
     }
@@ -362,6 +402,10 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        #if APP_STORE
+        // No app-managed capture may start for dictation or audio attachments. Camera-only remains available.
+        guard type == .camera else { decisionHandler(.deny); return }
+        #endif
         // the app's own page (and only it) may use camera and microphone; iOS still asks the person once
         decisionHandler(ConnectionAddress.sameOrigin(self.origin, "\(origin.protocol)://\(origin.host):\(origin.port)") ? .grant : .deny)
     }

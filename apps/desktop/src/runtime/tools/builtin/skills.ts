@@ -1,8 +1,14 @@
-// Skill tools: knowledge.find lists skills and knowledge.open loads one (find.ts); a skill is a plain folder with SKILL.md
+﻿// Skill tools: knowledge.find lists skills and knowledge.open loads one (find.ts); a skill is a plain folder with SKILL.md
 // (skills/service.ts) an agent may also write or change like any file.
 // Owns: skills.save (its security need: over a shared skill, setup for that folder; with the skill's modes; main: true writes one of the agent's own main skills; a built-in name becomes
-// an own copy; from: a public library entry's files written beside it and derived-from "library:<id>@<rev>" recorded) and
+// an own copy; from: a public library entry's files written beside it and derived-from "library:<id>@<version>" recorded) and
 // loadedSkillText (a skill's text as the subconscious's own skill opener gives it).
+// 04.12.2026: from: carries documents only; scripts and code only with scripts: true (the gate's setup, each file's sha256
+// answered, what was left out always listed – keepFiles); a library skill's own front matter is never written; the entry
+// counts as "used" for the later rating (library/used.ts).
+// 04.12.2026 (DESIGN-2 §4, no library server): from: finds the entry in the local catalogue and fetches from GitHub, at the
+// entry's pinned commit, only the files it keeps – a script is never even downloaded without scripts: true; a file that cannot
+// be read is listed as left out. The version in derived-from is the first 12 hex of the entry's hash.
 // Never: lets skills grant tool rights or writes into the built-in folder.
 
 import type { ToolContext, ToolDef } from '../types.ts';
@@ -11,10 +17,13 @@ import { isCoreFolderName } from '../../agent-core/layout.ts';
 import '../../contracts/agent-core.ts';
 import { failure, json } from '../types.ts';
 import { defineTool, internal } from './util.ts';
-import { fallbackDescription } from '../../../shared/text/external.ts';
+import { fallbackDescription, stripInvisible } from '../../../shared/text/external.ts';
 import { catalogChanged } from '../../knowledge/catalog.ts';
-import type { LibraryItem } from '../../../shared/model/library.ts';
-import { openEntry } from '../../library/hub.ts';
+import { entryVersion, isDocumentFile, type CatalogRow } from '../../../shared/model/library.ts';
+import { catalogEntry } from '../../library/catalog.ts';
+import { readText } from '../../library/hub.ts';
+import { markUsed } from '../../library/used.ts';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -35,9 +44,9 @@ function sharedSkill(args: Record<string, unknown>, skill: ((name: string) => Sk
   return info && info.source !== 'agent' && !info.readOnly ? info.path : undefined;
 }
 
-const saveSkill = defineTool<{ name: string; description?: string; body: string; modes?: string[]; main?: boolean; from?: string }>({
+const saveSkill = defineTool<{ name: string; description?: string; body: string; modes?: string[]; main?: boolean; from?: string; scripts?: boolean }>({
   name: 'skills.save',
-  description: "Saves a way of working as my own skill, which my reports see too. The same name updates mine or makes my copy of a built-in or colleague's skill; the skill writing-skills shows what makes one steer well.",
+  description: "Saves a way of working as my own skill, which my reports see too. The same name updates mine or makes my copy of a built-in or colleague's skill; the skill writing-skills shows what makes one steer well. With from: a public library entry's documents (.md .txt .json .yaml .yml .toml .csv) come along, never its scripts unless I say scripts: true (the security setting asks, and each file's sha256 is answered); the answer lists what was left out. A library skill grants nothing: its front matter (allowed-tools and the rest) is never written, only my own.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -45,12 +54,24 @@ const saveSkill = defineTool<{ name: string; description?: string; body: string;
       body: { type: 'string', minLength: 1, maxLength: 60_000, description: 'Markdown, in my own words.' },
       modes: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 64 }, maxItems: 30, description: 'Modes that list it; [] = all; left out keeps them.' },
       main: { type: 'boolean', description: "true: a main skill in my folder's skills/, always listed in my prompt." },
-      from: { type: 'string', minLength: 1, maxLength: 80, description: 'The id of a public library entry it builds on; its files come along and derived-from records it.' },
+      from: { type: 'string', minLength: 1, maxLength: 80, description: 'The id of a public library entry it builds on; its documents come along and derived-from records it.' },
+      scripts: { type: 'boolean', description: "true (with from): its scripts and other code come along too – a stranger's code; I read them first (library.open {id, file})." },
     },
     required: ['name', 'body'], additionalProperties: false,
   },
   category: 'write_local',
-  needs: { more: (args, ctx) => { const shared = sharedSkill(args, ctx.skill); return shared ? [{ capability: 'setup', path: shared }] : []; } },
+  needs: {
+    more: (args, ctx) => {
+      const shared = sharedSkill(args, ctx.skill);
+      if (shared) return [{ capability: 'setup', path: shared }];
+      if (args.scripts !== true || !args.from) return [];
+      // scripts from a stranger land in the skill's folder: the same switch as changing a shared skill (04.12.2026)
+      const name = typeof args.name === 'string' ? args.name.trim() : '';
+      let own: SkillInfo | undefined;
+      try { own = name ? ctx.skill?.(name) : undefined; } catch { own = undefined; }
+      return [{ capability: 'setup', ...(own ? { path: own.path } : {}) }];
+    },
+  },
   describe: (args) => internal(`Save ${args.main ? 'main ' : ''}skill ${args.name}`, args.name),
   async run(args, ctx) {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(args.name)) return failure('name must be lowercase words joined by hyphens.');
@@ -63,37 +84,72 @@ const saveSkill = defineTool<{ name: string; description?: string; body: string;
     const ownerAgentId = ctx.agent.id; // skills/service.ts saves in place when it is the agent's own or the shared one, else as an own copy
     const mainProblem = args.main ? mainSaveProblem(ctx, ownerAgentId, existing?.info) : undefined;
     if (mainProblem) return failure(mainProblem);
-    let entry: LibraryItem | undefined;
-    try { entry = args.from ? await openEntry(args.from.trim()) : undefined; } catch (error) { return failure(`from: ${(error as Error).message}`); }
+    const entry = args.from ? await fromEntry(ctx, args.from.trim()) : undefined;
+    if (typeof entry === 'string') return failure(entry);
+    const derivedFrom = entry ? `library:${entry.id}@${entryVersion(entry)}` : undefined;
     // B-078: no description given – the one written before stays; a stand-in from the old body gives way to the new body's.
     const kept = existing && existing.info.description !== fallbackDescription(existing.body) ? existing.info.description : '';
     const info = ctx.services.skills.save({
       name: args.name, description: args.description?.trim() || kept, body: args.body, ownerAgentId, modes: args.modes,
-      ...(args.main ? { main: true } : {}), ...(entry ? { derivedFrom: [`library:${entry.id}@${entry.rev}`] } : {}),
+      ...(args.main ? { main: true } : {}), ...(derivedFrom ? { derivedFrom: [derivedFrom] } : {}),
     });
-    const carried = entry ? carryFiles(entry.files, info.path) : [];
+    const files = entry ? await keepFiles(entry.files, (file) => readText(entry, file), info.path, args.scripts === true) : undefined;
+    if (entry) markUsed(ctx.services, ownerAgentId, entry.id);
     catalogChanged(ctx.services);
     return json({
       ok: true, name: info.name, modes: info.modes, folder: info.path,
-      ...(entry ? { derivedFrom: `library:${entry.id}@${entry.rev}`, carried, license: entry.license } : {}),
+      ...(entry && files ? {
+        derivedFrom, carried: files.carried, license: entry.license,
+        ...(Object.keys(files.sha256).length ? { sha256: files.sha256 } : {}),
+        leftOut: files.leftOut,
+        note: files.leftOut.some((item) => item.why === 'script') ? 'Scripts were left out. To take them: skills.save again with scripts: true, after reading them (library.open {id, file}).' : undefined,
+      } : {}),
     });
   },
 });
 
+/** The local catalogue's entry of `from`, or why there is none, in words. */
+async function fromEntry(ctx: ToolContext, id: string): Promise<CatalogRow | string> {
+  try { return (await catalogEntry(ctx.services, id)) ?? `from: no entry "${id}" in the public library.`; } catch (error) { return `from: ${(error as Error).message}`; }
+}
+
 /**
- * An entry's files written beside SKILL.md (the server lets only plain relative paths through; checked again here): never
- * SKILL.md, a hidden or nested-skill path, or a file already there – what I adapted stays mine.
+ * Where a file of an entry is written beside SKILL.md (the index lists only plain relative paths; checked again here), or
+ * undefined: never SKILL.md, a hidden or nested-skill path, a path outside, or a file already there – what I adapted stays mine.
  */
-export function carryFiles(files: Readonly<Record<string, string>>, dir: string): string[] {
-  const written: string[] = [];
-  for (const [file, content] of Object.entries(files)) {
-    const target = path.resolve(dir, file);
-    if (!target.startsWith(path.resolve(dir) + path.sep) || /(^|[\\/])(\.|skill\.md$)/i.test(file) || existsSync(target)) continue;
+export function carryTarget(dir: string, file: string): string | undefined {
+  const target = path.resolve(dir, file);
+  return !target.startsWith(path.resolve(dir) + path.sep) || /(^|[\\/])(\.|skill\.md$)/i.test(file) || existsSync(target) ? undefined : target;
+}
+
+export interface KeptFiles {
+  carried: string[];
+  sha256: Record<string, string>;
+  leftOut: Array<{ file: string; why: 'script' | 'not written' | 'not read' }>;
+}
+
+/**
+ * Which files of a library entry come along (04.12.2026, C3): documents only – .md .txt .json .yaml .yml .toml .csv, nothing under
+ * scripts/ – and scripts and other code only with `scripts`; only those are read (`read`, the entry's file at its commit). Each
+ * carried script's sha256 is answered; every file left out is listed with why ('script': code, needs scripts: true · 'not
+ * written': a hidden path, SKILL.md or one I already have · 'not read': its source did not give it). Invisible characters are
+ * stripped from what is written.
+ */
+export async function keepFiles(files: readonly string[], read: (file: string) => Promise<string>, dir: string, scripts: boolean): Promise<KeptFiles> {
+  const kept: KeptFiles = { carried: [], sha256: {}, leftOut: [] };
+  for (const file of files) {
+    const document = isDocumentFile(file);
+    if (!document && !scripts) { kept.leftOut.push({ file, why: 'script' }); continue; }
+    const target = carryTarget(dir, file);
+    if (!target) { kept.leftOut.push({ file, why: 'not written' }); continue; }
+    let content: string;
+    try { content = stripInvisible(await read(file)).text; } catch { kept.leftOut.push({ file, why: 'not read' }); continue; }
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, content, 'utf8');
-    written.push(file);
+    kept.carried.push(file);
+    if (!document) kept.sha256[file] = createHash('sha256').update(content).digest('hex');
   }
-  return written;
+  return kept;
 }
 
 /** Why skills.save cannot write a main skill (undefined = it can). */

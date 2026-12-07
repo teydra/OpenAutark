@@ -4,7 +4,7 @@
 //   agent    <workspace>/agents/<slug>/skills/<name>/SKILL.md   (an agent's own skills)
 //   user     <workspace>/skills/<name>/SKILL.md                  (the shared library, editable by the person and agents)
 //   imported ~/.codex/skills, ~/.claude/skills                   (read-only, listed as 'user')
-//   builtin  <resources>/skills/<name>/SKILL.md                  (shipped, read-only)
+//   builtin  <data>/feed/skills/<name>/SKILL.md, then <resources>/skills/<name>/SKILL.md (a newer copy from the text feed, else shipped; read-only)
 // A skill is a plain folder: an agent writes or changes SKILL.md like any file and the next read sees it (mtime
 // cache). B-066 routes (owner: "der ganze Baum" under a manager): a name means, for a viewer, its own skill, else the
 // nearest manager's up its chain, else the shared one, else the built-in one – so an own copy changes nothing for anyone
@@ -32,6 +32,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { parseFrontMatter } from './frontmatter.ts';
 import { derivedFromOf, mergeDerived, modeKeys, oneLine, skillAlways, skillModes, skillText } from './skill-file.ts';
 import { fallbackDescription } from '../../shared/text/external.ts';
+import { FEED_DIR, FEED_TEXTS_APPLY } from '../texts/standard.ts';
 
 export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const INDEX_CAP = 30; // skill descriptions per prompt (beyond: knowledge.find)
@@ -54,7 +55,8 @@ interface Entry {
 }
 
 export interface SkillServiceOptions {
-  paths: Pick<Paths, 'workspace' | 'resources'>;
+  /** data (KI-Texte): the feed's newer built-in skills lie in <data>/feed/skills (absent: the shipped ones only). */
+  paths: Pick<Paths, 'workspace' | 'resources'> & Partial<Pick<Paths, 'data'>>;
   clock: Clock;
   log?: Logger;
   home?: string; // for ~/.codex/skills and ~/.claude/skills (default os.homedir(); '' disables)
@@ -260,6 +262,9 @@ export class SkillLibrary implements SkillService {
       roots.push({ dir: path.join(home, '.codex', 'skills'), source: 'user', readOnly: true });
       roots.push({ dir: path.join(home, '.claude', 'skills'), source: 'user', readOnly: true });
     }
+    // KI-Texte 02.12.2026: a built-in skill the text feed brought newer (texts/feed.ts) stands for the shipped one of its name –
+    // not while the feed is off until signed (Felix #404, texts/standard.ts FEED_TEXTS_APPLY): then its folder is not read.
+    if (FEED_TEXTS_APPLY && this.options.paths.data) roots.push({ dir: path.join(this.options.paths.data, FEED_DIR, 'skills'), source: 'builtin', readOnly: true });
     roots.push({ dir: path.join(this.options.paths.resources, 'skills'), source: 'builtin', readOnly: true });
     return roots;
   }
@@ -283,6 +288,7 @@ export class SkillLibrary implements SkillService {
     }
     const entries: Entry[] = [];
     const names = new Map<Root, Set<string>>();
+    const builtin = new Set<string>(); // the feed's copy of a built-in skill comes first and stands for the shipped one
     for (const { root, file, folder, mtime } of files) {
       try {
         const { data, body } = parseFrontMatter(readFileSync(file, 'utf8'));
@@ -290,7 +296,9 @@ export class SkillLibrary implements SkillService {
         const inRoot = names.get(root) ?? new Set<string>();
         names.set(root, inRoot);
         if (inRoot.has(name)) continue; // two folders of one root carry this name: the first counts
+        if (root.source === 'builtin' && builtin.has(name)) continue;
         inRoot.add(name);
+        if (root.source === 'builtin') builtin.add(name);
         const given = typeof data.description === 'string' ? data.description.replace(/\s+/g, ' ').trim() : '';
         const description = given || fallbackDescription(body); // B-078: a hand-written SKILL.md without one is still found
         const info: SkillInfo = {

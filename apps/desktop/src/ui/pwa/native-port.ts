@@ -18,8 +18,8 @@
 // STIMME 21.11.2026: page → app {t:'hear', id, data, mime, language?} – a dictation piece (base64) the app (its
 // 'status' says hear:true – nativeCan('hear'); the iPhone app does not) posts to the person's ChatGPT plan itself; app → page {t:'heard', id, text}
 // or {t:'heard', id, error} (lib/dictation-direct.ts).
-// USAGE 25.11.2026: page → app {t:'usage', on?} sets this phone's anonymous usage count switch (when `on` is given) and asks
-// for its state; app → page {t:'usage', on, text} (replayed; settings/phone-usage.ts).
+// USAGE 25.11.2026: app → page {t:'usage', on, text} (replayed) is the Android app's own count state; since 02.12.2026 the page
+// shows and sends nothing of it (no switch on the phone's Settings page – the count is always on, README › What Autark counts).
 // identity-sync P8: page → app {t:'link', f: frame} (the page's RPC frames over the app's channel) and {t:'frame', key, html,
 // policy} (an ```app frame for the local entrance); app → page {t:'link', f}, {t:'link.state', up, pc?} (replayed) and
 // {t:'frame', key, ok} (pwa/phone-link.ts).

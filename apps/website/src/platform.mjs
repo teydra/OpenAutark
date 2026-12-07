@@ -79,7 +79,7 @@ function fileFacts(p, rel) {
     ${rel.sums?.[p.file] ? `<div><dt>SHA-256</dt><dd><code class="plat-hash">${esc(rel.sums[p.file])}</code></dd></div>` : ''}
   </dl>
   ${p.versionNote ? `<p class="small" style="margin:12px 0 0"><strong>${esc(p.versionNote)}</strong></p>` : ''}
-  ${p.id === 'linux' ? '' : `<p class="small muted" style="margin:14px 0 0">The button downloads <code>${esc(p.file)}</code>${p.id === 'mac' ? (p.file === p.alt.file ? '. A DMG of the same app comes back later.' : `; the ZIP button downloads the same app as <code>${esc(p.alt.file)}</code>. Both files are listed in <a href="${site.url}/get/checksums" rel="nofollow">SHA256SUMS.txt</a>.`) : ` ${p.id === 'windows' ? 'directly ' : ''}from this site.${rel.sums?.[p.file] ? ' Compare it with the SHA-256 above.' : ''}`}</p>`}`;
+  ${p.id === 'linux' ? '' : `<p class="small muted" style="margin:14px 0 0">The button downloads <code>${esc(p.file)}</code>${p.id === 'mac' ? (p.file === p.alt.file ? '. A DMG of the same app comes back later.' : `; the ZIP button downloads ${rel.macZip && rel.macZip.version !== v.version ? `version ${esc(rel.macZip.version)} (the DMG above is version ${esc(v.version)})` : 'the same app'} as <code>${esc(p.alt.file)}</code>. Both files are listed in <a href="${site.url}/get/checksums" rel="nofollow">SHA256SUMS.txt</a>.`) : ` ${p.id === 'windows' ? 'directly ' : ''}from this site.${rel.sums?.[p.file] ? ' Compare it with the SHA-256 above.' : ''}`}</p>`}`;
 }
 
 function platformPage(p, rel) {

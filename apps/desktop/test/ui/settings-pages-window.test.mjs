@@ -1,7 +1,7 @@
 // Electron window check of Settings (B-066: pages with a left nav; the use rows replaced Abilities) with the demo engine in an
 // isolated test profile:
 //   * every page of the nav opens, its header has one cell that opens the file behind it, the search narrows the nav;
-//   * Models: one fixed row per use, each with a state dot, the provider and model selects and the action slot, all of one
+//   * Models: a status up front, behind "Advanced" one fixed row per use, each with a state dot, the provider and model selects and the action slot, all of one
 //     height; the word Automatic and the words of the old list ("Use the PC") are gone;
 //   * a downloaded speech model that is not in use (seeded in the profile): Speech to text offers Use – the click chooses it
 //     (voice.localStt), the row turns ready, nothing above moves;
@@ -12,8 +12,9 @@
 //     a value; with a list taller than the view a lower row's Edit brings the form into view; a .env through Choose file… (its
 //     plain setting skipped) and a dropped file go in (the drop tints, nothing moves); no value is ever on the page; every
 //     entry starts selected, None, a row's box and All change only the boxes and the count, Delete asks once and removes the selected ones;
+//   * Security: the library switch, and its change in the history behind "Show history";
 //   * Apps: an MCP server added by address lands in mcp.json, its switch writes "disabled", Remove takes it out; the catalog's search keeps its box;
-//   * Feedback: the page without a report list; Voice: the model on this PC is removed; Devices: Accept connection requests; Skills: New skill, Delete, the modes;
+//   * Feedback: the page without a report list; Voice: the model on this PC is removed; Devices: Accept join requests; Skills: New skill, Delete, the modes;
 //   * screenshots light, dark, 640×480 and phone width; no horizontal scroll; no renderer errors.
 // Nothing is downloaded here.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
@@ -34,7 +35,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
-const PAGES = ['General', 'Models', 'Calendar', 'Secrets', 'Security', 'Apps', 'Skills & memory', 'Devices', 'Feedback', 'About'];
+const PAGES = ['General', 'Models', 'Calendar', 'Scheduled', 'Secrets', 'Security', 'AI', 'Apps', 'Skills & memory', 'Calls', 'Devices', 'Feedback', 'About']; // the nav in its order (ui/settings/sections.ts)
 
 test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-settings-pages-'));
@@ -82,9 +83,15 @@ test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, as
     await shot(`settings-page-${String(index + 1).padStart(2, '0')}-${title.replace(/\W+/g, '-').toLowerCase()}`);
   }
 
-  // Models: one row per use, no word of the old lists.
+  // Models: up front only the status; behind "Advanced" one row per use, no word of the old lists.
   await page.evaluate(() => { location.hash = '#/settings/models'; });
   const rows = page.locator('#settings-uses .use-row');
+  const advanced = page.locator('#settings-uses button', { hasText: 'Advanced' });
+  await advanced.waitFor({ timeout: 20_000 });
+  assert.equal(await advanced.getAttribute('aria-expanded'), 'false');
+  assert.equal(await rows.count(), 0, 'the use rows wait behind Advanced');
+  await advanced.click();
+  assert.equal(await advanced.getAttribute('aria-expanded'), 'true');
   await rows.first().waitFor({ timeout: 20_000 });
   await page.waitForFunction(() => document.querySelectorAll('#settings-uses .use-dot').length > 0 && document.querySelectorAll('#settings-uses .use-dot.pending').length === 0, undefined, { timeout: 60_000 });
   assert.equal(await rows.count(), MODEL_USES.length);
@@ -320,6 +327,9 @@ test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, as
   const librarySetting = async () => (await rpc.call('settings.get')).library?.publish;
   await librarySwitch.click();
   await until(async () => (await librarySetting()) === false, 'library.publish false');
+  // 02.12.2026: Changes rests collapsed; the history shows once asked for.
+  assert.equal(await page.locator('.sec-change').count(), 0, 'the history rests collapsed');
+  await page.getByRole('button', { name: 'Show history', exact: true }).click();
   const libraryChange = page.locator('.sec-change', { hasText: 'On → Off' }).filter({
     has: page.locator('.set-row-label', { hasText: 'Share in the public library' }),
   }).first();
@@ -347,16 +357,19 @@ test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, as
 
   // Devices: the connection rows are the file's keys.
   await open('devices');
-  const accept = row('#settings-connection', 'Accept connection requests').getByRole('switch');
+  const accept = row('#settings-connection', 'Accept join requests').getByRole('switch');
   await accept.waitFor({ timeout: 10_000 });
   await accept.click();
   await until(async () => (await rpc.call('settings.get')).devices.findable === false, 'devices.findable off');
+  // the page is the clock (as for the Apps switch): the next click or entry only once the page shows the last one
+  await until(async () => (await accept.getAttribute('aria-checked')) === 'false', 'the switch shows off');
   await accept.click();
   await until(async () => (await rpc.call('settings.get')).devices.findable === true, 'devices.findable on');
   const meeting = page.getByRole('textbox', { name: 'Meeting server', exact: true });
   await meeting.fill('ws://LOCALHOST:9/');
   await meeting.press('Enter');
   await until(async () => (await rpc.call('settings.get')).devices.relay === 'ws://localhost:9', 'the address in its one spelling');
+  await until(async () => (await meeting.inputValue()) === 'ws://localhost:9', 'the field shows it'); // else an empty entry equals the old value
   await meeting.fill('');
   await meeting.press('Enter');
   await until(async () => (await rpc.call('settings.get')).devices.relay === '', 'the meeting server off again');

@@ -23,12 +23,14 @@
 // Never: returns values to prompts, logs or the UI (a text field – a username – is no secret: its hint shows it); stores
 // plaintext; returns a 2FA key at all. Tools call `use()` at the last possible moment.
 
-import { createHmac, randomBytes, randomInt } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import type { Clock, Logger, SecretService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { json, toJson } from '../db/database.ts';
 import type { Host } from '../host.ts';
-import type { SecretGroup, SecretGroupInput, SecretGroupSaved, SecretInfo } from '../../shared/model/security.ts';
+import type { SecretGroup, SecretGroupInput, SecretGroupSaved, SecretInfo, SecretInputLog } from '../../shared/model/security.ts';
+import { serializeInput } from './input-sequence.ts';
+import { approvedInput, inputLogOf, readInput, refuseSink } from './input-vault.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { Redactor } from './redact.ts';
 import { RuntimeValues, type RuntimeValuesOptions } from './runtime-values.ts';
@@ -39,11 +41,13 @@ import {
 import { autoSecretRoute } from '../../shared/model/security.ts';
 import { readTotp, totpCode } from './totp.ts';
 import { newEntryId } from './entry-id.ts';
+import { generatePassword } from './password.ts';
+export { generatePassword };
 
 /** A code with less time left than this is not filled: the next window's code is (after one wait). */
 const MIN_CODE_MS = 3000;
 /** Kinds whose stored form differs from what was typed (a 2FA key's JSON) or that the redactor never learns: changed to or from only with a new value. */
-const RESHAPED: ReadonlySet<string> = new Set(['totp', 'text']);
+const RESHAPED: ReadonlySet<string> = new Set(['totp', 'text', 'input-sequence']);
 /** Second-level labels under which registrations sit one level deeper (example.co.uk). */
 const SECOND_LEVEL: ReadonlySet<string> = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac', 'or', 'ne', 'go', 'gv', 'mil']);
 /** Shared hosting whose subdomains belong to different people: treated like public suffixes. */
@@ -53,10 +57,6 @@ const SHARED_SUFFIXES: readonly string[] = [
   'azurestaticapps.net', 'cloudfront.net', 's3.amazonaws.com', 'onrender.com', 'fly.dev', 'glitch.me', 'myshopify.com',
   'wixsite.com', 'webflow.io', 'surge.sh', 'readthedocs.io', 'ngrok.io', 'ngrok-free.app', 'replit.app', 'repl.co', 'duckdns.org',
 ];
-const UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-const LOWER = 'abcdefghijkmnopqrstuvwxyz';
-const DIGITS = '23456789';
-const SYMBOLS = '!#$%&*+-=?@_~';
 
 /** The host name of a URL or host: lower-case, without port or trailing dot, www kept (undefined when none). */
 function urlHost(value: string | undefined): string | undefined {
@@ -94,6 +94,28 @@ export function registrableDomain(value: string | undefined): string | undefined
 }
 
 /**
+ * Catalog provenance, not a permission: exact web host first, then an entry saved under its site's
+ * registrable domain (older browser.save_totp records use that form). Never match a sibling host.
+ */
+export function secretHostRank(host: string, source?: string): number {
+  const saved = source ? secretWebHost(source) : undefined;
+  if (!saved || host === saved) return saved ? 2 : 0;
+  const labels = saved.split('.');
+  const publicSuffix = SHARED_SUFFIXES.includes(saved) || (labels.length === 2 && labels[1].length === 2 && SECOND_LEVEL.has(labels[0]));
+  return !publicSuffix && host.endsWith(`.${saved}`) && registrableDomain(host) === saved ? 1 : 0;
+}
+
+export function secretWebHost(value: string): string | undefined {
+  const raw = value.trim();
+  if (!raw || /[\s\\]/.test(raw)) return undefined;
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password) return undefined;
+    return url.hostname.replace(/\.$/, '') || undefined;
+  } catch { return undefined; }
+}
+
+/**
  * One domain rule as the person may type it: an optional "*." (subdomains only), then a host or
  * URL. `exact`: it named a www host ("www.bank.example" is that site, not every subdomain).
  */
@@ -105,20 +127,6 @@ function ruleOf(entry: string): { host: string; wildcard: boolean; exact: boolea
   const bare = withoutWww(full);
   const host = wildcard || !bare.includes('.') ? full : bare;
   return { host, wildcard, exact: host !== full };
-}
-
-/** A random password with upper, lower and digit (and a symbol when asked) – crypto.randomInt only. */
-export function generatePassword(length = 20, symbols = true): string {
-  const size = Math.max(12, Math.min(64, Math.floor(length)));
-  const pools = [UPPER, LOWER, DIGITS, ...(symbols ? [SYMBOLS] : [])];
-  const all = pools.join('');
-  const chars = pools.map((pool) => pool[randomInt(pool.length)]);
-  while (chars.length < size) chars.push(all[randomInt(all.length)]);
-  for (let i = chars.length - 1; i > 0; i--) {
-    const j = randomInt(i + 1);
-    [chars[i], chars[j]] = [chars[j], chars[i]];
-  }
-  return chars.join('');
 }
 
 /**
@@ -233,7 +241,7 @@ export class SecretVault implements SecretService {
     const description = this.redact(input.description ?? existing?.description ?? '').trim();
     if (description.length > 4000) throw new WorkforceError('bad_request', 'A secret description may have at most 4000 characters.');
     if (existing && existing.kind !== input.kind && !input.value && (RESHAPED.has(existing.kind) || RESHAPED.has(input.kind))) {
-      throw new WorkforceError('bad_request', 'Changing a secret to or from a 2FA key or a text field needs its value again.');
+      throw new WorkforceError('bad_request', 'Changing a secret to or from a 2FA key, a text field or an input recording needs its value again.');
     }
     const groupId = existing?.group_id ?? input.groupId;
     if (groupId) {
@@ -298,13 +306,15 @@ export class SecretVault implements SecretService {
     this.changed(id);
   }
 
-  /** Decrypts for one use – a secret works on every site, in every command and header. `domain` (where it goes) is only logged. */
-  async use(id: string, agentId: string, domain?: string): Promise<string> {
+  /** Decrypts for one use – a secret works on every site, in every command and header. `domain` (where it goes) is only
+   *  logged. `input`: for phone/computer enter_input – only an input recording goes there, and it goes nowhere else. */
+  async use(id: string, agentId: string, domain?: string, input = false): Promise<string> {
     const found = this.find(id);
     if (!found) throw new WorkforceError('not_found', 'Secret not found.');
     const { row, group } = found;
     const name = group ? `${row.field ?? 'field'}' of '${group.label}` : row.label;
     if (!row.cipher) throw new WorkforceError('bad_request', `The secret '${name}' has no stored value.`);
+    refuseSink(row.kind, input, id); // owner 06.12.2026: input recordings only to enter_input (input-vault.ts)
     const refused = this.options.refuse?.({ kind: row.kind, groupKind: group?.kind, route: group ? group.route : row.route }, agentId);
     if (refused) throw new WorkforceError('forbidden', refused); // Sicher-Runde: card data in Secure mode
     const now = this.options.clock.now();
@@ -319,6 +329,15 @@ export class SecretVault implements SecretService {
     this.teach(id, row.kind, value);
     this.options.log?.info('secret used', { id, agentId, domain }); // never the value (nor a code)
     return row.kind === 'totp' ? this.code(value, now) : value;
+  }
+
+  /** An input recording's status and log for the person's view; `approve`: their OK for one more try after a miss. */
+  async inputLog(id: string, approve = false): Promise<SecretInputLog> {
+    const row = this.options.db.get<SecretRow>('SELECT * FROM secrets WHERE id = ?', [id]);
+    const value = await readInput(row, this.options.host);
+    const next = approve ? approvedInput(value, this.options.clock.now()) : undefined;
+    if (next) await this.save({ id, label: row!.label, kind: 'input-sequence', value: serializeInput(next) });
+    return inputLogOf(next ?? value);
   }
 
   /**

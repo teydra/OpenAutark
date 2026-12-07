@@ -7,13 +7,38 @@
 UDID=$1; DD=$2; OUT=$3; SHOTS=$4
 mkdir -p "$SHOTS"
 stamp() { echo "[$(date +%H:%M:%S)] $*"; }
-stamp "PC: $(cat "$OUT/pc.json")"
+stamp "AUTARK-E2E-STATUS simulator run starts" # the run log is public: nothing of pc.json (Konrad #403)
 
 # the UI test finds the PC's folder and the screenshot folder through these (a fallback file for the case the variables do not arrive)
 printf '{"out":"%s","shots":"%s"}' "$OUT" "$SHOTS" > /tmp/autark-e2e-config.json
 export TEST_RUNNER_AUTARK_E2E_OUT="$OUT" TEST_RUNNER_AUTARK_E2E_SHOTS="$SHOTS"
 
-xcrun simctl ui "$UDID" appearance light || true
+xcrun simctl ui "$UDID" appearance light > /dev/null 2>&1 || true
+
+# Store-only: XCTest verifies the page before asking simctl for the native-pixel screenshot.
+WATCHER=
+if [[ "${AUTARK_E2E_STORE:-0}" == 1 ]]; then
+  xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularMode active --cellularBars 4 --wifiMode active --wifiBars 3 > /dev/null 2>&1 || true
+  rm -f "$SHOTS/hires-5-geraete.req" "$SHOTS/hires-5-geraete.done" "$SHOTS/store-5-geraete.png"
+  (
+    until [[ -f "$SHOTS/hires-5-geraete.req" ]]; do sleep 0.5; done
+    image="$SHOTS/store-5-geraete.png"
+    # Fixed markers only (run 47257828845 stopped here without telling why): the request seen, simctl's exit code, the PNG's
+    # pixel size as two integers computed here – never simctl's own output or a path.
+    stamp "AUTARK-E2E-STATUS devices screenshot requested"
+    xcrun simctl io "$UDID" screenshot --type=png "$image" > /dev/null 2>&1
+    shot=$?
+    stamp "AUTARK-E2E-STATUS devices screenshot simctl exit $shot"
+    [[ "$shot" == 0 ]] || exit 0
+    size=$(python3 -c 'import struct,sys; h=open(sys.argv[1],"rb").read(24); print("%dx%d" % struct.unpack(">II",h[16:24]) if h[:8] == b"\x89PNG\r\n\x1a\n" else "not-png")' "$image" 2>/dev/null)
+    [[ "$size" =~ ^([0-9]{1,5}x[0-9]{1,5}|not-png)$ ]] || size=unreadable
+    stamp "AUTARK-E2E-STATUS devices screenshot size $size (expected 1320x2868)"
+    if [[ "$size" == 1320x2868 ]]; then
+      touch "$SHOTS/hires-5-geraete.done" > /dev/null 2>&1 || stamp "AUTARK-E2E-STATUS devices screenshot done-marker not written" # Felix #227
+    fi
+  ) &
+  WATCHER=$!
+fi
 
 # diagnostics: what the app and the page's web process do after the PC accepted the phone (the run of 24.11.2026 21:50 hung there:
 # every UI query timed out). `sample` shows where each thread of those processes is; the files go into the artifact.
@@ -43,12 +68,66 @@ xcodebuild test-without-building \
   -derivedDataPath "$DD" \
   -only-testing:AutarkE2EUITests/AutarkE2EUITests/testPairOpenChatSendAndEcho \
   CODE_SIGNING_ALLOWED=NO \
-  2>&1 | tee "$SHOTS/xcodebuild-test.log" | grep -E 'AUTARK-E2E|Test Case|error:|failed|passed|Executed|\*\* TEST' | tail -n 80
+  2>&1 | tee "$SHOTS/xcodebuild-test.log" | sed -nE \
+    -e "s/^Test Case '-[[]([A-Za-z0-9_]+)[.]([A-Za-z0-9_]+) ([A-Za-z0-9_]+)[]]' (started|passed|failed).*$/AUTARK-E2E-STATUS test \2 \3 \4/p" \
+    -e 's/^[*][*] (TEST|TEST EXECUTE) (SUCCEEDED|FAILED) [*][*]$/AUTARK-E2E-STATUS xcodebuild \1 \2/p'
+# Only the test's name and outcome reach the public log (Konrad #403, Felix #217): sed prints its own fixed line from the recognised
+# fields, never an input line; the test's own lines and error texts stay in the file on the runner. Brackets, dot and stars stand in
+# bracket expressions: macOS's sed and GNU sed read them the same way (run 47255149501 showed no Test Case line at all).
 STATUS=${PIPESTATUS[0]}
-stamp "xcodebuild test exit status $STATUS"
-if [[ -n "$SAMPLER" ]]; then kill "$SAMPLER" 2>/dev/null || true; fi
 
-# the Simulator's own picture of the end, independent of the test's screenshots
-xcrun simctl io "$UDID" screenshot "$SHOTS/99-simulator-ende.png" || true
-ls -l "$SHOTS" || true
+# Which steps of the test were reached, and where it stopped: each line below is a fixed label of this table, printed when the
+# test's own fixed text (AutarkE2EUITests.swift, without its status part) is in the log – never a line of the log itself.
+steps() {
+  while IFS='|' read -r label needle; do
+    grep -qF -- "$needle" "$SHOTS/xcodebuild-test.log" 2>/dev/null && echo "AUTARK-E2E-STATUS $label"
+  done
+}
+steps <<'TABLE'
+reached test-started|AUTARK-E2E PC ready
+reached paired-chat-visible|AUTARK-E2E input by Simulator WebView DOM
+reached echo-visible (Store run: synthetic photo received before)|AUTARK-E2E verified both visible messages
+reached store-devices-hint|AUTARK-E2E verified the native Devices hint
+store screenshot captured (not part of the function test)|AUTARK-E2E store screenshot captured
+store screenshot not captured (not part of the function test)|AUTARK-E2E store screenshot not captured
+store screenshot request not written (not part of the function test)|AUTARK-E2E store screenshot request not written
+reached cold-start-own-interface|AUTARK-E2E own interface after the PC was gone
+failed at config (APP_STORE flag)|but this is not the Store run
+failed at config (APP_STORE flag)|did not compile the test target with APP_STORE
+failed at config (Store flag in WebView)|native WebView Store flag differs
+failed at pairing (no code on screen)|the wait screen never showed a 4-digit code
+failed at pairing (no request at the PC)|no connect request reached the PC
+failed at pairing (codes differ)|the phone and PC must show the same confirmation code
+failed at pairing (PC never listed the phone)|the PC never listed the phone
+failed at chat (not visible on its route)|phone chat not visible on the expected route
+failed at chat (Hallo not ready to send)|the visible composer does not have Hallo ready to send
+failed at chat (Send not activated)|the app did not activate Send
+failed at echo (PC got no Hallo or made no Echo)|the PC did not receive a human Hallo and produce its Echo
+failed at photo (synthetic PNG not received intact)|synthetic PNG not received intact on the PC
+failed at echo (harness injected a message)|the PC harness injected a message
+failed at echo (not visible in the chat)|the written message and its Echo must be visible in the chat
+failed at own interface (no request answered by the app)|the app answered no interface request itself
+failed at own interface (PC marker page reached the phone)|the PC's marker page reached the phone
+failed at store devices hint|Devices settings lack the native notification hint
+failed at cold start (PC did not stop)|the PC did not stop
+failed at cold start (own interface did not come up)|the app's own interface did not come up without a PC
+failed at cold start (page not answered by the app)|the cold-started page was not answered by the app
+failed at cold start (page empty)|the page is empty
+failed at cold start (native offline screen)|a native offline screen covers the page
+failed at cold start (native Try-again button)|a native Try-again button covers the page
+failed at cold start (no 'not reachable' on the page)|the page does not say 'not reachable' after a cold start
+failed at reading pc.json|pc.json has no
+TABLE
+if [[ -n "$SAMPLER" ]]; then kill "$SAMPLER" 2>/dev/null || true; fi
+if [[ -n "$WATCHER" ]]; then
+  kill "$WATCHER" 2>/dev/null || true
+  wait "$WATCHER" 2>/dev/null || true
+  rm -f "$SHOTS/hires-5-geraete.req" "$SHOTS/hires-5-geraete.done"
+fi
+
+# Do not risk a public screenshot showing the pairing code if the test stopped on that screen.
+if [[ "$STATUS" == 0 ]]; then
+  xcrun simctl io "$UDID" screenshot "$SHOTS/99-simulator-ende.png" > /dev/null 2>&1 || true
+fi
+echo "AUTARK-E2E-STATUS simulator test exit $STATUS"
 exit "$STATUS"

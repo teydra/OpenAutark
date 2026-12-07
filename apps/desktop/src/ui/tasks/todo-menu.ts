@@ -1,12 +1,13 @@
-// The ONE right-click menu of a to-do on the Tasks page (row, detail): Later › (in 10 minutes, in 1 hour, tomorrow at
-// the start of work – its time moves), Repeat › Daily · Weekdays · Weekly (the to-do repeats at its time – a timer with
-// the repeat, stored as its schedule and ticked here when it is one of these; a Done moves it to the next time) and Stop
-// repeating on a repeating one, Show as › (the widget), Make it a part of › (one of the open tasks with parts, or out of
-// its own – rebuild tasks P5: "task" and "parts" on screen), Can't do… (an asked to-do: declined with a reason, its asker
-// hears it – the detail opens with the reason line), Send to team (the person's own: Autark picks an owner), Only me (the
-// person does it; the AI keeps it in view and never takes it over), Important (priority 1, a mark on the row), Rename… (the detail opens with the caret in
-// its title), Undo last change, Open in chat, Done (a mini-app that never reports back), Remove (one's own). Text only.
-// Owns: the items. Never: settles a to-do itself (page-actions.ts calls).
+// The ONE right-click menu of the person's own to-do (its row on the Tasks page, its chat's title and start message): Later ›
+// (in 10 minutes, in 1 hour, tomorrow at the start of work – its time moves), Repeat › Daily · Weekdays · Weekly (the to-do
+// repeats at its time – a timer with the repeat, stored as its schedule and ticked here when it is one of these; a Done
+// moves it to the next time) and Stop repeating on a repeating one, Show as › (the widget), Make it a part of › (one of the
+// open tasks with parts, or out of its own – rebuild tasks P5: "task" and "parts" on screen), Can't do… (an asked to-do:
+// declined with a reason, its asker hears it – its chat opens with the reason line), Send to team (the person's own: Autark
+// picks an owner), Only me (the person does it; the AI keeps it in view and never takes it over), Important (priority 1, a
+// mark on the row), Rename… (a dialog, 04.12.2026), Undo last change, Open in chat, Done (a mini-app that never reports
+// back), Remove (one's own). Text only.
+// Owns: the items. Never: settles a to-do itself (page-actions.ts calls) or opens anything (the handlers do).
 
 import type { MenuItem, MenuSection } from '../lib/popover.tsx';
 import { TODO_REPEATS, presetOf, type Task, type TodoRepeat } from '../../shared/model/tasks.ts';
@@ -21,12 +22,12 @@ import { todoActions } from './todo-actions.ts';
 const REPEAT_LABEL: Record<TodoRepeat, string> = { daily: 'Daily', weekdays: 'Weekdays', weekly: 'Weekly' };
 
 export interface TodoMenuHandlers {
-  /** "Can't do…": the detail opens with the reason line. */
+  /** "Can't do…": its chat opens with the reason line. */
   onDecline: () => void;
   /** "Done" on a mini-app to-do, "Remove" on one's own (the take guard asks first). */
   onMarkDone: () => void;
   onRemove: () => void;
-  /** "Rename…": the detail opens with the caret in its title. */
+  /** "Rename…": the rename dialog. */
   onRename: () => void;
 }
 
