@@ -107,6 +107,9 @@ export interface Account {
   /** 06.12.2026: why the account switched itself off (enabled false) – a provider refused the plan for a payment problem.
    *  Shown with the switch in Settings › Models and app.status; the next turn that succeeds on it clears it. */
   hold?: AccountHold;
+  /** Calls rebuilt (DESIGN 07.12.2026 §0.1): calls may use this ChatGPT login for live voice – unofficial (not an OpenAI-offered
+   *  way, may stop working), off unless the person switches it on in Settings › Accounts. Codex accounts only. */
+  planVoice?: true;
   createdAt: number;
   checkedAt?: number;
 }

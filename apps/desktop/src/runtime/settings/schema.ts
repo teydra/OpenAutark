@@ -19,6 +19,7 @@ import { DEFAULT_RELAY, DEFAULT_STUN } from '../../shared/model/relay.ts';
 import { PACE_MAX, PACE_MIN } from '../../shared/model/pointer-pace.ts';
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
 import { SECURITY_SECTION } from './security-keys.ts';
+import { CALLS_SECTION, VOICE_ENGINE_KEY } from './call-keys.ts';
 
 type Plain = Record<string, unknown>;
 type Literal = string | number | boolean;
@@ -158,6 +159,7 @@ export const SECTIONS: readonly SectionDef[] = [
       allowed: `a list of up to ${MAX_WORDS} words, each up to 120 characters`, default: [], schema: { maxItems: MAX_WORDS, items: { type: 'string', minLength: 1, maxLength: 120 } } },
     choice('realtime', 'Voice conversations: auto = Realtime voice when an OpenAI or Google key offers it (billed per minute), off = this PC\'s speech', ['auto', 'off'], 'off'),
     flag('talker', 'A call without a real-time model: the Decisions model answers each spoken line at once while the agent works (false: the agent itself answers every line)', true),
+    VOICE_ENGINE_KEY, // Calls rebuilt 07.12.2026: the call's one voice (call-keys.ts)
     choice('localStt', 'This PC\'s speech-to-text model ("" = none; wf call voice.pullLocal downloads one)', ['', ...localSpeechIds('stt')], ''),
     choice('localTts', 'This PC\'s text-to-speech model, the voice every device reads with ("" = none chosen: a downloaded one, else the PC fetches its default voice when the disk has room; meanwhile each device\'s own voice)', ['', ...localSpeechIds('tts')], ''),
     // Call speed 27.11.2026: no stored default – an unset key follows DEFAULT_TTS_STEPS, so changing that one line reaches every PC
@@ -213,6 +215,7 @@ export const SECTIONS: readonly SectionDef[] = [
   { key: 'ai', title: 'How the AI works (Settings › AI)', optional: true, keys: [
     choice('language', 'The language agreement every agent reads: same = the team writes in your language too, english = inside the team (notes, tasks, briefs, code) English and with you your language; a file prompts/language.md beside this one stands whatever this says', TEAM_LANGUAGES, 'same'),
   ] },
+  CALLS_SECTION, // Calls rebuilt 07.12.2026: ringing, stop words, the Audio Port (call-keys.ts)
   { key: 'pointer', title: 'Pointer – how fast the agents move the mouse in your style', optional: true, keys: [
     num('pace', "Speed of the agents' pointer: 1 = as fast as the recorded hand, 0.5 = twice as fast; every way has its own default (side browser and own browser 1, computer use 0.5)", PACE_MIN, PACE_MAX, "null = each way's default"),
   ] },

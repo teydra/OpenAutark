@@ -22,6 +22,7 @@
 // kept in step with those rows only by the PC that holds the call row.
 
 import type { Message } from './chat.ts';
+import type { CallLiveState, CallScope, CallSummary, RingAlert, VoiceEngineId, VoiceEngineOffer, VoiceTransport } from './call-live.ts';
 
 /** The device a call runs on: its key ('pc' for this PC's window, else the paired device id) and its label. */
 export interface CallDevice { key: string; name: string }
@@ -73,13 +74,19 @@ export interface CallRecord extends CallLineMeta {
   person?: string;
   /** Team-Call: the holder's device left while another person stayed in – the call runs on, still written by its PC. */
   holderOut?: true;
+  /** Calls rebuilt (DESIGN 07.12.2026 §2.7): who was in, who listened, the engine, stops, verdicts – written at the end (runtime/calls/live/hub.ts). */
+  summary?: CallSummary;
 }
 
 /** Owner 19.11.2026: a device of the person in a call beside its holder – named like the holder (callHolder of it is its id); Team-Call: with its person's name. */
 export interface CallJoin { participant: string; name: string; pc?: string; person?: string }
 
 /** B-081: how an agent rang (chat.call): who, why (shown on every ringing device), its opening line and the deadline. */
-export interface CallRing { by: string; why: string; say?: string; until: number; answeredAt?: number; declined?: { at: number; name: string } }
+export interface CallRing {
+  by: string; why: string; say?: string; until: number; answeredAt?: number; declined?: { at: number; name: string };
+  /** Calls rebuilt (DESIGN 07.12.2026 §5.7): sound or display only (RingPolicy), the devices it rings, urgent, and the agents that joined the ring. */
+  alert?: RingAlert; devices?: string[]; urgent?: true; also?: string[];
+}
 
 /** B-081: an agent's call rings this long on every device of the person. */
 export const RING_MS = 45_000;
@@ -162,6 +169,10 @@ export interface LiveCall {
   last?: { name: string; text: string };
   /** Team-Call: another person's PC holds it – this device joins it beside them (no take-over of someone else's place). */
   others?: true;
+  /** Calls rebuilt (DESIGN 07.12.2026 §2.5): a ring's loudness, the names of agents that joined the ring, and its opening line. */
+  alert?: RingAlert;
+  also?: string[];
+  say?: string;
 }
 
 /** Team-Call: one WebRTC signal between two people's PC windows in a call (no trickle: an SDP carries its candidates). */
@@ -224,7 +235,12 @@ declare module '../api/methods.ts' {
      * chat) or takes it over from another device. Owner 19.11.2026: `join` with a callId joins that running call beside the
      * devices in it instead. holder: this device as the call names it (callHolder form); joined: it is in beside the holder.
      */
-    'calls.start': { params: { conversationId: string; callId?: string; join?: boolean }; result: { callId: string; holder: string; say?: string; joined?: true } };
+    'calls.start': {
+      /** Calls rebuilt (DESIGN 07.12.2026 §2.3): whom the call reaches (default: this chat) and the device's engine wish. */
+      params: { conversationId: string; callId?: string; join?: boolean; scope?: CallScope; engine?: VoiceEngineId };
+      /** live: the call's live state (runtime/calls/live/hub.ts); voice: the engine the call runs on and what the device connects to. */
+      result: { callId: string; holder: string; say?: string; joined?: true; live?: CallLiveState; voice?: { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } };
+    };
     /** This device leaves its call; the call ends with the last device in it (its row gets endedAt). */
     'calls.end': { params: { callId: string }; result: { ok: true } };
     /** B-081: the person says no to a ringing call (any device): the row ends declined and the agent hears it. */
