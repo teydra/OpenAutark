@@ -48,11 +48,11 @@ import { SignIns } from './sign-in.ts';
 import { planBlocked } from './cli.ts';
 import { envKey } from './env-keys.ts';
 import { connection, handleId, vaultId } from './connect.ts';
-import { DismissedLogins, dismissalKeys, serverKey } from './dismissed.ts';
+import { DismissedLogins, dismissalKeys, serverKey, whoseKey } from './dismissed.ts';
 import { ProviderFile } from './provider-file.ts';
 import { Adoption, CLI_PROVIDERS } from './adoption.ts';
 import { AcpPlans } from './acp-plans.ts';
-import { CliHomes, defaultHome, loginFiles, signedOut, whoseLogin } from './cli-homes.ts';
+import { CliHomes, defaultHome, defaultLogin, loginFiles, signedOut, whoseLogin } from './cli-homes.ts';
 import { loginIn } from './login-file.ts';
 import { twinMerges, type HomeLogin } from './twins.ts';
 import { AcpLaunches, acpProvider } from '../engines/acp/providers.ts';
@@ -117,6 +117,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, env: deps.env, homeDir: deps.homeDir, login: (id, away) => this.login(id, { page: true, away }), require: (id) => this.require(id), mkdir: deps.mkdir });
     this.adoption = new Adoption({
       ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), checkOnce: (id) => this.monitor.checkOnce(id), env: () => this.env(), now: () => this.now(), demo: deps.demo,
+      whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
       scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, ...deps.detectDeps }),
     });
     this.acp = new AcpPlans({ ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, engine: () => this.deps.engines().get('acp') });
@@ -146,7 +147,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.merging = true;
     try {
       for (const { keep, home, drop } of twinMerges(this.repo.list(), (account) => this.held(account))) {
-        for (const twin of drop) this.forget(twin, keep.id);
+        for (const twin of drop) this.forget(twin, { twinOf: keep.id });
         if (home !== keep.home) this.save({ ...this.require(keep.id), home });
       }
     } catch (error) { this.deps.log?.warn('plan twins not merged', { error: String(error) }); }
@@ -281,21 +282,29 @@ export class AccountServiceImpl implements AccountServiceContract {
     } finally { this.signingOut.delete(id); }
   }
 
-  /** Drops this company's row; a plan's home stays – it is the login's, which other companies on this PC may use (it is dismissed here). */
-  async remove(id: string): Promise<void> {
+  /**
+   * Drops this company's row; a plan's home stays – it is the login's, which other companies on this PC may use (it is
+   * dismissed here). `synced`: a linked PC took the account back, so the dismissal stays this PC's own.
+   */
+  async remove(id: string, options: { synced?: boolean } = {}): Promise<void> {
     const account = this.require(id);
     if (this.file?.has(id)) { this.file.remove(id); return; } // the file's sync takes the account out; its key stays in the catalog
     await this.signIns.cancel(id);
     // the account's own typed key goes with it; a catalog entry it only names (a handle) stays the person's
     if (account.secretId && !handleId(account.secretId)) { try { this.deps.secrets.remove(account.secretId); } catch { /* already gone */ } }
-    this.forget(account);
+    this.forget(account, options);
   }
 
   /** `twinOf`: the row that stays for this login (mergeTwins) – no linked PC loses its row. */
-  private forget(account: Account, twinOf?: string): void {
+  private forget(account: Account, { twinOf, synced }: { twinOf?: string; synced?: boolean } = {}): void {
     this.resets.forget(account.id);
     this.repo.remove(account.id);
     for (const key of dismissalKeys(account)) this.dismissed.add(key); // detection must not add it back (a twin's login is the kept row's); "Add again" undoes this
+    // the login itself, not only its folder: another home of it is not offered as new – the person's own Remove on every PC of the company
+    if (account.auth === 'cli' && account.email && !twinOf) {
+      const who = account.home ? whoseLogin(account.provider, account.home) : defaultLogin(account.provider, this.env(), this.deps.homeDir ?? os.homedir()).who;
+      this.dismissed.add(whoseKey(account.provider, account.email, who), !synced);
+    }
     this.deps.bus.emit('account.removed', { id: account.id, ...(twinOf ? { twinOf } : {}) });
   }
 

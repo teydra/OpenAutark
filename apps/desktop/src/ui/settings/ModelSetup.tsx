@@ -7,8 +7,7 @@
 // the one connection form inline under it, account-forms.tsx) – with the sign-in link cell and one status line for the
 // plan flow, and the sheet of a sign-in started from the phone (SignInSheet.tsx). Settings shows the use rows under it
 // (ModelUses.tsx).
-// 24.11.2026: e-mail addresses show masked ("s…@gmail.com", ui/lib/email-mask.ts – one mask for every address on the screen,
-// so two stay apart), the whole address in the row's title.
+// 07.12.2026: a login's e-mail address shows whole, on a found row, in its "Use" question and on the account row.
 // Owns: this layout and its PC scan (accounts.detect, again after a plan flow). Never: a flow's steps (plan-setup.ts).
 
 import type { ComponentChildren } from 'preact';
@@ -30,7 +29,6 @@ import { ActionButton, Row, useBusy } from './controls.tsx';
 import { SignInSheet } from './SignInSheet.tsx';
 import { cliRowView, groupAccounts, needsSignIn, PC_CLIS, PROVIDER_NAMES, stateLabel } from './providers.ts';
 import { foundText } from './extra-usage.ts';
-import { emailMasker } from '../lib/email-mask.ts';
 
 type Cli = DetectionReport['clis'][number];
 
@@ -64,17 +62,19 @@ function CliRow(props: { cli: Cli; scanned: boolean; onChanged: () => void }) {
  * A plan login on offer (accounts.detect → found): no account yet – nothing uses it and no PC of the company gets it –
  * until Use; Not here keeps it out of this company (it stays on the PC). A declined one of another company can still be used.
  */
-function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; mask: (email: string) => string; onChanged: () => void }) {
+function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; onChanged: () => void }) {
   const { found } = props;
   const [busy, run] = useBusy();
-  const text = foundText(found, props.cli, props.mask);
+  const text = foundText(found, props.cli);
   const name = PROVIDER_NAMES[found.provider] ?? found.provider;
+  const from = found.where === 'this-pc' ? 'It is signed in on this PC.'
+    : found.declined ? 'The sign‑in is on this PC.' : 'Another company on this PC made this sign‑in.';
   // 17.11.2026 (Konrad #109): "Use" asks where the login goes; only "On all PCs of this company" syncs it.
   // 0.3.20 (Konrad #830, 24.11.2026): they are the person's own PCs \u2013 "On all PCs of this company" is the preselected answer.
   const use = async () => {
     const where = await choose({
       title: `Use ${name} in this company?`,
-      body: found.where === 'this-pc' ? 'It is signed in on this PC. Where should it be used?' : 'Another company on this PC made this sign\u2011in. Where should it be used?',
+      body: `${found.email ? `Login: ${found.email}. ` : ''}${from} Where should it be used?`,
       choices: [
         { value: 'company', label: 'On all PCs of this company', hint: 'The account and its sign\u2011in go to every PC of this company' },
         { value: 'pc', label: 'Only on this PC', hint: 'The company\'s other PCs get neither the account nor the sign\u2011in' },
@@ -95,7 +95,7 @@ function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; mask: (email
     pushToast({ title: `${name} not used here`, body: 'Still signed in on this PC.' });
   });
   return (
-    <Row class={`found-row${found.declined ? ' declined' : ''}`} label={<span title={found.email}>{text.label}</span>} hint={text.hint}>
+    <Row class={`found-row${found.declined ? ' declined' : ''}`} label={text.label} hint={text.hint}>
       <span class="found-actions">
         <ActionButton variant={found.declined ? 'secondary' : 'primary'} label="Use" busy={busy} onClick={() => void use()} />
         {!found.declined && <ActionButton label="Not here" disabled={busy} onClick={decline} />}
@@ -133,14 +133,15 @@ export function ModelSetup(props: { children?: ComponentChildren }) {
       void loadModels(force);
     } catch { /* the rows still show; the buttons say what is missing */ } finally { setScanned(true); }
   };
-  // A dismissal or deliberate re-enable on another PC also refreshes an already-open Models view.
+  // A dismissal or deliberate re-enable on another PC also refreshes an already-open Models view; so does an account that
+  // came or went (07.12.2026: a removed login then stands there as "Not used here").
   const declined = JSON.stringify(settings.value?.preferences.declinedLogins ?? []);
-  useEffect(() => { void scan(); }, [declined]);
+  const rows = accounts.value.map((account) => account.id).sort().join();
+  useEffect(() => { void scan(); }, [declined, rows]);
   usePlanRescan(() => void scan(true));
   const toggle = (next: 'api' | 'local') => setForm(form === next ? null : next);
   const view = planFlow.value.view;
   const server = report?.localServers.find((found) => !accounts.value.some((account) => account.baseUrl === found.baseUrl));
-  const mask = emailMasker([...accounts.value.map((account) => account.email), ...(report?.found ?? []).map((found) => found.email)]);
   const running = useAccountsRunning();
   return (
     <>
@@ -148,8 +149,8 @@ export function ModelSetup(props: { children?: ComponentChildren }) {
         const list = groupAccounts(accounts.value.filter((account) => account.provider === provider && account.auth === 'cli'))[0]?.accounts ?? [];
         const cli = report?.clis.find((entry) => entry.provider === provider);
         const offers = (report?.found ?? []).filter((found) => found.provider === provider)
-          .map((found) => <FoundRow key={found.key} found={found} cli={cli} mask={mask} onChanged={() => void scan()} />);
-        if (list.length) return [...list.map((account) => <AccountRow key={account.id} account={account} siblings={list} mask={mask} running={running[account.id]} />), ...offers];
+          .map((found) => <FoundRow key={found.key} found={found} cli={cli} onChanged={() => void scan()} />);
+        if (list.length) return [...list.map((account) => <AccountRow key={account.id} account={account} siblings={list} running={running[account.id]} />), ...offers];
         if (offers.length) return offers; // the offer says what the plan row would: signed in on this PC, not used here yet
         return WITH_BUTTON.has(provider) || cli?.path ? [<CliRow key={provider} cli={cli ?? { provider }} scanned={scanned} onChanged={() => void scan(true)} />] : [];
       })}

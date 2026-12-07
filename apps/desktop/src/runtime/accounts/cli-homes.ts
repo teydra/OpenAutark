@@ -103,15 +103,35 @@ export function sharedLogins(accounts: string, platform: NodeJS.Platform = proce
  * stays two logins. Undefined: the home does not say.
  */
 export function whoseLogin(provider: ProviderId, home: string, platform: NodeJS.Platform = process.platform): string | undefined {
-  if (provider === 'claude') {
-    try {
-      const org = (JSON.parse(readFileSync(path.join(home, '.claude.json'), 'utf8')) as { oauthAccount?: { organizationUuid?: unknown } } | null)?.oauthAccount?.organizationUuid;
-      return typeof org === 'string' && org ? org : undefined;
-    } catch { return undefined; }
-  }
+  if (provider === 'claude') return claudeAccount(path.join(home, '.claude.json')).who;
   const file = loginFiles(provider, platform)[0];
   const login = file ? loginIn(provider, home, file) : undefined;
   return login ? identity(provider, login.json) : undefined;
+}
+
+/** Whose login a CLI's own settings name: the address and the organisation (.claude.json oauthAccount). */
+function claudeAccount(file: string): { email?: string; who?: string } {
+  try {
+    const account = (JSON.parse(readFileSync(file, 'utf8')) as { oauthAccount?: { emailAddress?: unknown; organizationUuid?: unknown } } | null)?.oauthAccount;
+    return named(account?.emailAddress, account?.organizationUuid);
+  } catch { return {}; }
+}
+
+const named = (email: unknown, who: unknown): { email?: string; who?: string } => ({
+  ...(typeof email === 'string' && email ? { email } : {}), ...(typeof who === 'string' && who ? { who } : {}),
+});
+
+/** Whose login a CLI's default home holds, where it says so – the offer for it names the address (accounts/adoption.ts). */
+export function defaultLogin(provider: ProviderId, env: NodeJS.ProcessEnv = process.env, homeDir = os.homedir()): { email?: string; who?: string } {
+  const home = defaultHome(provider, env, homeDir);
+  if (!home) return {};
+  // Claude Code keeps this file beside its default folder, and inside a folder CLAUDE_CONFIG_DIR names
+  if (provider === 'claude') return claudeAccount(path.join(env.CLAUDE_CONFIG_DIR ? home : homeDir, '.claude.json'));
+  if (provider === 'codex') {
+    const login = loginIn('codex', home, 'auth.json')?.json;
+    return login ? named(loginEmail('codex', login), identity('codex', login)) : {};
+  }
+  try { return named((JSON.parse(readFileSync(path.join(home, 'google_accounts.json'), 'utf8')) as { active?: unknown } | null)?.active, undefined); } catch { return {}; }
 }
 
 /** Two logins of one e-mail are one login: neither says whose it is, or both name the same. */
