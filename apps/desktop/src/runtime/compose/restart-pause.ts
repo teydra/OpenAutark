@@ -14,7 +14,7 @@ export interface RestartPauseDeps {
   stop(): Promise<void>;
   /** Starts agent work again (dispatcher.start). */
   start(): void;
-  /** The install did not happen: its record is answered (recover-notes.ts dropInstall). */
+  /** The install did not happen: its record is answered (system/install-record.ts dropInstall). */
   dropped(): void;
   log(message: string, data?: Record<string, unknown>): void;
   ms?: number;

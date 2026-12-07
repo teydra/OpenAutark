@@ -20,7 +20,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
-import { isFinished, isPaused, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Effort } from '../../shared/model/providers.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
@@ -32,6 +32,7 @@ import { SURE_CONFIDENCE } from '../decision/service.ts';
 import { setTaskRoute, type NextRoute } from '../agents/next-route.ts';
 import { recordChange } from './changes.ts';
 import '../contracts/people.ts';
+import { nameOf } from './names.ts';
 
 /** Who receives work: an agent, the owner (no id) or a colleague (per_…), or "team" before the pick. */
 export type Receiver = { kind: 'agent'; id: string } | { kind: 'human'; id?: string } | { kind: 'team'; team?: string };
@@ -51,14 +52,6 @@ export function receiverOf(id: string, by: string): Receiver {
 
 /** The receiver's id as stored (the owner's to-do has none). */
 export const receiverId = (to: Receiver): string => to.kind === 'agent' ? to.id : to.kind === 'human' ? to.id ?? HUMAN_ID : 'team';
-
-/** A name for notes and lines. */
-export function nameOf(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>, id: string): string {
-  if (id === HUMAN_ID) { try { return s.settings?.get().profile.name?.trim() || 'the person'; } catch { return 'the person'; } }
-  if (id === SYSTEM_ID) return 'Autark';
-  if (isPersonId(id)) return s.people?.nameOf(id) ?? 'a colleague';
-  return s.org?.get(id)?.name ?? id;
-}
 
 /** Open (and waiting) work per owner, for the pick ("Ida (QA) · 3 open"). */
 function loads(s: Pick<RuntimeServices, 'db'>): Map<string, number> {
@@ -149,7 +142,7 @@ export const GIVERS_KEPT = 5;
  * watcher's pick) hands nothing on.
  */
 export function giversAfter(task: Pick<Task, 'createdBy' | 'assignedBy' | 'ledger' | 'assigneeKind' | 'assigneeId'>, by: string): string[] {
-  const owner = task.assigneeKind === 'agent' ? task.assigneeId : task.assigneeId ?? HUMAN_ID;
+  const owner = ownerOf(task);
   const first = task.assignedBy ?? task.createdBy;
   const known = task.ledger.givers?.length ? task.ledger.givers : first === owner ? [] : [first];
   const chain = [...known, by].filter((id) => id && id !== SYSTEM_ID);
@@ -206,7 +199,7 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
  * real run 20.11.: two wakes, one with 4 output tokens).
  */
 export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
-  const owner = task.assigneeKind === 'agent' ? task.assigneeId : task.assigneeId ?? HUMAN_ID;
+  const owner = ownerOf(task);
   if (!owner || task.assigneeKind === 'team') return;
   const title = excerpt(task.title, 120);
   if (task.assigneeKind === 'agent') {

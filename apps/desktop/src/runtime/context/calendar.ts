@@ -8,7 +8,7 @@
 // Owns: that rendering. Never: writes a schedule or a wake, or lists another agent's times.
 
 import type { RuntimeServices } from '../contracts.ts';
-import { stillRuns, type Schedule } from '../../shared/model/tasks.ts';
+import { type Schedule } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isOneOff } from '../schedules/spec.ts';
 import { ruleWords } from '../schedules/when.ts';
@@ -38,7 +38,7 @@ export function calendarSection(s: CalendarDeps, agentId: string, zone: string):
   const pending = checkInOf(s.wakes, agentId);
   if (pending) entries.push({ at: pending.at, text: CHECK_IN_LINE });
   for (const schedule of s.scheduler.list({ ownerId: agentId })) {
-    if (stillRuns(schedule) && schedule.nextAt !== undefined) entries.push({ at: schedule.nextAt, text: scheduleEntry(schedule) });
+    if (schedule.active && schedule.nextAt !== undefined) entries.push({ at: schedule.nextAt, text: scheduleEntry(schedule) });
   }
   if (!entries.length) return '';
   entries.sort((a, b) => a.at - b.at);

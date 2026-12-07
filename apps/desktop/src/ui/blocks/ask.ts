@@ -16,7 +16,7 @@ import { answerText, oneLine } from '../../shared/blocks/answer-text.ts';
 import { blockKey } from '../../shared/blocks/parse.ts';
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
 import type { AskView } from '../../shared/model/ask-view.ts';
-import { isFinished, type Task } from '../../shared/model/tasks.ts';
+import { isFinished, type Task, ownerOf } from '../../shared/model/tasks.ts';
 import { rpc } from '../lib/rpc.ts';
 
 export type AskTarget =
@@ -124,7 +124,7 @@ export const youAnswered = (summary: string): string => `You answered: ${summary
 export function isAskTask(task: Pick<Task, 'kind' | 'assigneeKind' | 'assigneeId' | 'createdBy' | 'status' | 'widget'>, person: string = HUMAN_ID): boolean {
   const widget = task.widget;
   return Boolean(widget) && widget!.type !== 'timer' && !appWidgetOf(widget) && task.kind !== 'quest' && task.assigneeKind === 'human'
-    && (task.assigneeId ?? HUMAN_ID) === person && task.createdBy !== person && !isFinished(task.status);
+    && ownerOf(task) === person && task.createdBy !== person && !isFinished(task.status);
 }
 
 /** A block a list row answers in place (a few buttons); anything richer (a recording, files, a form …) opens at its line. */

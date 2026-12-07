@@ -231,7 +231,7 @@ export class Journal implements RunJournal {
    * effects and engine-native calls without a result in them become 'unknown' (RC1). The runs a
    * graceful stop cut off (recordShutdownRuns; already closed, unless they finished 'done') are
    * treated alike. Returns how many runs this call interrupted and, for the recovery notes
-   * (tasks/recover-notes.ts), the ids of both; the shutdown list is consumed (idempotent).
+   * (system/install-record.ts), the ids of both; the shutdown list is consumed (idempotent).
    */
   reconcile(): { interrupted: number; unknownEffects: number; runIds: string[] } {
     const now = this.deps.clock.now();

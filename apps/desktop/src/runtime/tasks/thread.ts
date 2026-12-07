@@ -30,7 +30,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import type { Conversation, Message, StatusLine } from '../../shared/model/chat.ts';
 import { isPersonId } from '../../shared/model/people.ts';
-import { isFinished, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatAccess, readsTask } from '../people/access.ts';
 import { activePerson } from '../people/repo.ts';
@@ -56,7 +56,7 @@ function isAgent(s: ThreadDeps, id: string | undefined): id is string {
 
 /** The people the task concerns: its owner, maker or giver when that is a person. */
 function peopleOf(s: ThreadDeps, task: Task): string[] {
-  return [...new Set([task.assigneeKind === 'human' ? task.assigneeId ?? HUMAN_ID : undefined, task.createdBy, task.assignedBy].filter((id) => isPerson(s, id)))];
+  return [...new Set([task.assigneeKind === 'human' ? ownerOf(task) : undefined, task.createdBy, task.assignedBy].filter((id) => isPerson(s, id)))];
 }
 
 /**
@@ -67,7 +67,7 @@ function agentsOf(s: ThreadDeps, task: Task, joining?: string): { agents: string
   const owner = task.assigneeKind === 'agent' && isAgent(s, task.assigneeId) ? task.assigneeId : undefined;
   const agent = (id: string | undefined): id is string => isAgent(s, id);
   const parties = [owner, task.assignedBy, task.createdBy].filter(agent);
-  const helper = !parties.length && task.assigneeKind === 'human' && s.org ? personalAssistant({ org: s.org }, task.assigneeId ?? HUMAN_ID)?.id : undefined;
+  const helper = !parties.length && task.assigneeKind === 'human' && s.org ? personalAssistant({ org: s.org }, ownerOf(task))?.id : undefined;
   const agents = [...parties, helper, joining].filter(agent);
   const lead = owner ?? agents[0]; // a party, else the assistant, else the one joining
   return { agents: [...new Set(agents)], ...(lead ? { lead } : {}) };

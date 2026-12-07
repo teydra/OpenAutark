@@ -9,7 +9,7 @@ import { CRASH_ERROR } from '../../../src/runtime/store/runs.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { BRIEF_INTERRUPTION_MS, interruptionNote, recordTurnInput } from '../../../src/runtime/agents/interruption-context.ts';
 import { RECAP_TITLE } from '../../../src/runtime/context/recent-actions.ts';
-import { interruptedNote } from '../../../src/runtime/tasks/recover-notes.ts';
+import { restartNote } from '../../../src/runtime/agents/restart-note.ts';
 import { restartNote } from '../../../src/runtime/agents/restart-note.ts';
 import { buildTurn, noteLines, planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { noteLabel } from '../../../src/runtime/agents/note-label.ts';
@@ -19,8 +19,8 @@ import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { setup } from './fixture.ts';
 
-/** The recovery wake's note (tasks/recover-notes.ts): a restart line, which the cut-off note replaces. */
-const WAKE_LINE = interruptedNote('restart');
+/** The recovery wake's note (system/install-record.ts): a restart line, which the cut-off note replaces. */
+const WAKE_LINE = restartNote({ cause: 'restart' });
 
 async function rig() {
   const h = setup();

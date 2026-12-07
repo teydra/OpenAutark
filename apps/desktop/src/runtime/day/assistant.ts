@@ -12,18 +12,19 @@
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { isManager } from '../../shared/model/agent-kind.ts';
-import { memberOf, ownAssistant } from '../../shared/model/assistant.ts';
+import { ownAssistant } from '../../shared/model/assistant.ts';
+import { byId, memberOf } from '../../shared/model/org-chain.ts';
+import { managerAgent } from '../../shared/text/manager-chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { ORIGINS } from '../../shared/model/origin.ts';
-import { UNFINISHED, type Task } from '../../shared/model/tasks.ts';
+import { UNFINISHED, type Task, ownerOf } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { findTimes, wallOf } from '../../shared/text/when.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { responsibleManager } from '../tasks/owners.ts';
-import { nameOf } from '../tasks/give.ts';
 import { relatedWork } from '../tasks/related.ts';
 import { dueText } from '../context/time.ts';
 import { dayZone } from './clock.ts';
+import { nameOf } from '../tasks/names.ts';
 
 /** The member's name, when there is one. */
 function memberName(s: Partial<Pick<RuntimeServices, 'settings' | 'people'>>, ownerId: string): string | undefined {
@@ -62,21 +63,23 @@ export function personalAssistant(s: Pick<RuntimeServices, 'org'>, ownerId: stri
   const own = ownAssistant(all, ownerId);
   if (own) return own;
   if (ownerId !== HUMAN_ID) return undefined; // a colleague's own space comes later (contract §7)
-  const agents = all.filter((agent) => agent.archivedAt === undefined);
+  const active = all.filter((agent) => agent.archivedAt === undefined);
   let privateSpace: string | undefined;
   try {
     privateSpace = s.org.spaces().filter((space) => space.kind === 'private' && space.archivedAt === undefined)
       .sort((a, b) => a.sort - b.sort || a.createdAt - b.createdAt)[0]?.id;
   } catch { privateSpace = undefined; }
-  const manager = responsibleManager(s.org, privateSpace);
-  return manager && isManager(manager, agents) && memberOf(new Map(all.map((agent) => [agent.id, agent])), manager) === HUMAN_ID ? manager : undefined;
+  // A manager of the private space first, else the person's personal manager – one of the owner's own, never a colleague's.
+  const map = byId(all);
+  const mine = active.filter((agent) => memberOf(map, agent) === HUMAN_ID && isManager(agent, active));
+  return managerAgent(mine.filter((agent) => privateSpace !== undefined && agent.spaceId === privateSpace)) ?? managerAgent(mine);
 }
 
 /** The member's open to-dos and asks (theirs – the owner's: 'human' or none – "Only me" ones too), oldest first. */
 export function dayItems(s: Pick<RuntimeServices, 'tasks'>, ownerId: string): Task[] {
   let open: Task[];
   try { open = s.tasks.list({ assigneeKind: 'human', status: [...UNFINISHED], includeSteps: true, limit: 500 }); } catch { return []; }
-  return open.filter((task) => (task.assigneeId ?? HUMAN_ID) === ownerId)
+  return open.filter((task) => ownerOf(task) === ownerId)
     .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
 }
 
@@ -106,7 +109,7 @@ function newLineNotes(s: AssistantDeps, line: NewLine, task: Task, tz: string): 
   const times = line.timed ? [] : findTimes(line.text, now, tz);
   if (times.length) out.push(`  times in their words, none chosen: ${times.map((time) => `"${time.text}" = ${time.allDay ? wallOf(time.at, tz).date : dueText(time.at, tz, now)}`).join(', ')}`);
   const related = s.db ? relatedWork({ db: s.db, tasks: s.tasks }, line.text, 3, (row) => row.id === task.id) : [];
-  if (related.length) out.push(`  open work it is about: ${related.map((hit) => `${hit.id} "${excerpt(hit.title, 60)}" (${hit.kind} of ${nameOf(s, hit.assigneeKind === 'agent' ? hit.assigneeId ?? '' : hit.assigneeId ?? HUMAN_ID)})`).join(', ')}`);
+  if (related.length) out.push(`  open work it is about: ${related.map((hit) => `${hit.id} "${excerpt(hit.title, 60)}" (${hit.kind} of ${nameOf(s, ownerOf(hit))})`).join(', ')}`);
   return out;
 }
 

@@ -4,7 +4,7 @@
 // set it and end my turn, and it wakes me then ("I am awake again …", schedules/fire.ts), with the quest as it stands now
 // (context/quest-text.ts). `list` shows my notes and posts and those of agents I manage – a scheduled post the person or an older
 // build set up among them – that still run; `all` adds the paused and ended ones (owner 21.11.2026: what no longer runs
-// reaches me only when I ask for it – the one rule shared/model/tasks.ts `stillRuns`). `cancel` ends one (a new time is a
+// reaches me only when I ask for it – shared/model/tasks.ts Schedule.active). `cancel` ends one (a new time is a
 // new note). Times in the person's zone (schedules/when.ts); my next ones stand in "## My calendar" (context/calendar.ts).
 // 04.12.2026: this tool only sets notes – the check-in after a turn that left work open comes by itself (runtime/idle), and
 // the schema refuses any other field.
@@ -14,7 +14,7 @@
 import type { ToolContext } from '../types.ts';
 import { WHEN_PROPERTY, failure, json, text } from '../types.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { stillRuns, type Schedule } from '../../../shared/model/tasks.ts';
+import { type Schedule } from '../../../shared/model/tasks.ts';
 import { profileZone } from '../../context/time.ts';
 import { previewTimes } from '../../schedules/preview.ts';
 import { WHEN_SCHEMA, isoIn, ruleWords, specFromWhen, type RepeatArgs } from '../../schedules/when.ts';
@@ -66,7 +66,7 @@ export const remindTool = defineTool<{ text?: string; at?: string; repeat?: Repe
   async run(args, ctx) {
     const scheduler = ctx.services.scheduler;
     if (args.list) {
-      const mine = scheduler.list().filter((schedule) => mayChange(schedule, ctx) && (args.all === true || stillRuns(schedule)));
+      const mine = scheduler.list().filter((schedule) => mayChange(schedule, ctx) && (args.all === true || schedule.active));
       return text(mine.length ? mine.map((schedule) => scheduleLine(schedule, ctx)).join('\n') : args.all ? 'No notes or posts.' : 'No notes or posts that still run.');
     }
     if (args.cancel) {

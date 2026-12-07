@@ -38,7 +38,7 @@
 // (Waker.cs LooksLikeInstaller – also the broker already installed, no new broker image needed); (3) the install lock is
 // the launcher's hold-off (launcher.ts installHoldOff). After it: an exit code other than 0 is logged as INSTALL FAILED, the
 // installed (old) version starts again and the helper ends with 2 – never "new version started". Whether the new version
-// runs is checked at its start (runtime/tasks/recover-notes.ts: the install record's `to` against the running version).
+// runs is checked at its start (runtime/system/install-record.ts: the install record's `to` against the running version).
 // A missing installer (pending folder cleaned, quarantined) never reaches `start`: its "cannot find" dialog kept the helper
 // alive; the installed version starts again instead (teydra/OpenAutark#27, from desquerteur/Autark-Plus 3c0c762).
 // Owns: the two scripts, their launch values, the install lock, the detached spawn, the quitAndInstall override. Never: imports electron

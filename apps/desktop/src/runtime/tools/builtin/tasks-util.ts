@@ -16,13 +16,13 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import { UNFINISHED, type Task, type TaskView } from '../../../shared/model/tasks.ts';
 import { findTimes, wallOf } from '../../../shared/text/when.ts';
-import { nameOf } from '../../tasks/give.ts';
 import { keepLine } from '../../tasks/thread.ts';
 import { personalAssistant } from '../../day/assistant.ts';
 import { dayName, dueText, profileZone } from '../../context/time.ts';
 import { isQuest, ownerOf, personLineOf, personLinesOf } from '../../context/quest-text.ts';
 import { clip, parseWhen } from './util.ts';
 import { namedMembers } from './chat-joins.ts';
+import { nameOf } from '../../tasks/names.ts';
 
 /** The refusal of a time on agent work (CONTRACT point 1). */
 export const AGENT_TIME = "My work and my colleagues' start now; a time belongs to the person's day, or it is a date the world sets – that goes into notes with its source.";

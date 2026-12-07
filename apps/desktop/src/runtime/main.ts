@@ -20,7 +20,7 @@ import { createCore, type Core } from './compose/services.ts';
 import { createNetwork, type Network } from './compose/network.ts';
 import { restoreAtStart, runStopSteps, stopSteps } from './compose/lifecycle.ts';
 import { keepOwnerDirects } from './chat/direct.ts';
-import { recordStart } from './tasks/recover-notes.ts';
+import { recordStart } from './system/install-record.ts';
 import { sendUpdateNote } from './system/update-note.ts';
 import { recoveryRuns } from './splits/reconcile.ts'; // B-057
 import { reviewTexts } from './context/prompt-updates.ts';

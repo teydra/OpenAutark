@@ -28,14 +28,14 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type Task, ownerOf } from '../../shared/model/tasks.ts';
 import type { OwnershipService, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { firesHere, homeElsewhere, links } from '../devices/sync/home.ts';
-import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
+import { DueTimer } from '../people/due-timer.ts';
 import type { Timers } from '../schedules/scheduler.ts';
-import { interruptedNote, installReceipt, wakeInstaller } from './recover-notes.ts';
-import { causeOf, type RestartCause } from '../agents/restart-note.ts';
+import { installReceipt, wakeInstaller } from '../system/install-record.ts';
+import { causeOf, type RestartCause, restartNote } from '../agents/restart-note.ts';
 import { giveTask, pickOwner, tell } from './give.ts';
 import { handOver } from './owners.ts';
 import { followUpPass } from './follow-up.ts';
@@ -47,6 +47,7 @@ import { DueNotices, type DueItem } from '../notify/due.ts';
 import { SETTLE_MS } from '../schedules/scheduler.ts';
 import { postAsk } from './human.ts';
 import { approvalIdOf } from './approval-todo.ts';
+import { realTimers } from '../flow/timers.ts';
 
 const HOUR_MS = 3600_000;
 
@@ -76,7 +77,7 @@ export class TaskWatcher implements OwnershipService {
   private offs: Array<() => void> = [];
   private routing = new Set<string>();
 
-  constructor(deps: WatchDeps, timers: Timers = REAL_DUE_TIMERS) {
+  constructor(deps: WatchDeps, timers: Timers = realTimers) {
     this.s = deps;
     this.due = new DueTimer(timers, () => deps.clock.now(), () => { this.ring(); this.checkWaits(); });
     this.morning = new MorningPass(deps, timers);
@@ -93,7 +94,7 @@ export class TaskWatcher implements OwnershipService {
     if (isPaused(task)) return;
     const now = this.s.clock.now();
     if (input.progressed) this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, movedAt: now }; }));
-    if (input.outcome === 'interrupted') tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, note: interruptedNote('cut', excerpt(task.title, 60)) });
+    if (input.outcome === 'interrupted') tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, note: restartNote({ cause: 'cut', on: excerpt(task.title, 60) }) });
     // Einfach-Runde 2 point 3: an outage plans nothing here – the turn's own wake went back (agents/dispatch-runs.ts) and the
     // dispatcher's gate holds it until an account can run it (agents/dispatch-gate.ts).
   }
@@ -109,14 +110,14 @@ export class TaskWatcher implements OwnershipService {
       if (!run) continue;
       if (run.taskId) { cut.add(run.taskId); continue; }
       if (run.conversationId && this.active(run.agentId)) {
-        this.s.wakes.wake({ agentId: run.agentId, reason: 'retry', conversationId: run.conversationId, dueAt: now, note: interruptedNote(cutCause(run.error)), coalesceKey: `recover:${run.conversationId}` });
+        this.s.wakes.wake({ agentId: run.agentId, reason: 'retry', conversationId: run.conversationId, dueAt: now, note: restartNote({ cause: cutCause(run.error) }), coalesceKey: `recover:${run.conversationId}` });
       }
     }
     let continued = 0;
     for (const id of cut) {
       const task = this.t.repo.get(id);
       if (task && !isFinished(task.status) && !isPaused(task) && task.assigneeKind === 'agent' && task.assigneeId && this.watchesHere(task)) {
-        tell(this.s, task.assigneeId, { reason: 'retry', taskId: id, note: interruptedNote('restart', excerpt(task.title, 60)) });
+        tell(this.s, task.assigneeId, { reason: 'retry', taskId: id, note: restartNote({ cause: 'restart', on: excerpt(task.title, 60) }) });
         continued++;
       }
     }
@@ -256,8 +257,8 @@ export class TaskWatcher implements OwnershipService {
           if (now < settleEnd && at < this.backAt!) { settling = true; continue; } // came due while this PC was away: the sync first
           if (!this.stamp(task.id, at)) continue; // not stamped: it rings at the next pass – never twice
           const timer = task.widget?.type === 'timer'; // a timer rings with its own words
-          if (timer) tell(this.s, task.assigneeId ?? HUMAN_ID, { kind: 'todo', title: excerpt(task.title, 80), body: excerpt(task.notes, 160), taskId: task.id });
-          else dueItems.push({ who: task.assigneeId ?? HUMAN_ID, title: excerpt(task.title, 80), body: excerpt(task.notes, 160), taskId: task.id });
+          if (timer) tell(this.s, ownerOf(task), { kind: 'todo', title: excerpt(task.title, 80), body: excerpt(task.notes, 160), taskId: task.id });
+          else dueItems.push({ who: ownerOf(task), title: excerpt(task.title, 80), body: excerpt(task.notes, 160), taskId: task.id });
           pushed++;
         }
         for (const { who, notice } of this.notices.notices(dueItems, now)) tell(this.s, who, notice); // one due notice per person (notify/due.ts)
