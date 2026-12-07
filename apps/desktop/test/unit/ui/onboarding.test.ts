@@ -44,7 +44,7 @@ function chat(id: string, createdAt: number, agentIds: Array<string | { id: stri
   return { id, title: id, createdAt, settings: {}, members, ...extra } as unknown as ConversationSummary;
 }
 
-test('managerAgent: the personal manager (manager template first, then top-level, oldest first), never archived', () => {
+test('managerAgent: the personal manager (top-level first, then the manager template, oldest first), never archived', () => {
   const list = [
     agent('worker', { createdAt: 1 }),
     agent('sub-manager', { template: 'manager', managerId: 'boss', createdAt: 2 }),
@@ -54,7 +54,7 @@ test('managerAgent: the personal manager (manager template first, then top-level
   ];
   // B-078 (D15): the seed is the Personal manager (template 'manager'); a department head in mode manager beside it is not it.
   assert.equal(managerAgent(list)?.id, 'boss-2');
-  assert.equal(managerAgent(list.filter((a) => a.id !== 'boss-2'))?.id, 'sub-manager', 'the template counts before the top level');
+  assert.equal(managerAgent(list.filter((a) => a.id !== 'boss-2'))?.id, 'boss', 'the top level counts before the template');
   assert.equal(managerAgent([agent('worker'), agent('head', { mode: 'manager', createdAt: 5 }), agent('head-2', { mode: 'manager', createdAt: 2, managerId: 'head' })])?.id, 'head', 'no template: the top-level mode manager');
   assert.equal(managerAgent([agent('worker')]), undefined);
 });
