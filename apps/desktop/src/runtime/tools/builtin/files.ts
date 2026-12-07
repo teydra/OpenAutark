@@ -16,7 +16,7 @@
 // path (workspaceResource: one spelling per file); isInside / realInside for the worktrees (git/).
 // Never: lets a command run unbounded (timeout + output cap; killed on run abort).
 
-import { spawn as nodeSpawn, type SpawnOptions } from 'node:child_process';
+import { spawn as nodeSpawn, type SpawnOptions } from '../../../host/child-process.ts';
 import { realpathSync } from 'node:fs';
 import { mkdir, open, readdir, realpath, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';

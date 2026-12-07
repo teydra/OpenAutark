@@ -15,7 +15,7 @@
 // Owns: that order and the "drained" flag, binding electron to the updater wrapper. Never: talks to
 // electron-updater's download or install directly (the Updater is injected) or relaunches without the drain.
 
-import { spawn } from 'node:child_process';
+import { spawn } from '../host/child-process.ts';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

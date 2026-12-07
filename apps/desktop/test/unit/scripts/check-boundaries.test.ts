@@ -174,6 +174,19 @@ test('layer, size, wf-cli and shared-global rules still hold', () => {
   assert.deepEqual(warnings, ['src/main/mid.ts: 301 lines (soft limit 300)']);
 });
 
+test('desktop code cannot bypass the no-console subprocess adapters', () => {
+  const { problems } = layerProblems(tree({
+    'src/main/one.ts': HEADER + "import {spawn as launch} from 'node:child_process';",
+    'src/runtime/two.ts': HEADER + "const child = await import('child_process');",
+    'src/runtime/three.ts': HEADER + "import {spawn as launch} from '../host/child-process.ts';",
+    'src/host/child-process.ts': HEADER + "import {spawn} from 'node:child_process';",
+  }));
+  assert.deepEqual(problems, [
+    'src/main/one.ts: import subprocess APIs from src/host/child-process.ts (no Windows console)',
+    'src/runtime/two.ts: import subprocess APIs from src/host/child-process.ts (no Windows console)',
+  ]);
+});
+
 test('the real package: ENTRIES exist and cover every bundle entry and every src module a script imports', async () => {
   const files = await readTree(root);
   assert.ok(files.has('src/ui/styles/index.css') && files.has('src/runtime/tools/builtin/ui.ts'), 'posix keys for scripts and stylesheets');
