@@ -111,7 +111,7 @@ test('asked twice: the two lines once; after "Set up team again" with an answer 
   assert.equal(h.wakeRows().length, 0, 'the second start wakes nobody either');
 });
 
-test('an own prompt without a start part posts the greeting alone; the shipped prompt and the fallback carry both lines', () => {
+test('an own prompt without a start part posts the greeting alone; the shipped prompt carries both lines, the fallback one short line', () => {
   const h = withServices(harness());
   const own = (text: string) => setupLines({ ...h.services, prompts: { text: () => text } } as unknown as RuntimeServices);
   assert.deepEqual(own('Hi {{name}}, I am here.'), { start: '', answer: 'Hi Lena Hess, I am here.' }, 'no start part: no start line');
@@ -121,8 +121,7 @@ test('an own prompt without a start part posts the greeting alone; the shipped p
   assert.deepEqual(h.chats.messages(conversationId).map((message) => [message.authorId, message.body]), [[h.manager.id, 'Only my own greeting.']]);
   h.settings.update({ profile: { language: 'en' } });
   const fallback = setupLines({ ...h.services, prompts: undefined } as unknown as RuntimeServices);
-  assert.match(fallback.start, START.en);
-  assert.match(fallback.answer, /^Hi Lena Hess, I'm your Manager/);
+  assert.deepEqual(fallback, { start: '', answer: "Hi Lena Hess, I'm your Manager. What should I do first?" });
 });
 
 test('every shipped language has the optional list; other languages get English; Secure mode asks for its own area', () => {
@@ -148,12 +147,13 @@ test('every shipped language has the optional list; other languages get English;
   assert.match(setupLines(h.services).answer, /^Hi, I'm your Manager/, 'no name leaves no gap');
 });
 
-test('the fallback is the shipped English text; an own prompt replaces them and is cut when far too long', () => {
+test('the fallback is one short line, not a second copy of the shipped text; an own prompt replaces them and is cut when far too long', () => {
   const h = withServices(harness());
   h.settings.update({ profile: { language: 'en' } });
-  const shipped = setupLines(h.services);
-  assert.deepEqual(setupLines({ ...h.services, prompts: undefined } as unknown as RuntimeServices), shipped, 'the fallback');
-  assert.deepEqual(setupLines({ ...h.services, prompts: { text: () => { throw new Error('locked'); } } } as unknown as RuntimeServices), shipped, 'an unreadable prompt');
+  const fallback = { start: '', answer: "Hi Lena Hess, I'm your Manager. What should I do first?" };
+  assert.match(setupLines(h.services).answer, /optional/, 'the shipped text is the long one');
+  assert.deepEqual(setupLines({ ...h.services, prompts: undefined } as unknown as RuntimeServices), fallback, 'the fallback');
+  assert.deepEqual(setupLines({ ...h.services, prompts: { text: () => { throw new Error('locked'); } } } as unknown as RuntimeServices), fallback, 'an unreadable prompt');
   const own = (text: string) => setupLines({ ...h.services, prompts: { text: () => text } } as unknown as RuntimeServices).answer;
   assert.equal(own('Hi from {{name}} of {{company}} in {{language}}'), 'Hi from Lena Hess of Hess GmbH in English');
   assert.equal(own(`${'y'.repeat(5000)} {{name}}`).length, BRIEF_MAX);

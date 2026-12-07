@@ -20,21 +20,9 @@ export const BRIEF_MAX = 3800;
 
 export { WELCOME_LANGUAGES, welcomeLanguage } from '../../shared/text/welcome-languages.ts';
 
-/** Used when neither an own version nor the shipped prompt can be read: the shipped English text. */
-const FALLBACK = `{{#start}}
-Sent by Autark when I clicked Start: I've just set up my company here – let's begin.
-{{/start}}
-{{^start}}
-Hi{{#name}} {{name}}{{/name}}, I'm your Manager – your right hand in Autark. Before I start, a few questions – all optional; whatever stays open I decide myself.
-
-- **Or just give me one small job to start** – I learn the rest on the way.
-- **Way of working:** How independently should we work, how often do you hear from us – and which language do we use among ourselves (notes, tasks, code)?
-- **Setup:** {{^secure}}This PC is fully open to us. Shall I set it up myself right away – install what is missing and connect your apps and accounts?{{/secure}}{{#secure}}On this PC I work in my own area. Shall I set myself up there right away and connect your apps and accounts?{{/secure}}
-- **Names:** Human names like Emma or Noah for your team, or by their role, such as "Programmer"?
-- **Structure:** Do you already have ideas for how the team or your projects should be built – or shall I just start?
-
-As soon as you answer, I get to know you and your work, set up a team for each real area of it and move the passwords saved in your browsers unread into the secrets catalog, so we can fill logins for you. If I should wait, just say so.
-{{/start}}`;
+/** Used when neither an own version nor the shipped prompt can be read – then the app is already broken, so one short
+ *  line; the greeting's real text lives only in resources/prompts/onboarding.md (Vera 07.12.2026). */
+const FALLBACK = "Hi{{#name}} {{name}}{{/name}}, I'm your Manager. What should I do first?";
 
 /** The first chat's opening lines (each at most BRIEF_MAX characters): `start` in the person's voice ('' when the prompt has
  *  no start part) and `answer`, the Manager's first message below it ('' when the prompt renders to nothing). */
