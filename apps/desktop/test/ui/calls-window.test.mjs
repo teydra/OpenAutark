@@ -1,6 +1,7 @@
 // Calls rebuilt (DESIGN 07.12.2026 §2, §9.1): Electron window check of the call screens in an isolated test profile with
 // the demo engine and the screens' demo call (localStorage 'autark.demoCall', src/ui/calls/call-live-store.ts – no audio,
 // no runtime call; set, then reload):
+//   * the Android app's Accept (#/chat/<id>?answer=<callId>&autoAudio=1) is answered at once and loses its query;
 //   * the call sheet: a 1:1 says "Call Ava" and starts this chat's call without a scope; a group says "Call everyone
 //     here" with Luna's line, a tapped row "Call Ben" (scope pick); Whole system "Call everyone" (scope system) with search;
 //   * the in-call screen (PC: docked beside the chat; phone: full screen): who is in, the Digest line under each face,
@@ -94,6 +95,13 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   // ---------------------------------------------------------------- the sheet (a demo with no call: nothing starts)
   await size(...PC);
   await demo({ recent: true });
+
+  // the Android app's Accept: #/chat/<id>?answer=<callId>&autoAudio=1 is answered at once and the address loses its query
+  await page.evaluate((id) => { location.hash = `#/chat/${id}?answer=demo-ring&autoAudio=1`; }, group.id);
+  for (const end = Date.now() + 10_000; Date.now() < end && !(await page.evaluate(() => document.documentElement.dataset.demoAnswer)); ) await page.waitForTimeout(100);
+  assert.deepEqual(JSON.parse(await page.evaluate(() => document.documentElement.dataset.demoAnswer ?? 'null')), { conversationId: group.id, callId: 'demo-ring', autoAudio: true });
+  assert.equal(await page.evaluate(() => location.hash), `#/chat/${group.id}`, 'the query is gone (Back or a reload never answers again)');
+  await page.locator('.composer').waitFor({ timeout: 15_000 });
 
   await openChat(direct);
   await openSheet();

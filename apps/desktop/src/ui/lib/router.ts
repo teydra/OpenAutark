@@ -9,7 +9,8 @@
 // "All tasks"). Any other address opens the Tasks page.
 // 'chats' is the phone list view; on desktop it shows the last chat or the empty main slot. F11 16.11.2026: an agent's
 // `work` page – what it does now, its active tasks and its log. An in-app `<a href="#/…">` navigates through routeLink.
-// '#/chat/<id>?call=1' (owner 18.11.2026, the floating to-do button) also asks for that chat's call (callRequest).
+// '#/chat/<id>?call=1' (owner 18.11.2026, the floating to-do button) also asks for that chat's call (callRequest);
+// '#/chat/<id>?answer=<callId>&autoAudio=1' (the Android app's Accept, 07.12.2026) answers that call (answerRequest).
 // A chat route to a task's room ('#/chat/<task id>' – a search hit, a notification tap) opens the task, its one address
 // (so the sidebar and tab stay on Tasks): as soon as the store knows the chat is a task's room (ConversationSummary.task –
 // the runtime's mark, rebuild tasks P1; never the id's form) – roomOpensTask, applied by lib/store-events.ts.
@@ -159,11 +160,33 @@ export function back(): void {
 /** Owner 18.11.2026 (the floating to-do button): the chat whose call starts once its header shows (CallHeader.tsx). */
 export const callRequest = signal<string | null>(null);
 
-/** '#/chat/<id>?call=1' asks for that chat's call: the request is noted and the address loses its query. */
+/** Calls rebuilt (P3 Android, 07.12.2026): a ring accepted in the phone's own call screen – the chat, the call, and whether the app already let the page play audio without a tap. */
+export interface AnswerRequest { conversationId: string; callId: string; autoAudio: boolean }
+
+/** The accepted ring the call layer answers at once (calls/CallPill.tsx takeAnswer), else the Android app ends its call after 30 s. */
+export const answerRequest = signal<AnswerRequest | null>(null);
+
+/** '#/chat/<id>?answer=<callId>&autoAudio=1' – the Android app's Accept – as a request; null for any other address. */
+export function answerOfRoute(hash: string): AnswerRequest | null {
+  const next = parseRoute(hash);
+  const query = hash.split('?')[1];
+  if (next.view !== 'chat' || !query) return null;
+  const search = new URLSearchParams(query);
+  const callId = search.get('answer');
+  return callId ? { conversationId: next.id, callId, autoAudio: search.get('autoAudio') === '1' } : null;
+}
+
+/**
+ * '#/chat/<id>?call=1' asks for that chat's call; '#/chat/<id>?answer=<callId>&autoAudio=1' answers that call (the
+ * Android app's Accept). The request is noted and the address loses its query, so Back or a reload never asks again.
+ */
 export function takeCallRoute(hash: string): void {
   const next = parseRoute(hash);
-  if (next.view !== 'chat' || !/[?&]call=1(&|$)/.test(hash)) return;
-  callRequest.value = next.id;
+  if (next.view !== 'chat') return;
+  const answer = answerOfRoute(hash);
+  if (answer) answerRequest.value = answer;
+  else if (/[?&]call=1(&|$)/.test(hash)) callRequest.value = next.id;
+  else return;
   history.replaceState(null, '', formatRoute(next));
 }
 

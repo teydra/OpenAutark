@@ -23,6 +23,7 @@ import { stopCall } from './call-live-store.ts';
 import { EngineBadge } from './EngineLine.tsx';
 import { captionView, knockingAgents, titleLine } from './in-call-model.ts';
 import { KnockChip } from './KnockChip.tsx';
+import { askPhoneRoutes, audioControlLabel, phoneRoutes } from './phone-route.ts';
 import { Roster } from './Roster.tsx';
 import { StopBanner } from './StopBanner.tsx';
 
@@ -56,6 +57,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
   const caption = captionView(state.caption, state.stop ? 2 : 3);
   const muted = callMuted.value;
   const stopped = !!state.stop;
+  useEffect(() => { askPhoneRoutes(); }, []); // the Android app: where the call sounds, for the Audio control's word
   return (
     <section class={`in-call ${props.layout}${stopped ? ' stopped' : ''}${state.voice?.mode === 'quiet' ? ' quiet' : ''}`} aria-label={`Call in ${title}`} data-call={state.callId}>
       <header class="in-call-head">
@@ -80,7 +82,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
         <button type="button" class="call-control" aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} onClick={() => setCallMuted(!muted)}>
           <Icon name="microphone" size={20} /><span>{muted ? 'Unmute' : 'Mute'}</span>
         </button>
-        <span class="call-control audio"><AudioPicker compact /><span>Audio</span></span>
+        <span class="call-control audio"><AudioPicker compact /><span>{audioControlLabel(phoneRoutes.value)}</span></span>
         <button ref={addAnchor} type="button" class="call-control" aria-label="Add to the call" title="Add to the call" onClick={() => setAdding(!adding)}>
           <Icon name="plus" size={20} /><span>Add</span>
         </button>

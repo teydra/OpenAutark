@@ -4,7 +4,8 @@
 // row under the top row (CallPillRow, placed by MobileShell.tsx), so it covers none of the row's cells – and a tap on the
 // pill brings the screen back. A call that starts opens the screen once by itself. On a PC the
 // call lives in its chat (the docked panel or the floating card, chat/call/CallCard.tsx) – this layer draws nothing there.
-// Owns: the phone's full screen / pill switch. Never: starts or ends audio (CallHeader.tsx hangUp), changes the call.
+// A ring accepted in the Android app's own call screen arrives as #/chat/<id>?answer=<callId>&autoAudio=1 and is answered here at once.
+// Owns: the phone's full screen / pill switch, answering an accepted ring. Never: starts or ends audio (CallHeader.tsx hangUp), changes the call.
 
 import { useEffect } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
@@ -12,7 +13,8 @@ import type { CallLiveState } from '../../shared/model/call-live.ts';
 import { addBackLayer } from '../lib/back-layers.ts';
 import { isMobile } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
-import { hangUp, talking } from '../chat/call/CallHeader.tsx';
+import { answerCall, hangUp, talking } from '../chat/call/CallHeader.tsx';
+import { answerRequest, navigate, type AnswerRequest } from '../lib/router.ts';
 import { demo, inCallOpen, liveStates, watchLive } from './call-live-store.ts';
 import { InCall, useNow } from './InCall.tsx';
 import { pillLine } from './in-call-model.ts';
@@ -27,6 +29,8 @@ const seen = new Set<string>();
 /** The phone's call layer: the full in-call screen, or the pill. */
 export function CallLayer() {
   useEffect(() => watchLive(), []); // the live states, for every screen of this window
+  const ask = answerRequest.value;
+  useEffect(() => { if (ask) { answerRequest.value = null; takeAnswer(ask); } }, [ask]);
   const state = isMobile.value ? myCall() : undefined;
   const callId = state?.callId;
   // a call that starts opens its screen once; after ▾ it stays a pill until tapped
@@ -46,6 +50,18 @@ export function CallLayer() {
     <div class="in-call-layer"><InCall state={state} layout="phone" onMinimize={minimize} onHangUp={() => hangUp(state.conversationId, state.callId)} /></div>,
     document.body,
   );
+}
+
+/**
+ * P3 Android: a ring accepted in the phone's own call screen (route ?answer=<callId>&autoAudio=1, lib/router.ts) is
+ * answered at once – the app ends its call after 30 s when the page's voice has not started. The app already let the page
+ * play audio without a tap (autoAudio); without that flag the answer goes the same way (the tap was the Accept).
+ * The demo answers nothing and notes the request for the tests.
+ */
+export function takeAnswer(ask: AnswerRequest): void {
+  if (demo) { document.documentElement.dataset.demoAnswer = JSON.stringify(ask); return; }
+  navigate({ view: 'chat', id: ask.conversationId }, { replace: true });
+  void answerCall(ask.conversationId, ask.callId);
 }
 
 /** The pill's row under the phone's top row while the call screen is shrunk (MobileShell.tsx places it). */

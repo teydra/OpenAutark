@@ -1,0 +1,30 @@
+// Calls rebuilt (P3 Android, 07.12.2026): the Android app's Accept opens #/chat/<id>?answer=<callId>&autoAudio=1 – the
+// page reads it as an answer request (lib/router.ts answerOfRoute, takeCallRoute) and drops the query; the phone's audio
+// routes (src/ui/calls/phone-route.ts) read from the app's message and named in the in-call screen.
+// Owns: these assertions. Never: renders (test/ui/calls-window.test.mjs answers in a window).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { answerOfRoute } from '../../../src/ui/lib/router.ts';
+import { audioControlLabel, readRoutes, routeLabel } from '../../../src/ui/calls/phone-route.ts';
+
+test('the Accept route: chat, call and autoAudio; anything else is no answer', () => {
+  assert.deepEqual(answerOfRoute('#/chat/ch_1?answer=call_9&autoAudio=1'), { conversationId: 'ch_1', callId: 'call_9', autoAudio: true });
+  assert.deepEqual(answerOfRoute('#/chat/ch_1?autoAudio=1&answer=call_9'), { conversationId: 'ch_1', callId: 'call_9', autoAudio: true }, 'any order');
+  assert.deepEqual(answerOfRoute('#/chat/ch_1?answer=call_9'), { conversationId: 'ch_1', callId: 'call_9', autoAudio: false });
+  assert.equal(answerOfRoute('#/chat/ch_1'), null);
+  assert.equal(answerOfRoute('#/chat/ch_1?call=1'), null, 'the to-do button\'s call is no answer');
+  assert.equal(answerOfRoute('#/chat/ch_1?answer='), null, 'an empty call id');
+  assert.equal(answerOfRoute('#/tasks?answer=call_9'), null, 'only a chat answers');
+});
+
+test('the phone\'s routes: read from the app\'s message, named for the person', () => {
+  assert.deepEqual(readRoutes({ t: 'call.audioRoutes', routes: ['earpiece', 'speaker', 'bluetooth'], current: 'speaker' }), { routes: ['earpiece', 'speaker', 'bluetooth'], current: 'speaker' });
+  assert.deepEqual(readRoutes({ routes: ['earpiece', 7, ''], error: 'no bluetooth' }), { routes: ['earpiece'], error: 'no bluetooth' });
+  assert.equal(readRoutes({ current: 'speaker' }), null, 'no list, no routes');
+  assert.equal(routeLabel('earpiece'), 'Phone');
+  assert.equal(routeLabel('bluetooth'), 'Bluetooth');
+  assert.equal(routeLabel('wired'), 'Wired');
+  assert.equal(audioControlLabel(null), 'Audio');
+  assert.equal(audioControlLabel({ routes: ['earpiece', 'speaker'], current: 'speaker' }), 'Speaker');
+});

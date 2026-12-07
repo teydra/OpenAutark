@@ -3,7 +3,8 @@
 // (localStorage 'autark.callAudio' = {input, output} device ids – the media leg, ui/chat/call/media-leg.ts, applies
 // them: getUserMedia's deviceId and setSinkId). Picking "CABLE Input" as the speaker and "CABLE Output" as another
 // app's microphone connects the call to that app with no code. Where a page cannot pick its speaker (phones) only the
-// microphone is offered. "Connect another app…" shows the Audio Port's address when it is on (calls.audioPort), else
+// microphone is offered – and in the Android app, where the call sounds: phone, speaker or Bluetooth (phone-route.ts).
+// "Connect another app…" shows the Audio Port's address when it is on (calls.audioPort), else
 // where to turn it on.
 // Owns: the picker, the remembered choice and the Audio Port hint. Never: opens or routes audio itself.
 
@@ -12,6 +13,7 @@ import { Menu, Popover, type MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { go } from '../lib/router.ts';
 import { Icon } from '../lib/ui.tsx';
+import { askPhoneRoutes, phoneRoutes, routeLabel, setPhoneRoute } from './phone-route.ts';
 
 export const AUDIO_KEY = 'autark.callAudio';
 
@@ -46,18 +48,25 @@ export function AudioPicker(props: { compact?: boolean }) {
   const [choice, setChoice] = useState<AudioChoice>(audioChoice);
   const output = canPickOutput();
   const pick = (patch: AudioChoice) => { const next = { ...choice, ...patch }; setChoice(next); remember(next); setOpen(false); };
-  const toggle = () => { if (!open) void listDevices().then(setDevices); setOpen(!open); };
+  const toggle = () => { if (!open) { void listDevices().then(setDevices); askPhoneRoutes(); } setOpen(!open); };
+  const routes = phoneRoutes.value;
   const section = (kind: MediaDeviceKind, title: string, key: keyof AudioChoice): MenuSection => ({
     title,
     items: [{ id: '', label: 'Default' }, ...devices.filter((device) => device.kind === kind && device.deviceId && device.deviceId !== 'default').map((device) => ({ id: device.deviceId, label: device.label || 'Unnamed device' }))]
       .map((device) => ({ label: device.label, checked: (choice[key] ?? '') === device.id, onSelect: () => pick({ [key]: device.id || undefined }) })),
   });
+  // the Android app routes the call's sound itself: its routes stand in for the speaker list the web view cannot pick
+  const routeSection: MenuSection | undefined = routes?.routes.length ? {
+    title: 'Sound from',
+    items: routes.routes.map((route) => ({ label: routeLabel(route), checked: route === routes.current, onSelect: () => { setPhoneRoute(route); setOpen(false); } })),
+  } : undefined;
   const sections: MenuSection[] = [
-    ...(output ? [section('audiooutput', 'Speaker', 'output')] : []),
+    ...(routeSection ? [routeSection] : output ? [section('audiooutput', 'Speaker', 'output')] : []),
     section('audioinput', 'Microphone', 'input'),
     { items: [{ label: 'Connect another app…', icon: 'plugs', onSelect: () => { setOpen(false); setPort(true); } }] },
   ];
-  const label = `${output ? `Speaker: ${nameOf(devices, choice.output, 'audiooutput')} · ` : ''}Mic: ${nameOf(devices, choice.input, 'audioinput')}`;
+  const sound = routes?.current ? `Sound: ${routeLabel(routes.current)} · ` : '';
+  const label = `${sound}${!sound && output ? `Speaker:${nameOf(devices, choice.output, 'audiooutput')} · ` : ''}Mic: ${nameOf(devices, choice.input, 'audioinput')}`;
   return (
     <>
       <button ref={anchor} type="button" class={`call-audio-line${props.compact ? ' compact' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-label="Audio devices" onClick={toggle}>
