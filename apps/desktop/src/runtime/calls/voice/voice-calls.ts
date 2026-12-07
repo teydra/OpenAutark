@@ -4,21 +4,18 @@
 // (engine-choice.ts), creates the provider call with the runtime's credential, returns the answer SDP and holds the
 // sideband until the call ends (CallLog.onEnd). A failed engine falls to the next with one note in the chat; none left →
 // the leg's own fallback (socket engine or the talker). What the session hears, says and hands over goes to the live hub
-// (liveHubOf → attachVoice); without a hub to the chat as today's realtime lines (realtime/session.ts shape) with a wake
-// for a hand-over, and the agents' written answers are told by the voice. A stop's interrupt cuts the voice at the leg
+// (liveHubOf → attachVoice), which stores its lines in the chat (live/voice-events.ts); without a hub nothing is stored and
+// the agents' written answers are still told by the voice. A stop's interrupt cuts the voice at the leg
 // (cut: the port's leg drops it, a device hears calls.voiceControl). ≤ PLAN_LIVE_PER_LOGIN live
 // calls per ChatGPT login; a paid engine ends when the cost lock closes. Socket engines and the talker keep today's paths
 // (realtime/session.ts, talker.ts).
 // Owns: the WebRTC sessions per call, their per-login count and their fallback order. Never: tokens or keys beyond the
 // engine's open(), audio (it runs on the leg).
 
-import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { AudioSource, CallLiveHub, CallVoiceState, LiveVoiceConfig, LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSession, VoiceEngineId, VoiceEngineOffer } from '../../../shared/model/call-live.ts';
 import type { Message } from '../../../shared/model/chat.ts';
-import { spokenMeta } from '../../../shared/voice/conversation.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { chatWakeKey } from '../../chat/delivery.ts';
 import { withinPlan } from '../../accounts/paid-lock.ts';
 import type { CallLog } from '../call-log.ts';
 import type { SocketFactory } from '../realtime/engine.ts';
@@ -65,6 +62,12 @@ interface Held {
 }
 
 type Session = NonNullable<Held['session']>;
+
+/** Events that go nowhere: a call whose hub is missing. */
+const NO_SINK: LiveVoiceEvents = {
+  heardPartial: () => undefined, heard: () => undefined, said: () => undefined, speechStarted: () => undefined, answerStarted: () => undefined, answerDone: () => undefined,
+  delegated: () => undefined, toolCall: async () => 'Not available in this call.', usage: () => undefined, error: () => undefined, closed: () => undefined,
+};
 
 export class VoiceCalls {
   private readonly deps: VoiceCallsDeps;
@@ -241,11 +244,11 @@ export class VoiceCalls {
       ...(candidate.offer.unofficial ? { unofficial: true as const } : {}), mode: 'live', wordsSpoken: 0 };
   }
 
-  /** The session's sink: the hub (attachVoice), else the chat. */
+  /** The session's sink: the hub (attachVoice), the one writer of the call's lines; without a hub nothing is stored. */
   private attach(held: Held, candidate: EngineCandidate): LiveVoiceEvents {
     if (held.sink) return held.sink;
     const hub = held.session ? this.deps.hub?.() : undefined;
-    held.sink = hub && held.session ? hub.attachVoice(held.callId, held.session, this.voiceState(held, candidate)) : this.chatSink(held);
+    held.sink = hub && held.session ? hub.attachVoice(held.callId, held.session, this.voiceState(held, candidate)) : NO_SINK;
     return held.sink;
   }
 
@@ -256,36 +259,13 @@ export class VoiceCalls {
       if (!live()) return undefined;
       if (name === 'heard' || name === 'heardPartial') args = [args[0], held.source]; // the leg knows where its audio came from
       for (const watcher of this.watchers.get(held.callId) ?? []) { try { (watcher[name] as ((...a: unknown[]) => unknown) | undefined)?.(...args); } catch { /* a watcher's own problem */ } }
-      const sink = held.session ? this.attach(held, candidate) : this.chatSink(held); // an event before open() returned: the chat
+      const sink = held.session ? this.attach(held, candidate) : NO_SINK; // an event before open() returned: nowhere
       return (sink[name] as (...a: unknown[]) => unknown)(...args);
     }) as LiveVoiceEvents[K];
     return {
       heardPartial: to('heardPartial'), heard: to('heard'), said: to('said'), speechStarted: to('speechStarted'), answerStarted: to('answerStarted'), answerDone: to('answerDone'),
       delegated: to('delegated'), toolCall: async () => 'Not available in this call.', usage: to('usage'), error: to('error'),
       closed: (reason) => { const was = live(); if (!was) return; held.sink?.closed(reason); this.end(held.callId); if (reason) this.note(held, `The live voice ended: ${reason}`); },
-    };
-  }
-
-  /** Until P2's hub: today's realtime chat lines (realtime/session.ts), a hand-over wakes the agent. */
-  private chatSink(held: Held): LiveVoiceEvents {
-    const s = this.s;
-    const call = (participant: string, name: string, spoken?: true) => ({ id: held.callId, participant, name, ...(spoken ? { spoken } : {}), voice: 'realtime' as const });
-    const write = (fn: () => unknown) => { try { fn(); } catch (error) { try { s.log.warn('call voice line not stored', { error: String(error) }); } catch { /* no log */ } } };
-    return {
-      heardPartial: () => undefined, speechStarted: () => undefined, answerStarted: () => undefined, answerDone: () => undefined, usage: () => undefined,
-      heard: (text) => write(() => s.chats.send({ conversationId: held.conversationId, body: text, authorId: HUMAN_ID, authorKind: 'human', silent: true, mentions: [], speech: spokenMeta(true),
-        meta: { call: call(`device:${held.leg}`, held.leg === 'audio-port' ? 'Audio Port' : 'Call') } })),
-      said: (text) => write(() => s.chats.send({ conversationId: held.conversationId, body: text, authorId: held.agentId, authorKind: 'agent', silent: true,
-        meta: { via: 'voice', model: held.model, call: call(`agent:${held.agentId}`, s.org.get(held.agentId)?.name ?? 'Agent', true) } })),
-      delegated: (request) => {
-        const clean = request.replace(/\s+/g, ' ').trim().slice(0, 300);
-        write(() => s.chats.status(held.conversationId, { type: 'note', text: `Handed over in the call: ${clean}`, details: { callId: held.callId } }, { authorId: held.agentId }));
-        write(() => s.wakes.wake({ agentId: held.agentId, reason: 'message', conversationId: held.conversationId, coalesceKey: chatWakeKey(held.conversationId),
-          note: `In the live voice call my voice handed this over: "${clean.replace(/"/g, "'")}" – a hint; the person's own words are the call lines in this chat.` }));
-      },
-      toolCall: async () => 'Not available in this call.',
-      error: (message) => { try { s.log.warn('call voice error', { engine: held.engine, message }); } catch { /* no log */ } },
-      closed: () => undefined,
     };
   }
 

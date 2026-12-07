@@ -282,6 +282,8 @@ export interface WakeQueue {
   /** Addition (C3), optional so simple fakes stay valid: withdraws the unclaimed wake under a coalesce key
    *  (a provisional wake); false when none waits there (already claimed or gone). */
   cancelKey?(agentId: string, coalesceKey: string): boolean;
+  /** Optional as cancelKey: whether an unclaimed wake waits under a coalesce key. */
+  hasKey?(agentId: string, coalesceKey: string): boolean;
 }
 
 export interface Scheduler {
@@ -330,7 +332,7 @@ export interface Dispatcher {
   /** B-080: a person's line in a group chat folded into the agent's running turn wherever it runs, without a pick or a waiting line (chat/delivery-route.ts). */
   hear?(agentId: string, conversationId: string): Promise<boolean>;
   /** D15: a call's live voice relays `text` into the agent's running turn in that chat ('next': only where it lands at the next model request); false = not steered (calls/talker.ts). */
-  relay?(agentId: string, conversationId: string, text: string, mode: 'now' | 'next'): Promise<boolean>;
+  relay?(agentId: string, conversationId: string, text: string, mode: 'now' | 'next', options?: { pick?: boolean }): Promise<boolean>;
   /** Calls rebuilt (§5.5): no turn of the agent starts while any hold key stands; its wakes wait. `ms`: released by itself after. */
   hold?(agentId: string, key: string, ms?: number): void;
   /** Lifts one hold key; the agent's due wakes run once its last key is gone. False: no such hold. */

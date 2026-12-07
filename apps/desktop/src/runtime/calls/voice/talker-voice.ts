@@ -19,7 +19,7 @@
 // a second answer to the same lines, a wake, or text read aloud by the program itself.
 
 import type { LiveVoiceConfig, LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSession } from '../../../shared/model/call-live.ts';
-import { SYSTEM_ID } from '../../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { CallTalker } from '../talker.ts';
@@ -65,6 +65,7 @@ class TalkerVoiceSession implements LiveVoiceSession {
     const { conversationId, callId } = this.opts;
     if (this.closed || message.conversationId !== conversationId || message.meta.call?.id !== callId || message.kind !== 'text' || message.state !== 'final' || !message.body.trim() || this.seen.has(message.id)) return;
     if (message.authorKind === 'human') {
+      if (message.authorId !== HUMAN_ID) return; // Team-Call: another person's line, the hub takes it under their name
       this.seen.add(message.id);
       this.events.heard(message.body.trim(), 'person-mic');
     } else if (message.authorKind === 'agent' && message.meta.call?.voice === 'talker') {

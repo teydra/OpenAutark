@@ -126,6 +126,7 @@ test('the "## Live call" section: who is in, the new lines; the same lines for t
   ava.request.signal; // the same run
   sink.said('Er läuft noch.', { words: 3 });
   await s.flush();
+  s.step(ava.request.runId);
   ava.finish();
   await s.flush();
   await s.turn(s.work, 'next');
@@ -177,6 +178,7 @@ test('property: over random interleavings of lines, steps, relays that land or n
         const text = s.bridge.section('ag_ava');
         for (let again = Math.floor(rnd() * 3); again > 0; again--) assert.equal(s.bridge.section('ag_ava'), text, `seed ${seed}: the same turn's section again`);
         got.push({ via: 'section', text });
+        s.step(state.running); // the model read it
       }
       else if (pick < 0.72) state.running = undefined;
       else if (pick < 0.82) state.lands = !state.lands;
