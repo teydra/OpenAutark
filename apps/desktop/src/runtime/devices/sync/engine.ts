@@ -430,7 +430,7 @@ export class SyncEngine {
     this.s.log.info('sync link broke', { peer: id, error: errorText(error) });
     if (this.links.get(id) !== link) return;
     this.links.delete(id);
-    this.linkRetry.later(id, true, link.back ? 0 : undefined); // its link-up reached me meanwhile (back): the way is proven, again at once
+    this.linkRetry.later(id, true, link.back ? 0 : undefined, error); // its link-up reached me meanwhile (back): the way is proven, again at once; a sleeping phone's page: when it wakes (link-retry.ts)
   }
 
   /** A call to `link`'s device after what is queued for it (vectors passed on, gossip.ts). */
