@@ -26,7 +26,8 @@
 .first-run-rows .set-row-text { flex-basis: 160px; }
 .first-run-rows .set-row-control { flex-wrap: nowrap; }
 /* the first run only connects a plan: the extra-usage and "all PCs" switches (Settings › Models, 17.11.2026) stay out of this card, so its rows stay short.
-   "Remove from this company" stays in view (07.12.2026): a person who takes the wrong login here must be able to take it back here. */
+   "Remove from this company" stays in view (07.12.2026): a person who takes the wrong login here must be able to take it back here.
+   "Live voice with my ChatGPT plan" (.account-voice) stays in view too (07.12.2026, Stanislaus): it is chosen at setup, off by default. */
 .first-run-rows .account-extra, .first-run-rows .account-api-credits, .first-run-rows .account-share { display: none; }
 
 /* The "Open sign-in page" / "Get a key" link cell (onboarding/sign-in-link.tsx, settings/account-forms.tsx): the link, or an inert

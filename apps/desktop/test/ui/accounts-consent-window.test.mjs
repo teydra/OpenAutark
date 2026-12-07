@@ -269,8 +269,8 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   await group.locator('.found-row', { hasText: 'Found: Codex' }).waitFor({ state: 'detached', timeout: 10_000 });
   const codex = group.locator('.account-row.provider-codex');
   assert.equal(await codex.getByRole('switch', { name: 'Codex on all PCs of this company', exact: true }).getAttribute('aria-checked'), 'false', 'the person chose only this PC');
-  // calls P4b (8642c9a0): a Codex plan also has "Use this ChatGPT plan for calls" – off until the person turns it on
-  assert.equal(await codex.getByRole('switch', { name: 'Use Codex for calls', exact: true }).getAttribute('aria-checked'), 'false', 'plan voice is off by default');
+  // calls P4b (8642c9a0): a Codex plan also has "Live voice with my ChatGPT plan" – off until the person turns it on
+  assert.equal(await codex.getByRole('switch', { name: 'Live voice with my ChatGPT plan: Codex', exact: true }).getAttribute('aria-checked'), 'false', 'plan voice is off by default');
   assert.equal((await codex.locator('.account-extra-switch').textContent())?.trim(), 'When the plan runs out: continue with ChatGPT credits');
   assert.match((await codex.locator('.account-extra-hint').textContent()) ?? '', /ChatGPT account \(Codex Settings › Usage › Credits\).*Off: the plan waits for its reset\./);
   assert.equal(await codex.locator('.account-limit').count(), 0, 'no bars before a first reading – an empty bar would read as used up');
