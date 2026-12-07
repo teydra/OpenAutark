@@ -100,10 +100,13 @@ test('the budget: ≤ 2 lines a part, every part\'s newest first, the rest count
   for (const parts of [20, 100]) {
     const { shown, left } = withinBudget(lines(parts, 3), ORIGIN_CHARS, 2);
     assert.ok(size(shown) <= ORIGIN_CHARS, `${parts} parts within ${ORIGIN_CHARS} characters`);
-    assert.equal(new Set(shown.map((line) => line.splitId)).size, shown.length, `${parts} parts: one line each before any part's second`);
-    assert.equal(shown.every((line) => line.text.startsWith('Line 2')), true, 'the newest of each');
+    const newestShown = shown.filter((line) => line.text.startsWith('Line 2'));
+    assert.equal(new Set(newestShown.map((line) => line.splitId)).size, newestShown.length);
+    if (shown.length > newestShown.length) assert.equal(newestShown.length, parts, `${parts} parts: every part's newest before any part's second`);
     assert.equal(left, parts * 3 - shown.length);
   }
+  assert.equal(withinBudget(lines(20, 3), ORIGIN_CHARS, 2).shown.filter((line) => line.text.startsWith('Line 2')).length, 20, '20 parts: each one\'s newest');
+  assert.ok(withinBudget(lines(100, 3), ORIGIN_CHARS, 2).shown.every((line) => line.text.startsWith('Line 2')), '100 parts: only newest lines, the rest counted');
   assert.ok(size(withinBudget(lines(100, 1), SIBLING_CHARS, 1).shown) <= SIBLING_CHARS);
   assert.equal(saidText('**Done.** Next: `npm test`. And more after that.'), 'Done. Next: npm test.');
   assert.equal(saidText('<chat to="ch_x">only a chat line</chat>'), '', 'nothing said outside chat blocks');
