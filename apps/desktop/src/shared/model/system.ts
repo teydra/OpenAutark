@@ -2,6 +2,7 @@
 // Owns: shapes of app-wide configuration and housekeeping data.
 // Never: secrets (they live in the secret store and are referenced by id).
 
+import type { CallSettings, VoiceEngineId } from './call-live.ts';
 import type { ProviderEntry } from './provider-entries.ts';
 import { securityDefaults, type SecuritySettings } from './security-settings.ts';
 
@@ -69,6 +70,8 @@ export interface VoiceSettings {
   realtime: 'auto' | 'off';
   /** A call without a real-time model: the Decisions model answers at once while the agent works (runtime/calls/talker.ts). false: the agent answers every line. Default on. */
   talker?: boolean;
+  /** Calls rebuilt (DESIGN 07.12.2026 §5.2): the call's voice engine – 'auto' (default) picks the first that can run. */
+  engine?: 'auto' | VoiceEngineId;
   /** The local speech-to-text model (shared/model/local-speech-models.ts id; '' or unset = none). */
   localStt?: string;
   /** The local text-to-speech voice model (same catalog; '' or unset = none – speechSynthesis reads). */
@@ -139,6 +142,8 @@ export interface Settings {
   apps?: { resultProjection: boolean };
   /** KI-Texte 02.12.2026: how the AI works – Settings › AI (read it with aiOf); absent in settings read before it existed. */
   ai?: AiSettings;
+  /** Calls rebuilt (DESIGN 07.12.2026 §2.8): ringing, stop words, the Audio Port; absent = CALL_SETTINGS_DEFAULT (shared/model/call-live.ts). */
+  calls?: CallSettings;
 }
 
 /**
