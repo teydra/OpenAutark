@@ -29,6 +29,7 @@ import { CliError } from './errors.ts';
 import { chatTitle, formatAgents, formatChats, formatMessage, formatMessages, formatTasks, formatTodos, namesOf } from './format.ts';
 import { loadAgents, resolveChat } from './resolve.ts';
 import { checkPersonSend, checkSenderSend, senderCommand } from './sender.ts'; // wf sender (01.12.2026)
+import { callPipe, pipeOptions } from './call-pipe.ts'; // Calls rebuilt (P4): wf call pipe
 import { events, replyWaiter, watch } from './stream.ts';
 import { externalAgentName } from '../../shared/model/external-agents.ts';
 
@@ -145,13 +146,14 @@ function personLine(method: string, params: unknown): boolean {
 }
 
 const call: Command = {
-  usage: 'call <method> [<json> | -] [--as-me]',
-  summary: 'Call any runtime method with JSON params; prints the JSON result. wf call rpc.methods lists them with their params (\'{"match":"chat"}\' narrows it). From a script, a call that writes a line as you (messages.send) needs --as-me.',
-  options: ['timeout', 'as-me'],
+  usage: 'call <method> [<json> | -] [--as-me]  ·  call pipe --chat <id> [--source person|app:<name>]',
+  summary: 'Call any runtime method with JSON params; prints the JSON result. wf call rpc.methods lists them with their params (\'{"match":"chat"}\' narrows it). From a script, a call that writes a line as you (messages.send) needs --as-me. wf call pipe: raw PCM16 24 kHz mono on stdin into a call through the Audio Port, the call\'s audio on stdout.',
+  options: ['timeout', 'as-me', 'chat', 'call', 'source', 'url', 'token', 'tail'],
   arity: [1, 2],
-  check: (parsed) => checkMethod(parsed.args[0]),
+  check: (parsed) => { if (parsed.args[0] === 'pipe') pipeOptions(parsed); else checkMethod(parsed.args[0]); },
   async run(ctx) {
     const [method, raw] = ctx.parsed.args;
+    if (method === 'pipe') { await callPipe(ctx); return; }
     checkMethod(method);
     const params = raw === undefined ? undefined : parseParams(raw === '-' ? await ctx.stdin() : raw, method);
     if (personLine(method, params)) checkPersonSend(ctx, `wf call ${method}`);

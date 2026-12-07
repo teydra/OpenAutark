@@ -8,11 +8,14 @@
 // Owns: the cursors, when a delta goes, the section's and the end block's lines. Never: the text (delta-render.ts),
 // stops and holds (stop.ts), roles (hub.ts).
 
+import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { CallDelta } from '../../../shared/model/call-live.ts';
 import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import { saveRepairNotes } from '../../agents/turn-finish.ts';
+import { isDirect } from '../../chat/direct.ts';
+import { waitIn } from '../../tasks/transitions.ts';
 import { clockText, profileZone } from '../../context/time.ts';
 import { quiet } from '../call-row.ts';
 import { renderEndBlock, renderSection, renderSteer, type DeltaView } from './delta-render.ts';
@@ -202,8 +205,17 @@ export class Bridge {
       if (!handOver && !wake) return; // the cursor stays: the lines come with the next section or wake
     } else if (!handOver && !wake) return;
     this.take(entry, agentId, delta);
-    s.wakes.wake({ agentId, reason: 'message', conversationId: callChat, note: renderSteer(delta, view, true), coalesceKey: `call:${entry.state.callId}` });
+    // The person's words in the call answer a task of the agent that waits on them here (as a typed line would,
+    // chat/delivery-route.ts): the wake carries that task, so it goes on instead of a chat turn beside it.
+    const waiting = this.waitingTask(callChat, agentId);
+    s.wakes.wake({ agentId, reason: 'message', conversationId: callChat, ...(waiting ? { taskId: waiting } : {}), note: renderSteer(delta, view, true), coalesceKey: `call:${entry.state.callId}` });
     if (run && mode === 'now') await s.dispatcher.urgent(agentId, callChat).catch((error: unknown) => s.log.warn('call bridge: urgent failed', { error: String(error) }));
+  }
+
+  /** The agent's one task waiting on the person in the call's chat (tasks/transitions.ts waitIn), if any. */
+  private waitingTask(conversationId: string, agentId: string): string | undefined {
+    const s = this.s;
+    return quiet(() => { const chat = s.chats.get(conversationId); return waitIn(s.tasks, conversationId, agentId, HUMAN_ID, Boolean(chat && isDirect(chat)))?.id; }, undefined);
   }
 
   /** The cursor moves past the delta's lines (never back). */
