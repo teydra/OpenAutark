@@ -20,6 +20,7 @@
 // is read or when (the readers do).
 
 import { signal } from '@preact/signals';
+import { LOCAL_MODEL_IDLE_MS } from '../../../shared/voice/local-model.ts';
 import type { VoiceSettings } from '../../../shared/model/system.ts';
 import type { SpokenAudio } from '../../../shared/model/local-speech-models.ts';
 import { pcm16Samples } from '../../../shared/voice/wav.ts';
@@ -165,10 +166,10 @@ export const LATE_MS = 1_500;
 export const REST_MS = 60_000;
 /**
  * The PC's voice is warm this long after its last sentence arrived: the runtime unloads an unused voice model after 5 min
- * (runtime/voice/local/engine.ts IDLE_MS). A cold voice loads its model with the next sentence, so that sentence waits
+ * (shared/voice/local-model.ts, the runtime's unload time). A cold voice loads its model with the next sentence, so that sentence waits
  * for it – the device's voice never takes over for a model that is loading.
  */
-export const WARM_MS = 5 * 60_000;
+export const WARM_MS = LOCAL_MODEL_IDLE_MS;
 
 /** 3.1.96: the one line the call screens show while this page found no voice for a line. */
 export const CANNOT_SPEAK = 'Can’t speak here – answers show as text';
