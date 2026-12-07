@@ -5,6 +5,7 @@
 // Owns: shapes and constants only. Never: logic, keys or tokens.
 
 import type { StopSignal } from '../flow/pending.ts'; // the part of an AbortSignal shared code may name (an AbortSignal fits)
+import type { FloorSettings, FloorState, MeetingState, MouthState } from './call-floor.ts';
 import type { CallState } from './call.ts';
 import type { VoiceMouth } from './call-voice-keys.ts';
 
@@ -89,7 +90,7 @@ export interface CallVoiceState {
 export { LAST_WORDS_MS, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type VoiceMouth } from './call-voice-keys.ts';
 
 /** Where a piece of audio came from. Only person-mic and person may stop agents or count as the person's instruction. */
-export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}`;
+export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}` | `guest:${string}`;
 
 export interface CallCaptionLine {
   at: number;
@@ -139,7 +140,7 @@ export interface RosterCard {
 }
 
 export interface CallMediaState {
-  leg: 'device' | 'audio-port';
+  leg: 'device' | 'audio-port' | 'meeting';
   /** The device holding the media (callHolder form, shared/model/call.ts). */
   holder: string;
   transport: VoiceTransport;
@@ -163,6 +164,9 @@ export interface CallLiveState {
   /** The newest ≤ 6 lines for the caption. */
   caption: CallCaptionLine[];
   media: CallMediaState;
+  floor?: FloorState;
+  mouths?: MouthState[];
+  meeting?: MeetingState;
   /** Grows with every change (screens drop older states). */
   seq: number;
 }
@@ -188,7 +192,7 @@ export interface CallSummary {
 
 export interface CallDeltaLine {
   at: number;
-  who: 'person' | 'voice' | 'agent' | 'caller' | 'app' | 'system';
+  who: 'person' | 'voice' | 'agent' | 'caller' | 'app' | 'system' | 'guest';
   name: string;
   text: string;
   /** voice lines: words spoken, and 'all' or the last words the person heard before cutting in. */
@@ -389,6 +393,7 @@ export interface CallSettings {
   /** The Audio Port on 127.0.0.1 (off by default). */
   audioPort: boolean;
   audioPortNumber?: number;
+  floor?: Partial<FloorSettings>;
 }
 export const CALL_SETTINGS_DEFAULT: CallSettings = { ringNight: 'display', audioPort: false };
 /** "stop" counts at the start of an utterance, "stop" and phrases as a clause of their own, the rest when nothing else is said (stop-detector.ts). */

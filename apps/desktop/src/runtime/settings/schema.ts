@@ -19,7 +19,7 @@ import { DEFAULT_RELAY, DEFAULT_STUN } from '../../shared/model/relay.ts';
 import { PACE_MAX, PACE_MIN } from '../../shared/model/pointer-pace.ts';
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
 import { SECURITY_SECTION } from './security-keys.ts';
-import { CALLS_SECTION, VOICE_ENGINE_KEY } from './call-keys.ts';
+import { CALLS_SECTION, MEETINGS_SECTION, VOICE_ENGINE_KEY } from './call-keys.ts';
 
 type Plain = Record<string, unknown>;
 type Literal = string | number | boolean;
@@ -215,7 +215,8 @@ export const SECTIONS: readonly SectionDef[] = [
   { key: 'ai', title: 'How the AI works (Settings › AI)', optional: true, keys: [
     choice('language', 'The language agreement every agent reads: same = the team writes in your language too, english = inside the team (notes, tasks, briefs, code) English and with you your language; a file prompts/language.md beside this one stands whatever this says', TEAM_LANGUAGES, 'same'),
   ] },
-  CALLS_SECTION, // Calls rebuilt 07.12.2026: ringing, stop words, the Audio Port (call-keys.ts)
+  CALLS_SECTION,
+  MEETINGS_SECTION,
   { key: 'pointer', title: 'Pointer – how fast the agents move the mouse in your style', optional: true, keys: [
     num('pace', "Speed of the agents' pointer: 1 = as fast as the recorded hand, 0.5 = twice as fast; every way has its own default (side browser and own browser 1, computer use 0.5)", PACE_MIN, PACE_MAX, "null = each way's default"),
   ] },

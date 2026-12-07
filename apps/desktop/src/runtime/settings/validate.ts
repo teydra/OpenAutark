@@ -22,7 +22,7 @@ import { DECLINED_LOGINS_MAX, DECLINED_LOGIN_CHARS, NAV_ORDER_MAX, NOTES_MAX, PA
 
 const STUN_URL = new RegExp(PATTERNS.stun); // F25: settings.devices.stun
 import { validateSecurity } from './security-keys.ts';
-import { validateCalls } from './call-keys.ts';
+import { validateCalls, validateMeetings } from './call-keys.ts';
 
 type Plain = Record<string, unknown>;
 
@@ -187,7 +187,8 @@ export function validateSettings(s: Settings): void {
     const pace = s.pointer.pace;
     if (pace !== undefined && (typeof pace !== 'number' || !Number.isFinite(pace) || pace < PACE_MIN || pace > PACE_MAX)) bad('pointer.pace', `a number ${PACE_MIN}..${PACE_MAX}`);
   }
-  if (s.calls !== undefined) validateCalls(s.calls, bad); // Calls rebuilt 07.12.2026 (call-keys.ts)
+  if (s.calls !== undefined) validateCalls(s.calls, bad);
+  if (s.meetings !== undefined) validateMeetings(s.meetings, bad);
   if (s.lifecycle !== undefined) validateLifecycle(s.lifecycle); // LIFECYCLE: retention days
   if (s.day !== undefined) validateDay(s.day);
   if (s.calendar !== undefined) {
