@@ -102,7 +102,7 @@ test('a sure pick: the owner gets it, the why stands in the handoff line of the 
   const [line] = h.lines(task.id);
   assert.ok(line, 'a handoff line in the task\'s room');
   assert.match(line.text, /→ Konrad · Konrad – GitHub and forks are Software & Product\.$/);
-  assert.deepEqual((line.details?.routed as { confidence: number }).confidence, 0.86);
+  assert.equal(line.details?.routed, undefined, 'the why is kept in ledger.routed and in the text of the line only');
 });
 
 test('unsure: the personal manager gets it with the router\'s two best and why – never a random agent', async () => {
@@ -112,7 +112,8 @@ test('unsure: the personal manager gets it with the router\'s two best and why �
   assert.deepEqual([task.ledger.routed?.to, task.ledger.routed?.unsure], ['ag_lukas', true]);
   const [line] = h.lines(task.id);
   assert.match(line!.text, /→ Lukas · Unsure – Lukas \(personal manager\) decides: Leo \(it names the person's own words\) or Konrad \(GitHub is software\)\.$/);
-  assert.ok(task.ledger.facts?.some((fact) => fact.startsWith('Unsure – Lukas (personal manager) decides: Leo')), 'the owner reads the two best in its facts');
+  assert.match(task.ledger.routed!.why, /^Unsure – Lukas \(personal manager\) decides: Leo/);
+  assert.ok(!task.ledger.facts?.some((fact) => fact.startsWith('Unsure')), 'no second copy in the facts');
 });
 
 test('unsure work with a space goes to that space\'s lead, and the line says so; without a space the personal manager', async () => {

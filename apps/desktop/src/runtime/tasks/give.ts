@@ -213,11 +213,10 @@ export function routeLine(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 
   return options.length ? `Unsure – ${who} decides: ${options.join(' or ')}.` : `Unsure – ${who} places it.`;
 }
 
-/** Records the router's pick on a task being given or made (`ledger.routed`; the unsure line also as a fact for its owner). */
+/** Records the router's pick on a task being given or made (`ledger.routed`; the line itself stands in the task's room). */
 export function markRouted(draft: Task, receiver: string, routed: Routed, now: number, s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>): void {
   const why = routeLine(s, receiver, routed);
   draft.ledger = { ...draft.ledger, routed: { to: receiver, at: now, why, ...(routed.unsure ? { unsure: true } : {}) } };
-  if (routed.unsure) draft.ledger = { ...draft.ledger, facts: [...(draft.ledger.facts ?? []), why].slice(-20) };
 }
 
 /** The handoff line in the task's room – "Autark → Konrad · Konrad – GitHub is Software & Product." when routed. */
@@ -225,7 +224,7 @@ export function handoffLine(t: TaskServiceImpl, task: Task, by: string, receiver
   const why = routed ? routeLine(t.s, receiver, routed) : '';
   t.line(task, {
     type: 'handoff', text: `${nameOf(t.s, by)} → ${nameOf(t.s, receiver)}${why ? ` · ${why}` : ''}`,
-    details: { taskId: task.id, from: by, to: receiver, ...(routed ? { routed } : {}) },
+    details: { taskId: task.id, from: by, to: receiver },
   }, by);
 }
 

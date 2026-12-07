@@ -106,7 +106,6 @@ export class SchedulerImpl implements Scheduler {
     return () => this.dueListeners.delete(listener);
   }
 
-  /** A job of the runtime's own: first at `at`, then `everyMs` after each run ended. Returns its removal. */
   every(everyMs: number, at: number, run: () => Promise<unknown>): () => void {
     const job = { at, everyMs, run };
     this.jobs.add(job);
