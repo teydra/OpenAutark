@@ -38,8 +38,11 @@ export interface Link {
   back?: boolean;
   /** The step its link-up is at (lists, have, units of a kind, claim) – what 'sync link-up waits' names. */
   step?: string;
-  /** Only the phone's initial lists call may be replaced on confirmed page readiness. */
-  lists?: { at: number; cancel: AbortController };
+  /**
+   * Only the phone's initial lists call may be replaced on confirmed page readiness. `posted`: the page generation the
+   * phone's app handed it to; `page`: the page itself said it got it (link-retry.ts decides by these, not by its age alone).
+   */
+  lists?: { at: number; cancel: AbortController; posted?: number; page?: boolean };
   trace?: PhoneSyncTrace;
 }
 
