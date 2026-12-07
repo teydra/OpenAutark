@@ -342,9 +342,9 @@
    "minApp": "0.3.27"
   },
   "skills/splitting/SKILL.md": {
-   "v": 1,
-   "sha256": "6e0d3924db7604a7e599e03ff39dfa66aa3cb7d083c7635d6d5dbbb595f2b4ed",
-   "minApp": "0.3.27"
+   "v": 3,
+   "sha256": "524277da65493982144e8ca61708ab12493cc2082863f809a16181995ad48d7f",
+   "minApp": "0.3.35"
   },
   "skills/system-doctor/SKILL.md": {
    "v": 2,

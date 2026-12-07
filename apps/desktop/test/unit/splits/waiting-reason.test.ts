@@ -1,12 +1,11 @@
 // B-080 – a part that waits says why (runtime/splits/runner.ts noteWaiting, results.ts QUEUED_TEXT and statusText,
-// the agent's results): every ready part starts at once up to the agent's SPLIT_LIMITS.runningPerAgent; one beyond it is
-// queued with QUEUED_TEXT as its reason (one write), cleared when it starts; the agent reads it in its own words, a part
-// waiting for an account reads so.
+// the agent's results): every ready part starts at once up to the agent's parts at once (settings ai.partsAtOnce – the
+// fixture's 4 here); one beyond it is queued with QUEUED_TEXT as its reason (one write), cleared when it starts; the
+// agent reads it in its own words, a part waiting for an account reads so.
 // Owns: these checks. Never: an engine or the real dispatcher.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SPLIT_LIMITS } from '../../../src/shared/model/splits.ts';
 import { QUEUED_TEXT } from '../../../src/runtime/splits/results.ts';
 import { WAIT_TEXT } from '../../../src/runtime/splits/holds.ts';
 import { part, splitAndEnd, world } from './fixture.ts';
@@ -15,12 +14,12 @@ test('a 6-part group: four run at once, two wait with the reason; it is cleared 
   const w = world();
   const groupId = splitAndEnd(w, Array.from({ length: 6 }, (_, index) => part(`P${index + 1}`)));
   const view = () => w.splits.list({ groupId })[0];
-  assert.equal(SPLIT_LIMITS.runningPerAgent, 4);
+  assert.equal(w.settings.ai.partsAtOnce, 4);
   assert.deepEqual(view().splits.map((split) => [split.idx, split.status, split.error]), [
     [1, 'running', undefined], [2, 'running', undefined], [3, 'running', undefined], [4, 'running', undefined],
     [5, 'queued', QUEUED_TEXT], [6, 'queued', QUEUED_TEXT],
   ]);
-  assert.match(QUEUED_TEXT, /^4 of its agent's parts run at once; it starts as soon as one ends\.$/);
+  assert.doesNotMatch(QUEUED_TEXT, /\d/, 'no number that a changed setting would leave stale');
 
   // One write per part: a pump that changes nothing announces nothing.
   const announced = w.of('split.upserted').length;
@@ -29,7 +28,7 @@ test('a 6-part group: four run at once, two wait with the reason; it is cleared 
 
   // The agent reads the reason in its own words.
   const text = w.splits.results('ag_ava', { groupId });
-  assert.match(text, /### #5 P5 – waiting – 4 of my parts run at once; this one starts when one ends/);
+  assert.match(text, /### #5 P5 – waiting – all the parts I run at once are running; this one starts when one ends/);
   assert.match(text, /6 parts: 4 running, 2 queued/);
 
   // One part ends: the fifth starts at once and its reason goes; the sixth still waits with it.

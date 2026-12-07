@@ -281,7 +281,7 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   task, no origin, no call) ride along in the same turn (`dispatch-groups.ts ridersOf`, `agents/turn-riders.ts`): their
   lines arrive under their own chat label, their cursors move and their wakes end only when the turn ends done. A person's
   line and a task group always keep a turn of their own, so each gets its answer in its own chat.
-  At most one running turn per agent on its main lane and four splits per agent (`SPLIT_LIMITS.runningPerAgent`);
+  At most one running turn per agent on its main lane and up to `ai.partsAtOnce` splits per agent (Settings › AI, 1–100, default 8; `splits/at-once.ts`);
   there is no fixed global slot count. The dispatcher holds additional main/split turns while available RAM is below
   the greater of 1.5 GiB and 15% of system RAM (with a short reserve for recent starts). One turn still starts when none
   runs, and a parent waiting for parts can start one needed part at a time under pressure. No running work is stopped.
