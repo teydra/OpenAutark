@@ -40,7 +40,7 @@ export function removeText(account: Account): string {
 
 /** 07.12.2026: a plan's sign-in is the PC's, not the company's – removing it here never signs it out (accounts/service.ts remove). */
 function removeWhat(account: Account): string {
-  if (account.auth === 'cli') return `This company stops using ${account.email ?? 'this sign-in'}. The sign-in stays on this PC, other companies keep using it, and you can add it again under Settings › Models.`;
+  if (account.auth === 'cli') return `This company stops using ${account.email ?? 'this sign-in'}. Nothing is signed out: the sign-in stays on this PC, other companies that use it keep it, and you can add it again under Settings › Models.`;
   if (account.auth === 'env') return `Autark stops using the key in ${account.envVar}; the variable itself stays as it is.`;
   if (account.secretId?.startsWith('secret://')) return 'Autark stops using this connection; its key stays in Settings › Secrets.';
   if (account.auth === 'api_key') return 'Autark deletes the stored key and stops using this connection.';
