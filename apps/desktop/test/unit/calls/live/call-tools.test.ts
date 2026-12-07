@@ -101,8 +101,9 @@ test('calls.recent: the newest calls of every chat with who was in and the end v
   const f = setup(t);
   const { callId } = await f.owner.call<{ callId: string }>('calls.start', { conversationId: f.chat.id });
   const row = f.chats.messages(f.chat.id, { limit: 20 }).find((message) => (message.meta as { call?: { id?: string } }).call?.id === callId)!;
-  writeCallRow(f.services as RuntimeServices, row.id, (record) => ({ ...record, summary: { in: ['Ava', 'Ben'], listened: [], stops: [], verdicts: { Ava: 'moves the build to the server' } } }));
   await f.owner.call('calls.end', { callId });
+  // after the end: the real hub writes its own summary when the call ends, so the test's summary is written over it
+  writeCallRow(f.services as RuntimeServices, row.id, (record) => ({ ...record, summary: { in: ['Ava', 'Ben'], listened: [], stops: [], verdicts: { Ava: 'moves the build to the server' } } }));
   const { calls: recent } = await f.owner.call<{ calls: RecentCall[] }>('calls.recent', { limit: 5 });
   assert.equal(recent.length, 1);
   assert.deepEqual([recent[0].callId, recent[0].conversationId, recent[0].agents, recent[0].outcome, recent[0].state], [callId, f.chat.id, ['Ava', 'Ben'], 'Ava: moves the build to the server', 'ended']);
