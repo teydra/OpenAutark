@@ -25,6 +25,7 @@ import { sendUpdateNote } from './system/update-note.ts';
 import { recoveryRuns } from './splits/reconcile.ts'; // B-057
 import { reviewTexts } from './context/prompt-updates.ts';
 import { giveFeedTasks } from './texts/tasks.ts';
+import { startOldData } from './old-data/consent.ts';
 import { loginsFolder } from './root/companies.ts';
 import { startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
@@ -115,6 +116,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   reviewTexts(s); // KI-Texte: an untouched copy follows its standard (release or feed); an edited one gets one review with the changed lines
   s.prompts?.invalidate();
   giveFeedTasks(s); // a task from Autark the feed brought earlier and not yet given (the Manager was not here)
+  // 07.12.2026: after a start that set old data aside, what still means the same is taken over (once, in the background) and
+  // the person is asked whether their AI should try to bring back the rest (old-data/consent.ts).
+  const offOldData = startOldData(s);
   s.texts?.start(); // the text feed: 30 s after the start, then every 6 h, and before each fold
   // Demo/test mode: one account served by the deterministic fake engine, so the app works offline.
   if (options.fakeEngine && !s.accounts.list().some((account) => account.provider === 'compatible')) {
@@ -179,6 +183,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       sync.stop();
       offBackWake();
       offMoves();
+      offOldData();
       await runStopSteps(stopSteps(core, network), log);
       log.info('runtime stopped', { reason });
     })()),
