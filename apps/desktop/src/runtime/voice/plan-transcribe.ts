@@ -32,7 +32,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { defaultHome } from '../accounts/cli-homes.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { assertChargeAllowed } from '../accounts/paid-lock.ts';
-import { readLoginToken, type LoginToken } from '../calls/voice/login-token.ts';
+import { readCodexTokens, type CodexTokens } from '../calls/voice/login-token.ts';
 import { endpointHeard, uploadOf, uploadWay, type FetchFn, type Heard } from './transcribe-endpoint.ts';
 
 export const PLAN_TRANSCRIBE_URL = 'https://chatgpt.com/backend-api/transcribe';
@@ -83,9 +83,10 @@ export function planMissing(s: Pick<RuntimeServices, 'accounts'>): 'no_plan_logi
   return 'no_plan_login';
 }
 
-/** The plan login of an account's home: undefined when it holds no ChatGPT login (an API-key login has none). */
-function readLogin(account: Account): LoginToken | undefined {
-  try { return readLoginToken({ provider: account.provider, home: account.home ?? defaultHome('codex') }); } catch { return undefined; }
+/** The plan login of an account's home: undefined when it holds no ChatGPT tokens. A login without an account id dictates too. */
+function readLogin(account: Account): CodexTokens | undefined {
+  const home = account.home ?? defaultHome('codex');
+  return home ? readCodexTokens(home) : undefined;
 }
 
 /** The account's own Codex server refreshes its login (the official CLI owns it); false when that did not work. */
@@ -110,7 +111,7 @@ export const planTranscribe: PlanTranscription = async (s, ref, language, fetchF
     if (!login) throw new WorkforceError('unavailable', 'The ChatGPT plan login has no usable token here.');
     try {
       return await endpointHeard({
-        url: PLAN_TRANSCRIBE_URL, key: login.token, headers: { 'ChatGPT-Account-Id': login.accountId },
+        url: PLAN_TRANSCRIBE_URL, key: login.token, ...(login.accountId ? { headers: { 'ChatGPT-Account-Id': login.accountId } } : {}),
         ...(language ? { language } : {}), dictation: true, fetch: fetchUsed, timeoutMs: PLAN_TRANSCRIBE_MS,
         // 30.11.2026: the cost lock without the Codex readings – this is no Codex turn, a used-up window costs it nothing (above)
         before: () => assertChargeAllowed(s.settings, s.accounts.get(account.id) ?? account, 'dictation', { now: Date.now() }),
@@ -155,5 +156,5 @@ export async function phoneLogin(s: RuntimeServices, fresh: boolean, now: number
   }
   if (!login) throw new WorkforceError('unavailable', 'The ChatGPT plan login has no usable token here.');
   if (expiry !== undefined && expiry - now < PHONE_LOGIN_MARGIN_MS) throw new WorkforceError('unavailable', 'The ChatGPT plan login here has expired.');
-  return { token: login.token, accountId: login.accountId, expiresAt: expiry ?? now + PHONE_LOGIN_UNKNOWN_MS };
+  return { token: login.token, ...(login.accountId ? { accountId: login.accountId } : {}), expiresAt: expiry ?? now + PHONE_LOGIN_UNKNOWN_MS };
 }
