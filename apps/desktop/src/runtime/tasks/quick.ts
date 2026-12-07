@@ -3,7 +3,8 @@
 // device). Rebuild tasks P5 (30.11.2026, owner's answer Q1): a typed job goes to the person's assistant
 // (day/assistant.ts) – it stands at once as the assistant's own task (title = first line, notes = the rest –
 // todo-draft.ts –, the files kept on its row, a time the person gave in its notes: agent work has no time of its own),
-// and the assistant does it or splits it into parts and hands them on. A line with a time the person confirmed (a phrase
+// and the assistant does it or splits it into parts and hands them on. Task router (07.12.2026): it goes to "team"
+// instead – stored at once, placed by the router (tasks/give.ts), the assistant one candidate among the others. A line with a time the person confirmed (a phrase
 // they used, a calendar slot – `at`) goes on their own calendar: it is their own to-do, as before P5, their assistant woken
 // once to sort it (it may hand on what an agent can do). "Only me" (`private` – the line's own choice, else Settings ›
 // day.aiHelps off) makes it the person's own to-do: chat-free, a plain "Done" widget, in the quest they picked, at the
@@ -26,7 +27,8 @@ import { daySettingsOf } from '../../shared/model/day-settings.ts';
 import type { CreateTaskInput, TaskView } from '../../shared/model/tasks.ts';
 import type { QuickTaskParams, QuickTaskResult, QuickTaskTarget } from '../../shared/model/task-center.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { personalAssistant, wakeAssistant } from '../day/assistant.ts';
+import { wakeAssistant } from '../day/assistant.ts';
+import { checkMayGive } from '../people/task-rules.ts';
 import { dayZone } from '../day/clock.ts';
 import { todoWhen } from '../context/time.ts';
 import type { CreateOptions } from './create.ts';
@@ -50,10 +52,14 @@ export function quickFiles(db: Deps['db'], taskId: string): Attachment[] {
   try { return new TaskRepo(db).get(taskId)?.files ?? []; } catch { return []; }
 }
 
-/** Who gets a line that names nobody and is not "Only me": the member's assistant, else nobody (it stays theirs). */
-export function defaultReceiver(s: Pick<RuntimeServices, 'org'>, by: string): QuickTaskTarget | undefined {
-  const assistant = personalAssistant(s, isPersonId(by) ? by : HUMAN_ID);
-  return assistant ? { kind: 'agent', id: assistant.id } : undefined;
+/**
+ * Who gets a line that names nobody and is not "Only me" (task router, 07.12.2026): "team" – the router picks its owner
+ * (tasks/give.ts pickOwner), the assistant one candidate among the others, not a hard-wired first stop. Without an agent
+ * `by` may give work to (none at all, or a colleague without agents of theirs) nobody: it stays theirs.
+ */
+export function defaultReceiver(s: Pick<RuntimeServices, 'org' | 'db' | 'chats'> & Partial<Pick<RuntimeServices, 'people'>>, by: string = HUMAN_ID): QuickTaskTarget | undefined {
+  const may = (id: string) => { try { checkMayGive(s, by, { kind: 'agent', id }); return true; } catch { return false; } };
+  return s.org.list().some((agent) => agent.archivedAt === undefined && (!isPersonId(by) || may(agent.id))) ? { kind: 'team', id: '' } : undefined;
 }
 
 /** One line of tasks.addLine as a task now – their assistant's, whom they sent it to, or their own (see the header). */

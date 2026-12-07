@@ -194,7 +194,7 @@ const addTool = defineTool<AddArgs>({
     type: 'object',
     properties: {
       title: { type: 'string', minLength: 1, maxLength: 300, description: 'What is to be done, in the words of whoever asked for it. With ask: the question, one sentence that stands alone.' },
-      for: { type: 'string', description: '"me" (default; with ask: the person of this chat), "person", a colleague or a person by name or id, or "team" – Autark picks one owner now. A colleague owns it from then on and I hear how it ends; a task I give a colleague carries doneWhen.' },
+      for: { type: 'string', description: '"me" (default; with ask: the person of this chat), "person", a colleague or a person by name or id, or "team" – the router picks the one who gets it done best now and answers why (my way to ask who should get it). A colleague owns it from then on and I hear how it ends; a task I give a colleague carries doneWhen.' },
       quest: { type: 'string', description: 'The quest it goes into (a to-do\'s id means its quest), or "none". "new" makes this item itself the quest: its title is the goal, not a step, it holds no time, and its to-dos follow with further tasks.add {quest: <its id>}. Default: the quest my turn is about when it began in that quest\'s thread or from a note or wake on it; a line in a chat names none.' },
       at: { ...WHEN_PROPERTY, description: `When the person does it, as their own words or their assistant set it; work among agents starts now. ${String(WHEN_PROPERTY.description)}` },
       minutes: { type: 'integer', minimum: 1, maximum: 1440, description: 'How long the person needs; their calendar shows it.' },
@@ -261,6 +261,7 @@ const addTool = defineTool<AddArgs>({
       ...(typeof time.at === 'number' ? { at: time.at } : {}), ...(args.minutes ? { minutes: args.minutes } : {}), createdBy: ctx.agent.id,
       ...(args.priority ? { priority: priorityOf(args.priority) } : {}), ...(startedBy(ctx) ? { assignedBy: startedBy(ctx) } : {}),
     }, to, to !== ctx.agent.id && !isPerson(to) && args.effort ? { route: { effort: args.effort } } : {});
+    if (to === 'team') await ctx.services.tasks.placed(task.id, args.effort ? { effort: args.effort } : undefined, ctx.agent.id); // row first, owner after: my answer names the router's owner and why
     keepPersonLine(ctx, task.id);
     const line = widget ? postAsk(ctx.services, task.id, ctx.agent.id, ctx.runId) : undefined; // A3 rule 1: my ask stands as my line in its room
     const notHanded = args.plan ? await handOver(ctx, task.id, args.plan) : [];
@@ -374,6 +375,7 @@ const updateTool = defineTool<UpdateArgs>({
     let given: string | undefined;
     if (typeof to === 'string' && to !== ownerOf(current)) {
       current = await ctx.services.tasks.give(current.id, to, ctx.agent.id, args.effort ? { effort: args.effort } : {});
+      if (to === 'team') current = (await ctx.services.tasks.placed(current.id, args.effort ? { effort: args.effort } : undefined, ctx.agent.id)) ?? current; // row first, owner after
       // 04.12.2026 (Q2): inside this turn only the answer says the task left my quests (the next turn's list is whole and fresh)
       const receiver = ownerOf(current);
       if (receiver && receiver !== ctx.agent.id) given = `${nameOf(ctx.services, receiver)} owns it now – it left my quests (a list further up in this session is older). I hear how it ends; tasks.list {given: true} shows it.`;
