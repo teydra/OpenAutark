@@ -293,7 +293,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(await ai.locator('.account-row.plan.provider-codex').count(), 2, 'both accounts remain connected');
   assert.deepEqual(await page.evaluate(() => window.__planFake.calls.filter((method) => method === 'accounts.try' || method === 'accounts.login')), [], 'neither sign-in sent a model turn or replaced an account');
   // Claude plan: a failed install says why in the same line, red; nothing moves.
-  await expectStable(page, plansFrame, async () => { await claude.click(); await waitStatus(/^Installing Claude Code – this takes about a minute…$/); });
+  await expectStable(page, plansFrame, async () => { await claude.click(); await waitStatus(/^Connecting your Claude plan – this takes about a minute…$/); });
   await waitHeld('accounts.install');
   const scansFailed = await detects();
   await expectStable(page, plansFrame, async () => {

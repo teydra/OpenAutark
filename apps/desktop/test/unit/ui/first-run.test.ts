@@ -45,6 +45,8 @@ test('About you writes the trimmed name and company, only what changed', () => {
   assert.deepEqual(profilePatch({ name: 'Ada', company: 'X' }, 'Ada', 'Y'), { company: 'Y' });
   assert.equal(profilePatch({ name: 'Ada', company: '' }, ' Ada', ''), undefined, 'nothing changed: no write');
   assert.equal(profilePatch(undefined, 'a'.repeat(300), '')?.name?.length, 120, 'within the setting\'s limit');
+  assert.deepEqual(profilePatch({ name: 'Ada', company: 'X', language: 'de-AT' }, 'Ada', 'X', 'fr'), { language: 'fr' }, 'a new language is written');
+  assert.equal(profilePatch({ name: 'Ada', company: 'X', language: 'de-AT' }, 'Ada', 'X', 'de'), undefined, "Deutsch left as it was keeps 'de-AT'");
 });
 
 test('the public-library tick writes only a change: left ticked nothing, unticked publish false', () => {
@@ -98,7 +100,8 @@ test('30.11.2026 (Felix, first minute): what Autark does and needs, the mode que
   const [mode, fields, share] = ['first-run-mode', 'first-run-fields', 'first-run-share'].map((name) => body.indexOf(name));
   assert.ok(mode > 0 && mode < fields && fields < share, 'the mode choice heads the card, the ticks come last');
   assert.match(about, /MODE_QUESTION = 'How far may your team go\?'/);
-  assert.match(about, /useState<SecurityMode>\(draft\.mode \?\? settings\.value\?\.security\?\.mode \?\? 'trust'\)/, 'Trust AI stays the default');
+  assert.match(about, /useState<SecurityMode>\(draft\.mode \?\? settings\.value\?\.security\?\.mode \?\? 'secure'\)/, '07.12.2026 (Konrad): Secure is preselected, a stored mode wins');
+  assert.match(about, /useState\(draft\.share \?\? settings\.value\?\.library\?\.publish === true\)/, '07.12.2026 (Konrad): the public library starts unticked, a stored choice wins');
   const ai = read('AiCard.tsx');
   assert.ok(ai.indexOf('<ModelSetup />') < ai.indexOf('{PROVIDER_TEXT}') && ai.indexOf('{PROVIDER_TEXT}') < ai.indexOf('{VOICE_TEXT}'), 'both lines under the setup, before Continue');
   // round 2 (Mika): lead-ins, "ChatGPT plan", calls with dictation, no "30 days"

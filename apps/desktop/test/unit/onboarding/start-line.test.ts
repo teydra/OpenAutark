@@ -24,12 +24,13 @@ import { flush, setup as dispatcherSetup } from '../dispatcher/fakes.ts';
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
-/** The five questions, in every shipped language. */
+/** The optional list in every shipped language: "one small job" first, then four questions (07.12.2026: the language is
+ *  chosen on the About card, so its question went). */
 const QUESTIONS: Record<string, RegExp[]> = {
-  de: [/\*\*Sprache:\*\*/, /\*\*Arbeitsweise:\*\*/, /\*\*Einrichten:\*\*/, /\*\*Namen:\*\*/, /\*\*Aufbau:\*\*/],
-  fr: [/\*\*Langue :\*\*/, /\*\*Façon de travailler :\*\*/, /\*\*Installation :\*\*/, /\*\*Noms :\*\*/, /\*\*Structure :\*\*/],
-  es: [/\*\*Idioma:\*\*/, /\*\*Forma de trabajar:\*\*/, /\*\*Configuración:\*\*/, /\*\*Nombres:\*\*/, /\*\*Estructura:\*\*/],
-  en: [/\*\*Language:\*\*/, /\*\*Way of working:\*\*/, /\*\*Setup:\*\*/, /\*\*Names:\*\*/, /\*\*Structure:\*\*/],
+  de: [/\*\*Oder gib mir einfach eine kleine erste Aufgabe\*\*/, /\*\*Arbeitsweise:\*\*/, /\*\*Einrichten:\*\*/, /\*\*Namen:\*\*/, /\*\*Aufbau:\*\*/],
+  fr: [/\*\*Ou donne-moi simplement une petite première tâche\*\*/, /\*\*Façon de travailler :\*\*/, /\*\*Installation :\*\*/, /\*\*Noms :\*\*/, /\*\*Structure :\*\*/],
+  es: [/\*\*O simplemente dame una pequeña primera tarea\*\*/, /\*\*Forma de trabajar:\*\*/, /\*\*Configuración:\*\*/, /\*\*Nombres:\*\*/, /\*\*Estructura:\*\*/],
+  en: [/\*\*Or just give me one small job to start\*\*/, /\*\*Way of working:\*\*/, /\*\*Setup:\*\*/, /\*\*Names:\*\*/, /\*\*Structure:\*\*/],
 };
 
 /** The chat harness (real chats, delivery, wakes) with real settings and the shipped prompts – as service.test.ts. */
@@ -124,7 +125,7 @@ test('an own prompt without a start part posts the greeting alone; the shipped p
   assert.match(fallback.answer, /^Hi Lena Hess, I'm your Manager/);
 });
 
-test('every shipped language has the five questions; other languages get English; Secure mode asks for its own area', () => {
+test('every shipped language has the optional list; other languages get English; Secure mode asks for its own area', () => {
   const h = withServices(harness());
   for (const [code, expected] of [['de-AT', 'de'], ['fr', 'fr'], ['es-MX', 'es'], ['en-GB', 'en'], ['it', 'en'], ['', 'en'], [undefined, 'en']] as const) assert.equal(welcomeLanguage(code), expected, String(code));
   for (const code of ['de', 'fr', 'es', 'en']) {
@@ -137,7 +138,7 @@ test('every shipped language has the five questions; other languages get English
       for (const question of QUESTIONS[code]) assert.match(text, question, `${code} ${careful}`);
       for (const other of Object.keys(QUESTIONS).filter((key) => key !== code)) assert.doesNotMatch(text, QUESTIONS[other][3], `${code}: only its own section`);
       assert.match(text, /Lena Hess/);
-      assert.match(text, /Ultra/);
+      assert.doesNotMatch(text, /\*\*(Sprache|Langue|Idioma|Language) ?:\*\*/, `${code}: the language is chosen on the About card`);
       assert.doesNotMatch(text, /\{\{|<!--|\u0000/, 'no placeholder, maintainer note or gap left');
       assert.ok(text.length < BRIEF_MAX, `${code}: ${text.length}`);
       assert.match(text, careful ? /(eigenen Bereich|propre espace|propio espacio|own area)/ : /(ganz offen|entièrement ouvert|totalmente abierto|fully open)/, `${code} ${careful}`);
