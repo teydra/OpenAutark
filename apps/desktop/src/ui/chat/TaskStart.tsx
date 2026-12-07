@@ -29,10 +29,11 @@ function asMessage(id: string, roomId: string, authorId: string, body: string, f
   };
 }
 
-export function TaskStart(props: { roomId: string }) {
+/** `first`: the room's first stored line – when it holds the maker's words, only the to-do's tool stands here (task-start.ts wordsStand). */
+export function TaskStart(props: { roomId: string; first?: Message }) {
   const task = taskViews.value.get(props.roomId);
   const menu = useContextMenu(() => (task ? menuOfTask(task) : []), { touchByButton: true });
-  const start = task ? startOf(task, props.roomId) : null;
+  const start = task ? startOf(task, props.roomId, props.first) : null;
   if (!task || !start) return null;
   const id = `start_${task.id}`;
   const person = isPersonId(start.authorId);
@@ -40,7 +41,7 @@ export function TaskStart(props: { roomId: string }) {
     : person ? () => go.person(start.authorId) : () => go.agent(start.authorId);
   return (
     <>
-      <article class={`message ${start.own ? 'human' : person ? 'person' : 'agent'} task-start`} data-message-id={id} {...menu}>
+      {(start.body || start.files.length > 0) && <article class={`message ${start.own ? 'human' : person ? 'person' : 'agent'} task-start`} data-message-id={id} {...menu}>
         {!start.own && (
           <div class="message-author">
             {open && <AgentAvatar agentId={start.authorId} size={26} onClick={open} />}
@@ -55,7 +56,7 @@ export function TaskStart(props: { roomId: string }) {
         <div class="message-actions">
           <time class="tabular" dateTime={new Date(start.at).toISOString()} title={`Started ${fullDate(start.at)}`}>{time(start.at)}</time>
         </div>
-      </article>
+      </article>}
       {start.tool && <div class="task-start-tool"><TodoWidget task={task} now={todoClock.value} /></div>}
     </>
   );

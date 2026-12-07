@@ -188,9 +188,16 @@ test('the start message: the person\'s words on their side, an agent\'s title, n
   assert.deepEqual(startOf(row({ files }), 'tk_1')?.files, files, 'the task\'s files as attachments');
   assert.equal(startOf(row({ status: 'done' }), 'tk_1')?.tool, false, 'a finished to-do: its words, no tool');
   assert.equal(startOf(row({ kind: 'quest' }), 'tk_1')?.tool, false, 'a task with parts: no tool');
+  // 07.12.2026: the room's first stored line holds the maker's words (a line typed on the Tasks page) – no second bubble of them.
+  const typed = { kind: 'text' as const, authorId: HUMAN_ID, taskId: 'tk_1' };
+  const stands = startOf(row({ files }), 'tk_1', typed);
+  assert.deepEqual(stands && { body: stands.body, files: stands.files, tool: stands.tool }, { body: '', files: [], tool: true }, 'only the own to-do\'s tool stays');
+  assert.equal(startOf(row({ status: 'done' }), 'tk_1', typed), null, 'nothing more to draw: the stored line is the start');
+  assert.equal(startOf(row({ status: 'done' }), 'tk_1', { ...typed, authorId: 'ag_tom' })?.body, 'Water the plants', 'another\'s first line: the start stays');
+  assert.equal(startOf(row({ status: 'done' }), 'tk_1', { ...typed, taskId: 'tk_9' })?.body, 'Water the plants', 'a line of another task: the start stays');
   // Drawn as a message of the list (source): first, once the room's first line is loaded; the task's menu on it.
   const list = read('chat/MessageList.tsx');
-  assert.match(list, /\{room && start === 0 && complete && <TaskStart roomId=\{conversationId\} \/>\}\n\s+\{nodes\}/);
+  assert.match(list, /\{room && start === 0 && complete && <TaskStart roomId=\{conversationId\} first=\{list\.find\(\(message\) => !isSending\(message\)\)\} \/>\}\n\s+\{nodes\}/);
   const start = read('chat/TaskStart.tsx');
   assert.match(start, /<MessageBody message=\{asMessage\(/, 'the chat\'s own message body');
   assert.match(start, /<AttachmentList attachments=/);
