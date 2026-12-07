@@ -24,7 +24,7 @@ import { CallTalker } from './talker.ts';
 import { stopAudioPort, wireAudioPort } from './audio-port/wiring.ts';
 import { stopGate, wireGate } from './live/gate-wiring.ts';
 import { stopLive, wireLive } from './live/live-wiring.ts';
-import { stopVoice, voiceUsesTalker, wireVoice } from './voice/wiring.ts';
+import { stopVoice, voiceCallsOf, wireVoice } from './voice/wiring.ts';
 
 /** A ws client socket to the provider (no redirects, bounded frames). */
 export const wsConnect: SocketFactory = (url, headers) => new WebSocket(url, { headers, followRedirects: false, maxPayload: 4 * 1024 * 1024 }) as unknown as EngineSocket;
@@ -39,10 +39,10 @@ export interface CallParts { log: CallLog; realtime: RealtimeCalls; talker: Call
 
 export function createCalls(services: RuntimeServices, options: { connect?: SocketFactory; timers?: Timers; voice?: ChatOpener; fetch?: PushFetch } = {}): CallParts {
   const log = new CallLog(() => services);
-  const realtime = new RealtimeCalls({ services: () => services, log, connect: options.connect ?? wsConnect, timers: options.timers ?? realTimers });
-  const talker = new CallTalker({ services: () => services, voice: options.voice ?? createChatOpener(services), calls: log });
-  // the voice's session opens with the call (decision 7.1) – Calls rebuilt: only when the talker is the call's voice
-  log.onStart((conversationId, callId) => { if (voiceUsesTalker(services, callId)) talker.started(conversationId, callId); });
+  const realtime = new RealtimeCalls({ services: () => services, log, connect: options.connect ?? wsConnect, timers: options.timers ?? realTimers, voices: () => voiceCallsOf(services) });
+  // Calls rebuilt: the talker's voice joins the call's one voice seam (voice/voice-calls.ts holdTalker) whenever it holds a call;
+  // the voice's session opens with the call (decision 7.1) only when the talker is its voice – VoiceCalls decides that on the call's start.
+  const talker = new CallTalker({ services: () => services, voice: options.voice ?? createChatOpener(services), calls: log, opened: (conversationId, callId) => voiceCallsOf(services)?.holdTalker(conversationId, callId) });
   log.onEnd((conversationId, callId, handOver) => talker.ended(conversationId, callId, handOver)); // the voice's last act (decision 8.4)
   registerCallPeer(services); // Team-Call: join notes and WebRTC signals between people's PCs
   const ring = new Rings({ services: () => services, log, timers: options.timers ?? realTimers, fetch: options.fetch });
