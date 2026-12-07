@@ -39,6 +39,8 @@
 // the launcher's hold-off (launcher.ts installHoldOff). After it: an exit code other than 0 is logged as INSTALL FAILED, the
 // installed (old) version starts again and the helper ends with 2 – never "new version started". Whether the new version
 // runs is checked at its start (runtime/tasks/recover-notes.ts: the install record's `to` against the running version).
+// A missing installer (pending folder cleaned, quarantined) never reaches `start`: its "cannot find" dialog kept the helper
+// alive; the installed version starts again instead (teydra/OpenAutark#27, from desquerteur/Autark-Plus 3c0c762).
 // Owns: the two scripts, their launch values, the install lock, the detached spawn, the quitAndInstall override. Never: imports electron
 // (updates-wiring.ts injects quit), drains the app or decides when to restart (update-service.ts), downloads or verifies
 // the update (electron-updater did both before 'update-downloaded').
@@ -110,6 +112,12 @@ exit /b 3
 call :note "the drained app did not exit; its process tree was stopped"
 :gone
 if defined AUTARK_UPDATE_AFTER goto after
+if exist "%AUTARK_UPDATE_INSTALLER%" goto present
+call :note "the installer is missing; update left for the next try"
+rmdir "%AUTARK_UPDATE_LOCK%" 2>nul
+set "failed=missing"
+goto launch
+:present
 call :note "app ended; installer starts"
 "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -NonInteractive -Command "${WINDOWS_STOP}"
 if "%AUTARK_UPDATE_SETUP%"=="%AUTARK_UPDATE_INSTALLER%" goto setup
