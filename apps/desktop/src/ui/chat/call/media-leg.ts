@@ -211,7 +211,7 @@ export class MediaLeg {
     for (const off of this.off.splice(0)) { try { off(); } catch { /* gone */ } } // the mute effect would enable the track again
     micMeter.clear();
     playMeter.clear();
-    setTimeout(() => this.stop(), LAST_WORDS_MS);
+    void this.deps.wait(LAST_WORDS_MS).catch(() => undefined).then(() => this.stop());
   }
 
   private release(): void {

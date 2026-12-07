@@ -219,7 +219,11 @@ test('startLive: the call card shows the live call, End ends it; a voice that ca
   stopRealtime();
   assert.equal(realtimeChat.peek(), null);
   assert.deepEqual(h.calls.at(-1), { method: 'calls.end', params: { callId: CALL } });
-  assert.equal(h.peer.closed, true);
+  assert.equal(h.mics[0].stream.tracks[0].enabled, false, 'hung up: the microphone is off at once');
+  assert.equal(h.audio.muted, true, 'and the voice is muted');
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(h.peer.closed, true, 'the leg closes after the last words (F2; the test\'s wait is at once)');
   assert.deepEqual(ended, []);
 
   const failing = harness({ answer: async () => { throw new Error('No live voice engine can take this call now.'); } });
