@@ -2,12 +2,45 @@
 // login files that were already copied here. The copy that sync wrote – <accounts>/<provider>/<account id>, named by the account's own id – loses its
 // login files (auth.json, .credentials.json …) with the row, so no token stays on a PC the person did not choose. Never the home of another company's
 // account, a CLI's default home (~/.codex …), a home shared with another row, or a path outside the accounts folder.
-// Owns: which login files are removed with a dropped account. Never: removes the account row (accounts.remove does), a folder, or a note.
+// 07.12.2026: the plans' homes are one per PC for all its companies (cli-homes.ts), so the folder's name does not say whose it
+// is alone – every other company's accounts are read first, and a home one of them uses keeps its sign-in.
+// Owns: which login files are removed with a dropped account. Never: removes the account row (accounts.remove does), a folder,
+// or a note, and never writes into another company's data.
 
+import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { homeKey, loginFiles } from '../../accounts/cli-homes.ts';
+import { DB_FILE } from '../../portability/backup.ts';
+import { companyFolder, listCompanies } from '../../root/companies.ts';
+import type { AppInfo } from '../../../shared/api/host-bridge.ts';
 import type { Account } from '../../../shared/model/providers.ts';
+
+type CompanyApp = Pick<AppInfo, 'dataDir' | 'companies'>;
+
+/** Whether another company on this PC has a plan account on `home` – also true when its accounts cannot be read. */
+function usedByAnotherCompany(app: CompanyApp, home: string): boolean {
+  return listCompanies(app).some((company) => {
+    const file = company.current ? undefined : path.join(companyFolder(app, company.id)!, DB_FILE);
+    if (!file || !existsSync(file)) return false;
+    let db: DatabaseSync | undefined;
+    try {
+      db = new DatabaseSync(file, { readOnly: true });
+      return db.prepare("SELECT home FROM accounts WHERE auth = 'cli' AND home IS NOT NULL").all().some((row) => homeKey(String(row.home)) === homeKey(home));
+    } catch {
+      return true; // in doubt the sign-in stays
+    } finally {
+      db?.close();
+    }
+  });
+}
+
+/** What goes with a dropped account on this PC: its own login files, unless another company here is signed in with that home. */
+export function droppedLoginFiles(app: CompanyApp | undefined, accounts: string, account: Pick<Account, 'id' | 'provider' | 'auth' | 'home'>, others: ReadonlyArray<Pick<Account, 'id' | 'home'>>): string[] {
+  const files = ownLoginFiles(accounts, account, others);
+  return files.length && app && usedByAnotherCompany(app, account.home!) ? [] : files;
+}
 
 /** The login files this PC wrote for `account` when it arrived by sync (its own folder in the accounts folder), else none. */
 export function ownLoginFiles(accounts: string, account: Pick<Account, 'id' | 'provider' | 'auth' | 'home'>, others: ReadonlyArray<Pick<Account, 'id' | 'home'>>, platform: NodeJS.Platform = process.platform): string[] {

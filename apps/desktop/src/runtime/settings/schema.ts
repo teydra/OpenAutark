@@ -140,7 +140,7 @@ export const SECTIONS: readonly SectionDef[] = [
       allowed: `a list of destination keys such as "tasks", "chats", "team" (up to ${NAV_ORDER_MAX}), or [] (the default order)`, default: [],
       schema: { maxItems: NAV_ORDER_MAX, items: { type: 'string', pattern: PATTERNS.navKey } } },
     // 0.3.20 (owner 24.11.2026): "Not here" on a found plan login holds on every PC of the company – this list travels with the settings sync.
-    { key: 'declinedLogins', about: 'Plan logins you said "Not here" to (accounts › Found); the list holds on all your PCs – "Use" or "Add again" takes one out', type: 'array',
+    { key: 'declinedLogins', about: 'Plan logins you said "Not here" to or removed (accounts › Found); the list holds on all your PCs – "Use" or "Add again" takes one out', type: 'array',
       allowed: `a list of up to ${DECLINED_LOGINS_MAX} login keys such as "codex:default", or [] (none)`, default: [],
       schema: { maxItems: DECLINED_LOGINS_MAX, items: { type: 'string', minLength: 1, maxLength: DECLINED_LOGIN_CHARS } } },
   ] },

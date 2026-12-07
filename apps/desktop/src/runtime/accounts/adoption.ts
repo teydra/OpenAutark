@@ -14,10 +14,10 @@ import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import path from 'node:path';
 import type { AccountRepo } from './repo.ts';
-import { homeLoginKey, loginKey, serverKey, type DismissedLogins } from './dismissed.ts';
+import { homeLoginKey, loginKey, serverKey, whoseKey, type DismissedLogins } from './dismissed.ts';
 import { envKey } from './env-keys.ts';
 import { loginUnknown } from './detect.ts';
-import { homeKey, sameEmail, type SharedLogin } from './cli-homes.ts';
+import { homeKey, oneLogin, sameEmail, type SharedLogin } from './cli-homes.ts';
 import { PROVIDER_LABELS } from './service-shape.ts';
 
 /** Providers whose logins live in a CLI home (default or <accounts>/<provider>/<id>; Gemini CLI and Copilot CLI only the default, PR8). */
@@ -34,6 +34,9 @@ export interface AdoptionDeps {
   found(account: Account): Account;
   /** This PC's plan logins in its logins folder, whichever company made them (cli-homes.ts sharedLogins). */
   shared(): SharedLogin[];
+  /** Whose login a home holds (cli-homes.ts whoseLogin), and the address and workspace of a CLI's default one (defaultLogin). */
+  whose(provider: ProviderId, home: string): string | undefined;
+  defaultLogin(provider: ProviderId): { email?: string; who?: string };
   /** One check in the account monitor's serial queue. */
   checkOnce(id: string): void;
   scan(): Promise<DetectionReport>;
@@ -101,7 +104,10 @@ export class Adoption {
     }
   }
 
-  /** The plan logins on offer: those in a CLI's default home that are no account here, and those another company made (declined ones marked). */
+  /**
+   * The plan logins on offer: those in a CLI's default home that are no account here, and those another company made
+   * (declined and removed ones marked) – each with its address where the PC knows it, one row per login of another company.
+   */
   private offers(report: DetectionReport): FoundLogin[] {
     const rows = this.deps.repo.list();
     const gone = new Set(this.deps.dismissed.list());
@@ -110,14 +116,33 @@ export class Adoption {
       const provider = cli.provider as ProviderId;
       // a dismissed default-home login stays in `clis` with "Add again" (the person said no); a signed-out one is no login to use
       if (!CLI_PROVIDERS.has(provider) || !cli.loggedIn || gone.has(loginKey(provider)) || rows.some((a) => a.provider === provider && foundHere(a))) continue;
-      out.push({ key: loginKey(provider), provider, where: 'this-pc' });
+      const { email, who } = this.deps.defaultLogin(provider);
+      const declined = Boolean(email && this.deps.dismissed.hasLogin(provider, email, who));
+      out.push({ key: loginKey(provider), provider, where: 'this-pc', ...(email ? { email } : {}), ...(declined ? { declined: true as const } : {}) });
     }
+    const logins: Array<{ login: SharedLogin; who: string | undefined; removedHome: boolean; declined: boolean }> = [];
     for (const login of this.deps.shared()) {
       if (login.signedIn === false || this.isMine(rows, login)) continue;
-      const key = homeLoginKey(login.provider, login.home);
-      out.push({ key, provider: login.provider, where: 'other-company', ...(login.email ? { email: login.email } : {}), ...(gone.has(key) ? { declined: true as const } : {}) });
+      const who = this.deps.whose(login.provider, login.home);
+      const removedHome = gone.has(homeLoginKey(login.provider, login.home));
+      const declined = removedHome || Boolean(login.email && this.deps.dismissed.hasLogin(login.provider, login.email, who));
+      const same = logins.find((entry) => entry.login.provider === login.provider && sameEmail(entry.login.email, login.email) && oneLogin(entry.who, who));
+      if (!same) { logins.push({ login, who, removedHome, declined }); continue; }
+      // a second home of one login: no second row; the home the person removed stands for it, so "Use" brings that one back
+      if (removedHome && !same.removedHome) Object.assign(same, { login, who, removedHome });
+      same.declined ||= declined;
+    }
+    for (const { login, declined } of logins) {
+      out.push({ key: homeLoginKey(login.provider, login.home), provider: login.provider, where: 'other-company', ...(login.email ? { email: login.email } : {}), ...(declined ? { declined: true as const } : {}) });
     }
     return out;
+  }
+
+  /** Whose login an offer is, for the dismissal by login (dismissed.ts whoseKey). */
+  private whoOf(offer: FoundLogin): string | undefined {
+    if (offer.where === 'this-pc') return this.deps.defaultLogin(offer.provider).who;
+    const login = this.deps.shared().find((entry) => homeLoginKey(entry.provider, entry.home) === offer.key);
+    return login && this.deps.whose(login.provider, login.home);
   }
 
   /** A row here already uses that home or the same person's login (provider and e-mail), or has that id. */
@@ -141,6 +166,7 @@ export class Adoption {
       throw new WorkforceError('not_found', 'That sign-in is not offered any more.');
     }
     this.deps.dismissed.delete(key);
+    if (offer.email) this.deps.dismissed.deleteLogin(offer.provider, offer.email, this.whoOf(offer));
     if (offer.where === 'this-pc') return this.takeDefault(offer.provider, thisPcOnly);
     const login = this.deps.shared().find((entry) => homeLoginKey(entry.provider, entry.home) === key);
     if (!login) throw new WorkforceError('not_found', 'That sign-in is not on this PC any more.');
@@ -152,6 +178,7 @@ export class Adoption {
     const offer = (await this.detect(false)).found?.find((entry) => entry.key === key);
     if (!offer) throw new WorkforceError('not_found', 'That sign-in is not offered any more.');
     this.deps.dismissed.add(key, true); // the person's word for the company: every PC hears it (settings.preferences.declinedLogins)
+    if (offer.email) this.deps.dismissed.add(whoseKey(offer.provider, offer.email, this.whoOf(offer)), true);
   }
 
   /** The default-home login as an account (the Codex one on a copy in a home of its own); the one that exists when there is one. */
@@ -179,6 +206,8 @@ export class Adoption {
   async addAgain(provider: ProviderId, label: string): Promise<Account> {
     if (!CLI_PROVIDERS.has(provider)) throw new WorkforceError('bad_request', 'Only a sign-in found on this PC can be added again.');
     this.deps.dismissed.delete(loginKey(provider));
+    const { email, who } = this.deps.defaultLogin(provider);
+    if (email) this.deps.dismissed.deleteLogin(provider, email, who);
     const signedIn = (report: DetectionReport | undefined) => report?.clis.some((cli) => cli.provider === provider && cli.loggedIn) === true;
     const report = signedIn(this.report) ? this.report! : await this.detect(true);
     if (!signedIn(report)) throw new WorkforceError('not_found', `No ${label} sign-in was found on this PC.`);

@@ -7,7 +7,7 @@
 // Owns: these flows and texts. Never: reads or shows tokens, or decides account state (the runtime does).
 
 import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
-import { foundHere, type Account, type ProviderId } from '../../shared/model/providers.ts';
+import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import { openExternal, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { accounts } from '../lib/store.ts';
@@ -32,16 +32,24 @@ export function repairText(account: Account): string {
 /** What removing an account does (the confirm text); 17.11.2026: it also leaves this company's other PCs, where the account row travels to. */
 export function removeText(account: Account): string {
   const base = removeWhat(account);
-  return account.detected && account.auth !== 'cli' ? base : `${base} It also goes from this company's other PCs.`;
+  // an environment key and a local server a PC found never travel, nor does a login kept on this PC
+  if (account.thisPcOnly || (account.detected && account.auth !== 'cli')) return base;
+  const copy = account.auth === 'cli' && account.home ? ' Their copy of the sign-in goes with it, unless another company on that PC uses it.' : '';
+  return `${base} It also goes from this company's other PCs.${copy}`;
 }
 
+/** 07.12.2026: a plan's sign-in is the PC's, not the company's – removing it here never signs it out (accounts/service.ts remove). */
 function removeWhat(account: Account): string {
-  if (account.home && !foundHere(account)) return 'Autark stops using this account and deletes its separate sign-in profile on this PC.';
+  if (account.auth === 'cli') return `This company stops using ${account.email ?? 'this sign-in'}. The sign-in stays on this PC, other companies keep using it, and you can add it again under Settings › Models.`;
   if (account.auth === 'env') return `Autark stops using the key in ${account.envVar}; the variable itself stays as it is.`;
   if (account.secretId?.startsWith('secret://')) return 'Autark stops using this connection; its key stays in Settings › Secrets.';
   if (account.auth === 'api_key') return 'Autark deletes the stored key and stops using this connection.';
-  const kept = account.auth === 'cli' ? 'The sign-in stays with the official client' : 'The server keeps running';
-  return account.detected ? `${kept}; Autark stops using it until you add it again under Settings › Models.` : `${kept}; Autark stops using this account.`;
+  return account.detected ? 'The server keeps running; Autark stops using it until you add it again under Settings › Models.' : 'The server keeps running; Autark stops using this account.';
+}
+
+/** The confirm text of "Sign out": unlike Remove it ends the sign-in itself, for every company on this PC that uses it. */
+export function signOutText(account: Account): string {
+  return `This signs ${account.email ?? 'this login'} out on this PC, so every company here that uses this sign-in loses it. To stop using it in this company only, choose Remove instead.`;
 }
 
 const findAccount = (id: string) => accounts.value.find((account) => account.id === id);
