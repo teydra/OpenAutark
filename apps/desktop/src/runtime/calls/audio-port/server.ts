@@ -1,0 +1,237 @@
+// Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.9, package P4): the Audio Port – ws://127.0.0.1:<port>/calls/audio,
+// for other apps on this PC (a softphone, OBS, a script, `wf call pipe`) to speak into a call and hear it. Only loopback
+// connections, only with the port's token (Authorization: Bearer, or ?token=). The client attaches with a chat (a new
+// call there, the port as its media leg) or a running call (the port takes its audio leg, like "Take over"), then sends
+// binary PCM16 LE mono 24 kHz (960-byte 20 ms frames; any whole samples are taken) and gets the call's audio back the
+// same way, with JSON frames for state (attached, speaking, transcript, error, ended). Engines: a WebRTC engine
+// (codex-live, gpt-live) through the runtime's own leg (rtc-leg.ts; NOTES-P4.md §3), else a socket engine through today's
+// realtime sessions (realtime/session.ts, device 'audio-port'); the talker has no port leg yet (the attach says so).
+// `source`: 'person' counts as the person's own voice; app:/caller: audio is data – it reaches the hub as that AudioSource.
+// Owns: the port's socket, its checks and one link per client. Never: a token in a log or a frame, a non-loopback client.
+
+import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
+import type { Duplex } from 'node:stream';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { WorkforceError } from '../../../shared/errors.ts';
+import { AUDIO_PORT_FRAME_BYTES, AUDIO_PORT_RATE, type AudioPortClientFrame, type AudioPortServerFrame, type AudioSource } from '../../../shared/model/call-live.ts';
+import type { CallDevice, RealtimeOut } from '../../../shared/model/call.ts';
+import type { RuntimeServices } from '../../contracts.ts';
+import type { CallLog } from '../call-log.ts';
+import type { RealtimeCalls } from '../realtime/session.ts';
+import { TRANSPORT, autoEngine } from '../voice/engine-choice.ts';
+import type { VoiceCalls } from '../voice/voice-calls.ts';
+import { clientFrame, Framer } from './frames.ts';
+import { RuntimeLeg } from './rtc-leg.ts';
+
+export const AUDIO_PORT_PATH = '/calls/audio';
+export const AUDIO_PORT_DEVICE: CallDevice = { key: 'audio-port', name: 'Audio Port' };
+const MAX_BINARY = 64 * 1024;
+const SOCKET_CHUNK = 4_800; // 100 ms for the realtime session's send
+
+/** The part of the runtime leg a link uses (a fake in tests). */
+export interface PortLeg { offer(): Promise<string>; answer(sdp: string): Promise<void>; send(pcm: Uint8Array): void; setMuted(on: boolean): void; close(): void }
+
+export interface AudioPortDeps {
+  services: () => RuntimeServices;
+  log: CallLog;
+  realtime: RealtimeCalls;
+  voice: () => VoiceCalls | undefined;
+  /** The port's current token. */
+  token: () => Promise<string>;
+  leg?: (onAudio: (pcm: Uint8Array) => void, onClosed: (why: string) => void) => PortLeg;
+}
+
+const loopback = (address: string | undefined) => address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+
+/** The token a request carries (header first, else the query). */
+export function requestToken(request: Pick<IncomingMessage, 'headers' | 'url'>): string {
+  const header = request.headers.authorization;
+  if (typeof header === 'string' && /^Bearer\s+/i.test(header)) return header.replace(/^Bearer\s+/i, '').trim();
+  try { return new URL(request.url ?? '/', 'http://127.0.0.1').searchParams.get('token') ?? ''; } catch { return ''; }
+}
+
+const same = (a: string, b: string) => { const x = Buffer.from(a); const y = Buffer.from(b); return x.length === y.length && x.length > 0 && timingSafeEqual(x, y); };
+
+export class AudioPortServer {
+  private readonly deps: AudioPortDeps;
+  private server: Server | null = null;
+  private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_BINARY });
+  private readonly links = new Set<PortLink>();
+  port = 0;
+
+  constructor(deps: AudioPortDeps) { this.deps = deps; }
+
+  /** Listens on 127.0.0.1 only; `port` 0: a free one. Resolves with the port. */
+  listen(port = 0): Promise<number> {
+    const server = createServer((_request, response) => { response.writeHead(426, { 'Content-Type': 'text/plain' }).end('The Audio Port speaks WebSocket at /calls/audio.'); });
+    server.on('upgrade', (request, socket, head) => { void this.upgrade(request, socket, head); });
+    this.server = server;
+    return new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, '127.0.0.1', () => { server.off('error', reject); this.port = (server.address() as { port: number }).port; resolve(this.port); });
+    });
+  }
+
+  get url(): string { return `ws://127.0.0.1:${this.port}${AUDIO_PORT_PATH}`; }
+
+  private async upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+    const refuse = (status: number, text: string) => { try { socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); } catch { /* gone */ } };
+    if (!loopback(request.socket.remoteAddress)) { refuse(403, 'Forbidden'); return; }
+    let path = '';
+    try { path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname; } catch { path = ''; }
+    if (path !== AUDIO_PORT_PATH) { refuse(404, 'Not Found'); return; }
+    let token = '';
+    try { token = await this.deps.token(); } catch { token = ''; }
+    if (!same(requestToken(request), token)) { refuse(401, 'Unauthorized'); return; }
+    this.wss.handleUpgrade(request, socket, head, (ws) => {
+      const link = new PortLink(ws, this.deps, () => this.links.delete(link));
+      this.links.add(link);
+    });
+  }
+
+  close(): void {
+    for (const link of [...this.links]) link.close('The Audio Port closed.');
+    this.links.clear();
+    this.wss.close();
+    this.server?.close();
+    this.server = null;
+  }
+}
+
+/** One client of the port: its attach, its call's audio both ways and its state frames. */
+class PortLink {
+  private readonly ws: WebSocket;
+  private readonly deps: AudioPortDeps;
+  private readonly gone: () => void;
+  private readonly abort = new AbortController();
+  private readonly framer = new Framer();
+  private callId: string | null = null;
+  private leg: PortLeg | null = null;
+  private realtimeId: string | null = null;
+  private source: AudioSource = 'person';
+  private muted = false;
+  private attaching = false;
+  private closed = false;
+  private off: Array<() => void> = [];
+
+  constructor(ws: WebSocket, deps: AudioPortDeps, gone: () => void) {
+    this.ws = ws;
+    this.deps = deps;
+    this.gone = gone;
+    ws.on('message', (data, binary) => {
+      if (binary) this.audio(data as Buffer);
+      else void this.control(String(data));
+    });
+    ws.on('close', () => this.close());
+    ws.on('error', () => this.close());
+  }
+
+  private send(frame: AudioPortServerFrame): void {
+    if (this.ws.readyState === 1) this.ws.send(JSON.stringify(frame));
+  }
+
+  private out(pcm: Uint8Array): void {
+    if (this.ws.readyState !== 1) return;
+    for (const frame of this.framer.push(pcm)) this.ws.send(frame, { binary: true });
+  }
+
+  private audio(data: Buffer): void {
+    if (!this.callId || this.closed || data.byteLength % 2) return;
+    if (this.muted) return;
+    if (this.leg) { this.leg.send(new Uint8Array(data)); return; }
+    if (this.realtimeId) {
+      for (let at = 0; at < data.byteLength; at += SOCKET_CHUNK) {
+        try { this.deps.realtime.send(this.realtimeId, AUDIO_PORT_DEVICE.key, data.subarray(at, at + SOCKET_CHUNK).toString('base64')); } catch { /* the session ended: its pull says why */ }
+      }
+    }
+  }
+
+  private async control(text: string): Promise<void> {
+    const frame = clientFrame(text);
+    if (typeof frame === 'string') { this.send({ t: 'error', message: frame }); return; }
+    if (frame.t === 'mute') { this.muted = frame.on; this.leg?.setMuted(frame.on); return; }
+    if (frame.t === 'end') { if (this.callId) { try { this.deps.log.end(this.callId, AUDIO_PORT_DEVICE.key); } catch { /* ended */ } } this.close('ended'); return; }
+    if (this.callId || this.attaching) { this.send({ t: 'error', message: 'This connection is already attached; open another for another call.' }); return; }
+    this.attaching = true;
+    try { await this.attach(frame); } catch (error) {
+      this.send({ t: 'error', message: error instanceof Error ? error.message : 'The call could not start.' });
+      this.close('attach failed');
+    } finally { this.attaching = false; }
+  }
+
+  private async attach(frame: Extract<AudioPortClientFrame, { t: 'attach' }>): Promise<void> {
+    this.source = frame.source === 'person' ? 'person' : frame.source;
+    const s = this.deps.services();
+    const voice = this.deps.voice();
+    const take = frame.callId;
+    const conversationId = take ? this.deps.log.running().find((call) => call.callId === take)?.conversationId : frame.chatId!;
+    if (!conversationId) throw new WorkforceError('not_found', 'That call is not running on this PC.');
+    if (!s.chats.get(conversationId)) throw new WorkforceError('not_found', 'Chat not found.');
+    const candidates = voice?.candidates() ?? [];
+    const auto = autoEngine(candidates);
+    if (voice && TRANSPORT[auto] === 'webrtc') { await this.attachWebrtc(voice, conversationId, take); return; }
+    if (auto === 'talker') throw new WorkforceError('unavailable', 'The Audio Port needs a live voice: turn on "Use this ChatGPT plan for calls" on a Codex account, or allow realtime voice with an API key. The free voice has no port leg yet.');
+    await this.attachSocket(conversationId, take);
+  }
+
+  private async attachWebrtc(voice: VoiceCalls, conversationId: string, take: string | undefined): Promise<void> {
+    const callId = take ? this.deps.log.take(conversationId, take, AUDIO_PORT_DEVICE, this.abort.signal).callId : this.deps.log.start(conversationId, AUDIO_PORT_DEVICE, this.abort.signal);
+    this.callId = callId;
+    const leg = this.deps.leg?.((pcm) => this.out(pcm), (why) => this.close(why))
+      ?? new RuntimeLeg({ onAudio: (pcm) => this.out(pcm), onClosed: (why) => this.close(why) });
+    this.leg = leg;
+    if (this.muted) leg.setMuted(true);
+    const offer = await leg.offer();
+    const connected = await voice.connect(callId, AUDIO_PORT_DEVICE.key, offer, { source: this.source });
+    if (this.closed) return;
+    await leg.answer(connected.sdp);
+    this.off.push(voice.watch(callId, {
+      heardPartial: (text) => this.send({ t: 'transcript', who: 'person', text, final: false }),
+      heard: (text) => this.send({ t: 'transcript', who: 'person', text, final: true }),
+      said: (text) => this.send({ t: 'transcript', who: 'voice', text, final: true }),
+      answerStarted: () => this.send({ t: 'speaking', who: 'voice' }),
+      answerDone: () => this.send({ t: 'speaking', who: null }),
+      closed: (reason) => this.close(reason),
+    }));
+    this.send({ t: 'attached', callId, conversationId, rate: AUDIO_PORT_RATE, frameBytes: AUDIO_PORT_FRAME_BYTES });
+  }
+
+  private async attachSocket(conversationId: string, take: string | undefined): Promise<void> {
+    const opened = await this.deps.realtime.open(conversationId, AUDIO_PORT_DEVICE, this.abort.signal, take);
+    this.realtimeId = opened.sessionId;
+    const callId = take ?? this.deps.log.running().find((call) => call.conversationId === conversationId && this.deps.log.holder(call.callId) === this.deps.log.who(AUDIO_PORT_DEVICE.key))?.callId;
+    if (!callId) throw new WorkforceError('unavailable', 'The call did not open.');
+    this.callId = callId;
+    this.send({ t: 'attached', callId, conversationId, rate: AUDIO_PORT_RATE, frameBytes: AUDIO_PORT_FRAME_BYTES });
+    void this.pull(opened.sessionId);
+  }
+
+  private async pull(sessionId: string): Promise<void> {
+    let after = 0;
+    while (!this.closed) {
+      let result;
+      try { result = await this.deps.realtime.pull(sessionId, AUDIO_PORT_DEVICE.key, after, this.abort.signal); } catch { this.close('The realtime session ended.'); return; }
+      for (const event of result.events as RealtimeOut[]) {
+        if (event.type === 'audio') this.out(new Uint8Array(Buffer.from(event.data, 'base64')));
+        else if (event.type === 'speaking') this.send({ t: 'speaking', who: 'voice' });
+        else if (event.type === 'done' || event.type === 'interrupted') this.send({ t: 'speaking', who: null });
+        else if (event.type === 'error') this.send({ t: 'error', message: event.message });
+      }
+      after = result.next;
+      if (result.closed) { this.close(result.closed); return; }
+    }
+  }
+
+  close(reason?: string): void {
+    if (this.closed) return;
+    this.closed = true;
+    for (const off of this.off.splice(0)) { try { off(); } catch { /* released */ } }
+    if (this.realtimeId) { try { this.deps.realtime.close(this.realtimeId, AUDIO_PORT_DEVICE.key); } catch { /* ended */ } }
+    this.leg?.close();
+    this.abort.abort(); // the port leaves its call (the call ends with its last device)
+    this.send({ t: 'ended', ...(reason ? { reason } : {}) });
+    try { this.ws.close(1000); } catch { /* gone */ }
+    this.gone();
+  }
+}
