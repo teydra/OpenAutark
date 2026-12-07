@@ -40,8 +40,11 @@ function fitting(entries: Array<{ id: string; name: string }>, wanted: string): 
   return exact.length ? exact : entries.filter((entry) => entry.name.trim().toLowerCase().split(/\s+/)[0] === wanted);
 }
 
-/** The member `raw` names (see the header), or why it names nobody or more than one. */
-function named(ctx: ToolContext, raw: string): string | { refused: string } {
+/**
+ * The member `raw` names (see the header), or why it names nobody or more than one. Also call.invite's lookup of the
+ * people it rings (07.12.2026: an agent passed a colleague's name and nobody was rung).
+ */
+export function namedOne(ctx: ToolContext, raw: string): string | { refused: string } {
   const value = raw.trim();
   if (isHumanActor(value) || ctx.services.org.get(value)) return value;
   const all = directory(ctx);
@@ -67,7 +70,7 @@ function whoExists(all: Array<{ id: string; name: string }>): string {
 export function namedMembers(ctx: ToolContext, raws: readonly string[]): string[] | string {
   const ids: string[] = [];
   for (const raw of raws) {
-    const id = named(ctx, raw);
+    const id = namedOne(ctx, raw);
     if (typeof id !== 'string') return id.refused;
     const why = memberRefusal(ctx, id);
     if (why) return why;
