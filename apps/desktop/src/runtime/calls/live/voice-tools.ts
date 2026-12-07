@@ -36,7 +36,7 @@ export async function voiceTool(parts: VoiceToolParts, entry: LiveEntry, name: V
   switch (name) {
     case 'pass_on': {
       const mode = args.mode === 'now' || args.mode === 'stop' ? args.mode : 'next';
-      if (mode === 'stop') { hub.stopHit(entry, 'voice'); return 'Stopped. I say only "Stopped." and listen until they have explained.'; }
+      if (mode === 'stop') { hub.stopHit(entry, 'voice'); return 'Stopped. My whole answer is "Stopped." ("Gestoppt." in German) and I listen until they have explained.'; }
       const note = str(args.note);
       if (!note) return 'Nothing passed on: the note is empty.';
       await bridge.voiceRead(callId, hub.speaker(entry), note, mode);

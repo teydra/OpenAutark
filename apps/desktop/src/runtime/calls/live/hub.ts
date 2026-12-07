@@ -11,7 +11,7 @@
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { callDevices, callHolder, callState, type CallRecord } from '../../../shared/model/call.ts';
 import {
-  CALL_CAPTION_LINES, SHARED_VOICE, type VoiceMouth, type AudioSource, type CallAgentState, type CallCaptionLine, type CallDeltaLine, type CallLiveHub, type CallLiveState,
+  CALL_CAPTION_LINES, LAST_WORDS_MS, SHARED_VOICE, type VoiceMouth, type AudioSource, type CallAgentState, type CallCaptionLine, type CallDeltaLine, type CallLiveHub, type CallLiveState,
   type CallPersonState, type CallRole, type CallRoleBy, type CallScope, type CallStopState, type CallSummary, type CallVoiceState,
   type GateDecision, type LiveVoiceEvents, type LiveVoiceSession, type VoiceToolName,
 } from '../../../shared/model/call-live.ts';
@@ -64,6 +64,8 @@ export interface LiveEntry {
   seen: Set<string>;
   emitTimer?: unknown;
   lastEmit: number;
+  /** Hung up: waiting for the voice's last words (session.drain) before the end. */
+  closing?: true;
 }
 
 /** What the other live parts do at the hub's moments (live-wiring.ts connects them). */
@@ -168,6 +170,14 @@ export class CallLive implements CallLiveHub {
   close(callId: string, handOver: boolean): void {
     const entry = this.entries.get(callId);
     if (!entry) return;
+    // F2 (hand check 07.12.2026): the person hung up right after speaking – the voice still gets the transcript of those last
+    // words (LAST_WORDS_MS); until then the entry stays, so that line reaches the agents like any other before the end.
+    const drain = handOver && !entry.closing ? entry.session?.drain?.(LAST_WORDS_MS) : undefined;
+    if (drain) {
+      entry.closing = true;
+      void drain.catch(() => undefined).then(() => this.close(callId, handOver));
+      return;
+    }
     this.entries.delete(callId);
     entry.detector.close();
     this.deps.timers.clear(entry.emitTimer);

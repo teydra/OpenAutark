@@ -13,6 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import type { LiveVoiceConfig, LiveVoiceEvents, LiveVoiceSession, VoiceEngineId } from '../../../shared/model/call-live.ts';
 import type { EngineSocket, SocketFactory } from '../realtime/engine.ts';
+import { LastWords, later, type Later } from './last-words.ts';
 import { redactSecrets } from './login-token.ts';
 
 export type LiveDialect = 'codex' | 'public';
@@ -122,8 +123,8 @@ export interface SidebandOptions {
    * that cuts its speech, so the leg does it (OpenAI's guide: "control playback at the client or media relay").
    */
   cut?: (on: boolean) => void;
-  /** Tests: the timer that ends a cut nobody ended (CUT_MAX_MS). */
-  later?: (ms: number, run: () => void) => { stop(): void };
+  /** Tests: the timers (a cut nobody ended, CUT_MAX_MS; the wait for the last words). */
+  later?: Later;
 }
 
 /** A cut ends when the person talks or the voice's next answer begins; at the latest after this. */
@@ -148,6 +149,7 @@ export class LiveSideband implements LiveVoiceSession {
   private informed = new Map<string, string>();
   private instructions: string;
   private quiet: boolean;
+  private readonly last = new LastWords();
 
   constructor(options: SidebandOptions) {
     this.options = options;
@@ -187,8 +189,10 @@ export class LiveSideband implements LiveVoiceSession {
       case 'input_transcript.added': case 'input_transcript.delta': {
         const text = deltaText(event);
         if (!text) return;
-        if (this.answering && !this.turns) this.finishAnswer(''); // no turn events (public dialect): the person talks, the answer is over
-        this.uncut(); // the person talks: what the voice says next is an answer to them
+        if (!this.last.on) {
+          if (this.answering && !this.turns) this.finishAnswer(''); // no turn events (public dialect): the person talks, the answer is over
+          this.uncut(); // the person talks: what the voice says next is an answer to them
+        }
         if (!this.heardText) { this.userFlushed = false; events.speechStarted(); }
         this.heardText += text;
         events.heardPartial(this.heardText.trim(), 'person-mic');
@@ -198,6 +202,7 @@ export class LiveSideband implements LiveVoiceSession {
         const text = deltaText(event);
         if (!text) return;
         this.flushHeard();
+        if (this.last.on) { this.last.end(); return; } // hung up: the person's turn is over and no one hears the answer
         if (!this.answering) this.startAnswer();
         this.saidText += text;
         return;
@@ -205,7 +210,7 @@ export class LiveSideband implements LiveVoiceSession {
       case 'turn.created': {
         this.turns = true;
         const role = turnOf(event)?.role;
-        if (role === 'assistant') { this.flushHeard(); if (!this.answering) this.startAnswer(); }
+        if (role === 'assistant') { this.flushHeard(); if (this.last.on) this.last.end(); else if (!this.answering) this.startAnswer(); }
         return;
       }
       case 'turn.done': {
@@ -215,18 +220,21 @@ export class LiveSideband implements LiveVoiceSession {
         if (turn?.role === 'user') {
           const partly = this.turnFlushed; // an answer began mid-turn: pieces of this turn already went out as lines
           this.turnFlushed = false;
-          if (!this.heardText && this.userFlushed) return; // its words went out already (the answer began first)
-          // Only the rest, never the whole turn again: a repeat would be a second line of the person (hand check 07.12.2026:
-          // "Warte, wie" + "heißt die" + "Warte, wie heißt die Datei" made the stop detector's twice rule stop the work).
-          if (!partly) this.heardText = transcript || this.heardText;
-          this.flushHeard();
-          this.turnFlushed = false;
+          // its words went out already (the answer began first); else only the rest, never the whole turn again: a repeat
+          // would be a second line of the person (hand check 07.12.2026: "Warte, wie" + "heißt die" + "Warte, wie heißt die
+          // Datei" made the stop detector's twice rule stop the work).
+          if (this.heardText || !this.userFlushed) {
+            if (!partly) this.heardText = transcript || this.heardText;
+            this.flushHeard();
+            this.turnFlushed = false;
+          }
+          if (this.last.on) this.last.end();
           return;
         }
-        if (turn?.role === 'assistant') this.finishAnswer(transcript);
+        if (turn?.role === 'assistant' && !this.last.on) this.finishAnswer(transcript);
         return;
       }
-      case 'output_audio.done': case 'response.done': this.finishAnswer(''); return;
+      case 'output_audio.done': case 'response.done': if (!this.last.on) this.finishAnswer(''); return;
       case 'delegation.created': {
         const item = (event.item ?? event.delegation) as Record<string, unknown> | undefined;
         if (item && item.target && item.target !== 'client') return;
@@ -234,6 +242,7 @@ export class LiveSideband implements LiveVoiceSession {
         this.flushHeard();
         const asked = contentText(item?.content) || this.lastHeard || 'The person asked for help in the call.';
         events.delegated(asked, 'now');
+        if (this.last.on) this.last.end();
         return;
       }
       case 'usage.updated': {
@@ -329,8 +338,7 @@ export class LiveSideband implements LiveVoiceSession {
       try { this.options.cut?.(true); } catch { /* the leg's own */ }
     }
     this.cutTimer?.stop();
-    const later = this.options.later ?? ((ms: number, run: () => void) => { const timer = setTimeout(run, ms); timer.unref?.(); return { stop: () => clearTimeout(timer) }; });
-    this.cutTimer = later(CUT_MAX_MS, () => { this.cutTimer = null; this.uncut(); });
+    this.cutTimer = (this.options.later ?? later)(CUT_MAX_MS, () => { this.cutTimer = null; this.uncut(); });
   }
 
   inform(text: string, key?: string): void {
@@ -361,10 +369,28 @@ export class LiveSideband implements LiveVoiceSession {
     this.send({ type: 'session.update', session: { instructions: text } });
   }
 
+  /**
+   * The person hung up (last-words.ts): the voice is cut at the leg at once and nothing it answers now is said; the wait
+   * ends when their last turn went out as a heard line, or at `maxMs`. The relay has no ears left (its data channel ended).
+   */
+  drain(maxMs: number): Promise<void> {
+    if (this.closed || this.options.relay) return Promise.resolve();
+    if (!this.last.on) {
+      this.cutTimer?.stop();
+      this.cutTimer = null;
+      this.cutting = true;
+      try { this.options.cut?.(true); } catch { /* the leg's own */ }
+      this.answering = false;
+      this.saidText = '';
+    }
+    return this.last.start(maxMs, this.options.later ?? later, () => this.flushHeard());
+  }
+
   close(): void { this.end(); }
 
   private end(reason?: string): void {
     if (this.closed) return;
+    this.last.end();
     this.cutTimer?.stop();
     if (this.codex) { const socket = this.socket; if (socket && this.open) { try { socket.send(JSON.stringify({ type: 'session.close' })); } catch { /* gone */ } } else this.options.relay?.({ type: 'session.close' }); }
     this.closed = true;

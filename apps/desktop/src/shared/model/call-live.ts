@@ -6,6 +6,7 @@
 
 import type { StopSignal } from '../flow/pending.ts'; // the part of an AbortSignal shared code may name (an AbortSignal fits)
 import type { CallState } from './call.ts';
+import type { VoiceMouth } from './call-voice-keys.ts';
 
 // ------------------------------------------------------------------ who is in the call
 
@@ -85,18 +86,7 @@ export interface CallVoiceState {
   planStatus?: string;
 }
 
-/** calls.voiceControl event for a device's media leg: the live voice ended, the call goes on in the free voice. */
-export const VOICE_ENDED = 'autark.voice_ended';
-/**
- * calls.voiceControl event for a media leg: its voice session stayed mute (it took a tell and started no answer) – the leg
- * offers again with a fresh peer connection (calls.voiceOffer {renew: true}); the call, its hub and its lines go on.
- * `agentId`: the mouth to renew; none: the call's shared voice.
- */
-export const VOICE_RENEW = 'autark.voice_renew';
-/** The key of a call's shared voice – the one session that speaks for every agent in (a one-voice call's only one). */
-export const SHARED_VOICE = '';
-/** How a session joins its call's hub: an agent's own mouth (else the shared voice), and whether it is the call's one ear. */
-export interface VoiceMouth { agentId: string; ear?: boolean }
+export { LAST_WORDS_MS, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type VoiceMouth } from './call-voice-keys.ts';
 
 /** Where a piece of audio came from. Only person-mic and person may stop agents or count as the person's instruction. */
 export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}`;
@@ -281,6 +271,12 @@ export interface LiveVoiceSession {
   /** New standing instructions from now on. */
   redirect(instructions: string): void;
   setQuiet(quiet: boolean): void;
+  /**
+   * The person hung up: the voice is silent and answers nothing more, but the transcript of their last words comes about
+   * 1 s after the speech – resolves once that line went out (heard) or after `maxMs`. The same promise for every caller;
+   * close() still ends the session at once. Engines without it close at once.
+   */
+  drain?(maxMs: number): Promise<void>;
   close(): void;
 }
 

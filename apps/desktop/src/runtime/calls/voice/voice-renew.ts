@@ -40,6 +40,7 @@ export function renewable(held: Held, told: (text: string) => void): GuardedSess
     tell: (text) => { now().tell(text); told(text); },
     redirect: (text) => { held.rules = text; now().redirect(text); },
     setQuiet: (quiet) => { held.quiet = quiet; now().setQuiet(quiet); },
+    ...(raw.drain ? { drain: (maxMs: number) => now().drain?.(maxMs) ?? Promise.resolve() } : {}),
     close: () => now().close(),
     feed: (event) => now().feed?.(event),
   };

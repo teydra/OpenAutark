@@ -25,7 +25,7 @@ import { voicesOf, type CallLive, type LiveEntry } from './hub.ts';
 import { personSource } from './stop-detector.ts';
 
 /** What the voice is told after a stop (§5.4 rule 7). */
-export const STOPPED_RULE = 'My work is stopped. I say only "Stopped." ("Gestoppt." in German) and listen until they have explained.';
+export const STOPPED_RULE = 'My work is stopped. My whole answer is one word, "Stopped." ("Gestoppt." in German) – nothing else – and I listen until they have explained.';
 export const HOLD_ENDED = 'Hold ended after 10 min – the stopped work stays paused until someone continues it.';
 export const STAYS_STOPPED = 'The call ended: the work stays stopped – Continue in the chat.';
 /** The dispatcher's own release comes a little after ours (a safety net if this PC's timer never runs). */

@@ -18,7 +18,7 @@
 
 import { effect } from '@preact/signals';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
-import { VOICE_ENDED, VOICE_RENEW } from '../../../shared/model/call-live.ts';
+import { LAST_WORDS_MS, VOICE_ENDED, VOICE_RENEW } from '../../../shared/model/call-live.ts';
 import type { LiveCall } from '../../../shared/model/call.ts';
 import { meterLevel, rms } from '../../lib/pcm.ts';
 import type { rpc } from '../../lib/rpc.ts';
@@ -100,6 +100,8 @@ export class MediaLeg {
   private cut = false;
   private connected = false;
   private closed = false;
+  /** Hung up: the connection lingers for the last words (hangUp), nothing else happens on it. */
+  private hung = false;
   private seen = false;
   private goneAt = 0;
   private loudAt = 0;
@@ -208,7 +210,7 @@ export class MediaLeg {
    * voice goes on as it was.
    */
   private async renew(): Promise<void> {
-    if (this.closed || this.renewing || !this.stream || !this.pc) return;
+    if (this.closed || this.hung || this.renewing || !this.stream || !this.pc) return;
     this.renewing = true;
     const pc = this.deps.peer();
     try {
@@ -220,7 +222,7 @@ export class MediaLeg {
       await pc.setLocalDescription(offer);
       await this.gathered(pc);
       const answer = await this.deps.call('calls.voiceOffer', { callId: this.callId, sdp: pc.localDescription?.sdp ?? offer.sdp ?? '', renew: true });
-      if (this.closed) { pc.close(); return; }
+      if (this.closed || this.hung) { pc.close(); return; } // hung up meanwhile: the old connection takes the last words
       await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
       const old = this.pc;
       const oldChannel = this.channel;
@@ -236,6 +238,22 @@ export class MediaLeg {
     } finally {
       this.renewing = false;
     }
+  }
+
+  /**
+   * The person hung up (F2, hand check 07.12.2026): the microphone sends silence and the voice is muted at once, but the
+   * connection stays up for LAST_WORDS_MS, so the voice hears the end of the last turn and its transcript still comes.
+   */
+  hangUp(): void {
+    if (this.closed || this.hung) return;
+    this.hung = true;
+    for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = false;
+    this.cut = true;
+    if (this.audio) this.audio.muted = true;
+    for (const off of this.off.splice(0)) { try { off(); } catch { /* gone */ } } // the mute effect would enable the track again
+    micMeter.clear();
+    playMeter.clear();
+    void this.deps.wait(LAST_WORDS_MS).catch(() => undefined).then(() => this.stop());
   }
 
   private release(): void {
@@ -315,6 +333,7 @@ export class MediaLeg {
 
   private end(reason?: string): void {
     if (this.closed) return;
+    if (this.hung) { this.stop(); return; } // the person hung up: no other end to report
     this.stop();
     this.events.ended(reason);
   }
@@ -359,7 +378,7 @@ export async function startMedia(callId: string, holder: string, deps: MediaLegD
 export function stopMedia(): void {
   const leg = current;
   current = null;
-  leg?.stop();
+  leg?.hangUp();
 }
 
 /** Another microphone: remembered, and the running leg switches to it. */

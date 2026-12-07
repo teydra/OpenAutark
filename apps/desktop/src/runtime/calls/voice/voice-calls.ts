@@ -33,6 +33,7 @@ import { withinPlan } from '../../accounts/paid-lock.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
 import { personSource } from '../live/stop-detector.ts';
 import { CallLimits } from './call-limits.ts';
+import { afterLastWords } from './last-words.ts';
 import { guardOutside, outsideRequest, ownerName } from './outside-leg.ts';
 import { realtimeChoice, realtimeRefusal } from '../realtime/setup.ts';
 import { autoEngine, engineCandidates, fallbackLine, tryOrder, type EngineCandidate } from './engine-choice.ts';
@@ -65,7 +66,9 @@ export class VoiceCalls {
     this.timers = deps.timers ?? realTimers;
     this.limits = new CallLimits(this.timers, () => this.s.clock.now());
     this.offs = [
-      deps.log.onEnd((_conversationId, callId) => { this.end(callId); this.limits.forget(callId); }),
+      // hung up: the voice ends once the last words' transcript went out (F2, last-words.ts)
+      // (the shared voice's last words; a call of mouths only ends at once)
+      deps.log.onEnd((_conversationId, callId) => { const held = this.voice(callId); afterLastWords(held?.closed ? undefined : held?.raw, () => { if (this.voice(callId) === held) this.end(callId); }); this.limits.forget(callId); }),
       // the free voice opens with a call only when Auto picks it (a live voice's call has none until its leg fails)
       deps.log.onStart((conversationId, callId) => { try { if (this.usesTalker(callId)) deps.talker?.(conversationId, callId); } catch { /* the voice is not available here: no talker either */ } }),
     ];
