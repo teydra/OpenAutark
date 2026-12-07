@@ -272,17 +272,19 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
   await scheme('dark'); await shot('09-tasks-dark'); await scheme('light');
   const paneRow = page.locator('.workspace-pane .tasks-page .todo-row .todo-open').first();
   if (await paneRow.count()) {
+    const before = await page.evaluate(() => location.hash);
     await paneRow.click();
     await page.locator('.main-slot .chat-view .chat-header').waitFor();
     assert.match(await page.evaluate(() => location.hash), /^#\/tasks\/[^?]+/, 'the task opens as its chat in the main zone');
     assert.equal(await page.locator('.workspace-pane .tasks-page.in-pane').count(), 1, 'the pane stays on its Tasks page');
     await shot('12-tasks-detail-light');
     await page.locator('.main-slot .chat-header').getByRole('button', { name: 'Back' }).click();
-    // opened from outside the Tasks page, Back shows that page in its place (tasks/jump.ts closeTask); Notes below
-    // opens the shown chat's notes, so the chat comes back first
-    await page.locator('.main-slot .tasks-page').waitFor();
-    await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, first.id);
-    await page.locator('.main-slot textarea.composer-input').waitFor();
+    // Back goes to where the person came from – here what the main zone showed before the pane's row opened the task –,
+    // never the Tasks page in its place (tasks/jump.ts closeTask; Konrad 07.12.2026)
+    await page.waitForFunction((hash) => location.hash === hash, before);
+    assert.equal(await page.locator('.main-slot .tasks-page').count(), before.startsWith('#/tasks') ? 1 : 0, 'the main zone shows what it showed before');
+    if (!before.startsWith(`#/chat/${first.id}`)) await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, first.id);
+    await page.locator('.main-slot textarea.composer-input').waitFor(); // Notes below opens the shown chat's notes
   }
   await panel('Notes', () => page.locator('.pane-notes-field').waitFor());
   // B-078 (T6b): Screen and Activity left the new-tab list

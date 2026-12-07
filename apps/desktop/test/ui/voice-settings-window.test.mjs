@@ -2,6 +2,8 @@
 // demo engine in an isolated test profile:
 //   * #/settings/models: the Voice group (#settings-voice) holds "Reading voice" and "Learned words"; the call voice is the
 //     "Voice conversation" use row in #settings-uses (provider: the keys that talk, or This PC);
+//   * while paid use is off (routing.allowPaidFallback) the OpenAI key billed per use is in the provider list, disabled, with
+//     "paid use is off" and where to turn it on (settings.json: routing.allowPaidFallback); a click on it saves nothing;
 //   * Voice conversation starts on This PC (voice.realtime 'off'); with an OpenAI key (a local OpenAI-shaped model list stands
 //     in for OpenAI) the key is offered and picking it saves routing.voice "<key id>:<VOICE_DEFAULTS.openai>" and voice.realtime 'auto';
 //     back to This PC saves 'off'; the row never moves;
@@ -101,13 +103,31 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   // An OpenAI key: offered for the call voice; picking it saves its realtime model; nothing moves.
   const openai = await fakeOpenAi();
   t.after(() => openai.close());
-  // a key billed per use serves calls only while paid use is allowed (30.11.2026, accounts/paid-lock.ts) – this person allows it
-  await rpc.call('settings.update', { routing: { allowPaidFallback: true } });
+  // a key billed per use serves calls only while paid use is allowed (30.11.2026, accounts/paid-lock.ts). With paid use off
+  // (07.12.2026) the row shows the key, disabled, with why and where paid use is turned on – a pick there saves nothing.
+  assert.notEqual((await current()).routing.allowPaidFallback, true, 'paid use starts off');
   const key = await rpc.call('accounts.add', { provider: 'openai', label: 'Voice key', apiKey: 'sk-test-voice-0000000000', baseUrl: openai.url });
   const rows = [ROW, `${ROW} .set-row-hint`, '#settings-voice'];
   // the key's row comes in above and pushes the use row down: measure once it is in and the row is in view (else the click's
   // own scroll-into-view reads as a move)
   await page.locator('#settings-models .account-row', { hasText: 'Voice key' }).waitFor({ timeout: 15_000 });
+  await conversation.scrollIntoViewIfNeeded();
+  await provider.click();
+  const locked = page.getByRole('option', { name: /Voice key/ });
+  await locked.waitFor({ timeout: 15_000 });
+  assert.equal(await locked.getAttribute('aria-disabled'), 'true', 'the key is shown, disabled');
+  const why = (await locked.locator('small').textContent()).trim();
+  assert.match(why, /paid use is off/, 'with the reason');
+  assert.match(why, /settings\.json: routing\.allowPaidFallback/, 'and where paid use is turned on');
+  await shot('voice-settings-02-paid-off');
+  await locked.click({ force: true }); // a person can still press it: the press must save nothing
+  await page.waitForTimeout(400);
+  assert.equal((await voice()).realtime, 'off', 'a disabled key is no pick: nothing saved');
+  assert.match(await provider.textContent(), /This PC/);
+  if (await page.locator('.select-list').count()) await page.keyboard.press('Escape');
+  // this person allows paid use: the key becomes an ordinary choice
+  await rpc.call('settings.update', { routing: { allowPaidFallback: true } });
+  await page.waitForTimeout(300);
   await conversation.scrollIntoViewIfNeeded();
   await expectStable(page, rows, async () => {
     await provider.click();

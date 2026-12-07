@@ -77,7 +77,7 @@ function UseRow(props: { use: ModelUse; now: UseNow | undefined }) {
   const mine = Object.values(pulls).filter((entry) => offers.some((offer) => offer.id === entry.id && offer.purpose === use));
   // a running download first: the model picked in the select need not be the one the action offers
   const pull = mine.find((entry) => running(entry)) ?? (target ? pulls[target] : mine.find((entry) => entry.state === 'failed'));
-  const view = useRowView(use, now, models.value, accounts.value, offers, pull, can('voice.pullLocal'), entries);
+  const view = useRowView(use, now, models.value, accounts.value, offers, pull, can('voice.pullLocal'), entries, settings.value?.routing.allowPaidFallback === true);
   const locked = !now || !can('settings.update');
   const pickProvider = (provider: string) => {
     const write = writeProvider(use, provider, models.value, accounts.value, offers, settings.value?.voice);

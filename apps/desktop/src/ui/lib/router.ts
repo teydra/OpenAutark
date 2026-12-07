@@ -132,9 +132,22 @@ export function navigate(requested: Route, options: { replace?: boolean } = {}):
   const hash = formatRoute(next);
   if (route.value.view !== 'settings') lastWorkRoute = route.value;
   if (location.hash === hash) { route.value = next; return; }
-  if (options.replace) history.replaceState(null, '', hash);
-  else history.pushState(null, '', hash);
+  if (options.replace) history.replaceState(history.state, '', hash); // a replace keeps whether an entry stands behind it
+  else history.pushState({ [PUSHED]: true }, '', hash);
   route.value = next;
+}
+
+/** Marks a history entry this page pushed: an entry of ours stands behind it, so Back has somewhere to go. */
+const PUSHED = 'autark-pushed';
+
+/**
+ * True when Back has an entry of this app to return to – the current entry was pushed by navigate (or a layer on top of
+ * one); false on a cold start or a link straight into this address. history.length alone can't say it: it counts
+ * forward entries and other pages too.
+ */
+export function canGoBack(): boolean {
+  const state = typeof history === 'undefined' ? null : (history.state as Record<string, unknown> | null | undefined);
+  return !!state && (state[PUSHED] === true || state['autark-layer'] === true);
 }
 
 /**
@@ -154,9 +167,10 @@ export function toggleSettings(): void {
   else navigate({ view: 'settings' });
 }
 
+/** Back to where the person came from (an entry of ours behind this one); the Tasks page in place when there is none. */
 export function back(): void {
-  if (history.length > 1) history.back();
-  else navigate({ view: 'tasks' });
+  if (canGoBack()) history.back();
+  else navigate({ view: 'tasks' }, { replace: true });
 }
 
 /** Owner 18.11.2026 (the floating to-do button): the chat whose call starts once its header shows (CallHeader.tsx). */
@@ -189,7 +203,7 @@ export function takeCallRoute(hash: string): void {
   if (answer) answerRequest.value = answer;
   else if (/[?&]call=1(&|$)/.test(hash)) callRequest.value = next.id;
   else return;
-  history.replaceState(null, '', formatRoute(next));
+  history.replaceState(history.state, '', formatRoute(next));
 }
 
 export function startRouter(): void {
