@@ -42,8 +42,10 @@ const UNSAFE_FEATURES = ['computer_use', 'browser_use'];
 /**
  * Env vars never handed to engine processes (keys stay in-process for HTTP engines only): every
  * provider key variable of the one env → provider table (PR5 ENV_KEY_PROVIDERS), OLLAMA_API_KEY included.
+ * #28 (Autark-Plus), Grok Build: its older name of the xAI key, and the two variables that would put another
+ * login in place of the one in the account's GROK_HOME (GROK_AUTH inline, GROK_AUTH_PATH another file).
  */
-export const STRIPPED_ENV: readonly string[] = Object.keys(ENV_KEY_PROVIDERS);
+export const STRIPPED_ENV: readonly string[] = [...Object.keys(ENV_KEY_PROVIDERS), 'GROK_CODE_XAI_API_KEY', 'GROK_AUTH', 'GROK_AUTH_PATH'];
 
 export function childEnv(base: NodeJS.ProcessEnv, extra: Record<string, string | undefined>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base };

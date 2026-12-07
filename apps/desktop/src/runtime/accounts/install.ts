@@ -9,6 +9,10 @@
 // `npm install -g @google/gemini-cli` (Node.js 20 or newer); without npm the error says so.
 // Google Antigravity (07.12.2026): its official installer (antigravity.google/cli/install.ps1 on Windows →
 // %LOCALAPPDATA%\agy\bin\agy.exe, install.sh elsewhere → ~/.local/bin/agy; checksum-verified, self-updating).
+// #28 (Autark-Plus): Grok Build: xAI's installer (x.ai/cli/install.ps1 / install.sh → ~/.grok/bin; the classic CLI,
+// not the "unified" one), `npm i -g @xai-official/grok` only when that failed and npm exists. Kimi Code: its installer's
+// global mirror (code.kimi.ai/kimi-code/install.ps1 / install.sh → ~/.kimi-code/bin) – the code.kimi.com one marks the
+// PC as mainland China and sends `kimi login` there.
 // B-051 integration: demo mode (WORKFORCE_FAKE_ENGINE, e2e and window tests) never runs a real installer.
 // B-080 wave 3 (live 08.–09.11.2026: Codex's shell on Windows was Windows PowerShell 5.1, whose pipes into programs are
 // ASCII – "Nächste" reached a file as "N?chste"): PowerShell 7 for the engines' shells, the way the CLIs come –
@@ -30,17 +34,19 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { pwshDir } from '../engines/wf-shim.ts';
 
 /** npm's newest release, by name: an install and an update are the same command. */
-const NPM_PACKAGES = { codex: '@openai/codex@latest', 'gemini-cli': '@google/gemini-cli@latest' } as const;
+const NPM_PACKAGES = { codex: '@openai/codex@latest', 'gemini-cli': '@google/gemini-cli@latest', 'grok-cli': '@xai-official/grok@latest' } as const;
 export const INSTALL_FAILED: Readonly<Record<InstallableCli, string>> = {
   claude: 'Could not install Claude Code. Check your connection and try again.',
   codex: 'Could not install Codex. Check your connection and try again.',
   'gemini-cli': 'Could not install Gemini CLI. Check your connection and try again.',
   antigravity: 'Could not install Google Antigravity. Check your connection and try again.',
+  'grok-cli': 'Could not install Grok Build. Check your connection and try again.',
+  'kimi-cli': 'Could not install Kimi Code. Check your connection and try again. On Windows, Kimi Code also needs Git for Windows (git-scm.com).',
 };
 /** AF-024: Gemini CLI comes only through npm. */
 export const GEMINI_NEEDS_NODE = 'Gemini CLI needs Node.js 20 or newer. Install it from nodejs.org, then try again.';
 /** The executable each installable CLI is found as. */
-const EXECUTABLE: Readonly<Record<InstallableCli, CliId>> = { claude: 'claude', codex: 'codex', 'gemini-cli': 'gemini', antigravity: 'agy' };
+const EXECUTABLE: Readonly<Record<InstallableCli, CliId>> = { claude: 'claude', codex: 'codex', 'gemini-cli': 'gemini', antigravity: 'agy', 'grok-cli': 'grok', 'kimi-cli': 'kimi' };
 /** Demo mode: the fake engine needs no CLI, and a real installer must never run there. */
 export const INSTALL_OFF_IN_DEMO = 'The demo does not install programs.';
 const INSTALL_MS = 5 * 60_000;
@@ -72,7 +78,21 @@ export function antigravityInstaller(platform: NodeJS.Platform, env?: NodeJS.Pro
     : { command: '/bin/bash', env, args: ['-c', 'set -o pipefail; curl -fsSL https://antigravity.google/cli/install.sh | bash'] };
 }
 
-/** `npm install -g <package>@latest` (Codex's fallback install and its npm update; Gemini CLI's only route); npm.cmd cannot be spawned without a shell – all arguments are constants, so cmd /c is safe. */
+/** #28 (Autark-Plus): Grok Build's official installer, stable channel (docs.x.ai/build; the classic CLI – providers.ts). */
+export function grokInstaller(platform: NodeJS.Platform, env?: NodeJS.ProcessEnv): InstallRoute {
+  return platform === 'win32'
+    ? { command: 'powershell.exe', env, args: ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference = 'Stop'; & ([scriptblock]::Create((Invoke-RestMethod 'https://x.ai/cli/install.ps1')))"] }
+    : { command: '/bin/bash', env, args: ['-c', 'set -o pipefail; curl -fsSL https://x.ai/cli/install.sh | bash'] };
+}
+
+/** Kimi Code's official installer from its global mirror (kimi.com/code/docs). */
+export function kimiInstaller(platform: NodeJS.Platform, env?: NodeJS.ProcessEnv): InstallRoute {
+  return platform === 'win32'
+    ? { command: 'powershell.exe', env, args: ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference = 'Stop'; & ([scriptblock]::Create((Invoke-RestMethod 'https://code.kimi.ai/kimi-code/install.ps1')))"] }
+    : { command: '/bin/bash', env, args: ['-c', 'set -o pipefail; curl -fsSL https://code.kimi.ai/kimi-code/install.sh | bash'] };
+}
+
+/** `npm install -g <package>@latest` (Codex's and Grok Build's fallback install, Codex's npm update; Gemini CLI's only route); npm.cmd cannot be spawned without a shell – all arguments are constants, so cmd /c is safe. */
 export function npmInstaller(npm: Executable, platform: NodeJS.Platform, env?: NodeJS.ProcessEnv, pkg: string = NPM_PACKAGES.codex): InstallRoute {
   if (platform === 'win32' && npm.path.toLowerCase().endsWith('.cmd') && npm.command === npm.path) {
     return { command: 'cmd.exe', env, args: ['/d', '/s', '/c', 'npm', 'install', '-g', pkg] };
@@ -93,6 +113,12 @@ export async function installCli(provider: InstallableCli, deps: InstallDeps): P
     if (await runRoute(antigravityInstaller(platform, deps.env), provider, deps)) return true;
   } else if (provider === 'claude') {
     if (await runRoute(claudeInstaller(platform, deps.env), provider, deps)) return true;
+  } else if (provider === 'kimi-cli') {
+    if (await runRoute(kimiInstaller(platform, deps.env), provider, deps)) return true;
+  } else if (provider === 'grok-cli') { // #28: the official installer, npm when that failed and npm exists
+    if (await runRoute(grokInstaller(platform, deps.env), provider, deps)) return true;
+    const npm = await deps.finder.find('npm', { force: true });
+    if (npm && await runRoute(npmInstaller(npm, platform, deps.env, NPM_PACKAGES['grok-cli']), provider, deps)) return true;
   } else {
     if (await runRoute(codexInstaller(platform, deps.env), provider, deps)) return true;
     const npm = await deps.finder.find('npm', { force: true }); // Node may have been installed meanwhile

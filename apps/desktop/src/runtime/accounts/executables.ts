@@ -1,4 +1,6 @@
-// Finds the official CLIs (codex, claude, gemini, copilot, kimi …) on this PC.
+// Finds the official CLIs (codex, claude, gemini, copilot, kimi, grok …) on this PC.
+// #28: Grok Build and Kimi Code are looked for where their installers put the binary (~/.grok/bin, GROK_BIN_DIR;
+// ~/.kimi-code/bin, KIMI_INSTALL_DIR/bin), which only a new shell has on its PATH.
 // B-051 L2: a forced lookup (`find(id, { force: true })`, e.g. before and after an install) on Windows
 // also searches the PATH as Windows has it now (FinderEnv.freshPath – fresh-path.ts, wired by
 // defaultFinderEnv), so Node.js or a CLI installed while the app runs is found without a restart; the
@@ -13,7 +15,7 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import { freshPath } from './fresh-path.ts';
 
-export type CliId = 'codex' | 'claude' | 'gemini' | 'agy' | 'copilot' | 'kimi' | 'tailscale' | 'npm' | 'node';
+export type CliId = 'codex' | 'claude' | 'gemini' | 'agy' | 'copilot' | 'kimi' | 'grok' | 'tailscale' | 'npm' | 'node';
 
 /** How to start a CLI: `command` plus fixed leading args (e.g. node + script for js shims). */
 export interface Executable {
@@ -99,6 +101,18 @@ export class ExecutableFinder {
       last.push(...lone);
     }
     if (win && id === 'agy' && env.LOCALAPPDATA) candidates.push(join(env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe')); // the Antigravity CLI installer's place
+    // #28: the native binaries the official installers place (before the PATH: Grok's npm shim is a Node script that
+    // copies the 180 MB binary into every GROK_HOME it is started with).
+    if (id === 'grok') {
+      const exe = win ? 'grok.exe' : 'grok';
+      if (env.GROK_BIN_DIR) candidates.push(join(env.GROK_BIN_DIR, exe));
+      candidates.push(join(home, '.grok', 'bin', exe));
+    }
+    if (id === 'kimi') {
+      const exe = win ? 'kimi.exe' : 'kimi';
+      if (env.KIMI_INSTALL_DIR) candidates.push(join(env.KIMI_INSTALL_DIR, 'bin', exe));
+      candidates.push(join(home, '.kimi-code', 'bin', exe));
+    }
     if (win && id === 'tailscale') candidates.push(join(env.ProgramFiles ?? 'C:\\Program Files', 'Tailscale', 'tailscale.exe'));
     if (win && env.APPDATA) dirs.push(join(env.APPDATA, 'npm'));
     const delimiter = win ? ';' : ':';

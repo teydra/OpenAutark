@@ -3,6 +3,9 @@
 // (the first of cli-homes.ts loginFiles) holds the login: whether it can still be refreshed, the token it refreshes with,
 // its own time (Codex last_refresh, Claude Code's and Gemini CLI's token expiry, else the file's mtime), whose it is
 // (Codex tokens.account_id, else the id token's subject) and the e-mail it names (Codex: the id token's).
+// Grok Build's auth.json is a map of sign-in scopes ("https://auth.x.ai::<client>") to logins: the newest one that can be
+// refreshed is the login; its create_time (stamped at each refresh), principal_id or user_id and email are read
+// (xai-org/grok-build, xai-grok-login/src/model.rs).
 // Owns: these readings and takeLogin's copy. Never: logs, returns or shows a file's content, or writes into the folder it
 // takes a login from.
 
@@ -23,8 +26,17 @@ export function parseLogin(bytes: Buffer): Json | undefined {
   try { const value = JSON.parse(bytes.toString('utf8')) as unknown; return isJson(value) ? value : undefined; } catch { return undefined; }
 }
 
+const timeOf = (value: unknown) => Date.parse(String(value ?? '')) || 0;
+
+/** The login in Grok Build's auth.json: the newest scope entry with a refresh token. */
+function grokLogin(file: Json): Json | undefined {
+  return Object.values(file).filter(isJson).filter((entry) => text(entry.refresh_token))
+    .sort((a, b) => timeOf(b.create_time) - timeOf(a.create_time))[0];
+}
+
 /** Whether the deciding file holds a login the CLI can refresh. */
 export function signedIn(provider: string, file: Json): boolean {
+  if (provider === 'grok-cli') return Boolean(grokLogin(file));
   if (provider === 'codex') return Boolean((isJson(file.tokens) && text(file.tokens.refresh_token)) || text(file.OPENAI_API_KEY));
   if (provider === 'claude') return isJson(file.claudeAiOauth) && Boolean(text(file.claudeAiOauth.refreshToken));
   return Boolean(text(file.refresh_token));
@@ -32,6 +44,7 @@ export function signedIn(provider: string, file: Json): boolean {
 
 /** The token the CLI refreshes with; the same one in two homes is one login in two accounts (each refresh ends the other's). */
 export function refreshToken(provider: string, file: Json): string | undefined {
+  if (provider === 'grok-cli') return text(grokLogin(file)?.refresh_token);
   if (provider === 'codex') return isJson(file.tokens) ? text(file.tokens.refresh_token) : undefined;
   if (provider === 'claude') return isJson(file.claudeAiOauth) ? text(file.claudeAiOauth.refreshToken) : undefined;
   return text(file.refresh_token);
@@ -40,6 +53,7 @@ export function refreshToken(provider: string, file: Json): string | undefined {
 /** The login's own time, else the file's mtime. */
 export function loginTime(provider: string, file: Json, mtime: number): number {
   const at = provider === 'codex' ? Date.parse(String(file.last_refresh ?? ''))
+    : provider === 'grok-cli' ? timeOf(grokLogin(file)?.create_time)
     : provider === 'claude' ? Number(isJson(file.claudeAiOauth) ? file.claudeAiOauth.expiresAt : Number.NaN)
       : Number(file.expiry_date);
   return Number.isFinite(at) && at > 0 ? at : Math.floor(mtime);
@@ -47,6 +61,7 @@ export function loginTime(provider: string, file: Json, mtime: number): number {
 
 /** Whose login it is, where the file says so. */
 export function identity(provider: string, file: Json): string | undefined {
+  if (provider === 'grok-cli') { const login = grokLogin(file); return text(login?.principal_id) ?? text(login?.user_id); }
   if (provider === 'codex') return isJson(file.tokens) ? text(file.tokens.account_id) : undefined;
   const token = text(file.id_token);
   try {
@@ -55,8 +70,9 @@ export function identity(provider: string, file: Json): string | undefined {
   } catch { return undefined; }
 }
 
-/** The e-mail a login file names (Codex: its id token's claim); undefined where the file names none (Claude Code). */
+/** The e-mail a login file names (Codex: its id token's claim; Grok Build: its field); undefined where the file names none (Claude Code). */
 export function loginEmail(provider: string, file: Json): string | undefined {
+  if (provider === 'grok-cli') return text(grokLogin(file)?.email);
   const token = provider === 'codex' && isJson(file.tokens) ? text(file.tokens.id_token) : undefined;
   try {
     const claims = token ? JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as unknown : undefined;

@@ -1,6 +1,6 @@
 // Display facts about providers for the model setup: names, groups, state chip texts,
-// how each official sign-in runs (Codex, Claude Code, Gemini CLI and Google Antigravity in the browser; Copilot CLI and Kimi Code in a
-// terminal window) and what a plan row says and offers for a CLI the PC scan looked for (cliRowView).
+// how each official sign-in runs (Codex, Claude Code, Gemini CLI and Google Antigravity in the browser; Copilot CLI, Kimi Code and
+// Grok Build in a terminal window) and what a plan row says and offers for a CLI the PC scan looked for (cliRowView).
 // What a connection is added with (Provider list, addresses, key pages) is shared/model/providers-connect.ts.
 // Owns: labels and these display rules. Never: model lists or account state (the runtime).
 
@@ -17,6 +17,7 @@ export const PROVIDER_NAMES: Record<ProviderId, string> = {
   lmstudio: 'LM Studio', llamacpp: 'llama.cpp', vllm: 'vLLM', compatible: 'OpenAI-compatible',
   'gemini-cli': 'Gemini CLI', antigravity: 'Google Antigravity', copilot: 'Copilot CLI',
   'kimi-cli': 'Kimi Code', groq: 'Groq API', elevenlabs: 'ElevenLabs', fal: 'fal.ai', // B-058
+  'grok-cli': 'Grok Build',
   'decision-api': 'Decision API',
 };
 
@@ -91,6 +92,7 @@ export type SignInKind = 'browser' | 'terminal';
 /** Providers whose official sign-in Workforce starts (accounts.login). */
 export const SIGN_IN: Partial<Record<ProviderId, SignInKind>> = {
   codex: 'browser', claude: 'browser', 'gemini-cli': 'browser', antigravity: 'browser', copilot: 'terminal', 'kimi-cli': 'terminal',
+  'grok-cli': 'terminal', // #28 (Autark-Plus): `grok login`
 };
 
 /** Providers whose sign-out Workforce starts (accounts.logout); the ACP plan CLIs have none. */
@@ -116,10 +118,10 @@ export function needsSignIn(account: Pick<Account, 'provider' | 'auth' | 'state'
 export function signInHint(provider: ProviderId | undefined, away = false): string {
   const where = away ? ' on your PC' : '';
   if (provider === 'copilot') return `In the terminal window that opened${where}, type /login and follow the steps, then come back here.`;
+  if (provider === 'grok-cli') return `In the terminal window that opened${where}, sign in with your SuperGrok or X Premium+ account, then come back here.`;
   return provider && SIGN_IN[provider] === 'terminal' ? `Finish sign-in in the terminal window that opened${where}, then come back here.` : `Finish it in the window that opened${where}.`;
 }
 
-/** The plan CLIs the PC scan looks for, in the order the model setup lists them. */
 /** 17.11.2026 (Mika): a plan's tier as the person knows it – "Ultra plan" (23.11.2026: Anthropic's name for Max 20×), "Max plan", "Pro plan"; a tier not listed stays as the provider wrote it. */
 const PLAN_NAMES: Record<string, string> = { ultra: 'Ultra plan', max: 'Max plan', pro: 'Pro plan', plus: 'Plus plan', team: 'Team plan', business: 'Business plan', enterprise: 'Enterprise plan', free: 'Free plan', api: 'API key' };
 export function planLabel(plan: string | undefined): string | undefined {
@@ -127,7 +129,8 @@ export function planLabel(plan: string | undefined): string | undefined {
   return value ? PLAN_NAMES[value.toLowerCase()] ?? value : undefined;
 }
 
-export const PC_CLIS: ReadonlyArray<DetectionReport['clis'][number]['provider']> = ['claude', 'codex', 'antigravity', 'kimi-cli', 'gemini-cli', 'copilot'];
+/** The plan CLIs the PC scan looks for, in the order the model setup lists them. */
+export const PC_CLIS: ReadonlyArray<DetectionReport['clis'][number]['provider']> = ['claude', 'codex', 'antigravity', 'grok-cli', 'kimi-cli', 'gemini-cli', 'copilot'];
 
 export interface CliRowView {
   name: string;

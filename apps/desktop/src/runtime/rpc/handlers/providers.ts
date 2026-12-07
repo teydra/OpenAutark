@@ -48,7 +48,7 @@ import { setUse } from '../../models/set-use.ts';
 const PROVIDERS: readonly ProviderId[] = [
   'codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek',
   'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible',
-  'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', // PR8 (B-044: Kimi Code): plan CLIs on the ACP engine
+  'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'grok-cli', // PR8 (B-044: Kimi Code; #28: Grok Build): plan CLIs on the ACP engine
   'groq', 'elevenlabs', 'fal', // B-058
   'decision-api',
 ];
@@ -176,7 +176,7 @@ export function register(table: HandlerTable): void {
     properties: {
       provider: {
         type: 'string',
-        enum: ['codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek', 'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'groq', 'elevenlabs', 'fal', 'decision-api', null],
+        enum: ['codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek', 'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'grok-cli', 'groq', 'elevenlabs', 'fal', 'decision-api', null],
       },
       label: { type: ['string', 'null'], maxLength: 80 },
       apiKey: { type: ['string', 'null'], maxLength: 4096 },
@@ -332,7 +332,7 @@ export function register(table: HandlerTable): void {
     properties: {
       provider: {
         type: 'string',
-        enum: ['codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek', 'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'groq', 'elevenlabs', 'fal', 'decision-api', null],
+        enum: ['codex', 'claude', 'openai', 'anthropic', 'openrouter', 'google', 'xai', 'deepseek', 'ollama', 'lmstudio', 'llamacpp', 'vllm', 'compatible', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'grok-cli', 'groq', 'elevenlabs', 'fal', 'decision-api', null],
       },
       baseUrl: { type: ['string', 'null'] },
       apiKey: { type: ['string', 'null'], maxLength: 4096 },

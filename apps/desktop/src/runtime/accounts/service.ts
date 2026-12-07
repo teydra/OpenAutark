@@ -220,13 +220,14 @@ export class AccountServiceImpl implements AccountServiceContract {
     if (input.detected) return this.adoption.addAgain(provider, PROVIDER_LABELS[provider]!);
     const same = this.repo.list().filter((a) => a.provider === provider);
     const label = input.label?.trim().slice(0, 80) || (same.length ? `${PROVIDER_LABELS[provider]} ${same.length + 1}` : PROVIDER_LABELS[provider]!);
-    // Kimi Code has a home variable: each added account gets its own home like Codex (cli-homes.ts).
+    // Kimi Code and Grok Build have a home variable: each added account gets its own home like Codex (cli-homes.ts).
     if (AcpPlans.handles(provider) && !acpProvider(provider)?.home && input.envVar === undefined) {
       if (provider === 'antigravity') await this.ensureCli(provider); // the Google plan: one click installs it too
       return this.acp.add(provider, label);
     }
     if (CLI_PROVIDERS.has(provider) && input.envVar === undefined) {
-      if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli') await this.ensureCli(provider); // B-051 L3 (AF-024: Gemini CLI too): install first, else nothing is created
+      // B-051 L3 (AF-024: Gemini CLI too; #28: Grok Build and Kimi Code): install first, else nothing is created
+      if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.ensureCli(provider);
       return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true);
     }
     const connected = await connection({ ...input, label }, { env: this.env(), secrets: this.deps.secrets });
@@ -257,7 +258,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   /**
-   * Starts the official sign-in under the account's home (Codex/Claude/Gemini CLI open the browser, Copilot CLI/Kimi Code a terminal).
+   * Starts the official sign-in under the account's home (Codex/Claude/Gemini CLI open the browser, Copilot CLI/Kimi Code/Grok Build a terminal).
    * `page` (B-051 L4, only for the person's own UI – accounts.login/add): also the sign-in page the CLI printed. Agent tools
    * never ask for it: their output is stored with the run, and the page must stay in memory.
    * B-091 `away`: the person started it on their phone and finishes it there (Codex: `code`, Claude Code: `paste` → loginCode).

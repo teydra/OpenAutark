@@ -56,7 +56,7 @@ function ModelsPage() {
   return (
     <>
       {providers && <Group title="Providers" id="settings-models">
-        <ModelSetup>
+        <ModelSetup everyPlan>
           {others.flatMap(({ accounts: list }) => list.map((account) => <AccountRow key={account.id} account={account} siblings={list} running={running[account.id]} />))}
         </ModelSetup>
       </Group>}

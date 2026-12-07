@@ -14,6 +14,13 @@
 // 18.06.2026; its successor, the Antigravity CLI, speaks ACP as `agy acp` (antigravity.google/docs, ACP;
 // seen with 1.5.25: initialize, `oauth-personal` opens the browser, HTTP MCP only with --process-per-session).
 // It keeps its token in the operating system's keyring, so a PC holds one Google sign-in (no home).
+// Grok Build (#28, ported from Autark-Plus): xAI's official `grok` CLI for a SuperGrok or X Premium+ subscription,
+// ACP over `grok agent stdio` (a fixed command, no `--help` read), `grok login` in a visible terminal, a home per
+// account (GROK_HOME, default ~/.grok, login in auth.json). It refuses session/new until the client authenticates with
+// its saved sign-in (`cached_token`, offered by initialize only when there is one), so the launch carries `silentAuth`.
+// Its launches switch off self-update, memory, goals, subagents, workflows and the Claude/Cursor scanners, which would
+// pull the person's CLAUDE.md and ~/.claude MCP servers into every session (GROK_LEAN_ENV). Autark installs the
+// classic CLI (x.ai/cli/install.*, 1.0.x), whose sign-in is xAI's own; the "unified" 2.x signs in through Cursor.
 // A CLI may read its own project settings in the turn's folder (.gemini/settings.json, Kimi Code's .kimi-code/…) –
 // the agent's folder, like every engine's own configuration there. Gemini CLI's launches set its API-key
 // and Vertex AI variables empty (GOOGLE_SIGN_IN_ONLY), so a plan account is meant to use only its
@@ -53,14 +60,17 @@ import { HUB } from './updates.ts';
 import { isRecord, str } from '../shared.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 
-export type AcpPlanProvider = 'gemini-cli' | 'antigravity' | 'copilot' | 'kimi-cli';
+export type AcpPlanProvider = 'gemini-cli' | 'antigravity' | 'copilot' | 'kimi-cli' | 'grok-cli';
 
 export interface AcpProviderSpec {
   provider: AcpPlanProvider;
   /** The executable (ExecutableFinder id). */
-  cli: Extract<CliId, 'gemini' | 'agy' | 'copilot' | 'kimi'>;
+  cli: Extract<CliId, 'gemini' | 'agy' | 'copilot' | 'kimi' | 'grok'>;
   name: string;
-  /** ACP flags (or a subcommand such as `acp`), preferred first: the first one the CLI's `--help` lists is used, else `fallback`. */
+  /**
+   * ACP flags (or a subcommand such as `acp`), preferred first: the first one the CLI's `--help` lists is used, else
+   * `fallback`. None (and no `lean`): the launch is `fallback` + `fixed` and `--help` is never read.
+   */
   flags: string[];
   fallback: string;
   /** Options of the ACP subcommand every launch passes (the CLI's own `--help` does not list them). */
@@ -68,6 +78,8 @@ export interface AcpProviderSpec {
   /** 'acp': ACP authenticate with the first method `method` matches; 'terminal': the CLI's own sign-in in a window. */
   signIn: 'acp' | 'terminal';
   method?: RegExp;
+  /** #28: the auth method that only reuses the sign-in the CLI already holds (AcpLaunch.silentAuth). */
+  silentAuth?: RegExp;
   /** Variables every launch of the agent sets (its detection probe included). */
   env?: Readonly<Record<string, string>>;
   /** The variable that points the CLI at an account's own home (isolated accounts, cli-homes.ts); none = one sign-in per PC. */
@@ -109,6 +121,16 @@ export const GOOGLE_SIGN_IN_ONLY: Readonly<Record<string, string>> = {
   GEMINI_API_KEY: '', GOOGLE_API_KEY: '', GOOGLE_GENAI_USE_VERTEXAI: '', GOOGLE_APPLICATION_CREDENTIALS: '', GOOGLE_CLOUD_LOCATION: '',
 };
 
+/**
+ * #28 (Autark-Plus): Grok Build's own switches, all off – it never updates itself under a turn, keeps no memory, goals,
+ * subagents or background workflows of its own, and reads no Claude Code or Cursor skills, rules, agents, MCP servers
+ * or hooks. (Key variables are removed by childEnv: a plan account never bills an API key.)
+ */
+export const GROK_LEAN_ENV: Readonly<Record<string, string>> = {
+  GROK_DISABLE_AUTOUPDATER: '1', GROK_MEMORY: '0', GROK_GOAL: '0', GROK_SUBAGENTS: '0', GROK_WORKFLOWS: '0',
+  ...Object.fromEntries(['CLAUDE', 'CURSOR'].flatMap((other) => ['SKILLS', 'RULES', 'AGENTS', 'MCPS', 'HOOKS'].map((what) => [`GROK_${other}_${what}_ENABLED`, '0']))),
+};
+
 export const ACP_PROVIDERS: Readonly<Record<AcpPlanProvider, AcpProviderSpec>> = {
   'gemini-cli': {
     provider: 'gemini-cli', cli: 'gemini', name: 'Gemini CLI', flags: ['--acp', '--experimental-acp'], fallback: '--experimental-acp',
@@ -137,6 +159,11 @@ export const ACP_PROVIDERS: Readonly<Record<AcpPlanProvider, AcpProviderSpec>> =
   // kimi.com/code/docs: `kimi acp` (JSON-RPC on stdio), `kimi login` (device code, exit 0/1), KIMI_CODE_HOME.
   // B-049 F3: `kimi acp` documents no option; --agent-file/--skills-dir belong to the main command, so none is passed.
   'kimi-cli': { provider: 'kimi-cli', cli: 'kimi', name: 'Kimi Code', flags: ['acp'], fallback: 'acp', signIn: 'terminal', home: 'KIMI_CODE_HOME' },
+  // #28 (Autark-Plus): docs.x.ai/build: `grok agent stdio` (ACP), `grok login`, GROK_HOME.
+  'grok-cli': {
+    provider: 'grok-cli', cli: 'grok', name: 'Grok Build', flags: [], fallback: 'agent', fixed: ['stdio'],
+    signIn: 'terminal', home: 'GROK_HOME', silentAuth: /^cached[_-]?token$/i, env: GROK_LEAN_ENV,
+  },
 };
 
 /** The variables that point an ACP plan CLI at the account's own home (none for its default home or a CLI without one). */
@@ -214,6 +241,7 @@ export class AcpLaunches {
     const launch: AcpLaunch = { name: spec.name, command: exe.command, args: [...exe.prefixArgs, ...await this.flags(spec, exe)] };
     const prompt = await this.systemPrompt(spec);
     if (spec.env || Object.keys(home).length || Object.keys(prompt).length) launch.env = { ...spec.env, ...prompt, ...home };
+    if (spec.silentAuth) launch.silentAuth = spec.silentAuth;
     return launch;
   }
 
@@ -237,6 +265,7 @@ export class AcpLaunches {
   }
 
   private flags(spec: AcpProviderSpec, exe: Executable): Promise<string[]> {
+    if (!spec.flags.length && !spec.lean?.length) return Promise.resolve(acpArgs(spec, '')); // nothing `--help` could change
     const key = `${spec.provider}\n${exe.path}`;
     let pending = this.args.get(key);
     if (!pending) {
