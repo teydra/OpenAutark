@@ -1,17 +1,23 @@
 // The message list's rows (split from MessageList.tsx): consecutive status lines form one burst. StatusGroup
 // (MessageItem.tsx) shows its newest visible line and folds earlier lines into one row (burstView); agents' edit and
 // delete notices are hidden there (C6). A quiet text message is still a message: silence controls delivery, not grouping.
-// Who works shows in the live bar (LiveBar.tsx). A call is one bubble at its row (meta.call with its lines,
-// runtime/calls/call-log.ts): the rows its lines name fold into it, wherever they stand, and show there in full
-// (callEntries); every other row – an answer that came after the call ended too – stays a row, so nothing is hidden.
+// Who works shows in the live bar (LiveBar.tsx). A call is one item at its row (meta.call with its lines,
+// runtime/calls/call-log.ts): the rows of its lines fold into it, wherever they stand, and its transcript sheet shows them
+// (callEntries); every other row – a line typed during the call, an answer that came after it ended – stays a row.
 // Quests 20.11.2026: a task thread's line that keeps a person's whole line (quoteOf – the line that started the to-do)
 // is a row of its own, never folded into a burst.
 // Owns: the grouping, what a burst shows, which rendered line a message is found under and a call bubble's entries. Never: renders, scrolls or reads the DOM (MessageList.tsx looks the line up).
 
-import { callRecord, type CallLine } from '../../shared/model/call.ts';
+import { callLine, callRecord, type CallLine } from '../../shared/model/call.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
+
+/** The call a call's line belongs to (its meta.call id, or a join/leave note's details.callId). */
+const lineCallId = (message: Message): string | undefined => {
+  const noted = message.meta.status?.details?.callId;
+  return message.meta.call?.id ?? (typeof noted === 'string' ? noted : undefined);
+};
 
 export type Row = { kind: 'message'; message: Message } | { kind: 'status'; messages: Message[] } | { kind: 'call'; callId: string; messages: Message[] };
 
@@ -59,23 +65,30 @@ export function burstView(list: readonly Pick<Message, 'id'>[], open: boolean): 
   ];
 }
 
-/** Rows in order; a call's row first in its bubble's messages, then the rows its lines name. */
+/**
+ * Rows in order; a call's row first in its bubble's messages, then the rows of its lines. 3.1.91: a call's line
+ * (shared/model/call.ts callLine) is never a row of the chat – it folds into its call's item, or (that item not loaded
+ * here) shows nowhere until it is.
+ */
 export function groupRows(list: readonly Message[]): Row[] {
   const rows: Row[] = [];
   const calls = new Map<string, CallRow>(); // call row id → its bubble
+  const byCall = new Map<string, CallRow>(); // call id → its bubble
   const folded = new Map<string, CallRow>(); // a line's message id → the bubble it folds into
   for (const message of list) {
     const call = callRecord(message);
     if (!call) continue;
     const row: CallRow = { kind: 'call', callId: call.id, messages: [message] };
     calls.set(message.id, row);
+    byCall.set(call.id, row);
     for (const line of call.lines) if (line.messageId) folded.set(line.messageId, row);
   }
   for (const message of list) {
     const call = calls.get(message.id);
     if (call) { rows.push(call); continue; }
-    const into = folded.get(message.id);
+    const into = folded.get(message.id) ?? (callLine(message) ? byCall.get(lineCallId(message) ?? '') : undefined);
     if (into) { into.messages.push(message); continue; }
+    if (callLine(message)) continue;
     const last = rows[rows.length - 1];
     if (message.kind === 'status' && !quoteOf(message)) {
       if (last?.kind === 'status') last.messages.push(message);

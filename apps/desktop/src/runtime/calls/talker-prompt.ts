@@ -192,6 +192,7 @@ export function voiceEndAsk(agents: Array<{ id: string; name: string }>): string
     'The call has ended. Nothing I write now is spoken.',
     `One line per agent, for each of these: ${agents.map((one) => one.name).join(', ')}.`,
     'Each line reads "<name>: yes – <what it acts on>" or "<name>: no". A "yes" is something the call gave that agent to do which it does not have yet.',
+    'Last, one line "Summary: <what the call was about and what came out>" – at most 25 words, in the language the person spoke.',
   ].join('\n');
 }
 

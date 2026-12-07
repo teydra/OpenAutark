@@ -27,6 +27,8 @@ import { OWNER, PHONE, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers
 
 const PC = { key: 'pc', name: 'laptop' };
 const PHONE_DEVICE = { key: 'dev_phone', name: 'Pixel' };
+/** 3.1.91: a line of a call carries its id (the voice and turn-finish.ts mark it); an unmarked row stays the chat's. */
+const of = (id: string, participant = 'device:pc', name = 'laptop') => ({ meta: { call: { id, participant, name } } });
 
 function setup() {
   const h = harness();
@@ -55,7 +57,7 @@ test('calls.start: one quiet row per device and chat, returned again while open;
   assert.throws(() => h.log.start('ch_missing', PC), /Chat not found/);
 });
 
-test('lines: the person\'s and every agent\'s final lines after the row, quiet ones only with the call\'s id; edits and deletions follow', () => {
+test('lines: the final lines marked with the call\'s id, quiet or not – an unmarked row stays the chat\'s (3.1.91); edits and deletions follow', () => {
   const h = setup();
   const old = h.say('An older line');
   const id = h.log.start(h.chat.id, PC);
@@ -63,7 +65,8 @@ test('lines: the person\'s and every agent\'s final lines after the row, quiet o
   const spoken = h.say('Jonas, wie weit bist du?', { speech: { source: 'endpoint', live: true }, meta: { call: { id, participant: 'device:pc', name: 'laptop' } } });
   h.answer('ag_mia', 'Background note', { silent: true }); // quiet, not of the call
   const held = h.say('Held for the talker', { silent: true, meta: { call: { id, participant: 'device:pc', name: 'laptop' } } });
-  h.chats.postAgentMessage(h.chat.id, 'ag_jonas', 'run_1', { body: 'Fast fertig.', meta: { model: 'GPT-6' } });
+  h.chats.postAgentMessage(h.chat.id, 'ag_jonas', 'run_1', { body: 'Fast fertig.', meta: { model: 'GPT-6', ...of(id, 'agent:ag_jonas', 'Jonas').meta } });
+  h.answer('ag_mia', 'Typed beside the call'); // not marked: a row of the chat, no line of the call
   h.chats.status(h.chat.id, { type: 'note', text: 'Handed over in the call: export', details: { callId: id } }, { authorId: 'ag_jonas' });
   h.chats.status(h.chat.id, { type: 'note', text: 'Some other note' });
   h.chats.edit(old.id, 'An older line, edited', HUMAN_ID); // before the call: no line
@@ -82,14 +85,14 @@ test('lines: the person\'s and every agent\'s final lines after the row, quiet o
 test('a row that arrives by the bus like a synced one joins; the newest CALL_LINES stay, each line capped', () => {
   const h = setup();
   const id = h.log.start(h.chat.id, PC);
-  const synced = h.answer('ag_jonas', 'From the home PC');
+  const synced = h.answer('ag_jonas', 'From the home PC', of(id, 'agent:ag_jonas', 'Jonas'));
   h.bus.emit('message.created', synced); // the sync's event for an applied row: no second line
   assert.equal(h.record(id).lines.filter((line) => line.messageId === synced.id).length, 1);
-  for (let index = 0; index < CALL_LINES + 5; index++) h.say(`Line ${index}`);
+  for (let index = 0; index < CALL_LINES + 5; index++) h.say(`Line ${index}`, of(id));
   const lines = h.record(id).lines;
   assert.equal(lines.length, CALL_LINES);
   assert.equal(lines.at(-1)?.text, `Line ${CALL_LINES + 4}`);
-  h.say('x'.repeat(CALL_LINE_TEXT + 50));
+  h.say('x'.repeat(CALL_LINE_TEXT + 50), of(id));
   assert.equal(h.record(id).lines.at(-1)?.text.length, CALL_LINE_TEXT);
 });
 
@@ -102,7 +105,7 @@ test('end: only its device ends it, later answers stay outside; the connection c
   h.log.end(id, PC.key); // again: nothing to end
   assert.equal(h.record(id).endedAt, h.record(id).startedAt + 282_000);
   assert.equal(callLength(h.record(id).endedAt! - h.record(id).startedAt), '4:42');
-  h.answer('ag_jonas', 'Late answer');
+  h.answer('ag_jonas', 'Late answer', of(id, 'agent:ag_jonas', 'Jonas'));
   assert.equal(h.record(id).lines.length, 0, 'an answer after the end stays a row of its own');
   assert.notEqual(h.log.start(h.chat.id, PC), id, 'a new call after the end');
 
@@ -117,8 +120,8 @@ test('after the end, edits and deletions still follow – in the call rows this 
   const device = (id: string, name: string, self: boolean): DeviceRecord => ({ id, name, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self });
   new DevicesRepo(h.db).upsert(device('dev_book', 'laptop', true));
   const id = h.log.start(h.chat.id, PC);
-  const secret = h.say('my secret thing');
-  const kept = h.answer('ag_jonas', 'Noted.');
+  const secret = h.say('my secret thing', of(id));
+  const kept = h.answer('ag_jonas', 'Noted.', of(id, 'agent:ag_jonas', 'Jonas'));
   h.log.end(id, PC.key);
   assert.equal(h.record(id).pc, 'dev_book', 'the PC that writes it');
   const far: CallRecord = { id: 'call_far', participant: 'device:pc', name: 'office-pc', pc: 'dev_server', startedAt: 1, endedAt: 2, lines: [{ at: 1, from: 'agent:ag_jonas', name: 'Jonas', text: 'Noted.', messageId: kept.id }] };
@@ -133,10 +136,10 @@ test('a stop lets calls go; the next start ends them at their last line, announc
   const h = setup();
   const id = h.log.start(h.chat.id, PC);
   h.clock.advance(5000);
-  const line = h.say('Last words');
+  const line = h.say('Last words', of(id));
   h.log.stop();
   h.clock.advance(3_600_000);
-  h.say('After the stop');
+  h.say('After the stop', of(id));
   assert.equal(h.record(id).endedAt, undefined);
   assert.equal(h.record(id).lines.length, 1, 'nothing joins after the stop');
   const next = new CallLog(() => h.services as RuntimeServices);
@@ -160,7 +163,7 @@ test('B-081 take: another device of this PC takes the call over – no end, no s
   assert.deepEqual([h.record(id).participant, h.record(id).name, h.record(id).endedAt], ['device:dev_phone', 'Pixel', undefined]);
   assert.equal(h.log.start(h.chat.id, PC, undefined, id), id, 'a late line of the PC window joins the call');
   assert.equal(h.chats.messages(h.chat.id, { limit: 20 }).filter((m) => callRecord(m)).length, 1, 'one bubble');
-  h.say('Weiter am Handy');
+  h.say('Weiter am Handy', of(id, 'device:dev_phone', 'Pixel'));
   assert.deepEqual(h.record(id).lines.map((line) => line.text), ['Weiter am Handy'], 'the lines go on in the same row');
   assert.throws(() => h.log.end(id, PC.key), /another device/);
   h.log.end(id, PHONE_DEVICE.key);
@@ -185,7 +188,7 @@ test('B-081 take by another PC: the synced row with another holder lets the call
   const rowId = h.chats.messages(h.chat.id, { limit: 10 }).find((m) => callRecord(m)?.id === id)!.id;
   writeCallRow(h.services as RuntimeServices, rowId, (record) => ({ ...record, participant: 'device:pc', name: 'office-pc', pc: 'dev_server' })); // as the sync applies it
   assert.deepEqual(ends, [`${id} false`], 'the voice here closes its session without a hand-over: the other PC holds the call now');
-  h.say('Said on the other PC');
+  h.say('Said on the other PC', of(id));
   assert.equal(h.record(id).lines.length, 0, 'this PC writes its lines no more');
   h.log.end(id, PC.key);
   assert.equal(h.record(id).endedAt, undefined, 'not this PC\'s call to end');
@@ -280,7 +283,7 @@ test('join: a second device of this PC joins beside the holder – its lines joi
   assert.deepEqual([h.record(id).participant, h.record(id).name, h.record(id).joined, h.record(id).endedAt], ['device:dev_phone', 'Pixel', undefined, undefined], 'the holder left: the phone holds the call');
   assert.equal(h.log.holder(id), '/device:dev_phone');
   assert.deepEqual(told, [`start ${id}`], 'no end and no new start while the call goes on');
-  h.say('Weiter');
+  h.say('Weiter', of(id, 'device:dev_phone', 'Pixel'));
   assert.equal(h.record(id).lines.at(-1)?.text, 'Weiter', 'its lines go on in the same row');
   phone.abort();
   assert.ok(h.record(id).endedAt !== undefined, 'the last device\'s connection closed: the call ended');
@@ -337,7 +340,7 @@ test('join across PCs: a device here joins a call another PC holds (a guest) by 
   assert.equal(h.log.holder('call_far'), 'dev_book/device:pc', 'this PC writes the call now');
   assert.equal(h.log.relays(h.chat.id, 'call_far'), false);
   assert.deepEqual(told, ['start call_far']);
-  h.say('Jetzt hier');
+  h.say('Jetzt hier', of('call_far'));
   assert.equal(h.record('call_far').lines.at(-1)?.text, 'Jetzt hier');
   h.log.end('call_far', PC.key);
   assert.ok(h.record('call_far').endedAt !== undefined, 'the last device');

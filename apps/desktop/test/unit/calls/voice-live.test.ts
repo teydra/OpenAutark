@@ -156,6 +156,20 @@ test('Auto: codex-live on a plan account first, then the paid engines while the 
   assert.equal(fallbackLine('codex-live', 'talker'), 'ChatGPT Live didn\'t connect – using the free voice.');
 });
 
+test('1.4.7679: a plan at its limit greys ChatGPT Live with why; a second plan that is free takes the call', () => {
+  const held = (account: Account) => (account.id === 'acc_plan' ? 'limit until 10 Dec 08:38' : undefined);
+  const limited = choice({ held });
+  assert.equal(limited[0].offer.id, 'codex-live');
+  assert.equal(limited[0].offer.available, false);
+  assert.equal(limited[0].offer.why, 'limit until 10 Dec 08:38');
+  assert.equal(autoEngine(limited), 'gpt-live');
+  assert.equal(choice({ held, pick: 'codex-live' })[0].offer.id, 'codex-live', 'a pick that can\'t run is no pick – Auto\'s order stays');
+  const second = account('acc_plan2', { provider: 'codex', home: 'h2', planVoice: true, priority: 2 });
+  const both = choice({ accounts: [plan, second, key], held });
+  assert.equal(both[0].offer.available, true);
+  assert.equal(both[0].account?.id, 'acc_plan2');
+});
+
 // ------------------------------------------------------------------ the sideband
 
 function sideband(extra: { cut?: (on: boolean) => void } = {}) {

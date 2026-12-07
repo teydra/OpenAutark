@@ -30,6 +30,8 @@ import { SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type VoiceMouth, type AudioSour
 import type { Message } from '../../../shared/model/chat.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { withinPlan } from '../../accounts/paid-lock.ts';
+import { holdOf } from '../../accounts/plan-hold.ts';
+import { profileZone, stampText } from '../../context/time.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
 import { personSource } from '../live/stop-detector.ts';
 import { CallLimits } from './call-limits.ts';
@@ -107,6 +109,7 @@ export class VoiceCalls {
       accounts, realtime: settings?.voice?.realtime ?? 'off', pick: settings?.voice?.engine, socket, socketLocked,
       mayBill: (account) => withinPlan(s.settings, [account], now).length > 0,
       liveOn: (accountId) => all.filter((held) => held.accountId === accountId && held.engine === 'codex-live' && !held.closed).length,
+      held: (account) => { const hold = holdOf(account, now); return hold && `${hold.limited ? 'limit' : 'cooling'} until ${stampText(hold.until, profileZone(s), now)}`; },
     });
   }
 

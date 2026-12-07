@@ -8,6 +8,7 @@
 // Owns: these per-kind rules. Never: I/O, signals or the store itself (pwa/local-page.ts applies them).
 
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { callLine, previewable } from '../../shared/model/call.ts';
 import { compact, toAgent, toConversation, toMember, toMessage, toPerson, toTask } from '../../shared/model/from-row.ts';
 import type { ConversationSummary, Member, Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -80,9 +81,9 @@ export function chatOf(row: Row, facts: ChatFacts): ConversationSummary {
   const members = membersOf(row, readAt);
   const newest = stored[stored.length - 1];
   let shown: Message | undefined;
-  for (let i = stored.length - 1; i >= 0 && !shown; i--) if (!stored[i].silent) shown = stored[i];
+  for (let i = stored.length - 1; i >= 0 && !shown; i--) if (previewable(stored[i])) shown = stored[i];
   const counts = facts.marks && members.some((member) => member.memberId === HUMAN_ID) && chatSection({ settings: toConversation(row).settings, members }) === 'main';
-  const unread = counts ? stored.filter((line) => line.seq > readAt && !line.silent && line.state !== 'streaming' && line.authorId !== HUMAN_ID) : [];
+  const unread = counts ? stored.filter((line) => line.seq > readAt && !line.silent && line.state !== 'streaming' && line.authorId !== HUMAN_ID && !callLine(line)) : [];
   const important = unread.filter((line) => line.priority === 'important').length;
   return compact({
     ...toConversation(row),
