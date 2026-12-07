@@ -18,6 +18,7 @@ import { voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { callMuted, setCallMuted } from '../chat/call/mute.ts';
+import { CANNOT_SPEAK, cannotSpeak } from '../chat/composer/device-speech.ts';
 import { AddSheet } from './AddSheet.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
 import { VoiceSwitch } from './EngineLine.tsx';
@@ -75,6 +76,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
       </div>
       <div class="in-call-caption" aria-live="polite">
         {stopped && <StopBanner state={state} />}
+        {cannotSpeak.value && voiceSessions.value.some((chat) => chat.conversationId === state.conversationId) && <p class="in-call-notice">{CANNOT_SPEAK}</p>}
         {caption.map((line) => (
           <p key={line.key} class={`in-call-line${line.partial ? ' partial' : ''}`} data-side={line.side}>
             <strong>{line.name}:</strong> “{line.heard}{line.unheard && <span class="unheard">{line.unheard}</span>}”
