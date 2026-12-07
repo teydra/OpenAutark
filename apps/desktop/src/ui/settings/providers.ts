@@ -1,10 +1,10 @@
 // Display facts about providers for the model setup: names, groups, state chip texts,
-// how each official sign-in runs (Codex, Claude Code and Gemini CLI in the browser; Copilot CLI and Kimi Code in a
+// how each official sign-in runs (Codex, Claude Code, Gemini CLI and Google Antigravity in the browser; Copilot CLI and Kimi Code in a
 // terminal window) and what a plan row says and offers for a CLI the PC scan looked for (cliRowView).
 // What a connection is added with (Provider list, addresses, key pages) is shared/model/providers-connect.ts.
 // Owns: labels and these display rules. Never: model lists or account state (the runtime).
 
-import { foundHere, isAcpPlan, type Account, type DetectionReport, type ProviderId } from '../../shared/model/providers.ts';
+import { foundHere, INSTALLABLE_CLIS, isAcpPlan, type Account, type DetectionReport, type ProviderId } from '../../shared/model/providers.ts';
 
 import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { accountOrder } from '../../shared/model/account-order.ts';
@@ -15,7 +15,7 @@ export const PROVIDER_NAMES: Record<ProviderId, string> = {
   codex: 'Codex', claude: 'Claude Code', openai: 'OpenAI API', anthropic: 'Anthropic API',
   openrouter: 'OpenRouter', google: 'Gemini API', xai: 'xAI API', deepseek: 'DeepSeek API', ollama: 'Ollama',
   lmstudio: 'LM Studio', llamacpp: 'llama.cpp', vllm: 'vLLM', compatible: 'OpenAI-compatible',
-  'gemini-cli': 'Gemini CLI', copilot: 'Copilot CLI',
+  'gemini-cli': 'Gemini CLI', antigravity: 'Google Antigravity', copilot: 'Copilot CLI',
   'kimi-cli': 'Kimi Code', groq: 'Groq API', elevenlabs: 'ElevenLabs', fal: 'fal.ai', // B-058
   'decision-api': 'Decision API',
 };
@@ -90,14 +90,14 @@ export type SignInKind = 'browser' | 'terminal';
 
 /** Providers whose official sign-in Workforce starts (accounts.login). */
 export const SIGN_IN: Partial<Record<ProviderId, SignInKind>> = {
-  codex: 'browser', claude: 'browser', 'gemini-cli': 'browser', copilot: 'terminal', 'kimi-cli': 'terminal',
+  codex: 'browser', claude: 'browser', 'gemini-cli': 'browser', antigravity: 'browser', copilot: 'terminal', 'kimi-cli': 'terminal',
 };
 
 /** Providers whose sign-out Workforce starts (accounts.logout); the ACP plan CLIs have none. */
 export const SIGN_OUT: ReadonlySet<ProviderId> = new Set<ProviderId>(['codex', 'claude']);
 
 /** CLIs Workforce can install (accounts.install). */
-export const INSTALLABLE: ReadonlySet<ProviderId> = new Set<ProviderId>(['codex', 'claude']);
+export const INSTALLABLE: ReadonlySet<ProviderId> = new Set<ProviderId>(INSTALLABLE_CLIS);
 
 /**
  * Whether the account's official sign-in is what fixes its state: 'Sign-in needed', and for an ACP
@@ -127,7 +127,7 @@ export function planLabel(plan: string | undefined): string | undefined {
   return value ? PLAN_NAMES[value.toLowerCase()] ?? value : undefined;
 }
 
-export const PC_CLIS: ReadonlyArray<DetectionReport['clis'][number]['provider']> = ['claude', 'codex', 'kimi-cli', 'gemini-cli', 'copilot'];
+export const PC_CLIS: ReadonlyArray<DetectionReport['clis'][number]['provider']> = ['claude', 'codex', 'antigravity', 'kimi-cli', 'gemini-cli', 'copilot'];
 
 export interface CliRowView {
   name: string;

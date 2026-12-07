@@ -19,7 +19,7 @@ import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
 import {
-  accounts, activity, allAgents, conversationMap, conversations, dropMessage, forgetChat, loadAll, models,
+  accounts, activity, allAgents, conversationMap, conversations, dropMessage, forgetChat, loadAll, models, signInFailures,
   putMessage, receiveSettings, removeById, roomOf, route, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, usage,
 } from './store.ts';
 import { dropTask, putTask, taskViews } from './task-map.ts';
@@ -90,6 +90,13 @@ function wireTodoClock(): void {
   });
 }
 
+/** AF-024: an account that works again (or is gone) drops the reason its sign-in was refused. */
+function forgetSignInFailure(id: string): void {
+  if (!(id in signInFailures.peek())) return;
+  const { [id]: _gone, ...rest } = signInFailures.peek();
+  signInFailures.value = rest;
+}
+
 export function wireEvents(): void {
   rpc.subscribe(['chats', 'tasks', 'org', 'providers', 'system']);
   rpc.onOpen(() => { openWork.value = []; void loadAll(); }); // who has work open is heard again after each connect (runtime/rpc/server.ts)
@@ -121,8 +128,9 @@ export function wireEvents(): void {
   wireSplits(); // B-057: split.upserted, and an agent's groups read again when its split runs start or end
 
   // providers
-  rpc.on('account.upserted', (account) => upsertById(accounts, account));
-  rpc.on('account.removed', ({ id }) => removeById(accounts, id));
+  rpc.on('account.upserted', (account) => { upsertById(accounts, account); if (account.state === 'ok' || account.state === 'cooling') forgetSignInFailure(account.id); });
+  rpc.on('account.removed', ({ id }) => { removeById(accounts, id); forgetSignInFailure(id); });
+  rpc.on('account.sign_in_failed', ({ id, message }) => { signInFailures.value = { ...signInFailures.value, [id]: { message, at: Date.now() } }; });
   rpc.on('usage.updated', (list) => { usage.value = list; });
   rpc.on('models.updated', (list) => { models.value = list; });
 

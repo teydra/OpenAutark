@@ -14,13 +14,14 @@ import { locale, relative, relativeDay, resetTime, time } from './format.ts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const WINDOW_LABELS: Record<string, string> = { '5h': '5-hour limit', weekly: 'Weekly' };
+const WINDOW_LABELS: Record<string, string> = { '5h': '5-hour limit', weekly: 'Weekly', '1d': 'Daily' };
 const dayTimeFmt = new Intl.DateTimeFormat(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 
 /** "5-hour limit", "Weekly", "Weekly · Opus"; any other window keeps its runtime name. */
 export function windowLabel(name: string): string {
   if (WINDOW_LABELS[name]) return WINDOW_LABELS[name];
   if (name.startsWith('weekly-')) return `Weekly · ${name.slice(7).replace(/^./, (c) => c.toUpperCase())}`;
+  if (name.startsWith('1d-')) return `Daily · ${name.slice(3)}`; // AF-024: a model's own daily quota
   return name;
 }
 
@@ -112,6 +113,12 @@ export function limitSlots(limits: AccountLimits | undefined, now: number): Limi
     const left = window ? leftOf(window, now) : undefined;
     return { name, label: windowLabel(name), ...(left === undefined ? {} : { left }), line: `${windowLabel(name)} · ${windowText(window, now)}` };
   });
+}
+
+/** AF-024: the used-up daily quotas of an account without limit bars (Gemini CLI, a Gemini API key), each with its reset. */
+export function dailyLines(limits: AccountLimits | undefined, now: number): string[] {
+  return (limits?.windows ?? []).filter((window) => /^1d(?:-|$)/.test(window.name) && window.usedPercent >= 100 && (window.resetsAt ?? 0) > now)
+    .map((window) => `${windowLabel(window.name)} · ${windowText(window, now)}`);
 }
 
 /** The readings outside the fixed slots ("Weekly · Opus · 80% left · …"), for a tooltip. */

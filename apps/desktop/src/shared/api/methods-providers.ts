@@ -5,7 +5,7 @@
 // Owns: these method and event shapes. Never: behaviour.
 
 import type { UseNow } from '../model/models-uses.ts';
-import type { Account, DetectionReport, ModelInfo, ModelPolicy, ProviderId, RouteDecision, UsageSummary } from '../model/providers.ts';
+import type { Account, DetectionReport, InstallableCli, ModelInfo, ModelPolicy, ProviderId, RouteDecision, UsageSummary } from '../model/providers.ts';
 
 /** B-044: the answer of a Codex reset redemption (the app server's ConsumeAccountRateLimitResetCreditOutcome). */
 export type ResetOutcome = 'reset' | 'nothingToReset' | 'noCredit' | 'alreadyRedeemed';
@@ -43,7 +43,7 @@ declare module '../api/methods.ts' {
     'accounts.loginCode': { params: { id: string; code: string }; result: { ok: boolean } };
     'accounts.logout': { params: { id: string }; result: { ok: true } };
     'accounts.remove': { params: { id: string }; result: { ok: true } };
-    'accounts.install': { params: { provider: 'claude' | 'codex' }; result: { ok: true } };
+    'accounts.install': { params: { provider: InstallableCli }; result: { ok: true } };
     /** B-051, owner: one tiny real tool-less turn on this account (first run's "Works – answered in 2 s"). One that costs
      *  money is only checked for free, unless `allowPaid` – the person's yes for this one test. */
     'accounts.try': { params: { id: string; allowPaid?: boolean }; result: AccountTry };

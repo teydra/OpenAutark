@@ -11,7 +11,7 @@ import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { homeKey, loginFiles } from '../../accounts/cli-homes.ts';
+import { homeKey, loginDir, loginFiles } from '../../accounts/cli-homes.ts';
 import { DB_FILE } from '../../portability/backup.ts';
 import { companyFolder, listCompanies } from '../../root/companies.ts';
 import type { AppInfo } from '../../../shared/api/host-bridge.ts';
@@ -48,7 +48,8 @@ export function ownLoginFiles(accounts: string, account: Pick<Account, 'id' | 'p
   const own = path.join(accounts, account.provider, account.id);
   if (homeKey(account.home) !== homeKey(own)) return []; // a default home, another company's folder, a path of the person's own
   if (others.some((other) => other.id !== account.id && other.home && homeKey(other.home) === homeKey(own))) return []; // another row here uses the same login
-  return loginFiles(account.provider, platform).map((name) => path.join(own, name));
+  const dir = loginDir({ provider: account.provider, home: own })!; // AF-024: Gemini CLI keeps them in .gemini
+  return loginFiles(account.provider, platform).map((name) => path.join(dir, name));
 }
 
 /** Removes those files (each one alone; a missing file is fine). Resolves to how many were removed or already gone. */

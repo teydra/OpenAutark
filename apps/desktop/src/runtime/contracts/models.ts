@@ -15,7 +15,7 @@ import type {
 } from '../../shared/model/tasks.ts';
 import type { Handoff, KnowledgeHit, KnowledgeItem, KnowledgeListFilter, KnowledgeQuery, ModeInfo, SkillInfo } from '../../shared/model/knowledge.ts';
 import type {
-  Account, AccountHold, AccountLimits, DetectionReport, Effort, EngineId, ModelInfo, ProviderId, RouteDecision, UsageSummary,
+  Account, AccountHold, AccountLimits, DetectionReport, Effort, EngineId, InstallableCli, ModelInfo, ProviderId, RouteDecision, UsageSummary,
 } from '../../shared/model/providers.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { SplitNeeds } from '../../shared/model/splits.ts';
@@ -131,7 +131,7 @@ export interface AccountService {
   logout(id: string): Promise<void>;
   /** `synced`: a linked PC took the account back (devices/sync/tables.ts) – its dismissal stays this PC's own. */
   remove(id: string, options?: { synced?: boolean }): Promise<void>;
-  install(provider: 'claude' | 'codex'): Promise<void>;
+  install(provider: InstallableCli): Promise<void>;
   /** Healthy accounts able to run `engine`, best first (plans before paying keys, the week that resets first, priority, headroom). */
   candidates(engine: EngineId, model?: string): Account[];
   markLimited(id: string, until: number, limits?: AccountLimits): void;

@@ -1,5 +1,5 @@
-// CLI accounts with homes of their own (Codex, Claude Code, Kimi Code): adding one creates <accounts>/<provider>/<id>
-// (CODEX_HOME, CLAUDE_CONFIG_DIR, KIMI_CODE_HOME) and starts its sign-in; a sign-in that could not start keeps the account
+// CLI accounts with homes of their own (Codex, Claude Code, Kimi Code, Gemini CLI – AF-024): adding one creates <accounts>/<provider>/<id>
+// (CODEX_HOME, CLAUDE_CONFIG_DIR, KIMI_CODE_HOME, GEMINI_CLI_HOME) and starts its sign-in; a sign-in that could not start keeps the account
 // and the error, and the next add of that provider retries that account. 16.11.2026: <accounts> (Paths.accounts) is this
 // PC's one folder of plan logins, outside every company's data folder (<Autark Companies>/logins): one home per login,
 // shared by every company on this PC. sharedLogins lists them, whichever company made them (accounts/adoption.ts adopts
@@ -103,9 +103,14 @@ export function sharedLogins(accounts: string, platform: NodeJS.Platform = proce
  * stays two logins. Undefined: the home does not say.
  */
 export function whoseLogin(provider: ProviderId, home: string, platform: NodeJS.Platform = process.platform): string | undefined {
-  if (provider === 'claude') return claudeAccount(path.join(home, '.claude.json')).who;
+  return whoIn(provider, loginDir({ provider, home })!, platform);
+}
+
+/** The same, of the folder that holds the login files themselves (loginDir; a CLI's default home). */
+export function whoIn(provider: ProviderId, dir: string, platform: NodeJS.Platform = process.platform): string | undefined {
+  if (provider === 'claude') return claudeAccount(path.join(dir, '.claude.json')).who;
   const file = loginFiles(provider, platform)[0];
-  const login = file ? loginIn(provider, home, file) : undefined;
+  const login = file ? loginIn(provider, dir, file) : undefined;
   return login ? identity(provider, login.json) : undefined;
 }
 
@@ -142,9 +147,18 @@ export function sharedHome(accounts: string, provider: ProviderId, email: string
   return email ? sharedLogins(accounts).find((login) => login.provider === provider && sameEmail(login.email, email))?.home : undefined;
 }
 
-/** Whether accounts of `provider` get homes of their own (CODEX_HOME, CLAUDE_CONFIG_DIR, KIMI_CODE_HOME); else one sign-in per PC in the default home. */
+/** Whether accounts of `provider` get homes of their own (CODEX_HOME, CLAUDE_CONFIG_DIR, KIMI_CODE_HOME, GEMINI_CLI_HOME); else one sign-in per PC in the default home. */
 export function ownHomes(provider: ProviderId): boolean {
   return provider === 'codex' || provider === 'claude' || Boolean(acpProvider(provider)?.home);
+}
+
+/**
+ * A login of which each PC has one, so two PCs' are the same account without an e-mail to compare: a CLI without homes of
+ * its own, and – AF-024 (Autark-Plus) – Gemini CLI's login in its default home (it reports no e-mail). `own`: whether
+ * that account has a home of its own.
+ */
+export function onePerPc(provider: ProviderId, own: boolean): boolean {
+  return !ownHomes(provider) || (provider === 'gemini-cli' && !own);
 }
 
 /** A CLI's default home, where a login this PC finds lives; undefined: none known. */
@@ -152,6 +166,16 @@ export function defaultHome(provider: ProviderId, env: NodeJS.ProcessEnv = proce
   if (provider === 'codex') return env.CODEX_HOME || path.join(home, '.codex');
   if (provider === 'claude') return env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
   return provider === 'gemini-cli' ? path.join(home, '.gemini') : undefined;
+}
+
+/**
+ * AF-024 (Autark-Plus): the folder that holds an account's login files (loginFiles). An account with a home of its own keeps
+ * them there – except Gemini CLI, whose GEMINI_CLI_HOME is the root it creates its `.gemini` folder in; one without a
+ * home: the CLI's default home (for Gemini CLI that is the `.gemini` folder itself).
+ */
+export function loginDir(account: Pick<Account, 'provider' | 'home'>, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string | undefined {
+  if (!account.home) return defaultHome(account.provider, env, home);
+  return account.provider === 'gemini-cli' ? path.join(account.home, '.gemini') : account.home;
 }
 
 /**

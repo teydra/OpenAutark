@@ -1,12 +1,12 @@
-// Plan CLIs on the ACP engine (PR8: Gemini CLI, Copilot CLI) as accounts. Each keeps one sign-in
-// per PC in its default home (engines/acp/providers.ts), so a provider has one account here: added
+// Plan CLIs on the ACP engine (PR8: Gemini CLI, Copilot CLI; Google Antigravity) as accounts. Antigravity and Copilot CLI keep
+// one sign-in per PC (engines/acp/providers.ts), so such a provider has one account here: added
 // by hand or adopted by detection (adoption.ts). Adding checks it and starts the sign-in only when
 // the check asks for one (Copilot CLI's window also when the check failed otherwise: it may answer a
-// missing sign-in with another error). Gemini CLI signs in through ACP authenticate (its Google method opens the
-// browser) and is checked again when that ends; Copilot CLI runs its own /login in a visible
-// terminal window (sign-in.ts). Neither has a sign-out Workforce could start. B-044: Kimi Code has a
-// home variable (KIMI_CODE_HOME), so the service adds its accounts like Codex (cli-homes.ts, each its
-// own home); its `kimi login` window and the missing sign-out run through login()/logout() here.
+// missing sign-in with another error). Gemini CLI and Antigravity sign in through ACP authenticate (the Google method opens
+// the browser) and are checked again when that ends; a refusal the agent answers with is announced (AF-024). Copilot CLI
+// runs its own /login in a visible terminal window (sign-in.ts). None has a sign-out Workforce could start. B-044 and AF-024:
+// Kimi Code and Gemini CLI have a home variable (KIMI_CODE_HOME, GEMINI_CLI_HOME), so the service adds their accounts like
+// Codex (cli-homes.ts, each its own home); their sign-in and the missing sign-out run through login()/logout() here.
 // Owns: the one-account-per-PC rule and the running ACP sign-ins (one per account).
 // Never: reads the CLIs' homes or tokens, or starts anything after dispose().
 
@@ -29,6 +29,8 @@ export interface AcpPlanDeps {
   signIns: SignIns;
   /** The ACP engine (its authMethods / authenticate hooks). */
   engine(): unknown;
+  /** AF-024 (Autark-Plus #24): the agent refused the sign-in, in words for the person. */
+  failed?(id: string, message: string): void;
 }
 
 export class AcpPlans {
@@ -59,7 +61,7 @@ export class AcpPlans {
     return this.deps.repo.get(account.id) ?? checked;
   }
 
-  /** Gemini CLI: ACP authenticate, checked when it ends; Copilot CLI: its own sign-in in a terminal window. */
+  /** Gemini CLI, Antigravity: ACP authenticate, checked when it ends; Copilot CLI: its own sign-in in a terminal window. */
   async login(account: Account): Promise<{ started: boolean }> {
     const spec = acpProvider(account.provider);
     if (!spec) return { started: false };
@@ -68,7 +70,11 @@ export class AcpPlans {
     const started = startAuthentication(this.deps.engine(), account, spec);
     const ended = started
       .then(({ done }) => done)
-      .then(async () => { if (!this.disposed) await this.deps.check(account.id); })
+      .then(async (end) => {
+        if (this.disposed) return;
+        if (!end.ok && end.message) this.deps.failed?.(account.id, end.message);
+        await this.deps.check(account.id);
+      })
       .catch(() => undefined)
       .finally(() => { if (this.signingIn.get(account.id) === ended) this.signingIn.delete(account.id); });
     this.signingIn.set(account.id, ended);

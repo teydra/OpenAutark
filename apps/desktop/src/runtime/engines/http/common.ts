@@ -8,6 +8,7 @@
 import { WorkforceError, type WorkforceErrorData } from '../../../shared/errors.ts';
 import type { Account } from '../../../shared/model/providers.ts';
 import { ERR } from '../shared.ts';
+import { limitFromText } from '../quota-wait.ts';
 
 export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -122,7 +123,12 @@ async function refusal(response: Response): Promise<WorkforceErrorData> {
   if (!peekable) await response.body?.cancel().catch(() => {});
   if (CREDIT_USED_UP.test(text)) return creditError();
   const data = statusError(response.status);
-  if (response.status === 429) data.retryAfterMs = retryAfter(response);
+  if (response.status === 429) {
+    // AF-024 (Autark-Plus): the wait and a daily quota the body names (Gemini's API) – only these numbers leave it
+    const hinted = limitFromText(text);
+    data.retryAfterMs = retryAfter(response) ?? hinted.retryAfterMs;
+    if (hinted.details) data.details = hinted.details;
+  }
   return data;
 }
 

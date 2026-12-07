@@ -120,9 +120,9 @@ Not covered, a known gap:
 - **Codex code mode** (`exec`/`wait`) runs JavaScript in an isolate. Its nested calls are our dynamic tools, so a
   command passes through shell.exec and its check.
 - **Claude Code `Write`/`Edit`** can overwrite a file but cannot delete one.
-- **ACP engines** (Gemini CLI, Copilot CLI, Kimi Code) keep their own shell (providers.ts). In Trust mode Autark does
+- **ACP engines** (Google Antigravity, Gemini CLI, Copilot CLI, Kimi Code) keep their own shell (providers.ts). In Trust mode Autark does
   not see their commands before they run. In Secure mode their permission requests go to the security gate, but not
-  through this check. None of these engines is installed on the PCs we test on, so nothing about them is checked live.
+  through this check. Their shells are not checked live.
 - **Codex approvals** are not a fence here. Agent turns run with `dangerFullAccess` and `on-request`, and Trust mode
   accepts their requests for the session. No command runs through them, because the native shell is off.
 - **The person's own sessions** of Claude Code or Codex, outside Autark, are not covered. Neither are other programs

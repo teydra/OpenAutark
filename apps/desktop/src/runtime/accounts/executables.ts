@@ -13,7 +13,7 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import { freshPath } from './fresh-path.ts';
 
-export type CliId = 'codex' | 'claude' | 'gemini' | 'copilot' | 'kimi' | 'tailscale' | 'npm' | 'node';
+export type CliId = 'codex' | 'claude' | 'gemini' | 'agy' | 'copilot' | 'kimi' | 'tailscale' | 'npm' | 'node';
 
 /** How to start a CLI: `command` plus fixed leading args (e.g. node + script for js shims). */
 export interface Executable {
@@ -98,6 +98,7 @@ export class ExecutableFinder {
       candidates.push(...usable, standalone);
       last.push(...lone);
     }
+    if (win && id === 'agy' && env.LOCALAPPDATA) candidates.push(join(env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe')); // the Antigravity CLI installer's place
     if (win && id === 'tailscale') candidates.push(join(env.ProgramFiles ?? 'C:\\Program Files', 'Tailscale', 'tailscale.exe'));
     if (win && env.APPDATA) dirs.push(join(env.APPDATA, 'npm'));
     const delimiter = win ? ';' : ':';
