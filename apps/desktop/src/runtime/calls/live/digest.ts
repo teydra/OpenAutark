@@ -12,7 +12,7 @@ import { parsedArgs, stepLabel, type StepLabel } from '../../../shared/text/step
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import { quiet } from '../call-row.ts';
-import type { CallLive } from './hub.ts';
+import { voiceFor, type CallLive } from './hub.ts';
 
 /** A status push to the voice at most this often per agent. */
 export const DIGEST_EVERY_MS = 10_000;
@@ -170,10 +170,11 @@ export class Digest {
     work.pushedKey = `${work.runId ? 'working' : 'idle'}|${work.now?.kind ?? ''}|${work.errors}`;
     work.pushedAt = this.s.clock.now();
     for (const entry of this.deps.hub.callsOf(agentId)) {
-      if (!entry.session || !entry.state.agents.some((agent) => agent.agentId === agentId && agent.role === 'in')) continue;
+      const session = voiceFor(entry, agentId); // the agent's own mouth, else the shared voice
+      if (!session || !entry.state.agents.some((agent) => agent.agentId === agentId && agent.role === 'in')) continue;
       const name = this.deps.hub.nameOf(entry, agentId);
       const text = this.line(agentId, name) ?? `${name}: not working right now.`;
-      quiet(() => entry.session?.inform(`Status of ${text}`, `status:${agentId}`), undefined);
+      quiet(() => session.inform(`Status of ${text}`, `status:${agentId}`), undefined);
     }
   }
 }

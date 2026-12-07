@@ -13,12 +13,12 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
 import { callRecord, type CallLineMeta } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
-import type { AudioSource, LiveVoiceEvents } from '../../../shared/model/call-live.ts';
+import { SHARED_VOICE, type AudioSource, type LiveVoiceEvents, type LiveVoiceSession } from '../../../shared/model/call-live.ts';
 import { spokenMeta } from '../../../shared/voice/conversation-parts.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { quiet } from '../call-row.ts';
 import { agentNote } from '../realtime/setup.ts';
-import type { CallLive, LiveEntry } from './hub.ts';
+import { voiceFor, type CallLive, type LiveEntry } from './hub.ts';
 import { personSource } from './stop-detector.ts';
 
 /** How much of an agent's written post the voice is given to pass on. */
@@ -59,11 +59,18 @@ export function wordCount(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
 }
 
-/** The sink a voice session reports to (hub.attachVoice). Events after the call left the hub change nothing. */
-export function voiceSink(hub: CallLive, entry: LiveEntry): LiveVoiceEvents {
-  const live = () => hub.entry(entry.state.callId) === entry;
+/**
+ * The sink a voice session reports to (hub.attachVoice), under its key: SHARED_VOICE (it speaks as the hub's speaker) or an
+ * agent's own mouth (it speaks as that agent). Events after the call left the hub, or of a session another one replaced
+ * under the same key, change nothing; what a deaf mouth hears is dropped (one ear per call, REVIEW H3).
+ */
+export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_VOICE, session?: LiveVoiceSession): LiveVoiceEvents {
+  const mine = () => session === undefined || entry.voices.get(key) === session;
+  const live = () => hub.entry(entry.state.callId) === entry && (mine() || !entry.voices.has(key));
+  const hears = () => live() && (entry.ear === key || (entry.ear === undefined && key === SHARED_VOICE));
+  const speaker = () => (key === SHARED_VOICE ? hub.speaker(entry) : key);
   const speaking = (on: boolean) => {
-    const id = hub.speaker(entry);
+    const id = speaker();
     entry.state = { ...entry.state, agents: entry.state.agents.map((agent) => {
       if (agent.agentId !== id) return agent;
       const next = { ...agent };
@@ -73,15 +80,15 @@ export function voiceSink(hub: CallLive, entry: LiveEntry): LiveVoiceEvents {
     hub.touch(entry);
   };
   return {
-    heardPartial: (text, source) => { if (live() && text.trim()) hub.heardPartial(entry, text.trim(), source); },
+    heardPartial: (text, source) => { if (hears() && text.trim()) hub.heardPartial(entry, text.trim(), source); },
     heard: (text, source) => {
-      if (!live() || !text.trim()) return;
+      if (!hears() || !text.trim()) return;
       storeHeard(hub, entry, text.trim(), source); // before the hub acts on it: the chat shows the line, then what followed
       hub.heard(entry, text.trim(), source);
     },
     said: (text, heard) => {
       if (!live() || !text.trim()) return;
-      const agentId = hub.speaker(entry);
+      const agentId = speaker();
       const name = hub.nameOf(entry, agentId);
       store(hub, entry, (id, model) => ({ body: text.trim(), authorId: agentId, authorKind: 'agent', silent: true, meta: { via: 'voice', model, call: { id, participant: `agent:${agentId}`, name, spoken: true, voice: 'realtime' } } }));
       hub.addLine(entry, { at: hub.nowMs(), who: 'voice', name, agentId, text: text.trim(), words: heard.words || wordCount(text), heard: heardOf(text, heard.heardChars) });
@@ -90,7 +97,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry): LiveVoiceEvents {
     speechStarted: () => { /* barge-in: the engine cuts its own audio; the person's words follow as transcripts */ },
     answerStarted: () => { if (live()) speaking(true); },
     answerDone: () => { if (!live()) return; speaking(false); hub.parts?.answered(entry); },
-    delegated: (request, mode) => { if (live() && request.trim()) hub.parts?.delegated(entry, hub.speaker(entry), request.trim(), mode); },
+    delegated: (request, mode) => { if (live() && request.trim()) hub.parts?.delegated(entry, speaker(), request.trim(), mode); },
     toolCall: async (name, args) => (live() && hub.parts ? hub.parts.toolCall(entry, name, args) : 'The call has ended.'),
     usage: (usage) => {
       if (!live() || !entry.state.voice) return;
@@ -101,8 +108,9 @@ export function voiceSink(hub: CallLive, entry: LiveEntry): LiveVoiceEvents {
     },
     error: (message) => { hub.services().log.warn('call voice error', { callId: entry.state.callId, error: message.slice(0, 300) }); },
     closed: () => {
-      if (!live()) return;
-      entry.session = undefined;
+      if (hub.entry(entry.state.callId) !== entry || !mine()) return; // a replaced session's end leaves its successor
+      entry.voices.delete(key); // this voice only: the call's other sessions go on
+      if (entry.ear === key) entry.ear = undefined;
       hub.touch(entry, true);
     },
   };
@@ -157,9 +165,9 @@ function takeRow(hub: CallLive, message: Message): void {
   tellVoice(hub, entry, message);
 }
 
-/** §5.4: a post of an in-call agent is said by the one voice. A quiet post is not for saying; the talker reads its own lines. */
+/** §5.4: a post of an in-call agent is said by its voice – its own mouth, else the shared one. A quiet post is not for saying; the talker reads its own lines. */
 function tellVoice(hub: CallLive, entry: LiveEntry, message: Message): void {
-  const session = entry.session;
+  const session = voiceFor(entry, message.authorId);
   if (!session || message.silent || session.transport === 'device-speech') return;
   if (!entry.state.agents.some((agent) => agent.agentId === message.authorId && agent.role === 'in')) return;
   const body = message.body.trim();

@@ -8,6 +8,7 @@
 
 import type { CallSayResult } from '../../../shared/model/call-live.ts';
 import { mayJoin } from '../../calls/live/calls-chat.ts';
+import { voiceFor } from '../../calls/live/hub.ts';
 import { liveOf } from '../../calls/live/live-wiring.ts';
 import { failure, json } from '../types.ts';
 import { clip, defineTool, internal } from './util.ts';
@@ -43,9 +44,10 @@ export const callSay = defineTool<{ text: string; how?: How; callId?: string }>(
     if (!hub || !entry) return failure(args.callId ? `No live call ${args.callId} on this PC.` : 'I am in no live call on this PC.');
     const spoken = how === 'correct' ? `Correction: ${text}` : text;
     const s = ctx.services;
-    if (entry.session) {
-      if (how === 'know') entry.session.inform(text);
-      else entry.session.tell(spoken);
+    const session = voiceFor(entry, ctx.agent.id); // my own mouth in the call, else its shared voice
+    if (session) {
+      if (how === 'know') session.inform(text);
+      else session.tell(spoken);
       hub.addLine(entry, { at: hub.nowMs(), who: 'agent', name: hub.nameOf(entry, ctx.agent.id), agentId: ctx.agent.id, text: how === 'know' ? `(for my voice to know) ${text}` : spoken });
     } else {
       s.chats.send({

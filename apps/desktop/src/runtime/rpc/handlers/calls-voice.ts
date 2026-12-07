@@ -33,15 +33,15 @@ export function register(table: HandlerTable): void {
   });
   table.add('calls.voiceOffer', { agent: 'person', params: {
     type: 'object',
-    description: 'A WebRTC engine: this device\'s SDP offer for its running call → the provider\'s answer SDP.',
-    properties: { callId: { type: ['string', 'null'], maxLength: 64 }, sdp: { type: ['string', 'null'], maxLength: MAX_SDP } },
+    description: 'A WebRTC engine: this device\'s SDP offer for its running call → the provider\'s answer SDP. renew: a fresh offer for its mute voice (autark.voice_renew) – the call and its voice go on.',
+    properties: { callId: { type: ['string', 'null'], maxLength: 64 }, sdp: { type: ['string', 'null'], maxLength: MAX_SDP }, renew: { type: ['boolean', 'null'] } },
     additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);
     const callId = text(o, 'callId', { max: 64 });
     const sdp = text(o, 'sdp', { max: MAX_SDP });
     if (!sdp.startsWith('v=0')) throw new WorkforceError('bad_request', 'Invalid parameter sdp: expected an SDP offer.', { details: { param: 'sdp' } });
-    const answer = await voice(ctx).connect(callId, callDevice(ctx).key, sdp);
+    const answer = await voice(ctx).connect(callId, callDevice(ctx).key, sdp, optBool(o, 'renew') === true ? { renew: true } : {});
     return { sdp: answer.sdp };
   });
   table.add('calls.voiceEvents', { agent: 'person', params: {

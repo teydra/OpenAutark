@@ -6,6 +6,7 @@
 
 import type { StopSignal } from '../flow/pending.ts'; // the part of an AbortSignal shared code may name (an AbortSignal fits)
 import type { CallState } from './call.ts';
+import type { VoiceMouth } from './call-voice-keys.ts';
 
 // ------------------------------------------------------------------ who is in the call
 
@@ -85,8 +86,7 @@ export interface CallVoiceState {
   planStatus?: string;
 }
 
-/** calls.voiceControl event for a device's media leg: the live voice ended, the call goes on in the free voice. */
-export const VOICE_ENDED = 'autark.voice_ended';
+export { LAST_WORDS_MS, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type VoiceMouth } from './call-voice-keys.ts';
 
 /** Where a piece of audio came from. Only person-mic and person may stop agents or count as the person's instruction. */
 export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}`;
@@ -280,9 +280,6 @@ export interface LiveVoiceSession {
   close(): void;
 }
 
-/** How long a hung-up call's voice waits for the transcript of the last words (hand check 07.12.2026 F2: 1.0–1.3 s). */
-export const LAST_WORDS_MS = 2_500;
-
 export interface LiveVoiceEngine {
   readonly id: VoiceEngineId;
   /** webrtc engines get the device's SDP offer and return the answer SDP. */
@@ -301,8 +298,11 @@ export interface CallLiveHub {
   setVoiceMode(callId: string, mode: 'live' | 'quiet'): void;
   setGate(callId: string, gate: { pending: boolean; last?: GateDecision }): void;
   setPeople(callId: string, people: CallPersonState[]): void;
-  /** VoiceCalls hands over the call's session; the hub returns the events sink for it. */
-  attachVoice(callId: string, session: LiveVoiceSession, voice: CallVoiceState): LiveVoiceEvents;
+  /**
+   * VoiceCalls hands over a session of the call; the hub returns the events sink for it. Without `mouth` it is the shared
+   * voice (speaks for every agent in, hears the call); with one, that agent's own mouth – deaf unless `mouth.ear`.
+   */
+  attachVoice(callId: string, session: LiveVoiceSession, voice: CallVoiceState, mouth?: VoiceMouth): LiveVoiceEvents;
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void;
   onChange(listener: (state: CallLiveState) => void): () => void;
 }
@@ -426,7 +426,7 @@ declare module '../api/methods.ts' {
     /** P4. Which voice engines can run for a call in this chat now, and which Auto picks. */
     'calls.engines': { params: { conversationId: string }; result: { engines: VoiceEngineOffer[]; auto: VoiceEngineId } };
     /** P4. webrtc engines: the device's SDP offer → the provider's answer (the runtime creates the call with its credentials). */
-    'calls.voiceOffer': { params: { callId: string; sdp: string }; result: { sdp: string } };
+    'calls.voiceOffer': { params: { callId: string; sdp: string; renew?: boolean }; result: { sdp: string } };
     /** P4. Fallback when the runtime has no sideband: the device relays the provider's data-channel events. */
     'calls.voiceEvents': { params: { callId: string; events: unknown[] }; result: { ok: true } };
     /** P4. The Audio Port's address; rotate: a new token (returned once). */

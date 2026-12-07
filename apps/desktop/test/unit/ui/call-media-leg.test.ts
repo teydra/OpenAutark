@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TAKEN_OVER, type LiveCall } from '../../../src/shared/model/call.ts';
 import { AUDIO_KEY, audioChoice, inputConstraints, rememberAudio, type ChoiceStore } from '../../../src/ui/chat/call/audio-devices.ts';
-import { VOICE_ENDED } from '../../../src/shared/model/call-live.ts';
+import { VOICE_ENDED, VOICE_RENEW } from '../../../src/shared/model/call-live.ts';
 import { MediaLeg, OUTPUT_CUT, type LegAudio, type LegChannel, type LegPeer, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
 import { LiveFailed, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
@@ -237,6 +237,39 @@ test('startLive: the call card shows the live call, End ends it; a voice that ca
   assert.equal(realtimeChat.peek(), null);
   assert.ok(!failing.calls.some((one) => one.method === 'calls.end'), 'the fallback takes the call, it does not end');
   assert.equal(failing.mics[0].stream.tracks[0].stopped, true);
+});
+
+test('media leg: a mute voice (autark.voice_renew) – a fresh connection on the same mic offers again, takes over, the old one closes without ending the leg', async () => {
+  const h = harness();
+  const peers: FakePeer[] = [];
+  h.deps.peer = () => { const one = peers.length ? new FakePeer() : h.peer; peers.push(one); return one; };
+  const e = events();
+  const leg = new MediaLeg(CALL, ME, h.deps, e.events);
+  await leg.start();
+  h.peer.state('connected');
+  const control = h.listeners.get('calls.voiceControl')!;
+  control({ callId: CALL, event: { type: VOICE_RENEW, agentId: 'ag_ben' } }); // another agent's mouth: not this leg's
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(peers.length, 1);
+  control({ callId: CALL, event: { type: VOICE_RENEW } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(peers.length, 2);
+  const fresh = peers[1];
+  assert.deepEqual(fresh.added, [h.mics[0].stream.tracks[0]], 'the same microphone, no new prompt');
+  assert.equal(h.mics.length, 1);
+  assert.deepEqual(h.calls.filter((one) => one.method === 'calls.voiceOffer').map((one) => one.params), [
+    { callId: CALL, sdp: 'v=0\r\no=- offer' }, { callId: CALL, sdp: 'v=0\r\no=- offer', renew: true },
+  ]);
+  assert.deepEqual(fresh.remote, { type: 'answer', sdp: 'v=0\r\no=- answer' });
+  assert.equal(h.peer.closed, true, 'the mute connection closed');
+  assert.deepEqual(h.peer.channels[0].channel.sent, [], 'nothing of it reached the provider');
+  assert.deepEqual(e.ends, [], 'its close is no lost voice');
+  const remote = new FakeStream();
+  fresh.ontrack?.({ track: remote.tracks[0] as unknown as MediaStreamTrack, streams: [remote as unknown as MediaStream] });
+  assert.equal(h.audio.srcObject, remote, 'the new voice plays');
+  fresh.state('failed');
+  assert.equal(e.ends.length, 1, 'the new connection is the leg now');
+  leg.stop();
 });
 
 test('audio choice: one key, defaults stay absent, a bad value is ignored', async () => {

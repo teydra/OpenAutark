@@ -37,7 +37,7 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
   const chats: ChatOpener = (request) => (made ??= createChatOpener(services))(request);
   const bridge = new Bridge({ services: () => services, hub, timers, chats, talkerEnds: talkerEnds ?? ((callId) => voiceUsesTalker(services, callId)) });
   const digest = new Digest({ services: () => services, hub, timers });
-  const stops = new CallStops({ services: () => services, hub, bridge, timers, rules: (entry) => voiceInstructions(hub, entry) });
+  const stops = new CallStops({ services: () => services, hub, bridge, timers, rules: (entry, key) => voiceInstructions(hub, entry, key || undefined) });
   const warn = (what: string) => (error: unknown) => services.log.warn(`call live: ${what} failed`, { error: String(error) });
   hub.parts = {
     utterance: (entry) => bridge.utterance(entry),
@@ -46,9 +46,12 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
     stop: (entry, by) => { void stops.stop(entry, by).catch(warn('stop')); },
     resume: (entry, how, note) => { stops.resume(entry, how, note); },
     roles: (entry) => {
-      if (!entry.session) return;
-      entry.session.redirect(voiceInstructions(hub, entry));
-      entry.session.inform(contextPack(hub, entry, digest), 'context');
+      if (!entry.voices.size) return;
+      const pack = contextPack(hub, entry, digest);
+      for (const [key, session] of entry.voices) { // every voice of the call: its own rules, the same facts
+        session.redirect(voiceInstructions(hub, entry, key || undefined));
+        session.inform(pack, 'context');
+      }
     },
     // The stop first: what it decided for its agents, the end's verdict leaves alone.
     ended: (entry, handOver) => { const decided = stops.ended(entry, handOver); bridge.end(entry, handOver, decided); },

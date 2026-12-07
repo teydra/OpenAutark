@@ -11,7 +11,7 @@
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { callDevices, callHolder, callState, type CallRecord } from '../../../shared/model/call.ts';
 import {
-  CALL_CAPTION_LINES, LAST_WORDS_MS, type AudioSource, type CallAgentState, type CallCaptionLine, type CallDeltaLine, type CallLiveHub, type CallLiveState,
+  CALL_CAPTION_LINES, LAST_WORDS_MS, SHARED_VOICE, type VoiceMouth, type AudioSource, type CallAgentState, type CallCaptionLine, type CallDeltaLine, type CallLiveHub, type CallLiveState,
   type CallPersonState, type CallRole, type CallRoleBy, type CallScope, type CallStopState, type CallSummary, type CallVoiceState,
   type GateDecision, type LiveVoiceEvents, type LiveVoiceSession, type VoiceToolName,
 } from '../../../shared/model/call-live.ts';
@@ -42,7 +42,16 @@ export interface LiveEntry {
   /** Final lines, oldest first; `lines[i].seq` grows by one. */
   lines: LoggedLine[];
   nextSeq: number;
-  session?: LiveVoiceSession;
+  /**
+   * M-1 (REVIEW H1): the call's voice sessions – the shared voice under SHARED_VOICE (speaks for every agent in), an agent's
+   * own mouth under its id. A stop, a quiet switch and a redirect reach all of them; a post or a status line the one of its
+   * agent (voiceFor); one that closes leaves the others.
+   */
+  voices: Map<string, LiveVoiceSession>;
+  /** The key of the one session that hears the call (REVIEW H3): its transcripts are the person's words; every other mouth is deaf. */
+  ear?: string;
+  /** The ear's session – a one-voice call's only one (derived from voices and ear). */
+  readonly session?: LiveVoiceSession;
   detector: StopDetector;
   /** The person's final lines since the stop – a voice's hand-over resumes only after one (their explanation). */
   afterStop: number;
@@ -145,7 +154,7 @@ export class CallLive implements CallLiveHub {
       people: [], caption: [], media: { leg: 'device', holder: record ? callHolder(record) : '', transport: 'device-speech' }, seq: 0,
     };
     const entry: LiveEntry = {
-      state, lines: [], nextSeq: 0, afterStop: 0, skipFinal: false, stops: [], inEver: new Set(ins), listened: new Set(ids.filter((id) => !ins.has(id))), seen: new Set(), lastEmit: 0,
+      state, lines: [], nextSeq: 0, voices: new Map(), get session() { return this.ear === undefined ? undefined : this.voices.get(this.ear); }, afterStop: 0, skipFinal: false, stops: [], inEver: new Set(ins), listened: new Set(ids.filter((id) => !ins.has(id))), seen: new Set(), lastEmit: 0,
       detector: new StopDetector({
         words: () => this.words(), now: () => this.now(), timers: this.deps.timers,
         onHit: (verdict) => (verdict === 'stop' ? this.stopHit(entry, 'word') : this.parts?.resume(entry, 'word')),
@@ -233,7 +242,7 @@ export class CallLive implements CallLiveHub {
     const entry = this.require(callId);
     if (!entry.state.voice || entry.state.voice.mode === mode) return;
     entry.state = { ...entry.state, voice: { ...entry.state.voice, mode } };
-    quiet(() => entry.session?.setQuiet(mode === 'quiet'), undefined);
+    for (const session of voicesOf(entry)) quiet(() => session.setQuiet(mode === 'quiet'), undefined);
     this.touch(entry, true);
   }
 
@@ -249,12 +258,16 @@ export class CallLive implements CallLiveHub {
     this.touch(entry, true);
   }
 
-  attachVoice(callId: string, session: LiveVoiceSession, voice: CallVoiceState): LiveVoiceEvents {
+  attachVoice(callId: string, session: LiveVoiceSession, voice: CallVoiceState, mouth?: VoiceMouth): LiveVoiceEvents {
     const entry = this.require(callId);
-    entry.session = session;
-    entry.state = { ...entry.state, voice, media: { ...entry.state.media, transport: voice.transport } };
+    const key = mouth?.agentId ?? SHARED_VOICE;
+    entry.voices.set(key, session); // the same key again: that voice's new session (a reconnect)
+    // the shared voice is the call's ear; a mouth only when asked, and the first ear stays until it closes
+    if (!mouth || (mouth.ear && (entry.ear === undefined || !entry.voices.has(entry.ear)))) entry.ear = key;
+    // the call's voice state is the shared voice's; a mouth shows there only while no other voice does
+    if (!mouth || !entry.state.voice) entry.state = { ...entry.state, voice, media: { ...entry.state.media, transport: voice.transport } };
     this.touch(entry, true);
-    return voiceSink(this, entry);
+    return voiceSink(this, entry, key, session);
   }
 
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void {
@@ -375,6 +388,16 @@ export class CallLive implements CallLiveHub {
       .map((member) => s.org.get(member.memberId)).filter((agent) => agent !== undefined && agent.archivedAt === undefined)
       .map((agent) => ({ id: agent!.id, name: agent!.name }));
   }
+}
+
+/** Every voice session of the call (a stop, a quiet switch, a redirect reach them all). */
+export function voicesOf(entry: LiveEntry): LiveVoiceSession[] {
+  return [...entry.voices.values()];
+}
+
+/** The session that speaks for `agentId`: its own mouth, else the call's shared voice. */
+export function voiceFor(entry: LiveEntry, agentId: string): LiveVoiceSession | undefined {
+  return entry.voices.get(agentId) ?? entry.voices.get(SHARED_VOICE);
 }
 
 function captionFrom(line: Omit<LoggedLine, 'seq'>): string {
