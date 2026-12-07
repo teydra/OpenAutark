@@ -43,6 +43,9 @@
 // first account's free time hands it back (pumped, the split lanes fired); a split lane asks the same gate.
 // identity-sync P9 (30.11.2026): a device that is communication only starts no turn – the wakes wait until the flag goes
 // off (numbers.changed) or the agent gets another home (devices/comm-only.ts; STATUS.md says which agent waits).
+// AF-001 (ported from desquerteur/Autark-Plus 07.12.2026): an agent restarting itself (wake groups of only 'retry'/'review',
+// model.set now) is limited per window; past the limit those groups wait out a cooldown, with a log entry and one chat line
+// (restart-guard.ts). Messages are never held.
 // Owns: when and what runs – pump gates, interrupt/stop, held (paused) agents, the idle moment.
 // Never: runs two main-lane turns for one agent, drops wakes of a paused agent, or polls.
 
@@ -71,6 +74,10 @@ import { noteAway } from './dispatch-wait-lines.ts'; // B-079: why a line waits,
 import { isArriving } from './move.ts'; // Umzug 21.11.2026
 import { commOnlyHere } from '../devices/comm-only.ts'; // identity-sync P9
 import { realTimers } from '../flow/timers.ts';
+import { RestartGuard, automaticGroup, countRestart, holdRestarts, type RestartLimit } from './restart-guard.ts'; // AF-001
+
+/** The dispatcher's deps: the turn's, and (AF-001; tests) how many automatic restarts an agent may make per window before a cooldown. */
+export type DispatcherDeps = TurnDeps & { restartLimit?: Partial<RestartLimit> };
 
 export class DispatcherImpl implements Dispatcher {
   private readonly deps: TurnDeps;
@@ -85,6 +92,7 @@ export class DispatcherImpl implements Dispatcher {
   private readonly awayTold = new Set<string>();
   private readonly folds = new FoldRetries(); // B-080: refused folds, tried again while their turn runs
   private told = 0; // B-083: each note its own fold (a retry re-sends that note only)
+  private readonly restarts: RestartGuard; // AF-001: automatic restarts per agent and window
   private readonly live: LiveStatus;
   private readonly lines: IncomingLines; // urgent/steer/hear/relay into a running turn (dispatch-incoming.ts)
   private readonly accounts: AccountGate; // Einfach-Runde 2 point 3: no claim while no account can run a turn (dispatch-gate.ts)
@@ -93,8 +101,9 @@ export class DispatcherImpl implements Dispatcher {
   private paused = false;
   private halted = false; // the person's emergency stop (work-stop.ts)
 
-  constructor(deps: TurnDeps) {
+  constructor(deps: DispatcherDeps) {
     this.deps = deps;
+    this.restarts = new RestartGuard(deps.restartLimit);
     this.live = new LiveStatus(deps.services, () => this.activity());
     this.runs = new RunningTurns(deps, this.live, (agentId, split) => this.handOver(agentId, split), (agentId) => this.accounts.usable(agentId));
     // Einfach-Runde 2 point 3: an agent held for an account runs again the moment one can run it – its wakes and its parts.
@@ -246,10 +255,12 @@ export class DispatcherImpl implements Dispatcher {
     const entry = this.runs.get(agentId);
     if (!entry || entry.runId !== runId || entry.controller.signal.aborted || !entry.conversationId) return false;
     if (target && entry.route?.model === target.modelId && (target.effort === undefined || target.effort === entry.route.effort)) return true; // B-080 wave 3: already on it – no switch, no cut; the stored request stays
+    if (this.restarts.holdUntil(agentId, this.deps.services().clock.now()) !== undefined) return false; // AF-001: cooling down – the new model takes the next turn
     const conversationId = entry.conversationId;
     const cut = () => entry.boundary.at(() => {
       if (entry.controller.signal.aborted || this.runs.get(agentId) !== entry) return;
       const services = this.deps.services();
+      countRestart(services, this.restarts, agentId, conversationId); // AF-001: a restart the agent asked for itself
       this.urgentPick.set(agentId, addPick(this.urgentPick.get(agentId), entry.taskId ? { conversationId, taskId: entry.taskId } : { conversationId, person: hasPerson(services, conversationId) }));
       services.wakes.wake({ agentId, reason: entry.reason, conversationId, taskId: entry.taskId, note, coalesceKey: `model-now:${conversationId}:${entry.taskId ?? ''}` });
       abortTurn(entry, 'Continuing on the requested model.', 'urgent', 'release');
@@ -355,7 +366,8 @@ export class DispatcherImpl implements Dispatcher {
     // B-050: what only answers colleagues' running turns goes back unannounced (release without a due time) until they end.
     const waiting = groups.filter((group) => !stale.includes(group) && this.waitsForColleagues(services, agentId, group, picks));
     if (waiting.length) services.wakes.release(wakeIds(waiting), undefined, true);
-    const live = groups.filter((group) => !stale.includes(group) && !waiting.includes(group));
+    // AF-001: while the agent cools down after too many automatic restarts, those groups wait (restart-guard.ts).
+    const live = holdRestarts(services, this.restarts, agentId, groups.filter((group) => !stale.includes(group) && !waiting.includes(group)));
     taskFacts(live, (id) => taskOf(services, id), services.clock.now());
     const { group, left: named } = nextGroup(live, picks);
     // Runde „Halb“ 21.11.2026: the chat groups due beside it ride along in its turn (dispatch-groups.ts ridersOf); their picks end with it.
@@ -368,6 +380,7 @@ export class DispatcherImpl implements Dispatcher {
     if (rest.length) services.wakes.release(wakeIds(rest), undefined, true);
     const answered = answeredNote(services.chats, agentId, group);
     if (answered) group.aware = { text: answered, at: services.clock.now() };
+    if (automaticGroup(group)) countRestart(services, this.restarts, agentId, group.conversationId); // AF-001
     this.runs.start(services, agent, group, riders);
     return true;
   }
