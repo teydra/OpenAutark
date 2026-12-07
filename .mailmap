@@ -1,0 +1,27 @@
+# Our AI agents committed under made-up addresses. Several of them belong to unrelated GitHub accounts,
+# which GitHub then shows as authors. Those people did not work on this project.
+# This maps every such address to the team identity for git log, shortlog and blame.
+Teydra Lab <228184346+teydra@users.noreply.github.com> <anton@users.noreply.github.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <felix-openautark@users.noreply.github.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <felix@teydra.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <felix@teydra.invalid>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <felix@teydra.local>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <felix@teydralab.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <felix@teydralab.invalid>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <felix@teydralab.local>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <felix@users.noreply.github.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <hello@teydra.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <juri@teydralab.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <juri@teydralab.invalid>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <juri@users.noreply.github.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <konrad-autark@users.noreply.github.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <konrad@teydralab.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <konrad@users.noreply.github.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <lena@teydralab.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <lena@teydralab.local>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <mika@users.noreply.github.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <noah@teydralab.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <noah@users.noreply.github.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <noreply@openautark.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <noreply@teydralab.com>
+Teydra Lab <228184346+teydra@users.noreply.github.com> <t@t>
