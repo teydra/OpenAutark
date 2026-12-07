@@ -19,7 +19,7 @@
   "prompts/onboarding.md": {
    "v": 2,
    "sha256": "7a71e7d5f99877fad4e451e92c3effd9e85557f799d7a6fa697d92cbbb59e261",
-   "minApp": "0.3.35"
+   "minApp": "0.3.36"
   },
   "prompts/router.md": {
    "v": 1,
