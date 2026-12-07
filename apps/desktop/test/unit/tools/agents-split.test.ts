@@ -144,7 +144,7 @@ test('agents.split_results reads the thread\'s results – a split reads its par
   assert.deepEqual(r.asked[0], { agentId: 'ag_tom', q: { groupId: 'sgr_1', idx: 2, thread: 'main', runId: 'run_1' } }, 'FIXES-3 A3: my turn read it, so it is gathered with it');
   await r.call('agents.split_results', {}, { conversationId: undefined, split: SPLIT });
   assert.deepEqual(r.asked[1].q, { thread: 'conv_parent' }, 'a part reading gathers nothing');
-  assert.ok((await r.call('agents.split_results', { idx: 13 })).failed, 'idx ≤ 12');
+  assert.ok((await r.call('agents.split_results', { idx: 101 })).failed, 'idx ≤ 100');
 });
 
 test('agents.split_tell stop ends only the agent\'s own parts: one by number, or every active group of this thread', async () => {

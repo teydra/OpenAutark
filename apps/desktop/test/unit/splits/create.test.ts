@@ -35,8 +35,8 @@ test('B-083: a part adds parts to its own running group – numbered after it, s
   w.lanes.end(view.splits[2].id, 'done', { answer: 'C' });
   assert.ok(w.lanes.started.includes(view.splits[3].id), 'D starts once #1 and #3 are done');
 
-  const full = refusal(() => w.splits.create(w.ctx({ split: self }), { goal: 'g', parts: Array.from({ length: 9 }, (_, index) => part(`X${index}`)) }));
-  assert.equal(full.message, 'My group has 4 parts and holds 12: I add 1–8 (got 9).');
+  const full = refusal(() => w.splits.create(w.ctx({ split: self }), { goal: 'g', parts: Array.from({ length: 97 }, (_, index) => part(`X${index}`)) }));
+  assert.equal(full.message, 'My group has 4 parts and holds 100: I add 1–96 (got 97).');
   const other = refusal(() => w.splits.create(w.ctx({ split: SPLIT }), { goal: 'Deeper', parts: [part('A')] }));
   assert.deepEqual(other, { code: 'conflict', message: 'My group is no longer at work, so I add no parts to it.' });
   const bad = refusal(() => w.splits.create(w.ctx({ split: self }), { goal: 'g', parts: [part('E', { after: [5] })] }));
