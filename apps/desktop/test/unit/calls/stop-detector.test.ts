@@ -150,6 +150,24 @@ test('twice within 3 s counts only stop words that stand on their own', () => {
   assert.equal(v.hits.length, 2, 'a new utterance that is only a stop word stops again (the voice was told before)');
 });
 
+test('a waiting word heard twice – once in a piece, once in the whole question – is no stop (hand check 07.12.2026)', () => {
+  const t = detector();
+  t.d.final('Warte, wie', 'person-mic');
+  t.timers.advance(200);
+  t.d.final('heißt die', 'person-mic');
+  t.timers.advance(800);
+  t.d.final('Warte, wie heißt die Datei', 'person-mic');
+  assert.deepEqual(t.hits, [], 'a question that starts with "warte" goes on');
+  const u = detector();
+  say(u, 'Wait, which one?');
+  u.timers.advance(1_000);
+  say(u, 'Wait, the file?');
+  assert.deepEqual(u.hits, [], 'two questions that open with "wait"');
+  const v = detector();
+  say(v, 'Stop, the build');
+  assert.equal(v.hits.length, 1, '"stop" with a pause after it still stops');
+});
+
 test('resume words count only as the whole utterance', () => {
   const t = detector();
   say(t, 'weiter');
