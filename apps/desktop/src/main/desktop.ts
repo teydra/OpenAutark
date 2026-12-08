@@ -254,7 +254,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     modulePath: paths.runtime,
     env: runtimeEnv(process.env, paths.data, app.getPreferredSystemLanguages()[0]), // F07: the display language, not the regional format
     token: randomBytes(32).toString('hex'), personToken: personTokenOf(process.env), // FX1: a test profile's only
-    app: { ...appInfo({ version: app.getVersion(), packaged: app.isPackaged, paths, executable: process.execPath, companies }), ...(start ? { start } : {}), pid: process.pid }, // B-080: pid – install records
+    app: { ...appInfo({ version: app.getVersion(), packaged: app.isPackaged, paths, executable: process.execPath, companies, noSandbox: app.commandLine.hasSwitch('no-sandbox') }), ...(start ? { start } : {}), pid: process.pid }, // B-080: pid – install records
     handle: request => host.handle(request),
     onStatus: status => link.handleStatus(status),
     log: log.sink,
