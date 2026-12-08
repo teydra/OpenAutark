@@ -4,7 +4,7 @@
 // keeps the older text, runtime/notes/store.ts); and when someone else changed them (the notes.updated
 // event, a reconnect, the field getting focus) the newer text is loaded while nothing typed waits, so
 // the line under it says "Updated by <agent>".
-// Owns: that loop. Never: merges texts or checks versions (no history to restore).
+// Owns: that loop. Never: merges texts, sends a base version or keeps a history.
 
 import { signal } from '@preact/signals';
 import type { ChatNotes } from '../../shared/model/notes.ts';
