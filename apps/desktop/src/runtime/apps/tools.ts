@@ -115,7 +115,7 @@ function toolDef(connector: Connector, tool: McpToolDef, name: string, host: App
         }
       }
       if (protectedNow()) return protectedFailure('error', sent);
-      const kept = await keepFiles(result, ctx, app, plain); // audio, binary data and file links go into the file store
+      const kept = await keepFiles(result, ctx, app, plain, undefined, () => !protectedNow()); // audio, binary data and file links go into the file store
       if (protectedNow()) return protectedFailure('error', sent); // the policy may have changed while a file came down
       return masked(mapResult(kept, app), plain);
     },

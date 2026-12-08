@@ -49,3 +49,26 @@ test('the real fetch refuses a private address, so only the link stays', async (
     assert.equal(s.count(), 0);
   } finally { s.temp.cleanup(); }
 });
+
+test('a filled secret in a link is not fetched, but an ordinary signed URL is', async () => {
+  const s = setup();
+  try {
+    const fetched: string[] = [];
+    await keepFiles({ content: [
+      { type: 'resource_link', uri: 'https://cdn.example.com/a.mp3?key=secret-value' },
+      { type: 'resource_link', uri: 'https://cdn.example.com/b.mp3?sig=ordinary' },
+    ] }, s.ctx, 'Voice', new Map([['key', 'secret-value']]), async (url) => { fetched.push(url.href); return MP3; });
+    assert.deepEqual(fetched, ['https://cdn.example.com/b.mp3?sig=ordinary']);
+    assert.equal(s.count(), 1);
+  } finally { s.temp.cleanup(); }
+});
+
+test('a policy change during download prevents storing and linking', async () => {
+  const s = setup();
+  try {
+    let allowed = true;
+    const result = await keepFiles({ content: [{ type: 'resource_link', uri: 'https://cdn.example.com/a.mp3' }] }, s.ctx, 'Voice', new Map(), async () => { allowed = false; return MP3; }, () => allowed);
+    assert.match(textOf(result), /Result policy changed/);
+    assert.equal(s.count(), 0);
+  } finally { s.temp.cleanup(); }
+});

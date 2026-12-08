@@ -87,3 +87,23 @@ test('a file that echoes a filled secret is not stored', async () => {
     assert.equal(s.count(), 0);
   } finally { s.temp.cleanup(); }
 });
+
+test('a filled secret in a file name or MIME is never saved as metadata', async () => {
+  for (const [uri, mimeType] of [
+    ['file:///sk-very-secret-1234.zip', 'application/zip'],
+    ['file:///safe.zip', 'application/sk-very-secret-1234'],
+  ]) {
+    const s = setup();
+    try {
+      const out = textOf(await s.call([{ type: 'resource', resource: { uri, mimeType, blob: ZIP.toString('base64') } }], { text: 'secret://voice-key' }));
+      const id = idIn(out);
+      if (id) {
+        assert.doesNotMatch(JSON.stringify(s.h.services.files.get(id)), /sk-very-secret-1234/);
+        assert.doesNotMatch(JSON.stringify(new MediaRepo(s.h.db).get(id)), /sk-very-secret-1234/);
+      } else {
+        assert.match(out, /not saved: It contains a secret value/);
+        assert.equal(s.count(), 0);
+      }
+    } finally { s.temp.cleanup(); }
+  }
+});

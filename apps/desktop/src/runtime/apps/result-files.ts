@@ -58,9 +58,10 @@ function namesFile(uri: string, mime: string | undefined): boolean {
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 200);
 
 /** The lines an agent gets for a stored file, worded like media.image's answer. */
-async function stored(ctx: ToolContext, bytes: Buffer, name: string, mime: string | undefined, plain: ReadonlyMap<string, string>): Promise<string> {
+async function stored(ctx: ToolContext, bytes: Buffer, name: string, mime: string | undefined, plain: ReadonlyMap<string, string>, mayStore: () => boolean): Promise<string> {
   const raw = bytes.toString('utf8');
-  if (plain.size && maskValues(raw, plain) !== raw) throw new Error('It contains a secret value of this call.');
+  if (plain.size && [raw, name, mime ?? ''].some((value) => maskValues(value, plain) !== value)) throw new Error('It contains a secret value of this call.');
+  if (!mayStore()) throw new Error('Result policy changed.');
   const { row, chatId } = await storeForRun(ctx, bytes, name, mime);
   const showable = row.kind === 'audio' || row.kind === 'video' || row.kind === 'image';
   const note = !chatId ? PRIVATE_NOTE : showable ? SHOW_NOTE : 'Send the fileId as an attachment to share it.';
@@ -69,7 +70,7 @@ async function stored(ctx: ToolContext, bytes: Buffer, name: string, mime: strin
 }
 
 /** `result` with its audio, binary and linked files stored and named in text parts (see the header). */
-export async function keepFiles(result: McpCallResult, ctx: ToolContext, app: string, plain: ReadonlyMap<string, string>, fetch: PublicFetch = fetchPublicBytes): Promise<McpCallResult> {
+export async function keepFiles(result: McpCallResult, ctx: ToolContext, app: string, plain: ReadonlyMap<string, string>, fetch: PublicFetch = fetchPublicBytes, mayStore: () => boolean = () => true): Promise<McpCallResult> {
   if (!Array.isArray(result?.content)) return result;
   const content: McpContent[] = [];
   const text = (value: string) => { content.push({ type: 'text', text: value }); };
@@ -79,7 +80,7 @@ export async function keepFiles(result: McpCallResult, ctx: ToolContext, app: st
 
   const inline = async (data: string, kind: string, mime: string | undefined, uri?: string) => {
     if (++files > FILES_MAX) return text(`[${kind} not saved: one answer keeps at most ${FILES_MAX} files]`);
-    try { text(await stored(ctx, Buffer.from(data, 'base64'), nameFor(uri, app, kind, mime), mime, plain)); }
+    try { text(await stored(ctx, Buffer.from(data, 'base64'), nameFor(uri, app, kind, mime), mime, plain, mayStore)); }
     catch (error) { text(`[${kind} not saved: ${reason(error)}]`); }
   };
 
@@ -91,11 +92,13 @@ export async function keepFiles(result: McpCallResult, ctx: ToolContext, app: st
       content.push(item);
       if (item?.type !== 'resource_link' || typeof item.uri !== 'string' || !namesFile(item.uri, item.mimeType) || ++files > FILES_MAX) continue;
       try {
+        if (plain.size && maskValues(item.uri, plain) !== item.uri) throw new Error('It contains a secret value of this call.');
+        if (!mayStore()) throw new Error('Result policy changed.');
         deadline ??= AbortSignal.any([ctx.signal, AbortSignal.timeout(DOWNLOAD_MS)]);
         ctx.status('saving a file from the app');
         const bytes = await fetch(new URL(item.uri), room, deadline);
         room -= bytes.length;
-        text(await stored(ctx, bytes, nameFor(item.uri, app, 'file', item.mimeType), item.mimeType, plain));
+        text(await stored(ctx, bytes, nameFor(item.uri, app, 'file', item.mimeType), item.mimeType, plain, mayStore));
       } catch (error) {
         text(`[the linked file was not saved, so only its link is here and it may stop working: ${reason(error)}]`);
       }
