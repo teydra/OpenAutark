@@ -27,6 +27,10 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const testVersion = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version;
+async function assertLog(file, pattern) {
+  for (let i = 0; i < 50; i++) { if (pattern.test(await readFile(file, 'utf8'))) return; await new Promise(resolve => setTimeout(resolve, 100)); }
+  assert.match(await readFile(file, 'utf8'), pattern);
+}
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
 test('repair screen: a newer data schema, diagnostics, restore of the pre-update copy and back to the app', { timeout: 300_000 }, async (t) => {
@@ -93,6 +97,11 @@ test('repair screen: a newer data schema, diagnostics, restore of the pre-update
   await card.getByRole('button', { name: 'Export diagnostics' }).click();
   await card.locator('.repair-note', { hasText: 'Saved to' }).waitFor({ timeout: 15_000 });
   assert.match(await card.locator('.repair-note').textContent(), /diagnostics-.*\.txt/);
+  const logFile = path.join(await app.evaluate(({ app }) => app.getPath('userData')), 'logs', 'main.log');
+  assert.match(await readFile(logFile, 'utf8'), /test: showItemInFolder not shown: .*diagnostics-/);
+  assert.match(await app.evaluate(({ shell }) => String(shell.openExternal)), /not shown/, 'direct shell calls use the quiet stub');
+  await app.evaluate(async ({ shell }) => { await shell.openExternal('https://example.com/quiet-shell-test'); });
+  await assertLog(logFile, /test: openExternal not shown: https:\/\/example.com\/quiet-shell-test/);
 
   await copy.getByRole('button', { name: 'Restore' }).click();
   const dialog = page.getByRole('dialog');
