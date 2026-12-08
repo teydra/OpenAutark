@@ -122,7 +122,7 @@ function current(ctx: ToolContext): { modelId?: string; effort?: Effort } {
 }
 
 /** B-080: where the work a request shapes runs – the task's chat and id (the mode is my own); for the next step this turn's. */
-interface Place { conversationId?: string; mode: string; taskId?: string; text?: string }
+interface Place { conversationId?: string; mode: string; taskId?: string; text?: string; split?: RouteRequest['split'] }
 
 function placeOf(ctx: ToolContext, taskId: string | undefined): Place {
   const id = taskId ?? ctx.taskId;
@@ -156,13 +156,14 @@ function previousOf(args: SetArgs, modelId: string | undefined, from: { modelId?
 
 /**
  * The route this request leads to, by the router's own rules, one preview (no state changes): a model as the turn that starts
- * my next context takes it (`boundary` true), an effort or temperature alone as my next turn on the model I am on.
+ * my next context takes it (`boundary` true), an effort or temperature alone as my next turn on the model I am on; with
+ * `place.split`, that part's turn (agents-split.ts).
  */
-async function preview(ctx: ToolContext, place: Place, previous: Previous | undefined, boundary: boolean): Promise<RouteDecision> {
+export async function preview(ctx: ToolContext, place: Place, previous: Previous | undefined, boundary: boolean): Promise<RouteDecision> {
   let mode: ModeInfo;
   try { mode = ctx.services.modes.get(place.mode); } catch { mode = { key: place.mode, category: 'chat' } as ModeInfo; }
   return ctx.services.router.route({
-    agent: ctx.agent, conversationId: place.conversationId, taskId: place.taskId, mode, ...(place.text ? { text: place.text } : {}), ...(previous ? { previous } : {}), boundary,
+    agent: ctx.agent, conversationId: place.conversationId, taskId: place.taskId, mode, ...(place.text ? { text: place.text } : {}), ...(previous ? { previous } : {}), boundary, ...(place.split ? { split: place.split } : {}),
   });
 }
 

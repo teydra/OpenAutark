@@ -35,6 +35,7 @@ import { STEPS_MAX, stepsText } from '../../splits/results.ts';
 import { PICK_IDS, TEMPERATURE_MAX } from '../../splits/validate.ts';
 import { splitPrevious } from '../../agents/split-turn.ts';
 import { MODEL_REQUESTED } from '../../routing/previous.ts';
+import { preview } from './models.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { myGroup, ownThread, tellTool } from './agents-split-tell.ts';
 
@@ -108,10 +109,7 @@ async function insteadOf(ctx: ToolContext, part: SplitGroupView['splits'][number
   try {
     const { services } = ctx;
     const previous = splitPrevious(services, { parentRunId: ctx.runId, model: part.model, effort: part.effort }, undefined, ctx.modelId);
-    const route = await services.router.route({
-      agent: ctx.agent, mode: services.modes.get(ctx.mode), conversationId: ctx.conversationId, taskId: ctx.taskId,
-      ...(previous ? { previous } : {}), boundary: true, split: { splitId: part.id },
-    });
+    const route = await preview(ctx, { conversationId: ctx.conversationId, mode: ctx.mode, taskId: ctx.taskId, split: { splitId: part.id } }, previous, true);
     if (route.modelId === part.model) return undefined;
     const name = (id: string) => services.catalog.get(id)?.name ?? id;
     const [lead] = route.reason.split(' · ');

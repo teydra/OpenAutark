@@ -125,7 +125,8 @@ export class RouterImpl implements Router {
     const asking = !runtime && (previous?.need !== undefined || modelAsked(previous)); // my own model.set names a model or a kind of one
     // The model I am on – under a request that names another it rides on `from` – and whether it can run this turn.
     const onId = asking ? previous?.from : previous?.modelId;
-    const onModel = onId ? resolvePin(models, onId) : undefined;
+    const order = routeOrder(s); // a model named bare is the copy that can run – one order for the whole route
+    const onModel = onId ? resolvePin(models, onId, order) : undefined;
     const on = onModel ? candidates.runs(onModel) : undefined;
 
     let leadNote: string | undefined; // what I asked for that nothing meets, or the model that cannot run – it leads every reason
@@ -158,7 +159,7 @@ export class RouterImpl implements Router {
       if (on && !(asking && previous?.now)) {
         const usePin = settingsPin(settings, request);
         const wish = asking ? previous!.modelId : policy.pin?.modelId ?? usePin?.modelId;
-        const waiting = wish ? resolvePin(models, wish, routeOrder(s)) : undefined;
+        const waiting = wish ? resolvePin(models, wish, order) : undefined;
         const waits = waiting && waiting.id !== on.model.id ? `${waiting.name} from my next context` : undefined;
         return decide(on, 'previous', [ON_TEXT, waits, categoryLabel(category)].filter(Boolean).join(' · '), true);
       }
@@ -172,7 +173,7 @@ export class RouterImpl implements Router {
     let fallbackReason: string | undefined;
     let failedPrice: number | undefined; // B-080: the list price of the first pin that cannot run now
     const tryPin = (pin: { modelId: string; source: keyof typeof PIN_TEXT; self?: true }, banded: boolean, only?: ReadonlySet<string>): RouteDecision | undefined => {
-      const pinned = resolvePin(models, pin.modelId, routeOrder(s)); // a Settings model named bare: the copy that can run
+      const pinned = resolvePin(models, pin.modelId, order);
       let why = pinned ? unusable(pinned) : 'unavailable';
       if (!why && (banded || pin.self) && pinned && !inBand(pinned)) why = 'policy';
       const usable = pinned && !why ? (pin.self ? candidates.runs(pinned)?.accounts ?? [] : accountsFor(pinned)) : [];
@@ -213,7 +214,7 @@ export class RouterImpl implements Router {
       }
       leadNote = NO_FIT_TEXT[need.kind];
     }
-    const named = !need && asking ? resolvePin(models, previous!.modelId) : undefined; // D5: older id forms too
+    const named = !need && asking ? resolvePin(models, previous!.modelId, order) : undefined; // D5: older id forms too
     const runs = named ? candidates.entryFor(named) : undefined; // an older version I named runs as its family's newest
     const asked = runs ? ranked.find((entry) => entry.model.id === runs.model.id) : undefined;
     if (asked) return decide(asked, BY_REQUEST, [fallbackReason, `${MODEL_REQUESTED} · ${categoryLabel(category)}`].filter(Boolean).join(' · '), true); // same kind of work: my settled effort goes with me
@@ -237,7 +238,7 @@ export class RouterImpl implements Router {
     if (byUse) return byUse;
     const helper = runtime ? helperDefault(s, request, candidates, models) : undefined;
     const byHelper = helper ? tryPin(helper, true, helper.accountIds) : undefined;
-    if (helper && byHelper) return { ...byHelper, effort: clampEffort(helper.effort, resolvePin(models, helper.modelId)?.efforts ?? []) };
+    if (helper && byHelper) return { ...byHelper, effort: clampEffort(helper.effort, resolvePin(models, helper.modelId, order)?.efforts ?? []) };
 
     // B-080/D3: a pin that cannot run now gets a stand-in from the strongest tier at most at its own list price (live
     // 07.11.: Sol at its limit → Opus max for hours; 08.11.: Luna or an unprofiled nano for an Opus or Terra pin in economy).

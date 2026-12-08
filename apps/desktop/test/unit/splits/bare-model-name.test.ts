@@ -2,7 +2,7 @@
 // Live: agents.split with model "Claude Fable 5.2" stored anthropic:claude-fable-5-2, the pay-per-use key that stands first
 // in the catalog, while the Claude Code plan had quota and paid use was off – both parts ran on another model. A plan with
 // quota comes first, a key only while paid use is allowed; a provider-qualified id stays as asked, and agents.split then
-// says which model that part really gets and why.
+// says which model that part really gets and why; models.list marks the same copy a split of that name runs on.
 // Owns: these assertions only. Never: a real engine, account or network.
 
 import { test } from 'node:test';
@@ -13,6 +13,7 @@ import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import { splitTools } from '../../../src/runtime/tools/builtin/agents-split.ts';
 import { modelTools } from '../../../src/runtime/tools/builtin/models.ts';
 import { pinFor } from '../../../src/runtime/tools/builtin/agent-pin.ts';
+import { modelList } from '../../../src/runtime/routing/model-list.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { Account, Effort, EngineId } from '../../../src/shared/model/providers.ts';
 import { PARENT, CHAT, part, world } from './fixture.ts';
@@ -68,6 +69,15 @@ test('agents.split_tell, model.set and agents.update name alike', async () => {
   const answer = JSON.parse(((await set.run({ model: NAME }, ctx)).content[0] as { text: string }).text) as { modelId?: string };
   assert.equal(answer.modelId, PLAN, 'model.set');
   assert.equal(((await pinFor(ctx, NAME)) as { pin?: string }).pin, PLAN, 'agents.update');
+});
+
+test('models.list marks a bare start model on the copy a split of that name runs on', async () => {
+  const { h, stored } = await live();
+  const me = agent('ag_ava', { modelPolicy: { pin: NAME } });
+  const text = modelList({ services: h.services, agent: me, mode: mode('chat'), includeUnavailable: true });
+  const marked = text.split('\n').filter((line) => line.includes('my start model') && line.includes(':claude-fable-5-2'));
+  assert.equal(marked.length, 1, text);
+  assert.ok(marked[0].includes(stored(NAME).model!) && marked[0].includes(PLAN), marked[0]);
 });
 
 test('paid use on: the plan still first while it has quota, the key once the plan is used up', async () => {

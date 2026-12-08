@@ -158,7 +158,7 @@ export function pendingRoute(db: Db, agentId: string, taskId: string | undefined
 }
 
 /** The catalog entry a name points to (D5, the one lookup – also for splits/validate.ts), or undefined. */
-export function findModel(catalog: Pick<ModelCatalog, 'get' | 'list'>, name: string, order?: ModelOrder): ModelInfo | undefined {
+export function findModel(catalog: Pick<ModelCatalog, 'get' | 'list'>, name: string, order: ModelOrder): ModelInfo | undefined {
   return catalog.get(name) ?? resolvePin(catalog.list(), name, order);
 }
 
@@ -168,7 +168,7 @@ export function findModel(catalog: Pick<ModelCatalog, 'get' | 'list'>, name: str
  * copies of one name) – else what I read instead (first person, the fact and what helps). The effort is the router's to
  * clamp (D4, routing/router.ts).
  */
-export function catalogModel(catalog: Pick<ModelCatalog, 'get' | 'list'>, model: string, order?: ModelOrder): ModelInfo | string {
+export function catalogModel(catalog: Pick<ModelCatalog, 'get' | 'list'>, model: string, order: ModelOrder): ModelInfo | string {
   const info = findModel(catalog, model, order);
   if (!info) return `Unknown model "${model}". Known: ${catalog.list().filter((item) => item.available).slice(0, 12).map((item) => item.id).join(', ') || 'none'}.`;
   if (!info.available) return `${info.name} has no usable account right now.`;
