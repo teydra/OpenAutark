@@ -2335,9 +2335,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   then the same frames, keepalive 30 s) – and else through the meeting server's tunnel. Settings ›
   Devices › Connection shows each phone's way and its bytes direct and via the server today (`rendezvous/phone-traffic.ts`,
   `RelayState.phones`; one "phone traffic" log line per day, with each phone's time direct and via the tunnel
-  (`directMs`/`relayMs`, live in `RelayState.phones` too) and the day's `directShare` in percent; the peer listener's
-  first port-mapping try and each changed outcome is one "port mapping try" line (same-outcome renewals counted as
-  `quiet`; no address, no error text – `http/portmap-log.ts`); a phone whose tunnel bytes today pass a quarter of the
+  (`directMs`/`relayMs`, live in `RelayState.phones` too) and the day's `directShare` in percent; a phone whose tunnel
+  bytes today pass a quarter of the
   server's daily budget per device is one `fallback` line in STATUS.md). **No WebRTC on phones** (02.12.2026,
   identity-sync §6 answer 4; it ran from 16.11.2026, F25): a phone links by a stored or seen address directly, else
   through the tunnel – phones move only data. WebRTC stays PC ↔ PC (`rendezvous/pc-rtc.ts` with the guards of
