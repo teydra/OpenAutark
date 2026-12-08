@@ -1,6 +1,7 @@
 // Connectors: an app's MCP answer as a Workforce tool output, and its failures as user-safe outputs.
-// * Content: text stays text; an image (image/* with base64 data) stays an image; audio becomes "[audio omitted]"; a
-//   resource link "<title> <uri>"; an embedded resource its text (clipped) or "[binary resource omitted]";
+// * Content: text stays text; an image (image/* with base64 data) stays an image; a resource link "<title> <uri>"; an
+//   embedded resource its text (clipped). Audio and binary resources are stored before this (result-files.ts keepFiles
+//   turns them into text); one without usable data becomes "[audio omitted]" / "[binary resource omitted]";
 //   structuredContent → structured (and its JSON as text when the app sent no text). The first text part starts with
 //   UNTRUSTED_LINE: everything an app answers is outside content – data, not instructions.
 // * isError → isError with effect 'failed'.
