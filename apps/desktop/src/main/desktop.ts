@@ -219,6 +219,13 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     },
     sideBrowser: call => sideDriver.call(call), // B-055 F1: checks every field itself
     sideView: { cast: args => caster.cast(args), input: args => caster.input(args), nav: args => caster.nav(args) }, // B-076
+    memory: { // 08.12.2026: Windows' commit for the turn gate; hidden pages go while turns wait (runtime/agents/memory-relief.ts)
+      info: () => {
+        const memory = process.getSystemMemoryInfo();
+        return { totalKb: memory.total, freeKb: memory.free, ...(memory.swapTotal !== undefined ? { swapTotalKb: memory.swapTotal, swapFreeKb: memory.swapFree } : {}) };
+      },
+      relieve: () => ({ tabs: workspaceBrowser?.relieve() ?? 0 }),
+    },
     window: {
       focused: () => appWindow?.focused ?? false,
       show: () => appWindow?.show(),

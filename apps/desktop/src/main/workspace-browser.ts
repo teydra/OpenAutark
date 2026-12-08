@@ -131,6 +131,21 @@ export class WorkspaceBrowser {
     this.publish();
   }
 
+  /**
+   * 08.12.2026 memory relief (host op 'memory.relieve', runtime/agents/memory-relief.ts): while agents' turns wait for memory,
+   * every page out of sight that the memory saver may take goes now instead of after 20 min – its address and title stay and it
+   * loads again when shown. A page shown, kept (keepLoaded) or one an agent works in unseen (on the host) stays. Returns how many went.
+   */
+  relieve(): number {
+    let count = 0;
+    for (const id of [...this.tabs.keys()]) {
+      if (this.slots.isShown(id) || this.host.has(id) || this.keepLoaded(id)) continue;
+      this.discard(id);
+      if (!this.tabs.has(id)) { this.discards.shown(id); count++; }
+    }
+    return count;
+  }
+
   /** A tab's view leaves its window and its page closes. */
   private drop(id: string, tab: Tab): void {
     try { if (!this.host.has(id)) this.owner?.contentView.removeChildView(tab.view); this.host.forget(id, tab.view); } catch { /* the view left with its page */ }

@@ -417,6 +417,8 @@ export interface RuntimeServices {
   wakes: WakeQueue;
   scheduler: Scheduler;
   dispatcher: Dispatcher;
+  /** 08.12.2026: the turn gate's waits for memory now (agents/dispatch-memory.ts) – STATUS.md's Memory line reads it. */
+  memoryWaits?: () => import('./agents/dispatch-memory.ts').MemoryWaitState | undefined;
   context: ContextService;
   subconscious: Subconscious;
   decisions: DecisionService;
