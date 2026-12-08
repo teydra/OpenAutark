@@ -787,7 +787,7 @@ final class TodoButton {
         dotClock.setVisibility(View.GONE);
         view.addView(dotClock, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
         view.setContentDescription(german ? "Autark-Aufgabe" : "Autark to-do");
-        view.setOnClickListener((v) -> { if (calling != null) endCall(); else open(); }); // during a call one tap ends it
+        view.setOnClickListener((v) -> { if (calling != null) { if (!aiTap()) endCall(); } else open(); }); // during a call one tap ends it
         // An accessibility service's long-click (no finger to lift) puts the dot at the edge; the finger's hold is the quick task.
         view.setOnLongClickListener((v) -> { toTab(TodoPlace.left(params.x, dp(DOT_DP), screen()[0])); return true; });
         float slop = ViewConfiguration.get(service).getScaledTouchSlop();
@@ -1221,7 +1221,7 @@ final class TodoButton {
         headLabel.setEllipsize(TextUtils.TruncateAt.END);
         headLabel.setPadding(dp(4), dp(6), dp(4), dp(6));
         head.addView(headLabel, new LinearLayout.LayoutParams(0, -2, 1));
-        callIcon = icon(R.drawable.ic_todo_call, german ? "Anrufen" : "Call", this::call);
+        callIcon = icon(R.drawable.ic_todo_call, german ? "Anrufen" : "Call", () -> { if (!aiTap()) call(); });
         callIcon.setOnLongClickListener((v) -> { if (!busy) togglePick(); return true; });
         head.addView(callIcon);
         head.addView(icon(R.drawable.ic_todo_close, german ? "Zuklappen" : "Collapse", this::collapse));
@@ -1279,7 +1279,7 @@ final class TodoButton {
         input.addView(field, new LinearLayout.LayoutParams(0, -2, 1));
         mic = icon(R.drawable.ic_todo_mic, german ? "Diktieren" : "Dictate", this::dictate);
         input.addView(mic);
-        input.addView(icon(R.drawable.ic_todo_send, german ? "Als Aufgabe senden" : "Send as a task", this::submit));
+        input.addView(icon(R.drawable.ic_todo_send, german ? "Als Aufgabe senden" : "Send as a task", () -> { if (!aiTap()) submit(); }));
         view.addView(input, new LinearLayout.LayoutParams(-1, -2));
         line = new TextView(service);
         line.setTextColor(Color.argb(220, 255, 255, 255));
@@ -2470,6 +2470,13 @@ final class TodoButton {
     // ------------------------------------------------------------------ the call in the bubble (BubbleCall)
 
     /** The panel's call: it folds to the dot and the bubble listens; the first line (or the typed text) finds the agent. */
+    /** An AI tap on Send, Call or the dot's end-call (phone.tap with bubble: true) stays the person's: refused, with a line. */
+    private boolean aiTap() {
+        if (!BubbleTyping.aiTouch()) return false;
+        say(german ? "Senden und Anrufen bleiben bei dir – die KI tippt das nicht." : "Send and Call stay yours – the AI doesn't tap them.");
+        return true;
+    }
+
     private void call() {
         if (busy || calling != null) return;
         if (!BubbleLock.calls(lockChoiceNow(), locked())) { // a call's spoken lines cannot each carry the lock-screen note
