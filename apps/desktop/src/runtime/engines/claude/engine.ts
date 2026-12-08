@@ -167,13 +167,18 @@ export class ClaudeEngine implements Engine {
   }
 
   /** A line steered into the running turn (turns.ts). */
-  steer(runId: string, text: string): Promise<boolean> { return this.turns.steer(runId, text); }
+  readonly steerConfirms = true;
+  steer(runId: string, text: string, taken?: () => void): Promise<boolean> { return this.turns.steer(runId, text, taken); }
 
   /** B-080 (model.set now): the running turn takes `model` from its next request (turns.ts). */
   setModel(runId: string, model: string, effort: Effort): Promise<boolean> { return this.turns.setModel(runId, model, effort); }
 
   async run(input: EngineTurnInput): Promise<EngineTurnResult> {
-    const kept = input.keep && !input.mcp && input.tools.length === 0;
+    if (input.keep && !input.mcp && input.tools.length === 0) return this.runTurn(input, true);
+    return this.turns.preparing(input, () => this.runTurn(input, false));
+  }
+
+  private async runTurn(input: EngineTurnInput, kept: boolean): Promise<EngineTurnResult> {
     if (!kept && input.session && !(await this.trust.trusted(input.account, input.session.ref))) return { text: '', stop: 'error', error: { code: 'conflict', message: LEGACY_SESSION, details: { rebase: true } } };
     const exe = await this.deps.finder.find('claude');
     if (!exe) return { text: '', stop: 'error', error: ERR.unavailable('Claude Code is not installed.') };
@@ -206,7 +211,7 @@ export class ClaudeEngine implements Engine {
     try {
       // The stable prompt only: Claude Code replays a session's first system prompt on resume, and all sessions of an agent share it in the cache.
       if (promptFile) await this.files.writeFile(promptFile, input.system.stable);
-      const args = [...exe.prefixArgs, '-p', ...USER_SETTINGS_ONLY, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+      const args = [...exe.prefixArgs, '-p', ...USER_SETTINGS_ONLY, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
         '--model', cliModel(input.model), ...(this.noEffort.has(input.model) ? [] : ['--effort', input.effort === 'none' ? 'low' : input.effort]), ...promptArgs(promptFile, agentTurn ? coreTools() : [], secure?.settings),
         ...(agentTurn && this.rebuilds.thinkingDisplay() ? ['--thinking-display', 'summarized'] : []), // B-048: reasoning text to show
         ...(agentTurn ? this.ceiling.args() : [])]; // Runde "Halb": the session compacts near the run ceiling where the CLI can (lean.ts)

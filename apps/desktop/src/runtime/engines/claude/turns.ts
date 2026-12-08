@@ -1,6 +1,8 @@
 // The running turns of the Claude Code engine (engine.ts run): one `claude -p` stream-json process per turn – the user message
 // goes into its stdin, its stream is read until the result or its end. A steered line goes into the same stdin (the turn ends
-// once each was answered or the CLI ended); B-080: set_model switches the model of its next request (ranOn: once one ran on it);
+// once each was answered or the CLI ended), one that comes while the turn is set up goes into the first request; a line counts
+// as taken only at the model request after the CLI replayed it (live 08.12.2026, 2.1.337: the replay comes when the CLI takes
+// the line, not when it reads it from stdin). B-080: set_model switches the model of its next request (ranOn: once one ran on it);
 // a Stop is an interrupt request and the turn returns after 3 s at the latest. Split from engine.ts, which builds the command.
 // Sicher-Runde 19.11.2026: in Secure mode the CLI's can_use_tool requests are answered on the same stdin (permissions.ts hostRequests).
 // Owns: the running turns (lease, steered lines, live state), their stdin and stdout. Never: starts while the account's
@@ -15,6 +17,9 @@ import { cliModel } from './models.ts';
 import { isRecord, readJsonLines } from '../shared.ts';
 import { hostRequests, type ClaudeSecure } from './permissions.ts';
 
+/** The longest line of the CLI's stream, beyond its echo of the first request (readJsonLines' own default). */
+const LINE_MAX = 4 * 1024 * 1024;
+
 /** One CLI process of a turn; `model`: the one it ended on (B-080 setModel). */
 export interface Attempt { parser: ClaudeStreamParser; broken: boolean; interrupted: boolean; model: string; started: boolean }
 
@@ -22,7 +27,13 @@ export interface Attempt { parser: ClaudeStreamParser; broken: boolean; interrup
  * B-080: a running turn's events, the model its requests run on, its effort and its stream's state; FIXES-3 C1: `asked` – the
  * set_model request no request has run on yet, with the turn's request count when it was asked.
  */
-interface LiveTurn { emit(event: EngineEvent): void; model: string; effort: Effort; state: ClaudeTurnState; asked?: { id: string; model: string; calls: number } }
+interface LiveTurn {
+  emit(event: EngineEvent): void; model: string; effort: Effort; state: ClaudeTurnState;
+  asked?: { id: string; model: string; calls: number };
+  waiting: Map<string, () => void>;
+}
+/** A line steered in before the turn's first request was written: it goes into that request. */
+interface StartingLine { text: string; taken?: () => void }
 
 /** What the turns share with the engine: its supervisor, grace, clock and ids, its models without effort and its purges. */
 export interface ClaudeTurnsDeps {
@@ -42,6 +53,7 @@ export class ClaudeTurns {
   private readonly noEffort: ReadonlySet<string>;
   private readonly purging: ReadonlyMap<string, Promise<unknown>>;
   private readonly running = new Map<string, Lease>();
+  private readonly starting = new Map<string, StartingLine[]>();
   /** runId → user lines steered into the running turn (17:09): the turn ends only once each was answered or the CLI ended. */
   private readonly steered = new Map<string, number>();
   private readonly live = new Map<string, LiveTurn>(); // B-080: runId → the running turn (setModel)
@@ -54,10 +66,27 @@ export class ClaudeTurns {
     this.purging = deps.purging;
   }
 
-  async steer(runId: string, text: string): Promise<boolean> {
+  /**
+   * Lines steered in while the turn is set up are collected for its first request. They are only offered: a start that fails
+   * never calls their `taken`, so the next turn reads them again.
+   */
+  async preparing<T>(input: EngineTurnInput, run: () => Promise<T>): Promise<T> {
+    const lines: StartingLine[] = [];
+    this.starting.set(input.runId, lines);
+    try { return await run(); } finally {
+      if (this.starting.get(input.runId) === lines) this.starting.delete(input.runId);
+    }
+  }
+
+  /** True: offered – written to the CLI, or held for its first request. `taken` is called once a model request has it. */
+  async steer(runId: string, text: string, taken?: () => void): Promise<boolean> {
+    const starting = this.starting.get(runId);
+    if (starting) { starting.push({ text, taken }); return true; }
     const stdin = this.running.get(runId)?.child.stdin;
     if (!stdin || stdin.destroyed || stdin.writableEnded) return false; // the turn already answered: the next turn reads it
-    stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })}\n`);
+    const uuid = this.uuid(); // the CLI replays the line under it once it takes it (--replay-user-messages)
+    if (taken) this.live.get(runId)?.waiting.set(uuid, taken);
+    stdin.write(`${JSON.stringify({ type: 'user', uuid, message: { role: 'user', content: [{ type: 'text', text }] } })}\n`);
     this.steered.set(runId, (this.steered.get(runId) ?? 0) + 1);
     return true;
   }
@@ -108,10 +137,17 @@ export class ClaudeTurns {
     this.running.set(input.runId, lease);
     const emit = (event: EngineEvent) => { try { input.onEvent(event); } catch { /* isolate */ } };
     const parser = new ClaudeStreamParser(emit, this.now);
-    const turn: LiveTurn = { emit, model: input.model, effort: input.effort, state: parser.state };
+    const turn: LiveTurn = { emit, model: input.model, effort: input.effort, state: parser.state, waiting: new Map() };
     this.live.set(input.runId, turn);
     // Sicher-Runde 19.11.2026: Secure mode – the CLI's permission prompts are answered here through the gate (permissions.ts).
     const stdin = lease.child.stdin;
+    const ready: Array<() => void> = []; // replayed or sent with the first request: taken once a model request runs
+    // The first request: the turn's input, then every line steered in while it was set up, in the order they came. Nothing
+    // awaits between here and its write, so none can arrive in between.
+    const starting = this.starting.get(input.runId) ?? [];
+    this.starting.delete(input.runId); // from here a line goes into stdin on its own
+    for (const { taken } of starting) if (taken) ready.push(taken);
+    const first = `${JSON.stringify({ type: 'user', message: { role: 'user', content: [...content, ...starting.map(({ text }) => ({ type: 'text', text }))] } })}\n`;
     const host = secure && stdin ? hostRequests((line) => !stdin.destroyed && !stdin.writableEnded && stdin.write(line), secure, input.signal) : undefined;
     let broken = false;
     let lines = 0;
@@ -134,7 +170,14 @@ export class ClaudeTurns {
         lease.touch();
         if (isRecord(message) && message.type === 'control_response') this.answered(input.runId, message); // B-080: set_model
         if (host?.(message)) return;
+        if (isRecord(message) && message.type === 'user' && message.isReplay === true && typeof message.uuid === 'string') {
+          const taken = turn.waiting.get(message.uuid);
+          if (taken) { ready.push(taken); turn.waiting.delete(message.uuid); }
+        }
+        const calls = parser.state.modelCalls;
         parser.push(message);
+        // A replay on stdout is not by itself a model step. Confirm at the next model request.
+        if (parser.state.modelCalls > calls) for (const taken of ready.splice(0)) taken();
         this.ranOn(turn); // FIXES-3 C1
         if (fresh && parser.state.sessionId) { emit({ type: 'session', ref: parser.state.sessionId, generation: fresh.generation }); fresh = undefined; } // B-080: bound at once
         if (parser.state.background.size === 0 || parser.state.isError) stopBackgroundWait();
@@ -150,7 +193,7 @@ export class ClaudeTurns {
         // answer (one result per line) or the CLI's end – a steered line is never left unanswered.
         if (results > (this.steered.get(input.runId) ?? 0)) { if (result) resolve(); }
         else if (lease.child.stdin && !lease.child.stdin.writableEnded) { try { lease.child.stdin.end(); } catch { /* gone */ } }
-      }, () => { broken = true; resolve(); });
+      }, () => { broken = true; resolve(); }, LINE_MAX + first.length * 2); // --replay-user-messages echoes the first request, images and all
       lease.exited.then(() => resolve());
     });
     let interrupted = false;
@@ -161,8 +204,8 @@ export class ClaudeTurns {
     };
     input.signal.addEventListener('abort', onAbort, { once: true });
     try {
-      lease.child.stdin?.on('error', () => {});
-      lease.child.stdin?.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`);
+      stdin?.on('error', () => {});
+      stdin?.write(first);
       if (input.signal.aborted) onAbort();
       await finished;
     } finally {
@@ -176,6 +219,8 @@ export class ClaudeTurns {
       if (backgroundWaits > 0) this.deps.lifecycle?.('claude background wait after result', {
         durationMs: backgroundWaitMs, waits: backgroundWaits, interrupted, streamEnded: broken,
       });
+      // Written, never replayed: the next turn reads them again. A CLI that stops echoing our uuid would show only here.
+      if (turn.waiting.size) this.deps.lifecycle?.('claude steered lines never replayed', { count: turn.waiting.size, interrupted, streamEnded: broken });
     }
     // `exited` may come before the last stdout data: a start without a line counts only once stdout ended (at most 2 s).
     const stdout = lease.child.stdout;
