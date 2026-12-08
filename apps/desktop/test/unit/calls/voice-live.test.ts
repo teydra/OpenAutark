@@ -323,7 +323,7 @@ test('VoiceCalls: codex-live\'s login needs a sign-in → gpt-live takes the cal
   // the log names the engine the call really speaks with, not only the one that failed (3.1.100, 08.12.2026)
   const voiceLines = logged.filter((line) => line.message.startsWith('call voice engine'));
   assert.deepEqual(voiceLines.map((line) => [line.message, line.data?.engine]), [['call voice engine failed', 'codex-live'], ['call voice engine opened', 'gpt-live']]);
-  assert.equal(voiceLines[1].data?.callId, callId);
+  assert.deepEqual(voiceLines.map((line) => line.data?.callId), [callId, callId], 'one search for the call finds both lines of a fallback');
   assert.equal(voiceLines[1].data?.leg, device.key);
   assert.equal(result.sdp, ANSWER);
   const notes = h.chats.messages(chat.id, { limit: 50 }).filter((message) => message.body === fallbackLine('codex-live', 'gpt-live'));

@@ -160,7 +160,7 @@ export class VoiceCalls {
       } catch (error) {
         lastError = error;
         failed ??= candidate.offer.id;
-        try { this.s.log.info('call voice engine failed', { engine: candidate.offer.id, error: (error as Error).message }); } catch { /* no log */ }
+        try { this.s.log.info('call voice engine failed', { callId, engine: candidate.offer.id, error: (error as Error).message }); } catch { /* no log */ }
         if (held.closed || !this.deps.log.running().some((call) => call.callId === callId)) break;
       }
     }
