@@ -283,6 +283,8 @@ declare module './chat.ts' {
   interface SpeechMeta {
     /** Said in a live conversation (not dictated into the composer): never folded into a running turn. */
     live?: true;
+    /** The person talked over the reading with this line (shared/voice/conversation.ts bargeIn): an answer still being written stops. */
+    cut?: true;
     /** On the way in only (messages.send): the call the live line belongs to (calls.start); stored as meta.call. */
     call?: string;
   }
