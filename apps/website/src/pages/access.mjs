@@ -32,8 +32,8 @@ const h2 = (id) => `<h2 id="${id}">${sections.find((s) => s[0] === id)[2]}</h2>`
 // Rules inside .prose: keep the .rule heading size (the prose h3 rule would override it).
 const ruleH = 'style="margin-top:0;font-size:17.5px;line-height:1.3"';
 const short = [
-  ['bolt', 'You choose one of two modes', 'Trust AI, preselected: agents may do everything your user account can. Secure: the app asks you before every command and refuses stored cards and its spending tools. A purchase or post clicked on a website is not stopped by code. You can switch later in Settings › Security.'],
-  ['chat', 'In Trust AI mode, text steers', 'Agents follow the agreements you can read and change, their rules and skills, and what you say. That is guidance, not a technical barrier. Three switches can make the app ask before its own tools spend, send messages or publish. They do not catch clicks on a website.'],
+  ['bolt', 'You choose one of two modes', 'Trust AI, preselected: agents may do everything your user account can. Secure: the app asks you before every command and refuses stored cards and the pay or order buttons it recognises in its browser. A purchase or post it cannot see or recognise is not stopped by code. You can switch later in Settings › Security.'],
+  ['chat', 'In Trust AI mode, text steers', 'Agents follow the agreements you can read and change, their rules and skills, and what you say. That is guidance, not a technical barrier. Three switches can make the app ask before its own tools spend, send messages or publish, and before the pay, send or post buttons it recognises in its browser. They do not catch what it cannot see or recognise.'],
   ['key', 'Secret values stay out of prompts', 'Agents refer to a secret by its ID and the app fills the value in at the last moment. That protects against leaks, not against an agent set on getting a value.'],
   ['pc', 'Your data is stored on your PC', `No ${site.name} server holds your data, and there is no account with us. What your agents read for a task goes to the AI providers you connect.`],
   ['hash', 'Windows is signed; the Mac DMG is notarized', 'The Windows installer is code-signed, though SmartScreen may warn once. The Mac DMG is notarized; the ZIP is not.'],
@@ -94,7 +94,7 @@ ${pageHero({
           <li>send mail and messages through what you connected, and publish;</li>
           <li>do the same on a PC you linked.</li>
         </ul>
-        <p>What you write in Settings › Security, one text per topic, tells the team when to check with you. Three switches can be set to Ask: spending money, messages to other people and publishing. Then the app asks you before its own tools take such a step, for example a stored card, a message through a connected app or a post. They do not catch a step an agent clicks through on a website. There is no guardian model and no money limit.</p>
+        <p>What you write in Settings › Security, one text per topic, tells the team when to check with you. Three switches can be set to Ask: spending money, messages to other people and publishing. Then the app asks you before its own tools take such a step, for example a stored card, a message through a connected app or a post, and before a pay, send or post button it recognises in its browser. They do not catch what the app cannot see or recognise; it knows buttons by German and English words. There is no guardian model and no money limit.</p>
 
         <h3>Secure mode</h3>
         <p>The steps of agents go through a gate in the app, for ${site.name}’s own tools and for the engines’ own tools alike: Claude Code runs in its default permission mode and Codex in its write sandbox, and both hand their permission requests to that gate. As set up for a new Secure company, the app asks you before an agent:</p>
@@ -106,10 +106,10 @@ ${pageHero({
           <li>changes ${site.name}’s own setup.</li>
         </ul>
         <p>You answer once, always for this setting, always for this place, or decline. The request also reaches your phone. A declined step does not run: the agent reads “BLOCKED – not executed”, and the chat shows a short “Blocked: …” line.</p>
-        <p>Closed whatever a switch says: spending money (the app refuses stored cards and its spending tools), ${site.name}’s own window, its security settings, and the Windows lock screen and Windows prompts. Linking another PC is left to you in Settings › Devices.</p>
+        <p>Closed whatever a switch says: spending money (the app refuses stored cards and the pay or order buttons it recognises in its browser), ${site.name}’s own window, its security settings, and the Windows lock screen and Windows prompts. Linking another PC is left to you in Settings › Devices.</p>
         <p><strong>What Secure mode does not cover:</strong></p>
         <ul>
-          <li><strong>The web is open by default.</strong> Agents browse and search without asking, also on sites where their browser is already signed in. A purchase or a post clicked through such a site is not stopped by code. You can set the web to Ask.</li>
+          <li><strong>The web is open by default.</strong> Agents browse and search without asking, also on sites where their browser is already signed in. The app refuses the pay or order buttons it recognises in its browser and asks before the send or post buttons it recognises; one it does not recognise is not stopped by code. You can set the web to Ask.</li>
           <li><strong>An allowed command is not checked for what it does.</strong> The app decides whether a command may run, not which files it touches. “Always” for commands opens every command.</li>
           <li><strong>Codex reads through commands.</strong> In Secure, with commands on Ask (the default), every command asks first, including read-only ones like listing a folder or printing a file. Its sandbox limits writing, not reading.</li>
           <li><strong>Hiring and changing agents</strong> is open by default.</li>
@@ -127,7 +127,7 @@ ${pageHero({
           <li><strong>The rules every agent gets</strong> (<code>rules.md</code>), for example: before something you cannot undo, such as deleting, paying or sending to outsiders, check target, amount and recipient once.</li>
           <li><strong>Each agent’s instructions</strong> (<code>SYSTEM.md</code>), which you or the manager can edit.</li>
           <li><strong>Skills.</strong> The ones that matter most have their description in every prompt, so a model reads them before that kind of work.</li>
-          <li><strong>Spending is a skill too</strong>${st('money-skill')}. It gives reference points to think with: roughly under 20 euros, buy when it is recognisably sensible; above that, it helps when the one above you was clear what is bought and why; for hundreds of euros, have a stronger model think it over once more. You can rewrite it. <strong>In Trust AI mode it is guidance: no code stops a purchase</strong> unless you set spending to Ask. In Secure mode the app refuses stored cards and its spending tools; a purchase clicked on a website is not stopped by code.</li>
+          <li><strong>Spending is a skill too</strong>${st('money-skill')}. It gives reference points to think with: roughly under 20 euros, buy when it is recognisably sensible; above that, it helps when the one above you was clear what is bought and why; for hundreds of euros, have a stronger model think it over once more. You can rewrite it. <strong>In Trust AI mode it is guidance: no code stops a purchase</strong> unless you set spending to Ask. In Secure mode the app refuses stored cards and the pay or order buttons it recognises in its browser; a purchase it cannot see or recognise is not stopped by code.</li>
           <li><strong>Your own words.</strong> A message at any time steers running work, and one marked important reaches it at once.</li>
         </ul>
         <p>Text can be wrong, and so can a model. A web page, a mail or a file can also contain instructions aimed at your agent. The app marks such content as untrusted when it hands it over, and that is a hint to the model, not a filter. Treat what an agent reads from outside as something that can influence it.</p>

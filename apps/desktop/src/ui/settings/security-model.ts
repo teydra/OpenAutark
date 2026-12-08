@@ -23,16 +23,16 @@ import { isStamp } from '../../shared/stamp.ts';
  * asks for the rest and holds money closed (runtime/security/policy.ts decide()). Change a default there, change these words.
  * Round 2 (Mika's wording check, 30.11.2026): both rows start with what happens without asking. Secure says only what the
  * gate holds today: `team` is hiring, changing and archiving (tool-gate.ts TEAM_TOOLS, agents.update of another agent);
- * a step in a tab already open – a click, a form, its Send or Post – needs only web 'tab', open under 'chosen'
- * (tool-gate.ts webNeed IN_TAB, policy.ts decide() case 'web'), and browser.act is category 'device', so neither
- * `message` nor `publish` asks for it (those come only from communicate/publish tools and a connected app's writing
- * tool); money is closed for stored card data (policy.ts decide(), vaultRefusal) and for the pay or order buttons the
- * app's browser recognises (browser/commit-gate.ts), not for a payment it cannot see. Messages
- * that ask: chat bridges (bridges/tools.ts), connected apps (apps/tools.ts app://).
+ * a step in a tab already open needs only web 'tab', open under 'chosen' (tool-gate.ts webNeed IN_TAB, policy.ts
+ * decide() case 'web'), but inside browser.act and browser.batch the commit gate (browser/commit-gate.ts) looks at each
+ * step that could send, post or pay (commit-classify.ts): a send or post it recognises asks as `message` or `publish`
+ * says, a pay or order it recognises is refused, any other click runs. Money is closed for stored card data too
+ * (policy.ts decide(), vaultRefusal), not for a payment the app cannot see. Messages that ask besides: chat bridges
+ * (bridges/tools.ts), connected apps (apps/tools.ts app://).
  */
 export const MODE_ROWS: ReadonlyArray<{ id: SecurityMode; title: string; text: string }> = [
   { id: 'trust', title: 'Trust AI', text: 'Without asking, agents change files anywhere your account can, run commands, use your apps, browser, phone and stored passwords, and message, post and spend money in your name. Written agreements guide them; you can change them in Settings › Security.' },
-  { id: 'secure', title: 'Secure', text: 'Without asking, agents work in their own folders, search the web and hire, change or archive agents. The app asks before they use your other files, commands, apps, your phone, stored passwords, messages through connected apps or a new website. On a website you have allowed, they can click and send without being asked again. The app blocks stored cards and the pay or order buttons it recognises in its browser.' },
+  { id: 'secure', title: 'Secure', text: 'Without asking, agents work in their own folders, search the web and hire, change or archive agents. The app asks before they use your other files, commands, apps, your phone, stored passwords, messages through connected apps or a new website. On a website you have allowed, the app still asks before a send or post button it recognises, but not before other clicks. The app blocks stored cards and the pay or order buttons it recognises in its browser.' },
 ];
 
 export const modeTitle = (mode: SecurityMode): string => MODE_ROWS.find((row) => row.id === mode)?.title ?? mode;
