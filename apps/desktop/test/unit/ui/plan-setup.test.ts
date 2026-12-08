@@ -323,3 +323,25 @@ test('the model setup retains the plan buttons and the reserved sign-in link cel
   assert.doesNotMatch(setup, /uses=|\bdecision\b|\bembeddings\b/i);
   assert.ok(setup.includes('<ConnectionForm '));
 });
+
+
+test('a later sign-in clears the stopped plan line when its old account is gone', () => {
+  accounts.value = [];
+  planFlow.value = { running: null, view: { provider: 'codex', step: 'sign-in', text: 'Stopped', tone: 'error', retry: true, accountId: 'old' } };
+  accounts.value = [account('new', 'codex')];
+  assert.equal(planFlow.value.view, undefined);
+  accounts.value = [];
+});
+
+test('another provider or a running flow does not clear the stopped line', () => {
+  accounts.value = [];
+  const view: PlanView = { provider: 'codex', step: 'sign-in', text: 'Stopped', tone: 'error', retry: true, accountId: 'old' };
+  planFlow.value = { running: null, view };
+  accounts.value = [account('other', 'claude')];
+  assert.equal(planFlow.value.view, view);
+  planFlow.value = { running: 'codex', view };
+  accounts.value = [account('old', 'codex')];
+  assert.equal(planFlow.value.view, view);
+  planFlow.value = { running: null };
+  accounts.value = [];
+});
