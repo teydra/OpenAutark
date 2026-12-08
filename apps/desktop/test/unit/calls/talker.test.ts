@@ -527,3 +527,21 @@ test('what passes on from a call is work, not news: the voice text says it, and 
   assert.match(ask, /A "yes" is something the call gave that agent to do which it does not have yet\./);
   assert.equal(/answered on the call and passed on already/.test(ask), false, 'one principle, not cases');
 });
+
+test('the end ask is about this call\'s lines only and wants the summary in the profile language (08.12.2026)', async () => {
+  const h = setup(() => 'Bin da.');
+  h.chats.send({ conversationId: h.solo.id, body: 'Frage von früher', authorId: HUMAN_ID, authorKind: 'human', silent: true });
+  h.say('Hallo');
+  await settled();
+  h.record.lines = [{ at: 2, from: 'device:pc', name: 'Gerd', text: 'Hallo' }];
+  h.talker.ended(h.solo.id, CALL);
+  await settled();
+  const ask = h.fake.inputs.at(-1)!;
+  assert.match(ask, /^The call has ended\./);
+  assert.match(ask, /Both come from what was said in this call and nothing else/);
+  assert.match(ask, /written in the profile language \(de\)/);
+  assert.match(ask, /What was said in it, in order:\nGerd: Hallo$/);
+  assert.equal(ask.includes('Frage von früher'), false);
+  // `en` is what every PC starts with: the summary follows what the person spoke, not the English ask
+  assert.match(voiceEndAsk([{ id: 'ag_ava', name: 'Ava' }], 'en'), /written in the language of the person's own lines of this call, not in the language of this ask/);
+});
