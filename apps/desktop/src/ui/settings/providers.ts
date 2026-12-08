@@ -1,25 +1,17 @@
-// Display facts about providers for the model setup: names, groups, state chip texts,
+// Display facts about providers for the model setup: names (the shared table, passed on), groups, state chip texts,
 // how each official sign-in runs (Codex, Claude Code, Gemini CLI and Google Antigravity in the browser; Copilot CLI, Kimi Code and
 // Grok Build in a terminal window) and what a plan row says and offers for a CLI the PC scan looked for (cliRowView).
 // What a connection is added with (Provider list, addresses, key pages) is shared/model/providers-connect.ts.
 // Owns: labels and these display rules. Never: model lists or account state (the runtime).
 
-import { foundHere, INSTALLABLE_CLIS, isAcpPlan, type Account, type DetectionReport, type ProviderId } from '../../shared/model/providers.ts';
+import { foundHere, INSTALLABLE_CLIS, isAcpPlan, PROVIDER_NAMES, type Account, type DetectionReport, type ProviderId } from '../../shared/model/providers.ts';
 
 import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { accountOrder } from '../../shared/model/account-order.ts';
 import { extraUsageAllowed } from '../../shared/model/plan-quota.ts';
 import { quotaLabel } from '../lib/limits.ts';
 
-export const PROVIDER_NAMES: Record<ProviderId, string> = {
-  codex: 'Codex', claude: 'Claude Code', openai: 'OpenAI API', anthropic: 'Anthropic API',
-  openrouter: 'OpenRouter', google: 'Gemini API', xai: 'xAI API', deepseek: 'DeepSeek API', ollama: 'Ollama',
-  lmstudio: 'LM Studio', llamacpp: 'llama.cpp', vllm: 'vLLM', compatible: 'OpenAI-compatible',
-  'gemini-cli': 'Gemini CLI', antigravity: 'Google Antigravity', copilot: 'Copilot CLI',
-  'kimi-cli': 'Kimi Code', groq: 'Groq API', elevenlabs: 'ElevenLabs', fal: 'fal.ai', // B-058
-  'grok-cli': 'Grok Build',
-  'decision-api': 'Decision API',
-};
+export { PROVIDER_NAMES };
 
 export type ProviderGroup = 'plans' | 'api' | 'local';
 

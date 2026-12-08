@@ -1,11 +1,11 @@
 // AccountService's input and dependency shapes, its additions to the AccountService contract and the
 // default account labels per provider (split from service.ts, B-044 integration).
-// Owns: these shapes and labels. Never: behaviour – the service is accounts/service.ts.
+// Owns: these shapes. Never: behaviour – the service is accounts/service.ts – or the names themselves (shared/model/providers.ts).
 
 import type { Clock, EngineRegistry, Logger, Paths } from '../contracts.ts';
 import type { Bus } from '../bus.ts';
 import type { Db } from '../db/database.ts';
-import type { Account, ProviderId } from '../../shared/model/providers.ts';
+import { PROVIDER_NAMES, type Account, type ProviderId } from '../../shared/model/providers.ts';
 import type { Supervisor } from '../system/supervisor.ts';
 import type { AwaySignIn, ResetOutcome } from '../../shared/api/methods-providers.ts';
 import type { ExecutableFinder } from './executables.ts';
@@ -71,12 +71,5 @@ export interface AccountServiceDeps {
   enginePrompts?: string;
 }
 
-/** The default label of a new account per provider (also: which providers can be added). */
-export const PROVIDER_LABELS: Partial<Record<ProviderId, string>> = {
-  codex: 'Codex', claude: 'Claude Code', openai: 'OpenAI API', anthropic: 'Anthropic API', openrouter: 'OpenRouter',
-  google: 'Gemini API', xai: 'xAI API', deepseek: 'DeepSeek API', ollama: 'Ollama', lmstudio: 'LM Studio', llamacpp: 'llama.cpp', vllm: 'vLLM',
-  compatible: 'Custom server', 'gemini-cli': 'Gemini CLI', antigravity: 'Google Antigravity', copilot: 'Copilot CLI',
-  'kimi-cli': 'Kimi Code', groq: 'Groq API', elevenlabs: 'ElevenLabs', fal: 'fal.ai', // B-058
-  'grok-cli': 'Grok Build', // #28 (Autark-Plus)
-  'decision-api': 'Decision API',
-};
+/** The default label of a new account per provider (also: which providers can be added): the shared names. */
+export const PROVIDER_LABELS: Partial<Record<ProviderId, string>> = PROVIDER_NAMES;
