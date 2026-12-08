@@ -166,7 +166,7 @@ test('the same task gets the same owner through each entry point: the Tasks page
   for (const agentRow of h.org.agents.values()) agentRow.team = 'Core';
   const title = 'Review all GitHub forks and the open PR';
   const page = await h.route({ title }); // the Tasks page: tasks.create {to: "team"} → createTo
-  const typed = await quickCreate(h.services as RuntimeServices, { text: title, target: { kind: 'team', id: 'Core' } } as never, HUMAN_ID);
+  const typed = await quickCreate(h.services as RuntimeServices, { text: title }, HUMAN_ID);
   const fromLine = (await h.tasks.placed(typed.task.id))!;
   const ctx = { agent: h.org.get('ag_leo')!, runId: 'run_1', mode: 'manager', services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {} } as unknown as ToolContext;
   const out = await taskTools.find((tool) => tool.name === 'tasks.add')!.run({ title, for: 'team', doneWhen: 'Each fork reviewed' } as never, ctx);

@@ -222,7 +222,7 @@ test('Tasks page: head, quests, the one field with time marks, the lists by stat
 
   // 6. Week, then Day again; the head never moves; long titles break between words only (R2.14).
   for (const [text, inMinutes] of [['Steuerberater anrufen wegen der Umsatzsteuervoranmeldung', 60], ['Rechnungsprüfungsunterlagen zusammenstellen', 75]]) {
-    await rpc.call('tasks.addLine', { text, clientId: `ui-week-${inMinutes}`, slotAt: Date.now() + inMinutes * 60_000, private: true });
+    await rpc.call('tasks.addLine', { text, clientId: `ui-week-${inMinutes}`, slotAt: Date.now() + inMinutes * 60_000 });
   }
   await expectStable(page, ['.main-slot .day-line > .day-line-arrow', '.main-slot .tasks-seg'], () => header.getByRole('tab', { name: 'Week' }).click());
   await until(async () => (await view.locator('.cal-week .cal-wd').count()) === 7, 'seven days');
@@ -237,7 +237,9 @@ test('Tasks page: head, quests, the one field with time marks, the lists by stat
   // the calls make them): its chat opens; its parts stand in its details, a part's row folds open.
   assert.equal(await page.locator('.sidebar [data-cell="new-quest"]').count(), 0, 'no "+" for a task with parts in the quest column');
   const made = await rpc.call('tasks.create', { kind: 'quest', title: 'Tax return 2026' });
-  await rpc.call('tasks.addLine', { text: 'Collect the receipts', quest: made.id, private: true, clientId: 'ui-quest-part' });
+  await rpc.call('settings.update', { day: { aiHelps: false } }); // the person's own part
+  await rpc.call('tasks.addLine', { text: 'Collect the receipts', quest: made.id, clientId: 'ui-quest-part' });
+  await rpc.call('settings.update', { day: { aiHelps: true } });
   await page.evaluate((id) => { location.hash = `#/tasks/${id}`; }, made.id);
   await until(async () => (await room.locator('.chat-title').textContent())?.trim() === 'Tax return 2026', 'the quest\'s chat');
   if (!(await room.locator('.chat-panel .task-facts').count())) await room.locator('.chat-title-button').click();

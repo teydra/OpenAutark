@@ -69,7 +69,9 @@ test('Team activity: agent rooms stay listed after a reload; the To-do chat is i
   const left = await rpc.call('chats.create', { title: 'Old project', agentIds: [manager.id] });
   await rpc.call('messages.send', { conversationId: left.id, body: 'Notes about the quarterly offsite' });
   await rpc.call('chats.members', { id: left.id, remove: ['human'] });
-  await rpc.call('tasks.addLine', { text: 'Sign the delivery note', private: true, clientId: 'ui-note' }); // tasks rebuild P2: a to-do opens no chat
+  await rpc.call('settings.update', { day: { aiHelps: false } }); // the person's own to-do
+  await rpc.call('tasks.addLine', { text: 'Sign the delivery note', clientId: 'ui-note' }); // tasks rebuild P2: a to-do opens no chat
+  await rpc.call('settings.update', { day: { aiHelps: true } });
 
   // A reload loads the chat snapshot afresh (no conversation.upserted from this connection).
   await page.reload();

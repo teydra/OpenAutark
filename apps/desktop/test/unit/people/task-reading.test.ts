@@ -16,7 +16,6 @@ import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { mayReadTask, readsTask } from '../../../src/runtime/people/access.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { findDirect } from '../../../src/runtime/chat/direct.ts';
-import { quickCreate } from '../../../src/runtime/tasks/quick.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 import { peopleRig, settle } from './rig.ts';
 
@@ -74,7 +73,7 @@ test('P3: the chat a task came from says nothing – its members do not read it'
 test('P3: Send to a colleague gives her the task as its owner – no 1:1, no card; she reads it', async (t) => {
   const { r, s, anna, reads } = await setup();
   t.after(() => r.cleanup());
-  const { task } = await quickCreate(s, { text: 'Check the invoice from Müller', target: { kind: 'person', id: anna } }, HUMAN_ID);
+  const task = await (s.tasks as unknown as { createTo(fields: Record<string, unknown>, to: string): Promise<TaskView> }).createTo({ title: 'Check the invoice from Müller', notes: '', createdBy: HUMAN_ID, origin: { source: 'intake', label: 'Intake' } }, anna); // tasks.create's colleague path
   assert.deepEqual([task.assigneeKind, task.assigneeId, task.conversationId, task.messageId, task.origin?.source], ['human', anna, undefined, undefined, 'intake']);
   assert.equal(findDirect(s, HUMAN_ID, anna), undefined, 'no 1:1 is made for it');
   assert.equal(reads(anna, task), true);

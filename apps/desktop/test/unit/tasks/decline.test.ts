@@ -85,7 +85,7 @@ test('a decline needs no reason; a finished or cancelled to-do cannot be decline
 
 test('todos.remove deletes a to-do the person added and refuses an agent\'s', async (t) => {
   const { f, ask, phone } = askFixture(t);
-  const [mine] = (await phone.call<AddLineResult>('tasks.addLine', { text: 'Buy stamps', clientId: 'stamps', target: { kind: 'me', id: HUMAN_ID } })).tasks;
+  const [mine] = (await phone.call<AddLineResult>('tasks.addLine', { text: 'Buy stamps', clientId: 'stamps', slotAt: f.clock.now() + 3_600_000 })).tasks; // a time: the person's own
   assert.equal(mine.createdBy, HUMAN_ID);
   assert.deepEqual(await phone.call('todos.remove', { id: mine.id }), { ok: true });
   assert.equal(f.tasks.get(mine.id), undefined);
