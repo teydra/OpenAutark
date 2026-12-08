@@ -1,13 +1,15 @@
 // B-078 port mapping of the peer listener (http/portmap.ts): NAT-PMP's messages, a router behind another NAT (private or
 // carrier-grade outside address) advertises nothing, UPnP-IGD's description and SOAP calls when NAT-PMP is silent, and
-// the keeper renews at half the lease and removes the mapping on stop. Fake UDP and fetch; no router is touched.
+// the keeper renews at half the lease and removes the mapping on stop; the router is the routing table's default gateway
+// (http/gateway.ts), and each step logs its why without an address. Fake UDP and fetch; no router is touched.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { Socket } from 'node:dgram';
-import { guessGateways, pmpAnswer, pmpRequest, PortKeeper, PortMap, unreachableIp, wanService } from '../../../src/runtime/http/portmap.ts';
+import { parseGateways } from '../../../src/runtime/http/gateway.ts';
+import { guessGateways, pmpAnswer, pmpRequest, PortKeeper, PortMap, subnetAddress, unreachableIp, wanService } from '../../../src/runtime/http/portmap.ts';
 import { PACE, againIn } from '../../../src/shared/flow/again.ts';
 import { silentLog } from '../devices/fakes.ts';
 
@@ -119,6 +121,90 @@ test('UPnP takes an SSDP answer only from a router address, and a control URL on
   assert.deepEqual(fetched, [], 'its description is not even fetched');
   assert.equal(await answering('http://192.168.1.1:5000/desc.xml', 'http://192.168.1.60/ctl').map(47812), undefined, 'a control URL on another host');
   assert.deepEqual(fetched, ['http://192.168.1.1:5000/desc.xml'], 'no SOAP to the other host');
+});
+
+test('the default gateway from the routing table: Windows in any language, Linux /proc/net/route, macOS; tailnet and loopback are no router', () => {
+  const windows = [
+    'IPv4-Routentabelle', '===========', 'Aktive Routen:',
+    '     Netzwerkziel    Netzwerkmaske          Gateway    Schnittstelle Metrik',
+    '          0.0.0.0          0.0.0.0       10.0.0.138        10.0.0.91     25',
+    '          0.0.0.0          0.0.0.0     192.168.8.1    192.168.8.20     10',
+    '          0.0.0.0          0.0.0.0   100.100.100.100  100.111.101.27      5',
+    '          0.0.0.0          0.0.0.0         Auf Verbindung     172.18.0.1    5256',
+    'Ständige Routen:', '  Keine',
+  ].join('\r\n');
+  assert.deepEqual(parseGateways('win32', windows), ['192.168.8.1', '10.0.0.138'], 'best metric first, no tailnet, no on-link');
+  const linux = [
+    'Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT',
+    'eth0\t00000000\t8A00000A\t0003\t0\t0\t100\t00000000\t0\t0\t0',
+    'eth0\t0000000A\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0',
+    'docker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0',
+  ].join('\n');
+  assert.deepEqual(parseGateways('linux', linux), ['10.0.0.138']);
+  assert.deepEqual(parseGateways('darwin', '   route to: default\ndestination: default\n    gateway: 192.168.178.1\n  interface: en0\n'), ['192.168.178.1']);
+  assert.deepEqual(parseGateways('win32', ''), []);
+});
+
+/** teydra-server on 08.12.2026: Ethernet 10.0.0.91/24 behind an A1 Zyxel at 10.0.0.138, plus WSL, Hyper-V and Tailscale adapters. */
+const teydraServer = () => ({
+  'vEthernet (WSL (Hyper-V firewall))': [{ address: '172.18.0.1', netmask: '255.255.240.0', family: 'IPv4', internal: false } as never],
+  'vEthernet (Default Switch)': [{ address: '172.22.192.1', netmask: '255.255.240.0', family: 'IPv4', internal: false } as never],
+  Ethernet: [{ address: '10.0.0.91', netmask: '255.255.255.0', family: 'IPv4', internal: false } as never],
+  Tailscale: [{ address: '100.111.101.27', netmask: '255.255.255.255', family: 'IPv4', internal: false } as never],
+});
+
+test('a router that is not at .1 (teydra-server, Zyxel at 10.0.0.138): asked by NAT-PMP, its UPnP answer taken over a TV\'s, logs without addresses', async () => {
+  assert.deepEqual(guessGateways(teydraServer()), ['172.18.0.1', '172.22.192.1', '10.0.0.1'], 'the old guess never reaches .138');
+  assert.equal(subnetAddress('10.0.0.138', teydraServer()), '10.0.0.91');
+  const sent: string[] = [];
+  const soap: Array<{ action: string; body: string }> = [];
+  const lines: unknown[] = [];
+  const log = { ...silentLog, info: (msg: string, data?: unknown) => { lines.push([msg, data]); }, debug: (msg: string, data?: unknown) => { lines.push([msg, data]); } };
+  const udp = (): Socket => {
+    const socket = new EventEmitter() as EventEmitter & { send: unknown; close: () => void; unref: () => void };
+    socket.send = (_message: Buffer, port: number, host: string, done: () => void) => {
+      sent.push(`${host}:${port}`);
+      done();
+      if (port === 1900 && host === '239.255.255.250') {
+        setImmediate(() => socket.emit('message', Buffer.from('HTTP/1.1 200 OK\r\nLOCATION: http://10.0.0.50:8080/tv.xml\r\n\r\n')));
+        setImmediate(() => socket.emit('message', Buffer.from('HTTP/1.1 200 OK\r\nLOCATION: http://10.0.0.138:5000/rootDesc.xml\r\n\r\n')));
+      }
+    }; // NAT-PMP (5351) stays silent: this router's UPnP is what maps
+    socket.close = () => undefined;
+    socket.unref = () => undefined;
+    return socket as unknown as Socket;
+  };
+  const fetched: string[] = [];
+  const fetch = (async (url: string, init?: { headers?: Record<string, string>; body?: string }) => {
+    if (!init?.headers) { fetched.push(url); return new Response('<root><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/ctl/IPConn</controlURL></service></root>'); }
+    const action = init.headers.SOAPAction.split('#')[1].replace('"', '');
+    soap.push({ action, body: init.body ?? '' });
+    return new Response(action === 'GetExternalIPAddress' ? '<NewExternalIPAddress>62.116.62.20</NewExternalIPAddress>' : '<ok/>');
+  }) as unknown as typeof globalThis.fetch;
+  const map = new PortMap({ log: () => log, routes: async () => ['10.0.0.138'], udp, fetch, interfaces: teydraServer });
+  const mapped = await map.map(47812);
+  assert.equal(mapped?.via, 'upnp');
+  assert.equal(mapped?.url, 'http://62.116.62.20:47812');
+  assert.deepEqual(sent.filter((to) => to.endsWith(':5351')), ['10.0.0.138:5351'], 'NAT-PMP asks the real router, not 10.0.0.1 or WSL');
+  assert.ok(sent.includes('10.0.0.138:1900'), 'the search goes straight to the router too');
+  assert.deepEqual(fetched, ['http://10.0.0.138:5000/rootDesc.xml'], 'the TV\'s description is not fetched');
+  assert.match(soap.find((call) => call.action === 'AddPortMapping')!.body, /<NewInternalClient>10\.0\.0\.91</, 'the Ethernet address, not a WSL one');
+  const text = JSON.stringify(lines);
+  assert.match(text, /"step":"router","from":"system","count":1/);
+  assert.match(text, /"step":"nat-pmp","gateway":1,"result":"no answer"/);
+  assert.match(text, /"step":"upnp","result":"mapped"/);
+  assert.doesNotMatch(text, /\d+\.\d+\.\d+\.\d+/, 'no address of any kind in the log');
+});
+
+test('a routing table that cannot be read falls back to the first host of each subnet, and says so', async () => {
+  const sent: string[] = [];
+  const lines: unknown[] = [];
+  const udp = router(undefined, []);
+  const counting = (): Socket => { const socket = udp(); const send = socket.send.bind(socket) as (...a: unknown[]) => void; (socket as unknown as { send: unknown }).send = (m: Buffer, p: number, h: string, d: () => void) => { sent.push(`${h}:${p}`); send(m, p, h, d); }; return socket; };
+  const map = new PortMap({ log: () => ({ ...silentLog, info: (msg: string, data?: unknown) => { lines.push([msg, data]); } }), routes: async () => [], udp: counting, fetch: async () => { throw new Error('no UPnP'); }, interfaces: () => ({ wifi: [{ address: '192.168.1.37', netmask: '255.255.255.0', family: 'IPv4', internal: false } as never] }) });
+  assert.equal(await map.map(47812), undefined);
+  assert.ok(sent.includes('192.168.1.1:5351'));
+  assert.match(JSON.stringify(lines), /"from":"guess"/);
 });
 
 test('a renewal the router does not answer is tried again on the one timer, and the URL comes back', async (t) => {
