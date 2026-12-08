@@ -13,7 +13,8 @@
 // images) beside it or into the wake's chat; and one safety net – a person's line woke the turn (its input or a line folded
 // in) and no block of the turn was for the chat of that person's newest line (chat-out.ts addressedChat): its final text
 // outside blocks goes there as a normal message, counted by log.info('unaddressed answer posted') (08.12.2026, Sara's S3
-// run: a block to another chat had left the asking chat empty) – only a line delivery gave this agent as its own
+// run: a block to another chat had left the asking chat empty; 3.4.25: the person's answer to the agent's own request – a
+// wake with reason 'answer' – awaits a reply in the wake's chat too) – only a line delivery gave this agent as its own
 // (chat/addressed.ts; 15.11.2026 privacy fix: a colleague given a task in the person's chat had posted its closing text
 // there). Every final text (and a failed or stopped turn's partial text) is journaled as the run item 'Answer' (visibility
 // 'internal' when nothing of it reached a chat).
@@ -366,9 +367,14 @@ function isMember(services: RuntimeServices, conversationId: string, agentId: st
  * agent is a member there; undefined: none. Only a line delivery gave this agent as its own counts (chat/addressed.ts), or
  * the person's request in a task's room for that task's current agent owner (taskRequest): one it merely read – to the
  * manager before it joined, to another responder, to a colleague – never makes its text public.
+ * 08.12.2026 (task 3.4.25, Secure mode: after "Allow once" the answer stayed in the run log): the person's answer to this
+ * agent's own request – a wake with reason 'answer' (security/service.ts wake, tasks/answer-receipt.ts without a chat) –
+ * awaits its reply like a typed line, in the chat (or task room) the wake names; it carries no line of its own.
  */
-export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'conversationId' | 'memberCursor'>, request: Pick<TurnRequest, 'control'>, cursor: number): string | undefined {
-  return personLine(services, plan, request, cursor)?.conversationId;
+export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'conversationId' | 'memberCursor'>, request: Pick<TurnRequest, 'control' | 'notes'>, cursor: number): string | undefined {
+  const line = personLine(services, plan, request, cursor)?.conversationId;
+  if (line || !plan.conversationId || !request.notes.some((note) => note.reason === 'answer')) return line;
+  return isMember(services, plan.conversationId, plan.agent.id) ? plan.conversationId : undefined;
 }
 
 /** That line itself (personChat). */
