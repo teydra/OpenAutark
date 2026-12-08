@@ -38,7 +38,8 @@ import { Icon } from '../../lib/ui.tsx';
 import { conversationAvailable, startVoice, stopVoice } from '../composer/voice.ts';
 import { CallCard } from './CallCard.tsx';
 import { CallSheet } from '../../calls/CallSheet.tsx';
-import { demo, dropLive, liveInChat, setTalkIn } from '../../calls/call-live-store.ts';
+import { joinRoomPath } from '../../calls/join-room.ts';
+import { demo, dropLive, liveInChat, setTalkIn, startScoped } from '../../calls/call-live-store.ts';
 import { liveCalls } from './call-notices.ts';
 import { discardRealtimeOutput, LiveFailed, liveEngine, liveMiss, prepareRealtimeOutput, realtimeChat, reportMiss, startLive, startRealtime, stopRealtime } from './realtime-call.ts';
 
@@ -103,6 +104,19 @@ async function joinCall(conversationId: string, callId: string): Promise<void> {
 /** B-081: takes the call `callId` on this device – answers a ring or takes it over from another device; `join`: joins it beside them. Call from the tap. */
 export function answerCall(conversationId: string, callId: string, join = false): Promise<void> {
   return (join ? joinCall(conversationId, callId) : startCall(conversationId, callId)).catch((error: unknown) => toastError(error, join ? 'Call not joined' : 'Call not taken'));
+}
+
+/** Join a running room beside its members, or start its first leg. */
+export function joinRoom(conversationId: string, callId?: string): Promise<void> {
+  return joinRoomPath(conversationId, callId, { join: (id, call) => answerCall(id, call, true), start: (id) => startScoped({ conversationId: id }).then(() => undefined) });
+}
+
+/** Explicitly move this person's room leg here. */
+export async function moveCallHere(conversationId: string, callId: string): Promise<void> {
+  try {
+    await rpc.call('calls.start', { conversationId, callId, takeover: true });
+    if (!(await startVoice(conversationId))) await rpc.call('calls.end', { callId }).catch(() => undefined);
+  } catch (error) { toastError(error, 'Call not moved'); }
 }
 
 /** Ends the chat's voice mode on this device. */
@@ -175,9 +189,9 @@ export function useCallCell(chat: ConversationSummary): HeaderCell {
   if (!live && !busy && !group) return { id: CALL_CELL, slot: <CallStart chat={chat} /> };
   const start = () => {
     setBusy(true);
-    const started = live?.others ? answerCall(chat.id, live.callId, true) : startCall(chat.id, live?.callId); // Team-Call: another person's call is joined
+    const started = live?.state === 'ringing' ? answerCall(chat.id, live.callId) : joinRoom(chat.id, live?.callId);
     void started.catch((error: unknown) => toastError(error)).finally(() => setBusy(false));
   };
-  const label = live ? (live.state === 'ringing' ? 'Answer' : live.others ? 'Join' : 'Take over') : group ? 'Join' : 'Call';
+  const label = live ? (live.state === 'ringing' ? 'Answer' : 'Join') : group ? 'Join' : 'Call';
   return { id: CALL_CELL, icon: 'phone', label, busy, class: 'call-cell call-start', onClick: start };
 }

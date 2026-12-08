@@ -31,7 +31,7 @@ export const liveCalls = callList.items;
 const ringClock = signal(0);
 
 export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean }
-export interface CallNoticeActions { answer(conversationId: string, callId: string, join?: boolean): unknown; decline(callId: string): unknown; open(conversationId: string): void }
+export interface CallNoticeActions { move(conversationId: string, callId: string): unknown; answer(conversationId: string, callId: string, join?: boolean): unknown; decline(callId: string): unknown; open(conversationId: string): void }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -59,14 +59,14 @@ export function callNotices(calls: readonly LiveCall[], context: CallNoticeConte
     ],
   }));
   const elsewhere = calls.filter((call) => call.state === 'running' && !context.talking(call.conversationId)).map((call): Notice => {
-    const take: NoticeAction = { label: 'Take over', run: () => actions.answer(call.conversationId, call.callId) };
+    const take: NoticeAction = { label: 'Move call here', run: () => actions.move(call.conversationId, call.callId) };
     const join: NoticeAction = { label: 'Join', run: () => { if (context.open !== call.conversationId) actions.open(call.conversationId); return actions.answer(call.conversationId, call.callId, true); } };
     const last = call.last ? ` · ${call.last.name}: ${clip(call.last.text, 90)}` : '';
     // Team-Call: another person's call – this device joins them, it takes nobody's place
     const text = call.others ? `Call with ${call.device ?? 'someone'}${last}` : `Call on ${call.device ?? 'another device'}${last}`;
     return {
       id: `call-on:${call.callId}`, tone: 'info', text, detail: call.last?.text, priority: NOTICE_PRIORITY.call,
-      actions: call.others ? [{ ...join, primary: true }] : [take],
+      actions: [{ ...join, primary: true }, take],
     };
   });
   return [...ringing, ...elsewhere];
@@ -139,12 +139,13 @@ function watchCalls(talking: CallNoticeContext['talking']): void {
 }
 
 /** Registers the provider (once per app start); `answer` and `talking` come from the chat header (CallHeader.tsx). */
-export function registerCallNotices(header: { answer: CallNoticeActions['answer']; talking: CallNoticeContext['talking'] }): () => void {
+export function registerCallNotices(header: { answer: CallNoticeActions['answer']; move: CallNoticeActions['move']; talking: CallNoticeContext['talking'] }): () => void {
   if (iosStoreTextOnly()) return () => {};
   watchCalls(header.talking);
   watchPeopleAudio(liveCalls, header.talking); // Team-Call: people in a call hear each other in every view
   const actions: CallNoticeActions = {
     answer: header.answer,
+    move: header.move,
     decline: (callId) => rpc.call('calls.decline', { callId }).catch((error: unknown) => toastError(error, 'Call not declined')),
     open: (conversationId) => navigate({ view: 'chat', id: conversationId }),
   };

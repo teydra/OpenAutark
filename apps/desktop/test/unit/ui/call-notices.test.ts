@@ -16,7 +16,7 @@ const running: LiveCall = { callId: 'call_x', rowId: 'm_x', conversationId: 'ch_
 
 function actions() {
   const done: string[] = [];
-  return { done, actions: { answer: (chat: string, call: string, join?: boolean) => done.push(`${join ? 'join' : 'answer'} ${chat} ${call}`), decline: (call: string) => done.push(`decline ${call}`), open: (chat: string) => done.push(`open ${chat}`) } };
+  return { done, actions: { move: (chat: string, call: string) => done.push(`move ${chat} ${call}`), answer: (chat: string, call: string, join?: boolean) => done.push(`${join ? 'join' : 'answer'} ${chat} ${call}`), decline: (call: string) => done.push(`decline ${call}`), open: (chat: string) => done.push(`open ${chat}`) } };
 }
 
 test('a ring: "<Agent> calls · AI voice (machine-generated) · <why>" with Accept (primary, opens its chat first) and Decline, above the voice lines', async () => {
@@ -42,9 +42,9 @@ test('a call on another device: "Call on <device> · <name>: <line>" with Take o
   const [notice] = callNotices([running], { now: NOW, open: 'ch_a', talking: () => false }, run);
   assert.equal(notice.text, 'Call on Pixel · Ava: Das Budget reicht.');
   assert.equal(notice.priority, NOTICE_PRIORITY.call);
-  assert.deepEqual(notice.actions?.map((action) => action.label), ['Take over']);
-  await notice.actions![0].run();
-  assert.deepEqual(done, ['answer ch_b call_x']);
+  assert.deepEqual(notice.actions?.map((action) => action.label), ['Join', 'Move call here']);
+  await notice.actions![1].run();
+  assert.deepEqual(done, ['move ch_b call_x']);
   assert.equal(callNotices([{ ...running, device: 'Pixel and laptop' }], { now: NOW, open: null, talking: () => false }, run)[0].text, 'Call on Pixel and laptop · Ava: Das Budget reicht.');
 });
 
@@ -61,7 +61,7 @@ test('Team-Call: another person\'s call says who is in and offers Join only (pri
   const others: LiveCall = { ...running, callId: 'call_o', device: 'Dominik', others: true };
   const [notice] = callNotices([others], { now: NOW, open: 'ch_other', talking: () => false }, run);
   assert.equal(notice.text, 'Call with Dominik · Ava: Das Budget reicht.');
-  assert.deepEqual(notice.actions?.map((action) => [action.label, action.primary ?? false]), [['Join', true]]);
+  assert.deepEqual(notice.actions?.map((action) => [action.label, action.primary ?? false]), [['Join', true], ['Move call here', false]]);
   await notice.actions![0].run();
   assert.deepEqual(done, ['open ch_b', 'join ch_b call_o']);
 });

@@ -200,6 +200,7 @@ export interface LiveCall {
   last?: { name: string; text: string };
   /** Team-Call: another person's PC holds it – this device joins it beside them (no take-over of someone else's place). */
   others?: true;
+  members?: { kind: 'agent' | 'person'; id?: string; name: string; device?: string }[];
   /** Calls rebuilt (DESIGN 07.12.2026 §2.5): a ring's loudness, the names of agents that joined the ring, and its opening line. */
   alert?: RingAlert;
   also?: string[];
@@ -268,7 +269,7 @@ declare module '../api/methods.ts' {
      */
     'calls.start': {
       /** Calls rebuilt (DESIGN 07.12.2026 §2.3): whom the call reaches (default: this chat) and the device's engine wish. */
-      params: { conversationId: string; callId?: string; join?: boolean; scope?: CallScope; engine?: VoiceEngineId };
+      params: { conversationId: string; callId?: string; join?: boolean; takeover?: boolean; scope?: CallScope; engine?: VoiceEngineId };
       /** live: the call's live state (runtime/calls/live/hub.ts); voice: the engine the call runs on and what the device connects to. */
       result: { callId: string; holder: string; say?: string; joined?: true; live?: CallLiveState; voice?: { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } };
     };

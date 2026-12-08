@@ -68,7 +68,8 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   const ava = await rpc.call('agents.create', { name: 'Ava', role: 'Head of Software', managerId: manager.id });
   const ben = await rpc.call('agents.create', { name: 'Ben', role: 'Social Media', managerId: manager.id });
-  const direct = await rpc.call('chats.create', { title: 'Ava', agentIds: [ava.id] });
+  const directResult = await rpc.call('chats.direct', { memberId: ava.id });
+  const direct = { id: directResult.id ?? directResult.conversationId };
   const group = await rpc.call('chats.create', { title: 'Leadership', agentIds: [ava.id, ben.id] });
 
   const go = async (hash, selector) => {
@@ -126,51 +127,15 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   assert.deepEqual(await started(), { conversationId: direct.id }, 'this chat\'s call carries no scope');
   await clearStarted();
 
+  // Groups expose their standing room directly, not the 1:1 ringing sheet.
   await openChat(group);
-  await openSheet();
-  assert.equal(await mainText(), 'Call everyone here');
-  assert.match(await sheet.locator('.call-luna-line').textContent(), /Luna listens and brings in who's needed/);
-  assert.deepEqual((await sheet.locator('.call-member-name').allTextContents()).map((name) => name.trim()).sort(), ['Ava', 'Ben']);
-  await shot('pc-sheet-group');
-  // the engine line's menu: the voices that can run now, the plan voice "unofficial", an API voice with its price
-  await sheet.locator('.call-engine-line').click();
-  const engineMenu = page.getByRole('menu');
-  await engineMenu.waitFor({ timeout: 5_000 });
-  assert.match(await engineMenu.textContent(), /ChatGPT Live · your plan · unofficial/);
-  assert.match(await engineMenu.textContent(), /GPT-Live · API key · ~\$0\.05\/min/);
-  await shot('pc-sheet-engine-menu');
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(200);
-  if (!(await main.isVisible())) await openSheet();
-  await sheet.locator('.call-member', { hasText: 'Ben' }).click();
-  assert.equal(await mainText(), 'Call Ben');
-  assert.equal(await sheet.locator('.call-luna-line').count(), 0, 'a pick needs no Luna');
-  await main.click();
-  assert.deepEqual(await started(), { conversationId: group.id, scope: { kind: 'pick', members: [ben.id] } });
-  await clearStarted();
-
-  await openSheet();
-  await sheet.locator('.call-scope-switch').click();
-  assert.equal(await mainText(), 'Call everyone');
-  const everyone = (await sheet.locator('.call-member-name').allTextContents()).map((name) => name.trim());
-  assert.ok(everyone.includes('Ava') && everyone.includes('Ben') && everyone.length >= 3, `the whole company (${everyone})`);
-  await shot('pc-sheet-system');
-  await sheet.locator('.call-search').fill('media');
-  assert.deepEqual((await sheet.locator('.call-member-name').allTextContents()).map((name) => name.trim()), ['Ben'], 'search over the role');
-  await sheet.locator('.call-search').fill('');
-  await main.click();
-  assert.deepEqual(await started(), { conversationId: group.id, scope: { kind: 'system' } });
-  await clearStarted();
-
-  // the phone's sheet: a bottom sheet over the chat
+  await page.locator('.chat-header [data-cell="call"] button[aria-label="Join"]').waitFor({ timeout: 10_000 });
+  assert.equal(await sheet.count(), 0, 'group Join does not open a ringing sheet');
+  await shot('pc-group-join');
   await size(...PHONE);
   await openChat(group);
-  await openSheet();
-  assert.equal(await page.locator('.call-sheet.phone').count(), 1);
-  await shot('phone-sheet-group');
-  await sheet.locator('.call-scope-switch').click();
-  await shot('phone-sheet-system');
-  await page.keyboard.press('Escape');
+  await page.locator('.chat-header [data-cell="call"] button[aria-label="Join"]').waitFor({ timeout: 10_000 });
+  await shot('phone-group-join');
   await openChat(direct);
   await openSheet();
   await shot('phone-sheet-1to1');
@@ -198,8 +163,11 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   for (const end = Date.now() + 10_000; Date.now() < end && !(await callsTab.locator('.tab-badge').count()); ) await page.waitForTimeout(200);
   assert.equal((await callsTab.locator('.tab-badge').textContent()).trim(), '1', 'a missed call puts a red count on the Calls tab');
   await go('#/calls', '.calls-entry');
-  const entry = (chat) => page.locator(`.calls-page .calls-entry[data-chat="${chat.id}"]`).first();
-  if (new Date().getHours() >= 4) assert.deepEqual((await page.locator('.calls-day').allTextContents()).slice(0, 2), ['Today', 'Yesterday'], 'day sections, newest first'); // the demo's calls lie 25 min, 3 h and 26 h back
+  const entry = (chat) => page.locator(`.calls-page .calls-section:not([aria-label="Rooms"]) .calls-entry[data-chat="${chat.id}"]`).first();
+  const rooms = page.locator('.calls-section[aria-label="Rooms"]');
+  assert.equal(await page.locator('.calls-section').first().getAttribute('aria-label'), 'Rooms', 'rooms appear first');
+  await rooms.locator(`.calls-entry[data-chat="${group.id}"] .calls-pill.join`).waitFor();
+  if (new Date().getHours() >= 4) assert.deepEqual((await page.locator('.calls-section:not([aria-label="Rooms"]) .calls-day').allTextContents()).slice(0, 2), ['Today', 'Yesterday'], 'day sections, newest first'); // the demo's calls lie 25 min, 3 h and 26 h back
   assert.equal(await entry(group).getAttribute('class').then((name) => name.includes('bar')), true, 'a group is a bar');
   assert.match(await entry(group).locator('.calls-name').textContent(), /Leadership · 2/);
   assert.match(await entry(group).locator('.calls-line').textContent(), /^Call ended · .+ · 4:22$/, 'the call item\'s own words');
@@ -217,8 +185,8 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   // the search filters by name; no match says so
   await page.locator('.mobile-top [data-cell="search"]').first().click();
   await page.locator('.mobile-top input').fill('lead');
-  for (const end = Date.now() + 5_000; Date.now() < end && (await page.locator('.calls-page .calls-entry').count()) !== 1; ) await page.waitForTimeout(100);
-  assert.equal(await page.locator('.calls-page .calls-entry').count(), 1, 'only Leadership');
+  for (const end = Date.now() + 5_000; Date.now() < end && (await page.locator('.calls-page .calls-section:not([aria-label="Rooms"]) .calls-entry').count()) !== 1; ) await page.waitForTimeout(100);
+  assert.equal(await page.locator('.calls-page .calls-section:not([aria-label="Rooms"]) .calls-entry').count(), 1, 'only Leadership history');
   await page.locator('.mobile-top input').fill('zzz');
   await page.getByText('No calls with “zzz”').waitFor({ timeout: 5_000 });
   await page.keyboard.press('Escape');
@@ -305,7 +273,9 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
 
   // the Calls page shows the running call
   await go('#/calls', '.calls-page');
-  const runningEntry = page.locator(`.calls-page .calls-entry[data-chat="${group.id}"]`).first();
+  await page.locator('.global-call-bar .in-call.panel').waitFor({ timeout: 10_000 });
+  assert.equal(await panel.isVisible(), true, 'the call panel persists when navigating away from chat');
+  const runningEntry = entry(group);
   await runningEntry.waitFor({ timeout: 10_000 });
   assert.equal(await runningEntry.getAttribute('data-state'), 'running', 'the running call heads the list');
   assert.match(await runningEntry.locator('.calls-line').textContent(), /^On call · .+ · \d+:\d{2} · on PC$/, 'the item\'s words, the devices on a computer');

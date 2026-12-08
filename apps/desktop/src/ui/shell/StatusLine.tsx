@@ -22,7 +22,7 @@ import { IconButton, Spinner } from '../lib/ui.tsx';
 import { focusVoice, stopVoice } from '../chat/composer/voice.ts';
 import { openTask } from '../tasks/jump.ts';
 import { realtimeChat, stopRealtime } from '../chat/call/realtime-call.ts';
-import { answerCall, talking } from '../chat/call/CallHeader.tsx';
+import { answerCall, moveCallHere, talking } from '../chat/call/CallHeader.tsx';
 import { registerCallNotices } from '../chat/call/call-notices.ts';
 import { registerAiNotice } from '../onboarding/ai-notice.ts';
 import { registerSpeechPullNotice } from '../settings/speech-models.ts';
@@ -94,7 +94,7 @@ export function registerShellNotices(): () => void {
   const off = [
     registerNotice(() => connectionNotice({ status: rpc.status.value, loaded: loaded.value, loadError: loadError.value })),
     registerNotice(workStopNotice),
-    registerCallNotices({ answer: answerCall, talking }), // B-081: rings and calls on another device
+    registerCallNotices({ answer: answerCall, move: moveCallHere, talking }), // B-081: rings and calls on another device
     registerNotice(voiceNotices),
     registerNotice(realtimeNotice),
     registerComputerNotice(),

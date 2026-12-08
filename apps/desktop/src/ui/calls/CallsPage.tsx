@@ -24,7 +24,7 @@ import { focusMessage } from '../lib/shell-state.ts';
 import { toastError } from '../lib/toasts.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { liveCalls } from '../chat/call/call-notices.ts';
-import { answerCall, talking } from '../chat/call/CallHeader.tsx';
+import { joinRoom, moveCallHere, talking } from '../chat/call/CallHeader.tsx';
 import { demo, inCallOpen, liveInChat, startScoped } from './call-live-store.ts';
 import { CallSheet } from './CallSheet.tsx';
 import { callSections, notCalledYet, variantOf, type CallEntry } from './calls-list-model.ts';
@@ -83,7 +83,7 @@ function Trail(props: { entry: CallEntry; live: LiveCall | undefined; title: str
   }
   if (entry.state === 'running') {
     if (talking(id) || (demo && liveInChat(id))) return <button type="button" class="calls-pill join" onClick={() => { inCallOpen.value = entry.last.callId; openEntry(id, entry.last.itemId); }}><Icon name="phone" size={16} /> Open</button>;
-    const join = () => { void answerCall(id, live?.callId ?? entry.last.callId, live?.others === true); };
+    const join = () => { void joinRoom(id, live?.callId ?? entry.last.callId); };
     return <button type="button" class="calls-pill join" onClick={join}><Icon name="phone" size={16} /> Join</button>;
   }
   return (
@@ -141,18 +141,17 @@ function Room(props: { chat: ConversationSummary }) {
   const title = chatTitle(chat);
   const live = liveCalls.value.find((call) => call.conversationId === chat.id && call.state === 'running');
   const join = () => {
-    if (live) void answerCall(chat.id, live.callId, live.others === true);
-    else callAgain(chat.id);
+    void joinRoom(chat.id, live?.callId);
   };
   return <li class="calls-entry bar" data-chat={chat.id}>
     <button type="button" class="calls-open" onClick={() => openEntry(chat.id, undefined)}>
       <Face chat={chat} bar title={title} />
       <span class="calls-words"><span class="calls-name"><span class="calls-title">{title}</span>{chat.unread > 0 && <span> · {chat.unread} unread</span>}</span>
-        <span class="calls-line">{live ? (live.device ?? 'In call') : 'No one in call'}</span></span>
+        <span class="calls-line">{live ? (live.members?.map((member) => member.device ? `${member.name} (${member.device})` : member.name).join(', ') || live.device || 'In call') : 'No one in call'}</span></span>
     </button>
     {talking(chat.id) && live
       ? <button type="button" class="calls-pill join" onClick={() => { inCallOpen.value = live.callId; openEntry(chat.id, undefined); }}>Open</button>
-      : <button type="button" class="calls-pill join" onClick={join}>Join</button>}
+      : <><button type="button" class="calls-pill join" onClick={join}>Join</button>{live && <button type="button" class="calls-pill" onClick={() => void moveCallHere(chat.id, live.callId)}>Move call here</button>}</>}
   </li>;
 }
 
