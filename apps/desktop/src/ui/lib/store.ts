@@ -23,6 +23,7 @@ import type { Account, ModelInfo, UsageSummary } from '../../shared/model/provid
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { Preferences, Settings, SettingsPatch, SystemInfo, UpdateState } from '../../shared/model/system.ts';
 import { rpc, RpcError } from './rpc.ts';
+import { settingError } from './older-pc.ts';
 import { route } from './router.ts';
 import { isMobile } from './platform.ts';
 import { loadSnapshots } from './load.ts';
@@ -266,7 +267,7 @@ export async function updateSettings(patch: SettingsPatch): Promise<void> {
     saved = await rpc.call('settings.update', patch);
   } catch (error) {
     settings.value = before;
-    throw error;
+    throw settingError(error, systemInfo.peek()); // FCMXDOS3 08.12.2026: a key the PC this device talks to lacks names that PC
   } finally {
     unanswered--;
   }

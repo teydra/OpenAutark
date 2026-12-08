@@ -14,6 +14,7 @@ import { computed, effect, signal } from '@preact/signals';
 import type { CallLiveState, CallRole, CallScope, RecentCall, VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
 import { rpc } from '../lib/rpc.ts';
 import { RpcError, errorText } from '../lib/rpc-error.ts';
+import { oldRuntime, olderPcLine, pcLacks } from '../lib/older-pc.ts';
 import { bridge } from '../lib/platform.ts';
 import { settings, systemInfo, updateSettings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
@@ -78,10 +79,7 @@ if (demo?.state && DEMO_STATES.includes(demo.state)) putLive(fakeLive(demo.state
 
 // ------------------------------------------------------------------ loading
 
-/** The runtime answered 'Unknown method': it is older than this screen (a linked PC that was not updated yet). */
-export function oldRuntime(error: unknown): boolean {
-  return error instanceof RpcError && error.code === 'not_found' && /unknown method/i.test(error.message);
-}
+export { oldRuntime }; // lib/older-pc.ts (08.12.2026: settings meet the same older PC)
 
 /**
  * The one plain line a screen shows when a call method failed: the older-PC notice, else the runtime's own words. 1.4.7679
@@ -89,14 +87,7 @@ export function oldRuntime(error: unknown): boolean {
  * device talks to is named with its version – a phone links through any PC of the company, not always the one just updated.
  */
 export function runtimeNote(error: unknown): string {
-  return oldRuntime(error) ? olderPc('this') : errorText(error);
-}
-
-/** "teydra-linux runs Autark 0.3.34, which can't do this yet. …" – the PC this device talks to, by name and version. */
-function olderPc(what: string): string {
-  const info = systemInfo.peek();
-  const pc = info?.deviceName?.trim().slice(0, 40) || 'The PC this device talks to';
-  return `${pc} runs Autark ${info?.version ?? 'in an older version'}, which can't do ${what} yet. It works once Autark there is updated.`;
+  return oldRuntime(error) ? olderPcLine(systemInfo.peek(), 'this') : errorText(error);
 }
 
 let watching = false;
@@ -167,6 +158,10 @@ export function pickedEngine(): VoiceEngineId | null {
   const engine = settings.value?.voice?.engine;
   return engine && engine !== 'auto' ? engine : null;
 }
+/** The PC this device talks to has no voice setting yet (older Autark): nothing is "Auto" then (FCMXDOS3, 08.12.2026). */
+export function engineUnknown(): boolean {
+  return pcLacks(settings.value, 'voice.engine');
+}
 export function pickEngine(id: VoiceEngineId | null): void {
   void updateSettings({ voice: { engine: id ?? 'auto' } }).catch((error: unknown) => toastError(error, 'Voice not changed'));
 }
@@ -191,7 +186,7 @@ export async function startScoped(params: { conversationId: string; scope?: Call
   if (!params.scope) { await talkIn(params.conversationId); return params.conversationId; }
   const opened = await rpc.call('calls.start', params).catch((error: unknown) => {
     // an older PC refuses `scope` as a bad parameter: say what to do instead of the bare refusal
-    if (error instanceof RpcError && error.code === 'bad_request') throw new Error(olderPc('calls to picked agents or everyone'));
+    if (error instanceof RpcError && error.code === 'bad_request') throw new Error(olderPcLine(systemInfo.peek(), 'calls to picked agents or everyone'));
     throw error;
   });
   if (opened.live) putLive(opened.live);
