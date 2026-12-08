@@ -1,5 +1,7 @@
-// chat.call rings a person in a 1:1, or joins an occupied group or standalone room without ringing.
-// Empty rooms return a note; an agent does not start a room alone.
+// chat.call (B-081; calls v3, 08.12.2026 – every conversation has one voice room): `to` rings the person in my 1:1 with
+// them on the devices RingPolicy picks (calls/live/ring-person.ts); `room` (or chatId / the run's chat when it is a group
+// or a room) joins the call running there without ringing – one more leg, nobody leaves; nobody in it: a note, an agent
+// does not start a room alone. A 1:1 chatId (or the run's 1:1) rings there like `to`.
 // Owns: chat selection and call tool arguments; not call transport.
 
 import { isDirect } from '../../chat/direct.ts';
@@ -57,16 +59,16 @@ function brought(ctx: ToolContext, conversationId: string, names: readonly strin
 
 const callPerson = defineTool<{ why?: string; say?: string; with?: string[]; chatId?: string; to?: string; room?: string; devices?: 'auto' | string[]; alert?: 'sound' | 'display'; urgent?: boolean }>({
   name: 'chat.call',
-  description: 'Call the person in our 1:1 with to (rings their chosen devices), or join an occupied group or room without ringing. An empty room returns Nobody is in the room now; an agent does not start it alone. Direct calls to colleagues are not available; use call.invite for agents in a running call.',
+  description: 'Ring the person, or join a room\'s call. to: "human" (or their name) rings them in my 1:1 with them, on their devices for 45 s; my live voice opens with say, else why. room: a room\'s or group chat\'s id – I join the call running there without ringing anyone; when nobody is in it I get "Nobody is in … now" and no call starts. chatId names the chat the same way: a group or room joins, a 1:1 rings there. With none of them: this chat – a 1:1 rings, a group or room joins. to goes alone, without room or chatId. Agents I bring into a running call with call.invite; colleagues cannot be rung directly yet.',
   inputSchema: {
     type: 'object',
     properties: {
-      to: { type: 'string', minLength: 1, description: 'Person to ring in our 1:1.' },
-      room: { type: 'string', minLength: 1, description: 'Conversation room to join without ringing; when empty, returns Nobody is in the room now.' },
-      why: { type: 'string', minLength: 1, maxLength: WHY_MAX, description: 'Shows while it rings.' },
+      to: { type: 'string', minLength: 1, description: '"human" or the person\'s name: ring them in my 1:1 with them.' },
+      room: { type: 'string', minLength: 1, description: 'A room or group chat id: join its running call without ringing.' },
+      why: { type: 'string', minLength: 1, maxLength: WHY_MAX, description: 'Shows while it rings (needed to ring, except with to).' },
       say: { type: 'string', maxLength: SAY_MAX, description: 'My first sentence; default why.' },
       with: { type: 'array', items: { type: 'string' }, maxItems: WITH_MAX, description: 'Agents of the chat in the call from the start.' },
-      chatId: { type: 'string', description: 'Default this chat when the person is in it, else my 1:1 with them.' },
+      chatId: { type: 'string', description: 'A chat instead of this one: a group or room joins, a 1:1 rings there (my 1:1 with them when they are not in it).' },
       devices: { anyOf: [{ type: 'string', enum: ['auto'] }, { type: 'array', items: { type: 'string', maxLength: 120 }, minItems: 1, maxItems: 8 }], description: "'auto' (default): their phones and a PC they use now. Or device ids, names or numbers from devices.list – e.g. only the phone at night." },
       alert: { type: 'string', enum: ['sound', 'display'], description: "sound (default) rings; display shows the call without any sound or vibration. At night every ring is display only unless they allowed urgent phone rings." },
       urgent: { type: 'boolean', description: 'It cannot wait: passes the one-ring-per-30-min limit; at night a phone may sound if they allowed it.' },
@@ -77,21 +79,27 @@ const callPerson = defineTool<{ why?: string; say?: string; with?: string[]; cha
   needs: {},
   describe: (args, ctx) => internal(`Call the person: ${clip(String(args.why ?? ''), 80)}`, args.chatId ?? ctx.conversationId),
   async run(args, ctx) {
-    if (args.to && args.room) return failure('Choose either to or room.');
-    const target = args.room ?? (!args.to ? (args.chatId ?? ctx.conversationId) : undefined);
-    if (target) {
-      const chat = ctx.services.chats.get(target);
-      if (!chat) return failure('Room not found.');
-      if (args.room || !isDirect(chat)) {
-        if (!chat.settings.room && !ctx.services.chats.members(target).some((m) => m.memberId === ctx.agent.id && m.leftAt === undefined)) return failure('I am not a member of this room.');
-        const hub = callHub(ctx.services);
-        const call = hub?.byChat(target);
-        if (!call) return json({ ok: false, chatId: target, note: `Nobody is in ${chat.title || 'this room'} now.` });
-        const refused = mayJoin(ctx.services, call, ctx.agent.id, `agent:${ctx.agent.id}`);
-        if (refused) return failure(refused);
-        hub!.setRole(call.callId, ctx.agent.id, 'in', `agent:${ctx.agent.id}`, args.why ?? 'Joining the room');
-        return json({ ok: true, chatId: target, callId: call.callId, state: 'joined' });
+    if (args.to && (args.room || args.chatId)) return failure('to goes alone: ring with to, or join with room (or chatId).');
+    if (args.room && args.chatId && args.room !== args.chatId) return failure('Name the room once: room or chatId.');
+    // the place: a named room or chat, else the run's chat (a task's thread or none: my 1:1 with the person rings)
+    const named = args.room ?? args.chatId;
+    const target = args.to ? undefined : named ?? chatIfAny(ctx, undefined);
+    const chat = target ? ctx.services.chats.get(target) : undefined;
+    if (named && !chat) return failure('Room not found.');
+    if (chat && target && (args.room || !isDirect(chat))) {
+      // a group is its members' (a room adds me when I join – mayJoin); an outsider learns nothing of its call
+      if (!chat.settings.room && !ctx.services.chats.members(target).some((m) => m.memberId === ctx.agent.id && m.leftAt === undefined)) return failure('I am not a member of this room.');
+      const rings = ringsOf(ctx.services);
+      const hub = callHub(ctx.services);
+      const call = hub?.byChat(target);
+      if (!call) {
+        if (rings?.current(target)?.state === 'running') return failure('The call in this room runs on another PC; I can join it from there.');
+        return json({ ok: false, chatId: target, note: `Nobody is in ${chat.title || 'this room'} now.` });
       }
+      const refused = mayJoin(ctx.services, call, ctx.agent.id, `agent:${ctx.agent.id}`); // members only; a room adds me
+      if (refused) return failure(refused);
+      hub!.setRole(call.callId, ctx.agent.id, 'in', `agent:${ctx.agent.id}`, args.why ?? 'Joining the room');
+      return json({ ok: true, chatId: target, callId: call.callId, state: 'joined' });
     }
     let direct: string | undefined;
     if (args.to) {

@@ -1,0 +1,45 @@
+// Calls v3 (08.12.2026): who is in a call, read from its row's legs – the live hub's people (hub.ts refresh: one entry per
+// person with that person's devices, never every device under one person) and the display roster calls.live publishes
+// (ring.ts: one entry per leg, also of a call another PC holds, read from its synced row). Display only: nothing here
+// decides who may answer or move a call (call-attach.ts does, by the proven person).
+// Owns: those two readings of a row. Never: the row, the hub's state or a call's transport.
+
+import { HUMAN_ID } from '../../../shared/ids.ts';
+import { callDevices, type CallJoin, type CallMember, type CallRecord } from '../../../shared/model/call.ts';
+import type { CallAgentState, CallPersonState } from '../../../shared/model/call-live.ts';
+
+/** CallPersonState.id prefix of another person's legs in a call (their PC's profile name; display only). */
+export const LEG_PERSON = 'leg:';
+
+/**
+ * The people on a call row's legs: this PC owner's legs (their proven person, else – an older row – their profile name or
+ * none) as HUMAN_ID, every other person by their name – each with their own devices, the holder's first. The owner without
+ * a leg in it shows as 'left' (as before), so the screens and the Bridge always find them.
+ */
+export function callPeople(record: CallRecord, fallbackName: string, me: { personId?: string; name?: string }): CallPersonState[] {
+  const ended = record.endedAt !== undefined;
+  const legs = ended ? callDevices({ ...record, holderOut: undefined }) : callDevices(record);
+  const own = (leg: CallJoin) => (leg.personId && me.personId ? leg.personId === me.personId : !leg.person || leg.person === me.name);
+  const out: CallPersonState[] = [];
+  for (const leg of legs) {
+    const id = own(leg) ? HUMAN_ID : `${LEG_PERSON}${leg.person}`;
+    const found = out.find((person) => person.id === id);
+    if (found) found.devices.push(leg.name);
+    else out.push({ id, name: own(leg) ? fallbackName : leg.person!, state: ended ? 'left' : 'in', devices: [leg.name] });
+  }
+  if (!out.some((person) => person.id === HUMAN_ID)) out.unshift({ id: HUMAN_ID, name: fallbackName, state: 'left', devices: [] });
+  return out;
+}
+
+/**
+ * The roster of a running call: the agents in (`live`: this PC's hub entry; without one – another PC holds the call – the
+ * row's ringing agent and its agents) and one entry per leg – the person's name (this PC's owner: `ownName`) and the device.
+ */
+export function callRoster(record: CallRecord, live: readonly CallAgentState[] | undefined, nameOf: (agentId: string) => string, ownName: string): CallMember[] {
+  const agents = live ? live.filter((agent) => agent.role === 'in').map((agent) => ({ id: agent.agentId, name: agent.name }))
+    : [...new Set([...(record.ring ? [record.ring.by] : []), ...(record.agents ?? [])])].map((id) => ({ id, name: nameOf(id) }));
+  return [
+    ...agents.map((agent) => ({ kind: 'agent' as const, id: agent.id, name: agent.name })),
+    ...callDevices(record).map((leg) => ({ kind: 'person' as const, name: leg.person || ownName, device: leg.name })),
+  ];
+}

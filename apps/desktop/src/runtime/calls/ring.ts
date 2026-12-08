@@ -36,6 +36,9 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { RingAlert, RingDevice } from '../../shared/model/call-live.ts';
 import { SELF_PC } from './live/presence.ts';
 import { callHub } from './live/hub-of.ts';
+import { callRoster } from './live/call-people.ts';
+import { attachKind } from './call-attach.ts';
+import { keepOpenRow } from './open-rows.ts';
 import { deviceAlert, isNight } from './live/ring-policy.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatWakeKey } from '../chat/delivery.ts';
@@ -46,7 +49,7 @@ import { pushTarget } from '../pwa/push.ts';
 import { clearNotice } from '../pwa/read-clear.ts';
 import type { CallLog } from './call-log.ts';
 import { otherPerson } from './call-peer.ts';
-import { thisPc, writeCallRow } from './call-row.ts';
+import { ownerPersonId, thisPc, writeCallRow } from './call-row.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 
 export { RING_MS };
@@ -132,7 +135,7 @@ export class Rings {
     };
     if (chosen) this.alerts.set(id, chosen);
     const row = s.chats.send({ conversationId: request.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text }, call: record } });
-    this.deps.log.keep(row.id, true); // a stop while it rings: the next start ends it (missed)
+    keepOpenRow(this.s, row.id, true); // a stop while it rings: the next start ends it (missed)
     const all = await this.phones().catch(() => [] as HeldSub[]);
     const phones = chosen ? all.filter((sub) => (sub.deviceId ? chosen.some((one) => one.device === sub.deviceId) : Boolean(request.everyPhone))) : all;
     // a phone the plan does not name (its subscription says no device) rings capped, never as the agent merely wished
@@ -234,8 +237,12 @@ export class Rings {
     return { say, by: ring.by };
   }
 
-  /** The ringing and running calls (an employee's seat PC: the running ones only). */
-  live(): LiveCall[] {
+  /**
+   * The ringing and running calls (an employee's seat PC: the running ones only). A running call carries its roster
+   * (members: one entry per leg, also a call another PC holds – read from its synced row) and, for `personId` (the viewing
+   * connection's person; every client of this PC is its owner), whether it may move the call (call-attach.ts attachKind).
+   */
+  live(personId?: string): LiveCall[] {
     const s = this.s;
     const seat = this.seat();
     const now = s.clock.now();
@@ -245,13 +252,12 @@ export class Rings {
       const state = callState(record, now);
       if (!this.goesOn(record, state, pc) || (seat && state !== 'running')) continue;
       const last = record.lines.at(-1);
-      const live = state === 'running' ? callHub(s)?.state(callId) : undefined;
+      const running = state === 'running';
+      const move = running && personId !== undefined && attachKind(record, state, { personId }, true) === 'move'; // the rule attach() acts on
       out.push({
         callId, rowId, conversationId, state,
-        ...(live ? { members: [
-          ...live.agents.filter((agent) => agent.role === 'in').map((agent) => ({ kind: 'agent' as const, id: agent.agentId, name: agent.name })),
-          ...live.people.filter((person) => person.state === 'in').map((person) => ({ kind: 'person' as const, name: person.name, ...(person.devices.length ? { device: person.devices.join(', ') } : {}) })),
-        ] } : {}),
+        ...(running ? { members: callRoster(record, callHub(s)?.state(record.id)?.agents, (id) => this.nameOf(id), quiet(() => s.settings.get().profile?.name?.trim(), undefined) || 'You') } : {}),
+        ...(move ? { move: true as const } : {}),
         ...(record.ring ? { agentName: this.nameOf(record.ring.by), why: record.ring.why, until: record.ring.until } : {}),
         ...(record.ring && state === 'ringing' ? this.ringExtras(record.ring, pc) : {}),
         ...(state === 'running' ? { device: callDeviceNames(record), holder: callHolder(record) } : {}), // owner 19.11.2026: with the devices joined beside it
@@ -297,7 +303,7 @@ export class Rings {
         }
       }
       if (state === 'running' && entry.timer !== undefined) { this.deps.timers.clear(entry.timer); entry.timer = undefined; }
-      if (state === 'running' && before?.record.ring && before.record.ring.answeredAt === undefined && record.pc !== pc) this.deps.log.keep(message.id, false); // another PC took the ring
+      if (state === 'running' && before?.record.ring && before.record.ring.answeredAt === undefined && record.pc !== pc) keepOpenRow(this.s, message.id, false); // another PC took the ring
     } else if (before) {
       if (before.timer !== undefined) this.deps.timers.clear(before.timer);
       this.entries.delete(record.id);
@@ -388,7 +394,7 @@ export class Rings {
   }
 
   private emit(): void {
-    const calls = this.live();
+    const calls = this.live(ownerPersonId(this.s)); // every call client of this PC is its owner (rpc/handlers/calls.ts callDevice)
     const text = JSON.stringify(calls);
     if (text === this.shown) return;
     this.shown = text;

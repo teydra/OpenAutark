@@ -41,7 +41,7 @@ export function notedDevice(message: Message): { callId: string; device: CallJoi
   const details = message.kind === 'status' ? message.meta.status?.details : undefined;
   const device = details?.device as Partial<CallJoin> | undefined;
   if (typeof details?.callId !== 'string' || typeof device?.participant !== 'string' || typeof device.name !== 'string') return undefined;
-  return { callId: details.callId, left: details.left === true, device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}) } };
+  return { callId: details.callId, left: details.left === true, device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}), ...(typeof device.personId === 'string' && device.personId ? { personId: device.personId.slice(0, 80) } : {}) } };
 }
 
 /** A line a live voice heard from the other side of a call (the caller, another app's audio), stored as a system row (live/voice-events.ts). */
@@ -81,6 +81,16 @@ export function lineOf(s: RuntimeServices, call: LineCall, message: Message): Ca
 
 /** Team-Call: the person on this PC's devices as a call names them (its profile name; none without one). */
 export const personHere = (s: RuntimeServices): { person?: string } => { const name = quiet(() => s.settings.get().profile?.name?.trim().slice(0, 60), undefined); return name ? { person: name } : {}; };
+
+/**
+ * The person who owns this PC – the one on its window and on every device paired to it – as an id that holds on every PC
+ * of the company: their user number (runtime/numbers), else this PC alone (no company: only its own legs match). A call
+ * leg's CallDevice.personId; never a name or a device label.
+ */
+export function ownerPersonId(s: Pick<RuntimeServices, 'db'>): string {
+  const self = quiet(() => new DevicesRepo(s.db).self(), undefined);
+  return self?.user !== undefined ? `user:${self.user}` : `pc:${self?.id ?? 'here'}`;
+}
 
 /** This PC's device id (CallRecord.pc), undefined without a device record. */
 export const thisPc = (s: Pick<RuntimeServices, 'db'>) => quiet(() => new DevicesRepo(s.db).self()?.id, undefined);

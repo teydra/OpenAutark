@@ -180,7 +180,7 @@ test('answer: a device takes the ring – no wake, the opening line as the agent
   const h = setup();
   const { callId } = await h.rings.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Logo', say: 'Hallo Gerd!' });
   h.clock.advance(3000);
-  const taken = h.log.take(h.chat.id, callId, { key: 'pc', name: 'Office PC' });
+  const taken = h.log.attach(h.chat.id, callId, { key: 'pc', name: 'Office PC', personId: 'user:1' }).taken!;
   assert.equal(taken.answered, true);
   assert.equal(taken.holder, 'dev_book/device:pc');
   assert.deepEqual(h.rings.answered(h.chat.id, callId), { say: 'Hallo Gerd!', by: 'ag_ava' });
