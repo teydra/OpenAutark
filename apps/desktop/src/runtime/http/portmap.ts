@@ -145,20 +145,20 @@ export class PortMap {
   }
 
   /** A UDP socket bound in the router's subnet, so SSDP leaves by its interface, not a WSL/Hyper-V one; else a plain one. */
-  private async socketFor(local: string | undefined): Promise<Socket> {
+  private async socketFor(local: string | undefined): Promise<{ socket: Socket; ssdp: 'router subnet' | 'default' }> {
     const socket = this.socket();
-    if (!local || typeof (socket as Partial<Socket>).bind !== 'function') return socket;
+    if (!local || typeof (socket as Partial<Socket>).bind !== 'function') return { socket, ssdp: 'default' };
     const bound = await new Promise<boolean>((resolve) => {
       socket.once('error', () => resolve(false));
       try { socket.bind(0, local, () => resolve(true)); } catch { resolve(false); }
     });
-    if (!bound) { socket.close(); return this.socket(); }
-    try { socket.setMulticastInterface(local); } catch { /* the bound address still picks the interface on most systems */ }
-    return socket;
+    if (!bound) { socket.close(); return { socket: this.socket(), ssdp: 'default' }; }
+    try { socket.setMulticastInterface(local); } catch { /* the bound address still picks it on most systems */ } return { socket, ssdp: 'router subnet' };
   }
 
   private async pmp(port: number, routers: { gateways: string[] }): Promise<Mapped | undefined> {
     const lease = this.deps.lease ?? 3600;
+    if (!routers.gateways.length) this.step('nat-pmp', { result: 'no gateway' });
     for (const [index, gateway] of routers.gateways.entries()) {
       const socket = this.socket();
       try {
@@ -181,12 +181,12 @@ export class PortMap {
     // Any LAN device can answer SSDP: I take a description only from a router address and a control URL on that same host.
     const known = new Set([...routers.gateways, ...guessGateways(interfaces)]);
     const search = Buffer.from(['M-SEARCH * HTTP/1.1', `HOST: ${SSDP.host}:${SSDP.port}`, 'MAN: "ssdp:discover"', 'MX: 1', 'ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1', '', ''].join('\r\n'));
-    const socket = await this.socketFor(routers.gateways[0] ? subnetAddress(routers.gateways[0], interfaces) : undefined);
+    const { socket, ssdp } = await this.socketFor(routers.gateways[0] ? subnetAddress(routers.gateways[0], interfaces) : undefined);
+    const say = (data: Record<string, unknown>) => this.step('upnp', { ssdp, ...data });
     let others = 0;
     let location: string | undefined;
     try {
-      // Multicast to every device, and the same search straight to each gateway (a router that skips multicast on a
-      // network with virtual adapters still answers it); the first answer from a router counts, others are passed over.
+      // Multicast, and straight to each gateway too; the first answer from a router counts, others are passed over.
       location = await ask(socket, SSDP.host, SSDP.port, search, (data) => {
         const found = /^location:\s*(\S+)/im.exec(data.toString('latin1'))?.[1];
         if (!found) return undefined;
@@ -195,24 +195,24 @@ export class PortMap {
         return undefined;
       }, routers.gateways.map((gateway): [string, number] => [gateway, SSDP.port])) as string | undefined;
     } finally { socket.close(); }
-    if (!location) { this.step('upnp', { result: others ? 'answers only from devices that are not the router' : 'no answer', others }); return undefined; }
+    if (!location) { say({ result: others ? 'answers only from devices that are not the router' : 'no answer', others }); return undefined; }
     const host = hostOf(location);
     const description = await fetcher(location, { signal: AbortSignal.timeout(TIMEOUT_MS) }).then((r) => (r.ok ? r.text() : ''), () => '');
     const service = wanService(description, location);
-    if (!service || hostOf(service.control) !== host) { this.step('upnp', { result: service ? 'control URL on another host' : 'no WAN service' }); return undefined; }
+    if (!service || hostOf(service.control) !== host) { say({ result: service ? 'control URL on another host' : 'no WAN service' }); return undefined; }
     const local = localAddressFor(host, interfaces);
-    if (!local) { this.step('upnp', { result: 'no address of this PC' }); return undefined; }
+    if (!local) { say({ result: 'no address of this PC' }); return undefined; }
     const ipText = await soap(fetcher, service.control, service.type, 'GetExternalIPAddress', {});
     const outside = ipText ? /<NewExternalIPAddress>\s*([\d.]+)\s*</i.exec(ipText)?.[1] : undefined;
-    if (!outside) { this.step('upnp', { result: 'no outside address' }); return undefined; }
-    if (unreachableIp(outside)) { this.step('upnp', { result: 'router behind another NAT' }); return undefined; }
+    if (!outside) { say({ result: 'no outside address' }); return undefined; }
+    if (unreachableIp(outside)) { say({ result: 'router behind another NAT' }); return undefined; }
     const lease = this.deps.lease ?? 3600;
     const added = await soap(fetcher, service.control, service.type, 'AddPortMapping', {
       NewRemoteHost: '', NewExternalPort: port, NewProtocol: 'TCP', NewInternalPort: port, NewInternalClient: local, NewEnabled: 1,
       NewPortMappingDescription: 'Autark peer', NewLeaseDuration: lease,
     });
-    if (added === undefined) { this.step('upnp', { result: 'mapping refused' }); return undefined; }
-    this.step('upnp', { result: 'mapped' });
+    if (added === undefined) { say({ result: 'mapping refused' }); return undefined; }
+    say({ result: 'mapped' });
     const remove = async () => { await soap(fetcher, service.control, service.type, 'DeletePortMapping', { NewRemoteHost: '', NewExternalPort: port, NewProtocol: 'TCP' }); };
     return { url: `http://${outside}:${port}`, via: 'upnp', lease, remove };
   }

@@ -192,7 +192,7 @@ test('a router that is not at .1 (teydra-server, Zyxel at 10.0.0.138): asked by 
   const text = JSON.stringify(lines);
   assert.match(text, /"step":"router","from":"system","count":1/);
   assert.match(text, /"step":"nat-pmp","gateway":1,"result":"no answer"/);
-  assert.match(text, /"step":"upnp","result":"mapped"/);
+  assert.match(text, /"step":"upnp","ssdp":"default","result":"mapped"/, 'the fake socket binds nowhere');
   assert.doesNotMatch(text, /\d+\.\d+\.\d+\.\d+/, 'no address of any kind in the log');
 });
 
@@ -205,6 +205,9 @@ test('a routing table that cannot be read falls back to the first host of each s
   assert.equal(await map.map(47812), undefined);
   assert.ok(sent.includes('192.168.1.1:5351'));
   assert.match(JSON.stringify(lines), /"from":"guess"/);
+  const none = new PortMap({ log: () => ({ ...silentLog, info: (msg: string, data?: unknown) => { lines.push([msg, data]); } }), routes: async () => [], udp: counting, fetch: async () => { throw new Error('no UPnP'); }, interfaces: () => ({}) });
+  assert.equal(await none.map(47812), undefined);
+  assert.match(JSON.stringify(lines), /"step":"nat-pmp","result":"no gateway"/);
 });
 
 test('a renewal the router does not answer is tried again on the one timer, and the URL comes back', async (t) => {
