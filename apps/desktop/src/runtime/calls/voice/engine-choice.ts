@@ -55,20 +55,20 @@ export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
     const why = free ? undefined : open.length ? `${PLAN_LIVE_PER_LOGIN} calls already run on this login` : input.held!(plans[0]);
     out.push({ account: free ?? plans[0], model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: 'ChatGPT Live · your plan', paid: 'plan', unofficial: true, available: !!free,
       ...(why ? { why } : {}) } });
-  } else out.push({ model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: 'ChatGPT Live · your plan', paid: 'plan', unofficial: true, available: false, why: `turn on "${PLAN_VOICE_LABEL}" on a Codex account` } });
+  } else out.push({ model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: 'ChatGPT Live · your plan', paid: 'plan', unofficial: true, available: false, why: `turn on "${PLAN_VOICE_LABEL}" on a Codex account`, off: true } });
 
   const off = input.realtime !== 'auto' ? 'realtime voice is off in Settings › Voice' : undefined;
   const openai = input.accounts.filter((account) => account.provider === 'openai' && keyed(account) && usable(account)).sort((a, b) => a.priority - b.priority);
   const billable = openai.find((account) => input.mayBill(account));
   out.push({ account: billable ?? openai[0], model: GPT_LIVE_MODEL, offer: { id: 'gpt-live', model: GPT_LIVE_MODEL, label: 'GPT-Live · API key', paid: 'api', perMinuteUsd: GPT_LIVE_USD_PER_MIN,
-    available: !off && !!billable, ...(off || !billable ? { why: off ?? (openai.length ? 'paid use is off' : 'needs an OpenAI API key') } : {}) } });
+    available: !off && !!billable, ...(off || !billable ? { why: off ?? (openai.length ? 'paid use is off' : 'needs an OpenAI API key') } : {}), ...(off ? { off: true as const } : {}) } });
 
   const socket = input.socket;
   const google = socket?.account.provider === 'google';
   const socketWhy = off ?? (socket ? undefined : input.socketLocked ? 'paid use is off' : 'needs an OpenAI or Google API key');
   // one socket engine serves: the one the Voice use routes to; the other is shown with why not
   const socketOffer = (id: 'gpt-realtime' | 'gemini-live', model: string, price: number, why: string | undefined): EngineCandidate => ({ account: why ? undefined : socket?.account, model,
-    offer: { id, model, label: `${id === 'gpt-realtime' ? 'GPT Realtime' : 'Gemini Live'} · API key`, paid: 'api', perMinuteUsd: price, available: !why, ...(why ? { why } : {}) } });
+    offer: { id, model, label: `${id === 'gpt-realtime' ? 'GPT Realtime' : 'Gemini Live'} · API key`, paid: 'api', perMinuteUsd: price, available: !why, ...(why ? { why } : {}), ...(off ? { off: true as const } : {}) } });
   const elsewhere = off ?? 'the Voice use routes to the other one';
   out.push(socketOffer('gpt-realtime', !google && socket ? socket.model : DEFAULT_REALTIME_MODEL, 0.1, google ? elsewhere : socketWhy));
   out.push(socketOffer('gemini-live', google ? socket!.model : 'gemini-live', 0.02, google ? socketWhy : elsewhere));
@@ -95,5 +95,18 @@ export function tryOrder(candidates: EngineCandidate[], transports: VoiceTranspo
   return candidates.filter((candidate) => candidate.offer.available && transports.includes(TRANSPORT[candidate.offer.id]));
 }
 
-/** The caption line when one engine failed and the next takes over. */
-export const fallbackLine = (from: VoiceEngineId, to: VoiceEngineId): string => `${NAME[from]} didn't connect – using ${NAME[to]}.`;
+/** The caption line when one engine failed and the next takes over (`why`: the reason, when one is known – 3.1.100). */
+export const fallbackLine = (from: VoiceEngineId, to: VoiceEngineId, why?: string): string =>
+  `${NAME[from]} didn't connect${why ? `: ${why.replace(/[.\s]+$/, '')}` : ''} – using ${NAME[to]}.`;
+
+/**
+ * 3.1.100: the live (WebRTC) voice the person expects a call to run on – the one they picked; with Auto, Auto's pick when it
+ * is live, else the first live voice they switched on (it cannot run now; its why says why). None when they picked another
+ * voice or switched none on. A device that cannot run it says why (calls.voiceMiss) instead of a silent free voice.
+ */
+export function expectedLive(candidates: EngineCandidate[], pick?: 'auto' | VoiceEngineId): VoiceEngineId | undefined {
+  const live = (id: VoiceEngineId) => TRANSPORT[id] === 'webrtc';
+  if (pick && pick !== 'auto') return live(pick) ? pick : undefined;
+  const auto = autoEngine(candidates);
+  return live(auto) ? auto : candidates.find((candidate) => live(candidate.offer.id) && !candidate.offer.off)?.offer.id;
+}

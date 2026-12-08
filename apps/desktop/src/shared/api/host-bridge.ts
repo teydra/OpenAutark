@@ -44,6 +44,10 @@ export interface HostOps {
   };
   displays: { args: Record<string, never>; result: { displays: Array<{ index: number; width: number; height: number; scale: number; primary: boolean }> } };
   idleSeconds: { args: Record<string, never>; result: { seconds: number } };
+  /** 08.12.2026: this PC's memory in KB (Chromium's reading; Windows: swapTotal/swapFree = commit limit / commit available). */
+  'memory.info': { args: Record<string, never>; result: { totalKb: number; freeKb: number; swapTotalKb?: number; swapFreeKb?: number } };
+  /** 08.12.2026: main frees its own memory while turns wait – hidden browser pages go (main/workspace-browser.ts relieve). */
+  'memory.relieve': { args: Record<string, never>; result: { tabs: number } };
   /** Starts a power-save blocker; release it with `releaseAwake`. */
   keepAwake: { args: { reason: string }; result: { id: number } };
   releaseAwake: { args: { id: number }; result: { ok: true } };
@@ -153,6 +157,7 @@ export const HOST_OPS: readonly HostOp[] = [
   'sideCast', 'sideInput', 'sideNav', // B-076
   'app.install', // B-080
   'app.update', // 19.11.2026
+  'memory.info', 'memory.relieve', // 08.12.2026
 ];
 
 export interface AppInfo {

@@ -56,7 +56,7 @@ import { ToolBoundary } from './dispatch-boundary.ts';
 import type { LiveStatus } from './dispatch-live.ts';
 import { turnEndedEarly } from './split-turn.ts'; // B-057
 import { abandonRun, armRelease, CRASH_NOTE, RELEASE_MS, settleCrash } from './dispatch-settle.ts'; // B-059 #17/#18
-import type { TurnMemoryGate } from './dispatch-memory.ts';
+import { longWaitLine, type TurnMemoryGate } from './dispatch-memory.ts';
 import { turnEnded, type IdleOutcome } from '../idle/turn-end.ts';
 import { isCheckInWake } from '../idle/check-in.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
@@ -242,6 +242,7 @@ export class RunningTurns {
       if (!request.signal.aborted && this.deps.memoryGate) {
         let queued = false;
         entry.releaseMemory = await this.deps.memoryGate.acquire({ runId: entry.runId, split: entry.split, signal: request.signal }, (note) => {
+          if (note.waitedMs !== undefined) { this.onStatus(entry, longWaitLine(note)); return; } // a long wait, in plain words
           queued = true;
           services.log.info('turn waiting for memory headroom', { agentId: entry.agentId, runId: entry.runId, splitId: entry.split?.splitId, ...note });
           this.onStatus(entry, 'Waiting for available memory');

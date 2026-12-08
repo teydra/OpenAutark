@@ -38,6 +38,9 @@ export function partsAtOnceOf(value: unknown): number {
   return Number.isInteger(value) && (value as number) >= PARTS_AT_ONCE.min && (value as number) <= PARTS_AT_ONCE.max ? value as number : PARTS_AT_ONCE.default;
 }
 
+/** At most this many groups an agent's own turn shows in "My parts" and reads for "My parts said" (SPLIT_LIMITS.activeGroupsPerAgent keeps an agent there anyway). */
+export const ACTIVE_SHOWN = 3;
+
 /** Halb 21.11.2026: what a fresh part's hardest step asks – the router turns it into a tier and an effort of its own pool
  *  (routing/split-route.ts). A part stores it as its `model` word until it names a model itself (splits/validate.ts). */
 export const SPLIT_NEEDS = ['check', 'chain', 'judgment'] as const;

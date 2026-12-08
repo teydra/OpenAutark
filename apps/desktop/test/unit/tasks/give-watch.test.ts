@@ -15,6 +15,7 @@ import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
+import { UNCLEAR_OPTION } from '../../../src/runtime/tasks/give.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const DAY = 24 * 3600_000;
@@ -144,7 +145,7 @@ test('"team" with the decision model: it sees who fits and who is free right now
   const result = JSON.parse(String((out.content[0] as { text?: string }).text));
   assert.equal(result.owner, 'Mara (ag_mara)');
   assert.equal(asked.length, 1);
-  assert.deepEqual(asked[0].options, ['Jonas – Dev', 'Mara – Dev'], 'never the giver, never a paused colleague');
+  assert.deepEqual(asked[0].options, ['Jonas – Dev', 'Mara – Dev', UNCLEAR_OPTION], 'never the giver, never a paused colleague');
   assert.match(asked[0].context, /### Jonas – Dev\nagent · specialist · reports to the person · 0 open · busy right now/);
   assert.match(asked[0].context, /### Mara – Dev\nagent · specialist · reports to the person · 0 open · free/);
 });

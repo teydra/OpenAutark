@@ -195,8 +195,11 @@ test('How I work: {{user_name}} and the lead part only, about 16,000 / 18,700 ch
   // and "a line to me" is defined once: 16,446 / 19,862. Then the fresh read's fixes (a direct ask first, a bug answered once done,
   // what goes to customers or the public checked first, marks on incoming lines, the reminder asks for run-log words, a hard
   // decision to the person who asked, an ask outside my craft), paid for by shorter example lists: 16,446 / 19,704.
-  assert.ok(HOW.length <= 16_450, `How I work (an agent): ${HOW.length} characters`);
-  assert.ok(LEAD.length <= 19_870, `How I work (one who leads): ${LEAD.length} characters`);
+  // 07.12.2026, the owner 23:29: Parts of me says why splitting is cheaper, faster and better at once, how many parts, which
+  // model by needs and plan quota, parts that review, what a brief passes on; Leading's model bullet points there; Sara's
+  // benchmark lines (open the source before answering, what each number is, a phone through phone.*): about 18,570 / 22,010.
+  assert.ok(HOW.length <= 18_600, `How I work (an agent): ${HOW.length} characters`);
+  assert.ok(LEAD.length <= 22_050, `How I work (one who leads): ${LEAD.length} characters`);
   // 04.12.2026: how every mind of ours works stands before Leading, because its brief bullet builds on it ("the mistakes
   // named above are my colleagues' too"); 06.12.2026: the owner's order – Leading or Doing my part comes after Writing
   assert.deepEqual([...LEAD.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Getting it done', 'How my mind works', 'Working for Alexandra', 'Writing', 'Parts of me', 'Leading', 'Where things are'], 'one who leads: Leading');

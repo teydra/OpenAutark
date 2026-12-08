@@ -22,13 +22,13 @@ export function register(table: HandlerTable): void {
       return feedView(ctx.services);
     });
 
-  table.add('texts.company', { agent: 'open', params: { type: 'object', description: 'The company\'s texts: the standard "How I work" and the language agreement, each with its level.', properties: {}, additionalProperties: false } },
+  table.add('texts.company', { agent: 'open', params: { type: 'object', description: 'The company\'s texts: the standard "How I work", the company\'s own lines that add to it (company-how) and the language agreement, each with its level.', properties: {}, additionalProperties: false } },
     (_params, ctx) => companyBlocks(ctx.services));
 
   table.add('texts.setCompany', { agent: 'setup', secure: true, params: {
     type: 'object',
-    description: 'Writes the company\'s own copy of a text (id "how" or "language"); text null removes it, so the standard stands again.',
-    properties: { id: { type: 'string', enum: ['how', 'language'] }, text: { type: ['string', 'null'] } },
+    description: 'Writes the company\'s own copy of a text (id "how", "company-how" or "language"); text null removes it, so the standard stands again.',
+    properties: { id: { type: 'string', enum: ['how', 'company-how', 'language'] }, text: { type: ['string', 'null'] } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);

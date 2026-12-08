@@ -330,6 +330,9 @@ export class ClaudeEngine implements Engine {
   /** KI-Runde 17.11.2026: the call ended – its voice's kept process ends by itself (kept.ts). */
   async unload(_account: Account, ref: string): Promise<void> { this.kept.close(ref); }
 
+  /** 08.12.2026 memory relief: kept processes that run nothing end (kept.ts closeIdle); a running turn is never touched. */
+  async releaseIdle(): Promise<number> { return this.kept.closeIdle(); }
+
   /** The ledger's history as a fresh transcript for the probed tier; the next turn resumes it (rebuilder.ts). */
   async rebuild(input: EngineRebuildInput): Promise<EngineRebuildResult> {
     const result = await this.rebuilds.rebuild(input);

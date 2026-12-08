@@ -25,6 +25,9 @@
 // D15: the agent's own call line its live voice said (liveVoiceLine: a realtime session's or the talker's)
 // reads `(my live voice said: "…")` – capped, so the agent knows what its voice told the person.
 // B-082: a person's body is plain; its hidden marks (meta.marks) are written in for the agent, with MARKS_LEGEND once.
+// c1 (benchmark 08.12.2026): a line the person dictated whole (composer dictation, a recording) carried no sign at all –
+// the send drops a dictated span that covers the whole text – so the agent took a misheard word literally; such a line
+// now reads ⟦Diktat⟧…⟦/Diktat⟧ around its whole body (one mark per message; a live call line has its call note instead).
 // Owns: the line label (lineLabel), author naming (the human = the profile name), per-message caps (a person's new line
 // in the turn's own lines comes whole up to WHOLE_CHARS, past it its head and tail), mini-app elision,
 // reply lines and neutralizing body lines that imitate chat lines ("[ch_x · Alex · 11:05 #3] …" inside
@@ -156,7 +159,21 @@ export function liveVoiceLine(message: Pick<Message, 'kind' | 'authorKind' | 'me
  * stays as it is. A copy whose body is replaced (a condensed line, a search snippet) must drop meta.marks: they are offsets.
  */
 export function agentBody(message: Message): string {
-  return message.authorKind === 'human' && message.meta?.marks ? markedForAgent(message.body, message.meta.marks) : message.body;
+  if (message.authorKind !== 'human') return message.body;
+  const marks = message.meta?.marks;
+  if (!spokenWhole(message)) return marks ? markedForAgent(message.body, marks) : message.body;
+  const start = message.body.length - message.body.trimStart().length;
+  return markedForAgent(message.body, { ...marks, dictated: [{ start, end: message.body.trimEnd().length }] });
+}
+
+/** A person's line spoken whole – dictated into the composer (meta.speech) or a recording heard into its body
+ *  (meta.dictation) – and not said in a live call; a partly typed one keeps its own dictated spans. */
+function spokenWhole(message: Message): boolean {
+  const meta = message.meta ?? {};
+  const speech = meta.speech as { live?: unknown } | undefined;
+  const dictation = meta.dictation as { failed?: unknown } | undefined;
+  if (meta.call || speech?.live || meta.marks?.dictated?.length || !message.body.trim()) return false;
+  return Boolean(speech || (dictation && !dictation.failed));
 }
 
 /** A body with each ```app fence elided to `[mini-app "title"]` (bodyText; a steered line, agents/dispatch-steer.ts). */

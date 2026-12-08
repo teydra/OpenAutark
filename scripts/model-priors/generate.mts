@@ -4,13 +4,16 @@
 // of Artificial Analysis' model data (GET /api/v2/language/models/free) for every hosted model AA lists under the same
 // name. An AA list price replaces ours (and a hand-set relCost, which the app then derives from the prices); a read
 // (cached input) price of ours stays – it is the CLI's own, measured – and AA's fills it only where we have none; our smarts stay
-// ours – AA's intelligence index is printed beside them, and the AA models we do not rate yet are listed, so the
-// judgement can follow by hand. Local models (tier 'local') keep their entries: AA's rows are hosted variants.
-// Run – the owner's step, never in tests:
-//   ARTIFICIAL_ANALYSIS_API_KEY=… node scripts/model-priors/generate.mts            → apps/website/public/model-priors.json
+// ours – AA's intelligence index goes beside them as one table `aaIndex` (08.12.2026): model base (aa-names.ts) → the index of
+// its best effort variant, for every model AA rates, so a new model carries it before we rate it (models.list "AA n"); the AA
+// models we do not rate yet are listed in the report, so the judgement can follow by hand. Local models (tier 'local') keep their entries: AA's rows are hosted variants.
+// Run daily by .github/workflows/model-priors.yml (08.12.2026): it builds the file with the AA key (GitHub secret
+// ARTIFICIAL_ANALYSIS_API_KEY), puts it into the R2 bucket openautark-feeds as model-priors.json, and the site's worker
+// serves that object at https://openautark.com/model-priors.json (apps/website/worker/worker.mjs). By hand, never in tests:
+//   ARTIFICIAL_ANALYSIS_API_KEY=… node scripts/model-priors/generate.mts --out <file>
 //   node scripts/model-priors/generate.mts --out <file>                             (no key: our judgement alone)
 //   node scripts/model-priors/generate.mts --fixture <recorded answer> --out <file> (no network; --out required)
-// then build and deploy the site (apps/website: node build.mjs copies public/ into dist/).
+// An AA price more than PRICE_JUMP× away from our own verified price is kept out and reported (a wrong match).
 // Owns: the AA fetch, the mapping of AA rows onto our entries, the merge and the written file. Never: prints or writes
 // the key (it only goes to AA in the x-api-key header), changes the shipped priors, or deploys.
 
@@ -21,10 +24,10 @@ import { parseArgs } from 'node:util';
 import type { Effort } from '../../apps/desktop/src/shared/model/providers.ts';
 import { effortRank, normalizeEffort } from '../../apps/desktop/src/runtime/models/efforts.ts';
 import { feedCopy } from '../../apps/desktop/src/runtime/models/priors-feed.ts';
+import { baseOf, effortOf } from '../../apps/desktop/src/runtime/models/aa-names.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const SHIPPED = path.resolve(here, '../../apps/desktop/resources/model-priors.json');
-export const OUT = path.resolve(here, '../../apps/website/public/model-priors.json');
 export const AA_URL = 'https://artificialanalysis.ai/api/v2/language/models/free';
 export const KEY_ENV = 'ARTIFICIAL_ANALYSIS_API_KEY';
 export const ATTRIBUTION = 'Model data: Artificial Analysis (https://artificialanalysis.ai)';
@@ -32,13 +35,10 @@ const MAX_PAGES = 20;
 const TIMEOUT_MS = 20_000;
 const MAX_PRICE = 10_000;
 
-const EFFORT_WORDS = new Set(['max', 'maximum', 'xhigh', 'x-high', 'high', 'medium', 'low', 'minimal', 'none']);
-const NOISE_WORDS = new Set(['fallback', 'reasoning', 'non', 'thinking', 'adaptive', 'with']);
-
 /** Our judgement as the shipped file has it (entries kept raw, so every field passes through). */
 export interface Judgment { version: string; categories: Record<string, string>; models: Array<Record<string, unknown>> }
-/** The file the site serves. */
-export interface Feed { $source: string; version: string; categories: Record<string, string>; models: Array<Record<string, unknown>> }
+/** The file the site serves; aaIndex: AA's intelligence index per model base (aa-names.ts baseOf), its best effort variant. */
+export interface Feed { $source: string; version: string; categories: Record<string, string>; models: Array<Record<string, unknown>>; aaIndex?: Record<string, number> }
 /** One AA row (one effort variant of one model). */
 export interface AaRow { name: string; bases: string[]; effort?: Effort; intelligence?: number; input?: number; output?: number; cached?: number }
 export type AaFetch = (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
@@ -54,25 +54,6 @@ function num(value: unknown): number | undefined {
 function price(value: unknown): number | undefined {
   const number = num(value);
   return number !== undefined && number > 0 && number <= MAX_PRICE ? number : undefined;
-}
-
-/** A model's base name: variants in parentheses and trailing effort, noise and date words dropped, letters and digits only ("GPT-6.1 Sol (xhigh)", "gpt-6-1-sol-xhigh" → gpt61sol). */
-export function baseOf(text: string): string {
-  const tokens = text.toLowerCase().replace(/\([^)]*\)/g, ' ').split(/[^a-z0-9]+/).filter(Boolean);
-  while (tokens.length > 1 && (EFFORT_WORDS.has(tokens[tokens.length - 1]) || NOISE_WORDS.has(tokens[tokens.length - 1]) || /^\d{4,}$/.test(tokens[tokens.length - 1]))) tokens.pop();
-  return tokens.join('');
-}
-
-/** The effort an AA name or slug names: "(max, fallback)" → max, "(Non-reasoning)" → none, "…-xhigh" → xhigh. */
-export function effortOf(text: string): Effort | undefined {
-  const lower = text.toLowerCase();
-  if (/non[-\s]?reasoning/.test(lower)) return 'none';
-  for (const group of lower.matchAll(/\(([^)]*)\)/g)) {
-    for (const word of group[1].split(/[\s,;/]+/)) if (EFFORT_WORDS.has(word)) return normalizeEffort(word);
-  }
-  const tokens = lower.split(/[^a-z0-9]+/).filter(Boolean);
-  while (tokens.length > 1 && NOISE_WORDS.has(tokens[tokens.length - 1])) tokens.pop();
-  return tokens.length > 1 && EFFORT_WORDS.has(tokens[tokens.length - 1]) ? normalizeEffort(tokens[tokens.length - 1]) : undefined;
 }
 
 /** One page of AA's answer (`{ data: [...] }`) → rows; items without a name or slug are skipped. */
@@ -120,9 +101,32 @@ function priceText(entry: Record<string, unknown>): string {
   return `${input ?? '–'}/${output ?? '–'}${cached !== undefined ? ` (cached ${cached})` : ''}`;
 }
 
+/** How far an AA price may move from ours in one step before it counts as a wrong match (a mini or old variant under our name). */
+export const PRICE_JUMP = 5;
+
+/** Why an AA price is kept out (more than PRICE_JUMP× above or below our own verified price), else undefined. */
+export function offPrice(entry: Record<string, unknown>, row: AaRow): string | undefined {
+  for (const [ours, theirs, side] of [[num(entry.priceInputPerM), row.input, 'input'], [num(entry.priceOutputPerM), row.output, 'output']] as const) {
+    if (ours === undefined || ours <= 0 || theirs === undefined) continue;
+    if (theirs > ours * PRICE_JUMP || theirs < ours / PRICE_JUMP) return `${side} ${theirs} against our ${ours} (more than ${PRICE_JUMP}x apart, ${row.name})`;
+  }
+  return undefined;
+}
+
+/** AA's index per model base: the best effort variant of each (what the model reaches at its strongest setting), so models compare on one footing. */
+export function aaIndexTable(rows: readonly AaRow[]): Record<string, number> {
+  const table: Record<string, number> = {};
+  for (const row of rows) {
+    if (row.intelligence === undefined || row.intelligence <= 0 || row.intelligence > 100) continue;
+    for (const base of row.bases) if (base && (table[base] ?? -1) < row.intelligence) table[base] = row.intelligence;
+  }
+  return Object.fromEntries(Object.entries(table).sort(([a], [b]) => a.localeCompare(b)));
+}
+
 /** Our judgement + AA rows → the file and one report line per merged entry (plus the AA models we do not rate). */
 export function buildFeed(input: { judgment: Judgment; pages?: readonly unknown[]; today: string; from?: string }): { feed: Feed; report: string[] } {
   const rows = (input.pages ?? []).flatMap(parseAaPage);
+  const table = aaIndexTable(rows);
   const used = new Set<AaRow>();
   const report: string[] = [];
   const models = input.judgment.models.map((raw) => {
@@ -133,16 +137,16 @@ export function buildFeed(input: { judgment: Judgment; pages?: readonly unknown[
     for (const row of mine) used.add(row);
     const ranked = byEffort(mine, normalizeEffort(entry.defaultEffort) ?? 'medium');
     const priced = ranked.find((row) => row.input !== undefined && row.output !== undefined);
-    const rated = ranked.find((row) => row.intelligence !== undefined);
     const before = priceText(entry);
-    if (priced) {
+    const off = priced ? offPrice(entry, priced) : undefined;
+    if (off) report.push(`${String(entry.match)}: AA price kept out – ${off}`);
+    if (priced && !off) {
       entry.priceInputPerM = priced.input;
       entry.priceOutputPerM = priced.output;
       if (priced.cached !== undefined && entry.priceCachedInputPerM === undefined) entry.priceCachedInputPerM = priced.cached; // ours is the CLI's own read price
       delete entry.relCost; // the app derives it from both prices (priors.ts relCostOfPrices)
     }
-    const index = rated ? `${rated.intelligence} (${rated.effort ?? 'medium'})` : '–';
-    report.push(`${String(entry.match)}: smarts ${num(entry.smarts) ?? '–'} · AA index ${index} · price ${before} → ${priceText(entry)}`);
+    report.push(`${String(entry.match)}: smarts ${num(entry.smarts) ?? '–'} · AA ${stem && table[stem] !== undefined ? table[stem] : '–'} · price ${before} → ${priceText(entry)}`);
     return entry;
   });
   if (rows.length) {
@@ -158,10 +162,11 @@ export function buildFeed(input: { judgment: Judgment; pages?: readonly unknown[
   const judged = `our judgement (apps/desktop/resources/model-priors.json, version ${input.judgment.version})`;
   return {
     feed: {
-      $source: rows.length ? `Autark's model rating: ${judged} with list prices from Artificial Analysis, ${input.from ?? 'fetched'} on ${input.today}. ${ATTRIBUTION}.` : `Autark's model rating: ${judged}.`,
+      $source: rows.length ? `Autark's model rating: ${judged} with list prices and the intelligence index (aaIndex, best effort variant per model) from Artificial Analysis, ${input.from ?? 'fetched'} on ${input.today}. ${ATTRIBUTION}.` : `Autark's model rating: ${judged}.`,
       version: input.judgment.version, // the judgement's, so an app update with a newer judgement wins over a fresh price list (review 14.11.)
       categories: input.judgment.categories,
       models,
+      ...(Object.keys(table).length ? { aaIndex: table } : {}),
     },
     report,
   };
@@ -195,6 +200,7 @@ export async function fetchAa(key: string, get: AaFetch = (url, init) => fetch(u
 export async function main(args: readonly string[], env: Record<string, string | undefined>, print: (line: string) => void = console.log): Promise<number> {
   const { values } = parseArgs({ args: [...args], options: { out: { type: 'string' }, fixture: { type: 'string' }, priors: { type: 'string' } } });
   if (values.fixture && !values.out) throw new Error('--fixture needs --out (a recorded answer is never written to the site)');
+  if (!values.out) throw new Error('--out is required (no default home: the served copy comes only from R2, the workflow passes it)');
   const judgment = readJudgment(values.priors ?? SHIPPED);
   const key = env[KEY_ENV]?.trim();
   let pages: unknown[] = [];
@@ -211,7 +217,7 @@ export async function main(args: readonly string[], env: Record<string, string |
   }
   const { feed, report } = buildFeed({ judgment, pages, today: new Date().toISOString().slice(0, 10), from });
   if (!feedCopy(feed)) throw new Error('the built file is not one the app takes (a dated version and at least one model)');
-  const out = path.resolve(values.out ?? OUT);
+  const out = path.resolve(values.out);
   mkdirSync(path.dirname(out), { recursive: true });
   writeFileSync(out, `${JSON.stringify(feed, null, 2)}\n`);
   for (const line of report) print(line);
