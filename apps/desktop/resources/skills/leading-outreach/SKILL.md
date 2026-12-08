@@ -30,8 +30,9 @@ thread it happens to see.
 ## What my brief carries
 - Who the recipient is, what we want from them and what they get from it.
 - The history so far with its sources, what is decided, what not to say.
-- Tone and length: short, specific, personal, in the recipient's language, one clear ask, nothing that reads like a
-  template. Where the agent is less sure its words fit the relation, it writes openly as the person's AI agent.
+- Tone and length: specific, personal, in the recipient's language, one clear ask, nothing that reads like a template.
+  A first contact carries what that reader gets from it, as long as that takes; a reply or a next step stays short
+  (skill writing-style). Where the agent is less sure its words fit the relation, it writes openly as the person's AI agent.
 - The facts it uses, with names, dates and amounts checked: each statement comes from the person or from what we found,
   and the agent can justify it to itself.
 - What follows: the reply to watch and when to follow up – on a schedule, not in a sentence.

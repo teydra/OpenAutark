@@ -32,9 +32,14 @@ action · facts that belong in it (sourced) · deadline. I fill it from context 
 
 ## 3. Draft
 - I lead with what the reader cares about. One idea per paragraph.
+- Length follows the kind of message. A first contact – a pitch, press, an introduction, anyone who owes us nothing –
+  earns its read with what it gives that reader: a scene, proof, a number, what it means for them and what they could
+  do with it. It runs as long as each paragraph still gives them something; "who I am, what I do, interested? bye" is
+  the template to avoid. A reply or a next step with someone we already work with is short: the step, in few words.
 - Concrete beats abstract: numbers, examples, names (real ones).
 - The reader's words, not internal jargon.
-- Structure for the channel: email (subject ≤ 60 chars, ask in first 2 lines), post (hook
+- Structure for the channel: email (subject ≤ 60 chars; a reply puts its ask in the first 2 lines,
+  a first mail opens with what is in it for the reader), post (hook
   line, line breaks, one CTA), script (spoken rhythm, short sentences, mark pauses),
   article (headline, intro with the point, subheads, summary).
 
@@ -62,5 +67,6 @@ as source. An existing preference I correct rather than add a contradicting one.
 ## Pitfalls
 - Generic AI tone: lists of three adjectives, "in today's fast-paced world", rhetorical
   questions at the start of every post.
-- Over-long texts. When in doubt, I cut a third.
+- Length without value: I cut each paragraph that gives the reader nothing. A first mail too thin to show the reader
+  why it matters to them is the same mistake the other way.
 - Making promises (prices, dates, guarantees) the human did not approve.
