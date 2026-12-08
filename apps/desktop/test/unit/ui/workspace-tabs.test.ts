@@ -1,5 +1,5 @@
 // The pane's app tabs without a window: Notes (src/ui/workspace/notes-sync.ts – load, save after a
-// pause, last write wins over a newer version, someone else's change loaded only while nothing typed
+// pause, last write wins over a newer version (no refusal), someone else's change loaded only while nothing typed
 // waits), Video (video-versions.ts – renders grouped by name, the newest shown unless one is picked)
 // and Media (media-facts.ts – how a file is shown and its one-line facts).
 // Owns: these assertions only. Never: RPC, the DOM or Electron.
@@ -12,25 +12,21 @@ import { NotesSync } from '../../../src/ui/workspace/notes-sync.ts';
 import { pickAfter, playbackId, renderKey, shownVideo, videoRenders } from '../../../src/ui/workspace/video-versions.ts';
 import { durationLabel, mediaFacts, viewKind } from '../../../src/ui/workspace/media-facts.ts';
 
-class Conflict extends Error {}
-
-/** A runtime's notes: a save on an older version is refused like notes.save does. */
+/** A runtime's notes like runtime/notes/store.ts: every save replaces the text and bumps the version. */
 function runtime(start: ChatNotes = { conversationId: 'c', text: 'start', version: 1, updatedBy: 'agent-a', updatedAt: 1 }) {
   let notes = { ...start };
-  const saves: Array<[string, number]> = [];
+  const saves: string[] = [];
   return {
     saves,
     now: () => notes,
     agentWrites: (text: string) => { notes = { ...notes, text, version: notes.version + 1, updatedBy: 'agent-b' }; },
     calls: {
       get: async () => ({ ...notes }),
-      save: async (text: string, baseVersion: number) => {
-        saves.push([text, baseVersion]);
-        if (baseVersion !== notes.version) throw new Conflict('conflict');
+      save: async (text: string) => {
+        saves.push(text);
         notes = { ...notes, text, version: notes.version + 1, updatedBy: 'human' };
         return { ...notes };
       },
-      conflict: (error: unknown) => error instanceof Conflict,
       errorText: (error: unknown) => (error as Error).message,
     },
   };
@@ -38,7 +34,7 @@ function runtime(start: ChatNotes = { conversationId: 'c', text: 'start', versio
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
 
-test('notes: loaded, saved after the pause on the version they were made on', async () => {
+test('notes: loaded, then saved after the pause', async () => {
   const rt = runtime();
   const sync = new NotesSync(rt.calls, 1);
   await sync.load();
@@ -47,7 +43,7 @@ test('notes: loaded, saved after the pause on the version they were made on', as
   assert.equal(sync.state.value.dirty, true);
   await tick();
   await sync.flush();
-  assert.deepEqual(rt.saves, [['mine', 1]]);
+  assert.deepEqual(rt.saves, ['mine']);
   assert.deepEqual([sync.state.value.dirty, sync.state.value.version, sync.state.value.updatedBy], [false, 2, 'human']);
 });
 
@@ -61,8 +57,8 @@ test('notes: the last write wins over a version someone saved meanwhile', async 
   await tick();
   assert.equal(sync.state.value.text, 'mine');
   await sync.flush();
-  assert.deepEqual(rt.saves, [['mine', 1], ['mine', 2]], 'refused on the old version, saved again on the newer one');
-  assert.equal(rt.now().text, 'mine');
+  assert.deepEqual(rt.saves, ['mine'], 'one save, written over the version saved meanwhile');
+  assert.deepEqual([rt.now().text, rt.now().version], ['mine', 3]);
   assert.equal(sync.state.value.dirty, false);
 });
 
