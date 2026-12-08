@@ -15,7 +15,7 @@
 // Never: changes a security setting, installs anything, or starts Git Bash more than once per process (the probe is
 // memoized; on teydra-server every Git Bash start costs a kernel token).
 
-import { spawn } from 'node:child_process';
+import { spawn } from '../../host/child-process.ts';
 import { statSync } from 'node:fs';
 import path from 'node:path';
 import type { PosixShellState } from '../../shared/model/system.ts';

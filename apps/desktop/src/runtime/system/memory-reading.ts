@@ -12,10 +12,10 @@
 // heavyApps lists the biggest programs on this PC for the person's and the agents' one line – read only while turns wait long.
 // Owns: those readings and their parsing. Never: closes, signals or changes another program.
 
-import { execFile, execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { freemem } from 'node:os';
 import path from 'node:path';
+import { execFile, execFileSync } from '../../host/child-process.ts';
 
 const MIB = 1024 ** 2;
 /** A reading is taken again after this long (the gate re-checks every 3 s while a turn waits). */

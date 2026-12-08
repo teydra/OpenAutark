@@ -63,7 +63,7 @@ export const SECTIONS: readonly SectionInfo[] = [
   ] },
   // KI-Texte 02.12.2026: how the AI works – the team's "How I work", the language, the updates of these texts (AiPage.tsx).
   { id: 'ai', title: 'AI', icon: 'sparkle', file: SETTINGS_FILE, requires: ['texts.company'], keywords: [
-    'ai', 'prompt', 'system prompt', 'how i work', 'how the ai works', 'instructions', 'language', 'english', 'same language', 'agreement',
+    'ai', 'prompt', 'system prompt', 'how i work', 'how the ai works', 'instructions', 'language', 'english', 'same language', 'agreement', 'parts', 'parts at once', 'split', 'splits', 'parallel', 'ultra',
     'texts', 'standard', 'updates', 'github', 'check now', 'tasks from autark', 'team language',
   ] },
   { id: 'apps', title: 'Apps', icon: 'squares-four', file: { path: 'connectors/mcp.json', label: 'Open mcp.json' }, requires: ['apps.list'], keywords: [

@@ -1,0 +1,104 @@
+// 3.1.91 (owner 07.12.2026 21:13, Felix's CALLS-PAGE.md): the Calls page's list (src/ui/calls/calls-list-model.ts) – one
+// entry per chat with its newest call, day sections newest first, a live call on top; groups are bars, 1:1s rows; the
+// entry speaks the call item's own words; the 1:1s nobody called yet; the missed-calls badge counts from the seen time.
+// Owns: these assertions. Never: renders (test/ui/calls-window.test.mjs).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { RecentCall } from '../../../src/shared/model/call-live.ts';
+import type { Member } from '../../../src/shared/model/chat.ts';
+import { callSections, dayTitle, missedCount, notCalledYet, recordOf, variantOf, type ListChat } from '../../../src/ui/calls/calls-list-model.ts';
+import { itemLine } from '../../../src/ui/chat/call/call-card-model.ts';
+import { fakeRecent } from '../../../src/ui/calls/fake-live.ts';
+import { dayMonth } from '../../../src/ui/lib/format.ts';
+
+const NOW = new Date(2026, 11, 7, 21, 0).getTime(); // a Monday evening, local time (the sections are local days)
+const HOUR = 3600_000;
+const DAY = 24 * HOUR;
+
+const member = (conversationId: string, memberId: string, leftAt?: number): Member => ({ conversationId, memberId, kind: memberId === 'human' ? 'human' : 'agent', role: 'member', readSeq: 0, joinedAt: 0, ...(leftAt ? { leftAt } : {}) } as Member);
+const chat = (id: string, ids: string[], over: Partial<ListChat> = {}): ListChat => ({ id, members: ['human', ...ids].map((one) => member(id, one)), settings: {}, ...over } as ListChat);
+
+const CHATS = new Map<string, ListChat>([
+  ['g1', chat('g1', ['ava', 'ben'])], ['g2', chat('g2', ['ava', 'cleo'])], ['g3', chat('g3', ['ben', 'cleo', 'dan'])],
+  ['d1', chat('d1', ['ava'])], ['d2', chat('d2', ['ben'])],
+  ['d3', chat('d3', ['cleo'])], ['d4', chat('d4', ['dan'], { archivedAt: 1 })], ['t1', chat('t1', ['ava'], { task: true })],
+  ['a1', { ...chat('a1', ['ava']), members: [member('a1', 'ava'), member('a1', 'ben')] } as ListChat], // two agents, no person
+]);
+const ended = (callId: string, conversationId: string, startedAt: number, length = 48_000, over: Partial<RecentCall> = {}): RecentCall =>
+  ({ callId, conversationId, title: conversationId, startedAt, endedAt: startedAt + length, state: 'ended', agents: ['Ava'], ...over });
+const CALLS: RecentCall[] = [
+  ended('c1', 'g1', NOW - 2 * HOUR), ended('c2', 'g1', NOW - 30 * HOUR), ended('c3', 'g1', NOW - 3 * DAY),
+  ended('c4', 'g2', NOW - 26 * HOUR), ended('c5', 'g3', NOW - 9 * DAY),
+  { callId: 'c6', conversationId: 'd1', title: 'Ava', startedAt: NOW - HOUR, state: 'missed', agents: ['Ava'], ring: { until: NOW - HOUR + 45_000 } },
+  ended('c7', 'd2', NOW - 27 * HOUR, 125_000),
+];
+const title = (id: string) => id;
+const sections = (calls = CALLS, options: { seenAt?: number; query?: string } = {}) => callSections(calls, (id) => CHATS.get(id), NOW, { seenAt: options.seenAt ?? 0, query: options.query, title });
+
+test('one entry per chat (its newest call, with how many), in day sections newest first; groups are bars, 1:1s rows', () => {
+  const list = sections();
+  assert.deepEqual(list.map((section) => section.title), ['Today', 'Yesterday', dayTitle(NOW - 9 * DAY, NOW)]);
+  assert.deepEqual(list.map((section) => section.entries.map((entry) => entry.conversationId)), [['d1', 'g1'], ['g2', 'd2'], ['g3']]);
+  const g1 = list[0].entries[1];
+  assert.deepEqual([g1.variant, g1.count, g1.last.callId], ['bar', 3, 'c1'], 'the newest call stands for the chat');
+  assert.deepEqual(list.flatMap((section) => section.entries).map((entry) => [entry.conversationId, entry.variant]), [['d1', 'row'], ['g1', 'bar'], ['g2', 'bar'], ['d2', 'row'], ['g3', 'bar']]);
+  assert.equal(dayTitle(NOW - 9 * DAY, NOW), dayMonth(NOW - 9 * DAY), 'older than a week: the app\'s date ("28 Nov", in the machine\'s locale)');
+  assert.equal(dayTitle(NOW - 3 * DAY, NOW), 'Friday', 'within the week: the weekday');
+});
+
+test('the entry speaks the call item\'s own words; the direction is the ring\'s; an older PC\'s state word stands', () => {
+  const [today, yesterday] = sections();
+  assert.equal(today.entries[1].line, itemLine({ startedAt: NOW - 2 * HOUR, endedAt: NOW - 2 * HOUR + 48_000 }, NOW));
+  assert.match(today.entries[1].line, /^Call ended · \d{1,2}:\d{2}.* · 0:48$/);
+  assert.match(today.entries[0].line, /^Missed call · /);
+  assert.deepEqual([today.entries[0].incoming, today.entries[1].incoming], [true, false], 'an agent rang ↙; the person called ↗');
+  assert.match(yesterday.entries[1].line, / · 2:05$/);
+  // a PC on 0.3.35 sends no ring: its state word stands
+  const old = { callId: 'o1', conversationId: 'd2', title: 'Ben', startedAt: NOW - HOUR, state: 'declined', agents: ['Ben'] } as RecentCall;
+  assert.match(callSections([old], (id) => CHATS.get(id), NOW, { seenAt: 0, title })[0].entries[0].line, /^Declined call · /);
+  assert.equal(recordOf({ ...old, state: 'missed' }).ring?.until, old.startedAt);
+});
+
+test('a running or ringing call heads Today, wherever its chat stood', () => {
+  const running: RecentCall = { callId: 'c9', conversationId: 'g3', title: 'g3', startedAt: NOW - 5 * 60_000, state: 'running', agents: ['Ben'], devices: 'S23' };
+  const [today] = sections([...CALLS, running]);
+  assert.equal(today.entries[0].conversationId, 'g3');
+  assert.equal(today.entries[0].state, 'running');
+  assert.match(today.entries[0].line, /^On call · .* · 5:00$/);
+  const ringing: RecentCall = { callId: 'c10', conversationId: 'd2', title: 'Ben', startedAt: NOW - 10_000, state: 'ringing', agents: ['Ben'], ring: { until: NOW + 35_000 } };
+  assert.deepEqual(sections([...CALLS, ringing])[0].entries.map((entry) => [entry.conversationId, entry.state]).slice(0, 1), [['d2', 'ringing']]);
+});
+
+test('the search filters by the chat\'s name; a 1:1 nobody called yet is a row to call from', () => {
+  assert.deepEqual(sections(CALLS, { query: 'G1' }).flatMap((section) => section.entries.map((entry) => entry.conversationId)), ['g1']);
+  assert.deepEqual(sections(CALLS, { query: 'zzz' }), []);
+  const rest = notCalledYet([...CHATS.values()], CALLS, { title: (one) => one.id });
+  assert.deepEqual(rest.map((one) => one.id), ['d3'], 'not a called 1:1, an archived one, a task room, a group or an agents\' room');
+  assert.deepEqual(notCalledYet([...CHATS.values()], CALLS, { query: 'x', title: (one) => one.id }), []);
+});
+
+test('bar or row: a 1:1 with someone who left is still a row; a task room is a bar; a chat not held here goes by its agents', () => {
+  assert.equal(variantOf({ ...chat('x', ['ava', 'ben']), members: [member('x', 'human'), member('x', 'ava'), member('x', 'ben', 5)] } as ListChat), 'row');
+  assert.equal(variantOf(CHATS.get('t1')), 'bar');
+  assert.equal(variantOf(undefined, ended('u', 'u', NOW, 1, { agents: ['Ava', 'Ben'] })), 'bar');
+  assert.equal(variantOf(undefined, ended('u', 'u', NOW)), 'row');
+});
+
+test('missed calls: bold and counted for the tab until the page was shown here', () => {
+  assert.equal(missedCount(CALLS, 0, NOW), 1);
+  assert.equal(missedCount(CALLS, NOW - 30 * 60_000, NOW), 0, 'shown since');
+  assert.equal(sections(CALLS, { seenAt: 0 })[0].entries[0].unseen, true);
+  assert.equal(sections(CALLS, { seenAt: NOW })[0].entries[0].unseen, false);
+  // a ring still ringing is no missed call yet; once its time is over it is
+  const ringing: RecentCall = { callId: 'r', conversationId: 'd3', title: 'Cleo', startedAt: NOW - 10_000, state: 'ringing', agents: ['Cleo'], ring: { until: NOW + 35_000 } };
+  assert.equal(missedCount([ringing], 0, NOW), 0);
+  assert.equal(missedCount([ringing], 0, NOW + 40_000), 1);
+});
+
+test('the demo\'s calls spread over the chats the window test names', () => {
+  const calls = fakeRecent('g1', NOW, { direct: 'd1', other: 'g2', itemId: 'msg_1' });
+  const list = callSections(calls, (id) => CHATS.get(id), NOW, { seenAt: 0, title });
+  assert.deepEqual(list.flatMap((section) => section.entries.map((entry) => [entry.conversationId, entry.count])), [['d1', 1], ['g1', 2], ['g2', 1]]);
+  assert.equal(list[0].entries[1].last.itemId, 'msg_1');
+});

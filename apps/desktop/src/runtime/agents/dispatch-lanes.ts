@@ -1,7 +1,7 @@
 // B-057 S12 – the dispatcher's split lanes. A split of an agent (shared/model/splits.ts) runs its turn on its own lane
 // `<agentId>#<splitId>` beside the agent's main lane, which stays free for the agent's own work (dispatch-runs.ts keeps
 // every lane in its running map). A split can claim a lane immediately, like the agent's own turn. There is no fixed
-// global limit; RAM admission happens later in dispatch-runs.ts. At most SPLIT_LIMITS.runningPerAgent run per agent;
+// global limit; RAM admission happens later in dispatch-runs.ts. At most settings ai.partsAtOnce run per agent (splits/at-once.ts);
 // otherwise it is 'busy' and the split service tries again when a lane frees (onLaneFree – the dispatcher fires it
 // after every split lane's end, when turns may start again, when a paused agent is resumed and – Einfach-Runde 2 point 3 –
 // when an account can run a turn again: while none can, a split is 'busy' too, dispatch-gate.ts). A split
@@ -22,7 +22,7 @@ import type { RuntimeServices, SplitLane } from '../contracts.ts';
 import type { Origin } from '../../shared/model/origin.ts';
 import type { Effort, ModelInfo } from '../../shared/model/providers.ts';
 import { newId } from '../../shared/ids.ts';
-import { SPLIT_LIMITS } from '../../shared/model/splits.ts';
+import { partsAtOnce } from '../splits/at-once.ts';
 import { abortTurn, runEntry, setModelInTurn, type RunEntry, type RunningTurns } from './dispatch-runs.ts';
 import { steerNote, type SteerResult } from './dispatch-steer.ts';
 import type { FoldRetries } from './dispatch-fold.ts';
@@ -81,7 +81,7 @@ export class SplitLanes {
         this.host.hold(agent.id);
         return 'busy';
       }
-      if (this.host.runs.lanes(agent.id).length >= SPLIT_LIMITS.runningPerAgent) return 'busy'; // B-080: the agent's own bound, nothing global
+      if (this.host.runs.lanes(agent.id).length >= partsAtOnce(services)) return 'busy'; // B-080: the agent's own bound (settings ai.partsAtOnce), nothing global
       if (this.host.accounts && !this.host.accounts(agent.id)) return 'busy'; // no account can run it: it waits for one (dispatch-gate.ts)
       const split = services.splits?.turnFor(input.splitId);
       if (!split || split.splitId !== input.splitId) return 'refused';

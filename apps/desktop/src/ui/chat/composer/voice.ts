@@ -42,8 +42,8 @@ import { shiftTarget, type DictationTarget } from './dictation-insert.ts';
 import { primeSpeech } from './conversation-audio.ts';
 import { fieldTake } from './field-words.ts';
 import { setCallMuted } from '../call/mute.ts';
-import { ConversationCancelled, createBrowserConversation } from './pwa-conversation.ts';
-import type { PageConversation } from './pwa-conversation.ts';
+import { cannotSpeak } from './device-speech.ts';
+import { ConversationCancelled, createBrowserConversation, type PageConversation } from './pwa-conversation.ts';
 
 export { clearDraftSpeech } from './draft-speech.ts';
 
@@ -86,7 +86,7 @@ export async function startVoice(conversationId: string, callId?: string): Promi
   if (iosStoreTextOnly()) return false;
   primeSpeech();
   if (dictating.peek() || dictationStarting.peek()) await cancelDictation(); // one microphone at a time
-  if (!voiceSessions.peek().length) setCallMuted(false); // B-085: a new call starts unmuted, however the last one ended
+  if (!voiceSessions.peek().length) { setCallMuted(false); cannotSpeak.value = false; } // B-085: a new call starts unmuted, however the last one ended; 3.1.96: and without the last one's "can't speak"
   try {
     await conversation().start(conversationId, callId);
     return true;

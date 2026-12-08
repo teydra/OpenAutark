@@ -17,7 +17,7 @@
 // chat nor task (a mail, a connector event) has nowhere else to keep its note: its wakes go back after any failure.
 // B-057 lanes: the running map is keyed by lane – the agent's main lane is its id (one main turn per agent, as before:
 // has/get name it), a split's lane `<agentId>#<splitId>` (dispatch-lanes.ts starts it through launch()). A split lane counts
-// toward its agent's SPLIT_LIMITS.runningPerAgent (B-080: no global limit), every lane stops with haltAll/stop() and shows in the activity rows (AgentActivity.split and its parent's chat,
+// toward its agent's parts at once (settings ai.partsAtOnce; B-080: no global limit), every lane stops with haltAll/stop() and shows in the activity rows (AgentActivity.split and its parent's chat,
 // listed after the main lanes – consumers that want the agent's own turn in a chat skip split rows); a split lane has no
 // wakes, and the agent works while any of its lanes runs.
 // A split turn that planned no run or crashed tells the split service (split-turn.ts turnEndedEarly), a crashed main run too –

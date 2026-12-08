@@ -26,7 +26,7 @@
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json, text } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { SPLIT_LIMITS, SPLIT_NEEDS, type SplitGroupView, type SplitPartInput } from '../../../shared/model/splits.ts';
+import { PARTS_AT_ONCE, SPLIT_LIMITS, SPLIT_NEEDS, type SplitGroupView, type SplitPartInput } from '../../../shared/model/splits.ts';
 import type { SplitCreateContext } from '../../contracts/splits.ts';
 import { EFFORT_ORDER } from '../../models/efforts.ts';
 import { turnCwd } from '../../git/records.ts';
@@ -70,7 +70,7 @@ const DESCRIPTION = 'Splits my work into parts of me that run in parallel and co
   + 'They start when my turn ends, so I end it; each comes back with its last words; a note from one wakes me for a whole turn. '
   + 'A fresh part runs on the model its needs asks for, not on mine. '
   + 'With wait they start at once and this call brings their last words back inside my turn; a new line for me ends the wait. '
-  + '4 run at once, more wait.';
+  + `Up to ${SPLIT_LIMITS.partsPerCall} parts; as many run at once as Settings › AI allows (${PARTS_AT_ONCE.default} unless set), more wait.`;
 
 /** The turn's working folder (agents/turn-attempt.ts: turnCwd of its task and agent). */
 function cwdOf(ctx: ToolContext): string | undefined {
@@ -116,7 +116,7 @@ const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean
     const splits = ctx.services.splits;
     if (!splits) return failure(UNAVAILABLE);
     // A part's new parts join its group and report to its origin like it does (nextText), so only my main turn waits –
-    // a part holding its lane for parts that need a lane of the same four would wait for nothing.
+    // a part holding its lane for parts that need a lane of the same few would wait for nothing.
     const waits = args.wait === true && !ctx.split && splits.waitFor !== undefined;
     let group: SplitGroupView;
     try {

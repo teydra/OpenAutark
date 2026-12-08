@@ -1,7 +1,7 @@
 // Windows shell ownership via the app's signed desktop broker, launched directly (never through its service).
 // The broker's stdin is a lifetime pipe: the OS closes it if this runtime dies. The shell itself gets NUL.
 // Owns: discovering the wrapper, negotiating its version and bounding pipe drain. Never: touches the installed broker service.
-import { spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync, type ChildProcess } from '../../host/child-process.ts';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

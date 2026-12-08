@@ -12,6 +12,8 @@ import { SECURITY_DIR } from '../../shared/model/security-settings.ts';
 export const ROOT_README = 'README.md';
 /** Generated page of what runs, waits or needs the person, with the last problems (root/status.ts). */
 export const ROOT_STATUS = 'STATUS.md';
+/** The company picture: who is on what, written every few hours (router/digest.ts). */
+export const ROOT_PICTURE = 'company-picture.md';
 /** Every setting of the app – the only place they are stored (runtime/settings). */
 export const ROOT_SETTINGS = 'settings.json';
 /** <id>/agent.json, SYSTEM.md, skills/<name>/SKILL.md (agent-core). */
@@ -39,7 +41,7 @@ export const ROOT_PAGES = 'pages';
 export const ROOT_CONNECTORS = 'connectors';
 
 /** Every documented entry, in the order the README map lists them. */
-export const ROOT_ENTRIES: readonly string[] = [ROOT_README, ROOT_STATUS, ROOT_SETTINGS, ROOT_AGENTS, ROOT_PROMPTS, ROOT_MODES, ROOT_SECRETS, ROOT_SECURITY, ROOT_CONNECTORS, ROOT_THEME, ROOT_PAGES, ROOT_SIDE_TABS, ROOT_BROWSER_HISTORY, ROOT_BROWSER_ZOOM];
+export const ROOT_ENTRIES: readonly string[] = [ROOT_README, ROOT_STATUS, ROOT_PICTURE, ROOT_SETTINGS, ROOT_AGENTS, ROOT_PROMPTS, ROOT_MODES, ROOT_SECRETS, ROOT_SECURITY, ROOT_CONNECTORS, ROOT_THEME, ROOT_PAGES, ROOT_SIDE_TABS, ROOT_BROWSER_HISTORY, ROOT_BROWSER_ZOOM];
 
 /** App-managed entries: never reported, never registered ('db' = workforce.db and its journal files). */
 export const EXCLUDED: ReadonlySet<string> = new Set([

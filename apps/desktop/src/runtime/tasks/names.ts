@@ -2,7 +2,8 @@
 // (namesFor – the owner's profile name, a colleague's, an agent's) and what a wait waits on (waitWords).
 // Owns: those small reads. Never: wakes anyone or writes a task.
 
-import { HUMAN_ID } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import { isPersonId } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 
@@ -22,11 +23,15 @@ export function waitWords(task: Pick<Task, 'waitingOn'>, names: Pick<NoteNames, 
   return 'something outside';
 }
 
-/** The person's name for notes: the owner's own name, a colleague's, an agent's (HUMAN_ID → the profile name). */
+/** The name of id X in a task's lines and notes: the one reading. */
+export function nameOf(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>, id: string): string {
+  if (id === HUMAN_ID) { try { return s.settings?.get().profile.name?.trim() || 'the person'; } catch { return 'the person'; } }
+  if (id === SYSTEM_ID) return 'Autark';
+  if (isPersonId(id)) return s.people?.nameOf(id) ?? 'a colleague';
+  return s.org?.get(id)?.name ?? id;
+}
+
+/** The names and the time zone a note is written with. */
 export function namesFor(s: Pick<RuntimeServices, 'org' | 'settings'> & Partial<Pick<RuntimeServices, 'people'>>, zone: string): NoteNames {
-  const owner = (() => { try { return s.settings.get().profile.name?.trim() || 'the person'; } catch { return 'the person'; } })();
-  return {
-    zone,
-    nameOf: (id: string) => id === HUMAN_ID ? owner : id.startsWith('per_') ? s.people?.nameOf(id) ?? 'a colleague' : s.org?.get(id)?.name ?? id,
-  };
+  return { zone, nameOf: (id: string) => nameOf(s, id) };
 }

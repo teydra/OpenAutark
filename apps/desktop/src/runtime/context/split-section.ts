@@ -33,6 +33,15 @@ export function ultraNote(message: { authorKind?: string; meta?: { ultra?: unkno
   return message.authorKind === 'human' && message.meta?.ultra === true ? ` ${ULTRA_NOTE}` : '';
 }
 
+/**
+ * Owner 07.12.2026 ("du bist ein aufgesplitteter Teil, aber trotzdem noch diese ganzen Sachen mit wie aktiv man arbeiten
+ * soll"): a part runs on my whole system prompt like my own turns (the engines get it in place of their own – Claude Code
+ * --system-prompt-file, Codex baseInstructions), and this line says that it holds for the part in full.
+ */
+export const PART_STANDS = 'All of my standing text holds here as in my own turns – How I work, what the person and I agreed, my mode: '
+  + 'I act on it myself and carry my piece to its end the way I would, not as a careful assistant who asks first. '
+  + 'What my brief leaves open I decide; a limit it names is my origin\'s word.';
+
 /** A split turn's facts as the split service has them (both absent when it does not know the split). */
 export interface SplitFacts { split?: SplitView; group?: SplitGroupView }
 
@@ -51,12 +60,14 @@ export function splitFacts(services: Pick<RuntimeServices, 'splits' | 'log'>, th
 /** The 'split' section of a part's turn: design/principle.md "Ultra PART", its other parts and its files line. */
 export function splitSection(agent: Pick<Agent, 'name'>, facts: SplitFacts): string {
   const { split, group } = facts;
-  if (!split) return `## My part\nI am ${agent.name} – this part of me takes one piece all the way (it is in my input), while my origin and my other parts carry the rest.`;
+  if (!split) return `## My part\nI am ${agent.name} – this part of me takes one piece all the way (it is in my input), while my origin and my other parts carry the rest. ${PART_STANDS}`;
   const piece = `“${excerpt(split.title, 80)}”`;
   const lines = [
     `## My part #${split.idx} of ${split.of}`,
     `I am ${agent.name} – this part of me takes ${piece} all the way (the whole: ${group?.goal ? excerpt(group.goal, 400) : piece}), while my origin and my other parts carry the rest. `
-      + 'Same knowledge, tools and way of working; what I learn here, I keep. What would change how my origin or another part works, '
+      + 'Same knowledge, tools and way of working; what I learn here, I keep. '
+      + `${PART_STANDS} `
+      + 'What would change how my origin or another part works, '
       + 'I tell it as soon as I see it (agents.split_tell – to my origin, a part, or all); agents.split_results {steps} shows what my other parts do. '
       + 'When I end, my last words and what I did on the way go back to my origin on their own and merge into it; what a chat should see now, I post there myself.',
   ];

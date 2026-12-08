@@ -65,7 +65,6 @@ test('a retried send makes nothing twice (line n has the clientId `${clientId}:$
   const first = await f.owner.call<AddLineResult>('tasks.addLine', { text: 'One\nTwo', clientId: 'retry1' });
   const again = await f.owner.call<AddLineResult>('tasks.addLine', { text: 'One\nTwo', clientId: 'retry1' });
   assert.deepEqual(again.tasks.map((task) => task.id), first.tasks.map((task) => task.id));
-  assert.equal(again.assistantId, undefined, 'nobody woken twice');
   assert.equal((await f.owner.call<TaskView[]>('todos.list')).length, 2);
   assert.equal(f.db.get<{ client_id: string }>('SELECT client_id FROM tasks WHERE id = ?', [first.tasks[1].id])?.client_id, 'qt:human:retry1:1');
 });

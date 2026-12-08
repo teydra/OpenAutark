@@ -12,7 +12,7 @@ import { fixture, model } from '../context/fixture.ts';
 import { account } from '../models/harness.ts';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
-import { ULTRA_NOTE } from '../../../src/runtime/context/split-section.ts';
+import { PART_STANDS, ULTRA_NOTE } from '../../../src/runtime/context/split-section.ts';
 import { NOTHING_BACK, turnEndedEarly } from '../../../src/runtime/agents/split-turn.ts';
 import { TOLD_ITEM } from '../../../src/runtime/splits/results.ts';
 import { recordStart, startOf } from '../../../src/runtime/agents/session-key.ts';
@@ -157,6 +157,19 @@ test('the volatile split section is there; the agent\'s own turn has none', asyn
   assert.doesNotMatch(volatile, /## Ultra/);
   await h.runOwn('run_own');
   assert.doesNotMatch(h.inputs[1].system.volatile, /this part of me/);
+});
+
+test('owner 07.12.2026: a part runs on its agent\'s whole system prompt – the same stable text as its own turn, How I work included – and its part section says that holds', async () => {
+  const h = setup();
+  await h.runSplit('run_s2');
+  await h.runOwn('run_own');
+  const [part, own] = h.inputs;
+  assert.ok(part.system.stable.length > 1000, 'a part has our stable prompt, not an empty one (an empty one would leave the engine on its own default prompt)');
+  assert.equal(part.system.stable, own.system.stable, 'byte for byte the stable prompt of the agent\'s own turn');
+  for (const section of ['# Who I am', '# My SYSTEM.md', '# How I work', '## Getting it done', '## My environment']) assert.ok(part.system.stable.includes(section), section);
+  assert.ok(part.system.volatile.includes(PART_STANDS), 'the part section says my standing text holds here whole');
+  assert.match(PART_STANDS, /How I work, what the person and I agreed, my mode: I act on it myself .* not as a careful assistant who asks first/);
+  assert.ok(!own.system.volatile.includes(PART_STANDS), 'the agent\'s own turn has no part section');
 });
 
 test('Ultra suggested on a message: its note reaches the agent\'s own turn with that message only; no standing Ultra section', async () => {

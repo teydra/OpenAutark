@@ -5,9 +5,9 @@
 // form GATE_SCHEMA, effort low – so its stable system text stays cached for the call; every GATE_SESSION_ASKS sentences
 // the session starts anew, since each ask is whole by itself and a kept one grows with every ask. A call's end closes it.
 // The agents the person named hear it at once: the Bridge relays to their running turn or wakes them (P2's addressed,
-// not while the call is stopped). Who may come in is calls-chat.ts mayJoin. An agent
-// that turns `in` in a call of the standing "Calls" chat becomes a member there (calls-chat.ts). Without a hub (tests,
-// headless, before P2) nothing is wired and calls behave as before.
+// not while the call is stopped); with a call floor they are also its `named` input (calls/floor, F1). Who may come in
+// is calls-chat.ts mayJoin. An agent that turns `in` in a call of the standing "Calls" chat becomes a member there
+// (calls-chat.ts). Without a hub (tests, headless, before P2) nothing is wired and calls behave as before.
 // Owns: that wiring. Never: the Gate's or the ring policy's logic, another package's wiring.
 
 import type { RuntimeServices } from '../../contracts.ts';
@@ -18,7 +18,7 @@ import { isCallsChat, joinCallsChat, mayJoin } from './calls-chat.ts';
 import { Gate, GATE_TIMEOUT_MS, type GateAsk } from './gate.ts';
 import { GATE_SCHEMA, GATE_SYSTEM, gateLine } from './gate-prompt.ts';
 import { callHub } from './hub-of.ts';
-import { liveOf } from './live-wiring.ts';
+import { floorOf, liveOf } from './live-wiring.ts';
 import { rosterCard } from './roster-cards.ts';
 
 interface Wired { gate: Gate; off: Array<() => void>; chats: Map<string, KeptChat> }
@@ -65,7 +65,11 @@ export function wireGate(services: object, calls: CallParts, options: { opener?:
   const off = [
     hub.onUtterance((callId, text, source) => {
       void gate.utterance(callId, text, source)
-        .then((decision) => (decision?.addressed?.length && !hub.state(callId)?.stop ? liveOf(services)?.bridge.addressed(callId, decision.addressed) : undefined))
+        .then((decision) => {
+          if (!decision?.addressed?.length) return undefined;
+          if (hub.state(callId)?.floor) floorOf(services)?.named(callId, decision.addressed);
+          return hub.state(callId)?.stop ? undefined : liveOf(services)?.bridge.addressed(callId, decision.addressed);
+        })
         .catch((error: unknown) => s.log.warn('gate failed', { callId, error: String(error) }));
     }),
     hub.onChange((state) => {

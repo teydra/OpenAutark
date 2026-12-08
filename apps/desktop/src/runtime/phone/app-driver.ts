@@ -134,6 +134,9 @@ export class AppPhones implements PhoneDriver {
   /** True when an app phone with this serial (device id) is attached. */
   has(serial: string | undefined): boolean { return Boolean(serial && this.attached.has(serial)); }
 
+  /** The reported hardware model, not the user-editable linked device name. */
+  hardwareModel(serial: string): string | undefined { return this.attached.get(serial)?.model; }
+
   /** The attached app phones' serials. */
   serials(): string[] { return [...this.attached.keys()]; }
 

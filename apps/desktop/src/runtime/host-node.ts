@@ -4,7 +4,7 @@
 // Never: pretends to have a screen – `capture` is absent, so computer use reports
 // "unavailable" honestly on a headless host; B-080: nor `install` – app.install and system.install say so there.
 
-import { spawn } from 'node:child_process';
+import { spawn } from '../host/child-process.ts';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

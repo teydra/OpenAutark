@@ -110,8 +110,25 @@ test('a retry asked for while the split\'s ending turn still holds its lane is b
   await flush();
 });
 
+test('owner 07.12.2026: the lanes follow the setting ai.partsAtOnce – 20 parts start at once at 20, the 21st waits; the default is 8', async () => {
+  const h = withSplits();
+  const ids = Array.from({ length: 21 }, (_, index) => `sp_${index + 1}`);
+  for (const id of ids) h.add(split(id));
+  h.dispatcher.start();
+  assert.equal(h.dispatcher.capacity(), 8, 'no setting: the default');
+  h.services.settings = { get: () => ({ profile: { name: 'Lena', timezone: 'UTC' }, ai: { partsAtOnce: 20 } }) } as unknown as typeof h.services.settings;
+  assert.equal(h.dispatcher.capacity(), 20);
+  const results = ids.map((id) => h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: id }));
+  assert.deepEqual(results, [...Array(20).fill('started'), 'busy']);
+  await flush();
+  assert.equal(h.executor.maxRunning, 20, 'twenty part turns run at once (the memory gate is not under pressure here)');
+  for (const call of h.executor.calls) call.finish();
+  await flush();
+});
+
 test('B-080, one capacity rule: no global limit – with five agents at work an agent starts four parts at once, its fifth waits for one of its own', async () => {
   const h = withSplits();
+  h.services.settings = { get: () => ({ profile: { name: 'Lena', timezone: 'UTC' }, ai: { partsAtOnce: 4 } }) } as unknown as typeof h.services.settings; // owner 07.12.2026: the bound is the setting
   for (const [id, name] of [['ag_max', 'Max'], ['ag_nora', 'Nora'], ['ag_jonas', 'Jonas']]) h.org.add(agent(id, name));
   const chats = ['ag_tom', 'ag_lea', 'ag_max', 'ag_nora', 'ag_jonas'].map((id) => h.chats.create({ agentIds: [id], createdBy: 'human' }));
   h.dispatcher.start();
@@ -120,7 +137,7 @@ test('B-080, one capacity rule: no global limit – with five agents at work an 
   assert.equal(h.executor.calls.length, 5, 'five main turns run');
   for (const id of ['sp_1', 'sp_2', 'sp_3', 'sp_4', 'sp_5', 'sp_lea']) h.add(split(id));
   const results = ['sp_1', 'sp_2', 'sp_3', 'sp_4', 'sp_5'].map((id) => h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: id }));
-  assert.deepEqual(results, ['started', 'started', 'started', 'started', 'busy'], 'SPLIT_LIMITS.runningPerAgent = 4 – whatever else runs');
+  assert.deepEqual(results, ['started', 'started', 'started', 'started', 'busy'], 'ai.partsAtOnce = 4 – whatever else runs');
   assert.equal(h.dispatcher.startSplit({ agentId: 'ag_lea', splitId: 'sp_lea' }), 'started', 'Lea\'s part starts at once beside Tom\'s four');
   await flush();
   assert.equal(h.executor.maxRunning, 10, 'five main turns and five parts at once');

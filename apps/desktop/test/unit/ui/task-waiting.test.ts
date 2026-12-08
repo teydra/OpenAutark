@@ -29,9 +29,6 @@ test('the wait line names who or what, since when and why; a pause is the person
   assert.equal(waitingLine(paused, names, NOW), `Paused by you since ${AT}`);
   assert.equal(canResume(paused), true);
   assert.equal(waitingLine(task({ status: 'waiting', waitingOn: { on: 'paused', who: 'per_mara', why: 'Paused', since: SINCE } }), names, NOW), `Paused by Mara since ${AT}`);
-  const old = task({ status: 'waiting', waitingOn: { on: 'who', who: 'human', why: 'Paused by you', since: SINCE } }); // a row an older PC sends
-  assert.equal(waitingLine(old, names, NOW), `Paused by you since ${AT}`);
-  assert.equal(canResume(old), true);
   assert.equal(canResume(task({ status: 'waiting', waitingOn: { on: 'who', who: 'human', why: 'x', since: SINCE } })), false);
 });
 

@@ -19,10 +19,24 @@ export type SplitContext = 'fork' | 'brief';
 export type SplitStatus = 'pending' | 'queued' | 'running' | 'done' | 'failed' | 'stopped' | 'skipped';
 export type SplitGroupStatus = 'pending' | 'running' | 'settled' | 'gathered' | 'stopped';
 export const SPLIT_TERMINAL: readonly SplitStatus[] = ['done', 'failed', 'stopped', 'skipped'];
-/** B-080: runningPerAgent is the one bound on parallel turns – an agent runs at most that many of its parts at once; its own turn and every other lane start at once.
- *  KI-Runde 17.11.2026: a brief holds 12,000 characters – a fresh part knows only its brief, and briefs near 4,000 were squeezed. */
-export const SPLIT_LIMITS = { partsPerCall: 12, activeGroupsPerAgent: 3, runningPerAgent: 4, attempts: 2,
+/** KI-Runde 17.11.2026: a brief holds 12,000 characters – a fresh part knows only its brief, and briefs near 4,000 were squeezed.
+ *  Owner 07.12.2026 ("Machen wir mal 100, dem Maximum"): a group holds up to 100 parts; how many of them run at once is the
+ *  setting ai.partsAtOnce (PARTS_AT_ONCE). */
+export const SPLIT_LIMITS = { partsPerCall: 100, activeGroupsPerAgent: 3, attempts: 2,
   resultChars: 24_000, briefChars: 12_000, titleChars: 80, goalChars: 400, returnsChars: 400 } as const;
+
+/**
+ * B-080: the one bound on parallel turns – an agent runs at most this many of its parts at once; its own turn and every
+ * other lane start at once. Owner 07.12.2026: a setting (Settings › AI, settings.ai.partsAtOnce – read it with aiOf),
+ * up to 100. It only says how many may start: the memory guard (agents/dispatch-memory.ts) still holds each part's engine
+ * until this PC has the memory for it, so a high number makes parts wait, never crash.
+ */
+export const PARTS_AT_ONCE = { min: 1, max: 100, default: 8 } as const;
+
+/** A stored or given ai.partsAtOnce as the number that applies: a whole number within PARTS_AT_ONCE, else its default. */
+export function partsAtOnceOf(value: unknown): number {
+  return Number.isInteger(value) && (value as number) >= PARTS_AT_ONCE.min && (value as number) <= PARTS_AT_ONCE.max ? value as number : PARTS_AT_ONCE.default;
+}
 
 /** Halb 21.11.2026: what a fresh part's hardest step asks – the router turns it into a tier and an effort of its own pool
  *  (routing/split-route.ts). A part stores it as its `model` word until it names a model itself (splits/validate.ts). */

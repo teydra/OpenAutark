@@ -1,7 +1,7 @@
 // Settings sections `day` and `calendar` (B-041; Quests round 20.11.2026: what still has a reader): working hours, the
 // free minutes kept around appointments when a free time is looked for, the end of the night (planAt), the Tasks line's
-// "AI helps" (each line is the person's to-do at once, sorted by their assistant; off: every line is "Only me" – sorted
-// too, never handed to an agent; tasks/quick.ts);
+// "AI helps" (on: Autark places a line that names nobody; off: every line is "Only me" – theirs, never handed to an
+// agent; tasks/quick.ts);
 // plus the Google OAuth client the person connects
 // (the client secret lives in the vault – settings hold only its id). They join Settings by module
 // augmentation. All day math uses settings.profile.timezone; DAY_BOUNDARY_HOUR says until when a night still belongs
@@ -22,7 +22,7 @@ export interface DaySettings {
   workEnd: string; // default '20:00'
   bufferMin: number; // 0–60, default 10: kept free around appointments when a free time is looked for (calendar/rules.ts)
   planAt: string; // default '06:00': the night window for queued agent work ends then (day/keep-awake.ts)
-  aiHelps: boolean; // the Tasks line: each line goes to the person's assistant – one with a time they confirmed stays theirs, sorted by it (false: each is "Only me" – theirs, sorted too, never handed to an agent), default true
+  aiHelps: boolean; // the Tasks line: Autark places a line that names nobody – one with a time they confirmed stays theirs (false: each is "Only me"), default true
 }
 
 /** Before 04:00 "tomorrow" means the coming day; one constant for parser, planner, Timer. */
