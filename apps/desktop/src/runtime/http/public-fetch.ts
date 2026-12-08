@@ -52,7 +52,7 @@ export function publicFetchRedirect(from: URL, location: string): URL {
 function readOnce(url: URL, maxBytes: number, signal: AbortSignal): Promise<Buffer | string> {
   return new Promise((resolve, reject) => {
     const req = request(url, {
-      signal, agent: false, family: 4, autoSelectFamily: false,
+      signal, agent: false, family: 4, // family 4 alone keeps Node off its dual-stack path
       headers: { 'User-Agent': 'OpenAutark-skill-install', 'Accept-Encoding': 'identity' },
       lookup: (hostname, _options, callback) => {
         lookup(hostname, { family: 4, all: true }, (error, addresses) => {
