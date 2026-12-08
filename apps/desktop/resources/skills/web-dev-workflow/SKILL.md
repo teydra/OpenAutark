@@ -54,7 +54,7 @@ For every changed page:
 - browser console: no errors or warnings I caused (`browser.console` errorsOnly; failed
   requests: `browser.network` failedOnly, `requestId` for one request's body),
 - interactive parts: I click through the main flow, forms submit and validate (`browser.batch`
-  fills a form in one call; `waitFor` on the step waits for its result, sturdier than a fixed sleep),
+  fills a form in one call; `waitFor` on a step that takes it, else `browser.wait`, is sturdier than a fixed sleep),
 - screenshots of key states for the report.
 
 ## 6. Test
