@@ -37,9 +37,9 @@
    "minApp": "0.3.34"
   },
   "prompts/standard.md": {
-   "v": 23,
-   "sha256": "368ec5e619571faead8088bf2d50fc84118f381cb2748c9685fc67910326563e",
-   "minApp": "0.3.36"
+   "v": 27,
+   "sha256": "6aeb015f89ce5847d965258ef2d3462fc83e8e3c9ef1a5b55049640441f4272a",
+   "minApp": "0.3.37"
   },
   "prompts/subconscious.md": {
    "v": 2,
@@ -267,9 +267,9 @@
    "minApp": "0.3.27"
   },
   "skills/leading-outreach/SKILL.md": {
-   "v": 1,
-   "sha256": "4872cdb4b35ecd6f65ab0731df653646cb451aa5034ab93abce93a3e8a5b75d2",
-   "minApp": "0.3.27"
+   "v": 3,
+   "sha256": "c5a4a57a2a9ac73e7f543f46db192644ec3974123339a9ff4798d70e8a809cc2",
+   "minApp": "0.3.37"
   },
   "skills/leading-social-media/SKILL.md": {
    "v": 2,
@@ -397,9 +397,9 @@
    "minApp": "0.3.27"
   },
   "skills/writing-style/SKILL.md": {
-   "v": 1,
-   "sha256": "6cd85f609ea43e9c1ba73fb3be5df1897450cedfcfdf985a59c895fbf28dfe77",
-   "minApp": "0.3.27"
+   "v": 4,
+   "sha256": "4de0260d1337aa1cb74cea7b34b8c8d8d6e08d8db90950ed2f53805d42ade9d8",
+   "minApp": "0.3.37"
   },
   "skills/youtube-publishing/SKILL.md": {
    "v": 1,
