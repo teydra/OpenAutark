@@ -353,3 +353,18 @@ test('calls.voiceEvents: what a device says about one mouth reaches that voice, 
   assert.deepEqual(got, [{ callId: 'call_1', events: [{ type: 'session.closed' }], agentId: 'ag_ben' }]);
 });
 
+test('calls.voiceOffer: a real multi-line SDP offer reaches the voice (a single-line check made every live voice fall back)', async (t) => {
+  const table = s1Table();
+  callsVoice(table);
+  const f = rpcFixture({ table });
+  t.after(f.cleanup);
+  wireVoice(f.services, { log: { onEnd: () => () => undefined, onStart: () => () => undefined } } as never);
+  t.after(() => stopVoice(f.services));
+  const offers: string[] = [];
+  voiceCallsOf(f.services)!.connect = async (_callId, _leg, offer) => { offers.push(offer); return { sdp: 'v=0\r\no=- answer\r\n', engine: 'openai' as never }; };
+  const sdp = 'v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n';
+  const answer = await new TestClient(f.server, OWNER).call('calls.voiceOffer', { callId: 'call_1', sdp });
+  assert.deepEqual(offers, [sdp], 'the offer arrives whole, line breaks included');
+  assert.deepEqual(answer, { sdp: 'v=0\r\no=- answer\r\n' });
+});
+
