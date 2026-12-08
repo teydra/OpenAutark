@@ -1,15 +1,17 @@
 // What the update entry shows for main's UpdateState – in the rail, as the compact item of narrow
 // desktop windows (MobileShell: in the top row) and as the action in Settings (where the auto-download preference shows only where the app
-// installs by itself – not on macOS without self-update, not from a Linux .deb). Pure: no DOM, no bridge.
+// can install – not on macOS without self-update, not on a Linux PC that cannot install a .deb). Pure: no DOM, no bridge.
 //   available   → download arrow: "Update", or "Download" where the app cannot install by itself
-//                 (the click downloads the new .dmg or .deb for the person to open)
-//   downloading → progress ring · downloaded → check ("Restart to update") · installing → spinner with
-//                 "Autark is installing 0.x and opens again by itself in about a minute" (installingText)
+//                 (the click downloads the new .dmg for the person to open, or the .deb for a terminal)
+//   downloading → progress ring · downloaded → check ("Restart to update"; a .deb: "Install update") · installing → spinner with
+//                 "Autark is installing 0.x and opens again by itself in about a minute" (installingText; a .deb first
+//                 asks for the password and says so)
 //   error       → retry arrow only for a failed download/open of a verified available update;
 //                 background check failures stay in Settings › About ("Try again")
 // F25: an install that did not land (this start's notice) is the About hint beside the button.
 // Owns: these rules and texts. Never: performs the action (main's UpdateService.apply does).
 
+import { DEB_BY_HAND } from '../../shared/model/autark-releases.ts';
 import type { UpdateState } from '../../shared/model/system.ts';
 
 export type UpdateGlyph = 'download' | 'progress' | 'ready' | 'restarting' | 'retry';
@@ -27,7 +29,8 @@ export const RETRY_LABEL = 'Update failed. Click to try again.';
  * What the person reads while the window closes for the install (B-078): the app comes back by itself, so nobody waits
  * at a closed window wondering. Linux only swaps one file; Windows runs the installer, a Mac swaps its bundle.
  */
-export function installingText(state: Pick<UpdateState, 'availableVersion'> | null, platform?: string): string {
+export function installingText(state: Pick<UpdateState, 'availableVersion' | 'message'> | null, platform?: string): string {
+  if (state?.message) return state.message; // a .deb: the system's password window is open
   const version = state?.availableVersion ? ` ${state.availableVersion}` : ' the update';
   return `Autark is installing${version} and opens again by itself in ${platform === 'linux' ? 'a few seconds' : 'about a minute'}.`;
 }
@@ -39,7 +42,7 @@ export function updateControl(state: UpdateState | null, platform?: string): Upd
   switch (state.status) {
     case 'available': return { glyph: 'download', label: state.automaticInstall ? 'Update' : 'Download', action: 'apply', percent };
     case 'downloading': return { glyph: 'progress', label: `Downloading (${percent} %)`, action: null, percent };
-    case 'downloaded': return { glyph: 'ready', label: 'Restart to update', action: 'menu', percent };
+    case 'downloaded': return { glyph: 'ready', label: state.needsPassword ? 'Install update' : 'Restart to update', action: 'menu', percent };
     case 'installing': return { glyph: 'restarting', label: installingText(state, platform), action: null, percent };
     case 'error': return state.availableVersion && (state.failure === 'download' || state.failure === 'open')
       ? { glyph: 'retry', label: state.message ?? RETRY_LABEL, action: 'apply', percent }
@@ -62,17 +65,23 @@ export interface AboutUpdateAction {
 export function aboutUpdateAction(state: UpdateState | null, notice?: { text: string; failed?: true }): AboutUpdateAction | null {
   if (!state) return null;
   const failed = notice?.failed ? notice.text : undefined;
+  const password = state.needsPassword;
+  const deb = state.downloadURL?.endsWith('.deb');
   switch (state.status) {
-    case 'downloaded': return { label: 'Restart to update', primary: true, ...(failed ? { hint: failed } : {}) };
+    case 'downloaded': return password
+      ? { label: 'Install update', primary: true, hint: state.message ?? failed ?? 'Asks for your password, then restarts' }
+      : { label: 'Restart to update', primary: true, ...(failed ? { hint: failed } : {}) };
     case 'available': return state.automaticInstall
-      ? { label: 'Update', primary: true, hint: failed ?? 'Downloads the update and restarts' }
-      : { label: 'Download', primary: true, hint: 'Downloads the new version – quit Autark, then open the file to install it.' };
+      ? { label: 'Update', primary: true, hint: failed ?? (password ? 'Downloads the update, asks for your password and restarts' : 'Downloads the update and restarts') }
+      : { label: 'Download', primary: true, hint: deb
+        ? state.message ?? `Downloads the new package. Then quit Autark and run in a terminal: ${DEB_BY_HAND}`
+        : 'Downloads the new version – quit Autark, then open the file to install it.' };
     case 'error': return { label: 'Try again', primary: false, ...(failed ? { hint: failed } : {}) };
     default: return null;
   }
 }
 
-/** "Download updates automatically" does something only where the app installs updates by itself. */
+/** "Download updates automatically" does something only where the app installs updates itself. */
 export function autoDownloadApplies(state: UpdateState | null): boolean {
   return state?.automaticInstall !== false;
 }

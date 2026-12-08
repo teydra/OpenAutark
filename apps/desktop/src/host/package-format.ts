@@ -1,6 +1,6 @@
 // How this Linux app was installed. electron-builder writes `resources/package-type` into a .deb only (the AppImage is
 // packed before that file exists), and electron-updater reads the same file. A .deb install belongs to the system's
-// package manager: Autark does not replace it, it offers the new package as a download.
+// package manager: a new version goes through it, behind the system password (main/updates/deb-self-update.ts).
 // Owns: that answer. Never: installs or updates anything.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

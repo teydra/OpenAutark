@@ -3,6 +3,9 @@
 export const RELEASE_REPOSITORY = 'teydra/OpenAutark';
 export const RELEASE_URL = `https://github.com/${RELEASE_REPOSITORY}/releases`;
 
+/** Installs a downloaded .deb by hand: Ubuntu's App Center calls a newer file of an installed package "Installed" and does nothing. */
+export const DEB_BY_HAND = 'sudo apt install ~/Downloads/autark-linux-x64.deb';
+
 /** `deb`: this Linux install came from the .deb package, so its next version is a .deb too. */
 export function downloadName(platform: string, arch: string, deb = false): string | null {
   if (platform === 'win32' && arch === 'x64') return 'autark-windows-x64.exe';

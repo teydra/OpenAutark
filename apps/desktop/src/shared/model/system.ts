@@ -227,6 +227,8 @@ export interface UpdateState {
   /** Failed update step; background check failures need no global retry control. */
   failure?: 'check' | 'download' | 'open' | 'restart';
   automaticInstall: boolean;
+  /** A Linux .deb install: installing asks for the system password, so it happens on a click at that PC, never by itself. */
+  needsPassword?: boolean;
   downloadURL?: string;
 }
 
