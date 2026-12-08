@@ -85,13 +85,24 @@ public final class DotCallTest {
         // Ended on the dot before the page had started it: ended as soon as the page has it, only that once.
         call = new DotCall();
         call.ask(true, 0);
-        check(call.end(), "a tap while it connects ends it");
+        check(!call.end() && !call.active(), "a tap before the page has the call ends it, with no End to send yet");
         check(call.heard(true, false, 2_000) == DotCall.Step.STOP, "the late start is stopped");
         check(call.heard(true, true, 3_000) == DotCall.Step.NOTHING, "once");
         call = new DotCall();
         call.ask(true, 0);
         call.end();
         check(call.heard(true, true, DotCall.START_MS + 1) == DotCall.Step.NOTHING, "a much later call is the person's own");
+        call = new DotCall();
+        call.ask(true, 0);
+        call.heard(true, false, 500);
+        check(call.end(), "the page holds the call: End goes to it");
+        // Tapped between two voices of a long call: the other voice is stopped when it comes.
+        call = new DotCall();
+        call.ask(true, 0);
+        call.heard(true, true, 500);
+        call.heard(false, false, 60_000);
+        check(!call.end(), "nothing to send in the gap");
+        check(call.heard(true, false, 61_000) == DotCall.Step.STOP, "the next voice of the ended call is stopped");
 
         check(DotCall.initial("  mia").equals("M") && DotCall.initial(null).equals("☎") && DotCall.initial(" ").equals("☎") && DotCall.initial("übung").equals("Ü"), "the dot's letter");
 

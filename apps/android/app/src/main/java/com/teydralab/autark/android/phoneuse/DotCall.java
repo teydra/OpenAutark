@@ -25,7 +25,8 @@ public final class DotCall {
     private boolean live;     // it was connected
     private boolean pageCall; // the page holds a call now
     private boolean back;     // the app still owes the step back
-    private boolean unwanted; // ended on the dot before the page had started it
+    private boolean unwanted; // ended on the dot while the page held no call (not started yet, or between two voices)
+    private long unwantedUntil; // a call the page brings until then is that one
     private long askedAt;
     private long goneAt = -1; // when the page's call went off (-1: not)
     private Runnable watcher;
@@ -54,7 +55,7 @@ public final class DotCall {
         pageCall = call;
         if (unwanted && call) {
             unwanted = false;
-            if (now - askedAt <= START_MS) return Step.STOP;
+            if (now <= unwantedUntil) return Step.STOP;
         }
         if (!asked) return Step.NOTHING;
         Step step = Step.NOTHING;
@@ -80,14 +81,15 @@ public final class DotCall {
         changed();
     }
 
-    /** The dot's tap. True: the bubble's call is to be ended now. */
+    /** The dot's tap. True: the page holds the call, End goes to it now; else it is ended as soon as the page has it. */
     boolean end() {
         if (!asked) return false;
+        unwanted = !pageCall;
+        unwantedUntil = goneAt >= 0 ? goneAt + GAP_MS : askedAt + START_MS;
         asked = false;
         back = false;
-        unwanted = !pageCall; // not started yet: it is ended as soon as the page has it
         changed();
-        return true;
+        return pageCall;
     }
 
     boolean active() { return asked; }

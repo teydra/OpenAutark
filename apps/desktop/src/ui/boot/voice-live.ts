@@ -15,17 +15,18 @@ import type { BubbleCall } from '../../shared/api/desktop.ts';
 /** One chat talking on this page (lib/shell-state.ts VoiceChat). */
 export interface TalkingChat { conversationId: string; listening?: boolean }
 
-/** What the page's voice is made of right now (`dictation`: a dictated or recorded take; `connecting`: the realtime
- *  call's voice is not up yet). */
-export interface VoiceFacts { dictation: boolean; chats: readonly TalkingChat[]; realtime: string | null; connecting?: boolean }
+/** What the page's voice is made of right now (`dictation`: a dictated or recorded take). */
+export interface VoiceFacts { dictation: boolean; chats: readonly TalkingChat[]; realtime: string | null }
+
+/** The realtime call's phase (chat/call/realtime-call.ts realtimePhase). */
+export type CallPhase = 'connecting' | 'listening' | 'speaking';
 
 /** The page's signals behind the facts, and a chat's title for the bubble. */
 export interface VoiceSources {
   dictation: ReadonlySignal<boolean>;
   chats: ReadonlySignal<readonly TalkingChat[]>;
   realtime: ReadonlySignal<string | null>;
-  /** The realtime call's phase (chat/call/realtime-call.ts realtimePhase). */
-  phase?: ReadonlySignal<'connecting' | 'listening' | 'speaking'>;
+  phase?: ReadonlySignal<CallPhase>;
   title(conversationId: string): string;
 }
 
@@ -41,8 +42,8 @@ export function voiceKind(facts: VoiceFacts): 'call' | 'dictation' | null {
 }
 
 /** A call whose voice is up: the realtime call past its connecting, else a running conversation. */
-export function callConnected(facts: VoiceFacts): boolean {
-  return facts.realtime !== null ? !facts.connecting : facts.chats.length > 0;
+export function callConnected(facts: VoiceFacts, phase?: CallPhase): boolean {
+  return facts.realtime !== null ? phase !== 'connecting' : facts.chats.length > 0;
 }
 
 /** The chat whose call the page holds: realtime voice's, else the listening conversation's, else the first one's. */
@@ -57,7 +58,7 @@ export function voiceSignals(sources: VoiceSources): { live: ReadonlySignal<bool
   return {
     live: computed(() => isVoiceLive(facts())),
     kind: computed(() => voiceKind(facts())),
-    connected: computed(() => callConnected({ ...facts(), connecting: sources.phase?.value === 'connecting' })),
+    connected: computed(() => callConnected(facts(), sources.phase?.value)),
     call: computed(() => {
       const id = callChat(facts());
       return id ? JSON.stringify({ conversationId: id, title: sources.title(id) } satisfies BubbleCall) : 'null';

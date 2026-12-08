@@ -80,7 +80,7 @@ test('the Android app hears voice.live with its kind on change, at a new port an
 });
 
 test('a call is connected once its voice is up: the app hears that too, a dictation never', () => {
-  assert.equal(callConnected({ dictation: false, chats: [], realtime: 'a', connecting: true }), false);
+  assert.equal(callConnected({ dictation: false, chats: [], realtime: 'a' }, 'connecting'), false);
   assert.equal(callConnected({ dictation: false, chats: [], realtime: 'a' }), true);
   assert.equal(callConnected({ dictation: false, chats: [{ conversationId: 'a' }], realtime: null }), true);
   assert.equal(callConnected({ dictation: true, chats: [], realtime: null }), false);
