@@ -18,7 +18,7 @@ export default function downloadPage(rel) {
   const short = {
     windows: `Code-signed. Windows may show a blue box once: choose <em>“More info”</em>, check that the publisher is <strong>Open Source Developer Meral Anna Hees</strong>, and only then choose <em>“Run anyway”</em>. Otherwise choose <em>“Don’t run”</em>. The install needs no admin rights; Windows then asks for one optional permission so agents can operate the screen. You can say <em>No</em>.`,
     mac: `The Mac DMG is notarized; the ZIP is not.`,
-    linux: `One line in a terminal (see the Linux page), or <code>chmod +x</code> and run. Needs libnss3 and libasound2 (Ubuntu 24.04: <code>sudo apt install libnss3 libasound2t64</code>), no libfuse2 needed. Plus a system keyring.`,
+    linux: `One line in a terminal installs it and what is missing (see the Linux page), or <code>chmod +x</code> and run. Plus a system keyring.`,
     android: `Allow installs from your browser once, then <em>Enter a code</em>: your My ID.`,
     iphone: `Open the web app in Safari, <em>Share</em> → <em>Add to Home Screen</em>, then <em>Enter a code</em>: your My ID. No App Store, no Apple account.`,
   };
