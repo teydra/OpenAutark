@@ -17,7 +17,8 @@ import { register as callsVoice } from '../../../src/runtime/rpc/handlers/calls-
 import { stopVoice, voiceCallsOf, wireVoice } from '../../../src/runtime/calls/voice/wiring.ts';
 import type { EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { LIVE_VOICES, liveVoice } from '../../../src/runtime/calls/voice/live-webrtc.ts';
-import { AUDIO_PORT_LEG, MUTE_MS, MUTE_RENEWS, VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import { MUTE_MS, MUTE_RENEWS, VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import { AUDIO_PORT_LEG } from '../../../src/shared/model/call.ts';
 import { mouthVoice } from '../../../src/runtime/calls/voice/voice-setup.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { OWNER, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';

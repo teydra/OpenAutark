@@ -1,7 +1,8 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.9/§9.3, package P4): the Audio Port and `wf call pipe` without a network
 // beyond 127.0.0.1 – the port refuses a wrong token or path, attaches a chat's call to a fake leg and a fake engine, frames
 // audio in 960-byte pieces both ways, passes the attach source on as the heard line's AudioSource, mutes and cuts at the
-// leg, ends on `end`; the control frames are read strictly; the pipe's options and its loudness check; G.711 round trip.
+// leg, ends on `end`; the control frames are read strictly; the pipe's options and its loudness check; G.711 round trip; and
+// what the port heard never makes the person a member of a room of agents.
 // Owns: these checks. Never: a real engine, a real WebRTC leg or a token outside this test.
 
 import assert from 'node:assert/strict';
@@ -9,13 +10,14 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import WebSocket from 'ws';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { LAST_WORDS_MS, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
+import { LAST_WORDS_MS, type AudioSource, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
+import type { CallRecord } from '../../../src/shared/model/call.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { clientFrame, Framer } from '../../../src/runtime/calls/audio-port/frames.ts';
 import { muLawByte, muLawSample, MuLaw8ToPcm24, Pcm24ToMuLaw8 } from '../../../src/runtime/calls/audio-port/g711.ts';
-import { AudioPortServer, requestToken, type PortLeg } from '../../../src/runtime/calls/audio-port/server.ts';
+import { AUDIO_PORT_DEVICE, AudioPortServer, requestToken, type PortLeg } from '../../../src/runtime/calls/audio-port/server.ts';
 import type { RealtimeCalls } from '../../../src/runtime/calls/realtime/session.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { parseArgs } from '../../../src/runtime/wf-cli/args.ts';
@@ -23,6 +25,7 @@ import { callPipe, loud, pipeOptions } from '../../../src/runtime/wf-cli/call-pi
 import type { Ctx } from '../../../src/runtime/wf-cli/commands.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeConnect, pcm } from './fake-socket.ts';
+import { VOICE, fakeSession, liveSetup } from './live-fixture.ts';
 
 const TOKEN = 'port-token-for-tests-123';
 
@@ -239,4 +242,19 @@ test('P4-1: a socket voice carries only the person\'s own audio – a caller, an
     assert.match(await attach('person'), /a realtime session opens here/);
     assert.deepEqual(opened, [chat.id]);
   } finally { server.close(); }
+});
+
+test('what the port heard as "person" stays their line but never brings a room of agents into their chat list; their own device does', () => {
+  const s = liveSetup();
+  /** A live call held by `device` in a new room of agents, with one heard line. */
+  const callIn = (callId: string, device: string, source: AudioSource) => {
+    const room = s.chats.create({ agentIds: ['ag_ava', 'ag_ben'], humans: false, createdBy: 'ag_ava', lead: 'ag_ava', title: callId }).id;
+    s.log.records.set(callId, { id: callId, startedAt: s.clock.now(), participant: `device:${device}`, name: device, pc: 'pc', lines: [] } as unknown as CallRecord);
+    s.log.start(room, callId);
+    s.hub.attachVoice(callId, fakeSession(), VOICE).heard('Can you hear me?', source);
+    const line = s.chats.messages(room, { limit: 5 }).find((message) => message.kind === 'text')!;
+    return { author: line.authorId, joined: s.chats.members(room).some((member) => member.memberId === HUMAN_ID), listed: s.chats.list().some((chat) => chat.id === room) };
+  };
+  assert.deepEqual(callIn('call_port', AUDIO_PORT_DEVICE.key, 'person'), { author: HUMAN_ID, joined: false, listed: false });
+  assert.deepEqual(callIn('call_own', 'pc', 'person-mic'), { author: HUMAN_ID, joined: true, listed: true });
 });
