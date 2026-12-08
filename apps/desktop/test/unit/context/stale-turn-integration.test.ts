@@ -75,7 +75,7 @@ test('turn preparation marks a changed native Read in the real ledger and schedu
   } finally { w.cleanup(); }
 });
 
-test('a file read in one chat is marked when another chat asks after a new file arrived in its folder', async () => {
+test('a file read in one chat stays whole, and another chat asking after a new file arrived in its folder is told once', async () => {
   const w = world();
   try {
     const path = join(w.folder, 'offer.pdf');
@@ -87,11 +87,12 @@ test('a file read in one chat is marked when another chat asks after a new file 
     writeFileSync(join(w.folder, 'offer-v2.pdf'), 'new offer');
     const other = w.chats.create({ agentIds: [w.tom.id], createdBy: 'human' });
     const turn = await buildTurn(w.services, w.plan(other.id), w.request({ runId: 'run_2', conversationId: other.id }), w.route, []);
-    assert.equal(w.tool().state, 'condensed');
-    assert.equal(w.tool().markReason, 'folder changed since the file was read');
-    const shown = w.ledger.view(w.tom.id, 'main').find(item => item.itemId === w.tool().itemId)!;
-    assert.match(shown.text, /folder of .*offer\.pdf has changed/);
-    assert.match(JSON.stringify(turn), /folder of [^"]*offer\.pdf has changed/, 'the turn in chat B carries the warning');
+    // S3 live test, case B: the old letter is still exact – setting it aside made the agent deny it had ever read it.
+    assert.equal(w.tool().state, 'keep');
+    assert.equal(foldPending(w.services, w.tom.id, 'main'), false, 'no rebuild for a folder change');
+    assert.match(JSON.stringify(turn), /Folders changed since I read files in them[^"]*My copies of offer\.pdf are still exactly/, 'the turn in chat B names the folder');
+    const again = await buildTurn(w.services, w.plan(other.id), w.request({ runId: 'run_3', conversationId: other.id }), w.route, []);
+    assert.doesNotMatch(JSON.stringify(again), /Folders changed since I read files in them/, 'said once per change');
   } finally { w.cleanup(); }
 });
 
@@ -107,7 +108,9 @@ test('a folder that changed before the late stat landed is not recorded as seen'
     for (let i = 0; i < 100 && !w.tool().fileObservation?.version; i++) await sleep(5);
     assert.ok(w.tool().fileObservation!.version);
     assert.equal(w.tool().fileObservation!.parentVersion, undefined);
-    assert.equal((await markStaleFileReads(w.ledger, w.tom.id, 'main')).marked, 1);
+    const result = await markStaleFileReads(w.ledger, w.tom.id, 'main');
+    assert.equal(result.marked, 0, 'the copy of a.txt itself is exact');
+    assert.match(result.folders ?? '', /My copies of a\.txt/);
   } finally { w.cleanup(); }
 });
 
@@ -128,7 +131,7 @@ test('files.read with a relative path records the resolved file and its versions
     assert.equal((await markStaleFileReads(w.ledger, w.tom.id, 'main')).marked, 0);
     await sleep(20);
     writeFileSync(join(w.folder, 'note-new.md'), 'new');
-    assert.equal((await markStaleFileReads(w.ledger, w.tom.id, 'main')).marked, 1);
+    assert.match((await markStaleFileReads(w.ledger, w.tom.id, 'main')).folders ?? '', /My copies of note\.md/);
   } finally { w.cleanup(); }
 });
 
@@ -179,7 +182,7 @@ test('returning to an older engine session warns about a stale mark applied on a
     assert.deepEqual(w.ledger.pendingStale(w.tom.id, 'main'), []);
     const turn = await buildTurn(w.services, w.plan(w.chat.id), w.request({ runId: 'run_resume' }), w.route, []);
     assert.equal(turn.session?.ref, 'engine-a');
-    assert.match(turn.prompt.volatile, /source\.txt has changed/);
+    assert.match(turn.prompt.volatile, /source\.txt on .* It changed afterwards/);
   } finally { w.cleanup(); }
 });
 

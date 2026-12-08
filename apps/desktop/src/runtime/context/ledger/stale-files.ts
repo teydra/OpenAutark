@@ -1,10 +1,11 @@
 // Owns: detecting stale local file observations in the context ledger.
-// File observations that are still in context must not masquerade as current after another writer changes the file,
-// or changes its folder (a newer copy may stand under a new name).
+// File observations that are still in context must not masquerade as current after another writer changes the file:
+// that copy is set aside in place. A changed folder leaves a file's copy exact, so it is kept, and the turn gets one
+// line per changed folder (a newer copy may stand under a new name).
 // One rule for file and folder: with a recorded version, any difference is a change; without one (rows from before
 // versions were recorded, or a stat that has not landed), a modification after the row's own time is.
 import { stat } from 'node:fs/promises';
-import { dirname, normalize } from 'node:path';
+import { basename, dirname, normalize } from 'node:path';
 import type { Logger } from '../../contracts.ts';
 import type { ContextLedger } from '../../contracts/ledger.ts';
 import type { FileVersion, LedgerMark } from '../../../shared/model/context-ledger.ts';
@@ -20,9 +21,11 @@ const key = (path: string): string => process.platform === 'win32' ? normalize(p
 
 // Paths a timed-out check did not finish, per agent and thread: they go first next turn.
 const unfinished = new Map<string, string[]>();
+// Folder versions already named in a turn, per agent and thread: one line per folder change, not one per turn.
+const noticed = new Map<string, Map<string, number>>();
 
 /** Checks are bounded by concurrency and wall time; inaccessible or unchecked paths are not called stale. */
-export async function markStaleFileReads(ledger: ContextLedger, agentId: string, thread: string, log?: Pick<Logger, 'warn'>, timezone?: string): Promise<{ marked: number; unchecked: number }> {
+export async function markStaleFileReads(ledger: ContextLedger, agentId: string, thread: string, log?: Pick<Logger, 'warn'>, timezone?: string): Promise<{ marked: number; unchecked: number; folders?: string }> {
   const started = Date.now();
   const rows = ledger.items(agentId, thread, { fields: 'versions' });
   const unrecorded = new Map(ledger.fileCalls?.(agentId, thread).map(call => [call.itemId, call.observation]));
@@ -94,31 +97,56 @@ export async function markStaleFileReads(ledger: ContextLedger, agentId: string,
 
   const marks: LedgerMark[] = [];
   let unchecked = 0;
-  const time = (v: FileVersion | null | undefined): string => {
-    if (!v) return '';
-    try { return ' (' + new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: timezone }).format(new Date(v.mtimeMs)) + ')'; } catch { return ''; }
+  const at = (ms: number | undefined): string => {
+    if (ms === undefined) return '';
+    try { return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: timezone }).format(new Date(ms)); } catch { return ''; }
   };
+  const later = (v: FileVersion | null | undefined): string => v ? ` at ${at(v.mtimeMs)}` : '';
+  // The text stands where the old result stood, so it says first that the call did return the content: a model that
+  // reads only a warning there concludes it never saw the file and "corrects" answers that were right then (S3 live test).
   const mark = (itemId: string, reason: string, condensed: string) =>
     marks.push({ itemId, state: 'condensed', by: 'stale', reason, condensed });
+  const folders = new Map<string, { path: string; at?: FileVersion; files: Set<string> }>();
+  const listedNow = new Set<string>();
   for (const { itemId, readAt, seen } of reads) {
     const current = now.get(key(seen.path));
     const folderKey = key(dirname(seen.path));
     if (expired && !seen.changedDuringRead && (!done.has(key(seen.path)) || (seen.kind === 'read' && !done.has(folderKey)))) unchecked++;
     // A listing is a view of the folder itself; only proven own writes can advance its baseline.
     const recorded = seen.kind === 'list' ? seen.version && baseline.get(itemId)?.version : seen.version;
-    if (seen.changedDuringRead || current === null || (seen.kind === 'list' && baseline.get(itemId)?.dirty) || (current && changed(recorded, current, readAt))) {
+    const what = seen.kind === 'list' ? 'listing' : 'content';
+    if (seen.changedDuringRead) {
+      mark(itemId, 'file changed while it was read',
+        `I read ${seen.path} on ${at(readAt)}, but it changed while I read it, so that ${what} may be mixed and is set aside here. I open it again before relying on it.`);
+    } else if (current === null || (seen.kind === 'list' && baseline.get(itemId)?.dirty) || (current && changed(recorded, current, readAt))) {
       mark(itemId, 'file changed since it was read',
-        `The file or folder ${seen.path} has changed or disappeared${time(current)} since this observation. This old copy is out of date; open it again before relying on it.`);
-    } else if (seen.kind === 'read') { // on its own: the folder may have answered in a turn the file did not
-      const folderNow = now.get(key(dirname(seen.path)));
+        `I read ${seen.path} on ${at(readAt)} and this call returned its ${what}; what I said from it was right for that version. ` +
+        `${current === null ? 'It was removed or renamed afterwards' : `It changed afterwards${later(current)}`}, so the old ${what} is set aside here. I open it again before relying on it.`);
+    } else if (seen.kind === 'list') listedNow.add(key(seen.path));
+    else {
+      // A changed folder leaves this copy exact: the read keeps its content, and the folder gets one line (a newer file may stand beside it).
+      const folderNow = now.get(folderKey);
       if (baseline.get(itemId)?.dirty || (folderNow && changed(seen.parentVersion && baseline.get(itemId)?.version, folderNow, readAt))) {
-        mark(itemId, 'folder changed since the file was read',
-          `The folder of ${seen.path} has changed${time(folderNow)} since this observation: something was added, removed or renamed, so this copy may be out of date. List the folder and open the right file again before relying on it.`);
+        const folder = folders.get(folderKey) ?? { path: dirname(seen.path), at: folderNow ?? undefined, files: new Set<string>() };
+        folder.files.add(basename(seen.path));
+        folders.set(folderKey, folder);
       }
     }
   }
   if (marks.length) ledger.mark(agentId, thread, marks);
-  return { marked: marks.length, unchecked };
+  // Once per folder change: a folder listed again since is current, and one already named stays quiet until it changes again.
+  const said = noticed.get(scope) ?? new Map<string, number>();
+  const lines: string[] = [];
+  for (const [folderKey, folder] of folders) {
+    if (listedNow.has(folderKey)) continue;
+    const version = folder.at?.mtimeMs ?? 0;
+    if (said.get(folderKey) === version) continue;
+    said.set(folderKey, version);
+    const files = [...folder.files];
+    lines.push(`- ${folder.path} changed${later(folder.at)}: a file was added, removed or renamed. My copies of ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''} are still exactly what those files say, but a newer file may stand beside them – I list the folder before answering about its files.`);
+  }
+  noticed.set(scope, said);
+  return { marked: marks.length, unchecked, folders: lines.length ? `## Folders changed since I read files in them\n${lines.join('\n')}` : undefined };
 }
 
 /** Live fallback while a blocked rebuild still leaves the older copy in the session. */

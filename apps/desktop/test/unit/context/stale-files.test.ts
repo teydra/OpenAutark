@@ -32,6 +32,7 @@ function add(folder: string, name: string): string {
 }
 
 // Metadata only: the ledger of these tests has no view().
+let threads = 0;
 function ledgerOf(rows: Array<FileObservation | Partial<LedgerItem> | undefined>, unrecorded: Record<string, FileObservation> = {}) {
   const marks: LedgerMark[] = [];
   const items = rows.map((row, i) => ({
@@ -43,12 +44,16 @@ function ledgerOf(rows: Array<FileObservation | Partial<LedgerItem> | undefined>
     fileCalls: () => Object.entries(unrecorded).map(([itemId, observation]) => ({ itemId, observation })),
     mark: (_a: string, _t: string, m: LedgerMark[]) => marks.push(...m),
   } as unknown as ContextLedger;
+  const thread = `main-${++threads}`; // a folder already named stays quiet per thread
+  const notes: string[] = [];
+  // Marked rows, then 'folder' when the turn gets a changed-folder line (the read itself is kept).
   const run = async (log?: { warn(line: string): void }) => {
     marks.length = 0;
-    await markStaleFileReads(ledger, 'agent', 'main', log);
-    return marks.map(m => m.itemId).sort();
+    const { folders } = await markStaleFileReads(ledger, 'agent', thread, log);
+    if (folders) notes.push(folders);
+    return [...marks.map(m => m.itemId).sort(), ...(folders ? ['folder'] : [])];
   };
-  return { run, marks };
+  return { run, marks, notes };
 }
 
 async function inFolder(body: (dir: string) => Promise<void>): Promise<void> {
@@ -63,7 +68,9 @@ test('a read is current until its file changes', () => inFolder(async dir => {
   writeFileSync(path, 'a new image');
   assert.deepEqual(await run(), ['r0']);
   assert.equal(marks[0].by, 'stale');
-  assert.match(marks[0].condensed!, /out of date/);
+  // It stands where the old result stood: it says the call did return the content, or the model takes back right answers.
+  assert.match(marks[0].condensed!, /this call returned its content; what I said from it was right for that version/);
+  assert.match(marks[0].condensed!, /changed afterwards.*set aside here\. I open it again/);
 }));
 
 test('each read of a file is held against the version it saw', () => inFolder(async dir => {
@@ -82,13 +89,16 @@ test('replacement with the same mtime and size is detected by identity', () => i
   assert.deepEqual(await ledgerOf([before]).run(), ['r0']);
 }));
 
-test('a file under a new name in the folder marks the read of the old one', () => inFolder(async dir => {
-  const { run, marks } = ledgerOf([seen(add(dir, 'offer.pdf'))]);
+test('a file under a new name keeps the old read and names its folder once per change', () => inFolder(async dir => {
+  const { run, notes } = ledgerOf([seen(add(dir, 'offer.pdf'))]);
   assert.deepEqual(await run(), []);
   add(dir, 'offer-v2.pdf');
-  assert.deepEqual(await run(), ['r0']);
-  assert.equal(marks[0].reason, 'folder changed since the file was read');
-  assert.match(marks[0].condensed!, /List the folder/);
+  assert.deepEqual(await run(), ['folder'], 'the copy of offer.pdf is still exact: no mark, one line for the folder');
+  assert.match(notes[0], /^## Folders changed since I read files in them\n- .* changed at .*: .*My copies of offer\.pdf are still exactly what those files say.*I list the folder/);
+  assert.deepEqual(await run(), [], 'said once');
+  await sleep(20);
+  add(dir, 'offer-v3.pdf');
+  assert.deepEqual(await run(), ['folder'], 'a further change is named again');
 }));
 
 test('an own write, then a new file within the same second, is still seen', () => inFolder(async dir => {
@@ -100,7 +110,7 @@ test('an own write, then a new file within the same second, is still seen', () =
   assert.deepEqual(await rows.run(), []);
   await sleep(20);
   writeFileSync(join(dir, 'external.txt'), 'external');
-  assert.deepEqual(await rows.run(), ['r0']);
+  assert.deepEqual(await rows.run(), ['folder']);
 }));
 
 test('a proven own write moves the folder baseline', () => inFolder(async dir => {
@@ -116,7 +126,7 @@ test('a later read of another file in the folder does not hide a new entry', () 
   const scan = seen(add(dir, 'scan0007.jpg'));
   add(dir, 'scan0008.jpg');
   const listing = seen(dir, 'list');
-  assert.deepEqual(await ledgerOf([scan, seen(notes)]).run(), ['r0']);
+  assert.deepEqual(await ledgerOf([scan, seen(notes)]).run(), ['folder']);
   add(dir, 'scan0009.jpg');
   assert.deepEqual(await ledgerOf([listing, seen(notes)]).run(), ['r0']);
 }));
@@ -127,14 +137,14 @@ test('outside addition before my write or listing is never absorbed', () => inFo
   const before = version(dir);
   const mine = add(dir, 'mine.txt');
   const write = { ...seen(mine, 'write'), parentBefore: before };
-  assert.deepEqual(await ledgerOf([first, write]).run(), ['r0']);
-  assert.deepEqual(await ledgerOf([first, seen(dir, 'list')]).run(), ['r0']);
-  assert.deepEqual(await ledgerOf([first, seen(mine, 'write')]).run(), ['r0']);
+  assert.deepEqual(await ledgerOf([first, write]).run(), ['folder']);
+  assert.deepEqual(await ledgerOf([first, seen(dir, 'list')]).run(), [], 'a current listing already shows the outside file');
+  assert.deepEqual(await ledgerOf([first, seen(mine, 'write')]).run(), ['folder']);
 }));
 
 test('a read already marked stale is not marked a second time', () => inFolder(async dir => {
   const first = seen(add(dir, 'a.txt'));
-  add(dir, 'outside.txt');
+  writeFileSync(first.path, 'changed content');
   const row = { itemId: 'once', state: 'keep', createdAt: Date.now(), fileObservation: first };
   let count = 0;
   const ledger = { items: () => [row], fileCalls: () => [], mark: () => { count++; row.state = 'condensed'; } } as unknown as ContextLedger;
@@ -154,7 +164,7 @@ test('observations in another folder do not move the baseline', () => inFolder(a
   mkdirSync(sub);
   const first = seen(add(dir, 'a.txt'));
   add(dir, 'external.txt');
-  assert.deepEqual(await ledgerOf([first, seen(add(sub, 'b.txt'), 'write'), seen(sub, 'list')]).run(), ['r0']);
+  assert.deepEqual(await ledgerOf([first, seen(add(sub, 'b.txt'), 'write'), seen(sub, 'list')]).run(), ['folder']);
 }));
 
 test('a hidden or nested own write still moves the baseline; hidden and nested reads are not marked', () => inFolder(async dir => {
@@ -207,7 +217,7 @@ test('without a version, a change after the row\'s time marks it: a legacy row a
   assert.deepEqual(await pending.run(), ['r0']);
 }));
 
-test('without a version, a new entry after the row\'s time marks the read and the listing', () => inFolder(async dir => {
+test('without a version, a new entry after the row\'s time names the read\'s folder and marks the listing', () => inFolder(async dir => {
   const path = join(dir, 'a.txt');
   writeFileSync(path, 'a');
   await sleep(20);
@@ -215,7 +225,7 @@ test('without a version, a new entry after the row\'s time marks the read and th
   const listing = ledgerOf([{ path: dir, kind: 'list' }]);
   await sleep(20);
   writeFileSync(join(dir, 'b.txt'), 'b');
-  assert.deepEqual(await read.run(), ['r0']);
+  assert.deepEqual(await read.run(), ['folder']);
   assert.deepEqual(await listing.run(), ['r0']);
 }));
 
@@ -313,8 +323,8 @@ test('a folder that answered is judged although its file did not', () => inFolde
   const real = fsPromises.stat;
   try {
     statAnswers(real, 0, asked => asked === path);
-    assert.deepEqual(await rows.run(), ['r0']);
-    assert.equal(rows.marks[0].reason, 'folder changed since the file was read');
+    assert.deepEqual(await rows.run(), ['folder']);
+    assert.equal(rows.marks.length, 0);
   } finally { statAnswers(real); }
 }));
 
