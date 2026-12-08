@@ -28,7 +28,7 @@ const realCall = rpc.call;
 
 afterEach(() => { Object.assign(rpc, { call: realCall }); settings.value = null; systemInfo.value = null; });
 
-test('FCMXDOS3: ChatGPT picked on the phone while its page is on an older PC – the error names that PC, nothing of the pick stays', async () => {
+test('Older PC: ChatGPT picked on the phone while its page is on an older PC – the error names that PC, nothing of the pick stays', async () => {
   const sent: unknown[] = [];
   Object.assign(rpc, { call: async (method: string, params: unknown) => {
     sent.push([method, params]);
