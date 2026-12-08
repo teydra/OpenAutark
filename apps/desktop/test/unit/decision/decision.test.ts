@@ -40,7 +40,7 @@ test('validation: unknown option and "none" give no choice; confidence is clampe
   const hub = new DecisionHub({ backends: [llm.backend] });
   assert.deepEqual(await hub.decide(choice), { confidence: 0, by: 'x', outcome: 'unsure' });
   answer = { choice: 'none', confidence: 0.9, by: 'x' };
-  assert.deepEqual(await hub.decide(choice), { confidence: 0.9, by: 'x', outcome: 'none_fit' });
+  assert.deepEqual(await hub.decide(choice), { confidence: 0.9, by: 'x', outcome: 'none_fit', none: true });
   answer = { choice: 'TIMER', confidence: 7, by: 'x' };
   assert.deepEqual(await hub.decide(choice), { choice: 'timer', confidence: 1, by: 'x', outcome: 'choice' });
   answer = { value: true, confidence: 0.8, by: 'x' };
@@ -53,7 +53,7 @@ test('outcome: "none" at 0.8 is none_fit, at 0.3 unsure; a low-confidence pick i
   const hub = new DecisionHub({ backends: [llm.backend] });
   assert.equal((await hub.decide(choice)).outcome, 'none_fit');
   answer = { choice: 'none', confidence: 0.3, by: 'x' };
-  assert.deepEqual(await hub.decide(choice), { confidence: 0.3, by: 'x', outcome: 'unsure' });
+  assert.deepEqual(await hub.decide(choice), { confidence: 0.3, by: 'x', outcome: 'unsure', none: true });
   answer = { choice: 'none', confidence: SURE_CONFIDENCE, by: 'x' };
   assert.equal((await hub.decide(choice)).outcome, 'none_fit', 'the threshold itself counts as sure');
   answer = { choice: 'timer', confidence: 0.3, by: 'x' };
@@ -115,10 +115,10 @@ test('explain: a picked "none" keeps its reason and second, sure or not; without
   let confidence = 0.9;
   const hub = new DecisionHub({ backends: [stub('x', () => ({ choice: 'none', confidence, by: 'x', reason: 'Neither\nfits.', second: { choice: 'Timer', reason: 'closest' } })).backend] });
   const said = { reason: 'Neither fits.', second: { choice: 'timer', reason: 'closest' } };
-  assert.deepEqual(await hub.decide({ ...choice, explain: true }), { confidence: 0.9, by: 'x', outcome: 'none_fit', ...said });
+  assert.deepEqual(await hub.decide({ ...choice, explain: true }), { confidence: 0.9, by: 'x', outcome: 'none_fit', none: true, ...said });
   confidence = 0.3;
-  assert.deepEqual(await hub.decide({ ...choice, explain: true }), { confidence: 0.3, by: 'x', outcome: 'unsure', ...said });
-  assert.deepEqual(await hub.decide(choice), { confidence: 0.3, by: 'x', outcome: 'unsure' });
+  assert.deepEqual(await hub.decide({ ...choice, explain: true }), { confidence: 0.3, by: 'x', outcome: 'unsure', none: true, ...said });
+  assert.deepEqual(await hub.decide(choice), { confidence: 0.3, by: 'x', outcome: 'unsure', none: true });
 });
 
 test('LLM backend uses a JSON schema and parses structured or text JSON', async () => {
