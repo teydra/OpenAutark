@@ -11,7 +11,7 @@
 // secret (the problem detail is redacted by the runtime).
 
 import { useState } from 'preact/hooks';
-import type { RepairReleases, RepairState } from '../../shared/model/repair.ts';
+import { needsKeyring, type RepairReleases, type RepairState } from '../../shared/model/repair.ts';
 import { confirm, ConfirmHost } from '../lib/dialog.tsx';
 import { errorText } from '../lib/rpc.ts';
 import { fullDate } from '../lib/format.ts';
@@ -30,8 +30,8 @@ export function RepairScreen(props: { state: RepairState }) {
   const [releases, setReleases] = useState<{ page: number; result: RepairReleases } | null>(null);
   if (!problem) return null;
   const [needed, followUp] = problem.bridgeVersions ?? [];
-  const needsKeyring = problem.code.startsWith('keyring_');
-  const canRestore = !needsKeyring && problem.code !== 'device_key_unavailable';
+  const keyringNeeded = needsKeyring(problem.code);
+  const canRestore = !keyringNeeded && problem.code !== 'device_key_unavailable';
   const copies = state.backups.filter((copy) => restorable(copy, state.appSchema));
   const text = problemText(problem, copies, os === 'linux');
   const twoChoices = !!needed || problem.code === 'data_unreadable';
@@ -94,8 +94,8 @@ export function RepairScreen(props: { state: RepairState }) {
         <Icon name="warning-circle" size={28} />
         <h1 id="repair-title">{text.title}</h1>
         {text.body.map((line) => <p key={line}>{line}</p>)}
-        {problem.detail && !twoChoices && !needsKeyring && <p class="repair-detail">{problem.detail}</p>}
-        {needsKeyring ? (
+        {problem.detail && !twoChoices && !keyringNeeded && <p class="repair-detail">{problem.detail}</p>}
+        {keyringNeeded ? (
           <>
             <Button variant="primary" class="repair-main" busy={busy === 'retry'} disabled={busy !== null} onClick={() => void retry()}>Try again</Button>
             <div class="repair-links">
@@ -166,9 +166,9 @@ export function RepairScreen(props: { state: RepairState }) {
             </div>
           </section>
         )}
-        {!twoChoices && (!needsKeyring || more) && (
+        {!twoChoices && (!keyringNeeded || more) && (
           <div class="repair-actions">
-            {needsKeyring && <Button disabled={busy !== null} onClick={toggleVersions} aria-expanded={versionsOpen}>Other version…</Button>}
+            {keyringNeeded && <Button disabled={busy !== null} onClick={toggleVersions} aria-expanded={versionsOpen}>Other version…</Button>}
             {state.canExportData && <Button busy={busy === 'export'} disabled={busy !== null} onClick={() => void exportZip()}>Export my data</Button>}
             {state.canStartFresh && <Button busy={busy === 'fresh'} disabled={busy !== null} onClick={() => void fresh()}>Start fresh – keep my old data</Button>}
             <Button busy={busy === 'diagnostics'} disabled={busy !== null} onClick={() => void diagnostics()}>Export diagnostics</Button>

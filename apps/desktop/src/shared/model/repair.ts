@@ -16,6 +16,11 @@ export type StartProblemCode =
   | 'keyring_locked' // Linux: the keyring waits for the person (unlock it, or set a new one's password); the start then goes on
   | 'crash_loop'; // several starts in a row ended before the runtime was stable
 
+/** Whether this repair code means the person must unlock or set up the OS keyring. */
+export function needsKeyring(code: StartProblemCode | string | undefined): boolean {
+  return code === 'keyring_unavailable' || code === 'keyring_locked';
+}
+
 export interface StartProblem {
   code: StartProblemCode;
   /** Short, redacted English text of the underlying error (never a stack trace or a secret). */
