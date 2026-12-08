@@ -35,7 +35,7 @@ export const fetchPublicBytes: PublicFetch = async (url, maxBytes, signal) => {
     if (Buffer.isBuffer(result)) return result;
     url = publicFetchRedirect(url, result);
   }
-  throw new Error('Too many skill download redirects.');
+  throw new Error('Too many download redirects.');
 };
 
 /** Permit same-origin GitHub API redirects to the replacement repo, with the original ref query. */
@@ -44,7 +44,7 @@ export function publicFetchRedirect(from: URL, location: string): URL {
   const apiRedirect = from.origin === 'https://api.github.com' && to.origin === from.origin;
   const dest = publicFetchUrl(to.href, apiRedirect);
   if (dest.origin !== from.origin && !(from.hostname === 'github.com' && dest.hostname === 'codeload.github.com')) {
-    throw new Error('That skill download redirects to another site. Install from the final URL directly.');
+    throw new Error('The download redirects to another site. Use the final URL directly.');
   }
   return dest;
 }
@@ -58,7 +58,7 @@ function readOnce(url: URL, maxBytes: number, signal: AbortSignal): Promise<Buff
         lookup(hostname, { family: 4, all: true }, (error, addresses) => {
           if (error) return callback(error, '', 4);
           const address = addresses.find(({ address }) => isPublicIPv4(address));
-          if (!address) return callback(new Error('Skill downloads require a public IPv4 address.'), '', 4);
+          if (!address) return callback(new Error('Downloads require a public IPv4 address.'), '', 4);
           callback(null, address.address, 4);
         });
       },
@@ -70,13 +70,13 @@ function readOnce(url: URL, maxBytes: number, signal: AbortSignal): Promise<Buff
           response.destroy();
           return;
         }
-        if (status !== 200) throw new Error(`Skill download returned HTTP ${status}.`);
-        if (Number(response.headers['content-length']) > maxBytes) throw new Error('Skill download exceeds its size limit.');
+        if (status !== 200) throw new Error(`Download returned HTTP ${status}.`);
+        if (Number(response.headers['content-length']) > maxBytes) throw new Error('Download exceeds its size limit.');
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of response as AsyncIterable<Buffer>) {
           size += chunk.length;
-          if (size > maxBytes) throw new Error('Skill download exceeds its size limit.');
+          if (size > maxBytes) throw new Error('Download exceeds its size limit.');
           chunks.push(chunk);
         }
         resolve(Buffer.concat(chunks));
