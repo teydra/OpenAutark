@@ -89,6 +89,7 @@ export interface HostServicesDeps extends TimerHooks {
   /** 19.11.2026: this PC's Update button pressed from another of the owner's PCs (updates-wiring.ts updateNow): its updater's verdict (E4). */
   update?(): Promise<HostOps['app.update']['result']>;
   repairFresh?(schema?: number): void;
+  repairRelaunch?(): void;
   repairDownloads?(): string;
   /** Default process.platform (tests set it). */
   platform?: NodeJS.Platform;
@@ -139,7 +140,10 @@ export class HostServices {
   async handle(request: HostRequest): Promise<unknown> {
     const args = request.args as Record<string, unknown>;
     switch (request.op) {
-      case 'storage.ready': return { available: !(await this.storageProblem()) };
+      case 'storage.ready': {
+        const reason = await this.storageProblem();
+        return (reason ? { available: false, reason } : { available: true }) satisfies Result<'storage.ready'>;
+      }
       case 'encrypt': return this.encrypt(args as Args<'encrypt'>);
       case 'decrypt': return this.decrypt(args as Args<'decrypt'>);
       case 'notify': return this.notify(args as Args<'notify'>);
@@ -184,6 +188,10 @@ export class HostServices {
         if (!this.deps.repairFresh) throw new WorkforceError('unavailable', 'Starting fresh is not available here.');
         this.deps.repairFresh(typeof args.schema === 'number' && Number.isSafeInteger(args.schema) ? args.schema : undefined);
         return { ok: true } satisfies Result<'repair.fresh'>;
+      case 'repair.relaunch':
+        if (!this.deps.repairRelaunch) throw new WorkforceError('unavailable', 'Opening Autark again is not available here.');
+        this.deps.repairRelaunch();
+        return { ok: true } satisfies Result<'repair.relaunch'>;
       case 'repair.downloads':
         if (!this.deps.repairDownloads) throw new WorkforceError('unavailable', 'Downloads is not available here.');
         return { path: this.deps.repairDownloads() } satisfies Result<'repair.downloads'>;
