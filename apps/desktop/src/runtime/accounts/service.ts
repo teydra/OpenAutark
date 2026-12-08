@@ -275,7 +275,6 @@ export class AccountServiceImpl implements AccountServiceContract {
   async login(id: string, options: { page?: boolean; away?: boolean } = {}): Promise<{ started: boolean; url?: string } & AwaySignIn> {
     const account = this.require(id);
     const result = AcpPlans.handles(account.provider) ? await this.acp.login(account) : await this.signIns.login(account, options.page === true, options.away === true);
-    this.homes.started(account);
     return result;
   }
 

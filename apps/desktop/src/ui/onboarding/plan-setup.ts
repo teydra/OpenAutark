@@ -1,6 +1,7 @@
 // The model setup's three plan buttons (plan-actions.tsx) each add an account and start its official sign-in.
-// Install a missing CLI first, then accounts.add creates a separate sign-in profile. Existing accounts stay as
-// they are. Wait for this account's sign-in through events and a re-check on window focus (no timer of its own, no
+// Install a missing CLI first, then accounts.add creates a separate sign-in profile – or signs in to the one of this plan
+// that never signed in, so "Start again" leaves no second entry (runtime/accounts/cli-homes.ts). Accounts that signed in
+// stay as they are. Wait for this account's sign-in through events and a re-check on window focus (no timer of its own, no
 // polling), then report that it signed in. No model turn is sent, even when another account already works.
 // "Google plan" is Google Antigravity (personal Google accounts), which keeps one sign-in per PC: a second click names
 // the one that works. AF-024 (Autark-Plus #24): a refused sign-in ends the flow with the agent's reason, and the install
@@ -75,6 +76,8 @@ export interface PlanEnv {
   show: (view: PlanView) => void;
   /** Refused or stopped sign-ins by account id (lib/store.ts signInFailures): a new one ends the flow with its reason. */
   failures?: { peek(): Failures; subscribe(fn: (value: Failures) => void): () => void };
+  /** A new attempt on an account replaces what its last one said (lib/store.ts forgetSignInFailure). */
+  forget?: (id: string) => void;
   /** The timer of the install's and the sign-in start's deadlines (the browser wait has none: the runtime's clock ends it). */
   deadline?: (ms: number, fire: () => void) => () => void;
 }
@@ -166,6 +169,8 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
       away = { code, paste };
     } catch (error) { return cancelled ? CANCELLED : fail('sign-in', 'sign-in', messageOf(error, 'Could not start the sign-in – try again.')); }
     if (cancelled) return CANCELLED;
+    // the same entry as a stopped attempt: its old reason goes (a new one that already arrived stays)
+    if (known[account.id] && env.failures?.peek()[account.id] === known[account.id]) env.forget?.(account.id);
     // the account as the signal holds it now (an event may have brought its sign-in already)
     const fresh = env.accounts.peek().find((entry) => entry.id === account.id) ?? account;
     if (isPlanSignedIn(fresh)) return fresh;

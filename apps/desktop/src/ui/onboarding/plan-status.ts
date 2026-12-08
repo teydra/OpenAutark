@@ -14,8 +14,9 @@ export function clearPlanSignInError(id: string): void {
 }
 
 effect(() => {
-  const view = planFlow.value.view;
-  if (view?.tone !== 'error' || !view.accountId) return;
-  const account = accounts.value.find((entry) => entry.id === view.accountId);
-  if (account && isPlanSignedIn(account)) clearPlanSignInError(account.id);
+  const { view, running } = planFlow.value;
+  if (running || view?.tone !== 'error') return;
+  const entries = accounts.value.filter((entry) => entry.provider === view.provider);
+  const target = entries.find((entry) => entry.id === view.accountId);
+  if (target ? isPlanSignedIn(target) : entries.some(isPlanSignedIn)) planFlow.value = { running: null };
 });

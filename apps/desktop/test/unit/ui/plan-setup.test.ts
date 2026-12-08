@@ -182,6 +182,20 @@ test('opening the sign-in page again asks the runtime and opens the page it hand
   assert.deepEqual(await flow.done, { ok: true, accountId: 'acc_new' });
 });
 
+test('"Start again" on the same entry drops the old reason its row shows; a new one still ends the flow', async () => {
+  const h = harness();
+  const old = { message: signInStopped(5 * 60_000), at: 1 };
+  h.failures.value = { acc_new: old }; // the stopped attempt before: add answers with that entry again
+  const forgotten: string[] = [];
+  const forget = (id: string) => { forgotten.push(id); h.failures.value = {}; };
+  const flow = startPlanSetup('codex', { ...h.env, forget });
+  await until(() => h.focus.size === 1, 'waiting');
+  assert.deepEqual(forgotten, ['acc_new']);
+  h.failures.value = { acc_new: { ...old, at: 2 } };
+  assert.equal((await flow.done).ok, false);
+  assert.deepEqual(forgotten, ['acc_new']);
+});
+
 test('a late sign-in clears only its own expired error, and retrying clears it immediately', async () => {
   const h = harness();
   const waiting = account('acc_new', 'claude', { state: 'needs_login' });
@@ -308,4 +322,26 @@ test('the model setup retains the plan buttons and the reserved sign-in link cel
   assert.ok(card.includes('<ModelSetup connections />'), 'first run and Settings share the setup');
   assert.doesNotMatch(setup, /uses=|\bdecision\b|\bembeddings\b/i);
   assert.ok(setup.includes('<ConnectionForm '));
+});
+
+
+test('a later sign-in clears the stopped plan line when its old account is gone', () => {
+  accounts.value = [];
+  planFlow.value = { running: null, view: { provider: 'codex', step: 'sign-in', text: 'Stopped', tone: 'error', retry: true, accountId: 'old' } };
+  accounts.value = [account('new', 'codex')];
+  assert.equal(planFlow.value.view, undefined);
+  accounts.value = [];
+});
+
+test('another provider or a running flow does not clear the stopped line', () => {
+  accounts.value = [];
+  const view: PlanView = { provider: 'codex', step: 'sign-in', text: 'Stopped', tone: 'error', retry: true, accountId: 'old' };
+  planFlow.value = { running: null, view };
+  accounts.value = [account('other', 'claude')];
+  assert.equal(planFlow.value.view, view);
+  planFlow.value = { running: 'codex', view };
+  accounts.value = [account('old', 'codex')];
+  assert.equal(planFlow.value.view, view);
+  planFlow.value = { running: null };
+  accounts.value = [];
 });
