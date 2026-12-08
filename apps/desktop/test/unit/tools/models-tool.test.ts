@@ -15,7 +15,8 @@ import { standardFile } from '../context/standard-file.ts'; // KI-Texte 02.12.20
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readdirSync, readFileSync } from 'node:fs';
-import { T0, account, agent, mode, setup, standardSetup } from '../models/harness.ts';
+import { T0, TEST_PRIORS, account, agent, mode, setup, standardSetup } from '../models/harness.ts';
+import { Priors } from '../../../src/runtime/models/priors.ts';
 import { modelTools } from '../../../src/runtime/tools/builtin/models.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import { agentOrgTools } from '../../../src/runtime/tools/builtin/agents-org.ts';
@@ -69,7 +70,7 @@ test('video animation: Opus is listed above Sol, Sol shows its negative fit; fac
   assert.equal(lineOf(text, OPUS), `- ${OPUS} (Claude Opus 5.5) · frontier · plan · low–max · fit +0.90`); // TEST_PRIORS carry no prices or smarts
   assert.match(text, /^Models I can use for video animation, best first/);
   assert.match(text, /model\.set/);
-  assert.ok(!text.includes('AA '), 'no AA data without AA rows');
+  assert.ok(!/ · AA \d/.test(text) && !text.includes(' · ours: '), 'no AA index and no note without them in the priors');
 
   // The video mode's own work: its minimum tier (strong) drops the small models, lines add strong/weak kinds.
   const own = await list(h.services, agent('ag_vic', { mode: 'video' }), 'video');
@@ -78,6 +79,29 @@ test('video animation: Opus is listed above Sol, Sol shows its negative fit; fac
   assert.ok(!own.includes('claude-haiku-5-5') && !own.includes('gpt-6-luna'), 'below the mode tier');
   assert.match(lineOf(own, SOL), /fit -0\.70 · strong: coding \+0\.80, research \+0\.80, chat \+0\.40$/);
   assert.match(lineOf(own, OPUS), /strong: coding \+0\.70, chat \+0\.40 · weak: cheap chat -0\.60/);
+});
+
+test('model ratings feed (08.12.2026): the AA index and our note of the priors in use stand on the model line', async () => {
+  const raw = TEST_PRIORS.data;
+  const priors = Priors.parse({
+    ...raw,
+    models: raw.models.map((entry) => entry.match === 'claude-opus-5-5*' ? { ...entry, smarts: 94, note: 'Good for: leading. Not for: helper calls.' } : entry),
+    aaIndex: { claudeopus55: 59.04, gpt62sol: 57, 'Not A Base': 3, gpt6luna: 'x' },
+  });
+  assert.deepEqual(priors.data.aaIndex, { claudeopus55: 59, gpt62sol: 57 }, 'only plain bases with a plausible index');
+  const h = await standardSetup({ priors });
+  const text = await list(h.services, agent('ag_ada'), 'general', { category: 'coding' });
+  assert.match(lineOf(text, OPUS), / · smarts 94 · AA 59 · ours: Good for: leading\. Not for: helper calls\.$/);
+  assert.ok(!/ · AA \d/.test(lineOf(text, SOL)) && !lineOf(text, SOL).includes('ours:'), 'GPT-6.1 Sol has neither');
+  assert.match(text, /AA = Artificial Analysis intelligence index at the strongest effort \(artificialanalysis\.ai\)/, 'the legend names the source');
+  // a model we do not rate yet carries AA's index by its name; our judgement of its predecessor, never the predecessor's note
+  assert.equal(priors.aaIndexOf('gpt-6.2-sol'), 57);
+  assert.equal(priors.aaIndexOf('claude-opus-5-5[1m]'), 59);
+  assert.equal(priors.aaIndexOf('anthropic/claude-opus-5-5'), 59);
+  assert.equal(priors.aaIndexOf('claude-opus-5-6'), undefined);
+  const next = priors.forNewer('claude-opus-5-6')!;
+  assert.equal(next.smarts, 94);
+  assert.equal(next.note, undefined);
 });
 
 test('a ceiling-strong agent sees no frontier models', async () => {

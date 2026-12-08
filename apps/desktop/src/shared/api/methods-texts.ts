@@ -9,7 +9,7 @@ export type TextLevel = 'standard' | 'company' | 'agent';
 /** One editable text as Settings › AI and an agent's prompt view show it. */
 export interface TextBlock {
   /**
-   * 'how' (the team's standard "How I work"), 'language', 'security/trust/<topic>' (a Trust AI agreement), 'system' (the
+   * 'how' (the team's standard "How I work"), 'company-how' (the company's own lines that add to it), 'language', 'security/trust/<topic>' (a Trust AI agreement), 'system' (the
    * agent's own SYSTEM.md: its role and what it has) or 'human' (the person's lines to the agent, HUMAN.md).
    */
   id: string;

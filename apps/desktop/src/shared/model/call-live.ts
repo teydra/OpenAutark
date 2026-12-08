@@ -68,6 +68,7 @@ export interface VoiceEngineOffer {
   available: boolean;
   /** Why not available ("paid use is off", "2 calls already run on this login"). */
   why?: string;
+  off?: true; // not switched on by the person (no plan turned on for calls, realtime voice off): never a voice they expect
 }
 
 export interface CallVoiceState {
@@ -426,11 +427,13 @@ declare module '../api/methods.ts' {
     /** P3. The Calls page. */
     'calls.recent': { params: { limit?: number }; result: { calls: RecentCall[] } };
     /** P4. Which voice engines can run for a call in this chat now, and which Auto picks. */
-    'calls.engines': { params: { conversationId: string }; result: { engines: VoiceEngineOffer[]; auto: VoiceEngineId } };
+    'calls.engines': { params: { conversationId: string }; result: { engines: VoiceEngineOffer[]; auto: VoiceEngineId; expected?: VoiceEngineId } };
     /** P4. webrtc engines: the device's SDP offer → the provider's answer (the runtime creates the call with its credentials). */
     'calls.voiceOffer': { params: { callId: string; sdp: string; renew?: boolean }; result: { sdp: string } };
     /** P4. Fallback when the runtime has no sideband: the device relays the provider's data-channel events. */
     'calls.voiceEvents': { params: { callId: string; events: unknown[] }; result: { ok: true } };
+    /** 3.1.100. The live voice the call should run on did not start on this device: the one line why (in the call and the log). */
+    'calls.voiceMiss': { params: { conversationId: string; engine: VoiceEngineId; why: string; callId?: string }; result: { line: string } };
     /** P4. The Audio Port's address; rotate: a new token (returned once). */
     'calls.audioPort': { params: { rotate?: boolean }; result: { on: boolean; url?: string; token?: string } };
   }

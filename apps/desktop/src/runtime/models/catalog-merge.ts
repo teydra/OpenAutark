@@ -189,14 +189,16 @@ export function priceFor(input: { local: boolean; prior?: PriorEntry; model: str
   return fed ? { inputPerM: fed.inputPerM, outputPerM: fed.outputPerM, source: 'feed' } : undefined;
 }
 
-/** smarts, price and relCost of a model (buildModel and fromRow agree, so a rebuild compares equal). */
-function valueFields(input: { provider: ProviderId; model: string; prior?: PriorEntry; tier: Tier; feed?: FeedPrices }): Pick<ModelInfo, 'relCost' | 'smarts' | 'price'> {
+/** smarts, AA index, our note, price and relCost of a model (buildModel and fromRow agree, so a rebuild compares equal). */
+function valueFields(input: { provider: ProviderId; model: string; prior?: PriorEntry; tier: Tier; feed?: FeedPrices; aaIndex?: number }): Pick<ModelInfo, 'relCost' | 'smarts' | 'aaIndex' | 'note' | 'price'> {
   const local = LOCAL_PROVIDERS.has(input.provider);
   const media = staticMediaModel(input.provider, input.model);
   const price = media ? undefined : priceFor({ local, prior: input.prior, model: input.model, feed: input.feed });
   return {
     relCost: media?.relCost ?? relCostFor({ local, prior: input.prior, tier: input.tier, price }),
     ...(input.prior?.smarts !== undefined ? { smarts: input.prior.smarts } : {}),
+    ...(input.aaIndex !== undefined ? { aaIndex: input.aaIndex } : {}),
+    ...(input.prior?.note ? { note: input.prior.note } : {}),
     ...(price ? { price } : {}),
   };
 }
@@ -234,7 +236,7 @@ export function buildModel(input: BuildInput): ModelInfo {
   const name = listed.name && listed.name !== listed.model ? listed.name : (familyOnly ? undefined : prior?.name) ?? listed.model;
   const info: ModelInfo = {
     id, provider, model: listed.model, name: name.slice(0, 200), engine, efforts, defaultEffort, caps, tier,
-    ...valueFields({ provider, model: listed.model, prior, tier, feed: input.feed }),
+    ...valueFields({ provider, model: listed.model, prior, tier, feed: input.feed, aaIndex: input.priors.aaIndexOf(listed.model) }),
     strengths: strengthsFor(prior, special),
     available: false, accounts: [], functions: functionsOf(special), source: sourceLabel(provider, input.owner ?? provider),
   };
@@ -265,7 +267,7 @@ export function fromRow(row: ModelRow, priors: Priors, feed?: FeedPrices): Model
     id: row.id, provider, model: row.model, name: row.name, engine: row.engine as EngineId,
     efforts: normalizeEfforts(json<unknown[]>(row.efforts, [])), defaultEffort: normalizeEffort(row.default_effort ?? undefined),
     caps, tier,
-    ...valueFields({ provider, model: row.model, prior, tier, feed }),
+    ...valueFields({ provider, model: row.model, prior, tier, feed, aaIndex: priors.aaIndexOf(row.model) }),
     strengths: neverOutside(fillNever(json<Record<string, number>>(row.strengths, {}), special), special),
     available: row.available === 1, accounts: json<string[]>(row.accounts, []), functions: functionsOf(special),
     source: sourceLabel(provider, ownerOf(row.id)),
