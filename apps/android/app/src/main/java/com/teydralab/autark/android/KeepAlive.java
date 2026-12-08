@@ -16,10 +16,9 @@
 // "Call running" (its line "AI voice (machine-generated)", CallVoiceNote) / "Recording" with the time and End on the channel "voice" (End asks the page through
 // MainActivity.voiceStop → {t:'voice.stop'}; with no page to ask the notice goes by itself). Meanwhile it holds a
 // partial wake lock (when the manifest grants WAKE_LOCK) and, for a call, the audio focus; when the voice ends it is the
-// plain service again. The to-do bubble's call (phoneuse/BubbleCall, bubbleCall()) gets the same hold, "Call running"
-// notice and – since 20.11.2026, when the bubble records the call itself (phoneuse/Mic) – the microphone type too, so the
-// call keeps hearing with the screen off; where Android refuses that type, the plain type stays (foreground()) and the
-// call says so once the microphone goes silent. End ends it. What the page and the bubble want is kept in static fields that
+// plain service again. The to-do bubble's call is the page's call (PhoneRoutes.call), so it gets this hold through the
+// page's voice; with the microphone type the call keeps hearing with the screen off, and where Android refuses that type,
+// the plain type stays (foreground()). End ends it. What the page and the bubble want is kept in static fields that
 // voice() and bubbleCall() always set and the created service follows (apply), so an 'off' that comes before the
 // service exists is never lost. 28.11.2026 (task_ce8270pp, "Include phone audio"): while a dictation take hears the
 // phone's sound (phoneAudio(), from phoneuse/PhoneAudioAsk right after the person's yes, while it is in front) the

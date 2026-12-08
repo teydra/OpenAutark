@@ -32,12 +32,11 @@
 // again; ✓, a toast names the task and who got it – "✓ Task “…” → Mia": its agent owner, else the assistant that sorts
 // it (BubbleChat.receiverId, agents.get), else "✓ Task “…” added"; an entry Autark refuses for good (a result with
 // every title in `failed` too) comes back into the panel with its words and why. No chat is looked up for a send: the head
-// says "To: Your tasks" (BubbleChat.destination). Call (owner 19.11.2026: without the app coming up): the panel folds to the
-// dot and the call runs in the bubble (BubbleCall) – in the call's own chat (task_244tjyzf, BubbleTarget: the chat last
-// opened in the app on this phone or picked with a long press on Call, kept per company; the PC's last chat only seeds it
-// once), with its agent (the draft's shots go there first as a silent line), the dot
-// shows the agent's initial in a live ring, and one tap on it ends the call. A failure keeps everything and says one
-// line. Hide (owner 19.11.2026): dragging the dot shows a ✕ at the bottom centre;
+// says "To: Your tasks" (BubbleChat.destination). Call: the panel folds to the dot and opens the same page call as the
+// app's call button (PhoneRoutes.call) in the call's own chat (task_244tjyzf, BubbleTarget: the chat last opened in the
+// app on this phone or picked with a long press on Call, kept per company; the PC's last chat only seeds it once); the
+// page owns the call, the dot only opens the bubble. A call that does not start within 20 s is said in one line and
+// reported to the PC (phone.log call.failed). Hide (owner 19.11.2026): dragging the dot shows a ✕ at the bottom centre;
 // dropped there, the button is hidden ("hidden" in SharedPreferences "todo_button") – hidden is hidden, no tab – until
 // the person pulls it out of the round icon in the Autark app's top row (BubblePull: it comes out under the finger and
 // follows it; while it is out there is no second one, and the page's icon hears out() through BubblePull.changed).
