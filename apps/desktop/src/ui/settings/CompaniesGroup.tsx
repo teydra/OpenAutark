@@ -8,7 +8,7 @@
 // this one), the others keep it – asks once. Delete asks twice: what goes, with "Export first…", then the company's name typed. Both are
 // companies.remove: its folder goes to the recycle bin once it has stopped, and the one open here hands over to the next.
 // The only company on this PC has neither. Desktop window only; the group sits last, so nothing below it moves when it
-// arrives.
+// arrives. A phone or browser gets one line instead, with no buttons (Konrad 08.12.2026: companies stay PC-only).
 // 20.11.2026: Leave, Delete and Export… are the profile menu's ⋯ too (shell/ProfileMenu.tsx); the rules sit in company-actions.ts.
 // Owns: these rows, the import pick and the two confirmations. Never: removes, exports or imports anything itself (the
 // runtime and main do).
@@ -111,6 +111,7 @@ export function CompaniesGroup() {
   const shown = platform === 'desktop' && can('companies.list');
   const list = companyList.use(shown); // the profile menu's list too (settings-lists.ts): again after every reconnect
   const load = companyList.reload;
+  if (platform !== 'desktop') return <Group title="Companies" id="settings-companies"><Row label="Companies are managed on the PC" /></Group>;
   if (!shown || !list.length) return null;
   const only = list.length === 1;
   const remove = async (entry: CompanyEntry) => {
