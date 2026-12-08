@@ -197,6 +197,16 @@ test('badge, idle, displays and screenshot ops', async () => {
   await rejectsWith(h.host.handle({ id: 2, type: 'host', op: 'nope' as HostOp, args: {} } as HostRequest), 'bad_request');
 });
 
+test('memory ops: Chromium\'s reading in kilobytes with the commit when there is one, relief counts the pages that went', async () => {
+  await rejectsWith(harness().call('memory.info', {}), 'unavailable');
+  let swap = true;
+  const h = harness({ memory: { read: () => ({ total: 12_000, free: 1_500, ...(swap ? { swapTotal: 22_000, swapFree: 250 } : {}) }), relieve: () => 3 } });
+  assert.deepEqual(await h.call('memory.info', {}), { totalKb: 12_000, freeKb: 1_500, swapTotalKb: 22_000, swapFreeKb: 250 });
+  swap = false;
+  assert.deepEqual(await h.call('memory.info', {}), { totalKb: 12_000, freeKb: 1_500 }, 'macOS: no commit');
+  assert.deepEqual(await h.call('memory.relieve', {}), { tabs: 3 });
+});
+
 test('bytes sent to the runtime never drag a shared buffer pool along', async () => {
   const { ownBytes } = await import('../../../src/main/capture.ts');
   const pool = new Uint8Array(64).fill(7);
