@@ -50,7 +50,7 @@
 // Never: includes the agent's own lines among the new ones or other status lines, skips past a line that is held back (it must reach
 // the agent later in full; a row still streaming holds no final text and is passed – its answer takes a new seq at
 // the end), advances the member cursor, or shows the
-// owner's Telegram or phone-bubble line without the note the delta gives it (context/render.ts viaNote) – a steered
+// owner's Telegram or phone-bubble line without the note the delta gives it (context/via-note.ts) – a steered
 // line is not delivered again.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -61,7 +61,8 @@ import { messageLevel, type Member, type Message } from '../../shared/model/chat
 export const NEW_LINES = 'New lines while I work:';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { renderContext } from '../context/delta.ts';
-import { viaNote, suggestionTag, agentBody, attachmentLines, changeNotice, elideApps, lineIndex, lineLabel, neutralize, replyLine, stateNote, type RenderContext } from '../context/render.ts';
+import { viaNote } from '../context/via-note.ts';
+import { suggestionTag, agentBody, attachmentLines, changeNotice, elideApps, lineIndex, lineLabel, neutralize, replyLine, stateNote, type RenderContext } from '../context/render.ts';
 import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { isRecording } from '../context/attachments.ts';
 import { ultraNote } from '../context/split-section.ts'; // B-057 S17: a steered line that suggested Ultra keeps its note
