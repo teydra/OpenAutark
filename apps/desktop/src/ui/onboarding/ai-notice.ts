@@ -16,12 +16,14 @@ import { resetClock } from '../lib/limits.ts';
 import { securityOf, type Settings } from '../../shared/model/system.ts';
 import { navigate } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
-import { accounts, loaded, models, route, settings } from '../lib/store.ts';
+import { accounts, loaded, models, route, settings, updateSettings } from '../lib/store.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice } from '../shell/notices.ts';
-import { noUsableModel } from './first-run-model.ts';
+import { asksPaidUse, noUsableModel } from './first-run-model.ts';
 
 export const AI_NOTICE_ID = 'no-ai';
 export const AI_NOTICE_TEXT = "No AI is connected yet – your team can't start.";
+/** 08.12.2026: the only AI is a key billed per use while paid use is off (runtime accounts/paid-lock.ts). */
+export const PAID_NOTICE_TEXT = "Your AI key is billed per use, and paid use is off – your team can't start.";
 export const SECURE_NOTICE_ID = 'secure-mode';
 export const SECURE_NOTICE_TEXT = 'Secure mode: the app asks you before the team goes beyond what you opened.';
 export const SECURE_NOTICE_ACTION = 'Security settings';
@@ -40,16 +42,23 @@ export interface AiNoticeInput {
   readable: boolean;
   models: readonly ModelInfo[];
   accounts: readonly Account[];
+  /** settings.json `routing` – whether paid use is allowed. */
+  routing?: Settings['routing'];
 }
 
 /** The band line while no model can answer after the first run, or null. */
-export function aiNotice(input: AiNoticeInput, connect: () => void, now = Date.now()): Notice | null {
+export function aiNotice(input: AiNoticeInput, connect: () => void, now = Date.now(), allowPaid: () => unknown = () => undefined): Notice | null {
   if ((!input.tasks && !input.chat) || !input.loaded || !input.readable || input.onboarding?.step !== 'done') return null;
   const reset = firstQuotaReset(input.accounts, now);
   if (reset !== undefined) return {
     id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup,
     text: 'Model accounts used up until ' + resetClock(reset, now),
     actions: [{ label: 'Use another account', run: connect }],
+  };
+  if (input.tasks && input.routing && asksPaidUse(input.accounts, { routing: input.routing })) return {
+    id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup,
+    text: PAID_NOTICE_TEXT,
+    actions: [{ label: 'Allow', run: allowPaid }],
   };
   if (!input.tasks || !noUsableModel(input.models, input.accounts)) return null;
   return {
@@ -112,7 +121,9 @@ export function registerAiNotice(): () => void {
         readable: can('accounts.list'),
         models: models.value,
         accounts: accounts.value,
-      }, () => navigate({ view: 'settings', section: 'models' }));
+        routing: settings.value?.routing,
+      }, () => navigate({ view: 'settings', section: 'models' }), Date.now(),
+      () => updateSettings({ routing: { allowPaidFallback: true } }));
     }),
     registerNotice(() => secureNotice({ settings: settings.value, loaded: loaded.value, writable: can('settings.update') },
       () => navigate({ view: 'settings', section: 'security' }))),

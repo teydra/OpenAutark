@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
-import { AI_NOTICE_ID, AI_NOTICE_TEXT, aiNotice, type AiNoticeInput } from '../../../src/ui/onboarding/ai-notice.ts';
+import { AI_NOTICE_ID, AI_NOTICE_TEXT, PAID_NOTICE_TEXT, aiNotice, type AiNoticeInput } from '../../../src/ui/onboarding/ai-notice.ts';
 import { resetClock } from '../../../src/ui/lib/limits.ts';
 import { NOTICE_PRIORITY } from '../../../src/ui/shell/notices.ts';
 
@@ -87,4 +87,22 @@ test('a free accepted account, an unknown reading or explicitly permitted extra 
   assert.equal(noBanner([used, account({ id: 'other', provider: 'claude', state: 'unknown' })]), null);
   assert.equal(noBanner([{ ...used, extraUsage: true }]), null);
   assert.equal(noBanner([scoped]), null, 'a model-specific window does not exhaust the account');
+});
+
+test('08.12.2026: a serving key billed per use is all there is and paid use is off – the line says so with Allow', () => {
+  const key = account({ provider: 'anthropic', auth: 'api_key' });
+  const off = { allowPaidFallback: false } as AiNoticeInput['routing'];
+  const allowed: string[] = [];
+  const notice = aiNotice(input({ accounts: [key], models: [model()], routing: off }), () => undefined, Date.now(), () => allowed.push('paid'));
+  assert.equal(notice?.id, AI_NOTICE_ID);
+  assert.equal(notice?.text, "Your AI key is billed per use, and paid use is off – your team can't start.");
+  assert.equal(PAID_NOTICE_TEXT, notice?.text);
+  assert.equal(notice?.tone, 'warn');
+  assert.deepEqual(notice?.actions?.map((action) => action.label), ['Allow']);
+  notice?.actions?.[0].run();
+  assert.deepEqual(allowed, ['paid']);
+  assert.equal(aiNotice(input({ accounts: [key], models: [model()], routing: { allowPaidFallback: true } as AiNoticeInput['routing'] }), () => undefined), null, 'allowed: the team runs');
+  assert.equal(aiNotice(input({ accounts: [account(), key], models: [model()], routing: off }), () => undefined), null, 'a plan beside it answers');
+  assert.equal(aiNotice(input({ accounts: [account({ provider: 'anthropic', auth: 'api_key', state: 'error' })], routing: off }), () => undefined)?.text, AI_NOTICE_TEXT, 'a broken key: nothing answers, not a question of paying');
+  assert.equal(aiNotice(input({ accounts: [key], models: [model()], routing: off, tasks: false, chat: true }), () => undefined), null, 'the Tasks page only');
 });

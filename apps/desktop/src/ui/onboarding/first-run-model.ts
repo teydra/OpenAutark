@@ -62,12 +62,14 @@ export function noUsableModel(models: readonly ModelInfo[], accounts: readonly A
 
 /**
  * 08.12.2026: a connected key is billed per use and paid use is off (the default), so no turn would run on it (runtime
- * accounts/paid-lock.ts holds the work without a word) – the AI card asks before the person goes on.
+ * accounts/paid-lock.ts holds the work without a word) – the AI card asks before the person goes on, and after setup
+ * the Tasks page's AI notice (ai-notice.ts) says it with [Allow].
  */
-export function asksPaidUse(accounts: readonly Account[], settings: Pick<Settings, 'routing'> | null): boolean {
-  // Only when a paid key is all there is: beside a plan or a local server the work runs without it, and the global
-  // switch would also let paid use in where the person has a plan – more than the question says.
-  const usable = accounts.filter((account) => account.enabled);
+export function asksPaidUse(accounts: readonly Account[], settings: Pick<Settings, 'routing'> | null | undefined): boolean {
+  // Only when a serving paid key is all there is: beside a plan or a local server the work runs without it, and the
+  // global switch would also let paid use in where the person has a plan – more than the question says. A broken key
+  // is not asked about paying.
+  const usable = accounts.filter((account) => account.enabled && SERVING.has(account.state));
   return Boolean(settings) && !settings!.routing.allowPaidFallback && usable.length > 0 && usable.every((account) => accountCharge(account) === 'paid');
 }
 
