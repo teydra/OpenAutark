@@ -25,6 +25,9 @@ final class Route {
 
     /** How long the direct addresses get before the tunnel is opened (a LAN answers in milliseconds). */
     static final long DIRECT_MS = DirectPipe.CONNECT_MS;
+    /** The window of a direct try while the tunnel already carries the page (PhoneConnection.tryDirect): nobody waits on it,
+     *  so a busy PC's late upgrade answer still counts (08.12.2026). */
+    static final long UPGRADE_MS = DirectPipe.CONNECT_MS + DirectPipe.UPGRADE_ANSWER_MS;
     /** How long one address dials alone before the next one starts too (the PC's devices/reach.ts STAGGER_MS). */
     static final long STAGGER_MS = 250;
     /** Addresses remembered as the last that carried a channel (a phone has a few PCs, each a few addresses). */

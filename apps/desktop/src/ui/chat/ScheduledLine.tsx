@@ -8,7 +8,7 @@
 import type { Message } from '../../shared/model/chat.ts';
 import { fullDate, time } from '../lib/format.ts';
 import { setChatPanel } from '../lib/shell-state.ts';
-import { whenText } from './details/Schedules.tsx';
+import { whenText } from '../tasks/ScheduleTiming.tsx';
 
 /** The line's words: "Scheduled · Mon 09:00 · Weekly recap" (or the stored text). */
 export function scheduledLabel(message: Message, now = Date.now()): string {

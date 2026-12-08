@@ -68,6 +68,14 @@ export interface Host {
   };
   /** Called by the host on resume/suspend/lock/unlock so timers can re-arm, (B-044) 'online' when the app window's network came back, and 'ac'/'battery' for the power source. */
   onPower(listener: (event: PowerEvent) => void): () => void;
+  /**
+   * 08.12.2026: this PC's memory as main reads it (Windows: swapTotal/swapFree = commit limit / commit available,
+   * system/memory-reading.ts) and main's own relief while turns wait (hidden browser pages go). Missing headless.
+   */
+  memory?: {
+    info(): Promise<HostOps['memory.info']['result']>;
+    relieve(): Promise<HostOps['memory.relieve']['result']>;
+  };
   /** Seconds since last user input on this machine (human-presence for computer use). */
   idleSeconds(): Promise<number>;
   /** Keeps the system awake while long work runs; returns a release function. */
@@ -82,6 +90,8 @@ export interface Host {
   restart?(): Promise<void>;
   /** Repair only: a full app relaunch moves the company after Chromium releases its locks. */
   repairFresh?(schema?: number): Promise<void>;
+  /** Repair only: quits and opens the app again, so Chromium asks the OS keyring anew. */
+  repairRelaunch?(): Promise<void>;
   repairDownloads?(): Promise<string>;
   /** MM7: long start work is about to run before the runtime is ready (applying a staged restore); the host waits longer. */
   extendBoot?(reason: 'restore'): Promise<void>;

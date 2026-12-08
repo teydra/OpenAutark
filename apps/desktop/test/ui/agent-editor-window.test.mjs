@@ -1,5 +1,6 @@
 // Electron window check of the agent editor, the agent's menu and restore (Umbau Einfachheit) with the demo engine in
 // an isolated test profile:
+//   * the regular New agent dialog can prefill from an optional home folder and save it on hire;
 //   * Edit on the agent page opens the small editor (avatar, name, role, instructions); an untouched editor has
 //     nothing to save; an emoji avatar with a palette color, then an uploaded image (cropped and scaled in the page,
 //     stored as an image file) – each saved as one agents.update; role and instructions (SYSTEM.md) save the same way;
@@ -15,7 +16,7 @@
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,6 +63,28 @@ test('agent editor: avatars, role and instructions, the title menu, duplicate, a
   const ravi = await rpc.call('agents.create', { name: 'Ravi', role: 'Writer', managerId: lena.id });
   const pia = await rpc.call('agents.create', { name: 'Pia', role: 'Producer', managerId: manager.id });
   const get = async (id) => (await rpc.call('agents.list', { includeArchived: true })).find((agent) => agent.id === id);
+
+  // The same New agent dialog hires normally, or with an optional home on the desktop.
+  const project = path.join(profile, 'project');
+  await mkdir(project);
+  await writeFile(path.join(project, 'agent.json'), JSON.stringify({ name: 'Site developer', role: 'Build the site' }));
+  await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, project);
+  await go('#/team');
+  await page.locator('.sidebar [data-cell="add"]').getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: 'Agent', exact: true }).click();
+  const hire = page.getByRole('dialog', { name: 'New agent' });
+  assert.equal(await hire.getByRole('button', { name: 'Create' }).isDisabled(), true);
+  await hire.getByRole('button', { name: 'Home folder…' }).click();
+  await hire.getByLabel('Home folder', { exact: true }).waitFor();
+  assert.equal(await hire.getByLabel('Home folder', { exact: true }).inputValue(), project);
+  assert.equal(await hire.getByLabel('Name', { exact: true }).inputValue(), 'Site developer');
+  assert.equal(await hire.getByLabel('Role', { exact: true }).inputValue(), 'Build the site');
+  await hire.getByLabel('Role', { exact: true }).fill('Maintain the site');
+  await hire.getByRole('button', { name: 'Create' }).click();
+  await hire.waitFor({ state: 'hidden' });
+  const developer = (await rpc.call('agents.list')).find((agent) => agent.name === 'Site developer');
+  assert.equal(developer?.role, 'Maintain the site');
+  assert.equal((await rpc.call('agents.core', { agentId: developer.id })).home?.path, project);
 
   const editor = page.locator('form.agent-editor');
   const openEditor = async (agentId) => {

@@ -228,7 +228,7 @@ test('claude status: a signed-out account is needs_login without starting the pr
   const crashed = claudeSetup({ status: { code: 1, json: '' }, init: INIT });
   assert.equal((await crashed.engine.checkAccount(claudeAccount())).state, 'error', 'a CLI that did not answer says nothing about the login');
   const missing = claudeSetup({}, { installed: false });
-  assert.equal((await missing.engine.checkAccount(claudeAccount())).state, 'error');
+  assert.deepEqual(await missing.engine.checkAccount(claudeAccount()), { state: 'error', message: 'Claude Code is not installed.', missing: true });
   assert.deepEqual(await missing.engine.listModels(claudeAccount()), CLAUDE_MODELS, 'not installed: the static list');
 });
 

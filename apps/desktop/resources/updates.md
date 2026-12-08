@@ -5,6 +5,38 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.36
+
+Calls: a call leaves one item in its chat (summary, "Transcript"); call lines are no chat rows, unread marks, previews or
+pushes, but I read them as before. The call screen has Mute, Audio, End and a voice switch; there is no Stop button,
+saying "Stop" still stops the work. The Calls tab has one entry per chat. A live voice that cannot start says why in the
+call. Free voice also speaks on a PC without system voices, and speech during an answer is kept. A turn-taking floor for
+several agents in one call exists behind calls.floor.mode, which is off.
+Parts: ai.partsAtOnce (Settings › AI, 1–100, default 8) says how many parts run at once. The standing text on parts is
+new, and in Settings › AI the company adds its own lines to how its agents work (text company-how). My live context shows what my parts said since my last turn, and a
+part sees what its other parts said. models.list shows an Artificial Analysis index and our own practice notes.
+Tasks: nobody named means Autark picks the owner and says why; unsure goes to the space's lead, else the personal
+manager. tasks.add and tasks.update with for "team" answer that pick as routed. No agent is a fixed default owner. Every
+few hours a cheap model writes <data>/company-picture.md (who is on what), on a plan or local model only; 1:1 chats and
+groups that not every agent is in stay out.
+Phones: work on a phone goes through phone.* with phone use on, including state, install, settings and app list. adb,
+fastboot and scrcpy from a shell are refused where Autark sees them.
+Messages: a dictated message carries the mark ⟦Diktat⟧.
+Accounts: Grok Build plan login; Kimi Code installs with a button; local Ollama models get a context window that fits the
+prompt (extra autark-ctx/… entries in `ollama list` are Autark's and copy no weights).
+Memory: a turn that waits for memory starts by itself when it is back; Autark first frees its own (idle engines, hidden
+tabs). A long wait shows on the live line and as a Memory line in STATUS.md.
+Smaller changes: PDFs show whole in the app; failed file writes say why; the approval notice's Open shows the buttons;
+Windows helpers open no console window; an agent that restarts itself more than 30 times in 10 minutes pauses its
+automatic restarts for 10 minutes; first setup has a language choice, a shorter greeting and no video over step 1.
+
+Memory hints and automatic notes state a go-ahead only when a person's own words or the cited note say so; a status
+line ("wait ended", "open again") or a colleague's reply is none. A transcript that is only a login's name counts as no
+speech. The phone app talks only to a PC on 0.3.35 or newer.
+
+What an older version may have left behind: an automatic memory note may claim an OK nobody gave – check such a note
+against the person's own words before acting on it.
+
 ## 0.3.35
 
 Calls are rebuilt: a call sheet, a Calls page, an in-call screen with mute, Stop and hang-up, an incoming card, a call

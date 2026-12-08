@@ -83,6 +83,7 @@ test('a failed setup is not kept: the next call looks for Codex again', async ()
   const [first, second] = await Promise.all([engine.run(turnInput({ runId: 'run_1' }).input), engine.run(turnInput({ runId: 'run_2' }).input)]);
   assert.equal(first.stop, 'error');
   assert.equal(second.stop, 'error');
+  assert.deepEqual(await engine.checkAccount(account()), { state: 'error', message: 'Codex is not installed.', missing: true }, 'the typed marker the install follows');
   assert.equal(fake.calls.length, 0);
   present = true;
   assert.equal((await engine.run(turnInput({ runId: 'run_3' }).input)).stop, 'done');

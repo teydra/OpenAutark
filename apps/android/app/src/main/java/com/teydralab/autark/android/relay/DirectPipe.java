@@ -18,6 +18,8 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
     static final int MAX_MESSAGE = 8 * 1024 * 1024 + 1024;
     /** One try per address: the TCP connect and the upgrade answer each within this. */
     static final int CONNECT_MS = 1_500;
+    /** The upgrade answer's bound when the tunnel already carries the page (PhoneConnection.tryDirect): a busy PC answers late, and nobody waits for it. */
+    static final int UPGRADE_ANSWER_MS = 5_000;
     private static final long WATCHDOG_MS = 65_000;
     /** Addresses tried per PC (the PC lists at most 8). */
     static final int MAX_ADDRESSES = 8;
@@ -29,9 +31,12 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
     private DirectPipe() {}
 
     /** Opens `url` (ws://host:port/peer/phone); throws when nothing answers within CONNECT_MS. */
-    public static DirectPipe open(String url) throws IOException {
+    public static DirectPipe open(String url) throws IOException { return open(url, CONNECT_MS); }
+
+    /** The same with `answerMs` for the upgrade answer (the TCP connect keeps CONNECT_MS). */
+    static DirectPipe open(String url, int answerMs) throws IOException {
         DirectPipe pipe = new DirectPipe();
-        pipe.ws = WebSocketClient.connect(url, pipe, MAX_MESSAGE, CONNECT_MS);
+        pipe.ws = WebSocketClient.connect(url, pipe, MAX_MESSAGE, CONNECT_MS, answerMs);
         if (pipe.closed) throw new IOException("The PC closed the direct connection.");
         return pipe;
     }
@@ -58,17 +63,69 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
         return url + "?to=" + fingerprint.toLowerCase(Locale.ROOT);
     }
 
-    /** One opener per usable address, in the PC's order (`fingerprint`: the PC meant; null names none). */
-    static List<Route.Opener> openers(List<String> addresses, String fingerprint) {
+    /** One opener per usable address, those on this phone's own networks first, else in the PC's order (`fingerprint`: the PC meant; null names none). */
+    static List<Route.Opener> openers(List<String> addresses, String fingerprint) { return openers(addresses, fingerprint, CONNECT_MS, ownNets()); }
+
+    /** The same with the upgrade answer's bound (`answerMs`) and the phone's own IPv4 networks (`nets`, {address, prefix}). */
+    static List<Route.Opener> openers(List<String> addresses, String fingerprint, int answerMs, List<int[]> nets) {
         List<Route.Opener> out = new ArrayList<>();
-        for (String address : addresses) {
+        for (String address : nearFirst(addresses, nets)) {
             String url = url(address, fingerprint);
-            if (url != null && out.size() < MAX_ADDRESSES) out.add(Route.keyed(url, () -> open(url))); // Route tries the one that last carried a channel first
+            if (url != null && out.size() < MAX_ADDRESSES) out.add(Route.keyed(url, () -> open(url, answerMs))); // Route tries the one that last carried a channel first
         }
         return out;
     }
 
-    static List<Route.Opener> openers(List<String> addresses) { return openers(addresses, null); }
+    static List<Route.Opener> openers(List<String> addresses) { return openers(addresses, null, CONNECT_MS, java.util.Collections.<int[]>emptyList()); }
+
+    /**
+     * 08.12.2026: the addresses on one of this phone's own IPv4 networks first, the rest in the PC's order. A PC lists its
+     * tailnet address first (pwa/urls.ts peerAddresses), and every address that never answers holds the next one back by
+     * Route.STAGGER_MS – the home LAN's address could start late in its window on a phone without the tailnet.
+     */
+    static List<String> nearFirst(List<String> addresses, List<int[]> nets) {
+        List<String> near = new ArrayList<>(), rest = new ArrayList<>();
+        for (String address : addresses) (onNet(address, nets) ? near : rest).add(address);
+        near.addAll(rest);
+        return near;
+    }
+
+    private static boolean onNet(String address, List<int[]> nets) {
+        Integer ip = ipv4(address);
+        if (ip == null) return false;
+        for (int[] net : nets) {
+            int mask = net[1] <= 0 ? 0 : (int) (0xFFFFFFFFL << (32 - Math.min(32, net[1])));
+            if (net[1] >= 8 && (ip & mask) == (net[0] & mask)) return true; // a /0../7 "network" says nothing
+        }
+        return false;
+    }
+
+    /** The IPv4 literal of an http(s) address as one int, or null (a name, IPv6). */
+    static Integer ipv4(String address) {
+        try {
+            String host = URI.create(address).getHost();
+            if (host == null || !host.matches("\\d{1,3}(\\.\\d{1,3}){3}")) return null;
+            int out = 0;
+            for (String part : host.split("\\.")) { int b = Integer.parseInt(part); if (b > 255) return null; out = (out << 8) | b; }
+            return out;
+        } catch (IllegalArgumentException error) { return null; }
+    }
+
+    /** This phone's own IPv4 networks now ({address, prefix length}); none when they can't be read. */
+    static List<int[]> ownNets() {
+        List<int[]> out = new ArrayList<>();
+        try {
+            for (java.net.NetworkInterface nif : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                if (!nif.isUp() || nif.isLoopback()) continue;
+                for (java.net.InterfaceAddress entry : nif.getInterfaceAddresses()) {
+                    byte[] raw = entry.getAddress() == null ? null : entry.getAddress().getAddress();
+                    if (raw == null || raw.length != 4) continue;
+                    out.add(new int[] { ((raw[0] & 255) << 24) | ((raw[1] & 255) << 16) | ((raw[2] & 255) << 8) | (raw[3] & 255), entry.getNetworkPrefixLength() });
+                }
+            }
+        } catch (java.net.SocketException | RuntimeException error) { /* none: the PC's order stays */ }
+        return out;
+    }
 
     @Override public void listen(Pipe.Listener listener) { this.listener = listener; }
 

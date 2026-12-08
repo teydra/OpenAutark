@@ -66,9 +66,11 @@ tells the AI.
   `companies.ts` (several companies per installation, §3; leaving or deleting one: `company-remove.ts`),
   `host-services.ts` (notifications with their sound, §4.2),
   `updates/*` (electron-updater state machine; on macOS, where Squirrel.Mac refuses an ad-hoc signed app, an own
-  self-update `updates/mac-self-update.ts`), `keyring-name.ts` (a data folder moved from the old name keeps that name
+  self-update `updates/mac-self-update.ts`; a Linux `.deb` install – `host/package-format.ts` – only offers the new
+  `.deb` as a download), `keyring-name.ts` (a data folder moved from the old name keeps that name
   for the OS keyring in `<data>/keyring-name` until `ready`; the folder itself is moved by an older release – data still
-  in the old folder gets the 0.3.14 advice, §3 Database), `launcher*.ts` ("Start with Windows" = keep agents running:
+  in the old folder gets the 0.3.14 advice, §3 Database), `linux-keyring.ts` (outside KDE a start asks the Secret
+  Service also on a desktop Chromium does not know), `launcher*.ts` ("Start with Windows" = keep agents running:
   one per-user Task Scheduler task, `run-state.json`, `next-due.json`), `protocols/*` (`app://`, `wf-sandbox://`,
   `wf-file://`), `session-guards.ts` (microphone only for our page while armed), `workspace-*.ts` and `side-driver/`
   (§10), `media-analyzer*.ts` and `media-preview*.ts` (keyframes, audio decode, image prep, video previews – two
@@ -2334,7 +2336,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   handshake, 4003 otherwise –,
   then the same frames, keepalive 30 s) – and else through the meeting server's tunnel. Settings ›
   Devices › Connection shows each phone's way and its bytes direct and via the server today (`rendezvous/phone-traffic.ts`,
-  `RelayState.phones`; one "phone traffic" log line per day; a phone whose tunnel bytes today pass a quarter of the
+  `RelayState.phones`; one "phone traffic" log line per day, which alone also has each phone's time direct and via the
+  tunnel (`directMs`/`relayMs`) and the day's `directShare` in percent; a phone whose tunnel bytes today pass a quarter of the
   server's daily budget per device is one `fallback` line in STATUS.md). **No WebRTC on phones** (02.12.2026,
   identity-sync §6 answer 4; it ran from 16.11.2026, F25): a phone links by a stored or seen address directly, else
   through the tunnel – phones move only data. WebRTC stays PC ↔ PC (`rendezvous/pc-rtc.ts` with the guards of
@@ -3438,7 +3441,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | wf terminal client | `runtime/wf-cli/*`, the agents' shim `runtime/engines/wf-shim.ts` |
 | Feedback mailbox and team inbox | `runtime/feedback/*` (`inbox.ts` the fetch and tombstones, `letter.ts` checks an opened letter), `runtime/wf-cli/feedback.ts` (`wf feedback list/show/mark`), `ui/feedback/FeedbackInbox.tsx`, `resources/feedback/{receiver.json,firestore.rules,firebase.json}` |
 | Release environment | `code/scripts/desktop-release/` (tools and preflight only), `apps/desktop/scripts/package-desktop.mjs`, `scripts/nsis-build.mjs` |
-| Native release CI | `release-from-compiled.yml` packages Linux and macOS from the release-tag checkout; the runner archives the tracked desktop tree as `compiled-vX.Y.Z.zip` and uploads it and the tested binaries into an unpublished draft. No local ZIP or digest input. Windows uses `windows-release-unpacked.yml` and stays locally signed and packaged. |
+| Native release CI | `release-from-compiled.yml` packages Linux (AppImage and `.deb`; `linux-deb.yml` checks the `.deb` on pull requests that touch packaging) and macOS from the release-tag checkout; the runner archives the tracked desktop tree as `compiled-vX.Y.Z.zip` and uploads it and the tested binaries into an unpublished draft. No local ZIP or digest input. Windows uses `windows-release-unpacked.yml` and stays locally signed and packaged. |
 
 ## 15. Build, run, test
 

@@ -4,9 +4,11 @@
 // browser" for a browser agent's confirm (BrowserTodo.tsx), else one "Done"; a finished one says when. "Can't do…"
 // replaces it with one line why (the asker hears it). F07 take guard: while its recorder records or holds an unsent
 // take, leaving its chat, declining or removing asks "Discard recording?" first.
-// 04.12.2026 (A3 rule 4): only the person's own tools draw here (a timer, their own recording, a mini-app, Done …), with
-// the block's own header – no bare variant. An ask someone else made is never drawn here: its line is the drawing;
-// "Open browser" stays. The take guard also sees a recording made at the ask's line in the room.
+// 04.12.2026 (A3 rule 4): the person's own tools draw here (a timer, their own recording, a mini-app, Done …), with
+// the block's own header – no bare variant. An ask someone else made is not drawn a second time: its line is the drawing;
+// "Open browser" stays. An ask with no line (a security request, tasks/approval-todo.ts) is drawn here – nowhere else in
+// its room could answer it (benchmark 08.12.2026: the notice's Open led to a request without buttons). The take guard
+// also sees a recording made at the ask's line in the room.
 // 04.12.2026 (a task opens as the normal chat): it stands under the task's start message (chat/TaskStart.tsx), or in the
 // task's details (TaskFacts.tsx) when an ask's line is the start; one menu for a task wherever it is drawn (menuOfTask).
 // Owns: the tool's body, the reason line, the take guard, the menu's handlers and which menu a task gets. Never: the
@@ -135,7 +137,7 @@ export function TodoWidget(props: { task: TaskView; now: number }) {
     return <p class="todo-tool todo-finished">{task.status === 'dropped' ? 'Dropped' : `${when[0].toUpperCase()}${when.slice(1)}`}{task.result?.summary ? ` · ${task.result.summary}` : ''}</p>;
   }
   if (reason) return <DeclineReason task={task} onClose={() => { declining.value = null; }} />;
-  if (isAskTask(task)) return browser ? <BrowserTodo task={task} target={browser} /> : <BrowserTodoNote task={task} />; // its line or the head's card draws the ask
+  if (isAskTask(task) && task.messageId) return browser ? <BrowserTodo task={task} target={browser} /> : <BrowserTodoNote task={task} />; // its line draws the ask
   const app = appWidgetOf(task.widget);
   const label = todoLabel(task);
   return (

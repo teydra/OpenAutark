@@ -5,6 +5,8 @@
 // before it; live 05.–08.11.2026 a rebuild took 4.5 min and the person's line waited for the whole turn: same chat median
 // 535 s, 0 of 18 lines folded) is tried again every STEER_RETRY_MS while that same turn runs. A held line or a line the
 // turn already has is not tried again; when the turn ends, the queued wake brings the line in the next turn as before.
+// 08.12.2026: the moment the turn gets its engine, what it refused before is tried at once (kick), so a line sent while the
+// turn was set up still makes its first request.
 // Owns: that order, the retry and its timers. Never: steers itself (dispatch-steer.ts does), moves a cursor, or outlives stop().
 
 import type { SteerResult } from './dispatch-steer.ts';
@@ -14,7 +16,7 @@ export const STEER_RETRY_MS = 2000;
 
 /** Folds per agent and chat: one at a time, refused ones tried again, all stopped with the dispatcher. */
 export class FoldRetries {
-  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly timers = new Map<string, { timer: ReturnType<typeof setTimeout>; retry: () => void }>();
   private readonly chains = new Map<string, Promise<SteerResult>>();
   private readonly retryMs: number;
 
@@ -40,20 +42,27 @@ export class FoldRetries {
 
   private arm(key: string, attempt: () => Promise<SteerResult>, stillRunning: () => boolean): void {
     if (this.timers.has(key)) return; // one retry per agent and chat: it reads every unseen line anyway
-    const timer = setTimeout(() => {
+    const retry = () => {
+      clearTimeout(timer);
       this.timers.delete(key);
       if (!stillRunning()) return;
       void this.serial(key, attempt).then((result) => { if (result === 'refused' && stillRunning()) this.arm(key, attempt, stillRunning); });
-    }, this.retryMs);
+    };
+    const timer = setTimeout(retry, this.retryMs);
     timer.unref?.();
-    this.timers.set(key, timer);
+    this.timers.set(key, { timer, retry });
+  }
+
+  /** Runs the armed retries whose key starts with `prefix` now, in the order they were armed. */
+  kick(prefix: string): void {
+    for (const [key, armed] of [...this.timers]) if (key.startsWith(prefix)) armed.retry();
   }
 
   /** Is a retry armed for this agent and chat (tests)? */
   armed(key: string): boolean { return this.timers.has(key); }
 
   stop(): void {
-    for (const timer of this.timers.values()) clearTimeout(timer);
+    for (const { timer } of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
   }
 }

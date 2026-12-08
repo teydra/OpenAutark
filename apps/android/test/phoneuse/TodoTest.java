@@ -327,7 +327,7 @@ public final class TodoTest {
         check(button.contains("if (next != Look.PANEL) endTyping();"));
         // Owner 20.11.2026 (Home and Back vanished with the keyboard): the overlay never takes key focus; the words come
         // through BubbleTyping, an app window, so the keyboard stays below the navigation bar.
-        check(!button.contains("&= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE") && button.contains("BubbleTyping.begin(service, now, now.length(),"));
+        check(!button.contains("&= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE") && button.contains("BubbleTyping.begin(service, now, BubbleCaret.at(at, now.length()),"));
         check(button.contains("TYPE_ACCESSIBILITY_OVERLAY"));
         // JPEG 85, the post's client id reused, the text only in the RPC (no log of it, no preference of it).
         check(button.contains("CompressFormat.JPEG, 85"));
@@ -379,7 +379,7 @@ public final class TodoTest {
         // pass through the dot too; a hold ends with its window; dictated words reach the typing field.
         check(service.contains("AccessibilityNodeInfo root = front();") && service.contains("AccessibilityNodeInfo front = front();") && service.split("getRootInActiveWindow", -1).length == 2);
         check(service.contains("if (button != null) button.passThrough(true);") && service.contains("BubbleTyping.aiGesture("));
-        check(button.contains("dropHold(); // a hold whose window went") && button.contains("if (typing) BubbleTyping.set(text);"));
+        check(button.contains("dropHold(); // a hold whose window went") && button.contains("if (typing) BubbleTyping.set(text, caret);"));
         // Send while recording: the words first, then it sends
         check(button.contains("sendAfter = picture;") && button.contains("submit(words, picture);"));
         // one ask of the PC per link, only the language field is read, the kept one belongs to its PC

@@ -30,7 +30,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      FEED: ${{ runner.temp }}/model-priors.json
       FEED_URL: https://openautark.com/model-priors.json
       CLOUDFLARE_ACCOUNT_ID: 2768f7f8b2b0799172576f6eb024cb8a
     steps:
@@ -40,6 +39,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '24.22.2'
+      - name: Place the feed file # the runner context exists only inside steps
+        run: echo "FEED=$RUNNER_TEMP/model-priors.json" >> "$GITHUB_ENV"
       - name: Build the rating
         env:
           ARTIFICIAL_ANALYSIS_API_KEY: ${{ secrets.ARTIFICIAL_ANALYSIS_API_KEY }}

@@ -29,9 +29,10 @@ test('compatible: text steered during a tool call reaches the model after that t
   const engine = new CompatibleEngine({ apiKey: async () => 'sk-test' });
   const acc = account({ provider: 'compatible', auth: 'api', baseUrl: `${server.url}/v1` });
   const accepted: boolean[] = [];
+  const takenAfter: number[] = [];
   const { input } = turnInput({
     account: acc, model: 'm',
-    callTool: async () => { accepted.push(await engine.steer('run_1', STEER)); return { content: [{ type: 'text', text: 'created' }] }; },
+    callTool: async () => { accepted.push(await engine.steer('run_1', STEER, () => { takenAfter.push(server.hits('/v1/chat/completions').length); })); return { content: [{ type: 'text', text: 'created' }] }; },
   });
   assert.equal(await engine.steer('run_1', STEER), false, 'not running yet');
   const result = await engine.run(input);
@@ -41,6 +42,7 @@ test('compatible: text steered during a tool call reaches the model after that t
   const roles = second.body.messages.map((m: any) => m.role);
   assert.deepEqual(roles, ['system', 'user', 'assistant', 'tool', 'user'], 'after the tool result, never inside the call');
   assert.equal(second.body.messages[4].content, STEER);
+  assert.deepEqual(takenAfter, [2], 'taken once the request that carries it answered, not when it was queued');
   assert.equal(await engine.steer('run_1', STEER), false, 'the turn ended: nothing is accepted');
 });
 

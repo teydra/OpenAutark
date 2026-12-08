@@ -1,0 +1,206 @@
+// Owns: the phone's way back from the tunnel to direct (08.12.2026: the owner's S23 fell to the tunnel at 01:22 after a
+// short Wi-Fi drop and stayed there for the night) on a host JVM – DirectAgain's steps; a page on the tunnel moving to a
+// direct channel with no resume and no network change (a real pinned handshake against a loopback stand-in of the PC's
+// /peer/phone, the tunnel closed after); and the phone's own network first in the PC's address list (DirectPipe.nearFirst),
+// so a live LAN address behind six that never answer still wins inside the 1.5 s window.
+// Never: a test against a real PC, Wi-Fi or mobile data (a phone does that).
+package com.teydralab.autark.android.relay;
+
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.TimeUnit;
+import org.bouncycastle.math.ec.rfc7748.X25519;
+
+public final class DirectAgainTest {
+    private static int assertions;
+
+    public static void main(String[] args) throws Exception {
+        steps();
+        nearFirst();
+        liveLanBehindDeadOnes();
+        String root = System.getProperty("autark.android");
+        Map<String, Object> link = Json.object(new String(Files.readAllBytes(Paths.get(root, "../desktop/test/link-vectors/link-v1.json")), StandardCharsets.UTF_8));
+        @SuppressWarnings("unchecked") Map<String, Object> handshake = (Map<String, Object>) link.get("handshake");
+        tunnelMovesToDirectWithoutResume(handshake);
+        System.out.println(assertions + " direct-again assertions passed.");
+    }
+
+    /** 30 s, 1 min, 2 min, then every 5 min while direct keeps failing; a reset (resume, a direct channel) starts over. */
+    private static void steps() {
+        DirectAgain again = new DirectAgain();
+        check(again.waitMs(0) == Long.MAX_VALUE && !again.due(0), "nothing planned before the page rides the tunnel");
+        again.onTunnel(1_000);
+        check(!again.due(30_999) && again.due(31_000) && again.waitMs(1_000) == 30_000, "the first try 30 s after the tunnel took the page");
+        again.onTunnel(20_000);
+        check(again.due(31_000), "the loop telling it again does not push the try back");
+        long now = 31_000;
+        long[] next = { 60_000, 120_000, 300_000, 300_000, 300_000 };
+        for (long wait : next) {
+            again.failed(now);
+            check(!again.due(now + wait - 1) && again.due(now + wait), "a failed try waits " + wait + " ms");
+            now += wait;
+        }
+        again.reset();
+        check(again.waitMs(now) == Long.MAX_VALUE, "a reset plans nothing");
+        again.onTunnel(now);
+        check(again.waitMs(now) == 30_000, "after a reset the steps start over at 30 s");
+    }
+
+    /** The phone's own networks go first, the rest keeps the PC's order; names and IPv6 are never "near". */
+    private static void nearFirst() {
+        List<String> pc = Arrays.asList("http://100.111.101.27:60983", "http://10.0.0.91:60983", "http://172.22.192.1:60983", "http://172.18.0.1:60983", "http://[2001:db8::7]:60983", "https://desk.tail.ts.net");
+        int home = DirectPipe.ipv4("http://10.0.0.103:1");
+        List<String> ordered = DirectPipe.nearFirst(pc, Collections.singletonList(new int[] { home, 24 }));
+        check(ordered.get(0).equals("http://10.0.0.91:60983") && ordered.subList(1, ordered.size()).equals(Arrays.asList("http://100.111.101.27:60983", "http://172.22.192.1:60983", "http://172.18.0.1:60983", "http://[2001:db8::7]:60983", "https://desk.tail.ts.net")), "the home LAN's address first, the rest in the PC's order: " + ordered);
+        check(DirectPipe.nearFirst(pc, Collections.<int[]>emptyList()).equals(pc), "no own networks known: the PC's order");
+        check(DirectPipe.nearFirst(pc, Collections.singletonList(new int[] { home, 0 })).equals(pc), "a /0 network matches nothing");
+        check(DirectPipe.ipv4("http://300.1.1.1:1") == null && DirectPipe.ipv4("http://desk:1") == null && DirectPipe.ipv4("http://[::1]:1") == null, "only IPv4 literals are compared");
+    }
+
+    /**
+     * Six addresses that take the connection and never answer (a tailnet the phone is not on, Hyper-V switches), the PC's live
+     * LAN address last: in the PC's order it is never dialed inside DIRECT_MS; with the phone's own network first it wins.
+     */
+    private static void liveLanBehindDeadOnes() throws Exception {
+        List<ServerSocket> dead = new ArrayList<>();
+        List<Socket> held = Collections.synchronizedList(new ArrayList<>());
+        try (FakeWs live = new FakeWs(FakeWs.Mode.UPGRADE_ONLY)) {
+            List<String> addresses = new ArrayList<>();
+            for (int i = 2; i <= 7; i++) {
+                ServerSocket silent = new ServerSocket();
+                silent.bind(new InetSocketAddress(InetAddress.getByName("127.0.0." + i), 0));
+                dead.add(silent);
+                Thread holder = new Thread(() -> { try { for (;;) held.add(silent.accept()); } catch (IOException closing) { /* test ends */ } }, "silent-pc");
+                holder.setDaemon(true);
+                holder.start();
+                addresses.add("http://127.0.0." + i + ":" + silent.getLocalPort());
+            }
+            addresses.add("http://127.0.0.1:" + live.server.getLocalPort());
+            java.security.MessageDigest.getInstance("SHA-1").digest(new byte[1]); // warm: the stand-in's upgrade answer stays quick on a busy machine
+            Route.forget();
+            long start = System.currentTimeMillis();
+            Pipe before = Route.first(DirectPipe.openers(addresses), Route.DIRECT_MS);
+            check(before == null, "in the PC's order the live address starts too late for the window (" + (System.currentTimeMillis() - start) + " ms)");
+            int acceptedBefore = live.accepted.get();
+            Route.forget();
+            List<int[]> nets = Collections.singletonList(new int[] { DirectPipe.ipv4("http://127.0.0.1:1"), 32 });
+            start = System.currentTimeMillis();
+            Pipe after = Route.first(DirectPipe.openers(addresses, null, DirectPipe.CONNECT_MS, nets), Route.DIRECT_MS);
+            long took = System.currentTimeMillis() - start;
+            check(after != null && live.accepted.get() == acceptedBefore + 1 && took < 1_000, "the phone's own network first: the live address wins at once (" + took + " ms)");
+            if (after != null) after.close();
+        } finally {
+            for (ServerSocket silent : dead) silent.close();
+            for (Socket socket : held) socket.close();
+            Route.forget();
+        }
+    }
+
+    /**
+     * The page rides PC A through the tunnel; PC A's LAN address answers. With the app behind and no network change – no
+     * check() – the loop tries direct on its own, the pinned handshake passes, the page moves to the direct channel and the
+     * tunnel closes.
+     */
+    private static void tunnelMovesToDirectWithoutResume(Map<String, Object> h) throws Exception {
+        long[] steps = DirectAgain.steps;
+        DirectAgain.steps = new long[] { 300, 300, 300, 300 }; // the real ones are 30 s … 5 min
+        byte[] pcSeed = hex(Json.str(h, "pcSeed")), pcPub = hex(Json.str(h, "pcPublic"));
+        String fp = Crypto.fingerprint(pcPub);
+        try (FakeWs relay = new FakeWs(FakeWs.Mode.RELAY_ANSWERS); FakeWs pcLan = new FakeWs(FakeWs.Mode.UPGRADE_ONLY)) {
+            BlockingQueue<String> seen = new ArrayBlockingQueue<>(4);
+            Thread pc = new Thread(() -> { try { seen.offer(pcSide(pcLan, pcSeed, pcPub)); } catch (Exception error) { seen.offer("pc failed: " + error); } }, "fake-pc-lan");
+            pc.setDaemon(true);
+            pc.start();
+            List<PhoneConnection.Pc> pcs = Collections.singletonList(new PhoneConnection.Pc(fp, Crypto.b64url(pcPub), "PC A", "dev_a", Collections.singletonList("http://127.0.0.1:" + pcLan.server.getLocalPort())));
+            PhoneConnection connection = new PhoneConnection(new PhoneConnection.Paired(relay.url(), Crypto.b64url(Crypto.newSeed()), "dev_phone", pcs), (text, connected) -> {});
+            TunnelPipe tunnelPipe = new TunnelPipe(Json.str(h, "welcome"));
+            byte[] eph = hex(Json.str(h, "ephPrivate"));
+            PeerChannel tunnel = PeerChannel.connect(tunnelPipe, hex(Json.str(h, "phoneSeed")), Json.str(h, "phoneDeviceId"), pcPub, new PeerChannel.Listener() {
+                @Override public void message(Map<String, Object> message) {}
+                @Override public void closed() {}
+            }, new byte[][] { eph, x25519Public(eph) }, hex(Json.str(h, "nonce")));
+            connection.adopt(fp, tunnel);
+            connection.settleNow();
+            check(connection.used() == tunnel && !tunnel.direct(), "the page rides the tunnel");
+            connection.front(false);
+            connection.start(0, "gate", new UiFiles(path -> null));
+            try {
+                for (int i = 0; i < 200 && (connection.used() == null || !connection.used().direct()); i++) Thread.sleep(50);
+                PeerChannel used = connection.used();
+                check(used != null && used.direct() && !used.isClosed(), "without a resume the page moved to a direct channel (" + used + ")");
+                check(tunnelPipe.closed, "the tunnel closed once the direct channel passed its handshake");
+                check("ok".equals(seen.poll(5, TimeUnit.SECONDS)), "the PC's LAN listener ran the pinned handshake");
+            } finally {
+                connection.stop();
+                DirectAgain.steps = steps;
+            }
+        }
+    }
+
+    /** The PC's /peer/phone: hello → signed welcome (protocol 3), auth checked; then it keeps the socket open. */
+    private static String pcSide(FakeWs server, byte[] pcSeed, byte[] pcPub) throws Exception {
+        for (int i = 0; i < 400 && server.last == null; i++) Thread.sleep(25);
+        Socket socket = server.last;
+        if (socket == null) return "no socket";
+        Thread.sleep(100); // FakeWs's thread wrote the upgrade answer and leaves the socket to this side
+        DataInputStream in = new DataInputStream(socket.getInputStream());
+        int[] op = new int[1];
+        Map<String, Object> hello = Json.object(new String(FakeWs.read(in, op), StandardCharsets.UTF_8));
+        if (op[0] != 0x1 || !"hello".equals(hello.get("t"))) return "no hello";
+        byte[] pub = Crypto.fromB64url(Json.str(hello, "pub"));
+        byte[] eph = Crypto.fromB64url(Json.str(hello, "eph"));
+        byte[] nonce = Crypto.fromB64url(Json.str(hello, "n"));
+        byte[][] mine = Crypto.x25519Pair();
+        byte[] hash = Crypto.sha256(Crypto.concat(Crypto.utf8("wf-peer-v1"), pub, eph, nonce, pcPub, mine[1]));
+        String welcome = Json.write(Json.map("t", "welcome", "v", 1, "p", PeerChannel.PROTOCOL, "id", "dev_a", "pub", Crypto.b64url(pcPub), "eph", Crypto.b64url(mine[1]), "sig", Crypto.b64url(Crypto.sign(pcSeed, Crypto.concat(Crypto.utf8("server"), hash)))));
+        FakeWs.send(socket, 0x1, welcome.getBytes(StandardCharsets.UTF_8));
+        Map<String, Object> auth = Json.object(new String(FakeWs.read(in, op), StandardCharsets.UTF_8));
+        if (!Crypto.verify(pub, Crypto.concat(Crypto.utf8("client"), hash), Crypto.fromB64url(Json.str(auth, "sig")))) return "bad auth";
+        Thread drain = new Thread(() -> { try { for (;;) FakeWs.read(in, new int[1]); } catch (IOException closing) { /* test ends */ } }, "fake-pc-drain");
+        drain.setDaemon(true);
+        drain.start();
+        return "ok";
+    }
+
+    /** The tunnel as the channel sees it: answers the hello with the vector's welcome, never direct. */
+    private static final class TunnelPipe implements Pipe {
+        final String welcome;
+        Pipe.Listener listener;
+        volatile boolean closed;
+        int texts;
+        TunnelPipe(String welcome) { this.welcome = welcome; }
+        @Override public void listen(Pipe.Listener listener) { this.listener = listener; }
+        @Override public boolean isClosed() { return closed; }
+        @Override public boolean direct() { return false; }
+        @Override public void sendText(String text) { if (++texts == 1) listener.message(welcome.getBytes(StandardCharsets.UTF_8), true); }
+        @Override public void sendBinary(byte[] data) {}
+        @Override public void close() { closed = true; }
+    }
+
+    private static byte[] x25519Public(byte[] secret) { byte[] out = new byte[32]; X25519.generatePublicKey(secret, 0, out, 0); return out; }
+
+    private static byte[] hex(String text) {
+        byte[] out = new byte[text.length() / 2];
+        for (int i = 0; i < out.length; i++) out[i] = (byte) Integer.parseInt(text.substring(2 * i, 2 * i + 2), 16);
+        return out;
+    }
+
+    private static void check(boolean condition, String what) {
+        assertions++;
+        if (!condition) throw new AssertionError(what);
+    }
+}

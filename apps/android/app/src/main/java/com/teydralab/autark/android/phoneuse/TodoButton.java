@@ -695,20 +695,24 @@ final class TodoButton {
         spotBelow = below;
     }
 
-    /** The person tapped into the field: the panel moves above the keyboard and the words come through BubbleTyping
-     *  (an app window, so the keyboard stays below the navigation bar); the field shows them as they come. */
-    private void typeHere() {
-        if (look != Look.PANEL || params == null || typing) return;
+    /** The person tapped into the field at text offset `at`: the panel moves above the keyboard and the words come through
+     *  BubbleTyping (an app window, so the keyboard stays below the navigation bar), whose caret starts there – or, while
+     *  typing runs, goes there; the field shows text and caret as they come. Owner 08.12.2026, FCMXDOZB: typing began at
+     *  the end and a tap while typing did not reach BubbleTyping, so a delete in the middle deleted at the end. */
+    private void typeHere(int at) {
+        if (look != Look.PANEL || params == null) return;
+        if (typing) { BubbleTyping.caret(at); return; }
         int y = TodoPlace.aboveKeyboard(params.y, panel.getHeight(), screen()[1]);
         if (y != params.y) { if (yBeforeKeyboard < 0) yBeforeKeyboard = params.y; params.y = y; update(); }
         typing = true;
         String now = field.getText().toString();
-        BubbleTyping.begin(service, now, now.length(), new BubbleTyping.Field() {
-            @Override public void typed(String text) {
+        BubbleTyping.begin(service, now, BubbleCaret.at(at, now.length()), new BubbleTyping.Field() {
+            @Override public void typed(String text, int start, int end) {
                 if (field == null || !typing) return;
                 touched(); // typing into the field is using the bubble too
-                field.setText(text);
-                field.setSelection(field.getText().length());
+                if (!text.contentEquals(field.getText())) field.setText(text);
+                int length = field.length();
+                field.setSelection(BubbleCaret.at(start, length), BubbleCaret.at(end, length)); // the caret BubbleTyping holds
             }
             @Override public boolean inside(float x, float y) { return insidePanel(x, y); }
             @Override public void ended() { typingEnded(); }
@@ -716,11 +720,14 @@ final class TodoButton {
     }
 
     /** Text of the bubble's own in the field (dictated words, a call's unsent line, a sent draft): while the person types,
-     *  their typing goes on from it (BubbleTyping.set), so the next key never brings the old text back. */
-    private void setText(String text) {
+     *  their typing goes on from it (BubbleTyping.set), so the next key never brings the old text back. The caret goes to
+     *  the end, or to `caret` (dictated words at the caret). */
+    private void setText(String text) { setText(text, text.length()); }
+
+    private void setText(String text, int caret) {
         field.setText(text);
-        field.setSelection(field.getText().length());
-        if (typing) BubbleTyping.set(text);
+        field.setSelection(BubbleCaret.at(caret, field.length()));
+        if (typing) BubbleTyping.set(text, caret);
     }
 
     /** While the AI's own gesture runs, touches pass through the button (a step's thread; on: returns once applied), so
@@ -1257,7 +1264,7 @@ final class TodoButton {
         box.setCornerRadius(dp(8));
         field.setBackground(box);
         field.setOnTouchListener((v, event) -> {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) typeHere();
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) typeHere(field.getOffsetForPosition(event.getX(), event.getY()));
             return false;
         });
         field.setText(draft);
@@ -2073,7 +2080,7 @@ final class TodoButton {
 
     // ------------------------------------------------------------------ dictation
 
-    /** The mic: a tap records (the mic orange), the next tap hands the take to the PC; its words land at the end of the field. */
+    /** The mic: a tap records (the mic orange), the next tap hands the take to the PC; its words land at the caret while typing, else at the end of the field. */
     private void dictate() {
         if (busy || asking) return;
         if (dictation != null) { finishDictation(); return; } // a second tap ends the take
@@ -2123,7 +2130,8 @@ final class TodoButton {
         dictation.finish();
     }
 
-    /** The PC heard the take: its words at the end of the field; then Send, when it waited for them. */
+    /** The PC heard the take: its words at the caret while the person types (BubbleCaret.insert, 08.12.2026), else at the
+     *  end of the field; then Send, when it waited for them. */
     private void dictated(Dictation take, String text, String problem) {
         if (dictation != take) return;
         dictation = null;
@@ -2131,7 +2139,11 @@ final class TodoButton {
         keepAwake();
         if (mic != null) { mic.clearColorFilter(); mic.setAlpha(1f); }
         boolean window = root != null && field != null; // gone (the lock hid the bubble while the take ran): the draft holds the words
-        if (!text.isEmpty()) {
+        int[] caret = window && typing ? BubbleTyping.selection() : null;
+        if (!text.isEmpty() && caret != null) {
+            BubbleCaret.Edit put = BubbleCaret.insert(field.getText().toString(), caret[0], caret[1], text);
+            setText(put.text, put.start);
+        } else if (!text.isEmpty()) {
             String now = window ? field.getText().toString() : draft;
             String next = SpokenAudio.join(now, text);
             if (window) setText(next); else draft = next;

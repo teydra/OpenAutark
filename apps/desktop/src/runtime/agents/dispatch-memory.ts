@@ -2,10 +2,19 @@
 // Under memory pressure, never stop running work and never stall the whole runtime: if no turn
 // holds admission, start one. A parent holding agents.split(wait: true) can start an awaited
 // part even under pressure, one split at a time (split turns cannot themselves wait this way).
-// Owns: deciding when the next dispatched turn may start based on available RAM.
-// Never: selects engines, caps engine memory or stops a running turn.
-import { execFileSync } from '../../host/child-process.ts';
-import { freemem, totalmem } from 'node:os';
+// 08.12.2026 (Stanislaus: "das muss wirklich darum voll kämpfen, dass die Agenten weiterarbeiten können"; 07.12.2026 turns
+// waited 53 agent-hours, up to 90 min each, and the app died at 18:36 with Windows' commit charge used up):
+// - short memory is available RAM below the headroom, Windows' commit still available below commitHeadroom, or the
+//   system's own pressure signal on Linux/macOS (system/memory-reading.ts);
+// - before any turn waits, Autark frees its own memory (relieve: idle engine processes, hidden browser tabs –
+//   agents/memory-relief.ts), at most every RELIEF_MS, and checks the queue again the moment that is done;
+// - a waiting turn starts by itself as soon as memory is back (re-check every RECHECK_MS, never a timeout that drops it);
+//   past LONG_WAIT_MS its live line says so in plain words with the biggest apps, and the log's warn puts a Memory line
+//   into STATUS.md, which every agent's prompt shows.
+// Owns: deciding when the next dispatched turn may start based on available memory, and asking for relief.
+// Never: selects engines, caps engine memory, stops a running turn or closes another program.
+import { totalmem } from 'node:os';
+import { MemoryReadings, appText, type HeavyApp } from '../system/memory-reading.ts';
 
 const MIB = 1024 ** 2;
 // A cold Claude CLI was measured around 290–350 MiB. Debit recent starts until the OS
@@ -19,37 +28,17 @@ export function startHeadroom(totalBytes: number): number {
 }
 
 /**
- * Memory a new turn can use now, in bytes. os.freemem() is MemAvailable on Linux and the available physical memory on Windows,
- * but on macOS it counts only never-used pages: a Mac with 8 GB and nothing running reports a few hundred MiB "free" because the
- * rest is cache and inactive pages the system hands out on demand. 26.11.2026 (Felix): with that number every turn on a Mac
- * waited the full 30 s (the 0.3.20 Mac release check timed out on its demo chat). On macOS free + inactive + speculative pages
- * from vm_stat are the memory that is available without swapping; any failure falls back to freemem().
+ * Windows: below this much commit still available no further turn starts – a new engine process takes ~400 MiB of commit at
+ * once, and an allocation Windows refuses kills programs although RAM looks free (system/memory-reading.ts).
  */
-export function availableMemory(): number {
-  if (process.platform !== 'darwin') return freemem();
-  return cachedMac(performance.now(), () => {
-    try {
-      return parseVmStat(execFileSync('/usr/bin/vm_stat', { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] })) ?? freemem();
-    } catch { return freemem(); }
-  });
+export function commitHeadroom(totalBytes: number): number {
+  return Math.max(1024 * MIB, Math.ceil(totalBytes * 0.08));
 }
 
-/** vm_stat is a subprocess: a burst of turns and the re-checks of a waiting one share one reading for a few seconds. */
-const MAC_READING_MS = 3000;
-let macReading: { at: number; bytes: number } | undefined;
-export function cachedMac(now: number, read: () => number): number {
-  if (!macReading || now - macReading.at >= MAC_READING_MS || now < macReading.at) macReading = { at: now, bytes: read() };
-  return macReading.bytes;
-}
-export function forgetMacReading(): void { macReading = undefined; }
-
-/** Bytes that are free, inactive or speculative in `vm_stat` output; undefined when the output is not in that format. */
-export function parseVmStat(text: string): number | undefined {
-  const size = /page size of (\d+) bytes/.exec(text)?.[1];
-  const pages = (name: string) => Number(new RegExp(`^Pages ${name}:\\s+(\\d+)\\.`, 'm').exec(text)?.[1]);
-  const total = pages('free') + pages('inactive') + pages('speculative');
-  return size && Number.isFinite(total) ? total * Number(size) : undefined;
-}
+/** While memory is short Autark frees its own (agents/memory-relief.ts) at most this often. */
+export const RELIEF_MS = 60_000;
+/** A turn waiting this long says so in its live line, again every such step, and the first one of a wait tells the log (STATUS.md Memory). */
+export const LONG_WAIT_MS = 5 * 60_000;
 
 export interface MemoryDeps {
   free: () => number;
@@ -58,13 +47,43 @@ export interface MemoryDeps {
   enabled: () => boolean;
   waitingForSplit: (splitId: string) => boolean;
   schedule: (check: () => void) => () => void;
+  /** Windows: commit still available in bytes (cached reading); undefined elsewhere or unknown. */
+  commit?: () => number | undefined;
+  commitHeadroom?: number;
+  /** Windows: the share of the commit limit in use, 0..1 (the status line). */
+  commitUsed?: () => number | undefined;
+  /** Linux/macOS: the system already reclaims hard (PSI, macOS critical level). */
+  pressured?: () => boolean;
+  /**
+   * Autark frees its own memory (idle engine processes, hidden browser tabs) – before any turn waits, at most every RELIEF_MS.
+   * Resolves with what it freed in words ("2 idle engine processes"), or undefined when nothing went.
+   */
+  relieve?: () => Promise<string | undefined | void>;
+  /** A wait passed LONG_WAIT_MS for the first time since the queue was last empty – a bare trigger (the state is in state()). */
+  longWait?: () => void;
+  /** The heaviest other programs (cached; may be undefined until read). */
+  apps?: () => HeavyApp[] | undefined;
 }
 
-export function systemTurnMemory(enabled: MemoryDeps['enabled'], waitingForSplit: MemoryDeps['waitingForSplit']): MemoryDeps {
+export interface SystemTurnMemoryOptions {
+  /** All readings come from here (system/memory-reading.ts); without it one of its own (no Windows commit without main's reading). */
+  readings?: MemoryReadings;
+  relieve?: MemoryDeps['relieve'];
+  longWait?: MemoryDeps['longWait'];
+  apps?: MemoryDeps['apps'];
+}
+
+export function systemTurnMemory(enabled: MemoryDeps['enabled'], waitingForSplit: MemoryDeps['waitingForSplit'], options: SystemTurnMemoryOptions = {}): MemoryDeps {
+  const total = totalmem();
+  const { readings = new MemoryReadings({ platform: process.platform, now: () => performance.now() }), ...rest } = options;
   return {
-    free: availableMemory,
+    free: () => readings.available(),
+    commit: () => readings.commit(),
+    commitUsed: () => readings.commitUsed(),
+    pressured: () => readings.pressured(),
     now: () => performance.now(),
-    headroom: startHeadroom(totalmem()),
+    headroom: startHeadroom(total),
+    commitHeadroom: commitHeadroom(total),
     enabled,
     waitingForSplit,
     schedule: (check) => {
@@ -72,8 +91,12 @@ export function systemTurnMemory(enabled: MemoryDeps['enabled'], waitingForSplit
       timer.unref?.();
       return () => clearTimeout(timer);
     },
+    ...rest,
   };
 }
+
+/** Why a turn may not start now: available RAM, Windows' commit, or the system's own pressure signal (Linux/macOS). */
+export type MemoryShort = 'ram' | 'commit' | 'pressure';
 
 interface Admission {
   runId: string;
@@ -82,17 +105,63 @@ interface Admission {
 }
 
 type Release = () => void;
-interface WaitNote { freeMiB: number; reservedMiB: number; targetMiB: number }
+export interface WaitNote {
+  freeMiB: number;
+  reservedMiB: number;
+  targetMiB: number;
+  /** Windows: commit still available. */
+  commitFreeMiB?: number;
+  /** Linux/macOS: the system reported memory pressure. */
+  pressured?: true;
+  /** Which limit holds the turn (short()); the texts and thresholds read it from here. */
+  short?: MemoryShort;
+  /** Set on the later reports of a long wait (LONG_WAIT_MS steps). */
+  waitedMs?: number;
+  /** What Autark's relief freed during this wait, when it freed anything. */
+  relieved?: string;
+  /** The heaviest other programs, when known. */
+  apps?: HeavyApp[];
+}
+
+/** The gate's waits now (root/status.ts Memory line). */
+export interface MemoryWaitState {
+  waiting: number;
+  /** How long the oldest waiting turn waits. */
+  waitedMs: number;
+  freeMiB: number;
+  commitFreeMiB?: number;
+  /** Windows: percent of the commit limit in use. */
+  commitUsedPct?: number;
+  pressured?: true;
+  /** Which limit holds the turns (short()). */
+  short?: MemoryShort;
+  /** What Autark's relief freed during this wait (agents/memory-relief.ts), when it freed anything. */
+  relieved?: string;
+  apps?: HeavyApp[];
+}
+
 interface Waiter {
   turn: Admission;
   cancel: () => void;
   resolve: (release?: Release) => void;
+  report: (note: WaitNote) => void;
+  at: number;
+  /** LONG_WAIT_MS steps already told. */
+  told: number;
 }
+
+interface Reading { free: number; commit?: number; pressured: boolean }
 
 export class TurnMemoryGate {
   private readonly queue = new Set<Waiter>();
   private readonly active = new Map<string, { startedAt: number; split: boolean }>();
   private stopCheck?: () => void;
+  private reliefAt?: number;
+  private longTold = false;
+  private last?: Reading;
+  private lastShort?: MemoryShort;
+  /** What the last relief freed; a wait that begins more than RELIEF_MS after it no longer names it. */
+  private relieved?: string;
 
   private readonly deps: MemoryDeps;
 
@@ -107,7 +176,8 @@ export class TurnMemoryGate {
       resolve(undefined);
       this.drain();
     };
-    const waiter = { turn, resolve, cancel };
+    const waiter: Waiter = { turn, resolve, cancel, report, at: this.deps.now(), told: 0 };
+    if (!this.queue.size && (this.reliefAt === undefined || waiter.at - this.reliefAt >= RELIEF_MS || waiter.at < this.reliefAt)) this.relieved = undefined;
     this.queue.add(waiter);
     turn.signal.addEventListener('abort', cancel, { once: true });
     const note = this.drain();
@@ -115,22 +185,75 @@ export class TurnMemoryGate {
     return promise;
   }
 
+  /** The waits now; undefined while no turn waits. */
+  state(): MemoryWaitState | undefined {
+    if (!this.queue.size) return undefined;
+    const now = this.deps.now();
+    const oldest = Math.min(...[...this.queue].map((waiter) => waiter.at));
+    const last = this.last;
+    const waitedMs = Math.max(0, now - oldest);
+    const apps = waitedMs >= LONG_WAIT_MS ? this.deps.apps?.() : undefined; // the process list is read only for long waits
+    let used: number | undefined;
+    try { used = this.deps.commitUsed?.(); } catch { used = undefined; }
+    return {
+      waiting: this.queue.size, waitedMs, freeMiB: Math.round((last?.free ?? 0) / MIB),
+      ...(last?.commit !== undefined ? { commitFreeMiB: Math.round(last.commit / MIB) } : {}),
+      ...(used !== undefined ? { commitUsedPct: Math.round(used * 1000) / 10 } : {}),
+      ...(last?.pressured ? { pressured: true as const } : {}),
+      ...(this.lastShort ? { short: this.lastShort } : {}),
+      ...(this.relieved ? { relieved: this.relieved } : {}),
+      ...(apps?.length ? { apps } : {}),
+    };
+  }
+
+  private read(): Reading {
+    let commit: number | undefined;
+    let pressured = false;
+    try { commit = this.deps.commit?.(); } catch { commit = undefined; }
+    try { pressured = this.deps.pressured?.() === true; } catch { pressured = false; }
+    this.last = { free: this.deps.free(), ...(commit !== undefined ? { commit } : {}), pressured };
+    return this.last;
+  }
+
+  /**
+   * Why one more start on top of `reserved` does not fit, or undefined when it does: RAM, Windows commit or the system's own
+   * pressure signal. The one place the thresholds are compared – the live line and STATUS.md read its answer (WaitNote.short).
+   */
+  private short(reading: Reading, reserved: number): MemoryShort | undefined {
+    if (reading.commit !== undefined && reading.commit - reserved < (this.deps.commitHeadroom ?? 0)) return 'commit';
+    if (reading.free - reserved < this.deps.headroom) return 'ram';
+    return reading.pressured ? 'pressure' : undefined;
+  }
+
+  /** Autark frees its own memory first (at most every RELIEF_MS); the queue is checked again as soon as it is done. */
+  private relieve(now: number): void {
+    if (!this.deps.relieve || (this.reliefAt !== undefined && now - this.reliefAt < RELIEF_MS && now >= this.reliefAt)) return;
+    this.reliefAt = now;
+    let done: Promise<string | undefined | void>;
+    try { done = this.deps.relieve(); } catch { return; }
+    void done.then((freed) => {
+      if (typeof freed === 'string' && freed) this.relieved = freed;
+      if (this.queue.size) this.drain();
+    }, () => undefined);
+  }
+
   private drain(): WaitNote | undefined {
     this.stopCheck?.();
     this.stopCheck = undefined;
-    if (!this.queue.size) return;
+    if (!this.queue.size) { this.longTold = false; return; }
     const enabled = this.deps.enabled();
     const now = this.deps.now();
-    const free = enabled ? this.deps.free() : 0;
+    const reading = enabled ? this.read() : undefined;
     let reserved = 0;
     let splitActive = false;
     for (const active of this.active.values()) {
       if (now - active.startedAt < START_WINDOW_MS) reserved += START_COST;
       splitActive ||= active.split;
     }
+    if (reading && this.short(reading, reserved)) this.relieve(now);
     while (this.queue.size) {
       let next = this.queue.values().next().value;
-      if (enabled && this.active.size && free - reserved < this.deps.headroom) {
+      if (reading && this.active.size && this.short(reading, reserved)) {
         // Skip unrelated waiters only for a dependency of a live parent. A held part must
         // never be the reason its parent cannot finish and give somebody else a turn.
         next = splitActive ? undefined : [...this.queue].find(({ turn: { split } }) =>
@@ -146,8 +269,46 @@ export class TurnMemoryGate {
       splitActive ||= Boolean(turn.split);
       resolve(() => { if (this.active.delete(turn.runId)) this.drain(); });
     }
-    if (!this.queue.size) return;
+    if (!this.queue.size) { this.longTold = false; this.lastShort = undefined; return; }
     this.stopCheck = this.deps.schedule(() => this.drain());
-    return { freeMiB: Math.round(free / MIB), reservedMiB: reserved / MIB, targetMiB: Math.round(this.deps.headroom / MIB) };
+    this.lastShort = reading ? this.short(reading, reserved) : undefined;
+    const note: WaitNote = {
+      freeMiB: Math.round((reading?.free ?? 0) / MIB), reservedMiB: reserved / MIB, targetMiB: Math.round(this.deps.headroom / MIB),
+      ...(reading?.commit !== undefined ? { commitFreeMiB: Math.round(reading.commit / MIB) } : {}),
+      ...(reading?.pressured ? { pressured: true as const } : {}),
+      ...(this.lastShort ? { short: this.lastShort } : {}),
+    };
+    this.tellLong(now, note);
+    return note;
   }
+
+  /** Each waiter past another LONG_WAIT_MS step hears it (its live line); the first of a wait tells longWait (the log, STATUS.md). */
+  private tellLong(now: number, note: WaitNote): void {
+    let first = false;
+    for (const waiter of this.queue) {
+      const steps = Math.floor((now - waiter.at) / LONG_WAIT_MS);
+      if (steps <= waiter.told) continue;
+      waiter.told = steps;
+      if (!this.longTold) { this.longTold = true; first = true; }
+      const apps = this.deps.apps?.();
+      const long: WaitNote = { ...note, waitedMs: now - waiter.at, ...(this.relieved ? { relieved: this.relieved } : {}), ...(apps?.length ? { apps } : {}) };
+      try { waiter.report(long); } catch { /* the turn's line only */ }
+    }
+    if (first) { try { this.deps.longWait?.(); } catch { /* best effort */ } }
+  }
+}
+
+/**
+ * The live line of a turn that waits long – plain words for the person (07.12.2026: "Waiting on memory" for an hour said nothing).
+ * "Waiting 12 min for free memory – this PC is full (0.8 GB free). Autark closed 2 idle engine processes. It starts by itself.
+ * Closing chrome (2.4 GB) would help." The GB are those of the limit that holds the turn (WaitNote.short); Autark's own relief is
+ * named only when it freed something during this wait.
+ */
+export function longWaitLine(note: WaitNote): string {
+  const minutes = Math.max(1, Math.round((note.waitedMs ?? 0) / 60_000));
+  const freeMiB = note.short === 'commit' && note.commitFreeMiB !== undefined ? note.commitFreeMiB : note.freeMiB;
+  const free = note.short === 'pressure' ? '' : ` (${(Math.max(0, freeMiB) / 1024).toFixed(1)} GB free)`;
+  const relieved = note.relieved ? ` Autark closed ${note.relieved}.` : '';
+  const close = note.apps?.length ? ` Closing ${note.apps.slice(0, 2).map(appText).join(' or ')} would help.` : '';
+  return `Waiting ${minutes} min for free memory – this PC is full${free}.${relieved} It starts by itself.${close}`;
 }

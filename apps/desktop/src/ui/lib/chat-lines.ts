@@ -80,6 +80,16 @@ export function onListChange(fn: (conversationId: string) => void): () => void {
   return () => { listHooks.delete(fn); };
 }
 
+/** In a phone app: the person read a chat up to a line here (markRead) – each hook returns how to take it back. */
+type ReadHook = (conversationId: string, lineId: string) => () => void;
+const readHooks = new Set<ReadHook>();
+
+/** Called when the person reads a chat in a phone app (pwa/local-page.ts shows the mark before the PC's unit comes). */
+export function onRead(fn: ReadHook): () => void {
+  readHooks.add(fn);
+  return () => { readHooks.delete(fn); };
+}
+
 function listChanged(conversationId: string): void {
   for (const fn of [...listHooks]) fn(conversationId);
 }
@@ -249,7 +259,13 @@ export async function loadOlder(conversationId: string): Promise<number> {
  */
 export function markRead(conversationId: string, atLeast = 0): Promise<unknown> {
   const newest = newestStored(conversationId);
-  if (readsLocal()) return newest ? rpc.call('chats.markRead', { id: conversationId, messageId: newest.id }) : Promise.resolve();
+  if (readsLocal()) {
+    if (!newest) return Promise.resolve();
+    // 08.12.2026 (FCMXDOK0): the phone's list shows its read mark at once – the PC's 'reads' unit only confirms it; a call
+    // that fails takes it back (pwa/local-page.ts readHere), so the phone never shows read what the PC does not know.
+    const back = [...readHooks].map((fn) => fn(conversationId, newest.id));
+    return rpc.call('chats.markRead', { id: conversationId, messageId: newest.id }).catch((error: unknown) => { for (const undo of back) undo(); throw error; });
+  }
   const seq = Math.max(newest?.seq ?? 0, atLeast);
   return seq > 0 ? rpc.call('chats.markRead', { id: conversationId, seq }) : Promise.resolve();
 }

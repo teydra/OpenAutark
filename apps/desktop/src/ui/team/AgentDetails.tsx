@@ -13,8 +13,8 @@
 // last-prompt.md on the not-found page), the agent folder with its skills (the agent and the AI write
 // SKILL.md files; here only their names and "Open folder") and the schedules it owns – its notes and posts, the person's
 // one place for them (Settings › Scheduled holds the person's own): the next three by their next run, the rest (later
-// ones, then the paused) under one fixed "More (n)" toggle at the end (opening it only adds rows below), ended one-shots
-// not at all (tasks/schedule-state.ts; Chat details still lists them as "Ended"); each row's Edit opens the schedule editor
+// ones, then the paused and ended schedules with local history) under one fixed "More (n)" toggle at the end (opening it
+// only adds rows below); each row's Edit opens the schedule editor
 // (settings/ScheduleDialog.tsx) and its menu pauses, resumes, edits or cancels. Owner 15.11.2026: "From you" – the agent's HUMAN.md as one fixed-height field the person
 // edits (saved when it loses focus, agents.setHuman); it stands last in the agent's prompt and nothing but the person
 // changes it; HUMAN.md also opens as a file. Nothing else is set here – whom it reports to, effort limits or budgets are things the AI
@@ -63,10 +63,13 @@ function Section(props: { title: string; action?: ComponentChildren; children: C
   );
 }
 
-function Row(props: { label: string; hint?: string; children?: ComponentChildren; menu?: ReturnType<typeof useContextMenu> }) {
+function Row(props: { label: string; hint?: ComponentChildren; children?: ComponentChildren; menu?: ReturnType<typeof useContextMenu> }) {
   return (
     <div class="agent-row" {...props.menu}>
-      <span class="agent-row-text"><span class="agent-row-label">{props.label}</span>{props.hint && <small class="agent-row-hint">{props.hint}</small>}</span>
+      <div class="agent-row-text">
+        <span class="agent-row-label">{props.label}</span>
+        {props.hint && <div class={typeof props.hint === 'string' ? 'agent-row-hint' : 'agent-row-hint rich'}>{props.hint}</div>}
+      </div>
       {props.children}
     </div>
   );

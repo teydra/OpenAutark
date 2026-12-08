@@ -55,13 +55,29 @@ export interface TurnControl {
   engine?: Engine;
   /** Highest message seq included in this turn's input. */
   lastSeq: number;
-  /** Highest seq steered into the running turn (advanced together with lastSeq). */
+  /** Highest seq steered into the running turn (advanced together with lastSeq): offered, so never offered twice. */
   steeredSeq: number;
   /** 07.11.2026: other chats' lines folded into this turn (dispatch-steer.ts steerOther), by chat: the highest seq folded and whether the waiting line was written there. */
   others?: Map<string, { seq: number; told?: boolean }>;
+  /** 08.12.2026: lines offered to an engine that confirms later (Engine.steerConfirms) and no model request has had yet. */
+  unconfirmed?: Set<OfferedLines>;
   /** Why the dispatcher aborted the turn (the first abort decides): the human pressed Stop or
    *  Cancel, an important message took over, or the runtime shuts down. */
   stopKind?: StopKind;
+}
+
+/** One steered stretch of a chat: the lines after `after` up to `upTo`. */
+export interface OfferedLines { conversationId: string; after: number; upTo: number }
+
+/**
+ * What the turn had of a chat, the one definition: in its own chat the input, then the steered lines; in another the lines
+ * folded in; never past a line that was only offered. 0: nothing of it.
+ */
+export function hadTo(control: Pick<TurnControl, 'lastSeq' | 'steeredSeq' | 'others' | 'unconfirmed'>, chatId: string | undefined, ownChat: string | undefined): number {
+  const own = chatId === ownChat;
+  let to = own ? control.steeredSeq : control.others?.get(chatId!)?.seq ?? 0;
+  for (const lines of control.unconfirmed ?? []) if (lines.conversationId === chatId) to = Math.min(to, lines.after);
+  return own ? Math.max(control.lastSeq, to) : to;
 }
 
 export type StopKind = 'human' | 'urgent' | 'shutdown';

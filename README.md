@@ -66,6 +66,10 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
   By hand instead: `chmod +x autark-linux-x64.AppImage`, then start it (a downloaded file is not executable, so a
   double-click alone does nothing). Autark needs libnss3, libasound2, `fusermount3` (package `fuse3`), a working
   Chromium sandbox and a system keyring (GNOME Keyring or KWallet). It does not need libfuse2.
+
+  If Autark says it needs an unlocked keyring: unlock it (usually by signing in to your desktop with your password),
+  then choose **Try again**. If the system has no keyring, install GNOME Keyring or KWallet, sign out and in again, and
+  start Autark.
 - **Android:** open the APK on the phone and allow your browser to install apps once. Then enter your PC's Remote ID
   (Autark on the PC: Settings → Devices), compare the code on both screens and accept on the PC.
 - **iPhone:** iOS installs apps only through the App Store or Apple's developer programme. Autark on your PC serves a web

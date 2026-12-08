@@ -61,7 +61,7 @@ jobs:
   package:
     needs: snapshot
     runs-on: ${{ inputs.platform == 'mac' && 'macos-15' || 'ubuntu-24.04' }}
-    timeout-minutes: 25
+    timeout-minutes: 35 # 25 was for the AppImage alone; the .deb adds its compression and its install check
     permissions:
       contents: write
     env:
@@ -123,6 +123,10 @@ jobs:
             printf "%s" test-only-keyring-check | timeout 20 secret-tool store --label=Workforce-CI-Check app workforce-release-ci
             node scripts/native-release-check.cjs
           '
+      - name: Verify the .deb installs, starts and removes
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash ../../.github/release-ci/linux-deb-check.sh
       - name: Verify packaged runtime and desktop on macOS
         if: runner.os == 'macOS'
         run: node scripts/native-release-check.cjs
@@ -133,7 +137,7 @@ jobs:
         run: |
           bash ../../.github/release-ci/check-desktop-draft.sh
           if ($LASTEXITCODE) { throw 'Refusing to upload: tag or draft changed' }
-          $assets = @(Get-ChildItem -LiteralPath dist -File | Where-Object { $_.Name -match '\.(AppImage|dmg|zip)(\.blockmap)?$|^latest-(linux|mac)\.yml$' })
+          $assets = @(Get-ChildItem -LiteralPath dist -File | Where-Object { $_.Name -match '\.(AppImage|deb|dmg|zip)(\.blockmap)?$|^latest-(linux|mac)\.yml$' })
           if (-not $assets.Count) { throw 'No packages produced' }
           $assets += @(Get-ChildItem -Path test-results/native-* -File)
           $uploadArgs = @('release', 'upload', $env:RELEASE_TAG, '--repo', $env:GITHUB_REPOSITORY, '--clobber') + @($assets.FullName)

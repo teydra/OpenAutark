@@ -4,11 +4,13 @@
 // its target's surface), and the bubble is an accessibility overlay, which sits above the navigation bar – so the
 // keyboard covered Home and Back. The words therefore go into this activity: an app window like any other (the keyboard
 // stays under the navigation bar), one pixel big and invisible, in a task of its own that leaves no trace in Recents.
-// Its field holds the bubble's text; every change goes to the bubble's field (Field.typed), which the person sees. A
+// Its field holds the bubble's text and is the one owner of the caret: every change of the text or the caret goes to the
+// bubble's field (Field.typed), which the person sees and which only mirrors it; a tap into the bubble's field moves this
+// caret (caret(); owner 08.12.2026, FCMXDOZB: the caret stayed at the end, so a delete in the middle happened there). A
 // touch outside it ends typing – unless it lands on the bubble's panel (Field.inside), whose buttons then work as usual –
 // and the touch goes on to whatever is there; the AI's own gestures meanwhile (aiGesture) leave it open. Back, Home or
 // the app leaving the screen end it too; it shows over the lock screen like the bubble. Text the bubble puts in its field
-// (dictated words) comes in through set(). A start Android blocked ends after START_MS. ended() comes once. Phone use
+// (dictated words) comes in through set(), with the caret where it belongs. A start Android blocked ends after START_MS. ended() comes once. Phone use
 // never sees this window: UseService skips it and reads the app under it, and its field is not for accessibility.
 // Never: shows anything itself, keeps the text, or stays after typing ended.
 package com.teydralab.autark.android.phoneuse;
@@ -38,8 +40,8 @@ import android.widget.EditText;
 public final class BubbleTyping extends Activity {
     /** The bubble's side (main thread). */
     interface Field {
-        /** The text now (each change). */
-        void typed(String text);
+        /** The text and its selection now (each change of either; start == end: the caret). */
+        void typed(String text, int start, int end);
         /** Whether a point (screen px) lies on the bubble's panel. */
         boolean inside(float x, float y);
         /** Typing is over (once). */
@@ -72,11 +74,27 @@ public final class BubbleTyping extends Activity {
         new Handler(Looper.getMainLooper()).postDelayed(() -> { if (open == null && waiting == to) end(); }, START_MS);
     }
 
-    /** The bubble's field got text of its own (dictated words, main thread): the typing goes on from it. */
-    static void set(String now) {
+    /** The bubble's field got text of its own (dictated words, main thread): the typing goes on from it, the caret at `at`
+     *  (before 08.12.2026 always the end). */
+    static void set(String now, int at) {
+        String next = now == null ? "" : now;
         BubbleTyping typing = open;
-        if (typing != null && typing.input != null) { typing.input.setText(now); typing.input.setSelection(typing.input.length()); }
-        else if (waiting != null) { text = now == null ? "" : now; caret = text.length(); }
+        if (typing != null && typing.input != null) { typing.input.setText(next); typing.input.setSelection(BubbleCaret.at(at, next.length())); }
+        else if (waiting != null) { text = next; caret = BubbleCaret.at(at, next.length()); }
+    }
+
+    /** The person tapped into the bubble's field at `at` while typing runs (main thread): the caret goes there. */
+    static void caret(int at) {
+        BubbleTyping typing = open;
+        if (typing != null && typing.input != null) typing.input.setSelection(BubbleCaret.at(at, typing.input.length()));
+        else if (waiting != null) caret = BubbleCaret.at(at, text.length());
+    }
+
+    /** The selection {start, end} while typing runs (main thread), else null: dictated words go there. */
+    static int[] selection() {
+        BubbleTyping typing = open;
+        if (typing != null && typing.input != null) return new int[] { typing.input.getSelectionStart(), typing.input.getSelectionEnd() };
+        return waiting != null ? new int[] { caret, caret } : null;
     }
 
     /** The AI's own gesture runs for `ms` from now (a step's thread): its touches leave typing open. */
@@ -110,7 +128,10 @@ public final class BubbleTyping extends Activity {
         at.height = SIZE;
         at.gravity = Gravity.TOP | Gravity.START;
         window.setAttributes(at);
-        input = new EditText(this);
+        input = new EditText(this) {
+            // A caret moved without a text change (the keyboard's cursor keys or space-bar swipe, caret()) shows too.
+            @Override protected void onSelectionChanged(int start, int end) { super.onSelectionChanged(start, end); mirror(); }
+        };
         input.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); // the person's draft is not the AI's screen
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         input.setAlpha(0f);
@@ -119,7 +140,7 @@ public final class BubbleTyping extends Activity {
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
-            @Override public void afterTextChanged(Editable now) { if (field != null) field.typed(now.toString()); }
+            @Override public void afterTextChanged(Editable now) { mirror(); }
         });
         // The window lies under the status bar, so Android insets its content by the bar: the field came out 1×0, a view
         // without size loses its focus (Android 9+), and the keyboard never came (S9, Android 10, 27.11.2026: ic=null at
@@ -127,6 +148,13 @@ public final class BubbleTyping extends Activity {
         window.getDecorView().setOnApplyWindowInsetsListener((decor, insets) -> decor.onApplyWindowInsets(insets.replaceSystemWindowInsets(0, 0, 0, 0)));
         setContentView(input);
         input.requestFocus();
+    }
+
+    /** The text and the caret as they are now go to the bubble's field (null while the field is still being made). */
+    private void mirror() {
+        EditText now = input;
+        if (now == null || field == null) return;
+        field.typed(now.getText().toString(), now.getSelectionStart(), now.getSelectionEnd());
     }
 
     /** The keyboard is asked for once the window has the focus: asked before, Android drops it (the field is not served yet). */
