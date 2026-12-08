@@ -1,6 +1,6 @@
 // Umzug 21.11.2026 (owner: an agent goes on where it is when its PC is gone); identity-sync P6c: the agent's lease is its
-// row's device (where it runs). Any of the agent's homes (home.ts homesOf) takes the lease once the holder – one of my PCs – has
-// been out of reach for TAKEOVER_MS: the online home with the smallest id (home.ts goesOn), this PC when it is that one. It
+// row's device (where it runs). Any of the agent's homes (home.ts homesOf) takes the lease once the holder – one of my PCs – is
+// gone (home.ts isGone: a minute out of reach, longer while it updates): the online home with the smallest id (goesOn), this PC when it is that one. It
 // writes itself as the agent's PC through the org service (the row is stamped and travels; the PC it left stays one of its
 // homes), keeps whose agent it took and logs one line; the arrival (agents/move.ts) writes the one line the agent reads and
 // runs its wakes here; its schedules follow the lease (home.ts firesHere). No "settled" gate: the record entries are units
@@ -16,9 +16,9 @@ import { KvRepo } from '../../store/kv.ts';
 import { clockText, profileZone } from '../../context/time.ts';
 import { DevicesRepo } from '../repo.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
-import { goesOn, homeElsewhere, isCeoPc, links, liveHomes, selfId, standIn, TAKEOVER_MS, watchAwayFrom } from './home.ts';
+import { goesOn, homeElsewhere, isCeoPc, isGone, links, liveHomes, selfId, standIn, watchAwayFrom } from './home.ts';
 
-/** How often waiting agents (and PCs not yet away for TAKEOVER_MS) are looked at again. */
+/** How often waiting agents (and PCs out of reach but not gone yet) are looked at again. */
 export const RECHECK_MS = 15_000;
 /** kv: the agents this PC took over, with the PC they came from. */
 export const TAKEN_NS = 'move.taken';
@@ -114,11 +114,11 @@ export class Takeover {
   /** The leases of every agent whose holder is one of my PCs out of reach (the timer, a device change). */
   recheck(): void {
     const repo = new DevicesRepo(this.s.db);
+    const now = this.s.clock.now(); // before the looks: a PC dropped below was gone for each of them
     for (const pc of [...this.away]) if (!repo.get(pc) || this.s.devices.online(pc)) this.away.delete(pc);
     try { for (const agent of this.s.org.list()) this.check(agent.id); } catch (error) { this.s.log.warn('leases not looked at', { error: String(error) }); }
-    // A PC away for TAKEOVER_MS was looked at past the limit: what waits now waits for a device change (a home online).
-    const now = this.s.clock.now();
-    for (const pc of [...this.away]) if (now - Math.max(repo.get(pc)?.lastSeenAt ?? 0, this.since) >= TAKEOVER_MS) this.away.delete(pc);
+    // A gone PC was looked at: what waits now waits for a device change (a home online).
+    for (const pc of [...this.away]) { const record = repo.get(pc); if (!record || isGone(record, this.since, now)) this.away.delete(pc); }
     this.rearm();
   }
 

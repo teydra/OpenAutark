@@ -2,7 +2,7 @@
 // with its holder out of reach here for a minute, the online PC with the smallest id among those the agent is at home on
 // (home.ts homesOf: the ones its row names, none = all of the person's own PCs) writes itself as the agent's PC through the org service (the row travels), logs one line and the agent reads
 // one line – with a wake due or nothing due, and no "settled" gate (the record merges by id, sync-ledger.test.ts); not under
-// a minute, not on a PC that is none of the homes its row names; the stored lists from before go once (bridge/homes-follow.ts); a PC holding the wake that is not the smallest hands it to
+// a minute, not on a PC that is none of the homes its row names; a PC that said goodbye for an update is given its install's time; the stored lists from before go once, when every own PC runs the version and its rows are here (bridge/homes-follow.ts); a PC holding the wake that is not the smallest hands it to
 // that one, which takes her (review H3); her schedules fire where the lease is (review M4), also once the old PC is back. The
 // old PC learns the new holder from the row when it is back and ends what it runs; the agent hears once that it stays.
 // Owns: these assertions only. Never: real timers, network or engines.
@@ -14,6 +14,7 @@ import { agent, FakeTimers } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { homeElsewhere, TAKEOVER_MS } from '../../../src/runtime/devices/sync/home.ts';
+import { UPDATE_GRACE_MS } from '../../../src/shared/model/launch.ts';
 import { placeSchedules } from '../../../src/runtime/devices/sync/tables.ts';
 import { startMoves } from '../../../src/runtime/agents/move.ts';
 import { clearStoredHomes } from '../../../src/runtime/bridge/homes-follow.ts';
@@ -100,22 +101,89 @@ test('08.12.2026: an agent whose row names no homes (made while the company had 
   off();
 });
 
-test('bridge 0.3.40: the stored homes lists go once, through the org – the cleared row travels; a list named afterwards stays', async () => {
+test('#423: a PC that said goodbye for an update is not gone while it installs – its agents wait for it, up to the update grace; after any other goodbye a minute is enough', async () => {
+  const net = new Net();
+  const h = pcOf(net, 'dev_h', 'dev_h');
+  const c = pcOf(net, 'dev_c', 'dev_h');
+  link(h, c);
+  const off = c.start();
+  new DevicesRepo(c.h.db).patch('dev_h', { away: { reason: 'update', at: c.h.clock.now() } }); // device.bye, then the link closes
+  offline(net, c, 'dev_h');
+  pass(c, 90_000);
+  c.timers.fire();
+  assert.equal(taken(c).length, 0, '90 s into an install: nobody takes her');
+  pass(c, UPDATE_GRACE_MS - 90_000 - 1_000);
+  c.timers.fire();
+  assert.equal(taken(c).length, 0, 'still within the grace');
+  pass(c, 1_000);
+  c.timers.fire(); // the look is still armed after the first minute
+  await settle();
+  assert.equal(taken(c).length, 1, 'the update did not bring its PC back: she goes on here');
+  off();
+
+  const net2 = new Net();
+  const h2 = pcOf(net2, 'dev_h', 'dev_h');
+  const c2 = pcOf(net2, 'dev_c', 'dev_h');
+  link(h2, c2);
+  const off2 = c2.start();
+  new DevicesRepo(c2.h.db).patch('dev_h', { away: { reason: 'quit', at: c2.h.clock.now() } });
+  offline(net2, c2, 'dev_h');
+  pass(c2, TAKEOVER_MS);
+  c2.timers.fire();
+  await settle();
+  assert.equal(taken(c2).length, 1, 'a quit is no update');
+  off2();
+});
+
+/** What `pc` hears from its linked PC `id` about the version it runs (device.caps). */
+const runs = (pc: Pc, id: string, version: string) => { const repo = new DevicesRepo(pc.h.db); repo.patch(id, { caps: { version } }); pc.h.bus.emit('device.upserted', { ...repo.get(id)!, status: 'online' }); };
+const cleared = (pc: Pc & { log: MemoryLogger }) => pc.log.entries.filter((entry) => entry.message === 'stored homes cleared').map((entry) => entry.data);
+
+test('bridge 0.3.40: the stored homes lists stay while a PC of mine runs an older version, then go once, through the org – the cleared row travels; a list named afterwards stays', async () => {
   const net = new Net();
   const h = pcOf(net, 'dev_h', 'dev_h', { homes: ['dev_h', 'dev_x'] });
   const c = pcOf(net, 'dev_c', 'dev_h', { homes: ['dev_h', 'dev_x'] });
   link(h, c);
+  const off = clearStoredHomes(h.h.services, h.sync.engine);
+  runs(h, 'dev_c', '0.3.39');
   await settle();
-  clearStoredHomes(h.h.services);
+  assert.deepEqual(h.h.services.org.get(MARA)?.homes, ['dev_h', 'dev_x'], 'dev_c would read an empty list as "waits for its PC"');
+  runs(h, 'dev_c', '0.3.40');
   assert.equal(h.h.services.org.get(MARA)?.homes, undefined);
-  assert.deepEqual(h.log.entries.filter((entry) => entry.message === 'stored homes cleared').map((entry) => entry.data), [{ agentId: MARA, homes: ['dev_h', 'dev_x'] }]);
+  assert.deepEqual(cleared(h), [{ agentId: MARA, homes: ['dev_h', 'dev_x'] }]);
   await settle();
   assert.equal(c.h.services.org.get(MARA)?.homes, undefined, 'stamped, it reached the other PC');
   h.h.services.org.update(MARA, { homes: ['dev_h'] });
-  clearStoredHomes(h.h.services); // the next start
+  off();
+  clearStoredHomes(h.h.services, h.sync.engine)(); // the next start
   assert.deepEqual(h.h.services.org.get(MARA)?.homes, ['dev_h'], 'once: this list is a choice made since');
 });
 
+test('bridge 0.3.40: a PC that was off clears only once the other PC\'s changes are here – its old row never undoes them', async () => {
+  const net = new Net();
+  const h = pcOf(net, 'dev_h', 'dev_h', { homes: ['dev_h', 'dev_c'] });
+  const c = pcOf(net, 'dev_c', 'dev_h', { homes: ['dev_h', 'dev_c'] });
+  link(h, c);
+  await settle();
+  net.part(h, c); // dev_c is off
+  h.h.services.org.update(MARA, { name: 'Maria' });
+  await settle();
+  pass(c, 3_600_000); // it starts an hour later, on the new version, knowing dev_h runs it too
+  new DevicesRepo(c.h.db).patch('dev_h', { caps: { version: '0.3.40' } });
+  const off = clearStoredHomes(c.h.services, c.sync.engine);
+  runs(c, 'dev_h', '0.3.40'); // the link is back: dev_h says its version before its rows arrived
+  assert.deepEqual(cleared(c), [], 'not before its rows are here');
+  net.together(h, c);
+  assert.ok(await c.sync.catchUp('dev_h'));
+  assert.ok(await h.sync.catchUp('dev_c'));
+  await settle();
+  assert.equal(cleared(c).length, 1);
+  for (const pc of [h, c]) {
+    assert.equal(pc.h.services.org.get(MARA)?.name, 'Maria', `${pc.id}: what changed while dev_c was off stays`);
+    assert.equal(pc.h.services.org.get(MARA)?.homes, undefined);
+  }
+  off();
+});
 test('the lease goes after a minute with nothing due – no "settled" gate; her schedules follow it', async () => {
   const net = new Net();
   const h = pcOf(net, 'dev_h', 'dev_h', HOMES);

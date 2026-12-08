@@ -2298,9 +2298,10 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     quit; never for an update), waited for at most 5 s; with no other home online the agent stays.
   * **Going on elsewhere – the lease** (owner 21.11.; identity-sync P6c; `devices/sync/takeover.ts`, `home.ts goesOn`;
     `home.ts homesOf` – the PCs it is at home on: those its row names (`Agent.homes`, `agents.update {homes}`), and with
-    none named all of the person's own PCs as the links say now, one linked later too; the stored copies from before went
-    once, `bridge/homes-follow.ts`): the agent's lease is its row's device (`deviceId`; the time of that change is the unit's). When
-    the holder is a CEO PC gone ≥ 1 min (`TAKEOVER_MS`, from the later of its last-seen time and this runtime's start), the
+    none named all of the person's own PCs as the links say now, one linked later too; the stored copies from before go
+    once, when every own PC runs 0.3.40 and its rows are here, `bridge/homes-follow.ts`): the agent's lease is its row's device (`deviceId`; the time of that change is the unit's). When
+    the holder is a CEO PC gone (`home.ts isGone`: out of reach ≥ 1 min, `TAKEOVER_MS`, from the later of its last-seen time and
+    this runtime's start; after a goodbye for an update not before `UPDATE_GRACE_MS`, 10 min, from that goodbye), the
     smallest-id online PC among its homes takes the lease – with a wake due or not – by writing `deviceId` itself (the row
     travels; the PC it left stays one of the homes a row names); no "settled" gate: what the old holder did meanwhile merges with this
     work by id at their next link-up. A PC that holds a wake but is not that home hands it there; the agent's schedules
@@ -2333,7 +2334,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     a network path or one not absolute on the receiver's OS goes to the inbox untouched; the landing folder must be
     open to the sending agent under the receiver's rules, else the inbox with the reason. A receiver before this version
     takes single files into its inbox only.
-  * Proven with two real runtimes over the mesh (`test/e2e/runtime-move.test.mjs`: mirror, move, takeover after 120 s,
+  * Proven with two real runtimes over the mesh (`test/e2e/runtime-move.test.mjs`: mirror, move, takeover after 60 s,
     merge after a split).
 * **Phones since B-078 (D5)**: a phone pairs through the one flow (a code or QR of `remote.qr` through the meeting server, the same 4-digit code
   on both screens, Accept on a device that may accept; `rendezvous/phone-pair.ts` is gone, P5); a phone paired before
@@ -3424,7 +3425,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Data folder and files | `runtime/root/*`, `runtime/settings/*` (`schema.ts` is the one table; `read.ts`, `service.ts`), `runtime/system/paths.ts`, `runtime/agent-core/*`, `runtime/secrets/files.ts`, `runtime/apps/connectors.ts`, `runtime/chat-files/*`, `shared/files/{mime,serving}.ts` (content types, blob layout, Range – runtime and main) |
 | Companies | `main/companies.ts`, `main/company-remove.ts` (leave, delete), `runtime/root/companies.ts`, `shared/model/companies.ts`, `runtime/tools/builtin/companies.ts` (`companies.list`, `runCompanyTool` → `runtime/tools/guest.ts`), `runtime/rpc/handlers/companies.ts`, `runtime/portability/company.ts` (export, import), UI `ui/shell/ProfileMenu.tsx`, `ui/settings/CompaniesGroup.tsx`, `assets/installer.nsh` |
 | Database | `runtime/db/*` (`migrate.ts` with `BASELINE`, `upgrade.ts`, `migrations/113-baseline.ts`, `114-managed-paths.ts`), `runtime/store/*` |
-| Bridges (one-time, named by release) | `runtime/bridge/*` (`interval-start-1129.ts`, `message-client-id.ts`) |
+| Bridges (one-time, named by release) | `runtime/bridge/*` (`homes-follow.ts`, `interval-start-1129.ts`, `message-client-id.ts`) |
 | Chats | `runtime/chat/*` (`publish-message.ts`; `live.ts` – who is working: the running runs with their step and chats, the other PCs' included), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `live-text.ts`, `list-order.ts`), `ui/lib/working.ts` |
 | Quests, to-dos, threads | `runtime/tasks/*` (`quests.ts`, `thread.ts`, `quick.ts` the one intake, `watch.ts`, `morning.ts`, `related.ts`), `runtime/context/quest-text.ts`, `runtime/tools/builtin/{tasks,tasks-list,tasks-remind,tasks-util}.ts`, `shared/model/tasks.ts`, UI `ui/tasks/*` (`TaskChat.tsx`, `TaskFacts.tsx`), `ui/chat/TaskStart.tsx`, `ui/chat/KeptLine.tsx` |
 | Wakes, scheduler, dispatcher, turns | `runtime/wakes/queue.ts`, `runtime/schedules/*`, `runtime/agents/*`, `runtime/runs/journal.ts` |

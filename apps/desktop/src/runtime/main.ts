@@ -116,7 +116,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // of its own (a later start without the flag still seeds an empty company).
   if (options.host.app.start !== 'join') s.org.ensureSeed();
   const offDirects = keepOwnerDirects(s);
-  clearStoredHomes(s); // bridge 0.3.40: once – no stored list means all of my PCs now
+  const offHomes = clearStoredHomes(s, sync.engine); // bridge 0.3.40: once every PC of mine runs it – no stored list means all of my PCs now
   reviewTexts(s); // KI-Texte: an untouched copy follows its standard (release or feed); an edited one gets one review with the changed lines
   s.prompts?.invalidate();
   giveFeedTasks(s); // a task from Autark the feed brought earlier and not yet given (the Manager was not here)
@@ -186,6 +186,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offCliUpdate();
       s.texts?.stop();
       offDirects();
+      offHomes();
       offPeerOpened();
       sync.stop();
       offBackWake();
