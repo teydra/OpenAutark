@@ -70,6 +70,7 @@ export async function publishEntry(input: PublishInput, deps: PublishDeps): Prom
   if (body.length > MAX_TEXT) return { ok: false, reason: 'failed', text: `The text is longer than ${MAX_TEXT} characters; I share a shorter one.` };
   if (body.trim().length < MIN_TEXT) return { ok: false, reason: 'failed', text: `The text is shorter than ${MIN_TEXT} characters; there is nothing to share yet.` };
   for (const item of derivedFromOf(data)) {
+    if (item.startsWith('url:https://')) return { ok: false, reason: 'failed', text: 'Not shared: this skill was installed from a link and its licence is not verified. I keep it here.' };
     const id = /^library:([^@]+)(?:@|$)/.exec(item)?.[1];
     if (!id) continue;
     const entry = await deps.source?.(id).catch(() => undefined);

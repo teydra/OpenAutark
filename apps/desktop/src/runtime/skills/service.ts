@@ -31,6 +31,7 @@ import type { ModeInfo, SkillInfo } from '../../shared/model/knowledge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { parseFrontMatter } from './frontmatter.ts';
 import { derivedFromOf, mergeDerived, modeKeys, oneLine, skillAlways, skillModes, skillText } from './skill-file.ts';
+import { skillLink, storeLinkedSkill } from './install-storage.ts';
 import { fallbackDescription } from '../../shared/text/external.ts';
 import { FEED_DIR, FEED_TEXTS_APPLY } from '../texts/standard.ts';
 
@@ -113,14 +114,24 @@ export class SkillLibrary implements SkillService {
   }
 
   save(input: SkillSaveInput): SkillInfo {
-    const name = input.name.trim();
+    let name = input.name.trim();
     if (!SKILL_NAME.test(name)) throw new WorkforceError('bad_request', 'Skill names are lowercase letters, digits and hyphens.');
     // B-078 D12: a description is not typed by hand any more – without one the body's heading and first sentence stand in until
     // knowledge/describe.ts writes a generated one; a refused save would only lose the skill.
     const description = oneLine(input.description ?? '') || fallbackDescription(input.body) || name.replace(/-/g, ' ');
     const chosen = input.modes ? modeKeys(input.modes) : undefined;
     const viewer = input.ownerAgentId;
+    const imported = input.linkedImport;
+    if (imported && (!viewer || input.main)) throw new WorkforceError('bad_request', 'A link must install as the agent’s own skill.');
+    if (imported) this.invalidate();
+    const previousLink = imported && this.entries().find(entry =>
+      entry.info.ownerAgentId === viewer && entry.info.source === 'agent' && !entry.info.main &&
+      !entry.readOnly && derivedFromFile(entry.file).includes(skillLink(imported.url)));
+    if (previousLink) name = previousLink.info.name;
     const existing = this.visible(viewer).get(name);
+    if (imported && existing !== previousLink && existing) {
+      throw new WorkforceError('conflict', 'A different skill already uses that name. Nothing was replaced.');
+    }
     const own = existing?.info.source === 'agent' && existing.info.ownerAgentId === viewer;
     if (input.main && own && !existing.info.main) throw new WorkforceError('conflict', `The name '${name}' is taken by another skill of this agent. Choose another name.`);
     // Saved where it is when it is the saver's own or the shared one; a manager's, colleague's or built-in skill gets an own copy.
@@ -130,8 +141,13 @@ export class SkillLibrary implements SkillService {
       : path.join(this.options.paths.workspace, 'skills'), name);
     const kept = existing ? derivedFromFile(existing.file) : []; // B-085: a re-save keeps where the skill came from
     const derived = input.derivedFrom ? mergeDerived(kept, input.derivedFrom.map(oneLine).filter(Boolean)) : kept;
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, 'SKILL.md'), skillText(name, description, input.body, chosen ?? existing?.info.modes ?? [], existing?.info.always === true, derived), 'utf8');
+    const mainFile = skillText(name, description, input.body, chosen ?? existing?.info.modes ?? [], existing?.info.always === true,
+      imported ? [skillLink(imported.url), ...derived.filter(item => item !== skillLink(imported.url))].slice(0, 20) : derived);
+    if (imported) storeLinkedSkill(dir, mainFile, imported.documents, Boolean(previousLink));
+    else {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, 'SKILL.md'), mainFile, 'utf8');
+    }
     return this.reread(name, viewer);
   }
 
