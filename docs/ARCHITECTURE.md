@@ -1709,8 +1709,8 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   decisions, helpers) and checked again with the current setting right before every external request or job start; a
   supported local running turns are cancelled when the setting is switched off or the provider reports extra usage; a provider may already have billed a dispatched call. Helper runOnce does not subscribe to setting changes. With no allowed account the
   work waits with `paid_fallback_off` on the existing retries (chat redelivery, task retry wake, split hold of at most a
-  day) and goes on at the reset or when the setting turns true; one paid account test needs the person's `allowPaid`
-  (`accounts.try`). Not covered: billing behind a proxy or by a provider that Autark cannot see. True lets paid accounts
+  day) and goes on at the reset or when the setting turns true; `accounts.try` on a paid account only checks it for free (no turn, no `allowPaid`
+  flag any more since 08.12.2026). Not covered: billing behind a proxy or by a provider that Autark cannot see. True lets paid accounts
   compete with plans on every turn. **A stored `auto`
   is never shown as "auto"**: `runtime/models/uses.ts` (`models.uses`) names what runs per use – Work on a plan
   "<model> · each turn", search by meaning "off" while nothing is chosen, with `local` "MiniLM-L12 multilingual" on this PC (`vectors/local-model.ts`), Voice on

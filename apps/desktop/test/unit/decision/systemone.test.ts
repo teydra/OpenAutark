@@ -85,17 +85,18 @@ test('a failing connection rests while the next backend answers; a stopped calle
   assert.equal(backend.available(), true, 'the caller ended it');
 });
 
-test('accounts.try on a decision connection: one real question', async () => {
+test('accounts.try on a decision connection: one real question (a free one; a paid one is refused)', async () => {
+  const connectionFree = { ...connection, auth: 'local' as const }; // a paid key is refused now (no consent flag)
   const good = (async () => new Response(JSON.stringify({ answers: { q: { noul: 0.99 } } }))) as unknown as typeof fetch;
-  const result = await tryDecisionConnection(services('typesafe:jev'), connection, good, { allowPaid: true });
+  const result = await tryDecisionConnection(services('typesafe:jev', [], [connectionFree]), connectionFree, good);
   assert.deepEqual([result.ok, result.ok && result.model], [true, 'typesafe:jev']);
-  assert.match((await tryDecisionConnection(services('auto'), connection, good, { allowPaid: true }) as { message: string }).message, /no model yet/);
+  assert.match((await tryDecisionConnection(services('auto', [], [connectionFree]), connectionFree, good) as { message: string }).message, /no model yet/);
   const odd = (async () => new Response('{}')) as unknown as typeof fetch;
-  assert.deepEqual(await tryDecisionConnection(services('typesafe:jev'), connection, odd, { allowPaid: true }), { ok: false, reason: 'error', message: 'TypeSafe answered, but not with what the decision protocol describes.' });
+  assert.deepEqual(await tryDecisionConnection(services('typesafe:jev', [], [connectionFree]), connectionFree, odd), { ok: false, reason: 'error', message: 'TypeSafe answered, but not with what the decision protocol describes.' });
 });
 
 
-test('account test rechecks the live account after deferred credentials without paid consent', async () => {
+test('account test rechecks the live account after deferred credentials and refuses a paid one', async () => {
   const free = { ...connection, auth: 'local' as const };
   let live: Account | undefined = free;
   let release!: (key: string) => void;
