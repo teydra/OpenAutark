@@ -17,7 +17,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import type { HeaderProps } from '../lib/header.tsx';
 import { navigate } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
-import { AgentAvatar, Avatar, Icon } from '../lib/ui.tsx';
+import { AgentAvatar, askText, Avatar, Icon } from '../lib/ui.tsx';
 import { ChatFace, chatSubtitle, chatTitle } from '../lib/chat-face.tsx';
 import { conversationMap, conversations, isMobile, route, upsertChat } from '../lib/store.ts';
 import { focusMessage } from '../lib/shell-state.ts';
@@ -157,7 +157,7 @@ function Room(props: { chat: ConversationSummary }) {
 }
 
 async function createRoom(): Promise<void> {
-  const title = window.prompt('Name of the new room')?.trim();
+  const title = await askText({ title: 'New room', label: 'Room name', confirmLabel: 'Create' });
   if (!title) return;
   try {
     // room is accepted by the runtime's chats.create; keep the existing chat as its one data home.
