@@ -35,6 +35,7 @@ import { removeCompany, sweepRemoved } from './company-remove.ts';
 import { desktopIpcDeps } from './desktop-ipc.ts';
 import { hiddenWindows } from './hidden-windows.ts';
 import { HostServices } from './host-services.ts';
+import { installQuietShell } from './quiet-shell.ts';
 import { registerIpc } from './ipc.ts';
 import { applyLauncher, launcherDeps } from './launcher-tasks.ts';
 import { reportPowerSource } from './power-source.ts';
@@ -84,9 +85,7 @@ export interface Desktop {
   show(): void;
 }
 
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : 'error';
-}
+const errorText = (error: unknown): string => (error instanceof Error ? error.message : 'error');
 
 export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const testMode = options.testData !== null;
@@ -100,6 +99,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const log = openMainLog(paths.logs, !app.isPackaged);
   guardMainErrors(process, line => log.line(line));
   const runMarks = new RunStateMarks(paths.data, line => log.line(line)); // B-044: every deliberate quit is marked (launcher.ts)
+  installQuietShell(shell, testMode && process.env.WORKFORCE_TEST_QUIET_SHELL === '1', log);
   log.line(`starting ${app.getVersion()}${app.isPackaged ? '' : ' (development)'}${testMode ? ' (test data)' : ''}`);
 
   const media = new MediaArm();
