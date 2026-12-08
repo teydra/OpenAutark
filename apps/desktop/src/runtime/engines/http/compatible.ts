@@ -18,6 +18,7 @@ import type { ToolOutput } from '../../tools/types.ts';
 import { traceCallId, type TraceCall } from '../../../shared/model/subconscious.ts';
 import { ToolNames, contextText, isRecord, num, outputImages, outputText, str, tryJson } from '../shared.ts';
 import { AUDIO_INPUT_BYTES, HttpEngine, audioFormat, splitInput, type AudioPart, type LoopStep, type StepUsage } from './base.ts';
+import { contextError, localServer } from './context-error.ts';
 import { HttpEngineError, postJson, readSse } from './common.ts';
 import { anthropicTemperature } from './anthropic.ts';
 import { openAiTemperature } from './openai.ts';
@@ -119,6 +120,7 @@ export class CompatibleEngine extends HttpEngine {
     if (system) messages.push({ role: 'system', content: system });
     messages.push({ role: 'user', content: userContent });
     const provider = input.account.provider;
+    const local = localServer(provider, base); // #388: whose too small context a refusal may name
     const body: Record<string, unknown> = { model: input.model, stream: true, stream_options: { include_usage: true } };
     if (input.tools.length) body.tools = input.tools.map((tool) => ({ type: 'function', function: { name: names.wire(tool.name), description: tool.description, parameters: tool.inputSchema } }));
     // A persisted catalog can precede this engine instance. Reacquire metadata before encoding its effort.
@@ -142,7 +144,7 @@ export class CompatibleEngine extends HttpEngine {
       const request: Record<string, unknown> = { ...body, messages };
       const send = async () => {
         if (provider === 'ollama') request.model = await this.ollama.modelFor(base, this.authHeaders(key), input.model, JSON.stringify(request).length, input.signal);
-        return postJson(this.fetchFn, `${base}/chat/completions`, { Accept: 'text/event-stream', ...this.authHeaders(key) }, request, input.signal);
+        return postJson(this.fetchFn, `${base}/chat/completions`, { Accept: 'text/event-stream', ...this.authHeaders(key) }, request, input.signal, local);
       };
       // a window model removed by hand (ollama rm) is made again once
       const response = await send().catch((error: unknown) => {
@@ -157,7 +159,8 @@ export class CompatibleEngine extends HttpEngine {
       for await (const { data } of readSse(response)) {
         if (data === '[DONE]') break;
         if (!isRecord(data)) continue;
-        if (isRecord(data.error)) throw new HttpEngineError({ code: 'internal', message: 'The model could not complete this turn.' });
+        // #388: a local server's error inside the stream (LM Studio sends `error` as a plain string) – a too small context gets its line
+        if (isRecord(data.error) || (local && typeof data.error === 'string')) throw new HttpEngineError(contextError(data, local) ?? { code: 'internal', message: 'The model could not complete this turn.' });
         if (isRecord(data.usage)) usage = usageOf(data.usage, provider);
         const choice = Array.isArray(data.choices) && isRecord(data.choices[0]) ? data.choices[0] : undefined;
         if (!choice) continue;
