@@ -1,4 +1,5 @@
 // List a GitHub tree folder at one commit, then read only its allowed files from that same commit.
+// Owns: reading a GitHub skill folder at one commit. Never: follows a link outside that commit or fetches by itself (the caller passes the fetch).
 import type { AddFile } from './install-archive.ts';
 
 export const GITHUB_RAW = 'raw.githubusercontent.com';

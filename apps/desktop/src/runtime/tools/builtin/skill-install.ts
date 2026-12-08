@@ -1,4 +1,5 @@
 // An agent can install outside text as its own skill through the normal skill save and web gate.
+// Owns: the skill-install tool and its gate. Never: downloads outside public-fetch or saves past the normal skill save.
 import { catalogChanged } from '../../knowledge/catalog.ts';
 import { publicFetchUrl, type PublicFetch } from '../../http/public-fetch.ts';
 import { GITHUB_RAW, isGitHubSkillFolder } from '../../skills/install-github.ts';

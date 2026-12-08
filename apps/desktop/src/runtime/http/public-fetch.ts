@@ -1,5 +1,6 @@
 // Public HTTPS only. DNS is checked in the socket's lookup, so the address it connects to is the one we checked.
 // The next remote-only fetch (OAuth) reuses this; web.fetch still needs to reach LAN pages.
+// Owns: the public-only HTTPS fetch, its address check and redirect rule. Never: reaches a private, loopback or link-local address, or writes to disk.
 import { lookup } from 'node:dns';
 import { request } from 'node:https';
 import { BlockList, isIP } from 'node:net';

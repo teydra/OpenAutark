@@ -1,4 +1,5 @@
 // Stage link imports before changing the old skill. Never write into a directory supplied by the download.
+// Owns: staging a checked skill and swapping it in. Never: writes into a directory the download names.
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isDocumentFile } from '../../shared/model/library.ts';

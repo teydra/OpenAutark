@@ -1,4 +1,5 @@
 // Use the runtime's bounded in-memory ZIP reader; no archive path ever goes to disk here.
+// Owns: listing and reading a skill ZIP in memory within its budget. Never: writes an entry to disk or trusts an entry path unchecked.
 import { readEntry, zipBudget, zipEntries } from '../files/zip.ts';
 import { checkSkillFilePath } from './install-path.ts';
 

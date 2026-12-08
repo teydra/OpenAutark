@@ -1,4 +1,5 @@
 // Read and check an external skill entirely in memory. Nothing here writes to disk or executes downloaded text.
+// Owns: downloading and checking an outside skill in memory. Never: writes to disk or runs downloaded text.
 import { isDocumentFile } from '../../shared/model/library.ts';
 import { externalMarker, fallbackDescription, stripInvisible } from '../../shared/text/external.ts';
 import { findKeyPattern } from '../../shared/text/key-patterns.ts';
