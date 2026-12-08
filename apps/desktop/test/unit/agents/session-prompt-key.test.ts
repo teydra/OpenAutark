@@ -10,6 +10,8 @@
 // prompt by itself, 216 cold sessions in 26.7 h): a relist, a price and an account state keep the key; the line is volatile.
 
 import { test } from 'node:test';
+import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
+import type { EngineId } from '../../../src/shared/model/providers.ts';
 import assert from 'node:assert/strict';
 import { fixture, model } from '../context/fixture.ts';
 import { account } from '../models/harness.ts';
@@ -187,18 +189,19 @@ test('S2: my SYSTEM.md changes – the resumed session keeps its system text and
 test('B-089: a catalog relist, a new price and an account that cools keep the stable prompt and its key – the models line comes in the volatile delta', async () => {
   const h = setup();
   const s = h.services as unknown as Record<string, Record<string, unknown>>;
-  const sol = { ...model('codex:sol', 'frontier', 'GPT Sol'), accounts: ['acc_codex'], smarts: 90, price: { inputPerM: 2, outputPerM: 8, source: 'priors' as const } };
-  const extra = Array.from({ length: 12 }, (_, index) => ({ ...model(`codex:m${index}`, 'small', `Mini ${index}`), accounts: ['acc_codex'], smarts: 40 + index }));
+  const sol = { ...model('codex:sol', 'frontier', 'GPT Sol'), accounts: ['acc_codex'], smarts: 90, aaIndex: 59, price: { inputPerM: 2, outputPerM: 8, source: 'priors' as const } };
+  const extra = Array.from({ length: 12 }, (_, index) => ({ ...model(`codex:mini-${String.fromCharCode(97+index)}`, 'small', `Mini ${index}`), accounts: ['acc_codex'], smarts: 40 + index }));
   let catalog = [sol, ...extra];
   let state: 'ok' | 'cooling' = 'ok';
   const accounts = () => [account('acc_codex', 'codex', { state, limits: { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 10 }], readAt: 0 } }), account('acc_key', 'openai')];
   Object.assign(s.catalog, { list: () => catalog, get: (id: string) => catalog.find((entry) => entry.id === id) });
-  Object.assign(s.accounts, { list: accounts, get: (id: string) => accounts().find((entry) => entry.id === id) });
+  Object.assign(s.accounts, { list: accounts, get: (id: string) => accounts().find((entry) => entry.id === id),
+    candidates: (engine: EngineId, model?: string) => selectCandidates(accounts(), engine, h.services.clock.now(), model) });
   h.send('Hello');
   await h.turn();
   const first = h.calls[0];
   assert.ok(!first.system.stable.includes('Models I can use'), 'no models line in the stable prompt');
-  assert.match(first.system.volatile, /Models I can use [^\n]*GPT Sol \$2\/\$8 · 90 · plan[^\n]*\(\+5 more in models\.list\)/, 'the line in the first volatile text');
+  assert.match(first.system.volatile, /Models I can use [^\n]*GPT Sol \$2\/\$8 · AA 59 · plan[^\n]*\(\+5 more in models\.list\)/, 'the line in the first volatile text');
 
   // What moves the line by itself (live 10.11.: "+387 more" → "+385 more"): a relist drops two models, the price changes, the account cools.
   catalog = [{ ...sol, price: { inputPerM: 2.5, outputPerM: 10, source: 'priors' as const } }, ...extra.slice(2)];
@@ -210,7 +213,7 @@ test('B-089: a catalog relist, a new price and an account that cools keep the st
   assert.equal(keyOf(next), keyOf(first), 'the same prompt key');
   assert.equal(next.session?.ref, 'codex-s1', 'the session resumes');
   assert.deepEqual(h.notes('run_2'), []);
-  assert.match(next.system.volatile, /Models I can use [^\n]*GPT Sol \$2\.5\/\$10 · 90 · plan[^\n]*\(\+3 more in models\.list\)/, 'the changed line comes in the delta');
+  assert.match(next.system.volatile, /Models I can use [^\n]*GPT Sol \$2\.5\/\$10 · AA 59 · plan[^\n]*\(\+3 more in models\.list\)/, 'the changed line comes in the delta');
 
   h.send('Thanks');
   await h.turn();

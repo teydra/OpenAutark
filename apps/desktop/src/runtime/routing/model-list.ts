@@ -31,12 +31,13 @@ import { MODEL_CHOICE_LABELS } from '../../shared/model/model-guide.ts';
 import { workPlanOf } from './preference.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { NEVER, scoreModel, strengthOf, withinTiers, type CostMode } from './score.ts';
-import { PAID_SETTING, withinPlan } from '../accounts/paid-lock.ts';
-import { preferTier, runnableAccounts } from './pool.ts';
+import { PAID_SETTING } from '../accounts/paid-lock.ts';
+import { modelAccess, newestOnly, preferTier, runnableEntries } from './pool.ts';
 import { effortRange, priceText, signed, sourceOf, strengthOverview, temperatureTag } from './model-facts.ts';
 
 export const MAX_MODELS = 30;
-export const MAX_CHARS = 4000;
+/** Room for MAX_MODELS rated lines (about 300 characters each), well under the cut of a tool output (tools/outputs.ts). */
+export const MAX_CHARS = 10_000;
 export const NO_MODELS_TEXT = 'No model is connected yet. The person adds a plan, an API key or a local server in Settings → Models.';
 
 export interface ModelListInput {
@@ -50,13 +51,16 @@ export interface ModelListInput {
 
 type State = 'ok' | 'limited' | 'paid-off' | 'none';
 
-interface Entry { model: ModelInfo; account?: Account; state: State; score: number; text?: string }
+interface Entry { model: ModelInfo; account?: Account; state: State; score: number; text?: string; older?: boolean }
 
 const STATE_TEXT: Record<Exclude<State, 'ok'>, string> = {
   limited: 'limited right now', 'paid-off': `would cost money, and paid use is off (${PAID_SETTING})`, none: 'no usable account',
 };
 
-const LEGEND = 'fit = strength -1…+1 for this work · $in/$out = API list price per 1M tokens (a plan costs nothing per turn while its quota lasts) · smarts = overall capability 0…100 (ours) · AA = Artificial Analysis intelligence index at the strongest effort (artificialanalysis.ai) · ours = what we found it good and not good for';
+/** An older version of a family whose newer one runs too: routing picks the newer, a model named runs as named. */
+export const OLDER_TEXT = 'older version, runs when named';
+
+const LEGEND = 'fit = strength -1…+1 for this work · $in/$out = API list price per 1M tokens (a plan costs nothing per turn while its quota lasts) · smarts = our own routing estimate 0…100, not on AA\'s scale · AA = Artificial Analysis intelligence index at the strongest effort (artificialanalysis.ai) · ours = what we found it good and not good for';
 
 export function modelList(input: ModelListInput): string {
   const s = input.services;
@@ -74,24 +78,32 @@ export function modelList(input: ModelListInput): string {
   const tiered = preferTier(models, category === own ? input.mode.minTier : undefined);
   const fits = tiered.filter((model) => withinTiers(model.tier, policy.floorTier, policy.ceilingTier) && !policy.avoid.includes(model.id)
     && strengthOf(model, category) > NEVER);
-  const candidates = fits.map((model) => {
-    const all = model.available ? runnableAccounts(s, model) : [];
-    return { model, all, usable: all };
-  });
-  const now = s.clock.now();
-  const states = candidates.map((entry) => {
-    const usable = withinPlan(s.settings, entry.usable, now, entry.model.model); // 30.11.2026: the cost lock, as in pool.ts
-    const state: State = !entry.model.available ? 'none' : !entry.all.length ? 'limited' : !usable.length ? 'paid-off' : 'ok';
-    const until = state === 'limited' ? backAt(s, [entry.model], now).until : undefined;
-    return { model: entry.model, account: usable[0] ?? entry.all[0], state, ...(until !== undefined ? { text: `limited until ${stampText(until, profileZone(s), now)}` } : {}) };
+  const { healthy, accountsFor, now } = modelAccess(s);
+  const states = fits.map((model) => {
+    const all = healthy(model);
+    const usable = accountsFor(model);
+    const state: State = !model.available ? 'none' : !all.length ? 'limited' : !usable.length ? 'paid-off' : 'ok';
+    const until = state === 'limited' ? backAt(s, [model], now).until : undefined;
+    return { model, account: usable[0] ?? all[0], state, ...(until !== undefined ? { text: `limited until ${stampText(until, profileZone(s), now)}` } : {}) };
   });
   const prefer = new Set(policy.prefer);
   const workPlan = input.agent.id === SYSTEM_ID ? undefined : workPlanOf(s);
   const ranked: Entry[] = states
     .map((entry) => ({ ...entry, score: scoreModel({ model: entry.model, account: entry.account, category, costMode, preferred: prefer.has(entry.model.id), now, workPlan }) }))
     .sort((a, b) => Number(b.state === 'ok') - Number(a.state === 'ok') || b.score - a.score || a.model.id.localeCompare(b.model.id));
-  const shown = input.includeUnavailable ? ranked : ranked.filter((entry) => entry.state === 'ok');
-  const hidden = ranked.length - shown.length;
+  // Every route that runs stays a line of its own (plan and API key have their own id and efforts); only the prompt line
+  // groups them and keeps the newest version per family. An older version runs when named (router.ts), so it is listed
+  // too, tagged, after the newest ones.
+  const runnable = runnableEntries(fits, accountsFor);
+  const eligible = new Set(runnable.map(({ model }) => model.id));
+  const newest = new Set(newestOnly(runnable).map(({ model }) => model.id));
+  const ready = [
+    ...ranked.filter(({ model }) => newest.has(model.id)),
+    ...ranked.filter(({ model }) => eligible.has(model.id) && !newest.has(model.id)).map((entry) => ({ ...entry, older: true })),
+  ];
+  const unavailable = ranked.filter((entry) => entry.state !== 'ok');
+  const shown = input.includeUnavailable ? [...ready, ...unavailable] : ready;
+  const hidden = input.includeUnavailable ? 0 : unavailable.length;
 
   const pin = policy.pin;
   const pinned = pin ? resolvePin(models, pin.modelId, routeOrder(s)) : undefined;
@@ -169,8 +181,7 @@ function lineOf(entry: Entry, category: string, explicit: boolean, pinned: { id:
   const temperature = temperatureTag(model); // B-083
   if (temperature) parts.push(temperature);
   if (entry.state !== 'ok') parts.push(entry.text ?? STATE_TEXT[entry.state]);
+  if (entry.older) parts.push(OLDER_TEXT);
   if (model.id === pinned?.id) parts.push(pinned.text);
   return `- ${parts.join(' · ')}`;
 }
-
-/** Accounts that can run the model now (the router's rule: its provider, its listed accounts, healthy). */
