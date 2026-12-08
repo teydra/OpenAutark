@@ -586,8 +586,9 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   the person is in to an agent who is not in it lands in the giver's 1:1 with the receiver; a task never adds anyone to
   the person's chat (`tasks/owners.ts`, `tasks/create.ts`). The card of a task an agent made for an agent is posted
   silent; the person's own hand-over card and a task for the person stay loud. A wait whose reason changed replaces the
-  task's last wait line in its thread instead of adding one, and a person's line no longer reopens a task that waits on
-  them – it wakes the owner with the task, and the owner moves it (`tasks/lifecycle.ts`). Progress goes into the thread.
+  task's last wait line in its thread instead of adding one. A line of the one a task waits on, a person or a colleague,
+  does not reopen it – it wakes the owner with the task, and the owner moves it (`chat/delivery-route.ts`). Progress goes
+  into the thread.
 * **To-dos with widgets**: an agent's ask block in a message, or `tasks.add` with `ask` for the person, becomes the
   person's to-do with a widget (confirm, choice, form, approve, checklist, timer, record, upload, review, or an
   agent-programmed ```app mini-tool; `tasks/block-todo.ts`, `tasks/widgets.ts`). `approve` is a plain question; its

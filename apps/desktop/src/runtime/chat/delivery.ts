@@ -54,7 +54,7 @@
 //    other chats – so spreading them over chats must not lift the limit); they keep the composer's Important level.
 //  * a message of the person to an agent whose one task in that chat waits on them (tasks/transitions.ts waitIn)
 //    wakes it for that task, so the task can continue – never one the owner wrote in a bridged messenger (C9); the task
-//    stays waiting until its owner changes it (a colleague's line it waits on opens it).
+//    stays waiting until its owner changes it (a colleague's line it waits on does the same).
 //  * startup (recover(), after wakes.reconcile()): the newest unanswered human or external message
 //    of a chat that no agent has seen, nothing will wake for and no agent turn took up – a turn the
 //    person stopped counts as answered (chat/delivery-recovery.ts) – is delivered again, without
