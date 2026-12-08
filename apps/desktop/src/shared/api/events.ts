@@ -22,8 +22,11 @@ import type { CalendarEvent } from '../model/calendar.ts';
 import type { LiveCall } from '../model/call.ts'; // B-081
 import type { Topic } from './protocol.ts';
 
-/** 08.12.2026: due work no account can run now (runtime/agents/dispatch-gate.ts): `why` in words, `until` when one is free again by itself. */
-export interface HeldWork { why: string; until?: number }
+/**
+ * 08.12.2026: due work no account can run now (runtime/agents/dispatch-gate.ts): `why` in words, `taskIds` the tasks that due
+ * work is on (none: only chat lines wait), `until` when an account is free again by itself, `paid` only the paid-use lock keeps it.
+ */
+export interface HeldWork { why: string; taskIds: string[]; until?: number; paid?: true }
 
 /** An agent not running that has work open (04.12.2026): `open` its open tasks, `nextLookAt` when its check-in comes, `stuck` since when (epoch ms), `held` why its work waits for an AI model. */
 export interface OpenWork { agentId: string; open: number; nextLookAt?: number; stuck?: number; held?: HeldWork }

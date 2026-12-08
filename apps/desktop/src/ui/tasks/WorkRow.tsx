@@ -16,7 +16,7 @@ import { useContextMenu } from '../lib/context-menu.tsx';
 import { dayZone } from '../lib/day-store.ts';
 import { agentName } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
-import { heldOf } from '../lib/working.ts';
+import { heldTask } from '../lib/working.ts';
 import { doerOf, isMine, isOpen, questHue, questProgress, type WorkRow as Row } from './page-model.ts';
 import { openTask } from './jump.ts';
 import { MoreButton } from './parts.tsx';
@@ -54,7 +54,7 @@ function stateOf(row: Row, index: ReadonlyMap<string, Task>, now: number): strin
   if (waiting) return `${waiting.replace(/^Waiting on/, 'waits on')}${whose}`;
   const before = (focus.dependsOn ?? []).map((id) => index.get(id)).find((other) => other && other.status !== 'done' && other.status !== 'dropped');
   if (before) return `after ${before.title}${whose}`;
-  if (focus.assigneeKind === 'agent' && heldOf(focus.assigneeId)) return `waits for an AI model${whose}`;
+  if (focus.assigneeKind === 'agent' && heldTask(focus)) return `waits for an AI model${whose}`;
   return focus.assigneeKind === 'team' ? 'Autark picks its owner' : focus === task ? 'open' : `${doerName(doerOf(focus))} has ${excerpt(focus.title, 60)}`;
 }
 

@@ -38,6 +38,21 @@ test('the person\'s task whose turn fails says so in its room, once – a retry 
   assert.deepEqual(h.own(task.id).map((message) => message.meta.error), [REFUSED, 'The model request failed (HTTP 418).'], 'another reason is news');
 });
 
+test('once per request: a post between two retries does not repeat the failure, a new request of the person gets its own', async () => {
+  const h = rig();
+  const { task } = await quickCreate(h.services, { text: 'Write three bakery jobs', target: { kind: 'agent', id: h.tom.id } }, HUMAN_ID);
+  const failed = () => h.own(task.id).filter((message) => message.state === 'failed').length;
+  await h.fail(task.id, 'run_1');
+  h.chats.postAgentMessage(task.id, h.tom.id, 'run_other', { body: 'Meanwhile: the list of bakeries is saved.' });
+  await h.fail(task.id, 'run_2');
+  assert.equal(failed(), 1, 'already said for this request');
+  h.chats.send({ conversationId: task.id, body: 'Make it five', authorId: HUMAN_ID, authorKind: 'human', taskId: task.id });
+  await h.fail(task.id, 'run_3');
+  assert.equal(failed(), 2, 'the new request is owed its own line');
+  await h.fail(task.id, 'run_4');
+  assert.equal(failed(), 2);
+});
+
 test('task work no person waits on in its room: the failure stays in the run journal', async () => {
   const h = rig();
   const task = h.tasks.create({ title: 'Nightly index', assigneeKind: 'agent', assigneeId: h.tom.id, createdBy: h.tom.id });

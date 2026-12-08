@@ -242,11 +242,12 @@ test('"Working forever": held work says why in the open list, at once, and the m
   h.state.accounts = [account('acc_local', 'ollama', { label: 'Ollama', state: 'error', checkMessage: 'The server is not reachable.' })];
   h.upsert(h.state.accounts);
   await flush();
-  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: 'Ollama failing: The server is not reachable' }, 'broken: no time frees it');
+  const taskIds = held!.taskIds;
+  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: 'Ollama failing: The server is not reachable', taskIds }, 'broken: no time frees it');
 
   h.state.models = [];
   h.state.accounts = [];
-  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: NO_MODEL_MESSAGE }, 'nothing connected at all');
+  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: NO_MODEL_MESSAGE, taskIds }, 'nothing connected at all');
 
   const heard = told;
   h.state.models = [model('claude:sonnet', 'claude', 'claude-sonnet-5')];
@@ -274,7 +275,28 @@ test('08.12.2026: an agent with nothing due is not said to wait; paid use off is
   h.state.accounts = [account('acc_key', 'anthropic')];
   h.wakes.wake({ agentId: 'ag_tom', reason: 'manual' });
   await flush();
-  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: 'Only paid use could run a model, and it is switched off.' });
+  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: 'Only paid use could run a model, and it is switched off.', taskIds: [], paid: true });
+  await h.dispatcher.stop();
+});
+
+test('08.12.2026: only the tasks whose due work the gate holds wait – a blocked wake of its own marks none', async () => {
+  const h = rig();
+  h.state.accounts = [];
+  h.dispatcher.start();
+  const task = (title: string) => h.tasks.create({ title, assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: 'human' });
+  const idle = task('Open, nothing due');
+  await flush();
+  h.wakes.cancel('ag_tom', { taskId: idle.id });
+  h.wakes.wake({ agentId: 'ag_tom', reason: 'manual' });
+  await flush();
+  assert.deepEqual(h.dispatcher.heldWork('ag_tom')?.taskIds, [], 'due work on no task');
+
+  const due = task('Write three jobs');
+  const later = task('Check next week');
+  await flush();
+  h.wakes.cancel('ag_tom', { taskId: later.id });
+  h.wakes.wake({ agentId: 'ag_tom', reason: 'review', taskId: later.id, dueAt: h.clock.now() + HOUR });
+  assert.deepEqual(h.dispatcher.heldWork('ag_tom')?.taskIds, [due.id]);
   await h.dispatcher.stop();
 });
 

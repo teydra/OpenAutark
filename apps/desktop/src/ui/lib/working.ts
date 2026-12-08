@@ -8,11 +8,11 @@
 // 04.12.2026: the five words of presence (Working · Not finished · Stuck · Free · Paused – shownPresence): the running runs plus
 // the runtime's `open` list (agent.activity, idle/presence.ts); the same pure map for the Team page, the tree and the agent page.
 // Nobody is told of a stuck agent (DESIGN-2 §3): its tooltip says its check-ins ended.
-// 08.12.2026: the same list says whose work waits for an AI model (heldOf) – the task lines and the band say it from here.
+// 08.12.2026: the same list says whose work waits for an AI model, and on which tasks (heldTask) – the task lines say it from here.
 
 import { computed, signal } from '@preact/signals';
 import { runsFor, type AgentActivity } from '../../shared/model/runs.ts';
-import type { HeldWork, OpenWork } from '../../shared/api/events.ts';
+import type { OpenWork } from '../../shared/api/events.ts';
 import { time } from './format.ts';
 import { activity } from './store.ts';
 
@@ -62,9 +62,9 @@ export const openWork = signal<OpenWork[]>([]);
 
 const openByAgent = computed(() => new Map(openWork.value.map((entry) => [entry.agentId, entry])));
 
-/** Why this agent's due work waits for an AI model (the runtime's account gate); undefined: it does not. */
-export function heldOf(agentId: string | undefined): HeldWork | undefined {
-  return agentId ? openByAgent.value.get(agentId)?.held : undefined;
+/** Does due work on this task wait for an AI model (the runtime's account gate)? Not its owner's other tasks or chat lines. */
+export function heldTask(task: { id: string; assigneeId?: string }): boolean {
+  return !!task.assigneeId && !!openByAgent.value.get(task.assigneeId)?.held?.taskIds.includes(task.id);
 }
 
 export type PresenceKey = 'working' | 'open' | 'stuck' | 'idle' | 'paused';

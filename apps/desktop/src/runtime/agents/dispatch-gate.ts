@@ -57,7 +57,6 @@ function reading(s: RuntimeServices, agentId: string): Reading | undefined {
 
 /** Why routing could take nothing of `read`, in the router's words (routing/unfit.ts). */
 function whyNot(s: RuntimeServices, read: Reading, now: number): string {
-  if (turnAccountUsable(read.accounts, now, read.models)) return 'Only paid use could run a model, and it is switched off.'; // only the cost lock keeps it
   const connected = read.models.filter((model) => model.available);
   const accounts = { list: () => read.accounts } as unknown as AccountService;
   return accountsReason({ accounts, settings: s.settings }, connected, now) ?? (connected.length ? LIMITED_MESSAGE : NO_MODEL_MESSAGE);
@@ -115,15 +114,19 @@ export class AccountGate {
     return false;
   }
 
-  /** Why `agentId`'s due work waits here, and when an account is free again by itself; undefined: nothing of it waits. */
+  /** Why `agentId`'s due work waits here, on which tasks, and when an account is free again by itself; undefined: nothing of it waits. */
   waits(agentId: string): HeldWork | undefined {
     if (!this.held.has(agentId) || this.usable(agentId)) return undefined;
     const s = this.services();
     const read = reading(s, agentId);
     const now = s.clock.now();
-    if (!read || !s.wakes.list(agentId).some((wake) => wake.claimedAt === undefined && wake.dueAt <= now)) return undefined;
+    const due = read ? s.wakes.list(agentId).filter((wake) => wake.claimedAt === undefined && wake.dueAt <= now) : [];
+    if (!read || !due.length) return undefined;
+    const taskIds = [...new Set(due.flatMap((wake) => (wake.taskId ? [wake.taskId] : [])))];
     const until = turnAccountFreeAt(read.accounts, now, read.models);
-    return { why: whyNot(s, read, now), ...(until !== undefined ? { until } : {}) };
+    const paid = turnAccountUsable(read.accounts, now, read.models); // an account could run it: only the cost lock keeps it
+    const why = paid ? 'Only paid use could run a model, and it is switched off.' : whyNot(s, read, now);
+    return { why, taskIds, ...(until !== undefined ? { until } : {}), ...(paid ? { paid: true as const } : {}) };
   }
 
   /** Says it once, after the caller is through; not after stop(). */
