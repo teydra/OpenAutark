@@ -3,6 +3,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { folderDialogOptions, folderPurpose, pickFolder } from '../../../src/main/files-pick.ts';
 import type { DialogOptions } from '../../../src/main/files-pick.ts';
@@ -28,4 +31,21 @@ test('pickFolder: restore answers the chosen folder; cancel answers null; only t
   // Each call gets its own options (the table is never handed out).
   folderDialogOptions('restore').properties.push('multiSelections');
   assert.ok(!folderDialogOptions('restore').properties.includes('multiSelections'));
+});
+
+test('pickFolder: home folder uses only the chosen folder’s agent.json for suggestions', async (t) => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'demo-project-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const chosen = dialog({ canceled: false, filePaths: [home] });
+  const fallback = { home, name: path.basename(home), role: '' };
+  await writeFile(path.join(home, 'package.json'), '{"name":"Not a suggestion","description":"Ignore this"}');
+  assert.deepEqual(await pickFolder('agent-home', chosen.deps), fallback);
+  assert.deepEqual(chosen.seen[0], { title: 'Choose a project folder for the agent', buttonLabel: 'Choose folder', properties: ['openDirectory'] });
+
+  const manifest = path.join(home, 'agent.json');
+  await writeFile(manifest, JSON.stringify({ name: 'Site developer', role: 'Build\nthe site', home: root, id: 'ignored' }));
+  assert.deepEqual(await pickFolder('agent-home', chosen.deps), { home, name: 'Site developer', role: 'Build the site' });
+  await writeFile(manifest, '{broken');
+  assert.deepEqual(await pickFolder('agent-home', chosen.deps), fallback);
+  assert.equal(await pickFolder('agent-home', dialog({ canceled: true, filePaths: [home] }).deps), null);
 });

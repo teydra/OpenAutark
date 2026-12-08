@@ -1,17 +1,17 @@
 // The native "attach" picker: an open dialog, then every chosen file goes into the runtime blob
 // store by path (files.uploadPath streams it – no bytes travel through the renderer or main).
 // A folder is walked (sorted, bounded depth) and its files are uploaded one by one.
-// pickFolder answers only a folder path (where a backup or chat export goes, the backup to restore: Settings › About; a
-// folder the team works in: Settings › Security) – nothing is
-// uploaded.
+// pickFolder answers a folder path, or (Team › Add › Agent › Home folder) the path with editable suggestions. Nothing is uploaded.
 // Owns: dialog options per kind and purpose, folder walking limits.
-// Never: reads file contents, imports electron (the dialog and the upload call are injected).
+// Never: imports electron (the dialog and the upload call are injected).
 
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import type { FolderPurpose, PickKind } from '../shared/api/desktop.ts';
+import type { AgentFolderChoice, FolderPurpose, PickKind } from '../shared/api/desktop.ts';
 import type { FileRef } from '../shared/model/system.ts';
 import { WorkforceError } from '../shared/errors.ts';
+import { CORE_MANIFEST, HOME_MAX_CHARS } from '../shared/model/agent-core.ts';
+import { readManifest } from '../host/agent-manifest.ts';
 
 /** Same limit the composer applies per message. */
 export const PICK_LIMIT = 20;
@@ -95,11 +95,12 @@ const FOLDER_DIALOGS: Record<FolderPurpose, DialogOptions> = {
   restore: { title: 'Choose an Autark backup folder', buttonLabel: 'Choose backup', properties: ['openDirectory'] },
   chats: { title: 'Choose a folder for the chat folders', buttonLabel: 'Choose folder', properties: ['openDirectory', 'createDirectory', 'promptToCreate'] },
   security: { title: 'Choose a folder for your team', buttonLabel: 'Choose folder', properties: ['openDirectory'] },
+  'agent-home': { title: 'Choose a project folder for the agent', buttonLabel: 'Choose folder', properties: ['openDirectory'] },
 };
 
 /** Renderer input → purpose (throws bad_request for anything else). */
 export function folderPurpose(value: unknown): FolderPurpose {
-  if (value === 'restore' || value === 'backup' || value === 'chats' || value === 'security') return value;
+  if (value === 'restore' || value === 'backup' || value === 'chats' || value === 'security' || value === 'agent-home') return value;
   throw new WorkforceError('bad_request', 'Invalid folder purpose.');
 }
 
@@ -108,11 +109,29 @@ export function folderDialogOptions(purpose: FolderPurpose): DialogOptions {
   return { ...options, properties: [...options.properties] };
 }
 
-/** Shows the folder dialog for `purpose` and answers the absolute path, or null when cancelled. */
-export async function pickFolder(purpose: unknown, deps: Pick<PickDeps, 'showOpenDialog'>): Promise<string | null> {
-  const result = await deps.showOpenDialog(folderDialogOptions(folderPurpose(purpose)));
+/** Shows the native folder dialog; cancellation returns null for every purpose. */
+export async function pickFolder(purpose: unknown, deps: Pick<PickDeps, 'showOpenDialog'>): Promise<string | AgentFolderChoice | null> {
+  const kind = folderPurpose(purpose);
+  const result = await deps.showOpenDialog(folderDialogOptions(kind));
   const chosen = result.canceled ? undefined : result.filePaths[0];
   if (!chosen) return null;
   if (!path.isAbsolute(chosen) || chosen.includes('\0')) throw new WorkforceError('bad_request', 'Choose a folder on this PC.');
-  return chosen;
+  if (kind !== 'agent-home') return chosen;
+  if (chosen.length > HOME_MAX_CHARS || /^[\\/]{2}|[\u0000-\u001f\u007f]/u.test(chosen)) {
+    throw new WorkforceError('bad_request', 'Choose a local folder with a path on one line (up to 1024 characters).');
+  }
+  return projectFields(chosen);
+}
+
+/** Prefill just the editable fields. Ignore every other manifest field, including id and home. */
+function projectFields(home: string): AgentFolderChoice {
+  const clean = (value: unknown) => typeof value === 'string'
+    ? value.replace(/[\u0000-\u001f\u007f\s]+/gu, ' ').trim().slice(0, 80).replace(/[\uD800-\uDBFF]$/u, '').trimEnd()
+    : '';
+  let label: { name?: unknown; role?: unknown } | null = null;
+  const manifest = readManifest(path.join(home, CORE_MANIFEST));
+  if (manifest) {
+    try { label = JSON.parse(manifest.replace(/^\uFEFF/, '')); } catch { /* a bad manifest is the same as no manifest */ }
+  }
+  return { home, name: clean(label?.name) || clean(path.basename(home)), role: clean(label?.role) };
 }

@@ -66,7 +66,7 @@ test('a refused write takes the row back', () => {
   try {
     f.org.setCoreFiles(f.core);
     const writer = f.org.create({ name: 'Writer', instructions: 'Keep me.', createdBy: 'human' });
-    const failing = { read: (id: string) => f.core.read(id), created: () => {}, write: () => { throw new Error('SYSTEM.md cannot be written'); } };
+    const failing = { resolveHome: (value: string) => f.core.resolveHome(value), read: (id: string) => f.core.read(id), created: () => {}, write: () => { throw new Error('SYSTEM.md cannot be written'); } };
     f.org.setCoreFiles(failing);
     assert.throws(() => f.org.update(writer.id, { instructions: 'New.', role: 'Editor' }), /cannot be written/);
     assert.notEqual(f.org.get(writer.id)?.role, 'Editor');

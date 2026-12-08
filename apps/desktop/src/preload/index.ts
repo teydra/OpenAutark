@@ -15,7 +15,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { IpcRendererEvent } from 'electron';
 import { IPC, PORT_MESSAGE, TITLE_BAR_HEIGHT } from '../shared/api/desktop.ts';
-import type { BrokerStatus, BubbleHandleState, IpcResult, NavigateRequest, PickKind, RuntimeStatus, WorkforceDesktopApi } from '../shared/api/desktop.ts';
+import type { FolderPurpose, FolderSelection, BrokerStatus, BubbleHandleState, IpcResult, NavigateRequest, PickKind, RuntimeStatus, WorkforceDesktopApi } from '../shared/api/desktop.ts';
 import type { FileRef, UpdateState } from '../shared/model/system.ts';
 import { installMainWorld } from './main-world.ts';
 import { WORKSPACE_BROWSER, type BrowserKeyEvent, type HistoryEntry, type SideSpaces, type WorkspaceBrowserPage, type WorkspaceCapture } from '../shared/api/workspace-browser.ts';
@@ -150,7 +150,7 @@ const api: WorkforceDesktopApi = {
   },
   files: {
     pick: (kind: PickKind) => invoke<FileRef[]>(IPC.filesPick, kind),
-    pickFolder: purpose => invoke<string | null>(IPC.filesPickFolder, purpose),
+    pickFolder: <P extends FolderPurpose>(purpose: P) => invoke<FolderSelection<P> | null>(IPC.filesPickFolder, purpose),
     openPath: (fileId, reveal) => invoke<void>(IPC.filesOpen, fileId, reveal === true),
   },
   clipboard: { writeText: text => invoke<void>(IPC.clipboardWrite, text) },
