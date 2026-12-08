@@ -6,7 +6,8 @@
 // confirmed (a phrase they used, a calendar slot – `at`) goes on their own calendar: it is their own to-do. "Only me"
 // (`private` – the line's own choice, else Settings › day.aiHelps off) makes it the person's own to-do too: chat-free, a
 // plain "Done" widget, in the quest they picked, at the time they confirmed (`at`/`minutes`). A line that stays theirs
-// wakes nobody; without any agent every line stays theirs – nothing is lost. Send to…: a `target` other than "me" hands
+// wakes nobody; without any agent every line stays theirs – nothing is lost. A call's own `target` other than "me" (the
+// app's field sends none, 08.12.2026) hands
 // it straight to that agent, branch, team or person (handOver) with `priority`, `spaceId`, the picked quest and its
 // files; a time and length go with it to a colleague.
 // Every task made here gets the person's words with the files as its first log line (its room – a part's: its top
@@ -69,7 +70,7 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
   if (sent) return { task: s.tasks.get(sent.id) ?? (sent as TaskView) };
   const title = excerpt(text.split(/\r?\n/)[0].trim() || attachments[0]?.name || 'Files', 120);
   const line: Line = { title, notes: text ? restNotes(text, title) : '', attachments, ...(clientId ? { clientId } : {}) };
-  const onlyMe = input.private ?? !aiHelps(s); // the line's own choice wins (the UI always sends it)
+  const onlyMe = input.private ?? !aiHelps(s); // a call's own choice wins; the app's field sends none
   // A time the person confirmed (a phrase they used, a calendar slot) puts the line on their own calendar: theirs.
   const target = input.target && input.target.kind !== 'me' ? input.target : !input.target && !onlyMe && input.at === undefined ? defaultReceiver(s, by) : undefined;
   if (target) {
@@ -109,7 +110,7 @@ function firstLine(s: Deps, taskId: string, text: string, attachments: Attachmen
   }
 }
 
-/** The person's pick or "team" – an agent, a manager's branch, a team or (the owner's) a colleague. */
+/** The call's target or "team" – an agent, a manager's branch, a team or (the owner's) a colleague. */
 async function handOver(s: Deps, input: QuickInput & { target: QuickTaskTarget }, line: Line, by: string): Promise<TaskView> {
   const tasks = s.tasks as unknown as CreatingTasks;
   const { target } = input;
