@@ -5,6 +5,14 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.38
+
+Accounts and setup: signed-out plan rows show their sign-in line; sign-ins are logged. Ending a Grok sign-in, quitting during sign-in or a sign-in timeout no longer closes the browser. Supported signed-in plans can answer with paid use off. A bare model name prefers a plan over a paid key, and a split says which model each part will run. New companies start with Secure mode selected and the public library unticked; existing settings stay. Setup reports unreachable keys or model servers and offers to enter them again or remove them; the tour no longer covers the greeting. Settings explains the money switch and security modes more clearly without changing the checks.
+Agents: split results show each part's steps. A message sent while an agent works no longer produces a second “I had already answered” message. Agents promptly save facts learned about people and say when memory does not hold a fact. First emails and pitches say what they offer their reader; replies stay short.
+Calls and dictation: in group calls, each agent uses its own voice and interrupted or stopped speech stops; taking turns remains off by default. The decision who speaks and joins no longer times out; choosing the model by name in Settings gets the same speed. Calls started from the call button on PC and phone use the live voice again instead of falling back to the free voice. Audio Port participants are heard at normal speed. Agent-only rooms no longer appear in the chat list after a call. Empty dictation says “Nothing heard” on PC and phone.
+Phones: agents can inspect the phone bubble when asked, but cannot press Send, Call or end-call. The phone app needs Autark 0.3.36 or newer on the PC and says when an update is needed. Settings names the PC it changes; companies are managed on the PC.
+Linux: AppImage “Try again” and “Start fresh” restart Autark.
+
 ## 0.3.37
 
 Agents: in the desktop app, Team › Add › Agent has an optional "Home folder…" button; a project folder picked there is the
