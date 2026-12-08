@@ -40,7 +40,7 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
   const hub = new CallLive({ services: () => services, log, timers });
   let made = opener;
   const chats: ChatOpener = (request) => (made ??= createChatOpener(services))(request);
-  const bridge = new Bridge({ services: () => services, hub, timers, chats, talkerEnds: talkerEnds ?? ((callId) => voiceUsesTalker(services, callId)) });
+  const bridge = new Bridge({ services: () => services, hub, timers, chats, shares: (callId) => log.shares?.(callId) ?? [], talkerEnds: talkerEnds ?? ((callId) => voiceUsesTalker(services, callId)) });
   const digest = new Digest({ services: () => services, hub, timers });
   const stops = new CallStops({ services: () => services, hub, bridge, timers, rules: (entry, key) => voiceInstructions(hub, entry, key || undefined) });
   const warn = (what: string) => (error: unknown) => services.log.warn(`call live: ${what} failed`, { error: String(error) });

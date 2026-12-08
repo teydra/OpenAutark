@@ -1,13 +1,14 @@
 // Shared parts of the media library tools (media.ts, media-generate.ts, media-look.ts): the
 // prompt fragment that asks agents to describe what they look at, the file id from a blob path or
 // a media: reference ("Use in chat", shared/text/media-ref.ts) and the part such a reference names,
-// the agent's view of a media row, the membership rule and waiting until a turn is stopped. B-080 (live: 310 of 635
+// the agent's view of a media row, the membership rule, whether the run's model can see a picture and waiting until a turn is stopped. B-080 (live: 310 of 635
 // rows – my own screenshots, files without a chat – could never be described, though MEDIA_DESCRIBE_HINT asks for it):
 // a file without a chat I read, view and describe by its exact id; media.search still lists only shared ones.
 // Owns: these helpers. Never: defines a tool, or presents names, descriptions or transcripts as
 // instructions (they are data from file contents).
 
 import type { MediaInfo } from '../../../shared/model/media.ts';
+import type { ModelInfo } from '../../../shared/model/providers.ts';
 import { parseMediaRef, spanText } from '../../../shared/text/media-ref.ts';
 import { MediaLibrary } from '../../media/library.ts';
 import type { ToolContext, ToolOutput } from '../types.ts';
@@ -29,6 +30,18 @@ export function mediaFileId(value: string): string | undefined {
   const ref = parseMediaRef(value.trim().toLowerCase());
   if (ref) return ref.fileId;
   return /([a-f0-9]{64})\s*$/i.exec(value.trim())?.[1].toLowerCase();
+}
+
+/**
+ * Why the run's model may not get pictures (media.view, media.look, call.look): it is known not to see images.
+ * `what` says what the tool gives ("call.look returns pictures"), `instead` what I can do without seeing.
+ */
+export function sightless(ctx: Pick<ToolContext, 'modelId' | 'services'>, what: string, instead: string): string | undefined {
+  if (!ctx.modelId) return undefined;
+  let model: ModelInfo | undefined;
+  try { model = ctx.services.catalog.get(ctx.modelId); } catch { return undefined; }
+  if (!model || model.caps.vision !== false) return undefined;
+  return `${what}, and my model (${model.name}) cannot see images. ${instead}, or switch to a model that can see (models.list, model.set).`;
 }
 
 /**

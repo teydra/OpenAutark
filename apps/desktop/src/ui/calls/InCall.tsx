@@ -6,7 +6,8 @@
 // model, cost, plan state) and a small + Add, the AI voice notice; who is in (big faces, a ring on who speaks, what each
 // does now), who listens, who knocks; the red Stop banner with Continue while work is on hold (saying "Stop" stops), else
 // the caption's last three lines (the person's partial words greyed; a voice line the person cut short shows the unheard
-// rest greyed); and 1.4.7679 (owner 07.12.2026, calm like Dot) only three controls – Mute, Audio, End.
+// rest greyed); while this device shows its screen or camera, a red strip with Stop and the preview (ShareStrip.tsx, started
+// from the Audio menu); and 1.4.7679 (owner 07.12.2026, calm like Dot) only three controls – Mute, Audio, End.
 // Owns: the screen's markup and its clock. Never: starts or ends audio (the chat header's start and end), changes state
 // itself (call-live-store.ts actions).
 
@@ -27,6 +28,7 @@ import { captionView, knockingAgents, titleLine } from './in-call-model.ts';
 import { KnockChip } from './KnockChip.tsx';
 import { askPhoneRoutes, audioControlLabel, phoneRoutes } from './phone-route.ts';
 import { Roster } from './Roster.tsx';
+import { ShareStrip } from './ShareStrip.tsx';
 import { StopBanner } from './StopBanner.tsx';
 import { FloorQueue } from './FloorQueue.tsx';
 
@@ -66,6 +68,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
       </header>
       {miss && <p class="in-call-notice in-call-miss" role="status">{miss}</p>}
       <p class="call-ai-voice in-call-notice">{AI_VOICE_NOTICE}{state.voice?.mode === 'quiet' ? ' · the voice listens quietly' : ''}</p>
+      <ShareStrip conversationId={state.conversationId} />
       <div class="in-call-body">
         <Roster state={state} now={now} compact={props.layout === 'panel'} />
         {knocking.map((agent) => <KnockChip key={agent.agentId} callId={state.callId} agent={agent} />)}
@@ -84,7 +87,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
         <button type="button" class="call-control" aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} onClick={() => setCallMuted(!muted)}>
           <Icon name="microphone" size={20} /><span>{muted ? 'Unmute' : 'Mute'}</span>
         </button>
-        <span class="call-control audio"><AudioPicker compact /><span>{audioControlLabel(phoneRoutes.value)}</span></span>
+        <span class="call-control audio"><AudioPicker compact share={state.conversationId} /><span>{audioControlLabel(phoneRoutes.value)}</span></span>
         <button type="button" class="call-control hang-up" aria-label="Hang up" title="Hang up" onClick={props.onHangUp}>
           <Icon name="phone-disconnect" size={20} /><span>End</span>
         </button>

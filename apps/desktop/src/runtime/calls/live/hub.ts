@@ -19,6 +19,7 @@ import {
   type CallPersonState, type CallRole, type CallRoleBy, type CallScope, type CallStopState, type CallVoiceState,
   type LiveVoiceEvents, type LiveVoiceSession, type VoiceToolName,
 } from '../../../shared/model/call-live.ts';
+import type { CallShare } from '../../../shared/model/call-share.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { CallFloor } from '../floor/floor-of.ts';
@@ -41,6 +42,7 @@ export interface CallSource {
   onEnd(listener: (conversationId: string, callId: string, handOver: boolean) => void): () => void;
   record(conversationId: string, callId: string): CallRecord | undefined;
   running(): Array<{ callId: string; conversationId: string }>;
+  shares?(callId: string): CallShare[]; // who shows a screen or camera in it (a test's source may leave it out)
 }
 
 export interface LoggedLine extends CallDeltaLine { seq: number; agentId?: string }

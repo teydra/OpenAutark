@@ -1,6 +1,7 @@
-// Owner 19.11.2026: the live preview of what this device shows on the call (call-view.ts) – a small tile under the call card
-// (call.css: it floats like the card, nothing beside it moves). A drag on it marks a cut-out (call-view-model.ts cutBetween),
-// drawn as a frame; the next spoken line takes that cut-out along instead of the whole picture. A tap on the frame's × drops it.
+// Owner 19.11.2026: the live preview of what this device shows on the call (call-view.ts) – a small tile under the red
+// strip of the in-call screen (calls/ShareStrip.tsx, call.css). A drag on it marks a cut-out (call-view-model.ts cutBetween),
+// drawn as a frame; a look (call.look) and the next spoken line take that cut-out instead of the whole picture. A tap on the
+// frame's × drops it.
 // Owns: the tile's markup and the drag. Never: the stream or what goes out (call-view.ts).
 
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -41,7 +42,7 @@ export function CallShare(props: { conversationId: string }) {
   };
 
   return (
-    <div class="call-share" data-kind={shown.kind} style={{ aspectRatio: String(ratio), width: `min(100%, calc(60vh * ${ratio.toFixed(3)}))` }} title="Drag to cut out a part – it goes with your next sentence"
+    <div class="call-share" data-kind={shown.kind} style={{ aspectRatio: String(ratio), width: `min(100%, calc(18vh * ${ratio.toFixed(3)}))` }} title="Drag to mark a part – the AI sees just that part"
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { start.current = null; setDrag(undefined); }}>
       <video ref={video} muted playsInline onLoadedMetadata={(event) => { const el = event.currentTarget; if (el.videoWidth && el.videoHeight) setRatio(el.videoWidth / el.videoHeight); }} aria-label={shown.kind === 'camera' ? 'Your camera on the call' : 'Your screen on the call'} />
       {cut && (

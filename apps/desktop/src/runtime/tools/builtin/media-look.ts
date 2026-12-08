@@ -18,11 +18,10 @@ import { KEYFRAME_LIMITS } from '../../../shared/api/host-bridge.ts';
 import type { Keyframes } from '../../../shared/api/host-bridge.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { MediaInfo } from '../../../shared/model/media.ts';
-import type { ModelInfo } from '../../../shared/model/providers.ts';
 import { pcmOf } from '../../media/hear-any.ts';
 import type { ToolContent, ToolContext } from '../types.ts';
 import { FILE_ID_PROPERTY, failure } from '../types.ts';
-import { MEDIA_DESCRIBE_HINT, mediaFileId, readableMedia, referencedPart, untilStopped, view } from './media-common.ts';
+import { MEDIA_DESCRIBE_HINT, mediaFileId, readableMedia, referencedPart, sightless, untilStopped, view } from './media-common.ts';
 import { hearsHere, soundModel, soundsOf, soundsView, startTranscript, waitTranscript, within } from './media-hearing.ts';
 import { LISTEN_SPAN_MS } from './media-listen-plan.ts';
 import { clip, defineTool, internal } from './util.ts';
@@ -41,15 +40,6 @@ export function clock(ms: number): string {
   const minutes = Math.floor(tenths / 600) % 60;
   const hours = Math.floor(tenths / 36_000);
   return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
-}
-
-/** Why the run's model may not get the frames: it is known not to see images. */
-function blind(ctx: ToolContext): string | undefined {
-  if (!ctx.modelId) return undefined;
-  let model: ModelInfo | undefined;
-  try { model = ctx.services.catalog.get(ctx.modelId); } catch { return undefined; }
-  if (!model || model.caps.vision !== false) return undefined;
-  return `media.look returns the frames as images, and my model (${model.name}) cannot see images. Use media.transcribe for what is said, or switch to a model that can see (models.list, model.set).`;
 }
 
 /** The sounds of the video's first LISTEN_SPAN_MS (decoded by the host), or why there are none; never throws. */
@@ -87,8 +77,8 @@ export const look = defineTool<{ fileId: string; frames?: number }>({
     if ('refused' in found) return found.refused;
     const { info } = found;
     if (info.kind !== 'video') return failure(info.kind === 'audio' ? 'This is a recording without a picture. Use media.transcribe for what is said and media.listen for how it sounds.' : 'Only videos can be watched. media.view shows a stored image; media.search finds videos.');
-    const sightless = blind(ctx);
-    if (sightless) return failure(sightless);
+    const blind = sightless(ctx, 'media.look returns the frames as images', 'Use media.transcribe for what is said');
+    if (blind) return failure(blind);
     const host = ctx.services.host?.media;
     if (!host) return failure(HEADLESS);
     if (ctx.signal.aborted) return failure(STOPPED);
