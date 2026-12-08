@@ -3,7 +3,7 @@
 // older version already left in a company's data, the AI heals – no code per old mistake. resources/updates.md holds one
 // section per released version, newest first ("## 0.3.17", then short paragraphs: what changed, and for each leftover an
 // older install may carry how it shows, how I check for it and how I fix it). At runtime start (main.ts, right before
-// recordStart stores this start's version as kv system/version – tasks/recover-notes.ts), when this data folder last ran
+// recordStart stores this start's version as kv system/version – system/install-record.ts), when this data folder last ran
 // an older version, the person's personal manager (shared/text/manager-chat.ts managerAgent) gets ONE wake – only on the
 // PC that is its home (devices/sync/home.ts homeElsewhere) – whose note is a lead in its own voice plus every section newer
 // than that version up to this one. A folder whose first run is not done (devices/connect.ts isSetUp: a fresh install, a
@@ -21,11 +21,10 @@ import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { KvRepo } from '../store/kv.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { isSetUp } from '../devices/connect.ts';
+import { RAN } from './install-record.ts';
 
 /** The shipped update notes, in the resources folder. */
 export const UPDATES_FILE = 'updates.md';
-/** The version this data folder ran last: recordStart (tasks/recover-notes.ts) stores it at every start, after this step read it. */
-const RAN = { ns: 'system', key: 'version' } as const;
 
 export type NoteServices = Pick<RuntimeServices, 'db' | 'org' | 'wakes' | 'paths' | 'settings' | 'log'>;
 

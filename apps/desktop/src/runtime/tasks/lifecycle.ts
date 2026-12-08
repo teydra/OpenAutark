@@ -28,15 +28,15 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type Task, ownerOf } from '../../shared/model/tasks.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { stopRuns } from './owners.ts';
 import { releaseAppFiles } from './app-files.ts';
 import { TaskVerification } from './verification.ts';
 import { waitsEnded } from './depends.ts';
-import { nameOf, tell, tellGiven } from './give.ts';
-import { giverOf } from './names.ts';
+import { tell, tellGiven } from './give.ts';
+import { giverOf, nameOf } from './names.ts';
 import { endNote, endWaitOn, pieceEnded } from './transitions.ts';
 import { closeTodos, openTodos, reopenTodos } from './quests.ts';
 import { isDayOnly } from '../../shared/model/day-settings.ts';
@@ -57,7 +57,7 @@ export class TaskLifecycle {
     // One log per task (P4): a new part stands in its task's room as one quiet line ("Part: Sign the build · Ida"); an ask
     // made from a line's block needs none – that line stands there already –, nor an agent's tasks.add ask: its asker's
     // line follows at once (A3 rule 1, 04.12.2026, tasks/human.ts postAsk).
-    if (task.parentId && !task.messageId && !agentAsk(task)) this.t.line(task, { type: 'note', text: `Part: ${excerpt(task.title, 60)} · ${nameOf(this.t.s, task.assigneeId ?? HUMAN_ID)}`, details: { taskId: task.id } }, task.createdBy);
+    if (task.parentId && !task.messageId && !agentAsk(task)) this.t.line(task, { type: 'note', text: `Part: ${excerpt(task.title, 60)} · ${nameOf(this.t.s, ownerOf(task))}`, details: { taskId: task.id } }, task.createdBy);
     if (task.status === 'waiting' && (task.waitingOn?.on !== 'task' || !task.dependsOn?.length)) {
       this.changed({ ...task, status: 'open', waitingOn: undefined }, task, task.createdBy);
       if (task.assigneeKind === 'agent') return; // work created in an explicit wait doesn't start now
@@ -142,7 +142,7 @@ export class TaskLifecycle {
    */
   private tellGiver(task: Task, by: string, alreadyTold?: string): void {
     if (task.result?.quiet) return;
-    const owner = task.assigneeId ?? HUMAN_ID;
+    const owner = ownerOf(task);
     const chain = giversNearestFirst(task);
     const title = excerpt(task.title, 120);
     const word = task.status === 'done' ? 'done' : 'dropped';

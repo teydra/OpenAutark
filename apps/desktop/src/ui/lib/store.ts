@@ -57,6 +57,7 @@ export const roomOf = (task: Pick<Task, 'id' | 'parentId'>): string => task.pare
 export const shownConversationId = computed<string | null>(() => {
   const at = route.value;
   if (at.view === 'chat') return at.id;
+  if (at.view === 'calls') return at.chat ?? null; // 3.1.91: a chat opened from the Calls page
   if (at.view !== 'tasks' || !at.task) return null;
   const task = taskViews.value.get(at.task);
   return task ? roomOf(task) : at.task;
@@ -73,6 +74,12 @@ export const settings = signal<Settings | null>(null);
 export const accounts = signal<Account[]>([]);
 /** AF-024 (Autark-Plus #24): account id → why its own sign-in was refused (account.sign_in_failed), until it works. */
 export const signInFailures = signal<Readonly<Record<string, { message: string; at: number }>>>({});
+/** The account works again, was removed, or a new sign-in attempt replaces its old failure. */
+export function forgetSignInFailure(id: string): void {
+  if (!(id in signInFailures.peek())) return;
+  const { [id]: _gone, ...rest } = signInFailures.peek();
+  signInFailures.value = rest;
+}
 export const usage = signal<UsageSummary[]>([]);
 export const activity = signal<AgentActivity[]>([]);
 export const models = signal<ModelInfo[]>([]);

@@ -24,7 +24,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { json } from '../../db/database.ts';
 import { attachedSecrets } from '../../secrets/chat-capture.ts';
 import { restartRuntime, restoreStatus } from '../../portability/service.ts';
-import { installBuild } from '../../tasks/recover-notes.ts'; // B-080
+import { installBuild } from '../../system/install-record.ts'; // B-080
 import { updateOn } from '../../devices/sync/update.ts'; // 19.11.2026
 import { id, input, isIdLike, optBool, optText, text } from '../params.ts';
 import { onDevice } from './files-path.ts'; // B-081: system.root of a linked CEO PC
@@ -155,7 +155,7 @@ export function register(table: HandlerTable): void {
   table.add('system.restartReadiness', { agent: 'open', secure: true, params: { type: 'object', description: 'may the app restart now without losing work?', properties: {} } }, (_params, ctx) => ctx.extras.system.restartReadiness());
   table.add('system.prepareRestart', { agent: 'setup', secure: true, params: {
     type: 'object',
-    description: 'pause new wakes, checkpoint runs, flush WAL before quitAndInstall. `cancel: true` resumes when the restart did not happen after all. B-080: `to` – the version the update brings; the next start says whether it landed (tasks/recover-notes.ts…',
+    description: 'pause new wakes, checkpoint runs, flush WAL before quitAndInstall. `cancel: true` resumes when the restart did not happen after all. B-080: `to` – the version the update brings; the next start says whether it landed (system/install-record.ts…',
     properties: { cancel: { type: ['boolean', 'null'] }, to: { type: ['string', 'null'], maxLength: 64 } },
   } }, async (params, ctx) => {
     // 16.11.2026: an agent's update script paused its own company here and the pause cut off the agent's turn with it.
@@ -164,7 +164,7 @@ export function register(table: HandlerTable): void {
     await ctx.extras.system.prepareRestart(optBool(o, 'cancel'), optText(o, 'to', { max: 64 })); // B-080: the update's version
     return { ok: true };
   });
-  // B-080: a build installed the way an update installs (tasks/recover-notes.ts installBuild; owner only: this PC's program).
+  // B-080: a build installed the way an update installs (system/install-record.ts installBuild; owner only: this PC's program).
   table.add('system.install', { agent: 'setup', secure: true, params: {
     type: 'object',
     description: 'installs the Autark build `installer` (the Setup .exe of `npm run package`, an AppImage on Linux) on this PC the way an update installs: every running turn ends cleanly, the installer runs, the new version starts and says at its start whet…',

@@ -1,12 +1,12 @@
 // app.install (B-080): an agent installs an Autark build on this PC the way an update installs – the same drain, the
 // relaunch helper with this installer, the new version's start – instead of ending Autark from a shell. The install is
-// kept with who started it (tasks/recover-notes.ts installBuild), so the next start tells that agent whether it landed
+// kept with who started it (system/install-record.ts installBuild), so the next start tells that agent whether it landed
 // (ownership.recover) and the person whether the update installed (the start notice). Offered in every mode.
 // Owns: the tool definition. Never: kills processes, copies program files or decides when to install.
 
 import type { ToolDef } from '../types.ts';
 import { failure, json } from '../types.ts';
-import { installBuild } from '../../tasks/recover-notes.ts';
+import { installBuild } from '../../system/install-record.ts';
 import { defineTool } from './util.ts';
 
 export const APP_INSTALL_TOOL = 'app.install';

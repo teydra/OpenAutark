@@ -13,7 +13,7 @@
 // catalog, runs anything from the archive, or reports a server's raw answer.
 
 import { createHash, type Hash } from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile } from '../../../host/child-process.ts';
 import { once } from 'node:events';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';

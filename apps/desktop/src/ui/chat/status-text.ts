@@ -1,5 +1,5 @@
 // A quiet status line's words as the chat shows them (MessageItem.tsx StatusGroup). The runtime writes a
-// call cut off by a stop or a restart as "Cut off by your stop: bash – Ran a command" (tasks/recover-notes.ts:
+// call cut off by a stop or a restart as "Cut off by your stop: bash – Ran a command" (system/install-record.ts:
 // the tool's name stays in the stored line for the agents' history and the logs); the person reads it in the
 // run line's words (shared/text/step-label.ts): "Cut off by your stop: Ran a command", a call whose only
 // detail is its arguments "Cut off by a restart: Ran git push" (C3 fix: no raw tool name in the chat).

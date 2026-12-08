@@ -10,7 +10,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type Task, ownerOf } from '../../shared/model/tasks.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { tell } from './give.ts';
 
@@ -128,5 +128,5 @@ function tellOpened(t: TaskServiceImpl, owner: string, ended: Task, how: 'done' 
 /** A person's to-do that is free now: they hear it once, with what came out before it – the notice opens the task. */
 function tellReady(t: TaskServiceImpl, todo: Task, ended: Task, how: 'done' | 'dropped' | 'removed'): void {
   const before = how === 'done' ? (ended.result?.summary ? `: ${excerpt(ended.result.summary, 200)}` : ' is done.') : ` was ${how}.`;
-  tell(t.s, todo.assigneeId ?? HUMAN_ID, { kind: 'todo', title: `Ready: ${excerpt(todo.title, 80)}`, body: `"${excerpt(ended.title, 60)}"${before}`, taskId: todo.id });
+  tell(t.s, ownerOf(todo), { kind: 'todo', title: `Ready: ${excerpt(todo.title, 80)}`, body: `"${excerpt(ended.title, 60)}"${before}`, taskId: todo.id });
 }

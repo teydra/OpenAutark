@@ -33,6 +33,8 @@ export type StructuredRunner = (input: {
   deadlineMs?: number;
   /** B-078 D14: sampling temperature (0–2) – low for picking and searching, higher for writing; honoured only where the engine takes one, the rest ignore it. */
   temperature?: number;
+  /** false: never on an account billed per use, whatever routing.allowPaidFallback says (a job that runs by itself). */
+  allowPaid?: false;
 }) => Promise<{ text: string; structured?: unknown; by: string; effort?: Effort; efforts?: readonly Effort[]; usage?: { inputTokens: number; outputTokens: number } & CacheTokens }>; // usage: what the call used, when the engine says (inputTokens all input, the cached part beside it); SG: effort = what the call ran at, efforts = what its model supports (empty: unknown)
 
 /** Token used by choice requests for "none of the options fits" (always offered). */

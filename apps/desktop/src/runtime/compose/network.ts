@@ -37,7 +37,7 @@ import { registerPane } from '../pane/mesh.ts'; // 21.11.2026
 import '../contracts/pointers.ts'; // RuntimeServices.pointers
 import { Portability } from '../portability/service.ts';
 import { Bridges } from '../bridges/service.ts';
-import { dropInstall, noteUpdate, readStartNotice } from '../tasks/recover-notes.ts';
+import { dropInstall, noteUpdate, readStartNotice } from '../system/install-record.ts';
 import { posixShellInfo } from '../engines/posix-shell.ts'; // task_ss5jx8n6
 import { RestartPause } from './restart-pause.ts';
 
@@ -154,7 +154,7 @@ export function createNetwork(options: NetworkOptions): Network {
         return { ready: reasons.length === 0, reasons };
       },
       prepareRestart: async (cancel, to) => {
-        // B-080: the update's version is kept for the next start's answer (recover-notes.ts); a cancel answers and drops
+        // B-080: the update's version is kept for the next start's answer (system/install-record.ts); a cancel answers and drops
         // the install that did not happen (the agent that started one hears it at once). 16.11.: a pause no restart
         // follows ends by itself (restart-pause.ts); only main's own link calls this (rpc/handlers/system.ts), and the
         // shutdown closes the pause first (lifecycle.ts).

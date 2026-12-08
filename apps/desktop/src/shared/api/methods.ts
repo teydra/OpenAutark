@@ -51,7 +51,7 @@ export interface Methods {
   /**
    * Added for the desktop updater (package B): pause new wakes, checkpoint runs, flush WAL before
    * quitAndInstall. `cancel: true` resumes when the restart did not happen after all. B-080: `to` – the version the
-   * update brings; the next start says whether it landed (tasks/recover-notes.ts). 16.11.2026: main's own link only (every
+   * update brings; the next start says whether it landed (system/install-record.ts). 16.11.2026: main's own link only (every
    * other caller gets 'forbidden' and the pointer to system.install); a pause no restart follows ends by itself after
    * 2 minutes, and a shutdown closes it first (compose/restart-pause.ts).
    */
@@ -136,7 +136,7 @@ export interface Methods {
   // ----------------------------------------------------------------- tasks
   'tasks.list': { params: TaskFilter | void; result: TaskView[] };
   'tasks.get': { params: { id: string }; result: TaskView };
-  /** `to`: an agent id, 'human', a colleague's per_… id, 'team' (Autark picks one owner now) or 'me' (default). No conversationId = a chat-free task. */
+  /** `to`: an agent id, 'human', a colleague's per_… id, 'team' (stored at once, Autark places it right after) or 'me' (default). No conversationId = a chat-free task. */
   'tasks.create': { params: Omit<CreateTaskInput, 'origin' | 'spaceId' | 'files' | 'assigneeKind' | 'assigneeId'> & { to?: string }; result: TaskView };
   /** `status` 'open': resume a paused task or reopen a finished one (a to-do of a closed quest only with its quest); `at`/`minutes` its time and `parentId` its quest (null clears). */
   'tasks.update': { params: { id: string; rev?: number; patch: Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'doneWhen' | 'dependsOn' | 'sort' | 'private' | 'kind'>> & { at?: number | null; minutes?: number | null; parentId?: string | null; plan?: string[]; status?: 'open' } }; result: TaskView };

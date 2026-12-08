@@ -17,8 +17,10 @@
 // stream retry never completes and stays out. turn/start waits for Codex's answer (it queues behind the thread's running turn)
 // until the turn's signal ends the wait; a turn Codex starts after that is interrupted at once, so none runs unobserved. The
 // connection closing during that wait is our own engine process (details.local), never an account's failure.
+// Managed agent threads have no native shell. A native command approval that still reaches us is checked before either mode answers.
 // Never: starts processes or threads (engine.ts does).
 
+import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import type { EngineEvent, EngineFile, EngineTurnInput, EngineTurnResult } from '../types.ts';
 import type { RpcClient } from './rpc.ts';
 import type { RpcNote } from '../line-rpc.ts';
@@ -338,10 +340,17 @@ export async function runCodexTurn(args: {
       };
     }
     if (APPROVAL_METHODS.has(method)) {
-      if (!args.secure) return approvalResponse(method, params, args.access !== 'read');
+      // Fallback for an unexpected native tool, not a pre-exec hook: Codex may run without asking.
+      const command = params.command;
+      const phone = (method === 'item/commandExecution/requestApproval' || method === 'execCommandApproval') &&
+        params.kind !== 'humanCommand' && (typeof command === 'string' || (Array.isArray(command) && command.every((arg) => typeof arg === 'string'))) ?
+        shellPhoneRefusal(command) : undefined;
+      if (!phone && !args.secure) return approvalResponse(method, params, args.access !== 'read');
       // 25.11.2026: a refused step's reason reaches the model as a steered line – Codex's decline carries none of ours.
-      const { response, refused } = await args.secure.gate.decide(method, params);
-      if (refused && turnId) await rpc.request('turn/steer', { threadId, expectedTurnId: turnId, input: refusalSteer(refused) }, 10_000).catch(() => undefined);
+      const { response, refused } = phone ? { response: approvalResponse(method, params, false), refused: phone } :
+        await args.secure!.gate.decide(method, params);
+      const approvalTurn = turnId ?? str(params.turnId); // a server request can arrive with the turn/start response
+      if (refused && approvalTurn) await rpc.request('turn/steer', { threadId, expectedTurnId: approvalTurn, input: refusalSteer(refused) }, 10_000).catch(() => undefined);
       return response;
     }
     if (method === 'item/tool/requestUserInput') return declineUserInput();

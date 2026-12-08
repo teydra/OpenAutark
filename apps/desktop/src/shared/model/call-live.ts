@@ -5,7 +5,8 @@
 // Owns: shapes and constants only. Never: logic, keys or tokens.
 
 import type { StopSignal } from '../flow/pending.ts'; // the part of an AbortSignal shared code may name (an AbortSignal fits)
-import type { CallState } from './call.ts';
+import type { FloorSettings, FloorState } from './call-floor.ts';
+import type { CallRing, CallState } from './call.ts';
 import type { VoiceMouth } from './call-voice-keys.ts';
 
 // ------------------------------------------------------------------ who is in the call
@@ -163,6 +164,8 @@ export interface CallLiveState {
   /** The newest ≤ 6 lines for the caption. */
   caption: CallCaptionLine[];
   media: CallMediaState;
+  /** Who wants to speak and who is next; only while the call has an agent besides the lead (call-floor.ts). */
+  floor?: FloorState;
   /** Grows with every change (screens drop older states). */
   seq: number;
 }
@@ -248,6 +251,7 @@ export interface LiveVoiceEvents {
   said(text: string, heard: { words: number; heardChars?: number }): void;
   speechStarted(): void;
   answerStarted(): void;
+  answerDelta?(): void; // a piece of the running answer arrived (audio or its transcript): the floor's sign its holder is alive
   answerDone(): void;
   /** The voice hands work to the agent: GPT-Live delegation, the talker's <main>, realtime hand_over. */
   delegated(request: string, mode: 'next' | 'now'): void;
@@ -273,11 +277,7 @@ export interface LiveVoiceSession {
   /** New standing instructions from now on. */
   redirect(instructions: string): void;
   setQuiet(quiet: boolean): void;
-  /**
-   * The person hung up: the voice is silent and answers nothing more, but the transcript of their last words comes about
-   * 1 s after the speech – resolves once that line went out (heard) or after `maxMs`. The same promise for every caller;
-   * close() still ends the session at once. Engines without it close at once.
-   */
+  /** The person hung up: the voice is silent and answers nothing more, but the transcript of their last words comes about 1 s after the speech – resolves once that line went out (heard) or after `maxMs`. The same promise for every caller; close() still ends the session at once. Engines without it close at once. */
   drain?(maxMs: number): Promise<void>;
   close(): void;
 }
@@ -300,10 +300,7 @@ export interface CallLiveHub {
   setVoiceMode(callId: string, mode: 'live' | 'quiet'): void;
   setGate(callId: string, gate: { pending: boolean; last?: GateDecision }): void;
   setPeople(callId: string, people: CallPersonState[]): void;
-  /**
-   * VoiceCalls hands over a session of the call; the hub returns the events sink for it. Without `mouth` it is the shared
-   * voice (speaks for every agent in, hears the call); with one, that agent's own mouth – deaf unless `mouth.ear`.
-   */
+  /** VoiceCalls hands over a session of the call; the hub returns the events sink for it. Without `mouth` it is the shared voice (speaks for every agent in, hears the call); with one, that agent's own mouth – deaf unless `mouth.ear`. */
   attachVoice(callId: string, session: LiveVoiceSession, voice: CallVoiceState, mouth?: VoiceMouth): LiveVoiceEvents;
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void;
   onChange(listener: (state: CallLiveState) => void): () => void;
@@ -376,6 +373,8 @@ export interface RecentCall {
   agents: string[];
   /** The end verdict in one line ("Konrad: moves the build to the server"). */
   outcome?: string;
+  /** 3.1.91 (a PC on 0.3.36+; older ones leave these out): the call's row (its item, where a tap opens the chat), an agent's ring (what callState reads) and a running call's devices ("S23 and teydra-server"). */
+  itemId?: string; ring?: Pick<CallRing, 'until' | 'answeredAt' | 'declined'>; devices?: string;
 }
 
 // ------------------------------------------------------------------ settings (Settings.calls, shared/model/system.ts)
@@ -391,6 +390,7 @@ export interface CallSettings {
   /** The Audio Port on 127.0.0.1 (off by default). */
   audioPort: boolean;
   audioPortNumber?: number;
+  floor?: Partial<FloorSettings>; // turn-taking between agents (call-floor.ts); absent = FLOOR_SETTINGS_DEFAULT
 }
 export const CALL_SETTINGS_DEFAULT: CallSettings = { ringNight: 'display', audioPort: false };
 /** "stop" counts at the start of an utterance, "stop" and phrases as a clause of their own, the rest when nothing else is said (stop-detector.ts). */

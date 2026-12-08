@@ -7,7 +7,7 @@
 // Owns: spawning git, its flags, caps and queues. Never: runs git through a shell, inherits a GIT_DIR, pushes or
 // fetches.
 
-import { spawn as nodeSpawn } from 'node:child_process';
+import { spawn as nodeSpawn } from '../../host/child-process.ts';
 import { realpathSync, statSync } from 'node:fs';
 import * as nodeOs from 'node:os';
 import path from 'node:path';

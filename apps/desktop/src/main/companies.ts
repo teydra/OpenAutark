@@ -16,7 +16,7 @@
 // Never: imports electron, reads a company's settings (the runtime names them: runtime/root/companies.ts), quits
 // anything, logs or keeps a token.
 
-import { spawn } from 'node:child_process';
+import { spawnDesktopApp } from '../host/child-process.ts';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { request } from 'node:http';
 import path from 'node:path';
@@ -102,7 +102,7 @@ export function selfCommand(args: string[]): [string, string[]] {
 /** Starts this app again, detached. Throws only when the OS refuses at once. */
 export function spawnApp(args: string[]): void {
   const [file, all] = selfCommand(args);
-  const child = spawn(file, all, { detached: true, stdio: 'ignore' });
+  const child = spawnDesktopApp(file, all, { detached: true, stdio: 'ignore' });
   child.on('error', () => {}); // ENOENT/EACCES arrive as an event: unhandled, main would show an error dialog
   child.unref();
 }

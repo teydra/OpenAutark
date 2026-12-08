@@ -24,16 +24,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const posix = path.posix;
-const layers = ['shared', 'runtime', 'main', 'preload', 'ui'];
+const layers = ['shared', 'host', 'runtime', 'main', 'preload', 'ui'];
 const allowed = {
   shared: ['shared'],
-  runtime: ['shared', 'runtime'],
-  main: ['shared', 'main'],
+  host: ['shared', 'host'],
+  runtime: ['shared', 'host', 'runtime'],
+  main: ['shared', 'host', 'main'],
   preload: ['shared', 'preload'],
   ui: ['shared', 'ui'],
 };
 const forbiddenPackages = {
   shared: [/^node:/, /^electron/, /^preact/],
+  host: [/^electron/, /^preact/],
   runtime: [/^electron$/, /^preact/],
   ui: [/^node:/, /^electron/],
 };
@@ -169,6 +171,9 @@ export function layerProblems(files) {
     else if (lines > 300) warnings.push(`${file}: ${lines} lines (soft limit 300)`);
     const inCli = file.startsWith(cliDir);
     for (const spec of importSpecs(file, text)) {
+      if (/^(node:)?child_process$/.test(spec) && file !== 'src/host/child-process.ts') {
+        problems.push(`${file}: import subprocess APIs from src/host/child-process.ts (no Windows console)`);
+      }
       if (!spec.startsWith('.')) {
         for (const pattern of forbiddenPackages[layer] ?? []) {
           if (pattern.test(spec)) problems.push(`${file}: imports package ${spec} (not allowed in ${layer})`);

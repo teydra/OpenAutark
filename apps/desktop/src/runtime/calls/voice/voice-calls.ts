@@ -364,10 +364,10 @@ export class VoiceCalls {
       if (name === 'delegated' && !personSource(held.source)) args = [outsideRequest(held.source, ownerName(this.s), String(args[0])), 'next'];
       for (const listener of [held.listener, ...(this.watchers.get(held.callId) ?? [])]) { try { (listener?.[name] as ((...a: unknown[]) => unknown) | undefined)?.(...args); } catch { /* a listener's own problem */ } }
       const sink = held.session ? this.attach(held, candidate) : NO_SINK; // an event before open() returned: nowhere
-      return (sink[name] as (...a: unknown[]) => unknown)(...args);
+      return (sink[name] as ((...a: unknown[]) => unknown) | undefined)?.(...args);
     }) as LiveVoiceEvents[K];
     return {
-      heardPartial: to('heardPartial'), heard: to('heard'), said: to('said'), speechStarted: to('speechStarted'), answerStarted: to('answerStarted'), answerDone: to('answerDone'),
+      heardPartial: to('heardPartial'), heard: to('heard'), said: to('said'), speechStarted: to('speechStarted'), answerStarted: to('answerStarted'), answerDelta: to('answerDelta'), answerDone: to('answerDone'),
       // a tool of the hub's is the person's to use: none for someone else on the line
       delegated: to('delegated'), toolCall: async (name, args) => (live() && held.session && personSource(held.source) ? this.attach(held, candidate).toolCall(name, args) : 'Not available in this call.'), usage: to('usage'), error: to('error'),
       closed: (reason) => { if (held.gen === gen) this.drop(held, reason); },

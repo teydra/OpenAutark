@@ -10,7 +10,7 @@
 // Owns: the helper process – its file, its mark, its app start (the Node switch removed, so the app starts as the app) and its end.
 // Never: loads the runtime, the database or a window, or starts the app for anything but a wake or work that came due.
 
-import { spawn } from 'node:child_process';
+import { spawnDesktopApp } from '../../host/child-process.ts';
 import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import WebSocket from 'ws';
@@ -45,7 +45,7 @@ try {
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE; // the app starts as the app
 const startApp = launchOnce(running, (args: string[]) => {
-  const child = spawn(process.execPath, args, { detached: true, stdio: 'ignore', env });
+  const child = spawnDesktopApp(process.execPath, args, { detached: true, stdio: 'ignore', env });
   child.on('error', (error) => log(`app launch failed: ${error.name}`));
   child.unref();
 });

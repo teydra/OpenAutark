@@ -1,7 +1,7 @@
 // 07.11.2026 – regression of Befund Workforce/qa-2026-11-07-nachrichten-kapazitaet (repro.test.ts R1/R2 there, against
 // the old code: 2/2 showed the bugs). With no memory pressure, no fixed global slot count and
 // (B-080) no global limit for any lane – every agent's own turn starts at once, its parts up to
-// SPLIT_LIMITS.runningPerAgent; a person's or colleague's line runs before the agent's own follow-ups; a normal line from
+// settings ai.partsAtOnce; a person's or colleague's line runs before the agent's own follow-ups; a normal line from
 // another chat is folded into the running turn (framed, with one status line in the waiting chat) or runs right after; a
 // message wake handed over from another PC is delivered by the line's level (chat/delivery-route.ts).
 // Owns: these assertions only. Never: real engines, processes or PCs.
@@ -14,7 +14,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
 import { groupWakes, nextGroup, taskFacts } from '../../../src/runtime/agents/dispatch-groups.ts';
 import { deliverHandedOver } from '../../../src/runtime/chat/delivery-route.ts';
-import { SPLIT_LIMITS } from '../../../src/shared/model/splits.ts';
+import { PARTS_AT_ONCE } from '../../../src/shared/model/splits.ts';
 import { flush, openWakes, setup } from './fakes.ts';
 
 function team() {
@@ -33,8 +33,9 @@ test('R1 (was: a memory dip parked waiters until another turn ended): without me
   // B-080: no global place count either – the dispatcher has no maxConcurrent, its split lanes no slotFree; the one bound is the agent's own.
   assert.equal('maxConcurrent' in h.dispatcher, false, 'DispatcherImpl.maxConcurrent is gone');
   assert.equal('slotFree' in (Reflect.get(h.dispatcher, 'lanes') as { host: object }).host, false, 'LaneHost.slotFree is gone');
-  assert.equal(h.dispatcher.capacity(), SPLIT_LIMITS.runningPerAgent);
-  assert.equal(SPLIT_LIMITS.runningPerAgent, 4, 'Claude parts are CLIs of their own: four per agent stays');
+  assert.equal(h.dispatcher.capacity(), PARTS_AT_ONCE.default, 'owner 07.12.2026: the setting ai.partsAtOnce, its default without one');
+  assert.equal(PARTS_AT_ONCE.default, 8, 'eight parts per agent unless the person sets another number; the memory guard holds the rest');
+  assert.equal(PARTS_AT_ONCE.max, 100);
   const chats = ['ag_jonas', 'ag_lea', 'ag_max', 'ag_nora'].map((id) => h.chats.create({ agentIds: [id], createdBy: 'human' }));
   h.dispatcher.start();
   for (const chat of chats) h.chats.send({ conversationId: chat.id, body: 'go', authorId: 'human' });

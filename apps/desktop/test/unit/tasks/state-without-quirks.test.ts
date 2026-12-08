@@ -1,6 +1,5 @@
 // State without quirks (rebuild tasks P8, 30.11.2026): paused is a kind of wait (`waitingOn.on 'paused'`, who stopped it) –
-// the person's Stop writes it, a row an older PC sends in the old words ("Paused by you" on a wait on the person) reads the
-// same, and either form resumes the same way; one repeat form – a person's to-do repeats by a ScheduleSpec: Repeat › Daily ·
+// the person's Stop writes it and resuming ends it; one repeat form – a person's to-do repeats by a ScheduleSpec: Repeat › Daily ·
 // Weekdays · Weekly and an agent's timer block write one at the to-do's time in the person's zone, the same spec
 // tasks.remind's words give, its Done moves to the spec's next time, and an older row's word still repeats and is stored
 // as its spec at its next Done.
@@ -14,8 +13,6 @@ import { addDays, wallOf, wallTime, weekdayOf } from '../../../src/shared/text/w
 import { dayZone } from '../../../src/runtime/day/clock.ts';
 import { specFromWhen } from '../../../src/runtime/schedules/when.ts';
 import { waitIn } from '../../../src/runtime/tasks/transitions.ts';
-import { threadOf } from '../../../src/runtime/tasks/thread.ts';
-import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { waitingLine } from '../../../src/ui/tasks/waiting.ts';
 import { agent, harness } from '../chat/harness.ts';
 
@@ -40,24 +37,6 @@ test('the person\'s Stop is a wait on \'paused\' with who stopped it; resuming e
   assert.match(waitingLine(paused, (id) => id, h.clock.now()) ?? '', /^Paused by you since /);
   const open = h.tasks.update(work.id, { status: 'open' }, HUMAN_ID);
   assert.deepEqual([open.status, open.waitingOn, isPaused(open)], ['open', undefined, false]);
-});
-
-test('a pause in the old words (a row an older PC sends) reads as paused and resumes the same way – by Resume or by the person\'s line in its room', () => {
-  const h = setup();
-  const oldForm = (title: string) => {
-    const task = h.tasks.create({ title, assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: HUMAN_ID });
-    h.db.run('UPDATE tasks SET status = ?, waiting_on = ? WHERE id = ?', ['waiting', JSON.stringify({ on: 'who', who: HUMAN_ID, why: 'Paused by you', since: h.clock.now() }), task.id]);
-    return h.tasks.get(task.id)!;
-  };
-  const first = oldForm('Book the hall');
-  assert.ok(isPaused(first));
-  assert.equal(h.tasks.pause(first.id, HUMAN_ID).waitingOn?.on, 'who', 'already paused: nothing changes');
-  assert.equal(h.tasks.resume(first.id, HUMAN_ID).status, 'open');
-  const second = oldForm('Order the chairs');
-  const room = threadOf(h.services as RuntimeServices, second.id).id;
-  h.chats.send({ conversationId: room, authorId: HUMAN_ID, body: 'Go on, please.' });
-  assert.equal(h.tasks.get(second.id)!.status, 'open', 'the person\'s line in its room ends the pause');
-  assert.equal(isPaused({ status: 'waiting', waitingOn: { on: 'who', who: HUMAN_ID, why: 'Which logo?', since: 0 } }), false, 'a real wait on the person is no pause');
 });
 
 test('Repeat › Daily · Weekdays · Weekly writes one ScheduleSpec at the to-do\'s time – the same tasks.remind\'s words give – and the menu reads it back', () => {

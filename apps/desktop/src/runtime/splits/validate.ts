@@ -1,5 +1,5 @@
 // The checks of a new split group (B-057 S8/S10/S11/S16), all before anything is written: the agent exists and is active
-// (not archived, not paused by the person – S13), a goal, 1–12 parts with a title, a brief and an optional 'returns'
+// (not archived, not paused by the person – S13), a goal, 1–100 parts with a title, a brief and an optional 'returns'
 // within SPLIT_LIMITS, context fork|brief, model same|cheap|strong|a known and usable catalog model – Halb 21.11.2026: a
 // fresh part without one names its needs check|chain|judgment, stored as its model word –, an effort of the
 // Effort scale, a temperature 0..2 (B-083), for a fork part the items of my context it starts without (hide, hideBefore + keep: ids, 29.11.2026), `after` naming only lower parts, a worktree part only with a working folder,

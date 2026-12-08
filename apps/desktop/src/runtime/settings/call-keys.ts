@@ -4,6 +4,7 @@
 // is optional: absent, or any key absent, reads as CALL_SETTINGS_DEFAULT and every language's STOP_WORDS / RESUME_WORDS.
 // Owns: these key definitions and their checks. Never: reads files, decides a ring or a stop (runtime/calls/live).
 
+import { FLOOR_SETTINGS_DEFAULT } from '../../shared/model/call-floor.ts';
 import { CALL_SETTINGS_DEFAULT, type CallSettings, type VoiceEngineId } from '../../shared/model/call-live.ts';
 import type { KeyDef, SectionDef } from './schema.ts';
 
@@ -28,6 +29,8 @@ const words = (key: 'stopWords' | 'resumeWords', about: string): KeyDef => ({
   schema: { maxItems: CALL_WORDS_MAX, items: { type: 'string', minLength: 1, maxLength: CALL_WORD_CHARS } },
 });
 
+const FLOOR_MODES = ['off', 'on'] as const;
+
 /** The section as settings.json and settings.schema.json show it. */
 export const CALLS_SECTION: SectionDef = {
   key: 'calls', title: 'Calls – ringing, stop words and connecting other apps', optional: true, keys: [
@@ -42,6 +45,9 @@ export const CALLS_SECTION: SectionDef = {
     { key: 'audioPort', type: 'boolean', options: [true, false], default: CALL_SETTINGS_DEFAULT.audioPort,
       about: 'The Audio Port: other apps on this PC (127.0.0.1 only, with a token) can send and hear a call\'s audio' },
     { key: 'audioPortNumber', type: 'integer', min: PORT_MIN, max: PORT_MAX, about: 'Port of the Audio Port', allowed: 'null = a free port' },
+    { key: 'floor', type: 'object', about: 'Turn-taking in calls with several agents', keys: [
+      { key: 'mode', type: 'string', options: FLOOR_MODES, default: FLOOR_SETTINGS_DEFAULT.mode, about: 'on: everyone sees who speaks and who wants to, and a waiting agent speaks when the floor is free' },
+    ] },
   ],
 };
 
@@ -66,4 +72,9 @@ export function validateCalls(calls: CallSettings, bad: (path: string, expected:
   if (calls.audioPort !== undefined && typeof calls.audioPort !== 'boolean') bad('calls.audioPort', 'true or false');
   const port = calls.audioPortNumber as unknown;
   if (port !== undefined && (!Number.isInteger(port) || (port as number) < PORT_MIN || (port as number) > PORT_MAX)) bad('calls.audioPortNumber', `an integer ${PORT_MIN}..${PORT_MAX}`);
+  const floor = calls.floor as unknown;
+  if (floor !== undefined) {
+    if (!plain(floor) || Object.keys(floor).some((key) => key !== 'mode')) bad('calls.floor', 'an object with mode');
+    if (floor.mode !== undefined && !(FLOOR_MODES as readonly unknown[]).includes(floor.mode)) bad('calls.floor.mode', 'off | on');
+  }
 }

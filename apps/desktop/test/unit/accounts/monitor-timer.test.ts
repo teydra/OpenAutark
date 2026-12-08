@@ -76,6 +76,23 @@ test('72 → 36 while a turn runs, without focus, hover or restart; startup igno
   h.monitor.stop(); assert.equal(h.timer(), undefined);
 });
 
+test('sign-out and removal publish the new quota rail immediately, even with cached limits', async (t) => {
+  const h = harness([plan('a', 'codex'), plan('b', 'claude')]);
+  h.monitor.start();
+  t.after(() => h.monitor.stop());
+  await h.monitor.idle();
+  assert.deepEqual(h.monitor.summaries().map((entry) => entry.accountId), ['a', 'b']);
+  const signedOut = { ...h.accounts.get('a')!, state: 'needs_login' as const };
+  h.accounts.set('a', signedOut); // an external sign-out can leave the last reading on the account
+  h.bus.emit('account.upserted', signedOut);
+  assert.deepEqual(h.updates.at(-1)?.map((entry) => entry.accountId), ['b']);
+  assert.deepEqual(h.monitor.summaries().map((entry) => entry.accountId), ['b'], 'a usage refresh cannot restore the old badge');
+  h.accounts.delete('b');
+  h.bus.emit('account.removed', { id: 'b' });
+  assert.deepEqual(h.updates.at(-1), [], 'removing the last account clears the rail without another provider read');
+  assert.deepEqual(h.reads, ['a', 'b'], 'no further quota reads were needed');
+});
+
 test('Claude updates after one minute; both providers share one queue and one timer', async () => {
   const h = harness([plan('a', 'codex'), plan('b', 'claude')]);
   h.monitor.start(); await h.monitor.idle();

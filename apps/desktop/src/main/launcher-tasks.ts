@@ -13,7 +13,7 @@
 // Owns: applying the preference, the macOS/Linux unit texts and the login item. Never: decides a launch
 // (launcher.ts) or imports electron at runtime (types only).
 
-import { execFile } from 'node:child_process';
+import { execFile } from '../host/child-process.ts';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';

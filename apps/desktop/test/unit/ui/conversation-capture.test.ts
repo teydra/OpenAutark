@@ -1,7 +1,8 @@
 // The voice conversation's capture and self barge-in (src/ui/chat/composer/conversation-audio.ts,
 // src/ui/lib/barge-in.ts, shared/voice/conversation.ts bargeIn): the turn detector cuts a take from the 16 kHz PCM, the
 // take is a WAV that starts PRE_ROLL_MS before the voice (the first word whole) and goes to the loop as one upload; a
-// take is dropped when the loop starts reading; words said while the last line is heard are kept and go to the loop
+// take running when the loop starts reading talks over it (3.1.96: kept whole, the reading stops – never dropped); words
+// said while the last line is heard are kept and go to the loop
 // after it, in order (KI-Runde 17.11.); nothing is taken while this device reads aloud (echo guard); with echo
 // cancellation on, a voice clearly above the reading's echo, held long enough, stops this device's own reading and is
 // taken at once – a cough, the echo itself or a microphone without echo cancellation never does; the loop stops
@@ -55,18 +56,9 @@ function rig(options: { aec?: boolean; bargeIn?: () => boolean; speaking?: () =>
 /** The take's samples (16 kHz floats after the 44-byte WAV header). */
 const pcmOf = async (blob: Blob) => pcm16Samples(new Uint8Array(await blob.arrayBuffer()).subarray(44));
 
-test('a take starts with the pre-roll before the voice, ends after the silence and goes to the loop as a WAV; a take the loop moved past is dropped', async () => {
+test('a take starts with the pre-roll before the voice, ends after the silence and goes to the loop as a WAV', async () => {
   const r = rig();
   await r.capture.open();
-  r.view('listening');
-  r.run(0, 600);
-  r.run(0.1, 800);
-  r.view('speaking'); // the loop reads a reply: the take is dropped
-  r.run(0.1, 100);
-  r.view('listening');
-  r.run(0, 1400);
-  await r.tick();
-  assert.equal(r.uploads.length, 0, 'nothing of the dropped take');
   r.view('listening');
   r.run(0, 600);
   r.run(0.1, 800);
@@ -239,4 +231,69 @@ test('words said while the last line is heard are kept: taken while the loop tra
   assert.equal(r.spoke.length, 2, 'the end of each take’s speech goes to the sink');
   assert.ok(r.spoke[0] <= firstEnd && r.spoke[1] > firstEnd, 'at the take’s end');
   r.capture.close();
+});
+
+test('3.1.96 (Sara): "äh, hallo?", a pause, then a 6 s question while the hello is answered – the question arrives whole, the answer stops for it', async () => {
+  let now = 0;
+  let sample = 0;
+  let feed: ((samples: Float32Array, rate: number) => void) | undefined;
+  let onMessage: ((message: Message) => void) | undefined;
+  let ids = 0;
+  let seq = 0;
+  let silenced = 0;
+  const spoken: string[] = [];
+  const sent: string[] = [];
+  const uploads: Blob[] = [];
+  const heard: Record<string, string> = { file_1: 'Hallo.', file_2: 'Kannst du mir sagen, wie das Wetter morgen in Wien wird und ob ich einen Schirm brauche?' };
+  let capture!: ConversationCapture;
+  const sessions = new VoiceSessions({
+    rpc: {
+      call: (async (method: string, params: { fileId?: string; body?: string }) => {
+        if (method === 'chats.get') return { id: 'ch_a', title: 'Ava' };
+        if (method === 'calls.start') return { callId: 'call_1' };
+        if (method === 'voice.transcribe') return { text: heard[params.fileId!] };
+        if (method === 'messages.send') { sent.push(params.body!); return { id: `m${++seq}`, seq: ++seq, meta: { call: { id: 'call_1' } } }; }
+        return { ok: true };
+      }) as never,
+      on: ((event: string, listener: (message: Message) => void) => { if (event === 'message.created' || event === 'message.updated') onMessage = listener; return () => undefined; }) as never,
+      subscribe: async () => () => undefined,
+    },
+    publish: (view) => { if (view) capture.follow(view); },
+    speak: (_id, text) => { spoken.push(text); },
+    silence: () => { silenced += 1; },
+    newId: () => `id_${++ids}`,
+    after: () => () => undefined,
+  });
+  capture = new ConversationCapture({ utterance: (id, fileId) => sessions.utterance(id, fileId), bargeIn: (id) => sessions.bargeIn(id) }, () => undefined, {
+    openMicrophone: async (listener) => { feed = listener; return { stream: { getAudioTracks: () => [] } as unknown as MediaStream, close: () => undefined }; },
+    upload: async (blob) => { uploads.push(blob); return { id: `file_${uploads.length}` }; },
+    now: () => now,
+  });
+  await capture.open();
+  await sessions.start('ch_a');
+  const run = (level: number, ms: number) => { for (let t = 0; t < ms; t += BLOCK_MS) { now += BLOCK_MS; feed!(block(level, sample), RATE); sample += BLOCK; } };
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
+  const talker = (body: string): Message => ({ id: 'r1', conversationId: 'ch_a', seq: 100, authorId: 'ag_ava', authorKind: 'agent', kind: 'text', body, state: 'streaming', silent: false, meta: { call: { id: 'call_1', voice: 'talker' } } }) as unknown as Message;
+
+  run(0, 600);
+  run(0.1, 700); // "äh, hallo?"
+  run(0, 1200); // the pause ends that turn (a short first line may end one)
+  await settle();
+  assert.deepEqual(sent, ['Hallo.']);
+  run(0.1, 1000); // the question begins …
+  onMessage!(talker('Hallo! Wie kann ich dir helfen?')); // … and the hello is answered meanwhile
+  assert.deepEqual(spoken, ['Hallo! Wie kann ich dir helfen?']);
+  run(0.1, 2500); // talking over the answer (no echo cancellation here: the running take is the person's)
+  assert.equal(silenced, 1, 'the answer stops for the person');
+  assert.equal(sessions.view()?.status, 'listening');
+  onMessage!(talker('Hallo! Wie kann ich dir helfen? Ich bin für dich da.')); // the row streams on
+  assert.equal(spoken.length, 1, 'the row talked over is not read again from its start');
+  run(0.1, 2500); // … the rest of the 6 s question
+  run(0, 1400);
+  await settle();
+  assert.equal(uploads.length, 2, 'two takes: the hello and the question – no fragment');
+  const question = await pcmOf(uploads[1]);
+  assert.ok(question.length / RATE >= 6, `the whole question is in one take (${(question.length / RATE).toFixed(1)} s)`);
+  assert.deepEqual(sent, ['Hallo.', heard.file_2], 'the question goes out as the next line');
+  capture.close();
 });

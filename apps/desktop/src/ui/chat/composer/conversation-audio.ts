@@ -7,7 +7,8 @@
 // ui/chat/call/turn-meter.ts). Replies are read through the page's one speech output (device-speech.ts);
 // while anything is read (and its tail) the capture takes nothing. Self barge-in (`bargeIn`): with the browser's
 // echo cancellation on, a voice clearly above the reading's echo stops the reading and is taken at once
-// (ui/lib/barge-in.ts); without it the echo guard stays as it was. B-082: Silero VAD + Smart Turn (ui/lib/turn-models.ts, a
+// (ui/lib/barge-in.ts); without it the echo guard stays as it was. 3.1.96: a take already running when a reading starts is
+// the person talking (no echo starts a take) – it barges in the same way and is kept whole, never dropped. B-082: Silero VAD + Smart Turn (ui/lib/turn-models.ts, a
 // lazy chunk) load while the conversation starts and replace the level detector between two lines; failing, it stays.
 // Einfach-Runde 29.11.2026: one recording path (lib/microphone.ts → shared/voice/wav.ts), WAV only, silence checked once
 // (the turn detector decides where a take begins and ends; it is no voice check of the uploads).
@@ -129,6 +130,12 @@ export class ConversationCapture {
     const echo = this.deps.speaking?.() === true; // another reader of this device is heard aloud
     const now = this.deps.now();
     const level = rms(samples);
+    if (this.take && (this.status === 'speaking' || echo)) {
+      // 3.1.96 (Sara: the question said while the hello was answered was lost): the person was talking before the reading
+      // began – their words win. The reading stops through the one barge-in path and the running take goes on whole.
+      this.barged = true;
+      if (this.status === 'speaking' && this.sink.bargeIn?.(micId)) { this.status = 'listening'; this.quietUntil = 0; }
+    }
     if (this.status === 'speaking' && this.aec && this.sink.bargeIn && this.barge.feed(level, now) && this.sink.bargeIn(micId)) {
       this.barged = true; // talked over this device's own reading: take it now, no echo tail
       this.status = 'listening';
@@ -138,7 +145,8 @@ export class ConversationCapture {
       this.record();
       return;
     }
-    if ((this.status !== 'listening' && this.status !== 'transcribing') || now < this.quietUntil || (echo && !this.barged)) {
+    const kept = this.take !== null && this.barged; // a take that talked over a reading runs to its end
+    if (!kept && ((this.status !== 'listening' && this.status !== 'transcribing') || now < this.quietUntil || (echo && !this.barged))) {
       this.discard(); // nothing is taken while the loop starts or speaks
       this.detector.reset();
       return;

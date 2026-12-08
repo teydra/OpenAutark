@@ -1,7 +1,7 @@
 // The Tasks page's calls, each with its calm failure toast (Quests round 20.11.2026): the one field's tasks
 // (tasks.addLine – the one task door, Einfach-Runde 29.11.2026: the raw text goes there, the runtime makes each line stand
-// at once – rebuild tasks P5: as the person's assistant's task by default, as whom the receiver chip names, or with "Only
-// me" as the person's own to-do (their assistant sorts it) –, at the time the line or a calendar slot gave, with the files
+// at once – rebuild tasks P5: placed by Autark by default, as whom the receiver chip names, or with "Only
+// me" as the person's own to-do –, at the time the line or a calendar slot gave, with the files
 // the field's + added), a tick, "Later", "Repeat", "Can't do",
 // "Send to team", "Only me", "Important", "Undo last change", removing one's own to-do, a new title, a new time, moving
 // a to-do into a quest, and moving a to-do on the calendar (calendar.move: its `at`). A fresh view goes into the store
@@ -11,7 +11,6 @@
 // 04.12.2026: the field adds no part to an open task any more – a part is added in the task's chat ("+ › Task").
 // Owns: these calls. Never: decides what the page shows, renders, or retries a refused call.
 
-import { signal } from '@preact/signals';
 import type { ParamsOf } from '../../shared/api/methods.ts';
 import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
@@ -25,7 +24,6 @@ import { pushToast, toastError } from '../lib/toasts.ts';
 import type { PhraseChoice } from '../../shared/model/task-line.ts';
 import { putTask } from './task-cache.ts';
 import { checkAnswer } from './todo-actions.ts';
-import type { Told } from './page-model.ts';
 
 /** A fresh view from a call: into the window's one task map (lib/task-map.ts) – the list, For you and the detail follow. */
 export function applyTask(view: TaskView): void {
@@ -35,9 +33,6 @@ export function applyTask(view: TaskView): void {
 async function attempt<T>(call: () => Promise<T>, failed: string): Promise<T | undefined> {
   try { return await call(); } catch (error) { toastError(error, failed); return undefined; }
 }
-
-/** The assistant the line woke for the person's new to-do – its row says "<name> is sorting…" while its run is live. */
-export const told = signal<Told | null>(null);
 
 /** What goes with all of the line's tasks: whom they go to, "Only me", the files (on the first one). */
 export interface LineExtras { target?: QuickTaskTarget; private?: boolean; files?: readonly Attachment[] }
@@ -57,7 +52,6 @@ export async function sendLine(text: string, choice: PhraseChoice, extras: LineE
   }), 'Could not add it');
   if (!result) return undefined;
   for (const task of result.tasks) applyTask(task);
-  if (result.assistantId) told.value = { agentId: result.assistantId, at: Date.now(), ids: result.tasks.map((task) => task.id) };
   return { tasks: result.tasks, failed: result.failed };
 }
 

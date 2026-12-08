@@ -19,7 +19,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { isPersonId } from '../../shared/model/people.ts';
-import { isFinished, isPaused, stillRuns, type Schedule, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type Schedule, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import { stuckOf, type Stuck } from '../../shared/model/task-stuck.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { giverOf, namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
@@ -35,11 +35,6 @@ const OTHER_MAX = 5;
 const THREAD_MAX = 8;
 /** Lines read from each thread for a snapshot. */
 const THREAD_READ = 50;
-
-/** Whose a task is: an agent id, 'human' or a colleague's per_… id. */
-export function ownerOf(task: Pick<Task, 'assigneeKind' | 'assigneeId'>): string {
-  return task.assigneeKind === 'agent' ? task.assigneeId ?? '' : task.assigneeId ?? HUMAN_ID;
-}
 
 /** A quest – also an older top-level row that holds to-dos. */
 export const isQuest = (task: Pick<TaskView, 'kind' | 'steps'>): boolean => task.kind === 'quest' || (task.steps?.length ?? 0) > 0;
@@ -112,7 +107,7 @@ export function nextNoteOn(s: Partial<Pick<RuntimeServices, 'scheduler'>>, ids: 
     let found: Schedule[] = [];
     try { found = s.scheduler?.list({ taskId: id }) ?? []; } catch { found = []; }
     for (const schedule of found) {
-      if (schedule.kind !== 'reminder' || schedule.taskId !== id || !stillRuns(schedule) || schedule.nextAt === undefined) continue;
+      if (schedule.kind !== 'reminder' || schedule.taskId !== id || !schedule.active || schedule.nextAt === undefined) continue;
       if (!next || schedule.nextAt < next.at) next = { at: schedule.nextAt, ownerId: schedule.ownerId };
     }
   }

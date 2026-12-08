@@ -4,7 +4,7 @@
 // addresses among the peer addresses.
 // Never: binds sockets (the HTTP server does), decides what is exposed, or runs any other tailscale command.
 
-import { execFile } from 'node:child_process';
+import { execFile } from '../../host/child-process.ts';
 import os from 'node:os';
 
 export type InterfacesFn = () => NodeJS.Dict<os.NetworkInterfaceInfo[]>;
