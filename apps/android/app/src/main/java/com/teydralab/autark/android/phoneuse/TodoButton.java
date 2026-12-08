@@ -486,6 +486,7 @@ final class TodoButton {
                 return super.dispatchTouchEvent(event);
             }
         };
+        root.setId(R.id.autark_todo); // phone.ui_tree with bubble knows it by this
         dot = makeDot();
         tab = makeTab();
         panel = makePanel();

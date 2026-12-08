@@ -38,6 +38,8 @@ const WAIT_FIELDS = {
   value: { type: 'string', minLength: 1, maxLength: 200, description: 'App package or name, or ordinary screen text.' },
   timeoutS: { type: 'integer', minimum: 5, maximum: 120, description: 'Default 60.' },
 };
+/** Autark's own bubble and to-do button: left out unless I ask, to check them or to see what the person sees. */
+const BUBBLE = { type: 'boolean', description: 'true: the screen as the person sees it, with Autark’s bubble and to-do button over the app. Default: without them.' };
 const VERIFY = 'Not verified – I read phone.ui_tree before the next step.';
 /** After a secret went to the phone: the phone has the value; whatever I read back (ui_tree, a screenshot's text) shows it as its handle. */
 const MASKED = 'The phone got the stored value; phone.ui_tree shows it as its secret:// handle (masked), not as typed text.';
@@ -51,6 +53,7 @@ const phone = (summary: string, ctx: ToolContext, reversible: boolean) => ({ sum
 
 export function phoneTools(adb: Phone): ToolDef[] {
   const step = (ctx: ToolContext): PhoneStepOptions => ({ signal: ctx.signal, job: ctx.runId, by: ctx.agent?.name });
+  const withBubble = (ctx: ToolContext, bubble?: boolean): PhoneStepOptions => (bubble ? { ...step(ctx), bubble } : step(ctx));
 
   const waitOn = async (args: PhoneWait, serial: string | undefined, ctx: ToolContext, prefix = '') => {
     ctx.status('waiting for the phone');
@@ -145,24 +148,24 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
   });
 
-  const screenshot = defineTool<{ serial?: string }>({
+  const screenshot = defineTool<{ serial?: string; bubble?: boolean }>({
     name: 'phone.screenshot',
     description: 'Takes a screenshot of the phone screen; the text gives the factor to phone pixels. Elements I find with phone.ui_tree.',
-    inputSchema: { type: 'object', properties: { serial: SERIAL }, additionalProperties: false },
+    inputSchema: { type: 'object', properties: { serial: SERIAL, bubble: BUBBLE }, additionalProperties: false },
     category: 'device', remote: true, requires: 'device',
     needs: { gate: 'phone' },
     describe: (_args, ctx) => phone('Screenshot of the phone', ctx, true),
     async run(args, ctx) {
       ctx.status('looking at the phone');
-      const shot = await adb.screenshot(args.serial, step(ctx));
+      const shot = await adb.screenshot(args.serial, withBubble(ctx, args.bubble));
       return imageOutput(shot, `Phone ${shot.serial} screen ${shot.screen.width}×${shot.screen.height}; image ${shot.width}×${shot.height} (1 image pixel = ${Math.round(shot.scale * 1000) / 1000} phone pixels). Tap with phone pixels.`);
     },
   });
 
-  const uiTree = defineTool<{ serial?: string }>({
+  const uiTree = defineTool<{ serial?: string; bubble?: boolean }>({
     name: 'phone.ui_tree',
     description: 'Reads the phone screen: every element with its text and the point to tap it.',
-    inputSchema: { type: 'object', properties: { serial: SERIAL }, additionalProperties: false },
+    inputSchema: { type: 'object', properties: { serial: SERIAL, bubble: BUBBLE }, additionalProperties: false },
     category: 'device', remote: true, requires: 'device',
     needs: { gate: 'phone' },
     describe: (_args, ctx) => phone('Read the phone screen', ctx, true),
@@ -171,22 +174,29 @@ export function phoneTools(adb: Phone): ToolDef[] {
       const sample = await adb.state(args.serial, step(ctx)).catch(() => undefined);
       const blocked = sample && lockLine(sample);
       if (blocked) return text(blocked);
-      const tree = await adb.uiTree(sample?.serial ?? args.serial, step(ctx));
+      const tree = await adb.uiTree(sample?.serial ?? args.serial, withBubble(ctx, args.bubble));
       const head = `Phone ${tree.serial}${tree.screen ? ` · ${tree.screen.width}×${tree.screen.height}` : ''} · ${tree.count} elements${tree.truncated ? ' (truncated)' : ''}. Format: class "text" (description) #id (actions) @x,y`;
       return text(`${head}\n${tree.text || '(nothing readable – the app may draw its own UI; phone.screenshot shows it)'}`);
     },
   });
 
-  const tap = defineTool<{ x: number; y: number; serial?: string }>({
+  const tap = defineTool<{ x: number; y: number; serial?: string; bubble?: boolean }>({
     name: 'phone.tap',
     description: "Taps at phone pixel coordinates, an element's @x,y from phone.ui_tree.",
-    inputSchema: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, serial: SERIAL }, required: ['x', 'y'], additionalProperties: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number' }, y: { type: 'number' }, serial: SERIAL,
+        bubble: { type: 'boolean', description: 'true: Autark’s to-do button or its panel takes the tap; without it the tap passes through to the app. The AI’s own bubble never takes one.' },
+      },
+      required: ['x', 'y'], additionalProperties: false,
+    },
     category: 'device', remote: true, requires: 'device',
     needs: { gate: 'phone' },
     describe: (args, ctx) => phone(`Tap the phone at ${args.x},${args.y}`, ctx, false),
     async run(args, ctx) {
       ctx.status('tapping on the phone');
-      await adb.tap(args.serial, args.x, args.y, step(ctx));
+      await adb.tap(args.serial, args.x, args.y, withBubble(ctx, args.bubble));
       return text(`Tapped ${Math.round(args.x)},${Math.round(args.y)}. ${VERIFY}`);
     },
   });

@@ -55,6 +55,12 @@ Settings live in `settings.json` (skill `app-settings`); the app applies a chang
   wait, I wait for a free moment or say in the bubble that I need it for a minute; otherwise I go straight ahead. The line and the question need the app 0.3.15 or newer – an older app
   says so, and my other steps work as before; an app before my own buttons shows ✓ and ✕ for them.
 - I read `phone.ui_tree` before each next step; nothing I do there is verified until I looked.
+- Autark's bubble and the person's to-do button are left out of what I see, and my taps pass through them. Where the
+  phone tools take `bubble` (check a bug in the bubble, see what the person sees): `bubble: true` keeps both in
+  `phone.screenshot`, lists them first in `phone.ui_tree` under `AutarkOverlay` rows, and lets `phone.tap` reach the
+  to-do button and its panel – never the bubble with Pause and ✕. In the to-do field I type by tapping the keyboard's
+  keys; `phone.type` never writes there. The panel holds their own draft: I send nothing from it and leave the draft as
+  I found it.
 
 ## Private taps and swipes: input recordings (Autark app)
 An input recording is a secret like a password, for private input that is not text: a lock pattern, a keypad that only
