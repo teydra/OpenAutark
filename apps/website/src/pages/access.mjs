@@ -109,7 +109,7 @@ ${pageHero({
         <p>Closed whatever a switch says: spending money (the app refuses stored cards and the pay or order buttons it recognises in its browser), ${site.name}’s own window, its security settings, and the Windows lock screen and Windows prompts. Linking another PC is left to you in Settings › Devices.</p>
         <p><strong>What Secure mode does not cover:</strong></p>
         <ul>
-          <li><strong>The web is open by default.</strong> Agents browse and search without asking, also on sites where their browser is already signed in. The app refuses the pay or order buttons it recognises in its browser and asks before the send or post buttons it recognises; one it does not recognise is not stopped by code. You can set the web to Ask.</li>
+          <li><strong>A site you allowed stays open.</strong> Agents search without asking; a site they have not opened before asks once, and after you allow it they browse it freely, also where their browser is already signed in. The app refuses the pay or order buttons it recognises in its browser and asks before the send or post buttons it recognises; one it does not recognise is not stopped by code. You can set the web to Ask, so every visit asks.</li>
           <li><strong>An allowed command is not checked for what it does.</strong> The app decides whether a command may run, not which files it touches. “Always” for commands opens every command.</li>
           <li><strong>Codex reads through commands.</strong> In Secure, with commands on Ask (the default), every command asks first, including read-only ones like listing a folder or printing a file. Its sandbox limits writing, not reading.</li>
           <li><strong>Hiring and changing agents</strong> is open by default.</li>
