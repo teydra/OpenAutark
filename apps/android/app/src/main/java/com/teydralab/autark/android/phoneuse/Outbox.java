@@ -73,20 +73,19 @@ final class Outbox {
     static final class Entry {
         final String id;
         final String kind;
-        final String reason;
-        final String headId;
-        final String conversationId;
+        final String event;
+        final Map<String, Object> fields;
         final String place;
         final String clientId;
         final String text;
         final long at;
         final List<Item> files;
         Entry(String id, String place, String clientId, String text, long at, List<Item> files) {
-            this(id, place, clientId, text, at, files, "task", null, null, null);
+            this(id, place, clientId, text, at, files, "task", null, null);
         }
-        Entry(String id, String place, String clientId, String text, long at, List<Item> files, String kind, String reason, String headId, String conversationId) {
+        Entry(String id, String place, String clientId, String text, long at, List<Item> files, String kind, String event, Map<String, Object> fields) {
             this.id = id; this.place = place; this.clientId = clientId; this.text = text; this.at = at; this.files = files;
-            this.kind = kind; this.reason = reason; this.headId = headId; this.conversationId = conversationId;
+            this.kind = kind; this.event = event; this.fields = fields;
         }
     }
 
@@ -134,14 +133,14 @@ final class Outbox {
         }
     }
 
-    /** Queue a call failure durably, even when the PC is unreachable. */
-    synchronized Entry putCallFailure(String place, long at, String reason, String headId, String conversationId) throws IOException {
+    /** Queue a diagnostic durably, even when the PC is unreachable. */
+    synchronized Entry putLog(String place, long at, String event, Map<String, Object> fields) throws IOException {
         String id = "e" + at + "-" + UUID.randomUUID().toString().substring(0, 8);
         File dir = new File(folder, id);
         if (!dir.mkdirs()) throw new IOException("no outbox folder");
         try {
             Entry entry = new Entry(id, place == null ? "" : place, UUID.randomUUID().toString(), "", at,
-                    new ArrayList<>(), "callFailure", reason, headId, conversationId);
+                    new ArrayList<>(), "log", event, fields);
             save(entry);
             return entry;
         } catch (IOException | RuntimeException error) {
@@ -214,10 +213,8 @@ final class Outbox {
      *  phone (a PC from before rebuild tasks P7 refuses `from` for good – then the same send once more without it, never the
      *  entry refused for that); its answer. */
     Object deliver(Entry entry, Wire wire) throws Waiting, Refused, IOException, InterruptedException {
-        if ("callFailure".equals(entry.kind)) {
-            Map<String, Object> params = Json.map("id", entry.clientId, "at", java.time.Instant.ofEpochMilli(entry.at).toString(), "reason", entry.reason, "headId", entry.headId);
-            if (entry.conversationId != null) params.put("conversationId", entry.conversationId);
-            return wire.call("phone.callFailure", params);
+        if ("log".equals(entry.kind)) {
+            return wire.call("phone.log", Json.map("id", entry.clientId, "at", java.time.Instant.ofEpochMilli(entry.at).toString(), "event", entry.event, "fields", entry.fields));
         }
         List<String[]> attachments = new ArrayList<>();
         for (Item item : entry.files) {
@@ -272,9 +269,8 @@ final class Outbox {
         File dir = new File(folder, entry.id);
         File temp = new File(dir, ENTRY + ".tmp");
         Map<String, Object> json = Json.map("place", entry.place, "clientId", entry.clientId, "text", entry.text, "at", entry.at, "files", files);
-        if ("callFailure".equals(entry.kind)) {
-            json.put("kind", entry.kind); json.put("reason", entry.reason); json.put("headId", entry.headId);
-            if (entry.conversationId != null) json.put("conversationId", entry.conversationId);
+        if ("log".equals(entry.kind)) {
+            json.put("kind", entry.kind); json.put("event", entry.event); json.put("fields", entry.fields);
         }
         write(temp, Json.write(json).getBytes(StandardCharsets.UTF_8));
         Files.move(temp.toPath(), new File(dir, ENTRY).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -298,9 +294,11 @@ final class Outbox {
             String text = Json.str(json, "text");
             String place = Json.str(json, "place");
             String kind = Json.str(json, "kind");
-            if (kind != null && !"task".equals(kind) && !"callFailure".equals(kind)) return null;
+            if (kind != null && !"task".equals(kind) && !"log".equals(kind)) return null;
+            @SuppressWarnings("unchecked") Map<String, Object> fields = json.get("fields") instanceof Map ? (Map<String, Object>) json.get("fields") : null;
+            if ("log".equals(kind) && (Json.str(json, "event") == null || fields == null)) return null;
             return new Entry(dir.getName(), place == null ? "" : place, clientId, text == null ? "" : text, Json.num(json, "at", 0), files,
-                    kind == null ? "task" : kind, Json.str(json, "reason"), Json.str(json, "headId"), Json.str(json, "conversationId"));
+                    kind == null ? "task" : kind, Json.str(json, "event"), fields);
         } catch (IOException | RuntimeException unreadable) {
             return null;
         }

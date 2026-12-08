@@ -15,6 +15,8 @@ import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/rep
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { memoryDb, recordingBus } from '../devices/fakes.ts';
+import { rpcFixture, s1Table, TestClient } from './s1-helpers.ts';
+import { MemoryLogger } from '../fakes.ts';
 
 const OWNER: ClientScope = { kind: 'owner', person: true }; // FX1: the person
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', secure: true };
@@ -173,14 +175,35 @@ test('identity-sync P8: no phoneUse.reply method – a step is a call on the pho
 });
 
 
-test('phone.callFailure accepts only the paired phone and deduplicates retries', async () => {
+test('phone.log checks the paired phone and accepts bounded generic fields without deduplication', async () => {
   const { call, warnings } = setup();
-  const item = { id: 'failure-1', at: '2026-12-08T14:40:00.000Z', reason: 'connection failed', headId: 'head-1', conversationId: 'conv-1' };
-  await rejects(call('phone.callFailure', item, OWNER), 'forbidden');
-  await rejects(call('phone.callFailure', item, LAN), 'forbidden');
-  assert.deepEqual(await call('phone.callFailure', item, PHONE), { ok: true });
-  assert.deepEqual(await call('phone.callFailure', item, PHONE), { ok: true });
-  assert.deepEqual(warnings, [['phone call failed', { device: 'dev_phone0000001', ...item }]]);
-  await rejects(call('phone.callFailure', { ...item, reason: '' }, PHONE), 'bad_request');
-  await rejects(call('phone.callFailure', { ...item, extra: true }, PHONE), 'bad_request');
+  const item = { id: 'failure-1', at: '2026-12-08T14:40:00.000Z', event: 'call.failed', fields: { reason: 'failed\nstack trace', chatId: 'chat-1', retry: false, count: 2 } };
+  await rejects(call('phone.log', item, OWNER), 'forbidden');
+  await rejects(call('phone.log', item, LAN), 'forbidden');
+  assert.deepEqual(await call('phone.log', item, PHONE), { ok: true });
+  assert.deepEqual(await call('phone.log', item, PHONE), { ok: true });
+  assert.deepEqual(warnings, Array(2).fill(['phone log', { device: 'dev_phone0000001', ...item }]));
+  for (const invalid of [
+    { ...item, id: '' }, { ...item, id: 'x'.repeat(129) }, { ...item, at: 'x'.repeat(65) },
+    { ...item, event: 'x'.repeat(129) }, { ...item, extra: true }, { ...item, fields: undefined },
+    { ...item, fields: { reason: 'x'.repeat(4097) } }, { ...item, fields: { nested: {} } },
+    { ...item, fields: { number: Infinity } }, { ...item, fields: { ['x'.repeat(129)]: true } },
+    { ...item, fields: Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`k${i}`, i])) },
+  ]) await rejects(call('phone.log', invalid, PHONE), 'bad_request');
+});
+
+test('phone.log crosses the real RPC server with multiline fields', async (t) => {
+  const table = s1Table();
+  registerPhoneUse(table);
+  const f = rpcFixture({ table });
+  t.after(f.cleanup);
+  new DevicesRepo(f.services.db).upsert({ id: 'dev_phone0000001', name: 'Pixel', kind: 'phone', role: 'client', fingerprint: 'fphone', publicKey: 'B'.repeat(43), addresses: [], caps: {}, status: 'online', self: false });
+  const log = new MemoryLogger();
+  Object.assign(f.services, { log });
+  const phone = new TestClient(f.server, PHONE);
+  const item = { id: '1', at: '2026-12-08T14:40:00Z', event: 'call.failed', fields: { reason: 'first line\nsecond line', count: 2, retry: false } };
+  assert.deepEqual(await phone.call('phone.log', item), { ok: true });
+  assert.deepEqual(await phone.call('phone.log', item), { ok: true });
+  assert.deepEqual(log.entries, Array(2).fill({ level: 'warn', message: 'phone log', data: { device: PHONE.deviceId, ...item } }));
+  assert.ok((await phone.request('phone.log', { ...item, fields: { nested: {} } })).error);
 });

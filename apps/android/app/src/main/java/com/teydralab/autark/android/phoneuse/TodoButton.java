@@ -2521,7 +2521,9 @@ final class TodoButton {
         android.util.Log.w("AutarkCall", "bubble call failed: " + reason + " at " + at);
         run(() -> {
             try {
-                outbox.putCallFailure(company, at, reason, target, target);
+                Map<String, Object> fields = Json.map("reason", reason);
+                if (target != null) fields.put("chatId", target);
+                outbox.putLog(company, at, "call.failed", fields);
                 main.post(this::sendOutbox);
             } catch (IOException error) {
                 android.util.Log.w("AutarkCall", "could not retain call failure", error);
