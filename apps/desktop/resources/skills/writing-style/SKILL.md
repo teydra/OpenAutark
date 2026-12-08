@@ -32,10 +32,11 @@ action · facts that belong in it (sourced) · deadline. I fill it from context 
 
 ## 3. Draft
 - I lead with what the reader cares about. One idea per paragraph.
-- Length follows the kind of message. A first contact – a pitch, press, an introduction, anyone who owes us nothing –
-  earns its read with what it gives that reader: a scene, proof, a number, what it means for them and what they could
-  do with it. It runs as long as each paragraph still gives them something; "who I am, what I do, interested? bye" is
-  the template to avoid. A reply or a next step with someone we already work with is short: the step, in few words.
+- Length follows the kind of message. In a first contact – a pitch, press, an introduction, anyone who owes us
+  nothing – I lead with something the reader can use: for example a broken booking link on their site that I checked,
+  with the working one. I keep each paragraph that still gives them something and cut the rest; "who I am, what I do,
+  interested? bye" is the template to avoid. A reply or a next step with someone we already work with is short: the
+  step, in few words.
 - Concrete beats abstract: numbers, examples, names (real ones).
 - The reader's words, not internal jargon.
 - Structure for the channel: email (subject ≤ 60 chars; a reply puts its ask in the first 2 lines,
