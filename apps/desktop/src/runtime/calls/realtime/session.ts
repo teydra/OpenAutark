@@ -124,7 +124,8 @@ export class RealtimeCalls {
     // the one rule (call-log.ts attachKind): only an answer or an allowed move may end the session running in this chat
     const kind = take && record ? attachOrRefuse(record, callState(record, this.s.clock.now()), device, options.move === true, take) : undefined;
     const takes = kind === 'answer' || kind === 'move';
-    const replaces = Boolean(running && take && running.callId === take && (running.device.key === device.key || takes));
+    const holds = take !== undefined && this.deps.log.holder(take) === this.deps.log.who(device.key); // it moved the call here already (calls.start)
+    const replaces = Boolean(running && take && running.callId === take && (running.device.key === device.key || takes || holds));
     // A join is in the call whatever becomes of its voice: a refused one leaves it there, beside the voice that runs.
     if (kind === 'join') this.deps.log.attach(conversationId, take!, device, signal ? { signal } : {});
     if (running && !replaces) {
@@ -176,7 +177,7 @@ export class RealtimeCalls {
     }
     if (session.closed) { try { session.handle?.close(); } catch { /* already closed */ } throw new WorkforceError('unavailable', session.closed); }
     const taken = take ? this.taken(session, take, signal, options.move === true) : undefined;
-    if (running && (taken || running.device.key === device.key)) this.end(running, TAKEN_OVER); // B-081: the call moved to this device (attach said move), or this device opened again
+    if (running && (replaces || running.device.key === device.key)) this.end(running, TAKEN_OVER); // B-081: the call moved to this device, or this device opened again
     const ring = taken?.answered ? taken.record.ring : undefined; // B-081: I rang them – I open with my line
     if (ring) session.engine?.tell(ring.say || ring.why); // I rang them about this and they picked up: the voice opens with it
     session.off.push(this.s.bus.on('message.created', (message) => this.chatLine(session, message)));
@@ -244,13 +245,12 @@ export class RealtimeCalls {
 
   /**
    * B-081: the session comes into its call now that the provider is open (call-log.ts attach: answer, move or join); a way
-   * in that fails (the ring rang out) ends the session. A join keeps no holder: another device's take does not end it.
+   * in that fails (the ring rang out) ends the session. A device that already held the call keeps it.
    */
   private taken(session: Session, callId: string, signal: AbortSignal | undefined, move: boolean): Taken | undefined {
     try {
       const attached = this.deps.log.attach(session.conversationId, callId, session.device, { move, ...(signal ? { signal } : {}) });
-      if (!attached.taken) return undefined;
-      session.holder = attached.taken.holder;
+      session.holder = attached.holder; // only the holder gets this far with a voice (openSocket): a later move ends this session
       return attached.taken;
     } catch (error) {
       this.end(session, 'The call could not be taken.');

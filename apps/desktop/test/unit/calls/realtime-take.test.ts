@@ -92,6 +92,18 @@ test('the same person moves the call: the first session ends TAKEN_OVER, here or
   assert.equal(h.record().endedAt, undefined, 'the call goes on there');
 });
 
+test('a move by calls.start first, then the voice: the new holder opens it without asking again, and a later move ends it', async () => {
+  const h = setup();
+  const phone = { key: 'dev_phone', name: 'Pixel', personId: 'user:1' };
+  const first = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
+  h.log.attach(h.chat.id, 'call_ring', phone, { move: true });
+  assert.equal((await h.realtime.pull(first.sessionId, 'pc', 0)).closed, TAKEN_OVER);
+  const second = await h.realtime.open(h.chat.id, phone, undefined, 'call_ring');
+  assert.equal(h.opened[1].closed, false);
+  h.log.attach(h.chat.id, 'call_ring', PC, { move: true });
+  assert.equal((await h.realtime.pull(second.sessionId, 'dev_phone', 0)).closed, TAKEN_OVER, 'it does not run on beside the new holder');
+});
+
 // Calls rebuilt (07.12.2026): this test asserted the old refusal ("several agents" – the voice conversation took such a ring).
 test('a ring in a chat with more agents: the voice speaks as the caller for the whole team and names the others', async () => {
   const h = setup({ group: true });
