@@ -7,7 +7,7 @@
 // text repeats it (word overlap ≥ 0.3) or the run did no real work after it (< 3 tool calls and ≤ 120 s). Measured on
 // workforce.db 13.–17.11. (workspace\laufzeit-fixes-20261117\messung\dupes_rule2.py): 30 of 35 suppressed; the 5 kept
 // each came after 10–49 tool calls with news of their own.
-// Owns: that judgement. Never: posts, or touches the outbox rule (out.addressed).
+// Owns: that judgement. Never: posts, or touches the outbox rule (out.addressedChat).
 
 import type { RuntimeServices } from '../contracts.ts';
 import { imitatedCall } from '../engines/rebuild-text.ts';

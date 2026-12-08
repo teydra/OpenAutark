@@ -10,8 +10,9 @@
 // text outside blocks plus the blocks to the call's chat (the outbox held them, mid-turn ones too) – spoken and posted in the call's chat (a call that ended during the
 // turn, or a turn that did not end done: those blocks as a normal line there); engine files (generated
 // images) beside it or into the wake's chat; and one safety net – a person's line woke the turn (its input or a line folded
-// in) and the turn addressed nothing at all: its final text outside blocks goes as a normal message into the chat of that
-// person's newest line, counted by log.info('unaddressed answer posted') – only a line delivery gave this agent as its own
+// in) and no block of the turn was for the chat of that person's newest line (chat-out.ts addressedChat): its final text
+// outside blocks goes there as a normal message, counted by log.info('unaddressed answer posted') (08.12.2026, Sara's S3
+// run: a block to another chat had left the asking chat empty) – only a line delivery gave this agent as its own
 // (chat/addressed.ts; 15.11.2026 privacy fix: a colleague given a task in the person's chat had posted its closing text
 // there). Every final text (and a failed or stopped turn's partial text) is journaled as the run item 'Answer' (visibility
 // 'internal' when nothing of it reached a chat).
@@ -183,12 +184,13 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     const mimicked = onlyCallRecords(rest); // BEFUND §3: a turn that "called" a tool by writing its record ran nothing
     const cursor = had;
     const files = result.files ?? []; // engine outputs (e.g. generated images) reach a chat as attachments
-    let awaited: string | undefined; // the chat of the person's line this turn owed an answer, when it addressed none
+    let awaited: string | undefined; // the chat of the person's line this turn owed an answer, when no block was for it
     services.db.tx(() => {
       // A call's answer is spoken: the text outside blocks and the blocks to the call's chat (its outbox left those out).
       // KI-Runde 17.11.2026 (decision 8.3): only while that call still runs – a call that ended during the turn hears nothing more.
       const call = plan.callId && member && conversationId && callRunning(services, conversationId, plan.callId) ? conversationId : undefined;
-      const person = call || out?.addressed ? undefined : personChat(services, plan, request, cursor);
+      const waiting = call ? undefined : personChat(services, plan, request, cursor);
+      const person = waiting && !out?.addressedChat(waiting) ? waiting : undefined;
       awaited = person;
       // 17.11.2026 (agents/net-repeat.ts): not into a chat this run already answered (wf send), never a rest of replayed-call records
       const net = person && !mimicked && !answeredAlready(services, { runId: request.runId, agentId, chatId: person, body: rest }) ? person : undefined;

@@ -136,7 +136,7 @@ test('what reaches the person is a result, a question only they can answer or a 
     const chats = writing(text);
     assert.ok(chats.includes('What reaches them is a result, a question only they can answer, or a step only they can take'), name);
     assert.ok(chats.includes('`quiet` for what happens on the way'), name);
-    assert.ok(chats.includes("My closing words answer the person whose line to me started the turn – a 1:1, an @mention, my task – when I wrote no block, else they reach nobody"), name);
+    assert.ok(chats.includes("My closing words answer the person whose line to me started the turn – a 1:1, an @mention, my task – when I wrote no block to that chat, else they reach nobody"), name);
     assert.ok(chats.includes('silence means it stands in the chat'), name);
     assert.doesNotMatch(text, /say in a line what I started|say so in a line and act|`quiet` for the record|I write when something changed for them/, name);
   }
