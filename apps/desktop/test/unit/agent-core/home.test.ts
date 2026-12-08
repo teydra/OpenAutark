@@ -20,6 +20,7 @@ import { homeSection, systemMdSection } from '../../../src/runtime/agent-core/pr
 import { turnCwd } from '../../../src/runtime/git/records.ts';
 import { HandlerTable, allowedScope, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register } from '../../../src/runtime/rpc/handlers/agent-core.ts';
+import { register as registerOrg } from '../../../src/runtime/rpc/handlers/org.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import { skillTools } from '../../../src/runtime/tools/builtin/skills.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -172,5 +173,25 @@ test('RPC agents.setHome: the owner and their phone over a secure transport (Ein
     assert.equal(f.core.homes.stored(writer.id), undefined);
     await assert.rejects(async () => set.handler({ agentId: writer.id } as never, ctx), code('bad_request'));
     await assert.rejects(async () => set.handler({ agentId: writer.id, home: null, extra: 1 } as never, ctx), code('bad_request'));
+  } finally { f.cleanup(); }
+});
+
+test('agents.create sets the home in the existing manifest and refuses a missing or remote project before hiring', async () => {
+  const { f, project, services, manifest } = setup();
+  try {
+    const table = new HandlerTable();
+    registerOrg(table);
+    const create = table.get('agents.create')!.handler;
+    const owner = { services, scope: { kind: 'owner' } } as HandlerContext;
+    const device = { ...owner, scope: { kind: 'device', secure: true } } as HandlerContext;
+    const count = f.org.list().length;
+    await assert.rejects(async () => create({ role: 'Editor', home: path.join(project, 'missing') }, owner), code('bad_request'));
+    await assert.rejects(async () => create({ role: 'Editor', home: project }, device), code('forbidden'));
+    assert.equal(f.org.list().length, count, 'a rejected folder does not hire an agent');
+    const agent = await create({ name: 'Project editor', role: 'Editor', home: project }, owner) as { id: string; name: string };
+    assert.equal(agent.name, 'Project editor');
+    assert.equal(manifest(agent.id).home, project);
+    assert.equal(f.core.homes.usable(agent.id), project);
+    assert.equal(f.org.list().length, count + 1);
   } finally { f.cleanup(); }
 });

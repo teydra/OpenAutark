@@ -10,7 +10,7 @@
 // injected).
 
 import { IPC } from '../shared/api/desktop.ts';
-import type { BrokerStatus, BubbleCall, BubbleHandleState, BubbleHandleStep, IpcResult, PickKind, RuntimeStatus, TitleBarLayout } from '../shared/api/desktop.ts';
+import type { AgentFolderChoice, BrokerStatus, BubbleCall, BubbleHandleState, BubbleHandleStep, IpcResult, PickKind, RuntimeStatus, TitleBarLayout } from '../shared/api/desktop.ts';
 import type { FileRef, UpdateState } from '../shared/model/system.ts';
 import * as args from './ipc-args.ts';
 import { externalUrl, isTrustedSender } from './security.ts';
@@ -43,7 +43,7 @@ export interface IpcDeps {
   files: {
     pick(kind: PickKind): Promise<FileRef[]>;
     /** The purpose is checked where the dialog is built (files-pick.ts). */
-    pickFolder(purpose: unknown): Promise<string | null>;
+    pickFolder(purpose: unknown): Promise<string | AgentFolderChoice | null>;
     open(fileId: string, reveal: boolean): Promise<void>;
   };
   clipboardWrite(text: string): Promise<void>;

@@ -9,7 +9,7 @@
 // Never: follows another agent's folder, reads anything else of the data folder, or decides what wins
 // (agent-core/service.ts).
 
-import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import { AGENT_CORE_DIR, CORE_MANIFEST, MAIN_SKILLS_DIR, SYSTEM_FILE, MAX_SYSTEM_MD, SYSTEM_MAX_BYTES } from '../../shared/model/agent-core.ts';
@@ -72,16 +72,6 @@ export type SystemRead = TextRead;
 
 /** SYSTEM.md's read limits: the instructions' character cap, larger files not read at all. */
 export const SYSTEM_LIMITS: TextLimits = { maxBytes: SYSTEM_MAX_BYTES, maxChars: MAX_SYSTEM_MD };
-
-/** agent.json as it is on disk (undefined: none, a link, or unreadable) – to tell whether a rename must rewrite it. */
-export function readManifest(file: string): string | undefined {
-  try {
-    const info = lstatSync(file);
-    return info.isFile() && info.size <= 64 * 1024 ? readFileSync(file, 'utf8') : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /** agent.json: a readable label for people and scripts looking at the folder, and (B-044) the agent's home project (agent-core/home.ts). */
 export function manifestText(agent: Pick<Agent, 'id' | 'name' | 'role'>, home?: string): string {
