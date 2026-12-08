@@ -240,9 +240,17 @@ export class LedgerStore {
     return this.db.all<ReplayChange>(REPLAY_SQL.changed, [agentId, conversationId, from]);
   }
 
+  /** Stale warnings not yet represented in the native session. */
+  pendingStale(agentId: string, conversationId: string): string[] {
+    return this.db.all<{ condensed: string }>(
+      `SELECT condensed FROM context_items WHERE ${KEY} AND state = 'condensed' AND state <> applied AND marked_by = 'stale' AND NOT ${NESTED} ORDER BY "order"`,
+      [agentId, conversationId],
+    ).map((row) => row.condensed).filter(Boolean);
+  }
+
   /** A mark the agent set itself (context.fold) that the native session does not hold yet. */
   foldPending(agentId: string, conversationId: string): boolean {
-    return this.db.get<{ n: number }>(`SELECT 1 AS n FROM context_items WHERE ${KEY} AND state <> applied AND marked_by = 'fold' AND NOT ${NESTED} LIMIT 1`, [agentId, conversationId]) !== undefined;
+    return this.db.get<{ n: number }>(`SELECT 1 AS n FROM context_items WHERE ${KEY} AND state <> applied AND marked_by IN ('fold', 'stale') AND NOT ${NESTED} LIMIT 1`, [agentId, conversationId]) !== undefined;
   }
 
   applied(agentId: string, conversationId: string, upTo: number): void {

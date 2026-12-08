@@ -62,6 +62,8 @@ export interface ContextLedger {
   view(agentId: string, conversationId: string): LedgerView;
   /** Addition: the newest `limit` of the subconscious's calls in view form, in order (a stateless engine's next history, context/ledger/marks.ts). */
   traceView?(agentId: string, conversationId: string, limit: number): LedgerView;
+  /** Stale-file notices not yet applied to the native session. */
+  pendingStale?(agentId: string, conversationId: string): string[];
   /** Marks the native session does not hold yet; undefined when it holds what the ledger says. `from` (B-080): only items from this order on – the part the session holds (window.ts). */
   needsRebuild(agentId: string, conversationId: string, from?: number): RebuildNeed | undefined;
   /** A rebuild applied the marks of every item up to order `upTo`. */

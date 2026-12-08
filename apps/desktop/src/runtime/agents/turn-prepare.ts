@@ -71,6 +71,7 @@ import { engineUnit } from '../../shared/model/context-ledger.ts';
 import { historyText } from './history-text.ts';
 import { chooseSession, type SeedContext } from './session-choice.ts';
 import { foldPending } from './rebuild.ts';
+import { markStaleFileReads, pendingStaleNotice } from '../context/ledger/stale-files.ts';
 import '../contracts/texts.ts'; // RuntimeServices.texts
 import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn only while that call runs
 import { carriedCalls, marksCall, marksOf } from '../context/ledger/marks.ts';
@@ -311,6 +312,12 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const info = services.catalog.get(route.modelId);
   const model = info?.model ?? route.modelId.slice(route.modelId.indexOf(':') + 1);
   const promptInput = { agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, thread: plan.thread, mode: plan.mode, route };
+  // Mark changed file reads before deciding whether the native session needs a rebuild.
+  if (services.ledger) {
+    try { markStaleFileReads(services.ledger, plan.agent.id, plan.thread); } catch (error) {
+      services.log.warn('stale file read check failed', { agentId: plan.agent.id, error: String(error) });
+    }
+  }
   // KI-Texte 02.12.2026: a fold rebuilds the session on the current prompt – the text feed is looked at first (at most 5 s).
   if (services.texts && foldPending(services, plan.agent.id, plan.thread)) await services.texts.beforeFold();
   let prompt = services.context.prompt(promptInput);
@@ -404,7 +411,8 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   // a session from before the start record counts against nothing, so every current section comes once.
   const held = start ? Object.fromEntries(start.sections.map((section) => [section.name, section.text])) : whole ? {} : undefined;
   const changed = held && prompt.stableSections ? stableDelta(prompt.stableSections, sent?.stable ?? held) : undefined;
-  const volatile = [changed?.text, shown ? shown.text : prompt.volatile].filter(Boolean).join('\n\n');
+  const staleNotice = pendingStaleNotice(services.ledger, plan.agent.id, plan.thread);
+  const volatile = [changed?.text, shown ? shown.text : prompt.volatile, staleNotice].filter(Boolean).join('\n\n');
   // B-066: what goes out this turn, readable; B-076: the main lane only, like last-run.md beside it.
   const dataDir = plan.split ? undefined : services.paths?.data;
   if (dataDir) writeLastPrompt(dataDir, plan.agent.id, { system, input: services.secrets.redact([contextText(volatile), ...input.map(inputLine)].filter(Boolean).join('\n\n')) }, (message, data) => services.log?.debug(message, data));

@@ -233,6 +233,10 @@ export class ContextLedgerService implements ContextLedger {
     return this.store.traceRows(agentId, conversationId, limit).flatMap((row) => viewItem(deps, row) ?? []);
   }
 
+  pendingStale(agentId: string, conversationId: string): string[] {
+    return this.store.pendingStale(agentId, conversationId);
+  }
+
   needsRebuild(agentId: string, conversationId: string, from = 0): RebuildNeed | undefined {
     // B-049 F9: a nested row (a call inside a code-mode script) is never in the native session – its mark changes nothing there.
     // B-080: nor does a row before the part the session holds (window.ts): its mark waited there for good (628 refused rebuilds, live 05.–08.11.).

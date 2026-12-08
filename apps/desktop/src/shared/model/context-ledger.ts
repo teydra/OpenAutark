@@ -21,7 +21,7 @@ export type LedgerState = 'keep' | 'condensed' | 'hidden';
  * oldest tool work, or the lean history set finished work aside (context/ledger/window.ts); 'fold' (KI-Runde 17.11.2026):
  * the agent's own work before its hand-over, hidden when its context was folded (context/ledger/service.ts fold).
  */
-export type MarkBy = 'subconscious' | 'agent' | 'restore' | 'window' | 'fold';
+export type MarkBy = 'subconscious' | 'agent' | 'restore' | 'window' | 'fold' | 'stale';
 
 /** Id letter per kind. */
 export const KIND_PREFIX: Readonly<Record<LedgerKind, string>> = { message: 'm', tool: 't', skill: 's', reasoning: 'r', assistant: 'a', file: 'f', checkpoint: 'c' };
