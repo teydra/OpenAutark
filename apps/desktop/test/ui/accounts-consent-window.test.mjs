@@ -111,20 +111,17 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   const shot = async (name) => { await page.waitForTimeout(500); await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
   const calls = () => page.evaluate(() => window.__wfConsent.calls);
   /** The controls of the models page lie inside the window and the page does not scroll sideways. */
+  const probe = () => {
+    const outside = [...document.querySelectorAll('#settings-models .found-row .button, #settings-models .account-power, #settings-models .account-remove, #settings-models .account-extra .switch')]
+      .filter((el) => { const box = el.getBoundingClientRect(); return box.width > 0 && (box.left < -1 || box.right > window.innerWidth + 1); })
+      .map((el) => el.className);
+    return { page: document.documentElement.scrollWidth - document.documentElement.clientWidth, outside };
+  };
   const fits = async (label) => {
     // A window resize lands over a few frames (the OS size, then the shell's own narrow layout); measure once it has settled,
     // not mid-resize – a real overflow still fails below.
-    await page.waitForFunction(() => {
-      const outside = [...document.querySelectorAll('#settings-models .found-row .button, #settings-models .account-power, #settings-models .account-remove, #settings-models .account-extra .switch')]
-        .some((el) => { const box = el.getBoundingClientRect(); return box.width > 0 && (box.left < -1 || box.right > window.innerWidth + 1); });
-      return !outside && document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1;
-    }, undefined, { timeout: 5_000 }).catch(() => undefined);
-    const fit = await page.evaluate(() => {
-      const outside = [...document.querySelectorAll('#settings-models .found-row .button, #settings-models .account-power, #settings-models .account-remove, #settings-models .account-extra .switch')]
-        .filter((el) => { const box = el.getBoundingClientRect(); return box.width > 0 && (box.left < -1 || box.right > window.innerWidth + 1); })
-        .map((el) => el.className);
-      return { page: document.documentElement.scrollWidth - document.documentElement.clientWidth, outside };
-    });
+    await page.waitForFunction(`(${probe})().page <= 1 && (${probe})().outside.length === 0`, undefined, { timeout: 5_000 }).catch(() => undefined);
+    const fit = await page.evaluate(probe);
     assert.ok(fit.page <= 1, `no horizontal page scroll at ${label}: ${JSON.stringify(fit)}`);
     assert.deepEqual(fit.outside, [], `every control lies inside the window at ${label}`);
   };
@@ -153,7 +150,6 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   await fits('1280');
   await shot('01-found-1280-light');
   await size(390, 844);
-  await page.waitForTimeout(500);
   await fits('390');
   await shot('02-found-390-light');
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -200,7 +196,6 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   assert.match((await extra.locator('.account-extra-hint').textContent()) ?? '', /^On: costs money once the plan is used up – billed by Claude at API rates from your usage credits\./);
   await shot('05-extra-on-1280-light');
   await size(390, 844);
-  await page.waitForTimeout(500);
   await fits('390 rows');
   await shot('06-rows-390-light');
   await page.emulateMedia({ colorScheme: 'dark' });
