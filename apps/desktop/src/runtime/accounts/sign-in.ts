@@ -252,6 +252,7 @@ export class SignIns {
     const lease = flow.terminal
       ? await openTerminal({ supervisor: this.deps.supervisor, ...this.deps.terminal }, { exe, args, env, extra, title, cwd }, owner)
       : this.deps.supervisor.spawn({ command: exe.command, args: [...exe.prefixArgs, ...args], owner, kind: 'light', cwd, env, stdio: page ? [paste ? 'pipe' : 'ignore', 'pipe', 'pipe'] : ['ignore', 'ignore', 'ignore'] });
+    lease.mayOpenBrowser(); // cancel, timeout and quit end the CLI and its window, never a browser it started
     if (paste) lease.child.stdin?.on('error', () => undefined); // a code written after the CLI closed its stdin (EPIPE)
     const entry: Running = { lease, action, ...(away ? { away } : {}), ...(paste ? { paste } : {}) };
     if (page) {
