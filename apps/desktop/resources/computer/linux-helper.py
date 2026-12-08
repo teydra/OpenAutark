@@ -134,21 +134,21 @@ def scroll(a):
 
 def act(a):
     hwnd, win, app, pid = window_by_id(int(a.get('hwnd') or 0))
+    transform = window_transform(win, pid)
     if a.get('rid') is not None:
-        acc = resolve(win, str(a['rid']))
+        acc, transform = resolve(win, str(a['rid']), transform)
     else:
         want_name, want_aid, want_role = a.get('name'), a.get('aid'), a.get('role')
         hits, _ = walk(win, MAX_DEPTH, 400, lambda e: (not want_name or (e.get_name() or '') == want_name) and (not want_role or role_of(e) == want_role)
                        and (not want_aid or (getattr(e, 'get_accessible_id', lambda: '')() or '') == want_aid))
         if len(hits) != 1:
             raise Fail('not_found' if not hits else 'conflict', 'No element matches.' if not hits else '%d elements match. Use a ref.' % len(hits))
-        acc = resolve(win, hits[0]['rid'])
+        acc, transform = resolve(win, hits[0]['rid'], transform)
     expect_name, expect_role = a.get('expectName'), a.get('expectRole')
     if expect_name is not None and (acc.get_name() or '')[:200] != expect_name:
         raise Fail('conflict', 'The element changed: expected "%s" but found "%s". Observe again before acting.' % (expect_name[:80], (acc.get_name() or '')[:80]))
     if expect_role is not None and role_of(acc) != expect_role:
         raise Fail('conflict', 'The element changed: expected a %s but found a %s. Observe again before acting.' % (expect_role, role_of(acc)))
-    transform = window_transform(win, pid)
     action, value = a.get('action'), a.get('value')
     clicked = None
     if action not in ('scroll', 'scroll_into_view'):

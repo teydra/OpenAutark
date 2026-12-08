@@ -16,6 +16,7 @@ class Display:
     def top_windows(self): return [1, 2]
     def children(self, _): return []
     def pid(self, _): return 42
+    def frame_extents(self, _): return None
     def rect(self, w): return {1: [190, 100, 800, 600], 2: [210, 100, 800, 600]}[w]
 
 a.SESSION = 'x11'
