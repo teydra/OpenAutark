@@ -11,7 +11,7 @@ import { Priors } from '../../../src/runtime/models/priors.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import { buildPool, newestOnly } from '../../../src/runtime/routing/pool.ts';
 import { modelsFactsLine } from '../../../src/runtime/context/setup-facts.ts';
-import { modelList } from '../../../src/runtime/routing/model-list.ts';
+import { modelList, OLDER_TEXT } from '../../../src/runtime/routing/model-list.ts';
 import { effectivePolicy } from '../../../src/runtime/routing/policies.ts';
 import type { Effort, EngineId, ModelInfo } from '../../../src/shared/model/providers.ts';
 
@@ -85,7 +85,7 @@ test('router: the agent naming Fable 5.1 runs on 5.2; the start model the person
   assert.notEqual(rules.modelId, F51, rules.reason);
 });
 
-test('the prompt names the newest Fable once, on a plan first; models.list keeps each of its routes with its own id and efforts', async () => {
+test('the prompt names the newest Fable once, on a plan first; models.list keeps each of its routes with its own id and efforts, and the older version tagged', async () => {
   const h = await world();
   h.accounts.upsert(account('acc_anthropic', 'anthropic'), false);
   h.engine('anthropic').lists.set('anthropic', [
@@ -99,6 +99,12 @@ test('the prompt names the newest Fable once, on a plan first; models.list keeps
   const list = modelList({ services: h.services, agent: agent('ag_1'), mode: mode('writing') });
   assert.match(list, /^- claude:claude-fable-5-2 · frontier · plan · low–max · /m);
   assert.match(list, /^- anthropic:claude-fable-5-2 \(Fable API\) · frontier · API key · low, high · /m);
-  assert.doesNotMatch(list, /claude-fable-5-1/);
+  // Vera 08.12.2026: an older version that runs is listed too – a model named runs as named – tagged, after the newest, never hidden.
+  const lines = list.split('\n').filter((line) => line.startsWith('- '));
+  const older = lines.findIndex((line) => line.startsWith(`- ${F51} `));
+  assert.ok(older > lines.findIndex((line) => line.startsWith(`- ${F52} `)), 'the older Fable stands after the newest');
+  assert.match(lines[older] ?? '', new RegExp(`· ${OLDER_TEXT}$`));
+  assert.equal(lines.filter((line) => line.includes(OLDER_TEXT)).length, 1, 'only the older Fable is tagged');
+  assert.doesNotMatch(list, /more cannot run right now/, 'nothing that runs is counted as hidden');
   assert.deepEqual(ids(h.pool().entries).filter((id) => id.includes('fable')), ['anthropic:claude-fable-5-2', F52], 'the same routes the router picks from');
 });

@@ -89,10 +89,15 @@ export function modelAccess(s: RuntimeServices, exclude: ReadonlySet<string> = n
   return { healthy, accountsFor, lockedFor, allowPaid, now };
 }
 
-/** One eligibility filter for agents' model choices. Keep same-version routes separate for scoring and fallback. */
+/** Every model that can run now, each with its usable accounts – older versions too, since a model named runs as named. */
+export function runnableEntries(models: readonly ModelInfo[], accountsFor: (model: ModelInfo) => Account[]): PoolEntry[] {
+  return models.filter((model) => model.available).map((model) => ({ model, accounts: accountsFor(model) }))
+    .filter((entry) => entry.accounts.length > 0);
+}
+
+/** One eligibility filter for agents' own model choices: the runnable ones, newest version per family. Keep same-version routes separate for scoring and fallback. */
 export function availableEntries(models: readonly ModelInfo[], accountsFor: (model: ModelInfo) => Account[]): PoolEntry[] {
-  return newestOnly(models.filter((model) => model.available).map((model) => ({ model, accounts: accountsFor(model) }))
-    .filter((entry) => entry.accounts.length > 0));
+  return newestOnly(runnableEntries(models, accountsFor));
 }
 
 export function buildPool(input: PoolInput): Pool {

@@ -32,7 +32,7 @@ import { workPlanOf } from './preference.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { NEVER, scoreModel, strengthOf, withinTiers, type CostMode } from './score.ts';
 import { PAID_SETTING } from '../accounts/paid-lock.ts';
-import { availableEntries, modelAccess, preferTier } from './pool.ts';
+import { modelAccess, newestOnly, preferTier, runnableEntries } from './pool.ts';
 import { effortRange, priceText, signed, sourceOf, strengthOverview, temperatureTag } from './model-facts.ts';
 
 export const MAX_MODELS = 30;
@@ -51,11 +51,14 @@ export interface ModelListInput {
 
 type State = 'ok' | 'limited' | 'paid-off' | 'none';
 
-interface Entry { model: ModelInfo; account?: Account; state: State; score: number; text?: string }
+interface Entry { model: ModelInfo; account?: Account; state: State; score: number; text?: string; older?: boolean }
 
 const STATE_TEXT: Record<Exclude<State, 'ok'>, string> = {
   limited: 'limited right now', 'paid-off': `would cost money, and paid use is off (${PAID_SETTING})`, none: 'no usable account',
 };
+
+/** An older version of a family whose newer one runs too: routing picks the newer, a model named runs as named. */
+export const OLDER_TEXT = 'older version, runs when named';
 
 const LEGEND = 'fit = strength -1…+1 for this work · $in/$out = API list price per 1M tokens (a plan costs nothing per turn while its quota lasts) · smarts = our own routing estimate 0…100, not on AA\'s scale · AA = Artificial Analysis intelligence index at the strongest effort (artificialanalysis.ai) · ours = what we found it good and not good for';
 
@@ -88,9 +91,16 @@ export function modelList(input: ModelListInput): string {
   const ranked: Entry[] = states
     .map((entry) => ({ ...entry, score: scoreModel({ model: entry.model, account: entry.account, category, costMode, preferred: prefer.has(entry.model.id), now, workPlan }) }))
     .sort((a, b) => Number(b.state === 'ok') - Number(a.state === 'ok') || b.score - a.score || a.model.id.localeCompare(b.model.id));
-  const eligible = new Set(availableEntries(fits, accountsFor).map(({ model }) => model.id));
-  // Every route stays a line of its own (plan and API key have their own id and efforts); only the prompt line groups them.
-  const ready = ranked.filter(({ model }) => eligible.has(model.id));
+  // Every route that runs stays a line of its own (plan and API key have their own id and efforts); only the prompt line
+  // groups them and keeps the newest version per family. An older version runs when named (router.ts), so it is listed
+  // too, tagged, after the newest ones.
+  const runnable = runnableEntries(fits, accountsFor);
+  const eligible = new Set(runnable.map(({ model }) => model.id));
+  const newest = new Set(newestOnly(runnable).map(({ model }) => model.id));
+  const ready = [
+    ...ranked.filter(({ model }) => newest.has(model.id)),
+    ...ranked.filter(({ model }) => eligible.has(model.id) && !newest.has(model.id)).map((entry) => ({ ...entry, older: true })),
+  ];
   const unavailable = ranked.filter((entry) => entry.state !== 'ok');
   const shown = input.includeUnavailable ? [...ready, ...unavailable] : ready;
   const hidden = input.includeUnavailable ? 0 : unavailable.length;
@@ -171,6 +181,7 @@ function lineOf(entry: Entry, category: string, explicit: boolean, pinned: { id:
   const temperature = temperatureTag(model); // B-083
   if (temperature) parts.push(temperature);
   if (entry.state !== 'ok') parts.push(entry.text ?? STATE_TEXT[entry.state]);
+  if (entry.older) parts.push(OLDER_TEXT);
   if (model.id === pinned?.id) parts.push(pinned.text);
   return `- ${parts.join(' · ')}`;
 }
