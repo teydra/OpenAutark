@@ -117,7 +117,7 @@ test('the login is read from the Codex home at the call; anything but a ChatGPT 
     assert.throws(() => readLoginToken({ provider: 'codex', home: 'home' }, file(body)), (error: Error) => error.message === LOGIN_NEEDS_SIGN_IN);
   }
   assert.throws(() => readLoginToken({ provider: 'codex', home: 'home' }, files({})), (error: Error) => error.message === LOGIN_NEEDS_SIGN_IN && !error.message.includes('home'));
-  assert.throws(() => readLoginToken({ provider: 'claude', home: 'home' } as never, files({})), /Only a Codex/);
+  assert.throws(() => readLoginToken({ provider: 'claude', home: 'home' } as never, files({})), /Only a ChatGPT account/);
 });
 
 function require_path(home: string): string { return `${home}${process.platform === 'win32' ? '\\' : '/'}auth.json`; }

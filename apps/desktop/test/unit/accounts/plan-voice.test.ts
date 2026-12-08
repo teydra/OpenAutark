@@ -32,7 +32,7 @@ test('accounts.update planVoice: a Codex plan login only; false takes it away; t
   h.repo.save(row('acc_key', { provider: 'openai', auth: 'api_key', label: 'OpenAI key' }));
   assert.equal(h.service.update('acc_plan', { planVoice: true }).planVoice, true);
   assert.equal(h.repo.get('acc_plan')!.planVoice, true);
-  assert.throws(() => h.service.update('acc_key', { planVoice: true }), /Only a Codex \(ChatGPT\) plan login can speak in calls/);
+  assert.throws(() => h.service.update('acc_key', { planVoice: true }), /Only a ChatGPT plan login can speak in calls/);
   assert.equal(h.service.update('acc_plan', { planVoice: false }).planVoice, undefined);
   assert.equal(h.service.update('acc_plan', { label: 'Codex 2' }).planVoice, undefined, 'another change leaves it as it is');
   const accounts = TABLE.get('accounts');

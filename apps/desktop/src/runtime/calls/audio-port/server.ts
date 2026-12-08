@@ -110,7 +110,7 @@ export class AudioPortServer {
 export function noPortVoice(candidates: EngineCandidate[]): string {
   const busy = candidates.find((candidate) => candidate.offer.id === 'codex-live' && candidate.account && !candidate.offer.available && candidate.offer.why);
   if (busy) return `No live voice is free for the Audio Port: ${busy.offer.label} – ${busy.offer.why}. End one of those calls and try again.`;
-  return `The Audio Port needs a live voice: turn on "${PLAN_VOICE_LABEL}" on a Codex account, or allow realtime voice with an API key. The free voice has no port leg yet.`;
+  return `The Audio Port needs a live voice: turn on "${PLAN_VOICE_LABEL}" on your ChatGPT account, or allow realtime voice with an API key. The free voice has no port leg yet.`;
 }
 class PortLink {
   private readonly ws: WebSocket;

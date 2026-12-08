@@ -211,6 +211,16 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await ai.locator('.first-run-actions button.primary:disabled').waitFor({ timeout: 5_000 }); // nothing can answer: Continue waits
   assert.equal(await continueButton.isDisabled(), true, 'one usable provider is needed');
   assert.equal(await ai.getByRole('button', { name: /Skip/ }).count(), 0, 'no Skip');
+  await size(1200, 680);
+  await page.waitForTimeout(500);
+  await page.locator('.first-run-scroll').evaluate(el => { el.scrollTop = 0; });
+  assert.equal(await page.evaluate(() => {
+    const line = document.querySelector('.first-run-card .first-run-status');
+    const box = line.getBoundingClientRect();
+    return box.bottom <= innerHeight && document.elementFromPoint(box.x + 4, box.y + box.height / 2) === line;
+  }), true, 'why Continue is grey is in view on a small window');
+  await size(1280, 820);
+  await page.waitForTimeout(300);
   await shot('first-run-03-no-model-light');
   const release = (method, reply) => page.evaluate(([m, r]) => { const answer = window.__planFake.held[m]; delete window.__planFake.held[m]; answer(r); }, [method, reply]);
   const pushEvent = (event, data) => page.evaluate(([e, d]) => window.__planFake.event(e, d), [event, data]);
@@ -305,12 +315,27 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await page.evaluate(() => { window.__planFake.on = false; });
   await page.waitForTimeout(300);
 
+  // A small laptop window (1280×720 screen): the long step's action row stays in view, unscrolled.
+  const inView = (selector) => page.evaluate((s) => {
+    const el = document.querySelector(s);
+    const box = el.getBoundingClientRect();
+    const view = document.querySelector('.first-run-scroll').getBoundingClientRect();
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return box.top >= view.top && box.bottom <= Math.min(view.bottom, innerHeight) && el.contains(hit);
+  }, selector);
+  await size(1200, 680);
+  await page.waitForTimeout(500);
+  await page.locator('.first-run-scroll').evaluate(el => { el.scrollTop = 0; });
+  assert.ok(await page.locator('.first-run-scroll').evaluate(el => el.scrollHeight > el.clientHeight), 'the step is longer than the window');
+  assert.equal(await inView('.first-run-actions button.primary'), true, 'Continue is fully in view without scrolling');
+  await shot('first-run-04h-small-laptop');
   // A long first step must not leave the next step scrolled down.
   await page.locator('.first-run-scroll').evaluate(el => { el.scrollTop = el.scrollHeight; });
   await continueButton.click();
   const about = page.locator('.first-run-card[data-card="first-run-about"]');
   await about.waitFor({ timeout: 15_000 });
   assert.equal(await page.locator('.first-run-scroll').evaluate(el => el.scrollTop), 0, 'next step opens at its top');
+  await size(1280, 820);
   assert.equal((await settings()).onboarding.step, 'about');
   assert.equal((await page.locator('.first-run-step').textContent())?.trim(), 'Step 2 of 2');
   // The card's one line: the model routing picks for the Manager now (the demo model here), by its short name –
