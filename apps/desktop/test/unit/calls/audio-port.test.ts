@@ -3,7 +3,7 @@
 // audio in 960-byte pieces both ways, passes the attach source on as the heard line's AudioSource, mutes and cuts at the
 // leg, ends on `end`; the control frames are read strictly; the pipe's options and its loudness check; G.711 round trip;
 // the runtime leg sends in real time however late its timer fires; what the port heard never makes the person a member of
-// a room of agents.
+// a room of agents; attached to a running call it never takes it from the device holding it (calls v3).
 // Owns: these checks. Never: a real engine, a real WebRTC leg or a token outside this test.
 
 import assert from 'node:assert/strict';
@@ -13,7 +13,7 @@ import WebSocket from 'ws';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { LAST_WORDS_MS, type AudioSource, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
-import type { CallRecord } from '../../../src/shared/model/call.ts';
+import { callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { clientFrame, Framer } from '../../../src/runtime/calls/audio-port/frames.ts';
@@ -149,6 +149,24 @@ test('attach starts a call with the port as its leg: audio in 960-byte frames bo
     await new Promise((resolve) => setTimeout(resolve, LAST_WORDS_MS + 50));
     assert.equal(legs[0].closed, true, 'the leg closes once the last words had their time (F2)');
     await c.until(() => !log.running().some((call) => call.callId === callId), 'the call ended with its last leg');
+  } finally { c.ws.close(); server.close(); voice.stop(); }
+});
+
+test('calls v3: the port never takes a running call from a device – its attach is refused, the holder keeps the call', async () => {
+  const { h, chat, log, voice, server } = port();
+  const callId = log.start(chat.id, { key: 'pc', name: 'Office PC', personId: 'user:1' });
+  await server.listen(0);
+  const c = client(server.url);
+  try {
+    await new Promise((resolve) => c.ws.once('open', resolve));
+    c.ws.send(JSON.stringify({ t: 'attach', callId }));
+    await c.until(() => c.frames.some((frame) => frame.t === 'attached' || frame.t === 'error'), 'an answer');
+    assert.equal(c.frames.some((frame) => frame.t === 'attached'), false, 'it joins (call-log.ts attach), but the voice is the holder\'s');
+    assert.match(c.frames.find((frame) => frame.t === 'error')!.message, /Another device holds this call's audio/);
+    const record = () => h.chats.messages(chat.id, { limit: 20 }).map((m) => callRecord(m)).find((one) => one?.id === callId)!;
+    assert.equal(record().participant, 'device:pc', 'the PC still holds the call');
+    assert.equal(record().endedAt, undefined, 'the call goes on');
+    await c.until(() => !(record().joined ?? []).some((leg) => leg.participant === `device:${AUDIO_PORT_DEVICE.key}`), 'the refused port leaves again');
   } finally { c.ws.close(); server.close(); voice.stop(); }
 });
 

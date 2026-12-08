@@ -6,6 +6,8 @@
 // Who may come into a call (review 07.12.2026, X-2 / P3-3) is one rule, mayJoin: a call is as private as its chat.
 // Also who leads such a call: the person's personal manager (the org's head of staff – the agent hired from the
 // 'manager' template that reports to the person), else the top agent of the org.
+// Calls v3 (08.12.2026): the person's side of the same rule is personMayJoin – checked at calls.start for their window and
+// their paired devices: a member, or a standalone room / the standing chat that adds them; a group or 1:1 they are not in: no.
 // Owns: the standing chat's id (kv 'calls' / 'chat') and its members, and who may join a call. Never: the call row (call-log.ts) or roles (hub).
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
@@ -57,6 +59,22 @@ export function joinCallsChat(services: Pick<RuntimeServices, 'chats'>, conversa
   const members = quiet(() => services.chats.members(conversationId), []);
   if (members.some((member) => member.memberId === agentId && member.leftAt === undefined)) return;
   services.chats.setMembers(conversationId, { add: [agentId] }, HUMAN_ID, { quiet: true });
+}
+
+/**
+ * Whether the person may be in a call of this chat (calls.start for their window and the devices paired to them – one
+ * person; the RPC binds it to the connection): undefined when they may, else why not. A member: yes. A standalone room
+ * (settings.room) or the standing "Calls" chat: yes, and they become a member (quietly). A group or a 1:1 they are not in:
+ * no – a group's members add them first. Another human with devices of their own needs scoped person support (not built).
+ */
+export function personMayJoin(services: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string): string | undefined {
+  const chat = quiet(() => services.chats.get(conversationId), undefined);
+  if (!chat) return undefined; // the call log says not_found
+  if (quiet(() => services.chats.members(conversationId), []).some((one) => one.memberId === HUMAN_ID && one.leftAt === undefined)) return undefined;
+  if (isCallsChat(services, conversationId) || chat.settings.room === true) {
+    try { services.chats.setMembers(conversationId, { add: [HUMAN_ID] }, HUMAN_ID, { quiet: true }); return undefined; } catch { return 'could not be added to this room'; }
+  }
+  return isDirect(chat) ? 'this 1:1 is not yours' : 'not a member of this group – a member adds you first';
 }
 
 /**

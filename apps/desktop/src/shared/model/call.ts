@@ -24,8 +24,12 @@
 import type { Message } from './chat.ts';
 import type { CallLiveState, CallScope, CallSummary, RingAlert, VoiceEngineId, VoiceEngineOffer, VoiceTransport } from './call-live.ts';
 
-/** The device a call runs on: its key ('pc' for this PC's window, else the paired device id) and its label. */
-export interface CallDevice { key: string; name: string }
+/**
+ * The device a call runs on: its key ('pc' for this PC's window, else the paired device id) and its label. `personId`: the
+ * human on it as the connection proved it (call-row.ts ownerPersonId – never a display name or a device label); absent for
+ * a leg that is no person (the Audio Port). Only a leg with it may answer a ring or move a call (call-log.ts attachKind).
+ */
+export interface CallDevice { key: string; name: string; personId?: string }
 
 /** How a line was said in a call (meta.call, set by the runtime – never by a client). */
 export interface CallLineMeta {
@@ -72,6 +76,8 @@ export interface CallRecord extends CallLineMeta {
   joined?: CallJoin[];
   /** Team-Call: the person on the holder's device (its PC's profile name). */
   person?: string;
+  /** The holder's proven person (CallDevice.personId); absent on older rows and non-person legs – such a holder is never moved. */
+  personId?: string;
   /** Team-Call: the holder's device left while another person stayed in – the call runs on, still written by its PC. */
   holderOut?: true;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.7): who was in, who listened, the engine, stops, verdicts – written at the end (runtime/calls/live/hub.ts). */
@@ -79,7 +85,7 @@ export interface CallRecord extends CallLineMeta {
 }
 
 /** Owner 19.11.2026: a device of the person in a call beside its holder – named like the holder (callHolder of it is its id); Team-Call: with its person's name. */
-export interface CallJoin { participant: string; name: string; pc?: string; person?: string }
+export interface CallJoin { participant: string; name: string; pc?: string; person?: string; personId?: string }
 
 /** B-081: how an agent rang (chat.call): who, why (shown on every ringing device), its opening line and the deadline. */
 export interface CallRing {
@@ -165,8 +171,8 @@ export function callMember(record: Pick<CallRecord, 'pc' | 'participant' | 'join
 }
 
 /** Team-Call: the devices in the call now, the holder first (not after it left: holderOut). */
-export function callDevices(record: Pick<CallRecord, 'participant' | 'name' | 'joined'> & Partial<Pick<CallRecord, 'pc' | 'person' | 'holderOut'>>): CallJoin[] {
-  const holder: CallJoin = { participant: record.participant, name: record.name, ...(record.pc ? { pc: record.pc } : {}), ...(record.person ? { person: record.person } : {}) };
+export function callDevices(record: Pick<CallRecord, 'participant' | 'name' | 'joined'> & Partial<Pick<CallRecord, 'pc' | 'person' | 'personId' | 'holderOut'>>): CallJoin[] {
+  const holder: CallJoin = { participant: record.participant, name: record.name, ...(record.pc ? { pc: record.pc } : {}), ...(record.person ? { person: record.person } : {}), ...(record.personId ? { personId: record.personId } : {}) };
   return [...(record.holderOut ? [] : [holder]), ...(record.joined ?? [])];
 }
 
@@ -181,14 +187,19 @@ export function callDeviceNames(record: Pick<CallRecord, 'name' | 'joined'> & Pa
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
 }
 
+/** One display entry of a running call's roster (LiveCall.members): an agent by id, a person's leg by name and device label. */
+export interface CallMember { kind: 'agent' | 'person'; id?: string; name: string; device?: string }
+
 /** B-081: a ringing or running call as every device lists it (calls.live): the status line's Accept / Take over. */
 export interface LiveCall {
   callId: string;
   rowId: string;
   conversationId: string;
   state: 'ringing' | 'running';
-  /** Display-only roster, when the holder's live state is available. Person IDs are never exposed here. */
-  members?: Array<{ kind: 'agent' | 'person'; id?: string; name: string; device?: string }>;
+  /** Running: who is in – one entry per leg (each device of a person, each agent in), display only; person ids never go here. */
+  members?: CallMember[];
+  /** Running: the owner's devices may move this call to themselves (call-log.ts attachKind says 'move'); absent: Join only. */
+  move?: true;
   /** The calling agent's name (a ring). */
   agentName?: string;
   why?: string;
@@ -268,7 +279,7 @@ declare module '../api/methods.ts' {
      */
     'calls.start': {
       /** Calls rebuilt (DESIGN 07.12.2026 §2.3): whom the call reaches (default: this chat) and the device's engine wish. */
-      params: { conversationId: string; callId?: string; join?: boolean; scope?: CallScope; engine?: VoiceEngineId };
+      params: { conversationId: string; callId?: string; join?: boolean; takeover?: boolean; scope?: CallScope; engine?: VoiceEngineId };
       /** live: the call's live state (runtime/calls/live/hub.ts); voice: the engine the call runs on and what the device connects to. */
       result: { callId: string; holder: string; say?: string; joined?: true; live?: CallLiveState; voice?: { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } };
     };
@@ -285,7 +296,7 @@ declare module '../api/methods.ts' {
      */
     'calls.turn': { params: { callId: string; heardMs: number; answerMs: number; speakMs: number; heardBy: string; answeredBy: 'talker' | 'turn' | 'program'; model?: string }; result: { ok: true } };
     /** Opens a realtime voice session for this device in a chat (only with a connected realtime model); B-081: a callId takes that call. */
-    'calls.realtimeOpen': { params: { conversationId: string; callId?: string }; result: { sessionId: string; model: string; agentId: string } };
+    'calls.realtimeOpen': { params: { conversationId: string; callId?: string; takeover?: boolean }; result: { sessionId: string; model: string; agentId: string } };
     /** Microphone audio: base64 PCM16 LE mono 24 kHz. */
     'calls.realtimeSend': { params: { sessionId: string; audio: string }; result: { ok: true } };
     /** Waits (≤ 25 s) for the session's next audio/turn events after `after`. */
@@ -307,9 +318,3 @@ declare module '../api/events.ts' {
   }
 }
 
-// Unwired until stable person IDs are persisted; unknown identities cannot prove ownership.
-export function mayTakeOver(holderPersonId: string | null | undefined, deviceOwnerPersonId: string | null | undefined): boolean {
-  return typeof holderPersonId === 'string' && holderPersonId.length > 0 &&
-    typeof deviceOwnerPersonId === 'string' && deviceOwnerPersonId.length > 0 &&
-    holderPersonId === deviceOwnerPersonId;
-}

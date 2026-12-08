@@ -49,7 +49,7 @@ test('a direct call rings once, then reports its existing ringing or running sta
   assert.deepEqual([record.ring?.by, record.ring?.why, record.ring?.say, record.agents], ['ag_ava', 'Logo decision', 'A quick logo question.', ['ag_ava']]);
   const again = await h.call({ to: 'human', why: 'Something else' });
   assert.deepEqual(again.result, { ok: true, callId: record.id, state: 'already', ringing: [], skipped: [], note: RINGING_NOTE, chatId: result?.chatId });
-  callLogOf(h.services)!.take(result?.chatId, record.id, { key: 'pc', name: 'Office PC' });
+  callLogOf(h.services)!.attach(result?.chatId, record.id, { key: 'pc', name: 'Office PC', personId: 'user:1' });
   const running = await h.call({ to: 'human', why: 'Something else' });
   assert.deepEqual(running.result, { ok: true, callId: record.id, state: 'already', ringing: [], skipped: [], note: ALREADY_NOTE, chatId: result?.chatId });
 });
@@ -72,7 +72,11 @@ test('a group context joins its room without ringing, including when the person 
 });
 
 test('the texts are mine: first person, an option, one hint line', () => {
-  assert.match(tool.description, /^Rings the person and talks with them in my live voice – on the devices I choose \(default: their phones and a PC they use now\), with sound or display only\. For what a talk settles faster than messages, when they likely have time; a decline or no answer comes back to me as a turn\. In a call they are in already, I knock there\.$/);
+  assert.match(tool.description, /^Ring the person, or join a room's call\./);
+  assert.match(tool.description, /to: "human" \(or their name\) rings them in my 1:1 with them/, 'to rings');
+  assert.match(tool.description, /room: a room's or group chat's id – I join the call running there without ringing anyone/, 'room joins');
+  assert.match(tool.description, /chatId names the chat the same way: a group or room joins, a 1:1 rings there/, 'chatId by its chat');
+  assert.match(tool.description, /Nobody is in … now/, 'an empty room starts nothing');
   for (const text of [tool.description, CALL_NOTE, RINGING_NOTE, ALREADY_NOTE, MOVED_NOTE]) assert.doesNotMatch(text, /\b(must|allowed|only if|ask first|never)\b/i);
   assert.match(CALL_NOTE, /my live voice/);
   assert.doesNotMatch(RINGING_NOTE, /read aloud/, 'lines written while it rings are read in the chat, not aloud');

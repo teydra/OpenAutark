@@ -10,7 +10,7 @@
   "agents.split_results": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "agents.split_tell": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "agents.templates": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["manager","manager/bare"],"notOffered":[]},
-  "agents.update": {"gate":["team fp=7082d7fa8f936f7cc7add153b56ffce0:team"],"gateEmpty":[],"hidden":[],"vault":[],"core":["manager","manager/bare"],"notOffered":[]},
+  "agents.update": {"gate":["team fp=57f70e280811cdc1b7473325bf0fc4eb:team"],"gateEmpty":[],"hidden":[],"vault":[],"core":["manager","manager/bare"],"notOffered":[]},
   "app.install": {"gate":["setup fp=aaebece35c79c7142d2381ed12a6832d:setup"],"gateEmpty":["setup fp=49acfe9e6643acdf07c4de52bf5d1400:setup"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "app.status": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "apps.reconnect": {"gate":["accounts fp=27b16a8d22b9090a94225cf7c287d031:accounts"],"gateEmpty":["accounts fp=d3f0c502f04b6e2dc8dd50ed25da9a3f:accounts"],"hidden":[],"vault":[],"core":[],"notOffered":[]},

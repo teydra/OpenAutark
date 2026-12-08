@@ -75,7 +75,7 @@ test('speech: mp3 from /audio/speech; voice default; over 4096 characters is ref
   assert.equal(made.mime, 'audio/mpeg');
   assert.equal(made.bytes.byteLength, MP3.byteLength);
   assert.equal(calls[0].url, 'http://127.0.0.1:9100/v1/audio/speech');
-  assert.deepEqual(calls[0].body, { model: 'tts-1', input: 'Welcome to the team.', response_format: 'mp3', voice: { name: 'nova' } });
+  assert.deepEqual(calls[0].body, { model: 'tts-1', input: 'Welcome to the team.', response_format: 'mp3', voice: 'nova' });
   assert.equal(calls[0].headers.Authorization, undefined, 'a keyless local server gets no Authorization header');
   await generateMedia(s, target, { prompt: '', text: 'Hi', format: 'wav' }, { fetch: async (url, init) => { await fetch(url, init); return new Response(Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(8), Buffer.from('WAVE'), Buffer.alloc(32)]), { headers: { 'content-type': 'audio/wav' } }); } });
   assert.equal(calls[1].body.voice, 'alloy');
@@ -164,7 +164,7 @@ test('the tools without a model fail with what to add; agent voices are validate
     // migration 007: the voice is stored with the agent
     const repo = new AgentRepo(t.h.db);
     repo.save({ ...t.h.org.require('ag_ada'), voice: { name: 'shimmer' } });
-    assert.equal(repo.get('ag_ada')?.voice, 'shimmer');
+    assert.deepEqual(repo.get('ag_ada')?.voice, { name: 'shimmer' });
     repo.save({ ...t.h.org.require('ag_ada'), voice: undefined });
     assert.equal(repo.get('ag_ada')?.voice, undefined);
   } finally { t.temp.cleanup(); }
