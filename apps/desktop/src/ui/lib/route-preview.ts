@@ -16,15 +16,16 @@ export const AUTO = 'Auto';
 /**
  * The route for `agentId` with nothing chosen in the picker (`conversationId`: in that chat). Undefined until it
  * answers, when it fails and where this connection may not ask. `again`: values on whose change it asks anew.
+ * `ignorePin` false: what the agent runs on as it is, its own pin included (the first run's last card).
  */
-export function useRoutePreview(agentId: string | null | undefined, conversationId: string | undefined, again: readonly unknown[] = []): RouteDecision | undefined {
+export function useRoutePreview(agentId: string | null | undefined, conversationId: string | undefined, again: readonly unknown[] = [], ignorePin = true): RouteDecision | undefined {
   const key = agentId ? `${agentId} ${conversationId ?? ''}` : '';
   const allowed = can('routing.preview');
   const [answer, setAnswer] = useState<{ key: string; route: RouteDecision } | undefined>();
   useEffect(() => {
     if (!agentId || !allowed) return;
     let alive = true;
-    rpc.call('routing.preview', { agentId, ...(conversationId ? { conversationId } : {}), ignorePin: true })
+    rpc.call('routing.preview', { agentId, ...(conversationId ? { conversationId } : {}), ignorePin })
       .then((route) => { if (alive) setAnswer({ key, route }); })
       .catch(() => undefined);
     return () => { alive = false; };

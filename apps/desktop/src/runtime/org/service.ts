@@ -84,8 +84,10 @@ export interface CoreFiles {
   read(agentId: string): string;
   /** Writes SYSTEM.md in the edit's transaction, right after its row; throws to roll the row back (it cannot be written). */
   write(agentId: string, text: string): void;
+  /** Validates the requested project folder before a hire writes anything. */
+  resolveHome(value: string): string | undefined;
   /** After a hire was saved: its folder with its first SYSTEM.md (never throws). */
-  created(agent: Agent, instructions: string): void;
+  created(agent: Agent, instructions: string, home?: string): void;
 }
 
 export class Org implements OrgService {
@@ -157,6 +159,8 @@ export class Org implements OrgService {
   }
 
   create(input: CreateInput): Agent {
+    if (input.home !== undefined && !this.coreFiles) throw new WorkforceError('unavailable', 'Home projects are not available in this runtime.');
+    const home = input.home === undefined ? undefined : this.coreFiles?.resolveHome(input.home);
     const { agent, instructions } = hiredAgent(input, {
       template: (key) => this.template(key),
       checkRoom: () => this.checkRoom(),
@@ -176,7 +180,7 @@ export class Org implements OrgService {
       giveUser(this.deps.db, agent.id, 'ai', agent.createdAt); // and the agent is a user with the next free number
     });
     const saved = this.require(agent.id);
-    if (this.coreFiles) this.coreFiles.created(saved, instructions); else this.texts.set(saved.id, instructions);
+    if (this.coreFiles) this.coreFiles.created(saved, instructions, home); else this.texts.set(saved.id, instructions);
     this.deps.bus.emit('agent.upserted', saved);
     return saved;
   }

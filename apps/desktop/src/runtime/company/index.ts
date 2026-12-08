@@ -56,7 +56,8 @@ export interface CompanyDeps {
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 const EVERY: readonly ('ceo' | 'employee' | 'employer')[] = ['ceo', 'employee', 'employer'];
 
-/** An employee's PC from before P5: it keeps a link to its employer's PC (devices/repo.ts joinedAs 'employee'). */
+/** An employee's PC from before P5: it keeps a link to its employer's PC (devices/repo.ts joinedAs 'employee'), also while
+ * pairing or revoked – wider than devices/sync/home.ts isSeat (a live link only), which is why there are two. */
 export const seat = (db: Db): boolean => new DevicesRepo(db).list({ kinds: ['pc'] }).some((record) => !record.self && record.joinedAs === 'employee');
 
 /** What the link to the device with this key carries today (devices/sync/home.ts linkOf, until P6). */

@@ -11,6 +11,7 @@
 // Task router 07.12.2026: a request may bring its own instructions (redacted like the context), a larger context
 // (contextChars, at most 40k) and `explain` – then a choice keeps the backend's one-line reason and its second option, mapped
 // back to the caller's text like the choice (an unknown second, "none" or the pick itself is left out).
+// 08.12.2026: a picked "none" keeps both too – it is a caller's one "none of these" answer (the task router: the manager decides).
 
 import type { DecisionOutcome, DecisionRequest, DecisionResult, DecisionService, Logger } from '../contracts.ts';
 import { NONE_OPTION, type DecisionBackend } from './types.ts';
@@ -110,11 +111,12 @@ export class DecisionHub implements DecisionService {
       const picked = raw.choice?.trim();
       const index = picked === undefined ? -1 : options.findIndex((option) => option.toLowerCase() === picked.toLowerCase());
       if (index < 0) return { confidence: 0, by: raw.by, outcome: 'unsure' }; // unknown option = no answer
-      if (options[index] === NONE_OPTION && !original.includes(NONE_OPTION)) return { confidence, by: raw.by, outcome: sure(confidence, 'none_fit') };
       // Map back to the caller's original (un-redacted, un-trimmed) option text.
       const back = (label: string) => original.find((option) => option.trim().toLowerCase() === label.toLowerCase()) ?? label;
       const choice = back(options[index]);
-      return { choice, confidence, by: raw.by, outcome: sure(confidence, 'choice'), ...(request.explain ? explained(raw, options, original, choice, back) : {}) };
+      const why = request.explain ? explained(raw, options, original, choice, back) : {};
+      if (options[index] === NONE_OPTION && !original.includes(NONE_OPTION)) return { confidence, by: raw.by, outcome: sure(confidence, 'none_fit'), ...why };
+      return { choice, confidence, by: raw.by, outcome: sure(confidence, 'choice'), ...why };
     }
     if (request.type === 'predicate') return typeof raw.value === 'boolean' ? { value: raw.value, confidence, by: raw.by } : { confidence: 0, by: raw.by };
     return typeof raw.score === 'number' && Number.isFinite(raw.score) ? { score: raw.score, confidence, by: raw.by } : { confidence: 0, by: raw.by };

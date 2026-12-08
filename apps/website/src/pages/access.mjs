@@ -209,6 +209,7 @@ ${pageHero({
         ${installSteps.mac()}
         <h3>Linux</h3>
         ${installSteps.linux()}
+        <p>What it needs: <a href="${root}download/linux/#needs">Linux page</a></p>
         <h3>Checking a file</h3>
         <p>Every release lists SHA-256 hashes in <a href="${site.url}/get/checksums" rel="nofollow">SHA256SUMS.txt</a>. On Windows: <code>Get-FileHash "$HOME\\<wbr>Downloads\\<wbr>${files.windows}"</code> in PowerShell. On macOS or Linux: <code>shasum -a 256 &lt;file&gt;</code>. A match shows the file arrived as published. It does not replace a signature, because the list comes from the same release as the file; the Windows installer also carries its own signature.</p>
 

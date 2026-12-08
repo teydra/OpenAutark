@@ -15,7 +15,8 @@
 // CLI of the runtime runs meanwhile (Windows cannot replace a running exe). An update keeps the CLI's path – the standalone's bin
 // is a junction to the new release, npm's script stays – so the next process, a Codex app-server too, starts from the new binary.
 // Owns: when an update runs, its route per install, its 10-minute limit and the outcome from the version before and after.
-// Never: installs a CLI where none is found (accounts/install.ts does on request), hands provider keys to an updater, or logs
+// Never: installs a CLI where none is found (accounts/install.ts does – when a plan is added or its check misses it,
+// accounts/cli-installs.ts), hands provider keys to an updater, or logs
 // output.
 
 import * as path from 'node:path';

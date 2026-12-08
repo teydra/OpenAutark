@@ -48,7 +48,9 @@
 .repair-choice { display: flex; flex-direction: column; gap: 6px; }
 .repair-choice .button { min-height: 44px; justify-content: center; }
 .repair-choice p { font-size: calc(13px * var(--ui-text, 1)); }
-.repair-links { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.repair-main { min-height: 44px; justify-content: center; margin-top: 6px; }
+.repair-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.repair-links a { display: inline-flex; align-items: center; min-height: 28px; color: inherit; font-size: calc(12px * var(--ui-text, 1)); text-decoration: underline; }
 .repair-links .button { min-height: 28px; padding: 2px 0; font-size: calc(12px * var(--ui-text, 1)); text-decoration: underline; }
 .repair-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .repair-copies { display: flex; flex-direction: column; border-top: 1px solid var(--line); margin-top: 6px; }
