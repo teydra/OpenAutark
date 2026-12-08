@@ -43,7 +43,7 @@ export interface CallSource {
   onEnd(listener: (conversationId: string, callId: string, handOver: boolean) => void): () => void;
   record(conversationId: string, callId: string): CallRecord | undefined;
   running(): Array<{ callId: string; conversationId: string }>;
-  shares?(callId: string): CallShare[]; // who shows a screen or camera in it (a test's source may leave it out)
+  shares(callId: string): CallShare[]; // who shows a screen or camera in it
 }
 
 export interface LoggedLine extends CallDeltaLine { seq: number; agentId?: string }

@@ -23,22 +23,20 @@ export const lastLook = signal<{ by: string; at: number } | null>(null);
 export const SHARE_GONE_MS = 3_000;
 
 type Share = NonNullable<typeof callShare.value>;
-/** What the PC was told: `via` is the voice this device talked with then. */
-interface Told { callId: string; stream: MediaStream; via?: 'live' | 'free'; device?: string }
+/** What the PC was told. */
+interface Told { callId: string; stream: MediaStream; device?: string }
 let told: Told | undefined;
 
-/** Tells the PC; again after a change of voice, which may put this device on a new leg there that shows nothing yet. */
-function tell(share: Share | null, callId: string | undefined, via: Told['via']): void {
-  const same = !!told && told.stream === share?.stream && told.callId === callId;
-  if (same && (!via || told?.via === via)) return;
-  if (told && !same) {
+/** Tells the PC once per share and call: a change of voice keeps this device's leg there, and the share is on it. */
+function tell(share: Share | null, callId: string | undefined): void {
+  if (told && told.stream === share?.stream && told.callId === callId) return;
+  if (told) {
     void rpc.call('calls.share', { callId: told.callId, kind: null }).catch(() => undefined);
     if (told.stream !== share?.stream) lastLook.value = null;
     told = undefined;
   }
-  if (!share || !callId || !via) return;
-  const mine: Told = told ?? { callId, stream: share.stream };
-  mine.via = via;
+  if (!share || !callId) return;
+  const mine: Told = { callId, stream: share.stream };
   told = mine;
   void rpc.call('calls.share', { callId, kind: share.kind }).then(
     ({ device }) => { mine.device = device; },
@@ -57,8 +55,9 @@ async function answer(ask: EventMap['calls.look']): Promise<void> {
   if (!mine || !share || share.stream !== mine.stream || mine.callId !== ask.callId || mine.device !== ask.device) return;
   const frames = await lookFrames(share.conversationId, ask.frames);
   if (!frames.length) return;
-  lastLook.value = { by: ask.by, at: Date.now() };
-  await rpc.call('calls.lookFrame', { requestId: ask.requestId, frames }).catch(() => undefined);
+  const sent = await rpc.call('calls.lookFrame', { requestId: ask.requestId, frames }).catch(() => undefined);
+  // only a look that got its pictures counts (not one that came too late), and only while that share still shows
+  if (sent?.taken && told === mine) lastLook.value = { by: ask.by, at: Date.now() };
 }
 
 /**
@@ -70,8 +69,7 @@ export function watchShare(): () => void {
   const offTell = effect(() => {
     const share = callShare.value;
     const callId = share ? liveInChat(share.conversationId)?.callId : undefined;
-    const via = share && talking(share.conversationId) ? (realtimeChat.value === share.conversationId ? 'live' : 'free') : undefined;
-    untracked(() => tell(share, callId, via));
+    untracked(() => tell(share, callId));
   });
   const offEnd = effect(() => {
     const share = callShare.value;

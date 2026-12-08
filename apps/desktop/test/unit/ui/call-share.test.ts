@@ -46,14 +46,14 @@ const show = (kind: 'screen' | 'camera' = 'screen') => {
 const who = () => lastLook.value?.by; // read fresh: the type checker would keep an earlier assert's null
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
-function page(t: { after(fn: () => void): void }, refuse = false) {
+function page(t: { after(fn: () => void): void }, refuse = false, taken = true) {
   const sent: Array<[string, Record<string, unknown>]> = [];
   const handlers = new Map<string, (data: unknown) => void>();
   const { call, on } = rpc;
   rpc.call = (async (method: string, params: Record<string, unknown>) => {
     sent.push([method, params]);
     if (method === 'calls.share' && params['kind'] && refuse) throw new Error('Sharing works on a device that is in a call this PC holds.');
-    return method === 'calls.share' ? { device: 'pc' } : { taken: true };
+    return method === 'calls.share' ? { device: 'pc' } : { taken };
   }) as typeof rpc.call;
   rpc.on = ((event: string, handler: (data: unknown) => void) => { handlers.set(event, handler); return () => handlers.delete(event); }) as typeof rpc.on;
   rpc.status.value = 'open';
@@ -79,18 +79,26 @@ test('the PC is told what this page shows, and that it stopped', async (t) => {
   assert.deepEqual(p.sent.at(-1), ['calls.share', { callId: CALL, kind: null }]);
 });
 
-test('after a change of voice the PC is told again: the device may be on a new leg there', async (t) => {
+test('a change of voice tells the PC nothing new: the share stays on this device\'s leg there, and looks are answered', async (t) => {
   const p = page(t);
   show();
   await flush();
-  realtimeChat.value = null; // between the two voices: nothing to say
+  realtimeChat.value = null; // between the two voices
   await flush();
-  assert.equal(p.sent.length, 1);
   voiceSessions.value = [{ conversationId: CHAT } as unknown as (typeof voiceSessions.value)[number]];
   await flush();
-  assert.deepEqual(p.sent.slice(1), [['calls.share', { callId: CALL, kind: 'screen' }]]);
+  assert.deepEqual(p.sent, [['calls.share', { callId: CALL, kind: 'screen' }]]);
   await p.ask();
   assert.equal(p.frames().length, 1);
+});
+
+test('a look the PC no longer waits for is not shown as one', async (t) => {
+  const p = page(t, false, false);
+  show();
+  await flush();
+  await p.ask();
+  assert.equal(p.frames().length, 1);
+  assert.equal(lastLook.value, null);
 });
 
 test('a look is answered only by the named device while it shows on that call; the person sees who looked', async (t) => {

@@ -34,7 +34,7 @@ export interface SectionView extends DeltaView {
   /** "S23 (phone)". */
   devices: string[];
   /** What is shown in the call now (CallLog.shares): the agent learns there is something to look at. */
-  shares?: CallShare[];
+  shares: CallShare[];
 }
 
 export function estimateTokens(text: string): number {
@@ -125,7 +125,7 @@ export function renderSection(delta: CallDelta, view: SectionView): string {
     `${view.role === 'in' ? 'I am in the call – my voice speaks for me.' : LISTEN_LINE} ${delta.roster}`.trim(),
     `${view.person} is on: ${view.devices.length ? view.devices.join(', ') : '–'}. Work stop: ${stopText(delta.stop, view)}.`
       + (delta.wordsSpokenTotal ? ` Words my voice spoke this call: ${delta.wordsSpokenTotal}.` : ''),
-    ...(view.shares?.length ? [`${view.person} shares: ${view.shares.map((share) => `${share.kind} (${share.name})`).join(', ')} – call.look sees it.`] : []),
+    ...(view.shares.length ? [`${view.person} shares: ${view.shares.map((share) => `${share.kind} (${share.name})`).join(', ')} – call.look sees it.`] : []),
     ...body(delta, view, CALL_DELTA_TOKENS),
   ];
   if (view.outside) lines.push(`Someone other than ${view.person} is on the line and hears my voice: what I post here or give call.say, they hear.`);

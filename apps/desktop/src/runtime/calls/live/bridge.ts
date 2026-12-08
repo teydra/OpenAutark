@@ -53,7 +53,7 @@ export interface BridgeDeps {
   hub: CallLive;
   timers: Timers;
   /** Who shows a screen or camera in the call now (call-log.ts shares) – the section says so. */
-  shares?(callId: string): CallShare[];
+  shares(callId: string): CallShare[];
   /** Whether the talker writes the call's end blocks (calls/voice/wiring.ts voiceUsesTalker). */
   talkerEnds(callId: string): boolean;
   /** The small model that gives a live voice's closing verdict. */
@@ -180,7 +180,7 @@ export class Bridge {
     return renderSection(delta, {
       ...this.view(entry, agentId), role, chatTitle: this.title(entry), elapsed: elapsed(now - entry.state.startedAt),
       ...(entry.state.voice ? { engine: ENGINE_LABEL[entry.state.voice.engine] ?? entry.state.voice.engine } : {}), devices: record?.devices ?? [],
-      shares: this.deps.shares?.(entry.state.callId) ?? [],
+      shares: this.deps.shares(entry.state.callId),
     });
   }
 

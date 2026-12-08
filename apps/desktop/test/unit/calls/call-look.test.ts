@@ -84,6 +84,32 @@ test('what a device shows lives on its leg: calls.share sets and clears it; leav
   assert.deepEqual(f.parts.log.shares(f.callId), []);
 });
 
+test('a change from the live to the free voice keeps the share: call.look still finds it', async (t) => {
+  const f = await setup(t);
+  const lookAt = async (client: TestClient, device: string) => {
+    assert.deepEqual(f.parts.log.shares(f.callId).map((one) => one.device), [device], 'the share is still there');
+    const nth = f.asked.length + 1; // counted before the run: it asks the device at once
+    const running = f.run();
+    const ask = await f.next(nth);
+    assert.equal(ask.device, device);
+    await f.answer(client, ask, [frame()]);
+    assert.equal(images(await running).length, 1);
+  };
+  // what the page sends when the free voice takes over: after a live voice that did not connect the call by its id,
+  // after one that ended by itself the chat's call
+  await f.share(f.owner, 'screen');
+  await f.owner.call('calls.start', { conversationId: f.chat.id, callId: f.callId });
+  await f.owner.call('calls.start', { conversationId: f.chat.id });
+  await lookAt(f.owner, 'pc');
+  await f.share(f.owner, null);
+  // a device that was beside the call moves it to itself for the live voice (its leg is made anew), which then fails
+  const phone = await f.joinPhone();
+  await f.share(phone, 'camera');
+  await phone.call('calls.start', { conversationId: f.chat.id, callId: f.callId, takeover: true });
+  await phone.call('calls.start', { conversationId: f.chat.id, callId: f.callId });
+  await lookAt(phone, 'dev_phone');
+});
+
 test('a device that is in no call this PC holds cannot show; stopping is never refused', async (t) => {
   const f = await setup(t);
   const outside = new TestClient(f.server, PHONE);
