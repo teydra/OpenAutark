@@ -234,3 +234,19 @@ test('a renewal the router does not answer is tried again on the one timer, and 
   t.mock.timers.tick(3_600_000); await flush();
   assert.equal(maps, before + 1, 'no router at all: no retries');
 });
+
+test('a try that ends like the one before is only counted; a changed one is written again and says how many went by', async () => {
+  const lines: unknown[] = [];
+  const answering = router('198.51.100.7');
+  let broken = false;
+  const map = new PortMap({
+    log: () => ({ ...silentLog, info: (_msg: string, data?: unknown) => { lines.push(data); } }),
+    routes: async () => ['192.168.1.1'],
+    udp: () => { if (broken) throw new Error('send EHOSTUNREACH 192.168.1.1'); return answering(); },
+  });
+  for (let i = 0; i < 3; i++) await map.map(47812);
+  assert.deepEqual(lines, [{ step: 'router', from: 'system', count: 1 }, { step: 'nat-pmp', gateway: 1, result: 'mapped' }], 'three tries, written once');
+  broken = true;
+  await map.map(47812);
+  assert.deepEqual(lines.slice(2), [{ step: 'router', from: 'system', count: 1, quiet: 2 }, { step: 'failed', result: 'error', error: 'Error' }], 'no error text, no address');
+});

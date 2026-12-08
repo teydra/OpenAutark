@@ -7,7 +7,8 @@
 // that is private or carrier-grade NAT (10/8, 172.16/12, 192.168/16, 100.64/10) reaches nobody outside: then nothing is
 // advertised. Own small implementation (no dependency); everything here is best effort.
 // The router is the system's default gateway (http/gateway.ts, 08.12.2026); the first-host guess only when that is
-// unreadable. Each step of a try says its why in one info line ('port mapping step'), never with an address in it.
+// unreadable. Each step of a try says its why in one info line ('port mapping step'), never with an address in it;
+// a try that ends like the one before (a lease renewal, a retry) is only counted, so the log shows changes.
 // Owns: finding the router, mapping, renewing and removing one TCP port, and the public base URL it gives.
 // Never: opens any port but the peer listener's, changes firewall rules, or polls (one renewal timer per mapping).
 
@@ -113,27 +114,43 @@ export function wanService(xml: string, location: string): { type: string; contr
   return undefined;
 }
 
+/** Notes one step of the running try and its why – never an address. */
+type Step = (step: string, data: Record<string, unknown>) => void;
+
 export class PortMap {
   private readonly deps: PortMapDeps;
+  /** How the last written try ended, and how many tries since ended the same. */
+  private ended?: string;
+  private quiet = 0;
   constructor(deps: PortMapDeps) { this.deps = deps; }
 
   /** Maps `port` (TCP) on the router; undefined when no router maps it or its outside address reaches nobody. */
   async map(port: number): Promise<Mapped | undefined> {
-    try { const routers = await this.routers(); return (await this.pmp(port, routers)) ?? (await this.upnp(port, routers)); } catch (error) {
-      this.step('failed', { result: 'error', error: String((error as Error)?.name ?? 'Error') }); // the name: a message may hold an address
+    const steps: Array<Record<string, unknown>> = [];
+    const step: Step = (name, data) => { steps.push({ step: name, ...data }); };
+    try { const routers = await this.routers(step); return (await this.pmp(port, routers, step)) ?? (await this.upnp(port, routers, step)); } catch (error) {
+      step('failed', { result: 'error', error: String((error as Error)?.name ?? 'Error') }); // the name: a message may hold an address
       return undefined;
-    }
+    } finally { this.write(steps); }
   }
 
-  /** One step of a try and its why, at info so each try explains itself – never an address. */
-  private step(step: string, data: Record<string, unknown>): void { this.deps.log().info('port mapping step', { step, ...data }); }
+  /** A try's lines, at info so it explains itself: written for the first try and when its last step differs from the
+   *  written one before; else only counted, and the next lines written start with that count (`quiet`). */
+  private write(steps: Array<Record<string, unknown>>): void {
+    const last = steps.at(-1);
+    const ended = `${last?.step} ${last?.result}`;
+    if (ended === this.ended) { this.quiet++; return; }
+    for (const [index, data] of steps.entries()) this.deps.log().info('port mapping step', index === 0 && this.quiet ? { ...data, quiet: this.quiet } : data);
+    this.ended = ended;
+    this.quiet = 0;
+  }
 
   /** Where the router is: the given list, else the system's default gateways, else the first host of each LAN subnet. */
-  private async routers(): Promise<{ gateways: string[] }> {
+  private async routers(step: Step): Promise<{ gateways: string[] }> {
     if (this.deps.gateways) return { gateways: this.deps.gateways() };
     const system = await (this.deps.routes ?? defaultGateways)().catch(() => [] as string[]);
     const gateways = system.length ? system : guessGateways(this.deps.interfaces?.());
-    this.step('router', { from: system.length ? 'system' : 'guess', count: gateways.length });
+    step('router', { from: system.length ? 'system' : 'guess', count: gateways.length });
     return { gateways };
   }
 
@@ -156,18 +173,18 @@ export class PortMap {
     try { socket.setMulticastInterface(local); } catch { /* the bound address still picks it on most systems */ } return { socket, ssdp: 'router subnet' };
   }
 
-  private async pmp(port: number, routers: { gateways: string[] }): Promise<Mapped | undefined> {
+  private async pmp(port: number, routers: { gateways: string[] }, step: Step): Promise<Mapped | undefined> {
     const lease = this.deps.lease ?? 3600;
-    if (!routers.gateways.length) this.step('nat-pmp', { result: 'no gateway' });
+    if (!routers.gateways.length) step('nat-pmp', { result: 'no gateway' });
     for (const [index, gateway] of routers.gateways.entries()) {
       const socket = this.socket();
       try {
         const outside = await ask(socket, gateway, PMP_PORT, pmpRequest(0), (data) => pmpAnswer(data)?.ip) as string | undefined;
-        if (!outside) { this.step('nat-pmp', { gateway: index + 1, result: 'no answer' }); continue; }
-        if (unreachableIp(outside)) { this.step('nat-pmp', { gateway: index + 1, result: 'router behind another NAT' }); return undefined; }
+        if (!outside) { step('nat-pmp', { gateway: index + 1, result: 'no answer' }); continue; }
+        if (unreachableIp(outside)) { step('nat-pmp', { gateway: index + 1, result: 'router behind another NAT' }); return undefined; }
         const mapped = await ask(socket, gateway, PMP_PORT, pmpRequest(2, port, lease), (data) => pmpAnswer(data)?.port !== undefined ? pmpAnswer(data) : undefined) as { port: number; lease: number } | undefined;
-        if (!mapped?.port) { this.step('nat-pmp', { gateway: index + 1, result: 'mapping refused' }); continue; }
-        this.step('nat-pmp', { gateway: index + 1, result: 'mapped' });
+        if (!mapped?.port) { step('nat-pmp', { gateway: index + 1, result: 'mapping refused' }); continue; }
+        step('nat-pmp', { gateway: index + 1, result: 'mapped' });
         const remove = async () => { const s = this.socket(); try { await ask(s, gateway, PMP_PORT, pmpRequest(2, port, 0), (data) => pmpAnswer(data)); } finally { s.close(); } };
         return { url: `http://${outside}:${mapped.port}`, via: 'nat-pmp', lease: mapped.lease || lease, remove };
       } finally { socket.close(); }
@@ -175,14 +192,14 @@ export class PortMap {
     return undefined;
   }
 
-  private async upnp(port: number, routers: { gateways: string[] }): Promise<Mapped | undefined> {
+  private async upnp(port: number, routers: { gateways: string[] }, step: Step): Promise<Mapped | undefined> {
     const fetcher = this.deps.fetch ?? globalThis.fetch;
     const interfaces = this.deps.interfaces?.() ?? os.networkInterfaces();
     // Any LAN device can answer SSDP: I take a description only from a router address and a control URL on that same host.
     const known = new Set([...routers.gateways, ...guessGateways(interfaces)]);
     const search = Buffer.from(['M-SEARCH * HTTP/1.1', `HOST: ${SSDP.host}:${SSDP.port}`, 'MAN: "ssdp:discover"', 'MX: 1', 'ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1', '', ''].join('\r\n'));
     const { socket, ssdp } = await this.socketFor(routers.gateways[0] ? subnetAddress(routers.gateways[0], interfaces) : undefined);
-    const say = (data: Record<string, unknown>) => this.step('upnp', { ssdp, ...data });
+    const say = (data: Record<string, unknown>) => step('upnp', { ssdp, ...data });
     let others = 0;
     let location: string | undefined;
     try {
