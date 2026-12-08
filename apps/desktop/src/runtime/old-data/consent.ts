@@ -5,23 +5,35 @@
 // (the 'task.upserted' hook, and once at every start for an answer given while this PC was off): only the value 'yes'
 // gives the Manager one task with the report and the rules for going carefully. A no, a decline or a removed to-do ends it
 // – the marker records it and nothing more happens. Until a yes no agent task exists, so no agent can act on it.
+// 08.12.2026 (bridge for profiles 0.3.29–0.3.38 set aside): when this app can open the set-aside folder now (one rule:
+// host/aside-profile.ts openableAside), the to-do offers a third choice – bring all of it back. Code never swaps by itself:
+// the newer folder may hold work only the person can weigh. Their choice stages main's one-use token and Autark restarts;
+// the start swaps the folders (main/old-profile.ts restoreOld). A to-do answered before this choice existed gets it once
+// more as its own question (`restoreOffered` in the folder's note); a swap the start refused is told there in one line.
 // Owns: the question, the reading of its answer and the Manager's task. Never: gives that task without a yes, asks twice,
-// or gives it twice (client ids; the marker).
+// or gives it twice (client ids; the marker), or brings a folder back without the person's choice.
 
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
+import { openableAside } from '../../host/aside-profile.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
+import type { OldProfileNote } from '../../shared/model/old-profile.ts';
 import { isFinished, type TaskView } from '../../shared/model/tasks.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
+import { SCHEMA_VERSION } from '../db/migrate.ts';
 import { leftOver } from './report.ts';
-import { oldDataDir, readMarker, REPORT, takeOverOldData, writeMarker, type Services as TakeoverServices, type Takeover } from './takeover.ts';
+import { markRestoreOffered, oldDataDir, oldProfileNote, readMarker, REPORT, takeOverOldData, writeMarker, type Services as TakeoverServices, type Takeover } from './takeover.ts';
 
-export type Services = Pick<RuntimeServices, 'paths' | 'log' | 'tasks' | 'org'> & Partial<Pick<RuntimeServices, 'bus'>>;
+export type Services = Pick<RuntimeServices, 'paths' | 'log' | 'tasks' | 'org'> & Partial<Pick<RuntimeServices, 'bus'>>
+  & { host?: Partial<Pick<RuntimeServices['host'], 'repairRestore'>> };
 
 export const ORIGIN = { source: 'autark', label: 'Old Autark data' } as const;
 export const QUESTION = 'Should your AI try to bring back the rest of your old Autark data?';
 export const YES = 'yes';
 export const NO = 'no';
+// bridge: remove once 0.3.38 is more than 3 months old (with restoreOffered) – the choice to bring a set-aside folder back.
+export const RESTORE = 'restore';
+export const RESTORE_QUESTION = 'Bring back all your old Autark data?';
 export const RECOVER_TITLE = 'Bring back what the person wants from the old Autark data';
 /** Waits before the takeover starts, so the app's start and first window come first. */
 const START_DELAY_MS = 3000;
@@ -41,15 +53,36 @@ function summary(t: Takeover): { taken: string; left: string } {
 }
 
 /** The to-do's notes: what it is about and what each answer leads to (the person reads them). */
-export function questionNotes(t: Takeover, reportFile: string): string {
+export function questionNotes(t: Takeover, reportFile: string, restorable = false): string {
   const { taken, left } = summary(t);
   return [
-    `Autark started fresh because this version could not open your old data. Nothing was deleted: it is kept in ${t.source}.`,
+    t.reason === 'restored'
+      ? `You brought back your older Autark data. What you did before that is kept in ${t.source}. Nothing was deleted.`
+      : `Autark started fresh because this version could not open your old data. Nothing was deleted: it is kept in ${t.source}.`,
     `Already taken over: ${taken}.`,
     `Not taken over: ${left}. The full list and what could go wrong: ${reportFile}`,
     'Yes: your main agent reads that list, tells you what it can bring back and what could go wrong, and asks you before each step. It never changes or deletes the old folder.',
+    ...(restorable ? [restoreLine(t.reason)] : []),
     'No: nothing more happens. Your old data stays where it is.',
   ].join('\n\n');
+}
+
+/** What the restore choice does, in plain words. */
+function restoreLine(reason: string): string {
+  return `${restoreLabel(reason)}: Autark restarts with that data as it was, with its chats, tasks and agents. What you did since then is kept aside in its own folder, and you can switch back the same way. Phones and PCs you linked since then must be linked again.`;
+}
+
+function restoreLabel(reason: string): string {
+  return reason === 'restored' ? 'Switch back to the data I set aside' : 'Bring back all my old data';
+}
+
+function restoreOption(reason: string): { label: string; value: string } {
+  return { label: `${restoreLabel(reason)} (Autark restarts; what you did since then is kept aside)`, value: RESTORE };
+}
+
+/** The note's folder can be brought back now (the same rule the start checks again before it renames anything). */
+export function restorable(dataDir: string, note: OldProfileNote | undefined): note is OldProfileNote {
+  return !!note && openableAside(dataDir, note.path, SCHEMA_VERSION);
 }
 
 /** The Manager's brief after a yes (in its own voice, like its other briefs). */
@@ -69,31 +102,90 @@ export function recoverBrief(t: Takeover, reportFile: string): string {
 /** Asks the person once, when the takeover left something behind; the to-do's id goes into the marker. */
 export function askConsent(s: Services): TaskView | undefined {
   const t = readMarker(s.paths.data);
-  if (!t || t.consentTaskId || t.answer || !leftOver(t)) return undefined;
+  if (!t) return undefined;
+  const note = oldProfileNote(s.paths.data);
+  const canRestore = restorable(s.paths.data, note);
+  if (t.consentTaskId || t.answer || !leftOver(t)) return askRestore(s, t, note, canRestore);
   const reportFile = path.join(oldDataDir(s.paths.data), REPORT);
+  const options = [{ label: 'Yes, let my AI try carefully', value: YES }, ...(canRestore ? [restoreOption(t.reason)] : []), { label: 'No, leave it', value: NO }];
   const todo = s.tasks.create({
-    title: QUESTION, notes: questionNotes(t, reportFile), assigneeKind: 'human', createdBy: SYSTEM_ID, origin: { ...ORIGIN },
-    widget: { type: 'choice', question: QUESTION, options: [{ label: 'Yes, let my AI try carefully', value: YES }, { label: 'No, leave it', value: NO }] },
+    title: QUESTION, notes: questionNotes(t, reportFile, canRestore), assigneeKind: 'human', createdBy: SYSTEM_ID, origin: { ...ORIGIN },
+    widget: { type: 'choice', question: QUESTION, options },
   }, { clientId: `old-data:ask:${t.at}`, runtimeWidget: true });
   writeMarker(s.paths.data, { ...t, consentTaskId: todo.id });
-  s.log.info('old data: the person is asked', { taskId: todo.id });
+  if (canRestore && note) markRestoreOffered(s.paths.data, note);
+  s.log.info('old data: the person is asked', { taskId: todo.id, restore: canRestore });
   return todo;
+}
+
+/**
+ * Bridge (remove once 0.3.38 is more than 3 months old, with restoreOffered): a to-do answered – or never needed – before
+ * this choice existed gets it once more as its own question, only while the folder can be opened; a swap the start refused
+ * is told here in one plain line (asked again when the folder still opens).
+ */
+function askRestore(s: Services, t: Takeover, note: OldProfileNote | undefined, canRestore: boolean): TaskView | undefined {
+  if (!note || note.restoreOffered || (!canRestore && !note.restoreProblem)) return undefined;
+  const asked = (t.restoreAsked ?? 0) + 1;
+  const notes = [
+    ...(note.restoreProblem ? [note.restoreProblem] : []),
+    ...(canRestore ? [
+      `This Autark can now open the data kept in ${note.path}.`, restoreLine(note.reason),
+      'No: nothing changes. That data stays where it is.',
+    ] : [`That data stays in ${note.path}.`]),
+  ].join('\n\n');
+  const todo = s.tasks.create({
+    title: canRestore ? RESTORE_QUESTION : note.restoreProblem!, notes, assigneeKind: 'human', createdBy: SYSTEM_ID, origin: { ...ORIGIN },
+    ...(canRestore ? { widget: { type: 'choice', question: RESTORE_QUESTION, options: [restoreOption(note.reason), { label: 'No, keep it as it is', value: NO }] } } : {}),
+  }, { clientId: `old-data:restore:${t.at}:${asked}`, ...(canRestore ? { runtimeWidget: true } : {}) });
+  writeMarker(s.paths.data, { ...t, restoreTaskId: todo.id, restoreAsked: asked, restoreSettled: !canRestore });
+  markRestoreOffered(s.paths.data, note);
+  s.log.info('old data: offered to bring the folder back', { taskId: todo.id, problem: !!note.restoreProblem });
+  return todo;
+}
+
+/** The one value the person chose (a choice's value), else undefined – a decline or other text chooses nothing. */
+function chosen(answer: unknown): unknown {
+  if (!answer || typeof answer !== 'object') return undefined;
+  const a = answer as Record<string, unknown>;
+  const said = Array.isArray(a.choices) ? a.choices : [a.choice ?? a.value];
+  return said.length === 1 ? said[0] : undefined;
 }
 
 /** True only for the person's "yes" (a choice's value); anything else – no, a decline, other text – is no. */
 export function saidYes(answer: unknown): boolean {
-  if (!answer || typeof answer !== 'object') return false;
-  const a = answer as Record<string, unknown>;
-  const said = Array.isArray(a.choices) ? a.choices : [a.choice ?? a.value];
-  return said.length === 1 && said[0] === YES;
+  return chosen(answer) === YES;
+}
+
+/** The person chose to bring the folder back: main stages the token and Autark restarts (the start does the swap). */
+function bringBack(s: Services): void {
+  const restore = s.host?.repairRestore;
+  if (!restore) { s.log.warn('old data: bringing the folder back needs the desktop app'); return; }
+  s.log.info('old data: the person chose to bring the folder back; Autark restarts');
+  void restore(SCHEMA_VERSION).catch((error: unknown) => s.log.warn('old data: could not prepare to bring the folder back', { error: error instanceof Error ? error.message : String(error) }));
+}
+
+/** Reads the answer to the restore-only question once it is there. */
+function settleRestore(s: Services, t: Takeover): void {
+  if (!t.restoreTaskId || t.restoreSettled) return;
+  const todo = s.tasks.get(t.restoreTaskId);
+  if (todo && !isFinished(todo.status)) return;
+  writeMarker(s.paths.data, { ...t, restoreSettled: true });
+  if (todo?.status === 'done' && chosen(todo.result?.answer) === RESTORE) bringBack(s);
 }
 
 /** Reads the answer once it is there (see the header); the Manager's task after a yes. */
 export function settleConsent(s: Services): void {
+  const first = readMarker(s.paths.data);
+  if (first) settleRestore(s, first);
   const t = readMarker(s.paths.data);
   if (!t?.consentTaskId || t.answer) return;
   const todo = s.tasks.get(t.consentTaskId);
   if (todo && !isFinished(todo.status)) return;
+  if (todo?.status === 'done' && chosen(todo.result?.answer) === RESTORE) {
+    writeMarker(s.paths.data, { ...t, answer: RESTORE });
+    bringBack(s);
+    return;
+  }
   const yes = todo?.status === 'done' && saidYes(todo.result?.answer);
   if (!yes) {
     writeMarker(s.paths.data, { ...t, answer: NO });
@@ -115,7 +207,7 @@ export function settleConsent(s: Services): void {
 export function startOldData(s: Services & TakeoverServices): () => void {
   // After the event, never inside the change that emitted it (an answer finishes its to-do in a transaction).
   const later = (id: string) => setImmediate(() => {
-    try { if (readMarker(s.paths.data)?.consentTaskId === id) settleConsent(s); } catch (error) { s.log.warn('old data answer not read', { error: String(error) }); }
+    try { const t = readMarker(s.paths.data); if (t?.consentTaskId === id || t?.restoreTaskId === id) settleConsent(s); } catch (error) { s.log.warn('old data answer not read', { error: String(error) }); }
   });
   const offs = [
     s.bus?.on('task.upserted', (view) => { if (isFinished(view.status)) later(view.id); }),

@@ -12,19 +12,19 @@
 // `lockfile` open in it – so this runs before, and a running instance on Linux/macOS (its SingletonLock names a live
 // process) is left alone; on Windows its open lockfile makes the rename fail. A rename that still fails (an open handle,
 // a scanner) is tried RETRIES times, then the start goes on as before and the runtime shows the repair screen.
+// 08.12.2026 (bridge for profiles 0.3.29–0.3.38 set aside): "Bring back all my old data" in the old-data to-do stages the
+// same one-use token as Start fresh; the next start swaps the folder the note names back in (restoreOld).
 // Owns: the decision to set a profile aside, the rename, the note and its one log line (the folder's name only).
 // Never: deletes, copies or changes the old data (a rename that failed leaves one line in its logs, as the repair start
 // after it does), overwrites a folder, or touches another company's folder.
 
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import { pathToFileURL } from 'node:url';
-import { MIN_UPGRADE_SCHEMA, OLD_FOLDER, OLD_PROFILE_FILE, UNREADABLE, type OldProfileNote, type OldProfileReason } from '../shared/model/old-profile.ts';
+import { DATABASE, openableAside, readSchema } from '../host/aside-profile.ts';
+import { MIN_UPGRADE_SCHEMA, OLD_FOLDER, OLD_PROFILE_FILE, parseOldProfileNote, type OldProfileNote, type OldProfileReason } from '../shared/model/old-profile.ts';
 
-const DATABASE = 'workforce.db';
 const JOURNAL = 'boot.json';
 const NEW_NAME = 'Autark';
 export const RETRIES = 5;
@@ -54,39 +54,6 @@ export interface MoveAsideInput {
 
 function errorCode(error: unknown): string {
   return typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : 'unknown';
-}
-
-function walBytes(file: string): number {
-  try { return statSync(`${file}-wal`).size; } catch { return 0; }
-}
-
-/**
- * The stored schema through a read-only handle that is always closed; 'unreadable' for a damaged file; undefined when it
- * cannot tell (a lock). Without pending WAL content the file is opened `immutable`: SQLite then creates no -wal/-shm
- * beside it and takes no lock, so the folder goes aside byte for byte as it was. An immutable read that finds the file
- * damaged is read once more the ordinary way (which honours locks): a running instance's checkpoint is no damage.
- */
-function readSchema(file: string): number | 'unreadable' | undefined {
-  const quiet = walBytes(file) === 0 ? peekSchema(file, true) : undefined;
-  return quiet === undefined || quiet === 'unreadable' ? peekSchema(file, false) : quiet;
-}
-
-function peekSchema(file: string, immutable: boolean): number | 'unreadable' | undefined {
-  let raw: DatabaseSync | undefined;
-  try {
-    const url = pathToFileURL(file);
-    if (immutable) url.searchParams.set('immutable', '1');
-    raw = new DatabaseSync(url, { readOnly: true });
-    raw.prepare('SELECT count(*) FROM sqlite_master').get();
-    if (!raw.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).get()) return 0;
-    const row = raw.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value?: unknown } | undefined;
-    const value = Number(row?.value ?? 0);
-    return Number.isFinite(value) ? value : 0;
-  } catch (error) {
-    return UNREADABLE.test(error instanceof Error ? error.message : String(error)) ? 'unreadable' : undefined;
-  } finally {
-    try { raw?.close(); } catch { /* closed */ }
-  }
 }
 
 /** The start guard's pinned problem for this version (runtime/repair/journal.ts) that a fresh folder solves. */
@@ -179,6 +146,17 @@ function logLine(dataDir: string, message: string, now: number): void {
   } catch { /* a full disk must never stop the start */ }
 }
 
+/** The note in the data folder (OLD_PROFILE_FILE), written whole or not at all; false when it could not be written. */
+function writeNote(dataDir: string, note: OldProfileNote): boolean {
+  try {
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    const file = path.join(dataDir, OLD_PROFILE_FILE);
+    writeFileSync(`${file}.part`, `${JSON.stringify(note, null, 2)}\n`, { mode: 0o600 });
+    renameSync(`${file}.part`, file);
+    return true;
+  } catch { return false; }
+}
+
 function hasEntries(dir: string): boolean {
   try { return readdirSync(dir).length > 0; } catch { return false; }
 }
@@ -207,12 +185,7 @@ export function moveAsideOldProfile(input: MoveAsideInput): MoveAside {
     path: verdict.reason === 'old_folder' ? path.join(path.dirname(dataDir), OLD_FOLDER) : aside!,
     at: now,
   };
-  try {
-    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-    const file = path.join(dataDir, OLD_PROFILE_FILE);
-    writeFileSync(`${file}.part`, `${JSON.stringify(note, null, 2)}\n`, { mode: 0o600 });
-    renameSync(`${file}.part`, file);
-  } catch { /* the start goes on fresh; only the first run's line is missing */ }
+  writeNote(dataDir, note); // the start goes on fresh even without it; only the first run's line is missing
   const schema = verdict.schema !== undefined ? `, schema ${verdict.schema}` : '';
   logLine(dataDir, aside
     ? `old profile set aside (${verdict.reason}${schema}): ${path.basename(aside)} – nothing deleted`
@@ -225,20 +198,66 @@ export const FRESH_FLAG = '--repair-fresh=';
 const TOKEN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const requestFile = (dir: string, token: string) => path.join(dir, `.repair-fresh-${token}.json`);
 
-export function stageFreshStart(dataDir: string, version: string, schema?: number): string {
+function stageRequest(dataDir: string, body: Record<string, unknown>): string {
   if (!lstatSync(dataDir).isDirectory()) throw new Error('Data folder is not a local directory');
   const token = randomUUID();
-  writeFileSync(requestFile(dataDir, token), JSON.stringify({ version, schema, at: Date.now() }), { flag: 'wx', mode: 0o600 });
+  writeFileSync(requestFile(dataDir, token), JSON.stringify({ ...body, at: Date.now() }), { flag: 'wx', mode: 0o600 });
   return token;
 }
 
-export type FreshStartResult = { kind: 'moved'; note: OldProfileNote; aside: string } | { kind: 'failed'; message: string };
+export function stageFreshStart(dataDir: string, version: string, schema?: number): string {
+  return stageRequest(dataDir, { version, schema });
+}
+
+// bridge: remove once 0.3.38 is more than 3 months old (with restoreOffered) – profiles 0.3.29–0.3.38 set aside.
+/** "Bring back all my old data" (the old-data to-do): the same one-use token; `appSchema` is the runtime's own schema. */
+export function stageRestore(dataDir: string, version: string, appSchema: number): string {
+  return stageRequest(dataDir, { version, restore: true, appSchema });
+}
+
+export type FreshStartResult = { kind: 'moved'; note: OldProfileNote; aside: string } | { kind: 'failed'; message: string; restore?: true; told?: true };
+
+/** dataDir goes to `aside`, `incoming` takes its name; a second rename that fails puts dataDir back where it can. */
+function swapIn(dataDir: string, aside: string, incoming: string, input: MoveAsideInput): 'swapped' | 'unchanged' | 'stranded' {
+  if (renameWithRetry(dataDir, aside, input)) return 'unchanged';
+  if (!renameWithRetry(incoming, dataDir, input)) return 'swapped';
+  return !existsSync(dataDir) && !renameWithRetry(aside, dataDir, input) ? 'unchanged' : 'stranded';
+}
+
+/**
+ * The start after "Bring back all my old data": the folder this profile's note names comes back under the profile's name
+ * and the current folder goes aside the way every set-aside folder does (asideName, its note pointing at it) – so the
+ * newer work is just another set-aside profile, and undoing is the same choice again. The folder is checked again right
+ * before any rename (openableAside); when it fails nothing is renamed and the note carries one line for the to-do.
+ */
+function restoreOld(input: MoveAsideInput, dataDir: string, now: number, appSchema: number): FreshStartResult {
+  let current: OldProfileNote | undefined;
+  try { current = parseOldProfileNote(readFileSync(path.join(dataDir, OLD_PROFILE_FILE), 'utf8')); } catch { /* none */ }
+  const refuse = (problem: string): FreshStartResult => {
+    const told = !!current && writeNote(dataDir, { ...current, restoreOffered: undefined, restoreProblem: problem });
+    logLine(dataDir, `old profile not brought back: ${problem}`, now);
+    return { kind: 'failed', message: problem, restore: true, ...(told ? { told: true as const } : {}) };
+  };
+  const old = current ? path.resolve(current.path) : undefined;
+  if (!old || !openableAside(dataDir, old, appSchema)) {
+    return refuse('Your old data could not be brought back: this Autark can no longer open it. Nothing was moved.');
+  }
+  const aside = asideName(dataDir, now);
+  const schema = readSchema(path.join(dataDir, DATABASE));
+  const note: OldProfileNote = { reason: 'restored', path: aside, at: now, ...(typeof schema === 'number' && schema > 0 ? { schema } : {}) };
+  const swapped = swapIn(dataDir, aside, old, input);
+  if (swapped === 'unchanged') return refuse('Your old data could not be brought back: its folder is in use. Close other Autark windows or apps using it, then try again. Nothing was moved.');
+  if (swapped === 'stranded') return { kind: 'failed', restore: true, message: `Autark could not bring back your old data. Your newer data is safe in ${aside}. Nothing was deleted.` };
+  if (!writeNote(dataDir, note)) logLine(dataDir, `old profile brought back; its note could not be written – the newer data is in ${path.basename(aside)}`, now);
+  logLine(dataDir, `old profile brought back (schema ${readSchema(path.join(dataDir, DATABASE)) ?? '?'}); the newer one set aside: ${path.basename(aside)} – nothing deleted`, now);
+  return { kind: 'moved', note, aside };
+}
 
 export function applyFreshStart(input: MoveAsideInput, token: string): FreshStartResult {
   const dataDir = path.resolve(input.dataDir);
   const now = (input.now ?? Date.now)();
   const unchanged: FreshStartResult = { kind: 'failed', message: 'Your data folder was not moved. Close other Autark windows or apps using it, then try again.' };
-  let request: { version?: unknown; schema?: unknown; at?: unknown };
+  let request: { version?: unknown; schema?: unknown; at?: unknown; restore?: unknown; appSchema?: unknown };
   try {
     if (!TOKEN.test(token) || !lstatSync(dataDir).isDirectory() || heldByRunningApp(dataDir, input.platform)) return unchanged;
     const file = requestFile(dataDir, token);
@@ -248,6 +267,7 @@ export function applyFreshStart(input: MoveAsideInput, token: string): FreshStar
     if (!request || request.version !== input.version || typeof request.at !== 'number' || now - request.at > 10 * 60_000) return unchanged;
     unlinkSync(file);
   } catch { return unchanged; }
+  if (request.restore === true) return typeof request.appSchema === 'number' ? restoreOld(input, dataDir, now, request.appSchema) : unchanged;
 
   const aside = asideName(dataDir, now);
   const oldFolder = oldFolderOnly(dataDir);
@@ -265,11 +285,9 @@ export function applyFreshStart(input: MoveAsideInput, token: string): FreshStar
     // cannot move the old folder without also making a fresh folder ready.
     staged = mkdtempSync(path.join(path.dirname(dataDir), '.autark-fresh-'));
     writeFileSync(path.join(staged, OLD_PROFILE_FILE), JSON.stringify(note, null, 2), { flag: 'wx', mode: 0o600 });
-    if (renameWithRetry(dataDir, aside, input)) return unchanged;
-    if (renameWithRetry(staged, dataDir, input)) {
-      if (!existsSync(dataDir) && !renameWithRetry(aside, dataDir, input)) return unchanged;
-      return { kind: 'failed', message: `Autark could not finish starting fresh. Your data is safe in ${aside}. Nothing was deleted.` };
-    }
+    const swapped = swapIn(dataDir, aside, staged, input);
+    if (swapped === 'unchanged') return unchanged;
+    if (swapped === 'stranded') return { kind: 'failed', message: `Autark could not finish starting fresh. Your data is safe in ${aside}. Nothing was deleted.` };
     return { kind: 'moved', note, aside };
   } catch { return unchanged; }
   finally {

@@ -19,7 +19,7 @@ export const OLD_PROFILE_FILE = 'old-profile.json';
  * Why the earlier data was set aside: older than MIN_UPGRADE_SCHEMA, still only in the folder of the old name,
  * unreadable, or this version's migration of it failed (the start before showed the repair screen).
  */
-export type OldProfileReason = 'older_schema' | 'old_folder' | 'unreadable' | 'migration_failed' | 'start_fresh';
+export type OldProfileReason = 'older_schema' | 'old_folder' | 'unreadable' | 'migration_failed' | 'start_fresh' | 'restored';
 
 export interface OldProfileNote {
   reason: OldProfileReason;
@@ -28,6 +28,11 @@ export interface OldProfileNote {
   /** Full path of the folder that holds the earlier data now (shown to the person only, never logged). */
   path: string;
   at: number;
+  // bridge: remove restoreOffered and restoreProblem once 0.3.38 is more than 3 months old (with the restore choice).
+  /** The old-data to-do has offered to bring this folder back (asked once per note). */
+  restoreOffered?: boolean;
+  /** Bringing it back failed at the last start: one plain line for the to-do. */
+  restoreProblem?: string;
 }
 
 /** The first run's one line about it (English, as the first-run cards). */
@@ -40,7 +45,11 @@ export function parseOldProfileNote(text: string): OldProfileNote | undefined {
   try {
     const value = JSON.parse(text) as Partial<OldProfileNote>;
     if (typeof value.path !== 'string' || !value.path || typeof value.reason !== 'string' || typeof value.at !== 'number') return undefined;
-    return { reason: value.reason as OldProfileReason, path: value.path, at: value.at, ...(typeof value.schema === 'number' ? { schema: value.schema } : {}) };
+    return {
+      reason: value.reason as OldProfileReason, path: value.path, at: value.at, ...(typeof value.schema === 'number' ? { schema: value.schema } : {}),
+      ...(value.restoreOffered === true ? { restoreOffered: true } : {}),
+      ...(typeof value.restoreProblem === 'string' && value.restoreProblem ? { restoreProblem: value.restoreProblem } : {}),
+    };
   } catch {
     return undefined;
   }

@@ -90,6 +90,8 @@ export interface Host {
   restart?(): Promise<void>;
   /** Repair only: a full app relaunch moves the company after Chromium releases its locks. */
   repairFresh?(schema?: number): Promise<void>;
+  /** The old-data to-do (bridge): stages "bring back the set-aside folder" for the next start, then quits and opens the app again. */
+  repairRestore?(appSchema: number): Promise<void>;
   /** Repair only: quits and opens the app again, so Chromium asks the OS keyring anew. */
   repairRelaunch?(): Promise<void>;
   repairDownloads?(): Promise<string>;

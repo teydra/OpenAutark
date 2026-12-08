@@ -60,6 +60,8 @@ export interface HostOps {
   setBadge: { args: { count: number }; result: { ok: true } };
   /** MM7: main answers, then stops this runtime and starts it again at once (e.g. to apply a staged restore). Answered by RuntimeHost. */
   'repair.fresh': { args: { schema?: number }; result: { ok: true } };
+  /** The old-data to-do's "Bring back all my old data" (bridge, main/old-profile.ts stageRestore): main answers, stages the token, quits and opens this company again. */
+  'repair.restore': { args: { appSchema: number }; result: { ok: true } };
   /** Repair only: main answers, then quits and opens this company again. */
   'repair.relaunch': { args: Record<string, never>; result: { ok: true } };
   'repair.downloads': { args: Record<string, never>; result: { path: string } };
@@ -155,7 +157,7 @@ export type HostOp = keyof HostOps;
 export const HOST_OPS: readonly HostOp[] = [
   'storage.ready', 'encrypt', 'decrypt', 'notify', 'openExternal', 'openPath', 'screenshot', 'displays', 'idleSeconds',
   'keepAwake', 'releaseAwake', 'setBadge',
-  'repair.fresh', 'repair.relaunch', 'repair.downloads', 'runtime.restart', 'runtime.booting', // MM7
+  'repair.fresh', 'repair.restore', 'repair.relaunch', 'repair.downloads', 'runtime.restart', 'runtime.booting', // MM7
   'media.analyze', // MM4
   'sideBrowser', // B-055
   'media.audio', 'media.image', // B-058
