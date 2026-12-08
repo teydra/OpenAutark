@@ -1,7 +1,7 @@
 // RT4 – model knowledge for agents: models.list through the models harness (real catalog, priors,
 // accounts and router): video animation lists Opus above Sol and shows Sol's negative fit; a
 // ceiling 'strong' agent sees no frontier models; models without a usable account are hidden unless asked for; output stays within
-// 30 lines / 2,500 characters; agents.update checks a pin against the catalog (bare ids and names
+// 30 lines / MAX_CHARS; agents.update checks a pin against the catalog (bare ids and names
 // resolve, a model several providers list pins its plan copy before an API key, unknown models and
 // specialists fail and point to models.list); models.list is a core tool offered in
 // the video mode; the rules name the model need (model.set need, routing picks) as another route
@@ -93,6 +93,7 @@ test('model ratings feed (08.12.2026): the AA index and our note of the priors i
   const text = await list(h.services, agent('ag_ada'), 'general', { category: 'coding' });
   assert.match(lineOf(text, OPUS), / · smarts 94 · AA 59 · ours: Good for: leading\. Not for: helper calls\.$/);
   assert.ok(!/ · AA \d/.test(lineOf(text, SOL)) && !lineOf(text, SOL).includes('ours:'), 'GPT-6.1 Sol has neither');
+  assert.match(text, /smarts = our own routing estimate 0…100, not on AA's scale/);
   assert.match(text, /AA = Artificial Analysis intelligence index at the strongest effort \(artificialanalysis\.ai\)/, 'the legend names the source');
   // a model we do not rate yet carries AA's index by its name; our judgement of its predecessor, never the predecessor's note
   assert.equal(priors.aaIndexOf('gpt-6.2-sol'), 57);
@@ -176,12 +177,12 @@ test('models without a usable account are hidden unless includeUnavailable asks 
   assert.ok(all.indexOf(`- ${SOL} `) < all.indexOf(`- ${OPUS} `), 'usable models first');
 });
 
-test('a big catalog stays within 30 lines and 2,500 characters', async () => {
+test('a big catalog stays within the model and character caps', async () => {
   const h = setup();
   h.accounts.upsert(account('acc_codex', 'codex'), false);
   h.engine('codex').lists.set('codex', [
     { model: 'gpt-solo', name: 'gpt-solo', efforts: ['low', 'medium', 'high'] },
-    ...Array.from({ length: 44 }, (_, i) => ({ model: `gpt-test-${String(i).padStart(2, '0')}-preview-long-name`, name: `Test model number ${i} with a long display name`, efforts: ['low', 'high'] as Effort[] })),
+    ...Array.from({ length: 44 }, (_, i) => ({ model: `gpt-test-${String.fromCharCode(97+Math.floor(i/26), 97+i%26)}-preview-long-name`, name: `Test model number ${i} with a long display name`, efforts: ['low', 'high'] as Effort[] })),
   ]);
   await h.catalog.refresh({ force: true });
   const text = modelList({ services: h.services, agent: agent('ag_ada'), mode: MODES.general });
@@ -190,6 +191,17 @@ test('a big catalog stays within 30 lines and 2,500 characters', async () => {
   assert.ok(lines.length > 5 && lines.length <= MAX_MODELS, `${lines.length} lines`);
   assert.match(text, new RegExp(`… ${45 - lines.length} more not shown \\(category narrows it\\)\\.`));
   assert.equal(lineOf(text, 'codex:gpt-solo'), '- codex:gpt-solo · strong · plan · low–high · fit +0.00', 'a name equal to the id is not repeated; unknown models are neutral');
+});
+
+test('every route of a usual set of accounts is listed: lines as long as rated ones do not push models off', async () => {
+  const h = setup();
+  h.accounts.upsert(account('acc_codex', 'codex'), false);
+  const long = 'x'.repeat(200); // a rated line carries strengths, price, ratings and our note
+  h.engine('codex').lists.set('codex', Array.from({ length: 16 }, (_, i) => ({ model: `gpt-route-${String.fromCharCode(97 + i)}`, name: `Route ${i} ${long}`, efforts: ['low', 'high'] as Effort[] })));
+  await h.catalog.refresh({ force: true });
+  const text = modelList({ services: h.services, agent: agent('ag_ada'), mode: MODES.general });
+  assert.equal(text.split('\n').filter((line) => line.startsWith('- codex:gpt-route-')).length, 16);
+  assert.doesNotMatch(text, /more not shown/);
 });
 
 test('decisions and embeddings: what answers them now, then only the models made for them – no chat model by fit', async () => {

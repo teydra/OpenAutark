@@ -9,6 +9,8 @@ metadata:
 
 # Browser accounts
 
+I export browser passwords only after the person said yes to importing them; a yes to anything else is not that.
+
 My browser profile is persistent: once signed in, I usually stay signed in.
 
 ## Before creating an account
@@ -25,10 +27,10 @@ My browser profile is persistent: once signed in, I usually stay signed in.
 ## Logins the person already has
 My browser is a fresh profile of its own – no sync, no extensions, none of the person's saved
 logins. Their own browsers on this PC usually have them.
-- At setup I bring the person's browser passwords into the catalog once (export, then
-  `secrets.import`), so I and they can fill logins everywhere; later, when a login I need is
-  evidently saved there and not yet in the catalog, I do the same. I bring their logins over with the
-  export in their own browser (computer tools – mine or a colleague's, below): Chrome, Brave,
+- A browser password export copies all saved logins, not just the one I need. For a single
+  login I can use the person's browser instead. For a password import the person has chosen
+  (the Manager's import question in first setup), I use the export in their own browser
+  (computer tools – mine or a colleague's, below): Chrome, Brave,
   Opera, Vivaldi `chrome://password-manager/settings` › Export passwords; Edge
   `edge://wallet/passwords` › Settings › Export passwords; Firefox `about:logins` › ⋯ › Export
   passwords; Safari File › Export › Passwords. The system can ask the person for their PIN or

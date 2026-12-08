@@ -13,14 +13,14 @@ import { chatPartner, chatTitle, chatSubtitle as membersLine } from './chat-nami
 import { dayZone } from './day-store.ts';
 import { agentName } from './store.ts';
 import { taskViews } from './task-map.ts';
-import { runsIn } from './working.ts';
+import { heldTask, runsIn } from './working.ts';
 
 export { chatPartner, chatTitle, memberName, partnerPage } from './chat-naming.ts';
 
 /** The header's resting line: a task room's task state, else the chat's members (chat-naming.ts). */
 export function chatSubtitle(chat: ConversationSummary): string {
   const task = chat.task ? taskViews.value.get(chat.id) : undefined;
-  return task ? roomLine(task, agentName, Date.now(), dayZone.value) : membersLine(chat);
+  return task ? roomLine(task, agentName, Date.now(), dayZone.value, heldTask(task)) : membersLine(chat);
 }
 
 /** The chat's picture: custom image or emoji, else its partner's avatar, else its title's initials; with `onClick` a button. */

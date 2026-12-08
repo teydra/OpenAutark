@@ -56,7 +56,7 @@ const speak = generationTool<SpeakArgs>({
   summary: (args) => `Speak "${clip(args.text, 60)}"`,
   request: (args, ctx) => ({
     prompt: '', text: args.text, format: args.format, language: args.language,
-    voice: args.voice?.trim() || ctx.services.org.get(ctx.agent.id)?.voice || ctx.agent.voice,
+    voice: args.voice?.trim() || ctx.services.org.get(ctx.agent.id)?.voice?.name || ctx.agent.voice?.name,
   }),
   status: 'recording speech',
   stored: (args, made) => ({

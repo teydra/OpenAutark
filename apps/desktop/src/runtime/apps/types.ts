@@ -8,6 +8,7 @@
 // Owns: these shapes and error classes. Never: behaviour, or a secret value in a field that is logged or shown.
 
 import type { ProjectedRow, ResultProjections } from './result-projection.ts';
+import type { ToolPrices } from './tool-price.ts';
 import type { AppTransport, ConnectedApp, MailServer } from '../../shared/model/apps.ts';
 import type { LoginSeries } from './mail/login-series.ts';
 
@@ -146,6 +147,9 @@ export class McpAuthRequired extends Error {
 }
 
 /** Network/process failure. `sent`: the request may have reached the server. Message is user-safe. */
+/** A retained tool definition cannot send through a reloaded connector. */
+export class ConnectorChanged extends Error {}
+
 export class McpTransportError extends Error {
   readonly sent: boolean;
   /** Nothing listens at the address (ECONNREFUSED): for a local server, its app is not running (#29). */
@@ -227,6 +231,8 @@ export interface Connector {
   mail?: { contactStopFile?: string; address: string; user?: string; password: string; imap?: MailServer; smtp?: MailServer; agent?: string };
   /** Local allowlist by exact MCP tool name; null is an invalid declaration. */
   resultProjection?: ResultProjections | null;
+  /** What its tools cost, from its entry only (tool-price.ts). */
+  toolPrices?: ToolPrices;
   enabled: boolean;
   /** Changes whenever the entry's content does (a changed entry connects again). */
   fingerprint: string;

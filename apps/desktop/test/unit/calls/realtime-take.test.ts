@@ -1,6 +1,7 @@
 // B-081: realtime voice (src/runtime/calls/realtime/session.ts) with a call it takes, against a fake engine: opening with
 // an agent's ring in a 1:1 answers it – the voice speaks as the caller and is told to open with its line; another device
-// opening the same call ends the first session TAKEN_OVER (no conflict); a session whose call row shows another holder
+// opening the same call does not evict the running voice (calls v3: it joins the call there) unless the holder's own person
+// moves it (`move`) – then the first session ends TAKEN_OVER; a session whose call row shows another holder
 // (also by sync) ends TAKEN_OVER. A ring in a chat with more agents is the voice conversation's: realtime refuses before
 // it takes anything. A start that fails (no key, provider down) leaves the ring ringing, so the voice conversation's take
 // still answers it; a ring that rang out while the provider connected closes the engine.
@@ -18,7 +19,7 @@ import type { VoiceEngine, VoiceEngineConfig } from '../../../src/runtime/calls/
 import { agent, harness } from '../chat/harness.ts';
 
 const timers: Timers = { set: () => 0, clear: () => undefined };
-const PC = { key: 'pc', name: 'Office PC' };
+const PC = { key: 'pc', name: 'Office PC', personId: 'user:1' }; // the person the connection proves (rpc/handlers/calls.ts callDevice)
 
 function setup(options: { group?: boolean; key?: string | null; beforeOpen?: () => void } = {}) {
   const h = harness();
@@ -65,10 +66,21 @@ test('open with a ring in a 1:1: it answers as the caller and opens with its lin
   assert.deepEqual([h.record().participant, h.record().ring?.answeredAt], ['device:pc', h.clock.now()]);
 });
 
-test('another device takes the call over: the first session ends TAKEN_OVER, here or when the synced row shows another holder', async () => {
+test('a second device of the person joins by default: the running voice stays, nobody is evicted', async () => {
   const h = setup();
   const first = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
-  const second = await h.realtime.open(h.chat.id, { key: 'dev_phone', name: 'Pixel' }, undefined, 'call_ring');
+  await assert.rejects(h.realtime.open(h.chat.id, { key: 'dev_phone', name: 'Pixel', personId: 'user:1' }, undefined, 'call_ring'), /you are in the call/);
+  await assert.rejects(h.realtime.open(h.chat.id, { key: 'dev_other', name: 'Other', personId: 'user:2' }, undefined, 'call_ring', { move: true }), /you are in the call/, 'another person cannot move it');
+  assert.equal((await h.realtime.pull(first.sessionId, 'pc', 0, AbortSignal.abort())).closed, undefined, 'the first session runs on');
+  assert.equal(h.opened[0].closed, false);
+  assert.equal(h.record().participant, 'device:pc', 'the holder stays');
+  assert.deepEqual(h.record().joined?.map((leg) => leg.participant), ['device:dev_phone', 'device:dev_other'], 'both are in the call, without its voice');
+});
+
+test('the same person moves the call: the first session ends TAKEN_OVER, here or when the synced row shows another holder', async () => {
+  const h = setup();
+  const first = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
+  const second = await h.realtime.open(h.chat.id, { key: 'dev_phone', name: 'Pixel', personId: 'user:1' }, undefined, 'call_ring', { move: true });
   assert.deepEqual(await h.realtime.pull(first.sessionId, 'pc', 0), { events: [], next: 0, closed: TAKEN_OVER });
   assert.equal(h.opened[0].closed, true);
   assert.equal(h.opened[1].texts.length, 0, 'a takeover opens with no line');
@@ -78,6 +90,18 @@ test('another device takes the call over: the first session ends TAKEN_OVER, her
   writeCallRow(h.services, h.row.id, (record) => ({ ...record, participant: 'device:pc', name: 'Server PC', pc: 'dev_server' })); // another PC took it
   assert.equal((await h.realtime.pull(second.sessionId, 'dev_phone', 0)).closed, TAKEN_OVER);
   assert.equal(h.record().endedAt, undefined, 'the call goes on there');
+});
+
+test('a move by calls.start first, then the voice: the new holder opens it without asking again, and a later move ends it', async () => {
+  const h = setup();
+  const phone = { key: 'dev_phone', name: 'Pixel', personId: 'user:1' };
+  const first = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
+  h.log.attach(h.chat.id, 'call_ring', phone, { move: true });
+  assert.equal((await h.realtime.pull(first.sessionId, 'pc', 0)).closed, TAKEN_OVER);
+  const second = await h.realtime.open(h.chat.id, phone, undefined, 'call_ring');
+  assert.equal(h.opened[1].closed, false);
+  h.log.attach(h.chat.id, 'call_ring', PC, { move: true });
+  assert.equal((await h.realtime.pull(second.sessionId, 'dev_phone', 0)).closed, TAKEN_OVER, 'it does not run on beside the new holder');
 });
 
 // Calls rebuilt (07.12.2026): this test asserted the old refusal ("several agents" – the voice conversation took such a ring).
@@ -95,7 +119,7 @@ test('a realtime start that fails leaves the ring ringing: the voice conversatio
   const noKey = setup({ key: null });
   await assert.rejects(noKey.realtime.open(noKey.chat.id, PC, undefined, 'call_ring'), /needs the API key/);
   assert.deepEqual([noKey.record().participant, noKey.record().ring?.answeredAt], ['agent:ag_ava', undefined]);
-  assert.equal(noKey.log.take(noKey.chat.id, 'call_ring', PC).answered, true, 'the fallback answers – the opening line follows');
+  assert.equal(noKey.log.attach(noKey.chat.id, 'call_ring', PC).taken?.answered, true, 'the fallback answers – the opening line follows');
 
   let late: ReturnType<typeof setup> | undefined;
   late = setup({ beforeOpen: () => late!.clock.advance(RING_MS + 1) }); // the ring rang out while the provider connected

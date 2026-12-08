@@ -53,7 +53,7 @@ test('service cwd: the scan and the sign-ins start in the empty engine folder; a
   assert.equal(kimi.home, path.join(PATHS.accounts, 'kimi-cli', kimi.id));
   const window = calls.find((call) => call.options.env?.WORKFORCE_TERMINAL_EXE === '/bin/kimi');
   assert.ok(window && /powershell\.exe$/i.test(window.command), 'the visible terminal launcher');
-  assert.equal(window.options.env?.WORKFORCE_TERMINAL_ARGS, JSON.stringify(['login']));
+  assert.equal(window.options.env?.WORKFORCE_TERMINAL_ARGS, 'login');
   assert.equal(window.options.env?.KIMI_CODE_HOME, kimi.home, 'the account home, never the default ~/.kimi-code');
   await service.dispose();
 });

@@ -31,7 +31,7 @@ import { rememberConversation } from './system.ts';
 import { attachedSecrets } from '../../secrets/chat-capture.ts';
 import { addKeysSaved } from '../../secrets/text-capture.ts';
 import { callLogOf, talkerOf } from '../../calls/wiring.ts';
-import { callDevice } from './calls.ts';
+import { callDevice, personCaller } from './calls.ts';
 import { todos } from '../../agents/chat-out.ts';
 import { stopInChat } from '../../agents/stop-in-chat.ts';
 import { repairNotesOf } from '../../../shared/blocks/parse.ts'; // 04.12.2026: an agent's wf hears of an ask block that became nothing
@@ -190,10 +190,10 @@ export function registerMessages(table: HandlerTable): void {
     const ultra = optBool(o, 'ultra'); // B-057 (owner 30.10.2026): Ultra suggested for this one message – a hint, the agent decides
     const via = optOneOf(o, 'via', ['phone'] as const); // the phone's use bubble: the agent reads where the line came from
     const mentions = optMemberIds(o, 'mentions', 50);
-    // A line said live belongs to this device's call in the chat (the one speech.call names, else the open one, else a new
+    // A line said live belongs to this device's call in the chat (the one speech.call names, else the open one, else the one running there, else a new
     // one – calls/call-log.ts). A plain one the call talker answers (calls/talker.ts), stored quiet until it passes it on.
     const speech = o.speech as { live?: unknown; call?: unknown } | undefined;
-    const device = speech?.live === true && (ctx.scope.kind === 'owner' || ctx.scope.kind === 'device') ? callDevice(ctx) : undefined;
+    const device = speech?.live === true && personCaller(ctx.scope) ? callDevice(ctx) : undefined;
     const log = device ? callLogOf(ctx.services) : undefined;
     const callId = device && log ? log.start(conversationId, device, ctx.signal, typeof speech?.call === 'string' ? speech.call : undefined) : undefined;
     const talker = callId && body.trim() && !attachments.length && !secrets.length && !mentions?.length && !Object.keys(level).length && model === undefined && !ultra ? talkerOf(ctx.services) : undefined;

@@ -83,27 +83,29 @@ function askOf(raw: Record<string, unknown>, title: string): UiBlock | string {
   return normal;
 }
 
-/** A task with this id exists (a failing lookup is none). */
-function exists(ctx: ToolContext, id: string): boolean {
-  try { return Boolean(ctx.services.tasks.get(id)); } catch { return false; }
+/** A task with this id exists and is still unfinished (a failing lookup is none). */
+function unfinishedTask(ctx: ToolContext, id: string): boolean {
+  try { const task = ctx.services.tasks.get(id); return Boolean(task) && !isFinished(task!.status); } catch { return false; }
 }
 
 /**
- * The wait a line names: task ids → after them; "<name>: …" of a member → on them; else something outside. A5
- * (04.12.2026): a stamp ("1.3.58") counts only when a task has that id – "2.1.332" in a wait line stays text; a `task_…` id
- * must still exist.
+ * The wait a line names: "<name>: …" of a member → on them; else ids of unfinished tasks → after them; else something
+ * outside. A5 (04.12.2026): a stamp ("1.3.58") counts only when a task has that id – "2.1.332" in a wait line stays text.
+ * Feedback 4DC52B8C (08.12.2026): "Lea: merge #380 (task 3.4.2)" waited on 3.4.2, and a line naming a finished task made a
+ * wait on it – the follow-up repair then reopened the task and woke its owner, who set the same line again, four times.
+ * So the name first wins (as the tool says: "a name or task id first"), and a finished task is context, never a wait.
  */
 export function waitOf(ctx: ToolContext, line: string): Omit<TaskWait, 'since'> | string {
   const why = line.trim();
   if (!why) return 'A wait names what it waits on, in one line.';
-  const ids = [...new Set(why.match(TASK_REF) ?? [])].filter((id) => id.startsWith('task_') || exists(ctx, id)); // shared/ids.ts: the one rule for a task id in text
+  const head = /^([^:–\n]{1,60})\s*[:–]/.exec(why)?.[1]?.trim();
+  const who = head ? receiverOf(ctx, head) : undefined;
+  if (typeof who === 'string' && who !== ctx.agent.id && who !== 'team') return { on: 'who', who, why };
+  const ids = [...new Set(why.match(TASK_REF) ?? [])].filter((id) => unfinishedTask(ctx, id)); // shared/ids.ts: the one rule for a task id in text
   if (ids.length) {
     for (const id of ids) requireTask(ctx, id);
     return { on: 'task', ids, why };
   }
-  const head = /^([^:–\n]{1,60})\s*[:–]/.exec(why)?.[1]?.trim();
-  const who = head ? receiverOf(ctx, head) : undefined;
-  if (typeof who === 'string' && who !== ctx.agent.id && who !== 'team') return { on: 'who', who, why };
   return { on: 'outside', why };
 }
 

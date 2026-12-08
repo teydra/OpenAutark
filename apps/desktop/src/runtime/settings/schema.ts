@@ -13,7 +13,7 @@ import { ONBOARDING_STEPS, TEAM_LANGUAGES } from '../../shared/model/system.ts';
 import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
 import { DEFAULT_DAY_SETTINGS, MAX_BUFFER_MIN } from '../../shared/model/day-settings.ts';
 import { DEFAULT_RETENTION, MAX_RETENTION_DAYS } from '../../shared/model/lifecycle.ts';
-import { DEFAULT_TTS_STEPS, TTS_STEPS, localSpeechIds } from '../../shared/model/local-speech-models.ts';
+import { DEFAULT_TTS_STEPS, SPEAKER_NUMBER, TTS_STEPS, localSpeechIds } from '../../shared/model/local-speech-models.ts';
 import { MODEL_USES, OFFABLE_USES, USE_ABOUT, USE_AUTO, USE_LABELS, type ModelUse } from '../../shared/model/models-uses.ts';
 import { KEY_HANDLE, PROVIDER_ID, PROVIDER_PROTOCOLS, providerNotes } from '../../shared/model/provider-entries.ts';
 import { DEFAULT_RELAY, DEFAULT_STUN } from '../../shared/model/relay.ts';
@@ -88,6 +88,7 @@ export const PATTERNS = {
   googleClientId: '^[A-Za-z0-9._-]{1,200}$',
   microsoftClientId: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
   navKey: '^[a-z][a-z0-9-]{0,39}$',
+  speaker: SPEAKER_NUMBER.source,
   stun: '^stun:([A-Za-z0-9.-]{1,253}|\\[[0-9A-Fa-f:.]{2,45}\\])(:[0-9]{1,5})?$',
 } as const;
 
@@ -155,7 +156,7 @@ export const SECTIONS: readonly SectionDef[] = [
       options: ['todo', 'blocker', 'important', 'done', 'reply'], default: ['todo', 'blocker', 'important'] },
   ] },
   { key: 'voice', title: 'Voice – how the app hears and speaks', keys: [
-    text('ttsVoice', 'The voice that reads answers aloud', 'a speaker number of this PC\'s voice ("0"–"9"), a system voice name (then every device reads with its own voice), or null (this PC\'s voice)', { maxLength: 200 }),
+    text('ttsVoice', 'The speaker of this PC\'s voice that reads answers aloud', 'a speaker number such as "3", or null (the first speaker). A system voice is not a setting: choose it in Settings › Models on the device that speaks it', { pattern: PATTERNS.speaker }),
     { key: 'vocabulary', about: 'Extra names and terms speech recognition knows (for words it otherwise gets wrong)', type: 'array',
       allowed: `a list of up to ${MAX_WORDS} words, each up to 120 characters`, default: [], schema: { maxItems: MAX_WORDS, items: { type: 'string', minLength: 1, maxLength: 120 } } },
     choice('realtime', 'Voice conversations: auto = Realtime voice when an OpenAI or Google key offers it (billed per minute), off = this PC\'s speech', ['auto', 'off'], 'off'),

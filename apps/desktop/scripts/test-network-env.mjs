@@ -1,7 +1,7 @@
 import { isIPv4 } from 'node:net';
 
 const controlled = new Set([
-  'WORKFORCE_TEST_DATA','WORKFORCE_TEST_LAN','WORKFORCE_DISCOVERY_TARGETS','WORKFORCE_INSTALLER_LOOPBACK_POLICY',
+  'WORKFORCE_TEST_DATA','WORKFORCE_TEST_LAN','WORKFORCE_TEST_QUIET_SHELL','WORKFORCE_DISCOVERY_TARGETS','WORKFORCE_INSTALLER_LOOPBACK_POLICY',
 ]);
 
 function clean(source) {
@@ -20,7 +20,7 @@ export function testNetworkEnv(profile, overrides, { inherited = process.env, la
   }
   return Object.fromEntries([
     ...clean(inherited), ...clean(overrides),
-    ['WORKFORCE_TEST_DATA',profile], ['WORKFORCE_TEST_LAN',lan===true?'1':'0'],
+    ['WORKFORCE_TEST_DATA',profile], ['WORKFORCE_TEST_LAN',lan===true?'1':'0'], ['WORKFORCE_TEST_QUIET_SHELL','1'],
     ...(targets===undefined?[]:[['WORKFORCE_DISCOVERY_TARGETS',targets]]),
   ]);
 }

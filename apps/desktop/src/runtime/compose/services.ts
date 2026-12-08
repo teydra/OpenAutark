@@ -8,6 +8,7 @@
 // itself, which is filled progressively), so construction order only matters for start-up
 // side effects, never for references.
 
+import { ensureDefaultRoom } from '../chat/default-room.ts';
 import path from 'node:path';
 import type { DetectionReport } from '../../shared/model/providers.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
@@ -242,6 +243,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.notifications = notifications;
   const chats = new ChatServiceImpl(s);
   s.chats = chats;
+  ensureDefaultRoom(chats);
   s.delivery = new DeliveryServiceImpl(s);
   // B-050 K4: the quiet pickup of a person's silent lines (chat/quiet-pickup.ts) runs from the dispatcher's idle moment (agents/dispatcher.ts).
   s.tasks = new TaskServiceImpl(s);

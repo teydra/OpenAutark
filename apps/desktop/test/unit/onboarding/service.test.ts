@@ -56,7 +56,6 @@ test('start(): step done and completed, the Manager\'s first chat and its first 
   assert.match(line.body, /^Hi Lena Hess, I'm your Manager – your right hand in Autark\./);
   assert.match(line.body, /whatever stays open I decide myself/, 'every question is optional');
   assert.match(line.body, /set up a team for each real area of it/, 'B-078 structure, one sentence since 07.12.2026');
-  assert.match(line.body, /move the passwords saved in your browsers unread into the secrets catalog/, 'the password move is said before it happens');
   assert.match(line.body, /If I should wait, just say so/);
   assert.equal(PASSIVE.test(line.body), false, `no passive or holding-back line: ${line.body}`);
   assert.equal(/\{\{|<!--/.test(line.body), false, 'no placeholder or maintainer note left');

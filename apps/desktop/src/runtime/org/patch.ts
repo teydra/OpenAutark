@@ -58,7 +58,17 @@ export function patchedAgent(agent: Agent, patch: Partial<Agent>, rules: PatchRu
   if (has('team')) next.team = cleared('team') ? undefined : cleanText(patch.team, 'team', 80).trim() || undefined;
   if (has('deviceId')) next.deviceId = cleared('deviceId') ? undefined : cleanText(patch.deviceId, 'device', 80);
   if (has('homes')) next.homes = cleanHomes(patch.homes); // Umzug 21.11.2026: the PCs it is at home on; none = it waits for its PC
-  if (has('voice')) next.voice = cleared('voice') || patch.voice === '' ? undefined : cleanVoice(patch.voice);
+  if (has('voice')) {
+    if (cleared('voice')) next.voice = undefined;
+    else {
+      const voice = cleanObject<Record<string, unknown>>(patch.voice, 'voice');
+      if (Object.keys(voice).some((key) => key !== 'name' && key !== 'speed')) throw new WorkforceError('bad_request', 'Voice accepts only name and speed.');
+      const name = voice.name === undefined || voice.name === '' ? undefined : cleanVoice(voice.name);
+      const speed = voice.speed;
+      if (speed !== undefined && (typeof speed !== 'number' || !Number.isFinite(speed) || speed < 0.25 || speed > 4)) throw new WorkforceError('bad_request', 'Voice speed must be between 0.25 and 4.');
+      next.voice = name !== undefined || speed !== undefined ? { ...(name !== undefined ? { name } : {}), ...(speed !== undefined ? { speed: speed as number } : {}) } : undefined;
+    }
+  }
   if (has('status')) {
     if (!STATUSES.includes(patch.status as AgentStatus)) throw new WorkforceError('bad_request', 'An agent\'s status is \'paused\' or \'idle\'.');
     next.status = patch.status as AgentStatus;

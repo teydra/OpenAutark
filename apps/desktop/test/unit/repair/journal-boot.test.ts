@@ -10,6 +10,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { UpgradeError } from '../../../src/runtime/db/upgrade.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import { guardedBoot } from '../../../src/runtime/repair/boot.ts';
 import { BootJournal, MAX_ATTEMPTS, STABLE_MS } from '../../../src/runtime/repair/journal.ts';
 
@@ -102,7 +103,7 @@ test('an unavailable Linux keyring shows setup without opening data or marking a
   let stableTimers = 0;
   const deps = {
     journal, version: '3.0.0',
-    keyringProblem: async () => keyring ? undefined : 'No system keyring is available.',
+    keyring: { check: async () => keyring ? { available: true as const } : { available: false as const, reason: 'No system keyring is available.' }, answered: () => assert.fail('it answered at once') },
     start: async () => { starts++; return 'full'; },
     repair: (problem: { code: string; detail?: string }) => `${problem.code}: ${problem.detail}`,
     later: () => { stableTimers++; },
@@ -121,6 +122,33 @@ test('an unavailable Linux keyring shows setup without opening data or marking a
   assert.deepEqual(await guardedBoot(deps), { kind: 'runtime', runtime: 'full' });
   assert.equal(starts, 1);
   assert.equal(stableTimers, 1);
+});
+// 3.1.128: a locked login keyring (Linux Mint, after a reboot) ended the runtime every 45 s with "The app did not answer
+// (storage.ready)" and nothing named the keyring.
+test('a keyring that keeps the start waiting shows why and never ends the process; it starts again once answered', async (t) => {
+  const journal = journalIn(t);
+  let answer!: () => void;
+  const unlocked = new Promise<{ available: true }>((resolve) => { answer = () => resolve({ available: true }); });
+  const deadlines: Array<number | undefined> = [];
+  let again = 0;
+  const outcome = await guardedBoot({ journal, version: '3.0.0',
+    keyring: {
+      check: (deadlineMs?: number) => {
+        deadlines.push(deadlineMs);
+        return deadlineMs === 0 ? unlocked : Promise.reject(new WorkforceError('timeout', 'The app did not answer (storage.ready).'));
+      },
+      answered: () => { again++; },
+    },
+    start: async () => assert.fail('no data is opened while the keyring waits'),
+    repair: (problem) => problem.code,
+  });
+  assert.equal(outcome.kind === 'repair' && outcome.repair, 'keyring_locked');
+  assert.deepEqual(deadlines, [undefined, 0], 'the second ask waits however long the person takes');
+  assert.equal(journal.read(), undefined, 'not a crash');
+  assert.equal(again, 0);
+  answer();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(again, 1);
 });
 test('an essential device key failure shows its own repair state on the first attempt', async (t) => {
   const journal = journalIn(t);

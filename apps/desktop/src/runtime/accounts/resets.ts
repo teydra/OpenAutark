@@ -45,7 +45,7 @@ export class Resets {
   async use(id: string, creditId?: string): Promise<ResetOutcome> {
     const account = this.deps.get(id);
     if (!account) throw new WorkforceError('not_found', 'This account does not exist.');
-    if (account.provider !== 'codex' || account.auth !== 'cli') throw new WorkforceError('bad_request', 'Only a Codex plan has resets.');
+    if (account.provider !== 'codex' || account.auth !== 'cli') throw new WorkforceError('bad_request', 'Only a ChatGPT plan has resets.');
     if (!account.enabled) throw new WorkforceError('bad_request', 'Turn this account on first.');
     const port = this.deps.engine() as Partial<ResetPort> | undefined;
     if (typeof port?.consumeReset !== 'function') throw new WorkforceError('unavailable', 'Codex is not available.');

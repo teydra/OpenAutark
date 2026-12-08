@@ -96,6 +96,9 @@ export const paidOffText = (what: string): string => `Paid use is off (${PAID_FA
 /** How it goes on – the end of every refusal. */
 export const PAID_HINT = `It goes on when a plan has quota again, or when ${PAID_SETTING} is true. ${PROVIDER_EXTRA_USAGE_GUIDE}`;
 
+/** The refusal of a connected app's priced tool (apps/tools.ts): no plan covers it, so only the setting opens it. */
+export const pricedCallText = (what: string): string => `${paidOffText(`${what}, so it cannot run under the current paid-use setting`)}. It goes on when ${PAID_SETTING} is true.`;
+
 /** What the refusal carries besides its reason; `fallback`: nothing was sent, so a free route may serve (media/generate-http.ts mayFallBack). */
 export interface PaidDetails { purpose?: string; cause?: PaidCause; accountId?: string; fallback?: true; quotaWait?: true }
 

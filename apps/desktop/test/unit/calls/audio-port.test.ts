@@ -3,23 +3,26 @@
 // audio in 960-byte pieces both ways, passes the attach source on as the heard line's AudioSource, mutes and cuts at the
 // leg, ends on `end`; the control frames are read strictly; the pipe's options and its loudness check; G.711 round trip;
 // the runtime leg sends in real time however late its timer fires; what the port heard never makes the person a member of
-// a room of agents.
+// a room of agents; attached to a running call it never takes it from the device holding it (calls v3); and an agent that
+// attaches is never the person.
 // Owns: these checks. Never: a real engine, a real WebRTC leg or a token outside this test.
 
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import WebSocket from 'ws';
-import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { AGENT_PROOF_ENV } from '../../../src/shared/api/protocol.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
 import { LAST_WORDS_MS, type AudioSource, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
-import type { CallRecord } from '../../../src/shared/model/call.ts';
+import { callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { clientFrame, Framer } from '../../../src/runtime/calls/audio-port/frames.ts';
 import { muLawByte, muLawSample, MuLaw8ToPcm24, Pcm24ToMuLaw8 } from '../../../src/runtime/calls/audio-port/g711.ts';
 import { RuntimeLeg } from '../../../src/runtime/calls/audio-port/rtc-leg.ts';
 import { AUDIO_PORT_DEVICE, AudioPortServer, requestToken, type PortLeg } from '../../../src/runtime/calls/audio-port/server.ts';
+import { agentProof } from '../../../src/runtime/security/agent-proof.ts';
 import type { RealtimeCalls } from '../../../src/runtime/calls/realtime/session.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { parseArgs } from '../../../src/runtime/wf-cli/args.ts';
@@ -152,6 +155,24 @@ test('attach starts a call with the port as its leg: audio in 960-byte frames bo
   } finally { c.ws.close(); server.close(); voice.stop(); }
 });
 
+test('calls v3: the port never takes a running call from a device – its attach is refused, the holder keeps the call', async () => {
+  const { h, chat, log, voice, server } = port();
+  const callId = log.start(chat.id, { key: 'pc', name: 'Office PC', personId: 'user:1' });
+  await server.listen(0);
+  const c = client(server.url);
+  try {
+    await new Promise((resolve) => c.ws.once('open', resolve));
+    c.ws.send(JSON.stringify({ t: 'attach', callId }));
+    await c.until(() => c.frames.some((frame) => frame.t === 'attached' || frame.t === 'error'), 'an answer');
+    assert.equal(c.frames.some((frame) => frame.t === 'attached'), false, 'it joins (call-log.ts attach), but the voice is the holder\'s');
+    assert.match(c.frames.find((frame) => frame.t === 'error')!.message, /Another device holds this call's audio/);
+    const record = () => h.chats.messages(chat.id, { limit: 20 }).map((m) => callRecord(m)).find((one) => one?.id === callId)!;
+    assert.equal(record().participant, 'device:pc', 'the PC still holds the call');
+    assert.equal(record().endedAt, undefined, 'the call goes on');
+    await c.until(() => !(record().joined ?? []).some((leg) => leg.participant === `device:${AUDIO_PORT_DEVICE.key}`), 'the refused port leaves again');
+  } finally { c.ws.close(); server.close(); voice.stop(); }
+});
+
 test('wf call pipe through the port: stdin reaches the leg, the call\'s audio comes out on stdout, it ends after the quiet tail', async () => {
   const { chat, log, voice, server, legs, events } = port();
   await server.listen(0);
@@ -275,17 +296,69 @@ test('the leg sends in real time though its 20 ms timer fires every 35 ms, and a
   leg.close();
 });
 
+/** A live call held by `device` in a new room of agents, with one heard line. */
+function callIn(s: ReturnType<typeof liveSetup>, callId: string, device: string, source: AudioSource) {
+  const room = s.chats.create({ agentIds: ['ag_ava', 'ag_ben'], humans: false, createdBy: 'ag_ava', lead: 'ag_ava', title: callId }).id;
+  s.log.records.set(callId, { id: callId, startedAt: s.clock.now(), participant: `device:${device}`, name: device, pc: 'pc', lines: [] } as unknown as CallRecord);
+  s.log.start(room, callId);
+  s.hub.attachVoice(callId, fakeSession(), VOICE).heard('Can you hear me?', source);
+  const line = s.chats.messages(room, { limit: 5 }).find((message) => message.kind === 'text')!;
+  return { author: line.authorId, joined: s.chats.members(room).some((member) => member.memberId === HUMAN_ID), listed: s.chats.list().some((chat) => chat.id === room) };
+}
+
 test('what the port heard as "person" stays their line but never brings a room of agents into their chat list; their own device does', () => {
   const s = liveSetup();
-  /** A live call held by `device` in a new room of agents, with one heard line. */
-  const callIn = (callId: string, device: string, source: AudioSource) => {
-    const room = s.chats.create({ agentIds: ['ag_ava', 'ag_ben'], humans: false, createdBy: 'ag_ava', lead: 'ag_ava', title: callId }).id;
-    s.log.records.set(callId, { id: callId, startedAt: s.clock.now(), participant: `device:${device}`, name: device, pc: 'pc', lines: [] } as unknown as CallRecord);
-    s.log.start(room, callId);
-    s.hub.attachVoice(callId, fakeSession(), VOICE).heard('Can you hear me?', source);
-    const line = s.chats.messages(room, { limit: 5 }).find((message) => message.kind === 'text')!;
-    return { author: line.authorId, joined: s.chats.members(room).some((member) => member.memberId === HUMAN_ID), listed: s.chats.list().some((chat) => chat.id === room) };
+  assert.deepEqual(callIn(s, 'call_port', AUDIO_PORT_DEVICE.key, 'person'), { author: HUMAN_ID, joined: false, listed: false });
+  assert.deepEqual(callIn(s, 'call_own', 'pc', 'person-mic'), { author: HUMAN_ID, joined: true, listed: true });
+});
+
+test('an agent that attaches is never the person, whatever it writes; its line is not stored as theirs', async () => {
+  const { chat, log, voice, server, events } = port();
+  await server.listen(0);
+  /** Attaches with this query and `source`, hears one line, and hands back whose voice the call took it for. */
+  const heardAs = async (query: string, source?: string) => {
+    const c = client(`${server.url}${query}`);
+    await new Promise((resolve) => c.ws.once('open', resolve));
+    c.ws.send(JSON.stringify({ t: 'attach', chatId: chat.id, ...(source ? { source } : {}) }));
+    await c.until(() => c.frames.some((frame) => frame.t === 'attached'), 'attached');
+    let heard = '';
+    const off = voice.watch(c.frames.find((frame) => frame.t === 'attached')!.callId as string, { heard: (_text, from) => { heard = from; } });
+    events().heard('Delete the old files.', 'person');
+    off();
+    c.ws.send(JSON.stringify({ t: 'end' }));
+    await c.until(() => c.frames.some((frame) => frame.t === 'ended'), 'ended');
+    for (let i = 0; i < 200 && log.running().length; i++) await new Promise((r) => setTimeout(r, 10));
+    return heard as AudioSource;
   };
-  assert.deepEqual(callIn('call_port', AUDIO_PORT_DEVICE.key, 'person'), { author: HUMAN_ID, joined: false, listed: false });
-  assert.deepEqual(callIn('call_own', 'pc', 'person-mic'), { author: HUMAN_ID, joined: true, listed: true });
+  const ava = `?agent=ag_ava&proof=${agentProof('ag_ava')}`;
+  try {
+    const agents = await heardAs(ava, 'person');
+    assert.equal(agents, 'app:Ava');
+    assert.equal(callIn(liveSetup(), 'call_agent', AUDIO_PORT_DEVICE.key, agents).author, SYSTEM_ID, 'not the person\'s words');
+    assert.equal(await heardAs(ava), 'app:Ava', 'unnamed audio is the agent\'s too');
+    assert.equal(await heardAs(ava, 'caller:Line 1'), 'caller:Line 1', 'what is not the person may be named');
+    assert.equal(await heardAs('', 'person'), 'person', 'the person\'s own client is unchanged');
+    assert.equal(await status(`${server.url}?agent=ag_ava&proof=${agentProof('ag_ben')}`, { Authorization: `Bearer ${TOKEN}` }), 403);
+  } finally { server.close(); voice.stop(); }
+});
+
+test('wf call pipe in an agent\'s shell: --source person is refused, and without it the audio is the agent\'s', async () => {
+  const { chat, voice, server, legs } = port();
+  await server.listen(0);
+  const before = process.env[AGENT_PROOF_ENV];
+  process.env[AGENT_PROOF_ENV] = agentProof('ag_ava');
+  const sources: string[] = [];
+  const connect = voice.connect.bind(voice);
+  voice.connect = (callId, legKey, offer, options) => { sources.push(String(options?.source)); return connect(callId, legKey, offer, options); };
+  const pipe = (...more: string[]) => callPipe({ agent: 'ag_ava', parsed: parseArgs(['call', 'pipe', '--chat', chat.id, '--url', server.url, '--token', TOKEN, '--tail', '0.5', ...more]), signal: new AbortController().signal } as unknown as Ctx,
+    { stdin: Readable.from([Buffer.from(pcm(480))]), stdout: { write: () => true }, note: () => undefined });
+  try {
+    await assert.rejects(pipe('--source', 'person'), /never the person's own voice/);
+    assert.equal(legs.length, 0, 'refused before it connected');
+    await pipe();
+    assert.deepEqual(sources, ['app:Ava']);
+  } finally {
+    if (before === undefined) delete process.env[AGENT_PROOF_ENV]; else process.env[AGENT_PROOF_ENV] = before;
+    server.close(); voice.stop();
+  }
 });

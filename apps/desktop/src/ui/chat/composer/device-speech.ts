@@ -4,10 +4,11 @@
 // cancel stops only its own line and drops its own queued lines. A line cut by something else (the
 // browser, the system) counts as finished: its reader is told it is done and the queue moves on – a token
 // per line keeps a late "end" of a cut line from finishing the next one. The queue also tells the capture
-// whether anything is read aloud right now (echo guard for every reader, not only the conversation's own).
+// whether anything is heard right now (echo guard for every reader, not only the conversation's own): a line the
+// PC's voice is still making – before its first sentence and between sentences – is not.
 // B-047 D14 / VOICE 19.11.2026: with voice.speak allowed here, a line is read by the PC's own voice model – whichever
 // it has; the person chose none and gets it anyway (runtime/voice/local/service.ts fetches one by itself), only a
-// system voice picked by name (settings.voice.ttsVoice) keeps the device's voice – split into sentences, each one
+// system voice picked by name on this device (readingVoice) keeps the device's voice – split into sentences, each one
 // asked of voice.speak while the one before plays (Web Audio), so speaking starts after the first sentence. This
 // device's own voice reads whatever the PC's voice cannot – speechSynthesis, or in the Android app (no voices in its
 // WebView) the phone's voice over the native port: a refused call (no voice on the PC yet: the next REST_MS of lines
@@ -22,12 +23,13 @@
 import { signal } from '@preact/signals';
 import { LOCAL_MODEL_IDLE_MS } from '../../../shared/voice/local-model.ts';
 import type { VoiceSettings } from '../../../shared/model/system.ts';
-import type { SpokenAudio } from '../../../shared/model/local-speech-models.ts';
+import { SPEAKER_NUMBER, type SpokenAudio } from '../../../shared/model/local-speech-models.ts';
 import { pcm16Samples } from '../../../shared/voice/wav.ts';
 import { hasNativePort, onNative, sendNative } from '../../pwa/native-port.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { settings } from '../../lib/store.ts';
+import { deviceStore } from '../call/audio-devices.ts';
 
 export interface SpeechOutput {
   /** Reads `text` aloud; `done` runs once when it finished, failed or was cut by someone else (not after this channel's own cancel). */
@@ -41,7 +43,8 @@ export interface SpeechReading { voice?: Pick<VoiceSettings, 'ttsVoice'>; langua
 
 /** The platform's speech engine: plays one line, reports its end (finished, failed or cut – once), stops the current one. */
 export interface SpeechEngine {
-  play(text: string, reading: SpeechReading, ended: () => void): void;
+  /** `sound`: an engine whose line has silent stretches (the PC's voice making a sentence) says when it starts and stops to sound; one that never says is heard from play to end. */
+  play(text: string, reading: SpeechReading, ended: () => void, sound?: (on: boolean) => void): void;
   stop(): void;
   /** It has a voice here now (missing: yes). The Linux app has none: Electron lists speech-dispatcher's voices only with --enable-speech-dispatcher (checked 07.12.2026, Electron 45). */
   canSpeak?(): boolean;
@@ -57,6 +60,7 @@ export class DeviceSpeech {
   private queue: Line[] = [];
   private current: Line | null = null;
   private quietSince = 0;
+  private sounds: boolean | undefined; // the current line, as its engine says (undefined: it does not – heard throughout)
   private channels = 0;
 
   constructor(engine: SpeechEngine, now: () => number = () => Date.now()) {
@@ -73,9 +77,15 @@ export class DeviceSpeech {
     };
   }
 
-  /** Something is read aloud now, or stopped less than `tailMs` ago (its tail may still reach the microphone). */
+  /** Something is heard now, or stopped less than `tailMs` ago (its tail may still reach the microphone). */
   speaking(tailMs = 0): boolean {
-    return this.current !== null || this.now() < this.quietSince + tailMs;
+    return (this.current !== null && this.sounds !== false) || this.now() < this.quietSince + tailMs;
+  }
+
+  private sound(line: Line, on: boolean): void {
+    if (this.current !== line) return;
+    if (!on && this.sounds) this.quietSince = this.now(); // the tail runs from here
+    this.sounds = on;
   }
 
   private next(): void {
@@ -83,15 +93,16 @@ export class DeviceSpeech {
     const line = this.queue.shift();
     if (!line) return;
     this.current = line;
+    this.sounds = undefined;
     let reading: SpeechReading = {};
     try { reading = line.reading(); } catch { reading = {}; }
-    this.engine.play(line.text, reading, () => this.ended(line));
+    this.engine.play(line.text, reading, () => this.ended(line), (on) => this.sound(line, on));
   }
 
   private ended(line: Line): void {
     if (this.current !== line) return; // a line this queue already cut or finished
     this.current = null;
-    this.quietSince = this.now();
+    if (this.sounds !== false) this.quietSince = this.now();
     try { line.done(); } finally { this.next(); }
   }
 
@@ -99,14 +110,14 @@ export class DeviceSpeech {
     this.queue = this.queue.filter((line) => line.channel !== channel);
     if (this.current?.channel !== channel) return;
     this.current = null; // its late end is ignored (token), its done never runs
-    this.quietSince = this.now();
+    if (this.sounds !== false) this.quietSince = this.now();
     this.engine.stop();
     this.next();
   }
 }
 
 /** No speechSynthesis here or one without voices (Android's WebView), but the Android app's port: the phone's own voice. */
-function phoneVoice(): boolean {
+export function phoneVoice(): boolean {
   if (!hasNativePort()) return false;
   if (typeof speechSynthesis === 'undefined' || typeof SpeechSynthesisUtterance === 'undefined') return true;
   try { return speechSynthesis.getVoices().length === 0; } catch { return true; }
@@ -245,21 +256,23 @@ export function localVoiceEngine(deps: LocalVoiceDeps, fallback: SpeechEngine, t
     fallback.play(text, reading, done);
   };
   return {
-    play(text, reading, ended) {
+    play(text, reading, ended, sound) {
       if (!text.trim() || now() < restUntil || !deps.active()) { line = { cut: false, stop: () => fallback.stop() }; handOver(text, reading, ended); return; }
       // The output is first opened in the call's tap (conversation-audio.ts primeSpeech); this is the second chance
       // for a reader without one – a reply arrives long after any tap, so on a phone this alone may stay suspended.
       try { deps.prepare?.(); } catch { /* play() says whether audio can play */ }
       const mine = { cut: false, stop: () => {} };
       line = mine;
+      sound?.(false); // nothing sounds until a sentence is here
       let finished = false;
       const finish = () => { if (!finished && !mine.cut) { finished = true; ended(); } };
       const parts = sentences(text);
       const speaker = reading.voice?.ttsVoice;
-      const ask = (index: number) => deps.speak({ text: parts[index], ...(speaker && /^\d{1,2}$/.test(speaker) ? { voice: speaker } : {}), ...(reading.language ? { language: reading.language } : {}) });
+      const ask = (index: number) => deps.speak({ text: parts[index], ...(speaker && SPEAKER_NUMBER.test(speaker) ? { voice: speaker } : {}), ...(reading.language ? { language: reading.language } : {}) });
       const rest = (index: number) => { // the fallback reads what the local voice did not
         if (mine.cut) return;
         mine.stop = () => fallback.stop();
+        if (fallbackSpeaks()) sound?.(true);
         handOver(parts.slice(index).join(' '), reading, finish);
       };
       if (!parts.length) { finish(); return; }
@@ -287,8 +300,9 @@ export function localVoiceEngine(deps: LocalVoiceDeps, fallback: SpeechEngine, t
         if (mine.cut) return;
         if (audio === 'late') { rest(index); return; }
         if (index + 1 < parts.length) { pending = ask(index + 1); pending.catch(() => undefined); }
-        const next = () => { if (mine.cut) return; if (index + 1 < parts.length) void step(index + 1); else finish(); };
+        const next = () => { if (mine.cut) return; sound?.(false); if (index + 1 < parts.length) void step(index + 1); else finish(); };
         if (!audio.audio || !audio.sampleRate) { next(); return; }
+        sound?.(true); // before play(): the guard is up when the first sample leaves
         try { mine.stop = await deps.play(pcm16Samples(unbase64(audio.audio)), audio.sampleRate, next); } catch { rest(index); return; }
         heard(true);
         if (mine.cut) mine.stop();
@@ -313,10 +327,30 @@ export function prepareLocalVoice(): void {
 }
 
 /** A system voice picked by name is the person's choice of the device's voice (a number picks a speaker of the PC's voice). */
-export const systemVoicePicked = (ttsVoice: string | null | undefined): boolean => Boolean(ttsVoice) && !/^\d{1,2}$/.test(ttsVoice ?? '');
+export const systemVoicePicked = (ttsVoice: string | null | undefined): boolean => Boolean(ttsVoice) && !SPEAKER_NUMBER.test(ttsVoice ?? '');
+
+/** localStorage: the voice picked on this device ('' or absent = "Default"). */
+const READING_VOICE_KEY = 'autark.readingVoice';
+const storedVoice = (): string => { try { return deviceStore()?.getItem(READING_VOICE_KEY) ?? ''; } catch { return ''; } };
+const ownVoice = signal(storedVoice());
+
+/**
+ * 08.12.2026: the reading voice belongs to the device that speaks it – its own pick, else its default. A system voice name
+ * comes only from here; the shared voice.ttsVoice gives only the speaker of the PC's voice, which the PC speaks.
+ */
+export function readingVoice(): string | undefined {
+  if (ownVoice.value) return ownVoice.value;
+  const speaker = settings.value?.voice?.ttsVoice;
+  return speaker && SPEAKER_NUMBER.test(speaker) ? speaker : undefined;
+}
+
+export function pickReadingVoice(name: string): void {
+  ownVoice.value = name;
+  try { deviceStore()?.setItem(READING_VOICE_KEY, name); } catch { /* storage may be blocked: this page only */ }
+}
 
 const browserLocalVoice: LocalVoiceDeps = {
-  active: () => can('voice.speak') && !systemVoicePicked(settings.value?.voice?.ttsVoice),
+  active: () => can('voice.speak') && !systemVoicePicked(readingVoice()),
   speak: (params) => rpc.call('voice.speak', params),
   prepare: () => prepareLocalVoice(),
   heard: (spoken) => { cannotSpeak.value = !spoken; },
@@ -336,7 +370,7 @@ const browserLocalVoice: LocalVoiceDeps = {
   },
 };
 
-const readingFromSettings = (): SpeechReading => ({ voice: settings.value?.voice, language: settings.value?.profile.language });
+const readingFromSettings = (): SpeechReading => ({ voice: { ttsVoice: readingVoice() }, language: settings.value?.profile.language });
 
 /** This page's one speech output (the PC's voice, else the device's own). */
 export const deviceSpeech = new DeviceSpeech(localVoiceEngine(browserLocalVoice, synthesisEngine()));

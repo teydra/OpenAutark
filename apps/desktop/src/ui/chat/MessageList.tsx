@@ -242,7 +242,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
       <div class="message-column" role="log" aria-live="polite" aria-relevant="additions">
         {loadingOlder && <div class="older-loading"><Spinner size={14} /></div>}
         {props.loading && <div class="older-loading"><Spinner size={16} /></div>}
-        {room && start === 0 && complete && <TaskStart roomId={conversationId} first={list.find((message) => !isSending(message))} />}
+        {room && start === 0 && complete && <TaskStart roomId={conversationId} lines={list} />}
         {nodes}
         <NewPill count={below} onClick={toNewest} />
       </div>

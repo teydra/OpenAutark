@@ -24,7 +24,7 @@
 
 import os from 'node:os';
 import type { RuntimeServices } from '../../contracts.ts';
-import { fitLocalSpeech, LOCAL_SPEECH_MODELS, localSpeechModel, SILERO_VAD, SMART_TURN, ttsSteps, type LocalSpeechModel, type LocalSpeechModels, type LocalSpeechOffer, type LocalSpeechPull, type SpeechHardware, type SpokenAudio, type TtsSteps } from '../../../shared/model/local-speech-models.ts';
+import { fitLocalSpeech, LOCAL_SPEECH_MODELS, localSpeechModel, SILERO_VAD, SMART_TURN, SPEAKER_NUMBER, ttsSteps, type LocalSpeechModel, type LocalSpeechModels, type LocalSpeechOffer, type LocalSpeechPull, type SpeechHardware, type SpokenAudio, type TtsSteps } from '../../../shared/model/local-speech-models.ts';
 import { pcm16Bytes, resample, type MonoAudio } from '../../../shared/voice/wav.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { hearFormat, hostDecodes, pcmOf, WHOLE_BYTES } from '../../media/hear-any.ts';
@@ -134,8 +134,9 @@ export class LocalSpeech {
    * per run in the background when the engine loads here and the data folder's disk surely keeps VOICE_DISK_SPARE free after it, so every
    * device of the person hears this PC's voice from then on; the line asked now falls back to the device's own voice.
    * The setting stays as it is (speak reads with a downloaded voice anyway). Resolves when the fetch ended or was skipped.
+   * `again`: the start's own fetch (auto.ts) – after a failure the first line to read tries once more.
    */
-  async fetchVoice(): Promise<void> {
+  async fetchVoice(options: { again?: boolean } = {}): Promise<void> {
     let id: string | undefined;
     try { id = this.deps.services().settings.get().voice?.localTts; } catch { return; }
     const model = localSpeechModel(id, 'tts') ?? localSpeechModel(this.offers().find((row) => row.purpose === 'tts' && row.recommended && row.fit !== 'too-big')?.id, 'tts');
@@ -148,7 +149,7 @@ export class LocalSpeech {
       this.deps.services().log.info('local voice not fetched: disk low or unknown', { model: model.id, free });
       return;
     }
-    await this.pull(model.id, { auto: true, choose: () => false }).catch(() => undefined);
+    await this.pull(model.id, { auto: true, choose: () => false }).catch(() => { if (options.again) this.voiceTries.delete(model.id); });
   }
 
   /** B-058 G6: the host decodes compressed audio for local hearing (hear-any.ts pcmOf). */
@@ -311,7 +312,7 @@ export class LocalSpeech {
     if (!text) return { audio: '', sampleRate: 0, durationMs: 0 };
     if (text.length > MAX_SPEAK_CHARS) throw new WorkforceError('bad_request', `One spoken line holds at most ${MAX_SPEAK_CHARS} characters.`);
     if (this.speaking >= MAX_SPEAKING) throw new WorkforceError('conflict', 'The local voice is busy. Try again in a moment.');
-    const sid = /^\d{1,2}$/.test(input.voice ?? '') ? Number(input.voice) : 0;
+    const sid = SPEAKER_NUMBER.test(input.voice ?? '') ? Number(input.voice) : 0;
     this.speaking++;
     try {
       const audio = await this.engine.synthesize(model, text, { sid, language: modelLanguage(model, [input.language, this.profileLanguage()], this.systemLocale()), steps: this.steps(), signal: input.signal });

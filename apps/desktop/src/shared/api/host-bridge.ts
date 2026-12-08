@@ -29,6 +29,9 @@ export const HOST_BRIDGE_PROTOCOL = 1;
  */
 export type PowerEvent = 'resume' | 'suspend' | 'lock' | 'unlock' | 'online' | 'ac' | 'battery';
 
+export interface ScreenRect { x: number; y: number; width: number; height: number }
+export interface ScreenArea extends ScreenRect { index: number; primary: boolean }
+
 /** Ops the runtime may ask the host for, with argument and result types. */
 export interface HostOps {
   /** Not available: `reason` is one plain line for the repair screen. */
@@ -40,8 +43,10 @@ export interface HostOps {
   openExternal: { args: { url: string }; result: { ok: true } };
   openPath: { args: { path: string; reveal?: boolean }; result: { ok: true } };
   screenshot: {
-    args: { target: { display?: number; window?: 'app' }; format?: 'png' | 'jpeg' };
-    result: { data: Uint8Array; width: number; height: number; mime: string };
+    /** `display`: a screen number or 'all' (one picture of every screen, longest edge at most `maxEdge`). */
+    args: { target: { display?: number | 'all'; window?: 'app' }; format?: 'png' | 'jpeg'; maxEdge?: number };
+    /** `area`: the screen rectangle the picture shows, in the pixels computer.click takes; `screens`: every screen in them, by number. Neither for the app window. */
+    result: { data: Uint8Array; width: number; height: number; mime: string; area?: ScreenRect; screens?: ScreenArea[] };
   };
   displays: { args: Record<string, never>; result: { displays: Array<{ index: number; width: number; height: number; scale: number; primary: boolean }> } };
   idleSeconds: { args: Record<string, never>; result: { seconds: number } };

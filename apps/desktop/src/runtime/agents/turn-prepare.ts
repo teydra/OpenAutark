@@ -71,6 +71,7 @@ import { engineUnit } from '../../shared/model/context-ledger.ts';
 import { historyText } from './history-text.ts';
 import { chooseSession, type SeedContext } from './session-choice.ts';
 import { foldPending } from './rebuild.ts';
+import { markStaleFileReads, pendingStaleNotice } from '../context/ledger/stale-files.ts';
 import '../contracts/texts.ts'; // RuntimeServices.texts
 import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn only while that call runs
 import { carriedCalls, marksCall, marksOf } from '../context/ledger/marks.ts';
@@ -166,6 +167,10 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   // wake's ('message') note is a mini-app event or a waiting task's notice, not the work – there the task's own notes stand.
   const taskNote = request.reason === 'message' ? undefined : request.notes.at(-1)?.text;
   const taskText = task ? [task.title, taskNote ?? task.notes].map((part) => part.trim()).filter(Boolean).join('\n') : undefined;
+  // Check while the subconscious and routing work, before session choice needs the marks.
+  const staleCheck = services.ledger ? markStaleFileReads(services.ledger, agent.id, thread, services.log, services.settings.get().profile.timezone).catch(error => {
+    services.log.warn('stale file read check failed', { agentId: agent.id, error: String(error) });
+  }) : undefined;
   // The call before the turn stores its hints for this turn's live block (subconscious/hints.ts); the trace is what was kept for the thread.
   const trace = await subconsciousTrace(services, request.signal, { agent, thread, conversationId, taskId: task?.id, mode: mode.key, said, woke, ...(taskText ? { taskText } : {}), ...(needsVision ? { vision: true } : {}), ...(onCall ? { callId: onCall } : {}), signal: request.signal }); // FIXES-3 D2: a running call's line does not wait for it
   // 17.11.2026 (the model settles): the one question whether this turn's context starts anew anyway (boundary.ts) – off a
@@ -187,7 +192,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   }
   return {
     agent, mode, task, conversationId, ...(origin ? { origin } : {}), thread,
-    memberCursor, callId, focus, ...(trace ? { trace } : {}), previous, boundary: boundary.at, ...(requested?.temperature !== undefined ? { temperature: requested.temperature } : {}),
+    memberCursor, callId, focus, staleCheck, ...(trace ? { trace } : {}), previous, boundary: boundary.at, ...(requested?.temperature !== undefined ? { temperature: requested.temperature } : {}),
     ...(requested?.stepAt !== undefined ? { nextStepAt: requested.stepAt } : {}),
     ...(requested?.modelAt !== undefined && (boundary.at || requested.now) ? { nextModelAt: requested.modelAt } : {}), needsVision,
   };
@@ -311,6 +316,9 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const info = services.catalog.get(route.modelId);
   const model = info?.model ?? route.modelId.slice(route.modelId.indexOf(':') + 1);
   const promptInput = { agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, thread: plan.thread, mode: plan.mode, route };
+  const staleCheck = plan.staleCheck ?? (services.ledger ? markStaleFileReads(services.ledger, plan.agent.id, plan.thread, services.log, services.settings.get().profile.timezone).catch(error => {
+    services.log.warn('stale file read check failed', { agentId: plan.agent.id, error: String(error) });
+  }) : undefined);
   // KI-Texte 02.12.2026: a fold rebuilds the session on the current prompt – the text feed is looked at first (at most 5 s).
   if (services.texts && foldPending(services, plan.agent.id, plan.thread)) await services.texts.beforeFold();
   let prompt = services.context.prompt(promptInput);
@@ -332,6 +340,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   // The first turn after my mode changed says so (the binding keeps the mode of its last turn).
   const bound = engine.caps.sessions ? new SessionStore(services.db).get(plan.agent.id, plan.thread, engine.id) : undefined;
   const note = bound?.mode && bound.mode !== plan.mode.key ? modeChangeNote(services, bound.mode, plan.mode) : undefined;
+  const staleResult = await staleCheck;
   const { session, contextWindow, sinceSeq, seeded: rebuilt, prefix } = await chooseSession(services, plan, request, engine, account.id, route, info?.caps.contextTokens, key, native);
   if (!session && !rebuilt) anew(); // a fresh session takes my learned tools here; a rebuilt one took them as it was built
   // S2 (session-key.ts): a resumed session runs on the system text and tools it started with – its "More tools" counted
@@ -380,7 +389,10 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const sentKey = { agentId: plan.agent.id, conversationId: plan.thread, engine: engine.id };
   if (rebuilt) forgetSent(services.db, sentKey); // a seeded session starts without the old record
   const sent = resumed ? sentTo(services.db, sentKey, resumed.ref) : undefined;
-  const shown = prompt.sections ? volatileDelta(prompt.sections, sent?.sections) : undefined;
+  // Changed folders are a live section like any other: once per session and change, again for a session that does not hold it.
+  const folders = staleResult?.folders && services.secrets.redact(staleResult.folders); // a path may hold a secret
+  const live = prompt.sections && folders ? [...prompt.sections, { name: 'changed-folders', text: folders }] : prompt.sections;
+  const shown = live ? volatileDelta(live, sent?.sections) : undefined;
   // FIXREAL: a reminder's quest as it stands comes once – under its note when this turn's live block leaves its section out.
   const snapshot = plan.task && wakeNotes.some((wake) => (wake.reason ?? request.reason) === 'schedule') && !carries(prompt.sections, shown, 'task')
     ? reminderSnapshot(services, plan.task.id, plan.agent.id, displayZone(timezone)) : undefined;
@@ -404,7 +416,9 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   // a session from before the start record counts against nothing, so every current section comes once.
   const held = start ? Object.fromEntries(start.sections.map((section) => [section.name, section.text])) : whole ? {} : undefined;
   const changed = held && prompt.stableSections ? stableDelta(prompt.stableSections, sent?.stable ?? held) : undefined;
-  const volatile = [changed?.text, shown ? shown.text : prompt.volatile].filter(Boolean).join('\n\n');
+  const staleNotice = session && !rebuilt ? pendingStaleNotice(services.ledger, plan.agent.id, plan.thread, session.updatedAt) : undefined;
+  const uncheckedNotice = staleResult?.unchecked ? `## Not checked for changes this turn: ${staleResult.unchecked} earlier file reads. Open a file again before relying on an old copy.` : undefined;
+  const volatile = [changed?.text, shown ? shown.text : prompt.volatile, staleNotice, shown ? undefined : folders, uncheckedNotice].filter(Boolean).join('\n\n');
   // B-066: what goes out this turn, readable; B-076: the main lane only, like last-run.md beside it.
   const dataDir = plan.split ? undefined : services.paths?.data;
   if (dataDir) writeLastPrompt(dataDir, plan.agent.id, { system, input: services.secrets.redact([contextText(volatile), ...input.map(inputLine)].filter(Boolean).join('\n\n')) }, (message, data) => services.log?.debug(message, data));

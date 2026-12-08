@@ -9,7 +9,7 @@ const tainted = Object.freeze({
 });
 test('neither parent nor generic options can set network policy, including Windows aliases',()=>{
   assert.deepEqual(testNetworkEnv('test',{...tainted,PATH:'override'},{inherited:tainted}),{
-    PATH:'override', WORKFORCE_TEST_DATA:'test', WORKFORCE_TEST_LAN:'0',
+    PATH:'override', WORKFORCE_TEST_DATA:'test', WORKFORCE_TEST_LAN:'0', WORKFORCE_TEST_QUIET_SHELL:'1',
   });
   assert.equal(tainted.WORKFORCE_TEST_LAN,'1');
 });
@@ -26,4 +26,7 @@ test('invalid discovery or implicit profiles fail predictably before process cre
     assert.throws(()=>testNetworkEnv('test',null,{inherited:tainted,discovery}),/loopback/);
   for (const profile of ['',null,' ', 'test\0bad'])
     assert.throws(()=>testNetworkEnv(profile,{}, {inherited:tainted}),/Explicit test profile/);
+});
+test('a test app never opens files, folders or links on the real desktop, whatever the parent shell says',()=>{
+  assert.equal(testNetworkEnv('test',{WORKFORCE_TEST_QUIET_SHELL:'0'},{inherited:{Workforce_Test_Quiet_Shell:'0'}}).WORKFORCE_TEST_QUIET_SHELL,'1');
 });

@@ -8,7 +8,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import type { DetectionReport } from '../../shared/model/providers.ts';
 import { rpc } from '../lib/rpc.ts';
-import { accounts, signInFailures } from '../lib/store.ts';
+import { accounts, forgetSignInFailure, signInFailures } from '../lib/store.ts';
 import { openExternal } from '../lib/platform.ts';
 import { Button } from '../lib/ui.tsx';
 import { PLAN_LABELS, PLAN_PROVIDERS, startPlanSetup, type PlanEnv, type PlanFlow, type PlanProvider } from './plan-setup.ts';
@@ -46,7 +46,7 @@ function startPlan(provider: PlanProvider, report: () => DetectionReport | null)
   flow?.cancel();
   lastReport = report;
   planFlow.value = { running: provider };
-  const handle = startPlanSetup(provider, { rpc: PLAN_RPC, accounts, failures: signInFailures, report, deadline, focus, show: (view) => { planFlow.value = { ...planFlow.value, view }; } });
+  const handle = startPlanSetup(provider, { rpc: PLAN_RPC, accounts, failures: signInFailures, forget: forgetSignInFailure, report, deadline, focus, show: (view) => { planFlow.value = { ...planFlow.value, view }; } });
   flow = handle;
   void handle.done.then((result) => {
     if (flow !== handle) return; // replaced by a newer flow

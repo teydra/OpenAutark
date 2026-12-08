@@ -1,7 +1,7 @@
 // The finish of a turn in the one-context model (13.11.2026, agents/turn-finish.ts): lines folded in from another chat
 // are seen once the turn ends done (its queued wake there is stale); a failed turn moves nothing. The safety net: a
-// person's line woke the turn and the turn addressed nothing – its final text goes into the chat of that person's newest
-// line, counted in the log; a turn that addressed a chat posts nothing more. A shutdown cut posts nothing; the person's
+// person's line woke the turn and no block of it was for the chat of that person's newest line – its final text goes there,
+// counted in the log; a block to that chat itself leaves nothing more to post (08.12.2026: a block elsewhere does not). A shutdown cut posts nothing; the person's
 // Stop posts what was written as a 'stopped' message.
 // Owns: these assertions only. Never: real engines, accounts, timers or sleeps.
 
@@ -61,7 +61,7 @@ test('safety net: nothing addressed – the final text goes to the chat of the n
   assert.deepEqual(own.tomLines(own.chat.id).map((message) => message.body), ['Here is the intro.'], 'without a fold: the wake chat');
 });
 
-test('safety net: a turn that addressed a chat posts nothing more – its text outside blocks stays in the run log', async () => {
+test('safety net: a block to the asking chat posts alone – the text outside blocks stays in the run log', async () => {
   const h = rig();
   const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: 'run_1' });
   const text = `Checking the plan.\n<chat to="${h.other.id}">Yes, Friday 10:00.</chat>`;
@@ -71,6 +71,59 @@ test('safety net: a turn that addressed a chat posts nothing more – its text o
   assert.deepEqual(h.tomLines(h.other.id).map((message) => message.body), ['Yes, Friday 10:00.']);
   assert.deepEqual(h.tomLines(h.chat.id), []);
   assert.equal(h.logged.filter((entry) => entry.message === 'unaddressed answer posted').length, 0);
+});
+
+/** A turn whose final text is `text`, its blocks posted by a real outbox first. */
+async function withBlocks(h: ReturnType<typeof rig>, text: string) {
+  const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: 'run_1' });
+  out.segment(text, true);
+  await out.done();
+  await h.finish({ text, stop: 'done' }, { out });
+  return out;
+}
+
+// 08.12.2026 (Sara's S3 run): asked in one chat, the agent corrected itself with a block in an older one and wrote the answer
+// as its closing words – "any block" had silenced them, so the person's question stayed without an answer.
+test('08.12.2026: a block to another chat does not silence the closing words – they answer the asking chat', async () => {
+  const h = rig(); // asked in the newest chat (h.other); the block goes to the older one
+  await withBlocks(h, `<chat to="${h.chat.id}">Correction: the intro is due Monday.</chat>\n\nFriday still holds.`);
+  assert.deepEqual(h.tomLines(h.other.id).map((message) => message.body), ['Friday still holds.']);
+  assert.deepEqual(h.tomLines(h.chat.id).map((message) => message.body), ['Correction: the intro is due Monday.']);
+  assert.equal(h.logged.filter((entry) => entry.message === 'unaddressed answer posted').length, 1);
+});
+
+test('08.12.2026: a refused block elsewhere silences nothing; a block to the asking chat that did not arrive does', async () => {
+  const refused = rig();
+  await withBlocks(refused, '<chat to="ch_nowhere">To Konrad.</chat>\n\nFriday still holds.');
+  assert.deepEqual(refused.tomLines(refused.other.id).map((message) => message.body), ['Friday still holds.']);
+
+  const failed = rig(); // meant for the asking chat: the repair note covers it, no stand-in posts
+  const out = await withBlocks(failed, `<chat to="${failed.other.id}">[ran Bash: {"command":"ls"}]</chat>\n\nSent.`);
+  assert.ok(out.addressedChat(failed.other.id));
+  assert.deepEqual(failed.tomLines(failed.other.id), []);
+});
+
+test('08.12.2026: a part\'s id in to= addresses its task\'s room', async () => {
+  const h = rig();
+  const own = { notes: '', assigneeKind: 'agent', assigneeId: h.tom.id, createdBy: HUMAN_ID } as const;
+  const top = h.tasks.create({ title: 'Report', ...own });
+  const part = h.tasks.create({ title: 'Numbers', parentId: top.id, ...own });
+  const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: 'run_1' });
+  out.segment(`<chat to="${part.id}">The numbers are in.</chat>`, true);
+  await out.done();
+  assert.ok(out.addressedChat(top.id), 'the room, where a person\'s request would wait');
+  assert.equal(out.addressedChat(h.chat.id), false);
+});
+
+test('08.12.2026: only a block elsewhere and then <idle/> – the asking chat still waits, and the next turn is told', async () => {
+  const h = rig();
+  Object.assign(h.services.runs, { updateItem: () => {} });
+  const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: 'run_1' });
+  out.segment(`<chat to="${h.chat.id}">Passed on.</chat>`); // before a tool call
+  await out.done();
+  const outcome = await h.finish({ text: '<idle/>', stop: 'done' }, { out });
+  assert.equal(outcome.unanswered, h.other.id);
+  assert.deepEqual(h.tomLines(h.other.id), []);
 });
 
 test('a shutdown cut posts nothing (the partial text is the journal\'s Answer); the person\'s Stop posts a stopped message', async () => {

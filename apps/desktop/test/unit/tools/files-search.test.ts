@@ -26,6 +26,10 @@ function world(options: { workspaceInHome?: boolean; noHome?: boolean } = {}) {
   put(path.join('Projekte', 'site', 'node_modules', 'alpha-pkg', 'index.js'), '// Alpha target\n');
   put(path.join('Projekte', 'site', '.git', 'alpha-ref'), 'Alpha target\n');
   put(path.join('OneDrive', 'alpha-cloud.md'), 'Alpha target in the cloud\n');
+  // Browser profiles hold the person's private life (task 3.4.8): Linux keeps them in dot folders and snap, Windows in AppData, a Mac in Library.
+  put(path.join('.mozilla', 'firefox', 'x1.default-release', 'storage', 'default', 'https+++claude.ai', 'idb', 'alpha-site.sqlite'), 'Alpha target in site storage\n');
+  put(path.join('.config', 'google-chrome', 'Default', 'alpha-cookies'), 'Alpha target in cookies\n');
+  put(path.join('snap', 'firefox', 'common', 'alpha-snap-profile.txt'), 'Alpha target in a snap profile\n');
   const tool = searchTool({ resolve: async (_ctx, given) => path.resolve(workspace, given ?? '.'), home: () => (options.noHome ? path.join(dir, 'missing') : home) });
   const ctx = { services: { paths: { workspace }, secrets: { redact: (value: string) => value } }, signal: new AbortController().signal } as never;
   const run = async (args: Record<string, unknown>) => {
@@ -61,6 +65,7 @@ test('without a path, inside files: the home is searched too, but not its OneDri
     assert.equal(lines[1], 'notes/plan-alpha.md:1: Alpha target in the workspace');
     assert.equal(lines[2], `${path.join(w.home, 'Documents', 'Projekt Alpha', 'alpha-brief.md')}:2: The Alpha target: three clients`);
     assert.ok(!lines.join('\n').includes('OneDrive'));
+    for (const absent of ['alpha-site', 'alpha-cookies', 'alpha-snap-profile', 'alpha-cache', 'alpha-lib']) assert.ok(!lines.join('\n').includes(absent), `browser and app data not searched: ${absent}`);
   } finally { w.cleanup(); }
 });
 
