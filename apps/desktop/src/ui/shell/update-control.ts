@@ -2,7 +2,7 @@
 // desktop windows (MobileShell: in the top row) and as the action in Settings (where the auto-download preference shows only where the app
 // installs by itself – not on macOS without self-update, not from a Linux .deb). Pure: no DOM, no bridge.
 //   available   → download arrow: "Update", or "Download" where the app cannot install by itself
-//                 (macOS: the click opens the download page; a .deb: it downloads the new package)
+//                 (the click downloads the new .dmg or .deb for the person to open)
 //   downloading → progress ring · downloaded → check ("Restart to update") · installing → spinner with
 //                 "Autark is installing 0.x and opens again by itself in about a minute" (installingText)
 //   error       → retry arrow only for a failed download/open of a verified available update;
@@ -66,9 +66,7 @@ export function aboutUpdateAction(state: UpdateState | null, notice?: { text: st
     case 'downloaded': return { label: 'Restart to update', primary: true, ...(failed ? { hint: failed } : {}) };
     case 'available': return state.automaticInstall
       ? { label: 'Update', primary: true, hint: failed ?? 'Downloads the update and restarts' }
-      : { label: 'Download', primary: true, hint: state.downloadURL?.endsWith('.deb')
-        ? 'Downloads the new package – quit Autark, then open the file to install it'
-        : 'Opens the download page – install the new version by hand' };
+      : { label: 'Download', primary: true, hint: 'Downloads the new version – quit Autark, then open the file to install it.' };
     case 'error': return { label: 'Try again', primary: false, ...(failed ? { hint: failed } : {}) };
     default: return null;
   }
