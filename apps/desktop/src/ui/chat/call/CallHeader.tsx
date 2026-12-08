@@ -40,7 +40,7 @@ import { CallCard } from './CallCard.tsx';
 import { CallSheet } from '../../calls/CallSheet.tsx';
 import { demo, dropLive, liveInChat, setTalkIn } from '../../calls/call-live-store.ts';
 import { liveCalls } from './call-notices.ts';
-import { discardRealtimeOutput, LiveFailed, liveEngine, prepareRealtimeOutput, realtimeChat, startLive, startRealtime, stopRealtime } from './realtime-call.ts';
+import { discardRealtimeOutput, LiveFailed, liveEngine, liveMiss, prepareRealtimeOutput, realtimeChat, reportMiss, startLive, startRealtime, stopRealtime } from './realtime-call.ts';
 
 /** The call cell's id (`.frame-header [data-cell="call"]`). */
 export const CALL_CELL = 'call';
@@ -61,7 +61,12 @@ async function startCall(conversationId: string, callId?: string): Promise<void>
   // Calls rebuilt P4b: Auto's engine runs on WebRTC (ChatGPT Live on the plan, GPT-Live) – this device's media leg carries it;
   // when it cannot connect, the voice conversation takes the call it opened (the runtime started the free voice for it)
   const output = prepareRealtimeOutput(); // inside the tap: mobile browsers keep a later one suspended
-  if (await liveEngine(conversationId)) {
+  liveMiss.value = null;
+  const live = await liveEngine(conversationId, settings.peek()?.voice?.engine);
+  // 3.1.100: the free voice never takes over in silence – the live voice's miss is said in the call first
+  let miss = live && 'miss' in live ? live.miss : undefined;
+  const free = (id?: string) => { if (miss) reportMiss(conversationId, miss, id); return startVoice(conversationId, id); };
+  if (live && 'engine' in live) {
     try {
       await startLive(conversationId, (reason) => {
         if (!reason || reason === TAKEN_OVER) return; // the call ended, or goes on on another device
@@ -70,11 +75,12 @@ async function startCall(conversationId: string, callId?: string): Promise<void>
       }, output, callId);
     } catch (error) {
       discardRealtimeOutput(output);
-      await startVoice(conversationId, error instanceof LiveFailed ? error.callId : callId);
+      miss = { engine: live.engine, why: (error as Error)?.message || 'the live voice did not connect' };
+      await free(error instanceof LiveFailed ? error.callId : callId);
     }
     return;
   }
-  if (settings.peek()?.voice?.realtime !== 'auto') { discardRealtimeOutput(output); await startVoice(conversationId, callId); return; }
+  if (settings.peek()?.voice?.realtime !== 'auto') { discardRealtimeOutput(output); await free(callId); return; }
   try {
     await startRealtime(conversationId, (reason) => {
       if (reason === TAKEN_OVER) return; // B-081: the call goes on on another device
@@ -83,7 +89,7 @@ async function startCall(conversationId: string, callId?: string): Promise<void>
     }, undefined, output, callId);
   } catch {
     discardRealtimeOutput(output);
-    await startVoice(conversationId, callId); // no realtime model here (or it failed): the voice conversation
+    await free(callId); // no realtime model here (or it failed): the voice conversation
   }
 }
 

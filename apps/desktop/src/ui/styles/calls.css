@@ -107,6 +107,7 @@
 .call-engine-details dd[data-unofficial] { color: var(--warn); }
 .call-unofficial-note { margin: 10px 0 0; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .in-call .in-call-notice { margin: -4px 0 0; color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); white-space: normal; } /* on two lines when it must: never cut off */
+.in-call .in-call-miss { color: var(--call-fg, inherit); } /* 3.1.100: why the live voice did not start – plain, above the AI-voice line */
 
 .in-call-body { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; overflow: auto; }
 .in-call.phone .in-call-body { justify-content: center; }

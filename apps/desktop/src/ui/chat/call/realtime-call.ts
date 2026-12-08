@@ -21,7 +21,7 @@
 import { effect, signal } from '@preact/signals';
 import type { RealtimeOut } from '../../../shared/model/call.ts';
 import { REALTIME_RATE } from '../../../shared/model/call.ts';
-import type { VoiceEngineId } from '../../../shared/model/call-live.ts';
+import type { VoiceEngineId, VoiceEngineOffer } from '../../../shared/model/call-live.ts';
 import { openMicrophone } from '../../lib/microphone.ts';
 import type { Microphone, SampleListener } from '../../lib/microphone.ts';
 import { meterLevel, Pcm16Encoder, rms } from '../../lib/pcm.ts';
@@ -221,13 +221,36 @@ export class LiveFailed extends Error {
   }
 }
 
-/** Whether a call in this chat would run on a WebRTC engine now, and this page can carry one. */
-export async function liveEngine(conversationId: string, call: typeof rpc.call = rpc.call): Promise<VoiceEngineId | null> {
-  if (!canStartMedia()) return null;
-  try {
-    const { auto } = await call('calls.engines', { conversationId });
-    return WEBRTC.includes(auto) ? auto : null;
-  } catch { return null; } // a runtime without live voice
+/** A live voice the call should have run on, and why it did not (calls.voiceMiss). */
+export interface LiveMiss { engine: VoiceEngineId; why: string }
+
+/** 3.1.100: the line why this chat's call runs without its live voice (from calls.voiceMiss) – the call screen shows it. */
+export const liveMiss = signal<{ conversationId: string; line: string } | null>(null);
+
+/**
+ * Whether a call in this chat runs on a WebRTC engine now and this page carries it ({engine}); or the live voice the
+ * person switched on cannot run here ({miss}: which and why – 3.1.100, never a silent free voice); null: none is expected
+ * (none switched on, another voice picked, a runtime without live voice). `pick`: settings.voice.engine.
+ */
+export async function liveEngine(conversationId: string, pick?: string, call: typeof rpc.call = rpc.call): Promise<{ engine: VoiceEngineId } | { miss: LiveMiss } | null> {
+  if (pick && pick !== 'auto' && !WEBRTC.includes(pick as VoiceEngineId)) return null;
+  let offers: { engines: VoiceEngineOffer[]; auto: VoiceEngineId };
+  try { offers = await call('calls.engines', { conversationId }); } catch { return null; } // a runtime without live voice
+  // Auto's pick when it is live, else the first live voice the person switched on (it cannot run now: its why)
+  // (a live voice the person picked by name counts even when its switch is off – its why says which switch)
+  const wanted = offers.engines.find((offer) => offer.id === offers.auto && WEBRTC.includes(offer.id))
+    ?? offers.engines.find((offer) => WEBRTC.includes(offer.id) && (offer.id === pick || !offer.off));
+  if (!wanted) return null;
+  if (!wanted.available) return { miss: { engine: wanted.id, why: wanted.why ?? 'not available now' } };
+  if (!canStartMedia()) return { miss: { engine: wanted.id, why: 'this app has no WebRTC or no microphone access here' } };
+  return { engine: wanted.id };
+}
+
+/** Says why the live voice did not start (the call and the log get the line, the call screen shows it). */
+export function reportMiss(conversationId: string, miss: LiveMiss, callId?: string, call: typeof rpc.call = rpc.call): void {
+  void call('calls.voiceMiss', { conversationId, engine: miss.engine, why: miss.why.replace(/\s+/g, ' ').slice(0, 300), ...(callId ? { callId } : {}) })
+    .then(({ line }) => { liveMiss.value = { conversationId, line }; })
+    .catch(() => { liveMiss.value = { conversationId, line: miss.why }; }); // an older PC: the reason as it is
 }
 
 /** The browser's parts of a media leg; `output`: the audio context made in the tap (its analysers drive the meters). */
