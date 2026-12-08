@@ -131,6 +131,10 @@ test('vault: in Secure mode an agent gets no card data; the person and other sec
   assert.equal(await vault.use(pw.id, 'ag_tom'), 'hunter2hunter2');
   mode = 'trust';
   assert.equal(await vault.use(card.fields[0].id, 'ag_tom'), '4111111111111234');
+  // the Audio Port's token speaks as the person: no agent uses it, in any mode (the app itself does)
+  const port = await vault.save({ id: 'autark-audio-port', label: 'Audio Port', kind: 'token', value: 'port-token-of-the-person' });
+  await assert.rejects(vault.use(port.id, 'ag_tom'), /speaks as Mia/);
+  assert.equal(await vault.use(port.id, 'system'), 'port-token-of-the-person');
 });
 
 test('computer helper: the guard goes first when it changed or the helper (re)starts; an open guard is not sent to a fresh helper', async () => {

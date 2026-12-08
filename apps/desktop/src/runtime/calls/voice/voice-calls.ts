@@ -49,8 +49,6 @@ import { MUTE_RENEWS, answered, renewable, swapIn, unwatch, watchMute } from './
 export type { OpenedSocket, SocketCall, VoiceCallsDeps } from './voice-held.ts';
 export { MUTE_MS, MUTE_RENEWS } from './voice-renew.ts';
 
-/** The Audio Port's leg key (its call device, audio-port/server.ts AUDIO_PORT_DEVICE). */
-
 export class VoiceCalls {
   private readonly deps: VoiceCallsDeps;
   /** callId → voice key (SHARED_VOICE or an agent's id) → its session. */

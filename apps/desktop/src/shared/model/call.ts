@@ -151,6 +151,9 @@ export function callState(record: Pick<CallRecord, 'ring' | 'endedAt'>, now: num
 /** The Audio Port's device key: a program on this PC speaks into and hears a call through it (runtime/calls/audio-port). */
 export const AUDIO_PORT_LEG = 'audio-port';
 
+/** The catalog entry holding the Audio Port's token, which speaks as the person (security/policy.ts vaultRefusal keeps agents off it). */
+export const AUDIO_PORT_SECRET = 'autark-audio-port';
+
 /** A line heard through the Audio Port. Sent as "person" it counts as their words, but they opened no chat to say it. */
 export const heardThroughPort = (meta: Message['meta']): boolean => meta.call?.participant === `device:${AUDIO_PORT_LEG}`;
 
