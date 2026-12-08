@@ -134,8 +134,9 @@ export class LocalSpeech {
    * per run in the background when the engine loads here and the data folder's disk surely keeps VOICE_DISK_SPARE free after it, so every
    * device of the person hears this PC's voice from then on; the line asked now falls back to the device's own voice.
    * The setting stays as it is (speak reads with a downloaded voice anyway). Resolves when the fetch ended or was skipped.
+   * `again`: the start's own fetch (auto.ts) – after a failure the first line to read tries once more.
    */
-  async fetchVoice(): Promise<void> {
+  async fetchVoice(options: { again?: boolean } = {}): Promise<void> {
     let id: string | undefined;
     try { id = this.deps.services().settings.get().voice?.localTts; } catch { return; }
     const model = localSpeechModel(id, 'tts') ?? localSpeechModel(this.offers().find((row) => row.purpose === 'tts' && row.recommended && row.fit !== 'too-big')?.id, 'tts');
@@ -148,7 +149,7 @@ export class LocalSpeech {
       this.deps.services().log.info('local voice not fetched: disk low or unknown', { model: model.id, free });
       return;
     }
-    await this.pull(model.id, { auto: true, choose: () => false }).catch(() => undefined);
+    await this.pull(model.id, { auto: true, choose: () => false }).catch(() => { if (options.again) this.voiceTries.delete(model.id); });
   }
 
   /** B-058 G6: the host decodes compressed audio for local hearing (hear-any.ts pcmOf). */

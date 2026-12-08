@@ -14,8 +14,8 @@
 // chat started or focused last hears the next utterance; replies are read one at a time, the listening chat's
 // first, another chat's with its title in front. Speech while a reply is awaited goes out at once (that reply is
 // then not read; it stays in the chat); speech while the last line is still heard or a reply is read waits and goes out
-// as the next line, in the order it was said. The page discards what its microphone picks up while it reads (the echo
-// guard), so a take that arrives here during a reading is the person's own words from before it. Talking
+// as the next line, in the order it was said. The page discards what its microphone picks up while a reading is heard (the
+// echo guard) and a person talking stops the reading, so a take that arrives here during one is the person's own words. Talking
 // never stops agent work. Besides the agents' lines, a system line of the chat's own call is read (runtime/calls/no-lane.ts).
 // B-081: start with a callId takes that call (an agent's ring, or a call on another device): from then on every new
 // agent line of the chat is read – the agent's opening line first. When the speaker changes, its name goes in front
