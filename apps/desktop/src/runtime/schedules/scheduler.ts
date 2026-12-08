@@ -241,19 +241,20 @@ export class SchedulerImpl implements Scheduler {
    * display, never written to the row (firing stays with repo.nextAt/take on the PC that fires it).
    */
   private shown(schedule: Schedule): Schedule {
+    // A copy: nextAt, nextRuns and recentRuns are display only – the caller's object (maybe one repo.save writes later) stays as stored.
     const recentRuns = this.repo.recentRuns(schedule.id);
-    if (recentRuns.length) schedule.recentRuns = recentRuns;
-    if (!schedule.active) return schedule;
+    const view: Schedule = recentRuns.length ? { ...schedule, recentRuns } : { ...schedule };
+    if (!view.active) return view;
     const now = this.s.clock.now();
     try {
-      if (schedule.spec.maxRuns !== undefined && schedule.runs >= schedule.spec.maxRuns) return schedule;
-      const next = schedule.nextAt ?? this.firstFire(schedule.spec, now);
+      if (view.spec.maxRuns !== undefined && view.runs >= view.spec.maxRuns) return view;
+      const next = view.nextAt ?? this.firstFire(view.spec, now);
       if (next !== undefined) {
-        schedule.nextAt = next;
-        schedule.nextRuns = previewTimes(schedule.spec, now, { firstAt: next, runs: schedule.runs });
+        view.nextAt = next;
+        view.nextRuns = previewTimes(view.spec, now, { firstAt: next, runs: view.runs });
       }
     } catch { /* a spec that no longer computes has no preview */ }
-    return schedule;
+    return view;
   }
 
   next(spec: ScheduleSpec, after: number): number | undefined { return nextFire(spec, after); }
