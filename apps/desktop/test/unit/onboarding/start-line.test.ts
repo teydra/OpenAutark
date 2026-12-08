@@ -16,6 +16,7 @@ import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { register as registerChats } from '../../../src/runtime/rpc/handlers/chats.ts';
 import { register as registerApp } from '../../../src/runtime/rpc/handlers/app.ts';
+import { parseMessage } from '../../../src/shared/blocks/parse.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -122,6 +123,27 @@ test('an own prompt without a start part posts the greeting alone; the shipped p
   h.settings.update({ profile: { language: 'en' } });
   const fallback = setupLines({ ...h.services, prompts: undefined } as unknown as RuntimeServices);
   assert.deepEqual(fallback, { start: '', answer: "Hi Lena Hess, I'm your Manager. What should I do first?" });
+});
+
+const PASSWORD_IMPORT = {
+  de: [/^Soll ich die in deinem Browser gespeicherten Passwörter übernehmen\? Sie landen ungelesen/, 'Ja, Passwörter übernehmen', 'Nein, keine Passwörter'],
+  fr: [/^Veux-tu que j’importe les mots de passe enregistrés dans ton navigateur \? Ils vont sans être lus/, 'Oui, importer les mots de passe', 'Non, sans mots de passe'],
+  es: [/^¿Importo las contraseñas guardadas en tu navegador\? Se guardan sin leerlas/, 'Sí, importar contraseñas', 'No, sin contraseñas'],
+  en: [/^Shall I import the passwords saved in your browser\? They go unread/, 'Yes, import passwords', 'No, skip passwords'],
+} as const;
+
+test('all four greetings ask for explicit permission to import browser passwords in both modes', () => {
+  const h = withServices(harness());
+  for (const [language, [question, yes, no]] of Object.entries(PASSWORD_IMPORT)) {
+    for (const mode of ['secure', 'trust'] as const) {
+      h.settings.update({ profile: { language }, security: { mode } });
+      const { answer } = setupLines(h.services);
+      const blocks = parseMessage(answer).flatMap((part) => part.kind === 'ui' && part.result.ok && part.result.block.type === 'choice' ? [part.result.block] : []);
+      assert.equal(blocks.length, 1, language + ': a separate question, not assumed as part of setup');
+      assert.match(String(blocks[0].question), question);
+      assert.deepEqual(blocks[0].options, [yes, no].map((label) => ({ label, value: label })), 'both replies name what they authorize or decline');
+    }
+  }
 });
 
 test('every shipped language has the optional list; other languages get English; Secure mode asks for its own area', () => {

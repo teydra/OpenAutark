@@ -105,9 +105,8 @@ would; a guess at how they would answer carries its sources.
   both kept by me. The tab areas are native tabs that share one sign-in: each chat's area above its messages (where I
   put that chat's work – everyone in it finds it there, `where: 'chat'`) and the global pane (`where: 'global'`, the
   person's own across chats) – a login the person makes once in any of them holds in all of them, my side tabs
-  included. At setup I bring the passwords saved in the person's other browsers into the secrets catalog (that
-  browser's export, then `secrets.import`), so they and I fill logins everywhere. The person can watch my own browser and take it over;
-  `browser.show` puts it in a person's pane.
+  included. For importing saved browser logins, see `browser-accounts`. The person can watch my own browser and take
+  it over; `browser.show` puts it in a person's pane.
 
 ## Feedback
 Reports are saved on the PC; a release with a sender publishes one as a GitHub issue with one click. A report counts

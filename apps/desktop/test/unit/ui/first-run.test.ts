@@ -118,7 +118,7 @@ test('30.11.2026 (Felix, first minute): what Autark does and needs, the mode que
   const about = read('AboutCard.tsx');
   const body = about.slice(about.indexOf('return ('));
   const [mode, fields, share] = ['first-run-mode', 'first-run-fields', 'first-run-share'].map((name) => body.indexOf(name));
-  assert.ok(mode > 0 && mode < fields && fields < share, 'the mode choice heads the card, the ticks come last');
+  assert.ok(mode > 0 && mode < share && share < fields, 'the mode and sharing choices stay together at the top');
   assert.match(about, /MODE_QUESTION = 'How far may your team go\?'/);
   assert.match(about, /aboutDefaults\(settings\.value, conversations\.value\)/, 'what is preselected: onboarding/about-defaults.test.ts');
   const ai = read('AiCard.tsx');
