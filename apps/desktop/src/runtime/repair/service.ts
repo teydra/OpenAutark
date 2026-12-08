@@ -12,7 +12,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { DiagnosticsExport, RepairState, StartProblem } from '../../shared/model/repair.ts';
+import { needsKeyring, type DiagnosticsExport, type RepairState, type StartProblem } from '../../shared/model/repair.ts';
 import { MIN_UPGRADE_SCHEMA, OLD_FOLDER } from '../../shared/model/old-profile.ts';
 import { downloadName } from '../../shared/model/autark-releases.ts';
 import { exportCompanyData } from './export-data.ts';
@@ -105,12 +105,12 @@ export class RepairService {
     };
   }
 
-  /** Start normally again. Without a keyring the whole app starts again (only a new process asks the keyring anew), and
+  /** Start normally again. Without a usable keyring the whole app starts again (only a new process asks the keyring anew), and
    *  the boot journal stays untouched: that check runs before it is opened (boot.ts). */
   retry(): Promise<{ ok: true }> {
     return this.once(async () => {
       this.assertActive();
-      if (this.deps.problem?.code === 'keyring_unavailable') {
+      if (needsKeyring(this.deps.problem?.code)) {
         if (!this.deps.host.repairRelaunch) throw new WorkforceError('unavailable', 'Opening Autark again is not available here.');
         this.deps.log?.info('repair: retry requested (app relaunch)');
         await this.deps.host.repairRelaunch();
@@ -128,7 +128,7 @@ export class RepairService {
   restore(id: string): Promise<{ ok: true; kept: string }> {
     return this.once(async () => {
       this.assertActive();
-      if (this.deps.problem?.code === 'keyring_unavailable') throw new WorkforceError('conflict', 'Set up the system keyring before restoring data.');
+      if (needsKeyring(this.deps.problem?.code)) throw new WorkforceError('conflict', 'Set up the system keyring before restoring data.');
       if (this.deps.problem?.code === 'device_key_unavailable') throw new WorkforceError('conflict', 'Restoring a copy does not recover the device identity key.');
       const source = typeof id === 'string' ? upgradeBackupFile(this.deps.dataDir, id) : undefined;
       if (!source) throw new WorkforceError('not_found', 'This copy is no longer there.', { details: { id } });

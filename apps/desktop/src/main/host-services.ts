@@ -45,6 +45,8 @@ export interface NotificationLike {
 
 export interface HostServicesDeps extends TimerHooks {
   safeStorage: SafeStorageLike;
+  /** Linux: whether the Secret Service's default keyring is missing or locked (linux-keyring.ts). */
+  keyringStillClosed?(): Promise<boolean>;
   shell: { openExternal(url: string): Promise<void>; openPath(path: string): Promise<string>; showItemInFolder(path: string): void; beep(): void };
   idleSeconds(): number; // powerMonitor.getSystemIdleTime
   powerSaveBlocker: { start(type: 'prevent-app-suspension'): number; stop(id: number): unknown };
@@ -131,6 +133,7 @@ export class HostServices {
   private readonly blockers = new Set<number>();
   private notifications: Array<{ tag?: string; notification: NotificationLike }> = [];
   private soundAt = -Infinity; // when a notification last sounded
+  private keyringOpened = false; // Linux: the keyring gave its key once
 
   constructor(deps: HostServicesDeps) {
     this.deps = deps;
@@ -223,9 +226,14 @@ export class HostServices {
     // task_e0x770nd: without D-Bus the backend still names gnome_libsecret and the async encryptor falls back to the fixed key;
     // only the synchronous check sees the missing keyring. Linux only – on macOS it would read the Keychain a second time.
     if (linux) {
+      // The password window was closed: the synchronous check below would only open it again (linux-keyring.ts).
+      if (!this.keyringOpened && backend === 'gnome_libsecret' && await this.deps.keyringStillClosed?.()) {
+        return 'The keyring was not unlocked or set up. Autark needs it to store secrets safely; Try again asks for its password again.';
+      }
       let keyring = false;
       try { keyring = this.deps.safeStorage.isEncryptionAvailable?.() === true; } catch { keyring = false; }
       if (!keyring) return noKeyring;
+      this.keyringOpened = true;
     }
     return undefined;
   }

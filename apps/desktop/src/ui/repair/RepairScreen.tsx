@@ -3,15 +3,15 @@
 // start). It says what happened in plain words with the technical line below, and offers Try
 // again, Restore for each copy from before an update this version can open (after a confirmation;
 // the replaced data is kept) and Export diagnostics (a redacted file shown in the file manager).
-// Without a keyring it is one big Try again (the app starts again and checks anew), a small Help
-// link, and everything else behind More….
+// Without a keyring, or while it waits for its password, it is one big Try again (the app starts again and asks
+// anew), a small Help link, and everything else behind More….
 // A retry or restore stays busy only until the restarted runtime answers again (screenStatus): when
 // it lands on the repair screen again, every button works again and the screen says so.
 // Owns: the screen. Never: changes data itself (the runtime does on the person's click), or shows a
 // secret (the problem detail is redacted by the runtime).
 
 import { useState } from 'preact/hooks';
-import type { RepairReleases, RepairState } from '../../shared/model/repair.ts';
+import { needsKeyring, type RepairReleases, type RepairState } from '../../shared/model/repair.ts';
 import { confirm, ConfirmHost } from '../lib/dialog.tsx';
 import { errorText } from '../lib/rpc.ts';
 import { fullDate } from '../lib/format.ts';
@@ -29,8 +29,8 @@ export function RepairScreen(props: { state: RepairState }) {
   const [releases, setReleases] = useState<{ page: number; result: RepairReleases } | null>(null);
   if (!problem) return null;
   const needed = problem.bridgeVersions?.[0];
-  const needsKeyring = problem.code === 'keyring_unavailable';
-  const canRestore = !needsKeyring && problem.code !== 'device_key_unavailable';
+  const keyringNeeded = needsKeyring(problem.code);
+  const canRestore = !keyringNeeded && problem.code !== 'device_key_unavailable';
   const copies = state.backups.filter((copy) => restorable(copy, state.appSchema));
   const text = problemText(problem, copies, os === 'linux');
   const twoChoices = !!needed || problem.code === 'data_unreadable';
@@ -89,8 +89,8 @@ export function RepairScreen(props: { state: RepairState }) {
         <Icon name="warning-circle" size={28} />
         <h1 id="repair-title">{text.title}</h1>
         {text.body.map((line) => <p key={line}>{line}</p>)}
-        {problem.detail && !twoChoices && !needsKeyring && <p class="repair-detail">{problem.detail}</p>}
-        {needsKeyring ? (
+        {problem.detail && !twoChoices && !keyringNeeded && <p class="repair-detail">{problem.detail}</p>}
+        {keyringNeeded ? (
           <>
             <Button variant="primary" class="repair-main" busy={busy === 'retry'} disabled={busy !== null} onClick={() => void retry()}>Try again</Button>
             <div class="repair-links">
@@ -156,9 +156,9 @@ export function RepairScreen(props: { state: RepairState }) {
             </div>
           </section>
         )}
-        {!twoChoices && (!needsKeyring || more) && (
+        {!twoChoices && (!keyringNeeded || more) && (
           <div class="repair-actions">
-            {needsKeyring && <Button disabled={busy !== null} onClick={toggleVersions} aria-expanded={versionsOpen}>Other version…</Button>}
+            {keyringNeeded && <Button disabled={busy !== null} onClick={toggleVersions} aria-expanded={versionsOpen}>Other version…</Button>}
             {state.canExportData && <Button busy={busy === 'export'} disabled={busy !== null} onClick={() => void exportZip()}>Export my data</Button>}
             {state.canStartFresh && <Button busy={busy === 'fresh'} disabled={busy !== null} onClick={() => void fresh()}>Start fresh – keep my old data</Button>}
             <Button busy={busy === 'diagnostics'} disabled={busy !== null} onClick={() => void diagnostics()}>Export diagnostics</Button>
