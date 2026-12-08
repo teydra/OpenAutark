@@ -185,7 +185,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const canSignOut = cli && SIGN_OUT.has(account.provider) && account.state !== 'needs_login';
   const repair = account.state === 'needs_login' && !signIn ? repairText(account) : undefined;
   const hint = hintOf(account, repair, listed.length);
-  const extra = extraUsageView(account); // a plan login: the switch for the provider's extra usage, or why it has none
+  const signedIn = account.state !== 'needs_login'; // a signed-out plan row shows its sign-in line, nothing about quota or paid extra
+  const extra = signedIn ? extraUsageView(account) : undefined; // a plan login: the switch for the provider's extra usage, or why it has none
   const credits = creditsPossible(account); // an Anthropic/OpenAI key: no sign-in, no reset in its slot
   const menu = (): MenuSection[] => {
     const order: MenuItem[] = [];
@@ -222,7 +223,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
         {!plan && dailyLines(account.limits, now).map((line) => <div key={line} class="account-credits-hint account-quota">{line}</div>)}
         {credits && <div class="account-credits-hint">{CREDITS_HINT}</div>}
         {credits && account.provider === 'compatible' && isDashScopeBaseUrl(account.baseUrl) && <div class="account-credits-hint">{COMPATIBLE_CREDITS_NOTE}</div>}
-        {plan && <LimitBars account={account} />}
+        {plan && signedIn && <LimitBars account={account} />}
         {showModels && listed.length > 0 && <div class="account-models">{listed.map((model) => shortModelName(model.name) || model.model).join(' · ')}</div>}
         {extra && (
           <div class="account-extra" data-possible={extra.possible}>

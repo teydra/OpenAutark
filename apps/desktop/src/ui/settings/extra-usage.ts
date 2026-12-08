@@ -23,13 +23,12 @@ const LABELS: Partial<Record<Account['provider'], string>> = {
   codex: 'When the plan runs out: continue with ChatGPT credits',
 };
 
-/** What a plan login's extra-usage switch shows; undefined for a row without one (an API key, a local server, a signed-out plan that has none). */
-export function extraUsageView(account: Pick<Account, 'auth' | 'provider' | 'plan' | 'extraUsage'> & Partial<Pick<Account, 'state'>>): ExtraUsageView | undefined {
+/** What a plan login's extra-usage switch shows; undefined for a row without one (an API key, a local server). */
+export function extraUsageView(account: Pick<Account, 'auth' | 'provider' | 'plan' | 'extraUsage'>): ExtraUsageView | undefined {
   if (account.auth !== 'cli') return undefined;
   const label = LABELS[account.provider] ?? 'When the plan runs out: continue with paid extra usage';
   const can = extraUsageOf(account);
-  // a signed-out row has no quota to wait for; its 'Sign-in needed' says what to do
-  if (!can.ok) return account.state === 'needs_login' ? undefined : { label, hint: can.why, possible: false };
+  if (!can.ok) return { label, hint: can.why, possible: false };
   const on = account.extraUsage === true;
   if (account.provider === 'claude') {
     return { label, possible: true, hint: on
