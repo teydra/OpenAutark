@@ -41,6 +41,7 @@ export const installSteps = {
       <li>Close the window. Then double-click the file.</li>
     </ol>
     <p><strong>Nothing happens?</strong> Check that the box or switch from step 3 is on. Then double-click the file again.</p>
+    <p><strong>No window on Ubuntu?</strong> Click the ${app.name} icon in the top bar. Then choose: ${ui('Open')}</p>
     <p>Still nothing? <a href="${maker.contactUrl}">Get help with ${app.name} on Linux</a>. Tell us which Linux version you use.</p>
     <details class="more-ways">
       <summary>Other ways to install</summary>
