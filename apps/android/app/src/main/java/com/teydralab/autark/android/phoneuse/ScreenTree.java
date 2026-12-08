@@ -48,6 +48,29 @@ public final class ScreenTree {
         return out;
     }
 
+    /** phone.ui_tree with bubble: Autark's own overlay windows, then the app under them. Each overlay stands under a row
+     *  that says whose elements these are and whether the AI's finger reaches them. They come first: the PC shows only the
+     *  first lines of a long tree. */
+    public static List<Map<String, Object>> withOverlays(List<Node> overlays, Node app) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Node overlay : overlays) {
+            if (!overlay.visible() || out.size() >= MAX) continue;
+            String id = overlay.id() == null ? "" : overlay.id();
+            Map<String, Object> head = new LinkedHashMap<>();
+            head.put("depth", 0);
+            head.put("parent", -1);
+            head.put("cls", "AutarkOverlay");
+            head.put("desc", id.endsWith(":id/autark_ai_bar") ? "Autark's AI bar over the app: the person's own controls, my taps pass through it"
+                    : id.endsWith(":id/autark_todo") ? "Autark's to-do button over the app: phone.tap with bubble true reaches it"
+                    : "Autark's own overlay over the app");
+            int at = out.size();
+            out.add(head);
+            walk(overlay, at, 1, out, null);
+        }
+        if (app != null) walk(app, -1, 0, out, null);
+        return out;
+    }
+
     private static void walk(Node node, int parent, int depth, List<Map<String, Object>> out, List<Node> visited) {
         if (out.size() >= MAX || depth > 60) return;
         if (!node.visible() && parent >= 0) return;

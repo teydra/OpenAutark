@@ -1,5 +1,5 @@
 // Owns: the Android side of the anonymous usage count (owner 25.11.2026, README › What Autark counts): the prefs 'usage'
-// (the switch, and the last hour counted), the counter's address from assets/usage/receiver.json (the project and public web
+// (the switch, and the last hour counted with the earlier days of the last 7), the counter's address from assets/usage/receiver.json (the project and public web
 // key of the feedback receiver – app/build.gradle copies it from apps/desktop/resources/feedback; no secret), one worker
 // thread and the one POST. MainActivity calls resumed() when the app comes to the front and paused() when it leaves: in
 // front, touch() runs at once and every 15 minutes (the hour is UsageCounter's); in the background nothing runs at all.
@@ -76,7 +76,7 @@ public final class UsageCount {
     /** The switch (settings: Anonymous usage count); on unless the person turned it off. */
     public static boolean on(Context context) { return counter(context).on(); }
 
-    /** The switch changes: off sends nothing from now on and drops the stored hour at once. */
+    /** The switch changes: off sends nothing from now on and drops the stored hour and days at once. */
     public static void set(Context context, boolean on) {
         counter(context).set(on);
         if (!on) HANDLER.removeCallbacks(TICK);

@@ -164,7 +164,7 @@ Autark's agents act for you; that is what the app is for. You choose how far the
 mode** gives your team the run of your PC, and it can even unlock Windows for you. **Secure mode** lets you close what you
 want (files, commands, web, apps, messages, accounts, money), and the app enforces it, not a prompt.
 
-> **Status.** Both modes are in the current release; you choose one on the first start (Trust AI is preselected) and
+> **Status.** Both modes are in the current release; you choose one on the first start (Secure is preselected) and
 > can switch in Settings › Security. Secure mode is new and has had no outside audit yet.
 
 **Trust AI mode** is the open system.
@@ -184,8 +184,9 @@ want (files, commands, web, apps, messages, accounts, money), and the app enforc
 - Computer control: all apps, chosen apps, or ask every time.
 - Accounts and stored passwords, Autark's own setup, hiring and changing agents, money.
 - When an agent needs something that is closed, the app asks you: once, always for this setting, or always for this place.
-- Spending money is closed for good and stored cards are locked. Agents never operate Autark's own window or change the
-  security settings. The lock screen and Windows prompts stay closed.
+- Spending money is closed for good: stored cards are locked and the pay or order buttons the app recognises in its
+  browser are refused; a payment it cannot see is held back only by the agents' rules. Agents never operate Autark's own
+  window or change the security settings. The lock screen and Windows prompts stay closed.
 
 **Layers you have today:** secrets only as `secret://…` handles, with values masked and kept out of model text; a brake on
 **Ctrl+Alt+Shift+X** that stops every agent on the PC; backups of the data folder and of the database before each update;
@@ -197,8 +198,8 @@ under a separate operating-system user or in a virtual machine, and connect only
 ## Network connections
 
 Autark has **no crash reporting and no tracking of what you do**. The one thing it counts is described in
-[What Autark counts](#what-autark-counts): an anonymous number of how often Autark is used. It is always on and has no
-switch. These are the
+[What Autark counts](#what-autark-counts): an anonymous number of how often and how regularly Autark is used. It is
+always on and has no switch. These are the
 connections the app makes. Settings named below live in `settings.json` in Autark's data folder and in the Settings
 pages.
 
@@ -208,7 +209,7 @@ pages.
 |---|---|---|---|
 | GitHub (`github.com/teydra/OpenAutark`) | Update check and download | Desktop: every minute while the window is open, every 15 minutes in the tray. Android: every 30 minutes | The check has no switch. Downloads start only on your click unless `autoDownloadUpdates` is on |
 | Meeting server (`telecoding-relay.onrender.com`, ours) | Your PCs and phones find each other by Remote ID; a phone that cannot reach the PC directly is tunnelled through it. It sees addresses and end-to-end encrypted bytes | While the app runs | `devices.relay: ""`, or your own server ([services/remote-relay](services/remote-relay/README.md)) |
-| Usage counter (Google Firestore, project of ours) | Adds 1 to a number: the platform and the hour. See [What Autark counts](#what-autark-counts) | At most once an hour, and only while Autark is being used | No switch (always on) |
+| Usage counter (Google Firestore, project of ours) | Adds 1 to a number: the platform and the hour; once a day also on how many of the last 7 days it was used (a number 1–7). See [What Autark counts](#what-autark-counts) | At most once an hour, and only while Autark is being used | No switch (always on) |
 | STUN (`stun.cloudflare.com`) | Two of your PCs learn their public address for a direct WebRTC connection (phones have no WebRTC way since 02.12.2026) | When a PC links to another one that no address reaches | `devices.stun: []` or `devices.rtc: false` |
 | OpenRouter (`openrouter.ai/api/v1/models`) | Public price list of AI models | One GET a day, sends no data of yours | No switch |
 | `openautark.com/model-priors.json` (ours) | Our rating of AI models, a static file | One GET a day, sends no data of yours | No switch |
@@ -245,18 +246,24 @@ servers are contacted only when we build a release, never by the app.
 
 ## What Autark counts
 
-We want to know whether anyone uses Autark, so installed copies add 1 to a counter. This is everything that is sent:
+We want to know whether anyone uses Autark and whether they keep using it, so installed copies add 1 to a counter. This
+is everything that is sent:
 
 - **What:** one request to our Firestore project (`autark-feedback-7`) that raises the number `n` of the document
   `use/<UTC day>-<platform>-<UTC hour>` by 1, for example `use/2026-11-25-windows-15`. On the first count of a UTC day it
-  also raises `dev` by 1, which gives a rough count of devices per day.
+  also raises `dev` by 1, which gives a rough count of devices per day, and one of `d1` … `d7` by 1: on how many of the
+  last 7 UTC days, today included, this device was used. A device used today and on two of the six days before raises
+  `d3`. The number is all that is sent – not which days – and nothing links it to the number of another day.
 - **Platform:** `windows`, `mac`, `linux` or `android`. Nothing else: no device or install ID, no version, no language, no
   company, agent, user, model, chat, file or other content. Google receives the request's IP address as with any
   connection; we store none, and the database rules accept no other field.
 - **When:** at most once per device per UTC hour, and only in an hour in which Autark was used – on a PC when you send a
   message or an agent starts a turn, on Android while the app is in front. A closed or idle Autark sends nothing.
-- **What stays on the device:** only the last hour that was counted (one line), so it does not count twice. Failed
-  counts are dropped, not retried, and never slow Autark down.
+- **What stays on the device:** one line: the last hour that was counted, so it does not count twice, and the earlier
+  days of the last 7 on which a count got through, to work out that number. Older days are dropped. Failed counts are
+  dropped, not retried, and never slow Autark down; a day on which none got through is not in the number.
+- **What the number cannot say:** each device counts for itself, so one person with two PCs and a phone is three. Where
+  only few devices of a platform count in an hour, the counters are small – they still carry no identity.
 - **Always on:** since 02.12.2026 there is no switch on the desktop: the count is part of using Autark. An old
   `usage.count: false` in `settings.json` is still read but ignored. The Android app still has its own switch in its
   first-start screen and Settings until it is rebuilt without one.
@@ -278,15 +285,16 @@ signed rows (each installation signs with its own key) to two Firestore collecti
 Action reads them and writes the index. The scripts are in [`services/library/`](services/library/README.md);
 [`library/`](library/README.md) in this repository describes the format.
 
-- **Sharing is on by default.** An agent that finds one of its skills or notes worth sharing may publish it without
+- **A new company starts with sharing unticked** in the first run. Where sharing is on (you ticked it, or the company was
+  set up while the box came ticked), an agent that finds one of its skills or notes worth sharing may publish it without
   asking you. What it shares is public and CC0.
 - **Three checks run on your PC first**, and a text that fails one stays on your PC: stored secrets are looked for
   (the text must come through the secrets redaction unchanged); a pattern check refuses file paths, e-mail addresses
   and private network addresses; and a model checks for names of people, companies, customers, projects and accounts.
   Without a model for that check nothing is shared. The index Action refuses key-like text once more.
 - **These checks are careful, not a guarantee.** If you keep private work in Autark, turn sharing off.
-- **Turning it off:** set `library.publish: false` in `settings.json`. From the version after 0.3.9 the first run asks
-  about it with a ticked box you can untick, and Settings › Security has the switch. Agents can still search and read
+- **Turning it off:** set `library.publish: false` in `settings.json`, or use the switch in Settings › Security. The
+  first run asks about it, and an update keeps your choice. Agents can still search and read
   the library.
 
 ## Who is behind it

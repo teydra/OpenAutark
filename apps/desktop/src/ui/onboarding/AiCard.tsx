@@ -23,7 +23,10 @@
 // not on this card.
 // 08.12.2026: a key billed per use got no reply after the first run – paid use is off by default (runtime
 // accounts/paid-lock.ts) and the setup never said so. While such a key is connected, one row asks; Yes switches it on.
-// Owns: this card, its two lines and that question. Never: another settings write (the uses stay as they are;
+// 08.12.2026 (Sara's first-setup finding): what was added with a key or a server address has a row here, one that does
+// not answer says so on it (ModelSetup `connections`), and while Continue is grey a visible line says why – not a
+// tooltip. The line's place is always there, so nothing moves when it goes.
+// Owns: this card, its two lines, that question and that line. Never: another settings write (the uses stay as they are;
 // Settings › Models picks one).
 
 import { useState } from 'preact/hooks';
@@ -34,7 +37,7 @@ import { ActionButton, Row, useBusy } from '../settings/controls.tsx';
 import { ModelSetup } from '../settings/ModelSetup.tsx';
 import { asksPaidUse, nextStep, noUsableModel, previousStep } from './first-run-model.ts';
 import { goStep } from './first-run.ts';
-import { Card } from './parts.tsx';
+import { Card, StatusLine } from './parts.tsx';
 
 /** Where a task's content goes (the AI you connect) and where dictation and calls go (their own route): a lead-in and its text. */
 export const PROVIDER_HEAD = 'Where your content goes:';
@@ -43,6 +46,8 @@ export const VOICE_HEAD = 'Dictation and calls:';
 export const VOICE_TEXT = 'With a ChatGPT plan connected, recordings go to OpenAI, which keeps a copy – even if you work with Claude. Without one, this computer transcribes them; if it can\'t, a connected AI may get the audio. You can change this in Settings › Models.';
 
 export const PAID_KEY_QUESTION = 'This key is billed per use. Allow Autark to use it?';
+/** Why Continue is grey. */
+export const CONTINUE_WAITS = 'Continue needs one AI that answers.';
 
 export function AiCard() {
   const [busy, setBusy] = useState<'next' | 'back' | null>(null);
@@ -56,10 +61,10 @@ export function AiCard() {
   return (
     <Card id="first-run-ai" title="AI" actions={<>
       <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => move('back')}>Back</Button>
-      <Button variant="primary" busy={busy === 'next'} disabled={silent || busy !== null} title={silent ? 'Connect one AI first' : undefined} onClick={() => move('next')}>Continue</Button>
+      <Button variant="primary" busy={busy === 'next'} disabled={silent || busy !== null} onClick={() => move('next')}>Continue</Button>
     </>}>
       <div class="first-run-rows">
-        <ModelSetup />
+        <ModelSetup connections />
         {asksPaidUse(accounts.value, settings.value) && (
           <Row label={PAID_KEY_QUESTION}>
             <ActionButton variant="primary" label="Yes" busy={allowing} onClick={() => void allow(() => updateSettings({ routing: { allowPaidFallback: true } }))} />
@@ -68,6 +73,7 @@ export function AiCard() {
       </div>
       <p class="first-run-note"><span class="first-run-note-head">{PROVIDER_HEAD}</span> {PROVIDER_TEXT}</p>
       <p class="first-run-note"><span class="first-run-note-head">{VOICE_HEAD}</span> {VOICE_TEXT}</p>
+      <StatusLine text={silent ? CONTINUE_WAITS : undefined} />
     </Card>
   );
 }

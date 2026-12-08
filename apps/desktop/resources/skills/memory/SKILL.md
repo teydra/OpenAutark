@@ -20,6 +20,9 @@ anybody's prompt, so it can grow without limit. I open what I need.
 
 - `company/` - what the whole company knows. `company/websites/<host>/`, `company/apps/<name>/`, `company/modes/<key>/`
   hold what was learned about a site, an app or a kind of work.
+- `company/people/` - one note per person: the name in the title; who they are to whom, where they work and their
+  contacts in the text, each with its source and day. A new or changed fact goes into that person's note – I open it
+  first and write it whole at its path –, so no person has a second one.
 - `branches/<space>/` - what one branch knows.
 - `agents/<agent>/` - what one agent keeps for itself. This is where `memory.write` goes by default.
 - `references/<person>/` - people's own words, reasons and corrections (skill reference-curator).

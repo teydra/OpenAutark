@@ -7,9 +7,10 @@
 
 import { compareAppVersions } from '../../shared/model/devices.ts';
 
-/** The oldest PC version this interface works with: the release whose methods and settings it uses (v0.3.35: voice.engine,
- * the call voice the Calls page reads and saves). */
-export const OLDEST_PC = '0.3.35';
+/** The oldest PC version this interface works with: the release whose methods and settings it uses (v0.3.36: AI › "How
+ * agents work – your own lines", AI › "Parts at once" (ai.partsAtOnce), Models › the Grok Build and Kimi Code install rows;
+ * found by the phone Settings audit 08.12.2026). */
+export const OLDEST_PC = '0.3.36';
 
 /** True when a PC that names `version` is at least OLDEST_PC; anything unreadable is not. */
 export function pcFits(version: unknown, oldest: string = OLDEST_PC): boolean {

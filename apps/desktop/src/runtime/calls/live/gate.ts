@@ -7,7 +7,7 @@
 //      addressed (the Bridge wakes it if idle); "alle / everyone" brings nobody new and keeps the voice live.
 //   2. Otherwise, while listening agents exist, the listener pass: Luna reads a roster card per listening agent
 //      (roster-cards.ts) and the call's last lines and answers {live, bids ≤ 2} (gate-prompt.ts, call-floor.ts
-//      ListenerAnswer) within 2.5 s. live false sets the voice quiet. Without a call floor (Settings.calls.floor 'off', or
+//      ListenerAnswer) within GATE_TIMEOUT_MS. live false sets the voice quiet. Without a call floor (Settings.calls.floor 'off', or
 //      no agent besides the lead) each bid brings its agent in (by 'gate', why = the first bid's about) – today's pick.
 //      With a floor the bids go to it (calls/floor, F1) and wait as "wants to speak" until the floor is open; the bids
 //      carry the person's newest final the pass read, so a pass older than what the ear heard since is dropped there.
@@ -21,6 +21,7 @@
 // model ask. Only the asks of one call run one after the other (one in flight); one that waited behind a newer moment is
 // not asked – a sentence only behind a newer sentence –, and an answer a newer sentence overtook changes nothing (review
 // 07.12.2026, P3-4, P3-5, P3-7, P3-8).
+// A call that ends while Luna thinks stops that ask and gets no decision: neither an answer nor a timeout.
 // A name said right after Luna picked someone else is logged as a miss (time, pick, correction) for tuning the prompt.
 // Owns: the decision and its effects on roles and voice mode. Never: opens a voice session, wakes or relays to an agent
 // (the Bridge, P2), the floor's rules (calls/floor) or reads audio – it sees the hub's state and the sentence only.
@@ -33,8 +34,12 @@ import type { GateInput } from './gate-prompt.ts';
 import { addressesEveryone, namedAgents } from './names.ts';
 import { personSource } from './stop-detector.ts';
 
-/** Luna's answer time at most before the lead simply keeps speaking. */
-export const GATE_TIMEOUT_MS = 2_500;
+/**
+ * Luna's answer time at most before the lead simply keeps speaking (it speaks meanwhile anyway; a newer sentence voids the
+ * answer). Above the model's slow tail, not inside it: 08.12.2026 on gpt-6-luna the direct request's p99 was 2.6 s
+ * (max 2.8 s), so the 2.5 s before cut good answers.
+ */
+export const GATE_TIMEOUT_MS = 4_000;
 /** A name said this soon after a Luna pick of someone else counts as a miss. */
 const MISS_WINDOW_MS = 30_000;
 
@@ -116,6 +121,8 @@ export class Gate {
   private readonly chains = new Map<string, Promise<unknown>>();
   private readonly asks = new Map<string, GateAsk>();
   private readonly picked = new Map<string, { at: number; pick: string[] }>();
+  /** The ask of each call that runs now (one in flight per call). */
+  private readonly running = new Map<string, AbortController>();
 
   /** Each call's newest moment and newest sentence, by one running number. */
   private readonly newest = new Map<string, { moment: number; sentence: number }>();
@@ -139,8 +146,10 @@ export class Gate {
     return this.queue(callId, () => this.newest.get(callId)?.moment === number, () => this.after(callId, agentId, number));
   }
 
-  /** The call ended: its Luna conversation goes. */
+  /** The call ended: the ask that runs stops and its Luna conversation goes. */
   end(callId: string): void {
+    this.running.get(callId)?.abort();
+    this.running.delete(callId);
     this.asks.delete(callId);
     this.chains.delete(callId);
     this.picked.delete(callId);
@@ -223,6 +232,7 @@ export class Gate {
     const input: GateInput = { ...moment, lead: { agentId: state.lead, name: lead?.name ?? state.lead }, cards: candidates.map((agent) => this.deps.card(state, agent.agentId)) };
     const heard = heardOf(state);
     const answer = await this.withTimeout(callId, input);
+    if (!this.newest.has(callId)) return undefined; // the call ended while Luna thought
     // the person said more while Luna thought: that sentence has its own decision, this answer has no effect
     if ((this.newest.get(callId)?.sentence ?? 0) > number) {
       hub.setGate(callId, { pending: false });
@@ -247,6 +257,7 @@ export class Gate {
   /** Luna's answer, or undefined after the timeout or an error (logged). */
   private async withTimeout(callId: string, input: GateInput): Promise<unknown> {
     const cut = new AbortController();
+    this.running.set(callId, cut);
     let timer: unknown;
     const timeout = new Promise<undefined>((resolve) => {
       timer = this.deps.timers.set(() => { cut.abort(); resolve(undefined); }, this.deps.timeoutMs ?? GATE_TIMEOUT_MS);

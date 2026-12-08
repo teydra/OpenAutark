@@ -20,6 +20,9 @@ export interface PhoneStepOptions {
   job?: string;
   /** The agent acting: the app's bubble names it (feedback 16.11.2026 F16). */
   by?: string;
+  /** See and reach Autark's own overlays, to check them (the Autark app, which hides them from the AI otherwise):
+   *  screenshot and uiTree include its bubble and to-do button, tap lands on the to-do button. ADB hides nothing. */
+  bubble?: boolean;
 }
 
 /** What phone.say brought back: the person's answer when it asked. */

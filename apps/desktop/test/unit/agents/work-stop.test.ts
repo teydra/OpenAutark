@@ -37,7 +37,7 @@ test('Stop: every running turn ends at once (mid-call too), nothing starts until
   const call = h.executor.last();
   runs.start({ id: call.request.runId, agentId: 'ag_tom', conversationId: chat.id, trigger: 'message' });
   // Our external call in flight: the registry marks it unknown when the abort cuts it (tools/registry.ts).
-  const pay = runs.item(call.request.runId, { kind: 'tool_call', name: 'payments.pay', data: { callId: 'c1', summary: 'Pay 120 EUR to ACME', category: 'spend' }, effectStatus: 'pending' });
+  const pay = runs.item(call.request.runId, { kind: 'tool_call', name: 'payments.pay', data: { callId: 'c1', summary: 'Pay 120 EUR to ACME', category: 'write_system' }, effectStatus: 'pending' });
   call.request.signal.addEventListener('abort', () => runs.updateItem(pay.id, { effectStatus: 'unknown' }), { once: true });
   // An engine-native command without its result.
   runs.item(call.request.runId, { kind: 'tool_call', name: 'shell', data: { callId: 'n1', own: true, args: 'git push' }, effectStatus: 'none' });
