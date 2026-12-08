@@ -10,7 +10,7 @@ import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { securityOf, type Settings } from '../../../src/shared/model/system.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { aboutDefaults, libraryPatch, needsSecureNote } from '../../../src/ui/onboarding/first-run-model.ts';
+import { aboutDefaults, libraryPatch, untouchedSecure } from '../../../src/ui/onboarding/first-run-model.ts';
 import { firstRunSecurity } from '../../../src/ui/settings/security-model.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { storedSettings } from '../settings/stored.ts';
@@ -71,10 +71,9 @@ test('"Set up team again" keeps an existing company\'s mode and library setting,
 });
 
 test('Start with Secure preselected and untouched says once what Secure means (task 3.4.14); a chosen mode or a company that ran before starts at once', () => {
-  const base = { firstRun: true, chosen: undefined, mode: 'secure' as const, noted: false };
-  assert.equal(needsSecureNote(base), true, 'first run, Secure untouched: the line first');
-  assert.equal(needsSecureNote({ ...base, noted: true }), false, 'said once: Start starts');
-  assert.equal(needsSecureNote({ ...base, chosen: 'secure' }), false, 'Secure clicked on purpose');
-  assert.equal(needsSecureNote({ ...base, chosen: 'trust', mode: 'trust' }), false, 'Trust AI chosen');
-  assert.equal(needsSecureNote({ ...base, firstRun: false }), false, '"Set up again" shows the mode in force, not a preselection');
+  const base = { firstRun: true, chosen: undefined, mode: 'secure' as const };
+  assert.equal(untouchedSecure(base), true, 'first run, Secure untouched: the line first');
+  assert.equal(untouchedSecure({ ...base, chosen: 'secure' }), false, 'Secure clicked on purpose');
+  assert.equal(untouchedSecure({ ...base, chosen: 'trust', mode: 'trust' }), false, 'Trust AI chosen');
+  assert.equal(untouchedSecure({ ...base, firstRun: false }), false, '"Set up again" shows the mode in force, not a preselection');
 });

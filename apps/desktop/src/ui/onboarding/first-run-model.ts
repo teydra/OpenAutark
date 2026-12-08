@@ -110,10 +110,10 @@ export function ranBefore(settings: Pick<Settings, 'onboarding'> | null | undefi
 /**
  * 08.12.2026 (Stanislaus, task 3.4.14): Start with Secure preselected and the mode rows never touched says once what
  * Secure means before it starts – someone who clicks straight through should know why the team asks and can't do
- * everything alone. Only a company's first run (Secure is preselected only there), only until it was said once.
+ * everything alone. Only a company's first run (Secure is preselected only there); the card says it once.
  */
-export function needsSecureNote(input: { firstRun: boolean; chosen: SecurityMode | undefined; mode: SecurityMode; noted: boolean }): boolean {
-  return input.firstRun && input.chosen === undefined && input.mode === 'secure' && !input.noted;
+export function untouchedSecure(input: { firstRun: boolean; chosen: SecurityMode | undefined; mode: SecurityMode }): boolean {
+  return input.firstRun && input.chosen === undefined && input.mode === 'secure';
 }
 
 /**

@@ -40,7 +40,7 @@ import { USAGE_LINE } from '../settings/usage-count.ts';
 import { WELCOME_LANGUAGE_NAMES, welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { startSpotlight } from '../tour/Spotlight.tsx';
-import { aboutDefaults, hasCompany, libraryPatch, needsSecureNote, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
+import { aboutDefaults, hasCompany, libraryPatch, untouchedSecure, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
 import { finishFirstRun, goStep } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
 
@@ -57,7 +57,7 @@ export const MODE_LATER = 'You can change this later in Settings › Security.';
 export const SHARE_TITLE = 'Public library';
 export const SHARE_TEXT = 'Let agents share skills and notes anyone can reuse. Autark checks for private details first.';
 
-/** Said once when Start is pressed with Secure preselected and untouched (needsSecureNote). */
+/** Said once when Start is pressed with Secure preselected and untouched (untouchedSecure). */
 export const SECURE_NOTE = 'Secure: your team asks you before many steps and can\'t do everything on its own. You can switch any time in Settings › Security.';
 export const SECURE_SWITCH = 'Switch to Trust AI';
 export const SECURE_START = 'Start with Secure';
@@ -79,7 +79,8 @@ export function AboutCard() {
   const setShare = (next: boolean) => { draft.share = next; setShareState(next); };
   const [noted, setNoted] = useState(false);
   const firstRun = !ranBefore(settings.value, conversations.value);
-  const secureNote = noted && firstRun && chosenMode === undefined && mode === 'secure'; // shown once said, until the person picks a row
+  const untouched = untouchedSecure({ firstRun, chosen: chosenMode, mode });
+  const secureNote = noted && untouched; // shown once said, until the person picks a row
   const [busy, setBusy] = useState<'start' | 'back' | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
   const route = useRoutePreview(managerAgent(agents.value)?.id, undefined, [models.value], false); // asked anew when the catalog changes
@@ -88,7 +89,7 @@ export function AboutCard() {
   const canStart = busy === null && hasCompany(company);
   const start = async (pick?: SecurityMode) => {
     if (!canStart) return;
-    if (!pick && needsSecureNote({ firstRun, chosen: chosenMode, mode, noted })) { setNoted(true); return; }
+    if (!pick && untouched && !noted) { setNoted(true); return; }
     if (pick) setMode(pick);
     setBusy('start');
     setError(undefined);

@@ -1,5 +1,5 @@
 // 08.12.2026 (Stanislaus, task 3.4.14): when the AI does not really work on its own because the company runs in Secure
-// mode, it says that this is why – once per kind of step in a chat, not on every step – and the quiet "Blocked" line names
+// mode, it says that this is why – the chat is the memory: the agent tells the person unless the chat already says so – and the quiet "Blocked" line names
 // Secure mode. Only a step Secure mode itself holds (Trust AI would let it through, or only ask where Secure refuses):
 // a switch the person set to ask in both modes, and Trust AI mode, keep their text as before (security/service.ts).
 // Owns: these assertions only.
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { agent, harness } from '../chat/harness.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
-import { secureAgainText, secureReasonText, Security, SWITCH_PLACE } from '../../../src/runtime/security/service.ts';
+import { secureReasonText, Security } from '../../../src/runtime/security/service.ts';
 import { securityDefaults, type SecurityMode, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
@@ -35,19 +35,15 @@ function blockedLines(h: ReturnType<typeof setup>, chatId: string): string[] {
   return h.db.all<{ body: string; kind: string }>('SELECT body, kind FROM messages WHERE conversation_id = ?', [chatId]).filter((m) => m.kind === 'status' && m.body.startsWith('Blocked:')).map((m) => m.body);
 }
 
-test('Secure mode holds a step Trust AI would run: the agent gets the reason and where to switch, once per kind in a chat', async () => {
+test('Secure mode holds a step Trust AI would run: the reason, "Unless this chat already says so" and where to switch, on every hold', async () => {
   const h = setup('secure', { commands: 'ask' });
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  const first = await textOf(h.sec, step({ chatId: chat.id }));
-  assert.ok(first.endsWith(secureReasonText('commands', 'Mia')), first);
-  assert.match(first, /Secure mode/);
-  assert.ok(first.includes(SWITCH_PLACE));
-  const again = await textOf(h.sec, step({ chatId: chat.id, summary: 'Run: npm test' }));
-  assert.ok(again.endsWith(secureAgainText('commands', 'Mia')), again);
-  assert.ok(!again.includes(SWITCH_PLACE), 'told once, not on every step');
-  const other = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  assert.ok((await textOf(h.sec, step({ chatId: other.id }))).endsWith(secureReasonText('commands', 'Mia')), 'another chat hears it once too');
-  assert.ok((await textOf(h.sec, step({ chatId: chat.id, capability: 'web', summary: 'Open example.org' }))).endsWith(secureReasonText('web', 'Mia')), 'another kind of step in the same chat');
+  for (const req of [step({ chatId: chat.id }), step({ chatId: chat.id, summary: 'Run: npm test' }), step({ chatId: chat.id, capability: 'web', summary: 'Open example.org' })]) {
+    const text = await textOf(h.sec, req);
+    assert.ok(text.endsWith(secureReasonText(req.capability as 'commands' | 'web', 'Mia')), text);
+    assert.match(text, /Unless this chat already says so/);
+    assert.ok(text.includes('Settings › Security'));
+  }
 });
 
 test('a switch the person set to ask in both modes, and Trust AI mode, keep their text: no Secure reason', async () => {
