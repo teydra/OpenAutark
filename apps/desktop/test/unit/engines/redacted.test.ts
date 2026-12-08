@@ -87,6 +87,15 @@ test('a steer, a told call and a rebuilt history pass the same redactor; everyth
   assert.equal(engine.id, 'fake');
 });
 
+test('a steer keeps its intake callback: without it a line steered in is never read and wakes its chat again (08.12.2026)', async () => {
+  const engine = { ...recorder().engine, steerConfirms: true, steer: async (_runId: string, _text: string, taken?: () => void) => { taken?.(); return true; } } as Engine;
+  const wrapped = new EngineRegistry({ fake: () => engine }, () => (text) => text).get('fake');
+  let taken = 0;
+  await wrapped.steer!('run_1', 'a line', () => { taken++; });
+  assert.equal(wrapped.steerConfirms, true);
+  assert.equal(taken, 1);
+});
+
 test('a registry without a redactor hands out the engines as built; a failing redactor leaves the text as it is', async () => {
   const { engine } = recorder();
   assert.equal(new EngineRegistry({ fake: () => engine }).get('fake'), engine);
