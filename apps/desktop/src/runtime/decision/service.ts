@@ -72,21 +72,22 @@ export class DecisionHub implements DecisionService {
       options: request.options?.map((option) => redact(option)),
       none: request.none === undefined ? undefined : redact(request.none).trim(),
     };
-    if (clean.type !== 'choice') return this.single(clean, [], deadline);
-    const options = [...new Set((clean.options ?? []).map((option) => option.trim()).filter((option) => Boolean(option) && (!clean.none || clean.none === NONE_OPTION || option !== NONE_OPTION)))];
+    if (clean.type !== 'choice') return this.single(clean, [], redact, deadline);
+    const dropHubNone = Boolean(clean.none) && clean.none !== NONE_OPTION;
+    const options = [...new Set((clean.options ?? []).map((option) => option.trim()).filter((option) => option && !(dropHubNone && option === NONE_OPTION)))];
     if (!options.length) return NO_ANSWER;
     const none = clean.none || NONE_OPTION;
-    return this.single({ ...clean, none, options: options.includes(none) ? options : [...options, none] }, [...(request.options ?? []), ...(request.none ? [request.none] : [])], deadline);
+    return this.single({ ...clean, none, options: options.includes(none) ? options : [...options, none] }, [...(request.options ?? []), ...(request.none ? [request.none] : [])], redact, deadline);
   }
 
-  private async single(request: DecisionRequest, original: string[], deadline?: AbortSignal): Promise<DecisionResult> {
+  private async single(request: DecisionRequest, original: string[], redact: (text: string) => string, deadline?: AbortSignal): Promise<DecisionResult> {
     const startedAt = performance.now();
     const ways: Way<DecisionResult>[] = this.options.backends.map((backend) => ({
       name: backend.id,
       skip: () => (backend.available(request) ? undefined : 'not available'),
       run: async (signal) => {
         const left = request.timeoutMs === undefined ? request : { ...request, timeoutMs: Math.max(1, Math.round(request.timeoutMs - (performance.now() - startedAt))) };
-        return this.validate(await backend.decide(left, signal), request, original);
+        return this.validate(await backend.decide(left, signal), request, original, redact);
       },
     }));
     try {
@@ -105,7 +106,7 @@ export class DecisionHub implements DecisionService {
     }
   }
 
-  private validate(raw: DecisionResult, request: DecisionRequest, original: string[]): DecisionResult {
+  private validate(raw: DecisionResult, request: DecisionRequest, original: string[], redact: (text: string) => string): DecisionResult {
     const confidence = Math.max(0, Math.min(1, Number.isFinite(raw.confidence) ? raw.confidence : 0));
     if (request.type === 'choice') {
       const options = request.options ?? [];
@@ -114,7 +115,7 @@ export class DecisionHub implements DecisionService {
       if (index < 0) return { confidence: 0, by: raw.by, outcome: 'unsure' }; // unknown option = no answer
       if (options[index] === NONE_OPTION && request.none === NONE_OPTION && !original.includes(NONE_OPTION)) return { confidence, by: raw.by, outcome: sure(confidence, 'none_fit') };
       // Map back to the caller's original (un-redacted, un-trimmed) option text.
-      const back = (label: string) => original.find((option) => (this.options.redact ?? ((text: string) => text))(option).trim().toLowerCase() === label.toLowerCase()) ?? label;
+      const back = (label: string) => original.find((option) => redact(option).trim().toLowerCase() === label.toLowerCase()) ?? label;
       const choice = back(options[index]);
       return { choice, confidence, by: raw.by, outcome: sure(confidence, 'choice'), ...(request.explain ? explained(raw, options, original, choice, back, request.none) : {}) };
     }
