@@ -111,10 +111,11 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.monitor = new AccountMonitor({ accounts: this, bus: deps.bus, clock: deps.clock, log: deps.log });
     const { data, temp } = deps.paths;
     const cwd = data ? engineCwd({ data }) : temp ?? os.tmpdir(); // never the process cwd, where project config could apply
+    const failed = (id: string, message: string) => this.deps.bus.emit('account.sign_in_failed', { id, message }); // AF-024: a refusal or stop, CLI and ACP alike (08.12.2026)
     this.signIns = new SignIns({
       finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), terminal: deps.terminal, cwd,
       agentRoot: temp ?? os.tmpdir(), mkdir: deps.mkdir, urlWaitMs: deps.signInUrlMs, // Copilot CLI's window: a new folder each time, never the engine folder
-      label: (provider) => PROVIDER_LABELS[provider] ?? provider, check: (id) => this.monitor.checkNow(id), state: (id) => this.repo.get(id)?.state,
+      label: (provider) => PROVIDER_LABELS[provider] ?? provider, check: (id) => this.monitor.checkNow(id), state: (id) => this.repo.get(id)?.state, failed,
     });
     this.launches = new AcpLaunches({ finder: deps.finder, supervisor: deps.supervisor, cwd, env: deps.env, promptDir: deps.enginePrompts }); // B-049 F3
     const store = {
@@ -127,8 +128,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, ...deps.detectDeps }),
     });
     this.acp = new AcpPlans({
-      ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, engine: () => this.deps.engines().get('acp'),
-      failed: (id, message) => this.deps.bus.emit('account.sign_in_failed', { id, message }), // AF-024 (Autark-Plus #24)
+      ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, engine: () => this.deps.engines().get('acp'), failed,
     });
     this.readings = new CheckReadings(deps.log);
     this.installs = new CliInstalls({

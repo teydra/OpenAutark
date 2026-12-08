@@ -1,0 +1,55 @@
+# Owns: building the Linux packages from a pull request that touches how they are made and checking the .deb the way a
+# user gets it (.github/release-ci/linux-deb-check.sh – the same script the release runs on the tag). The .deb stays a
+# short-lived run artifact for trying it on a real desktop.
+# Never: uses a secret, writes to the repository, tags or publishes anything.
+name: Linux .deb check
+
+on:
+  pull_request:
+    paths:
+      - apps/desktop/package.json
+      - apps/desktop/package-lock.json
+      - apps/desktop/resources/linux/**
+      - apps/desktop/assets/linux-icon-512.png
+      - .github/release-ci/linux-deb-check.sh
+      - .github/release-ci/native-release-check.cjs
+      - .github/workflows/linux-deb.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-deb-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - name: Package the AppImage and the .deb
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run package -- --linux --x64
+      - name: Check the .deb as a user gets it
+        run: bash ../../.github/release-ci/linux-deb-check.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: autark-linux-x64-deb
+          path: apps/desktop/dist/autark-linux-x64.deb
+          retention-days: 7
+          if-no-files-found: error

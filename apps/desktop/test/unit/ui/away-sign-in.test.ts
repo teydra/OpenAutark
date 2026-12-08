@@ -16,7 +16,7 @@ import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { accounts } from '../../../src/ui/lib/store.ts';
 import { toasts } from '../../../src/ui/lib/toasts.ts';
 import { awaySignIn, CODE_FAILED, openAwaySignIn, submitCode } from '../../../src/ui/settings/away-sign-in.ts';
-import { AWAY_WAIT_MS, SIGN_IN_WAIT_MS, startPlanSetup, type PlanEnv } from '../../../src/ui/onboarding/plan-setup.ts';
+import { startPlanSetup, type PlanEnv } from '../../../src/ui/onboarding/plan-setup.ts';
 
 const account = (id: string, provider: string, state: Account['state']): Account =>
   ({ id, provider, label: provider === 'codex' ? 'Codex' : 'Claude Code', auth: 'cli', enabled: true, state, priority: 0, detected: false, createdAt: 1 }) as Account;
@@ -93,24 +93,24 @@ test('Claude Code: a code that did not work shows the error and starts a fresh s
   assert.equal(CODE_FAILED, 'That code did not work – open sign-in again.');
 });
 
-test('the plan button from the phone opens the sheet and waits the device code\'s 15 minutes; the PC keeps 5', async () => {
+test('the plan button from the phone opens the sheet and waits; the PC opens none (the 15 vs 5 minutes are the runtime\'s: sign-in.test.ts)', async () => {
   for (const away of [true, false]) {
     const list = signal<Account[]>([]);
-    const timers: number[] = [];
+    let waiting = 0;
     const env: PlanEnv = {
       rpc: {
         install: async () => ({}),
         add: async () => ({ ...account('acc_new', 'codex', 'needs_login'), signInUrl: DEVICE, ...(away ? { code: 'FR4A-CONBK' } : {}) }),
         recheck: async () => ({}),
+        login: async () => ({}),
       },
       accounts: list, report: () => null,
-      timer: (ms) => { timers.push(ms); return () => undefined; },
-      focus: () => () => undefined,
+      focus: () => { waiting += 1; return () => undefined; },
       show: () => undefined,
     };
     const flow = startPlanSetup('codex', env);
-    for (let i = 0; i < 20 && !timers.length; i += 1) await flush();
-    assert.deepEqual(timers, [away ? AWAY_WAIT_MS : SIGN_IN_WAIT_MS]);
+    for (let i = 0; i < 20 && !waiting; i += 1) await flush();
+    assert.equal(waiting, 1, 'the browser wait runs');
     assert.deepEqual(awaySignIn.value, away ? { id: 'acc_new', url: DEVICE, code: 'FR4A-CONBK' } : null);
     list.value = [account('acc_new', 'codex', 'ok')];
     assert.equal((await flow.done).ok, true);
