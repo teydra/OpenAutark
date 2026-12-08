@@ -2469,7 +2469,6 @@ final class TodoButton {
 
     // ------------------------------------------------------------------ the call in the bubble (BubbleCall)
 
-    /** The panel's call: it folds to the dot and the bubble listens; the first line (or the typed text) finds the agent. */
     /** An AI tap on Send, Call or the dot's end-call (phone.tap with bubble: true) stays the person's: refused, with a line. */
     private boolean aiTap() {
         if (!BubbleTyping.aiTouch()) return false;
@@ -2477,6 +2476,7 @@ final class TodoButton {
         return true;
     }
 
+    /** The panel's call: it folds to the dot and the bubble listens; the first line (or the typed text) finds the agent. */
     private void call() {
         if (busy || calling != null) return;
         if (!BubbleLock.calls(lockChoiceNow(), locked())) { // a call's spoken lines cannot each carry the lock-screen note
