@@ -14,6 +14,8 @@
 // Einfach-Runde 2 (30.11.2026, point 2): only a lease that carried an agent's turn (SpawnInput.turn, Lease.carriesTurn) warns
 // when its grace runs out and has its orphans swept when it ends – a status check or a quota reading that is killed after
 // its grace is an info line, and its end lists no processes (152 of 267 kill warnings were the two Claude check processes).
+// 08.12.2026: ending a sign-in closed the person's whole browser – none ran, so the sign-in CLI had started it as its own
+// child. A lease that may open a browser (Lease.mayOpenBrowser) is ended process by process, browsers left out.
 // Never: decides *what* or *how many* to run (engines/accounts and the dispatcher do) or polls – timers are per lease and reset by activity.
 
 import { spawn as nodeSpawn } from '../../host/child-process.ts';
@@ -68,6 +70,8 @@ export interface Lease extends LeaseInfo {
   releaseAfter(graceMs: number): Promise<void>;
   /** This process carries an agent's turn (SpawnInput.turn from its start): a kill after its grace warns, and its end sweeps for orphans. */
   carriesTurn(): void;
+  /** This process may open the person's browser (a sign-in): ending it leaves browsers and what they started running. */
+  mayOpenBrowser(): void;
   /** Resolves when the process has exited. */
   exited: Promise<number | null>;
 }
@@ -88,7 +92,7 @@ export interface SupervisorDeps {
   os?: OsLike;
   now?: () => number;
   /** Kill a process tree; default uses taskkill on Windows and process groups elsewhere. */
-  killTree?: (pid: number) => Promise<void>;
+  killTree?: (pid: number, spareBrowsers?: boolean) => Promise<void>;
   log?: { warn(message: string, data?: Record<string, unknown>): void; info?(message: string, data?: Record<string, unknown>): void };
   /** I02: decorates every child's env (undefined = the inherited env); e.g. the safe git env. */
   env?: (env: NodeJS.ProcessEnv | undefined) => NodeJS.ProcessEnv;
@@ -97,11 +101,33 @@ export interface SupervisorDeps {
    * its orphaned children. Default: the real one with the real spawn (Windows: one process listing; POSIX: its group);
    * none with an injected spawn (tests), unless given.
    */
-  reapOrphans?: (root: { pid: number; since: number; until: number }) => Promise<number>;
+  reapOrphans?: (root: { pid: number; since: number; until: number; spareBrowsers?: boolean }) => Promise<number>;
 }
 
-/** One line per process: pid, parent pid, creation time in ms (Windows PowerShell, always present). */
-const PROCESS_LIST = "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }";
+/** One line per process: pid, parent pid, creation time in ms, name (Windows PowerShell, always present). */
+const PROCESS_LIST = "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2} {3}' -f $_.ProcessId, $_.ParentProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds(), $_.Name }";
+/** The browsers a person uses, by process name (Linux cuts a name to 15 characters). */
+const BROWSER = /^(chrome|chromium(-browser?)?|msedge|firefox(-bin|-esr)?|brave(-browser)?|opera|vivaldi(-bin)?|librewolf|waterfox|zen|arc)(\.exe)?$/i;
+
+/** A listed process: `created` on Windows, `group` (its process group) on Linux. */
+export interface ProcessEntry { pid: number; parent: number; name: string; created?: number; group?: number }
+
+/**
+ * What ending `root` takes when browsers stay: `root`, its descendants and (Linux) its process group – without any
+ * browser among them and what that browser started. A child older than its parent is another's (a reused pid).
+ */
+export function treeWithoutBrowsers(list: readonly ProcessEntry[], root: number): number[] {
+  const created = new Map(list.map((entry) => [entry.pid, entry.created ?? 0]));
+  const withDescendants = (pids: Set<number>) => {
+    for (const pid of pids) { // a Set's loop also visits what it gains on the way
+      for (const entry of list) if (entry.parent === pid && (entry.created ?? 0) >= (created.get(pid) ?? 0)) pids.add(entry.pid);
+    }
+    return pids;
+  };
+  const tree = withDescendants(new Set([root, ...list.filter((entry) => entry.group === root).map((entry) => entry.pid)]));
+  const spared = withDescendants(new Set(list.filter((entry) => tree.has(entry.pid) && BROWSER.test(entry.name)).map((entry) => entry.pid)));
+  return [...tree].filter((pid) => !spared.has(pid));
+}
 
 /**
  * The orphans of `root` in a process list: its children created while it ran (a child keeps its parent's pid after the
@@ -117,7 +143,7 @@ export class Supervisor {
   private readonly spawnFn: SpawnFn;
   private readonly os: OsLike;
   private readonly now: () => number;
-  private readonly killTreeFn: (pid: number) => Promise<void>;
+  private readonly killTreeFn: (pid: number, spareBrowsers?: boolean) => Promise<void>;
   readonly log?: SupervisorDeps['log']; // B-052: also the Codex server's short notes
   private readonly envFn?: SupervisorDeps['env'];
   private readonly reapFn?: SupervisorDeps['reapOrphans'];
@@ -134,28 +160,43 @@ export class Supervisor {
     this.now = deps.now ?? Date.now;
     this.log = deps.log;
     this.envFn = deps.env;
-    this.killTreeFn = deps.killTree ?? ((pid) => this.defaultKillTree(pid));
+    this.killTreeFn = deps.killTree ?? ((pid, spareBrowsers) => this.defaultKillTree(pid, spareBrowsers));
     this.reapFn = deps.reapOrphans ?? (deps.spawn ? undefined : (root) => this.defaultReap(root));
   }
 
   /** BEFUND §5: ends the orphans a turn's lease left behind (see SupervisorDeps.reapOrphans); the count it ended. */
-  private async defaultReap(root: { pid: number; since: number; until: number }): Promise<number> {
+  private async defaultReap(root: { pid: number; since: number; until: number; spareBrowsers?: boolean }): Promise<number> {
     if (this.os.platform !== 'win32') {
+      if (root.spareBrowsers) { await this.killTreeFn(root.pid, true); return 1; }
       try { process.kill(-root.pid, 'SIGKILL'); return 1; } catch { return 0; } // its own process group (detached)
     }
+    const list = (await this.processList()).map((entry) => ({ ...entry, created: entry.created ?? 0 }));
+    const orphans = orphansOf(list, root);
+    // Sparing browsers: every orphan's tree comes from this one list (another listing takes about 2 s each) and one call ends them.
+    if (root.spareBrowsers) await this.taskkill([...new Set(orphans.flatMap((pid) => treeWithoutBrowsers(list, pid)))]).catch(() => undefined);
+    else for (const pid of orphans) await this.killTreeFn(pid).catch(() => undefined);
+    return orphans.length;
+  }
+
+  /** The processes running now (Windows: PowerShell, Linux: `ps`); empty when they cannot be listed. */
+  private async processList(): Promise<ProcessEntry[]> {
+    const win = this.os.platform === 'win32';
+    const command = win ? 'powershell.exe' : 'ps';
+    const args = win ? ['-NoProfile', '-NonInteractive', '-Command', PROCESS_LIST] : ['-A', '-o', 'pid=,ppid=,pgid=,comm='];
     const out = await new Promise<string>((resolve) => {
       let text = '';
-      const lister = this.spawnFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PROCESS_LIST], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+      const lister = this.spawnFn(command, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
       const timer = setTimeout(() => { try { lister.kill(); } catch { /* gone */ } resolve(''); }, 20_000);
       timer.unref?.();
       lister.stdout?.on('data', (chunk: Buffer) => { text += chunk.toString('utf8'); });
-      lister.once('exit', () => { clearTimeout(timer); resolve(text); });
+      lister.once('close', () => { clearTimeout(timer); resolve(text); }); // 'exit' can come before the last output
       lister.once('error', () => { clearTimeout(timer); resolve(''); });
     });
-    const list = out.split(/\r?\n/).map((line) => line.trim().split(/\s+/).map(Number)).filter((parts) => parts.length === 3 && parts.every(Number.isFinite)).map(([pid, parent, created]) => ({ pid: pid!, parent: parent!, created: created! }));
-    const orphans = orphansOf(list, root);
-    for (const pid of orphans) await this.killTreeFn(pid).catch(() => undefined);
-    return orphans.length;
+    return out.split(/\r?\n/).flatMap((line) => {
+      const parts = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*\S)/.exec(line);
+      if (!parts) return [];
+      return [{ pid: Number(parts[1]), parent: Number(parts[2]), name: parts[4]!, ...(win ? { created: Number(parts[3]) } : { group: Number(parts[3]) }) }];
+    });
   }
 
   /**
@@ -186,6 +227,7 @@ export class Supervisor {
     let released = false;
     let retiring: Promise<void> | undefined;
     let turn = input.turn === true;
+    let spareBrowsers = false;
     let resolveExit!: (code: number | null) => void;
     const exited = new Promise<number | null>((resolve) => { resolveExit = resolve; });
     const lease: Lease = {
@@ -204,7 +246,7 @@ export class Supervisor {
         released = true;
         if (idleTimer) clearTimeout(idleTimer);
         if (child.exitCode === null && child.pid) {
-          try { await this.killTreeFn(child.pid); } catch (error) { this.log?.warn('kill tree failed', { owner: input.owner, error: String(error) }); }
+          try { await this.killTreeFn(child.pid, spareBrowsers); } catch (error) { this.log?.warn('kill tree failed', { owner: input.owner, error: String(error) }); }
         }
         if (child.exitCode === null) { try { child.kill(); } catch { /* already gone */ } }
         // Do not hang shutdown on a process that ignores signals.
@@ -220,6 +262,7 @@ export class Supervisor {
         void exited.then(() => { clearTimeout(timer); resolve(); });
       }),
       carriesTurn: () => { turn = true; },
+      mayOpenBrowser: () => { spareBrowsers = true; },
     };
     const finish = (code: number | null) => {
       if (idleTimer) clearTimeout(idleTimer);
@@ -230,7 +273,7 @@ export class Supervisor {
       // end after stdin closes) left its background shells, grep and rg running without a parent (12 found 17.11.).
       // Only a turn starts such shells: a process that only read (a quota reading, a model list) lists nothing.
       if (turn && child.pid && this.reapFn) {
-        const root = { pid: child.pid, since: lease.startedAt, until: this.now() };
+        const root = { pid: child.pid, since: lease.startedAt, until: this.now(), spareBrowsers };
         void this.reapFn(root).then((count) => {
           if (count) this.log?.warn('ended processes a CLI left behind', { owner: input.owner, count });
         }, () => undefined);
@@ -258,19 +301,26 @@ export class Supervisor {
     await Promise.all([...this.active.values()].map((lease) => lease.release()));
   }
 
-  private defaultKillTree(pid: number): Promise<void> {
-    if (this.os.platform === 'win32') {
-      return new Promise((resolve) => {
-        const killer = this.spawnFn('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: ['ignore', 'ignore', 'ignore'], windowsHide: true });
-        killer.once('exit', () => resolve());
-        killer.once('error', () => resolve());
-      });
-    }
-    try { process.kill(-pid, 'SIGTERM'); } catch { /* group gone */ }
+  private async defaultKillTree(pid: number, spareBrowsers = false): Promise<void> {
+    // Sparing browsers, each process is named by itself. Not on macOS: a browser opens outside our process group there.
+    const list = spareBrowsers && this.os.platform !== 'darwin' ? await this.processList() : undefined;
+    if (list?.length === 0) this.log?.warn('processes not listed: ending only the process itself, so no browser is hit', { pid });
+    const named = list && treeWithoutBrowsers(list, pid);
+    if (this.os.platform === 'win32') return this.taskkill(named ?? [pid], !named);
+    const targets = named ?? [-pid]; // a negative pid is the whole group
+    const signal = (name: NodeJS.Signals) => { for (const one of targets) { try { process.kill(one, name); } catch { /* gone */ } } };
+    signal('SIGTERM');
+    setTimeout(() => signal('SIGKILL'), 3000).unref?.();
+  }
+
+  /** One Windows `taskkill` for these processes – each by itself, or (`tree`) with all below it; none named: no call. */
+  private taskkill(pids: readonly number[], tree = false): Promise<void> {
+    if (pids.length === 0) return Promise.resolve();
+    const named = pids.flatMap((pid) => ['/PID', String(pid)]);
     return new Promise((resolve) => {
-      const timer = setTimeout(() => { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } resolve(); }, 3000);
-      timer.unref?.();
-      resolve();
+      const killer = this.spawnFn('taskkill', tree ? [...named, '/T', '/F'] : ['/F', ...named], { stdio: ['ignore', 'ignore', 'ignore'], windowsHide: true });
+      killer.once('exit', () => resolve());
+      killer.once('error', () => resolve());
     });
   }
 }

@@ -17,6 +17,7 @@ import { SPLIT_LIMITS, SPLIT_NEEDS, type SplitContext, type SplitGroup, type Spl
 import type { SplitCreateContext } from '../contracts/splits.ts';
 import { EFFORT_ORDER } from '../models/efforts.ts';
 import { catalogModel } from '../agents/next-route.ts';
+import { routeOrder } from '../routing/pins.ts';
 import { BUSY_GROUPS, type SplitCore } from './core.ts';
 
 /** The temperature range (as model.set's). */
@@ -56,8 +57,8 @@ function modelOf(core: SplitCore, given: unknown, part: string): string | undefi
   if (word === 'cheap' || word === 'strong') return word;
   let found: ModelInfo | string | undefined;
   try {
-    const catalog = core.services()?.catalog;
-    found = catalog ? catalogModel(catalog, name) : undefined;
+    const services = core.services();
+    found = services?.catalog ? catalogModel(services.catalog, name, routeOrder(services)) : undefined;
   } catch { found = undefined; }
   if (found === undefined) return no(`${part}: unknown model "${name.slice(0, 80)}" – use same, cheap, strong or a model id from models.list.`, 'not_found');
   if (typeof found === 'string') return no(`${part}: ${found} It also takes same, cheap or strong.`); // unknown, or no usable account

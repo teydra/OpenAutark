@@ -12,6 +12,8 @@
 
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import type { Logger } from '../contracts.ts';
+import { checkReason } from './check-result.ts';
 import { acpProvider, startAuthentication } from '../engines/acp/providers.ts';
 import type { AccountRepo } from './repo.ts';
 import type { SignIns } from './sign-in.ts';
@@ -31,6 +33,7 @@ export interface AcpPlanDeps {
   engine(): unknown;
   /** AF-024 (Autark-Plus #24): the agent refused the sign-in, in words for the person. */
   failed?(id: string, message: string): void;
+  log?: Logger;
 }
 
 export class AcpPlans {
@@ -67,6 +70,9 @@ export class AcpPlans {
     if (!spec) return { started: false };
     if (spec.signIn === 'terminal') return this.deps.signIns.login(account);
     if (this.signingIn.has(account.id)) return { started: true };
+    const who = { account: account.id, provider: account.provider };
+    const over = (reason?: string) => this.deps.log?.info('sign-in ended', { ...who, result: reason ? 'failed' : 'ok', ...(reason ? { reason: checkReason(reason) } : {}) });
+    this.deps.log?.info('sign-in started', who);
     const started = startAuthentication(this.deps.engine(), account, spec);
     const ended = started
       .then(({ done }) => done)
@@ -74,8 +80,9 @@ export class AcpPlans {
         if (this.disposed) return;
         if (!end.ok && end.message) this.deps.failed?.(account.id, end.message);
         await this.deps.check(account.id);
+        over(end.ok ? undefined : end.message || 'the agent ended it');
       })
-      .catch(() => undefined)
+      .catch((error: unknown) => { over(String(error)); })
       .finally(() => { if (this.signingIn.get(account.id) === ended) this.signingIn.delete(account.id); });
     this.signingIn.set(account.id, ended);
     try { await started; } catch (error) {

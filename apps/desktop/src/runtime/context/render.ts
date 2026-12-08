@@ -52,7 +52,7 @@ import { MediaRepo } from '../media/repo.ts';
 import { HELD, OWN_LABEL, quoteHeaders } from './projection.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { HINT_ID } from '../../shared/model/model-guide.ts';
-import { resolvePin } from '../routing/pins.ts';
+import { asListed, resolvePin } from '../routing/pins.ts';
 import { lineChoice } from '../routing/policies.ts';
 import { temperatureText } from '../../shared/model/runs.ts';
 import { ultraNote } from './split-section.ts'; // B-057 S17: the note of a message that suggested Ultra
@@ -334,7 +334,7 @@ function modelLabel(ctx: RenderContext, id: string): string {
   if (!HINT_ID.test(id)) return ''; // only a model id ever reaches a prompt
   let models: ReturnType<RuntimeServices['catalog']['list']> = [];
   try { models = ctx.services.catalog.list(); } catch { /* catalog not wired: the id */ }
-  return (resolvePin(models, id)?.name ?? id.slice(id.indexOf(':') + 1)).replace(/[[\]\n]/g, ' ').trim();
+  return (resolvePin(models, id, asListed)?.name ?? id.slice(id.indexOf(':') + 1)).replace(/[[\]\n]/g, ' ').trim(); // name only: every copy of a model shares it
 }
 
 /**

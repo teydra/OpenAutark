@@ -156,6 +156,7 @@ export class AcpEngine implements Engine {
     const proc = await this.process(account);
     const id = methodId ?? proc.info.authMethods[0]?.id;
     if (!id || !proc.info.authMethods.some((method) => method.id === id)) return false;
+    proc.mayOpenBrowser();
     const end = proc.hold();
     try {
       await proc.conn.request('authenticate', { methodId: id }, ACP_SIGN_IN_MS);

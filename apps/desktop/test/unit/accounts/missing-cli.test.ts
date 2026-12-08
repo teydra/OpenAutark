@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { ExecutableFinder, NOT_FOUND_MS, type FinderEnv } from '../../../src/runtime/accounts/executables.ts';
 import { ClaudeEngine } from '../../../src/runtime/engines/claude/engine.ts';
 import { checkReason } from '../../../src/runtime/accounts/check-result.ts';
+import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import type { AccountCheck } from '../../../src/runtime/engines/types.ts';
 import type { Logger } from '../../../src/runtime/contracts.ts';
 import { memoryFiles, testSupervisor, tick, type SpawnCall } from '../engines/fakes.ts';
@@ -214,4 +215,15 @@ test('"not found" is believed for a minute only; what was found stays', async ()
   files.clear();
   now += 10 * NOT_FOUND_MS;
   assert.equal((await finder.find('claude'))?.path, '/home/p/.local/bin/claude');
+});
+
+test('an added and a removed account each write one line: its id and provider, never who it is', () => {
+  const lines: Array<[string, Record<string, unknown> | undefined]> = [];
+  const h = setup({ log: { ...logger().log, info: (message, data) => { lines.push([message, data]); } } });
+  const repo = new AccountRepo(h.db, { ...logger().log, info: (message, data) => { lines.push([message, data]); } });
+  repo.save(row('acc_a', { provider: 'grok-cli', auth: 'cli', email: 'sam@example.com' }));
+  repo.save(row('acc_a', { provider: 'grok-cli', auth: 'cli', state: 'ok' })); // a later save is no new account
+  repo.remove('acc_a');
+  repo.remove('acc_a');
+  assert.deepEqual(lines, [['account added', { account: 'acc_a', provider: 'grok-cli' }], ['account removed', { account: 'acc_a', provider: 'grok-cli' }]]);
 });
