@@ -26,6 +26,8 @@ export type ToolContent =
   | { type: 'image'; mime: string; dataBase64: string };
 
 export interface ToolOutput {
+  /** Internal local-file observation, never rendered to the model. */
+  fileObservation?: import('../../shared/model/context-ledger.ts').FileObservation;
   content: ToolContent[];
   isError?: boolean;
   structured?: unknown;
