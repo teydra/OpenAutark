@@ -45,7 +45,7 @@ import { autoEngine, expectedLive, fallbackLine, firstThatOpens, mouthOrder, try
 import { liveVoice } from './live-webrtc.ts';
 import { cutsLeg, engineFor, type EngineLegs } from './voice-engines.ts';
 import { candidatesNow, chatLine, voiceAgentOf, voiceConfig, voiceState } from './voice-setup.ts';
-import { lastFailure, shownWhy, voiceFailed } from './voice-failures.ts';
+import { voiceFailed } from './voice-failures.ts';
 import { FRESH, NO_SINK, addTo, type Held, type OpenedSocket, type Session, type SocketCall, type VoiceCallsDeps } from './voice-held.ts';
 import { MUTE_RENEWS, answered, renewable, swapIn, unwatch, watchMute } from './voice-renew.ts';
 
@@ -139,18 +139,20 @@ export class VoiceCalls {
     const order = mouth ? mouthOrder(this.candidates(), this.voices(callId)) : tryOrder(this.candidates(), ['webrtc']);
     const shared = mouth ? liveVoice(this.voice(callId)?.config?.voice) : undefined; // a mouth sounds unlike it
     let held!: Held; // the try of now
+    let said: { why?: string } | undefined; // what the line may say about the first engine that failed
     const { opened, failed, error } = await firstThatOpens(order, async (candidate) => {
       held = { callId, conversationId, key, ...(mouth ? { mouth } : {}), leg: legKey, source: options.source ?? 'person-mic', agentId, engine: candidate.offer.id, model: candidate.model, accountId: candidate.account?.id, ...FRESH() };
       const { answer } = await this.begin(held, candidate, voiceConfig(this.s, candidate, conversationId, agentId, held.source, shared), { offer }, { callId, conversationId, relay, ...(mouth ? {} : { cut: (on: boolean) => this.cut(callId, on) }) });
       return { sdp: answer ?? '', engine: candidate.offer.id };
     }, (candidate, caught) => {
-      voiceFailed(this.s, 'call voice engine failed', { callId, conversationId }, candidate.offer.id, caught);
+      const why = voiceFailed(this.s, 'call voice engine failed', { callId, conversationId }, candidate.offer.id, caught);
+      said ??= { why };
       return held.closed === true || !this.deps.log.running().some((call) => call.callId === callId);
     });
-    if (opened) { if (failed) this.note(held, fallbackLine(failed, opened.engine, shownWhy(lastFailure(this.s, held, failed)))); return opened; }
+    if (opened) { if (failed) this.note(held, fallbackLine(failed, opened.engine, said?.why)); return opened; }
     // an agent's own mouth has no fallback here: the call goes on in its other voices
     if (mouth) throw error instanceof WorkforceError ? error : new WorkforceError('unavailable', 'No live voice engine can take this mouth now.');
-    if (failed) this.note({ callId, conversationId, agentId } as Held, fallbackLine(failed, 'talker', shownWhy(lastFailure(this.s, { callId, conversationId }, failed))));
+    if (failed) this.note({ callId, conversationId, agentId } as Held, fallbackLine(failed, 'talker', said?.why));
     // P4b: the call opened without the talker (Auto picked a live engine); a device's voice conversation takes it over now
     if (legKey !== AUDIO_PORT_LEG && this.deps.log.running().some((call) => call.callId === callId)) { try { this.deps.talker?.(conversationId, callId); } catch { /* its own */ } }
     throw error instanceof WorkforceError ? error : new WorkforceError('unavailable', 'No live voice engine can take this call now.');

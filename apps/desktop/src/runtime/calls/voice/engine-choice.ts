@@ -55,14 +55,14 @@ export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   if (plans.length) {
     // 1.4.7679: a plan at its limit says so ("limit until 10 Dec 08:38"), so the voice switch shows why ChatGPT is greyed
     const why = free ? undefined : open.length ? `${PLAN_LIVE_PER_LOGIN} calls already run on this login` : input.held!(plans[0]);
-    out.push({ account: free ?? plans[0], model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: 'ChatGPT Live · your plan', paid: 'plan', unofficial: true, available: !!free,
+    out.push({ account: free ?? plans[0], model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', unofficial: true, available: !!free,
       ...(why ? { why } : {}) } });
-  } else out.push({ model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: 'ChatGPT Live · your plan', paid: 'plan', unofficial: true, available: false, why: `turn on "${PLAN_VOICE_LABEL}" on a Codex account`, off: true } });
+  } else out.push({ model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', unofficial: true, available: false, why: `turn on "${PLAN_VOICE_LABEL}" on a Codex account`, off: true } });
 
   const off = input.realtime !== 'auto' ? 'realtime voice is off in Settings › Voice' : undefined;
   const openai = input.accounts.filter((account) => account.provider === 'openai' && keyed(account) && usable(account)).sort((a, b) => a.priority - b.priority);
   const billable = openai.find((account) => input.mayBill(account));
-  out.push({ account: billable ?? openai[0], model: GPT_LIVE_MODEL, offer: { id: 'gpt-live', model: GPT_LIVE_MODEL, label: 'GPT-Live · API key', paid: 'api', perMinuteUsd: GPT_LIVE_USD_PER_MIN,
+  out.push({ account: billable ?? openai[0], model: GPT_LIVE_MODEL, offer: { id: 'gpt-live', model: GPT_LIVE_MODEL, label: `${VOICE_NAME['gpt-live']} · API key`, paid: 'api', perMinuteUsd: GPT_LIVE_USD_PER_MIN,
     available: !off && !!billable, ...(off || !billable ? { why: off ?? (openai.length ? 'paid use is off' : 'needs an OpenAI API key') } : {}), ...(off ? { off: true as const } : {}) } });
 
   const socket = input.socket;
@@ -70,7 +70,7 @@ export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   const socketWhy = off ?? (socket ? undefined : input.socketLocked ? 'paid use is off' : 'needs an OpenAI or Google API key');
   // one socket engine serves: the one the Voice use routes to; the other is shown with why not
   const socketOffer = (id: 'gpt-realtime' | 'gemini-live', model: string, price: number, why: string | undefined): EngineCandidate => ({ account: why ? undefined : socket?.account, model,
-    offer: { id, model, label: `${id === 'gpt-realtime' ? 'GPT Realtime' : 'Gemini Live'} · API key`, paid: 'api', perMinuteUsd: price, available: !why, ...(why ? { why } : {}), ...(off ? { off: true as const } : {}) } });
+    offer: { id, model, label: `${VOICE_NAME[id]} · API key`, paid: 'api', perMinuteUsd: price, available: !why, ...(why ? { why } : {}), ...(off ? { off: true as const } : {}) } });
   const elsewhere = off ?? 'the Voice use routes to the other one';
   out.push(socketOffer('gpt-realtime', !google && socket ? socket.model : DEFAULT_REALTIME_MODEL, 0.1, google ? elsewhere : socketWhy));
   out.push(socketOffer('gemini-live', google ? socket!.model : 'gemini-live', 0.02, google ? socketWhy : elsewhere));

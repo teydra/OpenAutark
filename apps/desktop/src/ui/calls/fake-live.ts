@@ -7,6 +7,7 @@
 import type { CallLiveState, RecentCall, VoiceEngineOffer } from '../../shared/model/call-live.ts';
 import type { LiveCall } from '../../shared/model/call.ts';
 import { FREE_VOICE_LABEL } from '../../shared/model/free-voice.ts';
+import { VOICE_NAME } from '../../shared/model/voice-line.ts';
 
 /** The demo's chat: callers pass the open chat's id so the screens show in it. */
 export const DEMO_CHAT = 'demo-chat';
@@ -81,8 +82,8 @@ export function fakeLive(name: DemoState, conversationId: string = DEMO_CHAT, no
 
 /** The engines a call could use now (calls.engines' answer), the plan voice first. */
 export const FAKE_ENGINES: VoiceEngineOffer[] = [
-  { id: 'codex-live', model: 'gpt-live-1.1-codex', label: 'ChatGPT Live · your plan', paid: 'plan', unofficial: true, available: true },
-  { id: 'gpt-live', model: 'gpt-live-1.1', label: 'GPT-Live · API key', paid: 'api', perMinuteUsd: 0.05, available: false, why: 'paid use is off' },
+  { id: 'codex-live', model: 'gpt-live-1.1-codex', label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', unofficial: true, available: true },
+  { id: 'gpt-live', model: 'gpt-live-1.1', label: `${VOICE_NAME['gpt-live']} · API key`, paid: 'api', perMinuteUsd: 0.05, available: false, why: 'paid use is off' },
   { id: 'talker', model: 'gpt-6-luna', label: FREE_VOICE_LABEL, paid: 'free', available: true },
 ];
 

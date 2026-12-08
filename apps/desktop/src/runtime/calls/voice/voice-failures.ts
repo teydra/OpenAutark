@@ -15,14 +15,18 @@ const WHY_MAX = 300;
 /** A call by its id and chat (`callId` '': no call opened yet – the log alone keeps the reason). */
 export interface FailedCall { callId: string; conversationId: string }
 
-/** `engine` failed in this call: `event` and the raw reason go to the log, the reason onto the call's record. */
-export function voiceFailed(s: RuntimeServices, event: string, call: FailedCall, engine: VoiceEngineId, error: unknown, more: Record<string, unknown> = {}): void {
+/**
+ * `engine` failed in this call: `event` and the raw reason go to the log, the reason onto the call's record.
+ * Returns what the screen's line may say about it (shownWhy).
+ */
+export function voiceFailed(s: RuntimeServices, event: string, call: FailedCall, engine: VoiceEngineId, error: unknown, more: Record<string, unknown> = {}): string | undefined {
   const why = redactSecrets(error instanceof Error ? error.message : String(error), []).slice(0, WHY_MAX);
   try { s.log.info(event, { ...(call.callId ? { callId: call.callId } : {}), engine, why, ...more }); } catch { /* no log */ }
-  const rowId = call.callId ? callRowId(s, call.conversationId, call.callId) : undefined;
-  if (!rowId) return;
   const act = (error as { details?: { act?: unknown } } | undefined)?.details?.act === true;
-  writeCallRow(s, rowId, (record) => ({ ...record, voiceFailures: [...(record.voiceFailures ?? []), { at: s.clock.now(), engine, why, ...(act ? { act: true as const } : {}) }].slice(-KEPT) }));
+  const failure: CallVoiceFailure = { at: s.clock.now(), engine, why, ...(act ? { act: true as const } : {}) };
+  const rowId = call.callId ? callRowId(s, call.conversationId, call.callId) : undefined;
+  if (rowId) writeCallRow(s, rowId, (record) => ({ ...record, voiceFailures: [...(record.voiceFailures ?? []), failure].slice(-KEPT) }));
+  return shownWhy(failure);
 }
 
 /** The call's record as its row holds it now. */
