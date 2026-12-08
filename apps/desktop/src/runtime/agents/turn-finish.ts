@@ -67,7 +67,7 @@ import { recordStart } from './session-key.ts'; // S2
 import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn's answer is spoken only while its call runs
 import { forgetSent, recordSent } from './volatile-delta.ts'; // B-049 F6
 import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts';
-import { effectful, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
+import { effectful, takenTo, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 import { splitTurnEnded } from './split-turn.ts'; // B-057
 import { writeLastRun } from '../context/last-run.ts'; // B-076
 import { sendsTemperature, turnTemperature } from './turn-attempt.ts'; // B-083
@@ -142,6 +142,8 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   let paused = false; // an account outage: no failure, no line – the run is cut and its work goes on
   let idle = false; // 04.12.2026: the final text held <idle/> (chatBlocks) – runtime/idle/turn-end.ts reads it
   let unanswered: string | undefined; // 04.12.2026: the person's line this turn left unanswered – an open loop
+  // How far this turn's own chat reached the model: its input, then the steered lines a request had (a line only offered is read again).
+  const had = Math.max(turn.lastSeq, takenTo(request.control, conversationId, request.control.steeredSeq));
   // B-050 round 4: how far chat.read showed this turn its own chat completely – seen, like its input, once it ends done.
   const readTo = takeTurnRead(services, request.runId, conversationId);
 
@@ -154,7 +156,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     new SessionStore(services.db).save({
       agentId, conversationId: thread, engine: turn.engine.id, accountId: turn.account.id,
       ref: result.session.ref, generation: result.session.generation,
-      cursorSeq: stop === 'done' ? Math.max(turn.lastSeq, request.control.steeredSeq, readTo) : plan.memberCursor,
+      cursorSeq: stop === 'done' ? Math.max(had, readTo) : plan.memberCursor,
       contextTokens: attempt.usage.contextTokens, model: turn.route.modelId, updatedAt: services.clock.now(),
       promptKey: unproven ? turn.session?.promptKey ?? turn.promptKey : turn.promptKey, mode: plan.mode.key, // SES2: the prompt and tools this session runs with
     });
@@ -179,7 +181,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     const { blocks, rest, idle: marked } = chatBlocks(answer, { final: true });
     idle = marked;
     const mimicked = onlyCallRecords(rest); // BEFUND §3: a turn that "called" a tool by writing its record ran nothing
-    const cursor = Math.max(turn.lastSeq, request.control.steeredSeq);
+    const cursor = had;
     const files = result.files ?? []; // engine outputs (e.g. generated images) reach a chat as attachments
     let awaited: string | undefined; // the chat of the person's line this turn owed an answer, when it addressed none
     services.db.tx(() => {
@@ -197,7 +199,8 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       const seen = Math.max(cursor, readTo);
       if (conversationId && member && seen > plan.memberCursor) services.chats.markRead(conversationId, agentId, seen);
       for (const [chatId, folded] of request.control.others ?? []) { // one context: lines folded in are seen
-        if (chatId !== conversationId && folded.seq > 0) services.chats.markRead(chatId, agentId, folded.seq);
+        const seq = takenTo(request.control, chatId, folded.seq);
+        if (chatId !== conversationId && seq > 0) services.chats.markRead(chatId, agentId, seq);
       }
       if (where && (body || files.length)) {
         finalMessage = services.chats.postAgentMessage(where, agentId, request.runId, {
@@ -355,7 +358,7 @@ export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agen
   for (const [chatId, folded] of request.control.others ?? []) {
     if (chatId === plan.conversationId || folded.seq <= 0) continue;
     const from = services.chats.members(chatId).find((member) => member.memberId === agentId && !member.leftAt)?.readSeq ?? 0;
-    ranges.push([chatId, from, folded.seq]);
+    ranges.push([chatId, from, takenTo(request.control, chatId, folded.seq)]);
   }
   let newest: { chatId: string; at: number } | undefined;
   for (const [chatId, from, to] of ranges) {

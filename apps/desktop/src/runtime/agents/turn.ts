@@ -142,6 +142,8 @@ export function mergeAttempts(first: AttemptResult, second: AttemptResult): Atte
 export function bindTurn(request: TurnRequest, turn: RoutedTurn): void {
   request.control.engine = turn.engine;
   request.control.lastSeq = turn.lastSeq;
+  // A rebuilt turn's input holds the lines of its chat an earlier attempt was only offered: they count with the input now.
+  for (const lines of request.control.unconfirmed ?? []) if (lines.conversationId === request.conversationId && lines.upTo <= turn.lastSeq) request.control.unconfirmed!.delete(lines);
   try { request.onRoute?.(liveRoute(turn, turn.route.temperature)); } catch { /* cosmetic */ } // B-080: the account too; B-083: the temperature (turnRoute)
 }
 

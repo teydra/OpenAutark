@@ -167,6 +167,7 @@ export class ClaudeEngine implements Engine {
   }
 
   /** A line steered into the running turn (turns.ts). */
+  readonly steerConfirms = true;
   steer(runId: string, text: string, taken?: () => void): Promise<boolean> { return this.turns.steer(runId, text, taken); }
 
   /** B-080 (model.set now): the running turn takes `model` from its next request (turns.ts). */

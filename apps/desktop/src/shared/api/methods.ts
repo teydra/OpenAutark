@@ -106,8 +106,6 @@ export interface Methods {
   'chats.direct': { params: { memberId: string }; result: ConversationSummary }; // B-050 K1: the caller's default 1:1 with memberId (agent, person or the owner), created on first open
   'chats.export': { params: { conversationIds: string[]; dir?: string }; result: { dir: string; chats: number; messages: number; files: number } }; // B-050 K8 (b): chat folders and their files
   /** The newest page, or the one before `beforeSeq` – or, from a phone that reads its local store, before the line `before` (its id). */
-  /** Sender-only receipts for messages delivered while a turn was running. */
-  'messages.midTurn': { params: { conversationId: string; ids: string[] }; result: Record<string, import('../model/mid-turn.ts').MidTurnState> };
   'messages.list': { params: { conversationId: string; beforeSeq?: number; before?: string; limit?: number }; result: Message[] };
   'messages.send': { params: SendMessageInput; result: Message };
   'messages.edit': { params: { id: string; body: string }; result: Message };

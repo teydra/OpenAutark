@@ -33,7 +33,6 @@ import { addKeysSaved } from '../../secrets/text-capture.ts';
 import { callLogOf, talkerOf } from '../../calls/wiring.ts';
 import { callDevice } from './calls.ts';
 import { todos } from '../../agents/chat-out.ts';
-import { midTurnReceipts } from '../../chat/mid-turn.ts';
 import { stopInChat } from '../../agents/stop-in-chat.ts';
 import { repairNotesOf } from '../../../shared/blocks/parse.ts'; // 04.12.2026: an agent's wf hears of an ask block that became nothing
 
@@ -155,25 +154,6 @@ function sendAsAgent(ctx: HandlerContext, agentId: string, conversationId: strin
 }
 
 export function registerMessages(table: HandlerTable): void {
-  table.add('messages.midTurn', { agent: 'person', person: 'member', params: {
-    type: 'object',
-    properties: {
-      conversationId: { type: 'string', maxLength: 128 },
-      ids: { type: 'array', items: { type: 'string' }, maxItems: 200 },
-    },
-    required: ['conversationId', 'ids'],
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    const who = actorOf(ctx);
-    const { chat, from } = who.reads(id(o, 'conversationId'));
-    const lines = [...new Set(optIds(o, 'ids'))].flatMap((key) => {
-      const line = ctx.services.chats.message(key);
-      return line && line.conversationId === chat.id && line.createdAt >= from && line.authorKind === 'human' &&
-        line.authorId === who.id && line.kind === 'text' && line.state === 'final' ? [line] : [];
-    });
-    return midTurnReceipts(ctx.services, chat.id, lines);
-  });
   table.add('messages.list', { agent: 'open', person: 'member', external: true, params: {
     type: 'object',
     properties: {

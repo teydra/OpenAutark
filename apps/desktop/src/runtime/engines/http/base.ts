@@ -97,6 +97,7 @@ export abstract class HttpEngine implements Engine {
   protected readonly deps: HttpEngineDeps;
   /** runId → steered text waiting for the next request (only while that turn runs). */
   private readonly steering = new Map<string, Array<{ text: string; taken?: () => void }>>();
+  readonly steerConfirms = true;
 
   constructor(deps: HttpEngineDeps) {
     this.deps = deps;
@@ -122,13 +123,13 @@ export abstract class HttpEngine implements Engine {
     return true;
   }
 
-  /** Adds the waiting steered text to the conversation; true when there was some. */
-  private takeSteered(runId: string, convo: { addUserText?(text: string): void }): boolean {
+  /** Adds the waiting steered text to the conversation; true when there was some. `carried`: confirmed once the next request answered. */
+  private takeSteered(runId: string, convo: { addUserText?(text: string): void }, carried: Array<() => void>): boolean {
     const queue = this.steering.get(runId);
     if (!queue?.length || !convo.addUserText) return false;
     const lines = queue.splice(0);
     convo.addUserText(lines.map(({ text }) => text).join('\n\n'));
-    for (const { taken } of lines) taken?.();
+    for (const { taken } of lines) if (taken) carried.push(taken);
     return true;
   }
 
@@ -214,17 +215,19 @@ export abstract class HttpEngine implements Engine {
       if (hasTrace(input.trace)) convo.injectTrace(input.trace.calls);
       if (convo.addUserText && !input.outputSchema) this.steering.set(input.runId, []); // helper decisions are never steered
       let paused = false; // the provider paused the turn: resume it unchanged
+      const carried: Array<() => void> = []; // steered lines in the conversation that no request has answered yet
       for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS; iteration++) {
         input.signal.throwIfAborted();
-        if (!paused) this.takeSteered(input.runId, convo);
+        if (!paused) this.takeSteered(input.runId, convo, carried);
         const step = await convo.step(key, safeEmit);
+        for (const taken of carried.splice(0)) taken();
         usage.add(step.usage);
         if (step.text) texts.push(step.text);
         paused = step.continue === true;
         if (step.continue) continue;
         if (step.done || !step.calls.length) {
           // A message arrived while it answered: it answers that too (not after a cut-off tool call – it has no result).
-          if (!step.calls.length && this.takeSteered(input.runId, convo)) continue;
+          if (!step.calls.length && this.takeSteered(input.runId, convo, carried)) continue;
           const text = redact(texts.join('\n\n'), key).trim();
           return { text, stop: 'done', usage: usage.result(), structured: input.outputSchema ? step.structured : undefined };
         }

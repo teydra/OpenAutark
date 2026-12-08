@@ -209,7 +209,6 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
    fit-content bubble they would collapse to nothing, so such a bubble takes the full 90 % */
 .message.human .message-content:has(:is(.b-table, .b-stats, .b-chart, .b-timeline, .b-compare, .b-tabs)) { width: 90%; }
 .message.human .message-actions { justify-content: flex-end; }
-.message-mid-turn { text-align: right; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); margin: 4px 0 0; }
 .message.human.important .message-content { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent); }
 .message-actions { display: flex; align-items: center; gap: 6px; min-height: 26px; margin-top: 4px; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
 .message-actions time { font-variant-numeric: tabular-nums; }

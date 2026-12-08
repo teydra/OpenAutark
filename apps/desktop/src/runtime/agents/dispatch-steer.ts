@@ -44,7 +44,9 @@
 // B-083 (owner 08.11.2026: Ultra is one being): steerNote hands a note between the agent's own turns – a part to its
 // origin, the origin to a part, a part to another – into the running turn as it is (the frame names who speaks); like a
 // relay it moves no cursor, and on a split lane too (dispatcher.ts tell).
-// Owns: that rendering, the steer call, control.steeredSeq after a successful steer and control.others.
+// 08.12.2026: steeredSeq and others only say what was offered (never twice); on an engine that confirms later (Claude Code,
+// the HTTP loop) the lines stay in control.unconfirmed until a model request has them, and the finish reads no further.
+// Owns: that rendering, the steer call, control.steeredSeq after a successful steer, control.others and control.unconfirmed.
 // Never: includes the agent's own lines among the new ones or other status lines, skips past a line that is held back (it must reach
 // the agent later in full; a row still streaming holds no final text and is passed – its answer takes a new seq at
 // the end), advances the member cursor, or shows the
@@ -65,7 +67,7 @@ import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { isRecording } from '../context/attachments.ts';
 import { ultraNote } from '../context/split-section.ts'; // B-057 S17: a steered line that suggested Ultra keeps its note
 import type { EngineId } from '../../shared/model/providers.ts';
-import type { TurnControl } from './turn-types.ts';
+import type { OfferedLines, TurnControl } from './turn-types.ts';
 
 const MAX_LINES = 50;
 const MAX_BODY = 2000;
@@ -198,23 +200,22 @@ function cannotSteer(run: SteeredRun): SteerResult | undefined {
   return run.control.engine.steer ? undefined : 'held';
 }
 
-/** Hands text to the engine. A successful offer moves the fold cursor; it is not itself proof of a model step. */
-async function push(services: RuntimeServices, run: SteeredRun, text: string, note: Record<string, unknown>, stillRunning: () => boolean): Promise<'all' | 'refused'> {
-  let ok = false, taken = false, itemId: string | undefined;
+/**
+ * Hands `text` to the running turn's engine and journals `note` as a run note (best effort); 'refused' when the engine did not
+ * take it or the turn ended meanwhile. `lines`: the chat lines in `text` – on an engine that confirms later they stay
+ * unconfirmed, and so unread (turn-types.ts takenTo), until it does.
+ */
+async function push(services: RuntimeServices, run: SteeredRun, text: string, note: Record<string, unknown>, stillRunning: () => boolean, lines?: OfferedLines): Promise<'all' | 'refused'> {
   const engine = run.control.engine!;
-  const onTaken = note.steered ? () => {
-    taken = true;
-    if (itemId) {
-      try { services.runs.updateItem(itemId, { data: { steerTaken: true } }); } catch { /* audit is best effort */ }
-    }
-  } : undefined;
-  try { ok = await engine.steer!(run.runId, text, onTaken); } catch (error) {
+  const pending = engine.steerConfirms ? lines : undefined;
+  if (pending) (run.control.unconfirmed ??= new Set()).add(pending);
+  let ok = false;
+  try { ok = await engine.steer!(run.runId, text, pending && (() => { run.control.unconfirmed?.delete(pending); })); } catch (error) {
     services.log.info('steer failed', { agentId: run.agentId, error: String(error) });
   }
+  if (!ok && pending) run.control.unconfirmed?.delete(pending); // not offered: the cursor below does not move either
   if (!ok || !stillRunning()) return 'refused';
-  try {
-    itemId = services.runs.item(run.runId, { kind: 'note', data: taken ? { ...note, steerTaken: true } : note, effectStatus: 'none' })?.id;
-  } catch { /* audit is best effort */ }
+  try { services.runs.item(run.runId, { kind: 'note', data: note, effectStatus: 'none' }); } catch { /* audit is best effort */ }
   return 'all';
 }
 
@@ -232,7 +233,8 @@ export async function steerTurn(services: RuntimeServices, run: SteeredRun, conv
     return 'refused';
   }
   if (!input) return 'all'; // the running turn already has every line
-  if (input.text && await push(services, run, input.text, { steered: { lines: input.lines, upToSeq: input.lastSeq, fromSeq: from } }, stillRunning) === 'refused') return 'refused';
+  if (input.text && await push(services, run, input.text, { steered: { lines: input.lines, upToSeq: input.lastSeq, fromSeq: from } }, stillRunning,
+    { conversationId, after: from, upTo: input.lastSeq }) === 'refused') return 'refused';
   run.control.steeredSeq = Math.max(run.control.steeredSeq, input.lastSeq);
   return input.held ? 'held' : 'all';
 }
@@ -270,7 +272,8 @@ export async function steerOther(services: RuntimeServices, run: RunningWork, co
     return 'refused';
   }
   if (!input) return 'all'; // nothing new there: the turn has every line
-  if (input.text && await push(services, run, input.text, { steered: { lines: input.lines, upToSeq: input.lastSeq, fromSeq: from, conversationId } }, stillRunning) === 'refused') return 'refused';
+  if (input.text && await push(services, run, input.text, { steered: { lines: input.lines, upToSeq: input.lastSeq, fromSeq: from, conversationId } }, stillRunning,
+    { conversationId, after: from, upTo: input.lastSeq }) === 'refused') return 'refused';
   const seen = others.get(conversationId);
   others.set(conversationId, { ...seen, seq: Math.max(seen?.seq ?? 0, input.lastSeq) });
   return input.held ? 'held' : 'all';

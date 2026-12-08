@@ -23,8 +23,6 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { addPick, settleWithin, type UrgentPick } from './dispatch-groups.ts';
-import type { Message } from '../../shared/model/chat.ts';
-import { noteMidTurn, settleMidTurn } from '../chat/mid-turn.ts';
 import { hasPerson, steerOther, steerRelay, steerTurn, type SteerResult } from './dispatch-steer.ts';
 import type { FoldRetries } from './dispatch-fold.ts';
 import { noteDeferred } from './dispatch-boundary.ts';
@@ -50,7 +48,7 @@ export class IncomingLines {
   }
 
   /** Important message – or, with `taskId`, a task made urgent (T10): that chat (task) runs next. */
-  async urgent(agentId: string, conversationId: string, taskId?: string, message?: Message): Promise<void> {
+  async urgent(agentId: string, conversationId: string, taskId?: string): Promise<void> {
     const services = this.deps.services();
     const entry = this.runs.get(agentId);
     const live = entry && !entry.controller.signal.aborted ? entry : undefined;
@@ -59,7 +57,7 @@ export class IncomingLines {
     // B-080: an important line goes into the running turn like a normal one ("mittendrin", not cut) – also from another chat
     // (that chat still runs next) and while the turn's engine is not ready yet (the fold is tried again); only a line the
     // turn cannot take (a live-call line, a recording, an engine that never steers) is cut for.
-    if (!taskId && live && (await this.fold(live, conversationId, message)) !== 'held') {
+    if (!taskId && live && (await this.fold(live, conversationId)) !== 'held') {
       if (live.conversationId !== conversationId) {
         this.urgentPick.set(agentId, addPick(this.urgentPick.get(agentId), { conversationId, person: hasPerson(services, conversationId) }));
         services.wakes.wake({ agentId, reason: 'message', conversationId, coalesceKey: chatWakeKey(conversationId) });
@@ -89,23 +87,23 @@ export class IncomingLines {
    * the queued wake runs next turn. 07.11.2026: from another chat too – framed as that chat's (steerOther), that chat runs
    * first after this turn. No turn running: the wake starts one now.
    */
-  async steer(agentId: string, conversationId: string, message?: Message): Promise<boolean> {
+  async steer(agentId: string, conversationId: string): Promise<boolean> {
     const entry = this.runs.get(agentId);
     if (!entry || entry.controller.signal.aborted) return false;
     const services = this.deps.services();
-    if (entry.conversationId === conversationId) return (await this.fold(entry, conversationId, message)) === 'all';
+    if (entry.conversationId === conversationId) return (await this.fold(entry, conversationId)) === 'all';
     this.urgentPick.set(agentId, addPick(this.urgentPick.get(agentId), { conversationId, person: hasPerson(services, conversationId) })); // right after, before other work
-    return (await this.fold(entry, conversationId, message)) === 'all';
+    return (await this.fold(entry, conversationId)) === 'all';
   }
 
   /**
    * B-080: a person's line in a group chat for an agent the pick may not choose – folded into its running main turn here or
    * in another chat, with no pick of that chat; nothing when no turn runs.
    */
-  async hear(agentId: string, conversationId: string, message?: Message): Promise<boolean> {
+  async hear(agentId: string, conversationId: string): Promise<boolean> {
     const entry = this.runs.get(agentId);
     if (!entry || entry.controller.signal.aborted) return false;
-    return (await this.fold(entry, conversationId, message)) === 'all';
+    return (await this.fold(entry, conversationId)) === 'all';
   }
 
   /**
@@ -119,7 +117,7 @@ export class IncomingLines {
   }
 
   /** B-080: the unseen lines of `conversationId` into `entry`'s running turn – its own chat or another – one fold at a time per chat, a refused one tried again (dispatch-fold.ts). */
-  private fold(entry: RunEntry, conversationId: string, message?: Message): Promise<SteerResult> {
+  private fold(entry: RunEntry, conversationId: string): Promise<SteerResult> {
     const services = this.deps.services();
     // Only a person's line after what this turn already took (its input, its steered lines, its folds of another chat):
     // the line that started the turn never ends its wait again.
@@ -128,18 +126,9 @@ export class IncomingLines {
       : entry.control.others?.get(conversationId)?.seq ?? 0;
     if (this.personLine(entry.agentId, conversationId, taken)) this.endWait(entry);
     const stillRunning = () => this.runs.get(entry.agentId) === entry && !entry.controller.signal.aborted;
-    const arrival = message && noteMidTurn(services, entry, message);
-    const attempt = async () => {
-      if (!stillRunning()) return 'held';
-      const result = await (entry.conversationId === conversationId
-        ? steerTurn(services, entry, conversationId, stillRunning)
-        : steerOther(services, entry, conversationId, stillRunning));
-      if (arrival && result === 'held') settleMidTurn(services, arrival, 'held');
-      else if (arrival && message && entry.conversationId === conversationId && message.seq <= entry.control.lastSeq) {
-        settleMidTurn(services, arrival, 'initial');
-      }
-      return result;
-    };
+    const attempt = () => (entry.conversationId === conversationId
+      ? steerTurn(services, entry, conversationId, stillRunning)
+      : steerOther(services, entry, conversationId, stillRunning));
     return this.folds.fold(`${entry.agentId}:${conversationId}`, attempt, stillRunning);
   }
 

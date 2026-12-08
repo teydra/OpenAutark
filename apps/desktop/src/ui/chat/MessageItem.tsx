@@ -57,8 +57,6 @@ import { messageModelTag } from './model-tag-view.ts';
 import { temperatureTitle } from './live-text.ts';
 import { ModelTagMark } from './ModelTagMark.tsx';
 import { canSaveFrom, keysIn, keysLine, maskedBody, saveAsSecret } from './message-keys.ts';
-import type { MidTurnState } from '../../shared/model/mid-turn.ts';
-import { MID_TURN_TEXT } from './mid-turn-text.ts';
 import { ReceiptMark } from './Receipt.tsx';
 import type { Receipt } from './receipts.ts';
 import { pendingOf, sendingText } from './pending-sends.ts';
@@ -149,7 +147,7 @@ function SendingLine(props: { message: Message }) {
   );
 }
 
-function MessageItemInner(props: { message: Message; receipt?: Receipt; receiptOn?: string[]; midTurn?: MidTurnState }) {
+function MessageItemInner(props: { message: Message; receipt?: Receipt; receiptOn?: string[] }) {
   const { message } = props;
   const [editing, setEditing] = useState(false);
   const build = (open: MenuOpen) => messageMenu(message, open, { edit: () => setEditing(true) });
@@ -192,7 +190,6 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; receiptO
         <SecretAttachments ids={message.meta.secrets} />
       </div>
       {(message.state === 'failed' || message.state === 'stopped') && <Failure message={message} />}
-      {human && props.midTurn && <div class="message-mid-turn" aria-live="polite">{MID_TURN_TEXT[props.midTurn]}</div>}
       <Actions message={message} own={human} menu={build} receipt={props.receipt} receiptOn={props.receiptOn} />
     </article>
   );
