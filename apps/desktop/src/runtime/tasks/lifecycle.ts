@@ -48,6 +48,10 @@ import { askDropped } from './cards.ts';
 
 export { uncheckedNote } from './verification.ts';
 
+/** The notice, after the name, when the one a wait named ended it (exported: tests of what memory may draw from it read the same words). */
+export const waitEndedWords = (title: string): string =>
+  `ended my wait on them in "${excerpt(title, 120)}" – it is mine to move again; whether they gave what I waited for, only their own words say, not this line.`;
+
 export class TaskLifecycle {
   private readonly t: TaskServiceImpl;
   private readonly verification: TaskVerification;
@@ -89,7 +93,7 @@ export class TaskLifecycle {
     if (task.status === 'open' && before.status !== 'open' && task.assigneeKind === 'agent' && task.assigneeId && by !== task.assigneeId) {
       // 08.12.2026 (feedback 23.1.6): any line of theirs ends the wait, also "the draft goes to the owner later" – this notice
       // says the wait ended, never that what I waited for came; that only their own words say.
-      const what = awaited ? `ended my wait on them in "${excerpt(task.title, 120)}" – it is mine to move again; whether they gave what I waited for, only their own words say, not this line.`
+      const what = awaited ? waitEndedWords(task.title)
         : `${isFinished(before.status) ? 'reopened' : 'opened'} my task "${excerpt(task.title, 120)}" again.`;
       tell(this.t.s, task.assigneeId, { reason: 'task', taskId: task.id, note: `${nameOf(this.t.s, by)} ${what}` });
     }

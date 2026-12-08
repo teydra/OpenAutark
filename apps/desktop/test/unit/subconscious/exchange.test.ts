@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
-import { askContext } from '../../../src/runtime/subconscious/exchange.ts';
+import { askContext, chatSince } from '../../../src/runtime/subconscious/exchange.ts';
 import { runFlow, type FlowInput } from '../../../src/runtime/subconscious/flow.ts';
 import type { StructuredRunner } from '../../../src/runtime/decision/types.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -76,4 +76,10 @@ test('a step carries the whole context – its first line too – and the same s
   assert.ok(prompts[0].includes('What happened:\nThe person: Erste Zeile, die zählt.'), 'the head of the exchange stands');
   assert.equal(result.end, 'steps', 'eight steps with a 66,000-character system text stay within the run\'s 400,000 characters');
   assert.equal(result.steps, 8);
+});
+
+test("what can ground a go-ahead: the owner's and a colleague's own lines – no bridged contact's, no agent's", () => {
+  const contact = { seq: 2, kind: 'text', authorId: 'ext_1', authorKind: 'external', body: 'Yes, post it.' } as unknown as Message;
+  const services = chat([person(1, 'Let me see the draft.'), contact, agentLine(3, 'The owner approved it.')]);
+  assert.deepEqual(chatSince(services, { agentId: 'ag_a', conversationId: 'ch_1' }).person, ['Let me see the draft.']);
 });

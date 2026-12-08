@@ -9,7 +9,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { fromPerson } from '../agents/publishing.ts';
+import { fromOwnPerson, fromPerson } from '../agents/publishing.ts';
 
 const RECENT_CHARS = 6000;
 const RECENT_LINES = 12;
@@ -78,7 +78,7 @@ export function chatSince(services: RuntimeServices, input: { agentId: string; c
     const line = `${name}: ${body.length > max ? `${body.slice(0, max)} …` : body}`;
     if (lines.length > 0 && used + line.length > SINCE_CHARS && !person) continue;
     lines.unshift(line);
-    if (person && message.authorKind === 'human') own.unshift(body); // an outside contact's words grant nothing here
+    if (fromOwnPerson(message, input.agentId)) own.unshift(body); // an outside contact's words grant nothing here
     used += line.length;
   }
   const seq = messages.reduce<number | undefined>((top, message) => (top === undefined || message.seq > top ? message.seq : top), input.afterSeq);
