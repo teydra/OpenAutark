@@ -107,7 +107,7 @@ export function sameTarget(a: QuickTaskTarget | undefined, b: QuickTaskTarget | 
 }
 
 /**
- * What the one field sends for its receiver chip (rebuild tasks P5): nothing picked – the default, the person's assistant
+ * What the one field sends for its receiver chip (rebuild tasks P5): nothing picked – the default, Autark picks
  * (no target: the runtime's default receiver) or, while Settings' "AI helps" is off, "Only me"; "Me" – "Only me"; anyone
  * else – straight to them.
  */

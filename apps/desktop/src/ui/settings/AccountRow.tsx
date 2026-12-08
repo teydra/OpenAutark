@@ -7,7 +7,7 @@
 // among accounts of one provider, Add another account (a plan with its own sign-in profile), Enable / Disable, Claude
 // Code's Delete histories, Remove.
 // 17.11.2026 (Konrad task_bgykyzcx): the row carries its On/Off switch (the right-click menu's Disable / Enable stays) and a
-// visible "Remove from this company", and a plan login the switch "When the plan runs out: continue with paid extra usage" (Account.extraUsage;
+// visible "Remove from this company" (3.1.96: with a visible "Sign out" before it while the login is signed in), and a plan login the switch "When the plan runs out: continue with paid extra usage" (Account.extraUsage;
 // settings/extra-usage.ts says the cost; where a plan has none there is no switch, only a quiet line saying so), and a plan login the
 // switch "On all PCs of this company" (Account.thisPcOnly: off = the account and its sign-in stay on this PC).
 // B-072: no plan roles or rotation switch here – every signed-in plan takes turns, the one whose week resets first runs
@@ -181,6 +181,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const cli = account.auth === 'cli';
   const signIn = cli && SIGN_IN[account.provider] !== undefined;
   const plan = cli && isPlanProvider(account.provider);
+  // 3.1.96 (Sara): Sign out stands in view beside Remove – Remove never signs out, and a menu-only Sign out was not found
+  const canSignOut = cli && SIGN_OUT.has(account.provider) && account.state !== 'needs_login';
   const repair = account.state === 'needs_login' && !signIn ? repairText(account) : undefined;
   const hint = hintOf(account, repair, listed.length);
   const extra = extraUsageView(account); // a plan login: the switch for the provider's extra usage, or why it has none
@@ -253,6 +255,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
           </div>
         )}
         <div class="account-foot">
+          {canSignOut && <Button variant="ghost" class="small account-sign-out" disabled={busy} onClick={() => void signOut()}>Sign out</Button>}
           <Button variant="ghost" class="small account-remove" onClick={() => void remove()}>Remove from this company</Button>
         </div>
       </>}

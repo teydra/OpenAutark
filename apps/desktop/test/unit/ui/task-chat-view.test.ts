@@ -137,8 +137,8 @@ test('a click turns the card into its receipt and the person\'s line stands in t
   assert.match(waiting, /current \? \{ item: current, at: props\.at, notice: CARD_CHANGED \} : \{ item: card, at: props\.at, notice: CARD_GONE \}/);
   assert.match(waiting, /answered=\{held\?\.receipt\}/);
   assert.match(waiting, /const id = card\.askId \?\? card\.waiting\[0\]; if \(id\) openTask\(id\);/, 'Open (no buttons) opens the ask – the chat at its line (tasks/jump.ts)');
-  // The tool never draws an ask: its line (in the room or in a chat), or its card in a list.
-  assert.match(read('tasks/TodoWidget.tsx'), /if \(isAskTask\(task\)\) return browser \?/);
+  // The tool never draws an ask that has a line (in the room or in a chat); one without – a security request – it draws.
+  assert.match(read('tasks/TodoWidget.tsx'), /if \(isAskTask\(task\) && task\.messageId\) return browser \?/);
 });
 
 test('an open task is the chat\'s own view: the whole composer – the "+" menu and the model cell, whose pick reaches the room\'s agent', async () => {
@@ -187,10 +187,22 @@ test('the start message: the person\'s words on their side, an agent\'s title, n
   const files = [{ fileId: 'f1', name: 'brief.pdf', mime: 'application/pdf', size: 10 }];
   assert.deepEqual(startOf(row({ files }), 'tk_1')?.files, files, 'the task\'s files as attachments');
   assert.equal(startOf(row({ status: 'done' }), 'tk_1')?.tool, false, 'a finished to-do: its words, no tool');
+  // A security request (runtime tasks/approval-todo.ts): the system's ask, with its widget and no chat line.
+  const security = { createdBy: 'system', widget: { type: 'approve', question: 'Run it?' } };
+  assert.equal(startOf(row({ ...security, status: 'done' }), 'tk_1')?.tool, true, 'an answered security request has no answer line: its tool stays and says it');
+  assert.equal(startOf(row({ ...security, status: 'dropped' }), 'tk_1')?.tool, true, 'a declined one too');
+  assert.equal(startOf(row({ ...security, status: 'done', messageId: 'm_ask', conversationId: 'ch_other' }), 'tk_1')?.tool, false, 'an answered ask asked in a chat: its line there says the answer');
   assert.equal(startOf(row({ kind: 'quest' }), 'tk_1')?.tool, false, 'a task with parts: no tool');
+  // 07.12.2026: the room's first stored line holds the maker's words (a line typed on the Tasks page) – no second bubble of them.
+  const typed = { kind: 'text' as const, authorId: HUMAN_ID, taskId: 'tk_1' };
+  const stands = startOf(row({ files }), 'tk_1', typed);
+  assert.deepEqual(stands && { body: stands.body, files: stands.files, tool: stands.tool }, { body: '', files: [], tool: true }, 'only the own to-do\'s tool stays');
+  assert.equal(startOf(row({ status: 'done' }), 'tk_1', typed), null, 'nothing more to draw: the stored line is the start');
+  assert.equal(startOf(row({ status: 'done' }), 'tk_1', { ...typed, authorId: 'ag_tom' })?.body, 'Water the plants', 'another\'s first line: the start stays');
+  assert.equal(startOf(row({ status: 'done' }), 'tk_1', { ...typed, taskId: 'tk_9' })?.body, 'Water the plants', 'a line of another task: the start stays');
   // Drawn as a message of the list (source): first, once the room's first line is loaded; the task's menu on it.
   const list = read('chat/MessageList.tsx');
-  assert.match(list, /\{room && start === 0 && complete && <TaskStart roomId=\{conversationId\} \/>\}\n\s+\{nodes\}/);
+  assert.match(list, /\{room && start === 0 && complete && <TaskStart roomId=\{conversationId\} first=\{list\.find\(\(message\) => !isSending\(message\)\)\} \/>\}\n\s+\{nodes\}/);
   const start = read('chat/TaskStart.tsx');
   assert.match(start, /<MessageBody message=\{asMessage\(/, 'the chat\'s own message body');
   assert.match(start, /<AttachmentList attachments=/);

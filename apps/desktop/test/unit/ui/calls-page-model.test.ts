@@ -1,29 +1,16 @@
-// Calls rebuilt (DESIGN 07.12.2026 §2.2, §2.5, §2.7): the Calls page's and the incoming screen's rules
-// (src/ui/calls/calls-page-model.ts) and the call bubble's summary (src/ui/chat/call/call-card-model.ts summaryLines):
-// recent calls newest first with "Missed" marked, the incoming screen's words with sound or display only, which rings
-// show, and the after-call lines.
-// Owns: these assertions. Never: renders (test/ui/calls-page-window.test.mjs).
+// Calls rebuilt (DESIGN 07.12.2026 §2.5, §2.7): the incoming screen's rules (src/ui/calls/calls-page-model.ts) and the
+// call bubble's summary (src/ui/chat/call/call-card-model.ts summaryLines): the incoming screen's words with sound or
+// display only, which rings show, and the after-call lines. (The Calls page's list: calls-list-model.test.ts.)
+// Owns: these assertions. Never: renders (test/ui/calls-window.test.mjs).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { incomingView, recentRows, ringingNow } from '../../../src/ui/calls/calls-page-model.ts';
-import { fakeRecent, fakeRing } from '../../../src/ui/calls/fake-live.ts';
+import { incomingView, ringingNow } from '../../../src/ui/calls/calls-page-model.ts';
+import { fakeRing } from '../../../src/ui/calls/fake-live.ts';
 import { summaryLines } from '../../../src/ui/chat/call/call-card-model.ts';
 import { ringsAloud } from '../../../src/ui/chat/call/call-notices.ts';
 
 const NOW = Date.UTC(2026, 11, 7, 14, 0, 0);
-
-test('recent calls: newest first; a missed call says Missed and is marked; an ended one its length and outcome', () => {
-  const rows = recentRows([...fakeRecent('c1', NOW)].reverse(), NOW);
-  assert.deepEqual(rows.map((row) => row.callId), ['r1', 'r2', 'r3']);
-  assert.equal(rows[0].missed, true);
-  assert.equal(rows[0].length, 'Missed');
-  assert.equal(rows[1].missed, false);
-  assert.equal(rows[1].length, '4:22');
-  assert.equal(rows[1].who, 'Ava, Ben');
-  assert.equal(rows[1].outcome, 'Ava: moves the build to the server');
-  assert.equal(rows[2].outcome, undefined);
-});
 
 test('the incoming screen: who calls, why, who joined the ring, the opening sentence; display-only says so', () => {
   const loud = incomingView(fakeRing('c1', NOW, 'sound'));

@@ -205,6 +205,7 @@ export class LiveSideband implements LiveVoiceSession {
         if (this.last.on) { this.last.end(); return; } // hung up: the person's turn is over and no one hears the answer
         if (!this.answering) this.startAnswer();
         this.saidText += text;
+        events.answerDelta?.();
         return;
       }
       case 'turn.created': {

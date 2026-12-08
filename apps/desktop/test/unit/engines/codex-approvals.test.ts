@@ -9,7 +9,7 @@ import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 
 /** An app-server whose turn sends Codex's two command approval requests and ends once both are answered. */
-function appServer() {
+function appServer(command = 'Remove-Item -LiteralPath C:\\tmp\\old.zip -Force', legacy = ['powershell', '-Command', command]) {
   const requests: any[] = [];
   const replies = new Map<number, any>();
   const { spawn } = fakeSpawn(({ child }) => {
@@ -24,10 +24,11 @@ function appServer() {
       else if (msg.method === 'thread/start') child.send({ id: msg.id, result: { thread: { id: 'thr_1' } } });
       else if (msg.method === 'turn/start') {
         child.send({ id: msg.id, result: { turn: { id: 'turn_1', status: 'inProgress' } } });
-        const params = { threadId: 'thr_1', turnId: 'turn_1', itemId: 'c1', command: 'Remove-Item -LiteralPath C:\\tmp\\old.zip -Force' };
+        const params = { threadId: 'thr_1', turnId: 'turn_1', itemId: 'c1', command };
         child.send({ id: 901, method: 'item/commandExecution/requestApproval', params });
-        child.send({ id: 902, method: 'execCommandApproval', params: { conversationId: 'thr_1', callId: 'c1', command: ['powershell', '-Command', params.command], cwd: '/work' } });
-      } else if (msg.id !== undefined) child.send({ id: msg.id, error: { code: -32601, message: 'nope' } });
+        child.send({ id: 902, method: 'execCommandApproval', params: { conversationId: 'thr_1', callId: 'c1', command: legacy, cwd: '/work' } });
+      } else if (msg.method === 'turn/steer') child.send({ id: msg.id, result: { turnId: 'turn_1' } });
+      else if (msg.id !== undefined) child.send({ id: msg.id, error: { code: -32601, message: 'nope' } });
     };
   });
   return { spawn, requests, replies };
@@ -55,4 +56,15 @@ test('a read turn (readOnly) runs never and declines the same requests', async (
   assert.equal(fake.requests.find((r) => r.method === 'turn/start').params.approvalPolicy, 'never');
   assert.deepEqual(fake.replies.get(901), { decision: 'decline' });
   assert.deepEqual(fake.replies.get(902), { decision: 'denied' });
+});
+
+test('codex approvals: decline a native phone command, send the reason, and accept a search for adb', async () => {
+  const fake = appServer('adb devices', ['grep', 'adb', 'log.txt']);
+  const e = engine(fake.spawn);
+  try {
+    assert.equal((await e.run(turnInput().input)).stop, 'done');
+    assert.deepEqual(fake.replies.get(901), { decision: 'decline' });
+    assert.deepEqual(fake.replies.get(902), { decision: 'approved_for_session' });
+    assert.match(fake.requests.find((r) => r.method === 'turn/steer').params.input[0].text, /Phones go through phone\.\*/);
+  } finally { await e.dispose(); }
 });

@@ -1,8 +1,8 @@
 // Whom a new task goes to (B-078, owner 06.11.: "vielleicht noch eben beim Plus-Symbol … erweiterte Einstellungen"; rebuild
-// tasks P5, plan §2.4, owner's answer Q1 30.11.2026): one chip in the one field's chip row says who gets it – by default the
-// person's assistant (shared/model/assistant.ts, the runtime's rule: it does the job or splits and hands it on; "Only me"
-// by default while Settings' "AI helps" is off; "You" while the line carries a time the person confirmed – it goes on their
-// calendar, tasks/quick.ts). A click opens its menu: the assistant, "Only me" (the person's own to-do:
+// tasks P5, plan §2.4): one chip in the one field's chip row says who gets it – by default "Auto": nobody is fixed, Autark
+// picks the owner of each line (07.12.2026, tasks/quick.ts; "Only me" by default while Settings' "AI helps" is off; "You"
+// while the line carries a time the person confirmed – it goes on their calendar). A click opens its menu: Auto, the
+// person's assistant when they have one (shared/model/assistant.ts), "Only me" (the person's own to-do:
 // they do it, the AI keeps it in view), then "Send to…" – the agents, the managers' branches and the teams
 // (center-model.ts recipientGroups) and, in the owner's session, the active people of the organisation (F-52: never on a
 // phone or a person's device). A second pick of the same one goes back to the default. A recipient that left (archived
@@ -56,13 +56,13 @@ export function myAssistant(): { id: string; name: string } | undefined {
 
 const aiHelps = (): boolean => daySettingsOf(settings.value ?? undefined).aiHelps;
 
-/** What the field sends for its chip now: a target, or "Only me" (none of both: the assistant). */
+/** What the field sends for its chip now: a target, or "Only me" (none of both: Autark picks). */
 export function receiverOf(line: Line): { target?: QuickTaskTarget; onlyMe: boolean } {
   return lineReceiver(line.receiver.value, aiHelps());
 }
 
 /**
- * The receiver chip: "→ Mia" (the assistant), "Only me", "→ Ida", "→ Marketing team" – a click opens whom it may go to.
+ * The receiver chip: "→ Auto" (Autark picks), "Only me", "→ Ida", "→ Marketing team" – a click opens whom it may go to.
  * `timed`: the line carries a time the person confirmed – nothing picked, it goes on their own calendar ("You").
  */
 export function ReceiverChip(props: { line: Line; timed?: boolean }) {
@@ -74,13 +74,15 @@ export function ReceiverChip(props: { line: Line; timed?: boolean }) {
   const now = lineReceiver(picked, helps);
   const assistant = myAssistant();
   const yours = !now.onlyMe && !now.target && props.timed === true; // the runtime's rule: a confirmed time keeps a line the person's (tasks/quick.ts)
-  const unknown = session.value?.kind === 'person' ? 'You' : 'Assistant'; // no assistant of theirs: a colleague's line stays theirs, the owner's goes to the responsible manager
-  const label = now.onlyMe ? 'Only me' : now.target ? targetLabel(now.target, agents.value, recipientPeople(true)) ?? unknown : yours ? 'You' : assistant?.name ?? unknown;
-  const toAssistant = !now.onlyMe && !yours && (!now.target || (assistant !== undefined && sameTarget(now.target, { kind: 'agent', id: assistant.id })));
+  const auto = !now.onlyMe && !now.target && !yours;
+  const label = now.onlyMe ? 'Only me' : yours ? 'You' : (now.target && targetLabel(now.target, agents.value, recipientPeople(true))) || 'Auto';
+  const toAssistant = assistant !== undefined && sameTarget(now.target, { kind: 'agent', id: assistant.id });
   const sections = (): MenuSection[] => [
     { items: [
+      ...(helps && !props.timed ? [{ label: 'Auto', icon: 'arrow-right' as const, description: 'Autark picks who does it', checked: auto,
+        onSelect: () => { line.receiver.value = undefined; } }] : []),
       ...(assistant ? [{ label: assistant.name, hint: 'Your assistant', description: 'Does it or splits it and hands it on', checked: toAssistant,
-        onSelect: () => { line.receiver.value = helps && !props.timed ? undefined : { kind: 'agent', id: assistant.id }; } }] : []),
+        onSelect: () => { line.receiver.value = { kind: 'agent', id: assistant.id }; } }] : []),
       { label: 'Only me', icon: 'user' as const, description: 'I do this one; the AI keeps it in view', checked: now.onlyMe,
         onSelect: () => { line.receiver.value = helps ? ME_TARGET : undefined; } },
     ] },

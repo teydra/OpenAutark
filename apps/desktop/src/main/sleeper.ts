@@ -8,7 +8,7 @@
 // there; the Node helper above is the fallback (missing file, no start). Mac and Linux keep the Node helper (launchd / systemd --user).
 // Owns: that decision and the spawn. Never: imports electron, starts the helper while the app runs, or reads the key file.
 
-import { spawn as spawnChild } from 'node:child_process';
+import { spawn as spawnChild } from '../host/child-process.ts';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { AwayReason } from '../shared/model/devices.ts';

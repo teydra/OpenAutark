@@ -180,7 +180,11 @@ function temperatureOf(value: number | undefined): Record<string, number> {
 }
 
 export function createEngineRunner(deps: EngineRunnerDeps): StructuredRunner {
-  return async ({ purpose, system, prompt, schema, signal, effort, deadlineMs, temperature }) => {
+  return async ({ purpose, system, prompt, schema, signal, effort, deadlineMs, temperature, allowPaid }) => {
+    // allowPaid false: the cost lock holds as with the setting off (no settings: nothing may cost), and the route, which
+    // reads the setting, is told to leave those accounts out so a plan or local one answers instead.
+    const lock = allowPaid === false ? { ...deps, settings: undefined } : deps;
+    const paid = allowPaid === false ? (deps.accounts.list?.() ?? []).filter((one) => paidCause(one, deps.clock.now()) !== undefined).map((one) => one.id) : [];
     const cut = callSignal(deps, signal, deadlineMs); // one time limit for both attempts
     const needs = schema ? { structured: true } : undefined;
     const attempt = async (route: RouteDecision) => {
@@ -191,7 +195,7 @@ export function createEngineRunner(deps: EngineRunnerDeps): StructuredRunner {
         if (event.type !== 'limits') return;
         try { deps.accounts.updateLimits(account.id, event.limits); } catch { /* bookkeeping only */ }
       };
-      const result = await runOnce(deps, route.engine, { account, model: model.model, effort: route.effort }, { system, input: [{ type: 'text', text: prompt }], schema, signal: cut, onEvent, temperature });
+      const result = await runOnce(lock, route.engine, { account, model: model.model, effort: route.effort }, { system, input: [{ type: 'text', text: prompt }], schema, signal: cut, onEvent, temperature });
       // What the attempt says about its account counts like an agent turn's, so the router skips that account next.
       if (result.usage) { try { deps.onUsage?.({ account, route, usage: result.usage }); } catch { /* bookkeeping only */ } }
       const failure = accountFailure(result);
@@ -202,12 +206,12 @@ export function createEngineRunner(deps: EngineRunnerDeps): StructuredRunner {
       }
       return { route, model, result, failure, twins };
     };
-    let done = await attempt(await routeHelper(deps, purpose, { needs }, effort));
+    let done = await attempt(await routeHelper(deps, purpose, { needs, ...(paid.length ? { exclude: paid } : {}) }, effort));
     // One failover like an agent turn's: a used-up or unreachable account goes once to another one, within the same time limit.
     if (done.failure && !cut.aborted) {
       const first = done;
       const away = [first.route.accountId, ...first.twins.map((one) => one.id)];
-      const other = await routeHelper(deps, purpose, { needs, exclude: away }, effort).catch(() => undefined);
+      const other = await routeHelper(deps, purpose, { needs, exclude: [...paid, ...away] }, effort).catch(() => undefined);
       if (other && !away.includes(other.accountId) && !cut.aborted) {
         done = await attempt(other);
         if (!done.failure && done.result.stop === 'done') {

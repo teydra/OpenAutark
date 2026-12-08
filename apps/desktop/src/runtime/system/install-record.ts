@@ -1,5 +1,5 @@
 // After a crash, an update, a quit or a power loss: the work a cut-off run belonged to gets one wake note
-// (interruptedNote: check what the run already did, then continue – tasks/watch.ts recover), and one start
+// (agents/restart-note.ts restartNote: check what the run already did, then continue – tasks/watch.ts recover), and one start
 // notice says what happened ("Updated to X · N tasks continued" or "Restarted after an interruption · …", kv 'system',
 // read by system.info).
 // B-080: an install – an agent's app.install or system.install, or the updater's own (system.prepareRestart {to}) – is
@@ -17,18 +17,11 @@ import type { RuntimeServices } from '../contracts.ts';
 import { KvRepo } from '../store/kv.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { clockText } from '../context/time.ts';
-import { restartNote, type RestartCause } from '../agents/restart-note.ts';
 
-/**
- * The wake note of work a restart or a stop cut off: "My last turn was cut off (the app restarted). I check what it already did,
- * then continue." – the one restart wording (agents/restart-note.ts; Einfach-Runde 29.11.2026), with the task's title when it has one.
- */
-export function interruptedNote(cause: RestartCause = 'restart', on?: string): string {
-  return restartNote({ cause, ...(on ? { on } : {}) });
-}
-const KV = 'system';
+/** Where the version this data folder ran last is kept (recordStart writes it; system/update-note.ts reads it). */
+export const RAN = { ns: 'system', key: 'version' } as const;
+const KV = RAN.ns;
 const NOTICE_KEY = 'startNotice';
-const VERSION_KEY = 'version';
 const INSTALL_KEY = 'install';
 /** The relaunch helper's log in <data>/logs (main/updates/install-helper.ts HELPER_LOG). */
 export const HELPER_LOG = 'update-helper.log';
@@ -80,10 +73,10 @@ export function recordStart(s: Pick<RuntimeServices, 'db' | 'clock'> & Partial<P
   const install = kept && endedSince(kept, s.host?.app.pid) ? kept : undefined; // the same app process: nothing installed
   const blocked = install !== undefined && blockedByWindows(helperLog(s.paths?.logs));
   const reinstalled = install !== undefined && reinstallRan(install, s.paths?.logs);
-  const notice = startNotice({ ...input, previous: kv.get<string>(KV, VERSION_KEY), at: now, ...(install ? { install } : {}), ...(blocked ? { blocked } : {}), ...(reinstalled ? { reinstalled } : {}) });
+  const notice = startNotice({ ...input, previous: kv.get<string>(KV, RAN.key), at: now, ...(install ? { install } : {}), ...(blocked ? { blocked } : {}), ...(reinstalled ? { reinstalled } : {}) });
   if (notice) kv.set(KV, NOTICE_KEY, notice, now);
   else kv.delete(KV, NOTICE_KEY);
-  kv.set(KV, VERSION_KEY, input.version, now);
+  kv.set(KV, RAN.key, input.version, now);
   if (kept) kv.delete(KV, INSTALL_KEY);
   return notice;
 }

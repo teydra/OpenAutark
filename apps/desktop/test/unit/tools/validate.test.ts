@@ -31,8 +31,8 @@ test('an unknown property names what that object takes – the tool\'s arguments
 
 test('an anyOf line names the shapes: enum values and the integer range; an object that fits one shape gets its own lines', () => {
   const to = tellTool.inputSchema;
-  assert.deepEqual(validate({ to: 'parent' }, to), ['to: takes "origin", "all" or an integer 1–12']);
-  assert.deepEqual(validate({ to: 0 }, to), ['to: takes "origin", "all" or an integer 1–12']);
+  assert.deepEqual(validate({ to: 'parent' }, to), ['to: takes "origin", "all" or an integer 1–100']);
+  assert.deepEqual(validate({ to: 0 }, to), ['to: takes "origin", "all" or an integer 1–100']);
   assert.deepEqual(validate({ to: 'all' }, to), []);
   const who = { type: 'object', properties: { who: { anyOf: [{ type: 'string' }, { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false }] } } };
   assert.deepEqual(validate({ who: { name: 'Mara' } }, who), ['who.id: required', 'who.name: unknown property – who takes id']);

@@ -26,7 +26,7 @@ import { json, type Db, type Row } from '../../db/database.ts';
 import { mayReadMessage, mayReadTask } from '../../people/access.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
-import { TaskRepo, toTask } from '../../tasks/repo.ts';
+import { TaskRepo } from '../../tasks/repo.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
 import { ScheduleRepo } from '../../schedules/repo.ts';
@@ -40,6 +40,7 @@ import { planFrom } from './employee.ts';
 import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
+import { toTask } from '../../../shared/model/from-row.ts';
 
 /** A row as it travels: column → JSON value. */
 export type Wire = Record<string, unknown>;

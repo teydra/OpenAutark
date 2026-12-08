@@ -19,6 +19,7 @@ import { resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { DOWN_GRACE_MS, down, downSince, unsentToast, watchConnection } from '../../../src/ui/shell/connection-line.ts';
 import { connectionNotice } from '../../../src/ui/shell/notices.ts';
 import { createInputSender } from '../../../src/ui/workspace/browser-input.ts';
+import { OLDEST_PC } from '../../../src/ui/lib/pc-floor.ts';
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 const lost = () => new RpcError({ code: 'unavailable', message: LOST_TEXT });
@@ -119,7 +120,7 @@ class FakeSocket {
   send(data: string) {
     const frame = JSON.parse(data) as FakeSocket['sent'][number];
     // the version ask right behind the Hello (lib/rpc.ts): a fitting PC answers at once
-    if (frame.method === 'system.info') { this.onmessage?.({ data: JSON.stringify({ id: frame.id, result: { version: '0.3.21', deviceName: 'PC' } }) }); return; }
+    if (frame.method === 'system.info') { this.onmessage?.({ data: JSON.stringify({ id: frame.id, result: { version: OLDEST_PC, deviceName: 'PC' } }) }); return; }
     this.sent.push(frame);
   }
   close() { /* the fake never closes by itself */ }

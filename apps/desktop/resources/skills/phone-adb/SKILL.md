@@ -40,8 +40,8 @@ port; otherwise I call `phone.connect` with the IP:port shown under Wireless deb
   or of wireless debugging; `phone.devices` lists the new one under "Nearby" when the network allows
   discovery, otherwise I ask the human for it.
 - USB: cable + "USB debugging" + accept the prompt on the phone. Android 10 and older have no pairing
-  code: I connect by USB, then run `adb -s <serial> tcpip 5555` in my shell and `phone.connect` with
-  `<phone Wi-Fi IP>:5555` – it stays on Wi-Fi until the phone restarts.
+  code: I keep the USB connection unless the operator has already configured a Wi-Fi debugging endpoint.
+  I do not run adb through my shell.
 - Menu names differ by manufacturer; when a step does not match, I ask the human for a screenshot.
 - Codes work only while the pairing dialog is open. I keep codes out of my messages.
 
@@ -73,3 +73,19 @@ port; otherwise I call `phone.connect` with the IP:port shown under Wireless deb
 
 - If `phone.wait` is offered, I use `phone.wait {for: "unlocked", timeoutS: 60}` after asking in the chat. It does not wake the phone. For `for: "app"`, give the package name as `value`.
 - `phone.open` does not restart the foreground app, and does not launch when it can see a lock or authentication prompt. If the screen state is unknown, I look before taking another step. The person handles their own lock or authentication prompt.
+
+
+## Maintenance over ADB
+
+Pass the ADB `serial` from `phone.devices` (and `device` for a linked PC). These tools do not use
+Autark app device IDs. If the matching phone is also linked through the app and Phone use is off,
+the person turns on Phone use in the app on that phone first.
+
+- `phone.status` checks the connection; `waitS` waits for ADB without waking the screen. The reported
+  display state comes from Android; it does not independently verify the physical panel.
+- `phone.install` installs one APK in the selected PC's workspace; Android SDK Build-Tools are needed.
+- `phone.setting` reads or sets one Android setting. `phone.apps` lists or changes one app;
+  uninstall and clear cannot be undone, so first confirm the serial (its model shows in `phone.status`)
+  and the exact package name. `phone.logcat` reads a bounded tail of logs.
+- `phone.emulator` works on the selected PC with the Android SDK Emulator. It lists AVDs, boots an
+  AVD, reports ADB connections and stops only emulators Autark started in this runtime.

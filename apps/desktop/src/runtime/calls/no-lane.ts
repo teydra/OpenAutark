@@ -1,6 +1,7 @@
 // The program's own line in a call that no model can answer (KI-Runde 17.11.2026: the one call of company-2 ended in
 // silence): when the call voice's ask finds no lane at all (the router has no model that can run now – 'unavailable'),
-// the call hears that at once. It is a system line of the call, not an agent's: the device reads a system line of its own
+// the call hears that at once – in words true on every PC (07.12.2026, 1.4.7679: the agent may still answer from its home PC,
+// as Emil did; 'No model can answer' was wrong there). It is a line of the call (shared/model/call.ts callLine), never the chat's: the device reads a system line of its own
 // call aloud (shared/voice/conversation.ts), in the profile's language (German or English). It goes out without delivery,
 // so it wakes nobody, and it is said once per call – every further line that finds no lane adds nothing. The person's
 // line still goes to the agent's delivery (talker.ts), so the answer follows once a model is free.
@@ -11,8 +12,8 @@ import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { RuntimeServices } from '../contracts.ts';
 
 export const NO_LANE_LINE = {
-  en: 'No model can answer right now. What you said is in the chat, and the answer follows as soon as a model is free.',
-  de: 'Gerade kann kein Modell antworten. Was du gesagt hast, steht im Chat, und die Antwort kommt, sobald ein Modell frei ist.',
+  en: 'One moment, please – the answer is coming.',
+  de: 'Einen Moment bitte – die Antwort kommt.',
 } as const;
 
 /** The failure says that no model can run now (the router found none), not that one answer went wrong. */

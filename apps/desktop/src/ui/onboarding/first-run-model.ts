@@ -7,6 +7,7 @@
 // that the Connect card (ConnectCard.tsx, "Enter a code") ends the layer once joining sets the step 'done' (the runtime does).
 // Owns: these pure checks. Never: reads signals, calls the runtime or renders.
 
+import { welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import type { Account, AccountState, ModelInfo } from '../../shared/model/providers.ts';
 import type { OnboardingStep, Settings } from '../../shared/model/system.ts';
 import { isChatModel } from '../lib/model-fit.ts';
@@ -60,12 +61,13 @@ export function noUsableModel(models: readonly ModelInfo[], accounts: readonly A
 /** Company is required on the About card, including for a personal team. */
 export function hasCompany(company: string): boolean { return company.trim().length > 0; }
 
-/** The About card's profile write: trimmed name and company, only what changed. */
-export function profilePatch(current: Pick<Settings['profile'], 'name' | 'company'> | undefined, name: string, company: string): Partial<Settings['profile']> | undefined {
+/** The About card's profile write: trimmed name and company and the chosen language, only what changed. */
+export function profilePatch(current: Partial<Pick<Settings['profile'], 'name' | 'company' | 'language'>> | undefined, name: string, company: string, language?: WelcomeLanguage): Partial<Settings['profile']> | undefined {
   const next = { name: name.trim().slice(0, 120), company: company.trim().slice(0, 200) };
   const patch: Partial<Settings['profile']> = {};
   if (next.name !== (current?.name ?? '')) patch.name = next.name;
   if (next.company !== (current?.company ?? '')) patch.company = next.company;
+  if (language && language !== welcomeLanguage(current?.language)) patch.language = language; // 'de-AT' left as Deutsch stays 'de-AT'
   return Object.keys(patch).length ? patch : undefined;
 }
 

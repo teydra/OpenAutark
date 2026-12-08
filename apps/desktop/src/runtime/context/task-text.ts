@@ -9,7 +9,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { isFinished, isPaused, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import { planProgress, readChecklist, type ChecklistItem } from '../../shared/model/task-plan.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { dueText, todoWhen } from './time.ts';
@@ -84,10 +84,10 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
   const from = originChat(task.origin);
   if (task.conversationId) head.push(`asked in ${task.conversationId}`); // an ask block's to-do: the chat of its message
   else if (from) head.push(`started from chat ${from}`);
-  const lines = [heading, head.join(' · '), `Title: ${task.title}`, `Owner: ${names.nameOf(task.assigneeKind === 'agent' ? task.assigneeId ?? '' : task.assigneeId ?? HUMAN_ID)}`];
+  const lines = [heading, head.join(' · '), `Title: ${task.title}`, `Owner: ${names.nameOf(ownerOf(task))}`];
   lines.push(taskAge(task, zone, now));
   const giver = task.assignedBy ?? task.createdBy;
-  if (giver !== task.assigneeId && giver !== (task.assigneeId ?? HUMAN_ID)) lines.push(`Given by: ${names.nameOf(giver)}`);
+  if (giver !== task.assigneeId && giver !== ownerOf(task)) lines.push(`Given by: ${names.nameOf(giver)}`);
   if (task.doneWhen || !isFinished(task.status)) lines.push(`Done when: ${task.doneWhen || 'not set yet.'}`);
   if (task.status === 'waiting' && task.waitingOn) {
     const state = stateWords(task, names, now);

@@ -39,7 +39,7 @@ export function linkedPhones(services: Pick<RuntimeServices, 'db' | 'devices' | 
   return [...app, ...adb];
 }
 
-/** What every phone.* tool needs here: an app phone linked to this company, or adb installed on this PC (phone/adb.ts installed()). */
+/** What phone operations need: a linked app phone or adb here. The host-only phone.emulator checks for the SDK itself. */
 export const PHONE_LINKED: WorksWhen & Required<Pick<WorksWhen, 'why'>> = Object.freeze({
   here: (services: RuntimeServices) => services.phones?.adbInstalled?.() === true || linkedPhones(services).some((phone) => phone.via === 'app'),
   why: (name: string) => `${name} needs a linked phone or adb on this PC, and neither is here: the person links theirs with the Autark app (skill phone-access); adb is set up by an agent in computer mode (skill phone-adb).`,

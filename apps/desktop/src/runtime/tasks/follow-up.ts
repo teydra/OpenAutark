@@ -8,6 +8,7 @@ import { dayZone } from '../day/clock.ts';
 import { recoverDepends } from './depends.ts';
 import { tell } from './give.ts';
 import type { TaskServiceImpl } from './service.ts';
+import { ownerOf } from '../../shared/model/tasks.ts';
 
 export function nextFollowUp(now: number, zone: string): number {
   return wallTime(addDays(wallOf(now, zone).date, 1), 9 * 60, zone);
@@ -36,7 +37,7 @@ export function followUpPass(t: TaskServiceImpl, here: (task: Task) => boolean, 
       }
       if (at === undefined) continue;
       if (at > now) { next = Math.min(next ?? at, at); continue; }
-      const owner = task.assigneeKind === 'human' ? task.assigneeId ?? HUMAN_ID : task.assigneeId;
+      const owner = ownerOf(task);
       if (!owner) continue;
       if (task.assigneeKind === 'agent' && s.org?.get(owner)?.archivedAt !== undefined) continue;
       const group = groups.get(owner) ?? [];

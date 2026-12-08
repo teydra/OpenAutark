@@ -107,7 +107,7 @@ export function toggle(flag: Signal<boolean>): void { flag.value = !flag.value; 
 /**
  * The one field of a page: its text, what the person did with its time phrases, its field, the files its + added for the
  * new task, and whom it goes to – the receiver chip (no mode: the receiver decides whether a line needs parts, 04.12.2026)
- * (undefined: the default – the person's assistant, or "Only me" while the settings' "AI helps" is off; {kind: 'me'}:
+ * (undefined: the default – Autark picks, or "Only me" while the settings' "AI helps" is off; {kind: 'me'}:
  * "Only me"; else an agent, a branch, a team or a colleague).
  */
 export interface Line {

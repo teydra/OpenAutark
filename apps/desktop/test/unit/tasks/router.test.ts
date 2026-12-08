@@ -1,7 +1,8 @@
 // The task router (07.12.2026): pickOwner's context – each target's card with its "## My role", open work and chats, the
-// similar open work, the router's own instructions – the one-line why in the task's room and ledger.routed, the unsure path
-// to the personal manager with the router's two best, a routed task given on (the misroute log), and the decision hub's
-// explain answers (reason, second) with the larger context a request may ask for.
+// similar open work (never the task itself), the router's own instructions – the one-line why in the task's room and
+// ledger.routed, the unsure path (the router's own "Unclear" choice) to the personal manager with the closest target, a
+// routed task given on (the misroute log), and the decision hub's explain answers (reason, second) with the larger context a
+// request may ask for.
 // Owns: these assertions only. Never: real engines.
 
 import { test } from 'node:test';
@@ -10,7 +11,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { DecisionRequest, DecisionResult, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { myRole, routeContext, uniqueLabels, ROUTE_CONTEXT_CHARS } from '../../../src/runtime/router/context.ts';
 import { readCompanyPicture } from '../../../src/runtime/router/picture.ts';
-import { routeLine } from '../../../src/runtime/tasks/give.ts';
+import { routeLine, UNCLEAR_OPTION } from '../../../src/runtime/tasks/give.ts';
 import { DecisionHub } from '../../../src/runtime/decision/service.ts';
 import { schemaFor, systemFor, LlmDecisionBackend } from '../../../src/runtime/decision/llm-fallback.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
@@ -72,7 +73,7 @@ test('the router sees each target\'s card – role, "## My role", open work, cha
   assert.equal(request.explain, true);
   assert.equal(request.instructions, 'I am the router of this company.');
   assert.equal(request.contextChars, ROUTE_CONTEXT_CHARS);
-  assert.deepEqual(request.options, ['Lukas – Personal manager · head of staff', 'Konrad – Head of Software & Product', 'Jonas – Main builder', 'Leo – The person\'s twin']);
+  assert.deepEqual(request.options, ['Lukas – Personal manager · head of staff', 'Konrad – Head of Software & Product', 'Jonas – Main builder', 'Leo – The person\'s twin', UNCLEAR_OPTION]);
   const context = request.context!;
   assert.match(context, /## The work\nFrom: the person – the owner of this company\n/);
   assert.match(context, /Title: Review all GitHub forks and the open PR/);
@@ -102,25 +103,34 @@ test('a sure pick: the owner gets it, the why stands in the handoff line of the 
   const [line] = h.lines(task.id);
   assert.ok(line, 'a handoff line in the task\'s room');
   assert.match(line.text, /→ Konrad · Konrad – GitHub and forks are Software & Product\.$/);
-  assert.deepEqual((line.details?.routed as { confidence: number }).confidence, 0.86);
+  assert.equal(line.details?.routed, undefined, 'the why is kept in ledger.routed and in the text of the line only');
 });
 
-test('unsure: the personal manager gets it with the router\'s two best and why – never a random agent', async () => {
-  const h = company((request) => ({ choice: h.label('Leo')(request), confidence: 0.4, reason: 'Leo – it names the person\'s own words.', second: { choice: h.label('Konrad')(request), reason: 'Konrad – GitHub is software.' } }));
-  const task = await h.route({ title: 'Look at what people say about us' });
+test('unsure is the router\'s own choice: "Unclear" sends it to the personal manager with what is unclear and the closest target', async () => {
+  const h = company((request) => ({ choice: UNCLEAR_OPTION, confidence: 0.9, reason: 'No clear request – only a fragment of a dictation.', second: { choice: h.label('Konrad')(request), reason: 'Konrad – voice input is the app.' } }));
+  const task = await h.route({ title: 'and hold it and then you can speak into this' });
   assert.deepEqual([task.assigneeKind, task.assigneeId], ['agent', 'ag_lukas']);
   assert.deepEqual([task.ledger.routed?.to, task.ledger.routed?.unsure], ['ag_lukas', true]);
   const [line] = h.lines(task.id);
-  assert.match(line!.text, /→ Lukas · Unsure – Lukas \(personal manager\) decides: Leo \(it names the person's own words\) or Konrad \(GitHub is software\)\.$/);
-  assert.ok(task.ledger.facts?.some((fact) => fact.startsWith('Unsure – Lukas (personal manager) decides: Leo')), 'the owner reads the two best in its facts');
+  assert.match(line!.text, /→ Lukas · Unsure – Lukas \(personal manager\) decides: No clear request – only a fragment of a dictation\. Closest: Konrad \(voice input is the app\)\.$/);
+  assert.match(task.ledger.routed!.why, /^Unsure – Lukas \(personal manager\) decides: No clear request/);
+  assert.ok(!task.ledger.facts?.some((fact) => fact.startsWith('Unsure')), 'no second copy in the facts');
+});
+
+test('a named target is the pick however low its confidence – no number decides "unsure" (replay 08.12.2026)', async () => {
+  const h = company((request) => ({ choice: h.label('Leo')(request), confidence: 0.2, reason: 'Leo – finding the person\'s own words is his archive.', second: { choice: h.label('Lukas')(request), reason: 'Lukas – the person\'s contact.' } }));
+  const task = await h.route({ title: 'Find the person\'s original words for the interview answers' });
+  assert.deepEqual([task.assigneeKind, task.assigneeId, task.ledger.routed?.unsure], ['agent', 'ag_leo', undefined]);
+  assert.match(h.lines(task.id)[0]!.text, /→ Leo · Leo – finding the person's own words is his archive\.$/);
+  assert.equal('confidence' in (task.ledger.routed as object), false, 'no confidence kept: nothing reads it');
 });
 
 test('unsure work with a space goes to that space\'s lead, and the line says so; without a space the personal manager', async () => {
-  const h = company((request) => ({ choice: h.label('Jonas')(request), confidence: 0.3, reason: 'Jonas – maybe code.', second: { choice: h.label('Leo')(request), reason: 'Leo – maybe words.' } }));
+  const h = company((request) => ({ choice: UNCLEAR_OPTION, confidence: 0.8, reason: 'Code or words – both fit.', second: { choice: h.label('Jonas')(request), reason: 'Jonas – maybe code.' } }));
   h.org.add(agent('ag_mara', 'Mara', { role: 'Head of Shop', template: 'head', createdAt: 3, spaceId: 'sp_shop', instructions: SYSTEM_MD('Mara', 'I run the shop.') }));
   const inSpace = await h.route({ title: 'Check the shop texts', spaceId: 'sp_shop' });
   assert.equal(inSpace.assigneeId, 'ag_mara');
-  assert.match(h.lines(inSpace.id)[0]!.text, /→ Mara · Unsure – Mara \(lead of this space\) decides: Jonas \(maybe code\) or Leo \(maybe words\)\.$/);
+  assert.match(h.lines(inSpace.id)[0]!.text, /→ Mara · Unsure – Mara \(lead of this space\) decides: Code or words – both fit\. Closest: Jonas \(maybe code\)\.$/);
   assert.match(h.asked[0].context!, /### Lukas – Personal manager · head of staff\nagent · personal manager/, 'the personal manager stays the one without a space');
   const loose = await h.route({ title: 'Check the texts' });
   assert.equal(loose.assigneeId, 'ag_lukas');
@@ -189,10 +199,21 @@ test('a routed task its pick gives on is logged as a misroute; a normal give is 
   assert.equal(h.logs.filter((entry) => entry.message === 'routed task given on').length, 1, 'only leaving the router\'s pick counts');
 });
 
-test('the line names the decider and the two best; a sure line is the reason itself', () => {
+test('the line names the decider, what is unclear and the closest; a sure line is the reason itself', () => {
   const s = { org: { get: (id: string) => ({ id, name: id.replace('ag_', '') }) } } as never;
-  assert.equal(routeLine(s, 'ag_konrad', { why: 'konrad – GitHub.', confidence: 0.9, by: 'x' }), 'konrad – GitHub.');
-  assert.equal(routeLine(s, 'ag_lukas', { why: '', confidence: 0.2, by: 'x', unsure: true }), 'Unsure – lukas places it.');
+  assert.equal(routeLine(s, 'ag_konrad', { why: 'konrad – GitHub.', by: 'x' }), 'konrad – GitHub.');
+  assert.equal(routeLine(s, 'ag_lukas', { why: '', by: 'x', unsure: true }), 'Unsure – lukas places it.');
+  assert.equal(routeLine(s, 'ag_lukas', { why: '', by: 'x', unsure: true, second: { id: 'ag_konrad', why: 'konrad – GitHub.' } }), 'Unsure – lukas places it. Closest: konrad (GitHub).');
+});
+
+test('the task\'s own row is never its own "similar open work"; other open work on the matter is', async () => {
+  const h = company((request) => ({ choice: h.label('Konrad')(request), confidence: 0.9, reason: 'Konrad – GitHub is Software & Product.' }));
+  h.tasks.create({ title: 'Review the GitHub forks of the app', assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: HUMAN_ID });
+  const task = await h.route({ title: 'Review all GitHub forks and the open PR' });
+  const context = h.asked[0].context!;
+  assert.match(context, /## Similar open work \(who holds it\)\n- "Review the GitHub forks of the app" – Jonas/);
+  assert.ok(!context.includes('- "Review all GitHub forks and the open PR"'), 'not the task itself');
+  assert.equal(task.assigneeId, 'ag_konrad');
 });
 
 test('routeContext stays inside its limit and puts the company picture last', () => {

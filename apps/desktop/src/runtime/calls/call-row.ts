@@ -7,6 +7,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { CALL_LINE_TEXT, callHolder, callRecord, callState, type CallDevice, type CallJoin, type CallLine, type CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
 import { DevicesRepo } from '../devices/repo.ts';
@@ -15,6 +16,10 @@ import { DevicesRepo } from '../devices/repo.ts';
 export interface LineCall { id: string; rowId: string; conversationId: string; seq: number; holder: { device: CallDevice } }
 
 export const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
+
+/** 08.12.2026: a heard line that only spells a login's name ("Muster Lernraum.") – the voice made it up for silence (shared/voice/hint.ts). */
+export const onlyAccountName = (s: Pick<RuntimeServices, 'accounts'>, text: string): boolean =>
+  isOnlyAccountName(text, accountTerms(quiet(() => s.accounts.list(), [])));
 
 /** The record without the devices `out` (callHolder form) among its joined ones; the same record when none of them is in. */
 export function withoutDevices(record: CallRecord, out: readonly string[]): CallRecord {
@@ -63,12 +68,14 @@ export function lineText(message: Message): string | undefined {
   return clean && clean.length > CALL_LINE_TEXT ? `${clean.slice(0, CALL_LINE_TEXT - 1)}…` : clean || undefined;
 }
 
-/** The line a chat row adds to an open call, or undefined. */
+/**
+ * The line a chat row adds to an open call, or undefined. 3.1.91: only a row marked with this call is its line (callLine);
+ * a line typed in the chat while the call runs stays the chat's – shown, counted, previewed.
+ */
 export function lineOf(s: RuntimeServices, call: LineCall, message: Message): CallLine | undefined {
   if (message.conversationId !== call.conversationId || message.id === call.rowId || message.state !== 'final' || message.seq <= call.seq) return undefined;
   const marked = message.meta.call?.id === call.id || message.meta.status?.details?.callId === call.id;
-  const counts = message.kind === 'status' ? marked : message.kind === 'text' && (marked || !message.silent);
-  const text = counts ? lineText(message) : undefined;
+  const text = marked && (message.kind === 'status' || message.kind === 'text') ? lineText(message) : undefined;
   return text ? { at: message.createdAt, ...speaker(s, call, message), text, messageId: message.id } : undefined;
 }
 

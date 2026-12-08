@@ -103,6 +103,10 @@ export function createElectronHost(bridge: HostBridgeClient, app: AppInfo): Host
     },
     onPower: (listener) => bridge.onPower(listener),
     idleSeconds: async () => (await bridge.call('idleSeconds', {})).seconds,
+    memory: { // 08.12.2026 (system/memory-reading.ts, agents/memory-relief.ts); an older main answers neither – the callers catch
+      info: () => bridge.call('memory.info', {}),
+      relieve: () => bridge.call('memory.relieve', {}),
+    },
     keepAwake: (reason) => {
       const id = bridge.call('keepAwake', { reason }).then((result) => result.id).catch(() => undefined);
       return () => { void id.then((value) => { if (value !== undefined) void bridge.call('releaseAwake', { id: value }).catch(() => undefined); }); };

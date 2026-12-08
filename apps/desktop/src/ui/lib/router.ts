@@ -24,7 +24,7 @@ import { isLocalDate } from '../../shared/model/calendar.ts';
 
 export type Route =
   | { view: 'chats' }
-  | { view: 'calls' }
+  | { view: 'calls'; chat?: string }
   | { view: 'chat'; id: string }
   | { view: 'tasks'; task?: string; date?: string; owner?: string }
   | { view: 'team'; agentId?: string; personId?: string; splitId?: string; work?: true; prompt?: true; addPerson?: true }
@@ -70,7 +70,7 @@ export function parseRoute(hash: string): Route {
   switch (parts[0]) {
     case 'chat': return parts[1] ? { view: 'chat', id: parts[1] } : { view: 'chats' };
     case 'chats': return { view: 'chats' };
-    case 'calls': return { view: 'calls' }; // Calls rebuilt 07.12.2026: the Calls page
+    case 'calls': return parts[1] ? { view: 'calls', chat: parts[1] } : { view: 'calls' }; // Calls rebuilt 07.12.2026: the Calls page; 3.1.91: a chat opened from it
     case 'tasks': {
       const search = new URLSearchParams(query);
       // A task's id is task_… or, for a new one, a stamp (04.12.2026) – without it a reload, a Back or a #/tasks/<id> link lost the task.
@@ -108,6 +108,7 @@ export function formatRoute(route: Route): string {
       if (route.agentId && route.prompt) return `#/team/${enc(route.agentId)}/prompt`;
       return route.agentId ? `#/team/${enc(route.agentId)}` : '#/team';
     case 'settings': return route.section ? `#/settings/${enc(route.section)}` : '#/settings';
+    case 'calls': return route.chat ? `#/calls/${enc(route.chat)}` : '#/calls';
     default: return `#/${route.view}`;
   }
 }

@@ -1,5 +1,5 @@
-// The words of a command line as a shell splits them (task_7ja3mcr6), for the delete guard of shell.exec
-// (shell-deletes.ts): PowerShell (shell.exec's shell on Windows), cmd.exe (a `cmd /c` inside it) and sh (macOS, Linux).
+// The words of a command line as a shell splits them, for the guards of shell.exec (shell-deletes.ts, shell-phone.ts):
+// PowerShell (shell.exec's shell on Windows), cmd.exe (a `cmd /c` inside it) and sh (macOS, Linux).
 // Each splits into statements (`;`, newlines, `&&`, `||`, `&`, parentheses and braces; `|` keeps the pipeline) and words;
 // quotes are taken off as the shell does – cmd and sh split an unquoted path at its spaces, which is how
 // `cmd /c "rd /s /q C:\…\Autark Companies\x"` reached "…\Autark". Variables are kept as parts and expanded when the
@@ -63,7 +63,7 @@ function statements(items: Array<Word | ';' | '|'>): Statement[] {
 }
 
 /** PowerShell: '…' literal ('' a quote), "…" expanding (` escapes, "" a quote), bare words expanding, ` escapes, # comments. */
-export function powershellStatements(src: string): Statement[] {
+export function powershellStatements(src: string, keepCallOperator = false): Statement[] {
   const items: Array<Word | ';' | '|'> = [];
   let i = 0;
   while (i < src.length) {
@@ -80,7 +80,24 @@ export function powershellStatements(src: string): Statement[] {
     if (c === '<' && src[i + 1] === '#') { const close = src.indexOf('#>', i + 2); i = close < 0 ? src.length : close + 2; continue; }
     if (c === '#') { while (i < src.length && src[i] !== '\n') i++; continue; }
     if (c === '|') { items.push(src[i + 1] === '|' ? ';' : '|'); i += src[i + 1] === '|' ? 2 : 1; continue; }
-    if (c === '&') { items.push(';'); i += src[i + 1] === '&' ? 2 : 1; continue; }
+    if (c === '&') {
+      // '&' at a new statement invokes its next word; after a command it separates statements.
+      if (keepCallOperator && src[i + 1] !== '&' && typeof items.at(-1) !== 'object') {
+        items.push({ ...word(i), raw: '&', parts: [{ text: '&', expand: false }] });
+      } else items.push(';');
+      i += src[i + 1] === '&' ? 2 : 1;
+      continue;
+    }
+    const here = c === '@' ? /^@(['"])\r?\n/.exec(src.slice(i)) : null;
+    if (here) {
+      // Keep here-strings as one opaque argument; lines inside are not commands.
+      const close = new RegExp(`^${here[1]}@`, 'gm');
+      close.lastIndex = i + here[0].length;
+      const end = close.exec(src);
+      items.push({ ...word(i), opaque: true, quoted: true });
+      i = end ? end.index + 2 : src.length;
+      continue;
+    }
     const w = word(i);
     while (i < src.length && !' \t\r\n;|&(){},'.includes(src[i])) {
       const d = src[i];
@@ -154,17 +171,44 @@ export function cmdStatements(line: string, env: NodeJS.ProcessEnv): Statement[]
 export function shStatements(src: string): Statement[] {
   const items: Array<Word | ';' | '|'> = [];
   let i = 0;
+  let here: { tabs: boolean } | undefined;
+  const bodies: Array<{ marker: string; tabs: boolean }> = [];
+  const skipBodies = () => {
+    for (const { marker, tabs } of bodies.splice(0)) {
+      while (i < src.length) {
+        const nl = src.indexOf('\n', i);
+        const line = src.slice(i, nl < 0 ? src.length : nl);
+        i = nl < 0 ? src.length : nl + 1;
+        if ((tabs ? line.replace(/^\t+/, '') : line) === marker) break;
+      }
+    }
+  };
   while (i < src.length) {
     const c = src[i];
     if (c === ' ' || c === '\t' || c === '\r') { i++; continue; }
     if (c === '\\' && src[i + 1] === '\n') { i += 2; continue; }
-    if (c === '\n' || c === ';' || c === '(' || c === ')') { items.push(';'); i++; continue; }
+    if (c === '\n' || c === ';' || c === '(' || c === ')') {
+      items.push(';');
+      i++;
+      if (c === '\n') { skipBodies(); here = undefined; }
+      continue;
+    }
+    if (src.startsWith('<<<', i)) {
+      items.push({ ...word(i), raw: '<<<', parts: [{ text: '<<<', expand: false }] });
+      i += 3;
+      continue;
+    }
+    if (src.startsWith('<<', i)) {
+      here = { tabs: src[i + 2] === '-' };
+      i += here.tabs ? 3 : 2;
+      continue;
+    }
     if (c === '#') { while (i < src.length && src[i] !== '\n') i++; continue; }
     if (c === '|') { items.push(src[i + 1] === '|' ? ';' : '|'); i += src[i + 1] === '|' ? 2 : 1; continue; }
     if (c === '&') { items.push(';'); i += src[i + 1] === '&' ? 2 : 1; continue; }
     const w = word(i);
     if (c === '~' && (src[i + 1] === undefined || ' \t\n;/|&'.includes(src[i + 1]))) { w.parts.push({ text: '~', expand: true }); i++; }
-    while (i < src.length && !' \t\r\n;|&()'.includes(src[i])) {
+    while (i < src.length && !' \t\r\n;|&()'.includes(src[i]) && !src.startsWith('<<', i)) {
       const d = src[i];
       if (d === '\\') { w.parts.push({ text: src[i + 1] ?? '', expand: false }); i += 2; continue; }
       if (d === '`') { w.opaque = true; const close = src.indexOf('`', i + 1); i = close < 0 ? src.length : close + 1; continue; }
@@ -184,11 +228,16 @@ export function shStatements(src: string): Statement[] {
         continue;
       }
       let bare = '';
-      while (i < src.length && !' \t\r\n;|&()\\`\'"'.includes(src[i]) && !(src[i] === '$' && src[i + 1] === '(')) bare += src[i++];
+      while (i < src.length && !' \t\r\n;|&()\\`\'"'.includes(src[i]) && !(src[i] === '$' && src[i + 1] === '(') && !src.startsWith('<<', i)) bare += src[i++];
       if (/[*?[]/.test(bare)) w.glob = true;
       w.parts.push({ text: bare, expand: true });
     }
     w.raw = src.slice(w.start, i);
+    if (here) {
+      bodies.push({ ...here, marker: w.parts.map(({ text }) => text).join('') });
+      here = undefined;
+      continue;
+    }
     if (w.parts.length || w.opaque) items.push(w);
   }
   return statements(items);

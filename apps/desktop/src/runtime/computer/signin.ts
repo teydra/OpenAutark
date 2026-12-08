@@ -15,7 +15,7 @@
 // Owns: the one-shot broker calls (signin_*), the stored choice (kv 'computer.signin'), following the catalog entry, the lock
 // after an automatic sign-in and the tool. Never: logs, returns or keeps the password; sets Windows autologon.
 
-import { spawn } from 'node:child_process';
+import { spawn } from '../../host/child-process.ts';
 import { open, rm } from 'node:fs/promises';
 import { tmpdir, uptime } from 'node:os';
 import path from 'node:path';

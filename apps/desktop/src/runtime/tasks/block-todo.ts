@@ -10,7 +10,8 @@ import { uiBlocksOf } from '../../shared/blocks/parse.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import type { ChatService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
-import { TaskRepo, toTask } from './repo.ts';
+import { TaskRepo } from './repo.ts';
+import { toTask } from '../../shared/model/from-row.ts';
 
 /** The to-do of block `blockIndex` (the chat's parse index) of message `messageId`, if it has one. */
 export function blockTodo(s: { db: Db; chats: Pick<ChatService, 'message'> }, messageId: string, blockIndex: number): Task | undefined {

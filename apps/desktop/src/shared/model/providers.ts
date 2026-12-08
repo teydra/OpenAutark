@@ -156,6 +156,10 @@ export interface ModelInfo {
   relCost?: number;
   /** B-078 (D16): overall capability 0..100 (curated priors); undefined when the priors do not rate the model. */
   smarts?: number;
+  /** 08.12.2026: Artificial Analysis' intelligence index (the daily model rating feed), beside our smarts; undefined when AA lists no such model. */
+  aaIndex?: number;
+  /** 08.12.2026: our own practice line for the model ("Good for: … Not for: …", the priors' note). */
+  note?: string;
   /** B-078 (D16): the API list price (curated, else the daily OpenRouter list); undefined when unknown. */
   price?: ModelPrice;
   /** Category → prior strength in [-1, 1] (curated priors + learned outcomes). */

@@ -51,6 +51,9 @@ import { repairNotesOf } from '../../shared/blocks/parse.ts';
 import { takeTurnRead } from '../chat/turn-reads.ts';
 import { awaitsAnswer, journalAnswer } from './publishing.ts';
 import { addressedSeqs } from '../chat/addressed.ts';
+import { roomOf } from '../tasks/thread.ts';
+import { isHumanActor } from '../../shared/model/people.ts';
+import type { Task } from '../../shared/model/tasks.ts';
 import { chatBlocks, stripIdle, todos, type ChatOutbox } from './chat-out.ts';
 import { answeredAlready, MIMICKED_NOTE, onlyCallRecords, saidThisRun, silentNote } from './net-repeat.ts';
 import { healsItself, isOutage } from './outages.ts';
@@ -342,8 +345,9 @@ function isMember(services: RuntimeServices, conversationId: string, agentId: st
 /**
  * The safety net's chat: where the newest person's line this turn received stands – a new line of its wake's chat
  * (memberCursor, cursor] – every unseen one when the input moved no cursor – or one folded in from another chat – when the
- * agent is a member there; undefined: none. Only a line delivery gave this agent as its own counts (chat/addressed.ts):
- * one it merely read – to the manager before it joined, to another responder, to a colleague – never makes its text public.
+ * agent is a member there; undefined: none. Only a line delivery gave this agent as its own counts (chat/addressed.ts), or
+ * the person's request in a task's room for that task's current agent owner (taskRequest): one it merely read – to the
+ * manager before it joined, to another responder, to a colleague – never makes its text public.
  */
 export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'conversationId' | 'memberCursor'>, request: Pick<TurnRequest, 'control'>, cursor: number): string | undefined {
   const agentId = plan.agent.id;
@@ -357,10 +361,33 @@ export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agen
   for (const [chatId, from, to] of ranges) {
     if (to <= from || !isMember(services, chatId, agentId)) continue;
     const own = addressedSeqs(services, agentId, chatId);
-    const line = services.chats.messages(chatId, { afterSeq: from, limit: 200 }).filter((message) => message.seq <= to && own.has(message.seq) && awaitsAnswer(message, agentId)).at(-1);
+    const asked = taskRequest(services, agentId);
+    const line = services.chats.messages(chatId, { afterSeq: from, limit: 200 }).filter((message) => message.seq <= to && (own.has(message.seq) || asked(message)) && awaitsAnswer(message, agentId)).at(-1);
     if (line && (!newest || line.createdAt >= newest.at)) newest = { chatId, at: line.createdAt }; // a tie: the line folded in later
   }
   return newest?.chatId;
+}
+
+/**
+ * 07.12.2026 (Sara's first-task test on 0.3.35: a task typed on the Tasks page ended "Done" with its answer only in the run
+ * log): the person's request in a task's room is its current agent owner's own. Their words stand there without a delivery
+ * (tasks/quick.ts firstLine – the owner hears of the task once), so no addressed mark names them. Read here, from what every
+ * PC holds (the task row and the line – a stored mark is local and would not follow an owner change or a turn on another
+ * PC): a text line carrying task T (Message.taskId) in T's room, by the person who made or gave T, is the line of T's agent
+ * owner now – after a hand-over too: that owner owes the answer there. Other people's lines stay out (15.11.2026).
+ */
+function taskRequest(services: Pick<RuntimeServices, 'tasks'>, agentId: string): (message: Message) => boolean {
+  const tasks = new Map<string, Task | undefined>();
+  const taskOf = (id: string) => {
+    if (!tasks.has(id)) { try { tasks.set(id, services.tasks?.get(id)); } catch { tasks.set(id, undefined); } }
+    return tasks.get(id);
+  };
+  return (message) => {
+    if (message.kind !== 'text' || !message.taskId || !isHumanActor(message.authorId)) return false;
+    const task = taskOf(message.taskId);
+    return task !== undefined && roomOf(task) === message.conversationId && task.assigneeKind === 'agent' && task.assigneeId === agentId
+      && (message.authorId === task.createdBy || message.authorId === task.assignedBy);
+  };
 }
 
 function summaryOf(text: string | undefined): string | undefined {

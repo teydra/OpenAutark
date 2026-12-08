@@ -14,9 +14,6 @@ import { readableTasksSql } from '../people/access.ts';
 
 type Row = Record<string, unknown>;
 
-/** A row as its Task – the one reading every device uses (shared/model/from-row.ts). */
-export { toTask };
-
 /** The own-place columns (migration 082) at insert: space_id, source, source_label. */
 const ownValues = (t: Task) => [nul(t.spaceId), nul(t.origin?.source), nul(t.origin?.source ? t.origin.label : undefined)];
 
@@ -24,8 +21,8 @@ const STATUS_RANK = `CASE status WHEN 'open' THEN 0 WHEN 'waiting' THEN 1 WHEN '
 /** When a finished task finished (rows without completed_at fall back like the UI's finishedAt). */
 const FINISHED_AT = 'COALESCE(t.completed_at, t.updated_at)';
 const UNFINISHED_SQL = `status IN ('open', 'waiting')`;
-/** The person's own to-dos (the owner's have no assignee id). */
-const OWNERS_TODO = `assignee_kind = 'human' AND (assignee_id IS NULL OR assignee_id = 'human')`;
+/** The person's own to-dos (the owner's have no assignee id – migration 131 and toTask keep it that one way). */
+const OWNERS_TODO = `assignee_kind = 'human' AND assignee_id IS NULL`;
 
 export class TaskRepo {
   private readonly db: Db;

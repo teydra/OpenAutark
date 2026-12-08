@@ -28,18 +28,28 @@ export const SIGN_IN_WAIT_MS = 5 * 60_000;
 /** B-091: … and for a sign-in started from the phone (its device code expires after 15 minutes). */
 export const AWAY_WAIT_MS = 15 * 60_000;
 export const SIGN_IN_TEXT = 'Finish signing in in your browser…';
+/** Sara's first-setup test 07.12.2026: Anthropic's page asks to "Authorize" Claude Code, a name the person never chose. */
+export const signInText = (provider: PlanProvider): string => provider === 'claude' ? `${SIGN_IN_TEXT} Claude asks you to "Authorize" – click it, then come back here.` : SIGN_IN_TEXT;
 export const SIGN_IN_GAVE_UP = 'Sign-in did not finish – try again.';
 /** AF-024 (Autark-Plus #24): step 1's deadline – the runtime's 5-minute install stop (install.ts) plus a margin. */
 export const INSTALL_WAIT_MS = 6 * 60_000;
 /** … and the sign-in start's, above the runtime's own start budget (a slow CLI: 30 s `--help` + 90 s initialize). */
 export const START_WAIT_MS = 3 * 60_000;
-export const installTooLong = (provider: PlanProvider) => `Installing ${CLI[provider]} took too long. Check your connection and try again.`;
+export const installTooLong = (provider: PlanProvider) => `Connecting your ${PLAN_LABELS[provider]} took too long. Check your connection and try again.`;
 export const startTooLong = (provider: PlanProvider) => `${CLI[provider]} did not start its sign-in in time – try again.`;
 
 export type PlanStep = 'install' | 'sign-in' | 'done';
 
 /** What the card shows now: the status line (with its tone) and the link cell's address. */
-export interface PlanView { provider: PlanProvider; step: PlanStep; text: string; tone?: 'ok' | 'error'; url?: string }
+export interface PlanView {
+  provider: PlanProvider;
+  step: PlanStep;
+  text: string;
+  tone?: 'ok' | 'error';
+  url?: string;
+  /** A sign-in error belongs to this account, not to all plans of its provider. */
+  accountId?: string;
+}
 
 export type PlanResult =
   | { ok: true; accountId: string }
@@ -81,7 +91,7 @@ const WORKS: ReadonlySet<Account['state']> = new Set(['ok', 'cooling']);
 const CANCELLED: PlanResult = { ok: false, reason: 'cancelled', message: '' };
 
 /** Authentication finished, including Claude Free (signed in even though its plan cannot run agents). */
-const settled = (account: Account) => WORKS.has(account.state) || (account.state === 'error' && account.plan?.trim().toLowerCase() === 'free');
+export const isPlanSignedIn = (account: Account) => WORKS.has(account.state) || (account.state === 'error' && account.plan?.trim().toLowerCase() === 'free');
 
 /** The scan lists this CLI and found no program: it is missing (no entry: not known – demo, an old report). */
 export function cliMissing(report: DetectionReport | null, provider: PlanProvider): boolean {
@@ -96,8 +106,8 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
   let cancelled = false;
   let abortWait: (() => void) | undefined;
   const show = (view: Omit<PlanView, 'provider'>) => { if (!cancelled) env.show({ provider, ...view }); };
-  const fail = (step: PlanStep, reason: Exclude<PlanResult, { ok: true }>['reason'], message: string, url?: string): PlanResult => {
-    show({ step, text: message, tone: 'error', url });
+  const fail = (step: PlanStep, reason: Exclude<PlanResult, { ok: true }>['reason'], message: string, accountId?: string): PlanResult => {
+    show({ step, text: message, tone: 'error', accountId });
     return { ok: false, reason, message };
   };
 
@@ -126,7 +136,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
       const account = list.find((entry) => entry.id === id);
       if (!account) { if (seen) finish('gone'); return; }
       seen = true;
-      if (settled(account)) finish(account);
+      if (isPlanSignedIn(account)) finish(account);
     });
     if (done) off(); else stops.push(off);
     if (done || !env.failures) return;
@@ -142,7 +152,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     let account: Account;
     let url: string | undefined;
     let away: AwaySignIn = {};
-    show({ step: 'sign-in', text: SIGN_IN_TEXT });
+    show({ step: 'sign-in', text: signInText(provider) });
     const known = env.failures?.peek() ?? {}; // a refusal may arrive before add answers
     try {
       const { signInUrl, code, paste, ...rest } = await within(env.rpc.add(provider), START_WAIT_MS, startTooLong(provider));
@@ -153,16 +163,16 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     if (cancelled) return CANCELLED;
     // the account as the signal holds it now (an event may have brought its sign-in already)
     const fresh = env.accounts.peek().find((entry) => entry.id === account.id) ?? account;
-    if (settled(fresh)) return fresh;
+    if (isPlanSignedIn(fresh)) return fresh;
     // started from the phone: its sheet opens, and the device code lives 15 minutes
     const onPhone = openAwaySignIn(fresh.id, { signInUrl: url, ...away });
-    show({ step: 'sign-in', text: SIGN_IN_TEXT, url });
+    show({ step: 'sign-in', text: signInText(provider), url });
     // 3. the browser
     const waited = await waitSignedIn(fresh.id, onPhone ? AWAY_WAIT_MS : SIGN_IN_WAIT_MS, known);
     if (waited === 'cancelled' || cancelled) return CANCELLED;
-    if (waited === 'timeout') return fail('sign-in', 'sign-in', SIGN_IN_GAVE_UP);
+    if (waited === 'timeout') return fail('sign-in', 'sign-in', SIGN_IN_GAVE_UP, fresh.id);
     if (waited === 'gone') return fail('sign-in', 'sign-in', 'The sign-in was removed – try again.');
-    if ('refused' in waited) return fail('sign-in', 'sign-in', waited.refused);
+    if ('refused' in waited) return fail('sign-in', 'sign-in', waited.refused, fresh.id);
     return waited;
   };
 
@@ -171,12 +181,12 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
   const run = async (): Promise<PlanResult> => {
     // 1. the program
     if (cliMissing(env.report(), provider)) {
-      show({ step: 'install', text: `Installing ${CLI[provider]} – this takes about a minute…` });
+      show({ step: 'install', text: `Connecting your ${PLAN_LABELS[provider]} – this takes about a minute…` });
       try { await within(env.rpc.install(provider), INSTALL_WAIT_MS, installTooLong(provider)); } catch (error) { return cancelled ? CANCELLED : fail('install', 'install', messageOf(error, `Could not install ${CLI[provider]}.`)); }
       if (cancelled) return CANCELLED;
     }
     // the Google plan that already works on this PC: the add answers with it again
-    const had = provider === 'antigravity' ? env.accounts.peek().find((entry) => entry.provider === provider && settled(entry))?.id : undefined;
+    const had = provider === 'antigravity' ? env.accounts.peek().find((entry) => entry.provider === provider && isPlanSignedIn(entry))?.id : undefined;
     const account = await signIn();
     if (cancelled) return CANCELLED;
     if (isEnd(account)) return account;

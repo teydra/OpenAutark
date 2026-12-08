@@ -6,6 +6,7 @@
 
 import type { CallLiveState, RecentCall, VoiceEngineOffer } from '../../shared/model/call-live.ts';
 import type { LiveCall } from '../../shared/model/call.ts';
+import { FREE_VOICE_LABEL } from '../../shared/model/free-voice.ts';
 
 /** The demo's chat: callers pass the open chat's id so the screens show in it. */
 export const DEMO_CHAT = 'demo-chat';
@@ -70,7 +71,7 @@ export function fakeLive(name: DemoState, conversationId: string = DEMO_CHAT, no
 export const FAKE_ENGINES: VoiceEngineOffer[] = [
   { id: 'codex-live', model: 'gpt-live-1.1-codex', label: 'ChatGPT Live · your plan', paid: 'plan', unofficial: true, available: true },
   { id: 'gpt-live', model: 'gpt-live-1.1', label: 'GPT-Live · API key', paid: 'api', perMinuteUsd: 0.05, available: false, why: 'paid use is off' },
-  { id: 'talker', model: 'gpt-6-luna', label: 'Free voice (slower)', paid: 'free', available: true },
+  { id: 'talker', model: 'gpt-6-luna', label: FREE_VOICE_LABEL, paid: 'free', available: true },
 ];
 
 /** An agent's ring as calls.live lists it. */
@@ -78,11 +79,17 @@ export function fakeRing(conversationId: string = DEMO_CHAT, now = T0, alert: 's
   return { callId: 'demo-ring', rowId: 'demo-ring-row', conversationId, state: 'ringing', agentName: 'Ava', why: 'The build is ready – which PC should sign it?', until: now + 40_000, alert, also: ['Ben'], say: 'Hi! Kurze Frage zum Build.' };
 }
 
-/** Recent calls for the Calls page: one missed, one with an outcome, one older. */
-export function fakeRecent(conversationId: string = DEMO_CHAT, now = T0): RecentCall[] {
+/**
+ * Recent calls for the Calls page: in the group (`conversationId`) one with an outcome and an older one, in `direct` (a 1:1)
+ * a missed ring, and in `other` one from yesterday – each in the group's chat when not given. `itemId`: the group's newest
+ * call's row (a window test names a real line, so the jump to it can be seen).
+ */
+export function fakeRecent(conversationId: string = DEMO_CHAT, now = T0, chats: { direct?: string; other?: string; itemId?: string } = {}): RecentCall[] {
+  const day = 24 * 3600_000;
   return [
-    { callId: 'r1', conversationId, title: 'Ava', startedAt: now - 25 * 60_000, state: 'missed', agents: ['Ava'] },
-    { callId: 'r2', conversationId, title: 'Leadership', startedAt: now - 3 * 3600_000, endedAt: now - 3 * 3600_000 + 262_000, state: 'ended', agents: ['Ava', 'Ben'], outcome: 'Ava: moves the build to the server' },
-    { callId: 'r3', conversationId, title: 'Ben', startedAt: now - 26 * 3600_000, endedAt: now - 26 * 3600_000 + 64_000, state: 'ended', agents: ['Ben'] },
+    { callId: 'r1', conversationId: chats.direct ?? conversationId, title: 'Ava', startedAt: now - 25 * 60_000, state: 'missed', agents: ['Ava'], ring: { until: now - 25 * 60_000 + 45_000 } },
+    { callId: 'r2', conversationId, title: 'Leadership', startedAt: now - 3 * 3600_000, endedAt: now - 3 * 3600_000 + 262_000, state: 'ended', agents: ['Ava', 'Ben'], outcome: 'Ava: moves the build to the server', ...(chats.itemId ? { itemId: chats.itemId } : {}) },
+    { callId: 'r3', conversationId: chats.other ?? conversationId, title: 'Ben', startedAt: now - day - 2 * 3600_000, endedAt: now - day - 2 * 3600_000 + 64_000, state: 'ended', agents: ['Ben'] },
+    { callId: 'r4', conversationId, title: 'Leadership', startedAt: now - 3 * day, endedAt: now - 3 * day + 48_000, state: 'ended', agents: ['Ava'] },
   ];
 }

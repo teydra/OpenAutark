@@ -8,6 +8,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { signal } from '@preact/signals';
 import type { Account, DetectionReport } from '../../../src/shared/model/providers.ts';
+import { accounts } from '../../../src/ui/lib/store.ts';
+import { clearPlanSignInError, planFlow } from '../../../src/ui/onboarding/plan-status.ts';
 import {
   GOOGLE_ALREADY, INSTALL_WAIT_MS, PLAN_LABELS, SIGN_IN_GAVE_UP, SIGN_IN_TEXT, SIGN_IN_WAIT_MS, START_WAIT_MS, cliMissing, installTooLong, startPlanSetup, startTooLong,
   type PlanEnv, type PlanProvider, type PlanRpc, type PlanView,
@@ -50,7 +52,7 @@ function harness(options: { accounts?: Account[]; report?: DetectionReport | nul
 test('Codex plan installs a missing CLI, adds a sign-in and finishes on the signed-in event without an answer test', async () => {
   const h = harness({ report: missing('codex') });
   const flow = startPlanSetup('codex', h.env);
-  assert.equal(h.views[0].text, 'Installing Codex – this takes about a minute…');
+  assert.equal(h.views[0].text, 'Connecting your Codex plan – this takes about a minute…');
   assert.equal(h.views[0].step, 'install');
   await until(() => h.views.some((view) => view.url), 'the sign-in page came back');
   assert.deepEqual(h.calls, [['install', 'codex'], ['add', 'codex']]);
@@ -164,6 +166,35 @@ test('sign-in timeout shows the retry message and cleans up listeners', async ()
   assert.deepEqual(h.calls, [['add', 'codex']]);
 });
 
+test('a late sign-in clears only its own expired error, and retrying clears it immediately', async () => {
+  const h = harness();
+  const waiting = account('acc_new', 'claude', { state: 'needs_login' });
+  accounts.value = [waiting];
+  try {
+    const flow = startPlanSetup('claude', { ...h.env, accounts, show: (view) => { planFlow.value = { running: null, view }; } });
+    await until(() => h.timers.length === 1, 'waiting for the browser');
+    h.timers[0].fire();
+    await flow.done;
+    const error = planFlow.peek().view;
+    assert.equal(error?.text, SIGN_IN_GAVE_UP);
+    const other = account('acc_other', 'claude');
+    accounts.value = [waiting, other];
+    assert.equal(planFlow.peek().view, error, 'a different login with the same provider did not fix this one');
+    accounts.value = [{ ...waiting, state: 'ok' }, other];
+    assert.equal(planFlow.peek().view, undefined, 'late success clears the error without another plan-button click');
+    accounts.value = [waiting, other];
+    assert.equal(planFlow.peek().view, undefined, 'signing out again does not restore an old failure');
+    planFlow.value = { running: null, view: error };
+    clearPlanSignInError(other.id);
+    assert.equal(planFlow.peek().view, error);
+    clearPlanSignInError(waiting.id);
+    assert.equal(planFlow.peek().view, undefined, 'the existing row can retry before the runtime answers');
+  } finally {
+    planFlow.value = { running: null };
+    accounts.value = [];
+  }
+});
+
 test('install failure shows its error and adds nothing; Claude uses its own installer name', async () => {
   const h = harness({ report: missing('codex'), rpc: { install: async () => { throw new Error('Could not install Codex. Check your connection and try again.'); } } });
   assert.deepEqual(await startPlanSetup('codex', h.env).done, { ok: false, reason: 'install', message: 'Could not install Codex. Check your connection and try again.' });
@@ -171,7 +202,7 @@ test('install failure shows its error and adds nothing; Claude uses its own inst
   assert.equal(h.views.at(-1)!.tone, 'error');
   const claude = harness({ report: missing('claude'), rpc: { add: async () => account('acc_new', 'claude') } });
   await startPlanSetup('claude', claude.env).done;
-  assert.equal(claude.views[0].text, 'Installing Claude Code – this takes about a minute…');
+  assert.equal(claude.views[0].text, 'Connecting your Claude plan – this takes about a minute…');
 });
 
 test('cancel while waiting stops the flow and shows nothing more', async () => {

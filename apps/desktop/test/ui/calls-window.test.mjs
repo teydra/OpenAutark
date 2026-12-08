@@ -185,17 +185,67 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   assert.equal((await tabs())[0], 'Calls', 'reordered');
   await rpc.call('settings.update', { preferences: { navOrder: [] } });
 
-  // the Calls page with recent calls: a missed one marked
-  await go('#/calls', '.calls-page');
-  assert.equal(await page.locator('.calls-row.missed').count(), 1, 'the missed call is marked');
-  assert.match(await page.locator('.calls-row.missed').textContent(), /Missed/);
-  await shot('phone-calls-page-recent');
+  // ---------------------------------------------------------------- the Calls page (3.1.91, Felix's CALLS-PAGE.md)
+  // one entry per chat: the group a bar (· 2 calls), the 1:1s rows; tap opens the chat at its newest call (lit); the
+  // button beside it calls again without leaving the page; the 1:1s nobody called yet follow; the tab's red count of
+  // missed calls clears once the page shows
+  const callItem = await rpc.call('messages.send', { conversationId: group.id, body: 'the line that stands for the group\'s newest call' });
+  const other = await rpc.call('chats.create', { title: 'Book team', agentIds: [ava.id, ben.id] });
+  await page.evaluate(() => localStorage.setItem('wf.callsSeenAt', '1')); // nothing seen yet: the missed call counts
+  await demo({ recent: true, chat: group.id, recentIn: { direct: direct.id, other: other.id, itemId: callItem.id } });
+  await go('#/tasks', '.tab-bar');
+  const callsTab = page.locator('.tab-bar .tab', { hasText: 'Calls' });
+  for (const end = Date.now() + 10_000; Date.now() < end && !(await callsTab.locator('.tab-badge').count()); ) await page.waitForTimeout(200);
+  assert.equal((await callsTab.locator('.tab-badge').textContent()).trim(), '1', 'a missed call puts a red count on the Calls tab');
+  await go('#/calls', '.calls-entry');
+  const entry = (chat) => page.locator(`.calls-page .calls-entry[data-chat="${chat.id}"]`).first();
+  if (new Date().getHours() >= 4) assert.deepEqual((await page.locator('.calls-day').allTextContents()).slice(0, 2), ['Today', 'Yesterday'], 'day sections, newest first'); // the demo's calls lie 25 min, 3 h and 26 h back
+  assert.equal(await entry(group).getAttribute('class').then((name) => name.includes('bar')), true, 'a group is a bar');
+  assert.match(await entry(group).locator('.calls-name').textContent(), /Leadership · 2/);
+  assert.match(await entry(group).locator('.calls-line').textContent(), /^Call ended · .+ · 4:22$/, 'the call item\'s own words');
+  assert.equal(await entry(direct).getAttribute('data-state'), 'missed');
+  assert.match(await entry(direct).getAttribute('class'), /\brow\b.*\bunseen\b/, 'a 1:1 is a row; the unseen missed call is bold');
+  assert.match(await entry(direct).locator('.calls-line').textContent(), /^Missed call · /);
+  assert.equal(await entry(other).getAttribute('class').then((name) => name.includes('bar')), true);
+  assert.equal(await callsTab.locator('.tab-badge').count(), 0, 'showing the page clears the count');
+  await shot('phone-calls-page');
+  // call again: that chat's call starts; the page stays
+  await entry(direct).locator('.calls-again').click();
+  assert.deepEqual(await started(), { conversationId: direct.id }, 'call again starts a call in that chat');
+  assert.equal(await page.evaluate(() => location.hash), '#/calls');
+  await clearStarted();
+  // the search filters by name; no match says so
+  await page.locator('.mobile-top [data-cell="search"]').first().click();
+  await page.locator('.mobile-top input').fill('lead');
+  for (const end = Date.now() + 5_000; Date.now() < end && (await page.locator('.calls-page .calls-entry').count()) !== 1; ) await page.waitForTimeout(100);
+  assert.equal(await page.locator('.calls-page .calls-entry').count(), 1, 'only Leadership');
+  await page.locator('.mobile-top input').fill('zzz');
+  await page.getByText('No calls with “zzz”').waitFor({ timeout: 5_000 });
+  await page.keyboard.press('Escape');
+  await page.locator('.calls-page .calls-entry').nth(2).waitFor({ timeout: 5_000 });
+  // tap: the chat opens at its newest call, the call's line lit; Back returns to Calls
+  await entry(group).locator('.calls-open').click();
+  await page.locator('.composer').waitFor({ timeout: 15_000 });
+  assert.equal(await page.evaluate(() => location.hash), `#/calls/${group.id}`);
+  await page.locator(`[data-message-id="${callItem.id}"].flash`).waitFor({ timeout: 10_000 });
+  await shot('phone-calls-open-chat');
+  await page.locator('.chat-header [data-cell="back"]').first().click();
+  await page.locator('.calls-page .calls-entry').first().waitFor({ timeout: 10_000 });
+  assert.equal(await page.evaluate(() => location.hash), '#/calls', 'Back returns to Calls');
+  // the computer: the list in the side zone, the chosen chat in the main zone, the list stays
   await size(...PC);
-  await go('#/calls', '.calls-page');
-  await shot('pc-calls-page-recent');
-  await page.locator('.calls-big').click();
+  await go('#/calls', '.calls-page .calls-entry');
+  await shot('pc-calls-page');
+  await entry(group).locator('.calls-open').click();
+  await page.locator('.composer').waitFor({ timeout: 15_000 });
+  assert.equal(await page.locator('.calls-page .calls-entry').count() >= 3, true, 'the list stays beside the chat');
+  assert.match(await entry(group).getAttribute('class'), /\bselected\b/);
+  await page.locator(`[data-message-id="${callItem.id}"]`).waitFor({ timeout: 10_000 });
+  await shot('pc-calls-open-chat');
+  // New call: the call sheet for the whole company
+  await page.locator('[data-cell="new-call"]').first().click();
   await main.waitFor({ timeout: 10_000 });
-  assert.equal(await mainText(), 'Call everyone', 'the big Call button opens the sheet on Whole system');
+  assert.equal(await mainText(), 'Call everyone', 'New call opens the sheet on Whole system');
   await page.keyboard.press('Escape');
   await page.locator('.call-sheet .icon-button[aria-label="Close"]').click().catch(() => undefined);
 
@@ -220,18 +270,15 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   await details.waitFor({ timeout: 5_000 });
   assert.match(await details.textContent(), /gpt-live-1\.1-codex/);
   assert.match(await details.textContent(), /unofficial/);
+  // 1.4.7679: the voice switch – ChatGPT ticked (Auto's pick), every voice listed, one that can't run greyed with why
+  await details.locator('.call-voice-option').first().waitFor({ timeout: 5_000 });
+  assert.match(await details.locator('.call-voice-option[aria-checked="true"]').textContent(), /ChatGPT Live/);
+  assert.ok(await details.locator('.call-voice-option').count() >= 2, 'more than one voice to pick');
+  assert.equal(await panel.locator('.call-control').count(), 3, 'only Mute, Audio and End (calm, like Dot)');
+  assert.equal((await panel.locator('.call-control.hang-up').textContent()).trim(), 'End');
   await shot('pc-engine-popover');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
-
-  await panel.getByRole('button', { name: 'Stop the agents\' work' }).click();
-  const banner = panel.locator('.call-stop-banner');
-  await banner.waitFor({ timeout: 5_000 });
-  assert.match(await banner.textContent(), /Stopped · Ava's work is on hold/);
-  assert.match(await inFaces.first().locator('.call-in-doing').textContent(), /^on hold \(was: running tests · 2m\)$/);
-  await shot('pc-incall-stopped');
-  await banner.getByRole('button', { name: 'Continue' }).click();
-  await banner.waitFor({ state: 'detached', timeout: 5_000 });
 
   // + Add: a group call offers the whole system; a private 1:1 call stays between the two and says what to do instead
   const addSheet = page.locator('.call-sheet');
@@ -258,7 +305,11 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
 
   // the Calls page shows the running call
   await go('#/calls', '.calls-page');
-  assert.match(await page.locator('.calls-running').first().textContent(), /In call · Ava, Ben · \d+:\d{2}/);
+  const runningEntry = page.locator(`.calls-page .calls-entry[data-chat="${group.id}"]`).first();
+  await runningEntry.waitFor({ timeout: 10_000 });
+  assert.equal(await runningEntry.getAttribute('data-state'), 'running', 'the running call heads the list');
+  assert.match(await runningEntry.locator('.calls-line').textContent(), /^On call · .+ · \d+:\d{2} · on PC$/, 'the item\'s words, the devices on a computer');
+  assert.equal((await runningEntry.locator('.calls-pill').textContent()).trim(), 'Open', 'this device is in it: Open, not Join');
   await shot('pc-calls-page-running');
 
   // ---------------------------------------------------------------- the phone: full screen, the pill
@@ -279,8 +330,25 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   await shot('phone-engine-popover');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
-  await layer.getByRole('button', { name: 'Stop the agents\' work' }).click();
+  // 1.4.7679: ChatGPT at its plan's limit – still the pick shown, greyed, with why; the free voice talks meanwhile
+  await demo({ state: 'normal', chat: group.id, limit: 'limit until Thu 08:38' });
+  await openChat(group);
+  await layer.waitFor({ timeout: 10_000 });
+  await layer.locator('.call-engine-badge').click();
+  const limited = details.locator('.call-voice-option', { hasText: 'ChatGPT Live' });
+  await limited.waitFor({ timeout: 5_000 });
+  assert.ok(await limited.isDisabled(), 'ChatGPT can\'t run now');
+  assert.equal(await limited.getAttribute('aria-checked'), 'true', 'still the default pick');
+  assert.match(await limited.textContent(), /limit until Thu 08:38/);
+  await shot('phone-voice-switch-limit');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  // a stop is said ("Stop"); the screen shows it as the runtime sends it
+  await demo({ state: 'stopped', chat: group.id, recent: true });
+  await openChat(group);
+  await layer.waitFor({ timeout: 10_000 });
   await layer.locator('.call-stop-banner').waitFor({ timeout: 5_000 });
+  assert.match(await layer.locator('.call-stop-banner').textContent(), /Ava's work is on hold/);
   await shot('phone-incall-stopped');
   await layer.getByRole('button', { name: 'Shrink the call' }).click();
   const pill = page.locator('.call-pill');
@@ -292,8 +360,7 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   await go('#/calls', '.calls-page');
   await shot('phone-calls-page-running');
   assert.equal(await pill.count(), 0, 'the Calls page shows the running call itself – no second pill');
-  assert.doesNotMatch(await page.locator('.calls-running').first().textContent(), /…/, 'the running line is whole');
-  await page.locator('.calls-running').first().click(); // Back to call
+  await page.locator('.calls-page .calls-entry[data-state="running"] .calls-pill').first().click(); // Open: back to the call
   await layer.waitFor({ timeout: 5_000 });
   await layer.locator('.call-continue').click();
   await layer.locator('.call-stop-banner').waitFor({ state: 'detached', timeout: 5_000 });

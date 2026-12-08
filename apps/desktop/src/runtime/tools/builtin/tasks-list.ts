@@ -11,13 +11,13 @@
 import type { ToolContext } from '../types.ts';
 import { failure, text } from '../types.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { UNFINISHED, isFinished, type Task, type TaskFilter, type TaskView } from '../../../shared/model/tasks.ts';
+import { UNFINISHED, isFinished, type Task, type TaskFilter, type TaskView, ownerOf } from '../../../shared/model/tasks.ts';
 import { excerpt } from '../../../shared/text/chat-names.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import { profileZone, dueText } from '../../context/time.ts';
 import { humanLabel, renderMessages } from '../../context/render.ts';
 import { checklistSuffix, renderTask, taskAge } from '../../context/task-text.ts';
-import { givenWork, isQuest, myQuestsSection, nextNoteOn, nextNoteWords, noteIdsOf, ownerOf, questLine, questSnapshot, todoState } from '../../context/quest-text.ts';
+import { givenWork, isQuest, myQuestsSection, nextNoteOn, nextNoteWords, noteIdsOf, questLine, questSnapshot, todoState } from '../../context/quest-text.ts';
 import { namesFor, type NoteNames } from '../../tasks/names.ts';
 import { relatedWork } from '../../tasks/related.ts';
 import { defineTool, internal } from './util.ts';

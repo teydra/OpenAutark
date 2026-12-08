@@ -298,6 +298,8 @@ export interface Scheduler {
   list(filter?: { conversationId?: string; ownerId?: string; taskId?: string }): Schedule[];
   /** Re-arm the single timer (called after changes, resume, clock jumps). */
   arm(): void;
+  /** A job of the runtime's own on that timer: first at `at`, then `everyMs` after each run ended. Returns its removal. */
+  every(everyMs: number, at: number, run: () => Promise<unknown>): () => void;
   /** Next fire time for a spec (pure; used by UI previews and validation). */
   next(spec: Schedule['spec'], after: number): number | undefined;
   // --- additions (A2)
@@ -417,6 +419,8 @@ export interface RuntimeServices {
   wakes: WakeQueue;
   scheduler: Scheduler;
   dispatcher: Dispatcher;
+  /** 08.12.2026: the turn gate's waits for memory now (agents/dispatch-memory.ts) – STATUS.md's Memory line reads it. */
+  memoryWaits?: () => import('./agents/dispatch-memory.ts').MemoryWaitState | undefined;
   context: ContextService;
   subconscious: Subconscious;
   decisions: DecisionService;

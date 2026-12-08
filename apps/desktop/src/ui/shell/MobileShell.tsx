@@ -57,6 +57,7 @@ import { WorkspacePane } from '../workspace/WorkspacePane.tsx';
 import { ProfileButton } from './ProfileMenu.tsx';
 import { UpdateButton } from './UpdateButton.tsx';
 import { StatusLine } from './StatusLine.tsx';
+import { missedBadge, watchCalls } from '../calls/calls-list-store.ts';
 import { CallPillRow } from '../calls/CallPill.tsx';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { phoneView } from './views.ts';
@@ -94,7 +95,7 @@ function TopRow(props: { view: PhoneView }) {
   // the update slot first: it takes no room while empty (mobile.css), and when an update arrives it opens left of
   // the magnifier – search and the profile keep their place at the caption controls, the title only gets shorter
   const desktop = platform === 'desktop';
-  const cells = [...(desktop ? [UPDATE] : []), nav?.search ? searchCell(nav.search) : PALETTE, ...(desktop || phonePane() ? [browserCell()] : []), feedbackCell(), PROFILE]; // pushed screens draw their own row (views.ts)
+  const cells = [...(desktop ? [UPDATE] : []), nav?.search ? searchCell(nav.search) : PALETTE, ...(nav?.cells ?? []), ...(desktop || phonePane() ? [browserCell()] : []), feedbackCell(), PROFILE]; // pushed screens draw their own row (views.ts); a nav's own cells (Calls: New call) after its search
   return <Header zone="phone" class="mobile-top" lead={lead} title={view.title} search={nav?.search} cells={cells} />;
 }
 
@@ -136,6 +137,8 @@ export function MobileShell() {
   // frame's rows with Back – the settings list (Back to Tasks) and a settings section (Back to all settings)
   const pushed = view.pushed || view.back !== null || (current.view === 'tasks' && !!current.task);
   const badge = forYouCount.value;
+  const missed = missedBadge.value; // 3.1.91: missed calls not yet seen on this device
+  useEffect(() => { if (navOrder.peek().includes('calls')) watchCalls(); }, []);
   const tabs = navOrder.value.map((key) => TABS[key]);
   return (
     <div class={`mobile-shell${pushed ? ' pushed' : ''}${view.ownHeader ? ' own-header' : ''}`}>
@@ -154,6 +157,7 @@ export function MobileShell() {
                 <span class="tab-icon">
                   <Icon name={tab.icon} size={22} />
                   {tab.key === 'tasks' && badge > 0 && <span class="tab-badge tabular">{badge > 99 ? '99+' : badge}</span>}
+                  {tab.key === 'calls' && missed > 0 && <span class="tab-badge tabular">{missed > 99 ? '99+' : missed}</span>}
                 </span>
                 <span class="tab-label">{DESTINATIONS[tab.key]}</span>
               </button>
