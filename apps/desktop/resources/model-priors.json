@@ -1,5 +1,5 @@
 {
-  "$comment": "Curated routing priors of the Autark project: OUR OWN judgement (public evidence + user experience, state 2026-11-06). NOT Artificial Analysis data. strengths: category -> prior in [-1, 1]. smarts: how capable the model is overall, 0..100, curated from public rankings (LMArena, Artificial Analysis) and our own use – a newer, cheaper model that is as smart ranks above an older, pricier one (Fable 5.1 and GPT-6 Astra sit below Opus 5.5 and GPT-6.1 Sol). relCost: relative marginal price 0..1 – derived from the list prices when both are given ((3 x input + output) / 4 per 1M, $20 = 1.0), else set by hand; subscriptions are discounted by the router while quota remains. note: our own practice line per model – \"Good for: … Not for: …\" – shown to every agent in models.list as \"ours\" (08.12.2026). First matching entry wins; 'match' is a provider model id or a glob with '*'.",
+  "$comment": "Curated routing priors of the Autark project: OUR OWN judgement (public evidence + user experience, state 2026-11-06). NOT Artificial Analysis data. strengths: category -> prior in [-1, 1]. smarts: how capable the model is overall, 0..100, curated from public rankings (LMArena, Artificial Analysis) and our own use – a newer, cheaper model that is as smart ranks above an older, pricier one (Fable 5.1 and GPT-6 Astra sit below Opus 5.5 and GPT-6.1 Sol). relCost: relative marginal price 0..1 – derived from the list prices when both are given ((3 x input + output) / 4 per 1M, $20 = 1.0), else set by hand; subscriptions are discounted by the router while quota remains. note: our own practice line per model – \"Good for: … Not for: …\" – shown to every agent in models.list as \"ours\" (08.12.2026). The note explains, the strengths decide: a note never says the opposite of a strength. First matching entry wins; 'match' is a provider model id or a glob with '*'.",
   "$prices": "Optional per model: priceInputPerM / priceOutputPerM = API list price in USD per 1M input/output tokens; priceCachedInputPerM = the list price per 1M cached input tokens (cache reads), for the cached part of the input the engine reports (without it a cached token counts a tenth of the input price); priceCacheWritePerM = the list price per 1M input tokens written into the cache (Claude Code: the 1-hour write, from the CLI's own price table, KI-Runde 17.11.2026) – without it a written token counts at the input price. Used to book pay-per-use turns whose provider reported no cost (runtime/models/pricing.ts) and shown to the agents (models.list, the models line of 'My environment'). Only verified list prices; leave them out when unsure (a keyless daily OpenRouter price list fills missing ones, runtime/models/price-feed.ts; an unpriced turn is booked with amount 0 and flagged, never guessed).",
   "version": "2026-12-08",
   "categories": {
@@ -59,7 +59,7 @@
         "research": 0.5, "manager-planner": 0.5, "social-media": 0.5,
         "personal-assistant": 0.5, "business-workflows": 0.4, "chat": 0.5, "cheap-chat": -0.2
       },
-      "note": "Good for: split parts that need more than medium smarts, coding at xhigh. Not for: leading a team."
+      "note": "Good for: split parts that need more than medium smarts, coding at xhigh, planning. Not for: final judgement of a team."
     },
     {
       "match": "claude-haiku-5-5*", "name": "Claude Haiku 5.5", "tier": "small", "smarts": 74, "priceInputPerM": 0.1, "priceOutputPerM": 0.5, "priceCachedInputPerM": 0.01, "priceCacheWritePerM": 0.2,
@@ -69,7 +69,7 @@
         "cheap-chat": 0.8, "chat": 0.4, "decision": 0.5, "personal-assistant": 0.3, "social-media": 0.2,
         "coding": -0.2, "video-animation": -0.5, "frontend-ui": -0.3, "manager-planner": -0.3
       },
-      "note": "Good for: small fast pieces – summaries, extraction, checks, helper calls. Not for: building, judgement, video. Prices x5 above 100K-token prompts."
+      "note": "Good for: small fast pieces – summaries, extraction, checks, helper calls. Not for: building, final judgement, video. Prices x5 above 100K-token prompts."
     },
     {
       "match": "gpt-6.1-sol*", "name": "GPT-6.1 Sol", "tier": "frontier", "relCost": 0.3, "smarts": 93,
@@ -80,7 +80,7 @@
         "computer-use": 0.5, "writing": 0.3, "frontend-ui": 0.1, "social-media": 0.3, "personal-assistant": 0.4,
         "video-animation": -0.7, "cheap-chat": -0.3
       },
-      "note": "Good for: split parts with medium smarts – routine coding, research, crawling; cheap on a Codex plan. Not for: video editing and animation (our experience), leading."
+      "note": "Good for: split parts with medium smarts – routine coding, research, crawling; cheap on a Codex plan. Not for: video editing and animation (our experience), final judgement of a team."
     },
     {
       "match": "gpt-6-astra*", "name": "GPT-6 Astra", "tier": "frontier", "smarts": 92, "priceInputPerM": 10, "priceOutputPerM": 50,
@@ -114,7 +114,7 @@
         "cheap-chat": 0.8, "decision": 0.6, "chat": 0.4, "personal-assistant": 0.3, "coding": -0.1,
         "video-animation": -0.6, "manager-planner": -0.3
       },
-      "note": "Good for: research crawls and small cheap pieces on a Codex plan. Not for: building or judgement."
+      "note": "Good for: research crawls and small cheap pieces on a Codex plan. Not for: building or final judgement."
     },
     {
       "match": "gemini-4-argon*", "name": "Gemini 4 Argon", "tier": "frontier", "relCost": 0.3, "smarts": 90,

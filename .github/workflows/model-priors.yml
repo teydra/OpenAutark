@@ -14,6 +14,7 @@ on:
     paths:
       - 'apps/desktop/resources/model-priors.json'
       - 'scripts/model-priors/generate.mts'
+      - 'apps/desktop/src/runtime/models/aa-names.ts'
       - '.github/workflows/model-priors.yml'
   workflow_dispatch:
 

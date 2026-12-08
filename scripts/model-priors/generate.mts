@@ -28,7 +28,6 @@ import { baseOf, effortOf } from '../../apps/desktop/src/runtime/models/aa-names
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const SHIPPED = path.resolve(here, '../../apps/desktop/resources/model-priors.json');
-export const OUT = path.resolve(here, '../../apps/website/public/model-priors.json');
 export const AA_URL = 'https://artificialanalysis.ai/api/v2/language/models/free';
 export const KEY_ENV = 'ARTIFICIAL_ANALYSIS_API_KEY';
 export const ATTRIBUTION = 'Model data: Artificial Analysis (https://artificialanalysis.ai)';
@@ -56,8 +55,6 @@ function price(value: unknown): number | undefined {
   const number = num(value);
   return number !== undefined && number > 0 && number <= MAX_PRICE ? number : undefined;
 }
-
-export { baseOf, effortOf };
 
 /** One page of AA's answer (`{ data: [...] }`) → rows; items without a name or slug are skipped. */
 export function parseAaPage(json: unknown): AaRow[] {
@@ -203,6 +200,7 @@ export async function fetchAa(key: string, get: AaFetch = (url, init) => fetch(u
 export async function main(args: readonly string[], env: Record<string, string | undefined>, print: (line: string) => void = console.log): Promise<number> {
   const { values } = parseArgs({ args: [...args], options: { out: { type: 'string' }, fixture: { type: 'string' }, priors: { type: 'string' } } });
   if (values.fixture && !values.out) throw new Error('--fixture needs --out (a recorded answer is never written to the site)');
+  if (!values.out) throw new Error('--out is required (no default home: the served copy comes only from R2, the workflow passes it)');
   const judgment = readJudgment(values.priors ?? SHIPPED);
   const key = env[KEY_ENV]?.trim();
   let pages: unknown[] = [];
@@ -219,7 +217,7 @@ export async function main(args: readonly string[], env: Record<string, string |
   }
   const { feed, report } = buildFeed({ judgment, pages, today: new Date().toISOString().slice(0, 10), from });
   if (!feedCopy(feed)) throw new Error('the built file is not one the app takes (a dated version and at least one model)');
-  const out = path.resolve(values.out ?? OUT);
+  const out = path.resolve(values.out);
   mkdirSync(path.dirname(out), { recursive: true });
   writeFileSync(out, `${JSON.stringify(feed, null, 2)}\n`);
   for (const line of report) print(line);
