@@ -8,6 +8,7 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { CallQueue, QUEUE_LIMIT_MS } from '../../../src/ui/lib/rpc-queue.ts';
 import { resetNativePort } from '../../../src/ui/pwa/native-port.ts';
+import { OLDEST_PC } from '../../../src/ui/lib/pc-floor.ts';
 
 function fakeTimers() {
   const armed = new Map<number, { fn: () => void; ms: number }>();
@@ -46,7 +47,7 @@ class FakeSocket {
   send(data: string) {
     const frame = JSON.parse(data) as { id?: number; method?: string };
     // the version ask right behind the Hello (lib/rpc.ts): a fitting PC answers at once
-    if (frame.method === 'system.info') { this.onmessage?.({ data: JSON.stringify({ id: frame.id, result: { version: '0.3.21', deviceName: 'PC' } }) }); return; }
+    if (frame.method === 'system.info') { this.onmessage?.({ data: JSON.stringify({ id: frame.id, result: { version: OLDEST_PC, deviceName: 'PC' } }) }); return; }
     this.sent.push(frame);
   }
   close() { /* the fake never closes by itself */ }

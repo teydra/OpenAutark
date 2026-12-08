@@ -7,8 +7,9 @@
 
 import { compareAppVersions } from '../../shared/model/devices.ts';
 
-/** The oldest PC version this interface works with: the release whose methods it calls (v0.3.21). */
-export const OLDEST_PC = '0.3.21';
+/** The oldest PC version this interface works with: the release whose methods and settings it uses (v0.3.35: voice.engine,
+ * the call voice the Calls page reads and saves). */
+export const OLDEST_PC = '0.3.35';
 
 /** True when a PC that names `version` is at least OLDEST_PC; anything unreadable is not. */
 export function pcFits(version: unknown, oldest: string = OLDEST_PC): boolean {

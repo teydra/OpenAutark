@@ -129,6 +129,52 @@ test('the page reads its store: the chat with its summary, its lines in order, t
   assert.equal(conversationMap.peek().get(chat.id)?.unread, 0, 'the read mark arrived as a unit');
 });
 
+// FCMXDOK0 (08.12.2026): "when I go into the chat and come out again, the 1 is still there; on the laptop it's gone" – the
+// phone showed its read only once the PC's 'reads' unit came back, and its sync link is often down for minutes.
+test('a chat read on the phone shows 0 there at once – also while the sync link is down; the PC gets the mark, and its unit changes nothing', async (t) => {
+  asPhone(t);
+  const net = new Net();
+  const { a, chat } = office(net);
+  const units = phoneOn(net, a, memoryBackend());
+  a.sync.engine.online('dev_phone');
+  await settle();
+  const page = new LocalPage(units);
+  t.after(() => page.stop());
+  await page.start();
+  assert.equal(conversationMap.peek().get(chat.id)?.unread, 1, 'Mara\'s draft is unread');
+  a.sync.engine.offline('dev_phone'); // the link broke ("The phone did not answer in time"); the call still reaches the PC
+
+  // The PC's handler (rpc/handlers/chats.ts): the line the phone names, onto its seq there.
+  const call = rpc.call as unknown as { mock: { mockImplementation(fn: (method: string, params: { id: string; messageId: string }) => Promise<unknown>): void } };
+  call.mock.mockImplementation(async (method, params) => {
+    assert.equal(method, 'chats.markRead');
+    a.h.chats.markRead(params.id, 'human', a.h.chats.message(params.messageId)!.seq);
+    return { ok: true };
+  });
+  const read = markRead(chat.id);
+  await Promise.resolve();
+  assert.equal(conversationMap.peek().get(chat.id)?.unread, 0, 'the phone\'s list clears at once');
+  await read;
+  assert.equal(a.h.chats.summary(chat.id).unread, 0, 'the PC has the mark');
+  await settle();
+  assert.equal(conversationMap.peek().get(chat.id)?.unread, 0, 'still 0 while no unit can come');
+
+  a.sync.engine.online('dev_phone');
+  await settle();
+  assert.equal(conversationMap.peek().get(chat.id)?.unread, 0, 'the PC\'s unit names the same line: one mark again');
+
+  // A newer line, read here, but the call fails (offline): the count comes back – the phone never shows read what the PC does not know.
+  a.h.clock.advance(1_000);
+  a.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: 'One more thing' });
+  await settle();
+  assert.equal(conversationMap.peek().get(chat.id)?.unread, 1);
+  call.mock.mockImplementation(async () => { throw new Error('offline'); });
+  await markRead(chat.id).catch(() => undefined);
+  await Promise.resolve();
+  assert.equal(conversationMap.peek().get(chat.id)?.unread, 1, 'a failed read is taken back');
+  assert.equal(a.h.chats.summary(chat.id).unread, 1);
+});
+
 test('a line written offline stands as one on its way; the next link-up brings the PC\'s row with its id (one line) and what came meanwhile', async (t) => {
   const calls = asPhone(t);
   const net = new Net();
