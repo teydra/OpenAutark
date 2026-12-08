@@ -86,6 +86,8 @@ export interface Held {
   /** What a renewal needs to open the same voice again (begin). */
   candidate?: EngineCandidate;
   config?: LiveVoiceConfig;
+  /** What its opening text holds, by section name and size (for the log). */
+  sections?: string;
   legs?: EngineLegs;
   /** The engine session's generation: a renewal makes a new one, and the old one's late events go nowhere. */
   gen: number;

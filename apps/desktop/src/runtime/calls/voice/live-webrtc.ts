@@ -73,8 +73,9 @@ export function liveInstructions(config: LiveVoiceConfig): string {
 const QUIET_RULE = 'Quiet mode: listen. Answer only when someone speaks to you by name or asks you directly; otherwise stay silent.';
 
 /** The session object of a create call. */
-export function liveSession(route: Pick<LiveRoute, 'model'>, config: LiveVoiceConfig): Record<string, unknown> {
-  return { model: route.model, instructions: liveInstructions(config), audio: { output: { voice: liveVoice(config.voice) } }, delegation: { type: 'client' } };
+export function liveSession(route: Pick<LiveRoute, 'model' | 'dialect'>, config: LiveVoiceConfig): Record<string, unknown> {
+  const instructions = liveInstructions(config); // ChatGPT's route ignores that field (08.12.2026, real runs) and reads initial_items
+  return { model: route.model, instructions, ...(route.dialect === 'codex' ? { initial_items: [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: instructions }] }] } : {}), audio: { output: { voice: liveVoice(config.voice) } }, delegation: { type: 'client' } };
 }
 
 /** Creates the call from the leg's SDP offer: the answer SDP and the provider's call id. Errors carry no secret. */
@@ -355,23 +356,24 @@ export class LiveSideband implements LiveVoiceSession {
   }
 
   redirect(instructions: string): void {
+    if (this.codex && instructions === this.instructions) return;
     this.instructions = instructions;
-    this.pushInstructions();
+    this.restate(`Background for me, nothing to answer or mention. My standing instructions now, in place of the earlier ones:\n${instructions}`);
   }
 
   setQuiet(quiet: boolean): void {
     if (this.quiet === quiet) return;
     this.quiet = quiet;
-    this.pushInstructions();
+    this.restate(quiet ? QUIET_RULE : 'Quiet mode is over: I answer as before.');
   }
 
-  private pushInstructions(): void {
-    const text = this.quiet ? `${this.instructions}\n\n${QUIET_RULE}` : this.instructions;
-    this.send({ type: 'session.update', session: { instructions: text } });
+  private restate(asContext: string): void {
+    if (this.codex) { this.context(asContext); return; } // ChatGPT refuses an update ("cannot be updated after initialization")
+    this.send({ type: 'session.update', session: { instructions: this.quiet ? `${this.instructions}\n\n${QUIET_RULE}` : this.instructions } });
   }
 
   /**
-   * The person hung up (last-words.ts): the voice is cut at the leg at once and nothing it answers now is said; the wait
+   * The person hung up (last-words.ts): the voice is cut at the leg at once and nothing it begins now is said; the wait
    * ends when their last turn went out as a heard line, or at `maxMs`. The relay has no ears left (its data channel ended).
    */
   drain(maxMs: number): Promise<void> {
@@ -381,8 +383,7 @@ export class LiveSideband implements LiveVoiceSession {
       this.cutTimer = null;
       this.cutting = true;
       try { this.options.cut?.(true); } catch { /* the leg's own */ }
-      this.answering = false;
-      this.saidText = '';
+      if (this.answering) this.finishAnswer(''); // heard as far as it got: a line of the call (its turn.done comes too late)
     }
     return this.last.start(maxMs, this.options.later ?? later, () => this.flushHeard());
   }

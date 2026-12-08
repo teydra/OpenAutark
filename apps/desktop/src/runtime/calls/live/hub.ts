@@ -80,6 +80,7 @@ export interface LiveParts {
   stop(entry: LiveEntry, by: CallStopState['by']): void;
   resume(entry: LiveEntry, how: string, note?: string): void;
   roles(entry: LiveEntry, agentId: string): void;
+  brief(entry: LiveEntry, key: string): Array<{ name: string; text: string }>;
   ended(entry: LiveEntry, handOver: boolean): void;
   toolCall(entry: LiveEntry, name: VoiceToolName, args: Record<string, unknown>): Promise<string>;
 }
@@ -272,7 +273,13 @@ export class CallLive implements CallLiveHub {
 
   /** A mouth came or went (F3): every voice gets its rules again – never over a stop's rule, nor in a call that is ending. */
   mouthChanged(entry: LiveEntry, agentId: string): void {
-    if (!entry.state.stop && !entry.closing) quiet(() => this.parts?.roles(entry, agentId), undefined);
+    if (entry.state.stop || entry.closing) return;
+    try { this.parts?.roles(entry, agentId); } catch (error) { this.s.log.warn('call role hook failed', { callId: entry.state.callId, error: String(error) }); }
+  }
+
+  brief(callId: string, agentId?: string): Array<{ name: string; text: string }> | undefined {
+    const entry = this.entries.get(callId);
+    return entry && this.parts?.brief(entry, agentId ?? SHARED_VOICE);
   }
 
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void {

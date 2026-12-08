@@ -4,7 +4,7 @@
 // Owns: these steps. Never: a session's life (voice-calls.ts) or the engines' order (engine-choice.ts).
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { AudioSource, CallVoiceState, LiveVoiceConfig } from '../../../shared/model/call-live.ts';
+import type { AudioSource, CallLiveHub, CallVoiceState, LiveVoiceConfig } from '../../../shared/model/call-live.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { withinPlan } from '../../accounts/paid-lock.ts';
@@ -12,6 +12,7 @@ import { holdOf } from '../../accounts/plan-hold.ts';
 import { profileZone, stampText } from '../../context/time.ts';
 import { agentNote, colleagueName, realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeRefusal, realtimeVocabulary, voiceAgent } from '../realtime/setup.ts';
 import { personSource } from '../live/stop-detector.ts';
+import { briefText, sectionSizes } from '../live/voice-context.ts';
 import { TRANSPORT, engineCandidates, type EngineCandidate } from './engine-choice.ts';
 import { LIVE_VOICES } from './live-webrtc.ts';
 import { outsideInstructions } from './outside-leg.ts';
@@ -53,6 +54,32 @@ export function mouthVoice(own: string | undefined, agentId: string, shared: str
   for (const char of agentId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
   const at = hash % LIVE_VOICES.length;
   return LIVE_VOICES[LIVE_VOICES[at] === shared ? (at + 1) % LIVE_VOICES.length : at];
+}
+
+/**
+ * A voice in the person's live call opens on the call's one text (live/voice-context.ts) – the one a change of roles sends
+ * again; the chat's lines are in it. Without a live call here, and for the talker or someone else's audio, `config` stands.
+ */
+export function standingConfig(s: RuntimeServices, hub: CallLiveHub | undefined, held: Held, candidate: EngineCandidate, config: LiveVoiceConfig): LiveVoiceConfig {
+  if (candidate.offer.id === 'talker' || !personSource(held.source)) return config;
+  try {
+    const sections = hub?.brief(held.callId, held.mouth?.agentId);
+    if (!sections) return config;
+    held.sections = sectionSizes(sections);
+    // a socket engine's word list also hints its transcription; a Live session would only read it twice
+    return { ...config, instructions: briefText(sections), history: [], ...(TRANSPORT[candidate.offer.id] === 'webrtc' ? { vocabulary: undefined } : {}) };
+  } catch (error) {
+    try { s.log.warn('call voice context not built', { callId: held.callId, error: String(error) }); } catch { /* no log */ }
+    return config;
+  }
+}
+
+/** One send into a running voice, for the log: its kind and length – never its words. */
+export function logSend(s: RuntimeServices, callId: string, what: string, chars: number, error?: unknown): void {
+  try {
+    if (error === undefined) s.log.info('call voice send', { callId, what, chars });
+    else s.log.warn('call voice send failed', { callId, what, chars, error: String(error) });
+  } catch { /* no log */ }
 }
 
 /** `shared`: for an agent's own mouth, the Live voice the call's shared voice speaks with. */

@@ -237,8 +237,16 @@ test('sideband: what is sent before the socket opens waits; inform with the same
   session.inform('word '.repeat(300));
   assert.ok(socket.sent.length >= 5 && socket.sent.slice(2).every((event) => Buffer.byteLength(event.content[0].text) <= LIVE_CHUNK_BYTES));
   assert.ok(chunks('ä'.repeat(400), 100).every((piece) => Buffer.byteLength(piece) <= 100));
+  // ChatGPT Live refuses a change of the session's instructions: quiet mode and new standing text are said as context
   session.setQuiet(true);
-  assert.match(socket.sent.at(-1)!.session.instructions, /Quiet mode/);
+  assert.equal(socket.sent.at(-1)!.type, 'session.context.append');
+  assert.match(socket.sent.at(-1)!.content[0].text, /Quiet mode/);
+  session.redirect('I am Ava. Ben has joined.');
+  assert.match(socket.sent.at(-1)!.content[0].text, /nothing to answer or mention\. [^\n]* in place of the earlier ones:\nI am Ava\. Ben has joined\./);
+  const sent = socket.sent.length;
+  session.redirect('I am Ava. Ben has joined.');
+  assert.equal(socket.sent.length, sent, 'the same text is not said twice');
+  assert.ok(!socket.sent.some((event) => event.type === 'session.update'));
   session.close();
 });
 

@@ -42,7 +42,7 @@ import { guardOutside, outsideRequest, ownerName } from './outside-leg.ts';
 import { autoEngine, expectedLive, fallbackLine, firstThatOpens, mouthOrder, tryOrder, type EngineCandidate } from './engine-choice.ts';
 import { liveVoice } from './live-webrtc.ts';
 import { cutsLeg, engineFor, type EngineLegs } from './voice-engines.ts';
-import { candidatesNow, chatLine, voiceAgentOf, voiceConfig, voiceState } from './voice-setup.ts';
+import { candidatesNow, chatLine, logSend, standingConfig, voiceAgentOf, voiceConfig, voiceState } from './voice-setup.ts';
 import { FRESH, NO_SINK, addTo, type Held, type OpenedSocket, type Session, type SocketCall, type VoiceCallsDeps } from './voice-held.ts';
 import { MUTE_RENEWS, answered, renewable, swapIn, unwatch, watchMute } from './voice-renew.ts';
 
@@ -264,7 +264,8 @@ export class VoiceCalls {
    * One engine for one voice, from its first byte to its place in the hub: the engine opens, its session goes to the hub (so a
    * stop can cut it before its first word) and the guards start. Throws what the engine throws; the call keeps no trace then.
    */
-  private async begin(held: Held, candidate: EngineCandidate, config: LiveVoiceConfig, media: { offer?: string }, legs: EngineLegs, signal?: StopSignal, onInterrupt?: () => void): Promise<{ session: LiveVoiceSession; answer?: string }> {
+  private async begin(held: Held, candidate: EngineCandidate, base: LiveVoiceConfig, media: { offer?: string }, legs: EngineLegs, signal?: StopSignal, onInterrupt?: () => void): Promise<{ session: LiveVoiceSession; answer?: string }> {
+    const config = standingConfig(this.s, this.deps.hub?.(), held, candidate, base);
     this.put(held); // counts for the login from now on
     held.candidate = candidate;
     held.config = config;
@@ -275,12 +276,12 @@ export class VoiceCalls {
       if (held.closed) { opened.session.close(); throw new WorkforceError('conflict', 'The call ended while its voice opened.'); }
       held.raw = opened.session;
       // the hub's session forwards to the engine's of now, and its tells arm the mute watchdog (voice-renew.ts)
-      const forward = renewable(held, (text) => watchMute(held, text, this.timers, (at) => this.mute(held, at)));
+      const forward = renewable(held, (text) => watchMute(held, text, this.timers, (at) => this.mute(held, at)), (what, chars, error) => logSend(this.s, held.callId, what, chars, error));
       const session = (onInterrupt ? cutsLeg(forward, onInterrupt) : forward) as Session;
       held.session = personSource(held.source) ? session : guardOutside(session, config.instructions);
       this.attach(held, candidate);
       if (!held.own) this.guard(held, candidate);
-      try { this.s.log.info('call voice engine opened', { callId: held.callId, engine: candidate.offer.id, model: candidate.model, leg: held.leg, source: held.source }); } catch { /* the engine a call really speaks with; no log */ }
+      try { this.s.log.info('call voice engine opened', { callId: held.callId, engine: candidate.offer.id, model: candidate.model, leg: held.leg, source: held.source, chars: config.instructions.length, sections: held.sections }); } catch { /* the engine a call really speaks with; no log */ }
       return opened;
     } catch (error) {
       this.remove(held);
