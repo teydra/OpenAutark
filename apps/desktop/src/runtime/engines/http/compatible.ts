@@ -22,6 +22,7 @@ import { HttpEngineError, postJson, readSse } from './common.ts';
 import { anthropicTemperature } from './anthropic.ts';
 import { openAiTemperature } from './openai.ts';
 import { compatibleEffort, compatibleReasoning, type CompatibleEffort } from './compatible-effort.ts';
+import { OllamaContext, isContextModel } from './ollama-context.ts';
 
 const MAX_REQUEST_USD = 10_000; // a larger "cost" of one request is no price
 
@@ -60,11 +61,12 @@ function usageOf(raw: Record<string, unknown>, provider: string): StepUsage {
 export class CompatibleEngine extends HttpEngine {
   readonly id: EngineId = 'compatible';
   private readonly effortProfiles = new Map<string, Map<string, CompatibleEffort>>();
+  private readonly ollama = new OllamaContext((url: string, init: RequestInit) => this.fetchFn(url, init)); // its context window (ollama-context.ts)
 
   private profileKey(account: Account): string { return JSON.stringify([account.id, account.provider, account.baseUrl, account.home]); }
 
   override async listModels(account: Account): Promise<EngineModel[]> {
-    const models = await super.listModels(account);
+    const models = (await super.listModels(account)).filter((m) => !isContextModel(m.model)); // Autark's own windows, not the person's models
     const current = this.effortProfiles.get(this.profileKey(account));
     if (current) for (const id of current.keys()) if (!models.some((m) => m.model === id)) current.delete(id);
     return models;
@@ -135,7 +137,17 @@ export class CompatibleEngine extends HttpEngine {
 
     const step = async (key: string | undefined, emit: (e: EngineEvent) => void): Promise<LoopStep> => {
       input.beforeDispatch?.();
-      const response = await postJson(this.fetchFn, `${base}/chat/completions`, { Accept: 'text/event-stream', ...this.authHeaders(key) }, { ...body, messages }, input.signal);
+      const request: Record<string, unknown> = { ...body, messages };
+      const send = async () => {
+        if (provider === 'ollama') request.model = await this.ollama.modelFor(base, this.authHeaders(key), input.model, JSON.stringify(request).length, input.signal);
+        return postJson(this.fetchFn, `${base}/chat/completions`, { Accept: 'text/event-stream', ...this.authHeaders(key) }, request, input.signal);
+      };
+      // a window model removed by hand (ollama rm) is made again once
+      const response = await send().catch((error: unknown) => {
+        if (!(error instanceof HttpEngineError) || error.data.code !== 'bad_request' || request.model === input.model) throw error;
+        this.ollama.forget(base, String(request.model));
+        return send();
+      });
       let text = '';
       let finish: string | undefined;
       const calls = new Map<number, { id: string; name: string; args: string }>();

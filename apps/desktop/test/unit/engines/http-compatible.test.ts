@@ -74,7 +74,8 @@ test('compatible: streams text, assembles split tool_call deltas, runs a multi-s
 
 test('compatible: Ollama flavour – no key, whole tool calls without index, reasoning field, reasoning_effort, unknown tool', async (t) => {
   const { server, engine, acc } = await setup((req, res, index) => {
-    if (index === 0) {
+    if (req.path === '/api/show') sendJson(res, 404, {}); // an Ollama that cannot name the window (ollama-context.ts): asked once
+    else if (index === 1) {
       sendSse(res, [
         chunk({ role: 'assistant', content: '', reasoning: 'thinking about it' }),
         chunk({ tool_calls: [

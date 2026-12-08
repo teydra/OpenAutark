@@ -21,6 +21,7 @@ import { CLAUDE_EXIT_GRACE_MS, parseClaudeStatus, parseCodexStatus, runCli } fro
 import { childEnv } from '../engines/codex/server.ts';
 import { ACP_PROVIDERS, AcpLaunches, acpProvider, probeSignedIn } from '../engines/acp/providers.ts';
 import { isRecord } from '../engines/shared.ts';
+import { isContextModel } from '../engines/http/ollama-context.ts';
 
 export const ENV_KEYS: readonly string[] = Object.keys(ENV_KEY_PROVIDERS);
 
@@ -150,7 +151,7 @@ async function probeLocal(deps: DetectDeps): Promise<Local[]> {
       const version = await get(deps, `${base(11434)}/api/version`);
       if (!version) return undefined;
       const tags = await get(deps, `${base(11434)}/api/tags`);
-      return { provider: 'ollama', baseUrl: `${base(11434)}/v1`, models: ids(tags, 'models', 'name') };
+      return { provider: 'ollama', baseUrl: `${base(11434)}/v1`, models: ids(tags, 'models', 'name').filter((id) => !isContextModel(id)) };
     })(),
     (async () => {
       const models = await get(deps, `${base(1234)}/v1/models`);
