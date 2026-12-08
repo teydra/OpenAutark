@@ -229,17 +229,14 @@ export const liveMiss = signal<{ conversationId: string; line: string } | null>(
 
 /**
  * Whether a call in this chat runs on a WebRTC engine now and this page carries it ({engine}); or the live voice the
- * person switched on cannot run here ({miss}: which and why – 3.1.100, never a silent free voice); null: none is expected
- * (none switched on, another voice picked, a runtime without live voice). `pick`: settings.voice.engine.
+ * person expects cannot run here ({miss}: which and why – 3.1.100, never a silent free voice); null: none is expected.
+ * Which one is expected the runtime says (calls.engines `expected`, engine-choice.ts expectedLive).
  */
-export async function liveEngine(conversationId: string, pick?: string, call: typeof rpc.call = rpc.call): Promise<{ engine: VoiceEngineId } | { miss: LiveMiss } | null> {
-  if (pick && pick !== 'auto' && !WEBRTC.includes(pick as VoiceEngineId)) return null;
-  let offers: { engines: VoiceEngineOffer[]; auto: VoiceEngineId };
+export async function liveEngine(conversationId: string, call: typeof rpc.call = rpc.call): Promise<{ engine: VoiceEngineId } | { miss: LiveMiss } | null> {
+  let offers: { engines: VoiceEngineOffer[]; auto: VoiceEngineId; expected?: VoiceEngineId };
   try { offers = await call('calls.engines', { conversationId }); } catch { return null; } // a runtime without live voice
-  // Auto's pick when it is live, else the first live voice the person switched on (it cannot run now: its why)
-  // (a live voice the person picked by name counts even when its switch is off – its why says which switch)
-  const wanted = offers.engines.find((offer) => offer.id === offers.auto && WEBRTC.includes(offer.id))
-    ?? offers.engines.find((offer) => WEBRTC.includes(offer.id) && (offer.id === pick || !offer.off));
+  const expected = 'expected' in offers ? offers.expected : WEBRTC.includes(offers.auto) ? offers.auto : undefined; // an older PC: Auto's live pick
+  const wanted = expected && offers.engines.find((offer) => offer.id === expected);
   if (!wanted) return null;
   if (!wanted.available) return { miss: { engine: wanted.id, why: wanted.why ?? 'not available now' } };
   if (!canStartMedia()) return { miss: { engine: wanted.id, why: 'this app has no WebRTC or no microphone access here' } };

@@ -62,7 +62,7 @@ async function startCall(conversationId: string, callId?: string): Promise<void>
   // when it cannot connect, the voice conversation takes the call it opened (the runtime started the free voice for it)
   const output = prepareRealtimeOutput(); // inside the tap: mobile browsers keep a later one suspended
   liveMiss.value = null;
-  const live = await liveEngine(conversationId, settings.peek()?.voice?.engine);
+  const live = await liveEngine(conversationId);
   // 3.1.100: the free voice never takes over in silence – the live voice's miss is said in the call first
   let miss = live && 'miss' in live ? live.miss : undefined;
   const free = (id?: string) => { if (miss) reportMiss(conversationId, miss, id); return startVoice(conversationId, id); };

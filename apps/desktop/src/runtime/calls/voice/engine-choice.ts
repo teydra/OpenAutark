@@ -94,8 +94,18 @@ export function tryOrder(candidates: EngineCandidate[], transports: VoiceTranspo
   return candidates.filter((candidate) => candidate.offer.available && transports.includes(TRANSPORT[candidate.offer.id]));
 }
 
-/** The caption line when one engine failed and the next takes over. */
-export const fallbackLine = (from: VoiceEngineId, to: VoiceEngineId): string => `${NAME[from]} didn't connect – using ${NAME[to]}.`;
+/** The caption line when one engine failed and the next takes over (`why`: the reason, when one is known – 3.1.100). */
+export const fallbackLine = (from: VoiceEngineId, to: VoiceEngineId, why?: string): string =>
+  `${NAME[from]} didn't connect${why ? `: ${why.replace(/[.\s]+$/, '')}` : ''} – using ${NAME[to]}.`;
 
-/** 3.1.100: the line when the live voice did not start on the device (calls.voiceMiss) – the free voice speaks instead. */
-export const missLine = (engine: VoiceEngineId, why: string): string => `${NAME[engine]} could not start: ${why.replace(/[.\s]+$/, '')}. The free voice speaks instead.`;
+/**
+ * 3.1.100: the live (WebRTC) voice the person expects a call to run on – the one they picked; with Auto, Auto's pick when it
+ * is live, else the first live voice they switched on (it cannot run now; its why says why). None when they picked another
+ * voice or switched none on. A device that cannot run it says why (calls.voiceMiss) instead of a silent free voice.
+ */
+export function expectedLive(candidates: EngineCandidate[], pick?: 'auto' | VoiceEngineId): VoiceEngineId | undefined {
+  const live = (id: VoiceEngineId) => TRANSPORT[id] === 'webrtc';
+  if (pick && pick !== 'auto') return live(pick) ? pick : undefined;
+  const auto = autoEngine(candidates);
+  return live(auto) ? auto : candidates.find((candidate) => live(candidate.offer.id) && !candidate.offer.off)?.offer.id;
+}

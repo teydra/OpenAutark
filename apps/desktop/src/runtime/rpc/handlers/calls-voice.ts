@@ -8,8 +8,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { audioPortInfo } from '../../calls/audio-port/wiring.ts';
-import { missLine, TRANSPORT } from '../../calls/voice/engine-choice.ts';
-import { voiceAgentOf } from '../../calls/voice/voice-setup.ts';
+import { fallbackLine, TRANSPORT } from '../../calls/voice/engine-choice.ts';
 import { voiceCallsOf } from '../../calls/voice/wiring.ts';
 import type { VoiceEngineId } from '../../../shared/model/call-live.ts';
 import { id, input, oneOf, optBool, optText, text } from '../params.ts';
@@ -60,7 +59,7 @@ export function register(table: HandlerTable): void {
     return { ok: true as const };
   });
   // 3.1.100 (07.12.2026: the ChatGPT voice was switched on, the call ran on the free voice and nothing said why): the device
-  // whose live voice did not start says why; the call gets one plain line (missLine) and the log the reason.
+  // whose live voice did not start says why; the call gets the one fallback line (VoiceCalls.note) and the log the reason.
   table.add('calls.voiceMiss', { agent: 'person', params: {
     type: 'object',
     description: 'The live voice a call should run on did not start on this device (why: its reason): one line in the chat\'s call and the log; the free voice speaks instead.',
@@ -73,12 +72,9 @@ export function register(table: HandlerTable): void {
     const callId = optText(o, 'callId', { max: 64 });
     const engine = oneOf(o, 'engine', ENGINES);
     const why = text(o, 'why', { max: 300 }).trim() || 'no reason given'; // one line (text() refuses line breaks)
-    const line = missLine(engine, why);
-    const s = ctx.services;
-    try { s.log.info('call live voice missed', { engine, why, device: callDevice(ctx).name, ...(callId ? { callId } : {}) }); } catch { /* no log */ }
-    let authorId = '';
-    try { authorId = voiceAgentOf(s, conversationId); } catch { /* no single voice agent: the line stands as the chat's */ }
-    s.chats.status(conversationId, { type: 'note', text: line, ...(callId ? { details: { callId } } : {}) }, authorId ? { authorId } : {});
+    try { ctx.services.log.info('call live voice missed', { engine, why, device: callDevice(ctx).name, ...(callId ? { callId } : {}) }); } catch { /* no log */ }
+    const line = fallbackLine(engine, 'talker', why);
+    voice(ctx).note({ callId: callId ?? '', conversationId }, line);
     return { line };
   });
   table.add('calls.audioPort', { agent: 'person', params: {
