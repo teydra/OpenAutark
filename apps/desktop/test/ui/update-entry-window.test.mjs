@@ -6,7 +6,7 @@
 //     no retry after a failed check, the progress ring while downloading, nothing when up to date; no
 //     horizontal scroll
 //   * 1280×820: the rail shows the retry control in 'error' with its reason as tooltip
-//   * Settings › Advanced › Version: "Download" for the manual update (its hint says it opens the download page),
+//   * Settings › Advanced › Version: "Download" for the manual update (its hint says it downloads the new version),
 //     "Try again" after an error (looked up in the main slot – the rail's update button is named "Download" too)
 //   * screenshots light, dark and 640×480; no renderer errors. Nothing is clicked that would open
 //     a browser or install anything.
@@ -143,7 +143,7 @@ test('the update entry shows in narrow windows, in the rail on error and in Sett
   const download = main.getByRole('button', { name: 'Download', exact: true });
   await download.waitFor({ timeout: 10_000 });
   assert.equal(await main.getByRole('button', { name: 'Try again', exact: true }).count(), 0);
-  assert.equal(await main.getByText('Opens the download page', { exact: false }).count(), 1, 'the hint says what the click does');
+  assert.equal(await main.getByText('Downloads the new version', { exact: false }).count(), 1, 'the hint says what the click does');
   await shot('update-05-about-download');
 
   t.diagnostic(`screenshots: ${shots}`);

@@ -51,7 +51,7 @@ test('About: one action per state, all through apply()', () => {
   assert.equal(aboutUpdateAction(state({ status: 'available' }))?.label, 'Update');
   const manual = aboutUpdateAction(state({ status: 'available', automaticInstall: false }));
   assert.equal(manual?.label, 'Download');
-  assert.match(manual?.hint ?? '', /download page/);
+  assert.match(manual?.hint ?? '', /quit Autark, then open the file/);
   assert.deepEqual(aboutUpdateAction(state({ status: 'error', message: 'Could not check for updates. Retrying automatically.' })), { label: 'Try again', primary: false },
     'About offers a retry for every error, also a failed check');
   for (const status of ['development', 'idle', 'checking', 'downloading', 'installing', 'current'] as const) assert.equal(aboutUpdateAction(state({ status })), null, status);
@@ -63,7 +63,7 @@ test('F25: an install that did not land at this start is the About hint beside t
   assert.equal(aboutUpdateAction(state({ status: 'downloaded' }), failed)?.hint, failed.text);
   assert.equal(aboutUpdateAction(state({ status: 'error' }), failed)?.hint, failed.text);
   assert.equal(aboutUpdateAction(state({ status: 'available' }), { text: 'Updated to 0.3.8 · 2 tasks continued' })?.hint, 'Downloads the update and restarts');
-  assert.match(aboutUpdateAction(state({ status: 'available', automaticInstall: false }), failed)?.hint ?? '', /download page/, 'macOS keeps its own line');
+  assert.match(aboutUpdateAction(state({ status: 'available', automaticInstall: false }), failed)?.hint ?? '', /quit Autark, then open the file/, 'a manual download keeps its own line');
 });
 
 test('installing: the app says it opens again by itself, Linux in seconds, elsewhere in about a minute', () => {
