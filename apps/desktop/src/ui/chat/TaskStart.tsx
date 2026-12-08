@@ -29,11 +29,11 @@ function asMessage(id: string, roomId: string, authorId: string, body: string, f
   };
 }
 
-/** `first`: the room's first stored line – when it holds the maker's words, only the to-do's tool stands here (task-start.ts wordsStand). */
-export function TaskStart(props: { roomId: string; first?: Message }) {
+/** `lines`: the room's lines – when they hold the maker's words, only the to-do's tool stands here (task-start.ts wordsStand). */
+export function TaskStart(props: { roomId: string; lines: readonly Message[] }) {
   const task = taskViews.value.get(props.roomId);
   const menu = useContextMenu(() => (task ? menuOfTask(task) : []), { touchByButton: true });
-  const start = task ? startOf(task, props.roomId, props.first) : null;
+  const start = task ? startOf(task, props.roomId, props.lines) : null;
   if (!task || !start) return null;
   const id = `start_${task.id}`;
   const person = isPersonId(start.authorId);
