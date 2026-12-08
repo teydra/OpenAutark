@@ -310,7 +310,8 @@ export function phoneTools(adb: Phone): ToolDef[] {
       if (said.answer === 'yes') return args.waitFor ? waitOn(args.waitFor, said.serial, ctx, 'The person answered ✓.')
         : text('The person answered ✓: the phone is mine for this task now. I look at the screen (phone.ui_tree) before my first step.');
       if (said.answer === 'no') return text('The person answered ✕ – not now: they keep the phone for the moment. What I needed from it I ask them for in our chat, and I go on with other work.');
-      if (said.answer && said.answer !== 'none') return { ...text(`The person ${buttons?.includes(said.answer) ? 'tapped' : 'wrote'} "${said.answer}".`), structured: { answer: said.answer } };
+      if (said.wrote) return { ...text('The person wrote in the bubble instead of tapping; their line follows as a chat line.'), structured: { wrote: true } };
+      if (said.answer && said.answer !== 'none') return { ...text(`The person tapped "${said.answer}".`), structured: { answer: said.answer } };
       return text('No answer within 60 s – the person did not tap. My phone steps run as usual.');
     },
   });

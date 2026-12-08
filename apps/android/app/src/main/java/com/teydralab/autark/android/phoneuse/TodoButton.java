@@ -2281,7 +2281,7 @@ final class TodoButton {
 
     /**
      * The line written into the use bubble (UseBubble, main thread): through this same outbox, so a dead link loses nothing,
-     * but as a message in `chat`, never a task. `taken` (or null) runs on the main thread once Autark has it.
+     * but as a message in `chat`, never a task. `taken` runs on the main thread once Autark has it.
      */
     void line(String chat, String words, Runnable taken) {
         boolean wasLocked = locked(); // as the person sent it
@@ -2297,7 +2297,7 @@ final class TodoButton {
                 return;
             }
             main.post(() -> {
-                if (taken != null) lineTaken.put(entry.id, taken);
+                lineTaken.put(entry.id, taken);
                 UseLink link = UseLink.linked();
                 if (link == null || !link.reachable()) Toast.makeText(service, clockLine(), Toast.LENGTH_LONG).show();
                 showClock();

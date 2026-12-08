@@ -23,6 +23,7 @@ public final class UseLineTest {
         send();
         stack();
         heard();
+        asked();
         System.out.println(assertions + " use-bubble line assertions passed.");
     }
 
@@ -89,6 +90,12 @@ public final class UseLineTest {
         stack.type("Opening", false);
         stack.closed();
         check(stack.empty(), "without anything of theirs the pill is as before");
+    }
+
+    private static void asked() {
+        check(Json.map("wrote", true).equals(SayChoices.reply(null)), "an open question ended by a typed line says `wrote` and carries none of the words");
+        check(Json.map("answer", "yes").equals(SayChoices.reply(SayChoices.YES)), "a tap stays an answer");
+        check(Json.map("answer", "Later").equals(SayChoices.reply("Later")), "a tapped label answers itself");
     }
 
     private static void heard() {

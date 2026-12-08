@@ -148,7 +148,10 @@ public final class BubbleTargetTest {
         String line = method(button, "    void line(String chat, String words, Runnable taken)");
         check(line.contains("outbox.putLine(company, chat,") && !line.contains("outbox.put(") && !line.contains("tasks.addLine"), "the line is a message, never a task");
         String service = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java");
-        check(method(service, "private void personWrote(String chat, String words)").contains("reply.accept(SayChoices.cut(words))"), "the typed line answers a waiting question");
+        String wrote = method(service, "private void personWrote(String chat, String words)");
+        check(wrote.contains("button.line(chat, words, () -> {") && wrote.contains("reply.accept(null)") && !wrote.contains("accept(words") && !wrote.contains("SayChoices"),
+                "once Autark has the typed line it ends a waiting question, which gets none of the words");
+        check(method(service, "private Step beginAsk(UseState.Run step, String line, List<String> buttons)").contains("SayChoices.reply(label)"), "and the question's reply says so");
 
         System.out.println("BubbleTargetTest: " + assertions + " assertions passed");
     }

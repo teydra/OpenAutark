@@ -325,7 +325,8 @@ export function changeNotice(ctx: RenderContext, line: Message, byId: ReadonlyMa
   const current = byId.has(edited!) || latest.get(edited!) !== line.id ? undefined : sameChat(ctx, edited!, line.conversationId, byId);
   if (!current) return null;
   const text = `${authorName(ctx, current)} edited #${current.seq}; it now reads: "${excerpt(bodyText(current), EDIT_CAP).replace(/"/g, "'")}"`;
-  return viaNote(current) ? `${text} ${viaNote(current)}` : text;
+  const note = viaNote(current);
+  return note ? `${text} ${note}` : text;
 }
 
 /** A model by its catalog name, else its id without the provider prefix; '' for anything that is no model id. */
@@ -373,7 +374,8 @@ function content(ctx: RenderContext, message: Message, byId: ReadonlyMap<string,
     const task = message.taskId && message.kind !== 'answer' ? ` [task ${message.taskId}]` : ''; // an answer's to-do is no task of the agent's
     if (body) parts.push(prefix + body + task + ultraNote(message), ...speechNotes(ctx, message)); // B-057: Ultra suggested on it
     else if (ultraNote(message)) parts.push(ultraNote(message).trim()); // B-057: a files-, selection- or secret-only message keeps its suggestion
-    if (body && viaNote(message)) parts.push(viaNote(message));
+    const note = viaNote(message);
+  if (body && note) parts.push(note);
   }
   if (message.state === 'streaming') parts.push(HELD.writing);
   else if (stateNote(message)) parts.push(stateNote(message));

@@ -28,7 +28,8 @@ export interface PhoneStepOptions {
 }
 
 /** What phone.say brought back: the person's answer when it asked. */
-export interface PhoneSaid { serial: string; answer?: PhoneSayAnswer }
+/** `wrote`: no answer – the person typed into the bubble instead, and that line reaches the agent through the chat. */
+export interface PhoneSaid { serial: string; answer?: PhoneSayAnswer; wrote?: true }
 
 export interface PhoneShot { serial: string; data: Uint8Array; mime: string; width: number; height: number; scale: number; screen: { width: number; height: number } }
 export interface PhoneTree { serial: string; text: string; count: number; truncated: boolean; nodes: PhoneNode[]; screen?: { width: number; height: number } }

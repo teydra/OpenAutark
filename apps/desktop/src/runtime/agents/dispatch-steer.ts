@@ -102,7 +102,8 @@ function render(ctx: RenderContext, message: Message, byId: ReadonlyMap<string, 
   const level = messageLevel(message);
   const flag = level === 'important' ? '(important) ' : '';
   const task = message.kind === 'text' && message.taskId ? ` [task ${message.taskId}]` : '';
-  const via = viaNote(message) ? ` ${viaNote(message)}` : '';
+  const note = viaNote(message);
+  const via = note ? ` ${note}` : '';
   const reply = replyLine(ctx, message, byId);
   const secrets = secretLines(ctx.services, ctx.agentId, message.meta?.secrets).join('\n');
   const files = message.attachments.length ? attachmentLines(ctx, message.attachments, undefined, false).lines.join('\n') : ''; // B-080: each file with its place

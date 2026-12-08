@@ -75,7 +75,17 @@ test('a running phone.wait ends when the phone says the person wrote', async () 
   assert.equal(reads, 2);
 });
 
-test('a typed answer to phone.say reads as written, not as a tapped button', async () => {
-  const { run } = rig(() => ({ answer: 'take the second link' }));
-  assert.equal(await run('phone.say', { text: 'Which link?', ask: true }), 'The person wrote "take the second link".');
+test('a line typed while phone.say asks ends the ask; the words reach the agent once, as the chat line', async () => {
+  const { f, run } = rig(() => ({ wrote: true })); // the phone's reply, sent once Autark has their line
+  const direct = findOrCreateDirect(f.services, HUMAN_ID, f.vid.id);
+  f.chats.send({ conversationId: direct, body: 'take the second link', authorId: HUMAN_ID, meta: { via: 'phone' } });
+  const out = await run('phone.say', { text: 'Which link?', ask: true });
+  assert.equal(out, 'The person wrote in the bubble instead of tapping; their line follows as a chat line.');
+  const context = `${out}\n${steerInput(f.services, f.vid.id, direct, 0)!.text}`;
+  assert.equal(context.split('take the second link').length - 1, 1, context);
+});
+
+test('a tapped button stays the answer of phone.say', async () => {
+  const { run } = rig(() => ({ answer: 'Later' }));
+  assert.equal(await run('phone.say', { text: 'Send it now?', buttons: ['Later'] }), 'The person tapped "Later".');
 });

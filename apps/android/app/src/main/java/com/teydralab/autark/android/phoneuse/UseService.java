@@ -14,7 +14,7 @@
 // the app not in front, is a notification whose buttons answer it the same way – AskNotice, answerAsk) and done (owner
 // 19.11.2026: the PC's run is over – the bubble goes at once instead of lingering).
 // Each step shows the bubble (UseBubble, naming the request's agent `by`; what the person types there goes into their chat
-// `chat` with that agent and answers its open question or ends its phone.wait – personWrote); the AI's screenshot leaves it out and its own
+// `chat` with that agent and ends its open question or its phone.wait – personWrote); the AI's screenshot leaves it out and its own
 // gestures pass through it – unless it asks for the screen as the person sees it (`bubble`, to check Autark's own
 // overlays): then screenshot keeps the bubble and the to-do button, ui_tree lists both first (ScreenTree.withOverlays)
 // and bubble_tap lets the to-do button take the finger. The AI's bubble never takes one: Pause, ✕ and the answers to its
@@ -226,14 +226,15 @@ public final class UseService extends AccessibilityService {
 
     @Override public void onInterrupt() { /* Android's feedback interruption: no step of ours speaks */ }
 
-    /** The person's line from the use bubble: it goes into their chat with that agent, and answers the AI's open question
-     *  (a long one cut like a button's label: the whole line is in the chat). One that answered nothing also ends the
-     *  agent's phone.wait, once Autark has it (UseState.wrote). */
+    /** The person's line from the use bubble: it goes into their chat with that agent. Once Autark has it, it ends the AI's
+     *  open question (SayChoices.reply, no words of its own), else the agent's phone.wait (UseState.wrote). */
     private void personWrote(String chat, String words) {
-        Consumer<String> reply = asking;
-        if (reply != null) reply.accept(SayChoices.cut(words));
         TodoButton button = todo;
-        if (button != null) button.line(chat, words, reply != null ? null : () -> { synchronized (state) { state.wrote(); } });
+        if (button != null) button.line(chat, words, () -> {
+            Consumer<String> reply = asking;
+            if (reply != null) reply.accept(null);
+            else synchronized (state) { state.wrote(); }
+        });
     }
 
     interface Step { Object run() throws UseError; }
@@ -314,9 +315,10 @@ public final class UseService extends AccessibilityService {
 
     /** Enqueue the question at admission, then wait outside both the channel and the state locks. */
     private Step beginAsk(UseState.Run step, String line, List<String> buttons) {
-        AtomicReference<String> answer = new AtomicReference<>();
+        AtomicReference<Map<String, Object>> answer = new AtomicReference<>();
         CountDownLatch done = new CountDownLatch(1);
-        Consumer<String> reply = (label) -> { if (answer.compareAndSet(null, SayChoices.answer(label))) done.countDown(); };
+        // a tapped label, or null: they wrote into the bubble instead
+        Consumer<String> reply = (label) -> { if (answer.compareAndSet(null, SayChoices.reply(label))) done.countDown(); };
         asking = reply;
         bubble.ask(line, buttons, reply);
         return () -> {
@@ -324,18 +326,18 @@ public final class UseService extends AccessibilityService {
                 synchronized (state) { if (asking == reply) AskNotice.show(this, line, buttons); }
                 await(done, ASK_MS);
             } finally {
-                answer.compareAndSet(null, "none");
+                answer.compareAndSet(null, SayChoices.reply("none"));
                 synchronized (state) {
                     if (asking == reply) {
                         asking = null;
                         AskNotice.cancel(this);
-                        boolean agreed = "yes".equals(answer.get()) && state.presenting(step);
+                        boolean agreed = "yes".equals(answer.get().get("answer")) && state.presenting(step);
                         bubble.askDone(agreed);
                         if (agreed) { state.agreed(step); show(); }
                     }
                 }
             }
-            return Json.map("answer", answer.get());
+            return answer.get();
         };
     }
 

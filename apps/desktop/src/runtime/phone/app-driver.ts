@@ -230,7 +230,8 @@ export class AppPhones implements PhoneDriver {
   }
 
   /** My line in the bubble (until the next one or the job's end); with `buttons` a question – the tapped label ('yes'
-   *  for ✓, 'no' for ✕), 'none' after the phone's 60 s. `ask` goes along, so an app before buttons shows ✓ and ✕. */
+   *  for ✓, 'no' for ✕), 'none' after the phone's 60 s, or `wrote` when they typed instead. `ask` goes along, so an app
+   *  before buttons shows ✓ and ✕. */
   async say(serial: string | undefined, value: string, buttons: string[] | undefined, step?: PhoneStepOptions): Promise<PhoneSaid> {
     const line = sayLine(value);
     if (!line) throw new WorkforceError('bad_request', 'phone.say needs a text.');
@@ -238,8 +239,9 @@ export class AppPhones implements PhoneDriver {
     const labels = buttons === undefined ? undefined : sayButtons(buttons);
     const asks = labels !== undefined;
     const own = labels?.length && !(labels.length === 1 && labels[0] === '✓') ? { buttons: labels } : {};
-    const result = await this.ask(device, 'say', { text: line, ...(asks ? { ask: true, ...own } : {}) }, step, asks ? APP_PHONE_ASK_TIMEOUT_MS : undefined) as { answer?: unknown } | undefined;
+    const result = await this.ask(device, 'say', { text: line, ...(asks ? { ask: true, ...own } : {}) }, step, asks ? APP_PHONE_ASK_TIMEOUT_MS : undefined) as { answer?: unknown; wrote?: unknown } | undefined;
     if (!asks) return { serial: device };
+    if (result?.wrote === true) return { serial: device, wrote: true };
     const answer = typeof result?.answer === 'string' && result.answer ? result.answer.slice(0, PHONE_BUTTON_MAX) : 'none';
     return { serial: device, answer };
   }
