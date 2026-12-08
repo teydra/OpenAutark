@@ -111,6 +111,16 @@ test('redaction runs before the backend sees the request', async () => {
   assert.equal(llm.seen[0].context, 'key secret://sec_1');
 });
 
+test('explain: a picked "none" keeps its reason and second, sure or not; without explain neither', async () => {
+  let confidence = 0.9;
+  const hub = new DecisionHub({ backends: [stub('x', () => ({ choice: 'none', confidence, by: 'x', reason: 'Neither\nfits.', second: { choice: 'Timer', reason: 'closest' } })).backend] });
+  const said = { reason: 'Neither fits.', second: { choice: 'timer', reason: 'closest' } };
+  assert.deepEqual(await hub.decide({ ...choice, explain: true }), { confidence: 0.9, by: 'x', outcome: 'none_fit', ...said });
+  confidence = 0.3;
+  assert.deepEqual(await hub.decide({ ...choice, explain: true }), { confidence: 0.3, by: 'x', outcome: 'unsure', ...said });
+  assert.deepEqual(await hub.decide(choice), { confidence: 0.3, by: 'x', outcome: 'unsure' });
+});
+
 test('LLM backend uses a JSON schema and parses structured or text JSON', async () => {
   const prompts: any[] = [];
   const backend = new LlmDecisionBackend(async (input) => {
@@ -123,28 +133,4 @@ test('LLM backend uses a JSON schema and parses structured or text JSON', async 
     { choice: 'timer', confidence: 0.75, by: 'llm:claude:claude-haiku-5-5' });
   assert.deepEqual((prompts[0].schema as any).properties.choice.enum, ['record', 'timer', 'none']);
   assert.deepEqual(await backend.decide({ type: 'predicate', question: 'x', purpose: 'other' }, AbortSignal.timeout(1000)), { value: false, confidence: 0.6, by: 'llm:m' });
-});
-
-
-test('caller none replaces hub none and keeps its reason, never as second', async () => {
-  let answer: DecisionResult = { choice: 'No fit', confidence: 0.9, by: 'x', reason: 'needs a manager' };
-  const backend = stub('x', () => answer);
-  const hub = new DecisionHub({ backends: [backend.backend] });
-  const request: DecisionRequest = { ...choice, none: 'No fit', explain: true };
-  assert.deepEqual(await hub.decide(request), { choice: 'No fit', confidence: 0.9, by: 'x', outcome: 'choice', reason: 'needs a manager' });
-  assert.deepEqual(backend.seen[0].options, ['record', 'timer', 'No fit']);
-  answer = { choice: 'record', confidence: 0.9, by: 'x', second: { choice: 'No fit' } };
-  assert.equal((await hub.decide(request)).second, undefined);
-  await hub.decide({ ...request, options: ['record', 'No fit'] });
-  assert.deepEqual(backend.seen[2].options, ['record', 'No fit']);
-});
-
-
-test('custom none is redacted, trimmed and mapped back', async () => {
-  const backend = stub('x', () => ({ choice: 'private [redacted]', confidence: 0.9, by: 'x', reason: 'unsure' }));
-  const hub = new DecisionHub({ backends: [backend.backend], redact: (text) => text.replaceAll('secret-value', '[redacted]') });
-  const result = await hub.decide({ ...choice, none: ' private secret-value ', explain: true });
-  assert.equal(backend.seen[0].none, 'private [redacted]');
-  assert.equal(result.choice, ' private secret-value ');
-  assert.equal(result.reason, 'unsure');
 });

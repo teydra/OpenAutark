@@ -11,6 +11,7 @@
 // Task router 07.12.2026: a request may bring its own instructions (redacted like the context), a larger context
 // (contextChars, at most 40k) and `explain` – then a choice keeps the backend's one-line reason and its second option, mapped
 // back to the caller's text like the choice (an unknown second, "none" or the pick itself is left out).
+// 08.12.2026: a picked "none" keeps both too – it is a caller's one "none of these" answer (the task router: the manager decides).
 
 import type { DecisionOutcome, DecisionRequest, DecisionResult, DecisionService, Logger } from '../contracts.ts';
 import { NONE_OPTION, type DecisionBackend } from './types.ts';
@@ -70,24 +71,21 @@ export class DecisionHub implements DecisionService {
       context: request.context === undefined ? undefined : redact(request.context).slice(0, contextLimit(request.contextChars)),
       instructions: request.instructions === undefined ? undefined : redact(request.instructions),
       options: request.options?.map((option) => redact(option)),
-      none: request.none === undefined ? undefined : redact(request.none).trim(),
     };
-    if (clean.type !== 'choice') return this.single(clean, [], redact, deadline);
-    const dropHubNone = Boolean(clean.none) && clean.none !== NONE_OPTION;
-    const options = [...new Set((clean.options ?? []).map((option) => option.trim()).filter((option) => option && !(dropHubNone && option === NONE_OPTION)))];
+    if (clean.type !== 'choice') return this.single(clean, [], deadline);
+    const options = [...new Set((clean.options ?? []).map((option) => option.trim()).filter(Boolean))];
     if (!options.length) return NO_ANSWER;
-    const none = clean.none || NONE_OPTION;
-    return this.single({ ...clean, none, options: options.includes(none) ? options : [...options, none] }, [...(request.options ?? []), ...(request.none ? [request.none] : [])], redact, deadline);
+    return this.single({ ...clean, options: options.includes(NONE_OPTION) ? options : [...options, NONE_OPTION] }, request.options ?? [], deadline);
   }
 
-  private async single(request: DecisionRequest, original: string[], redact: (text: string) => string, deadline?: AbortSignal): Promise<DecisionResult> {
+  private async single(request: DecisionRequest, original: string[], deadline?: AbortSignal): Promise<DecisionResult> {
     const startedAt = performance.now();
     const ways: Way<DecisionResult>[] = this.options.backends.map((backend) => ({
       name: backend.id,
       skip: () => (backend.available(request) ? undefined : 'not available'),
       run: async (signal) => {
         const left = request.timeoutMs === undefined ? request : { ...request, timeoutMs: Math.max(1, Math.round(request.timeoutMs - (performance.now() - startedAt))) };
-        return this.validate(await backend.decide(left, signal), request, original, redact);
+        return this.validate(await backend.decide(left, signal), request, original);
       },
     }));
     try {
@@ -106,18 +104,19 @@ export class DecisionHub implements DecisionService {
     }
   }
 
-  private validate(raw: DecisionResult, request: DecisionRequest, original: string[], redact: (text: string) => string): DecisionResult {
+  private validate(raw: DecisionResult, request: DecisionRequest, original: string[]): DecisionResult {
     const confidence = Math.max(0, Math.min(1, Number.isFinite(raw.confidence) ? raw.confidence : 0));
     if (request.type === 'choice') {
       const options = request.options ?? [];
       const picked = raw.choice?.trim();
       const index = picked === undefined ? -1 : options.findIndex((option) => option.toLowerCase() === picked.toLowerCase());
       if (index < 0) return { confidence: 0, by: raw.by, outcome: 'unsure' }; // unknown option = no answer
-      if (options[index] === NONE_OPTION && request.none === NONE_OPTION && !original.includes(NONE_OPTION)) return { confidence, by: raw.by, outcome: sure(confidence, 'none_fit') };
       // Map back to the caller's original (un-redacted, un-trimmed) option text.
-      const back = (label: string) => original.find((option) => redact(option).trim().toLowerCase() === label.toLowerCase()) ?? label;
+      const back = (label: string) => original.find((option) => option.trim().toLowerCase() === label.toLowerCase()) ?? label;
       const choice = back(options[index]);
-      return { choice, confidence, by: raw.by, outcome: sure(confidence, 'choice'), ...(request.explain ? explained(raw, options, original, choice, back, request.none) : {}) };
+      const why = request.explain ? explained(raw, options, original, choice, back) : {};
+      if (options[index] === NONE_OPTION && !original.includes(NONE_OPTION)) return { confidence, by: raw.by, outcome: sure(confidence, 'none_fit'), ...why };
+      return { choice, confidence, by: raw.by, outcome: sure(confidence, 'choice'), ...why };
     }
     if (request.type === 'predicate') return typeof raw.value === 'boolean' ? { value: raw.value, confidence, by: raw.by } : { confidence: 0, by: raw.by };
     return typeof raw.score === 'number' && Number.isFinite(raw.score) ? { score: raw.score, confidence, by: raw.by } : { confidence: 0, by: raw.by };
@@ -130,12 +129,12 @@ function contextLimit(asked: number | undefined): number {
 }
 
 /** An explain answer's reason (one line, trimmed) and its second option – only one of the caller's own, not the pick, never "none". */
-function explained(raw: DecisionResult, options: string[], original: string[], choice: string, back: (label: string) => string, none?: string): Pick<DecisionResult, 'reason' | 'second'> {
+function explained(raw: DecisionResult, options: string[], original: string[], choice: string, back: (label: string) => string): Pick<DecisionResult, 'reason' | 'second'> {
   const line = (text: unknown) => (typeof text === 'string' ? text.replace(/\s+/g, ' ').trim().slice(0, MAX_REASON_CHARS) : '');
   const reason = line(raw.reason);
   const label = raw.second?.choice?.trim().toLowerCase();
   const known = label ? options.find((option) => option.toLowerCase() === label) : undefined;
-  const ownOption = known !== undefined && known !== none && (known !== NONE_OPTION || original.includes(NONE_OPTION));
+  const ownOption = known !== undefined && (known !== NONE_OPTION || original.includes(NONE_OPTION));
   const second = ownOption && back(known) !== choice ? { choice: back(known), ...(line(raw.second?.reason) ? { reason: line(raw.second?.reason) } : {}) } : undefined;
   return { ...(reason ? { reason } : {}), ...(second ? { second } : {}) };
 }

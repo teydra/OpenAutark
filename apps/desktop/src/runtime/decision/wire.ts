@@ -17,7 +17,7 @@ const NONE_DESCRIPTION = 'None of the other options fits, or it cannot be judged
 export interface OptionLabel { label: string; option: string; description: string }
 
 /** The label, original option and description of every choice option, in order (labels unique). */
-export function optionLabels(options: readonly string[], none = NONE_OPTION): OptionLabel[] {
+export function optionLabels(options: readonly string[]): OptionLabel[] {
   const used = new Set<string>();
   return options.map((option, index) => {
     const short = option.length <= MAX_LABEL_CHARS && !/[\r\n]/.test(option) && !used.has(option);
@@ -25,7 +25,7 @@ export function optionLabels(options: readonly string[], none = NONE_OPTION): Op
     // An earlier short option may already be called "option_<n>": two options under one label would map back to the wrong one.
     for (let extra = 2; used.has(label); extra += 1) label = `option_${index + 1}_${extra}`;
     used.add(label);
-    return { label, option, description: option === none ? NONE_DESCRIPTION : option };
+    return { label, option, description: option === NONE_OPTION ? NONE_DESCRIPTION : option };
   });
 }
 

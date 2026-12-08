@@ -1,6 +1,6 @@
 // The task router (07.12.2026): pickOwner's context – each target's card with its "## My role", open work and chats, the
 // similar open work (never the task itself), the router's own instructions – the one-line why in the task's room and
-// ledger.routed, the unsure path (the router's own "Unclear" choice) to the personal manager with the closest target, a
+// ledger.routed, the unsure path (the router picks the hub's "none") to the personal manager with the closest target, a
 // routed task given on (the misroute log), and the decision hub's explain answers (reason, second) with the larger context a
 // request may ask for.
 // Owns: these assertions only. Never: real engines.
@@ -12,7 +12,8 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { DecisionRequest, DecisionResult, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { myRole, routeContext, uniqueLabels, ROUTE_CONTEXT_CHARS } from '../../../src/runtime/router/context.ts';
 import { readCompanyPicture } from '../../../src/runtime/router/picture.ts';
-import { routeLine, UNCLEAR_OPTION } from '../../../src/runtime/tasks/give.ts';
+import { routeLine } from '../../../src/runtime/tasks/give.ts';
+import { NONE_OPTION } from '../../../src/runtime/decision/types.ts';
 import { DecisionHub } from '../../../src/runtime/decision/service.ts';
 import { schemaFor, systemFor, LlmDecisionBackend } from '../../../src/runtime/decision/llm-fallback.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
@@ -75,7 +76,6 @@ test('the router sees each target\'s card – role, "## My role", open work, cha
   assert.equal(request.instructions, 'I am the router of this company.');
   assert.equal(request.contextChars, ROUTE_CONTEXT_CHARS);
   assert.deepEqual(request.options, ['Lukas – Personal manager · head of staff', 'Konrad – Head of Software & Product', 'Jonas – Main builder', 'Leo – The person\'s twin']);
-  assert.equal(request.none, UNCLEAR_OPTION);
   const context = request.context!;
   assert.match(context, /## The work\nFrom: the person – the owner of this company\n/);
   assert.match(context, /Title: Review all GitHub forks and the open PR/);
@@ -108,8 +108,14 @@ test('a sure pick: the owner gets it, the why stands in the handoff line of the 
   assert.equal(line.details?.routed, undefined, 'the why is kept in ledger.routed and in the text of the line only');
 });
 
-test('unsure is the router\'s own choice: "Unclear" sends it to the personal manager with what is unclear and the closest target', async () => {
-  const h = company((request) => ({ choice: UNCLEAR_OPTION, confidence: 0.9, reason: 'No clear request – only a fragment of a dictation.', second: { choice: h.label('Konrad')(request), reason: 'Konrad – voice input is the app.' } }));
+test('unsure is the router\'s own choice: the hub\'s "none" sends it to the personal manager with what is unclear and the closest target', async () => {
+  const h = company(() => ({}));
+  const seen: string[][] = [];
+  // The real hub: what the model is offered, and what is left of its answer when it picks none.
+  (h.services as unknown as { decisions: unknown }).decisions = new DecisionHub({ backends: [{ id: 'x', available: () => true, decide: async (request) => {
+    seen.push(request.options!);
+    return { choice: NONE_OPTION, confidence: 0.9, by: 'x', reason: 'No clear request – only a fragment of a dictation.', second: { choice: h.label('Konrad')(request), reason: 'Konrad – voice input is the app.' } };
+  } }] });
   const task = await h.route({ title: 'and hold it and then you can speak into this' });
   assert.deepEqual([task.assigneeKind, task.assigneeId], ['agent', 'ag_lukas']);
   assert.deepEqual([task.ledger.routed?.to, task.ledger.routed?.unsure], ['ag_lukas', true]);
@@ -117,6 +123,8 @@ test('unsure is the router\'s own choice: "Unclear" sends it to the personal man
   assert.match(line!.text, /→ Lukas · Unsure – Lukas \(personal manager\) decides: No clear request – only a fragment of a dictation\. Closest: Konrad \(voice input is the app\)\.$/);
   assert.match(task.ledger.routed!.why, /^Unsure – Lukas \(personal manager\) decides: No clear request/);
   assert.ok(!task.ledger.facts?.some((fact) => fact.startsWith('Unsure')), 'no second copy in the facts');
+  assert.deepEqual(seen[0], ['Lukas – Personal manager · head of staff', 'Konrad – Head of Software & Product', 'Jonas – Main builder', 'Leo – The person\'s twin', NONE_OPTION], 'one "no target" option, the hub\'s');
+  assert.ok(readFileSync(new URL('../../../resources/prompts/router.md', import.meta.url), 'utf8').includes(`I choose "${NONE_OPTION}"`), 'the prompt names that option');
 });
 
 test('a named target is the pick however low its confidence – no number decides "unsure" (replay 08.12.2026)', async () => {
@@ -128,7 +136,7 @@ test('a named target is the pick however low its confidence – no number decide
 });
 
 test('unsure work with a space goes to that space\'s lead, and the line says so; without a space the personal manager', async () => {
-  const h = company((request) => ({ choice: UNCLEAR_OPTION, confidence: 0.8, reason: 'Code or words – both fit.', second: { choice: h.label('Jonas')(request), reason: 'Jonas – maybe code.' } }));
+  const h = company((request) => ({ outcome: 'none_fit', confidence: 0.8, reason: 'Code or words – both fit.', second: { choice: h.label('Jonas')(request), reason: 'Jonas – maybe code.' } }));
   h.org.add(agent('ag_mara', 'Mara', { role: 'Head of Shop', template: 'head', createdAt: 3, spaceId: 'sp_shop', instructions: SYSTEM_MD('Mara', 'I run the shop.') }));
   const inSpace = await h.route({ title: 'Check the shop texts', spaceId: 'sp_shop' });
   assert.equal(inSpace.assigneeId, 'ag_mara');
@@ -268,15 +276,4 @@ test('LLM way, explain: the caller\'s instructions follow the generic lines; the
   assert.deepEqual([answer.choice, answer.reason, answer.second], ['A', 'A – fits.', { choice: 'B', reason: 'B – close.' }]);
   const empty = await backend.decide(request, new AbortController().signal).then(() => new LlmDecisionBackend(async () => ({ text: '', structured: { choice: 'A', confidence: 0.9, reason: '', second: { choice: '', reason: '' } }, by: 'm' })).decide(request, new AbortController().signal));
   assert.deepEqual([empty.reason, empty.second], [undefined, undefined]);
-});
-
-
-test('the router prompt names the exact unclear option', () => {
-  assert.ok(readFileSync(new URL('../../../resources/prompts/router.md', import.meta.url), 'utf8').includes(UNCLEAR_OPTION));
-});
-
-test('an unclear pick keeps its reason in routed.why', async () => {
-  const h = company(() => ({ choice: UNCLEAR_OPTION, confidence: 0.9, reason: 'The work crosses areas.' }));
-  const task = await h.route({ title: 'Work across areas' });
-  assert.match(task.ledger.routed!.why, /The work crosses areas\./);
 });

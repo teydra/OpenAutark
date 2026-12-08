@@ -39,7 +39,7 @@ type FetchFn = typeof fetch;
 export function toRequest(model: string, request: DecisionRequest): Record<string, unknown> {
   const type = request.type === 'predicate' ? 'noul' : request.type;
   const question: Record<string, unknown> = { type, instructions: request.question };
-  if (request.type === 'choice') question.criteria = Object.fromEntries(optionLabels(request.options ?? [], request.none).map((entry) => [entry.label, entry.description]));
+  if (request.type === 'choice') question.criteria = Object.fromEntries(optionLabels(request.options ?? []).map((entry) => [entry.label, entry.description]));
   if (request.type === 'score') question.criteria = levelsOf();
   return { model, state: stateText(request), questions: { q: question } };
 }
@@ -49,7 +49,7 @@ export function fromResponse(body: unknown, request: DecisionRequest, by: string
   const answer = (answers && typeof answers === 'object' && !Array.isArray(answers) ? answers.q ?? Object.values(answers)[0] : undefined) ?? {};
   const probabilities = answer.probabilities as Record<string, number> | number[] | undefined;
   if (request.type === 'choice') {
-    const labels = optionLabels(request.options ?? [], request.none);
+    const labels = optionLabels(request.options ?? []);
     let label = answer.choice as unknown;
     if (typeof label === 'number') label = labels[label]?.label;
     let confidence = num(answer.confidence);

@@ -30,8 +30,6 @@ export interface DecisionRequest {
   question: string;
   type: 'choice' | 'score' | 'predicate';
   options?: string[]; // for choice
-  /** Caller label for none of the options fitting (08.12.2026). */
-  none?: string;
   context?: string; // compact state
   /** 'agent' (addition RT9): an agent's own decide tool call (tools/builtin/decide.ts). */
   purpose: 'route' | 'retrieval' | 'skill' | 'classify' | 'verify' | 'other' | 'agent';

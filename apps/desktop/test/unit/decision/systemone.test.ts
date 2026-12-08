@@ -129,10 +129,3 @@ test('account test does not send if its previously free account was removed whil
   assert.equal((result as { reason: string }).reason, 'error');
   assert.equal(sends, 0);
 });
-
-
-test('the caller none label gets the same wire description', () => {
-  const criteria = (toRequest('model', { ...choice, options: ['alpha', 'No fit'], none: 'No fit' }) as { questions: { q: { criteria: Record<string, string> } } }).questions.q.criteria;
-  assert.equal(criteria['No fit'], 'None of the other options fits, or it cannot be judged from the state.');
-  assert.equal(criteria.none, undefined);
-});

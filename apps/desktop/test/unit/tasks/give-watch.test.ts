@@ -15,7 +15,6 @@ import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
-import { UNCLEAR_OPTION } from '../../../src/runtime/tasks/give.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const DAY = 24 * 3600_000;
@@ -125,10 +124,10 @@ test('"team" with no decision model: the giver keeps it when no manager exists',
 });
 
 test('"team" with the decision model: it sees who fits and who is free right now; a paused colleague is no choice (task_3d1wvxtq 4)', async () => {
-  const asked: Array<{ question: string; options: string[]; context: string; none?: string }> = [];
+  const asked: Array<{ question: string; options: string[]; context: string }> = [];
   const decisions = {
     available: () => true,
-    decide: async (request: { question: string; options: string[]; context: string; none?: string }) => {
+    decide: async (request: { question: string; options: string[]; context: string }) => {
       asked.push(request);
       return { choice: request.options.find((option) => option.startsWith('Mara')), confidence: 0.9, by: 'test' };
     },
@@ -146,7 +145,6 @@ test('"team" with the decision model: it sees who fits and who is free right now
   assert.equal(result.owner, 'Mara (ag_mara)');
   assert.equal(asked.length, 1);
   assert.deepEqual(asked[0].options, ['Jonas – Dev', 'Mara – Dev'], 'never the giver, never a paused colleague');
-  assert.equal(asked[0].none, UNCLEAR_OPTION);
   assert.match(asked[0].context, /### Jonas – Dev\nagent · specialist · reports to the person · 0 open · busy right now/);
   assert.match(asked[0].context, /### Mara – Dev\nagent · specialist · reports to the person · 0 open · free/);
 });
