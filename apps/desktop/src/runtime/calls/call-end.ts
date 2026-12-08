@@ -56,8 +56,7 @@ export async function endVerdict(s: RuntimeServices, end: CallEnd, say: (ask: st
   });
   // FIXES-3b F2: the form of silence names nobody to act; a verdict that cannot be read otherwise (none came, or it names
   // nobody): the agents who took part in the call look for themselves.
-  const found = verdict ? actsOn(verdict.text, agents) : undefined;
-  const read = found && new Map([...found].map(([id, what]) => [id, untagged(what)])); // it goes into a wake note and onto the card
+  const read = verdict ? actsOn(verdict.text, agents) : undefined;
   const silent = !read && verdict !== undefined && readVoice(verdict.text).silent === true;
   const acts = read ?? new Map((silent ? [] : end.fallback).map((id) => [id, '']));
   s.log.info('call end verdict', { conversationId, callId, agents: agents.length, act: acts.size, read: read !== undefined, silent });

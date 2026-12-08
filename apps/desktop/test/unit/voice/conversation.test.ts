@@ -23,7 +23,7 @@ const tick = async () => { for (let i = 0; i < 6; i++) await new Promise<void>((
 
 function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: boolean; runtimeCall?: string; live?: string[] | 'unknown'; shown?: (conversationId: string) => Promise<Array<{ fileId: string; name: string; mime: string; size: number }>> } = {}) {
   const listeners = new Map<string, Array<(message: Message) => void>>();
-  const sent: Array<{ conversationId: string; body: string; live?: boolean; call?: string; attachments?: string[] }> = [];
+  const sent: Array<{ conversationId: string; body: string; live?: boolean; cut?: boolean; call?: string; attachments?: string[] }> = [];
   const transcribed: Array<Record<string, unknown>> = [];
   const ended: string[] = [];
   const starts: Array<Record<string, unknown>> = [];
@@ -54,9 +54,9 @@ function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: bool
       }
       if (method === 'messages.send') {
         if (sendError) throw sendError;
-        const speech = params.speech as { live?: boolean; call?: string } | undefined;
+        const speech = params.speech as { live?: boolean; cut?: boolean; call?: string } | undefined;
         const files = (params.attachments as Array<{ fileId: string }> | undefined)?.map((attachment) => attachment.fileId);
-        sent.push({ conversationId: params.conversationId as string, body: params.body as string, live: speech?.live, ...(speech?.call ? { call: speech.call } : {}), ...(files ? { attachments: files } : {}) });
+        sent.push({ conversationId: params.conversationId as string, body: params.body as string, live: speech?.live, ...(speech?.cut ? { cut: speech.cut } : {}), ...(speech?.call ? { call: speech.call } : {}), ...(files ? { attachments: files } : {}) });
         const call = speech?.call ?? options.runtimeCall; // runtimeCall: the runtime opens the device's call for a line that names none
         return { seq: ++seq, meta: call ? { call: { id: call } } : {} };
       }
@@ -190,6 +190,21 @@ test('talking over the reading stops it and drops what waits; ending the reading
   assert.equal(t.mic(), null);
   assert.equal(t.voice.active, false);
   assert.deepEqual(t.ended, ['call_ch_a'], 'ending the chat ends its call');
+});
+
+test('talking over the reading marks the next line `cut`, only that one; a follow-up without it carries no mark', async () => {
+  const t = setup(['a', 'b', 'c']);
+  const view = await t.voice.start('ch_a');
+  await t.voice.utterance(view.id, 'f1');
+  t.reply('ch_a', 'One.');
+  t.voice.bargeIn(view.id);
+  await t.voice.utterance(view.id, 'f2');
+  await tick();
+  t.reply('ch_a', 'Two.');
+  t.voice.spokenDone(view.id);
+  await t.voice.utterance(view.id, 'f3');
+  await tick();
+  assert.deepEqual(t.sent.map((line) => [line.body, line.cut]), [['a', undefined], ['b', true], ['c', undefined]]);
 });
 
 test('a page that cannot start calls talks without one', async () => {

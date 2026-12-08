@@ -6,9 +6,11 @@
 //   default 1:1 with more members the agent of its pair; else the chat's lead). A line that names someone outside the call
 //   goes the normal way. A line that arrives before the person heard any of the answer belongs to what they asked: the
 //   running ask is cancelled and asked again with all of them, saying that nothing of it reached them. Once words are out
-//   the answer is not cut: the new line is answered after it (08.12.2026: "sag's kurz" cancelled the answer under way and
-//   the voice, which thought it had answered, was then silent). A question answered with nothing is asked once more; one
-//   the voice had already begun to answer and then leaves is the agent's own turn's.
+//   the answer runs to its end unless the device stopped it (the person talked over the reading: that line is marked
+//   `cut`); else the new line is answered after it (08.12.2026: "sag's kurz" cancelled the answer under way and the voice,
+//   which thought it had answered, was then silent). A question met with nothing is asked once more: <silent/> again
+//   leaves it quiet in the chat; a blank or untagged answer again – like a question the voice had begun to answer and
+//   then leaves – is the agent's own turn's.
 //   KI-Runde 17.11.2026 (decisions 7 and 8): the voice is ONE kept session for as long as the call runs
 //   (decision/engine-runner.ts createChatOpener on the helper lane), opened when the call starts (call-log.ts → started) –
 //   its stable part (talker-prompt.ts voiceSystem: who I am, CALL_VOICE and what my main work knows) is sent once, each
@@ -134,8 +136,8 @@ export class CallTalker {
     const unanswered = entry.lines.length > 0;
     entry.lines.push(message);
     entry.again = false;
-    if (entry.controller && entry.row?.message) return; // its words are out: it ends, then this line is answered
-    if (entry.controller && unanswered) entry.cutOff = true;
+    if (entry.controller && entry.row?.message && !message.meta.speech?.cut) return; // its words are out and nobody talked over them: it ends, then this line is answered
+    if (entry.controller && unanswered) entry.cutOff = !entry.row?.message; // "nothing reached them" only while no word is out
     entry.controller?.abort(); // a newer line: asked again with every unanswered one
     void this.answer(entry, ++entry.seq).catch((error: unknown) => this.s.log.warn('call voice failed', { conversationId: entry.conversationId, error: String(error) }));
   }
@@ -252,8 +254,8 @@ export class CallTalker {
       void this.answer(entry, ++entry.seq).catch(() => undefined);
       return;
     }
-    const unheard = left && entry.begun === true; // it was answering these and now will not
-    const unanswered = left && entry.again === true && lines.some((line) => ASKS.test(line.body)) && readVoice(said!.text || raw).silent === true; // a question the voice answered with <silent/> twice: the agent gets it (it may stay quiet itself)
+    // asked twice, nothing either time: the agent's turn – unless the voice chose <silent/> again for a line it never began
+    const handOn = left && entry.again === true && (entry.begun === true || readVoice(said!.text || raw).silent !== true);
     entry.lines = entry.lines.slice(lines.length);
     if (lines.length) { entry.cutOff = false; entry.begun = false; entry.again = false; }
     entry.notes = entry.notes.slice(notes.length);
@@ -261,7 +263,7 @@ export class CallTalker {
     // a note, or a line said while the answer was heard, that came while it wrote
     if (entry.notes.length || entry.lines.length) void this.answer(entry, ++entry.seq).catch(() => undefined);
     const last = lines.at(-1);
-    if (unheard || unanswered) {
+    if (handOn) {
       this.keep(row, '', true);
       if (last) this.deliver(last, entry.team ? entry.agentId : undefined);
       return;

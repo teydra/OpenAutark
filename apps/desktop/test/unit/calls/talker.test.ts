@@ -51,8 +51,8 @@ function setup(answers: (input: string, index: number) => FakeSaid, voice: Recor
     services: () => h.services as RuntimeServices, voice: fake.opener,
     calls: { record: () => record as never, join: (_chat, _call, agentId) => joined.push(agentId) },
   });
-  const say = (body: string, conversationId = solo.id): Message => {
-    const message = h.chats.send({ conversationId, body, authorId: HUMAN_ID, authorKind: 'human', silent: true, speech: { source: 'endpoint', live: true }, meta: { call: { id: CALL, participant: 'device:pc', name: 'Office PC' } } });
+  const say = (body: string, conversationId = solo.id, marks: { cut?: true } = {}): Message => {
+    const message = h.chats.send({ conversationId, body, authorId: HUMAN_ID, authorKind: 'human', silent: true, speech: { source: 'endpoint', live: true, ...marks }, meta: { call: { id: CALL, participant: 'device:pc', name: 'Office PC' } } });
     talker.heard(message);
     return message;
   };
@@ -154,7 +154,7 @@ test('now: steered into the running turn wherever it runs, else delivered with t
 
 test('a line that is not for me: the voice says nothing and the line stays quiet in the chat', async () => {
   const h = setup(() => '   ');
-  h.say('… also dann machen wir das so, oder?');
+  h.say('… also dann machen wir das so.');
   await settled();
   assert.equal(h.rows().length, 0, 'no line of the voice');
   assert.equal(h.wakes.list('ag_ava').length, 0, 'and nobody is woken');
@@ -167,7 +167,7 @@ test('silence has a form (FIXES-3 E1): the voice knows <silent/>, and an answer 
   assert.match(h.fake.opens[0].system, /<silent\/>/, 'CALL_VOICE gives silence its form');
   assert.equal(h.rows().length, 0, 'no line of the voice');
   assert.deepEqual(h.steers, [], 'nothing is passed on');
-  assert.equal(h.wakes.list('ag_ava').length, 1, 'a question silent twice goes to the agent (08.12.2026); it may stay quiet itself');
+  assert.equal(h.wakes.list('ag_ava').length, 0, 'and nobody is woken');
 });
 
 test('silence written out before its tag (FIXES-3 E1, review R1): the row closes without those words and passes nothing on', async () => {
@@ -584,14 +584,22 @@ test('a question met with <silent/> is asked once more and gets words; no tag re
   assert.equal(h.wakes.list('ag_ava').length, 0);
 });
 
-test('a question met with <silent/> twice is handed to the agent: a question never gets silence (08.12.2026)', async () => {
+test('a question met with <silent/> twice stays silent: the voice chose it again, the line stands in the chat', async () => {
   const h = setup(() => '<silent/>');
   h.say(QUESTION);
   await settled();
   assert.equal(h.fake.inputs.length, 2, 'asked once more, then not again');
   assert.deepEqual(h.rows().map((row) => row.body), [], 'the voice wrote no words and no tag');
-  const wakes = h.wakes.list('ag_ava');
-  assert.equal(wakes.length, 1, 'the agent is brought in with the question');
+  assert.equal(h.wakes.list('ag_ava').length, 0, 'nobody is woken');
+});
+
+test('a question met with a blank answer twice goes to the agent (a team\'s untagged one: talker-voice.test.ts)', async () => {
+  const blank = setup(() => '   ');
+  blank.say(QUESTION);
+  await settled();
+  assert.equal(blank.fake.inputs.length, 2);
+  assert.equal(blank.rows().length, 0);
+  assert.equal(blank.wakes.list('ag_ava').length, 1, 'the agent is brought in with the question');
 });
 
 test('a follow-up before any word was heard joins the question, and the voice is told nothing of its answer reached them', async () => {
@@ -616,6 +624,29 @@ test('a follow-up while the answer is heard does not cut it: it ends whole and t
   await settled();
   assert.match(h.fake.inputs[1], /Gerd said: "Sag mirs bitte ganz kurz\."$/);
   assert.deepEqual(h.rows().map((row) => row.body), ['Du brauchst Äpfel und Teig.', 'Kurz: Äpfel, Teig, Zimt.']);
+});
+
+test('a line the person said over the voice (cut) stops the running answer and is answered with the question', async () => {
+  const h = setup((input) => (input.includes('ganz kurz') ? 'Kurz: Äpfel, Teig, Zimt.' : { stream: 'Du brauchst Äpfel und Teig. Dazu', then: 'hang' }));
+  h.say(QUESTION);
+  await settled();
+  h.say('Sag mirs bitte ganz kurz.', h.solo.id, { cut: true });
+  await settled();
+  assert.equal(h.fake.inputs.length, 2, 'asked again at once');
+  assert.match(h.fake.inputs[1], /"Was brauche ich für einen Apfelstrudel\?" "Sag mirs bitte ganz kurz\."$/);
+  assert.equal(h.fake.inputs[1].includes('nothing of it reached them'), false, 'words were out');
+  assert.deepEqual(h.rows().map((row) => [row.body, row.state]), [['Du brauchst Äpfel und Teig.', 'final'], ['Kurz: Äpfel, Teig, Zimt.', 'final']]);
+
+  // joined before any word, then talked over once words are out: the voice is not told that nothing reached them
+  const later = setup((_input, index) => (index === 0 ? { stream: 'Du brauchst', then: 'hang' } : index === 1 ? { stream: 'Du brauchst Äpfel und Teig. Dazu', then: 'hang' } : 'Gut.'));
+  later.say(QUESTION);
+  await settled();
+  later.say('Sag mirs bitte ganz kurz.');
+  await settled();
+  later.say('Stopp, reicht.', later.solo.id, { cut: true });
+  await settled();
+  assert.match(later.fake.inputs[1], /nothing of it reached them/);
+  assert.equal(later.fake.inputs[2].includes('nothing of it reached them'), false);
 });
 
 test('a question the voice had begun to answer and then drops goes to the agent', async () => {

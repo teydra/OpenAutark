@@ -57,12 +57,18 @@ test('a call the person starts in a group: the team form, the chat\'s lead speak
   assert.equal(h.wakeRows().length, 0);
 });
 
-test('without the opening tag nobody speaks: the lines stay in the chat and wake nobody', async () => {
+test('without the opening tag nobody speaks: a line stays in the chat and wakes nobody; a question untagged twice goes to the lead', async () => {
   const h = setup(() => 'Hallo Gerd, ich bin da.');
-  h.say('Halloh, wie geht\'s denn so?');
+  h.say('Halloh, ich bin jetzt auch da.');
   await settled();
   assert.equal(h.rows().filter((m) => m.meta.call?.voice === 'talker').length, 0);
   assert.equal(h.wakeRows().length, 0);
+
+  h.say('Wie geht\'s denn so?');
+  await settled();
+  assert.equal(h.fake.inputs.length, 3, 'the question was asked once more');
+  assert.equal(h.rows().filter((m) => m.meta.call?.voice === 'talker').length, 0);
+  assert.deepEqual(h.wakeRows().map((wake) => wake.agent_id), ['ag_ben']);
 });
 
 test('no model can run: the call hears the program\'s line at once, and the line still reaches the agent', async () => {

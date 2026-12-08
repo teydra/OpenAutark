@@ -36,7 +36,7 @@ import { HUMAN_ID } from '../ids.ts';
 import { callRecord } from '../model/call.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
-import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, languageHint, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, sentencesDone, speakable, spokenMeta, unread } from './conversation-parts.ts';
+import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, sentencesDone, speakable, unread } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
@@ -178,7 +178,7 @@ export class VoiceSessions {
     this.publish();
     chat.out = (chat.out ?? 0) + 1;
     try {
-      const speech = { ...spokenMeta(true), ...(chat.callId ? { call: chat.callId } : {}) };
+      const speech = lineMeta(chat);
       const attachments = [{ fileId, name: 'Utterance.wav', mime: 'audio/wav', size: 0 }, ...(this.deps.shown ? await this.shown(chat) : [])]; // the runtime takes mime and size from the stored file
       if (!this.chats.includes(chat)) return; // it ended meanwhile: a late line would bring this device back into the call
       const message = await this.deps.rpc.call('messages.send', { conversationId: chat.conversationId, body: '', attachments, clientId: this.deps.newId(), speech });
@@ -202,10 +202,11 @@ export class VoiceSessions {
     if (!this.reading && !this.transcribing && this.held.length) void this.drainHeld(micId);
   }
 
-  /** The person talks over the reading (the page's echo-cancelled microphone): it stops, the queued replies go. */
+  /** The person talks over the reading (the page's echo-cancelled microphone): it stops, the queued replies go, and the next line says so. */
   bargeIn(micId: string): boolean {
     if (micId !== this.micId || !this.reading) return false;
     const over = this.reading.chat;
+    over.cut = true;
     if (over.said) { over.spoken.add(over.said.id); over.said = undefined; } // the rest of a line still being written is not read either
     this.reading = null;
     this.queue = [];
@@ -249,7 +250,7 @@ export class VoiceSessions {
     chat.out = (chat.out ?? 0) + 1;
     this.publish();
     try {
-      const speech = { ...spokenMeta(true), ...(chat.callId ? { call: chat.callId } : {}) };
+      const speech = lineMeta(chat);
       const attachments = this.deps.shown ? await this.shown(chat) : []; // no extra wait where nothing can be shown
       if (!this.chats.includes(chat)) return; // it ended meanwhile: a late line would bring this device back into the call
       const message = await this.deps.rpc.call('messages.send', { conversationId: chat.conversationId, body, clientId: this.deps.newId(), speech, ...(attachments.length ? { attachments } : {}) });

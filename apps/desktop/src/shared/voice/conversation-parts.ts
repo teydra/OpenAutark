@@ -80,6 +80,8 @@ export interface TalkingChat {
   speaker?: string;
   /** KI-Runde 17.11.2026: the call voice's row still being written and what of it was already read aloud. */
   said?: { id: string; text: string };
+  /** The person talked over its reading (bargeIn): the next line says so. */
+  cut?: boolean;
   release?: () => void;
   cancelTimer?: () => void;
 }
@@ -154,6 +156,13 @@ export function languageHint(language: string | undefined): string | undefined {
 /** How a dictated (`live` false) or live-spoken line is marked when it is sent. */
 export function spokenMeta(live: boolean): SpeechMeta {
   return live ? { source: 'endpoint', live: true } : { source: 'endpoint' };
+}
+
+/** The marks of a talking chat's next line: live, its call, and – once – that the person talked over the reading. */
+export function lineMeta(chat: TalkingChat): SpeechMeta {
+  const cut = chat.cut;
+  chat.cut = undefined;
+  return { ...spokenMeta(true), ...(cut ? { cut: true as const } : {}), ...(chat.callId ? { call: chat.callId } : {}) };
 }
 
 /** A sentence ends at one of these, followed by space or the end of the text; a line of its own ends one too. */
