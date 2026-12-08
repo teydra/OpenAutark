@@ -30,6 +30,7 @@ import { spokenMeta } from '../../../shared/voice/conversation.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { chatWakeKey } from '../../chat/delivery.ts';
 import type { CallLog, Taken } from '../call-log.ts';
+import { onlyAccountName } from '../call-row.ts';
 import type { LiveVoiceConfig, LiveVoiceEvents, LiveVoiceSession } from '../../../shared/model/call-live.ts';
 import { socketCandidate } from '../voice/engine-choice.ts';
 import type { LiveFetch } from '../voice/live-webrtc.ts';
@@ -251,7 +252,7 @@ export class RealtimeCalls {
       speechStarted: () => this.push(session, { type: 'interrupted' }),
       answerStarted: () => this.push(session, { type: 'speaking' }),
       answerDone: () => this.push(session, { type: 'done' }),
-      heard: (text: string) => this.write(session, () => this.s.chats.send({
+      heard: (text: string) => onlyAccountName(this.s, text) ? undefined : this.write(session, () => this.s.chats.send({
         conversationId: session.conversationId, body: text, authorId: HUMAN_ID, authorKind: 'human', silent: true, mentions: [], speech: spokenMeta(true),
         meta: { call: call(`device:${session.device.key}`, session.device.name) },
       })),
