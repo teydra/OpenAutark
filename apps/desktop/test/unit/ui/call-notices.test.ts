@@ -37,9 +37,10 @@ test('a ring: "<Agent> calls · AI voice (machine-generated) · <why>" with Acce
   assert.equal(inChat.id, 'ring:call_r');
 });
 
-test('a call on another device: "Call on <device> · <name>: <line>" with Take over only', async () => {
+test('a call on another device: "Call on <device> · <name>: <line>" with Join, and Move call here only when the runtime allows it', async () => {
   const { done, actions: run } = actions();
-  const [notice] = callNotices([running], { now: NOW, open: 'ch_a', talking: () => false }, run);
+  assert.deepEqual(callNotices([running], { now: NOW, open: 'ch_a', talking: () => false }, run)[0].actions?.map((action) => action.label), ['Join'], 'no move: true – Join only');
+  const [notice] = callNotices([{ ...running, move: true }], { now: NOW, open: 'ch_a', talking: () => false }, run);
   assert.equal(notice.text, 'Call on Pixel · Ava: Das Budget reicht.');
   assert.equal(notice.priority, NOTICE_PRIORITY.call);
   assert.deepEqual(notice.actions?.map((action) => action.label), ['Join', 'Move call here']);
@@ -58,10 +59,10 @@ test('nothing for a call this device talks in or a ring whose time is over; at m
 
 test('Team-Call: another person\'s call says who is in and offers Join only (primary) – it opens the chat first', async () => {
   const { done, actions: run } = actions();
-  const others: LiveCall = { ...running, callId: 'call_o', device: 'Dominik', others: true };
+  const others: LiveCall = { ...running, callId: 'call_o', device: 'Sam', others: true }; // the runtime sets no move: not this person's call
   const [notice] = callNotices([others], { now: NOW, open: 'ch_other', talking: () => false }, run);
-  assert.equal(notice.text, 'Call with Dominik · Ava: Das Budget reicht.');
-  assert.deepEqual(notice.actions?.map((action) => [action.label, action.primary ?? false]), [['Join', true], ['Move call here', false]]);
+  assert.equal(notice.text, 'Call with Sam · Ava: Das Budget reicht.');
+  assert.deepEqual(notice.actions?.map((action) => [action.label, action.primary ?? false]), [['Join', true]]);
   await notice.actions![0].run();
   assert.deepEqual(done, ['open ch_b', 'join ch_b call_o']);
 });

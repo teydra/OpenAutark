@@ -151,7 +151,7 @@ function Room(props: { chat: ConversationSummary }) {
     </button>
     {talking(chat.id) && live
       ? <button type="button" class="calls-pill join" onClick={() => { inCallOpen.value = live.callId; openEntry(chat.id, undefined); }}>Open</button>
-      : <><button type="button" class="calls-pill join" onClick={join}>Join</button>{live && <button type="button" class="calls-pill" onClick={() => void moveCallHere(chat.id, live.callId)}>Move call here</button>}</>}
+      : <><button type="button" class="calls-pill join" onClick={join}>Join</button>{live?.move && <button type="button" class="calls-pill" onClick={() => void moveCallHere(chat.id, live.callId)}>Move call here</button>}</>}
   </li>;
 }
 

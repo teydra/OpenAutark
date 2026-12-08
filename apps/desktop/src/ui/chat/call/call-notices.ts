@@ -49,7 +49,10 @@ export function ringsAloud(call: Pick<LiveCall, 'alert'>): boolean {
   return call.alert === undefined || call.alert === 'sound';
 }
 
-/** The status line's call lines: a ring with Accept / Decline, a call on another device with Take over / Join. */
+/**
+ * The status line's call lines: a ring with Accept / Decline, a call on another device with Join – and Move call here only
+ * when the runtime says this person may move it (LiveCall.move, calls v3: the holder's own person; anyone else joins).
+ */
 export function callNotices(calls: readonly LiveCall[], context: CallNoticeContext, actions: CallNoticeActions): Notice[] {
   const ringing = ringingHere(calls, context).map((call): Notice => ({
     id: `ring:${call.callId}`, tone: 'info', text: `${call.agentName ?? 'An agent'} calls · ${AI_VOICE_NOTICE}${call.why ? ` · ${clip(call.why, 120)}` : ''}`, priority: NOTICE_PRIORITY.ring,
@@ -66,7 +69,7 @@ export function callNotices(calls: readonly LiveCall[], context: CallNoticeConte
     const text = call.others ? `Call with ${call.device ?? 'someone'}${last}` : `Call on ${call.device ?? 'another device'}${last}`;
     return {
       id: `call-on:${call.callId}`, tone: 'info', text, detail: call.last?.text, priority: NOTICE_PRIORITY.call,
-      actions: [{ ...join, primary: true }, take],
+      actions: [{ ...join, primary: true }, ...(call.move ? [take] : [])],
     };
   });
   return [...ringing, ...elsewhere];
