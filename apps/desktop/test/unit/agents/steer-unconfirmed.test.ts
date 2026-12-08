@@ -8,6 +8,7 @@ import { steerOther, steerTurn } from '../../../src/runtime/agents/dispatch-stee
 import { isStaleMessageGroup, type WakeGroup } from '../../../src/runtime/agents/dispatch-groups.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
+import { EngineRegistry } from '../../../src/runtime/engines/registry.ts';
 import type { Engine } from '../../../src/runtime/engines/types.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { setup } from './fixture.ts';
@@ -18,15 +19,20 @@ async function turn(options: { confirms: boolean; elsewhere?: boolean }) {
   const where = options.elsewhere ? h.chats.create({ title: 'Launch', agentIds: [h.tom.id], createdBy: HUMAN_ID }) : h.chat;
   const request = h.request({ control: { lastSeq: asked.seq, steeredSeq: 0 } });
   const plan = (await planTurn(h.services, request))!;
-  request.control.engine = {
+  // The engine as the app gets it: through the registry and its redacting wrapper, which once dropped `taken` – no steered
+  // line was ever read, its chat ran a second turn, and the person got "I had already answered …" (08.12.2026).
+  const fake = {
     steerConfirms: true,
     steer: async (_runId: string, _text: string, taken?: () => void) => { if (options.confirms) taken?.(); return true; },
   } as unknown as Engine;
+  request.control.engine = new EngineRegistry({ fake: () => fake }, () => (text) => text).get('fake');
   const line = h.chats.send({ conversationId: where.id, authorId: HUMAN_ID, body: 'No, blue.' });
   const run = { agentId: h.tom.id, runId: request.runId, control: request.control };
   const steer = options.elsewhere ? steerOther : steerTurn;
   assert.equal(await steer(h.services, run, where.id, () => true), 'all');
   assert.equal(await steer(h.services, run, where.id, () => true), 'all', 'offered once: nothing new for this turn');
+  // a turn that had the line answers it there while it runs (chat.send)
+  if (options.confirms) h.chats.send({ conversationId: where.id, authorId: h.tom.id, authorKind: 'agent', runId: request.runId, body: 'Blue it is.' });
   finishTurn(h.services, plan, { ...h.routed(), lastSeq: asked.seq }, request, h.attempt({ text: '<idle/>', stop: 'done' }));
   const read = h.chats.members(where.id).find((member) => member.memberId === h.tom.id)!.readSeq;
   const wakes = h.wakes.list(h.tom.id).filter((wake) => wake.conversationId === where.id && wake.reason === 'message');

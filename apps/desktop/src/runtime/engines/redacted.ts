@@ -51,7 +51,9 @@ export function redactedEngine(engine: Engine, lookup: RedactLookup): Engine {
   });
   const own: Partial<Engine> = {
     run,
-    ...(engine.steer ? { steer: (runId: string, text: string) => engine.steer!(runId, clean(text)) } : {}),
+    // `taken` goes through. Without it an engine that confirms later (steerConfirms) never can: no steered line counts as read
+    // and its chat runs a second turn for it – the person got "I had already answered …" (08.12.2026).
+    ...(engine.steer ? { steer: (runId: string, text: string, taken?: () => void) => engine.steer!(runId, clean(text), taken) } : {}),
     ...(engine.tell ? { tell: (runId: string, told: TraceCall) => engine.tell!(runId, call(told)) } : {}),
     ...(engine.keepOpen ? { keepOpen: (input: KeepOpenInput) => engine.keepOpen!({ ...input, system: system(input.system) }) } : {}),
     ...(engine.rebuild ? { rebuild: (input: EngineRebuildInput) => engine.rebuild!({ ...input, system: system(input.system), items: input.items.map(rebuilt) }) } : {}),
