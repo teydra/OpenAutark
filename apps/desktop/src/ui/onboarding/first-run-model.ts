@@ -10,7 +10,7 @@
 
 import { welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
-import type { Account, AccountState, ModelInfo } from '../../shared/model/providers.ts';
+import { MEDIA_ONLY_PROVIDERS, type Account, type AccountState, type ModelInfo } from '../../shared/model/providers.ts';
 import type { OnboardingStep, Settings } from '../../shared/model/system.ts';
 import { isChatModel } from '../lib/model-fit.ts';
 
@@ -69,7 +69,8 @@ export function asksPaidUse(accounts: readonly Account[], settings: Pick<Setting
   // Only when a serving paid key is all there is: beside a plan or a local server the work runs without it, and the
   // global switch would also let paid use in where the person has a plan – more than the question says. A broken key
   // is not asked about paying.
-  const usable = accounts.filter((account) => account.enabled && SERVING.has(account.state));
+  // A media-only key (images, voice) runs no turn, so allowing paid use would not start the team (as firstQuotaReset).
+  const usable = accounts.filter((account) => account.enabled && SERVING.has(account.state) && !MEDIA_ONLY_PROVIDERS.includes(account.provider));
   return Boolean(settings) && !settings!.routing.allowPaidFallback && usable.length > 0 && usable.every((account) => accountCharge(account) === 'paid');
 }
 

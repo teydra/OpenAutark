@@ -83,6 +83,8 @@ test('08.12.2026: a key billed per use asks for paid use while it is off; the AI
   assert.equal(asksPaidUse([account(), account({ provider: 'ollama', auth: 'local' })], routing(false)), false, 'a plan and a local server cost nothing per use');
   assert.equal(asksPaidUse([account({ provider: 'anthropic', auth: 'api_key', enabled: false })], routing(false)), false, 'switched off');
   assert.equal(asksPaidUse([key], null), false, 'settings not loaded yet');
+  assert.equal(asksPaidUse([account({ provider: 'elevenlabs', auth: 'api_key' })], routing(false)), false, 'a lone voice/image key runs no turn: allowing would not start the team');
+  assert.equal(asksPaidUse([account({ provider: 'fal', auth: 'api_key' }), key], routing(false)), true, 'a media key beside the paid chat key changes nothing');
   const ai = readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'AiCard.tsx'), 'utf8');
   assert.match(ai, /PAID_KEY_QUESTION = 'This key is billed per use\. Allow Autark to use it\?'/);
   assert.match(ai, /asksPaidUse\(accounts\.value, settings\.value\) && \(\s*<Row label=\{PAID_KEY_QUESTION\}>\s*<ActionButton [^>]*label="Yes"[\s\S]*?updateSettings\(\{ routing: \{ allowPaidFallback: true \} \}\)/);
