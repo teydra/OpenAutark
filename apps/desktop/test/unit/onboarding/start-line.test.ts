@@ -24,12 +24,13 @@ import { flush, setup as dispatcherSetup } from '../dispatcher/fakes.ts';
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
-/** The five questions, in every shipped language. */
+/** The optional list in every shipped language: "one small job" first, then four questions (07.12.2026: the language is
+ *  chosen on the About card, so its question went). */
 const QUESTIONS: Record<string, RegExp[]> = {
-  de: [/\*\*Sprache:\*\*/, /\*\*Arbeitsweise:\*\*/, /\*\*Einrichten:\*\*/, /\*\*Namen:\*\*/, /\*\*Aufbau:\*\*/],
-  fr: [/\*\*Langue :\*\*/, /\*\*Façon de travailler :\*\*/, /\*\*Installation :\*\*/, /\*\*Noms :\*\*/, /\*\*Structure :\*\*/],
-  es: [/\*\*Idioma:\*\*/, /\*\*Forma de trabajar:\*\*/, /\*\*Configuración:\*\*/, /\*\*Nombres:\*\*/, /\*\*Estructura:\*\*/],
-  en: [/\*\*Language:\*\*/, /\*\*Way of working:\*\*/, /\*\*Setup:\*\*/, /\*\*Names:\*\*/, /\*\*Structure:\*\*/],
+  de: [/\*\*Oder gib mir einfach eine kleine erste Aufgabe\*\*/, /\*\*Arbeitsweise:\*\*/, /\*\*Einrichten:\*\*/, /\*\*Namen:\*\*/, /\*\*Aufbau:\*\*/],
+  fr: [/\*\*Ou donne-moi simplement une petite première tâche\*\*/, /\*\*Façon de travailler :\*\*/, /\*\*Installation :\*\*/, /\*\*Noms :\*\*/, /\*\*Structure :\*\*/],
+  es: [/\*\*O simplemente dame una pequeña primera tarea\*\*/, /\*\*Forma de trabajar:\*\*/, /\*\*Configuración:\*\*/, /\*\*Nombres:\*\*/, /\*\*Estructura:\*\*/],
+  en: [/\*\*Or just give me one small job to start\*\*/, /\*\*Way of working:\*\*/, /\*\*Setup:\*\*/, /\*\*Names:\*\*/, /\*\*Structure:\*\*/],
 };
 
 /** The chat harness (real chats, delivery, wakes) with real settings and the shipped prompts – as service.test.ts. */
@@ -110,7 +111,7 @@ test('asked twice: the two lines once; after "Set up team again" with an answer 
   assert.equal(h.wakeRows().length, 0, 'the second start wakes nobody either');
 });
 
-test('an own prompt without a start part posts the greeting alone; the shipped prompt and the fallback carry both lines', () => {
+test('an own prompt without a start part posts the greeting alone; the shipped prompt carries both lines, the fallback one short line', () => {
   const h = withServices(harness());
   const own = (text: string) => setupLines({ ...h.services, prompts: { text: () => text } } as unknown as RuntimeServices);
   assert.deepEqual(own('Hi {{name}}, I am here.'), { start: '', answer: 'Hi Lena Hess, I am here.' }, 'no start part: no start line');
@@ -120,11 +121,10 @@ test('an own prompt without a start part posts the greeting alone; the shipped p
   assert.deepEqual(h.chats.messages(conversationId).map((message) => [message.authorId, message.body]), [[h.manager.id, 'Only my own greeting.']]);
   h.settings.update({ profile: { language: 'en' } });
   const fallback = setupLines({ ...h.services, prompts: undefined } as unknown as RuntimeServices);
-  assert.match(fallback.start, START.en);
-  assert.match(fallback.answer, /^Hi Lena Hess, I'm your Manager/);
+  assert.deepEqual(fallback, { start: '', answer: "Hi Lena Hess, I'm your Manager. What should I do first?" });
 });
 
-test('every shipped language has the five questions; other languages get English; Secure mode asks for its own area', () => {
+test('every shipped language has the optional list; other languages get English; Secure mode asks for its own area', () => {
   const h = withServices(harness());
   for (const [code, expected] of [['de-AT', 'de'], ['fr', 'fr'], ['es-MX', 'es'], ['en-GB', 'en'], ['it', 'en'], ['', 'en'], [undefined, 'en']] as const) assert.equal(welcomeLanguage(code), expected, String(code));
   for (const code of ['de', 'fr', 'es', 'en']) {
@@ -137,7 +137,7 @@ test('every shipped language has the five questions; other languages get English
       for (const question of QUESTIONS[code]) assert.match(text, question, `${code} ${careful}`);
       for (const other of Object.keys(QUESTIONS).filter((key) => key !== code)) assert.doesNotMatch(text, QUESTIONS[other][3], `${code}: only its own section`);
       assert.match(text, /Lena Hess/);
-      assert.match(text, /Ultra/);
+      assert.doesNotMatch(text, /\*\*(Sprache|Langue|Idioma|Language) ?:\*\*/, `${code}: the language is chosen on the About card`);
       assert.doesNotMatch(text, /\{\{|<!--|\u0000/, 'no placeholder, maintainer note or gap left');
       assert.ok(text.length < BRIEF_MAX, `${code}: ${text.length}`);
       assert.match(text, careful ? /(eigenen Bereich|propre espace|propio espacio|own area)/ : /(ganz offen|entièrement ouvert|totalmente abierto|fully open)/, `${code} ${careful}`);
@@ -147,12 +147,13 @@ test('every shipped language has the five questions; other languages get English
   assert.match(setupLines(h.services).answer, /^Hi, I'm your Manager/, 'no name leaves no gap');
 });
 
-test('the fallback is the shipped English text; an own prompt replaces them and is cut when far too long', () => {
+test('the fallback is one short line, not a second copy of the shipped text; an own prompt replaces them and is cut when far too long', () => {
   const h = withServices(harness());
   h.settings.update({ profile: { language: 'en' } });
-  const shipped = setupLines(h.services);
-  assert.deepEqual(setupLines({ ...h.services, prompts: undefined } as unknown as RuntimeServices), shipped, 'the fallback');
-  assert.deepEqual(setupLines({ ...h.services, prompts: { text: () => { throw new Error('locked'); } } } as unknown as RuntimeServices), shipped, 'an unreadable prompt');
+  const fallback = { start: '', answer: "Hi Lena Hess, I'm your Manager. What should I do first?" };
+  assert.match(setupLines(h.services).answer, /optional/, 'the shipped text is the long one');
+  assert.deepEqual(setupLines({ ...h.services, prompts: undefined } as unknown as RuntimeServices), fallback, 'the fallback');
+  assert.deepEqual(setupLines({ ...h.services, prompts: { text: () => { throw new Error('locked'); } } } as unknown as RuntimeServices), fallback, 'an unreadable prompt');
   const own = (text: string) => setupLines({ ...h.services, prompts: { text: () => text } } as unknown as RuntimeServices).answer;
   assert.equal(own('Hi from {{name}} of {{company}} in {{language}}'), 'Hi from Lena Hess of Hess GmbH in English');
   assert.equal(own(`${'y'.repeat(5000)} {{name}}`).length, BRIEF_MAX);

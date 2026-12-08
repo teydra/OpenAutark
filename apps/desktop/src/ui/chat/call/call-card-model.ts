@@ -1,14 +1,13 @@
 // B-085: the words of a call's two cards, as plain functions. The floating card (CallCard.tsx) while this device talks:
 // status "Connecting…", "Listening · 1:23", "Speaking · 1:23", "Working… · 1:23", "On hold · 1:23" and the newest line of the call as its
-// caption. The call's row in the chat (CallTranscript.tsx): "Call from Ava" (B-081 ring) or "Call with Ava and Ben"
-// (the agents of the call and those heard in it, else the chat's name), "21:24 · 3 lines", and on the right "Ringing",
-// "Missed", "Declined", "Running" or how long it ran. Owner 19.11.2026: a running call with devices joined beside its holder
-// names them after its lines ("21:24 · 3 lines · Pixel and laptop").
+// caption. The call's item in the chat (CallTranscript.tsx, 1.4.7679 like Dot): "Call ended · 0:48", "Call · 1:12",
+// "Missed call · 19:05", two summary lines, and its sheet's title "Call with Ava · Today 21:24 · 48s" ("Call from Ava":
+// B-081 ring; the agents of the call and those heard in it, else the chat's name).
 // Calls rebuilt (DESIGN 07.12.2026 §2.7): an ended call's summary (CallRecord.summary, written by the live hub) under the
 // row – who was in, who listened, the voice and its cost, the stops with their time, and each agent's end verdict.
 // Owns: these words. Never: reads stores, the clock or the DOM (callers pass `now` and names).
 
-import { callDeviceNames, callLength, callRecord, callState, type CallLine, type CallRecord } from '../../../shared/model/call.ts';
+import { callLength, callRecord, callState, type CallLine, type CallRecord } from '../../../shared/model/call.ts';
 import type { CallSummary } from '../../../shared/model/call-live.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import { andList, engineBadge } from '../../calls/in-call-model.ts';
@@ -78,24 +77,6 @@ export function callHeading(call: Pick<CallRecord, 'ring' | 'agents' | 'lines'>,
   return who ? `Call with ${who}` : 'Call';
 }
 
-/** "21:24 · 3 lines"; an older call "Yesterday, 21:24 · Nothing said"; a running one with joined devices "… · Pixel and laptop". */
-export function callMeta(call: Pick<CallRecord, 'startedAt' | 'lines'> & Partial<Pick<CallRecord, 'name' | 'joined' | 'endedAt'>>, now: number): string {
-  const clock = time(call.startedAt);
-  const day = listTime(call.startedAt, now);
-  const count = call.lines.length;
-  const said = count === 0 ? 'Nothing said' : count === 1 ? '1 line' : `${count} lines`;
-  const devices = call.joined?.length && call.endedAt === undefined ? ` · ${callDeviceNames({ name: call.name ?? '', joined: call.joined })}` : '';
-  return `${day === clock ? clock : `${day}, ${clock}`} · ${said}${devices}`;
-}
-
-/** The right end of the row: "Ringing", "Missed", "Declined", "Running", or how long it ran ("4:42"). `lost`: this device's link is down, so a ringing or running call's state is unknown – "Connection lost", never a local end (the PC owns endedAt). */
-export function callEnd(call: Pick<CallRecord, 'startedAt' | 'endedAt' | 'ring'>, now: number, lost = false): string {
-  const state = callState(call, now);
-  if (lost && (state === 'ringing' || state === 'running')) return PHASE_TEXT.lost;
-  if (state === 'ended') return callLength((call.endedAt ?? now) - callSince(call));
-  return state[0].toUpperCase() + state.slice(1);
-}
-
 /** "Call · 21:24 · 4:42" or "Call · 21:24 · running"; an agent's call "Call from Ava · 21:24 · ringing / missed / declined". */
 export function callTitle(call: Pick<CallRecord, 'startedAt' | 'endedAt' | 'ring'>, now = Date.now(), agentName?: string, lost = false): string {
   const state = callState(call, now);
@@ -103,6 +84,61 @@ export function callTitle(call: Pick<CallRecord, 'startedAt' | 'endedAt' | 'ring
     : state === 'ringing' || state === 'missed' || state === 'declined' ? state
     : call.endedAt === undefined ? 'running' : callLength(call.endedAt - (call.ring?.answeredAt ?? call.startedAt));
   return `${call.ring ? `Call from ${agentName ?? 'an agent'}` : 'Call'} · ${time(call.startedAt)} · ${end}`;
+}
+
+// ------------------------------------------------------------------ the call item (1.4.7679, like Dot)
+
+/** How long the item says "Summarizing…" after the end before it falls back to the call's first agent line. */
+export const SUMMARIZING_MS = 60_000;
+
+/** "48s", "4:42": a call's length as the item and its sheet say it. */
+export function shortLength(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  return seconds < 60 ? `${seconds}s` : callLength(ms);
+}
+
+/**
+ * The item's head (Felix's mock 2): its state left – "Call ended", "On call", "Missed call", "Declined call", "Ringing…" –
+ * and when right – "20:52 · 0:48" (start · length), a call without talk only its start. `lost`: the link is down, so a live
+ * call's state is unknown – "Connection lost", no clock.
+ */
+export function itemHead(call: Pick<CallRecord, 'startedAt' | 'endedAt' | 'ring'>, now: number, lost = false): { state: string; when: string } {
+  const state = callState(call, now);
+  const at = time(call.startedAt);
+  if (lost && (state === 'ringing' || state === 'running')) return { state: 'Connection lost', when: at };
+  if (state === 'ringing') return { state: 'Ringing…', when: at };
+  if (state === 'missed') return { state: 'Missed call', when: at };
+  if (state === 'declined') return { state: 'Declined call', when: at };
+  const length = callLength((state === 'running' ? now : call.endedAt ?? now) - callSince(call));
+  return { state: state === 'running' ? 'On call' : 'Call ended', when: `${at} · ${length}` };
+}
+
+/** The head in one line, for the chat list's preview and the Calls page: "Call ended · 20:52 · 0:48". */
+export function itemLine(call: Pick<CallRecord, 'startedAt' | 'endedAt' | 'ring'>, now: number, lost = false): string {
+  const { state, when } = itemHead(call, now, lost);
+  return `${state} · ${when}`;
+}
+
+/** The item's two lines under it: the end's summary, "Summarizing…" for a minute after the end, then the first thing an agent said; '' while it runs or rang out. */
+export function itemSummary(call: Pick<CallRecord, 'startedAt' | 'endedAt' | 'ring' | 'lines' | 'summary'>, now: number): string {
+  if (callState(call, now) !== 'ended') return '';
+  if (call.summary?.text) return call.summary.text;
+  if (now - (call.endedAt ?? now) < SUMMARIZING_MS) return 'Summarizing…';
+  const said = call.lines.find((line) => line.from.startsWith('agent:'))?.text;
+  return said ? plainPreview(said, 160) : '';
+}
+
+/** "Today", "Yesterday", "Mon", "12.10" – the day of a call for its sheet. */
+function dayWord(at: number, now: number): string {
+  const day = listTime(at, now);
+  return day === time(at) ? 'Today' : day;
+}
+
+/** The transcript sheet's title: "Call with Emil · Today 20:55 · 48s" (a running call: "· running"). */
+export function sheetTitle(call: Pick<CallRecord, 'startedAt' | 'endedAt' | 'ring' | 'agents' | 'lines'>, nameOf: (agentId: string) => string | undefined, chatName: string | undefined, now: number): string {
+  const ended = call.endedAt !== undefined;
+  const length = ended ? shortLength(call.endedAt! - callSince(call)) : 'running';
+  return `${callHeading(call, nameOf, chatName)} · ${dayWord(call.startedAt, now)} ${time(call.startedAt)} · ${length}`;
 }
 
 /**

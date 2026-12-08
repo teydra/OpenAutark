@@ -28,12 +28,14 @@ export const SIGN_IN_WAIT_MS = 5 * 60_000;
 /** B-091: … and for a sign-in started from the phone (its device code expires after 15 minutes). */
 export const AWAY_WAIT_MS = 15 * 60_000;
 export const SIGN_IN_TEXT = 'Finish signing in in your browser…';
+/** Sara's first-setup test 07.12.2026: Anthropic's page asks to "Authorize" Claude Code, a name the person never chose. */
+export const signInText = (provider: PlanProvider): string => provider === 'claude' ? `${SIGN_IN_TEXT} Claude asks you to "Authorize" – click it, then come back here.` : SIGN_IN_TEXT;
 export const SIGN_IN_GAVE_UP = 'Sign-in did not finish – try again.';
 /** AF-024 (Autark-Plus #24): step 1's deadline – the runtime's 5-minute install stop (install.ts) plus a margin. */
 export const INSTALL_WAIT_MS = 6 * 60_000;
 /** … and the sign-in start's, above the runtime's own start budget (a slow CLI: 30 s `--help` + 90 s initialize). */
 export const START_WAIT_MS = 3 * 60_000;
-export const installTooLong = (provider: PlanProvider) => `Installing ${CLI[provider]} took too long. Check your connection and try again.`;
+export const installTooLong = (provider: PlanProvider) => `Connecting your ${PLAN_LABELS[provider]} took too long. Check your connection and try again.`;
 export const startTooLong = (provider: PlanProvider) => `${CLI[provider]} did not start its sign-in in time – try again.`;
 
 export type PlanStep = 'install' | 'sign-in' | 'done';
@@ -142,7 +144,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     let account: Account;
     let url: string | undefined;
     let away: AwaySignIn = {};
-    show({ step: 'sign-in', text: SIGN_IN_TEXT });
+    show({ step: 'sign-in', text: signInText(provider) });
     const known = env.failures?.peek() ?? {}; // a refusal may arrive before add answers
     try {
       const { signInUrl, code, paste, ...rest } = await within(env.rpc.add(provider), START_WAIT_MS, startTooLong(provider));
@@ -156,7 +158,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     if (settled(fresh)) return fresh;
     // started from the phone: its sheet opens, and the device code lives 15 minutes
     const onPhone = openAwaySignIn(fresh.id, { signInUrl: url, ...away });
-    show({ step: 'sign-in', text: SIGN_IN_TEXT, url });
+    show({ step: 'sign-in', text: signInText(provider), url });
     // 3. the browser
     const waited = await waitSignedIn(fresh.id, onPhone ? AWAY_WAIT_MS : SIGN_IN_WAIT_MS, known);
     if (waited === 'cancelled' || cancelled) return CANCELLED;
@@ -171,7 +173,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
   const run = async (): Promise<PlanResult> => {
     // 1. the program
     if (cliMissing(env.report(), provider)) {
-      show({ step: 'install', text: `Installing ${CLI[provider]} – this takes about a minute…` });
+      show({ step: 'install', text: `Connecting your ${PLAN_LABELS[provider]} – this takes about a minute…` });
       try { await within(env.rpc.install(provider), INSTALL_WAIT_MS, installTooLong(provider)); } catch (error) { return cancelled ? CANCELLED : fail('install', 'install', messageOf(error, `Could not install ${CLI[provider]}.`)); }
       if (cancelled) return CANCELLED;
     }

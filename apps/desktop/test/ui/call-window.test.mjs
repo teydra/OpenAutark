@@ -140,16 +140,16 @@ test('call cell: two voice conversations, the focused chat listens, End per chat
   const [composerBox, panelBox] = [await page.locator('.composer').boundingBox(), await panel.boundingBox()];
   assert.ok(composerBox.x + composerBox.width <= panelBox.x + 1, `the docked panel lies beside the composer (${composerBox.x + composerBox.width} > ${panelBox.x})`);
   assert.deepEqual(await lineTexts(), [], 'the open chat\'s call is no status line');
-  // The call is one bubble in the chat, written by this PC (B-085: a compact card whose accessible name is the title;
-  // its toggle reads "Transcript").
-  const bubbles = page.locator('.message-scroller .call-transcript');
+  // The call is one item in the chat, written by this PC (1.4.7679: a calm card whose accessible name is the title; while
+  // it runs it leads back to the call, after it to its transcript sheet).
+  const bubbles = page.locator('.message-scroller .call-transcript .call-item');
   const titles = async () => (await bubbles.evaluateAll((cards) => cards.map((card) => card.getAttribute('aria-label') ?? ''))).map((text) => text.trim());
   const waitTitles = async (check, what) => {
     for (const end = Date.now() + 15_000; Date.now() < end; await page.waitForTimeout(200)) if (check(await titles())) return;
     assert.fail(`timed out: ${what} (${JSON.stringify(await titles())})`);
   };
   await waitTitles((now) => now.length === 1 && /^Call · .+ · running$/.test(now[0]), 'the call bubble runs');
-  assert.equal((await bubbles.first().locator('.call-transcript-toggle').textContent())?.trim(), 'Transcript');
+  assert.equal((await bubbles.first().locator('.call-item-link').textContent())?.trim(), 'Back to call');
   const callRows = async () => (await rpc.call('messages.list', { conversationId: plan.id })).filter((message) => Array.isArray(message.meta?.call?.lines));
   assert.equal((await callRows())[0]?.meta.call.participant, 'device:pc');
   await shot('call-00-one');

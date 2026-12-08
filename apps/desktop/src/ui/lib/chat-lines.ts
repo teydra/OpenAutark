@@ -15,6 +15,7 @@
 import { signal } from '@preact/signals';
 import type { Signal } from '@preact/signals';
 import type { Message } from '../../shared/model/chat.ts';
+import { previewable } from '../../shared/model/call.ts';
 import { rpc } from './rpc.ts';
 import { byPlace, isSending, newestStoredSeq, placedLocally, withSending } from './chat-order.ts';
 import { readsLocal } from './local-store.ts';
@@ -44,12 +45,12 @@ export function messagesFor(conversationId: string): Signal<Message[]> {
   return list;
 }
 
-/** The newest non-silent line of a chat's list – the one source of every preview (`last` of the summary, a line that came since, or a line on its way). Reactive, also before the list exists. */
+/** The newest line of a chat's list that can be its preview (shared/model/call.ts previewable: no silent line, no call's line, a call's item) – the one source of every preview (`last` of the summary, a line that came since, or a line on its way). Reactive, also before the list exists. */
 export function newestLine(conversationId: string): Message | undefined {
   void listsVersion.value;
   const list = messages.get(conversationId)?.value;
   if (!list) return undefined;
-  for (let i = list.length - 1; i >= 0; i--) if (!list[i].silent) return list[i];
+  for (let i = list.length - 1; i >= 0; i--) if (previewable(list[i])) return list[i];
   return undefined;
 }
 
