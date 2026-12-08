@@ -2,13 +2,15 @@
 // Owns: endpoint validation (HTTPS or loopback HTTP, no userinfo/query/fragment), `redirect:'error'`,
 // 1 MiB cap per JSON body / SSE event, fixed user-safe error messages per status, key redaction,
 // and an SSE reader. B-083: a used-up prepaid credit (a plan's monthly API credits or any key's balance) is recognised
-// from the first bytes of a refused 400/429 body – read only to classify – and cools the account for a day.
+// from the first bytes of a refused 400/429 body – read only to classify – and cools the account for a day. #388: a local
+// server's refused 400/413/422/500 body is read the same way for a context that is too small (context-error.ts: its numbers only).
 // Never: puts provider response bodies or keys into errors, logs or events.
 
 import { WorkforceError, type WorkforceErrorData } from '../../../shared/errors.ts';
 import type { Account } from '../../../shared/model/providers.ts';
-import { ERR } from '../shared.ts';
+import { ERR, tryJson } from '../shared.ts';
 import { limitFromText } from '../quota-wait.ts';
+import { contextError, type LocalServer } from './context-error.ts';
 
 export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -103,8 +105,8 @@ async function readChunk(reader: ReadableStreamDefaultReader<Uint8Array>): Promi
   try { return await reader.read(); } catch { throw new HttpEngineError({ ...LOST }); }
 }
 
-/** POST JSON with the security rules; returns the Response (ok) or throws HttpEngineError. */
-export async function postJson(fetchFn: FetchFn, url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal): Promise<Response> {
+/** POST JSON with the security rules; returns the Response (ok) or throws HttpEngineError. `local`: the server whose too small context a refusal may name. */
+export async function postJson(fetchFn: FetchFn, url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal, local?: LocalServer): Promise<Response> {
   let response: Response;
   try {
     response = await fetchFn(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), redirect: 'error', signal });
@@ -112,16 +114,19 @@ export async function postJson(fetchFn: FetchFn, url: string, headers: Record<st
     if (signal.aborted) throw new HttpEngineError(ERR.cancelled());
     throw new HttpEngineError({ code: 'unavailable', message: 'Could not reach the model. Check the connection before retrying.' });
   }
-  if (!response.ok) throw new HttpEngineError(await refusal(response));
+  if (!response.ok) throw new HttpEngineError(await refusal(response, local));
   return response;
 }
 
-/** The safe error of a refused request: by its status, or a used-up credit its 400/429 body names (B-083). */
-async function refusal(response: Response): Promise<WorkforceErrorData> {
-  const peekable = response.status === 400 || response.status === 429;
+/** The safe error of a refused request: by its status, a used-up credit its 400/429 body names (B-083), or a local server's too small context (#388). */
+async function refusal(response: Response, local?: LocalServer): Promise<WorkforceErrorData> {
+  const overflowing = local !== undefined && OVERFLOW_STATUS.has(response.status);
+  const peekable = response.status === 400 || response.status === 429 || overflowing;
   const text = peekable ? await peek(response) : '';
   if (!peekable) await response.body?.cancel().catch(() => {});
   if (CREDIT_USED_UP.test(text)) return creditError();
+  const overflow = overflowing ? contextError(tryJson(text), local) : undefined;
+  if (overflow) return overflow;
   const data = statusError(response.status);
   if (response.status === 429) {
     // AF-024 (Autark-Plus): the wait and a daily quota the body names (Gemini's API) – only these numbers leave it
@@ -132,6 +137,8 @@ async function refusal(response: Response): Promise<WorkforceErrorData> {
   return data;
 }
 
+/** The statuses a local server refuses a too long request with: llama.cpp 400 (or 500 when its cache fills), vLLM 400, others 413/422. */
+const OVERFLOW_STATUS = new Set([400, 413, 422, 500]);
 /** The first ERROR_PEEK bytes of a refused request's body, only to classify it – never into an error, log or event. */
 async function peek(response: Response): Promise<string> {
   if (!response.body) return '';

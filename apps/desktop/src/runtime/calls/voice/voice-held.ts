@@ -47,6 +47,8 @@ export interface SocketCall {
   /** A stop cut the voice: the device must drop what it has not played yet. */
   onInterrupt(): void;
   signal?: StopSignal;
+  /** The way in answers the call's ring or moves the call here (call-attach.ts): the device is its holder once the voice opened. */
+  takes?: boolean;
 }
 
 /** What a device's realtime session gets back: the raw session, whether the hub holds it, its release, and `lose` (end the voice, not the call). */

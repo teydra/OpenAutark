@@ -31,16 +31,22 @@
 // turn is told to write a missing block again; only when it cannot be told, the next turn is (untold). Neither counts
 // as having addressed a chat, so the closing text still answers the person. Each chat of a block on its own: one that
 // fails never keeps the block from the others; a failed block may be written again (release).
-// 04.12.2026 (idle mark, DESIGN B1): chatBlocks also reads the mark – a line holding only `<idle/>` (`<idle>`, `<idle />`,
+// 04.12.2026 (idle mark, DESIGN B1): chatBlocks also reads the mark – `<idle/>` (`<idle>`, `<idle />`,
 // `<idle></idle>`), not inside a ``` fence, leaves `rest` and every block body (stripIdle), and `idle` is true for a whole
 // text – so the mark never reaches a chat, a spoken answer or the live bar; finishTurn puts it on the turn's outcome.
+// 08.12.2026 (Sara, 3.4.6: a short reply was stored as "ok<idle/>"): the mark counts anywhere, not only on a line of its
+// own – beside words too. Quoted it stays: inside a ``` fence or an inline code span on one line. A line the mark leaves
+// empty goes; one with words keeps them, without the space left at its end.
 // 06.12.2026 (owner: "hier schreiben jetzt irgendwie alle"; five agents answered one group line within a minute, none
 // seeing the others): the pre-send look. Just before a block posts into a chat, the lines others wrote there that this turn
 // has not seen – after the turn's own input and what was folded in (`seenSeq`), else since the outbox started – hold it
 // once: the running turn is told those lines and writes a new block or lets it go. One hold per chat and run, so it cannot
 // loop; the held words written again in the stream go out. A turn that can no longer be told (its final text, an engine
 // without steering) gets a wake with the held block instead (`wakeOnHold`); without that, the block posts as before.
-// A held block counts as addressed: its turn's closing words do not post in its place.
+// A held block addresses its chat: the turn's closing words do not post there in its place.
+// 08.12.2026 (Sara's S3 run: asked in a new chat, the agent wrote its answer as closing words and a correction block to the
+// old chat – any block silenced the closing words, so the new chat stayed empty): addressing is per chat (addressedChat).
+// A block addresses the chats its to= names, a task's id also as its room – posted, held, refused or failed alike.
 
 // 06.12.2026 (feedback: a chat.send tool): where one line lands and how it posts is agents/chat-line.ts, shared with the
 // chat.send tool; this outbox keeps the block syntax, the once-per-run rule, the hold and the notes. Which lines count as new
@@ -70,20 +76,24 @@ function attributes(raw: string): Pick<ChatBlock, 'to' | 'level' | 'files'> {
   return { to, level, files };
 }
 
-/** 04.12.2026: a line that holds only the idle mark, and a ``` fence line (a mark inside a fence is quoted, not meant). */
-const IDLE_LINE = /^\s*<idle\s*\/?>(?:\s*<\/idle>)?\s*$/i;
-const FENCE_LINE = /^\s*```/;
+/** 08.12.2026: an inline code span (group 1: its backticks – what it quotes is not meant), else the idle mark. */
+const CODE_OR_IDLE = /(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|<idle\s*\/?>(?:\s*<\/idle>)?/gi;
+/** A ``` fence line (a mark inside a fence is quoted too); a line that closes its backticks again is a code span. */
+const FENCE_LINE = /^\s*```+[^`]*$/;
 
-/** `text` without its idle-mark lines (outside ``` fences) and whether one was there; the text unchanged when none. */
+/** `text` without its idle marks (outside ``` fences and inline code) and whether one was there; unchanged when none. */
 export function stripIdle(text: string): { text: string; idle: boolean } {
   if (!/<idle/i.test(text)) return { text, idle: false };
   let fenced = false;
   let idle = false;
-  const kept = text.split('\n').filter((line) => {
-    if (FENCE_LINE.test(line)) { fenced = !fenced; return true; }
-    if (fenced || !IDLE_LINE.test(line)) return true;
+  const kept = text.split('\n').flatMap((line) => {
+    if (FENCE_LINE.test(line)) { fenced = !fenced; return [line]; }
+    if (fenced) return [line];
+    let marked = false;
+    const bare = line.replace(CODE_OR_IDLE, (found, ticks) => { if (ticks) return found; marked = true; return ''; });
+    if (!marked) return [line];
     idle = true;
-    return false;
+    return bare.trim() ? [bare.trimEnd()] : [];
   });
   return idle ? { text: kept.join('\n').trimEnd(), idle } : { text, idle: false }; // the blank line before the mark goes with it
 }
@@ -96,7 +106,7 @@ const addressing = (text: string, match: RegExpMatchArray): boolean => /\bto\s*=
  * commentary segment or the final text) – an open block ends where the next opener begins, or at the end of the text.
  * Otherwise (a stream buffer) the last open block stays out of `blocks` (`open` is true), and an opener left open before
  * the next one is skipped: its own whole text posts it, it never takes a later block's closing tag.
- * 04.12.2026: idle-mark lines leave `rest` and the bodies; `idle` – one was there – only for a whole text (`final`).
+ * 04.12.2026: idle marks (stripIdle) leave `rest` and the bodies; `idle` – one was there – only for a whole text (`final`).
  */
 export function chatBlocks(text: string, options: { final?: boolean } = {}): { blocks: ChatBlock[]; rest: string; open: boolean; idle: boolean } {
   const blocks: ChatBlock[] = [];
@@ -149,15 +159,17 @@ export const heldWakeNote = (to: string, body: string) =>
 
 /** The outbox of one run: posts each block once, as soon as it is complete. */
 export class ChatOutbox {
-  /** Chats this run posted into, in order (the safety net and the run log read it). */
+  /** Chats this run posted into, in order (the run's visibility reads it). */
   readonly posted: string[] = [];
   /** One-line notes about blocks that were not posted. */
   readonly notes: string[] = [];
-  /** Lines for the next turn that the running one could not be told; no part of `addressed`. */
+  /** Lines for the next turn that the running one could not be told; they address no chat. */
   readonly untold: string[] = [];
   /** The blocks to the call's chat (`skip`) it left out, in order – also those of a mid-turn text; the turn's end joins them to its call line. */
   readonly held: ChatBlock[] = [];
   private readonly seen = new Set<string>();
+  /** The chats this run's blocks were for: each to= as written, and the chat it resolved to. */
+  private readonly blockChats = new Set<string>();
   /** `<chat>|<blockKey>` that arrived – never sent twice in a run. */
   private readonly delivered = new Set<string>();
   /** blockKeys with a chat they did not reach, until the whole text they came in is through. */
@@ -197,9 +209,9 @@ export class ChatOutbox {
     this.started = services.clock.now();
   }
 
-  /** Whether the run addressed any chat (posted, held, or tried to). */
-  get addressed(): boolean {
-    return this.posted.length > 0 || this.notes.length > 0 || this.holds.length > 0;
+  /** Whether a block of this run was for `chatId` (posted, held or not arrived): then no closing words post there. */
+  addressedChat(chatId: string): boolean {
+    return this.blockChats.has(chatId);
   }
 
   /** A new attempt (runAttempt): its engine's steer, and a stream buffer without the last attempt's leftovers. */
@@ -280,6 +292,7 @@ export class ChatOutbox {
         this.heldKeys.delete(key);
       }
       this.seen.add(key);
+      for (const to of block.to) this.blockChats.add(to);
       // 30.11.2026 (feedback CC08DBC5): an address that cannot be read is told, never dropped in silence.
       if (!block.to.length) { this.note(UNREADABLE_NOTE, live); continue; }
       // 20.11.2026 (feedback 33b2e3af): a block that only imitates a call ("[ran …]") never reaches a chat, like a final text.
@@ -336,6 +349,7 @@ export class ChatOutbox {
       try {
         // A task's id is its room – a part's line goes into its top task's room and names the part (one log per task, P4).
         const where = lineTarget(this.services, this.agentId, to);
+        if ('conversationId' in where) this.blockChats.add(where.conversationId);
         if (!('conversationId' in where)) {
           this.failed.add(key);
           this.note('refused' in where ? `My <chat to="${to}"> block was not posted: ${where.refused}` : notMemberNote(to), live);

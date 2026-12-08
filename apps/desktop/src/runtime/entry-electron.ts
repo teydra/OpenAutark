@@ -68,14 +68,16 @@ function serve(port: PortMainLike, client: 'desktop' | 'main'): void {
 async function boot(token: string, app: AppInfo, personToken?: string): Promise<void> {
   const host = createElectronHost(bridge, app);
   journal = new BootJournal({ dataDir: app.dataDir });
+  let startLog: FileLogger | undefined; // only a start that does not reach the full runtime writes here
+  const log = () => startLog ??= new FileLogger({ dir: path.join(app.dataDir, 'logs'), clock: systemClock });
   const outcome = await guardedBoot({
     journal,
     version: app.version,
-    ...(process.platform === 'linux' ? { keyringProblem: async () => {
-      const storage = await bridge.call('storage.ready', {});
-      return storage.available ? undefined : storage.reason;
+    ...(process.platform === 'linux' ? { keyring: {
+      check: (deadlineMs?: number) => bridge.call('storage.ready', {}, deadlineMs),
+      answered: () => { log().info('keyring answered: starting again'); void host.restart?.().catch(() => undefined); },
     } } : {}),
-    repair: (problem) => startRepairRuntime({ dataDir: app.dataDir, version: app.version, host, journal: journal!, problem, log: new FileLogger({ dir: path.join(app.dataDir, 'logs'), clock: systemClock }) }),
+    repair: (problem) => startRepairRuntime({ dataDir: app.dataDir, version: app.version, host, journal: journal!, problem, log: log() }),
     start: () => createRuntime({
       host,
       dataDir: app.dataDir,
@@ -91,6 +93,10 @@ async function boot(token: string, app: AppInfo, personToken?: string): Promise<
   });
   if (outcome.kind === 'runtime') runtime = outcome.runtime;
   else repair = outcome.repair;
+  // A start at sign-in has no window: this says why nothing happens, and a click opens the page.
+  if (outcome.kind === 'repair' && outcome.problem.code === 'keyring_locked') {
+    void host.notify({ title: 'Autark is waiting for your system keyring', body: 'Answer the password window on this PC.', tag: 'keyring', silent: true }).catch(() => undefined);
+  }
   for (const pending of pendingPorts.splice(0)) serve(pending.port, pending.client);
   parentPort!.postMessage({ type: 'ready', token, protocol: HOST_BRIDGE_PROTOCOL });
 }

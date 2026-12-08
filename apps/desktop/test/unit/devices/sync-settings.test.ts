@@ -80,7 +80,7 @@ test('at the first sync an empty name never clears the joiner\'s name – it goe
 });
 
 test('a text cleared later travels like any change and stays cleared on the PC that cleared it', async () => {
-  const voice = { realtime: 'off', localStt: 'whisper', ttsVoice: 'anna' };
+  const voice = { realtime: 'off', localStt: 'whisper', ttsVoice: '3' };
   const net = new Net();
   const a = withStore(net, 'dev_a', { voice });
   const b = withStore(net, 'dev_b', { voice });
@@ -89,7 +89,7 @@ test('a text cleared later travels like any change and stays cleared on the PC t
   edit(a, { voice: { localStt: '', ttsVoice: null } }); // no local speech recognition, the default voice
   await settled();
   for (const pc of [a, b]) assert.deepEqual(pc.store.current.voice, { realtime: 'off', localStt: '' }, `${pc.id}: at once`);
-  edit(b, { voice: { localStt: 'whisper', ttsVoice: 'anna' } }, 10);
+  edit(b, { voice: { localStt: 'whisper', ttsVoice: '3' } }, 10);
   await settled();
   for (const pc of [a, b]) assert.deepEqual(pc.store.current.voice, voice, `${pc.id}: set again on B`);
   net.part(a, b);
@@ -98,6 +98,13 @@ test('a text cleared later travels like any change and stays cleared on the PC t
   relink(net);
   await settled();
   for (const pc of [a, b]) assert.deepEqual(pc.store.current.voice, { realtime: 'off', localStt: '' }, `${pc.id}: after the link-up`);
+});
+
+test('a system voice name from an older PC is left out of the patch; the rest of its voice section arrives', () => {
+  const local = { voice: { realtime: 'off', ttsVoice: '3' } } as unknown as Settings;
+  assert.deepEqual(settingsPatch(local, { voice: { realtime: 'auto', ttsVoice: 'anna' } }), { voice: { realtime: 'auto' } });
+  assert.deepEqual(settingsPatch(local, { voice: { realtime: 'off', ttsVoice: 'anna' } }), {}, 'nothing else changed: no patch');
+  assert.deepEqual(settingsPatch(local, { voice: { realtime: 'off', ttsVoice: '5' } }), { voice: { ttsVoice: '5' } }, 'a speaker number arrives');
 });
 
 test('the patch: a later copy makes the section equal; at the first sync the joiner merges and an empty text never replaces its own', () => {

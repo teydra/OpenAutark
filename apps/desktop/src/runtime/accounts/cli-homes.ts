@@ -1,6 +1,7 @@
 // CLI accounts with homes of their own (Codex, Claude Code, Kimi Code, Gemini CLI – AF-024, Grok Build – #28): adding one creates
-// <accounts>/<provider>/<id> (CODEX_HOME, CLAUDE_CONFIG_DIR, KIMI_CODE_HOME, GEMINI_CLI_HOME, GROK_HOME) and starts its sign-in; a sign-in that could not start keeps the account
-// and the error, and the next add of that provider retries that account. 16.11.2026: <accounts> (Paths.accounts) is this
+// <accounts>/<provider>/<id> (CODEX_HOME, CLAUDE_CONFIG_DIR, KIMI_CODE_HOME, GEMINI_CLI_HOME, GROK_HOME) and starts its sign-in. One that never
+// signed in (could not start, stopped after the wait, closed) stays the provider's one entry: the next add signs in to it
+// instead of adding another (unfinished). 16.11.2026: <accounts> (Paths.accounts) is this
 // PC's one folder of plan logins, outside every company's data folder (<Autark Companies>/logins): one home per login,
 // shared by every company on this PC. sharedLogins lists them, whichever company made them (accounts/adoption.ts adopts
 // one a company has no row for); removing an account drops only its row – the home is the login's, not the row's; signing
@@ -13,7 +14,7 @@
 // of that login (found – the home of that person's login here when another company made it already), and when that copy
 // stops working while the default home holds a newer login of the same person, it takes that one again (retake – the
 // CLIs rotate refresh tokens, so after one side refreshed the other copy fails). The default home is only ever read.
-// Owns: creating these homes, the retry of an unstarted sign-in, the login copies from the default home, those names, the
+// Owns: creating these homes, which entry an add signs in to, the login copies from the default home, those names, the
 // homes' notes, whose login a home holds and the sign-out marks. Never: signs in itself (the service's login does), deletes a home or writes into a
 // CLI's default home.
 
@@ -199,7 +200,7 @@ export interface CliHomeDeps {
   save(account: Account): Account;
   /** A new account row with the service's defaults (label, priority, id). */
   blank(provider: ProviderId, patch: Partial<Account>): Account;
-  /** The service's sign-in (it calls started() once the sign-in runs); `url`: the sign-in page it printed. */
+  /** The service's sign-in; `url`: the sign-in page it printed. */
   login(id: string, away: boolean): Promise<{ started: boolean; url?: string } & AwaySignIn>;
   require(id: string): Account;
   mkdir?: (dir: string) => Promise<void>;
@@ -207,30 +208,38 @@ export interface CliHomeDeps {
 
 export class CliHomes {
   private readonly deps: CliHomeDeps;
-  /** Per provider: the account whose sign-in add() could not start (CLI or terminal missing). */
-  private readonly unstarted = new Map<ProviderId, string>();
   /** Per home: the e-mail its note holds (written once per change, not at every save). */
   private readonly noted = new Map<string, string>();
 
   constructor(deps: CliHomeDeps) { this.deps = deps; }
 
-  /** Its own home, then its sign-in; `chosenLabel` renames an account that is retried; `signInUrl`: the page the sign-in printed. */
+  /** Its own home, then its sign-in – or the sign-in of the entry that never signed in (`chosenLabel` renames it); `signInUrl`: the page the sign-in printed. */
   async add(provider: ProviderId, chosenLabel: string | undefined, label: string, away = false): Promise<Account & { signInUrl?: string } & AwaySignIn> {
-    const retry = this.unstarted.get(provider);
-    const pending = retry ? this.deps.repo.get(retry) : undefined;
+    const pending = this.unfinished(provider);
     let account: Account;
-    if (pending?.state === 'needs_login' && pending.home) account = this.deps.save({ ...pending, label: chosenLabel ?? pending.label });
+    if (pending) account = this.deps.save({ ...pending, label: chosenLabel ?? pending.label });
     else {
       account = this.deps.blank(provider, { auth: 'cli', label, state: 'needs_login' });
       account.home = this.homeFor(provider, account.id);
       await this.mkdir(account.home);
       this.deps.save(account);
     }
-    let started: Awaited<ReturnType<CliHomeDeps['login']>>;
-    try { started = await this.deps.login(account.id, away); } catch (error) { this.unstarted.set(provider, account.id); throw error; }
-    const { url, code, paste } = started;
+    const { url, code, paste } = await this.deps.login(account.id, away);
     const added = this.deps.require(account.id);
     return url ? { ...added, signInUrl: url, ...(code ? { code } : {}), ...(paste ? { paste } : {}) } : added;
+  }
+
+  /**
+   * The provider's entry added here that never signed in: still signed out, no address on it or in its home's note, no
+   * sign-out mark (an entry the person signed out stays as it is) and no login file in its home.
+   */
+  private unfinished(provider: ProviderId): Account | undefined {
+    const file = loginFiles(provider)[0];
+    return this.deps.repo.list().find((account) => {
+      if (account.provider !== provider || account.auth !== 'cli' || account.state !== 'needs_login' || account.detected || account.email || !account.home) return false;
+      const note = readNote(account.home);
+      return !note.email && note.signedOut === undefined && !(file && loginIn(provider, loginDir(account)!, file));
+    });
   }
 
   private homeFor(provider: ProviderId, id: string): string {
@@ -277,10 +286,5 @@ export class CliHomes {
   private take(home: string): boolean {
     const from = defaultHome('codex', this.deps.env ?? process.env, this.deps.homeDir ?? os.homedir());
     try { return from ? takeLogin('codex', loginFiles('codex'), from, home) : false; } catch { return false; }
-  }
-
-  /** The account's sign-in runs now: the next add makes a new home. */
-  started(account: Account): void {
-    if (this.unstarted.get(account.provider) === account.id) this.unstarted.delete(account.provider);
   }
 }

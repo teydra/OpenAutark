@@ -47,6 +47,8 @@ export interface FileStoreDeps {
 }
 
 const SHA256 = /^[a-f0-9]{64}$/;
+/** The in-memory put() limit (also what a download into the store may hold: apps/result-files.ts). */
+export const MAX_PUT_BYTES = 100 * 1024 * 1024;
 const TEXT_CACHE_CHARS = 100_000;
 const TEXT_READ_BYTES = 512 * 1024;
 const SNIFF_BYTES = 64 * 1024;
@@ -94,7 +96,7 @@ export class Blobs implements FileStore, Reclaimer {
   }
 
   async put(data: Uint8Array, name: string, mime?: string): Promise<FileRef> {
-    const limit = this.deps.maxPutBytes ?? 100 * 1024 * 1024;
+    const limit = this.deps.maxPutBytes ?? MAX_PUT_BYTES;
     if (!(data instanceof Uint8Array) || data.byteLength === 0) throw new WorkforceError('bad_request', 'The file is empty.');
     if (data.byteLength > limit) throw new WorkforceError('bad_request', `Choose a file smaller than ${Math.floor(limit / 1024 / 1024)} MB.`);
     const id = createHash('sha256').update(data).digest('hex');

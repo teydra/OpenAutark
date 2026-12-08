@@ -16,17 +16,18 @@ import type { LiveCall } from '../../shared/model/call.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { HeaderProps } from '../lib/header.tsx';
 import { navigate } from '../lib/router.ts';
-import { AgentAvatar, Avatar, Icon } from '../lib/ui.tsx';
+import { rpc } from '../lib/rpc.ts';
+import { AgentAvatar, askText, Avatar, Icon } from '../lib/ui.tsx';
 import { ChatFace, chatSubtitle, chatTitle } from '../lib/chat-face.tsx';
-import { conversationMap, conversations, isMobile, route } from '../lib/store.ts';
+import { conversationMap, conversations, isMobile, route, upsertChat } from '../lib/store.ts';
 import { focusMessage } from '../lib/shell-state.ts';
 import { toastError } from '../lib/toasts.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { liveCalls } from '../chat/call/call-notices.ts';
-import { answerCall, talking } from '../chat/call/CallHeader.tsx';
+import { joinRoom, moveCallHere, talking } from '../chat/call/CallHeader.tsx';
 import { demo, inCallOpen, liveInChat, startScoped } from './call-live-store.ts';
 import { CallSheet } from './CallSheet.tsx';
-import { callSections, notCalledYet, type CallEntry } from './calls-list-model.ts';
+import { callSections, notCalledYet, roomList, type CallEntry } from './calls-list-model.ts';
 import { callsSeenAt, loadCalls, markCallsSeen, recentCalls, recentNote } from './calls-list-store.ts';
 import { useNow } from './InCall.tsx';
 import { acceptRing } from './IncomingCall.tsx';
@@ -82,7 +83,7 @@ function Trail(props: { entry: CallEntry; live: LiveCall | undefined; title: str
   }
   if (entry.state === 'running') {
     if (talking(id) || (demo && liveInChat(id))) return <button type="button" class="calls-pill join" onClick={() => { inCallOpen.value = entry.last.callId; openEntry(id, entry.last.itemId); }}><Icon name="phone" size={16} /> Open</button>;
-    const join = () => { void answerCall(id, live?.callId ?? entry.last.callId, true); };
+    const join = () => { void joinRoom(id, live?.callId ?? entry.last.callId); };
     return <button type="button" class="calls-pill join" onClick={join}><Icon name="phone" size={16} /> Join</button>;
   }
   return (
@@ -134,6 +135,39 @@ function Uncalled(props: { chat: ConversationSummary }) {
   );
 }
 
+/** A room's row: who is in it now, and Join (or Open, and Move call here). Rooms show without any call history too. */
+function Room(props: { chat: ConversationSummary }) {
+  const { chat } = props;
+  const title = chatTitle(chat);
+  const live = liveCalls.value.find((call) => call.conversationId === chat.id && call.state === 'running');
+  const join = () => {
+    void joinRoom(chat.id, live?.callId);
+  };
+  return <li class="calls-entry bar" data-chat={chat.id}>
+    <button type="button" class="calls-open" onClick={() => openEntry(chat.id, undefined)}>
+      <Face chat={chat} bar title={title} />
+      <span class="calls-words"><span class="calls-name"><span class="calls-title">{title}</span>{chat.unread > 0 && <span> · {chat.unread} unread</span>}</span>
+        <span class="calls-line">{live ? (live.members?.map((member) => member.device ? `${member.name} (${member.device})` : member.name).join(', ') || live.device || 'In call') : 'No one in call'}</span></span>
+    </button>
+    {talking(chat.id) && live
+      ? <button type="button" class="calls-pill join" onClick={() => { inCallOpen.value = live.callId; openEntry(chat.id, undefined); }}>Open</button>
+      : <><button type="button" class="calls-pill join" onClick={join}>Join</button>{live?.move && <button type="button" class="calls-pill" onClick={() => void moveCallHere(chat.id, live.callId)}>Move call here</button>}</>}
+  </li>;
+}
+
+async function createRoom(): Promise<void> {
+  const title = await askText({ title: 'New room', label: 'Room name', confirmLabel: 'Create' });
+  if (!title) return;
+  try {
+    // room is accepted by the runtime's chats.create; keep the existing chat as its one data home.
+    const params = { title, agentIds: [] as string[], room: true };
+    const chat = await rpc.call('chats.create', params);
+    const summary = await rpc.call('chats.get', { id: chat.id }).catch(() => null);
+    if (summary) upsertChat(summary);
+    openEntry(chat.id, undefined);
+  } catch (error) { toastError(error, 'Room could not be created'); }
+}
+
 export function CallsPage() {
   const now = useNow();
   const [seenAt] = useState(() => callsSeenAt.peek()); // bold stays for what was new when the page opened
@@ -147,7 +181,8 @@ export function CallsPage() {
   const nameOf = (id: string, fallback: string) => { const chat = chats.get(id); return chat ? chatTitle(chat) : fallback; };
   const sections = callSections(calls ?? [], (id) => chats.get(id), now, { seenAt, query, title: (id, call) => nameOf(id, call.title) });
   const others = notCalledYet(conversations.value, calls ?? [], { query, title: (chat) => nameOf(chat.id, '') }) as ConversationSummary[];
-  const empty = calls !== null && !sections.length && !others.length;
+  const rooms = roomList(conversations.value, { query, title: chatTitle });
+  const empty = calls !== null && !sections.length && !others.length && !rooms.length;
   return (
     <div class="calls-page">
       <div class="calls-scroll">
@@ -160,6 +195,10 @@ export function CallsPage() {
             <button type="button" class="calls-new-button" onClick={(event) => { newCall.value = event.currentTarget; }}><Icon name="phone" size={16} /> New call</button>
           </div>
         ))}
+        <section class="calls-section" aria-label="Rooms">
+          <h3 class="calls-day">Rooms <button type="button" onClick={() => { void createRoom(); }}>+ New room</button></h3>
+          <ul class="calls-list">{rooms.map((chat) => <Room key={chat.id} chat={chat} />)}</ul>
+        </section>
         {sections.map((section) => (
           <section key={section.title} class="calls-section" aria-label={section.title}>
             <h3 class="calls-day">{section.title}</h3>

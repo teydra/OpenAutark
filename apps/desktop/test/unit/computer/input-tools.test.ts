@@ -53,7 +53,7 @@ const recorderAnswer = (result = 'done') => JSON.stringify({ result, strokes: re
 
 interface State { nodes: Array<Record<string, unknown>>; rect: [number, number, number, number]; open: boolean; foreground: boolean }
 
-function setup(options: { works?: () => boolean; recorder?: () => string; pathFails?: (index: number) => WorkforceError | undefined; moveDuringRecord?: boolean } = {}) {
+function setup(options: { works?: () => boolean; recorder?: () => string; pathFails?: (index: number) => WorkforceError | undefined; moveDuringRecord?: boolean; language?: string } = {}) {
   const db = new Db(':memory:');
   migrate(db);
   const vault = new SecretVault({ db, host, clock: new ManualClock() });
@@ -107,7 +107,7 @@ function setup(options: { works?: () => boolean; recorder?: () => string; pathFa
     setRecording: (on) => { recording.push(on); },
     platform: 'win32',
   };
-  const services = { db, secrets: vault, devices: { self: () => ({ id: 'dev_desk', name: 'Desk PC' }), list: () => [] } } as unknown as RuntimeServices;
+  const services = { db, secrets: vault, settings: { get: () => ({ profile: { language: options.language ?? 'en' } }) }, devices: { self: () => ({ id: 'dev_desk', name: 'Desk PC' }), list: () => [] } } as unknown as RuntimeServices;
   const ctx = { agent: { id: 'ag_konrad', name: 'Konrad' }, runId: 'run_1', mode: 'computer', services, signal: new AbortController().signal, status() {} } as unknown as ToolContext;
   const tools = new Map(computerInputTools({ inputDeps: () => deps }).map((tool) => [tool.name, tool]));
   const run = (name: string, args: Record<string, unknown>) => tools.get(name)!.run(args as never, ctx);
@@ -123,6 +123,17 @@ async function recorded(f: ReturnType<typeof setup>) {
   const secret = /secret:\/\/[\w-]+/.exec(text(out))![0];
   return { out, secret, id: secret.slice('secret://'.length) };
 }
+// 3.4.9 (Stanislaus 08.12.2026 tapped ✕ on a bar he didn't understand): the bar speaks the Autark profile language, like the
+// phone's, never Windows' own; the agent's name is no longer on it.
+test('record: the bar is German exactly when the profile language is German', async () => {
+  for (const [language, german] of [['de-AT', true], ['de', true], ['en', false], ['fr', false]] as const) {
+    const f = setup({ language });
+    await recorded(f);
+    const args = f.spawned[0];
+    assert.equal(JSON.parse(Buffer.from(args[args.length - 1], 'base64').toString('utf8')).german, german, language);
+  }
+});
+
 const stored = async (f: ReturnType<typeof setup>, id: string) => parseInput(await f.vault.use(id, 'ag_test', 'dev_desk', true));
 /** The pad back as it was (after a replay changed it). */
 const reset = (f: ReturnType<typeof setup>, labels = DIGITS, dy = 0) => { f.state.nodes = pad(labels, dy); f.calls.length = 0; };
@@ -139,7 +150,7 @@ test('record: the recorder runs over the window, screenshots wait meanwhile, and
   const [command, ...args] = f.spawned[0];
   assert.equal(command, 'powershell.exe');
   assert.deepEqual(args.slice(-4), ['-File', 'C:\\app\\resources\\computer\\windows-record.ps1', '-Request', args[args.length - 1]]);
-  assert.deepEqual(JSON.parse(Buffer.from(args[args.length - 1], 'base64').toString('utf8')), { seconds: 60, rect: [WX, WY, WW, WH], agent: 'Konrad' });
+  assert.deepEqual(JSON.parse(Buffer.from(args[args.length - 1], 'base64').toString('utf8')), { seconds: 60, rect: [WX, WY, WW, WH], german: false });
   const value = await stored(f, id);
   assert.equal(value.surface, 'windows');
   assert.equal(value.device, 'dev_desk');

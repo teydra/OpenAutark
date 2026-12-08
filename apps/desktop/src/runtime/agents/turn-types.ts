@@ -117,6 +117,7 @@ export interface TurnRequest {
 export type TurnRoute = Required<Pick<AgentActivity, 'model' | 'modelName' | 'effort' | 'engine'>> & Pick<AgentActivity, 'temperature' | 'temperatureSent'> & { accountId?: string };
 
 export interface TurnPlan {
+  staleCheck?: Promise<{ marked: number; unchecked: number; folders?: string } | void>;
   agent: Agent;
   mode: ModeInfo;
   task?: TaskView;
@@ -209,7 +210,7 @@ export interface TurnOutcome {
    * due after againIn(its attempts, PACE.work) (agents/dispatch-runs.ts). Absent: the failure is the person's to see.
    */
   wait?: { note: string };
-  /** 04.12.2026 (idle mark, DESIGN B1): the final text held a line `<idle/>` (agents/chat-out.ts chatBlocks) – runtime/idle/turn-end.ts reads it. */
+  /** 04.12.2026 (idle mark, DESIGN B1): the final text held the mark `<idle/>` (agents/chat-out.ts chatBlocks) – runtime/idle/turn-end.ts reads it. */
   idle?: boolean;
   /** 04.12.2026: a call of the turn did something (effectful) – a check-in turn that worked starts its count over. */
   worked?: boolean;

@@ -7,8 +7,9 @@ import { startAfterQuit } from './app-relaunch.ts';
 import { appCommand, companyArgs } from './companies.ts';
 import type { HostServicesDeps } from './host-services.ts';
 import { FRESH_FLAG, stageFreshStart } from './old-profile.ts';
+import { keyringStillClosed } from './linux-keyring.ts';
 
-export function wireRepair(dataDir: string, company: string | null, testData: string | null, updating: () => boolean): Pick<HostServicesDeps, 'repairFresh' | 'repairDownloads' | 'repairRelaunch'> {
+export function wireRepair(dataDir: string, company: string | null, testData: string | null, updating: () => boolean): Pick<HostServicesDeps, 'repairFresh' | 'repairDownloads' | 'repairRelaunch' | 'keyringStillClosed'> {
   let planned = false;
   const assertFree = () => { if (planned || updating()) throw new WorkforceError('conflict', 'Autark is already restarting.'); };
   const relaunch = (extra: string[]) => {
@@ -28,6 +29,7 @@ export function wireRepair(dataDir: string, company: string | null, testData: st
     setTimeout(() => app.quit(), 150);
   };
   return {
+    ...(process.platform === 'linux' ? { keyringStillClosed: () => keyringStillClosed() } : {}),
     repairDownloads: () => testData ? path.resolve(`${testData}-downloads`) : app.getPath('downloads'),
     repairFresh: schema => {
       assertFree();

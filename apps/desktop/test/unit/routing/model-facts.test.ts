@@ -1,13 +1,9 @@
-// B-078 (D16): the models line of every agent's prompt (routing/model-facts.ts factsLine; B-089, 11.11.2026: the volatile
-// section 'models' – its moves keep the stable prompt, test/unit/agents/session-prompt-key.test.ts): at most 8 connected work
-// models, the smartest first, each with its list price, smarts and how a turn is paid – the same text for the same
-// connections (the prompt cache holds), no specialists, about 150 tokens. B-083 (live 09.11.): a model whose engine sends a
-// temperature beside its thinking carries "takes temperature" there and in models.list (owner 09.11.: no "at effort none" tag –
-// thinking is never given up for a temperature).
+// The prompt shortlist: only work models that can run now, each once, most used first; AA ratings are not our priors.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FACTS_MODELS, factsLine, priceText, sourceOf, temperatureTag } from '../../../src/runtime/routing/model-facts.ts';
+import { FACTS_MODELS, factsLine, priceText, sourceOf, specialistKinds, temperatureTag } from '../../../src/runtime/routing/model-facts.ts';
+import { availableEntries } from '../../../src/runtime/routing/pool.ts';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 
 function model(id: string, patch: Partial<ModelInfo> = {}): ModelInfo {
@@ -25,28 +21,50 @@ test('price text: "$4/$20", "$0.1/$0.5"; none without a price', () => {
   assert.equal(priceText({}), undefined);
 });
 
-test('the facts line: smartest first, price · smarts · plan/API key/local, specialists and unavailable models left out', () => {
+const options = (models: ModelInfo[], accounts = ACCOUNTS) => availableEntries(
+  models.filter((model) => !specialistKinds(model)),
+  (model) => accounts.filter((account) => model.accounts.includes(account.id)),
+);
+
+test('the shortlist uses real AA ratings, not internal smarts, and shows the latest version once, plan first', () => {
   const models = [
-    model('Claude Fable 5.1', { smarts: 92, price: { inputPerM: 10, outputPerM: 50, source: 'priors' } }),
-    model('Claude Opus 5.5', { smarts: 94, price: { inputPerM: 4, outputPerM: 20, source: 'priors' } }),
-    model('Mistral Large', { provider: 'openrouter', engine: 'compatible', accounts: ['acc_key'], price: { inputPerM: 2, outputPerM: 6, source: 'feed' } }),
+    model('Claude Fable 5.1', { model: 'claude-fable-5-1', aaIndex: 63 }),
+    model('Claude Fable 5.2', { model: 'claude-fable-5-2', aaIndex: 65 }),
+    model('Claude Opus 5.5', { model: 'claude-opus-5-5', aaIndex: 59, smarts: 94, price: { inputPerM: 4, outputPerM: 20, source: 'priors' } }),
+    model('Opus via a gateway', { model: 'anthropic/claude-opus-5.5', accounts: ['acc_key'], engine: 'compatible', aaIndex: 59 }),
     model('qwen3.8', { provider: 'ollama', engine: 'compatible', tier: 'local', accounts: ['acc_local'], smarts: 62 }),
     model('whisper', { functions: ['stt'], strengths: { stt: 0.9, chat: -1 } }),
     model('Gone', { available: false, smarts: 99 }),
+    model('Signed out', { accounts: ['no-account'] }),
   ];
-  const line = factsLine(models, ACCOUNTS);
-  assert.equal(line, 'Models I can use ($ in/out per 1M tokens · smarts 0–100 · how a turn is paid): Claude Opus 5.5 $4/$20 · 94 · plan; Claude Fable 5.1 $10/$50 · 92 · plan; qwen3.8 · 62 · local · takes temperature; Mistral Large $2/$6 · API key · takes temperature. A plan costs me nothing per turn while its quota lasts, an API key pays every token, a local model costs nothing.');
-  assert.equal(factsLine([...models].reverse(), ACCOUNTS), line, 'the order of the catalog does not change it (cache)');
-  assert.equal(factsLine([], ACCOUNTS), '');
+  const recent = [{ model: 'Claude Opus 5.5', count: 8 }, { model: 'Opus via a gateway', count: 3 }, { model: 'Claude Fable 5.2', count: 10 }];
+  const line = factsLine(options(models), recent);
+  assert.equal(line, 'Models I can use (API $ in/out per 1M tokens · AA = Artificial Analysis intelligence score, higher is better · how a turn is paid): Claude Opus 5.5 $4/$20 · AA 59 · plan or API key; Claude Fable 5.2 · AA 65 · plan; qwen3.8 · local · takes temperature. A plan costs me nothing per turn while its quota lasts, an API key pays every token, a local model costs nothing.');
+  assert.equal(factsLine(options([...models].reverse()), recent), line, 'catalog order does not affect output');
+  assert.match(factsLine(options(models)), /: Claude Fable 5\.2 · AA 65 · plan; Claude Opus 5\.5/);
+  assert.equal(factsLine([]), '');
 });
 
-test(`at most ${FACTS_MODELS} models (the rest counted), duplicates of one model once, about 150 tokens`, () => {
-  const many = Array.from({ length: 12 }, (_, i) => model(`Model ${String(i).padStart(2, '0')}`, { smarts: 80 + i, price: { inputPerM: 1, outputPerM: 5, source: 'priors' } }));
-  const twice = [...many, model('Model 11', { id: 'other:Model 11', smarts: 91, price: { inputPerM: 1, outputPerM: 5, source: 'priors' } })];
-  const line = factsLine(twice, ACCOUNTS);
+test(`at most ${FACTS_MODELS} models, duplicates counted once, with the most used ahead of higher scores`, () => {
+  const many = Array.from({ length: 12 }, (_, i) => model(`Model ${i}b`, { aaIndex: 40 + i, price: { inputPerM: 1, outputPerM: 5, source: 'priors' } }));
+  const withDuplicate = [...many, model('Model 11b', { id: 'api:Model 11b', accounts: ['acc_key'], aaIndex: 51 })];
+  const line = factsLine(options(withDuplicate), [{ model: 'Model 0b', count: 2 }]);
+  assert.match(line, /: Model 0b .*?; Model 11b .*? · plan or API key;/);
   assert.equal((line.match(/ · plan/g) ?? []).length, FACTS_MODELS);
   assert.match(line, /\(\+4 more in models\.list\)/);
-  assert.ok(line.length < 700, `${line.length} characters`);
+  assert.ok(line.length < 750, `${line.length} characters`);
+});
+
+test('the last place goes to the best-rated model with no recent use, so a new release shows up', () => {
+  const used = Array.from({ length: FACTS_MODELS }, (_, i) => model(`Used ${i}b`, { aaIndex: 40 + i }));
+  const recent = used.map(({ id }, i) => ({ model: id, count: 20 - i }));
+  const unused = [model('Newer', { aaIndex: 70 }), model('Other', { aaIndex: 60 }), model('Unrated', { smarts: 99 })];
+  const line = factsLine(options([...used, ...unused]), recent);
+  assert.match(line, /; Used 6b · AA 46 · plan; Newer · AA 70 · plan \(\+3 more in models\.list\)/);
+  assert.doesNotMatch(line, /Used 7b|Other|Unrated/, 'one place only: the least used model makes way');
+  assert.match(factsLine(options([...used, unused[2]]), recent), /Used 7b · AA 47 · plan \(\+1 more/, 'without a rating no place is kept');
+  const twoRoutes = [...used, model('Newer', { aaIndex: 70 }), model('Newer', { id: 'api:Newer', accounts: ['acc_key'], aaIndex: 70 })];
+  assert.match(factsLine(options(twoRoutes), [...recent.slice(0, -1), { model: 'api:Newer', count: 50 }, recent.at(-1)!]), /: Newer · AA 70 · plan or API key; /, 'a use of either route counts for the model');
 });
 
 test('B-083: a key holding a plan\'s monthly API credits is paid like a plan, as routing and booking treat it', () => {
@@ -55,7 +73,7 @@ test('B-083: a key holding a plan\'s monthly API credits is paid like a plan, as
   assert.equal(sourceOf(opus, key), 'API key');
   assert.equal(sourceOf(opus, { ...key, credits: true }), 'plan');
   assert.equal(sourceOf(opus, { ...key, auth: 'env', credits: true }), 'plan');
-  assert.match(factsLine([opus], [{ ...key, credits: true }]), /Claude Opus 5\.5 · 94 · plan\./);
+  assert.match(factsLine(options([opus], [{ ...key, credits: true }])), /Claude Opus 5\.5 · plan\./);
 });
 
 test('B-083 (owner 09.11.): the temperature tag marks only models that take one beside their thinking – never Claude Code, a thinking Claude or a reasoning GPT', () => {
@@ -73,7 +91,7 @@ test('B-083 (owner 09.11.): the temperature tag marks only models that take one 
   assert.equal(temperatureTag({ engine: 'compatible', model: 'anthropic/claude-haiku-4.5', efforts: ['low', 'high'] }), undefined);
   assert.equal(temperatureTag({ engine: 'compatible', model: 'anthropic/claude-sonnet-4.6', efforts: ['none'] }), undefined, 'adaptive thinking');
   const sonnet = model('Claude Sonnet 4.6', { model: 'claude-sonnet-4-6', smarts: 80 });
-  assert.match(factsLine([sonnet], ACCOUNTS), /Claude Sonnet 4\.6 · 80 · plan\./);
+  assert.match(factsLine(options([sonnet])), /Claude Sonnet 4\.6 · plan\./);
 });
 
 test('a model of an ACP plan CLI is paid by its plan, with or without the account at hand', () => {

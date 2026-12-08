@@ -24,6 +24,7 @@ import type { PushFetch } from '../../../../src/runtime/pwa/push.ts';
 import { decryptPayload } from '../../../../src/runtime/pwa/webpush-crypto.ts';
 import { KvRepo } from '../../../../src/runtime/store/kv.ts';
 import { callTools } from '../../../../src/runtime/tools/builtin/call-tool.ts';
+import { findOrCreateDirect } from '../../../../src/runtime/chat/direct.ts';
 import type { ToolContext } from '../../../../src/runtime/tools/types.ts';
 import { agent, harness } from '../../chat/harness.ts';
 import { fakeVoice } from '../voice-fake.ts';
@@ -174,7 +175,8 @@ function ringSetup() {
   }
   const services = h.services as RuntimeServices;
   createCalls(services, { voice: fakeVoice(() => '').opener, timers: { set: () => 0, clear: () => undefined }, fetch });
-  const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID, lead: 'ag_ava' });
+  // calls v3: without to, chat.call rings in a 1:1 and joins in a group – these rings go through the person's 1:1
+  const chat = h.chats.get(findOrCreateDirect(services, HUMAN_ID, 'ag_ava'))!;
   const tool = callTools.find((one) => one.name === 'chat.call')!;
   const ctx: ToolContext = { agent: ava, runId: 'run_1', mode: 'general', services, signal: new AbortController().signal, status: () => undefined, conversationId: chat.id };
   const call = async (args: Record<string, unknown>) => (await tool.run(args, ctx)).structured as Record<string, any>;

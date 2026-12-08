@@ -45,7 +45,7 @@ export interface Agent {
   status: AgentStatus;
   template?: string; // template key it was hired from
   /** Speaking voice of the speech model (e.g. "nova"), the default of media.speak (MM3); undefined = the model's default. */
-  voice?: string;
+  voice?: { name?: string; speed?: number };
   createdBy: string; // 'human' or an agent id
   createdAt: number;
   updatedAt: number;

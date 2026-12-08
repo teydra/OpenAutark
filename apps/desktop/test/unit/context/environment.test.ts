@@ -19,7 +19,8 @@ import {
 import { HELPER_NOTE } from '../../../src/runtime/engines/codex/helper-thread.ts';
 import { whereHint } from '../../../src/runtime/browser/place.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts'; // B-089: the models section
-import type { Account } from '../../../src/shared/model/providers.ts';
+import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
+import type { Account, EngineId } from '../../../src/shared/model/providers.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 
 const WIN: SystemFacts = { platform: 'win32', version: 'Windows 11 Pro', release: '10.0.26300', hostname: 'DESK-7' };
@@ -280,18 +281,22 @@ test('volatile environment: the companies on this PC and the linked PCs by name 
   assert.equal(companiesLine(headless.services, new Set()), '', 'no company folders, no devices: nothing');
 });
 
-test('B-078: the person\'s profile.notes in the stable part (the language stance lives in How I work); B-089: the models line (price, smarts, how a turn is paid) is the volatile section after "My environment now"', () => {
-  const f = setup({ accounts: [account('acc_claude', { provider: 'claude', label: 'Claude Code' })] });
+test('B-078: the person\'s profile.notes in the stable part (the language stance lives in How I work); B-089: the models line (price, AA index, how a turn is paid) is the volatile section after "My environment now"', () => {
+  // a plan with included quota left: with paid use off only such an account can run a model
+  const limits = { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 10 }], readAt: 0 };
+  const f = setup({ accounts: [account('acc_claude', { provider: 'claude', label: 'Claude Code', limits })] });
   const s = f.services as unknown as Record<string, unknown>;
   const opus = { id: 'claude:claude-opus-5-5', provider: 'claude', model: 'claude-opus-5-5', name: 'Claude Opus 5.5', engine: 'claude', efforts: [], caps: {}, tier: 'frontier', relCost: 0.4, smarts: 94, price: { inputPerM: 4, outputPerM: 20, source: 'priors' }, strengths: { chat: 0.4 }, available: true, accounts: ['acc_claude'] };
   Object.assign(s, {
     settings: { get: () => ({ profile: { name: 'S', company: '', language: 'de', timezone: 'UTC', notes: 'English for code reviews,\nGerman for everything else; "du".' }, routing: {} }) },
     catalog: { list: () => [opus], get: () => opus },
   });
+  const accounts = f.services.accounts;
+  Object.assign(accounts, { candidates: (engine: EngineId, model?: string) => selectCandidates(accounts.list(), engine, f.services.clock.now(), model) });
   const text = environmentSection(f.services, { agent: f.vid, mode: GENERAL, route: route() }, undefined, WIN);
   assert.ok(!text.includes('profile.language'), text);
   assert.ok(text.includes('How the person wants to be spoken to (profile.notes, kept by us agents): English for code reviews, German for everything else; "du".'), text);
-  const line = 'Models I can use ($ in/out per 1M tokens · smarts 0–100 · how a turn is paid): Claude Opus 5.5 $4/$20 · 94 · plan. A plan costs me nothing per turn while its quota lasts';
+  const line = 'Models I can use (API $ in/out per 1M tokens · AA = Artificial Analysis intelligence score, higher is better · how a turn is paid): Claude Opus 5.5 $4/$20 · plan. A plan costs me nothing per turn while its quota lasts';
   assert.ok(!text.includes('Models I can use'), 'B-089: no models line in the stable part');
   const sections = volatileSections(f.services, { agent: f.vid, route: route() });
   const names = sections.map((section) => section.name);

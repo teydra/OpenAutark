@@ -63,6 +63,8 @@ public final class RecordRuleTest {
         check(RecordRule.changed("a", false, before, "a", false, before.subList(0, 1)), "other boxes");
 
         // Review 06.12.2026: a recording the app got more of than the recorder is never stored.
+        check(RecordRule.whileRecording(false, "screenshots") == null, "no recording: screen reads go on");
+        check(String.valueOf(RecordRule.whileRecording(true, "screenshots")).contains("screenshots must wait"), "a recording runs: a screen read is refused");
         check(RecordRule.incomplete(4, 0, 0, 0, 4) == null, "four taps passed on, four clicks: whole");
         check(RecordRule.incomplete(1, 0, 0, 0, 0) == null, "a pattern swipe passes on without a click: whole");
         check(RecordRule.incomplete(3, 0, 0, 0, 4) != null, "a click more than strokes passed on: a touch slipped through the faded layer");

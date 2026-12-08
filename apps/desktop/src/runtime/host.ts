@@ -40,8 +40,8 @@ export interface HostMedia {
 }
 
 export interface HostCapture {
-  /** PNG/JPEG bytes of a display (index) or of the app window ('app'). */
-  screenshot(target: { display?: number; window?: 'app' }, format?: 'png' | 'jpeg'): Promise<{ data: Uint8Array; width: number; height: number; mime: string }>;
+  /** PNG/JPEG bytes of a screen (number), of every screen ('all', at most `maxEdge` long) or of the app window ('app'). */
+  screenshot(target: { display?: number | 'all'; window?: 'app' }, format?: 'png' | 'jpeg', maxEdge?: number): Promise<HostOps['screenshot']['result']>;
   displays(): Promise<Array<{ index: number; width: number; height: number; scale: number; primary: boolean }>>;
 }
 

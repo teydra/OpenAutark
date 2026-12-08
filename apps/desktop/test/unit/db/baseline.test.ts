@@ -1,6 +1,6 @@
 // The baseline (db/migrations/113-baseline.ts, round Schlank 26.11.2026): it is pinned to the schema the old chain
 // 001–113 left behind (the fingerprint was proved once against that chain, with every table's columns, keys, indexes and
-// rows); a new database takes it and every migration above it once; data below the supported floor (written before 0.3.9) is refused by
+// rows); a new database takes it and every migration above it once; data below the supported floor (written before 0.3.3) is refused by
 // the start path without a copy, and by migrate() too – with a backup-first repair message; so is a
 // first start in "Autark" while the old name's folder still holds the data (no empty database is made there); the
 // streaming rows' index serves its reads; the split tables keep their keys; a table rebuild step (foreignKeysOff, through
@@ -45,23 +45,23 @@ test('a new database takes the baseline and every migration above it, once', () 
   assert.deepEqual(master(stepwise), master(db));
 });
 
-test('schema 91 repair guidance preserves the original and does not recommend an installer', () => {
-  const hint = olderData(91);
-  assert.match(hint, /schema 91/);
+test('schema 90 repair guidance preserves the original and does not recommend an installer', () => {
+  const hint = olderData(90);
+  assert.match(hint, /schema 90/);
   assert.match(hint, /Do not delete or overwrite the original data/);
   assert.match(hint, /Back up the entire data folder/);
   assert.doesNotMatch(hint, /install|https?:|0\.3\.(14|20)/i);
 });
 
-test('data from before 0.3.9 is refused with a backup-first repair message; nothing is copied or changed; from there on it updates', (t) => {
+test('data from before the first public release is refused with a backup-first repair message; nothing is copied or changed; from there on it updates', (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-baseline-'));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   assert.equal(BASELINE, 113);
   const file = path.join(dir, 'workforce.db');
   const old = new Db(file);
-  old.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT; INSERT INTO meta VALUES ('schema', '102');
+  old.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT; INSERT INTO meta VALUES ('schema', '90');
             CREATE TABLE agents (id TEXT PRIMARY KEY, name TEXT NOT NULL); INSERT INTO agents VALUES ('ag_1', 'Mira');`);
-  const text = /older Autark \(schema 102\).*Do not delete or overwrite the original data.*Back up the entire data folder/;
+  const text = /older Autark \(schema 90\).*Do not delete or overwrite the original data.*Back up the entire data folder/;
   assert.throws(() => migrate(old), text);
   assert.equal(schema(old), MIN_UPGRADE_SCHEMA - 1);
   old.close();

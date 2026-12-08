@@ -150,7 +150,7 @@ class OpenAiSession implements VoiceEngineSession {
         output_modalities: ['audio'],
         audio: {
           input: { format: { type: 'audio/pcm', rate: 24_000 }, transcription, turn_detection: { type: 'server_vad', create_response: true, interrupt_response: true } },
-          output: { format: { type: 'audio/pcm', rate: 24_000 }, voice: config.voice || DEFAULT_REALTIME_VOICE },
+          output: { format: { type: 'audio/pcm', rate: 24_000 }, voice: config.voice || DEFAULT_REALTIME_VOICE, ...(config.speed !== undefined ? { speed: Math.max(0.25, Math.min(1.5, config.speed)) } : {}) },
         },
         ...(tools.length ? { tools, tool_choice: 'auto' } : {}),
       },

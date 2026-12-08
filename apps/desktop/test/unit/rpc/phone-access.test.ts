@@ -15,6 +15,8 @@ import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/rep
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { memoryDb, recordingBus } from '../devices/fakes.ts';
+import { rpcFixture, s1Table, TestClient } from './s1-helpers.ts';
+import { MemoryLogger } from '../fakes.ts';
 
 const OWNER: ClientScope = { kind: 'owner', person: true }; // FX1: the person
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', secure: true };
@@ -29,8 +31,9 @@ function setup(accounts: Record<string, unknown> = {}) {
   new DevicesRepo(db).upsert({ id: 'dev_phone0000001', name: 'Pixel', kind: 'phone', role: 'client', fingerprint: 'fphone', publicKey: 'B'.repeat(43), addresses: [], caps: {}, status: 'online', self: false });
   const { bus, events } = recordingBus();
   const opened: unknown[] = [];
+  const warnings: unknown[][] = [];
   const services = {
-    db, bus, log: { warn() {}, info() {}, debug() {}, error() {} },
+    db, bus, log: { warn(...args: unknown[]) { warnings.push(args); }, info() {}, debug() {}, error() {} },
     host: { sideBrowser: async (call: unknown) => { opened.push(call); return { ok: true, tab: 'web-1' }; } },
     accounts: {
       list: () => [], login: async () => ({ started: true, url: 'https://auth.openai.com/oauth/authorize?x=1' }),
@@ -49,7 +52,7 @@ function setup(accounts: Record<string, unknown> = {}) {
     const ctx: HandlerContext = { scope, services, extras, topics: new Set(), signal: abort.signal, secure: secureScope(scope) };
     return entry.handler(params as never, ctx);
   }
-  return { call, events, opened, db, aborts };
+  return { call, events, opened, db, aborts, warnings };
 }
 
 const rejects = (promise: Promise<unknown>, code: string) => assert.rejects(promise, (error: unknown) => error instanceof WorkforceError && error.code === code);
@@ -169,4 +172,38 @@ test('identity-sync P8: no phoneUse.reply method – a step is a call on the pho
   assert.equal(mayReceive(OWNER, 'system', 'phoneUse.reply', {}), false, 'bus only');
   assert.equal(mayReceive(PHONE, 'providers', 'account.upserted', {}), true, 'accounts on the secure phone');
   assert.equal(mayReceive(LAN, 'providers', 'account.upserted', {}), false);
+});
+
+
+test('phone.log checks the paired phone and accepts bounded generic fields without deduplication', async () => {
+  const { call, warnings } = setup();
+  const item = { id: 'failure-1', at: '2026-12-08T14:40:00.000Z', event: 'call.failed', fields: { reason: 'failed\nstack trace', chatId: 'chat-1', retry: false, count: 2 } };
+  await rejects(call('phone.log', item, OWNER), 'forbidden');
+  await rejects(call('phone.log', item, LAN), 'forbidden');
+  assert.deepEqual(await call('phone.log', item, PHONE), { ok: true });
+  assert.deepEqual(await call('phone.log', item, PHONE), { ok: true });
+  assert.deepEqual(warnings, Array(2).fill(['phone log', { device: 'dev_phone0000001', ...item }]));
+  for (const invalid of [
+    { ...item, id: '' }, { ...item, id: 'x'.repeat(129) }, { ...item, at: 'x'.repeat(65) },
+    { ...item, event: 'x'.repeat(129) }, { ...item, extra: true }, { ...item, fields: undefined },
+    { ...item, fields: { reason: 'x'.repeat(4097) } }, { ...item, fields: { nested: {} } },
+    { ...item, fields: { number: Infinity } }, { ...item, fields: { ['x'.repeat(129)]: true } },
+    { ...item, fields: Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`k${i}`, i])) },
+  ]) await rejects(call('phone.log', invalid, PHONE), 'bad_request');
+});
+
+test('phone.log crosses the real RPC server with multiline fields', async (t) => {
+  const table = s1Table();
+  registerPhoneUse(table);
+  const f = rpcFixture({ table });
+  t.after(f.cleanup);
+  new DevicesRepo(f.services.db).upsert({ id: 'dev_phone0000001', name: 'Pixel', kind: 'phone', role: 'client', fingerprint: 'fphone', publicKey: 'B'.repeat(43), addresses: [], caps: {}, status: 'online', self: false });
+  const log = new MemoryLogger();
+  Object.assign(f.services, { log });
+  const phone = new TestClient(f.server, PHONE);
+  const item = { id: '1', at: '2026-12-08T14:40:00Z', event: 'call.failed', fields: { reason: 'first line\nsecond line', count: 2, retry: false } };
+  assert.deepEqual(await phone.call('phone.log', item), { ok: true });
+  assert.deepEqual(await phone.call('phone.log', item), { ok: true });
+  assert.deepEqual(log.entries, Array(2).fill({ level: 'warn', message: 'phone log', data: { device: PHONE.deviceId, ...item } }));
+  assert.ok((await phone.request('phone.log', { ...item, fields: { nested: {} } })).error);
 });

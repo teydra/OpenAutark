@@ -81,6 +81,18 @@ export function speechRowView(input: SpeechRowInput): SpeechRowView {
   return { hint, recommended: offer?.recommended === true, primary };
 }
 
+/**
+ * The call screens while a line found no voice but this PC's voice is on its way: loading, not "can't" (3.1.96, the first
+ * call after setup was silent for the 4 minutes of the download). Undefined: no voice is being fetched.
+ */
+export function voiceLoadingLine(pulls: readonly LocalSpeechPull[]): string | undefined {
+  const pull = pulls.find((entry) => running(entry) && localSpeechModel(entry.id)?.purpose === 'tts');
+  if (!pull) return undefined;
+  const percent = pullPercent(pull);
+  const wait = pull.state === 'unpacking' || percent >= 80 ? 'almost ready' : `${percent} %, a few minutes`;
+  return `The voice is still downloading (${wait}) – until then answers show as text`;
+}
+
 /** What the status line says the runtime fetches, by the model's job. */
 const FETCHING: Readonly<Record<string, string>> = { stt: 'Downloading the speech model', tts: 'Downloading the local voice', tagging: 'Downloading the sound recognizer' };
 

@@ -310,7 +310,9 @@ function checkPause(ctx: HandlerContext, patch: Record<string, unknown>, agentId
 
 /**
  * The agents stopped with work open – presence 'open' (idle/presence.ts: not running, and open tasks, a check-in waiting or
- * stuck) – for the `open` list of agent.activity (rpc/server.ts). Derived each time, never stored; [] when it cannot be read.
+ * stuck) – for the `open` list of agent.activity (rpc/server.ts); and (08.12.2026) those whose due work waits for an account
+ * (agents/dispatch-gate.ts), also with no open task (a chat line nobody can answer). Derived each time, never stored; []
+ * when it cannot be read.
  */
 export function openWorkOf(services: HandlerContext['services']): OpenWork[] {
   try {
@@ -318,8 +320,10 @@ export function openWorkOf(services: HandlerContext['services']): OpenWork[] {
     const out: OpenWork[] = [];
     for (const agent of services.org.list()) {
       const presence = presenceOf(services, agent, working.has(agent.id));
-      if (presence.state !== 'open') continue;
-      out.push({ agentId: agent.id, open: presence.open, ...(presence.nextLookAt !== undefined ? { nextLookAt: presence.nextLookAt } : {}), ...(presence.stuck !== undefined ? { stuck: presence.stuck } : {}) });
+      if (presence.state !== 'open' && presence.state !== 'idle') continue;
+      const held = services.dispatcher.heldWork?.(agent.id);
+      if (presence.state === 'idle' && !held) continue;
+      out.push({ agentId: agent.id, open: presence.open, ...(presence.nextLookAt !== undefined ? { nextLookAt: presence.nextLookAt } : {}), ...(presence.stuck !== undefined ? { stuck: presence.stuck } : {}), ...(held ? { held } : {}) });
     }
     return out;
   } catch { return []; }

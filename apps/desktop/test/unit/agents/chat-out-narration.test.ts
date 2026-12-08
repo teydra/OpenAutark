@@ -92,7 +92,7 @@ test('a summary alone addresses no chat: the closing words still answer the pers
     { type: 'result', subtype: 'success', result: '' },
   ], () => true);
   assert.deepEqual(t.mine(t.chat), ['Fast fertig, der Test läuft noch.']);
-  assert.equal(t.out.addressed, false);
+  assert.equal(t.out.addressedChat(t.chat), false);
 });
 
 for (const [name, steer] of [['the engine takes no line any more', () => false], ['the engine cannot be steered', undefined]] as const) {

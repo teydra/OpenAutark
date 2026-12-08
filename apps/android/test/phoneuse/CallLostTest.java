@@ -26,16 +26,9 @@ public final class CallLostTest {
         check(!german.contains("beendet") && !german.contains("Anruf beendet") && !english.contains("ended"), "it never claims the call ended");
         check(!german.contains("Listening") && !english.contains("Listening"), "and is not the listening state");
 
-        String call = source("app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleCall.java");
-        int closed = call.indexOf("@Override public void closed()");
-        int body = call.indexOf("}\n", closed);
-        String closedBody = call.substring(closed, body);
-        check(closed > 0 && closedBody.contains("finish(CallLost.line(german))"), "the link's end says the lost line: " + closedBody);
-        check(!closedBody.contains("beendet") && !closedBody.contains("ended"), "and no 'call ended' beside it");
-        // the call's end is the PC's: this class only reads endedAt (a row of the PC), it never writes one
-        check(!call.contains("put(\"endedAt\"") && !call.contains("\"endedAt\", "), "no local endedAt is written");
-        // calls.end goes out only through hangUp (the person's hang-up, a failed start); the link's end sends nothing extra
-        check(call.indexOf("\"calls.end\"") > 0 && call.indexOf("\"calls.end\"") == call.lastIndexOf("\"calls.end\""), "calls.end stays in the one hangUp");
+        String call = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
+        check(call.contains("PhoneRoutes.call(headId)"), "bubble opens the existing outgoing page call");
+        check(!call.contains("new BubbleCall("), "no separate bubble call engine");
         System.out.println(assertions + " call-lost assertions passed.");
     }
 }

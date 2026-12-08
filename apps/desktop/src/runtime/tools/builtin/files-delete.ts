@@ -12,7 +12,7 @@
 // zonesFor is also the zones of shell.exec's delete guard (files.ts, files/shell-deletes.ts).
 // Owns: the tool and the zones of a call. Never: deletes without the checks, follows a link, retries.
 
-import { lstat } from 'node:fs/promises';
+import { rawFs } from '../../files/raw-fs.ts';
 import type { ToolContext, ToolDef, ToolOutput } from '../types.ts';
 import { defineTool } from './util.ts';
 import { deleteZones, linkOnWay, pathOf, refusalOf, stripDevicePrefix, throwawayPlace, zoneRefusal, type DeleteZones } from '../../files/delete-zones.ts';
@@ -50,7 +50,7 @@ async function deleteOne(typed: string, zones: DeleteZones, dryRun: boolean, dat
   const shape = shapeRefusal(given, zones.platform);
   if (shape) return refuse(shape);
   const full = pathOf(zones.platform).resolve(given);
-  const info = await lstat(full).catch(() => undefined);
+  const info = await rawFs.lstat(full).catch(() => undefined);
   if (!info) return refuse('it does not exist');
   const link = linkOnWay(full, zones);
   if (link) return refuse(`the way to it passes the link ${link}; I give the path the link points to`);

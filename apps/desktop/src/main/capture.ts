@@ -4,11 +4,14 @@
 // (windowDataUrl) shows what the person sees – the page plus the visible native views over it (the
 // side browser's tab: a WebContentsView the page's own capture leaves out), copied into the page's
 // bitmap at their bounds (blit, windowLayers).
-// Owns: display listing (index order = screen.getAllDisplays()), source ↔ display matching,
-// PNG/JPEG encoding, compositing the window shot. Never: records video, keeps images, or imports
-// electron (objects injected).
+// Owns: display listing, source ↔ display matching, PNG/JPEG encoding, compositing the window shot,
+// and where each screen lies in the pixels computer.click takes (screens()). A screen's number is the
+// computer-use helpers' (primary first, then left to right, top to bottom). 08.12.2026: a screen picture
+// names the rectangle it shows – one of three screens read as if at 0,0, so every click landed elsewhere.
+// Never: records video, keeps images, or imports electron (objects injected).
 
 import { WorkforceError } from '../shared/errors.ts';
+import type { ScreenArea, ScreenRect } from '../shared/api/host-bridge.ts';
 
 export interface ImageLike {
   isEmpty(): boolean;
@@ -18,6 +21,7 @@ export interface ImageLike {
   toDataURL(): string;
   /** Raw pixels, 4 bytes each, rows packed (nativeImage.toBitmap). */
   toBitmap?(): Uint8Array;
+  resize?(options: { width: number; height: number }): ImageLike;
 }
 
 export interface LayerRect { x: number; y: number; width: number; height: number }
@@ -77,10 +81,19 @@ export interface DisplayLike {
   id: number;
   size: { width: number; height: number }; // DIP
   scaleFactor: number;
+  bounds?: LayerRect; // DIP
+  /** X11: the screen's place in real pixels. */
+  nativeOrigin?: { x: number; y: number };
 }
 
 export interface CaptureDeps {
-  screen: { getAllDisplays(): DisplayLike[]; getPrimaryDisplay(): DisplayLike };
+  screen: {
+    getAllDisplays(): DisplayLike[];
+    getPrimaryDisplay(): DisplayLike;
+    /** Windows only. */
+    dipToScreenRect?(window: null, rect: LayerRect): LayerRect;
+  };
+  platform?: NodeJS.Platform;
   /** desktopCapturer.getSources */
   getSources(options: { types: Array<'screen'>; thumbnailSize: { width: number; height: number } }): Promise<Array<{ display_id: string; thumbnail: ImageLike }>>;
   /** Our window's webContents, null when the window is closed. */
@@ -92,13 +105,45 @@ export interface CaptureDeps {
 }
 
 export interface DisplayInfo { index: number; width: number; height: number; scale: number; primary: boolean }
-export interface Shot { data: Uint8Array; width: number; height: number; mime: string }
+export interface Shot { data: Uint8Array; width: number; height: number; mime: string; area?: ScreenRect; screens?: ScreenArea[] }
 
 const JPEG_QUALITY = 85;
 
 function physical(display: DisplayLike): { width: number; height: number } {
   return { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) };
 }
+
+/**
+ * Real pixels of one side of an X11 screen. Electron's DIP box is the smallest whole one around the native pixels, so a
+ * screen that starts between two DIP reads too large (live: 2880 px from y 1825 at scale 2 read as 1441 DIP high).
+ */
+function span(dip: number, from: number, at: number, scale: number): number {
+  const over = at - from * scale;
+  const pixels = Math.round(dip * scale - over);
+  return over > 0 ? pixels - (pixels % 2) : pixels;
+}
+
+/**
+ * The rectangle a display covers in the coordinates computer use clicks with: X11 = real pixels of the whole X screen,
+ * Windows = physical virtual-screen pixels, macOS = points × the main screen's scale (the helper's Screen.px).
+ */
+function placed(display: DisplayLike, deps: CaptureDeps, mainScale: number): ScreenRect {
+  const { bounds, nativeOrigin, scaleFactor: scale } = display;
+  if (!bounds) return { x: 0, y: 0, ...physical(display) };
+  // Where there are no real positions (Wayland), nativeOrigin reads 0,0 for a screen whose DIP box lies elsewhere.
+  if (deps.platform === 'linux' && nativeOrigin && (nativeOrigin.x || nativeOrigin.y || (!bounds.x && !bounds.y))) {
+    return {
+      x: nativeOrigin.x, y: nativeOrigin.y,
+      width: span(bounds.width, bounds.x, nativeOrigin.x, scale), height: span(bounds.height, bounds.y, nativeOrigin.y, scale),
+    };
+  }
+  if (deps.platform === 'win32' && deps.screen.dipToScreenRect) return deps.screen.dipToScreenRect(null, bounds);
+  const factor = deps.platform === 'darwin' ? mainScale : scale;
+  return { x: Math.round(bounds.x * factor), y: Math.round(bounds.y * factor), width: Math.round(bounds.width * factor), height: Math.round(bounds.height * factor) };
+}
+
+type Placed = { display: DisplayLike; area: ScreenRect };
+type Sources = Array<{ display_id: string; thumbnail: ImageLike }>;
 
 /**
  * Bytes that own their whole ArrayBuffer. Structured clone (postMessage to the runtime) copies the
@@ -126,14 +171,63 @@ export class Capture {
   /** Width/height are physical pixels (what a full-resolution screenshot has); scale = DPI factor. */
   displays(): DisplayInfo[] {
     const primary = this.deps.screen.getPrimaryDisplay().id;
-    return this.deps.screen.getAllDisplays().map((display, index) => ({
-      index, ...physical(display), scale: display.scaleFactor, primary: display.id === primary,
+    return this.screens().map((entry, index) => ({
+      index, ...this.fullSize(entry), scale: entry.display.scaleFactor, primary: entry.display.id === primary,
     }));
   }
 
-  async screenshot(target: { display?: number; window?: 'app' }, format: 'png' | 'jpeg' = 'png'): Promise<Shot> {
+  /** The screen number of a display id (0 when it is gone). */
+  indexOf(id: number): number {
+    return Math.max(0, this.screens().findIndex((entry) => entry.display.id === id));
+  }
+
+  /** `display`: a screen number (undefined = primary) or 'all', then at most `maxEdge` long. */
+  async screenshot(target: { display?: number | 'all'; window?: 'app' }, format: 'png' | 'jpeg' = 'png', maxEdge = 1600): Promise<Shot> {
     if (target.window === 'app') return encode(await this.windowImage(), format);
-    return encode(await this.displayImage(target.display), format);
+    const placedScreens = this.screens();
+    const screens: ScreenArea[] = placedScreens.map(({ area }, index) => ({ index, ...area, primary: index === 0 }));
+    if (target.display === 'all' && placedScreens.length > 1) {
+      const { image, area } = await this.allImage(placedScreens, maxEdge);
+      return { ...encode(image, format), area, screens };
+    }
+    const index = target.display === 'all' ? 0 : target.display ?? 0;
+    const image = await this.displayImage(index);
+    return { ...encode(image, format), area: placedScreens[index]?.area, screens };
+  }
+
+  /** The displays in screen-number order with their places. */
+  private screens(): Placed[] {
+    const main = this.deps.screen.getPrimaryDisplay();
+    return this.deps.screen.getAllDisplays()
+      .map((display) => ({ display, area: placed(display, this.deps, main.scaleFactor) }))
+      .sort((a, b) => Number(b.display.id === main.id) - Number(a.display.id === main.id) || a.area.x - b.area.x || a.area.y - b.area.y);
+  }
+
+  /** Every screen at its place in one picture; what no screen covers stays black. */
+  private async allImage(screens: Placed[], maxEdge: number): Promise<{ image: ImageLike; area: ScreenRect }> {
+    const fromBitmap = this.deps.fromBitmap;
+    if (!fromBitmap) throw new WorkforceError('unavailable', 'This app cannot put the screens into one picture.');
+    const x = Math.min(...screens.map(({ area }) => area.x));
+    const y = Math.min(...screens.map(({ area }) => area.y));
+    const area = {
+      x, y,
+      width: Math.max(...screens.map((entry) => entry.area.x + entry.area.width)) - x,
+      height: Math.max(...screens.map((entry) => entry.area.y + entry.area.height)) - y,
+    };
+    const factor = Math.min(1, maxEdge / Math.max(area.width, area.height));
+    const size = { width: Math.round(area.width * factor), height: Math.round(area.height * factor) };
+    const base: Bitmap = { data: new Uint8Array(size.width * size.height * 4), ...size };
+    for (let alpha = 3; alpha < base.data.length; alpha += 4) base.data[alpha] = 255;
+    // One capture, large enough for the longest screen side; each thumbnail is then sized to its place.
+    const side = Math.ceil(Math.max(...screens.map((entry) => Math.max(entry.area.width, entry.area.height))) * factor);
+    const sources = await this.deps.getSources({ types: ['screen'], thumbnailSize: { width: side, height: side } });
+    for (const { display, area: at } of screens) {
+      const thumbnail = this.sourceOf(sources, display);
+      const small = thumbnail.isEmpty() ? undefined : thumbnail.resize?.({ width: Math.round(at.width * factor), height: Math.round(at.height * factor) });
+      if (!small?.toBitmap) throw new WorkforceError('unavailable', 'The screen could not be captured.');
+      blit(base, { data: small.toBitmap(), ...small.getSize() }, Math.round((at.x - x) * factor), Math.round((at.y - y) * factor));
+    }
+    return { image: fromBitmap(base.data, size), area };
   }
 
   /** PNG data URL of our window as the person sees it – with the side browser's view (feedback screenshot). */
@@ -179,19 +273,29 @@ export class Capture {
     return contents.capturePage();
   }
 
-  /** `index` into getAllDisplays(); undefined = primary display. */
+  /** `index` is a screen number; undefined = primary display. */
   private async displayImage(index: number | undefined): Promise<ImageLike> {
-    const all = this.deps.screen.getAllDisplays();
-    const primary = this.deps.screen.getPrimaryDisplay();
-    if (index !== undefined && (!Number.isSafeInteger(index) || index < 0 || index >= all.length)) {
-      throw new WorkforceError('bad_request', 'There is no display with this number.');
+    const screens = this.screens();
+    if (index !== undefined && (!Number.isSafeInteger(index) || index < 0 || index >= screens.length)) {
+      throw new WorkforceError('bad_request', `There is no display with this number (this PC has ${screens.length}, counted from 0).`);
     }
-    const position = index ?? Math.max(0, all.findIndex(item => item.id === primary.id));
-    const display: DisplayLike = all[position] ?? primary;
+    const chosen = screens[index ?? 0];
+    const display: DisplayLike = chosen?.display ?? this.deps.screen.getPrimaryDisplay();
     // Thumbnails are scaled to fit this box: the chosen display's physical size = full resolution.
-    const sources = await this.deps.getSources({ types: ['screen'], thumbnailSize: physical(display) });
+    const box = chosen ? this.fullSize(chosen) : physical(display);
+    return this.sourceOf(await this.deps.getSources({ types: ['screen'], thumbnailSize: box }), display);
+  }
+
+  /** The size of a display's full-resolution picture (X11: its real rectangle, which Electron's DIP size can overstate). */
+  private fullSize({ display, area }: Placed): { width: number; height: number } {
+    return this.deps.platform === 'linux' ? { width: area.width, height: area.height } : physical(display);
+  }
+
+  /** The capture of `display`: by its id, else by its place in Electron's own display list. */
+  private sourceOf(sources: Sources, display: DisplayLike): ImageLike {
+    const all = this.deps.screen.getAllDisplays();
     const source = sources.find(item => item.display_id === String(display.id))
-      ?? (sources.length === all.length ? sources[position] : undefined)
+      ?? (sources.length === all.length ? sources[all.findIndex(item => item.id === display.id)] : undefined)
       ?? (all.length === 1 ? sources[0] : undefined);
     if (!source) throw new WorkforceError('unavailable', 'The screen could not be captured.');
     return source.thumbnail;

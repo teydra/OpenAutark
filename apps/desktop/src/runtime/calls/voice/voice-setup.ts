@@ -58,7 +58,8 @@ export function mouthVoice(own: string | undefined, agentId: string, shared: str
 /** `shared`: for an agent's own mouth, the Live voice the call's shared voice speaks with. */
 export function voiceConfig(s: RuntimeServices, candidate: EngineCandidate, conversationId: string, agentId: string, source: AudioSource, shared?: string): LiveVoiceConfig {
   const own = s.org.get(agentId)?.voice;
-  const base = { engine: candidate.offer.id, model: candidate.model, voice: shared === undefined ? own : mouthVoice(own, agentId, shared), context: '', tools: false };
+  const voice = own?.name || (shared === undefined ? undefined : mouthVoice(undefined, agentId, shared));
+  const base = { engine: candidate.offer.id, model: candidate.model, voice, speed: own?.speed, context: '', tools: false };
   // someone else is on the line: nothing of the person's – no SYSTEM.md, history or word list
   if (!personSource(source)) return { ...base, instructions: outsideInstructions(s, agentId), history: [] };
   return {

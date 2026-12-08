@@ -2,8 +2,9 @@
 // local, endpoint), its efforts, prior strength per category, its list price and smarts (B-078) – and which models are
 // specialists that cannot run an agent (agents.update pins). B-078 (D16): the one models line every agent carries in
 // its prompt (factsLine – context/setup-facts.ts modelsFactsLine; B-089: the volatile section 'models'): at most
-// FACTS_MODELS connected work models, the smartest first, each with price, smarts and how a turn on it is paid – the same
-// text while the connections stay the same, so the prompt cache holds. B-083: a key holding a plan's monthly API credits
+// FACTS_MODELS work models that can run now, newest version per family, plan and API key as one model, the most used first,
+// each with price, AA index and how a turn on it is paid (08.12.2026, factsLine) – the same
+// text while the connections and the order of use stay the same, so the prompt cache holds. B-083: a key holding a plan's monthly API credits
 // (Account.credits) is paid like a plan, as routing and booking treat it. B-083 (live 09.11.): a model whose engine sends a
 // temperature carries one tag (temperatureTag, engines/http/temperature.ts) in this line and in models.list, so the agent
 // can pick one when a temperature matters.
@@ -11,7 +12,7 @@
 // refresh, an account that cools or signs out move the line – and every agent's sessions started cold): the line is no
 // longer in the stable prompt but the volatile section 'models' (context/prompt-volatile.ts), sent to a resumed session
 // only when it changes.
-// Owns: these texts. Never: ranks or decides (router.ts, model-list.ts do) or writes anything.
+// Owns: these texts and the prompt shortlist order. Never: picks a route or writes anything.
 
 import { isAcpPlan, type Account, type Effort, type ModelInfo } from '../../shared/model/providers.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
@@ -22,6 +23,8 @@ import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
 import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
 import { categoryLabel } from './categories.ts';
 import { NEVER, strengthOf } from './score.ts';
+import { familyOf } from '../models/family.ts';
+import type { PoolEntry } from './pool.ts';
 
 /** Categories shown in a model's strong/weak overview (the specialist ones are not work agents do). */
 const WORK_CATEGORIES: readonly string[] = CATEGORIES.filter((category) => category !== 'decision' && category !== 'embeddings');
@@ -90,29 +93,57 @@ export function temperatureTag(model: { engine: string; model: string; efforts?:
 /** Models named in the facts line. */
 export const FACTS_MODELS = 8;
 
-/** The facts line's ways to pay, as the line says them. */
-const PAID: Record<ReturnType<typeof sourceOf>, string> = { plan: 'plan', 'API key': 'API key', local: 'local', endpoint: 'server' };
+const SOURCES = ['plan', 'local', 'endpoint', 'API key'] as const;
 
-/**
- * "Models I can use ($ in/out per 1M tokens · smarts 0–100 · how a turn is paid): Claude Opus 5.5 $4/$20 · 94 · plan; …
- * A plan costs me nothing per turn while its quota lasts, an API key pays every token, a local model costs nothing." –
- * the connected work models (no specialists), the smartest first; '' when none is connected.
- */
-export function factsLine(models: readonly ModelInfo[], accounts: readonly Account[]): string {
-  const work = models.filter((model) => model.available && !specialistKinds(model));
-  if (!work.length) return '';
-  const byId = new Map(accounts.map((account) => [account.id, account]));
-  const ranked = [...work].sort((a, b) => (b.smarts ?? -1) - (a.smarts ?? -1) || (b.relCost ?? 0) - (a.relCost ?? 0) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-  const distinct: string[] = [];
-  for (const model of ranked) {
-    const account = model.accounts.map((id) => byId.get(id)).find((entry) => entry !== undefined);
-    const price = priceText(model);
-    const item = [`${model.name}${price ? ` ${price}` : ''}`, model.smarts !== undefined ? String(model.smarts) : undefined, PAID[sourceOf(model, account)], temperatureTag(model)].filter(Boolean).join(' · ');
-    if (!distinct.includes(item)) distinct.push(item); // the same model on two connections of one kind: once
+/** One model of the prompt line with the routes to it. Only that line groups: models.list and routing keep every route,
+ *  since a pin, an effort or a retry can need the other one. */
+function groupRoutes<T extends { model: ModelInfo; account?: Account }>(entries: readonly T[]): Array<{ first: T; variants: T[] }> {
+  const groups = new Map<string, { first: T; variants: T[] }>();
+  for (const entry of entries) {
+    const { model } = entry;
+    const { family, version } = familyOf(model.model);
+    // Don't merge unrelated private endpoints just because their server chose the same short model name.
+    const key = model.provider === 'compatible' || LOCAL_PROVIDERS.has(model.provider) || !family
+      ? model.id : `${family}:${version.join('.')}`;
+    const group = groups.get(key);
+    if (!group) {
+      groups.set(key, { first: entry, variants: [entry] });
+      continue;
+    }
+    group.variants.push(entry);
+    if (SOURCES.indexOf(sourceOf(model, entry.account)) < SOURCES.indexOf(sourceOf(group.first.model, group.first.account))) {
+      group.first = entry;
+    }
   }
-  const items = distinct.slice(0, FACTS_MODELS);
-  const more = distinct.length > items.length ? ` (+${distinct.length - items.length} more in models.list)` : '';
-  return `Models I can use ($ in/out per 1M tokens · smarts 0–100 · how a turn is paid): ${items.join('; ')}${more}. A plan costs me nothing per turn while its quota lasts, an API key pays every token, a local model costs nothing.`;
+  return [...groups.values()];
+}
+
+/** The live shortlist: the most used first (`recent`), and while it has to leave models out, its last place goes to the
+ *  best-rated one with no use there, so a new release shows up. AA is the daily feed's index, never compared with our
+ *  separate internal capability estimate. */
+export function factsLine(entries: readonly PoolEntry[], recent: readonly { model: string; count: number }[] = []): string {
+  if (!entries.length) return '';
+  const counts = new Map(recent.map(({ model, count }) => [model, count]));
+  const options = entries.slice().sort((a, b) => a.model.id.localeCompare(b.model.id))
+    .map(({ model, accounts }) => ({ model, account: accounts[0], accounts }));
+  const ranked = groupRoutes(options).map(({ first, variants }) => ({
+    model: first.model,
+    price: priceText(first.model) ?? variants.map(({ model }) => priceText(model)).find(Boolean),
+    aaIndex: first.model.aaIndex ?? variants.find(({ model }) => model.aaIndex !== undefined)?.model.aaIndex,
+    sources: new Set(variants.flatMap(({ model, accounts }) => accounts.map((account) => sourceOf(model, account)))),
+    uses: variants.reduce((sum, { model }) => sum + (counts.get(model.id) ?? 0), 0),
+  })).sort((a, b) => b.uses - a.uses || (b.aaIndex ?? -1) - (a.aaIndex ?? -1)
+    || (b.model.smarts ?? -1) - (a.model.smarts ?? -1) || a.model.name.localeCompare(b.model.name));
+  const shown = ranked.slice(0, FACTS_MODELS);
+  // ranked puts the unused ones by AA index, so the first rated one of them is the best
+  const unused = ranked.find(({ uses, aaIndex }) => !uses && aaIndex !== undefined);
+  if (unused && !shown.includes(unused)) shown.splice(-1, 1, unused);
+  const items = shown.map(({ model, price, aaIndex, sources }) => {
+    const ways = SOURCES.filter((source) => sources.has(source)).join(' or ');
+    return [`${model.name}${price ? ` ${price}` : ''}`, aaIndex !== undefined ? `AA ${aaIndex}` : undefined, ways, temperatureTag(model)].filter(Boolean).join(' · ');
+  });
+  const more = ranked.length > items.length ? ` (+${ranked.length - items.length} more in models.list)` : '';
+  return `Models I can use (API $ in/out per 1M tokens · AA = Artificial Analysis intelligence score, higher is better · how a turn is paid): ${items.join('; ')}${more}. A plan costs me nothing per turn while its quota lasts, an API key pays every token, a local model costs nothing.`;
 }
 
 /** "strong: coding +0.70, research +0.60 · weak: cheap chat -0.60" (top 3 each, `skip` left out). */

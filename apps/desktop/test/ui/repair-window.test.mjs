@@ -27,6 +27,10 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const testVersion = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version;
+async function assertLog(file, pattern) {
+  for (let i = 0; i < 50; i++) { if (pattern.test(await readFile(file, 'utf8'))) return; await new Promise(resolve => setTimeout(resolve, 100)); }
+  assert.match(await readFile(file, 'utf8'), pattern);
+}
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
 test('repair screen: a newer data schema, diagnostics, restore of the pre-update copy and back to the app', { timeout: 300_000 }, async (t) => {
@@ -93,6 +97,11 @@ test('repair screen: a newer data schema, diagnostics, restore of the pre-update
   await card.getByRole('button', { name: 'Export diagnostics' }).click();
   await card.locator('.repair-note', { hasText: 'Saved to' }).waitFor({ timeout: 15_000 });
   assert.match(await card.locator('.repair-note').textContent(), /diagnostics-.*\.txt/);
+  const logFile = path.join(await app.evaluate(({ app }) => app.getPath('userData')), 'logs', 'main.log');
+  assert.match(await readFile(logFile, 'utf8'), /test: showItemInFolder not shown: .*diagnostics-/);
+  assert.match(await app.evaluate(({ shell }) => String(shell.openExternal)), /not shown/, 'direct shell calls use the quiet stub');
+  await app.evaluate(async ({ shell }) => { await shell.openExternal('https://example.com/quiet-shell-test'); });
+  await assertLog(logFile, /test: openExternal not shown: https:\/\/example.com\/quiet-shell-test/);
 
   await copy.getByRole('button', { name: 'Restore' }).click();
   const dialog = page.getByRole('dialog');
@@ -126,7 +135,7 @@ test('fallback repair screens offer the right escape routes when data could not 
     const data = path.join(profile, 'workforce.db');
     if (name === 'too-old-data') {
       const db = new DatabaseSync(data);
-      try { db.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES ('schema','91')"); }
+      try { db.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES ('schema','90')"); }
       finally { db.close(); }
     } else if (name === 'too-old-folder') {
       const legacy = path.join(dir, 'Proactive Agent Workforce');
@@ -158,7 +167,7 @@ test('fallback repair screens offer the right escape routes when data could not 
         const choices = card.locator('.repair-choices');
         assert.equal(await choices.getByRole('button').count(), 2);
         assert.equal(await choices.getByRole('button', { name: 'Start fresh' }).isEnabled(), true);
-        assert.match((await choices.textContent()) ?? '', name === 'too-old-folder' ? /Two steps:.*0\.3\.14.*0\.3\.20/ : /Install Autark 0\.3\.20/);
+        assert.match((await choices.textContent()) ?? '', /Install Autark 0\.3\.14, open it once, then update\./);
         assert.equal(await card.getByRole('button', { name: 'Release page' }).count(), 0);
       }
       await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(900, 690); });

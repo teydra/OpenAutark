@@ -65,7 +65,12 @@ export function defaultNeeds(category: ActionCategory, resource?: string): ToolN
   return { ...(gate ? { gate } : {}), files: FILE_ARGS, access: CHANGING.has(category) ? 'write' : 'read' };
 }
 
-/** A connected app's MCP tool: reading needs nothing of its own, anything else sends a message out; its path arguments are files. */
-export function appNeeds(read: boolean): ToolNeeds {
-  return read ? { files: FILE_ARGS, access: 'read' } : { gate: 'message', files: FILE_ARGS, access: 'write' };
+/**
+ * A connected app's MCP tool: reading needs nothing of its own, anything else sends a message out; its path arguments are
+ * files. `priced` (its mcp.json entry names a cost): it spends money first, a read too.
+ */
+export function appNeeds(read: boolean, priced = false): ToolNeeds {
+  const files: ToolNeeds = { files: FILE_ARGS, access: read ? 'read' : 'write' };
+  if (priced) return { gate: 'money', ...files, ...(read ? {} : { more: (): Need[] => [{ capability: 'message' }] }) };
+  return read ? files : { gate: 'message', ...files };
 }

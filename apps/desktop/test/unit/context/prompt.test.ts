@@ -88,6 +88,20 @@ test('the shipped standard\'s "# How I work" of my kind follows my own text (own
   assert.ok(f.context.prompt({ agent: bare, mode: VIDEO_MODE, route: route() }).stable.includes('# How I work\nThis company is my own work'), 'an empty SYSTEM.md still reads the standard');
 });
 
+test('the first manager gets guidance for transcripts sent as plain text, without overriding clearly requested details', () => {
+  const f = setup();
+  const agent = f.org.add({ ...f.manager, instructions: '## My role\nManager.' });
+  const { stable } = f.context.prompt({ agent, mode: VIDEO_MODE, route: route() });
+  assert.match(stable, /A dictated request – also one that only reads like one – I read to the end/);
+  assert.match(stable, /a word that misfits the job is likely misheard – I act on the fitting one and name it/);
+});
+
+test('a handoff link includes copyable content and promises only what it surely does', () => {
+  const f = setup();
+  const { stable } = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: route() });
+  assert.match(stable, /a link for that step comes with copyable content and promises only what it surely does/);
+});
+
 test('stable prompt is deterministic; the live part carries the per-turn state', () => {
   const f = setup();
   const input = { agent: f.vid, conversationId: f.chat.id, mode: VIDEO_MODE, route: route() };
@@ -204,8 +218,8 @@ test('How I work: {{user_name}} and the lead part only, about 16,000 / 18,700 ch
   // 08.12.2026, Sara's live test (task 3.4.8): other apps' private stores (browser profiles, mail and chat databases) are not
   // where facts are searched, a home-wide search runs through files.search; "I found nothing" only after the photos and scans:
   // Felix's review: also when a wide search lands in one, not with a shell grep -r: 19,573 / 23,012.
-  assert.ok(HOW.length <= 19_600, `How I work (an agent): ${HOW.length} characters`);
-  assert.ok(LEAD.length <= 23_050, `How I work (one who leads): ${LEAD.length} characters`);
+  assert.ok(HOW.length <= 19_750, `How I work (an agent): ${HOW.length} characters`);
+  assert.ok(LEAD.length <= 23_200, `How I work (one who leads): ${LEAD.length} characters`);
   // 04.12.2026: how every mind of ours works stands before Leading, because its brief bullet builds on it ("the mistakes
   // named above are my colleagues' too"); 06.12.2026: the owner's order – Leading or Doing my part comes after Writing
   assert.deepEqual([...LEAD.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Getting it done', 'How my mind works', 'Working for Alexandra', 'Writing', 'Parts of me', 'Leading', 'Where things are'], 'one who leads: Leading');

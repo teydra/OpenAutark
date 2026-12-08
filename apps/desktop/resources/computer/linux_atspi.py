@@ -75,6 +75,73 @@ def extents(acc):
         return None
 
 
+def window_transform(win, pid):
+    """(source, target, factor) from this AT-SPI top-level's logical pixels to X11's, or None.
+
+    The target is the same-process X11 client, or that client with the window manager's titlebar
+    and borders (_NET_FRAME_EXTENTS): AT-SPI counts those as part of a GTK frame.
+    """
+    if SESSION != 'x11':
+        return None
+    source = extents(win)
+    if not source or source[2] <= 0 or source[3] <= 0:
+        return None
+    try:
+        from linux_guard import x11
+        display = x11()
+        if display is None:
+            return None
+        candidates = []
+        def visit(window, depth):
+            rect = display.rect(window)
+            if rect and display.pid(window) == pid:
+                shapes = [rect]
+                edges = display.frame_extents(window)  # left, right, top, bottom
+                if edges and any(edges):
+                    left, right, top, bottom = edges
+                    shapes.append([rect[0] - left, rect[1] - top, rect[2] + left + right, rect[3] + top + bottom])
+                for shape in shapes:
+                    for factor in (1, 2):
+                        error = abs(shape[2] - source[2] * factor) + abs(shape[3] - source[3] * factor)
+                        distance = abs(shape[0] - source[0] * factor) + abs(shape[1] - source[1] * factor)
+                        # Only allow small origin differences (rounding), not a jump to a
+                        # different window of the same process with a similar size.
+                        if distance <= 8 and error <= max(8, (shape[2] + shape[3]) * 0.02):
+                            candidates.append((distance, error, factor, shape))
+            if depth < 2:
+                for child in display.children(window)[:100]:
+                    visit(child, depth + 1)
+        for window in display.top_windows():
+            visit(window, 0)
+        # A plausible 1x match is not evidence to move or scale any coordinates.
+        if not candidates or any(c[2] == 1 for c in candidates):
+            return None
+        candidates.sort()
+        best = candidates[0]
+        # Equal geometric scores cannot identify which same-size client is ours.
+        # Duplicate X11 entries for the same rectangle are harmless.
+        if any(c[:2] == best[:2] and c[2:] != best[2:] for c in candidates[1:]):
+            return None
+        _, _, factor, target = best
+        return source, target, factor
+    except Exception:  # noqa: BLE001 - retain AT-SPI coordinates if X11 cannot be read
+        return None
+
+
+def below(acc, transform):
+    """The transform for acc and its subtree: Chromium's web content ('document web') is in screen pixels already."""
+    return None if (acc.get_role_name() or '').lower() == 'document web' else transform
+
+
+def mapped_rect(acc, transform):
+    rect = extents(acc)
+    if rect is None or transform is None:
+        return rect
+    source, target, factor = transform
+    return [target[0] + (rect[0] - source[0]) * factor, target[1] + (rect[1] - source[1]) * factor,
+            rect[2] * factor, rect[3] * factor]
+
+
 def children(acc):
     try:
         count = acc.get_child_count()
@@ -131,7 +198,7 @@ def foreground():
     return None
 
 
-def node(acc, depth, parent, rid):
+def node(acc, depth, parent, rid, transform=None):
     st = states(acc)
     out = {'d': depth, 'p': parent, 'rid': rid, 'role': role_of(acc)}
     name = acc.get_name() or ''
@@ -143,7 +210,7 @@ def node(acc, depth, parent, rid):
         aid = ''
     if aid:
         out['aid'] = aid[:200]
-    rect = extents(acc)
+    rect = mapped_rect(acc, transform)
     if rect:
         out['rect'] = rect
     if st is not None:
@@ -188,27 +255,29 @@ def node(acc, depth, parent, rid):
     return out
 
 
-def walk(win, max_depth, max_nodes, match=None):
+def walk(win, max_depth, max_nodes, match=None, transform=None):
     nodes = []
     truncated = [False]
 
-    def visit(acc, depth, parent, path):
+    def visit(acc, depth, parent, path, transform):
         if len(nodes) >= max_nodes:
             truncated[0] = True
             return
+        transform = below(acc, transform)
         index = parent
         if match is None or match(acc):
-            nodes.append(node(acc, depth, parent, path))
+            nodes.append(node(acc, depth, parent, path, transform))
             index = len(nodes) - 1
         if depth >= max_depth:
             return
         for i, child in enumerate(children(acc)):
-            visit(child, depth + 1, index, '%s.%d' % (path, i) if path else str(i))
-    visit(win, 0, -1, '')
+            visit(child, depth + 1, index, '%s.%d' % (path, i) if path else str(i), transform)
+    visit(win, 0, -1, '', transform)
     return nodes, truncated[0]
 
 
-def resolve(win, rid):
+def resolve(win, rid, transform=None):
+    """(element, its transform) at the index path rid: the same rule down the path as walk()."""
     acc = win
     for part in (rid.split('.') if rid else []):
         kids = children(acc)
@@ -216,7 +285,8 @@ def resolve(win, rid):
         if index >= len(kids):
             raise Fail('not_found', 'The element is gone (the UI changed). Observe again with computer.ui_tree.')  # before acting: recipes/replay.ts MOVED
         acc = kids[index]
-    return acc
+        transform = below(acc, transform)
+    return acc, transform
 
 
 def do_action(acc, names):
@@ -233,8 +303,8 @@ def do_action(acc, names):
     return False
 
 
-def center(acc):
-    rect = extents(acc)
+def center(acc, transform=None):
+    rect = mapped_rect(acc, transform)
     if not rect or rect[2] <= 0 or rect[3] <= 0:
         raise Fail('unavailable', 'This element has no position on the screen. Scroll it into view first.')
     return rect[0] + rect[2] // 2, rect[1] + rect[3] // 2
@@ -246,7 +316,7 @@ def windows_list():
         st = states(win)
         item = {'hwnd': hwnd, 'title': win.get_name() or '', 'process': app.get_name() or '', 'pid': pid,
                 'minimized': has(st, Atspi.StateType.ICONIFIED), 'foreground': has(st, Atspi.StateType.ACTIVE), 'app': pid in APP}
-        rect = extents(win)
+        rect = mapped_rect(win, window_transform(win, pid))
         if rect:
             item['rect'] = rect
         out.append(item)
@@ -259,11 +329,12 @@ def tree(a, search=False):
     if item is None:
         raise Fail('not_found', 'No window is in front. Name one (window).')
     hwnd, win, app, pid = item
+    transform = window_transform(win, pid)
     if search:
         name, aid, role = (a.get('name') or '').lower(), a.get('aid'), a.get('role')
         nodes, truncated = walk(win, MAX_DEPTH, 4000, lambda e: (not name or name in (e.get_name() or '').lower()) and (not role or role_of(e) == role)
-                                and (not aid or (getattr(e, 'get_accessible_id', lambda: '')() or '') == aid))
+                                and (not aid or (getattr(e, 'get_accessible_id', lambda: '')() or '') == aid), transform)
         limit = max(1, min(100, int(a.get('max') or 20)))
         return {'hwnd': hwnd, 'nodes': nodes[:limit], 'truncated': truncated or len(nodes) > limit}
-    nodes, truncated = walk(win, max(1, min(MAX_DEPTH, int(a.get('depth') or 12))), max(20, min(MAX_NODES, int(a.get('maxNodes') or 400))))
+    nodes, truncated = walk(win, max(1, min(MAX_DEPTH, int(a.get('depth') or 12))), max(20, min(MAX_NODES, int(a.get('maxNodes') or 400))), transform=transform)
     return {'hwnd': hwnd, 'title': win.get_name() or '', 'nodes': nodes, 'truncated': truncated}

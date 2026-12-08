@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RecentCall } from '../../../src/shared/model/call-live.ts';
 import type { Member } from '../../../src/shared/model/chat.ts';
-import { callSections, dayTitle, missedCount, notCalledYet, recordOf, variantOf, type ListChat } from '../../../src/ui/calls/calls-list-model.ts';
+import { callSections, dayTitle, missedCount, notCalledYet, recordOf, variantOf, type ListChat, roomList } from '../../../src/ui/calls/calls-list-model.ts';
 import { itemLine } from '../../../src/ui/chat/call/call-card-model.ts';
 import { fakeRecent } from '../../../src/ui/calls/fake-live.ts';
 import { dayMonth } from '../../../src/ui/lib/format.ts';
@@ -101,4 +101,19 @@ test('the demo\'s calls spread over the chats the window test names', () => {
   const list = callSections(calls, (id) => CHATS.get(id), NOW, { seenAt: 0, title });
   assert.deepEqual(list.flatMap((section) => section.entries.map((entry) => [entry.conversationId, entry.count])), [['d1', 1], ['g1', 2], ['g2', 1]]);
   assert.equal(list[0].entries[1].last.itemId, 'msg_1');
+});
+
+test('Rooms: only chats with a room the person may come into – their groups and the standalone rooms, not agents-only groups', () => {
+  const without = (id: string, ids: string[], over: Partial<ListChat> = {}): ListChat => ({ ...chat(id, ids, over), members: ids.map((one) => member(id, one)) });
+  const list = [
+    chat('ch_mine', ['ag_alex', 'ag_sam']),
+    without('ch_theirs', ['ag_alex', 'ag_sam']),
+    without('ch_room', ['ag_alex'], { settings: { room: true } }),
+    chat('ch_default', [], { settings: { room: true, defaultRoom: true } }),
+    chat('ch_one', ['ag_alex']),
+    chat('ch_gone', ['ag_alex', 'ag_sam'], { archivedAt: 1 }),
+    { ...chat('ch_left', ['ag_alex', 'ag_sam']), members: [member('ch_left', 'human', 5), member('ch_left', 'ag_alex'), member('ch_left', 'ag_sam')] },
+  ];
+  assert.deepEqual(roomList(list, { query: '', title: (one) => one.id }).map((one) => one.id), ['ch_default', 'ch_mine', 'ch_room']);
+  assert.deepEqual(roomList(list, { query: 'MINE', title: (one) => one.id }).map((one) => one.id), ['ch_mine']);
 });

@@ -25,6 +25,7 @@ import type { NotesUpdated } from '../../../shared/model/notes.ts';
 import { json, type Db, type Row } from '../../db/database.ts';
 import { mayReadMessage, mayReadTask } from '../../people/access.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
+import { isDefaultRoom, syncedRoomRow } from '../../chat/default-room.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
 import { TaskRepo } from '../../tasks/repo.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
@@ -174,7 +175,7 @@ const conversations: Table = {
     },
   },
   write: (row, { s }) => {
-    const { members, ...conversation } = row;
+    const { members, ...conversation } = syncedRoomRow(row); // the default company room stays a room, never archived
     upsert(s.db, 'conversations', conversation);
     // A member that joins here has read what is here (its cursor is this PC's seq, never the other PC's); a read_id is
     // taken after the write (`merged.take`, rows.ts).
@@ -187,7 +188,7 @@ const conversations: Table = {
       );
     }
   },
-  drop: (id, { s }) => s.chats.remove(id),
+  drop: (id, { s }) => { if (!isDefaultRoom(id)) s.chats.remove(id); }, // the default company room is never deleted
   emit: (id, { s }) => { if (s.chats.get(id)) s.bus.emit('conversation.upserted', s.chats.summary(id)); },
   employee: (row, personId) => Array.isArray(row.members) && (row.members as Wire[]).some((member) => member.member_id === personId),
 };

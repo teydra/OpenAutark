@@ -150,6 +150,7 @@ function engineConfig(config: LiveVoiceConfig, voice: string): VoiceEngineConfig
     model: config.model,
     instructions: context ? `${config.instructions}\n\n${context.slice(0, CONTEXT_MAX)}` : config.instructions,
     voice,
+    speed: config.speed,
     history: config.history,
     handOver: true,
     ...(config.vocabulary ? { vocabulary: config.vocabulary } : {}),

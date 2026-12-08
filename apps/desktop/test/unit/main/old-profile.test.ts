@@ -58,12 +58,22 @@ test('the support floor is one number for main and runtime', () => {
   assert.equal(MIN_UPGRADE_SCHEMA, RUNTIME_FLOOR);
 });
 
-test('a schema-91 profile goes aside whole and byte for byte; the fresh folder starts at this schema and notes where it lies', (t) => {
+test('data of every released schema stays where it is, also after the repair screen of an earlier version', (t) => {
+  const parent = temp(t);
+  for (const schema of [91, 102, 103]) {
+    const data = path.join(parent, `s${schema}`);
+    oldProfile(data, schema); // its boot.json: 0.3.28 stopped at the repair screen
+    assert.equal(oldProfileVerdict(data, VERSION), undefined, `schema ${schema}`);
+    assert.deepEqual(moveAsideOldProfile({ dataDir: data, version: VERSION }), { kind: 'none' });
+  }
+});
+
+test('a schema-90 profile goes aside whole and byte for byte; the fresh folder starts at this schema and notes where it lies', (t) => {
   const parent = temp(t);
   const data = path.join(parent, 'Autark');
-  oldProfile(data, 91);
+  oldProfile(data, 90);
   // Without the fix the runtime refuses it (the repair screen of 0.3.28; its open leaves the file in WAL mode, as there).
-  assert.throws(() => openDatabase({ file: path.join(data, 'workforce.db'), dataDir: data, version: VERSION }), (error: unknown) => isUpgradeError(error) && error.stage === 'migration_failed' && error.dataSchema === 91);
+  assert.throws(() => openDatabase({ file: path.join(data, 'workforce.db'), dataDir: data, version: VERSION }), (error: unknown) => isUpgradeError(error) && error.stage === 'migration_failed' && error.dataSchema === 90);
   const before = hashes(data);
 
   const result = moveAsideOldProfile({ dataDir: data, version: VERSION, now: () => NOW });
@@ -73,11 +83,11 @@ test('a schema-91 profile goes aside whole and byte for byte; the fresh folder s
   assert.deepEqual(hashes(aside), before, 'every file of the old profile, unchanged, under the dated name');
   assert.deepEqual(readdirSync(data).sort(), ['logs', OLD_PROFILE_FILE], 'the fresh folder holds only the note and the log line');
   const log = readFileSync(path.join(data, 'logs', 'main.log'), 'utf8');
-  assert.match(log, /old profile set aside \(older_schema, schema 91\): Autark-old-2026-12-04T18-30-00 – nothing deleted/);
+  assert.match(log, /old profile set aside \(older_schema, schema 90\): Autark-old-2026-12-04T18-30-00 – nothing deleted/);
   assert.ok(!log.includes(parent), 'no path beyond the folder name in the log');
 
   const note = parseOldProfileNote(readFileSync(path.join(data, OLD_PROFILE_FILE), 'utf8'));
-  assert.deepEqual(note, { reason: 'older_schema', schema: 91, path: aside, at: NOW });
+  assert.deepEqual(note, { reason: 'older_schema', schema: 90, path: aside, at: NOW });
   assert.equal(oldProfileLine(note!), `Your old Autark data is kept in ${aside}. Nothing was deleted.`);
 
   // The runtime's start on the fresh folder: a first run at this version's schema.
@@ -153,7 +163,7 @@ test('data only in the folder of the old name: that folder stays, "Autark" start
 test('a folder that stays busy is not moved: nothing changes and the repair screen shows as before', (t) => {
   const parent = temp(t);
   const data = path.join(parent, 'Autark');
-  oldProfile(data, 91);
+  oldProfile(data, 90);
   const before = hashes(data);
   let tries = 0;
   const waits: number[] = [];
@@ -181,7 +191,7 @@ test('a folder that stays busy is not moved: nothing changes and the repair scre
 test('Windows: an open file in the folder (as Chromium\'s lockfile once the lock is taken) blocks the real rename – nothing moves', { skip: process.platform !== 'win32' }, (t) => {
   const parent = temp(t);
   const data = path.join(parent, 'Autark');
-  oldProfile(data, 91);
+  oldProfile(data, 90);
   const handle = openSync(path.join(data, 'lockfile'), 'w');
   try {
     const result = moveAsideOldProfile({ dataDir: data, version: VERSION, now: () => NOW, sleep: () => undefined });
@@ -197,7 +207,7 @@ test('another company\'s folder beside it is not touched; the dated name is no c
   const companies = path.join(temp(t), 'Autark Companies');
   const old = path.join(companies, 'company-2');
   const current = path.join(companies, 'company-3');
-  oldProfile(old, 91);
+  oldProfile(old, 90);
   writeOldProfile(current);
   const other = hashes(current);
   mkdirSync(path.join(companies, 'company-2-old-2026-12-04T18-30-00'));
@@ -210,7 +220,7 @@ test('another company\'s folder beside it is not touched; the dated name is no c
 
 test('Linux/macOS: a folder a running instance holds (SingletonLock of a live process) is left alone', { skip: process.platform === 'win32' }, (t) => {
   const data = path.join(temp(t), 'Autark');
-  oldProfile(data, 91);
+  oldProfile(data, 90);
   symlinkSync(`${os.hostname()}-${process.pid}`, path.join(data, 'SingletonLock'));
   assert.equal(heldByRunningApp(data, 'linux'), true);
   assert.deepEqual(moveAsideOldProfile({ dataDir: data, version: VERSION }), { kind: 'held' });

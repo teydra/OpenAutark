@@ -17,7 +17,8 @@ import { Bus } from '../../../src/runtime/bus.ts';
 import { ManualClock } from '../fakes.ts';
 import type { SpawnFn } from '../../../src/runtime/system/supervisor.ts';
 import { isAcpPlan } from '../../../src/shared/model/providers.ts';
-import { cliRowView, needsSignIn, PC_CLIS, PROVIDER_NAMES, providerGroup, SIGN_IN, SIGN_OUT } from '../../../src/ui/settings/providers.ts';
+import { cliRowView, needsSignIn, PC_CLIS, providerGroup, SIGN_IN, SIGN_OUT } from '../../../src/ui/settings/providers.ts';
+import { PROVIDER_NAMES } from '../../../src/shared/model/providers.ts';
 import { account, acpAgent, fakeFinder, fakeSpawn, testSupervisor, tick } from './fakes.ts';
 
 const DATA = path.resolve('fake-data');
@@ -99,7 +100,7 @@ test('kimi: a login in the default home is found by the ACP probe and adopted af
   assert.deepEqual([added.home, added.auth, added.state, h.folders], [home, 'cli', 'needs_login', [home]]);
   const window = h.other.calls.find((call) => call.options.env?.WORKFORCE_TERMINAL_EXE === '/bin/kimi');
   assert.ok(window, 'the sign-in runs in a visible terminal window');
-  assert.equal(window.options.env?.WORKFORCE_TERMINAL_ARGS, JSON.stringify(['login']));
+  assert.equal(window.options.env?.WORKFORCE_TERMINAL_ARGS, 'login');
   assert.equal(window.options.env?.KIMI_CODE_HOME, home);
   assert.equal(window.options.cwd, NEUTRAL);
 

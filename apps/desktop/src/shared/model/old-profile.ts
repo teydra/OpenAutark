@@ -5,8 +5,8 @@
 // merged into Methods by module augmentation.
 // Owns: these shapes, the support floor and the old folder name. Never: behaviour (main/old-profile.ts, db/upgrade.ts).
 
-/** Schema of v0.3.9, the oldest data this app upgrades directly (db/migrate.ts re-exports it). */
-export const MIN_UPGRADE_SCHEMA = 103;
+/** Schema of v0.3.3, the first public release: the oldest data this app upgrades directly (db/migrate.ts re-exports it). */
+export const MIN_UPGRADE_SCHEMA = 91;
 /** The data folder of the product's old name. Releases up to 0.3.17 moved it to "Autark" once – only while "Autark" held no database yet. */
 // Detect data left at the original path; remove only once pre-rename profiles no longer need detection or recovery.
 export const OLD_FOLDER = 'Proactive Agent Workforce';
