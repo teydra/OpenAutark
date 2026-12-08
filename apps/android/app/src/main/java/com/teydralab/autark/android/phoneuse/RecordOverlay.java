@@ -1,6 +1,8 @@
 // Owns: the phone's recording state for an input secret (owner 06.12.2026: "irgendwas zeichnen oder so, was ich nicht
-// will, dass die KI das sieht"): a full-screen layer with a red frame and a red bar "Recording for <agent>: do it now, tap ✓
-// when done" with ✓ and ✕ (a tap on the bar's words moves it to the other edge, so it never covers what the person needs).
+// will, dass die KI das sieht"): a full-screen layer with a red frame and a red bar that says what to do and why it is safe
+// ("Enter your code now – the AI can't see it.") over two buttons with words, "✓ Done" (white, the one to tap) and "✕ Cancel"
+// (Stanislaus's first try, 08.12.2026: "Aufnahme für Sara" and bare ✓/✕ – he tapped ✕). A tap on the bar's words moves it to
+// the other edge, so it never covers what the person needs. Its words are in the profile language (UiLang), held here only.
 // It takes the person's own touches – one finger, a faint trail while it is down – and hands each finished stroke to
 // UseService, which reads the element under it and passes the stroke on to the app below while this layer lets touches
 // through (passThrough). FLAG_SECURE keeps the layer and its trail out of every screenshot and screen recording. A finger
@@ -15,6 +17,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -42,25 +45,25 @@ final class RecordOverlay {
         void cancel();
     }
 
-    private static final int RED = 0xFFD32F2F;
+    private static final int RED = 0xFFD32F2F, GREEN = 0xFF1B5E20;
     private final Context context;
     private final WindowManager windows;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final String line;
+    private final String line, doneLabel, cancelLabel;
     private final Listener listener;
     private FrameLayout root;
     private WindowManager.LayoutParams params;
     private LinearLayout bar;
     private boolean atTop = true;
 
-    RecordOverlay(Context context, String by, Listener listener) {
+    RecordOverlay(Context context, Listener listener) {
         this.context = context;
         this.windows = context.getSystemService(WindowManager.class);
         this.listener = listener;
-        String agent = by == null || by.trim().isEmpty() ? "the AI" : by.trim();
-        this.line = UiLang.german(context)
-                ? "Aufnahme für " + agent + ": jetzt eingeben, dann ✓ tippen. Eine Berührung nach der anderen."
-                : "Recording for " + agent + ": do it now, tap ✓ when done. One touch at a time.";
+        boolean german = UiLang.german(context);
+        this.line = german ? "Gib jetzt deinen Code ein – die KI sieht ihn nicht." : "Enter your code now – the AI can't see it.";
+        this.doneLabel = german ? "✓ Fertig" : "✓ Done";
+        this.cancelLabel = german ? "✕ Abbrechen" : "✕ Cancel";
     }
 
     /** Puts the layer up; false when Android refused it (nothing is recorded then). Any thread. */
@@ -112,9 +115,8 @@ final class RecordOverlay {
         root.addView(trail, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         bar = new LinearLayout(context);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(12 * dp, 8 * dp, 8 * dp, 8 * dp);
+        bar.setOrientation(LinearLayout.VERTICAL);
+        bar.setPadding(14 * dp, 12 * dp, 12 * dp, 12 * dp);
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(RED);
         shape.setCornerRadius(14 * dp);
@@ -123,11 +125,20 @@ final class RecordOverlay {
         TextView words = new TextView(context);
         words.setText(line);
         words.setTextColor(Color.WHITE);
-        words.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        words.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        words.setTypeface(Typeface.DEFAULT_BOLD);
         words.setOnClickListener((view) -> moveBar());
-        bar.addView(words, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        bar.addView(button("✓", dp, listener::done), new LinearLayout.LayoutParams(48 * dp, 48 * dp));
-        bar.addView(button("✕", dp, listener::cancel), new LinearLayout.LayoutParams(48 * dp, 48 * dp));
+        bar.addView(words, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout buttons = new LinearLayout(context);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setGravity(Gravity.END);
+        LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        row.topMargin = 10 * dp;
+        bar.addView(buttons, row);
+        buttons.addView(button(cancelLabel, false, dp, listener::cancel));
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        gap.leftMargin = 10 * dp;
+        buttons.addView(button(doneLabel, true, dp, listener::done), gap);
         FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP);
         place.setMargins(10 * dp, 36 * dp, 10 * dp, 36 * dp);
         root.addView(bar, place);
@@ -145,13 +156,20 @@ final class RecordOverlay {
         params.gravity = Gravity.TOP | Gravity.START;
     }
 
-    private TextView button(String label, int dp, Runnable action) {
+    /** A button with its word: the primary one (✓) white with dark text, the other outlined, both at least 48 dp high. */
+    private TextView button(String label, boolean primary, int dp, Runnable action) {
         TextView button = new TextView(context);
         button.setText(label);
-        button.setTextColor(Color.WHITE);
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
         button.setGravity(Gravity.CENTER);
-        button.setContentDescription("✓".equals(label) ? "Done" : "Discard");
+        button.setMinHeight(48 * dp);
+        button.setPadding(18 * dp, 0, 18 * dp, 0);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setCornerRadius(24 * dp);
+        if (primary) { shape.setColor(Color.WHITE); button.setTextColor(GREEN); }
+        else { shape.setColor(Color.TRANSPARENT); shape.setStroke(2 * dp, Color.WHITE); button.setTextColor(Color.WHITE); }
+        button.setBackground(shape);
         button.setOnClickListener((view) -> action.run());
         return button;
     }

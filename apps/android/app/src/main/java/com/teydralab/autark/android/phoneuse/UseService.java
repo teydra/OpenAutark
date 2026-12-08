@@ -275,7 +275,7 @@ public final class UseService extends AccessibilityService {
                 case "type": { String now = type(job, Json.str(args, "text")); return now == null ? Json.map() : Json.map("text", now); }
                 case "key": return Json.map("key", key(step, Json.str(args, "key")));
                 case "open": return open(Json.str(args, "url"), Json.str(args, "package"), Json.str(args, "app"));
-                case "record": return record(by, Json.num(args, "seconds", RECORD_SECONDS));
+                case "record": return record(Json.num(args, "seconds", RECORD_SECONDS));
                 case "gesture": replay(args); return Json.map();
                 default: throw new UseError("bad_request", "Unknown step " + op + ".");
             }
@@ -881,7 +881,7 @@ public final class UseService extends AccessibilityService {
      * "timeout"; neither keeps anything. A recording the app got more of than the recorder (RecordRule.incomplete) answers
      * "conflict" and keeps nothing either. Never logs a point or a label.
      */
-    private Map<String, Object> record(String by, long askedSeconds) throws UseError {
+    private Map<String, Object> record(long askedSeconds) throws UseError {
         if (!interactive()) throw new UseError("conflict", "The screen is off; the person turns it on first. Nothing was recorded.");
         long seconds = Math.max(5, Math.min(RECORD_SECONDS, askedSeconds));
         int[] size = screen();
@@ -906,7 +906,7 @@ public final class UseService extends AccessibilityService {
         java.util.concurrent.atomic.AtomicInteger passed = new java.util.concurrent.atomic.AtomicInteger();
         int[] lostFingers = { 0 }, cancelledPasses = { 0 }, tooMany = { 0 };
         Runnable incomplete = () -> { if (ended.compareAndSet(null, "lost")) finish.countDown(); };
-        RecordOverlay overlay = new RecordOverlay(this, by, new RecordOverlay.Listener() {
+        RecordOverlay overlay = new RecordOverlay(this, new RecordOverlay.Listener() {
             @Override public void stroke(long downAt, List<float[]> points) {
                 if (ended.get() != null || points.isEmpty()) return;
                 passOn.execute(() -> {

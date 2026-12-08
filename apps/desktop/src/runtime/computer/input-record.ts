@@ -121,12 +121,12 @@ function parseRecorded(stdout: string): Recorded {
 }
 
 /** Runs the recorder over `window` until ✓, ✕, the time limit or `signal`; holds the pointer lease and blocks screenshots meanwhile. */
-export async function recordWindow(deps: ComputerInputDeps, input: { window: WindowInfo; agent: string; caller?: ComputerCaller; signal?: AbortSignal; seconds?: number }): Promise<Recorded> {
+export async function recordWindow(deps: ComputerInputDeps, input: { window: WindowInfo; german: boolean; caller?: ComputerCaller; signal?: AbortSignal; seconds?: number }): Promise<Recorded> {
   if (deps.platform !== 'win32') throw new WorkforceError('unavailable', 'Recording a private input on a PC works on Windows for now. Nothing was recorded.');
   const rect = input.window.rect;
   if (!rect) throw new WorkforceError('unavailable', 'The window reports no position. Nothing was recorded.');
   const seconds = input.seconds ?? RECORD_SECONDS;
-  const request = Buffer.from(JSON.stringify({ seconds, rect, agent: input.agent.slice(0, 40) }), 'utf8').toString('base64');
+  const request = Buffer.from(JSON.stringify({ seconds, rect, german: input.german }), 'utf8').toString('base64');
   deps.lease.check(input.caller);
   const end = deps.lease.begin(input.caller, input.window.hwnd);
   deps.setRecording(true);
