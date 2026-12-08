@@ -117,6 +117,8 @@ export function personTarget(s: ContextDeps, person: { id: string; name: string;
 }
 
 export interface RouteWork {
+  /** The work's own row, when it has one (row first, owner after) – never its own "similar work". */
+  id?: string;
   title: string;
   notes: string;
   files?: Pick<Attachment, 'name'>[];
@@ -135,7 +137,7 @@ export function routeContext(s: ContextDeps, work: RouteWork, targets: readonly 
   };
   let similar: string[] = [];
   try {
-    similar = relatedWork(s, `${work.title}\n${notes}`, SIMILAR).map((hit) => `- "${excerpt(hit.title, 100)}" – ${holder(hit.assigneeKind, hit.assigneeId)}`);
+    similar = relatedWork(s, `${work.title}\n${notes}`, SIMILAR, (row) => row.id === work.id).map((hit) => `- "${excerpt(hit.title, 100)}" – ${holder(hit.assigneeKind, hit.assigneeId)}`);
   } catch (error) { s.log?.warn('router: similar work unreadable', { error: String(error) }); }
   const parts = [
     '## The work',
