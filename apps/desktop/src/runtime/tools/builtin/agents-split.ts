@@ -34,7 +34,6 @@ import { turnCwd } from '../../git/records.ts';
 import { STEPS_MAX, stepsText } from '../../splits/results.ts';
 import { PICK_IDS, TEMPERATURE_MAX } from '../../splits/validate.ts';
 import { splitPrevious } from '../../agents/split-turn.ts';
-import { MODEL_REQUESTED } from '../../routing/previous.ts';
 import { preview } from './models.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { myGroup, ownThread, tellTool } from './agents-split-tell.ts';
@@ -112,8 +111,7 @@ async function insteadOf(ctx: ToolContext, part: SplitGroupView['splits'][number
     const route = await preview(ctx, { conversationId: ctx.conversationId, mode: ctx.mode, taskId: ctx.taskId, split: { splitId: part.id } }, previous, true);
     if (route.modelId === part.model) return undefined;
     const name = (id: string) => services.catalog.get(id)?.name ?? id;
-    const [lead] = route.reason.split(' · ');
-    const why = lead === MODEL_REQUESTED ? `asked for ${name(part.model)} – it runs as the newest of its family` : lead;
+    const [why] = route.reason.split(' · ');
     return `${why.charAt(0).toUpperCase()}${why.slice(1)}. It will run on ${name(route.modelId)} (${route.modelId}).`;
   } catch {
     return undefined;

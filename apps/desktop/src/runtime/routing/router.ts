@@ -12,8 +12,9 @@
 //   whatever pins, asks for or stands in for a model (30.11.2026, accounts/paid-lock.ts; pool.ts applies it).
 //   → at a boundary (no session, a cold cache, a fold; also a preview and a part's first turn):
 //     my own model.set – the kind of model I asked for (need.ts) or the model I named (B-079: it beats my start model; a
-//       request nothing meets leaves the start model in place; D1: a named model that cannot run now leaves the turn on
-//       the model it is on, else on the strongest model at least at its tier and at most its list price)
+//       request nothing meets leaves the start model in place). 08.12.2026: a model I name runs in that very version; while
+//       it cannot, its family's newest stands in, else (D1) the turn stays on the model it is on, else on the strongest
+//       model at least at its tier and at most its list price – the reason leads with why)
 //     → the agent's start model (the person's or a lead's choice for this agent, or its own – ModelPolicy.pin)
 //     → the Settings use (settings.json Models: agents the Work model, runtime helper calls the Decisions model –
 //       routing/pins.ts), then for helper calls the helper default (helper-default.ts) on its qualifying plan accounts
@@ -215,9 +216,16 @@ export class RouterImpl implements Router {
       leadNote = NO_FIT_TEXT[need.kind];
     }
     const named = !need && asking ? resolvePin(models, previous!.modelId, order) : undefined; // D5: older id forms too
-    const runs = named ? candidates.entryFor(named) : undefined; // an older version I named runs as its family's newest
-    const asked = runs ? ranked.find((entry) => entry.model.id === runs.model.id) : undefined;
-    if (asked) return decide(asked, BY_REQUEST, [fallbackReason, `${MODEL_REQUESTED} · ${categoryLabel(category)}`].filter(Boolean).join(' · '), true); // same kind of work: my settled effort goes with me
+    // A model I name wins, in the version I named: the newest-per-family rule is for what the router picks itself. Only
+    // while it cannot run does its family's newest stand in, and the reason says why.
+    const own = named && candidates.bounded.some((model) => model.id === named.id) ? candidates.runs(named) : undefined;
+    const newer = named && !own ? candidates.entryFor(named) : undefined;
+    const asked = own ?? ranked.find((entry) => entry.model.id === newer?.model.id);
+    if (asked) {
+      if (!own) leadNote = askedMiss({ s, request, pool: candidates, named, category, now });
+      const how = own ? MODEL_REQUESTED : `${asked.model.name} stands in`;
+      return decide(asked, BY_REQUEST, [fallbackReason, how, categoryLabel(category)].filter(Boolean).join(' · '), true); // same kind of work: my settled effort goes with me
+    }
     // D1: a model I named that cannot run now – my turn stays on the model it is on (its session and cache), else the strongest
     // model at least at its tier and at most its list price, else Auto below. The reason says first what I asked for and
     // why it cannot run.

@@ -8,7 +8,8 @@
 // and accounts.candidates (accounts/candidates.ts) lists it before the same model's paying keys, whatever their priority.
 // Last, the newest version of each model family (models/family.ts) stands for the older ones that can run now (owner
 // 14.11.2026: "Warum Fabel Fünf. Eins … 5.2"): an older version leaves the entries while a newer one of its family is in
-// them, and entryFor maps a named older version to it. A pin of the older version still runs it (unusable is unchanged).
+// them, and entryFor maps an older version to it. This is for automatic picks: a pin of the older version still runs it
+// (unusable is unchanged), and so does a model named for a turn or a part (router.ts, 08.12.2026).
 // 17.11.2026 (the model settles): `runs` answers whether one model can run this turn at all – usable, inside the band, with an
 // account under the same rule –, whatever its tier or version: the model a live session is on stays while it can.
 // `whole` is the same pool as if every enabled account were healthy and nothing excluded (a used-up plan included, paying
