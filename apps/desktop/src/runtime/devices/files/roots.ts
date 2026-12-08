@@ -27,7 +27,7 @@ import { SECURITY_DIR } from '../../../shared/model/security-settings.ts';
 import { MAX_LOGIN_FILE } from '../../accounts/login-file.ts';
 import { topicOfRel } from '../../security/topics.ts';
 import { isStamp } from '../../../shared/stamp.ts';
-import { isCeoPc, links, selfId } from '../sync/home.ts';
+import { homesOf, isCeoPc, links, selfId } from '../sync/home.ts';
 import { planLink, planPeers } from '../sync/plan-peers.ts';
 import type { Tree } from './scan.ts';
 
@@ -52,13 +52,13 @@ function ceoPcs(s: Pick<RuntimeServices, 'db'>): string[] {
   return links(s.db).filter(({ link }) => link.kind === 'ceo').map(({ record }) => record.id);
 }
 
-/** The other PCs `agentId` is at home on, as this PC sees it: my own linked PCs among the one it runs on and its `homes`; empty when this PC is none of them. */
+/** The other PCs `agentId` is at home on, as this PC sees it: my own linked PCs among the one it runs on and its homes (sync/home.ts homesOf); empty when this PC is none of them. */
 export function homePeers(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'org'>>, agentId: string): string[] {
   try {
     const agent = s.org?.get(agentId);
     const self = selfId(s.db);
     if (!agent || agent.archivedAt || !self) return [];
-    const all = new Set([agent.deviceId || self, ...(agent.homes ?? [])]);
+    const all = new Set([agent.deviceId || self, ...homesOf(s.db, agent)]);
     return all.has(self) ? [...all].filter((id) => id !== self && isCeoPc(s.db, id)) : [];
   } catch {
     return [];

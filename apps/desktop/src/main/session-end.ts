@@ -12,6 +12,8 @@
 // receive it; every BrowserWindow gets the handler as well.
 // B-080 wave 3: sessionEnded is that callback – the quit mark first, then one line in main.log written at once
 // (main-log.ts lineNow), so the next start reads a restart, shutdown or sign-out instead of a silent end.
+// Windows sends no before-quit at a session's end, so the goodbye (devices.bye – with the agents' hand-over to another PC)
+// goes from here too: sent and not waited for.
 // Owns: watching for the end of the session. Never: writes the file itself, quits the app or delays the
 // session end (no 'query-session-end' handler: a cancelled shutdown would leave a wrong mark).
 
@@ -29,11 +31,12 @@ let watcher: BaseWindow | undefined; // held for the app's lifetime
 /** The line main.log gets when the system ends the session. */
 export const SESSION_END_LINE = 'the system ends the session (restart, shutdown or sign-out)';
 
-/** B-080 wave 3: what the end of the session does – the quit mark {by: 'system'}, then the main.log line; both synchronous. */
-export function sessionEnded(marks: { quit(by: 'system'): void }, log: { lineNow(message: string): void }): () => void {
+/** B-080 wave 3: what the end of the session does – the quit mark {by: 'system'}, then the main.log line (both synchronous), then `goodbye`. */
+export function sessionEnded(marks: { quit(by: 'system'): void }, log: { lineNow(message: string): void }, goodbye?: () => Promise<unknown>): () => void {
   return () => {
     marks.quit('system');
     log.lineNow(SESSION_END_LINE);
+    try { void goodbye?.().catch(() => undefined); } catch { /* no runtime to tell: another PC takes over after a minute */ }
   };
 }
 

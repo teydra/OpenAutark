@@ -57,7 +57,7 @@ export function patchedAgent(agent: Agent, patch: Partial<Agent>, rules: PatchRu
   if (has('modelPolicy')) next.modelPolicy = cleanObject(patch.modelPolicy ?? {}, 'model policy');
   if (has('team')) next.team = cleared('team') ? undefined : cleanText(patch.team, 'team', 80).trim() || undefined;
   if (has('deviceId')) next.deviceId = cleared('deviceId') ? undefined : cleanText(patch.deviceId, 'device', 80);
-  if (has('homes')) next.homes = cleanHomes(patch.homes); // Umzug 21.11.2026: the PCs it is at home on; none = it waits for its PC
+  if (has('homes')) next.homes = cleanHomes(patch.homes); // the PCs it is at home on; none = all of the person's own (devices/sync/home.ts homesOf)
   if (has('voice')) {
     if (cleared('voice')) next.voice = undefined;
     else {

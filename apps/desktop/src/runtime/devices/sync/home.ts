@@ -11,8 +11,9 @@
 // CEO PC that knows it. An agent's schedule fires on one PC only (firesHere); the person's posts on every PC of theirs,
 // each post with a fixed id (scheduleFiresHere).
 // Umzug 21.11.2026, identity-sync P6c: the agent's lease is its row's device (where it runs; the time of that change is the
-// unit's). goesOn / standIn – which of the agent's homes (Agent.homes) takes the lease once the holder has been out of reach
-// for TAKEOVER_MS (takeover.ts acts on it) – never a communication-only device (identity-sync P9, devices/comm-only.ts: no
+// unit's). homesOf – the PCs an agent is at home on (08.12.2026): the ones its row names, none named = all of the person's
+// own PCs as the links say now. goesOn / standIn – which of them takes the lease once the holder is gone (isGone;
+// takeover.ts acts on it) – never a communication-only device (identity-sync P9, devices/comm-only.ts: no
 // agent runs there). No "settled" gate any more: the record entries are units that merge by id, so the work of two devices
 // that both ran the agent meets at their next link-up (kinds/record.ts).
 // Owns: these reads. Never: writes, dials or decides wakes (the dispatcher's gate, wakes.ts hands them over).
@@ -20,6 +21,7 @@
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Device } from '../../../shared/model/devices.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
+import { UPDATE_GRACE_MS } from '../../../shared/model/launch.ts';
 import { DevicesRepo, type DeviceRecord } from '../repo.ts';
 import { fromEmployer } from './employee.ts';
 import { commOnlyDevice } from '../comm-only.ts';
@@ -99,7 +101,7 @@ export function homeElsewhere(services: Pick<RuntimeServices, 'db' | 'org'>, age
 export const ownWake = (source: string | undefined): boolean => source?.startsWith('system-prompt') ?? false;
 
 /** Umzug 21.11.2026: how long an agent's PC is out of reach here before another PC goes on with it (standIn). */
-export const TAKEOVER_MS = 120_000;
+export const TAKEOVER_MS = 60_000;
 /** Since when this runtime watches its links for a takeover (takeover.ts attach), by database. */
 const watching = new WeakMap<object, number>();
 
@@ -115,26 +117,55 @@ export function liveHomes(db: RuntimeServices['db'], homes: readonly string[]): 
   return [...new Set(homes)].filter((id) => { const record = id === self ? undefined : repo.get(id); return !record || linkOf(record)?.kind === 'ceo'; });
 }
 
+/** The ids of the person's own PCs: this one and the 'ceo' links, none communication only (P9: no agent runs there). */
+export function ownPcIds(db: RuntimeServices['db']): string[] {
+  const own = links(db).filter(({ link }) => link.kind === 'ceo').map(({ record }) => record.id).sort();
+  return [selfId(db), ...own].filter((id) => id && !commOnlyDevice(db, id));
+}
+
+/**
+ * The PCs `agent` is at home on – what an agent's `homes` means. Its row names them, or none: all of the person's own PCs,
+ * one linked later too. An agent of the company this PC is an employee of is not at home on the seat's own PCs.
+ */
+export function homesOf(db: RuntimeServices['db'], agent: { id: string; homes?: readonly string[] }): string[] {
+  if (agent.homes?.length) return liveHomes(db, agent.homes);
+  return fromEmployer(db, agent.id) ? [] : ownPcIds(db);
+}
+
+/**
+ * Whether a PC of mine that is out of reach here counts as gone at `now` – the one rule for who goes on in its place: out
+ * of reach for TAKEOVER_MS, from the later of its last-seen time and `since`, the start of the watch. One that said goodbye
+ * for an update is not gone before UPDATE_GRACE_MS from that goodbye: an install takes longer than a minute, and its
+ * agents go on there after it (agents/move.ts hands none over for an update).
+ */
+export function isGone(record: Pick<Device, 'lastSeenAt' | 'away'>, since: number, now: number): boolean {
+  if (now - Math.max(record.lastSeenAt ?? 0, since) < TAKEOVER_MS) return false;
+  return record.away?.reason !== 'update' || now - record.away.at >= UPDATE_GRACE_MS;
+}
+
+/** The PC that can go on with `agentId` in place of `from`, its holder: the online home with the smallest id, this PC included. */
+export function nextHome(services: Pick<RuntimeServices, 'db' | 'org' | 'devices'>, agentId: string, from: string): string | undefined {
+  const agent = services.org.get(agentId);
+  if (!agent || agent.archivedAt) return undefined;
+  const online = links(services.db).filter(({ record, link }) => link.kind === 'ceo' && services.devices.online(record.id)).map(({ record }) => record.id);
+  const homes = homesOf(services.db, agent);
+  return [selfId(services.db), ...online].filter((id) => id && id !== from && homes.includes(id) && !commOnlyDevice(services.db, id)).sort()[0];
+}
+
 /**
  * Who takes the lease of an agent whose holder is gone, as this PC sees it. `to`: that PC – the holder is one of my PCs
- * linked here, out of reach for TAKEOVER_MS (from the later of its last-seen time and the start of the watch), and `to` is
- * the online PC with the smallest id among those the agent is at home on (Agent.homes; this PC included) that is not
- * communication only (P9: no agent runs there); `soon`: the
- * holder is not away long enough yet. Nothing of these: it waits (no homes, none of them online, its PC there or unknown).
+ * linked here and gone (isGone), and `to` is nextHome; `soon`: the holder is out of reach but not gone yet. Nothing of
+ * these: it waits (none of its homes online, its PC there or unknown).
  */
 export function goesOn(services: Pick<RuntimeServices, 'db' | 'org' | 'clock' | 'devices'>, agentId: string): { to?: string; soon?: boolean } {
   try {
     const since = watching.get(services.db);
-    const agent = services.org.get(agentId);
-    const homes = agent && !agent.archivedAt ? agent.homes ?? [] : [];
-    const home = homes.length && since !== undefined ? homeElsewhere(services, agentId) : undefined;
+    const home = since === undefined ? undefined : homeElsewhere(services, agentId);
     if (!home || !isCeoPc(services.db, home) || services.devices.online(home)) return {};
-    const self = selfId(services.db);
-    const online = links(services.db).filter(({ record: pc, link }) => link.kind === 'ceo' && pc.id !== home && services.devices.online(pc.id)).map(({ record: pc }) => pc.id);
-    const to = [self, ...online].filter((id) => id && homes.includes(id) && !commOnlyDevice(services.db, id)).sort()[0];
+    const to = nextHome(services, agentId, home);
     if (!to) return {};
     const record = new DevicesRepo(services.db).get(home)!;
-    if (services.clock.now() - Math.max(record.lastSeenAt ?? 0, since!) < TAKEOVER_MS) return { soon: true };
+    if (!isGone(record, since!, services.clock.now())) return { soon: true };
     return { to };
   } catch {
     return {};
@@ -147,15 +178,14 @@ export function standIn(services: Pick<RuntimeServices, 'db' | 'org' | 'clock' |
 }
 
 /**
- * 24.11.2026 (0.3.20, no main PC): whether `record` – a PC linked here – is gone: out of reach for TAKEOVER_MS (from the
- * later of its last-seen time and the start of the watch, as for an agent's PC). Without that watch (takeover.ts attach:
- * no links yet) or without the online view, every PC counts, as before. A gone PC is out of the person's schedules and
- * rings (firstOwnPc), and an agent's work waits for it (awaitedPc).
+ * 24.11.2026 (0.3.20, no main PC): whether `record` – one of my PCs linked here – is out of the person's schedules and
+ * rings: out of reach and gone (isGone, as for an agent's PC). Without that watch (takeover.ts attach: no links yet) or
+ * without the online view, every PC counts, as before. An agent's work waits for a gone PC too (awaitedPc).
  */
 function gone(services: Partial<Pick<RuntimeServices, 'db' | 'clock' | 'devices'>>, record: DeviceRecord): boolean {
   const since = services.db ? watching.get(services.db) : undefined;
   if (since === undefined || !services.clock || !services.devices || services.devices.online(record.id)) return false;
-  return services.clock.now() - Math.max(record.lastSeenAt ?? 0, since) >= TAKEOVER_MS;
+  return isGone(record, since, services.clock.now());
 }
 
 /**

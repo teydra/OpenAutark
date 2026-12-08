@@ -407,7 +407,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   powerMonitor.on('suspend', () => link.power('suspend')); powerMonitor.on('resume', () => { link.power('resume'); desktopUpdates.resumed(); });
   powerMonitor.on('lock-screen', () => link.power('lock')); powerMonitor.on('unlock-screen', () => link.power('unlock'));
   // B-044: the system ends the session (also with the window closed to the tray) – not an unexpected close.
-  watchSessionEnd({ platform, app, powerMonitor, BaseWindow }, sessionEnded(runMarks, log), line => log.line(line)); // B-080 wave 3: and one main.log line at once
+  watchSessionEnd({ platform, app, powerMonitor, BaseWindow }, sessionEnded(runMarks, log, () => link.rpc.call('devices.bye', { reason: 'session-end' })), line => log.line(line)); // B-080 wave 3: and one main.log line at once
 
   // ---------------------------------------------------------------- graceful quit
   app.on('before-quit', beforeDesktopQuit({
