@@ -140,6 +140,16 @@ export interface PageLists {
   done: Array<{ task: Task; row?: WorkRow }>;
 }
 
+/**
+ * The rows "Done today" shows while closed (08.12.2026, Sara's first setup: the first task left the page for the closed
+ * fold and its answer took 4 clicks) – of others' work only: one whose turn still runs (its answer comes after "done"),
+ * one whose room holds lines the person has not read (`news`, its row's dot), and the open one. The person's own ticked
+ * to-dos stay folded.
+ */
+export function stillShown(done: PageLists['done'], news: (taskId: string) => boolean, selected: string | null): PageLists['done'] {
+  return done.filter(({ task, row }) => row !== undefined && (row.running || news(task.id) || task.id === selected));
+}
+
 /** The page's lists on today (see the header). */
 export function pageLists(input: ListsInput): PageLists {
   const { index, now, dayEnd } = input;
