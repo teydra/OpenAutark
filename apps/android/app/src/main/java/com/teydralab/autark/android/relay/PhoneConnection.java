@@ -20,7 +20,9 @@
 // F29 stage 1 (16.11.2026): a channel goes straight to the PC whenever one of its addresses (phoneUse.attach, kept with
 // the PC) answers – Route races them and falls back to the tunnel, the same handshake either way; the direct socket
 // replaces that PC's tunnel. After a resume or a network change the page's PC, if reached through the tunnel, is tried
-// directly once and a direct channel takes its place (home Wi-Fi while mobile data stays up); the tunnel closes.
+// directly once and a direct channel takes its place (home Wi-Fi while mobile data stays up); the tunnel closes. While the
+// page stays on the tunnel it is tried again on DirectAgain's steps (30 s … 5 min, 08.12.2026), with a longer bound for a
+// busy PC's upgrade answer; the addresses on the phone's own networks go first (DirectPipe.nearFirst).
 // 02.12.2026 (identity-sync §6 answer 4): those are the only two ways – the WebRTC way (F25, 16.11.2026) is gone from the
 // phone; WebRTC stays PC ↔ PC. The PC counts this phone's tunnel bytes and says in its STATUS.md when they pass a share
 // of the meeting server's daily budget.
@@ -140,6 +142,8 @@ public final class PhoneConnection {
     private volatile boolean probeNow;
     /** F29: after check(), the page's PC reached through the tunnel is tried directly once. */
     private volatile boolean directNow;
+    /** 08.12.2026: the page on the tunnel tries its PC directly again on these steps, without a resume. */
+    private final DirectAgain directAgain = new DirectAgain();
     /** Why a PC gave this app no channel (floor hint 0.3.29), or null. */
     private volatile PhoneFloor floor;
     private volatile Runnable linked;
@@ -287,8 +291,10 @@ public final class PhoneConnection {
                 settle(order, current, failure);
                 Paired enrolledNow = update(enrol::apply); // P5: a re-enrolment's answer, kept here and stored by the caller
                 if (enrolledNow != null && enrolled != null) enrolled.accept(enrolledNow);
-                if (directNow) { directNow = false; if (tryDirect()) settle(order, current, null); }
-                pause(Math.min(CHECK_MS, links.nextRetry(System.currentTimeMillis())));
+                if (directNow) { directNow = false; directAgain.reset(); if (tryDirect()) settle(order, current, null); }
+                upgrade(order, current);
+                long now = System.currentTimeMillis();
+                pause(Math.min(Math.min(CHECK_MS, links.nextRetry(now)), directAgain.waitMs(now)));
                 current.checkAlive();
                 for (PeerChannel open : links.all()) open.checkAlive();
             } catch (IOException | RuntimeException error) {
@@ -384,6 +390,18 @@ public final class PhoneConnection {
         return Collections.emptyList();
     }
 
+    /** 08.12.2026: while the page rides the tunnel to a PC with addresses, it is tried directly on DirectAgain's steps –
+     *  not only after a resume or a network change. */
+    private void upgrade(List<String> order, RelayLink current) {
+        PeerChannel used = links.used();
+        if (used == null || used.direct() || addressesOf(links.usedPc()).isEmpty()) { directAgain.reset(); return; }
+        long now = System.currentTimeMillis();
+        directAgain.onTunnel(now);
+        if (!directAgain.due(now)) return;
+        if (tryDirect()) { directAgain.reset(); settle(order, current, null); }
+        else directAgain.failed(System.currentTimeMillis());
+    }
+
     /** F29: the page's PC, reached through the tunnel, tried directly once; true when a direct channel took its place –
      *  the tunnel closes (P8: the page's frames moved, the PC answers on its newest channel). */
     private boolean tryDirect() {
@@ -436,7 +454,8 @@ public final class PhoneConnection {
             @Override public void closed() { channelEnded(fp, holder[0], openedAt[0]); }
         };
         Membership company = paired.company; // P5: its signed row goes in the hello, so a PC that has not heard of this phone takes it
-        PeerChannel next = Route.open(DirectPipe.openers(addressesOf(fp), fp), Route.DIRECT_MS, tunnel,
+        PeerChannel next = Route.open(DirectPipe.openers(addressesOf(fp), fp, directOnly ? DirectPipe.UPGRADE_ANSWER_MS : DirectPipe.CONNECT_MS, DirectPipe.ownNets()),
+                directOnly ? Route.UPGRADE_MS : Route.DIRECT_MS, tunnel,
                 (pipe) -> PeerChannel.connect(pipe, seed, paired.deviceId, pcPub, listener, company == null ? null : company.row));
         openedAt[0] = System.currentTimeMillis();
         holder[0] = next;

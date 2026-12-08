@@ -98,14 +98,30 @@ export function globalIpv6(interfaces: InterfacesFn = os.networkInterfaces): str
   return [...new Set(out)];
 }
 
+/** Adapters of this PC's own virtual machines and containers (WSL, Hyper-V, Docker, VirtualBox, VMware, libvirt): no other device reaches them. */
+const VIRTUAL_ADAPTER = /^(vEthernet|WSL|Hyper-V|VirtualBox|VMware|VMnet|vboxnet|docker|br-|veth|virbr|lxcbr|lxdbr|podman|cni)/i;
+
+/** This PC's IPv4 addresses on virtual adapters (VIRTUAL_ADAPTER). */
+function virtualIps(interfaces: InterfacesFn = os.networkInterfaces): Set<string> {
+  const out = new Set<string>();
+  for (const [name, entries] of Object.entries(interfaces())) {
+    if (!VIRTUAL_ADAPTER.test(name)) continue;
+    for (const entry of entries ?? []) if (!entry.internal && entry.family === 'IPv4') out.add(entry.address);
+  }
+  return out;
+}
+
 /**
  * Base URLs other PCs can dial for pairing/peer links (never localhost): tailnet first, then the
- * LAN, this PC's global IPv6 addresses (B-078), link-local (169.254/16, a direct cable) last; 'tailscale' lists
- * tailnet addresses only.
+ * LAN, this PC's global IPv6 addresses (B-078), link-local (169.254/16, a direct cable), and the addresses of its own
+ * virtual adapters last (08.12.2026: a WSL or Hyper-V switch listed before the LAN cost a phone's direct try its window);
+ * 'tailscale' lists tailnet addresses only.
  */
 export function peerAddresses(port: number, interfaces?: InterfacesFn, mode: 'lan' | 'tailscale' = 'lan'): string[] {
   const { lan, tailnet } = lanAddresses(interfaces);
+  const virtual = virtualIps(interfaces);
+  const real = lan.filter((ip) => !virtual.has(ip));
   const v6 = mode === 'tailscale' ? [] : globalIpv6(interfaces).slice(0, MAX_IPV6).map((ip) => `[${ip}]`);
-  const ips = mode === 'tailscale' ? tailnet : [...tailnet, ...lan.filter((ip) => !isLinkLocal(ip)), ...v6, ...lan.filter(isLinkLocal)];
+  const ips = mode === 'tailscale' ? tailnet : [...tailnet, ...real.filter((ip) => !isLinkLocal(ip)), ...v6, ...real.filter(isLinkLocal), ...lan.filter((ip) => virtual.has(ip))];
   return [...new Set(ips)].slice(0, MAX_PEER_ADDRESSES).map((ip) => `http://${ip}:${port}`);
 }
