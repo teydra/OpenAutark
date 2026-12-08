@@ -10,6 +10,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { DecisionService, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { dropThread, threadEvent, threadNews, threadOf } from '../../../src/runtime/tasks/thread.ts';
@@ -224,4 +225,24 @@ test('rebuild tasks P1: a task\'s room is found by its task, never by the id\'s 
   await out.done();
   assert.deepEqual(threadNews(h.s, HUMAN_ID), ['1.3.58'], 'the dot on the task');
   assert.equal(chatTitleFor(h.s, '1.3.58', HUMAN_ID), 'Sign the Windows installer');
+});
+
+test('a quiet completion is unread only for the human giver, until read', () => {
+  const h = setup();
+  threadOf(h.s, h.mine.id);
+  threadOf(h.s, h.given.id);
+  h.chats.send({ conversationId: h.given.id, authorId: HUMAN_ID, body: 'Watching' });
+  const repo = new MessageRepo(h.db);
+  h.clear();
+  h.tasks.finish(h.mine.id, { status: 'done', summary: 'Finished', quiet: true }, 'ag_tom');
+  h.tasks.finish(h.given.id, { status: 'done', summary: 'Finished', quiet: true }, 'ag_tom');
+  assert.ok(threadNews(h.s, HUMAN_ID).includes(h.mine.id));
+  assert.equal(repo.unreadCounts(h.mine.id, HUMAN_ID, 0).unread, 1);
+  assert.equal(repo.unreadCounts(h.given.id, HUMAN_ID, 0).unread, 0);
+  assert.equal(repo.unreadCounts(h.mine.id, 'ag_ada', 0).unread, 0);
+  assert.equal(h.notified.length, 0);
+  const done = h.chats.messages(h.mine.id).at(-1)!;
+  h.chats.markRead(h.mine.id, HUMAN_ID, done.seq);
+  assert.equal(repo.unreadCounts(h.mine.id, HUMAN_ID, done.seq).unread, 0);
+  assert.ok(!threadNews(h.s, HUMAN_ID).includes(h.mine.id));
 });

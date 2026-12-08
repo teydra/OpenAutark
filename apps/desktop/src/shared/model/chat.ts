@@ -126,7 +126,6 @@ export interface MessageMeta {
   scheduleId?: string;
   error?: string; // short safe failure text for failed/stopped messages
   status?: StatusLine; // for kind 'status'
-  toAsker?: true; // an agent's answer in a person's done task (runtime/agents/chat-line.ts): unread for them, wakes no agent
   answer?: { blockKey: string; taskId?: string; summary: string; question?: string }; // for kind 'answer'; question: what the block asked (B-076)
   [key: string]: unknown;
 }

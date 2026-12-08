@@ -90,7 +90,6 @@ export class DeliveryRouter {
     // loop guard (08.12.2026): a wait no longer ends on a line, so two agents waiting on each other would talk unbounded.
     const waiters = agents.filter(agentId => this.waitingTask(message.conversationId, agentId, message.authorId));
     if (waiters.length) this.wakeAll(message, waiters, { fold: true });
-    if (agentLike && message.meta.toAsker && !mentioned.length) return; // the answer to a person's task speaks to them (agents/chat-line.ts)
 
     if (agentLike) {
       // 13.11.2026: a push line reaches every agent here at once (their running turn at its next step).
