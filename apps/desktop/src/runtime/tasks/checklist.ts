@@ -12,11 +12,10 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { isFinished, type ChecklistItem, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, type ChecklistItem, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import { readChecklist } from '../../shared/model/task-plan.ts';
 import type { TaskServiceImpl } from './service.ts';
 
-const ownerOf = (task: Pick<Task, 'assigneeKind' | 'assigneeId'>): string => task.assigneeKind === 'agent' ? task.assigneeId ?? '' : task.assigneeId ?? HUMAN_ID;
 
 /** Hands item `itemId` of task `holderId` to `to` (an agent id, 'human' or a colleague's id); returns the item's task. */
 export async function handOverItem(t: TaskServiceImpl, holderId: string, itemId: string, to: string, by: string): Promise<TaskView> {

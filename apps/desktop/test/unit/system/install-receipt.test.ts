@@ -1,4 +1,4 @@
-// B-080 – an install and its receipt (tasks/recover-notes.ts, tasks/ownership.ts, tools/builtin/app-install.ts, RPC
+// B-080 – an install and its receipt (system/install-record.ts, tasks/ownership.ts, tools/builtin/app-install.ts, RPC
 // system.install): app.install keeps the install with who started it and asks the host; the next start tells the person
 // whether it landed ("Updated to X" / "The update to X did not install · still on Y") and wakes the agent once with the
 // landed or not-landed note (the helper log's last line when it did not land); a start under the same app process
@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { agent, harness } from '../chat/harness.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
-import { buildVersion, dropInstall, installBuild, noteUpdate, readStartNotice, recordStart, type InstallRecord } from '../../../src/runtime/tasks/recover-notes.ts';
+import { buildVersion, dropInstall, installBuild, noteUpdate, readStartNotice, recordStart, type InstallRecord } from '../../../src/runtime/system/install-record.ts';
 import { appInstallTools } from '../../../src/runtime/tools/builtin/app-install.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { OWNER, PHONE, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';

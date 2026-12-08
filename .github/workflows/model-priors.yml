@@ -1,0 +1,81 @@
+# The daily model rating every Autark app reads (08.12.2026): our judgement (apps/desktop/resources/model-priors.json)
+# with Artificial Analysis' list prices and intelligence index, built by scripts/model-priors/generate.mts, checked,
+# put into the R2 bucket openautark-feeds and read back from https://openautark.com/model-priors.json
+# (apps/website/worker/worker.mjs serves it; apps/desktop/src/runtime/models/priors-feed.ts fetches it once a day).
+# A failed fetch, an odd file or a failed upload stops here: the last good copy stays live.
+# Secrets: ARTIFICIAL_ANALYSIS_API_KEY (free AA data API, attribution required – the file's $source and models.list
+# name it), CLOUDFLARE_R2_TOKEN (Cloudflare API token with R2 edit on the openautark account, nothing else).
+name: Model ratings feed
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/desktop/resources/model-priors.json'
+      - 'scripts/model-priors/generate.mts'
+      - 'apps/desktop/src/runtime/models/aa-names.ts'
+      - '.github/workflows/model-priors.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: model-priors
+  cancel-in-progress: false
+
+jobs:
+  feed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      FEED: ${{ runner.temp }}/model-priors.json
+      FEED_URL: https://openautark.com/model-priors.json
+      CLOUDFLARE_ACCOUNT_ID: 2768f7f8b2b0799172576f6eb024cb8a
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.22.2'
+      - name: Build the rating
+        env:
+          ARTIFICIAL_ANALYSIS_API_KEY: ${{ secrets.ARTIFICIAL_ANALYSIS_API_KEY }}
+        run: |
+          if [ -z "$ARTIFICIAL_ANALYSIS_API_KEY" ]; then echo "::error::secret ARTIFICIAL_ANALYSIS_API_KEY is missing"; exit 1; fi
+          node scripts/model-priors/generate.mts --out "$FEED" | tee "$RUNNER_TEMP/report.txt"
+          { echo '### Model ratings feed'; echo '```'; cat "$RUNNER_TEMP/report.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the file
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const feed = JSON.parse(fs.readFileSync(process.env.FEED, "utf8"));
+            const shipped = JSON.parse(fs.readFileSync("apps/desktop/resources/model-priors.json", "utf8"));
+            const fail = (why) => { console.error("::error::" + why); process.exit(1); };
+            if (!/^\d{4}-\d{2}-\d{2}/.test(feed.version)) fail("no dated version");
+            if (!Array.isArray(feed.models) || feed.models.length !== shipped.models.length) fail("model count differs from our judgement");
+            if (!String(feed.$source).includes("Artificial Analysis")) fail("no AA attribution: the prices were not merged");
+            const table = feed.aaIndex || {};
+            const rated = Object.keys(table).length;
+            if (rated < 20) fail("only " + rated + " models in the AA index table – the AA answer looks broken");
+            console.log("ok: version " + feed.version + ", " + feed.models.length + " models, AA index for " + rated + " model bases");
+          '
+      - name: Upload to R2
+        working-directory: apps/website
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_R2_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::error::secret CLOUDFLARE_R2_TOKEN is missing"; exit 1; fi
+          npm ci --no-audit --no-fund
+          npx --no-install wrangler r2 object put openautark-feeds/model-priors.json --remote --file "$FEED" --content-type 'application/json; charset=utf-8'
+      - name: Read it back from the site
+        run: |
+          want=$(sha256sum "$FEED" | cut -d' ' -f1)
+          for try in 1 2 3 4 5 6; do
+            got=$(curl -fsS -H 'Cache-Control: no-cache' "$FEED_URL?check=$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1) || got=none
+            if [ "$got" = "$want" ]; then echo "live: $FEED_URL sha256 $want"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::$FEED_URL does not serve the uploaded file (want $want, got $got)"; exit 1

@@ -8,6 +8,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { signal } from '@preact/signals';
 import type { Account, DetectionReport } from '../../../src/shared/model/providers.ts';
+import { accounts } from '../../../src/ui/lib/store.ts';
+import { clearPlanSignInError, planFlow } from '../../../src/ui/onboarding/plan-status.ts';
 import {
   GOOGLE_ALREADY, INSTALL_WAIT_MS, PLAN_LABELS, SIGN_IN_TEXT, SIGN_IN_WAIT_MS, START_WAIT_MS, cliMissing, installTooLong, signInTimedOut, startPlanSetup, startTooLong,
   type PlanEnv, type PlanProvider, type PlanRpc, type PlanView,
@@ -182,6 +184,35 @@ test('opening the sign-in page again starts the wait over, here and in the runti
   h.accounts.value = [account('acc_new', 'codex')];
   assert.deepEqual(await flow.done, { ok: true, accountId: 'acc_new' });
   assert.equal(h.timers[1].cancelled, true);
+});
+
+test('a late sign-in clears only its own expired error, and retrying clears it immediately', async () => {
+  const h = harness();
+  const waiting = account('acc_new', 'claude', { state: 'needs_login' });
+  accounts.value = [waiting];
+  try {
+    const flow = startPlanSetup('claude', { ...h.env, accounts, show: (view) => { planFlow.value = { running: null, view }; } });
+    await until(() => h.timers.length === 1, 'waiting for the browser');
+    h.timers[0].fire();
+    await flow.done;
+    const error = planFlow.peek().view;
+    assert.equal(error?.text, signInTimedOut(SIGN_IN_WAIT_MS));
+    const other = account('acc_other', 'claude');
+    accounts.value = [waiting, other];
+    assert.equal(planFlow.peek().view, error, 'a different login with the same provider did not fix this one');
+    accounts.value = [{ ...waiting, state: 'ok' }, other];
+    assert.equal(planFlow.peek().view, undefined, 'late success clears the error without another plan-button click');
+    accounts.value = [waiting, other];
+    assert.equal(planFlow.peek().view, undefined, 'signing out again does not restore an old failure');
+    planFlow.value = { running: null, view: error };
+    clearPlanSignInError(other.id);
+    assert.equal(planFlow.peek().view, error);
+    clearPlanSignInError(waiting.id);
+    assert.equal(planFlow.peek().view, undefined, 'the existing row can retry before the runtime answers');
+  } finally {
+    planFlow.value = { running: null };
+    accounts.value = [];
+  }
 });
 
 test('install failure shows its error and adds nothing; Claude uses its own installer name', async () => {

@@ -164,7 +164,7 @@ test('activity and turn ends share the provider cadence; Codex reads even withou
   h.db.close();
 });
 
-test('stale: readings older than two minutes or with a passed reset are flagged; a changed flag is published', async () => {
+test('stale: old readings and passed resets are flagged; signed-out plans stay off the rail', async () => {
   const limits = reading(T0);
   assert.equal(isStale(limits, T0 + 2 * MIN), false);
   assert.equal(isStale(limits, T0 + 2 * MIN + 1), true);
@@ -176,7 +176,7 @@ test('stale: readings older than two minutes or with a passed reset are flagged;
   assert.deepEqual(usageSummaries([plan('acc_k', 'openrouter', { auth: 'api_key' })], T0), [], 'only plans');
   assert.deepEqual(usageSummaries([plan('acc_off', 'claude', { enabled: false, state: 'disabled', limits })], T0 + MIN), [], 'feedback F24: a switched-off plan is not on the rail');
 
-  // A signed-out plan is not checked by the cadence, yet its readings turning stale reach the UI once.
+  // A signed-out plan is not checked by the cadence and does not publish its old readings.
   const h = harness();
   h.repo.save(plan('acc_out', 'claude', { state: 'needs_login', checkedAt: T0, limits }));
   h.service.monitor.start();
@@ -187,11 +187,7 @@ test('stale: readings older than two minutes or with a passed reset are flagged;
   h.clock.advance(2 * MIN + 1); // the work's first STALE_MS judge by the quiet cadence (its reads are on the way)
   h.run();
   await h.settle();
-  assert.equal(h.usage.length, 1);
-  assert.equal(h.usage[0][0].limits?.stale, true);
-  h.run();
-  await h.settle();
-  assert.equal(h.usage.length, 1, 'published once');
+  assert.deepEqual(h.usage, [], 'an expired reading cannot bring a signed-out plan back to the rail');
   assert.deepEqual(h.checks, []);
   assert.equal(h.service.get('acc_out')?.limits?.stale, undefined, 'the stored reading is not rewritten');
   h.db.close();

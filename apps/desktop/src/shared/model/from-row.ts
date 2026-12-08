@@ -130,7 +130,9 @@ export function toTask(row: Row): Task {
   set('origin', originOf(row));
   set('messageId', opt<string>(row.message_id));
   set('parentId', opt<string>(row.parent_id));
-  set('assigneeId', opt<string>(row.assignee_id));
+  const assignee = opt<string>(row.assignee_id);
+  // The person is stored without an id: a row an older PC (0.3.28–0.3.35) still sends with 'human' reads the same.
+  set('assigneeId', task.assigneeKind === 'human' && assignee === HUMAN_ID ? undefined : assignee);
   set('at', optNumber(row.at));
   set('minutes', optNumber(row.minutes));
   set('doneWhen', opt<string>(row.done_when));

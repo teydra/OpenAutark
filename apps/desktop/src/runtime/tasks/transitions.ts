@@ -13,11 +13,11 @@
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isPersonId } from '../../shared/model/people.ts';
-import { isFinished, isPaused, type Task, type TaskResult } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type Task, type TaskResult, ownerOf } from '../../shared/model/tasks.ts';
 import type { TaskService } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
-import { nameOf, tell } from './give.ts';
-import { giverOf } from './names.ts';
+import { tell } from './give.ts';
+import { giverOf, nameOf } from './names.ts';
 
 const EVIDENCE_CAP = 8;
 
@@ -48,10 +48,10 @@ export function pieceEnded(t: TaskServiceImpl, piece: Task, by: string): boolean
   const open = t.repo.children(parent.id).filter((item) => item.id !== piece.id && !isFinished(item.status));
   const own = piece.assigneeKind === 'agent' && piece.assigneeId === owner;
   if (owner === by || (own && open.length)) return false; // it knows, or it was its own to-do and more are open
-  const who = nameOf(t.s, piece.assigneeId ?? 'human');
+  const who = nameOf(t.s, ownerOf(piece));
   const word = piece.status === 'dropped' ? 'dropped' : `finished (${verificationLabel(piece.result)})`;
   const lines = [`${who} ${word} "${excerpt(piece.title, 120)}", a to-do of my quest "${excerpt(parent.title, 120)}".`, ...endNote(piece, giverOf(piece) === owner)];
-  if (open.length) lines.push(`Still open: ${open.slice(0, 6).map((item) => `"${excerpt(item.title, 60)}" (${nameOf(t.s, item.assigneeId ?? 'human')})`).join(', ')}.`);
+  if (open.length) lines.push(`Still open: ${open.slice(0, 6).map((item) => `"${excerpt(item.title, 60)}" (${nameOf(t.s, ownerOf(item))})`).join(', ')}.`);
   else lines.unshift(lastTodoNote(parent)); // the last one: the quest is ready to close
   endWaitOn(t, parent, piece, by);
   tell(t.s, owner, { reason: 'child', taskId: parent.id, note: lines.join('\n') });
@@ -67,7 +67,7 @@ export function lastTodoNote(quest: Pick<Task, 'title' | 'doneWhen'>): string {
 /** A wait on the one who ended a piece ends with it – an answered ask too (its line is the news; answer-receipt.ts wakes the asker). */
 export function endWaitOn(t: TaskServiceImpl, parent: Task | undefined, piece: Task, by: string): void {
   if (!parent || isPaused(parent) || parent.status !== 'waiting' || parent.waitingOn?.on !== 'who') return;
-  if (parent.waitingOn.who === (piece.assigneeId ?? HUMAN_ID)) t.update(parent.id, { status: 'open' }, by);
+  if (parent.waitingOn.who === ownerOf(piece)) t.update(parent.id, { status: 'open' }, by);
 }
 
 /**

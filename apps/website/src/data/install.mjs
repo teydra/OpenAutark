@@ -8,6 +8,9 @@ import { appUrl, release, site } from '../config.mjs';
 const { files, app, macDownload } = release;
 const quarantine = `xattr -dr com.apple.quarantine "/Applications/${app.macBundle}"`;
 
+/** The one-line Linux install (scripts/install-linux.sh in the app's repository). */
+export const linuxInstallLine = 'wget -qO- https://raw.githubusercontent.com/teydra/OpenAutark/main/scripts/install-linux.sh | bash';
+
 export const installSteps = {
   windows: () => `
     <ol>
@@ -25,8 +28,9 @@ export const installSteps = {
     <p>The DMG and ZIP contain the same app, notarized by Apple. If macOS blocks it, stop and contact us.</p>`,
   linux: ({ glibc = false } = {}) => `
     <ol>
-      <li><strong>Download</strong> <code>${files.linux}</code> and make it executable: <code>chmod +x ${files.linux}</code>.</li>
-      <li><strong>Run it.</strong> Needs libnss3 and libasound2 (Ubuntu 24.04: <code>sudo apt install libnss3 libasound2t64</code>), no libfuse2 needed.${glibc ? ' glibc 2.32 or newer.' : ''} It also needs a working Chromium sandbox and a running system keyring. Without a keyring, secrets cannot be stored; there is no plain-text fallback.</li>
+      <li><strong>Install with one line.</strong> Open a terminal, paste this and press Enter: <code>${linuxInstallLine}</code>. It downloads <code>${files.linux}</code>, checks it, adds ${app.name} to your app menu and starts it. It asks for your password only if a system package is missing.</li>
+      <li><strong>Or by hand:</strong> download <code>${files.linux}</code>, make it executable with <code>chmod +x ${files.linux}</code> and run it. A double-click alone does nothing, because a downloaded file is not executable.</li>
+      <li><strong>What it needs.</strong> Needs libnss3 and libasound2 (Ubuntu 24.04: <code>sudo apt install libnss3 libasound2t64</code>), no libfuse2 needed.${glibc ? ' glibc 2.32 or newer.' : ''} It also needs a working Chromium sandbox and a running system keyring. Without a keyring, secrets cannot be stored; there is no plain-text fallback.</li>
     </ol>`,
   android: () => `
     <ol>

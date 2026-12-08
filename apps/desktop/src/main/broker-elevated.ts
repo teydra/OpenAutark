@@ -5,7 +5,7 @@
 // Never: opens a window, takes the single-instance lock (index.ts ends the process before it), takes a script or program
 // path from the command line, starts anything but the shipped script with System32's PowerShell, or detaches it.
 
-import { spawnSync, type SpawnSyncOptions } from 'node:child_process';
+import { spawnSync, type SpawnSyncOptions } from '../host/child-process.ts';
 import { brokerScript, powershellEnv, powershellPath, scriptArgs, spawnOptions } from './broker-setup.ts';
 
 /** install.ps1 (New-ElevationStart) writes these two; nothing else is read from the command line. */

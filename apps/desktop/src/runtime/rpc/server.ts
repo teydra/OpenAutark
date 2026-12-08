@@ -223,10 +223,10 @@ export class RpcServer {
     return { scope, services: this.deps.services(), extras: this.deps.extras(), topics, signal, secure: secureScope(scope) };
   }
 
-  /** Safe error data; unexpected errors are logged (method name only, never params). */
+  /** Safe error data; every error that is not a WorkforceError is logged, also one mapped to a clear reason (method name only, never params). */
   private errorData(error: unknown, method: string): WorkforceErrorData {
     const data = toErrorData(error);
-    if (data.code === 'internal' && !(error instanceof WorkforceError)) {
+    if (!(error instanceof WorkforceError)) {
       let text = error instanceof Error ? error.message : String(error);
       try { text = this.deps.services().secrets?.redact(text) ?? text; } catch { /* secret store not ready */ }
       this.log()?.error('rpc handler failed', { method, error: text.slice(0, 500) });

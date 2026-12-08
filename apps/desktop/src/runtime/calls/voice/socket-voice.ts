@@ -129,7 +129,7 @@ class SocketVoiceSession implements LiveVoiceSession {
 /** The adapter's events as the seam's (the hub's sink); the answer audio goes to `onAudio`. */
 function mapEvents(events: LiveVoiceEvents, onAudio: ((pcm: Uint8Array) => void) | undefined, source: AudioSource): VoiceEngineEvents {
   return {
-    audio: (pcm) => onAudio?.(pcm),
+    audio: (pcm) => { onAudio?.(pcm); events.answerDelta?.(); },
     speechStarted: () => events.speechStarted(),
     answerStarted: () => events.answerStarted(),
     answerDone: () => events.answerDone(),

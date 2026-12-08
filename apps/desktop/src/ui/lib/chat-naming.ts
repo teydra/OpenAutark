@@ -7,17 +7,17 @@
 // or title, else how many are in it). Plain data, so `.ts` modules and unit tests use it; the picture is
 // lib/chat-face.tsx. A task's own thread (its id is the task's, Quests 20.11.2026; marked ConversationSummary.task by the runtime –
 // rebuild tasks P1, never the id's form) is named by its task – the title as
-// the store holds it now (a quest's to-dos too), "Task" while the store holds no copy – as the runtime names it
+// the window's task map holds it now (a quest's to-dos and finished tasks too), "Task" while it holds no copy – as the runtime names it
 // (runtime/chat/titles.ts chatTitleFor), never "Untitled chat".
 // Owns: these per-viewer views of a chat for the UI. Never: stores or derives stored titles (the runtime does).
 
 import type { ConversationSummary, Member } from '../../shared/model/chat.ts';
-import { everyTask } from '../../shared/model/tasks.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { counterpartId, displayTitle } from '../../shared/text/chat-names.ts';
-import { knownAgentMap, settings, tasks, todos } from './store.ts';
+import { knownAgentMap, settings } from './store.ts';
 import { peopleMap } from './people.ts';
 import { selfIdentity } from './self-identity.ts';
+import { taskViews } from './task-map.ts';
 
 type ChatMembers = Pick<ConversationSummary, 'members'>;
 type ChatNaming = Pick<ConversationSummary, 'title' | 'titleNamed' | 'settings' | 'members' | 'task'> & { id?: string };
@@ -27,9 +27,9 @@ export const UNTITLED_CHAT = 'Untitled chat';
 /** A task the store holds no copy of – its thread's title, a live run's task. */
 export const UNKNOWN_TASK = 'Task';
 
-/** The title of task `id` as the store holds it (a quest's to-do too), else undefined. */
+/** The title of task `id` as the window holds it (a quest's to-do and a finished task too), else undefined. */
 export function taskTitle(id: string): string | undefined {
-  return everyTask(tasks.value, todos.value).get(id)?.title;
+  return taskViews.value.get(id)?.title; // the map, not the open lists: an ended task keeps its name
 }
 
 /** A member's display name, undefined when unknown: the caller as the profile button names them, an agent (an archived one too), a person. */

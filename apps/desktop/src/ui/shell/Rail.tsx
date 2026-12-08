@@ -18,6 +18,8 @@ import { QuotaRail } from './QuotaRail.tsx';
 import { ProfileButton } from './ProfileMenu.tsx';
 import { desktopBubble } from './DesktopBubbleHandle.tsx';
 import { SidebarToggle } from './WindowBar.tsx';
+import { useEffect } from 'preact/hooks';
+import { missedBadge, watchCalls } from '../calls/calls-list-store.ts';
 
 interface Destination {
   icon: IconName;
@@ -37,7 +39,7 @@ function RailItem(props: { id: RailKey }) {
   const { id } = props;
   const destination = destinations[id];
   const current = destination.views.includes(route.value.view);
-  const badge = id === 'tasks' ? forYouCount.value : 0;
+  const badge = id === 'tasks' ? forYouCount.value : id === 'calls' ? missedBadge.value : 0; // 3.1.91: missed calls not yet seen here
   const menu = useContextMenu(() => navMenu(id));
   const side = dropSide(id);
   return (
@@ -51,12 +53,13 @@ function RailItem(props: { id: RailKey }) {
         onClick={destination.open}
         onKeyDown={(event) => onNavKey(id, event)}
       />
-      {badge > 0 && <span class="rail-badge tabular" aria-label={`${badge} in ${DESTINATIONS.tasks}`}>{badge > 99 ? '99+' : badge}</span>}
+      {badge > 0 && <span class="rail-badge tabular" aria-label={`${badge} in ${DESTINATIONS[id]}`}>{badge > 99 ? '99+' : badge}</span>}
     </div>
   );
 }
 
 export function Rail() {
+  useEffect(() => { if (navOrder.peek().includes('calls')) watchCalls(); }, []); // 3.1.91: the Calls badge
   return (
     <nav class="rail" aria-label="Main">
       <div class="rail-header">{(!desktopBubble.value.available || !preferences.value.sidebarOpen) && <SidebarToggle />}</div>

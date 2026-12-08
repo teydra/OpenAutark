@@ -18,6 +18,8 @@ import { voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { callMuted, setCallMuted } from '../chat/call/mute.ts';
+import { CANNOT_SPEAK, cannotSpeak } from '../chat/composer/device-speech.ts';
+import { liveMiss } from '../chat/call/realtime-call.ts';
 import { AddSheet } from './AddSheet.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
 import { VoiceSwitch } from './EngineLine.tsx';
@@ -57,6 +59,8 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
   const caption = captionView(state.caption, state.stop ? 2 : 3);
   const muted = callMuted.value;
   const stopped = !!state.stop;
+  // 3.1.100: the live voice the person switched on did not start here – the one line why, under the voice (calls.voiceMiss)
+  const miss = liveMiss.value?.conversationId === state.conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   useEffect(() => { askPhoneRoutes(); }, []); // the Android app: where the call sounds, for the Audio control's word
   return (
     <section class={`in-call ${props.layout}${stopped ? ' stopped' : ''}${state.voice?.mode === 'quiet' ? ' quiet' : ''}`} aria-label={`Call in ${title}`} data-call={state.callId}>
@@ -68,6 +72,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
           <Icon name="plus" size={18} />
         </button>
       </header>
+      {miss && <p class="in-call-notice in-call-miss" role="status">{miss}</p>}
       <p class="call-ai-voice in-call-notice">{AI_VOICE_NOTICE}{state.voice?.mode === 'quiet' ? ' · the voice listens quietly' : ''}</p>
       <div class="in-call-body">
         <Roster state={state} now={now} compact={props.layout === 'panel'} gateAt={gateAt} />
@@ -75,6 +80,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
       </div>
       <div class="in-call-caption" aria-live="polite">
         {stopped && <StopBanner state={state} />}
+        {cannotSpeak.value && voiceSessions.value.some((chat) => chat.conversationId === state.conversationId) && <p class="in-call-notice">{CANNOT_SPEAK}</p>}
         {caption.map((line) => (
           <p key={line.key} class={`in-call-line${line.partial ? ' partial' : ''}`} data-side={line.side}>
             <strong>{line.name}:</strong> “{line.heard}{line.unheard && <span class="unheard">{line.unheard}</span>}”

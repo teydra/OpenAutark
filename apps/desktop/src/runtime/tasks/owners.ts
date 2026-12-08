@@ -4,8 +4,7 @@
 //   manager left a task waits on the person. Rebuild tasks P2 (30.11.2026): nothing moves into a chat or a 1:1 with it – a
 //   task never lives in a chat; its successor works in the task's room like any owner;
 // - the responsible manager owns work "team" could not place (tasks/give.ts pickOwner);
-// - a person's Stop pauses the work on a task (a wait on 'paused' with who stopped it – rebuild tasks P8; a row an older PC
-//   sends in the old words reads the same, shared/model/tasks.ts isPaused); their line in the task's room, an answer
+// - a person's Stop pauses the work on a task (a wait on 'paused' with who stopped it – rebuild tasks P8); their line in the task's room, an answer
 //   to an ask of the task, Resume, or giving it on ends the pause; a line of the person or colleague a task waits on opens
 //   it (onPersonLine). The person ending or removing a task stops a turn still running on it.
 // 02.12.2026 (task_52zcqqxn): a colleague or Autark ending, removing or giving away an agent's task tells that agent's
@@ -23,11 +22,14 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { isFinished, isPaused, pausedWait, type Task } from '../../shared/model/tasks.ts';
 import { isAssistant, isManager } from '../../shared/model/agent-kind.ts';
+import { byId, depthOf } from '../../shared/model/org-chain.ts';
+import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { OrgService, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
-import { giveTask, nameOf, tell } from './give.ts';
+import { giveTask, tell } from './give.ts';
 import { takenFrom, takenLine, type Taken } from './taken.ts';
+import { nameOf } from './names.ts';
 
 
 type OrgView = Pick<OrgService, 'get' | 'list' | 'managers'>;
@@ -43,35 +45,34 @@ export function successorFor(org: OrgView, agentId: string): Agent | undefined {
 }
 
 /**
- * Who picks up team work in a chat without a lead (e.g. the hidden To-do chat): the manager
- * the successor ranking prefers for that space (top-level first), else a secretary, else the
- * oldest top-level agent, else any active agent. Undefined only when there is no agent at all.
+ * Who picks up work nobody could be picked for: in a space, the manager the successor ranking prefers there; without one
+ * (or none for that space) the person's personal manager (shared/text/manager-chat.ts managerAgent), else an assistant,
+ * else the oldest top-level agent, else any active agent. Undefined only when there is no agent at all.
  */
 export function responsibleManager(org: OrgView, spaceId?: string): Agent | undefined {
-  const manager = rankedManagers(org, spaceId, undefined, !spaceId)[0];
+  const all = org.list();
+  const manager = (spaceId ? rankedManagers(org, spaceId)[0] : undefined) ?? managerAgent(all);
   if (manager) return manager;
-  const rank = (agent: Agent) => (isAssistant(agent) ? 0 : 1) * 2 + (org.managers(agent.id).length ? 1 : 0);
-  return org.list()
+  const map = byId(all);
+  const rank = (agent: Agent) => (isAssistant(agent) ? 0 : 1) * 2 + (depthOf(map, agent) ? 1 : 0);
+  return all
     .filter(agent => !agent.archivedAt)
     .sort((a, b) => rank(a) - rank(b) || a.createdAt - b.createdAt || a.id.localeCompare(b.id))[0];
 }
 
-/**
- * Active managers ranked for a space: same space, no space, top-level elsewhere (shallow first
- * within a rank; `topFirst` puts the shallowest first across ranks).
- */
-function rankedManagers(org: OrgView, space: string | undefined, exclude?: string, topFirst = false): Agent[] {
+/** Active managers ranked for a space: same space, no space, top-level elsewhere (shallow first within a rank). */
+function rankedManagers(org: OrgView, space: string | undefined, exclude?: string): Agent[] {
   const all = org.list();
+  const map = byId(all);
   return all
     .filter(agent => agent.id !== exclude && !agent.archivedAt && isManager(agent, all))
     .map(agent => {
-      const depth = org.managers(agent.id).length;
+      const depth = depthOf(map, agent);
       const rank = space && agent.spaceId === space ? 0 : !agent.spaceId ? 1 : depth === 0 ? 2 : 3;
       return { agent, rank, depth };
     })
     .filter(entry => entry.rank < 3) // a sub-manager of another space is not responsible here
-    .sort((a, b) => (topFirst ? a.depth - b.depth : 0) || a.rank - b.rank || a.depth - b.depth
-      || a.agent.createdAt - b.agent.createdAt || a.agent.id.localeCompare(b.agent.id))
+    .sort((a, b) => a.rank - b.rank || a.depth - b.depth || a.agent.createdAt - b.agent.createdAt || a.agent.id.localeCompare(b.agent.id))
     .map(entry => entry.agent);
 }
 

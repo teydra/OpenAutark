@@ -4,7 +4,7 @@
 // part even under pressure, one split at a time (split turns cannot themselves wait this way).
 // Owns: deciding when the next dispatched turn may start based on available RAM.
 // Never: selects engines, caps engine memory or stops a running turn.
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../host/child-process.ts';
 import { freemem, totalmem } from 'node:os';
 
 const MIB = 1024 ** 2;

@@ -1,13 +1,14 @@
 // B-057 track A: a split group's life with a fake dispatcher – created pending (`ultra` when the person's latest message
 // suggested it) and started only
-// when the parent's turn ends; parts start on lanes (turnFor / inputFor), at most SPLIT_LIMITS.runningPerAgent per
-// agent; 'busy' and 'refused' keep a part queued until a lane frees; a run's end settles the group, which wakes the
+// when the parent's turn ends; parts start on lanes (turnFor / inputFor), at most settings ai.partsAtOnce per
+// agent (up to 100); 'busy' and 'refused' keep a part queued until a lane frees; a run's end settles the group, which wakes the
 // parent ONCE on its thread with reason 'child'; the person's stop of the turn that split means the group never starts.
 // Owns: these lifecycle checks. Never: an engine or the real dispatcher.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SPLIT_LIMITS, type SplitGroupView } from '../../../src/shared/model/splits.ts';
+import { QUEUED_TEXT } from '../../../src/runtime/splits/results.ts';
 import { CHAT, PARENT, part, splitAndEnd, world } from './fixture.ts';
 
 test('a group waits for the end of the turn that split, then its parts run on lanes', () => {
@@ -84,12 +85,36 @@ test('a chat-free parent is woken on its task, else on its source', () => {
   assert.equal(w.splits.pendingResults('ag_ben', 'src:app:mail')?.splitIds.length, 1);
 });
 
-test('at most runningPerAgent parts run at once; a freed lane starts the next', () => {
+test('at most the setting ai.partsAtOnce parts run at once; a freed lane starts the next', () => {
   const w = world();
   splitAndEnd(w, Array.from({ length: 6 }, (_, index) => part(`P${index + 1}`)));
-  assert.equal(w.lanes.started.length, SPLIT_LIMITS.runningPerAgent);
+  assert.equal(w.lanes.started.length, 4);
   w.lanes.end(w.lanes.started[0], 'done', { answer: 'x' });
-  assert.equal(w.lanes.started.length, SPLIT_LIMITS.runningPerAgent + 1, 'the freed lane pumps the next part');
+  assert.equal(w.lanes.started.length, 5, 'the freed lane pumps the next part');
+});
+
+test('owner 07.12.2026: 20 parts in one call are accepted and run up to the setting – 20 at once at 100, 12 at 12, the rest wait', () => {
+  assert.equal(SPLIT_LIMITS.partsPerCall, 100, 'a group holds up to 100 parts');
+  const twenty = Array.from({ length: 20 }, (_, index) => part(`P${index + 1}`));
+  const wide = world({ partsAtOnce: 100 });
+  const all = splitAndEnd(wide, twenty);
+  assert.equal(wide.lanes.started.length, 20, 'with 100 at once every one of the 20 starts');
+  assert.equal(wide.splits.list({ groupId: all })[0].splits.every((split) => split.status === 'running'), true);
+
+  const w = world({ partsAtOnce: 12 });
+  const groupId = splitAndEnd(w, twenty);
+  assert.equal(w.lanes.started.length, 12, 'twelve at once');
+  const waiting = w.splits.list({ groupId })[0].splits.filter((split) => split.status === 'queued');
+  assert.equal(waiting.length, 8);
+  assert.equal(waiting[0].error, QUEUED_TEXT);
+  w.settings.ai.partsAtOnce = 14; // a changed setting holds from the next start on
+  w.lanes.end(w.lanes.started[0], 'done', { answer: 'x' });
+  assert.equal(w.lanes.started.length, 15, 'one ended and the bound rose by two: three more start');
+
+  const max = world({ partsAtOnce: 100 });
+  splitAndEnd(max, Array.from({ length: 100 }, (_, index) => part(`M${index + 1}`)));
+  assert.equal(max.lanes.started.length, 100, 'the maximum: 100 parts at once');
+  assert.throws(() => max.splits.create(max.ctx(), { goal: 'Too many', parts: Array.from({ length: 101 }, (_, index) => part(`X${index}`)) }), /Give 1–100 parts \(got 101\)/);
 });
 
 test("'busy' and 'refused' keep a part queued (attempt not counted) until a lane frees", () => {

@@ -29,7 +29,7 @@ import type { StructuredRunner } from '../decision/types.ts';
 import { nearestEffort } from './shared.ts';
 
 export const LEAN_URL = 'https://chatgpt.com/backend-api/codex/responses';
-/** One request's limit; a caller may give less. */
+/** The limit of a call whose caller names none (`timeoutMs` may be shorter or longer); the decisions' runner never asks for more. */
 export const LEAN_MS = 30_000;
 /** In the decisions, the share of a request's deadline this way may use: a hanging request leaves the next way its time. */
 export const LEAN_SHARE = 0.6;

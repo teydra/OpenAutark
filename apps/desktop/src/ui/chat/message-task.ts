@@ -11,11 +11,11 @@ import { rpc } from '../lib/rpc.ts';
 import { agentName } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 
-/** Who a new task went to, as the toast names it: its owner when that is an agent, else the assistant woken to sort it, else "You". */
-export function receiverName(result: Pick<AddLineResult, 'tasks' | 'assistantId'>, nameOf: (id: string) => string = agentName): string {
+/** Who a new task went to, as the toast names it: its owner when that is an agent, "Auto" while Autark places it, else "You". */
+export function receiverName(result: Pick<AddLineResult, 'tasks'>, nameOf: (id: string) => string = agentName): string {
   const task = result.tasks[0];
   if (task?.assigneeKind === 'agent' && task.assigneeId) return nameOf(task.assigneeId);
-  return result.assistantId ? nameOf(result.assistantId) : 'You';
+  return task?.assigneeKind === 'team' ? 'Auto' : 'You';
 }
 
 /** The message as a new task (see the header). */

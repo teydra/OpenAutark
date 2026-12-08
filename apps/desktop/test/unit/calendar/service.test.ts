@@ -80,13 +80,13 @@ test("one agent's lane (the agent page): its own runs and done to-dos, capped fo
   assert.deepEqual(toms.events.map((row) => [row.id, row.state]), [[own.id, 'done']], 'its done to-do, no appointments');
 });
 
-test("a slot click with a to-do: the person's line at that time – their own to-do with the range's minutes, the assistant told", async () => {
+test("a slot click with a to-do: the person's line at that time – their own to-do with the range's minutes, nobody woken", async () => {
   const w = world({ now: '08:00' });
   const { event, task } = await w.calendar.add({ text: 'Steuern', startAt: at('10:00'), endAt: at('10:45') }, HUMAN_ID);
   assert.ok(task);
   assert.deepEqual([task.title, task.assigneeKind, task.createdBy, task.conversationId, task.at, task.minutes], ['Steuern', 'human', HUMAN_ID, undefined, at('10:00'), 45], 'chat-free (B-054)');
   assert.deepEqual([event.kind, event.id, event.taskId, event.title, event.setBy, event.startAt, event.endAt, event.ownerId], ['todo', task.id, task.id, undefined, 'person', at('10:00'), at('10:45'), HUMAN_ID]);
-  assert.ok(w.wakes.list('ag_mara').some((wake) => /wrote a line on the Tasks page/.test(wake.note ?? '')), 'the assistant sorts it (tasks/quick.ts, the one intake)');
+  assert.equal(w.wakes.list('ag_mara').length, 0, 'a line that stays theirs wakes nobody (tasks/quick.ts, the one intake)');
   assert.ok(w.changes.some((change) => 'id' in change && change.id === task.id), 'the mirror hears the to-do\'s row');
   const plain = await w.calendar.add({ text: 'Küche aufräumen 45 min', startAt: at('13:00') }, HUMAN_ID);
   assert.deepEqual([plain.task?.minutes, plain.event.endAt], [undefined, at('13:30')], 'no guessing from words: the default length');

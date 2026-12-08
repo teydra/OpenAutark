@@ -1,7 +1,7 @@
 // Electron window check of the account rows in Settings › Models (settings/ModelSetup.tsx, AccountRow.tsx, extra-usage.ts) for
 // Konrad's task_bgykyzcx (17.11.2026): (1) a plan login this PC found – or another company on it made – is a row "Found: Codex
 // (ChatGPT login) – use in this company?" with Use / Not here, no account until Use; (2) every account row carries its On/Off
-// switch and a visible "Remove from this company" (no right-click, no search); (3) a plan login has the switch "When the plan is
+// switch and a visible "Remove from this company" (no right-click, no search; 3.1.96: "Sign out" beside it for a login Autark can sign out); (3) a plan login has the switch "When the plan is
 // empty: use extra usage" with its cost line – off by default, and where the provider has none the switch is off and says why.
 // The demo engine never scans this PC and has no plan accounts, so the page's answers are replaced (as accounts-detect-window.test.mjs
 // and away-sign-in-window.test.mjs do): an init script answers accounts.list / detect / update / useFound / declineFound / remove
@@ -165,6 +165,10 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
     assert.equal((await row.locator('.account-remove').textContent())?.trim(), 'Remove from this company');
     assert.ok(await row.locator('.account-remove').isVisible(), 'visible without a right-click');
   }
+  // 3.1.96 (Sara): Remove never signs out – Sign out stands beside it where the login can sign out (Claude Code, Codex)
+  assert.equal((await claude.locator('.account-foot > .button').allTextContents()).map((text) => text.trim()).join(' | '), 'Sign out | Remove from this company');
+  assert.ok(await claude.locator('.account-sign-out').isVisible(), 'Sign out visible without a right-click');
+  assert.equal(await gemini.locator('.account-sign-out').count(), 0, 'no Sign out where Autark cannot sign the login out');
   await claude.locator('.account-power .switch').click();
   await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-power')?.textContent?.trim() === 'Off');
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.update', params: { id: 'acc-claude', enabled: false } });

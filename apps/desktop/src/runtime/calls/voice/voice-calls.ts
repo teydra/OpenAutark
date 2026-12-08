@@ -38,7 +38,7 @@ import { CallLimits } from './call-limits.ts';
 import { afterLastWords } from './last-words.ts';
 import { guardOutside, outsideRequest, ownerName } from './outside-leg.ts';
 import { realtimeChoice, realtimeRefusal } from '../realtime/setup.ts';
-import { autoEngine, engineCandidates, fallbackLine, tryOrder, type EngineCandidate } from './engine-choice.ts';
+import { autoEngine, engineCandidates, expectedLive, fallbackLine, tryOrder, type EngineCandidate } from './engine-choice.ts';
 import { cutsLeg, engineFor, type EngineLegs } from './voice-engines.ts';
 import { chatLine, voiceAgentOf, voiceConfig, voiceState } from './voice-setup.ts';
 import { FRESH, NO_SINK, addTo, type Held, type OpenedSocket, type Session, type SocketCall, type VoiceCallsDeps } from './voice-held.ts';
@@ -114,9 +114,10 @@ export class VoiceCalls {
   }
 
   /** calls.engines: the offers and Auto's pick. */
-  engines(): { engines: VoiceEngineOffer[]; auto: VoiceEngineId } {
+  engines(): { engines: VoiceEngineOffer[]; auto: VoiceEngineId; expected?: VoiceEngineId } {
     const candidates = this.candidates();
-    return { engines: candidates.map((candidate) => candidate.offer), auto: autoEngine(candidates) };
+    const expected = expectedLive(candidates, (() => { try { return this.s.settings.get().voice?.engine; } catch { return undefined; } })());
+    return { engines: candidates.map((candidate) => candidate.offer), auto: autoEngine(candidates), ...(expected ? { expected } : {}) };
   }
 
   /** Whether the talker is the call's voice: it holds the call, or – nothing holds it yet – Auto picks it. */
@@ -364,10 +365,10 @@ export class VoiceCalls {
       if (name === 'delegated' && !personSource(held.source)) args = [outsideRequest(held.source, ownerName(this.s), String(args[0])), 'next'];
       for (const listener of [held.listener, ...(this.watchers.get(held.callId) ?? [])]) { try { (listener?.[name] as ((...a: unknown[]) => unknown) | undefined)?.(...args); } catch { /* a listener's own problem */ } }
       const sink = held.session ? this.attach(held, candidate) : NO_SINK; // an event before open() returned: nowhere
-      return (sink[name] as (...a: unknown[]) => unknown)(...args);
+      return (sink[name] as ((...a: unknown[]) => unknown) | undefined)?.(...args);
     }) as LiveVoiceEvents[K];
     return {
-      heardPartial: to('heardPartial'), heard: to('heard'), said: to('said'), speechStarted: to('speechStarted'), answerStarted: to('answerStarted'), answerDone: to('answerDone'),
+      heardPartial: to('heardPartial'), heard: to('heard'), said: to('said'), speechStarted: to('speechStarted'), answerStarted: to('answerStarted'), answerDelta: to('answerDelta'), answerDone: to('answerDone'),
       // a tool of the hub's is the person's to use: none for someone else on the line
       delegated: to('delegated'), toolCall: async (name, args) => (live() && held.session && personSource(held.source) ? this.attach(held, candidate).toolCall(name, args) : 'Not available in this call.'), usage: to('usage'), error: to('error'),
       closed: (reason) => { if (held.gen === gen) this.drop(held, reason); },
@@ -438,7 +439,10 @@ export class VoiceCalls {
     }
   }
 
-  private note(held: Pick<Held, 'callId' | 'conversationId' | 'agentId'>, text: string): void {
-    try { this.s.chats.status(held.conversationId, { type: 'note', text, details: { callId: held.callId } }, { authorId: held.agentId }); } catch { /* the chat is gone */ }
+  /** The one writer of a call's voice line (a fallback; calls.voiceMiss – 3.1.100): from the voice's agent, else the chat's. */
+  note(held: Pick<Held, 'callId' | 'conversationId'> & { agentId?: string }, text: string): void {
+    let authorId = held.agentId;
+    if (!authorId) try { authorId = voiceAgentOf(this.s, held.conversationId); } catch { /* a group: the line stands as the chat's */ }
+    try { this.s.chats.status(held.conversationId, { type: 'note', text, ...(held.callId ? { details: { callId: held.callId } } : {}) }, authorId ? { authorId } : {}); } catch { /* the chat is gone */ }
   }
 }

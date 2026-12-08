@@ -2,16 +2,20 @@
 // the agents' turns, the Digest of their work, the voice Stop – into today's calls (runtime/calls/wiring.ts createCalls
 // calls wireLive once the call rows, the realtime sessions, the talker and the rings exist; stopCalls calls stopLive).
 // One set per runtime; the hub hears the call log's start and end, the call's chat rows (voice-events.ts tapMessages)
-// and – once P4 attaches one – its voice session.
-// Owns: that wiring and the lookups liveHubOf / liveOf. Never: the parts' logic or another package's wiring.
+// and – once P4 attaches one – its voice session. The call floor (calls/floor, F1) grants through today's pick path: the
+// agent comes in by 'gate' and is addressed, as a name said brings it in (gate-wiring.ts).
+// Owns: that wiring and the lookups liveHubOf / liveOf / floorOf. Never: the parts' logic or another package's wiring.
 
 import type { CallLiveHub } from '../../../shared/model/call-live.ts';
+import { FLOOR_SETTINGS_DEFAULT } from '../../../shared/model/call-floor.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
 import type { CallParts } from '../wiring.ts';
 import { voiceUsesTalker } from '../voice/wiring.ts';
 import { Bridge } from './bridge.ts';
 import { Digest } from './digest.ts';
+import { CallFloor } from '../floor/floor-of.ts';
+import { quiet } from '../call-row.ts';
 import { CallLive, type CallSource } from './hub.ts';
 import { CallStops } from './stop.ts';
 import { contextPack, voiceInstructions } from './voice-context.ts';
@@ -39,6 +43,15 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
   const digest = new Digest({ services: () => services, hub, timers });
   const stops = new CallStops({ services: () => services, hub, bridge, timers, rules: (entry, key) => voiceInstructions(hub, entry, key || undefined) });
   const warn = (what: string) => (error: unknown) => services.log.warn(`call live: ${what} failed`, { error: String(error) });
+  hub.floor = new CallFloor({
+    hub, timers,
+    mode: () => quiet(() => services.settings.get().calls?.floor?.mode, undefined) ?? FLOOR_SETTINGS_DEFAULT.mode,
+    grant: (entry, agentId, about) => {
+      const callId = entry.state.callId;
+      hub.setRole(callId, agentId, 'in', 'gate', about || 'given the floor');
+      if (!entry.state.stop) void bridge.addressed(callId, [agentId]).catch(warn('floor grant'));
+    },
+  });
   hub.parts = {
     utterance: (entry) => bridge.utterance(entry),
     answered: (entry) => bridge.answered(entry),
@@ -81,6 +94,11 @@ export function stopLive(services: object): void {
 /** The runtime's call hub (P3's Gate and tools, P4's voice calls reach it here), or undefined (tests, headless). */
 export function liveHubOf(services: object): CallLiveHub | undefined {
   return lives.get(services)?.hub;
+}
+
+/** The runtime's call floors (the gate's names, F2's listener pass and the screens' taps reach them here), or undefined. */
+export function floorOf(services: object): CallFloor | undefined {
+  return lives.get(services)?.hub.floor;
 }
 
 /** All live parts (the call.say tool, the calls.* RPC, the "## Live call" section, the talker's hand-over). */

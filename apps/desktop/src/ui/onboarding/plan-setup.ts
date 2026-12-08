@@ -43,7 +43,16 @@ export const startTooLong = (provider: PlanProvider) => `${CLI[provider]} did no
 export type PlanStep = 'install' | 'sign-in' | 'done';
 
 /** What the card shows now: the status line (with its tone), the link cell's address, `retry`: "Start again" under it. */
-export interface PlanView { provider: PlanProvider; step: PlanStep; text: string; tone?: 'ok' | 'error'; url?: string; retry?: true }
+export interface PlanView {
+  provider: PlanProvider;
+  step: PlanStep;
+  text: string;
+  tone?: 'ok' | 'error';
+  url?: string;
+  /** A sign-in error belongs to this account, not to all plans of its provider. */
+  accountId?: string;
+  retry?: true;
+}
 
 export type PlanResult =
   | { ok: true; accountId: string }
@@ -88,7 +97,7 @@ const WORKS: ReadonlySet<Account['state']> = new Set(['ok', 'cooling']);
 const CANCELLED: PlanResult = { ok: false, reason: 'cancelled', message: '' };
 
 /** Authentication finished, including Claude Free (signed in even though its plan cannot run agents). */
-const settled = (account: Account) => WORKS.has(account.state) || (account.state === 'error' && account.plan?.trim().toLowerCase() === 'free');
+export const isPlanSignedIn = (account: Account) => WORKS.has(account.state) || (account.state === 'error' && account.plan?.trim().toLowerCase() === 'free');
 
 /** The scan lists this CLI and found no program: it is missing (no entry: not known – demo, an old report). */
 export function cliMissing(report: DetectionReport | null, provider: PlanProvider): boolean {
@@ -105,7 +114,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
   /** Set while the browser wait runs: starts its timer over. */
   let rewait: (() => void) | undefined;
   const show = (view: Omit<PlanView, 'provider'>) => { if (!cancelled) env.show({ provider, ...view }); };
-  const fail = (step: PlanStep, reason: Exclude<PlanResult, { ok: true }>['reason'], message: string, extra: Pick<PlanView, 'url' | 'retry'> = {}): PlanResult => {
+  const fail = (step: PlanStep, reason: Exclude<PlanResult, { ok: true }>['reason'], message: string, extra: Pick<PlanView, 'url' | 'retry' | 'accountId'> = {}): PlanResult => {
     show({ step, text: message, tone: 'error', ...extra });
     return { ok: false, reason, message };
   };
@@ -142,7 +151,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
       const account = list.find((entry) => entry.id === id);
       if (!account) { if (seen) finish('gone'); return; }
       seen = true;
-      if (settled(account)) finish(account);
+      if (isPlanSignedIn(account)) finish(account);
     });
     if (done) off(); else stops.push(off);
     if (done || !env.failures) return;
@@ -169,7 +178,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     if (cancelled) return CANCELLED;
     // the account as the signal holds it now (an event may have brought its sign-in already)
     const fresh = env.accounts.peek().find((entry) => entry.id === account.id) ?? account;
-    if (settled(fresh)) return fresh;
+    if (isPlanSignedIn(fresh)) return fresh;
     // started from the phone: its sheet opens, and the device code lives 15 minutes
     const onPhone = openAwaySignIn(fresh.id, { signInUrl: url, ...away });
     show({ step: 'sign-in', text: signInText(provider), url });
@@ -177,9 +186,9 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     const wait = onPhone ? AWAY_WAIT_MS : SIGN_IN_WAIT_MS;
     const waited = await waitSignedIn(fresh.id, wait, known);
     if (waited === 'cancelled' || cancelled) return CANCELLED;
-    if (waited === 'timeout') return fail('sign-in', 'sign-in', signInTimedOut(wait), { retry: true });
+    if (waited === 'timeout') return fail('sign-in', 'sign-in', signInTimedOut(wait), { accountId: fresh.id, retry: true });
     if (waited === 'gone') return fail('sign-in', 'sign-in', 'The sign-in was removed – try again.');
-    if ('refused' in waited) return fail('sign-in', 'sign-in', waited.refused);
+    if ('refused' in waited) return fail('sign-in', 'sign-in', waited.refused, { accountId: fresh.id });
     return waited;
   };
 
@@ -193,7 +202,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
       if (cancelled) return CANCELLED;
     }
     // the Google plan that already works on this PC: the add answers with it again
-    const had = provider === 'antigravity' ? env.accounts.peek().find((entry) => entry.provider === provider && settled(entry))?.id : undefined;
+    const had = provider === 'antigravity' ? env.accounts.peek().find((entry) => entry.provider === provider && isPlanSignedIn(entry))?.id : undefined;
     const account = await signIn();
     if (cancelled) return CANCELLED;
     if (isEnd(account)) return account;

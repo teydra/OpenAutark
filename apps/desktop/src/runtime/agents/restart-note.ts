@@ -1,7 +1,7 @@
 // The one line a turn gets when it starts again after something went wrong (owner 29.11.2026, Einfach-Runde: "Wenn ein
 // Timeout oder Fehler die KI neu startet, bekommt sie einen kurzen Text als Input – was schiefging, warum sie wieder läuft –,
 // damit sie es selbst versteht"). Every restart builds it here and nowhere else: a failed turn's wake that goes back
-// (agents/turn-finish.ts waitAfter, Einfach-Runde 2 point 3), a task's recovery after a restart (tasks/watch.ts, recover-notes.ts), a failover to another
+// (agents/turn-finish.ts waitAfter, Einfach-Runde 2 point 3), a task's recovery after a restart (tasks/watch.ts, system/install-record.ts), a failover to another
 // account or engine inside the turn and a session renewal (turn.ts → interruption-context.ts), a stall cut (stall-watch.ts), a
 // held split part starting again (splits/holds.ts).
 //   "My last turn stopped: Codex gave no output for 10 minutes. I continue on Claude Code (Main) with the same context."

@@ -3,12 +3,9 @@
 // beyond what setTimeout holds (~24.8 days) fires early and the owner simply arms it again.
 // Owns: the one handle. Never: decides what is due (its owner recomputes on every fire).
 
-import { realTimers, type Timers } from '../flow/timers.ts';
+import type { Timers } from '../flow/timers.ts';
 
 const MAX_DELAY_MS = 2_147_483_647;
-
-/** The real timers (runtime/flow/timers.ts) under their old name, for agents/dispatch-gate.ts and tasks/watch.ts. */
-export const REAL_DUE_TIMERS: Timers = realTimers;
 
 export class DueTimer {
   private readonly timers: Timers;

@@ -19,7 +19,7 @@ import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
 import {
-  accounts, activity, allAgents, conversationMap, conversations, dropMessage, forgetChat, loadAll, models, signInFailures,
+  accounts, activity, allAgents, conversationMap, conversations, dropMessage, forgetChat, forgetSignInFailure, loadAll, models, signInFailures,
   putMessage, receiveSettings, removeById, roomOf, route, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, usage,
 } from './store.ts';
 import { dropTask, putTask, taskViews } from './task-map.ts';
@@ -88,13 +88,6 @@ function wireTodoClock(): void {
     void todos.value; // re-read at every change of the list
     tick();
   });
-}
-
-/** AF-024: an account that works again (or is gone) drops the reason its sign-in was refused. */
-function forgetSignInFailure(id: string): void {
-  if (!(id in signInFailures.peek())) return;
-  const { [id]: _gone, ...rest } = signInFailures.peek();
-  signInFailures.value = rest;
 }
 
 export function wireEvents(): void {

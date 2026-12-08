@@ -23,6 +23,7 @@ import type { Logger } from '../../contracts.ts';
 import type { HeardSegment, HeardWord } from '../../../shared/api/methods-app.ts';
 import { SILERO_VAD, type LocalSpeechModel } from '../../../shared/model/local-speech-models.ts';
 import { resample, type MonoAudio } from '../../../shared/voice/wav.ts';
+import { LOCAL_MODEL_IDLE_MS } from '../../../shared/voice/local-model.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { idleStop, type IdleStop } from '../../../shared/flow/lazy.ts';
 import { realTimers } from '../../flow/timers.ts';
@@ -30,7 +31,7 @@ import { recognizerConfig, sherpa, threadsFor, ttsConfig, vadConfig, type Sherpa
 import { packSpeech, padFor, piecesOf, quietCuts, RATE, WHOLE_SECONDS, type Piece, type Span } from './segments.ts';
 import { isInstalled, modelDir } from './store.ts';
 
-export const IDLE_MS = 5 * 60_000;
+export const IDLE_MS = LOCAL_MODEL_IDLE_MS;
 /** B-058 G4: models whose memory estimate is at most this always load (Windows pages them in). */
 export const SMALL_MODEL_MB = 600;
 /** A larger model is refused when less than this share of its memory estimate is free. */
