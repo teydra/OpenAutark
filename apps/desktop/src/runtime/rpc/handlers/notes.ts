@@ -1,7 +1,7 @@
 // notes.get / notes.meta / notes.save: a chat's shared notes for the owner's window and phones ('chat' tier) and people in
 // their own chats – one handler each (point 22, rpc/actor.ts): the owner opens every chat, a person only one they read
 // (forbidden otherwise, no hint that it exists – notes/store.ts personOpens), and sees who changed them last from their side.
-// Last write wins (runtime/notes/store.ts); `baseVersion` is accepted from editors and not needed. The owner's changes are
+// Last write wins (runtime/notes/store.ts); `baseVersion` is still accepted from older editors and ignored. The owner's changes are
 // written as 'human', a person's under their id.
 // Owns: these handlers and their parameter checks. Never: the store rules themselves.
 
@@ -51,7 +51,7 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => { const chat = chatOf(params); return seen(opener(ctx, chat), notesMeta(ctx.services, chat)); });
   table.add('notes.save', { ...PEOPLE, params: {
     type: 'object',
-    description: 'Replaces the text (last write wins); `baseVersion` (the version the editor loaded) is accepted and not needed.',
+    description: 'Replaces the text (last write wins); `baseVersion` is still accepted from older editors and ignored.',
     properties: { conversationId: { type: ['string', 'null'] }, text: { type: ['string', 'null'] }, baseVersion: { type: ['number', 'null'] } },
   } }, (params, ctx) => {
     const p = saveParams(params);
