@@ -18,7 +18,7 @@
 import { USE_AUTO, useValue } from '../../../shared/model/models-uses.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { createChatOpener, type ChatOpener, type KeptChat } from '../../decision/engine-runner.ts';
-import { leanCodex, leanReady, type LeanDeps } from '../../engines/lean-codex.ts';
+import { leanCodex, type LeanDeps } from '../../engines/lean-codex.ts';
 import { realTimers } from '../../flow/timers.ts';
 import type { CallParts } from '../wiring.ts';
 import { isCallsChat, joinCallsChat, mayJoin } from './calls-chat.ts';
@@ -40,7 +40,7 @@ export type DirectAsk = (line: string, signal: AbortSignal) => Promise<string | 
 /** The direct way: one request on the ChatGPT plan, only while the person chose no Decisions model of their own. */
 export function directLuna(services: RuntimeServices, deps: LeanDeps = {}): DirectAsk {
   return async (line, signal) => {
-    if (!leanReady(services, 'small') || useValue(services.settings.get().routing, 'decision') !== USE_AUTO) return undefined;
+    if (useValue(services.settings.get().routing, 'decision') !== USE_AUTO) return undefined;
     const answer = await leanCodex(services, { system: GATE_SYSTEM, input: line, schema: GATE_SCHEMA, tier: 'small', effort: 'low', purpose: 'call gate', signal }, deps);
     return answer?.text;
   };
