@@ -60,11 +60,13 @@ for (const [who, authorId] of [['an agent', 'ag_mia'], ['the person', HUMAN_ID]]
     const chat = h.chats.create({ title: 'Launch', agentIds: ['ag_mia'], createdBy: HUMAN_ID });
     const words = 'Book the venue for Friday';
     const line = h.chats.send({ conversationId: chat.id, authorId, authorKind: authorId === HUMAN_ID ? 'human' : 'agent', body: words });
-    const make = async (clientId: string, extra: { private?: boolean }) => (await addLine(h.services, { text: '', clientId, from: { message: line.id }, ...extra }, HUMAN_ID)).tasks[0];
+    const make = async (clientId: string) => (await addLine(h.services, { text: '', clientId, from: { message: line.id } }, HUMAN_ID)).tasks[0];
 
-    const handed = await make('handed', {}); // as the menu sends it: Autark places it
+    const handed = await make('handed'); // as the menu sends it: Autark places it
     assert.deepEqual(shown(h, handed.id, words), [`quote of ${authorId}`]);
-    const own = await make('own', { private: true }); // the person's own to-do: its tool stands under the room's start, still no words
+    const settings = h.services.settings.get(); // "Autark picks who does it" off: the line stays the person's own to-do
+    h.services.settings.get = () => ({ ...settings, day: { ...settings.day, aiHelps: false } }) as typeof settings;
+    const own = await make('own'); // its tool stands under the room's start, still no words
     assert.deepEqual(shown(h, own.id, words), [`quote of ${authorId}`]);
     assert.equal(startOf(h.tasks.get(own.id)!, own.id, h.chats.messages(own.id, { limit: 50 }))?.tool, true);
   });
