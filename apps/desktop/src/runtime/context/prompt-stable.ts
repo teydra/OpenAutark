@@ -169,7 +169,17 @@ export function systemMdText(services: RuntimeServices, templates: Pick<PromptTe
   const own = ownHowIWork(coreInstructions(services, agent));
   const mode = safe(() => securityOf(services.settings.get()).mode, 'trust' as const);
   const how = own.how || safe(() => standardHow(templates, kindOf(agent, safe(() => services.org.list(), [] as Agent[])), values, mode), '');
-  return [own.rest, how].filter(Boolean).join('\n\n');
+  return [own.rest, how, companyHow(templates, values)].filter(Boolean).join('\n\n');
+}
+
+/**
+ * Owner 07.12.2026: the company's own lines on how agents work (Settings › AI, the company's copy of the text company-how
+ * at <data>/prompts/company-how.md) – under "# How I work", the standard's or the agent's own, for every agent; they add
+ * to it, so the standard keeps coming with updates. Its standard is empty: '' when the company wrote none.
+ */
+export function companyHow(templates: Pick<PromptTemplates, 'renderText'>, values: Readonly<Record<string, string>>): string {
+  const text = safe(() => templates.renderText('company-how', values), '');
+  return text ? [`## How we work here (${values.user_name || 'the person'}, Settings › AI)`, text].join('\n') : '';
 }
 
 /** One section of the stable prompt under its fixed name (identity, system-md, environment, skills, more-tools, rich-answers, mode, security, human). */

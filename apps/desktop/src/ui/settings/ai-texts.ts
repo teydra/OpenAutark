@@ -9,8 +9,9 @@ export function standardSource(block: Pick<TextBlock, 'from' | 'v'>): string {
   return block.from === 'feed' ? `From Autark's updates on GitHub${version}` : `Autark standard${version}`;
 }
 
-/** The line under a company text: which copy stands. */
-export function companyLine(block: Pick<TextBlock, 'level' | 'from' | 'v'>): string {
+/** The line under a company text: which copy stands (a text whose standard is empty, like company-how, has none yet). */
+export function companyLine(block: Pick<TextBlock, 'level' | 'from' | 'v' | 'standard'>): string {
+  if (block.level === 'standard' && !block.standard) return 'None yet – every agent reads the Autark standard alone';
   return block.level === 'standard' ? standardSource(block) : "Your company's own version";
 }
 
