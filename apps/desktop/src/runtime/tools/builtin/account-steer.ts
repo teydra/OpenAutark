@@ -35,7 +35,7 @@ export function orderText(accounts: readonly Account[], running: Record<string, 
       const reset = weeklyReset(account, now);
       const blocked = blockedUntil(account, now);
       const parts = [
-        !account.enabled ? (account.hold ? billingHoldText(account, now) : 'switched off') : blocked !== undefined ? `waits, free again ${inWords(blocked - now)}` : account.state,
+        !account.enabled ? (account.hold ? billingHoldText(account, now) : 'switched off') : blocked !== undefined ? `waits, free again ${inWords(blocked - now)}` : account.state === 'error' && account.checkMessage ? `error: ${account.checkMessage}` : account.state,
         left === undefined ? undefined : `${Math.round(left)} % left`,
         Number.isFinite(reset) ? `week resets ${inWords(reset - now)}` : undefined,
         running[account.id] ? `running now · ${running[account.id]} turn${running[account.id] === 1 ? '' : 's'}` : undefined,

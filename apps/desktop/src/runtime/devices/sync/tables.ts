@@ -287,7 +287,7 @@ const sameLogin = (db: Db, row: Wire): boolean => db.all<{ email: string | null;
   || (Boolean(row.email) && other.email === row.email));
 
 const accounts: Table = {
-  name: 'accounts', skip: ['state', 'limits', 'cooling_until', 'checked_at', 'device_id', 'this_pc_only', 'plan_voice'], soft: ['home'], retract: true,
+  name: 'accounts', skip: ['state', 'limits', 'cooling_until', 'checked_at', 'device_id', 'this_pc_only', 'plan_voice', 'check_message'], soft: ['home'], retract: true,
   // A plan's login travels (kinds/logins.ts), also one this PC found in a CLI's default home; its home on another PC is that
   // PC's own folder for it (or the default home of a CLI with one sign-in per PC), and a login the other PC has itself
   // stays one account there. What else a PC found (an environment key, a local model server) stays on it.

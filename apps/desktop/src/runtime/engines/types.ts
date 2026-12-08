@@ -234,6 +234,8 @@ export interface AccountCheck {
   email?: string;
   limits?: AccountLimits;
   message?: string;
+  /** With state 'error': the engine's program is not on this PC (a plan's is then installed, accounts/cli-installs.ts). */
+  missing?: true;
 }
 
 /**

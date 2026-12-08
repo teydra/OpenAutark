@@ -208,6 +208,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const running = runningLabel(props.running);
   const billing = billingHint(account);
   const refused = account.state === 'needs_login' ? signInFailures.value[account.id]?.message : undefined;
+  const failing = account.enabled && account.state === 'error' ? account.checkMessage : undefined; // why its check fails on this PC
   return (
     <Row
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}${running ? ' running' : ''}`} menu={menu}
@@ -217,6 +218,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
         <div class="account-hint" title={hint}>{hint}</div>
         {billing && <div class="account-billing-hint">{billing}</div>}
         {refused && <div class="account-billing-hint account-refused">{refused}</div>}
+        {failing && <div class="account-billing-hint account-failing">{failing}</div>}
         {!plan && dailyLines(account.limits, now).map((line) => <div key={line} class="account-credits-hint account-quota">{line}</div>)}
         {credits && <div class="account-credits-hint">{CREDITS_HINT}</div>}
         {credits && account.provider === 'compatible' && isDashScopeBaseUrl(account.baseUrl) && <div class="account-credits-hint">{COMPATIBLE_CREDITS_NOTE}</div>}
