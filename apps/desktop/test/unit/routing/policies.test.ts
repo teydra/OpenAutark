@@ -43,6 +43,17 @@ test('Schlank 27.11.2026: an older kv global policy moves into settings.json rou
   assert.equal(h.settings.get().routing.effort, 'high');
 });
 
+test('Schlank 27.11.2026 review: a move settings.json could not save keeps the kv entry for the next start', () => {
+  const h = setup();
+  h.db.run('INSERT INTO kv (ns, key, value, updated_at) VALUES (?, ?, ?, ?)', ['routing', 'default_policy', JSON.stringify({ effort: 'low' }), 1]);
+  const locked = { get: () => h.settings.get(), held: () => [], update: () => { throw new WorkforceError('unavailable', 'settings.json cannot be written'); } };
+  moveGlobalPolicy({ db: h.db, settings: locked as never });
+  assert.ok(h.db.get("SELECT 1 AS x FROM kv WHERE ns = 'routing' AND key = 'default_policy'"), 'still there');
+  moveGlobalPolicy(h.services);
+  assert.equal(h.settings.get().routing.effort, 'low');
+  assert.equal(h.db.get("SELECT 1 AS x FROM kv WHERE ns = 'routing' AND key = 'default_policy'"), undefined);
+});
+
 test('agent policy goes through org.update and comes back normalized', () => {
   const h = setup();
   h.agents.set('ag_1', agent('ag_1'));
