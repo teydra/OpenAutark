@@ -64,14 +64,17 @@ export function standingConfig(s: RuntimeServices, hub: CallLiveHub | undefined,
   if (candidate.offer.id === 'talker' || !personSource(held.source)) return config;
   try {
     const sections = hub?.brief(held.callId, held.mouth?.agentId);
-    if (!sections) return config;
-    held.sections = sectionSizes(sections);
-    // a socket engine's word list also hints its transcription; a Live session would only read it twice
-    return { ...config, instructions: briefText(sections), history: [], ...(TRANSPORT[candidate.offer.id] === 'webrtc' ? { vocabulary: undefined } : {}) };
+    if (sections) {
+      held.sections = sectionSizes(sections);
+      // a socket engine's word list also hints its transcription; a Live session would only read it twice
+      return { ...config, instructions: briefText(sections), history: [], ...(TRANSPORT[candidate.offer.id] === 'webrtc' ? { vocabulary: undefined } : {}) };
+    }
   } catch (error) {
     try { s.log.warn('call voice context not built', { callId: held.callId, error: String(error) }); } catch { /* no log */ }
-    return config;
   }
+  // the person's call on the older text (voiceConfig's): said, so it shows whether that way is still taken at all
+  try { s.log.warn('call voice opened without call text', { callId: held.callId, engine: candidate.offer.id }); } catch { /* no log */ }
+  return config;
 }
 
 /** One send into a running voice, for the log: its kind and length – never its words. */

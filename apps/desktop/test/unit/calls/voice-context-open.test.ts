@@ -25,8 +25,9 @@ const ANSWERED = 'The rewrite is at 120 pages.';
 type Sent = { type: string; content?: Array<{ text: string }> };
 
 /** A running call with Ava in a chat about a book, its voice opened by a phone. */
-async function phoneCall(t: { after(fn: () => void): void }) {
+async function phoneCall(t: { after(fn: () => void): void }, setup: (s: ReturnType<typeof liveSetup>) => void = () => {}) {
   const s = liveSetup();
+  setup(s);
   const logged: string[] = [];
   const line = (msg: string, data?: unknown) => { logged.push(`${msg} ${JSON.stringify(data ?? {})}`); };
   Object.assign(s.services, { log: { ...s.services.log, debug: line, info: line, warn: line, error: line } });
@@ -103,8 +104,16 @@ test('the log says which sections went to the voice and how long they are – ne
   call.s.hub.setRole('call_1', 'ag_ben', 'in', 'person');
   const opened = call.logged.find((one) => one.startsWith('call voice engine opened '));
   assert.match(opened ?? '', /"chars":\d+,"sections":"self \d+, rules \d+, agents \d+, chat \d+"/);
-  assert.ok(call.logged.some((one) => /^call voice instructions .*"voice":"shared","sections":"self \d+/.test(one)));
+  assert.equal(call.logged.filter((one) => /^call voice (send .*"what":"instructions"|instructions )/.test(one)).length, 1, 'one line per role change');
   assert.ok(call.logged.some((one) => /^call voice send .*"what":"instructions","chars":\d+/.test(one)));
+  assert.ok(!call.logged.some((one) => one.startsWith('call voice opened without call text ')));
   const all = call.logged.join('\n');
   for (const words of ['How long', '120 pages', 'speaking live', 'My rules']) assert.ok(!all.includes(words), `the log holds "${words}"`);
+});
+
+test('a person\'s call with no call text from the hub still opens, and the log says so with the call and engine only', async (t) => {
+  const call = await phoneCall(t, (s) => { s.hub.brief = () => undefined; });
+  assert.equal(call.created().session.initial_items?.length, 1, 'the older text stands in');
+  const said = call.logged.filter((one) => one.startsWith('call voice opened without call text '));
+  assert.deepEqual(said, ['call voice opened without call text {"callId":"call_1","engine":"codex-live"}']);
 });

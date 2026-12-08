@@ -19,7 +19,7 @@ import { CallFloor } from '../floor/floor-of.ts';
 import { quiet } from '../call-row.ts';
 import { CallLive, type CallSource } from './hub.ts';
 import { CallStops } from './stop.ts';
-import { briefText, sectionSizes, voiceBrief } from './voice-context.ts';
+import { briefText, voiceBrief } from './voice-context.ts';
 import { createChatOpener, type ChatOpener } from '../../decision/engine-runner.ts';
 import { tapMessages } from './voice-events.ts';
 import { voiceTool } from './voice-tools.ts';
@@ -66,9 +66,7 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
       const callId = entry.state.callId;
       for (const [key, session] of entry.voices) { // every voice of the call: its whole text again, built as at its start
         try {
-          const sections = voiceBrief(hub, entry, key, digest);
-          services.log.info('call voice instructions', { callId, voice: key || 'shared', sections: sectionSizes(sections) });
-          session.redirect(briefText(sections));
+          session.redirect(briefText(voiceBrief(hub, entry, key, digest))); // logged by the send itself ('call voice send')
         } catch (error) { services.log.warn('call voice instructions not sent', { callId, error: String(error) }); }
       }
     },

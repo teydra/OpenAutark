@@ -174,7 +174,7 @@ test('1.4.7679: a plan at its limit greys ChatGPT Live with why; a second plan t
 
 // ------------------------------------------------------------------ the sideband
 
-function sideband(extra: { cut?: (on: boolean) => void } = {}) {
+function sideband(extra: { cut?: (on: boolean) => void; route?: LiveRoute } = {}) {
   const { connect, last, sockets } = fakeConnect();
   const { log, events } = recorder();
   const timers: Array<{ ms: number; run: () => void; stopped: boolean }> = [];
@@ -247,6 +247,17 @@ test('sideband: what is sent before the socket opens waits; inform with the same
   session.redirect('I am Ava. Ben has joined.');
   assert.equal(socket.sent.length, sent, 'the same text is not said twice');
   assert.ok(!socket.sent.some((event) => event.type === 'session.update'));
+  session.close();
+});
+
+test('sideband: the public dialect skips the same standing text too', () => {
+  const { session, socket } = sideband({ route: { ...codexRoute(), engine: 'gpt-live', dialect: 'public' } });
+  socket.emit('open');
+  const before = socket.sent.length;
+  session.redirect('You are Ava.'); // what it opened with
+  session.redirect('I am Ava. Ben has joined.');
+  session.redirect('I am Ava. Ben has joined.');
+  assert.deepEqual(socket.sent.slice(before), [{ type: 'session.update', session: { instructions: 'I am Ava. Ben has joined.' } }]);
   session.close();
 });
 

@@ -356,7 +356,7 @@ export class LiveSideband implements LiveVoiceSession {
   }
 
   redirect(instructions: string): void {
-    if (this.codex && instructions === this.instructions) return;
+    if (instructions === this.instructions) return;
     this.instructions = instructions;
     this.restate(`Background for me, nothing to answer or mention. My standing instructions now, in place of the earlier ones:\n${instructions}`);
   }
