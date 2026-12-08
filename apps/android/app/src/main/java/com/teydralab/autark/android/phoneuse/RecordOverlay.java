@@ -109,14 +109,14 @@ final class RecordOverlay {
     }
 
     private void build() {
-        int dp = Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1, context.getResources().getDisplayMetrics()));
+        float dp = context.getResources().getDisplayMetrics().density; // rounded per size below: 48 dp stays 48 dp at 2.25
         root = new FrameLayout(context);
-        Trail trail = new Trail(context, 3 * dp);
+        Trail trail = new Trail(context, Math.round(3 * dp));
         root.addView(trail, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         bar = new LinearLayout(context);
         bar.setOrientation(LinearLayout.VERTICAL);
-        bar.setPadding(14 * dp, 12 * dp, 12 * dp, 12 * dp);
+        bar.setPadding(Math.round(14 * dp), Math.round(12 * dp), Math.round(12 * dp), Math.round(12 * dp));
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(RED);
         shape.setCornerRadius(14 * dp);
@@ -133,19 +133,19 @@ final class RecordOverlay {
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         buttons.setGravity(Gravity.END);
         LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        row.topMargin = 10 * dp;
+        row.topMargin = Math.round(10 * dp);
         bar.addView(buttons, row);
         buttons.addView(button(cancelLabel, false, dp, listener::cancel));
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        gap.leftMargin = 10 * dp;
+        gap.leftMargin = Math.round(10 * dp);
         buttons.addView(button(doneLabel, true, dp, listener::done), gap);
         FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-        place.setMargins(10 * dp, 36 * dp, 10 * dp, 36 * dp);
+        place.setMargins(Math.round(10 * dp), Math.round(36 * dp), Math.round(10 * dp), Math.round(36 * dp));
         root.addView(bar, place);
 
         GradientDrawable frame = new GradientDrawable();
         frame.setColor(Color.TRANSPARENT);
-        frame.setStroke(4 * dp, RED);
+        frame.setStroke(Math.round(4 * dp), RED);
         root.setForeground(frame);
 
         params = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
@@ -157,19 +157,19 @@ final class RecordOverlay {
     }
 
     /** A button with its word: the primary one (✓) white with dark text, the other outlined, both at least 48 dp high. */
-    private TextView button(String label, boolean primary, int dp, Runnable action) {
+    private TextView button(String label, boolean primary, float dp, Runnable action) {
         TextView button = new TextView(context);
         button.setText(label);
         button.setContentDescription(label.replaceFirst("^[✓✕]\\s*", "")); // TalkBack: "Fertig", not "Häkchen Fertig"
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         button.setTypeface(Typeface.DEFAULT_BOLD);
         button.setGravity(Gravity.CENTER);
-        button.setMinHeight(48 * dp);
-        button.setPadding(18 * dp, 0, 18 * dp, 0);
+        button.setMinHeight(Math.round(48 * dp));
+        button.setPadding(Math.round(18 * dp), 0, Math.round(18 * dp), 0);
         GradientDrawable shape = new GradientDrawable();
         shape.setCornerRadius(24 * dp);
         if (primary) { shape.setColor(Color.WHITE); button.setTextColor(GREEN); }
-        else { shape.setColor(Color.TRANSPARENT); shape.setStroke(2 * dp, Color.WHITE); button.setTextColor(Color.WHITE); }
+        else { shape.setColor(Color.TRANSPARENT); shape.setStroke(Math.round(2 * dp), Color.WHITE); button.setTextColor(Color.WHITE); }
         button.setBackground(shape);
         button.setOnClickListener((view) -> action.run());
         return button;
