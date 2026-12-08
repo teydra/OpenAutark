@@ -22,6 +22,7 @@ import { APP_TOOL_PREFIX, appLabel, appToolDescription, appToolNames, appToolSch
 import { withMailRun } from './mail/loops.ts';
 import { projectRows } from './result-projection.ts';
 import { errorOutput, mailRefusedLine, mapResult, signInLine } from './tools-result.ts';
+import { keepFiles } from './result-files.ts';
 
 export { APP_TOOL_PREFIX, appToolName, appToolNames } from './tools-schema.ts';
 
@@ -114,7 +115,9 @@ function toolDef(connector: Connector, tool: McpToolDef, name: string, host: App
         }
       }
       if (protectedNow()) return protectedFailure('error', sent);
-      return masked(mapResult(result, app), plain);
+      const kept = await keepFiles(result, ctx, app, plain, undefined, () => !protectedNow()); // audio, binary data and file links go into the file store
+      if (protectedNow()) return protectedFailure('error', sent); // the policy may have changed while a file came down
+      return masked(mapResult(kept, app), plain);
     },
   };
 }
