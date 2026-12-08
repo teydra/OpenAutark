@@ -10,7 +10,10 @@
 // turnAccountUsable with the catalog's models – what the pool takes; a company agent on an employee's PC sees only its
 // company's plans, routing/company-plans.ts)? Closed: nothing is claimed – the wakes stay due, the agent is held. No line
 // goes to the person (no Paused line, no failed bubble): the wait shows as a status – STATUS.md's engine lines say which
-// plan is used up until when and how much work waits (root/status.ts). The one listener: an account upserted or removed,
+// plan is used up until when and how much work waits (root/status.ts), and the windows hear it from here (08.12.2026
+// "Working forever": a first task stood as "<agent> has it" with nothing said while its model server was gone,
+// since the band asked its own, weaker question – is a model listed?): waits() says why an agent's due work stands here,
+// the `open` list of agent.activity carries it (rpc/handlers/org.ts openWorkOf), `changed` has it sent. The one listener: an account upserted or removed,
 // the models updated, or the one timer at the moment the first account is free again by itself (turnAccountFreeAt) – every
 // held agent that can run then is handed back to the dispatcher at once (it pumps it and fires the split lanes).
 // A services record without accounts or a catalog (a test harness, a runtime still building) never holds.
@@ -18,13 +21,15 @@
 // quota is no account here, as in the pool – the turn would only be refused – so the agent is held; switching paid use on
 // (settings.updated) and a new reading that shows included quota again (account.upserted) end that wait. It replaces the
 // paid-on hooks main gave the chat redelivery, the task watcher's retry wakes and the split holds, which all wait here now.
-// Owns: the held agents, that listener and timer. Never: claims or changes a wake, routes, writes into a chat, or polls.
+// Owns: the held agents, why they wait, that listener and timer. Never: claims or changes a wake, routes, writes into a chat, or polls.
 
-import type { RuntimeServices } from '../contracts.ts';
+import type { AccountService, RuntimeServices } from '../contracts.ts';
+import type { HeldWork } from '../../shared/api/events.ts';
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { turnAccountFreeAt, turnAccountUsable } from '../accounts/failure.ts';
 import { paidAllowed, paidCause } from '../accounts/paid-lock.ts';
 import { companyPlansOnly } from '../routing/company-plans.ts';
+import { accountsReason, LIMITED_MESSAGE, NO_MODEL_MESSAGE } from '../routing/unfit.ts';
 import { DueTimer } from '../people/due-timer.ts';
 import type { Timers } from '../flow/timers.ts';
 import { realTimers } from '../flow/timers.ts';
@@ -33,6 +38,8 @@ declare module '../contracts.ts' {
   interface Dispatcher {
     /** Einfach-Runde 2 point 3: could routing take an account for `agentId` now (dispatch-gate.ts)? A split part that met an outage waits only while it cannot. */
     accountsUsable?(agentId: string): boolean;
+    /** 08.12.2026: why `agentId`'s due work waits at the gate now; undefined: none of it does. */
+    heldWork?(agentId: string): HeldWork | undefined;
   }
 }
 
@@ -48,17 +55,27 @@ function reading(s: RuntimeServices, agentId: string): Reading | undefined {
   try { return { accounts: view.accounts.list(), models }; } catch { return undefined; }
 }
 
+/** Why routing could take nothing of `read`, in the router's words (routing/unfit.ts). */
+function whyNot(s: RuntimeServices, read: Reading, now: number): string {
+  const connected = read.models.filter((model) => model.available);
+  const accounts = { list: () => read.accounts } as unknown as AccountService;
+  return accountsReason({ accounts, settings: s.settings }, connected, now) ?? (connected.length ? LIMITED_MESSAGE : NO_MODEL_MESSAGE);
+}
+
 export class AccountGate {
   private readonly services: () => RuntimeServices;
   private readonly open: (agentIds: string[]) => void;
   private readonly timer: DueTimer;
   private readonly held = new Set<string>();
   private offs: Array<() => void> = [];
+  private readonly changed: () => void;
+  private telling = false;
 
-  /** `open`: these held agents can run now (the dispatcher pumps them and fires the split lanes). */
-  constructor(services: () => RuntimeServices, open: (agentIds: string[]) => void, timers: Timers = realTimers) {
+  /** `open`: these held agents can run now (the dispatcher pumps them and fires the split lanes); `changed`: what waits, or why, may have changed. */
+  constructor(services: () => RuntimeServices, open: (agentIds: string[]) => void, timers: Timers = realTimers, changed: () => void = () => undefined) {
     this.services = services;
     this.open = open;
+    this.changed = changed;
     this.timer = new DueTimer(timers, () => this.services().clock.now(), () => this.check());
   }
 
@@ -93,7 +110,33 @@ export class AccountGate {
       this.services().log.info('work held: no account can run a turn', { agentId });
     }
     this.arm();
+    this.tell();
     return false;
+  }
+
+  /** Why `agentId`'s due work waits here, on which tasks, and when an account is free again by itself; undefined: nothing of it waits. */
+  waits(agentId: string): HeldWork | undefined {
+    if (!this.held.has(agentId) || this.usable(agentId)) return undefined;
+    const s = this.services();
+    const read = reading(s, agentId);
+    const now = s.clock.now();
+    const due = read ? s.wakes.list(agentId).filter((wake) => wake.claimedAt === undefined && wake.dueAt <= now) : [];
+    if (!read || !due.length) return undefined;
+    const taskIds = [...new Set(due.flatMap((wake) => (wake.taskId ? [wake.taskId] : [])))];
+    const until = turnAccountFreeAt(read.accounts, now, read.models);
+    const paid = turnAccountUsable(read.accounts, now, read.models); // an account could run it: only the cost lock keeps it
+    const why = paid ? 'Only paid use could run a model, and it is switched off.' : whyNot(s, read, now);
+    return { why, taskIds, ...(until !== undefined ? { until } : {}), ...(paid ? { paid: true as const } : {}) };
+  }
+
+  /** Says it once, after the caller is through; not after stop(). */
+  private tell(): void {
+    if (this.telling) return;
+    this.telling = true;
+    queueMicrotask(() => {
+      this.telling = false;
+      if (this.offs.length) this.changed();
+    });
   }
 
   /** The one listener: an account or model event, or the timer – whoever of the held can run now goes back to the dispatcher. */
@@ -106,6 +149,7 @@ export class AccountGate {
       this.services().log.info('held work goes on: an account can run a turn', { agents: ready.length });
       this.open(ready);
     }
+    this.tell();
   }
 
   /** One timer at the moment the first account of a held agent is free again by itself; none: an event ends the wait. */

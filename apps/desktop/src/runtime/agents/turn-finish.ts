@@ -25,7 +25,8 @@
 // nothing reachable – is no failure: its run ends 'interrupted', nothing goes to the chat (no failed bubble, no Paused line;
 // its partial text stays in the run journal) and its wake goes back (TurnOutcome.wait, waitAfter) to run the moment an
 // account can. A timeout or internal error goes back too but keeps its bubble; every failure nothing retries by itself
-// keeps its bubble and Retry (a chat turn's; a task turn's failure stays in the run journal).
+// keeps its bubble and Retry – in a chat, and (08.12.2026) in a task's room while the person's request there awaits this
+// agent (personLine): said once per request, not again per retry with the same error. Other task turns' failures stay in the run journal.
 // The native session, its turn record, the volatile-delta record and the repair notes (invalid ```ui blocks, blocks to a chat
 // I am no member of) are keyed by the turn's thread. An interrupted run keeps why it was cut (its abort reason) as its error.
 // B-057 S9: a split's turn (plan.split) has no cursor, outage lines or ownership, no compaction pass; kept: its session under
@@ -236,9 +237,15 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     // The person's stop posts what the turn had written, marked as stopped (nothing when it wrote nothing – the live
     // bar simply ends). Other interrupts leave nothing behind; an account outage leaves no line at all – no failed bubble,
     // no Paused line: its work goes on by itself, its partial text stays in the run journal. A task turn's failure stays
-    // in the run journal.
+    // in the run journal, unless the person's request in its room awaits it (08.12.2026: it stood as "<agent> has it").
     const stoppedByPerson = stop === 'interrupted' && request.control.stopKind === 'human';
-    const shown = member && !plan.task && !plan.split;
+    const failure = result.error?.message ?? 'The turn failed.';
+    const owed = () => {
+      // The request of this room alone: a newer line folded in from another chat does not take its failure away.
+      const asked = stop === 'error' ? personLine(services, plan, { control: { ...request.control, others: undefined } }, had) : undefined;
+      return asked !== undefined && !alreadySaid(services, asked, agentId, failure);
+    };
+    const shown = member && !plan.split && (!plan.task || owed());
     const goes = !files.length && (stop === 'interrupted' ? !stoppedByPerson || !partial : paused);
     if (goes) {
       // nothing goes to the chat
@@ -246,7 +253,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       finalMessage = services.chats.postAgentMessage(conversationId!, agentId, request.runId, {
         ...(files.length ? { files } : {}),
         body: partial, state: stop === 'interrupted' ? 'stopped' : 'failed',
-        meta: { ...meta, error: stop === 'interrupted' ? undefined : (result.error?.message ?? 'The turn failed.') },
+        meta: { ...meta, error: stop === 'interrupted' ? undefined : failure },
       });
     }
     // A call turn that did not end done: the finished blocks it addressed to the call's chat (its outbox left those out) are a normal line there.
@@ -353,6 +360,11 @@ function isMember(services: RuntimeServices, conversationId: string, agentId: st
  * manager before it joined, to another responder, to a colleague – never makes its text public.
  */
 export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'conversationId' | 'memberCursor'>, request: Pick<TurnRequest, 'control'>, cursor: number): string | undefined {
+  return personLine(services, plan, request, cursor)?.conversationId;
+}
+
+/** That line itself (personChat). */
+function personLine(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'conversationId' | 'memberCursor'>, request: Pick<TurnRequest, 'control'>, cursor: number): Message | undefined {
   const agentId = plan.agent.id;
   const ranges: Array<[string, number, number]> = plan.conversationId ? [[plan.conversationId, plan.memberCursor, cursor > plan.memberCursor ? cursor : Infinity]] : [];
   for (const [chatId, folded] of request.control.others ?? []) {
@@ -360,15 +372,15 @@ export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agen
     const from = services.chats.members(chatId).find((member) => member.memberId === agentId && !member.leftAt)?.readSeq ?? 0;
     ranges.push([chatId, from, hadTo(request.control, chatId, plan.conversationId)]);
   }
-  let newest: { chatId: string; at: number } | undefined;
+  let newest: Message | undefined;
   for (const [chatId, from, to] of ranges) {
     if (to <= from || !isMember(services, chatId, agentId)) continue;
     const own = addressedSeqs(services, agentId, chatId);
     const asked = taskRequest(services, agentId);
     const line = services.chats.messages(chatId, { afterSeq: from, limit: 200 }).filter((message) => message.seq <= to && (own.has(message.seq) || asked(message)) && awaitsAnswer(message, agentId)).at(-1);
-    if (line && (!newest || line.createdAt >= newest.at)) newest = { chatId, at: line.createdAt }; // a tie: the line folded in later
+    if (line && (!newest || line.createdAt >= newest.createdAt)) newest = line; // a tie: the line folded in later
   }
-  return newest?.chatId;
+  return newest;
 }
 
 /**
@@ -391,6 +403,12 @@ function taskRequest(services: Pick<RuntimeServices, 'tasks'>, agentId: string):
     return task !== undefined && roomOf(task) === message.conversationId && task.assigneeKind === 'agent' && task.assigneeId === agentId
       && (message.authorId === task.createdBy || message.authorId === task.assignedBy);
   };
+}
+
+/** This agent's failed line with this error already stands after `asked`: a retry that fails the same way adds nothing, whatever was posted in between. */
+function alreadySaid(services: RuntimeServices, asked: Message, agentId: string, error: string): boolean {
+  return services.chats.messages(asked.conversationId, { afterSeq: asked.seq, limit: 200 })
+    .some((message) => message.authorId === agentId && message.state === 'failed' && message.meta.error === error);
 }
 
 function summaryOf(text: string | undefined): string | undefined {
