@@ -15,13 +15,16 @@ import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { Minds, type MindInput } from '../../../src/runtime/subconscious/mind.ts';
 import { SUBCONSCIOUS_ID } from '../../../src/runtime/subconscious/tools.ts';
 import type { ChatOpener } from '../../../src/runtime/decision/engine-runner.ts';
+import type { StructuredRunner } from '../../../src/runtime/decision/types.ts';
+import { SubconsciousImpl } from '../../../src/runtime/subconscious/service.ts';
 import type { MemoryWriteInput } from '../../../src/shared/model/memory.ts';
+import { waitEndedWords } from '../../../src/runtime/tasks/lifecycle.ts';
 
 type Answer = Record<string, unknown>;
 const ANSWER: Answer = { hardest: 'a post', fixed: true, shows: true, together: false, effort: 'same', why: 'a post', hints: [], keep: [], thought: '' };
 
 const TITLE = 'First public post on the new channel';
-const NOTICE = `The lead ended my wait on them in "${TITLE}" – it is mine to move again.`;
+const NOTICE = `The lead ${waitEndedWords(TITLE)}`;
 const INVENTED_HINT = "The lead passed on the owner's OK – the post may go out now.";
 const INVENTED_NOTE = { n: 0, folder: 'company', kind: 'fact', title: "First public post: the lead passed on the owner's OK", text: "The lead ended the wait on the first public post on the new channel after the owner's OK, so the post may go out." };
 
@@ -105,4 +108,40 @@ test("report 2, the other side: the person's own words that grant it let such a 
   const c = conversations(() => ({ ...ANSWER, keep: [INVENTED_NOTE] }));
   const look = await w.minds(c.opener).look(w.woke());
   assert.equal(look?.kept, 1, 'the person said it: the note stands');
+});
+
+test("a German yes of the person's grounds the note too", async () => {
+  const w = world();
+  w.say('First public post on the new channel: ja passt, kann raus.');
+  const c = conversations(() => ({ ...ANSWER, keep: [INVENTED_NOTE] }));
+  assert.equal((await w.minds(c.opener).look(w.woke()))?.kept, 1);
+});
+
+test("an OK the person said in another chat grounds no note here, though the mind still holds that line", async () => {
+  const w = world();
+  w.say('The invoice to the printer is fine. Send it.');
+  const c = conversations((line) => (line.includes('printer') ? ANSWER : { ...ANSWER, keep: [INVENTED_NOTE] }));
+  const minds = w.minds(c.opener);
+  await minds.look(w.woke({ from: 'person', said: 'The invoice to the printer is fine. Send it.' }));
+  const other = w.f.chats.create({ agentIds: ['ag_ida', 'ag_lead'], createdBy: 'human' });
+  const look = await minds.look(w.woke({ conversationId: other.id }));
+  assert.equal(look?.fresh, false, 'the same mind: its earlier line is still there');
+  assert.equal(look?.kept, 0);
+  assert.equal(look?.dropped, 1);
+});
+
+test("each claim left out is counted in the line's 'subconscious route' event: the hint and the note", async () => {
+  const w = world();
+  w.note(TITLE, 'The first public post on the new channel goes to the owner before it goes out.');
+  const events: Array<Record<string, unknown>> = [];
+  Object.assign(w.f.services, { log: { debug() {}, warn() {}, error() {}, info: (message: string, data: Record<string, unknown>) => { if (message === 'subconscious route') events.push(data); } } });
+  const runner: StructuredRunner = async (call) => {
+    const structured = { ...ANSWER, hints: [{ n: numberOf(call.prompt, TITLE), line: INVENTED_HINT }], keep: [INVENTED_NOTE] };
+    return { text: JSON.stringify(structured), structured, by: 'codex:gpt-6-luna' };
+  };
+  const impl = new SubconsciousImpl({ services: () => w.f.services, runner });
+  const woke = w.woke();
+  await impl.beforeTurn({ agent: woke.agent, thread: 'main', conversationId: woke.conversationId, said: '', taskText: woke.said });
+  await impl.settle();
+  assert.deepEqual(events.map((event) => [event.hints, event.kept, event.dropped]), [[0, 0, 2]]);
 });

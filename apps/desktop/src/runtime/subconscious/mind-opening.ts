@@ -98,7 +98,7 @@ export class Mind {
    * My last lines, for what a note may draw on, each with the person's own words in it apart – the only ground for a go-ahead
    * (08.12.2026, grounds.ts).
    */
-  readonly recent: Array<{ source: string; person: string }> = [];
+  readonly recent: Array<{ source: string; person: string; chat?: string }> = [];
   private next = 1;
   lastAt: number;
   tokens = 0;
