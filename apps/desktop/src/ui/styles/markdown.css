@@ -64,9 +64,9 @@ a[data-path]:focus-visible { outline: none; border-color: var(--focus); }
 }
 .md img.md-remote-image:hover { border-color: var(--focus); color: var(--text); }
 .md table { display: block; max-width: 100%; margin: 0 0 .75em; overflow-x: auto; border-collapse: collapse; font-size: calc(13px * var(--ui-text, 1)); font-variant-numeric: tabular-nums; }
-.md th { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; text-align: left; }
-.md td { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.md th { color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; text-align: left; }
+.md td { vertical-align: top; }
 .md tr:last-child td { border-bottom: 0; }
 /* 08.12.2026 (Stanislaus's S23): .md's overflow-wrap: anywhere let a cell shrink to one letter per line on a phone. A cell
-   breaks only between words and keeps a readable width; a table wider than the message scrolls sideways (above). */
-.md :is(th, td) { min-width: 6em; overflow-wrap: break-word; }
+   breaks only between words; a table wider than the message scrolls sideways (above). */
+.md :is(th, td) { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); overflow-wrap: break-word; }
