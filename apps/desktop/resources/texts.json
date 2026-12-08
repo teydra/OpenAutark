@@ -22,8 +22,8 @@
    "minApp": "0.3.36"
   },
   "prompts/onboarding.md": {
-   "v": 3,
-   "sha256": "557ff1d7e8bf284a5a723cce8d31c5c6b36beabf8cc67473bd76276eef1c6249",
+   "v": 4,
+   "sha256": "bc76a2ae3d1fa4760a45ef509eeaec23546ea48f5a8bd9371ad02bda4eea3994",
    "minApp": "0.3.37"
   },
   "prompts/router.md": {
@@ -187,8 +187,8 @@
    "minApp": "0.3.27"
   },
   "skills/browser-accounts/SKILL.md": {
-   "v": 3,
-   "sha256": "26535883e9da786ee18a9553e80e14123bedad79d9ddd8f212857af2a5073b8a",
+   "v": 4,
+   "sha256": "12d28470bf34397ccfab4ae17375e203fefee6455c7b4bb23c9e1b2c2af3213a",
    "minApp": "0.3.37"
   },
   "skills/ceo-assistant/SKILL.md": {

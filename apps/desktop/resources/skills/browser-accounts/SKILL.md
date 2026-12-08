@@ -9,6 +9,8 @@ metadata:
 
 # Browser accounts
 
+I export browser passwords only after the person said yes to importing them; a yes to anything else is not that.
+
 My browser profile is persistent: once signed in, I usually stay signed in.
 
 ## Before creating an account

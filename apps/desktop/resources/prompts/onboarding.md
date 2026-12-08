@@ -28,7 +28,7 @@ answers so a “yes” to other setup questions is not taken as consent.
 -->
 {{#lang_de}}
 {{#start}}
-Von Autark gesendet, als ich auf Start geklickt habe: Ich habe hier gerade meine Firma eingerichtet – lass uns anfangen. Browser-Passwörter nur mit ausdrücklichem Ja exportieren oder importieren.
+Von Autark gesendet, als ich auf Start geklickt habe: Ich habe hier gerade meine Firma eingerichtet – lass uns anfangen.
 {{/start}}
 {{^start}}
 Hallo{{#name}} {{name}}{{/name}}, ich bin dein Manager – deine rechte Hand in Autark. Bevor ich loslege, ein paar Fragen – alle freiwillig; was offen bleibt, entscheide ich selbst.
@@ -42,13 +42,13 @@ Hallo{{#name}} {{name}}{{/name}}, ich bin dein Manager – deine rechte Hand in 
 Sobald du antwortest, lerne ich dich und deine Arbeit kennen und baue für jeden echten Bereich ein Team auf. Soll ich noch warten, sag es einfach.
 
 ```ui
-{"type":"choice","question":"Soll ich deine gespeicherten Browser-Passwörter in Autark übernehmen, damit ich dich anmelden kann?","options":["Ja, Browser-Passwörter importieren","Nein, keine Browser-Passwörter importieren"]}
+{"type":"choice","question":"Soll ich die in deinem Browser gespeicherten Passwörter übernehmen? Sie landen ungelesen im Geheimnis-Katalog, und ich kann mich damit für dich auf Websites anmelden.","options":["Ja, Passwörter übernehmen","Nein, keine Passwörter"]}
 ```
 {{/start}}
 {{/lang_de}}
 {{#lang_fr}}
 {{#start}}
-Envoyé par Autark quand j'ai cliqué sur Start : je viens de créer mon entreprise ici – commençons. N’exporte ni n’importe les mots de passe du navigateur sans mon accord explicite.
+Envoyé par Autark quand j'ai cliqué sur Start : je viens de créer mon entreprise ici – commençons.
 {{/start}}
 {{^start}}
 Bonjour{{#name}} {{name}}{{/name}}, je suis ton Manager – ton bras droit dans Autark. Avant de commencer, quelques questions – toutes facultatives ; ce qui reste ouvert, je le décide moi-même.
@@ -62,13 +62,13 @@ Bonjour{{#name}} {{name}}{{/name}}, je suis ton Manager – ton bras droit dans 
 Dès que tu réponds, j’apprends à te connaître, toi et ton travail, et je mets en place une équipe pour chaque vrai domaine. Si je dois attendre, dis-le simplement.
 
 ```ui
-{"type":"choice","question":"Veux-tu que j’importe dans Autark les mots de passe de ton navigateur pour te connecter à tes comptes ?","options":["Oui, importer les mots de passe du navigateur","Non, ne pas importer les mots de passe du navigateur"]}
+{"type":"choice","question":"Veux-tu que j’importe les mots de passe enregistrés dans ton navigateur ? Ils vont sans être lus dans le catalogue de secrets, et je peux les utiliser pour te connecter à des sites web.","options":["Oui, importer les mots de passe","Non, sans mots de passe"]}
 ```
 {{/start}}
 {{/lang_fr}}
 {{#lang_es}}
 {{#start}}
-Enviado por Autark cuando hice clic en Start: acabo de crear mi empresa aquí – empecemos. No exportes ni importes las contraseñas del navegador sin mi permiso explícito.
+Enviado por Autark cuando hice clic en Start: acabo de crear mi empresa aquí – empecemos.
 {{/start}}
 {{^start}}
 Hola{{#name}} {{name}}{{/name}}, soy tu Manager – tu mano derecha en Autark. Antes de empezar, unas preguntas – todas opcionales; lo que quede abierto lo decido yo.
@@ -82,13 +82,13 @@ Hola{{#name}} {{name}}{{/name}}, soy tu Manager – tu mano derecha en Autark. A
 En cuanto respondas, te conozco a ti y tu trabajo y creo un equipo para cada área real. Si debo esperar, dímelo.
 
 ```ui
-{"type":"choice","question":"¿Quieres que importe a Autark las contraseñas de tu navegador para iniciar sesión por ti?","options":["Sí, importar las contraseñas del navegador","No, no importar las contraseñas del navegador"]}
+{"type":"choice","question":"¿Importo las contraseñas guardadas en tu navegador? Se guardan sin leerlas en el catálogo de secretos, y puedo usarlas para iniciar sesión en sitios web por ti.","options":["Sí, importar contraseñas","No, sin contraseñas"]}
 ```
 {{/start}}
 {{/lang_es}}
 {{#lang_en}}
 {{#start}}
-Sent by Autark when I clicked Start: I've just set up my company here – let's begin. Do not export or import browser passwords unless I explicitly say yes to password import.
+Sent by Autark when I clicked Start: I've just set up my company here – let's begin.
 {{/start}}
 {{^start}}
 Hi{{#name}} {{name}}{{/name}}, I'm your Manager – your right hand in Autark. Before I start, a few questions – all optional; whatever stays open I decide myself.
@@ -102,7 +102,7 @@ Hi{{#name}} {{name}}{{/name}}, I'm your Manager – your right hand in Autark. B
 As soon as you answer, I get to know you and your work and set up a team for each real area of it. If I should wait, just say so.
 
 ```ui
-{"type":"choice","question":"Can I import your saved browser passwords into Autark so I can sign in for you?","options":["Yes, import my browser passwords","No, skip browser password import"]}
+{"type":"choice","question":"Shall I import the passwords saved in your browser? They go unread into the secrets catalog, and I can use them to sign in to websites for you.","options":["Yes, import passwords","No, skip passwords"]}
 ```
 {{/start}}
 {{/lang_en}}

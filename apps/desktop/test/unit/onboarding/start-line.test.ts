@@ -126,19 +126,18 @@ test('an own prompt without a start part posts the greeting alone; the shipped p
 });
 
 const PASSWORD_IMPORT = {
-  de: [/Browser-Passwörter nur mit ausdrücklichem Ja exportieren oder importieren/, /^Soll ich deine gespeicherten Browser-Passwörter/, 'Ja, Browser-Passwörter importieren', 'Nein, keine Browser-Passwörter importieren'],
-  fr: [/N’exporte ni n’importe les mots de passe du navigateur sans mon accord explicite/, /^Veux-tu que j’importe dans Autark les mots de passe/, 'Oui, importer les mots de passe du navigateur', 'Non, ne pas importer les mots de passe du navigateur'],
-  es: [/No exportes ni importes las contraseñas del navegador sin mi permiso explícito/, /^¿Quieres que importe a Autark las contraseñas/, 'Sí, importar las contraseñas del navegador', 'No, no importar las contraseñas del navegador'],
-  en: [/Do not export or import browser passwords unless I explicitly say yes to password import/, /^Can I import your saved browser passwords/, 'Yes, import my browser passwords', 'No, skip browser password import'],
+  de: [/^Soll ich die in deinem Browser gespeicherten Passwörter übernehmen\? Sie landen ungelesen/, 'Ja, Passwörter übernehmen', 'Nein, keine Passwörter'],
+  fr: [/^Veux-tu que j’importe les mots de passe enregistrés dans ton navigateur \? Ils vont sans être lus/, 'Oui, importer les mots de passe', 'Non, sans mots de passe'],
+  es: [/^¿Importo las contraseñas guardadas en tu navegador\? Se guardan sin leerlas/, 'Sí, importar contraseñas', 'No, sin contraseñas'],
+  en: [/^Shall I import the passwords saved in your browser\? They go unread/, 'Yes, import passwords', 'No, skip passwords'],
 } as const;
 
 test('all four greetings ask for explicit permission to import browser passwords in both modes', () => {
   const h = withServices(harness());
-  for (const [language, [rule, question, yes, no]] of Object.entries(PASSWORD_IMPORT)) {
+  for (const [language, [question, yes, no]] of Object.entries(PASSWORD_IMPORT)) {
     for (const mode of ['secure', 'trust'] as const) {
       h.settings.update({ profile: { language }, security: { mode } });
-      const { start, answer } = setupLines(h.services);
-      assert.match(start, rule, language + ': a generic reply cannot authorize password import');
+      const { answer } = setupLines(h.services);
       const blocks = parseMessage(answer).flatMap((part) => part.kind === 'ui' && part.result.ok && part.result.block.type === 'choice' ? [part.result.block] : []);
       assert.equal(blocks.length, 1, language + ': a separate question, not assumed as part of setup');
       assert.match(String(blocks[0].question), question);

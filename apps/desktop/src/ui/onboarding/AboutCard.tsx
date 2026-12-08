@@ -107,7 +107,7 @@ export function AboutCard() {
         {MODE_ROWS.map((row) => (
           <label key={row.id} class={`first-run-access-row${mode === row.id ? ' chosen' : ''}`}>
             <input type="radio" name="first-run-mode" value={row.id} checked={mode === row.id} onChange={() => setMode(row.id)} />
-            <span class="first-run-access-text"><span class="first-run-access-title">{row.title}</span><span class="first-run-mode-summary">{row.onboardingText}</span></span>
+            <span class="first-run-access-text"><span class="first-run-access-title">{row.title}</span><span class="first-run-mode-summary">{row.summary}</span></span>
           </label>
         ))}
       </fieldset>

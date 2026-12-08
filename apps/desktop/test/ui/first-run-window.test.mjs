@@ -394,8 +394,8 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(await page.locator(`article.message.human[data-message-id="${startLine.id}"]`).count(), 1, 'the start line as the person\'s own');
   assert.deepEqual((await rpc.call('agents.activity')).filter((run) => run.chats?.includes(chatId)), [], 'nobody works until the person answers');
   const consent = page.locator('article.message.agent').first();
-  const yes = consent.getByRole('radio', { name: /^Ja, Browser-Passwörter importieren$/ });
-  const no = consent.getByRole('radio', { name: /^Nein, keine Browser-Passwörter importieren$/ });
+  const yes = consent.getByRole('radio', { name: /^Ja, Passwörter übernehmen$/ });
+  const no = consent.getByRole('radio', { name: /^Nein, keine Passwörter$/ });
   await no.scrollIntoViewIfNeeded();
   assert.ok(await yes.isVisible() && await no.isVisible(), 'both choices are shown in the first message');
   await shot('first-run-08-manager-welcome-light');
@@ -407,11 +407,11 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(own.length, 2, "the start line and the person's answer");
   const answer = messages.filter((message) => message.authorId === manager.id).at(-1);
   assert.ok(answer && answer.id !== welcome[0].id, 'the Manager answered');
-  assert.match(own[1].body, /Nein, keine Browser-Passwörter importieren/, 'the click sends an unambiguous refusal in the person’s voice');
+  assert.match(own[1].body, /Nein, keine Passwörter/, 'the click sends an unambiguous refusal in the person’s voice');
   assert.ok(own[1].createdAt <= answer.createdAt, 'the answer came after the reply');
   // The demo engine echoes the turn's new input (its own greeting is not new to it): the start line, then the reply.
   const read = answer.body.indexOf(startLine.body);
-  assert.ok(read >= 0 && answer.body.indexOf('Nein, keine Browser-Passwörter importieren') > read, `the Manager's first turn read the start line and the reply (${answer.body.slice(0, 300)})`);
+  assert.ok(read >= 0 && answer.body.indexOf('Nein, keine Passwörter') > read, `the Manager's first turn read the start line and the reply (${answer.body.slice(0, 300)})`);
   await shot('first-run-08-manager-chat-light');
 
   // The Tasks page after the first run while no model can answer – the status line says so with Connect (the signals
