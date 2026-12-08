@@ -167,7 +167,7 @@ test('silence has a form (FIXES-3 E1): the voice knows <silent/>, and an answer 
   assert.match(h.fake.opens[0].system, /<silent\/>/, 'CALL_VOICE gives silence its form');
   assert.equal(h.rows().length, 0, 'no line of the voice');
   assert.deepEqual(h.steers, [], 'nothing is passed on');
-  assert.equal(h.wakes.list('ag_ava').length, 0, 'and nobody is woken');
+  assert.equal(h.wakes.list('ag_ava').length, 1, 'a question silent twice goes to the agent (08.12.2026); it may stay quiet itself');
 });
 
 test('silence written out before its tag (FIXES-3 E1, review R1): the row closes without those words and passes nothing on', async () => {
@@ -582,6 +582,16 @@ test('a question met with <silent/> is asked once more and gets words; no tag re
   assert.match(h.fake.inputs[1], /they heard nothing from me[\s\S]*Gerd said: "Was brauche ich für einen Apfelstrudel\?"/);
   assert.deepEqual(h.rows().map((row) => row.body), ['Äpfel, Teig, Zucker und Zimt.']);
   assert.equal(h.wakes.list('ag_ava').length, 0);
+});
+
+test('a question met with <silent/> twice is handed to the agent: a question never gets silence (08.12.2026)', async () => {
+  const h = setup(() => '<silent/>');
+  h.say(QUESTION);
+  await settled();
+  assert.equal(h.fake.inputs.length, 2, 'asked once more, then not again');
+  assert.deepEqual(h.rows().map((row) => row.body), [], 'the voice wrote no words and no tag');
+  const wakes = h.wakes.list('ag_ava');
+  assert.equal(wakes.length, 1, 'the agent is brought in with the question');
 });
 
 test('a follow-up before any word was heard joins the question, and the voice is told nothing of its answer reached them', async () => {

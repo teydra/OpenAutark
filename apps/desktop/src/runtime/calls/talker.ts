@@ -253,6 +253,7 @@ export class CallTalker {
       return;
     }
     const unheard = left && entry.begun === true; // it was answering these and now will not
+    const unanswered = left && entry.again === true && lines.some((line) => ASKS.test(line.body)) && readVoice(said!.text || raw).silent === true; // a question the voice answered with <silent/> twice: the agent gets it (it may stay quiet itself)
     entry.lines = entry.lines.slice(lines.length);
     if (lines.length) { entry.cutOff = false; entry.begun = false; entry.again = false; }
     entry.notes = entry.notes.slice(notes.length);
@@ -260,7 +261,7 @@ export class CallTalker {
     // a note, or a line said while the answer was heard, that came while it wrote
     if (entry.notes.length || entry.lines.length) void this.answer(entry, ++entry.seq).catch(() => undefined);
     const last = lines.at(-1);
-    if (unheard) {
+    if (unheard || unanswered) {
       this.keep(row, '', true);
       if (last) this.deliver(last, entry.team ? entry.agentId : undefined);
       return;
