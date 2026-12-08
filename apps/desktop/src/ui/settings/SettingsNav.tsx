@@ -3,15 +3,17 @@
 // phone a page's top row holds the same search) and the pages this connection may use (sections.ts). The search matches page
 // titles, every row keyword and (F20) what a page holds (settings-words.ts, loaded once the search holds text); the open page
 // stays listed while it holds hits (search-marks.ts pageHits). Enter goes to the open page's next hit, else opens the first
-// other page that matches.
+// other page that matches. Konrad 08.12.2026: outside the PC's own window the list starts with "Settings of <PC>" – the
+// PC this page talks to now (system.info, the name Settings › Devices shows). Only words: there is no PC picker.
 // Owns: the page list and the search text. Never: renders page content or header markup.
 
 import { signal } from '@preact/signals';
 import { Icon } from '../lib/icons.tsx';
 import type { HeaderProps } from '../lib/header.tsx';
-import { isMobile } from '../lib/platform.ts';
+import { isMobile, platform } from '../lib/platform.ts';
 import { navigate, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
+import { systemInfo } from '../lib/store.ts';
 import { nextSearchHit, pageHits } from './search-marks.ts';
 import { resolveVisibleSection, searchSections, visibleSections } from './sections.ts';
 import { settingsWords, wantSettingsWords } from './settings-words.ts';
@@ -46,8 +48,10 @@ export function SettingsNav() {
   const current = route.value.view === 'settings' && !isMobile.value ? resolveVisibleSection(route.value.section, can).id : null;
   const found = new Set(searchSections(settingsSearch.value, visibleSections(can), settingsWords.value).map((section) => section.id));
   const matches = visibleSections(can).filter((section) => found.has(section.id) || (section.id === current && pageHits.value > 0));
+  const pc = platform === 'desktop' ? '' : systemInfo.value?.deviceName?.trim();
   return (
     <nav class="settings-nav" aria-label="Settings pages">
+      {pc && <p class="settings-nav-of">Settings of {pc}</p>}
       <ul class="settings-nav-list">
         {matches.map((section) => (
           <li key={section.id}>

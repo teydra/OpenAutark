@@ -87,6 +87,9 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   assert.equal(await startButton.isDisabled(), true, 'Start waits for the company name');
   await about.getByLabel('Company').fill('Studio North');
   assert.equal(await startButton.isEnabled(), true, 'a company name enables Start');
+  // This company takes Trust AI and sharing – both equal a new install's stored settings (about-defaults.test.ts).
+  await about.getByRole('radio', { name: /^Trust AI/ }).check();
+  await about.getByRole('checkbox', { name: /^Public library/ }).check();
   const before = (await rpc.call('agents.list')).length;
   await startButton.click();
   await page.waitForFunction(() => location.hash.startsWith('#/chat/'), undefined, { timeout: 20_000 });
@@ -140,6 +143,14 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   assert.equal(await step(), 'Step 1 of 2');
   assert.deepEqual(await onboarding(), { completed: false, step: 'ai' });
   await shot('lifecycle-04-again-light');
+
+  // Set up again shows what the company has, not a new company's preselection (08.12.2026).
+  await rpc.call('settings.update', { onboarding: { step: 'about' } });
+  await about.waitFor({ timeout: 15_000 });
+  assert.equal(await about.getByRole('radio', { name: /^Trust AI/ }).isChecked(), true, 'an existing company keeps its mode');
+  assert.equal(await about.getByRole('checkbox', { name: /^Public library/ }).isChecked(), true, 'and its library choice');
+  await about.getByRole('button', { name: 'Back' }).click();
+  await ai.waitFor({ timeout: 15_000 });
 
   // Phone width: the layer, no horizontal scroll.
   await size(420, 860);

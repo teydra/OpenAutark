@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The root views of Autark's two overlays (UseBubble, TodoButton): phone.ui_tree with bubble says which is which
+     by these names (ScreenTree.withOverlays). -->
+<resources>
+    <item type="id" name="autark_ai_bar" />
+    <item type="id" name="autark_todo" />
+</resources>

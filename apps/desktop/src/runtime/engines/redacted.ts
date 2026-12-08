@@ -10,12 +10,14 @@
 
 import type { ToolOutput } from '../tools/types.ts';
 import type { TraceCall } from '../../shared/model/subconscious.ts';
-import type { Engine, EngineRebuildInput, EngineTurnInput, KeepOpenInput, RebuildItem, TurnInputItem } from './types.ts';
+import type { Engine, EngineTurnInput, RebuildItem, TurnInputItem } from './types.ts';
 
 /** What the wrapper reads at each call: the vault's redactor, or undefined (nothing known – the text goes as it is). */
 export type RedactLookup = () => ((text: string) => string) | undefined;
 
 const MAX_DEPTH = 12;
+
+type Args<K extends 'steer' | 'tell' | 'keepOpen' | 'rebuild'> = Parameters<NonNullable<Engine[K]>>;
 
 /** `engine` with every text it would send to its model passed through `lookup`'s redactor first. */
 export function redactedEngine(engine: Engine, lookup: RedactLookup): Engine {
@@ -51,10 +53,12 @@ export function redactedEngine(engine: Engine, lookup: RedactLookup): Engine {
   });
   const own: Partial<Engine> = {
     run,
-    ...(engine.steer ? { steer: (runId: string, text: string) => engine.steer!(runId, clean(text)) } : {}),
-    ...(engine.tell ? { tell: (runId: string, told: TraceCall) => engine.tell!(runId, call(told)) } : {}),
-    ...(engine.keepOpen ? { keepOpen: (input: KeepOpenInput) => engine.keepOpen!({ ...input, system: system(input.system) }) } : {}),
-    ...(engine.rebuild ? { rebuild: (input: EngineRebuildInput) => engine.rebuild!({ ...input, system: system(input.system), items: input.items.map(rebuilt) }) } : {}),
+    // Each method changes its text and hands every other argument on as it came (`rest`). Listed by hand, steer lost `taken`:
+    // no steered line counted as read, its chat ran a second turn, and the person got "I had already answered …" (08.12.2026).
+    ...(engine.steer ? { steer: (...[runId, text, ...rest]: Args<'steer'>) => engine.steer!(runId, clean(text), ...rest) } : {}),
+    ...(engine.tell ? { tell: (...[runId, told, ...rest]: Args<'tell'>) => engine.tell!(runId, call(told), ...rest) } : {}),
+    ...(engine.keepOpen ? { keepOpen: (...[input, ...rest]: Args<'keepOpen'>) => engine.keepOpen!({ ...input, system: system(input.system) }, ...rest) } : {}),
+    ...(engine.rebuild ? { rebuild: (...[input, ...rest]: Args<'rebuild'>) => engine.rebuild!({ ...input, system: system(input.system), items: input.items.map(rebuilt) }, ...rest) } : {}),
   };
   return new Proxy(engine, {
     get(target, key) {

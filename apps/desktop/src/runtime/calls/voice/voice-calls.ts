@@ -30,6 +30,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { StopSignal } from '../../../shared/flow/pending.ts';
 import { MOUTH, OUTPUT_CUT, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type MouthControl, type VoiceMouth, type AudioSource, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceEngineId, type VoiceEngineOffer } from '../../../shared/model/call-live.ts';
+import { AUDIO_PORT_LEG } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { withinPlan } from '../../accounts/paid-lock.ts';
@@ -49,7 +50,6 @@ export type { OpenedSocket, SocketCall, VoiceCallsDeps } from './voice-held.ts';
 export { MUTE_MS, MUTE_RENEWS } from './voice-renew.ts';
 
 /** The Audio Port's leg key (its call device, audio-port/server.ts AUDIO_PORT_DEVICE). */
-export const AUDIO_PORT_LEG = 'audio-port';
 
 export class VoiceCalls {
   private readonly deps: VoiceCallsDeps;

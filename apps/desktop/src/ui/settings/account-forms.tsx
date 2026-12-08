@@ -2,17 +2,20 @@
 // small form with their Provider list (endpoint.ts): Provider → Protocol (only "Other" can change it) → API key (with
 // "Get a key") → URL (fixed for a named service) → Test → Add, which writes settings.json's providers. Test
 // lists the models before saving (accounts.test); a failed test makes Test the filled button until a field changes.
-// A server the PC scan found fills the local form.
+// A server the PC scan found fills the local form; "Enter again" on a connection that did not answer fills it with what
+// that one had, never its key. "… added" is said once the new connection answered (connection-check.ts).
 // Owns: this form. Never: keeps a typed key after the form closes or echoes it anywhere.
 
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ProviderProtocol } from '../../shared/model/provider-entries.ts';
 import type { ProviderId } from '../../shared/model/providers.ts';
 import { DialogActions } from '../lib/dialog.tsx';
 import { openExternal } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
+import { accounts } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
+import { whenItAnswers, type FormStart } from './connection-check.ts';
 import { Select, useBusy } from './controls.tsx';
 import { connectionForm, keyStays, modelsText, PROTOCOL_OPTIONS, servicesOf, startUrl, type FormKind } from './endpoint.ts';
 
@@ -38,17 +41,19 @@ function KeyPageLink(props: { page: string | undefined }) {
     : <span class="first-run-link add-key-link inert" aria-hidden="true">Get a key</span>;
 }
 
-/** `found`: a server the PC scan saw (its provider and address fill the local form). */
-export function ConnectionForm(props: { kind: FormKind; onDone: () => void; found?: { provider: ProviderId; baseUrl: string } }) {
+/** `found`: a server the PC scan saw (its provider and address fill the local form). `again`: a connection entered again. */
+export function ConnectionForm(props: { kind: FormKind; onDone: () => void; found?: { provider: ProviderId; baseUrl: string }; again?: FormStart }) {
   const services = servicesOf(props.kind);
-  const first = props.found ? services.find((service) => service.provider === props.found!.provider) ?? services[0] : services[0];
+  const first = services.find((service) => (props.again ? service.id === props.again.service : service.provider === props.found?.provider)) ?? services[0];
   const [service, setService] = useState(first.id);
-  const [url, setUrl] = useState(props.found?.baseUrl ?? startUrl(first.id, ''));
+  const [url, setUrl] = useState(props.again?.url || (props.found?.baseUrl ?? startUrl(first.id, '')));
   const [key, setKey] = useState('');
-  const [protocol, setProtocol] = useState<ProviderProtocol>('openai-chat');
+  const [protocol, setProtocol] = useState<ProviderProtocol>(props.again?.protocol ?? 'openai-chat');
   const [status, setStatus] = useState<Status>(EMPTY);
   const [testing, test] = useBusy();
   const [busy, run] = useBusy();
+  const keyField = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (props.again) keyField.current?.focus(); }, []);
   const view = connectionForm({ service, key, url, protocol });
   const target = view.target;
   const pick = (next: string) => {
@@ -58,12 +63,14 @@ export function ConnectionForm(props: { kind: FormKind; onDone: () => void; foun
   const fields = () => ({ provider: target!.provider, ...(target!.baseUrl ? { baseUrl: target!.baseUrl } : {}), ...(target!.apiKey ? { apiKey: target!.apiKey } : {}) });
   const runTest = () => void test(async () => { setStatus(EMPTY); setStatus(await testText(fields())); });
   const submit = () => void run(async () => {
+    const { label } = target!;
+    let added: { id: string };
     try {
-      await rpc.call('accounts.add', { ...fields(), label: target!.label.slice(0, 80) });
+      added = await rpc.call('accounts.add', { ...fields(), label: label.slice(0, 80) });
     } catch (failure) { setStatus({ text: errorText(failure), tone: 'error' }); return; }
     setKey('');
-    pushToast({ title: `${target!.label} added` });
     props.onDone();
+    whenItAnswers(added.id, accounts, () => pushToast({ title: `${label} added` }));
   });
   const id = `add-${props.kind}`;
   const hint = props.kind === 'api' ? 'The key is stored encrypted on this PC' : 'A model server on this PC or in your network';
@@ -76,7 +83,7 @@ export function ConnectionForm(props: { kind: FormKind; onDone: () => void; foun
       <Select label="Protocol" value={view.protocol} disabled={!view.protocolEditable} onChange={(next) => { setProtocol(next as ProviderProtocol); setStatus(EMPTY); }}
         options={view.protocolEditable ? PROTOCOL_OPTIONS.slice(0, -1) : PROTOCOL_OPTIONS} />
       <span class="field-label add-key-label"><label for={`${id}-key`}>API key</label><KeyPageLink page={view.service?.keyPage} /></span>
-      <input id={`${id}-key`} class="input" type="password" autocomplete="off" placeholder={view.needsKey ? '' : 'Optional'} value={key}
+      <input ref={keyField} id={`${id}-key`} class="input" type="password" autocomplete="off" placeholder={view.needsKey ? '' : 'Optional'} value={key}
         onInput={(event) => { setKey(value(event)); setStatus(EMPTY); }} />
       <label class="field-label" for={`${id}-url`}>URL</label>
       <input id={`${id}-url`} class="input" type="url" placeholder="https://llm.example.com/v1" value={view.url} readOnly={!view.urlEditable}

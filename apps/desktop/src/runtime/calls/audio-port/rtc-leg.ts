@@ -2,14 +2,18 @@
 // the media leg of a WebRTC engine (codex-live, gpt-live) when the call's audio comes from the Audio Port – a werift peer
 // in the runtime itself. It offers one audio line in G.711 μ-law (PCMU, 8 kHz; werift has no Opus encoder, GPT-Live
 // accepts PCMU – tested 07.12.2026) and the 'oai-events' data channel Live expects. The port's PCM16 24 kHz goes out
-// paced at 20 ms per packet (a piped file arrives at once; silence fills the gaps so the voice hears the end of a turn);
-// the answer's RTP comes back as PCM16 24 kHz.
+// in real time, one packet per 20 ms (a piped file arrives at once; silence fills the gaps so the voice hears the end of a
+// turn); the answer's RTP comes back as PCM16 24 kHz. The packets due are counted from the clock, not from timer ticks: a
+// 20 ms interval fires late (about every 35 ms on Windows, measured 08.12.2026), which sent the audio at 57 % speed.
 // Owns: that peer, its pacing and its codec steps. Never: a credential (the engine creates the call), the port's socket.
 
 import type { RTCPeerConnection } from 'werift';
 import { MuLaw8ToPcm24, Pcm24ToMuLaw8 } from './g711.ts';
 
 const PACKET = 160; // 20 ms of 8 kHz μ-law
+const PACKET_MS = 20;
+/** After a stall at most this many packets go out at once (500 ms); time further back is not made up. */
+const MAX_BURST = 25;
 const SILENCE = 0xff; // μ-law zero
 /** At most this much queued input (5 min at 8 kHz); older audio is dropped first. */
 const MAX_QUEUED = 8_000 * 300;
@@ -20,8 +24,9 @@ export interface RuntimeLegOptions {
   onAudio(pcm: Uint8Array): void;
   /** The peer failed or closed. */
   onClosed?(why: string): void;
-  /** Tests: the timer that paces packets. */
+  /** Tests: the timer that paces packets, and the clock (ms, monotonic) that counts how many are due. */
   every?: (ms: number, run: () => void) => { stop(): void };
+  now?: () => number;
 }
 
 /** secp384r1's TLS code. */
@@ -88,7 +93,13 @@ export class RuntimeLeg {
   async answer(sdp: string): Promise<void> {
     if (!this.pc || this.closed) return;
     await this.pc.setRemoteDescription({ type: 'answer', sdp });
-    this.pacing = (this.options.every ?? realEvery)(20, () => this.tick());
+    const now = this.options.now ?? (() => performance.now());
+    const start = now();
+    let slot = 0; // 20 ms slots since start that are dealt with
+    this.pacing = (this.options.every ?? realEvery)(PACKET_MS, () => {
+      const due = Math.floor((now() - start) / PACKET_MS);
+      for (slot = Math.max(slot, due - MAX_BURST); slot < due; slot++) this.tick();
+    });
   }
 
   /** The port's audio, PCM16 LE mono 24 kHz, any length. */
@@ -110,7 +121,7 @@ export class RuntimeLeg {
   get pendingMs(): number { return Math.round(this.queued / 8); }
 
   /** One 20 ms packet: queued audio, else silence (muted: silence, the queue keeps). */
-  tick(): void {
+  private tick(): void {
     if (this.closed || !this.track || !this.RtpPacket || !this.RtpHeader) return;
     const payload = Buffer.alloc(PACKET, SILENCE);
     if (!this.muted) {

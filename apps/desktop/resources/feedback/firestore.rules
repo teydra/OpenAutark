@@ -14,8 +14,9 @@ rules_version = '2';
 // dl/{day}_{platform}  (25.11.2026): one counter per day and download platform – the site adds 1 when a visitor clicks a
 //   download button. No id, no cookie, no address; a document holds nothing but `n`.
 // use/{day}-{platform}-{HH}  (25.11.2026): one counter per day, platform and UTC hour – an Autark install adds 1 for an
-//   hour in which it was used; `dev` also adds 1 for the first signal of that install on that day (active devices).
-//   Nothing says which install it was.
+//   hour in which it was used; `dev` also adds 1 for the first signal of that install on that day (active devices), and
+//   with it one of `d1` … `d7`: on how many of the last 7 days that install was used (08.12.2026). Nothing says which
+//   install it was, and no days are sent.
 //
 // Counters may only grow by exactly 1 per write, only for today (UTC) and – for `use` – only the current hour, only on
 // the listed platforms, only the fields named here. Nobody reads them anonymously: the owner reads them signed in with
@@ -75,15 +76,28 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Usage: use/2026-11-25-windows-13 { n, dev } (hour 13 UTC).
+    // How much this write adds to a counter field (0 when it leaves the field as it is).
+    function added(field) {
+      return request.resource.data.get(field, 0) - before(field);
+    }
+    // A counter field that stays or grows by 1.
+    function staysOrOne(field) {
+      return request.resource.data.get(field, 0) is int && added(field) in [0, 1];
+    }
+
+    // Usage: use/2026-11-25-windows-13 { n, dev, d1 … d7 } (hour 13 UTC). d<k> (08.12.2026): of the `dev` devices, how many
+    // said they were used on k of the last 7 days – so at most one of them grows in a write, and only together with `dev`.
+    // Apps from before send n and dev alone and are accepted as they were.
     match /use/{id} {
       allow create, update: if id.matches(today() + '-(windows|mac|linux|android|ios)-' + pad(request.time.hours()))
-        && request.resource.data.keys().hasOnly(['n', 'dev'])
+        && request.resource.data.keys().hasOnly(['n', 'dev', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'])
         && request.resource.data.keys().hasAll(['n'])
         && request.resource.data.n is int
         && request.resource.data.n == before('n') + 1
-        && request.resource.data.get('dev', 0) is int
-        && request.resource.data.get('dev', 0) - before('dev') in [0, 1];
+        && staysOrOne('dev')
+        && staysOrOne('d1') && staysOrOne('d2') && staysOrOne('d3') && staysOrOne('d4')
+        && staysOrOne('d5') && staysOrOne('d6') && staysOrOne('d7')
+        && added('d1') + added('d2') + added('d3') + added('d4') + added('d5') + added('d6') + added('d7') <= added('dev');
       allow read: if owner();
       allow delete: if false;
     }

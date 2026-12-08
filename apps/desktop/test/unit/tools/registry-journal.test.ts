@@ -49,7 +49,7 @@ function rig(run: () => Promise<ToolOutput>, extra: Partial<ToolDef> = {}) {
     },
   } as unknown as RuntimeServices['runs'];
   const registry = new Registry({ services: () => h.services as RuntimeServices });
-  registry.register(tool('shop.buy', 'spend', {
+  registry.register(tool('shop.buy', 'write_system', {
     describe: () => ({ summary: 'Pay 9 EUR with code sk-abc123', resource: 'https://shop.example.com/pay', reversible: false, external: true }),
     run: async () => run(),
     ...extra,
@@ -66,7 +66,7 @@ test('the journal redacts the summary and keeps the category after the settle up
   const item = callItem('c1');
   assert.equal(item.effectStatus, 'confirmed');
   assert.equal(item.data.summary, 'Pay 9 EUR with code secret://sec_1');
-  assert.deepEqual([item.data.category, item.data.externalId], ['spend', 'ord_1']);
+  assert.deepEqual([item.data.category, item.data.externalId], ['write_system', 'ord_1']);
   assert.doesNotMatch(JSON.stringify(item.data), /sk-abc123/);
 });
 

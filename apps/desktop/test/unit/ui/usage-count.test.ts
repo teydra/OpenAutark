@@ -14,6 +14,6 @@ test('settings.json keeps section usage, key count, marked unused – old files 
 });
 
 test('the first run\'s line says what goes out', () => {
-  for (const word of ['hourly', 'platform', 'no ID', 'no version', 'no content', 'IP address']) assert.ok(USAGE_LINE.includes(word), word);
+  for (const word of ['hourly', 'platform', 'of the last 7 days', '1–7', 'no ID', 'no version', 'no content', 'IP address']) assert.ok(USAGE_LINE.includes(word), word);
   assert.ok(!/switch|off/i.test(USAGE_LINE), 'no switch is promised');
 });
