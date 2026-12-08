@@ -21,7 +21,7 @@
 // MAX_MINDS live; the one used least recently goes. A failed line closes the mind: the next turn opens a new one.
 // Owns: the minds, their opening, lines, answer form, and turning an answer into notes, pointers, an effort and a thought.
 // Never: makes a turn wait (service.ts bounds that), writes a secret value, updates a pinned entry or the person's own words,
-// or takes a file path from the model (an entry's number, or a folder of four, is all it names).
+// or takes a file path from the model (an entry's number, or a folder of five, is all it names).
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -38,6 +38,7 @@ import { HINT_CHARS, HINTS, type MemoryHint } from './hints.ts';
 import { searchHits } from './look.ts';
 import { ABOUT_CHARS, clip, Mind, MIND_SCHEMA, noteLine, opening, redacted, safe, TITLE_CHARS } from './mind-opening.ts';
 import { BESIDE_LINE, cacheLife, EFFORTS, effortCost, HELD_LINE, turnFacts, WAKE_LABEL } from './route-turn.ts';
+import { addedToPerson, PEOPLE, personNote } from './people.ts';
 import { knownShare } from './text.ts';
 import { keepThought } from './thoughts.ts';
 import { SUBCONSCIOUS_ID } from './tools.ts';
@@ -331,11 +332,14 @@ export class Minds {
         if (entry?.fixed) continue; // a pinned entry or the person's own words: the agent or the person changes them
         let path = entry?.note;
         const folder = path ? undefined : folderOf(input, String(note?.folder ?? ''));
-        if (folder) path = twinOf(await notesOf(services, folder), title, text)?.id;
+        if (folder) path = folder === PEOPLE ? await personNote(services, title) : twinOf(await notesOf(services, folder), title, text)?.id;
         const kind = typeof note?.kind === 'string' ? note.kind as MemoryKind : undefined;
+        const from = input.conversationId ? `chat:${input.conversationId}` : input.thread || SUBCONSCIOUS_ID;
+        const added = path ? addedToPerson(services, path, text, from) : {};
+        if (!added) continue; // the person's note holds it all already
         const written = services.knowledge.memoryWrite({
-          ...(path ? { path } : { folder: folder! }), title, text, ...(kind ? { kind } : {}),
-          source: input.conversationId ? `chat:${input.conversationId}` : input.thread || SUBCONSCIOUS_ID, by: SUBCONSCIOUS_ID,
+          ...(path ? { path } : { folder: folder! }), title, text, ...(kind ? { kind } : {}), source: from, by: SUBCONSCIOUS_ID,
+          ...added,
         });
         if (written.outcome !== 'unchanged') kept += 1;
       } catch (error) {
@@ -369,8 +373,9 @@ export function runnerOpener(runner: StructuredRunner): ChatOpener {
   };
 }
 
-/** A note's folder as the mind names it: one of four, never a path of its own. */
+/** A note's folder as the mind names it: one of five, never a path of its own. */
 function folderOf(input: MindInput, folder: string): string {
+  if (folder === 'people') return PEOPLE;
   if (folder === 'agent') return `agents/${input.agent.id}`;
   if (folder === 'chat' && input.conversationId) return `chats/${input.conversationId}`;
   if (folder === 'branch' && input.agent.spaceId) return `branches/${input.agent.spaceId}`;

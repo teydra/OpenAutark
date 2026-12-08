@@ -12,7 +12,7 @@ import { OLDEST_PC, pcFits } from '../../../src/ui/lib/pc-floor.ts';
 
 test('pcFits: the floor and newer fit; older, unreadable or missing versions do not', () => {
   assert.equal(pcFits(OLDEST_PC), true);
-  assert.equal(pcFits('0.3.36-local.1'), true, 'a local build of the next release');
+  assert.equal(pcFits('0.3.37-local.1'), true, 'a local build of the next release');
   assert.equal(pcFits('1.0.0'), true);
   assert.equal(pcFits('0.3.20', '0.3.21'), false);
   assert.equal(pcFits('0.3.21-local.4', '0.3.21'), false, 'a build before its release');
@@ -20,7 +20,8 @@ test('pcFits: the floor and newer fit; older, unreadable or missing versions do 
   assert.equal(pcFits(undefined), false);
   assert.equal(pcFits('dev'), false);
   assert.equal(pcFits('0.3.34'), false, 'a PC before voice.engine: its settings would show Auto and refuse the Calls pick – the phone moves on');
-  assert.equal(pcFits('0.3.35'), true);
+  assert.equal(pcFits('0.3.35'), false, 'a PC before ai.partsAtOnce and the Grok/Kimi rows: their saves would be refused (audit 08.12.2026)');
+  assert.equal(pcFits('0.3.36'), true);
 });
 
 interface Frame { id?: number; method?: string; protocol?: number }

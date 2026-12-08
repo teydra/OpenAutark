@@ -72,7 +72,8 @@ tells the AI.
   sign-in start mean the package), `keyring-name.ts` (a data folder moved from the old name keeps that name
   for the OS keyring in `<data>/keyring-name` until `ready`; the folder itself is moved by an older release – data still
   in the old folder gets the 0.3.14 advice, §3 Database), `linux-keyring.ts` (outside KDE a start asks the Secret
-  Service also on a desktop Chromium does not know), `launcher*.ts` ("Start with Windows" = keep agents running:
+  Service also on a desktop Chromium does not know), `app-relaunch.ts` (opening Autark again after a quit; Linux through
+  its own `sh`, because Electron's relaunch passes "no new privileges" on and an AppImage cannot mount), `launcher*.ts` ("Start with Windows" = keep agents running:
   one per-user Task Scheduler task, `run-state.json`, `next-due.json`), `protocols/*` (`app://`, `wf-sandbox://`,
   `wf-file://`), `session-guards.ts` (microphone only for our page while armed), `workspace-*.ts` and `side-driver/`
   (§10), `media-analyzer*.ts` and `media-preview*.ts` (keyframes, audio decode, image prep, video previews – two
@@ -1943,9 +1944,9 @@ given on another PC reaches the PC that holds the request (`client_id` of an app
   `message` (Yes/Ask, default Yes; Ask makes the app ask the person before each such step).
 * **Secure** (`mode:'secure'`): switches `read`/`write` (all | chosen + folder list), `commands`, `web`, `computer`
   (yes | chosen apps | ask), `phone`, `message`, `publish`, `accounts`, `setup`, `team` (yes | ask). The company's own
-  folders are always open (`security/policy.ts`). Hard-closed, no request opens them: spending money (stored cards
-  refused by the vault, spending tools), Autark's own window for computer use (the helper's `Guard` armed with Autark's
-  pids, fails closed), the `security` section and `<data>/security/secure/*` for agents.
+  folders are always open (`security/policy.ts`). Hard-closed, no request opens them: spending money (stored card data
+  refused by the vault and the tool gate, recognised pay or order buttons by `browser/commit-gate.ts`), Autark's own
+  window for computer use (the helper's `Guard` armed with Autark's pids, fails closed), the `security` section and `<data>/security/secure/*` for agents.
 * **The gate** (`runtime/security/service.ts` `services.security`): `check` (open | ask | closed) and `gate` (asks and
   waits ≤ 2 min, honouring the turn's AbortSignal); `decide` (`security/policy.ts`) is the one decision. Paths are
   compared as real paths (`\\?\`, 8.3 names, junctions resolved). **What a step needs is declared where the step is

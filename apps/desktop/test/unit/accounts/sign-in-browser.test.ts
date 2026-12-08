@@ -13,7 +13,7 @@ import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Supervisor, treeWithoutBrowsers, type ChildLike, type SpawnFn } from '../../../src/runtime/system/supervisor.ts';
-import { SignIns } from '../../../src/runtime/accounts/sign-in.ts';
+import { LOGIN_MS, SignIns } from '../../../src/runtime/accounts/sign-in.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 
 test('a sign-in\'s tree without browsers: the launcher, the window and the CLI – not the browser or what it started', () => {
@@ -36,10 +36,56 @@ test('a sign-in\'s tree without browsers: the launcher, the window and the CLI �
   assert.deepEqual(treeWithoutBrowsers([], 10), [10], 'no listing: only the process itself');
 });
 
-test('Linux: the process group counts too – also a helper whose parent ended – and its browser stays', () => {
+test('Linux: a live sign-in ends what it started, not what only shares its process group', () => {
   const entry = (pid: number, parent: number, name: string, group = 10) => ({ pid, parent, name, group });
-  const list = [entry(10, 1, 'codex'), entry(11, 1, 'sh'), entry(12, 1, 'chromium-browse'), entry(13, 12, 'cat'), entry(14, 1, 'firefox'), entry(15, 14, 'Web Content'), entry(16, 10, 'xdg-open'), entry(90, 1, 'bash', 90)];
-  assert.deepEqual(treeWithoutBrowsers(list, 10).sort((a, b) => a - b), [10, 11, 16]);
+  const list = [entry(10, 1, 'codex'), entry(16, 10, 'xdg-open'), entry(12, 16, 'chromium-browse'), entry(13, 12, 'cat'), entry(14, 1, 'zen-bin'), entry(15, 14, 'Web Content'), entry(17, 1, 'epiphany'), entry(90, 1, 'bash', 90)];
+  assert.deepEqual(treeWithoutBrowsers(list, 10).sort((a, b) => a - b), [10, 16], 'a browser opened through a launcher stays, listed by name or not');
+});
+
+test('Linux: once the CLI has ended, what it left in its group goes – its browser stays', () => {
+  const entry = (pid: number, parent: number, name: string, group = 10) => ({ pid, parent, name, group });
+  const list = [entry(11, 1, 'sh'), entry(12, 1, 'chromium-browse'), entry(13, 12, 'cat'), entry(14, 1, 'firefox'), entry(15, 14, 'Web Content'), entry(90, 1, 'bash', 90)];
+  assert.deepEqual(treeWithoutBrowsers(list, 10).sort((a, b) => a - b), [10, 11]);
+});
+
+/** `ps -A -o pid=,ppid=,pgid=,comm=` on Linux Mint 22.2 after `claude auth login` opened Firefox (teydra-linux, 08.12.2026). */
+const MINT = [
+  ' 171159  171145  171159 2.1.332', // the sign-in CLI, named after its version
+  ' 171218    1413  171159 firefox-bin', // opened through `gio open`: in the CLI's group, not its child
+  ' 171232    1413  171231 crashhelper',
+  ' 171406  171218  171159 forkserver',
+  ' 171425  171406  171159 WebExtensions',
+  ' 171537  171406  171159 Isolated Web Co',
+  ' 171852  171406  171159 Web Content',
+  ' 172211    1413  171159 sd_espeak-ng', // speech modules Firefox started
+  ' 172219    1413  171159 sd_openjtalk',
+];
+
+test('Linux Mint: the 5-minute stop ends the sign-in CLI alone – Firefox and what it started stay', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const child = (pid: number) => Object.assign(new EventEmitter(), { pid, stdin: null, stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null as number | null, kill: () => true });
+  const end = (one: ReturnType<typeof child>) => { one.exitCode = 0; one.emit('exit', 0, null); one.emit('close', 0, null); };
+  const cli = child(171159);
+  const killed = new Set<number>();
+  let ended!: () => void;
+  const stopped = new Promise<void>((resolve) => { ended = resolve; });
+  t.mock.method(process, 'kill', (pid: number) => { killed.add(pid); if (pid === cli.pid || pid === -cli.pid!) setImmediate(() => { end(cli); ended(); }); return true; });
+  const spawn: SpawnFn = (command) => {
+    if (command !== 'ps') return cli;
+    const lister = child(3);
+    lister.stdout.once('end', () => end(lister));
+    setImmediate(() => lister.stdout.end(MINT.map((row) => `${row}\n`).join('')));
+    return lister;
+  };
+  const signIns = new SignIns({
+    supervisor: new Supervisor({ spawn, os: { platform: 'linux' } }),
+    finder: { find: async () => ({ command: '/usr/bin/claude', prefixArgs: [] }) } as never,
+    now: () => 0, label: () => 'Claude Code', check: async () => {}, state: () => 'needs_login', urlWaitMs: 0,
+  });
+  await signIns.login({ id: 'acc_1', provider: 'claude' } as Account);
+  t.mock.timers.tick(LOGIN_MS);
+  await stopped;
+  assert.deepEqual([...killed], [171159]);
 });
 
 /** A Windows with the system's programs faked: a process listing prints `rows`, any other command starts the launcher. */

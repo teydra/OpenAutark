@@ -42,7 +42,8 @@ One connection carries one call. Open another connection for another call.
   reaches an agent as information, not as your instruction. The voice on such a call is not given your profile, the
   chat's history or your word list. What the agent posts in the call's chat is still spoken to the other side.
 - `person` – your own voice through another app, only when the client writes it. It counts as your microphone: it can
-  say "stop" and give instructions, and the agents see that it came through the Audio Port.
+  say "stop" and give instructions, and the agents see that it came through the Audio Port. It never adds you to a chat:
+  a room of your agents stays out of your chat list after such a call.
 
 The caller's words are transcribed, sent to the voice provider and kept in the chat – telling the caller is your job.
 

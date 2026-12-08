@@ -100,6 +100,9 @@ public final class BubbleTyping extends Activity {
     /** The AI's own gesture runs for `ms` from now (a step's thread): its touches leave typing open. */
     static void aiGesture(long ms) { aiUntil = SystemClock.uptimeMillis() + ms; }
 
+    /** A touch now belongs to the AI's own gesture (main thread): Send, Call and end-call refuse it (TodoButton.aiTap). */
+    static boolean aiTouch() { return SystemClock.uptimeMillis() <= aiUntil; }
+
     /** Typing ends now (main thread), if it runs. */
     static void end() {
         BubbleTyping now = open;

@@ -329,19 +329,19 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
     assert.equal(await start.isEnabled(), true, 'a company enables Start');
   });
   assert.equal(await about.locator('textarea').count(), 0, 'no first-request field');
-  // The mode (owner 19.11.2026): two radio rows, Trust AI checked by default; 30.11.2026 (Felix, first minute) the card's
+  // The mode (owner 19.11.2026): two radio rows, Secure checked on a new company (08.12.2026); 30.11.2026 (Felix, first minute) the card's
   // first part, under "How far may your team go?".
   const access = about.locator('fieldset.first-run-access');
   assert.match((await access.locator('legend').textContent())?.trim() ?? '', /^How far may your team go\? You can change this later in Settings › Security\.$/);
   assert.equal(await access.getByRole('radio').count(), 2, 'Trust AI and Secure');
-  assert.equal(await access.getByRole('radio', { name: /^Trust AI/ }).isChecked(), true, 'Trust AI is the default');
-  assert.equal(await access.getByRole('radio', { name: /^Secure/ }).isChecked(), false);
-  // 17.11.2026: sharing in the public library is asked here, ticked by default; this run unticks it.
+  assert.equal(await access.getByRole('radio', { name: /^Secure/ }).isChecked(), true, 'Secure is preselected on a new company');
+  assert.equal(await access.getByRole('radio', { name: /^Trust AI/ }).isChecked(), false);
+  // 17.11.2026: sharing in the public library is asked here; 08.12.2026: unticked on a new company, this run keeps it so.
   const share = about.getByRole('checkbox', { name: /^Public library/ });
-  assert.equal(await share.isChecked(), true, 'sharing in the public library is on by default and visible');
-  assert.notEqual((await settings()).library?.publish, false, 'sharing is on until Start says otherwise');
-  await shot('first-run-04b-about-library-default'); // the starting state: the box ticked, before this run unticks it
-  await expectStable(page, ['.first-run-card', '.first-run-actions'], async () => { await share.uncheck(); });
+  assert.equal(await share.isChecked(), false, 'sharing in the public library is visible and not ticked');
+  assert.notEqual((await settings()).library?.publish, false, 'the setting itself is untouched until Start');
+  await shot('first-run-04b-about-library-default');
+  await expectStable(page, ['.first-run-card', '.first-run-actions'], async () => { await share.check(); await share.uncheck(); }); // ticking moves nothing
   t.diagnostic(`card heights: AI ${aiHeight}px, About ${await cardHeight()}px`);
   await shot('first-run-05-about-light');
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -368,7 +368,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.deepEqual([done.profile.name, done.profile.company], ['Test Person', 'Test GmbH']);
   assert.equal(done.profile.language, 'de', 'Start saves the selected language');
   assert.deepEqual(done.onboarding, { completed: true, step: 'done' });
-  assert.equal(done.security?.mode, 'trust', 'Start writes the Trust AI defaults');
+  assert.equal(done.security?.mode, 'secure', 'Start writes the Secure defaults');
   assert.equal(done.library?.publish, false, 'unticked: sharing in the public library is off');
   // The spotlight tour opens over the Manager's chat once; Skip ends it (it is a modal dialog over the window).
   const spotlight = page.locator('dialog.spotlight');

@@ -6,11 +6,13 @@
 // polls and nothing keeps a clock: the count is a consequence of that line or turn, and only the first one of an hour
 // does anything.
 // What goes out: the request of signal.ts – the platform word, the UTC day and hour in the document name, `n` +1 and, on
-// the first count of a UTC day, `dev` +1. No device or install id, no version, no language, no company, no agent or chat
+// the first count of a UTC day, `dev` +1 and `d<k>` +1, k = on how many of the last 7 UTC days this PC was used (1–7,
+// owner 08.12.2026: how many stay, and how regularly). No device or install id, no version, no language, no company, no agent or chat
 // data, no cookie, no header of ours (README › What Autark counts; signal.ts is the whole request). Google sees the
 // connection's address as with any request; we store none.
-// What is kept: one string, the last UTC hour counted ('2026-11-25T15'), in one small file beside the companies of this
-// PC (so two companies on one PC are still one device). Always on since 02.12.2026 (owner: no switch; settings.usage.count
+// What is kept: one line, the last UTC hour counted and the earlier days of the last 7 that had a count
+// ('2026-12-08T11 2026-12-07 2026-12-05'), in one small file beside the companies of this PC (so two companies on one PC
+// are still one device). The days never leave the PC, and a day on which no count got through is not among them. Always on since 02.12.2026 (owner: no switch; settings.usage.count
 // is still accepted in an old settings file but ignored, a stored false too). A build that is not packaged
 // (a developer's, a test, headless) never reaches Google: only a loopback receiver of a test is answered.
 // A failed count is dropped: no retry in the same hour, no queue, never awaited by the app, nothing logged.
@@ -22,7 +24,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { documentsUrl } from '../feedback/drop.ts';
 import { readReceiver } from '../feedback/receiver.ts';
 import { request } from '../feedback/transport.ts';
-import { commitBody, firstOfDay, hourKey, platformOf, readHour } from './signal.ts';
+import { commitBody, daysUsed, firstOfDay, hourKey, platformOf, readState, stateLine, type Counted } from './signal.ts';
 
 /** The state file's name, beside this PC's companies (or in the data folder where there is no companies folder). */
 export const USAGE_FILE = 'usage-count-hour.txt';
@@ -64,21 +66,22 @@ export class UsageCount {
     if (!platform || !receiver) return;
     if (!s.host.app.packaged && !receiver.endpoint) return; // a build from source never reaches Google
     this.tried = hour;
-    let last: string | undefined;
-    try { last = readHour(readFileSync(this.file(), 'utf8')); } catch { last = undefined; }
-    if (last === hour) return; // another company of this PC counted this hour
-    const body = commitBody(receiver.project, hour, platform, firstOfDay(hour, last));
+    let last: Counted | undefined;
+    try { last = readState(readFileSync(this.file(), 'utf8')); } catch { last = undefined; }
+    if (last?.hour === hour) return; // another company of this PC counted this hour
+    const days = daysUsed(hour, last);
+    const body = commitBody(receiver.project, hour, platform, firstOfDay(hour, last?.hour) ? days.length : undefined);
     const url = `${documentsUrl(receiver)}:commit?key=${encodeURIComponent(receiver.apiKey)}`;
     void request(this.run, url, { method: 'POST', headers: { 'content-type': 'application/json' }, body }, 0)
-      .then((reply) => { if (reply.status === 200) this.remember(hour); })
+      .then((reply) => { if (reply.status === 200) this.remember(stateLine(hour, days)); })
       .catch(() => undefined);
   }
 
-  private remember(hour: string): void {
+  private remember(line: string): void {
     try {
       const file = this.file();
       mkdirSync(path.dirname(file), { recursive: true });
-      writeFileSync(file, hour);
-    } catch { /* then the next hour counts the day's `dev` once more – a rounding, not a leak */ }
+      writeFileSync(file, line);
+    } catch { /* then the next hour counts the day's `dev` and `d<k>` once more – a rounding, not a leak */ }
   }
 }

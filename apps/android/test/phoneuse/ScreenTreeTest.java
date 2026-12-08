@@ -15,13 +15,18 @@ public final class ScreenTreeTest {
     static final class Fake implements ScreenTree.Node {
         final String cls; final String text; final int[] bounds; final boolean visible; final boolean clickable; final boolean password;
         final List<ScreenTree.Node> children = new ArrayList<>();
+        String id;
         Fake(String cls, String text, int[] bounds, boolean visible, boolean clickable, boolean password, ScreenTree.Node... kids) {
             this.cls = cls; this.text = text; this.bounds = bounds; this.visible = visible; this.clickable = clickable; this.password = password;
             children.addAll(Arrays.asList(kids));
         }
+        Fake(String cls, String text, int[] bounds, boolean visible, boolean clickable, boolean password, String id, ScreenTree.Node... kids) {
+            this(cls, text, bounds, visible, clickable, password, kids);
+            this.id = id;
+        }
         @Override public CharSequence text() { return text; }
         @Override public CharSequence desc() { return null; }
-        @Override public String id() { return null; }
+        @Override public String id() { return id; }
         @Override public CharSequence cls() { return cls; }
         @Override public CharSequence pkg() { return "com.example"; }
         @Override public int[] bounds() { return bounds; }
@@ -57,6 +62,22 @@ public final class ScreenTreeTest {
         check(!rows.get(3).containsKey("text"));
         equal(true, rows.get(3).get("password"));
         check(visited.get(2) == send);
+
+        // With bubble: Autark's overlays first, each under a row that names it; parents stay right for the app after them.
+        Fake dot = new Fake("android.widget.FrameLayout", null, new int[] {900, 800, 1020, 920}, true, true, false, "com.example:id/autark_todo");
+        Fake bar = new Fake("android.widget.LinearLayout", null, new int[] {60, 100, 1020, 200}, true, false, false, "com.example:id/autark_ai_bar", send);
+        Fake gone = new Fake("android.widget.FrameLayout", null, new int[] {0, 0, 10, 10}, false, false, false);
+        List<Map<String, Object>> seen = ScreenTree.withOverlays(Arrays.<ScreenTree.Node>asList(bar, gone, dot), root);
+        equal(5 + rows.size(), seen.size());
+        equal("AutarkOverlay", seen.get(0).get("cls"));
+        check(seen.get(0).get("desc").toString().contains("AI bar"));
+        equal(0, seen.get(1).get("parent"));
+        equal("Send", seen.get(2).get("text"));
+        check(seen.get(3).get("desc").toString().contains("to-do button"));
+        equal(3, seen.get(4).get("parent"));
+        equal(-1, seen.get(5).get("parent"));
+        equal(5, seen.get(6).get("parent"));
+        equal(rows.size(), ScreenTree.withOverlays(new ArrayList<>(), root).size());
 
         Random random = new Random(7);
         for (int run = 0; run < 50; run++) {
