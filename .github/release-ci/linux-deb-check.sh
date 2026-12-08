@@ -34,11 +34,28 @@ sudo apt-get install -y "$deb"
 entry=/usr/share/applications/autark.desktop
 cat "$entry"
 grep -qx 'Exec=/opt/Autark/autark %U' "$entry"
+grep -qx 'StartupWMClass=autark' "$entry" # the window's class: else the dock shows a second, plain icon
 test -f /usr/share/metainfo/com.teydralab.workforce.metainfo.xml
 test -f /usr/share/icons/hicolor/512x512/apps/autark.png # hicolor lists no 1024x1024 folder: that icon alone shows nowhere
 ls -l /opt/Autark/chrome-sandbox
 sysctl kernel.apparmor_restrict_unprivileged_userns || true
 ls -l /etc/apparmor.d/autark || true
+
+echo '== an earlier terminal install no longer hides the package (src/main/linux-package.ts, the real dpkg records)'
+HOME="$work/home" XDG_DATA_HOME="$work/home/.local/share" APPIMAGE="$work/home/Applications/Autark.AppImage" VERSION="$version" \
+  node --input-type=module -e '
+    import assert from "node:assert/strict";
+    import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+    import path from "node:path";
+    import { ASIDE_SUFFIX, installerEntry, linuxPackageDeps, settleMenuEntry, signInProgram } from "./src/main/linux-package.ts";
+    const deps = linuxPackageDeps(process.env.VERSION);
+    const entry = path.join(deps.dataHome, "applications", "autark.desktop");
+    mkdirSync(path.dirname(entry), { recursive: true });
+    writeFileSync(entry, installerEntry(deps.home, deps.dataHome));
+    assert.equal(settleMenuEntry(deps), "moved");
+    assert.ok(!existsSync(entry) && existsSync(entry + ASIDE_SUFFIX));
+    assert.equal(signInProgram(deps.appImage, deps), "/opt/Autark/autark");
+  '
 
 echo '== the installed app, as a normal user'
 test "$(id -u)" != 0

@@ -87,6 +87,8 @@ export interface MindLook {
   effort?: { effort: Effort; why: string };
   hints: MemoryHint[];
   kept: number;
+  /** Hints and notes left out because they stated a go-ahead their ground does not (grounds.ts): counted so false drops show. */
+  dropped: number;
   by?: string;
   usage?: ChatSaid['usage'];
   fresh: boolean;
@@ -127,18 +129,21 @@ export class Minds {
       mind.lines += 1;
       mind.by = said.by;
       mind.tokens = said.usage?.inputTokens ?? mind.tokens + Math.ceil(line.length / 4);
-      mind.recent.push({ source: line, person });
+      mind.recent.push({ source: line, person, ...(input.conversationId ? { chat: input.conversationId } : {}) });
       if (mind.recent.length > SOURCE_LINES + 1) mind.recent.shift();
       const answer = readAnswer(said);
       if (!answer) throw new Error('the answer was no JSON object');
-      const kept = await this.keep(services, mind, input, answer.keep);
+      let dropped = 0;
+      const drop = () => { dropped += 1; };
+      const kept = await this.keep(services, mind, input, answer.keep, drop);
+      const hints = hintsOf(services, mind, answer.hints, drop);
       const thought = typeof answer.thought === 'string' ? answer.thought.trim() : '';
       if (thought) { try { keepThought(services, input.agent, thought); } catch { /* a thought is no loss */ } }
       const effort = EFFORTS.find((one) => one === String(answer.effort ?? '').toLowerCase());
       const why = String(answer.why ?? answer.hardest ?? '').replace(/\s+/g, ' ').trim();
       return {
         ...(effort ? { effort: { effort, why } } : {}),
-        hints: hintsOf(services, mind, answer.hints), kept, ...(said.by ? { by: said.by } : {}), ...(said.usage ? { usage: said.usage } : {}), fresh: got.fresh,
+        hints, kept, dropped, ...(said.by ? { by: said.by } : {}), ...(said.usage ? { usage: said.usage } : {}), fresh: got.fresh,
       };
     } catch (error) {
       if (mind) this.drop(mind);
@@ -309,10 +314,10 @@ export class Minds {
   }
 
   /** The answer's notes, at most MAX_KEEP: each drawn from what I read, an update of its entry or of the note it repeats, else new. */
-  private async keep(services: RuntimeServices, mind: Mind, input: MindInput, given: unknown): Promise<number> {
+  private async keep(services: RuntimeServices, mind: Mind, input: MindInput, given: unknown, drop: () => void): Promise<number> {
     if (!Array.isArray(given)) return 0;
     const source = mind.recent.map((line) => line.source).join('\n');
-    const person = mind.recent.map((line) => line.person).join('\n');
+    const person = mind.recent.filter((line) => line.chat === input.conversationId).map((line) => line.person).join('\n'); // an OK said in another chat is for another thing
     let kept = 0;
     for (const raw of given.slice(0, MAX_KEEP)) {
       const note = raw as { n?: unknown; folder?: unknown; kind?: unknown; title?: unknown; text?: unknown } | null;
@@ -320,7 +325,7 @@ export class Minds {
       const text = typeof note?.text === 'string' ? note.text.trim() : '';
       if (!title || !text) continue;
       if ((knownShare(source, `${title} ${text}`) ?? 1) < KNOWN_SHARE) continue;
-      if (!grounded(`${title}. ${text}`, person)) continue; // a go-ahead stands on the person's own words, nothing else (grounds.ts)
+      if (!grounded(`${title}. ${text}`, person)) { drop(); continue; } // a go-ahead stands on the person's own words, nothing else (grounds.ts)
       try {
         const entry = typeof note?.n === 'number' && note.n > 0 ? mind.entries.get(note.n) : undefined;
         if (entry?.fixed) continue; // a pinned entry or the person's own words: the agent or the person changes them
@@ -392,7 +397,7 @@ function noteText(services: RuntimeServices, id: string | undefined): string {
  * that states a go-ahead goes unless the note it cites states one too (08.12.2026, grounds.ts: a hint said an OK was passed on,
  * citing a note that said the opposite); an entry that is no note grounds none.
  */
-function hintsOf(services: RuntimeServices, mind: Mind, given: unknown): MemoryHint[] {
+function hintsOf(services: RuntimeServices, mind: Mind, given: unknown, drop: () => void): MemoryHint[] {
   if (!Array.isArray(given)) return [];
   const out = new Map<string, MemoryHint>();
   for (const raw of given) {
@@ -401,7 +406,7 @@ function hintsOf(services: RuntimeServices, mind: Mind, given: unknown): MemoryH
     const entry = typeof pick?.n === 'number' ? mind.entries.get(pick.n) : undefined;
     const line = clip(redacted(services, String(pick?.line ?? '')), HINT_CHARS - 2);
     if (!entry || !line || out.has(entry.key)) continue;
-    if (!grounded(line, noteText(services, entry.note))) continue;
+    if (!grounded(line, noteText(services, entry.note))) { drop(); continue; }
     out.set(entry.key, { id: entry.key, line, open: entry.open });
   }
   return [...out.values()];

@@ -632,7 +632,7 @@ test('service: each line leaves one info event – the effort it set, the same e
   const written = redact(events[0]) as Record<string, unknown>;
   assert.equal(written.model, 'codex:gpt-6-luna');
   assert.deepEqual(written.use, { input: 1200, cached: 1000, output: 40 });
-  assert.deepEqual([written.hints, written.kept, written.fresh], [0, 0, true], 'the pointers and notes it gave, and that the mind was new');
+  assert.deepEqual([written.hints, written.kept, written.dropped, written.fresh], [0, 0, 0, true], 'the pointers and notes it gave, what it left out, and that the mind was new');
   assert.equal(events[2].model, undefined, 'no answer: no model to name');
   assert.ok(!JSON.stringify(events).includes('contract'), 'review 14.11.: the why (about the chat) stays out of the log');
   assert.ok(events.every((event) => typeof event.ms === 'number' && event.ms >= 0));

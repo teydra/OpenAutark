@@ -1,6 +1,6 @@
 // Calls rebuilt (DESIGN 07.12.2026 §9.1): fixed live states of a call for the screens' unit and window tests and for a
 // look at the screens without a running call (dev): two agents in, ten listening and one knocking; the same call stopped;
-// a quiet voice; a ringing agent's call; recent calls. Names are the tests' usual ones (Ava, Ben …), never real people.
+// a quiet voice; the call floor (who is next, who wants to speak); a ringing agent's call; recent calls. Names are the tests' usual ones (Ava, Ben …), never real people.
 // A window shows one of them when localStorage 'autark.demoCall' names it (call-live-store.ts) – nothing else reads them.
 // Owns: these values. Never: reaches the runtime, starts audio.
 
@@ -42,7 +42,7 @@ function base(conversationId: string, now: number): CallLiveState {
 }
 
 /** The demo states by name (localStorage 'autark.demoCall'). */
-export const DEMO_STATES = ['normal', 'stopped', 'quiet', 'api'] as const;
+export const DEMO_STATES = ['normal', 'stopped', 'quiet', 'api', 'floor'] as const;
 export type DemoState = (typeof DEMO_STATES)[number];
 
 /** A running call in `conversationId` as `name` shows it, its clock `now`. */
@@ -57,8 +57,20 @@ export function fakeLive(name: DemoState, conversationId: string = DEMO_CHAT, no
   if (name === 'quiet') {
     state.voice = { ...state.voice!, mode: 'quiet' };
     state.agents = state.agents.filter((agent) => agent.role !== 'knocking').map((agent) => ({ ...agent, speaking: false }));
-    state.gate = { pending: true, last: { pick: ['agent-ben'], live: false, why: 'only listening for now', by: 'luna', ms: 900 } };
+    state.gate = { pending: true };
     state.seq = 3;
+  }
+  if (name === 'floor') { // the call floor (F2): Ava speaks, Ben is next, Cleo and Dan want to speak
+    state.agents = state.agents.filter((agent) => agent.role !== 'knocking');
+    state.floor = {
+      next: { agentId: 'agent-ben', why: 'bid', about: 'Die Mail sagt der 22.', at: now - 2_000 },
+      queue: [
+        { agentId: 'agent-cleo', about: 'Der Preis hat sich geändert', at: now - 1_500, expiresAt: now + 18_500 },
+        { agentId: 'agent-dan', about: 'Server ist frei ab Montag', at: now - 1_000, expiresAt: now + 19_000 },
+      ],
+      aiChain: 1,
+    };
+    state.seq = 5;
   }
   if (name === 'api') {
     state.voice = { engine: 'gpt-live', model: 'gpt-live-1.1', transport: 'webrtc', account: 'OpenAI key', paid: 'api', mode: 'live', wordsSpoken: 98, costUsd: 0.21 };

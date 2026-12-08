@@ -10,6 +10,7 @@ on:
       - apps/desktop/package.json
       - apps/desktop/package-lock.json
       - apps/desktop/resources/linux/**
+      - apps/desktop/src/main/linux-package.ts
       - apps/desktop/assets/linux-icon-512.png
       - .github/release-ci/linux-deb-check.sh
       - .github/release-ci/native-release-check.cjs

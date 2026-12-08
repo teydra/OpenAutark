@@ -117,20 +117,6 @@ export interface CallStopState {
   doing: Record<string, string>;
 }
 
-/** One Gate decision (runtime/calls/live/gate.ts). */
-export interface GateDecision {
-  /** ≤ 2 agent ids to bring in. */
-  pick: string[];
-  /** Should the voice speak (false: quiet). */
-  live: boolean;
-  /** ≤ 80 characters, shown for 5 s ("it's about Instagram"). */
-  why: string;
-  by: 'name' | 'luna' | 'fallback';
-  ms: number;
-  /** Agents the person addressed by name with this utterance (the Bridge wakes them if idle). */
-  addressed?: string[];
-}
-
 /** The card Luna reads per candidate agent (~40 tokens), built by code. */
 export interface RosterCard {
   agentId: string;
@@ -161,7 +147,8 @@ export interface CallLiveState {
   voice?: CallVoiceState;
   /** Set while agents are on hold after a stop. */
   stop?: CallStopState;
-  gate?: { pending: boolean; last?: GateDecision };
+  /** Luna is deciding ("Luna is listening…"); who it picked shows on the agent (role by 'gate', why) and in floor.queue. */
+  gate?: { pending: boolean };
   /** The newest ≤ 6 lines for the caption. */
   caption: CallCaptionLine[];
   media: CallMediaState;
@@ -299,11 +286,13 @@ export interface CallLiveHub {
   configure(callId: string, init: { scope: CallScope['kind']; lead?: string; roles?: Record<string, CallRole>; why?: string }): CallLiveState;
   setRole(callId: string, agentId: string, role: CallRole, by: CallRoleBy, why?: string): CallLiveState;
   setVoiceMode(callId: string, mode: 'live' | 'quiet'): void;
-  setGate(callId: string, gate: { pending: boolean; last?: GateDecision }): void;
+  setGate(callId: string, gate: { pending: boolean }): void;
   setPeople(callId: string, people: CallPersonState[]): void;
   /** VoiceCalls hands over a session of the call; the hub returns the events sink for it. Without `mouth` it is the shared voice (speaks for every agent in, hears the call); with one, that agent's own mouth – deaf unless `mouth.ear`. */
   attachVoice(callId: string, session: LiveVoiceSession, voice: CallVoiceState, mouth?: VoiceMouth): LiveVoiceEvents;
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void;
+  /** The voice finished an answer as this agent (answerDone) – the listener pass's second moment (call-floor.ts, F2). */
+  onAnswerDone(listener: (callId: string, agentId: string) => void): () => void;
   onChange(listener: (state: CallLiveState) => void): () => void;
 }
 
@@ -422,6 +411,8 @@ declare module '../api/methods.ts' {
     'calls.resume': { params: { callId: string; note?: string }; result: { resumed: string[] } };
     /** P3. The person's tap: bring in, send to background, remove, let a knocking agent in (in) or not (out). */
     'calls.role': { params: { callId: string; agentId: string; role: 'in' | 'listening' | 'out' }; result: CallLiveState };
+    /** F2. The person's tap on a waiting agent in the call floor's queue: "Let speak" (grant) or "Not now" (dismiss). */
+    'calls.floorTap': { params: { callId: string; op: 'grant' | 'dismiss'; agentId: string }; result: CallLiveState };
     /** P3. The person's "+ Add": agents in, people rung. */
     'calls.invite': { params: { callId: string; agents?: string[]; people?: string[]; devices?: 'auto' | string[]; alert?: RingAlert }; result: CallInviteResult };
     /** P3. The Calls page. */

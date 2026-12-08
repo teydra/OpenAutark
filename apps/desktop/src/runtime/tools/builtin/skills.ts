@@ -16,6 +16,7 @@ import type { SkillInfo } from '../../../shared/model/knowledge.ts';
 import { isCoreFolderName } from '../../agent-core/layout.ts';
 import '../../contracts/agent-core.ts';
 import { failure, json } from '../types.ts';
+import { skillInstallTool } from './skill-install.ts';
 import { defineTool, internal } from './util.ts';
 import { fallbackDescription, stripInvisible } from '../../../shared/text/external.ts';
 import { catalogChanged } from '../../knowledge/catalog.ts';
@@ -161,4 +162,4 @@ function mainSaveProblem(ctx: ToolContext, ownerAgentId: string, existing: Skill
   return undefined;
 }
 
-export const skillTools: ToolDef[] = [saveSkill];
+export const skillTools: ToolDef[] = [saveSkill, skillInstallTool()];
