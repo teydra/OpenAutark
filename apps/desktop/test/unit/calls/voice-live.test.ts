@@ -16,7 +16,8 @@ import { CodexLive } from '../../../src/runtime/calls/voice/codex-live.ts';
 import { autoEngine, engineCandidates, fallbackLine, tryOrder, type ChoiceInput, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { chunks, CODEX_CALLS_URL, CODEX_LIVE_MODEL, createLiveCall, CUT_MAX_MS, LIVE_CHUNK_BYTES, LiveSideband, type LiveFetch, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
 import { LOGIN_NEEDS_SIGN_IN, readLoginToken, redactSecrets, type TokenFiles } from '../../../src/runtime/calls/voice/login-token.ts';
-import { OUTPUT_CUT, VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import { OUTPUT_CUT } from '../../../src/shared/model/call-voice-keys.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeConnect } from './fake-socket.ts';
 

@@ -47,7 +47,7 @@ export const callSay = defineTool<{ text: string; how?: How; callId?: string }>(
     const session = voiceFor(entry, ctx.agent.id); // my own mouth in the call, else its shared voice
     if (session) {
       if (how === 'know') session.inform(text);
-      else session.tell(spoken);
+      else hub.mouths.say(entry, ctx.agent.id, spoken); // like a post: when it is that voice's turn
       hub.addLine(entry, { at: hub.nowMs(), who: 'agent', name: hub.nameOf(entry, ctx.agent.id), agentId: ctx.agent.id, text: how === 'know' ? `(for my voice to know) ${text}` : spoken });
     } else {
       s.chats.send({

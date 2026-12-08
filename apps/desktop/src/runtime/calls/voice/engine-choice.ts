@@ -8,7 +8,7 @@
 // Owns: that order and the offer labels. Never: opens a session, reads a key or a token.
 
 import type { VoiceEngineId, VoiceEngineOffer, VoiceTransport } from '../../../shared/model/call-live.ts';
-import { PLAN_LIVE_PER_LOGIN } from '../../../shared/model/call-live.ts';
+import { MAX_MOUTHS, PLAN_LIVE_PER_LOGIN } from '../../../shared/model/call-live.ts';
 import type { Account } from '../../../shared/model/providers.ts';
 import { PLAN_VOICE_LABEL } from '../../../shared/model/plan-voice.ts';
 import { FREE_VOICE_LABEL } from '../../../shared/model/free-voice.ts';
@@ -93,6 +93,34 @@ export const autoEngine = (candidates: EngineCandidate[]): VoiceEngineId => cand
 /** The engines to try in order for a leg that can carry `transports`, the available ones only. */
 export function tryOrder(candidates: EngineCandidate[], transports: VoiceTransport[]): EngineCandidate[] {
   return candidates.filter((candidate) => candidate.offer.available && transports.includes(TRANSPORT[candidate.offer.id]));
+}
+
+/**
+ * The engines for an agent's own mouth (F3) beside the call's other `voices`: the person's plan voice only – an API voice
+ * bills its open time –, none beyond MAX_MOUTHS, and none without a live shared voice to stand beside (a late offer after
+ * the free voice took over would open a mouth nobody plays).
+ */
+export function mouthOrder(candidates: EngineCandidate[], voices: ReadonlyArray<{ engine: VoiceEngineId; mouth?: unknown }>): EngineCandidate[] {
+  const beside = voices.some((voice) => !voice.mouth && TRANSPORT[voice.engine] === 'webrtc');
+  if (!beside || voices.filter((voice) => voice.mouth).length >= MAX_MOUTHS) return [];
+  return tryOrder(candidates, ['webrtc']).filter((candidate) => candidate.offer.paid === 'plan');
+}
+
+/**
+ * The engines of `order` tried one after another: the first that opens answers (`opened`); `failed` is the first one that
+ * did not, `error` the last reason. `giveUp` hears each failure and says whether trying on makes no sense any more.
+ */
+export async function firstThatOpens<T>(order: EngineCandidate[], open: (candidate: EngineCandidate) => Promise<T>, giveUp: (candidate: EngineCandidate, error: Error) => boolean): Promise<{ opened?: T; failed?: VoiceEngineId; error?: unknown }> {
+  let failed: VoiceEngineId | undefined;
+  let error: unknown;
+  for (const candidate of order) {
+    try { return { opened: await open(candidate), failed }; } catch (caught) {
+      error = caught;
+      failed ??= candidate.offer.id;
+      if (giveUp(candidate, caught as Error)) break;
+    }
+  }
+  return { failed, error };
 }
 
 /** The caption line when one engine failed and the next takes over (`why`: the reason, when one is known – 3.1.100). */

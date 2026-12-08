@@ -1,0 +1,153 @@
+// F3 (meetings, 08.12.2026): one agent's own voice on this device – its "mouth", opened when the runtime asks (MOUTH,
+// call-voice-keys.ts) beside the leg's shared voice (media-leg.ts), which stays the call's one ear. A mouth is a second
+// peer connection that only speaks: it sends a disabled clone of the microphone track (silence – it hears nobody, and the
+// leg's Mute never touches it), plays on its own audio element on the same speaker and offers with calls.voiceOffer
+// {agentId}. It is never muted or renewed: one that must stop is closed (MOUTH open: false). One that cannot open or loses
+// its connection here goes and tells the runtime (calls.voiceEvents {agentId}: session.closed), so the shared voice speaks
+// for the agent. The leg holds its mouths as one set (Mouths), by agent id.
+// Owns: a leg's open mouths, and each one's peer connection, deaf track, audio element and level reader. Never: who speaks
+// when (the runtime).
+
+import { audioChoice } from './audio-devices.ts';
+import type { LegAudio, LegChannel, LegPeer, LevelReader, MediaLegDeps } from './media-leg.ts';
+
+/** The agents' own voices beside a leg's shared one. */
+export class Mouths {
+  private readonly legs = new Map<string, MouthLeg>();
+  private readonly callId: string;
+  private readonly deps: MediaLegDeps;
+  private readonly offerSdp: (pc: LegPeer) => Promise<string>;
+
+  /** `offerSdp`: the leg's way to offer. */
+  constructor(callId: string, deps: MediaLegDeps, offerSdp: (pc: LegPeer) => Promise<string>) {
+    this.callId = callId;
+    this.deps = deps;
+    this.offerSdp = offerSdp;
+  }
+
+  /** MOUTH: an agent's own voice opens beside the shared one (`mic`: the leg's microphone), or closes. One that cannot open just goes. */
+  turn(agentId: string, open: boolean, mic: MediaStream | null): void {
+    if (!open) { this.close(agentId); return; }
+    if (this.legs.has(agentId) || !mic) return;
+    const mouth: MouthLeg = new MouthLeg(this.callId, agentId, this.deps, () => this.lost(agentId, mouth));
+    this.legs.set(agentId, mouth);
+    void mouth.open(mic, audioChoice().output, this.offerSdp).catch(() => this.lost(agentId, mouth));
+  }
+
+  /** This device's side of a mouth failed: it goes here, and the runtime closes its session – else posts go to a voice nobody hears. */
+  private lost(agentId: string, mouth: MouthLeg): void {
+    if (this.legs.get(agentId) !== mouth) return; // closed already: the runtime knows
+    this.close(agentId);
+    void this.deps.call('calls.voiceEvents', { callId: this.callId, agentId, events: [{ type: 'session.closed', reason: 'its connection on the device was lost' }] }).catch(() => undefined); // none opened: nothing to close
+  }
+
+  /** `only`: this one, not a newer mouth of the same agent. */
+  private close(agentId: string, only?: MouthLeg): void {
+    const mouth = this.legs.get(agentId);
+    if (!mouth || (only && mouth !== only)) return;
+    this.legs.delete(agentId);
+    mouth.close();
+  }
+
+  closeAll(): void {
+    for (const agentId of [...this.legs.keys()]) this.close(agentId);
+  }
+
+  setMic(mic: MediaStream): void {
+    for (const mouth of this.legs.values()) void mouth.setMic(mic);
+  }
+
+  async sink(output: string): Promise<void> {
+    for (const mouth of this.legs.values()) await mouth.sink(output);
+  }
+
+  /** The loudest mouth now (none: 0). */
+  level(): number {
+    return Math.max(0, ...Array.from(this.legs.values(), (mouth) => mouth.level()));
+  }
+}
+
+/** One agent's mouth. */
+class MouthLeg {
+  private readonly callId: string;
+  private readonly agentId: string;
+  private readonly deps: MediaLegDeps;
+  private readonly lost: () => void;
+  private pc: LegPeer | null = null;
+  private channel: LegChannel | null = null;
+  private audio: LegAudio | null = null;
+  private deaf: MediaStreamTrack | null = null;
+  /** What carries the deaf track (the browser's RTCRtpSender). */
+  private sender: { replaceTrack?(track: MediaStreamTrack): Promise<void> } | null = null;
+  private voice: LevelReader | null = null;
+  private closed = false;
+
+  /** `lost`: its connection failed or closed by itself. */
+  constructor(callId: string, agentId: string, deps: MediaLegDeps, lost: () => void) {
+    this.callId = callId;
+    this.agentId = agentId;
+    this.deps = deps;
+    this.lost = lost;
+  }
+
+  /** Opens beside the shared voice: `mic` the leg's microphone, `output` its speaker, `offerSdp` its way to offer. Throws when it cannot. */
+  async open(mic: MediaStream, output: string | undefined, offerSdp: (pc: LegPeer) => Promise<string>): Promise<void> {
+    const pc = this.deps.peer();
+    this.pc = pc;
+    const audio = this.deps.audio();
+    audio.autoplay = true;
+    this.audio = audio;
+    this.deaf = deafClone(mic);
+    this.sender = pc.addTrack(this.deaf, mic) as MouthLeg['sender'];
+    pc.ontrack = (event) => {
+      const remote = event.streams[0];
+      if (!remote || this.closed) return;
+      audio.srcObject = remote;
+      void audio.play().catch(() => undefined);
+      this.voice = this.deps.meter(remote);
+    };
+    this.channel = pc.createDataChannel('oai-events', { ordered: true }); // Live expects it
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this.lost(); };
+    if (output) await this.sink(output);
+    const sdp = await offerSdp(pc);
+    if (this.closed) return; // closed meanwhile: the runtime opens nothing for it
+    const answer = await this.deps.call('calls.voiceOffer', { callId: this.callId, sdp, agentId: this.agentId });
+    if (!this.closed) await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+  }
+
+  /** What it plays now, for the call card's meter. */
+  level(): number {
+    return this.voice?.() ?? 0;
+  }
+
+  async sink(output: string): Promise<void> {
+    try { await this.audio?.setSinkId?.(output); } catch { /* gone: the default (the leg forgets the choice) */ }
+  }
+
+  /** The leg's microphone changed: a deaf clone of the new one takes over, so the old device is let go. */
+  async setMic(mic: MediaStream): Promise<void> {
+    if (this.closed || !this.sender?.replaceTrack) return;
+    const next = deafClone(mic);
+    try { await this.sender.replaceTrack(next); } catch { next.stop(); return; }
+    if (this.closed) { next.stop(); return; }
+    this.deaf?.stop();
+    this.deaf = next;
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    if (this.pc) { this.pc.onconnectionstatechange = null; this.pc.ontrack = null; } // its close is no lost voice
+    try { this.channel?.close(); } catch { /* closed */ }
+    try { this.pc?.close(); } catch { /* closed */ }
+    this.deaf?.stop(); // a clone holds the microphone until stopped
+    if (this.audio) { this.audio.pause(); this.audio.srcObject = null; }
+  }
+}
+
+/** A copy of the microphone track that sends silence for good. */
+function deafClone(mic: MediaStream): MediaStreamTrack {
+  const track = mic.getAudioTracks()[0].clone();
+  track.enabled = false;
+  return track;
+}

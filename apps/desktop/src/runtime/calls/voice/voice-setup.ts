@@ -1,17 +1,38 @@
-// What VoiceCalls (voice-calls.ts) opens a voice with and says to it: the agent that speaks, the engine's config, the
-// voice's state for the hub, and – without a hub – the chat's written lines for the voice. Split out of voice-calls.ts
-// (its size limit) with voice-held.ts and voice-renew.ts.
-// Owns: these pure steps. Never: a session's life (voice-calls.ts).
+// What VoiceCalls (voice-calls.ts) opens a voice with and says to it: the engines that can run now, the agent that speaks,
+// the engine's config and voice, the voice's state for the hub, and – without a hub – the chat's written lines for the
+// voice. Split out of voice-calls.ts (its size limit) with voice-held.ts and voice-renew.ts.
+// Owns: these steps. Never: a session's life (voice-calls.ts) or the engines' order (engine-choice.ts).
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { AudioSource, CallVoiceState, LiveVoiceConfig } from '../../../shared/model/call-live.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { agentNote, colleagueName, realtimeAgent, realtimeHistory, realtimeInstructions, realtimeVocabulary, voiceAgent } from '../realtime/setup.ts';
+import { withinPlan } from '../../accounts/paid-lock.ts';
+import { holdOf } from '../../accounts/plan-hold.ts';
+import { profileZone, stampText } from '../../context/time.ts';
+import { agentNote, colleagueName, realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeRefusal, realtimeVocabulary, voiceAgent } from '../realtime/setup.ts';
 import { personSource } from '../live/stop-detector.ts';
-import { TRANSPORT, type EngineCandidate } from './engine-choice.ts';
+import { TRANSPORT, engineCandidates, type EngineCandidate } from './engine-choice.ts';
+import { LIVE_VOICES } from './live-webrtc.ts';
 import { outsideInstructions } from './outside-leg.ts';
 import type { Held } from './voice-held.ts';
+
+/** Every engine for a call now, in Auto's order; `held`: every voice session running (they count for their login). */
+export function candidatesNow(s: RuntimeServices, held: Held[]): EngineCandidate[] {
+  const settings = (() => { try { return s.settings.get(); } catch { return undefined; } })();
+  const now = s.clock.now();
+  let accounts: ReturnType<RuntimeServices['accounts']['list']> = [];
+  try { accounts = s.accounts.list(); } catch { accounts = []; }
+  const socket = realtimeChoice(s);
+  let socketLocked = false;
+  if (!socket) { try { socketLocked = realtimeRefusal(s).message.startsWith('Paid use is off'); } catch { socketLocked = false; } }
+  return engineCandidates({
+    accounts, realtime: settings?.voice?.realtime ?? 'off', pick: settings?.voice?.engine, socket, socketLocked,
+    mayBill: (account) => withinPlan(s.settings, [account], now).length > 0,
+    liveOn: (accountId) => held.filter((one) => one.accountId === accountId && one.engine === 'codex-live' && !one.closed).length,
+    held: (account) => { const hold = holdOf(account, now); return hold && `${hold.limited ? 'limit' : 'cooling'} until ${stampText(hold.until, profileZone(s), now)}`; },
+  });
+}
 
 /** The agent whose voice speaks in a chat's call. */
 export function voiceAgentOf(s: RuntimeServices, conversationId: string): string {
@@ -21,8 +42,23 @@ export function voiceAgentOf(s: RuntimeServices, conversationId: string): string
   return agentId;
 }
 
-export function voiceConfig(s: RuntimeServices, candidate: EngineCandidate, conversationId: string, agentId: string, source: AudioSource): LiveVoiceConfig {
-  const base = { engine: candidate.offer.id, model: candidate.model, voice: s.org.get(agentId)?.voice, context: '', tools: false };
+/**
+ * F3: the voice of an agent's own mouth – its voice setting when Live knows it and it differs from the shared voice's,
+ * else one picked by its id (skipping the shared voice's), so the same agent always sounds the same.
+ */
+export function mouthVoice(own: string | undefined, agentId: string, shared: string): string {
+  const set = own?.trim().toLowerCase();
+  if (set && set !== shared && LIVE_VOICES.includes(set)) return set;
+  let hash = 0;
+  for (const char of agentId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  const at = hash % LIVE_VOICES.length;
+  return LIVE_VOICES[LIVE_VOICES[at] === shared ? (at + 1) % LIVE_VOICES.length : at];
+}
+
+/** `shared`: for an agent's own mouth, the Live voice the call's shared voice speaks with. */
+export function voiceConfig(s: RuntimeServices, candidate: EngineCandidate, conversationId: string, agentId: string, source: AudioSource, shared?: string): LiveVoiceConfig {
+  const own = s.org.get(agentId)?.voice;
+  const base = { engine: candidate.offer.id, model: candidate.model, voice: shared === undefined ? own : mouthVoice(own, agentId, shared), context: '', tools: false };
   // someone else is on the line: nothing of the person's – no SYSTEM.md, history or word list
   if (!personSource(source)) return { ...base, instructions: outsideInstructions(s, agentId), history: [] };
   return {

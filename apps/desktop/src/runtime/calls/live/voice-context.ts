@@ -1,10 +1,11 @@
-// What the one voice of a call is told (DESIGN calls §5.4): its standing rules and, per `in` agent, a context pack within
+// What a voice of a call is told (DESIGN calls §5.4): its standing rules and, per `in` agent, a context pack within
 // a fixed budget (≤ 3k tokens) – the agent's name and role (its SYSTEM.md "## My role", ≤ 1,500 characters), the person's
 // profile notes, the chat's last 16 lines (in the standing "Calls" chat only this call's, review 07.12.2026 P3-9), its top
 // 5 open tasks, its Digest line and the word list. Every engine gets the
 // same text: at open (LiveVoiceConfig.instructions / context, P4) and on a role change (session.redirect + inform).
 // Owns: these texts and their budget. Never: sends them itself (the hub's parts do), the talker's own prompt (talker-prompt.ts).
 
+import { SHARED_VOICE } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
 import { quiet } from '../call-row.ts';
@@ -24,6 +25,8 @@ export const VOICE_RULES = [
   // F6 (hand check 07.12.2026): it said "Sure, pausing now." / "Okay, it's not working right now."
   'When they say "Stop" (or "Stopp"), my whole answer is one word, "Stopped." – "Gestoppt." in German – never "pausing", "okay" or an explanation; then I listen.',
 ];
+/** Rule 1 while the call has more than one voice (F3: agents' own mouths beside the shared one). */
+export const SEVERAL_VOICES_RULE = 'I am one voice of this call: only I speak for these agents; others speak in their own voices.';
 export const PACK_TOKENS = 3_000;
 const ROLE_CHARS = 1_500;
 const CHAT_LINES = 16;
@@ -40,13 +43,14 @@ export function roleOf(services: RuntimeServices, agentId: string): string {
 
 /** The standing instructions: who speaks now and the rules. */
 export function voiceInstructions(hub: CallLive, entry: LiveEntry, mouth?: string): string {
-  // an agent's own mouth (M-1) speaks for that agent only; the shared voice for every agent in
-  const ins = mouth ? [hub.nameOf(entry, mouth)] : hub.withRole(entry, 'in').map((agent) => agent.name);
+  // an agent's own mouth (M-1) speaks for that agent only; the shared voice for every agent in without a mouth of its own
+  const ins = mouth ? [hub.nameOf(entry, mouth)] : hub.withRole(entry, 'in').filter((agent) => !entry.voices.has(agent.agentId)).map((agent) => agent.name);
   const person = hub.person();
   const language = quiet(() => hub.services().settings.get().profile?.language?.trim(), undefined);
+  const rules = [...entry.voices.keys()].some((key) => key !== SHARED_VOICE) ? [SEVERAL_VOICES_RULE, ...VOICE_RULES.slice(1)] : VOICE_RULES;
   return [
     `I am the live voice of ${ins.length > 1 ? `${ins.join(' and ')} (several agents of the same team)` : ins[0] ?? 'the agent'} in a call with ${person}.`,
-    ...VOICE_RULES.map((rule, i) => `${i + 1}. ${rule}`),
+    ...rules.map((rule, i) => `${i + 1}. ${rule}`),
     language ? `${person}'s profile language is ${language}; I speak the language they speak.` : '',
   ].filter(Boolean).join('\n');
 }

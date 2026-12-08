@@ -1,21 +1,26 @@
 // M-1 (REVIEW H1, H3; PROBE-A1): several voice sessions in one call. The hub holds them by agent with one ear; a stop
 // reaches every one, a post or a status line the one of its agent, and one that ends leaves the others. VoiceCalls opens an
 // agent's own mouth beside the shared voice without closing it, and only the shared voice's end hands the device on. A
-// one-voice call behaves as before (the rest of test/unit/calls). The mute watchdog renews a WebRTC session that took a
-// tell and started no answer within MUTE_MS – through its leg's new offer, with the tell sent again.
+// one-voice call behaves as before (the rest of test/unit/calls). The mute watchdog renews a shared WebRTC session that took
+// a tell and started no answer within MUTE_MS – through its leg's new offer, with the tell sent again; a mouth it closes.
 // Owns: these assertions only.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceMouth } from '../../../src/shared/model/call-live.ts';
+import { MOUTH, OUTPUT_CUT, SHARED_VOICE,VOICE_ENDED, VOICE_RENEW,type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceMouth } from '../../../src/shared/model/call-live.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { STOPPED_RULE } from '../../../src/runtime/calls/live/stop.ts';
+import { register as callsVoice } from '../../../src/runtime/rpc/handlers/calls-voice.ts';
+import { stopVoice, voiceCallsOf, wireVoice } from '../../../src/runtime/calls/voice/wiring.ts';
 import type { EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
+import { LIVE_VOICES, liveVoice } from '../../../src/runtime/calls/voice/live-webrtc.ts';
 import { AUDIO_PORT_LEG, MUTE_MS, MUTE_RENEWS, VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import { mouthVoice } from '../../../src/runtime/calls/voice/voice-setup.ts';
 import { agent, harness } from '../chat/harness.ts';
+import { OWNER, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
 import { fakeConnect } from './fake-socket.ts';
 import { ClockTimers, VOICE, fakeSession, liveSetup } from './live-fixture.ts';
 
@@ -69,18 +74,18 @@ test('M-1 hub: a status line goes to the voice of its agent', () => {
   assert.ok(!shared.said.some((line) => line.startsWith('inform[status:ag_ben]')), 'not to the shared voice');
 });
 
-test('M-1 hub: Stop reaches both sessions, and the resume gives each its own rules back', async () => {
-  const { s, entry, shared, ben } = twoVoices();
+test('M-1 hub: Stop cuts the shared voice and closes the mouth; the resume gives the shared voice every agent\'s rules back', async () => {
+  const { s, entry, shared, ben, benSink } = twoVoices();
+  ben.close = () => { ben.said.push('close'); benSink.closed(); }; // as an engine's session does
   s.tasks.create({ conversationId: s.work, title: 'Build the release', assigneeId: 'ag_ava', createdBy: 'human' }); // Ava works
   await s.flush();
   await s.stops.stop(entry, 'button');
-  for (const session of [shared, ben]) {
-    assert.ok(session.said.includes('interrupt'), 'every mouth is cut');
-    assert.ok(session.said.includes(`redirect: ${STOPPED_RULE}`), 'every mouth hears the stop rule');
-  }
+  assert.ok(shared.said.includes('interrupt'), 'the shared voice is cut');
+  assert.ok(shared.said.includes(`redirect: ${STOPPED_RULE}`));
+  assert.ok(ben.said.includes('close') && !ben.said.includes('interrupt'), 'a mouth that must stop is closed, never cut');
+  assert.deepEqual([...entry.voices.keys()], [SHARED_VOICE]);
   s.stops.resume(entry, 'button');
   assert.match(shared.said.at(-1)!, /^redirect: I am the live voice of Ava and Ben \(several agents/);
-  assert.match(ben.said.at(-1)!, /^redirect: I am the live voice of Ben in a call with/);
 });
 
 test('M-1 hub: one session that ends leaves the other – its agent falls back to the shared voice', async () => {
@@ -112,23 +117,23 @@ test('M-1 hub: a session replaced under its key – the old one\'s end leaves th
 const plan = { id: 'acc_plan', provider: 'codex', label: 'Codex', auth: 'cli', home: 'h', planVoice: true, state: 'ok', priority: 1, enabled: true, detected: true, createdAt: 0 } as unknown as Account;
 const DEVICE = { key: 'pc-1', name: 'PC' };
 
-/** VoiceCalls on a fake engine and a fake hub that records every attach. */
-function voices() {
+/** VoiceCalls on a fake engine and a fake hub that records every attach; `account`: the one login there is. */
+function voices(account: Account = plan) {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));
   h.org.add(agent('ag_ben', 'Ben'));
   const chat = h.chats.create({ agentIds: ['ag_ava', 'ag_ben'], createdBy: HUMAN_ID, lead: 'ag_ava' });
   Object.assign(h.services, {
     settings: { get: () => ({ profile: { name: 'Stan' }, voice: { realtime: 'auto' }, routing: { allowPaidFallback: true } }) },
-    accounts: { list: () => [plan], get: () => plan, apiKey: async () => 'sk-test' },
+    accounts: { list: () => [account], get: () => account, apiKey: async () => 'sk-test' },
     catalog: { list: () => [] },
   });
   const services = h.services as unknown as RuntimeServices;
   const log = new CallLog(() => services);
   const timers = new ClockTimers(h.clock);
-  const opened: Array<{ session: LiveVoiceSession & { said: string[] }; events: LiveVoiceEvents; offer?: string }> = [];
-  const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async (_config, events, media) => {
-    opened.push({ session: fakeSession(), events, offer: media.offer });
+  const opened: Array<{ session: LiveVoiceSession & { said: string[] }; events: LiveVoiceEvents; offer?: string; voice?: string }> = [];
+  const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async (config, events, media) => {
+    opened.push({ session: fakeSession(), events, offer: media.offer, voice: config.voice });
     return { session: opened.at(-1)!.session, answer: `v=0 answer ${opened.length}` };
   } });
   const attached: Array<{ session: LiveVoiceSession; mouth?: VoiceMouth; closed: Array<string | undefined> }> = [];
@@ -166,12 +171,17 @@ test('M-1 VoiceCalls: a mouth opens beside the shared voice without closing it; 
   assert.equal(v.log.running().some((one) => one.callId === callId), true);
 
   await v.voice.connect(callId, DEVICE.key, 'v=0 offer 3', { agentId: 'ag_ben' });
-  v.opened[0].events.closed('lost'); // the shared voice drops: today's hand-over, Ben's mouth stays
+  v.control.length = 0;
+  v.opened[0].events.closed('lost'); // the shared voice drops: today's hand-over; the free voice speaks for all, so mouths end too (F3)
   assert.ok(v.control.some((event) => event.type === VOICE_ENDED));
   assert.deepEqual(v.talked, [callId]);
-  assert.ok(v.voice.sessionOf(callId, 'ag_ben'));
+  assert.equal(v.voice.sessionOf(callId, 'ag_ben'), undefined);
+  assert.deepEqual(v.control.filter((event) => event.type === MOUTH), [{ type: MOUTH, agentId: 'ag_ben', open: false }]);
+  assert.ok(v.opened[2].session.said.includes('close'));
+  // an offer of the device that was still on its way: no shared voice to stand beside, no mouth
+  await assert.rejects(v.voice.connect(callId, DEVICE.key, 'v=0 late', { agentId: 'ag_ben' }));
+  assert.equal(v.opened.length, 3);
   v.voice.stop();
-  assert.ok(v.opened[2].session.said.includes('close'), 'stop closes every voice');
 });
 
 test('M-1 VoiceCalls: one-voice call unchanged – a new leg replaces every voice, the call\'s end closes them all', async () => {
@@ -185,6 +195,68 @@ test('M-1 VoiceCalls: one-voice call unchanged – a new leg replaces every voic
   v.log.end(callId);
   assert.ok(v.opened[2].session.said.includes('close'));
   assert.equal(v.voice.sessionOf(callId), undefined);
+});
+
+test('F3 connect: a mouth needs the plan voice and a free slot; the shared voice is not touched', async () => {
+  const keyed = { ...plan, id: 'acc_key', provider: 'openai', auth: 'api_key', planVoice: undefined } as Account;
+  const api = voices(keyed); // the shared voice runs on the API key; a mouth would bill its open time
+  const apiCall = await api.start();
+  await assert.rejects(api.voice.connect(apiCall, DEVICE.key, 'v=0 mouth', { agentId: 'ag_ben' }));
+  assert.equal(api.opened.length, 1);
+  assert.ok(!api.opened[0].session.said.includes('close'));
+  assert.deepEqual(api.talked, [], 'no free voice for a mouth that could not open');
+  api.voice.stop();
+
+  const v = voices();
+  const callId = await v.start();
+  await v.voice.connect(callId, DEVICE.key, 'v=0 mouth', { agentId: 'ag_ben' });
+  await assert.rejects(v.voice.connect(callId, DEVICE.key, 'v=0 mouth 2', { agentId: 'ag_cleo' }));
+  assert.equal(v.opened.length, 2);
+  assert.ok(!v.opened.some((one) => one.session.said.includes('close')));
+  v.voice.stop();
+});
+
+test('F3: a mouth\'s device hears every end it did not ask for; a cut is the shared voice\'s only', async () => {
+  const v = voices();
+  const callId = await v.start();
+  const cuts: boolean[] = [];
+  v.voice.onCut(callId, (on) => { cuts.push(on); });
+  await v.voice.connect(callId, DEVICE.key, 'v=0 mouth', { agentId: 'ag_ben' });
+  await v.voice.connect(callId, DEVICE.key, 'v=0 mouth again', { agentId: 'ag_ben' });
+  assert.deepEqual(v.control, [], 'its own new offer replaced it: no close for the peer that is being opened');
+
+  v.voice.cut(callId, true);
+  assert.deepEqual(v.control, [{ type: OUTPUT_CUT, on: true }], 'it names no mouth');
+  assert.deepEqual(cuts, [true]);
+
+  v.control.length = 0; // the hub closes it for a newer grant: its engine's session reports the end
+  const mouth = v.opened[2];
+  mouth.session.close = () => { mouth.session.said.push('close'); mouth.events.closed(); };
+  v.attached[2].session.close();
+  assert.deepEqual(v.control, [{ type: MOUTH, agentId: 'ag_ben', open: false }]);
+  assert.equal(v.voice.sessionOf(callId, 'ag_ben'), undefined);
+
+  await v.voice.connect(callId, DEVICE.key, 'v=0 mouth 3', { agentId: 'ag_ben' });
+  v.control.length = 0;
+  v.log.end(callId); // the call's end closes all of them
+  assert.ok(v.opened[0].session.said.includes('close') && v.opened[3].session.said.includes('close'));
+  assert.deepEqual(v.control, [{ type: MOUTH, agentId: 'ag_ben', open: false }]);
+});
+
+test('F3 own voice: a mouth sounds unlike the shared voice, the same each time; the agent\'s own voice wins', async () => {
+  const v = voices();
+  const callId = await v.start();
+  await v.voice.connect(callId, DEVICE.key, 'v=0 mouth', { agentId: 'ag_ben' });
+  await v.voice.connect(callId, DEVICE.key, 'v=0 mouth again', { agentId: 'ag_ben' });
+  const shared = liveVoice(v.opened[0].voice);
+  assert.ok(LIVE_VOICES.includes(v.opened[1].voice!));
+  assert.notEqual(v.opened[1].voice, shared);
+  assert.equal(v.opened[2].voice, v.opened[1].voice);
+  for (const id of ['ag_ben', 'ag_ava', 'ag_cleo', 'x', 'y', 'z']) for (const taken of LIVE_VOICES) assert.notEqual(mouthVoice(undefined, id, taken), taken);
+  assert.equal(mouthVoice('Verse', 'ag_ben', shared), 'verse');
+  assert.notEqual(mouthVoice(shared, 'ag_ben', shared), shared, 'the shared voice\'s own is no mouth voice');
+  assert.equal(mouthVoice('nobody', 'ag_ben', shared), v.opened[1].voice, 'a voice Live does not know: as if unset');
+  v.voice.stop();
 });
 
 test('M-1 watchdog: a tell with no answer in 3 s renews the session through its leg; the tell goes again, the hub keeps its session', async () => {
@@ -216,40 +288,67 @@ test('M-1 watchdog: a tell with no answer in 3 s renews the session through its 
   v.voice.stop();
 });
 
-test('M-1 watchdog: a voice that answers in time is left alone; a voice that stays mute is renewed at most twice', async () => {
+test('M-1 watchdog: a voice that answers in time is left alone; a shared voice that stays mute is renewed at most twice', async () => {
+  const quick = voices();
+  await quick.start();
+  quick.attached[0].session.tell('Hello.');
+  quick.timers.advance(MUTE_MS - 500);
+  quick.opened[0].events.answerStarted();
+  quick.timers.advance(MUTE_MS);
+  assert.deepEqual(quick.control.filter((event) => event.type === VOICE_RENEW), []);
+  quick.voice.stop();
+
   const v = voices();
   const callId = await v.start();
-  const session = v.attached[0].session;
-  session.tell('Hello.');
-  v.timers.advance(MUTE_MS - 500);
-  v.opened[0].events.answerStarted();
-  v.timers.advance(MUTE_MS);
-  assert.deepEqual(v.control.filter((event) => event.type === VOICE_RENEW), []);
-
-  await v.voice.connect(callId, DEVICE.key, 'v=0 offer', { agentId: 'ag_ben' });
-  const ben = v.attached[1].session;
-  ben.tell('Say: hi.');
+  v.attached[0].session.tell('Say: hi.');
   for (let i = 0; i < MUTE_RENEWS + 1; i++) {
     v.timers.advance(MUTE_MS);
-    if (v.control.filter((event) => event.type === VOICE_RENEW).length > i) await v.voice.connect(callId, DEVICE.key, 'v=0 again', { agentId: 'ag_ben', renew: true });
+    if (v.control.filter((event) => event.type === VOICE_RENEW).length > i) await v.voice.connect(callId, DEVICE.key, 'v=0 again', { renew: true });
   }
-  assert.deepEqual(v.control.filter((event) => event.type === VOICE_RENEW), Array.from({ length: MUTE_RENEWS }, () => ({ type: VOICE_RENEW, agentId: 'ag_ben' })), 'only the mouth, and at most twice');
+  assert.deepEqual(v.control.filter((event) => event.type === VOICE_RENEW), Array.from({ length: MUTE_RENEWS }, () => ({ type: VOICE_RENEW })), 'at most twice');
   assert.equal(v.opened.at(-1)!.session.said.at(-1), 'tell: Say: hi.');
+  v.voice.stop();
+});
+
+test('F3 watchdog: a mouth that stays mute is closed and its device told, never renewed', async () => {
+  const v = voices();
+  const callId = await v.start();
+  await v.voice.connect(callId, DEVICE.key, 'v=0 offer', { agentId: 'ag_ben' });
+  v.attached[1].session.tell('Say: hi.');
+  v.timers.advance(MUTE_MS);
+  assert.equal(v.voice.sessionOf(callId, 'ag_ben'), undefined);
+  assert.ok(v.opened[1].session.said.includes('close'));
+  assert.deepEqual(v.control, [{ type: MOUTH, agentId: 'ag_ben', open: false }]);
   assert.ok(v.voice.sessionOf(callId), 'the shared voice was never touched');
+  assert.deepEqual(v.talked, []);
   v.voice.stop();
 });
 
 test('M-1 watchdog: the Audio Port\'s runtime leg hears the renewal itself; no session is opened ahead of a tell', async () => {
   const v = voices();
   const callId = await v.start({ key: AUDIO_PORT_LEG, name: 'Audio Port' });
-  const asked: Array<string | undefined> = [];
-  v.voice.onRenew(callId, (agentId) => { asked.push(agentId); });
+  let asked = 0;
+  v.voice.onRenew(callId, () => { asked++; });
   v.timers.advance(MUTE_MS * 3);
-  assert.deepEqual(asked, [], 'no tell, no watchdog');
+  assert.equal(asked, 0, 'no tell, no watchdog');
   assert.equal(v.opened.length, 1);
   v.attached[0].session.tell('Say: ready.');
   v.timers.advance(MUTE_MS);
-  assert.deepEqual(asked, [undefined]);
+  assert.equal(asked, 1);
   assert.deepEqual(v.control.filter((event) => event.type === VOICE_RENEW), [], 'no device event for the port');
   v.voice.stop();
 });
+
+test('calls.voiceEvents: what a device says about one mouth reaches that voice, never the shared one (agentId)', async (t) => {
+  const table = s1Table();
+  callsVoice(table);
+  const f = rpcFixture({ table });
+  t.after(f.cleanup);
+  wireVoice(f.services, { log: { onEnd: () => () => undefined, onStart: () => () => undefined } } as never);
+  t.after(() => stopVoice(f.services));
+  const got: unknown[] = [];
+  voiceCallsOf(f.services)!.relayed = (callId, _leg, events, agentId) => { got.push({ callId, events, agentId }); };
+  await new TestClient(f.server, OWNER).call('calls.voiceEvents', { callId: 'call_1', agentId: 'ag_ben', events: [{ type: 'session.closed' }] });
+  assert.deepEqual(got, [{ callId: 'call_1', events: [{ type: 'session.closed' }], agentId: 'ag_ben' }]);
+});
+

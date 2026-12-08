@@ -7,9 +7,27 @@ export const VOICE_ENDED = 'autark.voice_ended';
 /**
  * calls.voiceControl event for a media leg: its voice session stayed mute (it took a tell and started no answer) – the leg
  * offers again with a fresh peer connection (calls.voiceOffer {renew: true}); the call, its hub and its lines go on.
- * `agentId`: the mouth to renew; none: the call's shared voice.
+ * The shared voice only: a sick mouth is closed, never renewed (F3, 08.12.2026) – its next grant opens a fresh one.
  */
 export const VOICE_RENEW = 'autark.voice_renew';
+/**
+ * calls.voiceControl event for a media leg: stop (`on`) or let through the shared voice's sound right at the leg – a cut
+ * never reaches the provider. A mouth is never cut: one that must stop is closed (MOUTH open: false).
+ */
+export const OUTPUT_CUT = 'autark.output_cut';
+/**
+ * calls.voiceControl event for a device's WebRTC media leg (F3): open (`open: true`) an own voice session – a "mouth" –
+ * for `agentId`, deaf (a disabled mic track), offered through calls.voiceOffer {agentId}; `open: false` closes its peer.
+ * A leg that cannot (no WebRTC leg for this call) ignores it, and the shared voice keeps speaking for the agent.
+ */
+export const MOUTH = 'autark.mouth';
+/** The shape of the MOUTH event, inside calls.voiceControl {callId, event}. */
+export interface MouthControl { type: typeof MOUTH; agentId: string; open: boolean }
+/**
+ * Own mouths a call holds at once beside its shared voice (F3): the floor grants only when nobody speaks, and shared
+ * voice + 1 mouth = PLAN_LIVE_PER_LOGIN, so it fits one ChatGPT login. Read by the hub's mouths and VoiceCalls.connect.
+ */
+export const MAX_MOUTHS = 1;
 /** The key of a call's shared voice – the one session that speaks for every agent in (a one-voice call's only one). */
 export const SHARED_VOICE = '';
 /** How a session joins its call's hub: an agent's own mouth (else the shared voice), and whether it is the call's one ear. */

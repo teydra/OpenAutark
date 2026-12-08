@@ -1,8 +1,8 @@
 // Meetings with AIs, F1 (workspace dev/meetings/SIMPLICITY.md, 07.12.2026): the call floor's one pure step – who is
-// next, who waits, and the moment a waiting agent is brought in. The call has one voice until F3, so the floor never
-// cuts or opens a voice; it only keeps the queue and says when to grant. The rules:
+// next, who waits, and the moment a waiting agent is brought in. It opens no voice itself; it keeps the queue, says when
+// to grant and – F3, an agent may speak in a voice of its own – when to cut. The rules:
 //  0. The person wins: from their speech start (or first partial) nothing is granted and a `next` goes back to the head
-//     of the queue; they hold the floor until their final, which also starts the AI chain anew.
+//     of the queue; they hold the floor until their final, which also starts the AI chain anew. Who speaks then is cut.
 //  - A name in the person's final (names.ts namedAgents, on the gate path – which already brought that agent in and woke
 //    it) makes that agent `next`; nothing more to grant.
 //  - Bids come from listening agents and wait first in, first out for FLOOR_BID_TTL_MS; a new bid of the same agent
@@ -28,7 +28,7 @@ export function emptyFloor(): FloorState {
 export const step: FloorStepFn = (state, input, view) => {
   const now = expire(state, input.at);
   switch (input.t) {
-    case 'person': return input.phase === 'start' ? same(personStarts(now, input.at)) : same(personEnds(now));
+    case 'person': return input.phase === 'start' ? personStarts(now, view, input.at) : same(personEnds(now));
     case 'named': return same(named(now, input.agentIds, view, input.at));
     case 'answer': return answer(now, input, view);
     case 'bids': return bids(now, input, view);
@@ -55,9 +55,9 @@ export function nextTick(state: FloorState, view: FloorView): number | undefined
 
 // ------------------------------------------------------------------ the rules
 
-function personStarts(state: FloorState, at: number): FloorState {
-  if (state.person !== undefined) return state;
-  return { ...withdraw(state, at), person: at };
+function personStarts(state: FloorState, view: FloorView, at: number): FloorStep {
+  if (state.person !== undefined) return same(state);
+  return { state: { ...withdraw(state, at), person: at }, effects: view.speaking ? [{ t: 'cut', agentId: view.speaking }] : [] };
 }
 
 function personEnds(state: FloorState): FloorState {

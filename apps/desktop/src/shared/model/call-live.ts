@@ -88,7 +88,7 @@ export interface CallVoiceState {
   planStatus?: string;
 }
 
-export { LAST_WORDS_MS, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type VoiceMouth } from './call-voice-keys.ts';
+export { LAST_WORDS_MS, MAX_MOUTHS, MOUTH, OUTPUT_CUT, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type MouthControl, type VoiceMouth } from './call-voice-keys.ts';
 
 /** Where a piece of audio came from. Only person-mic and person may stop agents or count as the person's instruction. */
 export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}`;
@@ -419,10 +419,10 @@ declare module '../api/methods.ts' {
     'calls.recent': { params: { limit?: number }; result: { calls: RecentCall[] } };
     /** P4. Which voice engines can run for a call in this chat now, and which Auto picks. */
     'calls.engines': { params: { conversationId: string }; result: { engines: VoiceEngineOffer[]; auto: VoiceEngineId; expected?: VoiceEngineId } };
-    /** P4. webrtc engines: the device's SDP offer → the provider's answer (the runtime creates the call with its credentials). */
-    'calls.voiceOffer': { params: { callId: string; sdp: string; renew?: boolean }; result: { sdp: string } };
+    /** P4. webrtc engines: the device's SDP offer → the provider's answer (the runtime creates the call with its credentials). agentId (F3): that agent's own mouth. */
+    'calls.voiceOffer': { params: { callId: string; sdp: string; renew?: boolean; agentId?: string }; result: { sdp: string } };
     /** P4. Fallback when the runtime has no sideband: the device relays the provider's data-channel events. */
-    'calls.voiceEvents': { params: { callId: string; events: unknown[] }; result: { ok: true } };
+    'calls.voiceEvents': { params: { callId: string; events: unknown[]; agentId?: string }; result: { ok: true } };
     /** 3.1.100. The live voice the call should run on did not start on this device: the one line why (in the call and the log). */
     'calls.voiceMiss': { params: { conversationId: string; engine: VoiceEngineId; why: string; callId?: string }; result: { line: string } };
     /** P4. The Audio Port's address; rotate: a new token (returned once). */

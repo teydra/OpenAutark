@@ -14,7 +14,7 @@
 // (stop-detector.ts), the turn's abort (dispatcher), the delta's text (bridge.ts).
 
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
-import { CALL_HOLD_MS, type CallStopState } from '../../../shared/model/call-live.ts';
+import { CALL_HOLD_MS, SHARED_VOICE, type CallStopState } from '../../../shared/model/call-live.ts';
 import { SPLIT_TERMINAL } from '../../../shared/model/splits.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
@@ -68,7 +68,8 @@ export class CallStops {
     const s = this.s;
     const callId = entry.state.callId;
     const callChat = entry.state.conversationId;
-    for (const session of voicesOf(entry)) quiet(() => session.interrupt(), undefined); // 1. the voices' audio – every mouth of the call
+    this.deps.hub.mouths.stop(entry); // 1. the voices' audio: every mouth closes, nothing that waited for its turn is said (F3)
+    quiet(() => entry.voices.get(SHARED_VOICE)?.interrupt(), undefined); // and the shared voice is cut
     const may = (conversationId: string) => who.may?.(conversationId) ?? true;
     const ins = new Set(entry.state.agents.filter((agent) => agent.role === 'in').map((agent) => agent.agentId));
     // Turns and parts (a part's row names the chat it works for).

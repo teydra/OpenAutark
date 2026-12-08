@@ -7,29 +7,31 @@
 // written to it, except 'autark.output_cut' – a stop – which mutes the voice right here and 'autark.voice_ended', which
 // ends the leg (the call goes on in the free voice), and 'autark.voice_renew' – a mute voice – which offers again on a fresh
 // peer connection over the same microphone (renew); none of them reaches the provider.
+// F3 mouths: 'autark.mouth' opens or closes an agent's own voice beside this one (mouth-leg.ts); a stop never mutes a mouth,
+// the runtime closes it. This connection stays the call's one ear.
 // Mute (mute.ts) disables the microphone track; the call card's meters (levels.ts) read the microphone and the voice
 // through analysers on the output made in the tap; realtimePhase follows the voice's level.
 // The leg ends when its connection fails, when the call is gone from calls.live (ended elsewhere), or when another device
 // holds it (TAKEN_OVER, no fallback).
 // Decision: no trickle – the offer goes out once gathering is complete or after GATHER_MS with the candidates it has
 // (Live's media server is ICE-lite with public candidates; the runtime posts the SDP once).
-// Owns: the peer connection, microphone, audio element and analysers of one leg. Never: provider protocol, keys, the call row
+// Owns: the peer connection, microphone, audio element, analysers and mouths of one leg. Never: provider protocol, keys, the call row
 // (calls.start / calls.end are the caller's, realtime-call.ts).
 
 import { effect } from '@preact/signals';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
 import { LAST_WORDS_MS, VOICE_ENDED, VOICE_RENEW } from '../../../shared/model/call-live.ts';
+import { MOUTH, OUTPUT_CUT } from '../../../shared/model/call-voice-keys.ts';
 import type { LiveCall } from '../../../shared/model/call.ts';
 import { meterLevel, rms } from '../../lib/pcm.ts';
 import type { rpc } from '../../lib/rpc.ts';
 import { audioChoice, devices, inputConstraints, rememberAudio } from './audio-devices.ts';
 import { micMeter, playMeter, SPEAKER_FLOOR } from './levels.ts';
+import { Mouths } from './mouth-leg.ts';
 import { callMuted } from './mute.ts';
 
 export { devices };
 
-/** The runtime's stop for the leg's voice (voice-calls.ts OUTPUT_CUT). */
-export const OUTPUT_CUT = 'autark.output_cut';
 /** How long the offer waits for its candidates. */
 export const GATHER_MS = 1_000;
 /** How often the meters read the analysers. */
@@ -110,6 +112,8 @@ export class MediaLeg {
   private micLevel: LevelReader | null = null;
   private voiceLevel: LevelReader | null = null;
   private readonly off: Array<() => void> = [];
+  /** The agents' own voices beside the shared one (F3). */
+  private readonly mouths: Mouths;
 
   /** `holder`: this device as the call names it (calls.start's holder). */
   constructor(callId: string, holder: string, deps: MediaLegDeps, events: LegEvents) {
@@ -117,6 +121,7 @@ export class MediaLeg {
     this.holder = holder;
     this.deps = deps;
     this.events = events;
+    this.mouths = new Mouths(callId, deps, (pc) => this.offerSdp(pc));
   }
 
   /** Opens the microphone, offers, and plays the answer; throws when the voice cannot connect (the caller falls back). */
@@ -141,10 +146,7 @@ export class MediaLeg {
     pc.ontrack = (event) => this.track(pc, event);
     this.channel = pc.createDataChannel('oai-events', { ordered: true });
     pc.onconnectionstatechange = () => this.state(pc.connectionState);
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    await this.gathered(pc);
-    const sdp = pc.localDescription?.sdp ?? offer.sdp ?? '';
+    const sdp = await this.offerSdp(pc);
     const answer = await d.call('calls.voiceOffer', { callId: this.callId, sdp });
     if (this.closed) throw new Error('The call ended while it started.');
     await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
@@ -173,12 +175,14 @@ export class MediaLeg {
     for (const old of this.stream?.getAudioTracks() ?? []) old.stop();
     this.stream = next;
     this.micLevel = this.deps.meter(next);
+    this.mouths.setMic(next);
   }
 
   /** Another speaker during the call (remembered for the next one too). */
   async setOutput(output: string | undefined): Promise<void> {
     rememberAudio({ output });
     await this.sink(output ?? '');
+    await this.mouths.sink(output ?? '');
   }
 
   /** Ends the leg here: connection, microphone and playback (the call row is the caller's). */
@@ -186,6 +190,7 @@ export class MediaLeg {
     if (this.closed) return;
     this.closed = true;
     for (const off of this.off.splice(0)) { try { off(); } catch { /* gone */ } }
+    this.mouths.closeAll();
     try { this.channel?.close(); } catch { /* closed */ }
     try { this.pc?.close(); } catch { /* closed */ }
     this.release();
@@ -218,10 +223,8 @@ export class MediaLeg {
       pc.ontrack = (event) => this.track(pc, event);
       const channel = pc.createDataChannel('oai-events', { ordered: true });
       pc.onconnectionstatechange = () => { if (this.pc === pc) this.state(pc.connectionState); };
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      await this.gathered(pc);
-      const answer = await this.deps.call('calls.voiceOffer', { callId: this.callId, sdp: pc.localDescription?.sdp ?? offer.sdp ?? '', renew: true });
+      const sdp = await this.offerSdp(pc);
+      const answer = await this.deps.call('calls.voiceOffer', { callId: this.callId, sdp, renew: true });
       if (this.closed || this.hung) { pc.close(); return; } // hung up meanwhile: the old connection takes the last words
       await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
       const old = this.pc;
@@ -251,6 +254,7 @@ export class MediaLeg {
     this.cut = true;
     if (this.audio) this.audio.muted = true;
     for (const off of this.off.splice(0)) { try { off(); } catch { /* gone */ } } // the mute effect would enable the track again
+    this.mouths.closeAll(); // they heard nothing: no last words to wait for
     micMeter.clear();
     playMeter.clear();
     void this.deps.wait(LAST_WORDS_MS).catch(() => undefined).then(() => this.stop());
@@ -266,6 +270,14 @@ export class MediaLeg {
     try { await this.audio?.setSinkId?.(output); } catch { if (output) rememberAudio({ output: undefined }); } // gone: the default
   }
 
+  /** A connection's offer once its candidates are gathered. */
+  private async offerSdp(pc: LegPeer): Promise<string> {
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await this.gathered(pc);
+    return pc.localDescription?.sdp ?? offer.sdp ?? '';
+  }
+
   private async gathered(pc: LegPeer): Promise<void> {
     if (pc.iceGatheringState === 'complete') return;
     await Promise.race([
@@ -275,10 +287,12 @@ export class MediaLeg {
     pc.onicegatheringstatechange = null;
   }
 
-  /** The runtime's control: a stop mutes the voice here, the voice's end ends the leg; anything else goes to the provider's data channel. */
+  /** The runtime's control: mouths and stops act here, the voice's end ends the leg; anything else goes to the provider's data channel. */
   private control(event: unknown): void {
     if (!event || typeof event !== 'object') return;
-    const one = event as { type?: unknown; on?: unknown; reason?: unknown };
+    const one = event as { type?: unknown; on?: unknown; reason?: unknown; agentId?: unknown; open?: unknown };
+    const agentId = typeof one.agentId === 'string' ? one.agentId : '';
+    if (one.type === MOUTH) { if (agentId) this.mouths.turn(agentId, one.open === true, this.stream); return; }
     if (one.type === OUTPUT_CUT) {
       this.cut = one.on === true;
       if (this.audio) this.audio.muted = this.cut;
@@ -287,8 +301,8 @@ export class MediaLeg {
     }
     // the runtime's voice ended while the call goes on: this leg is over, its owner goes on with the voice conversation
     if (one.type === VOICE_ENDED) { this.end(typeof one.reason === 'string' ? one.reason : 'The live voice ended – using the free voice'); return; }
-    // the runtime found this leg's voice mute: offer again (an agent's own mouth runs on another leg)
-    if (one.type === VOICE_RENEW) { if (!(event as { agentId?: unknown }).agentId) void this.renew(); return; }
+    // the runtime found the shared voice mute: offer again (a mouth is never renewed – the runtime closes it)
+    if (one.type === VOICE_RENEW) { if (!agentId) void this.renew(); return; }
     if (this.channel?.readyState === 'open') { try { this.channel.send(JSON.stringify(event)); } catch { /* closed */ } }
   }
 
@@ -320,7 +334,8 @@ export class MediaLeg {
     if (this.goneAt) this.watch();
     const mic = callMuted.peek() ? 0 : (this.micLevel?.() ?? 0);
     micMeter.push(mic, now);
-    const voice = this.cut ? 0 : (this.voiceLevel?.() ?? 0);
+    // the loudest voice playing: the shared one or a mouth
+    const voice = Math.max(this.cut ? 0 : (this.voiceLevel?.() ?? 0), this.mouths.level());
     playMeter.queue(voice, now, METER_MS);
     if (voice >= SPEAKER_FLOOR) { this.loudAt = now; this.speak(true); } else if (this.speaking && now - this.loudAt >= QUIET_MS) this.speak(false);
   }

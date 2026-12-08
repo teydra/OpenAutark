@@ -3,7 +3,8 @@
 // calls wireLive once the call rows, the realtime sessions, the talker and the rings exist; stopCalls calls stopLive).
 // One set per runtime; the hub hears the call log's start and end, the call's chat rows (voice-events.ts tapMessages)
 // and – once P4 attaches one – its voice session. The call floor (calls/floor, F1) grants through today's pick path: the
-// agent comes in by 'gate' and is addressed, as a name said brings it in (gate-wiring.ts).
+// agent comes in by 'gate' and is addressed, as a name said brings it in (gate-wiring.ts), and is asked a voice of its
+// own (mouths.ts, F3).
 // Owns: that wiring and the lookups liveHubOf / liveOf / floorOf. Never: the parts' logic or another package's wiring.
 
 import type { CallLiveHub } from '../../../shared/model/call-live.ts';
@@ -49,7 +50,9 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
     grant: (entry, agentId, about) => {
       const callId = entry.state.callId;
       hub.setRole(callId, agentId, 'in', 'gate', about || 'given the floor');
-      if (!entry.state.stop) void bridge.addressed(callId, [agentId]).catch(warn('floor grant'));
+      if (entry.state.stop) return;
+      void bridge.addressed(callId, [agentId]).catch(warn('floor grant'));
+      hub.mouths.granted(entry, agentId); // F3: the device opens its own voice while its post is written
     },
   });
   hub.parts = {

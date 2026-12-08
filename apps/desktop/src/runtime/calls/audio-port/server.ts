@@ -202,7 +202,7 @@ class PortLink {
     if (this.closed) return;
     await leg.answer(connected.sdp);
     this.off.push(voice.onCut(callId, (on) => { this.cutOn = on; this.leg?.setOutputCut(on); })); // a stop cuts the voice here, in the same tick
-    this.off.push(voice.onRenew(callId, (agentId) => { if (!agentId) void this.renew(voice, callId); })); // a mute voice: offer again
+    this.off.push(voice.onRenew(callId, () => { void this.renew(voice, callId); })); // a mute voice: offer again
     this.off.push(voice.watch(callId, {
       heardPartial: (text) => this.send({ t: 'transcript', who: 'person', text, final: false }),
       heard: (text) => this.send({ t: 'transcript', who: 'person', text, final: true }),

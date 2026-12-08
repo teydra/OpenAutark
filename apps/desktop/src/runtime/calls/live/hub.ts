@@ -13,14 +13,16 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { callDevices, callHolder, callState, type CallRecord } from '../../../shared/model/call.ts';
 import {
   CALL_CAPTION_LINES, LAST_WORDS_MS, SHARED_VOICE, type VoiceMouth, type AudioSource, type CallAgentState, type CallCaptionLine, type CallDeltaLine, type CallLiveHub, type CallLiveState,
-  type CallPersonState, type CallRole, type CallRoleBy, type CallScope, type CallStopState, type CallSummary, type CallVoiceState,
+  type CallPersonState, type CallRole, type CallRoleBy, type CallScope, type CallStopState, type CallVoiceState,
   type LiveVoiceEvents, type LiveVoiceSession, type VoiceToolName,
 } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { CallFloor } from '../floor/floor-of.ts';
-import { callRowId, quiet, writeCallRow } from '../call-row.ts';
+import { quiet } from '../call-row.ts';
 import { voiceAgent } from '../realtime/setup.ts';
+import { writeCallSummary } from './call-summary.ts';
+import { CallMouths } from './mouths.ts';
 import { StopDetector, defaultWords, personSource, type StopWords } from './stop-detector.ts';
 import { voiceSink } from './voice-events.ts';
 
@@ -100,6 +102,8 @@ export class CallLive implements CallLiveHub {
   parts?: LiveParts;
   /** The calls' floors (live-wiring.ts sets it); a call has one only while it fits (CallFloor.sync). */
   floor?: CallFloor;
+  /** Agents' own voices beside the shared one (F3): whose words go when, and who may speak. */
+  readonly mouths = new CallMouths(this);
 
   constructor(deps: HubDeps) {
     this.deps = deps;
@@ -128,9 +132,9 @@ export class CallLive implements CallLiveHub {
   personCall(): CallLiveState | undefined { return this.all().find((entry) => entry.state.people.some((person) => person.state === 'in'))?.state; }
   /** The agents with this role, in roster order. */
   withRole(entry: LiveEntry, role: CallRole): CallAgentState[] { return entry.state.agents.filter((agent) => agent.role === role); }
-  /** The agent the voice speaks as now: the speaking one, else the floor's next (it was brought in to speak), else the lead when in, else the first in. */
+  /** The agent the shared voice speaks as now: the speaking one, else the floor's next (it was brought in to speak), else the lead when in, else the first in – never one with a mouth of its own. */
   speaker(entry: LiveEntry): string {
-    const ins = this.withRole(entry, 'in');
+    const ins = this.withRole(entry, 'in').filter((agent) => !entry.voices.has(agent.agentId));
     const next = entry.state.floor?.next?.agentId;
     return (ins.find((agent) => agent.speaking) ?? ins.find((agent) => agent.agentId === next) ?? ins.find((agent) => agent.agentId === entry.state.lead) ?? ins[0])?.agentId ?? entry.state.lead;
   }
@@ -191,23 +195,8 @@ export class CallLive implements CallLiveHub {
     this.floor?.end(entry);
     try { this.parts?.ended(entry, handOver); } catch (error) { this.s.log.warn('call live end failed', { callId, error: String(error) }); }
     entry.state = { ...entry.state, state: handOver ? 'ended' : entry.state.state, seq: entry.state.seq + 1 };
-    if (handOver) this.writeSummary(entry);
+    if (handOver) writeCallSummary(this.s, entry, (agentId) => this.nameOf(entry, agentId));
     this.emit(entry);
-  }
-
-  private writeSummary(entry: LiveEntry): void {
-    const s = this.s;
-    const names = (ids: Iterable<string>) => [...ids].map((id) => this.nameOf(entry, id));
-    const summary: CallSummary = {
-      in: names(entry.inEver), listened: names([...entry.listened].filter((id) => !entry.inEver.has(id))), stops: [...entry.stops],
-      ...(entry.state.voice ? { engine: entry.state.voice.engine } : {}), ...(entry.state.voice?.costUsd !== undefined ? { costUsd: entry.state.voice.costUsd } : {}),
-    };
-    try {
-      const rowId = callRowId(s, entry.state.conversationId, entry.state.callId);
-      if (rowId) writeCallRow(s, rowId, (record) => ({ ...record, summary: { ...record.summary, ...summary } })); // the end's text and verdicts may be there first
-    } catch (error) {
-      s.log.warn('call summary not written', { callId: entry.state.callId, error: String(error) });
-    }
   }
 
   /** The call's row changed (a device joined or left): screens hear it when the people or the media's holder differ. */
@@ -277,7 +266,13 @@ export class CallLive implements CallLiveHub {
     // the call's voice state is the shared voice's; a mouth shows there only while no other voice does
     if (!mouth || !entry.state.voice) entry.state = { ...entry.state, voice, media: { ...entry.state.media, transport: voice.transport } };
     this.touch(entry, true);
+    if (mouth) this.mouthChanged(entry, mouth.agentId);
     return voiceSink(this, entry, key, session);
+  }
+
+  /** A mouth came or went (F3): every voice gets its rules again – never over a stop's rule, nor in a call that is ending. */
+  mouthChanged(entry: LiveEntry, agentId: string): void {
+    if (!entry.state.stop && !entry.closing) quiet(() => this.parts?.roles(entry, agentId), undefined);
   }
 
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void {
