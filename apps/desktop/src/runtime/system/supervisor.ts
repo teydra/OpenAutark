@@ -107,14 +107,17 @@ export interface SupervisorDeps {
 /** One line per process: pid, parent pid, creation time in ms, name (Windows PowerShell, always present). */
 const PROCESS_LIST = "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2} {3}' -f $_.ProcessId, $_.ParentProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds(), $_.Name }";
 /** The browsers a person uses, by process name (Linux cuts a name to 15 characters). */
-const BROWSER = /^(chrome|chromium(-browser?)?|msedge|firefox(-bin|-esr)?|brave(-browser)?|opera|vivaldi(-bin)?|librewolf|waterfox|zen|arc)(\.exe)?$/i;
+const BROWSER = /^(chrome|chromium(-browser?)?|msedge|(firefox|librewolf|waterfox|zen)(-bin|-esr)?|brave(-browser)?|opera|vivaldi(-bin)?|arc)(\.exe)?$/i;
 
 /** A listed process: `created` on Windows, `group` (its process group) on Linux. */
 export interface ProcessEntry { pid: number; parent: number; name: string; created?: number; group?: number }
 
 /**
- * What ending `root` takes when browsers stay: `root`, its descendants and (Linux) its process group – without any
- * browser among them and what that browser started. A child older than its parent is another's (a reused pid).
+ * What ending `root` takes when browsers stay: `root` and its descendants, without any browser among them and what that
+ * browser started. A child older than its parent is another's (a reused pid).
+ * Linux: while `root` lives, sharing its process group says nothing – a browser opened through a launcher (`gio open`)
+ * sits there with no parent link, beside what it started (Mint: firefox-bin and its speech modules), whatever its name.
+ * Only once `root` has ended (the reaper) is its group what it left behind.
  */
 export function treeWithoutBrowsers(list: readonly ProcessEntry[], root: number): number[] {
   const created = new Map(list.map((entry) => [entry.pid, entry.created ?? 0]));
@@ -124,7 +127,8 @@ export function treeWithoutBrowsers(list: readonly ProcessEntry[], root: number)
     }
     return pids;
   };
-  const tree = withDescendants(new Set([root, ...list.filter((entry) => entry.group === root).map((entry) => entry.pid)]));
+  const left = created.has(root) ? [] : list.filter((entry) => entry.group === root).map((entry) => entry.pid);
+  const tree = withDescendants(new Set([root, ...left]));
   const spared = withDescendants(new Set(list.filter((entry) => tree.has(entry.pid) && BROWSER.test(entry.name)).map((entry) => entry.pid)));
   return [...tree].filter((pid) => !spared.has(pid));
 }

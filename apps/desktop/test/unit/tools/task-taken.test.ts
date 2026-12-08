@@ -32,7 +32,7 @@ function rig() {
   const registry = new Registry({ services: () => h.services as RuntimeServices });
   const tools = [
     tool('shell.exec', 'write_system'), tool('computer.act', 'device'), tool('browser.act', 'device'), tool('browser.open', 'read'),
-    tool('accounts.sign_in', 'account'), tool('secrets.export', 'secret'), tool('files.write', 'write_local'), tool('media.image', 'spend'),
+    tool('accounts.sign_in', 'account'), tool('secrets.export', 'secret'), tool('files.write', 'write_local'), tool('media.image', 'write_local'),
     tool('files.read', 'read'), tool('subconscious', 'think'), tool('tasks.update', 'think'), tool('chat.read', 'read'), tool('browser.tabs', 'read'),
   ];
   for (const one of tools) registry.register({ ...one, run: async () => { ran.push(one.name); return { content: [{ type: 'text', text: 'ok' }] }; } });

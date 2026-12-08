@@ -6,7 +6,7 @@
 // memory gained or lost since from any writer – the newest twelve, the rest counted –, the word search over the wake and what people
 // said since – their words, not the agent's own –, a hit shown before as its number only, how the coming turn runs), the answer
 // form (MIND_SCHEMA), and what an answer becomes: the effort ('same' or an unknown one sets nothing), the pointers by number (an
-// entry it numbered, each once, at most HINTS, redacted and cut), the notes it keeps (at most three, in one of four folders, an
+// entry it numbered, each once, at most HINTS, redacted and cut), the notes it keeps (at most three, in one of five folders, an
 // update by number, never a pinned entry, a twin updated and not doubled, nothing its lines do not support) and the thought. And
 // its life: one mind per agent reused while its cache lives, a new one after the cache life of the answering engine, at
 // MIND_TOKENS, after a forget or after a failed line, at most MAX_MINDS (the least recently used goes), one opening at a time.
@@ -497,6 +497,70 @@ test('keep: n of an entry the word search found updates that entry\'s file inste
   const [rewrite] = byMind(twin.writes);
   assert.equal(rewrite.path, twin.idOf(there.path), 'the note of the same title in that folder is the one updated');
   assert.equal(twin.knowledge.memoryBrowse('agents/ag_ida').files.length, 1, 'not doubled');
+});
+
+test('keep: an update of a person\'s note (company/people) adds a dated line – its title, text and source stay', async () => {
+  const w = world();
+  w.say(LENA_SAID);
+  const person = w.note('company/people', 'Lena', 'Alex hat eine Tochter. Mail: lena@example.com.', { source: 'mail:1' });
+  const c = conversations((line) => ({ ...ANSWER, keep: [keep(nOf(line, 'Lena'), 'company')] }));
+  const look = await w.minds(c.opener).look(w.input(LENA_SAID));
+  assert.equal(look?.kept, 1);
+  const after = w.knowledge.memoryRead(person.path)!;
+  assert.equal(after.title, 'Lena');
+  assert.equal(after.source, 'mail:1');
+  assert.ok(after.text.startsWith('Alex hat eine Tochter. Mail: lena@example.com.\n\n'), after.text);
+  assert.match(after.text, /\n\n[^\n]+, chat:[^\n]+: Lena ist die Tochter von Alex/);
+  assert.equal(w.knowledge.memoryBrowse('company/people').files.length, 1, 'not doubled');
+});
+
+const WEBER_SAID = 'Lena Weber arbeitet bei Nordlicht, ihre Mail ist lena@nordlicht.example und ihre Telefonnummer ist +43 660 1234567.';
+const weber = (text: string, extra: Answer = {}) => ({ n: 0, folder: 'people', kind: 'fact', title: 'Lena Weber', text, ...extra });
+
+test('keep: a person fact kept in the folder people lands in company/people and updates that person\'s note – never a company/<name>.md, never a colleague\'s note', async () => {
+  const w = world();
+  w.say(WEBER_SAID);
+  const c = conversations(() => ({ ...ANSWER, keep: [weber('Lena Weber arbeitet bei Nordlicht.')] }));
+  await w.minds(c.opener).look(w.input(WEBER_SAID));
+  assert.equal(w.knowledge.memoryRead('company/people/lena-weber.md')?.text, 'Lena Weber arbeitet bei Nordlicht.', 'a new person: their note in company/people');
+  assert.equal(w.knowledge.memoryRead('company/lena-weber.md'), undefined);
+
+  const u = conversations(() => ({ ...ANSWER, keep: [weber('Ihre Telefonnummer ist +43 660 1234567.')] }));
+  await w.minds(u.opener).look(w.input(WEBER_SAID));
+  assert.match(w.knowledge.memoryRead('company/people/lena-weber.md')!.text, /^Lena Weber arbeitet bei Nordlicht\.\n\n\d{4}-\d{2}-\d{2}, chat:\S+: Ihre Telefonnummer ist \+43 660 1234567\.$/);
+  assert.equal(w.knowledge.memoryBrowse('company/people').files.length, 1, 'updated, not doubled');
+  assert.equal(w.knowledge.memoryRead('company/lena-weber.md'), undefined);
+
+  const o = conversations(() => ({ ...ANSWER, keep: [weber('Lena Weber arbeitet bei Nordlicht.', { title: 'Tom Weber' })] }));
+  await w.minds(o.opener).look(w.input(`${WEBER_SAID} Tom Weber auch.`));
+  assert.equal(w.knowledge.memoryBrowse('company/people').files.length, 2, 'another name is another person, however alike the words');
+
+  w.knowledge.list = async () => []; // a company with more entries than the list reads: the older note is not among them
+  const l = conversations(() => ({ ...ANSWER, keep: [weber('Ihre Mail ist lena@nordlicht.example.')] }));
+  await w.minds(l.opener).look(w.input(WEBER_SAID));
+  const after = w.knowledge.memoryRead('company/people/lena-weber.md')!.text;
+  assert.ok(after.startsWith('Lena Weber arbeitet bei Nordlicht.\n\n') && after.includes('+43 660 1234567') && after.includes('lena@nordlicht.example'), `added, not replaced: ${after}`);
+  const folders = (MIND_SCHEMA as { properties: { keep: { items: { properties: { folder: { enum: string[] } } } } } }).properties.keep.items.properties.folder.enum;
+  assert.ok(folders.includes('people'), 'the answer form offers the folder');
+});
+
+test('keep: an update of a person\'s note appends only the sentences it does not hold yet; with nothing new nothing is written', async () => {
+  const w = world();
+  w.say(WEBER_SAID);
+  const held = 'Lena Weber arbeitet bei Nordlicht. Mail: lena@nordlicht.example. Ihr Chef ist Dr. Berger.';
+  const person = w.note('company/people', 'Lena Weber', held, { source: 'mail:1' });
+  const rewritten = 'Lena Weber arbeitet bei Nordlicht. Ihre Telefonnummer ist +43 660 1234567. Mail: lena@nordlicht.example. Ihr Chef ist Dr. Berger.';
+  const c = conversations(() => ({ ...ANSWER, keep: [weber(rewritten)] }));
+  const minds = w.minds(c.opener);
+  const first = await minds.look(w.input(WEBER_SAID));
+  assert.equal(first?.kept, 1);
+  const after = w.knowledge.memoryRead(person.path)!.text;
+  assert.equal(after.replace(/\d{4}-\d{2}-\d{2}, chat:\S+: /, ''), `${held}\n\nIhre Telefonnummer ist +43 660 1234567.`, after);
+  const writes = byMind(w.writes).length;
+  const again = await minds.look(w.input(WEBER_SAID));
+  assert.equal(again?.kept, 0);
+  assert.equal(byMind(w.writes).length, writes, 'what an added line says is held too: nothing is written');
+  assert.equal(w.knowledge.memoryRead(person.path)!.text, after);
 });
 
 test('keep: a note whose words its lines do not support is not written; a reference or pinned entry\'s number is never an update; at most three notes', async () => {

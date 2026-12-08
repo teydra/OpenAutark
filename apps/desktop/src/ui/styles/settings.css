@@ -17,7 +17,7 @@
 .settings-nav-item:hover { background: var(--hover); color: var(--text); }
 .settings-nav-item.selected { background: var(--selected); color: var(--text); }
 .settings-nav-item.selected .icon { opacity: 1; }
-.settings-nav-empty { padding: 10px 20px; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); }
+.settings-nav-of, .settings-nav-empty { padding: 10px 20px; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); }
 .set-search-hit { background: var(--selected); } /* the fallback where CSS Custom Highlights are missing */
 /* F20: the settings search's words in blue on the open page (settings/search-marks.ts) – colour only, nothing moves */
 ::highlight(settings-search) { background-color: color-mix(in srgb, var(--update) 22%, transparent); }

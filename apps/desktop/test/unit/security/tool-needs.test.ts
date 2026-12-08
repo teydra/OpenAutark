@@ -72,7 +72,6 @@ test('a connector tool gets the safe default: a write is a message out with its 
 });
 
 test('a tool without a declaration is judged by its category', () => {
-  assert.deepEqual(defaultNeeds('spend').gate, 'money');
   assert.deepEqual(defaultNeeds('secret').gate, 'accounts');
   assert.deepEqual(defaultNeeds('write_system').gate, 'setup');
   assert.deepEqual(defaultNeeds('write_system', 'app://x').gate, 'message');

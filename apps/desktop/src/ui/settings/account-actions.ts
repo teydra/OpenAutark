@@ -11,6 +11,7 @@ import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import { openExternal, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, forgetSignInFailure } from '../lib/store.ts';
+import { confirm } from '../lib/dialog.tsx';
 import { pushToast } from '../lib/toasts.ts';
 import { clearPlanSignInError } from '../onboarding/plan-status.ts';
 import { showOpenedOnPc } from '../workspace/phone-tabs.ts';
@@ -50,6 +51,11 @@ function removeWhat(account: Account): string {
   if (account.secretId?.startsWith('secret://')) return 'Autark stops using this connection; its key stays in Settings › Secrets.';
   if (account.auth === 'api_key') return 'Autark deletes the stored key and stops using this connection.';
   return account.detected ? 'The server keeps running; Autark stops using it until you add it again under Settings › Models.' : 'The server keeps running; Autark stops using this account.';
+}
+
+/** Asks before a connection is removed, with the words of removeText; true when the person confirmed. The account row and the first run's connection row both use it. */
+export function confirmRemove(account: Account): Promise<boolean> {
+  return confirm({ title: `Remove ${account.label}?`, body: removeText(account), confirmLabel: 'Remove', danger: true });
 }
 
 /** The confirm text of "Sign out": unlike Remove it ends the sign-in itself, for every company on this PC that uses it. */

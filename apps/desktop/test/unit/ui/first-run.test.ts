@@ -120,9 +120,9 @@ test('30.11.2026 (Felix, first minute): what Autark does and needs, the mode que
   const [mode, fields, share] = ['first-run-mode', 'first-run-fields', 'first-run-share'].map((name) => body.indexOf(name));
   assert.ok(mode > 0 && mode < fields && fields < share, 'the mode choice heads the card, the ticks come last');
   assert.match(about, /MODE_QUESTION = 'How far may your team go\?'/);
-  assert.match(about, /useState<SecurityMode>\(draft\.mode \?\? settings\.value\?\.security\?\.mode \?\? 'trust'\)/, 'Trust AI stays the default');
+  assert.match(about, /aboutDefaults\(settings\.value, conversations\.value\)/, 'what is preselected: onboarding/about-defaults.test.ts');
   const ai = read('AiCard.tsx');
-  assert.ok(ai.indexOf('<ModelSetup />') < ai.indexOf('{PROVIDER_TEXT}') && ai.indexOf('{PROVIDER_TEXT}') < ai.indexOf('{VOICE_TEXT}'), 'both lines under the setup, before Continue');
+  assert.ok(ai.indexOf('<ModelSetup connections />') > 0 && ai.indexOf('<ModelSetup connections />') < ai.indexOf('{PROVIDER_TEXT}') && ai.indexOf('{PROVIDER_TEXT}') < ai.indexOf('{VOICE_TEXT}'), 'both lines under the setup, before Continue');
   // round 2 (Mika): lead-ins, "ChatGPT plan", calls with dictation, no "30 days"
   assert.match(ai, /PROVIDER_HEAD = 'Where your content goes:'/);
   assert.match(ai, /PROVIDER_TEXT = 'Your messages and whatever agents read for a task – files, images, web pages – go to the AI you connect: OpenAI \(ChatGPT plan\), Anthropic \(Claude plan\), Google \(Google plan\) or your API service\./);
