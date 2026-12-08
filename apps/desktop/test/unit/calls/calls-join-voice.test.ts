@@ -72,7 +72,7 @@ test('a join while a WebRTC voice runs: the first voice keeps running, the joini
 
   assert.equal(sessions[0].closed, false, 'the first device\'s voice runs on');
   assert.equal(sessions.length, 1, 'no second voice was opened');
-  assert.ok(voices.voice(callId), 'still the call\'s voice');
+  assert.ok((voices as unknown as { voice(id: string): unknown }).voice(callId), 'still the call\'s voice');
   assert.equal(rows().length, 1);
   assert.equal(rows()[0].participant, 'device:pc');
   assert.deepEqual(rows()[0].joined?.map((leg) => leg.participant), ['device:dev_phone']);
