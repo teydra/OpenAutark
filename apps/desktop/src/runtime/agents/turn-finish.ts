@@ -366,9 +366,15 @@ function isMember(services: RuntimeServices, conversationId: string, agentId: st
  * agent is a member there; undefined: none. Only a line delivery gave this agent as its own counts (chat/addressed.ts), or
  * the person's request in a task's room for that task's current agent owner (taskRequest): one it merely read – to the
  * manager before it joined, to another responder, to a colleague – never makes its text public.
+ * 08.12.2026 (task 3.4.25, Secure mode: after "Allow once" the answer stayed in the run log): an answer to this agent's
+ * own request – a wake with reason 'answer': the person's approval (security/service.ts wake), or the person's or a
+ * colleague's answer to a to-do without a chat (tasks/answer-receipt.ts) – awaits its reply like a typed line, in the chat
+ * (or task room) the wake names; it carries no line of its own.
  */
-export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'conversationId' | 'memberCursor'>, request: Pick<TurnRequest, 'control'>, cursor: number): string | undefined {
-  return personLine(services, plan, request, cursor)?.conversationId;
+export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'conversationId' | 'memberCursor'>, request: Pick<TurnRequest, 'control' | 'notes'>, cursor: number): string | undefined {
+  const line = personLine(services, plan, request, cursor)?.conversationId;
+  if (line || !plan.conversationId || !request.notes.some((note) => note.reason === 'answer')) return line;
+  return isMember(services, plan.conversationId, plan.agent.id) ? plan.conversationId : undefined;
 }
 
 /** That line itself (personChat). */
