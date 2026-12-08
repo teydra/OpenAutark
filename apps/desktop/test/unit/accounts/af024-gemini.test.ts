@@ -121,8 +121,7 @@ test('gemini: the documented Code Assist license refusal gets a distinct next st
     const added = await h.accounts.add({ provider: 'gemini-cli' });
     await h.settle();
     assert.equal(h.refused[0]?.id, added.id);
-    assert.match(h.refused[0].message, /Ask your Google Cloud admin.*Code Assist license/);
-    assert.match(h.refused[0].message, /limited Workspace starter quota/);
+    assert.match(h.refused[0].message, /^If you use Gemini CLI on your own, remove GOOGLE_CLOUD_PROJECT.*ask your Google Cloud admin for a Gemini Code Assist license\.$/);
     assert.equal(h.accounts.get(added.id)?.state, 'needs_login');
   } finally { await h.close(); }
 });

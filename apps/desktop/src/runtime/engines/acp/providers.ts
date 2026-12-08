@@ -317,26 +317,29 @@ export type SignInEnd = { ok: true } | { ok: false; message?: string };
  * on 18.06.2026 – its authenticate then answers "This client is no longer supported for Gemini Code Assist for
  * individuals …" (UNSUPPORTED_CLIENT). Code Assist Standard/Enterprise and API keys still work.
  */
-const GEMINI_PERSONAL_GONE = /no longer supported for gemini code assist for individuals|unsupported_client/i;
 export const GEMINI_PERSONAL_SIGN_IN_GONE = 'Gemini CLI no longer accepts personal Google accounts. Use “Google plan” in Settings → Models if you’re eligible for Antigravity, or connect a Gemini API key.';
 
-// Google’s Gemini CLI troubleshooting guide quotes the named-user refusal; setup.ts emits the project requirement.
-const GEMINI_LICENSE_REQUIRED = /must be a named user on your organization['’]s gemini code assist|lack(?:s)? a gemini code assist licen[cs]e/i;
-const GEMINI_PROJECT_REQUIRED = /this account requires setting the google_cloud_project/i;
-// Antigravity’s FAQ documents these age reasons. A bare “ineligible” could instead be location or account type.
-const ANTIGRAVITY_AGE_REFUSAL = /\bage (?:is )?(?:unverified|not verified|could not be verified|cannot be verified)\b|\b(?:under 18|at least 18 years old)\b/i;
+/**
+ * Google's known sign-in refusals, each with its next step in plain words (08.12.2026). Sources: Gemini CLI's
+ * troubleshooting guide (the named-user refusal most often comes from GOOGLE_CLOUD_PROJECT left set on a personal
+ * account – we pass that variable through, see above), its setup.ts (the project line) and Antigravity's FAQ (age).
+ * A bare "not eligible" stays generic: it could be location or account type.
+ */
+const SIGN_IN_REFUSALS: ReadonlyArray<readonly [AcpProviderSpec['provider'], RegExp, string]> = [
+  ['gemini-cli', /no longer supported for gemini code assist for individuals|unsupported_client/i, GEMINI_PERSONAL_SIGN_IN_GONE],
+  ['gemini-cli', /must be a named user on your organization['’]s gemini code assist|lack(?:s)? a gemini code assist licen[cs]e/i,
+    'If you use Gemini CLI on your own, remove GOOGLE_CLOUD_PROJECT from this PC and sign in again. In a company, ask your Google Cloud admin for a Gemini Code Assist license.'],
+  ['gemini-cli', /this account requires setting the google_cloud_project/i,
+    'Gemini CLI needs a Google Cloud project for this account. Ask your Google Cloud admin which project to use, then set GOOGLE_CLOUD_PROJECT to its project ID.'],
+  ['antigravity', /\bage (?:is )?(?:unverified|not verified|could not be verified|cannot be verified)\b|\b(?:under 18|at least 18 years old)\b/i,
+    'Google Antigravity is only for people 18 or older. If you meet that requirement, verify your age with Google and try again.'],
+];
 
 /** What the person reads when an agent refused its sign-in: a known refusal explained, else the agent's own words. */
 export function signInRefusal(spec: Pick<AcpProviderSpec, 'provider' | 'name'>, message: string): string {
   const text = message.replace(/\s+/g, ' ').trim();
-  if (spec.provider === 'gemini-cli') {
-    if (GEMINI_PERSONAL_GONE.test(text)) return GEMINI_PERSONAL_SIGN_IN_GONE;
-    if (GEMINI_LICENSE_REQUIRED.test(text)) return 'Ask your Google Cloud admin to assign you a Gemini Code Assist license for Gemini CLI. The Google plan uses Antigravity instead, with a limited Workspace starter quota if your admin allows it.';
-    if (GEMINI_PROJECT_REQUIRED.test(text)) return 'Gemini CLI needs a Google Cloud project for this account. Ask your Google Cloud admin which project to use, then set GOOGLE_CLOUD_PROJECT to its project ID.';
-  }
-  if (spec.provider === 'antigravity' && ANTIGRAVITY_AGE_REFUSAL.test(text)) {
-    return 'Google Antigravity is only for people 18 or older. If you meet that requirement, verify your age with Google and try again.';
-  }
+  const known = SIGN_IN_REFUSALS.find(([provider, pattern]) => provider === spec.provider && pattern.test(text));
+  if (known) return known[2];
   return `${spec.name} refused the sign-in: ${text.length > 300 ? `${text.slice(0, 299)}…` : text}`;
 }
 
