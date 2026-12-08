@@ -23,6 +23,7 @@ import { createHash } from 'node:crypto';
 import { feedbackOf, otherPcsOf, SECURITY_DIR, SECURITY_LABELS, siteListed, siteOf, webDomainsOf, type ApprovalPlace, type SecuritySettings, type SecuritySwitch } from '../../shared/model/security-settings.ts';
 import { AGENT_CORE_DIR } from '../../shared/model/agent-core.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import { AUDIO_PORT_SECRET } from '../../shared/model/call.ts';
 import { ROOT_ENTRIES, ROOT_SECRETS } from '../root/layout.ts';
 
 /** On Windows only explicit Trust may use the privileged route. This is not an action grant. */
@@ -250,14 +251,16 @@ export function guardConfig(settings: SecuritySettings, pids: readonly number[],
 }
 
 /** A stored secret as the vault knows it at use. */
-export interface VaultEntry { kind: string; groupKind?: string; route?: string | null }
+export interface VaultEntry { id?: string; kind: string; groupKind?: string; route?: string | null }
 
 /** True for card data: a card, a field of a card, or an entry of the payment route. */
 export const isPayment = (entry: VaultEntry): boolean => entry.kind === 'card' || entry.groupKind === 'card' || entry.route === 'payment';
 
-/** The vault's refusal for an agent's use of card data in Secure mode (undefined: it may be used). */
+/** The vault's refusal for an agent's use of a secret: the Audio Port's token in every mode, card data in Secure mode (undefined: it may be used). */
 export function vaultRefusal(settings: SecuritySettings, entry: VaultEntry, agentId: string, name = 'the person'): string | undefined {
-  if (agentId === HUMAN_ID || agentId === SYSTEM_ID || settings.mode !== 'secure' || !isPayment(entry)) return undefined;
+  if (agentId === HUMAN_ID || agentId === SYSTEM_ID) return undefined;
+  if (entry.id === AUDIO_PORT_SECRET) return `The Audio Port's token speaks as ${name}, so it is not mine to use. Where audio must go through the port, ${name} runs that step.`;
+  if (settings.mode !== 'secure' || !isPayment(entry)) return undefined;
   return closedText('money', name);
 }
 
