@@ -3,11 +3,13 @@
 // preview), the step order – B-085: the choice card first on a new install (ChoiceCard.tsx: set up my team or
 // connect to an existing one; stored step id 'tour' kept, no "Step n of 2"), then two cards: AI (AiCard.tsx, Back to the
 // choice) and About you (AboutCard.tsx) –, whether any model can answer (the AI card's Continue, the Tasks page's "No AI" notice),
+// whether the AI card asks for paid use (a key billed per use),
 // the About card's profile write (name, company; its security mode is settings/security-model.ts firstRunSecurity) and
 // that the Connect card (ConnectCard.tsx, "Enter a code") ends the layer once joining sets the step 'done' (the runtime does).
 // Owns: these pure checks. Never: reads signals, calls the runtime or renders.
 
 import { welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
+import { accountCharge } from '../../shared/model/charge.ts';
 import type { Account, AccountState, ModelInfo } from '../../shared/model/providers.ts';
 import type { OnboardingStep, Settings } from '../../shared/model/system.ts';
 import { isChatModel } from '../lib/model-fit.ts';
@@ -56,6 +58,14 @@ const SERVING: ReadonlySet<AccountState> = new Set(['ok', 'cooling', 'unknown'])
 export function noUsableModel(models: readonly ModelInfo[], accounts: readonly Account[]): boolean {
   if (models.length) return !models.some((model) => model.available && isChatModel(model));
   return !accounts.some((account) => account.enabled && SERVING.has(account.state));
+}
+
+/**
+ * 08.12.2026: a connected key is billed per use and paid use is off (the default), so no turn would run on it (runtime
+ * accounts/paid-lock.ts holds the work without a word) – the AI card asks before the person goes on.
+ */
+export function asksPaidUse(accounts: readonly Account[], settings: Pick<Settings, 'routing'> | null): boolean {
+  return Boolean(settings) && !settings!.routing.allowPaidFallback && accounts.some((account) => account.enabled && accountCharge(account) === 'paid');
 }
 
 /** Company is required on the About card, including for a personal team. */
