@@ -141,6 +141,21 @@ export function a2aKeyAbove(db: Db, parentId: string): string | undefined {
 }
 
 /**
+ * Felix #471 (05.12.2026): the earliest moment task `taskId` can have carried the stranger's words – the latest `created_at` in its chain (the task
+ * and every row above it, PART_DEPTH steps at most): a request is made with its A2A origin (core.ts make), and a part cannot hold A2A data before
+ * the rows above it exist, so a run older than this proves nothing about it. Read from the rows' own column – no new field, no new table. A lower
+ * bound: a task moved below a request later (its mark is written by that move, whose time no column keeps) still reads from its own `created_at`
+ * and the request's. undefined: the task is not here, or the store cannot be read (the caller decides, fail-closed).
+ */
+export function a2aOriginAt(db: Db, taskId: string): number | undefined {
+  const row = db.get<{ at: number | null }>(`WITH RECURSIVE up(id, parent_id, created_at, depth) AS (
+      SELECT id, parent_id, created_at, 0 FROM tasks WHERE id = ?
+      UNION ALL SELECT t.id, t.parent_id, t.created_at, up.depth + 1 FROM up JOIN tasks t ON t.id = up.parent_id WHERE up.depth < ${PART_DEPTH})
+    SELECT MAX(created_at) AS at FROM up`, [taskId]);
+  return typeof row?.at === 'number' ? row.at : undefined;
+}
+
+/**
  * Felix #433 (05.12.2026, requirement 3 – former holders for good, synced, whatever happens to the request): the ledger
  * lives on the request's row and goes with it when the request is deleted, and the kv stays on one PC – so a PC linked
  * after a deletion had nothing that named them. The classification is now also on the holder's own row: `permissions`

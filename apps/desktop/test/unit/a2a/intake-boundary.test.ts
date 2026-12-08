@@ -14,6 +14,7 @@ import path from 'node:path';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import * as intake from '../../../src/runtime/a2a/intake.ts';
 import { TaskRepo } from '../../../src/runtime/tasks/repo.ts';
+import { RunRepo } from '../../../src/runtime/store/runs.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
 import { agent } from '../chat/harness.ts';
@@ -30,6 +31,8 @@ type Tasks = { create: (input: never) => View; give: (id: string, to: string, by
 const requestFor = (tasks: Tasks, owner: string) => tasks.create({ title: 'A2A request from KeyQ: Öffnungszeiten', createdBy: SYSTEM_ID, origin: { source: 'a2a:key_q', label: 'A2A agent KeyQ' }, ...(owner === HUMAN_ID ? { assigneeKind: 'human' } : { assigneeKind: 'agent', assigneeId: owner }) } as never);
 const moveRaw = (db: Db, id: string, to: string) => db.run('UPDATE tasks SET assignee_kind = ?, assignee_id = ?, assigned_by = ? WHERE id = ?', ['agent', to, HUMAN_ID, id]);
 const ownerOf = (db: Db, id: string) => ({ ...db.get<{ kind: string; id: string | null }>('SELECT assignee_kind AS kind, assignee_id AS id FROM tasks WHERE id = ?', [id]) });
+/** Felix #471: what really classifies the old owner of a request – a run of his on it, after it was made (the assignee column alone no longer does). */
+const ranOn = (p: { a: { h: { db: unknown; clock: { now(): number } } } }, agentId: string, taskId: string) => new RunRepo(p.a.h.db as never).save({ id: `run_${agentId}_${taskId}`, agentId, trigger: 'task', status: 'done', startedAt: p.a.h.clock.now() + 1, endedAt: p.a.h.clock.now() + 2, taskId } as never);
 const holdersOf = (db: Db, id: string): string[] => JSON.parse(db.get<{ ledger: string }>('SELECT ledger FROM tasks WHERE id = ?', [id])?.ledger ?? '{}').a2aHolders ?? [];
 
 /** Two linked PCs with the real Org each; a marked intake agent and an unmarked colleague, made on `a`, synced to `b`. */
@@ -141,6 +144,7 @@ test('#419 D: an unclear old intake agent stays fenced once it no longer owns th
   const ask = requestFor(p.tasks, HUMAN_ID);
   await settle();
   moveRaw(p.db, ask.id, p.old); // from before the rule
+  ranOn(p, p.old, ask.id); // #471: the old record really worked on it – only that writes it for good (a bare assignment does not, a2a-marker-471)
   p.a.h.db.run('UPDATE tasks SET updated_at = ? WHERE id = ?', [p.a.h.clock.now(), ask.id]);
   p.tasks.finish(ask.id, { status: 'done', summary: 'Montag bis Freitag 9 bis 17 Uhr.' } as never, p.old); // a write through the boundary
   await settle();
@@ -162,6 +166,7 @@ test('#419 D: the start\'s reconcile notes an unmarked owner, so a later raw mov
   const p = await pcs();
   const ask = requestFor(p.tasks, HUMAN_ID);
   moveRaw(p.db, ask.id, p.old);
+  ranOn(p, p.old, ask.id); // #471: a run of his on the request, after it was made – the bare assignment would only fence him while he owns it
   const done = intake.reconcileIntake(p.sa);
   assert.ok(done.unclear.includes(p.old), 'named as unclear');
   p.db.run(`UPDATE tasks SET assignee_kind = 'human', assignee_id = NULL, ledger = '{}' WHERE id = ?`, [ask.id]);

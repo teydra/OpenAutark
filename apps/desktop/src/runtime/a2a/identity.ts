@@ -20,7 +20,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { isPersonId } from '../../shared/model/people.ts';
-import { a2aKeyAbove, a2aPartMarkSql, heldHere, heldKey, HELD_FLAG, KV_NS, lineageOf, OBJECT_JSON, partMarkOf, PART_KEY } from './marks.ts'; // Felix #433: kv namespace, lineage, the former holder's flag; #456/#460 the part's mark and the key above
+import { a2aKeyAbove, a2aOriginAt, a2aPartMarkSql, heldHere, heldKey, HELD_FLAG, KV_NS, lineageOf, OBJECT_JSON, partMarkOf, PART_KEY } from './marks.ts'; // Felix #433: kv namespace, lineage, the former holder's flag; #456/#460 the part's mark and the key above
 
 export { KV_NS };
 
@@ -182,9 +182,17 @@ function settlePart(s: Reader, before: OwnedTask | undefined, next: OwnedTask): 
  * its `task_id` or as its conversation (a task's room has the task's id; a run copied from a linked PC by the ledger sync carries the conversation).
  * A PC that never ran the agent on it does not know – that PC learns the classification from the agent's own synced row (marks.ts HELD_FLAG),
  * which the PC that ran it wrote. No new table, no new column. A store that cannot be read counts as a takeover (fail-closed, as before).
+ * Felix #471 (review of 625f486f): the run must also have started at or after the task's A2A origin (marks.ts a2aOriginAt: the latest `created_at`
+ * in the chain from the task up – a request is made with its origin, a part cannot hold the stranger's words before the rows above it exist). A run
+ * older than that was linked to the id but never saw the stranger's words, so it proves nothing; a run with no start time cannot be placed and does
+ * not count either. Kept for the doubtful case: the task itself stays closed to the colleague (lineageOf), only the permanent flag waits for proof.
  */
 function tookOver(s: Pick<RuntimeServices, 'db'>, agentId: string, taskId: string): boolean {
-  try { return Boolean(s.db.get('SELECT 1 FROM runs WHERE agent_id = ? AND (task_id = ? OR conversation_id = ?) LIMIT 1', [agentId, taskId, taskId])); } catch { return true; }
+  try {
+    const since = a2aOriginAt(s.db, taskId); // #471: no run counts that started before the task could hold the stranger's words
+    if (since === undefined) return false;
+    return Boolean(s.db.get('SELECT 1 FROM runs WHERE agent_id = ? AND (task_id = ? OR conversation_id = ?) AND started_at >= ? LIMIT 1', [agentId, taskId, taskId, since]));
+  } catch { return true; }
 }
 
 /** The person, or an agent whose synced row carries the intake agent's mark. */
@@ -283,7 +291,13 @@ export function settleRequestOwner(s: Reader, before: OwnedTask | undefined, nex
   // The one exception is the agent this PC's kv names as the intake agent (an old record made before the mark): it is no
   // colleague that was asked for – it is the intake agent itself, whose context made and held the request.
   const intakeHere = asked.kind === 'agent' && asked.id && intakeAgentId(s) === asked.id ? asked.id : undefined;
-  const owners = [before?.assigneeKind === 'agent' ? before.assigneeId : undefined, next.assigneeKind === 'agent' ? next.assigneeId : undefined, intakeHere];
+  // Felix #471: ...and an unmarked owner (an old record's colleague, kept by the move rule) is a holder only when he really ran on the request after it
+  // was made (tookOver) – the stored assignee alone is no takeover; a marked intake agent, the kv's intake agent and the ledger's own names are as before.
+  const holderOf = (kind: string | undefined, id: string | undefined): string | undefined => {
+    if (kind !== 'agent' || !id) return undefined;
+    return marked(s, id) || id === intakeHere || tookOver(s, id, (before ?? next).id) ? id : undefined;
+  };
+  const owners = [holderOf(before?.assigneeKind, before?.assigneeId), holderOf(next.assigneeKind, next.assigneeId), intakeHere];
   const kept = Array.isArray(before?.ledger?.a2aHolders) ? before.ledger.a2aHolders : [];
   const all = [...kept, ...incoming, ...owners].filter((id): id is string => typeof id === 'string' && id !== '' && id.length <= HOLDER_ID_MAX);
   // Felix #427: every holder stays – no cap that would drop the oldest (a PC that joins later, without this PC's kv, reads them here only).
@@ -418,8 +432,10 @@ export function reconcileIntake(s: Pick<RuntimeServices, 'db' | 'org' | 'clock' 
   try {
     const known = kvIntake(s);
     if (known && markIntake(s, known)) marked.push(known);
-    const rows = s.db.all<{ id: string }>(`SELECT DISTINCT a.id FROM agents a JOIN tasks t ON t.assignee_id = a.id AND ${REQUESTS} WHERE a.template IS NOT ? ORDER BY a.id`, [SYSTEM_ID, INTAKE_MARK]);
-    for (const { id } of rows) unclear.push(id);
+    // Felix #471: an unmarked owner of a request (an old record: it may be the old intake agent, so owning it fences him – ownsRequest) is written
+    // for good only when he really ran on that request after it was made (tookOver); the assignee column alone names him, it does not classify him.
+    const rows = s.db.all<{ id: string; task: string }>(`SELECT DISTINCT a.id AS id, t.id AS task FROM agents a JOIN tasks t ON t.assignee_id = a.id AND ${REQUESTS} WHERE a.template IS NOT ? ORDER BY a.id, t.id`, [SYSTEM_ID, INTAKE_MARK]);
+    for (const { id, task } of rows) if (!unclear.includes(id) && tookOver(s, id, task)) unclear.push(id);
     // #419: every agent a request row names as a past holder, and every unmarked owner, is noted in this PC's kv for good.
     const holders = s.db.all<{ id: string }>(`SELECT DISTINCT h.value AS id FROM tasks t, json_each(CASE WHEN json_valid(t.ledger) THEN t.ledger ELSE '{}' END, '$.a2aHolders') h
       WHERE t.parent_id IS NULL AND t.created_by = ? AND t.source LIKE 'a2a:%' AND typeof(h.value) = 'text' ORDER BY 1`, [SYSTEM_ID]);

@@ -218,8 +218,12 @@ test('(c) the identity of the intake agent and a request\'s old owner is unchang
   o.s.db.run(INSERT_RAW, ['tsk_anfrage_alt', 'A2A request from KeyQ', SENDER, null, 'agent', o.vid, SYSTEM_ID, 1_000, 1_000, '{}']);
   o.s.db.run(`UPDATE tasks SET source = ?, source_label = 'A2A agent KeyQ' WHERE id = 'tsk_anfrage_alt'`, [KEY]);
   assert.equal(isIntakeAgent(o.s, o.vid), true, 'the unmarked owner of a request is unclear, fenced');
-  assert.deepEqual(reconcileIntake(o.s).unclear, [o.vid], 'and named by the start');
-  assert.deepEqual(rights(o.s, o.vid), HELD, 'noted for good, with no run of his on it');
+  // Felix #471: the assignee column alone no longer writes him for good (a2a-marker-471 (a)): the start names him only once a run of his proves it
+  assert.deepEqual(reconcileIntake(o.s).unclear, [], 'and not named by the start with no run of his on it');
+  assert.deepEqual(rights(o.s, o.vid), { intake: true, fence: true, flag: false, kv: false }, 'fenced by owning it, written nowhere for good');
+  runOf(o.s.db, o.vid, { taskId: 'tsk_anfrage_alt' });
+  assert.deepEqual(reconcileIntake(o.s).unclear, [o.vid], 'with a run of his on it (after the request was made) the start names him, as before');
+  assert.deepEqual(rights(o.s, o.vid), HELD, 'noted for good');
   const q = office();
   q.s.db.run(INSERT_RAW, ['tsk_anfrage_alt2', 'A2A request from KeyQ', SENDER, null, 'human', null, SYSTEM_ID, 1_000, 1_000, JSON.stringify({ a2aHolders: [KIM] })]);
   q.s.db.run(`UPDATE tasks SET source = ? WHERE id = 'tsk_anfrage_alt2'`, [KEY]);
