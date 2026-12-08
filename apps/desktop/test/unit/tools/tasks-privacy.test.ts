@@ -11,7 +11,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
-import { LINE_ELSEWHERE } from '../../../src/runtime/tasks/thread.ts';
+import { LINE_ELSEWHERE } from '../../../src/shared/model/kept-line.ts';
 import { addLine } from '../../../src/runtime/tasks/line.ts';
 import { startOf } from '../../../src/ui/chat/task-start.ts';
 import { myQuestsSection } from '../../../src/runtime/context/quest-text.ts';
@@ -101,4 +101,23 @@ test('a task made from a message: its quote is the one place of the words – wh
   await r.services.tasks.give(task.id, anna.person.id, HUMAN_ID);
   assert.deepEqual(r.kept(task.id), [LINE_ELSEWHERE]);
   assert.ok(start()?.body, 'the words stand with the task again');
+});
+
+test('a task made from a message: what its owner starts in its first turn there is the person\'s, as from a line of theirs', async (t) => {
+  const r = rig(t);
+  const own = r.chats.create({ agentIds: ['ag_research'], createdBy: HUMAN_ID });
+  const line = r.chats.send({ conversationId: own.id, authorId: 'ag_research', body: 'The venue is still open.' });
+  const [task] = (await addLine(r.services, { text: '', clientId: 'q2', from: { message: line.id }, target: { kind: 'agent', id: 'ag_research' } }, HUMAN_ID)).tasks;
+  const made = JSON.parse(await r.run('tasks.add', { title: 'Compare two halls' }, r.ctx(task.id))).taskId as string;
+  assert.equal(r.services.tasks.get(made)!.assignedBy, HUMAN_ID);
+});
+
+test('an agent\'s own task quotes the person\'s line too, but that is no request: its start keeps the agent\'s title', async (t) => {
+  const r = rig(t);
+  const own = r.chats.create({ agentIds: ['ag_research'], createdBy: HUMAN_ID });
+  r.chats.send({ conversationId: own.id, authorId: HUMAN_ID, body: 'We still have no venue.' });
+  const made = JSON.parse(await r.run('tasks.add', { title: 'Find a venue' }, r.ctx(own.id))).taskId as string;
+  assert.deepEqual(r.kept(made), ['We still have no venue.']);
+  const start = startOf(r.services.tasks.get(made)!, made, r.chats.messages(made, { limit: 50 }));
+  assert.deepEqual([start?.authorId, start?.body], ['ag_research', 'Find a venue']);
 });

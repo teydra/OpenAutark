@@ -10,7 +10,7 @@
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
-import { requestBy } from '../../shared/model/kept-line.ts';
+import { requestOf } from '../../shared/model/kept-line.ts';
 import { isFinished, type Task } from '../../shared/model/tasks.ts';
 import { lineRoomOf } from '../tasks/ask-strip-model.ts';
 import { madeAsAsk } from '../blocks/ask.ts';
@@ -30,11 +30,11 @@ export interface TaskStartView {
 
 type StartTask = Pick<Task, 'id' | 'parentId' | 'kind' | 'title' | 'notes' | 'doneWhen' | 'files' | 'createdBy' | 'createdAt' | 'messageId' | 'conversationId' | 'assigneeKind' | 'assigneeId' | 'status' | 'widget'>;
 
-type RoomLine = Pick<Message, 'kind' | 'authorKind' | 'authorId' | 'taskId' | 'state' | 'createdAt'> & Partial<Pick<Message, 'meta'>>;
+type RoomLine = Pick<Message, 'kind' | 'authorKind' | 'authorId' | 'taskId' | 'state' | 'createdAt'> & Partial<Pick<Message, 'meta' | 'attachments'>>;
 
-/** Who wrote the quote that is this task's request ("New task from this message"), when the room shows one. */
-function quotedRequest(task: Pick<Task, 'id'>, lines: readonly RoomLine[]): { authorId: string } | undefined {
-  const line = lines.find((item) => item.taskId === task.id && requestBy(item) !== undefined);
+/** Who wrote the message this task was made from, when the room quotes it as the request (kept-line.ts requestOf). */
+function quotedRequest(task: Pick<Task, 'id' | 'createdBy'>, lines: readonly RoomLine[]): { authorId: string } | undefined {
+  const line = lines.find((item) => requestOf(task, item) !== undefined);
   return line?.meta?.status?.details?.quote as { authorId: string } | undefined;
 }
 
@@ -62,12 +62,13 @@ export function startOf(task: StartTask, roomId: string, lines: readonly RoomLin
   // An ask with no chat line (e.g. a security request, tasks/approval-todo.ts) is answered here: its tool stays and says the answer.
   const tool = isMine(task) && task.kind !== 'quest' && (!isFinished(task.status) || (madeAsAsk(task) && !task.messageId));
   const quoted = quotedRequest(task, lines);
-  const stands = quoted !== undefined || wordsStand(task, lines);
-  // A stored message carries its files; a quote holds words only, so they stand here, under who wrote the message.
-  const files = stands && !quoted ? [] : task.files ?? [];
+  const typed = wordsStand(task, lines);
+  const stands = quoted !== undefined || typed;
+  // A stored message carries its files, a quote holds words only: under a quote stand the task's files no line here holds.
+  const files = typed && !quoted ? [] : (task.files ?? []).filter((file) => !quoted || !lines.some((line) => line.attachments?.some((held) => held.fileId === file.fileId)));
   if (stands && !tool && !files.length) return null;
   const body = stands ? '' : [task.title.trim(), task.notes.trim(), task.doneWhen?.trim() ? `**Done when:** ${task.doneWhen.trim()}` : '']
     .filter(Boolean).join('\n\n');
-  const authorId = quoted?.authorId ?? task.createdBy;
+  const authorId = (files.length || !typed ? quoted?.authorId : undefined) ?? task.createdBy;
   return { authorId, own: authorId === HUMAN_ID, at: task.createdAt, body, files, tool };
 }

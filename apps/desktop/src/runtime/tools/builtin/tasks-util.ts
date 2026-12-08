@@ -19,7 +19,8 @@ import { findTimes, wallOf } from '../../../shared/text/when.ts';
 import { keepLine } from '../../tasks/thread.ts';
 import { personalAssistant } from '../../day/assistant.ts';
 import { dayName, dueText, profileZone } from '../../context/time.ts';
-import { isQuest, personLineOf, personLinesOf } from '../../context/quest-text.ts';
+import { isQuest, personLineOf, personLinesOf, takenLines } from '../../context/quest-text.ts';
+import { requestOf } from '../../../shared/model/kept-line.ts';
 import { clip, parseWhen } from './util.ts';
 import { namedMembers } from './chat-joins.ts';
 import { nameOf } from '../../tasks/names.ts';
@@ -169,9 +170,16 @@ export function answer(ctx: ToolContext, task: Task, extra: Record<string, unkno
   };
 }
 
-/** The person (the owner or a colleague) whose line in this turn's chat started it, if one did – the giver of what it starts (§2.7). */
+/**
+ * The person (the owner or a colleague) whose line in this turn's chat started it, if one did – the giver of what it
+ * starts (§2.7). In the room of a task made from a message the quote is that line (shared/model/kept-line.ts requestOf).
+ */
 export function startedBy(ctx: ToolContext): string | undefined {
-  const author = personLineOf(ctx.services, ctx.agent.id, ctx.conversationId)?.authorId;
+  const author = personLineOf(ctx.services, ctx.agent.id, ctx.conversationId)?.authorId
+    ?? takenLines(ctx.services, ctx.agent.id, ctx.conversationId).map((line) => {
+      const task = line.taskId ? ctx.services.tasks.get(line.taskId) : undefined;
+      return task && requestOf(task, line);
+    }).find(Boolean);
   return author && isPerson(author) ? author : undefined;
 }
 

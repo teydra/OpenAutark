@@ -104,7 +104,7 @@ function firstLine(s: Deps, taskId: string, text: string, attachments: Attachmen
     const room = threadOf(s, taskId, by).id;
     const names = attachments.map((file) => file.name).join(', ');
     const theirs = quote !== undefined && text === quote.body.trim();
-    if (quote && keepLine(s, taskId, { ...quote, body: quote.body || names }, theirs ? by : undefined) && theirs) return;
+    if (quote && keepLine(s, taskId, { ...quote, body: quote.body || names }) && theirs) return;
     s.chats.send({
       conversationId: room, body: text || names, authorId: by, authorKind: 'human', taskId, deliver: false,
       ...(attachments.length ? { attachments } : {}),

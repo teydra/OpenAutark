@@ -56,7 +56,7 @@ import { awaitsAnswer, journalAnswer } from './publishing.ts';
 import { addressedSeqs } from '../chat/addressed.ts';
 import { roomOf } from '../tasks/thread.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
-import { requestBy } from '../../shared/model/kept-line.ts';
+import { requestOf } from '../../shared/model/kept-line.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { chatBlocks, stripIdle, todos, type ChatOutbox } from './chat-out.ts';
 import { answeredAlready, MIMICKED_NOTE, onlyCallRecords, saidThisRun, silentNote } from './net-repeat.ts';
@@ -386,7 +386,7 @@ function personLine(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'c
     if (to <= from || !isMember(services, chatId, agentId)) continue;
     const own = addressedSeqs(services, agentId, chatId);
     const asked = taskRequest(services, agentId);
-    const line = services.chats.messages(chatId, { afterSeq: from, limit: 200 }).filter((message) => message.seq <= to && (own.has(message.seq) || asked(message)) && (message.kind === 'status' || awaitsAnswer(message, agentId))).at(-1);
+    const line = services.chats.messages(chatId, { afterSeq: from, limit: 200 }).filter((message) => message.seq <= to && (own.has(message.seq) || asked(message)) && (awaitsAnswer(message, agentId) || (message.kind === 'status' && asked(message)))).at(-1);
     if (line && (!newest || line.createdAt >= newest.createdAt)) newest = line; // a tie: the line folded in later
   }
   return newest;
@@ -399,7 +399,7 @@ function personLine(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'c
  * PC holds (the task row and the line – a stored mark is local and would not follow an owner change or a turn on another
  * PC): a text line carrying task T (Message.taskId) in T's room, by the person who made or gave T, is the line of T's agent
  * owner now – after a hand-over too: that owner owes the answer there. Other people's lines stay out (15.11.2026). A task
- * made from a chat message has no such text line: its quote there names who asked (shared/model/kept-line.ts).
+ * made from a chat message has no such text line: its quote there is that request (shared/model/kept-line.ts requestOf).
  */
 function taskRequest(services: Pick<RuntimeServices, 'tasks'>, agentId: string): (message: Message) => boolean {
   const tasks = new Map<string, Task | undefined>();
@@ -408,10 +408,10 @@ function taskRequest(services: Pick<RuntimeServices, 'tasks'>, agentId: string):
     return tasks.get(id);
   };
   return (message) => {
-    const by = message.kind === 'text' ? message.authorId : requestBy(message);
-    if (!by || !message.taskId || !isHumanActor(by)) return false;
-    const task = taskOf(message.taskId);
-    return task !== undefined && roomOf(task) === message.conversationId && task.assigneeKind === 'agent' && task.assigneeId === agentId
+    const task = message.taskId ? taskOf(message.taskId) : undefined;
+    if (!task) return false;
+    const by = message.kind === 'text' ? message.authorId : requestOf(task, message);
+    return isHumanActor(by) && roomOf(task) === message.conversationId && task.assigneeKind === 'agent' && task.assigneeId === agentId
       && (by === task.createdBy || by === task.assignedBy);
   };
 }

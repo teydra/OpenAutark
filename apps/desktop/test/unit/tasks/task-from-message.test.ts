@@ -37,7 +37,7 @@ test('New task from this message: one task with its words, files and chat; its l
   const quotes = () => h.chats.messages(task.parentId ?? task.id, { limit: 50 }).filter((row) => (row.meta.status?.details?.quote as KeptQuote | undefined)?.messageId === line.id);
   assert.equal(quotes().length, 1, 'its line stands quoted in the task\'s room');
   assert.equal(quotes()[0].meta.status?.text, line.body, 'whole: the person reads every chat');
-  assert.equal(quotes()[0].authorId, 'ag_mia', 'by the line\'s author');
+  assert.equal((quotes()[0].meta.status?.details?.quote as KeptQuote).authorId, 'ag_mia', 'the quote names the line\'s author');
 
   assert.equal((await send()).tasks[0].id, task.id, 'a second click answers the first task');
   assert.equal(quotes().length, 1, 'and quotes nothing again');
@@ -79,6 +79,8 @@ test('New task from this message: the message\'s files stand under its writer', 
   const room = h.chats.messages(task.id, { limit: 50 });
   const start = startOf(h.tasks.get(task.id)!, task.id, room)!;
   assert.deepEqual([start.authorId, start.own, start.body, start.files], ['ag_mia', false, '', [SHOT]]);
+  const [typed] = (await addLine(h.services, { text: 'Print the plan', clientId: 'f2', from: { message: line.id } }, HUMAN_ID)).tasks;
+  assert.equal(startOf(h.tasks.get(typed.id)!, typed.id, h.chats.messages(typed.id, { limit: 50 })), null, 'with typed words their own line holds the files, once');
 });
 
 test('New task from this message: typed words win over the message\'s; an unknown message or one the caller does not read is not found', async () => {
