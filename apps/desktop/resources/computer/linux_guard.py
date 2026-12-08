@@ -18,7 +18,7 @@
 # Owns: these rules. Never: sends input, changes windows, or lets a failed X11 read open a hole
 # (a read that fails counts as "cannot say", never as "no Workforce window there").
 
-from linux_atspi import APP, Atspi, Fail, extents, foreground, has, states, windows_raw  # noqa: I001 - same directory
+from linux_atspi import APP, Atspi, Fail, extents, foreground, has, states, windows_raw, mapped_rect, window_transform  # noqa: I001 - same directory
 import linux_x11
 
 _X11 = []  # the display, opened on first use (tests put a fake here)
@@ -40,7 +40,7 @@ def _atspi_rects():
         st = states(win)
         if st is not None and (has(st, Atspi.StateType.ICONIFIED) or not has(st, Atspi.StateType.SHOWING)):
             continue
-        rect = extents(win)
+        rect = mapped_rect(win, window_transform(win, pid))
         if rect is None:
             unknown = True  # visible, but where? Only X11 can say then
         else:
@@ -121,11 +121,11 @@ def guard_keyboard(cleared=False):
         raise Fail('app_window', 'The Autark window has the keyboard: its focused control is checked first.', {'keyboard': True})
 
 
-def guard_element(pid, acc, cleared=False):
+def guard_element(pid, acc, cleared=False, transform=None):
     """An element action in a window of the app needs the clearance; the element's rectangle goes with the refusal."""
     if pid not in APP or cleared:
         return
-    rect = extents(acc)
+    rect = mapped_rect(acc, transform)
     raise Fail('app_window', 'That element is in the Autark window: its guarded controls are checked first.', {'rect': rect} if rect and rect[2] > 0 and rect[3] > 0 else {})
 
 

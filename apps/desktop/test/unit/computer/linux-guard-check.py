@@ -26,6 +26,9 @@ class FakeX11(object):
     def pid(self, window):
         return self.windows[window].get('pid')
 
+    def frame_extents(self, window):
+        return None
+
     def active(self):
         return self.active_window
 
