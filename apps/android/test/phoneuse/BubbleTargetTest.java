@@ -118,6 +118,11 @@ public final class BubbleTargetTest {
         String kept = method(main, "private static boolean forgetKept(");
         check(kept.contains("ForgetTargets.dropNow(new ForgetTargets.Bubble()") && kept.contains("bubble.getAll().keySet()") && kept.contains("}, journal, rows, company)") && !kept.contains("isTargetKey"), "a Forget drops the forgotten company's recipient only, never every target key (N5)");
         String button = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
+        // A phone.log entry (Outbox kind "log", e.g. call.failed) is no task: no "Task added" toast, never back in the panel.
+        check(!button.contains("\"callFailure\".equals(round."), "the outbox round no longer looks for a kind no entry has");
+        check(button.contains("if (!\"task\".equals(round.sent.get(i).kind)) { taken.add(null); continue; }")
+                && button.contains("if (!\"task\".equals(round.sent.get(i).kind)) continue;")
+                && button.contains("if (!\"task\".equals(round.refused.get(i).kind)) continue;"), "only task entries get a toast or come back as refused");
         String target = method(button, "private String[] chatTarget(UseLink link, String to)");
         check(!target.contains("ui.state") && !target.contains("lastChatId") && target.contains("BubbleTarget.sendTo(to, answer(link, \"chats.get\", Json.map(\"id\", to)))"), "a call asks the PC about the pinned chat only, never for its last chat");
         check(!button.contains("chatTarget(link)") && !button.contains("chatTarget(link, headId)"), "no call reads the target late");

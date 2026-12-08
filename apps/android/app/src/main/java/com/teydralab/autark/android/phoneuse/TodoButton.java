@@ -2297,7 +2297,7 @@ final class TodoButton {
             List<String[]> taken = new ArrayList<>(); // per entry Autark took: {who got it or null, its name or null, the task's title or null}
             for (int i = 0; i < round.results.size(); i++) {
                 Object result = round.results.get(i);
-                if ("callFailure".equals(round.sent.get(i).kind)) { taken.add(null); continue; }
+                if (!"task".equals(round.sent.get(i).kind)) { taken.add(null); continue; } // a log entry (phone.log) is no task: no toast
                 String receiver = BubbleChat.receiverId(result); // the door's own default receiver (rebuild tasks P5/P7): its owner, else the assistant
                 taken.add(new String[] { receiver, receiver == null ? null : agentName(link, receiver), BubbleChat.taskTitle(result) });
             }
@@ -2311,14 +2311,14 @@ final class TodoButton {
         sending = false;
         if (closed) return;
         for (int i = 0; i < round.sent.size(); i++) {
-            if ("callFailure".equals(round.sent.get(i).kind)) continue;
+            if (!"task".equals(round.sent.get(i).kind)) continue;
             sentTo(taken.get(i));
             if (!round.sent.get(i).id.equals(awaiting)) continue;
             awaiting = null;
             if (awaitingHold) holdSent(); else if (look == Look.PANEL && field != null && field.getText().length() == 0 && post.bare()) sent();
         }
         for (int i = 0; i < round.refused.size(); i++) {
-            if ("callFailure".equals(round.refused.get(i).kind)) continue;
+            if (!"task".equals(round.refused.get(i).kind)) continue; // a refused log entry never comes back into the panel
             if (round.refused.get(i).id.equals(awaiting)) awaiting = null;
             holdToPanel(round.refused.get(i).text, (german ? "Nicht gesendet – " : "Not sent – ") + round.why.get(i));
         }
