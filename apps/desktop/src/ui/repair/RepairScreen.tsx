@@ -26,18 +26,14 @@ export function RepairScreen(props: { state: RepairState }) {
   const [last, setLast] = useState<LastAction | null>(null);
   const [versionsOpen, showVersions] = useState(false);
   const [more, setMore] = useState(false);
-  const [offerNext, setOfferNext] = useState(false);
   const [releases, setReleases] = useState<{ page: number; result: RepairReleases } | null>(null);
   if (!problem) return null;
-  const [needed, followUp] = problem.bridgeVersions ?? [];
+  const needed = problem.bridgeVersions?.[0];
   const needsKeyring = problem.code === 'keyring_unavailable';
   const canRestore = !needsKeyring && problem.code !== 'device_key_unavailable';
   const copies = state.backups.filter((copy) => restorable(copy, state.appSchema));
   const text = problemText(problem, copies, os === 'linux');
   const twoChoices = !!needed || problem.code === 'data_unreadable';
-  const keepHint = needed && (followUp
-    ? `Two steps: install and open ${needed}, then ${followUp}. Then update.`
-    : `Install Autark ${needed}, open it once, then update.`);
   const { busy, note } = screenStatus(last, state);
 
   const run = async (kind: RepairAction, action: () => Promise<string | undefined>) => {
@@ -75,7 +71,6 @@ export function RepairScreen(props: { state: RepairState }) {
   };
   const download = (version: string | null, asset: boolean) => run('download', async () => {
     const result = await getVersion(version, asset);
-    if (version === needed && followUp) setOfferNext(true);
     return result.direct ? 'Check your browser for the download. Quit Autark completely before installing it.' : 'Opened GitHub in your browser.';
   });
   const loadVersions = (page: number) => run('versions', async () => {
@@ -110,7 +105,7 @@ export function RepairScreen(props: { state: RepairState }) {
                 <div class="repair-choice">
                   <Button variant="primary" busy={busy === 'download'} disabled={busy !== null} aria-describedby="repair-keep-hint"
                     onClick={() => void download(needed, !!state.platformAsset)}>Keep my old data</Button>
-                  <p id="repair-keep-hint">{keepHint}</p>
+                  <p id="repair-keep-hint">Install Autark {needed}, open it once, then update.</p>
                 </div>
               ) : state.canExportData && (
                 <div class="repair-choice">
@@ -127,11 +122,6 @@ export function RepairScreen(props: { state: RepairState }) {
                 </div>
               )}
             </div>
-            {followUp && offerNext && (
-              <div class="repair-actions">
-                <Button disabled={busy !== null} onClick={() => void download(followUp, !!state.platformAsset)}>Then get Autark {followUp}</Button>
-              </div>
-            )}
             <div class="repair-links">
               <Button variant="ghost" disabled={busy !== null} onClick={toggleVersions} aria-expanded={versionsOpen}>Other version…</Button>
               {needed && state.canExportData && <Button variant="ghost" busy={busy === 'export'} disabled={busy !== null} onClick={() => void exportZip()}>Export my data</Button>}
@@ -151,7 +141,7 @@ export function RepairScreen(props: { state: RepairState }) {
             {busy === 'versions' && <p role="status">Loading versions…</p>}
             {releases?.result.versions.map(row => (
               <div key={row.version} class="repair-copy">
-                <span>Autark {row.version}{row.version === needed ? ' · needed first' : row.version === followUp ? ' · needed next' : ''}{row.prerelease ? ' · test version' : ''}</span>
+                <span>Autark {row.version}{row.version === needed ? ' · needed first' : ''}{row.prerelease ? ' · test version' : ''}</span>
                 <Button disabled={busy !== null} onClick={() => void download(row.version, row.downloadable)}>
                   {row.downloadable ? 'Download' : 'Release page'}
                 </Button>

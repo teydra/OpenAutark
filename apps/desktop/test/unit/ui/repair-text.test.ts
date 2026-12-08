@@ -51,9 +51,9 @@ test('the screen never stays locked: retry or restore are busy only until the ru
   assert.deepEqual(screenStatus({ kind: 'diagnostics', state: first, done: true, note: { text: 'Saved to x' } }, first).busy, null);
 });
 
-test('version bridges name the exact first step, with the old-folder sequence spelled out', () => {
-  const oldData = problem('migration_failed', { bridgeVersions: ['0.3.20'] });
-  const legacy = problem('migration_failed', { legacyFolder: true, bridgeVersions: ['0.3.14', '0.3.20'] });
+test('data this version cannot open names the release to go through, for old data and for the old folder', () => {
+  const oldData = problem('migration_failed', { bridgeVersions: ['0.3.14'] });
+  const legacy = problem('migration_failed', { legacyFolder: true, bridgeVersions: ['0.3.14'] });
   for (const needsBridge of [oldData, legacy]) {
     assert.deepEqual(problemText(needsBridge, []), {
       title: 'This data is from an older Autark',

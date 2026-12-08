@@ -242,11 +242,10 @@ export class RepairService {
   private now(): number { return (this.deps.now ?? Date.now)(); }
 }
 
-/** v0.3.20 starts at schema 91; v0.3.14 still has the full earlier chain and moves the legacy folder. */
+/** Data older than any public release, or still in the folder of the old name: v0.3.14 has the full earlier chain and moves that folder. */
 function bridgeVersions(problem: StartProblem, legacy: boolean): string[] {
   if (problem.code !== 'migration_failed') return [];
-  if (legacy) return ['0.3.14', '0.3.20'];
   const schema = problem.dataSchema;
-  if (schema === undefined || schema <= 0 || schema >= MIN_UPGRADE_SCHEMA) return [];
-  return schema < 91 ? ['0.3.14', '0.3.20'] : ['0.3.20'];
+  const older = schema !== undefined && schema > 0 && schema < MIN_UPGRADE_SCHEMA;
+  return legacy || older ? ['0.3.14'] : [];
 }

@@ -226,11 +226,12 @@ A message's `meta` carries the values every device renders (B-075): `live` while
 on its finished answer (§4.2), `call` on a call's own row and on each line said in it (§9).
 Migrations (`db/migrate.ts`): a new database starts at the **baseline** `113-baseline.ts` – the
 schema the old chain 001–113 left (fingerprint pinned in `test/unit/db/baseline.test.ts`). Existing data from
-Autark 0.3.9 (schema 103) through 112 takes the original 0.3.20 steps to 113 instead
-(`db/legacy-migrations.ts`); both paths then run `114…`. Before the settings store opens, old profile security
-rules go into the security settings and their topic files (`settings/legacy-security.ts`). Data below 103 is
-refused before migration or backup (`db/upgrade.ts`); the repair screen points to the intermediary 0.3.20 for
-the older schema chain (`olderData`). A first start in "Autark" while the old product-name folder still holds the
+Autark 0.3.3, the first public release (schema 91), through 112 takes the shipped incremental steps to 113 instead
+(`db/legacy-migrations.ts`; data below 102 also gets its task rows brought to the four states); both paths then
+run `114…`. Before the settings store opens, old profile security rules go into the security settings and their
+topic files (`settings/legacy-security.ts`). Data below 91 is
+refused before migration or backup (`db/upgrade.ts`, `olderData`); the repair screen points to the intermediary
+0.3.14, which has the full earlier chain. A first start in "Autark" while the old product-name folder still holds the
 data is refused the same way (`olderFolder`) and makes no empty database: 0.3.14 moves that folder only while
 "Autark" holds no database. The baseline keeps the table `settings` and the columns
 `agents.budget`/`variant`/`based_on`, `secrets`/`secret_groups` `agents`/`domains` and `knowledge.embedding`/
