@@ -15,7 +15,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { validAddress } from '../../devices/pair-proof.ts';
 import { MAX_ADDRESSES } from '../../devices/reach.ts';
 import { DevicesRepo, type DeviceRecord } from '../../devices/repo.ts';
-import { bad, input, optBool, optObj, optText } from '../params.ts';
+import { bad, input, num, obj, onlyKeys, optBool, optObj, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 
@@ -45,6 +45,32 @@ export function myPcs(s: Pick<RuntimeServices, 'db'>): PhonePc[] {
 }
 
 export function register(table: HandlerTable): void {
+  table.add('phone.log', { agent: 'open', secure: true, params: {
+    type: 'object', description: 'A diagnostic event from the paired phone.', properties: {
+      id: { type: 'string', maxLength: 128 }, at: { type: 'string', maxLength: 64 },
+      event: { type: 'string', maxLength: 128 }, fields: { type: 'object', maxProperties: 32, additionalProperties: { type: ['string', 'number', 'boolean'] } },
+    }, required: ['id', 'at', 'event', 'fields'], additionalProperties: false,
+  } }, (params, ctx) => {
+    const device = deviceOf(ctx);
+    const o = input(params);
+    onlyKeys(o, ['id', 'at', 'event', 'fields']);
+    const id = text(o, 'id', { max: 128 });
+    const at = text(o, 'at', { max: 64 });
+    const event = text(o, 'event', { max: 128 });
+    const fields = obj(o, 'fields');
+    if (Object.getPrototypeOf(fields) !== Object.prototype && Object.getPrototypeOf(fields) !== null) bad('fields', 'a plain object');
+    const entries = Object.entries(fields);
+    if (entries.length > 32) bad('fields', 'at most 32 entries');
+    for (const [key, value] of entries) {
+      if (!key.trim() || key.length > 128 || /[\r\n]/.test(key)) bad('fields', 'keys of at most 128 characters on one line');
+      if (typeof value === 'string') text(fields, key, { max: 4096, allowEmpty: true, multiline: true });
+      else if (typeof value === 'number') num(fields, key, { integer: false });
+      else if (typeof value !== 'boolean') bad(`fields.${key}`, 'a string, number or boolean');
+    }
+    ctx.services.log.warn('phone log', { device, id, at, event, fields });
+    return { ok: true as const };
+  });
+
   table.add('phoneUse.attach', { agent: 'phone', params: {
     type: 'object',
     description: 'The Android app\'s own socket: phone use is reachable on this connection until it closes; the answer lists my PCs.',

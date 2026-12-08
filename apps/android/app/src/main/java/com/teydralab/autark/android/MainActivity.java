@@ -640,6 +640,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** The page's voice went live or ended: KeepAlive holds the microphone meanwhile; ended in the background, the page pauses now. */
     @Override public void voiceLive(boolean on, String kind) {
         voiceLive = on;
+        if (on && "call".equals(kind)) com.teydralab.autark.android.phoneuse.UseLink.pageCallStarted();
         optional(() -> KeepAlive.voice(this, on, kind));
         optional(() -> CallSession.pageVoice(this, on)); // a call accepted from a ring: the page's voice live starts it, its end ends it
         if (!on && paused && web != null) web.onPause();

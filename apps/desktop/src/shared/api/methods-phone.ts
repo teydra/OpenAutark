@@ -94,6 +94,8 @@ declare module '../api/methods.ts' {
   interface Methods {
     /** The Android app's own socket: phone use is reachable on this connection until it closes; the answer lists my PCs. */
     'phoneUse.attach': { params: PhoneUseAttach; result: { pcs: PhonePc[] } };
+    /** A diagnostic event from the paired phone. */
+    'phone.log': { params: { id: string; at: string; event: string; fields: Record<string, string | number | boolean> }; result: { ok: true } };
     /** The paired phone itself (the iPhone web app, which has no phone use): my PCs it pins and tunnels to. */
     'phone.pcs': { params: void; result: { pcs: PhonePc[] } };
     /** The paired phone itself ("Forget this phone"): its own row and push subscriptions end, on every device of the company. */
