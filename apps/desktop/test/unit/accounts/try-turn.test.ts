@@ -95,7 +95,7 @@ test('gateway 403 is model access, not a rejected key; another model on the same
   assert.equal(r.accounts.get('acc_k')?.state, 'ok');
   r.deps.catalog.list = () => [model('compatible:allowed', { engine: 'compatible', accounts: ['acc_k'] })];
   status = 200;
-  assert.deepEqual(await tryAccount(r.deps, 'acc_k', paid), { ok: true, ms: 0, model: 'compatible:allowed' });
+  assert.deepEqual(await tryAccount(r.deps, 'acc_k', paid), { ok: true, ms: 0, model: 'compatible:allowed', name: 'allowed' });
   status = 401;
   assert.deepEqual(await tryAccount(r.deps, 'acc_k', paid), { ok: false, reason: 'signed_out', message: 'The API key was not accepted' });
 });
@@ -112,7 +112,7 @@ test('ok: one helper turn on exactly that account with its cheapest chat model; 
     ],
     run: async (input, clock) => { input.onEvent({ type: 'limits', limits: { windows: [{ name: '5h', windowMinutes: 300, usedPercent: 3 }], readAt: 1 } } as never); clock.advance(2_100); return { text: ' Ok. ', stop: 'done' }; },
   });
-  assert.deepEqual(await tryAccount(r.deps, 'acc_a', { allowPaid: true }), { ok: true, ms: 2_100, model: 'codex:gpt-mini' });
+  assert.deepEqual(await tryAccount(r.deps, 'acc_a', { allowPaid: true }), { ok: true, ms: 2_100, model: 'codex:gpt-mini', name: 'gpt-mini' });
   assert.equal(r.runs.length, 1);
   const [run] = r.runs;
   assert.deepEqual([run.account.id, run.model, run.effort, run.tools, run.session], ['acc_a', 'gpt-mini', 'low', [], undefined]);
@@ -132,7 +132,7 @@ test('a fresh sign-in the catalog has not listed yet: the cheapest of the models
     models: [model('claude:claude-big', { engine: 'claude', relCost: 0.9 }), model('claude:claude-small', { engine: 'claude', relCost: 0.1, efforts: [] })],
     listed: [{ model: 'claude-secret', name: 'x', efforts: [], hidden: true }, { model: 'claude-big', name: 'Big', efforts: ['low'] }, { model: 'claude-small', name: 'Small', efforts: [] }],
   });
-  assert.deepEqual(await tryAccount(r.deps, 'acc_c', { allowPaid: true }), { ok: true, ms: 0, model: 'claude:claude-small' });
+  assert.deepEqual(await tryAccount(r.deps, 'acc_c', { allowPaid: true }), { ok: true, ms: 0, model: 'claude:claude-small', name: 'claude-small' });
   assert.deepEqual([r.runs[0].model, r.runs[0].effort], ['claude-small', 'low']);
 
   const none = rig({ accounts: [claude], listed: new Error('Claude Code did not answer the model list.') });

@@ -166,7 +166,7 @@ export async function tryDecisionConnection(s: Services, account: Account, fetch
     }
     const answer = await askConnection(account, model, key, question, AbortSignal.timeout(CALL_MS), fetchFn);
     if (typeof answer.value !== 'boolean') return { ok: false, reason: 'error', message: `${account.label} answered, but not with what the decision protocol describes.` };
-    return { ok: true, ms: Date.now() - started, model: `${account.id}:${model}` };
+    return { ok: true, ms: Date.now() - started, model: `${account.id}:${model}`, name: model };
   } catch (error) {
     return { ok: false, reason: 'error', message: error instanceof Error ? error.message.slice(0, 200) : `${account.label} did not answer.` };
   }

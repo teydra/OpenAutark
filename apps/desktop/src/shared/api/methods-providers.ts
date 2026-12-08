@@ -11,11 +11,11 @@ import type { Account, DetectionReport, InstallableCli, ModelInfo, ModelPolicy, 
 export type ResetOutcome = 'reset' | 'nothingToReset' | 'noCredit' | 'alreadyRedeemed';
 
 /**
- * B-051: one tiny real turn on an account ("does it answer?") – ok with the time and the model that answered,
- * else why not in words a person understands (`reason` for the UI's choice of next step).
+ * B-051: one tiny real turn on an account ("does it answer?") – ok with the time and the model that answered
+ * (catalog id and display `name`), else why not in words a person understands (`reason` for the UI's choice of next step).
  */
 export type AccountTry =
-  | { ok: true; ms: number; model: string }
+  | { ok: true; ms: number; model: string; name: string }
   | { ok: false; reason: 'missing' | 'signed_out' | 'plan' | 'limit' | 'paid' | 'error'; message: string }; // 'paid': no turn ran, it would cost money (allowPaid)
 
 /**
@@ -44,9 +44,10 @@ declare module '../api/methods.ts' {
     'accounts.logout': { params: { id: string }; result: { ok: true } };
     'accounts.remove': { params: { id: string }; result: { ok: true } };
     'accounts.install': { params: { provider: InstallableCli }; result: { ok: true } };
-    /** B-051, owner: one tiny real tool-less turn on this account (first run's "Works – answered in 2 s"). One that costs
-     *  money is only checked for free, unless `allowPaid` – the person's yes for this one test. */
-    'accounts.try': { params: { id: string; allowPaid?: boolean }; result: AccountTry };
+    /** B-051, owner: one tiny real tool-less turn on this account. One that costs money is only checked for free, unless
+     *  `allowPaid` – the person's yes for this one test. `firstReply` (first setup's last card): on the account and model
+     *  routing picks for the Manager's reply; it spends money only where settings already allow paid use. */
+    'accounts.try': { params: { id: string; allowPaid?: boolean } | { firstReply: true }; result: AccountTry };
     /** B-044 (MODELS-ACCOUNTS), owner: lists an API endpoint's model ids before it is saved; the key (typed, or a handle secret://<id>) is used for this call only. */
     'accounts.test': { params: { provider: ProviderId; baseUrl?: string; apiKey?: string }; result: { models: string[] } };
     /**

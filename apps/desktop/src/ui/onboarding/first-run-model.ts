@@ -3,11 +3,13 @@
 // preview), the step order – B-085: the choice card first on a new install (ChoiceCard.tsx: set up my team or
 // connect to an existing one; stored step id 'tour' kept, no "Step n of 2"), then two cards: AI (AiCard.tsx, Back to the
 // choice) and About you (AboutCard.tsx) –, whether any model can answer (the AI card's Continue, the Tasks page's "No AI" notice),
-// the About card's profile write (name, company; its security mode is settings/security-model.ts firstRunSecurity) and
+// the About card's profile write (name, company; its security mode is settings/security-model.ts firstRunSecurity),
+// the words of its first-reply check and
 // that the Connect card (ConnectCard.tsx, "Enter a code") ends the layer once joining sets the step 'done' (the runtime does).
 // Owns: these pure checks. Never: reads signals, calls the runtime or renders.
 
 import { welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
+import type { AccountTry } from '../../shared/api/methods-providers.ts';
 import type { Account, AccountState, ModelInfo } from '../../shared/model/providers.ts';
 import type { OnboardingStep, Settings } from '../../shared/model/system.ts';
 import { isChatModel } from '../lib/model-fit.ts';
@@ -56,6 +58,15 @@ const SERVING: ReadonlySet<AccountState> = new Set(['ok', 'cooling', 'unknown'])
 export function noUsableModel(models: readonly ModelInfo[], accounts: readonly Account[]): boolean {
   if (models.length) return !models.some((model) => model.available && isChatModel(model));
   return !accounts.some((account) => account.enabled && SERVING.has(account.state));
+}
+
+/** The About card's status line while its check runs. */
+export const REPLY_CHECKING = 'Checking which model answers…';
+
+/** The About card's line for accounts.try {firstReply}: which model answered and how fast, else the check's plain reason. */
+export function replyLine(result: AccountTry): { text: string; tone: 'ok' | 'error' } {
+  if (!result.ok) return { text: result.message, tone: 'error' };
+  return { text: `${result.name} answered in ${Math.max(1, Math.round(result.ms / 1000))} s.`, tone: 'ok' };
 }
 
 /** Company is required on the About card, including for a personal team. */

@@ -16,7 +16,7 @@
 //     no accounts.try or accounts.login call is sent, even with an existing account. A failed
 //     Claude Code install says why in the same line; busy shows on the pressed button only; nothing moves; the flow
 //     survives the remount across the phone layout; Continue is disabled while no model can answer (no Skip);
-//   * About you: name, company and the "Your PC" radio rows (Whole PC checked; typing moves nothing); Start saves the
+//   * About you: its status line says which model answered and how fast; name, company and the "Your PC" radio rows (Whole PC checked; typing moves nothing); Start saves the
 //     profile, creates nobody, completes the onboarding and opens the Manager's chat with the app's start line as the
 //     person's own line (F07, once) and the Manager's first message directly below it, no model run until the person
 //     answers – that first turn reads the start line and the answer; the spotlight tour then opens over that chat (Skip ends it);
@@ -310,6 +310,8 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await about.waitFor({ timeout: 15_000 });
   assert.equal((await settings()).onboarding.step, 'about');
   assert.equal((await page.locator('.first-run-step').textContent())?.trim(), 'Step 2 of 2');
+  // The card's one line: which model really answers and how fast (one tiny turn on the Manager's route, the demo model here).
+  await page.waitForFunction(() => / answered in \d+ s\.$/.test(document.querySelector('[data-card="first-run-about"] .first-run-status')?.textContent ?? ''), undefined, { timeout: 30_000 });
   const start = about.getByRole('button', { name: 'Start' });
   const company = about.getByLabel('Company', { exact: true });
   assert.ok(await company.evaluate((input) => input.required), 'Company is marked required');

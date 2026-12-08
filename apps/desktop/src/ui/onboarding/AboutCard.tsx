@@ -18,11 +18,15 @@
 // concretely what it does without asking, with Secure right beside it (MODE_ROWS).
 // 07.12.2026 (Vera, task 3.1.83): a "Language" choice next to the name – the greeting's four languages (shared/text/welcome-languages.ts);
 // it writes only profile.language, the team's internal language stays in Settings › AI.
+// 08.12.2026 (benchmark: a first reply came from a model nobody expected): the card's status line says which model really
+// answers and how fast ("GPT-6.1-Sol answered in 3 s.") – one tiny turn where the Manager's reply would run (accounts.try
+// {firstReply}), once per showing. A failure is its plain reason there; Start never waits for either. A Start error takes the line.
 // Owns: this card. Never: creates agents, changes a setting other than the profile (name, company, language), security and library.publish, or
 // draws the tour.
 
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { SecurityMode } from '../../shared/model/security-settings.ts';
+import { rpc } from '../lib/rpc.ts';
 import { settings, updateSettings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
@@ -30,7 +34,7 @@ import { firstRunSecurity, MODE_ROWS } from '../settings/security-model.ts';
 import { USAGE_LINE } from '../settings/usage-count.ts';
 import { WELCOME_LANGUAGE_NAMES, welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import { startSpotlight } from '../tour/Spotlight.tsx';
-import { hasCompany, libraryPatch, previousStep, profilePatch } from './first-run-model.ts';
+import { hasCompany, libraryPatch, previousStep, profilePatch, REPLY_CHECKING, replyLine } from './first-run-model.ts';
 import { finishFirstRun, goStep } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
 
@@ -61,6 +65,14 @@ export function AboutCard() {
   const setShare = (next: boolean) => { draft.share = next; setShareState(next); };
   const [busy, setBusy] = useState<'start' | 'back' | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
+  const [reply, setReply] = useState<{ text: string; tone?: 'ok' | 'error' }>({ text: REPLY_CHECKING });
+  useEffect(() => {
+    let shown = true;
+    rpc.call('accounts.try', { firstReply: true })
+      .then((result) => { if (shown) setReply(replyLine(result)); })
+      .catch(() => { if (shown) setReply({ text: '' }); }); // the check itself could not run: no line, setup goes on
+    return () => { shown = false; };
+  }, []);
 
   const canStart = busy === null && hasCompany(company);
   const start = async () => {
@@ -120,7 +132,7 @@ export function AboutCard() {
         <span class="first-run-access-text"><span class="first-run-access-title">{SHARE_TITLE}</span> – {SHARE_TEXT}</span>
       </label>
       <p class="first-run-note first-run-usage">{USAGE_LINE}</p>
-      <StatusLine text={error} tone="error" />
+      <StatusLine text={error ?? reply.text} tone={error ? 'error' : reply.tone} />
     </Card>
   );
 }

@@ -42,7 +42,7 @@ test('accounts.try: owner and a secure settings phone, only an id; one turn on e
   }
   const rejects = (promise: Promise<unknown>, code: string) => assert.rejects(promise, (error: unknown) => error instanceof WorkforceError && error.code === code);
   try {
-    assert.deepEqual(await call({ id: account.id }), { ok: true, ms: 0, model: 'codex:gpt-mini' });
+    assert.deepEqual(await call({ id: account.id }), { ok: true, ms: 0, model: 'codex:gpt-mini', name: 'mini' });
     assert.deepEqual(runs, [[account.id, 'gpt-mini', 0]], 'that account, no tools');
     assert.deepEqual(await call({ id: 'acc_missing00001' }), { ok: false, reason: 'error', message: 'This account does not exist.' });
     for (const params of [{}, { id: account.id, model: 'codex:gpt-6' }, { id: '../x' }, undefined]) await rejects(call(params), 'bad_request');
