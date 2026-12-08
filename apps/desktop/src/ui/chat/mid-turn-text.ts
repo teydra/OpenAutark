@@ -3,7 +3,7 @@
 import type { MidTurnState } from '../../shared/model/mid-turn.ts';
 
 export const MID_TURN_TEXT: Record<MidTurnState, string> = {
-  pending: 'being taken in',
-  taken: '✓ taken in',
-  next: 'up next',
+  pending: 'Being considered',
+  taken: '✓ Considered',
+  next: 'Up next',
 };
