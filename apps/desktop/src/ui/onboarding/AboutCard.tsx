@@ -8,13 +8,13 @@
 // once over that chat. The mode can be changed later in Settings › Security.
 // No dictation button here: the app's dictation hooks belong to their own fields (chat, the Tasks page's line, feedback).
 // 17.11.2026 (owner 06.11.: sharing stays on by default; it must be seen and easy to turn off): under the mode rows one
-// ticked box, "Public library" – unticked, Start writes settings.library.publish false (Settings › Security has the switch).
+// box, "Public library" – a new company's first run finds it unticked (aboutDefaults); Start writes settings.library.publish false when unticked (Settings › Security has the switch).
 // The typed name, company, the mode choice and the tick survive a remount (desktop ↔ phone shell) and Back until Start.
 // 25.11.2026: below it the anonymous usage count; since 02.12.2026 it has no tick – one line says what is counted
 // (settings/usage-count.ts; README › What Autark counts).
 // 30.11.2026 (Felix, Konrad's decision on Mika's first-minute finding, task_mp9q72bg): the mode choice comes first, above
 // the name and well before the two ticks, under the question "How far may your team go?" – the welcome card points here
-// ("in step 2 you choose how much it may do without asking"). Trust AI stays the default (owner 19.11.2026); its row says
+// ("in step 2 you choose how much it may do without asking"). Trust AI is the settings default (owner 19.11.2026); a new company's first run preselects Secure (aboutDefaults); the Trust AI row says
 // concretely what it does without asking, with Secure right beside it (MODE_ROWS).
 // 08.12.2026 (Konrad, on Sara's first-setup test, task 3.1.83): a company in its first ever run finds Secure chosen and
 // "Public library" unticked; one that ran before sees what it has (first-run-model.ts aboutDefaults). Only the form:
