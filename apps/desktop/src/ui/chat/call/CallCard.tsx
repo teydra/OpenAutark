@@ -15,9 +15,8 @@
 // Konrad 27.11.2026: its foot line says "AI voice (machine-generated)" for as long as the card shows (the local voice's licence).
 // 3.1.96: while this device found no voice for a line (device-speech.ts cannotSpeak) the status says so first, once – not per line.
 // Link down (call-link.ts): the status says "Connection lost" without a clock and the ring rests – the card never claims a running call it cannot know.
-// Calls rebuilt (DESIGN 07.12.2026 §2.4): when the call's live state is known, a wide chat docks the full in-call panel
-// (calls/InCall.tsx) at the right of its chat body and this card hides (call.css container query); a narrow chat keeps
-// the card, with "Stopped" while work is on hold. On the phone the call layer (calls/CallPill.tsx) shows it instead.
+// Calls v3 (08.12.2026): when the call's live state is known the global call bar shows it (calls/CallPill.tsx) and this card
+// draws nothing; it stays for a call without one (a runtime that sends no live state).
 // Owns: the card's markup, its clock and its level loop. Never: starts or ends audio itself, or decides a call's state.
 
 import { createPortal } from 'preact/compat';
@@ -36,9 +35,7 @@ import { realtimeChat, realtimePhase } from './realtime-call.ts';
 import { CallShare } from './CallShare.tsx';
 import { callShare, canShare, stopShare, toggleShare, type ShareKind } from './call-view.ts';
 import { callLinkLost } from './call-link.ts';
-import { isMobile } from '../../lib/store.ts';
 import { liveInChat } from '../../calls/call-live-store.ts';
-import { InCall } from '../../calls/InCall.tsx';
 import { CANNOT_SPEAK, cannotSpeak } from '../composer/device-speech.ts';
 
 const LEVEL_MS = 90;
@@ -102,7 +99,7 @@ export function CallCard(props: { chat: ConversationSummary; anchor: RefObject<E
   const devices = call ? callDevices(call) : [];
   const live = liveInChat(chat.id); // Calls rebuilt: the call's live state, when the runtime sends one
   if (!host) return null;
-  if (live && isMobile.value) return null; // the phone shows the call full screen or as the pill (calls/CallPill.tsx)
+  if (live) return null; // The global call bar owns live call UI on every device; keep this component mounted for its cleanup.
 
   const agentId = call?.ring?.by ?? call?.agents?.[0];
   const name = (agentId && knownAgentMap.value.get(agentId)?.name) || chatTitle(chat);
@@ -117,15 +114,12 @@ export function CallCard(props: { chat: ConversationSummary; anchor: RefObject<E
     </button>
   );
 
-  const panel = live && host.parentElement
-    ? createPortal(<InCall state={live} layout="panel" onHangUp={props.onHangUp} />, host.parentElement)
-    : null;
   const cardView = createPortal(
-    <section ref={card} class={`call-card phase-${phase}${realtime ? ' metered' : ''}${panel ? ' has-panel' : ''}${live?.stop ? ' stopped' : ''}`} aria-label={`Call with ${name}`}>
+    <section ref={card} class={`call-card phase-${phase}${realtime ? ' metered' : ''}`} aria-label={`Call with ${name}`}>
       <span class="call-face">{agentId ? <AgentAvatar agentId={agentId} size={FACE} /> : <ChatFace chat={chat} size={FACE} />}</span>
       <span class="call-who">
         <span class="call-name">{name}</span>
-        <span class="call-status tabular">{voice && cannotSpeak.value && <span class="call-muted">{CANNOT_SPEAK} · </span>}{muted && <span class="call-muted">Microphone off · </span>}{statusLine(phase, call ? callSince(call) : undefined, now)}{people && ` · ${people}`}{live?.stop && <strong class="call-card-stopped"> · Stopped</strong>}</span>
+        <span class="call-status tabular">{voice && cannotSpeak.value && <span class="call-muted">{CANNOT_SPEAK} · </span>}{muted && <span class="call-muted">Microphone off · </span>}{statusLine(phase, call ? callSince(call) : undefined, now)}{people && ` · ${people}`}</span>
       </span>
       <span class="call-controls">
         <button type="button" class="call-control" aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} onClick={() => setCallMuted(!muted)}>
@@ -143,5 +137,5 @@ export function CallCard(props: { chat: ConversationSummary; anchor: RefObject<E
     </section>,
     host,
   );
-  return <>{panel}{cardView}</>;
+  return <>{cardView}</>;
 }
