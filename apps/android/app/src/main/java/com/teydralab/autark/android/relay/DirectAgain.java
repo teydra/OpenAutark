@@ -20,14 +20,24 @@ final class DirectAgain {
     /** The page is on the tunnel since `now` (or still): the first try is one step away, unless one is already due. */
     synchronized void onTunnel(long now) { if (dueAt < 0) dueAt = now + step(); }
 
-    /** The page is direct again, or a check() tries direct now: the steps start over. */
+    /** There is no tunnel to upgrade: the steps start over. */
     synchronized void reset() { failed = 0; dueAt = -1; }
+
+    /** A check() starts the steps over and asks the loop to try immediately. */
+    synchronized void now() { failed = 0; dueAt = 0; }
 
     /** A try now is due (the page rides the tunnel and its step passed). */
     synchronized boolean due(long now) { return dueAt >= 0 && now >= dueAt; }
 
-    /** The try failed: the next one waits the next step. */
-    synchronized void failed(long now) { failed++; dueAt = now + step(); }
+    /** Take the due try without losing a check() that arrives during its dial. */
+    synchronized boolean begin(long now) {
+        if (!due(now)) return false;
+        dueAt = -1;
+        return true;
+    }
+
+    /** The try failed: the next one waits the next step, unless a check() already asked for it. */
+    synchronized void failed(long now) { if (dueAt != 0) { failed++; dueAt = now + step(); } }
 
     /** How long until the next try (Long.MAX_VALUE: none planned) – the loop's pause is never longer. */
     synchronized long waitMs(long now) { return dueAt < 0 ? Long.MAX_VALUE : Math.max(0, dueAt - now); }

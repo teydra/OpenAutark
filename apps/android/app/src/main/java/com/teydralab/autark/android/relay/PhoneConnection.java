@@ -140,8 +140,6 @@ public final class PhoneConnection {
     private boolean wake;
     private volatile int attempt;
     private volatile boolean probeNow;
-    /** F29: after check(), the page's PC reached through the tunnel is tried directly once. */
-    private volatile boolean directNow;
     /** 08.12.2026: the page on the tunnel tries its PC directly again on these steps, without a resume. */
     private final DirectAgain directAgain = new DirectAgain();
     /** Why a PC gave this app no channel (floor hint 0.3.29), or null. */
@@ -203,7 +201,7 @@ public final class PhoneConnection {
     public void check() {
         attempt = 0;
         links.retryNow();
-        directNow = true;
+        directAgain.now();
         probe();
     }
 
@@ -291,7 +289,6 @@ public final class PhoneConnection {
                 settle(order, current, failure);
                 Paired enrolledNow = update(enrol::apply); // P5: a re-enrolment's answer, kept here and stored by the caller
                 if (enrolledNow != null && enrolled != null) enrolled.accept(enrolledNow);
-                if (directNow) { directNow = false; directAgain.reset(); if (tryDirect()) settle(order, current, null); }
                 upgrade(order, current);
                 long now = System.currentTimeMillis();
                 pause(Math.min(Math.min(CHECK_MS, links.nextRetry(now)), directAgain.waitMs(now)));
@@ -397,7 +394,7 @@ public final class PhoneConnection {
         if (used == null || used.direct() || addressesOf(links.usedPc()).isEmpty()) { directAgain.reset(); return; }
         long now = System.currentTimeMillis();
         directAgain.onTunnel(now);
-        if (!directAgain.due(now)) return;
+        if (!directAgain.begin(now)) return;
         if (tryDirect()) { directAgain.reset(); settle(order, current, null); }
         else directAgain.failed(System.currentTimeMillis());
     }

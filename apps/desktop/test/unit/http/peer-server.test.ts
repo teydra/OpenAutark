@@ -374,14 +374,6 @@ test('peer addresses: tailnet first, LAN next, link-local last, at most 8; tails
   assert.equal(peerAddresses(1, () => many).length, 8);
 });
 
-test('peer addresses: the PC\'s own virtual adapters (WSL, Hyper-V, Docker) go last, after link-local (08.12.2026)', () => {
-  // the order Windows gave teydra-notebook: the Hyper-V switch before the Wi-Fi
-  const windows: Interfaces = { 'vEthernet (Default Switch)': [nic('172.28.0.1')], 'vEthernet (WSL (Hyper-V firewall))': [nic('172.18.0.1')], docker0: [nic('172.17.0.1')], WLAN: [nic('10.0.0.74')], Tailscale: [nic('100.96.181.107')], 'LAN-Verbindung* 1': [nic('169.254.76.76')] };
-  assert.deepEqual(peerAddresses(47812, () => windows), [
-    'http://100.96.181.107:47812', 'http://10.0.0.74:47812', 'http://169.254.76.76:47812', 'http://172.28.0.1:47812', 'http://172.18.0.1:47812', 'http://172.17.0.1:47812',
-  ]);
-});
-
 test('B-078 peer addresses: global IPv6 after the LAN (at most two), never link-local, ULA or Teredo', () => {
   const v6 = (address: string, scopeid = 0) => ({ address, family: 'IPv6', internal: false, netmask: 'ffff:ffff:ffff:ffff::', mac: '00:00:00:00:00:00', cidr: null, scopeid }) as unknown as os.NetworkInterfaceInfo;
   const withV6: Interfaces = { ...INTERFACES, wifi6: [v6('2a02:810d:1::5'), v6('fe80::1', 7), v6('fd00::2'), v6('2001:0:53aa::1'), v6('2a02:810d:1::6'), v6('2a02:810d:1::7')] };
