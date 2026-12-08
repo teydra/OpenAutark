@@ -13,7 +13,8 @@
 // red Hang up (the call cell's End). Team-Call 21.11.2026: while the card shows, with several people in the call the status line
 // names who is in (their audio runs from the shell, people-call.ts – not from this card) ("… · Dominik and Momo").
 // Konrad 27.11.2026: its foot line says "AI voice (machine-generated)" for as long as the card shows (the local voice's licence).
-// 3.1.96: while this device found no voice for a line (device-speech.ts cannotSpeak) the status says so first, once – not per line.
+// 3.1.96: while this device found no voice for a line (device-speech.ts cannotSpeak) the status says so first, once – not per line;
+// while the PC's voice is downloading it says that instead (speech-models-text.ts voiceLoadingLine).
 // Link down (call-link.ts): the status says "Connection lost" without a clock and the ring rests – the card never claims a running call it cannot know.
 // Calls rebuilt (DESIGN 07.12.2026 §2.4): when the call's live state is known, a wide chat docks the full in-call panel
 // (calls/InCall.tsx) at the right of its chat body and this card hides (call.css container query); a narrow chat keeps
@@ -40,6 +41,8 @@ import { isMobile } from '../../lib/store.ts';
 import { liveInChat } from '../../calls/call-live-store.ts';
 import { InCall } from '../../calls/InCall.tsx';
 import { CANNOT_SPEAK, cannotSpeak } from '../composer/device-speech.ts';
+import { speechPulls } from '../../settings/speech-models.ts';
+import { voiceLoadingLine } from '../../settings/speech-models-text.ts';
 
 const LEVEL_MS = 90;
 const FACE = 36;
@@ -125,7 +128,7 @@ export function CallCard(props: { chat: ConversationSummary; anchor: RefObject<E
       <span class="call-face">{agentId ? <AgentAvatar agentId={agentId} size={FACE} /> : <ChatFace chat={chat} size={FACE} />}</span>
       <span class="call-who">
         <span class="call-name">{name}</span>
-        <span class="call-status tabular">{voice && cannotSpeak.value && <span class="call-muted">{CANNOT_SPEAK} · </span>}{muted && <span class="call-muted">Microphone off · </span>}{statusLine(phase, call ? callSince(call) : undefined, now)}{people && ` · ${people}`}{live?.stop && <strong class="call-card-stopped"> · Stopped</strong>}</span>
+        <span class="call-status tabular">{voice && cannotSpeak.value && <span class="call-muted">{voiceLoadingLine(Object.values(speechPulls.value)) ?? CANNOT_SPEAK} · </span>}{muted && <span class="call-muted">Microphone off · </span>}{statusLine(phase, call ? callSince(call) : undefined, now)}{people && ` · ${people}`}{live?.stop && <strong class="call-card-stopped"> · Stopped</strong>}</span>
       </span>
       <span class="call-controls">
         <button type="button" class="call-control" aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} onClick={() => setCallMuted(!muted)}>
