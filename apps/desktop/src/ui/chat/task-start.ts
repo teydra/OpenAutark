@@ -1,7 +1,7 @@
 // The start message of a task's room (04.12.2026, owner: "with a start message – the owner's first text, or the AI's text
 // that started it"): the task itself as its creator's message, drawn from the task's row – never stored a second time, so a
 // rename shows at once and an old task needs nothing. One rule: the person's own words on their side, an agent's title and
-// notes with "Done when", the task's files as attachments, the person's own open to-do (and an answered security request,
+// notes with "Done when", the task's files as attachments, the person's own open to-do (and an answered ask with no chat line,
 // whose answer is nowhere else) with its tool under it; none for an
 // ask whose own line stands in the room (the asker's message with its block is the start) and none for a part (it opens
 // its task's chat); none of the maker's words when the room's first stored line already holds them (wordsStand).
@@ -11,6 +11,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { isFinished, type Task } from '../../shared/model/tasks.ts';
 import { lineRoomOf } from '../tasks/ask-strip-model.ts';
+import { isAskTask } from '../blocks/ask.ts';
 import { isMine } from '../tasks/page-model.ts';
 
 export interface TaskStartView {
@@ -21,7 +22,7 @@ export interface TaskStartView {
   /** Markdown: the title, the notes, "Done when: …". */
   body: string;
   files: readonly Attachment[];
-  /** The person's own open to-do (a security request also when answered): its tool (TodoWidget) stands under the message. */
+  /** The person's own open to-do (an ask with no chat line also when answered): its tool (TodoWidget) stands under the message. */
   tool: boolean;
 }
 
@@ -40,8 +41,8 @@ export function wordsStand(task: Pick<Task, 'id' | 'createdBy'>, first: Pick<Mes
 export function startOf(task: StartTask, roomId: string, first?: Pick<Message, 'kind' | 'authorId' | 'taskId'>): TaskStartView | null {
   if (task.parentId || task.id !== roomId) return null; // a part: its task's chat starts with its task (its own old thread with none)
   if (task.messageId && lineRoomOf(task) === roomId) return null; // an ask: its asker's line stands here (a tool ask names no chat)
-  // A security request is answered without a line in its room (tasks/approval-todo.ts): its tool stays and says the answer.
-  const tool = isMine(task) && task.kind !== 'quest' && (!isFinished(task.status) || task.origin?.source === 'security');
+  // An ask with no chat line (e.g. a security request, tasks/approval-todo.ts) is answered here: its tool stays and says the answer.
+  const tool = isMine(task) && task.kind !== 'quest' && (!isFinished(task.status) || (isAskTask(task) && !task.messageId));
   const stands = wordsStand(task, first);
   if (stands && !tool) return null;
   const body = stands ? '' : [task.title.trim(), task.notes.trim(), task.doneWhen?.trim() ? `**Done when:** ${task.doneWhen.trim()}` : '']
