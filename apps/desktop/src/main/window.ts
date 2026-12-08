@@ -25,6 +25,7 @@ import { titleBarColors, titleBarOverlay, trafficLightPosition } from './title-b
 import { MIN_HEIGHT, MIN_WIDTH, clampBounds } from './window-state.ts';
 import { RendererRecovery, stuckDialog, type CrashStep } from './window-recovery.ts';
 import { VoiceHold } from './window-voice.ts';
+import { revealWhenReady } from './window-reveal.ts';
 import type { ThemePreference, WindowState } from './window-state.ts';
 
 export const APP_URL = 'app://app/index.html';
@@ -222,7 +223,7 @@ export class MainWindow {
       });
     }
 
-    window.once('ready-to-show', () => { if (visible && !window.isDestroyed()) window.show(); });
+    if (visible) revealWhenReady(window, deps.platform); // Linux: not on 'ready-to-show' alone (window-reveal.ts)
     window.on('focus', () => deps.onFocus());
     window.on('resize', () => this.scheduleSave());
     window.on('move', () => this.scheduleSave());
