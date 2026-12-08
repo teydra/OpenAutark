@@ -99,7 +99,8 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const log = openMainLog(paths.logs, !app.isPackaged);
   guardMainErrors(process, line => log.line(line));
   const runMarks = new RunStateMarks(paths.data, line => log.line(line)); // B-044: every deliberate quit is marked (launcher.ts)
-  installQuietShell(shell, testMode && process.env.WORKFORCE_TEST_QUIET_SHELL === '1', log); log.line(`starting ${app.getVersion()}${app.isPackaged ? '' : ' (development)'}${testMode ? ' (test data)' : ''}`);
+  installQuietShell(shell, testMode && process.env.WORKFORCE_TEST_QUIET_SHELL === '1', log);
+  log.line(`starting ${app.getVersion()}${app.isPackaged ? '' : ' (development)'}${testMode ? ' (test data)' : ''}`);
 
   const media = new MediaArm();
   const link = new RuntimeLink<MessagePortMain>();
