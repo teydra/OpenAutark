@@ -77,6 +77,8 @@ export interface MediaTarget {
   modelId: string;
   /** Pay-per-use API key: the call goes through the permission/budget gate. */
   paid: boolean;
+  /** Settings names this model (not the automatic order). */
+  chosen?: true;
   adapter: MediaAdapter;
 }
 
@@ -114,7 +116,8 @@ export function resolveTarget(s: GenerateServices, fn: ModelFunction | Generatio
   if (kind === 'speech' && speechRetired(account.provider, status.choice.model)) {
     return { error: unusable(`OpenAI turned ${status.choice.modelId} off on 06.01.2027. Choose another speech model (${where}).`) };
   }
-  return { target: { kind, account, model: status.choice.model, modelId: status.choice.modelId, paid: accountCharge(account) === 'paid', adapter } };
+  const chosen = status.choice.source === 'settings' ? { chosen: true as const } : {};
+  return { target: { kind, account, model: status.choice.model, modelId: status.choice.modelId, paid: accountCharge(account) === 'paid', adapter, ...chosen } };
 }
 
 /** The target, or the clear error. */

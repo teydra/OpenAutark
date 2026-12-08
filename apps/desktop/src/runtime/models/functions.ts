@@ -10,15 +10,59 @@
 // only paid use could serve is `locked`. 0.3.22: the
 // automatic order passes over a connection whose settings.json entry names other uses for its models (servesAuto), and
 // media.speak reads its own use, Speech, which follows Text to speech while it is "auto".
+// A signed-in plan login that makes media itself (no catalog model, no key) is one more candidate of its function
+// (IMAGE_LOGINS; the use's value names it by its provider id, shared/model/models-uses.ts LOGIN_CHOICES): it counts
+// only while that login is connected, it is included in the plan, and so it comes before a pay-per-use key nobody chose.
 // Never: routes chat turns (the router does), reads keys, or picks a general chat model.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { functionCandidates, type Account, type ModelFunction, type ModelInfo, type ProviderId } from '../../shared/model/providers.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
-import { PLAN_DICTATION, routeUse, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse } from '../../shared/model/models-uses.ts';
+import { PLAN_DICTATION, routeUse, routeValue, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse } from '../../shared/model/models-uses.ts';
 import { servesAuto } from '../../shared/model/provider-entries.ts';
 import { runnableAccounts } from '../routing/pool.ts';
 import { withinPlan } from '../accounts/paid-lock.ts';
+import { codexImage, codexImageAccount, type CodexImageServices } from '../media/codex-image.ts';
+import type { Generated, GenerationRequest } from '../media/providers/types.ts';
+
+type ReadyServices = Pick<RuntimeServices, 'accounts'> & Partial<Pick<RuntimeServices, 'settings' | 'clock'>>;
+
+/** A login as a candidate of one function (see the header). */
+export interface Login {
+  id: string;
+  /** The provider id the use's value names it by. */
+  value: 'codex';
+  cost: 'plan';
+  /** The account that makes it now; undefined: not connected, so no candidate. */
+  ready(s: ReadyServices): Account | undefined;
+}
+
+export interface ImageLogin extends Login {
+  /** In a result's note: "Made with <source> instead." */
+  source: string;
+  /** The abilities overview's source line. */
+  title: string;
+  run(s: CodexImageServices, account: Account, request: Pick<GenerationRequest, 'prompt' | 'size'>, options: { signal?: AbortSignal; timeoutMs?: number; agentId?: string }): Promise<Generated & { model: string }>;
+}
+
+/** The logins that make an image, in the order they are tried. */
+export const IMAGE_LOGINS: readonly ImageLogin[] = [
+  { id: 'codex-image', value: 'codex', cost: 'plan', source: 'the ChatGPT plan', title: 'ChatGPT plan via Codex', ready: codexImageAccount, run: codexImage },
+];
+
+const LOGINS: Partial<Record<ModelFunction, readonly Login[]>> = { image: IMAGE_LOGINS };
+
+/** The connected logins among `logins`, the one the use's value names first (`named`: Settings chose it). */
+export function loginsFor<L extends Login>(s: ReadyServices & Pick<RuntimeServices, 'settings'>, logins: readonly L[], use: ModelUse): { picks: Array<{ login: L; account: Account }>; named: boolean } {
+  const value = routeValue(s.settings.get().routing, use);
+  const picks = value === USE_OFF ? [] : logins.flatMap((login) => {
+    const account = login.ready(s);
+    return account ? [{ login, account }] : [];
+  });
+  const at = picks.findIndex((pick) => pick.login.value === value);
+  if (at > 0) picks.unshift(...picks.splice(at, 1));
+  return { picks, named: at >= 0 };
+}
 
 export interface FunctionModel {
   modelId: string;
@@ -74,8 +118,10 @@ export function functionStatus(s: Services, fn: ModelFunction, use: ModelUse = f
   const effectiveUse = routeUse(routing, use);
   const value = useValue(routing, effectiveUse);
   const off = value === USE_OFF;
-  // stt "codex" (the plan's dictation) and "local" (this PC's model) name no function model: after them the automatic order
-  const setting = value === USE_AUTO || (fn === 'stt' && (value === PLAN_DICTATION || value === USE_LOCAL)) ? undefined : value;
+  // stt "codex" (the plan's dictation) and "local" (this PC's model) name no function model, and neither does a connected
+  // login that is chosen: after them the automatic order. A chosen login that is not connected stays an unavailable choice.
+  const login = !off && loginsFor(s, LOGINS[fn] ?? [], effectiveUse).named;
+  const setting = value === USE_AUTO || login || (fn === 'stt' && (value === PLAN_DICTATION || value === USE_LOCAL)) ? undefined : value;
   let models: ModelInfo[];
   try { models = s.catalog.list(); } catch { models = []; }
   const now = s.clock?.now() ?? Date.now();

@@ -29,7 +29,7 @@ export interface Named { model: string; via: string }
 export interface LocalNamed { id: string; label: string; downloadMb: number }
 
 /** How one kind of media is made now (generate-route.ts routesFor). */
-export type MakeFact = { via: 'model'; named: Named } | { via: 'plan' } | { via: 'local'; installed: boolean; downloadMb?: number; id?: string } | { via: 'none'; off: boolean };
+export type MakeFact = { via: 'model'; named: Named } | { via: 'plan'; title?: string } | { via: 'local'; installed: boolean; downloadMb?: number; id?: string } | { via: 'none'; off: boolean };
 
 export interface AbilityFacts {
   /** The local speech engine loads on this PC. */
@@ -116,7 +116,7 @@ const KEY_FOR: Record<GenerationKind, { provider: string; note: string }> = {
 
 function make(id: AbilityId, kind: GenerationKind, fact: MakeFact): Ability {
   if (fact.via === 'model') return { id, state: 'ready', source: named(fact.named) };
-  if (fact.via === 'plan') return { id, state: 'ready', source: 'ChatGPT plan via Codex' };
+  if (fact.via === 'plan') return { id, state: 'ready', source: fact.title ?? 'ChatGPT plan via Codex' };
   if (fact.via === 'local') {
     if (fact.installed) return { id, state: 'ready', source: 'Local voice on this PC' };
     return { id, state: 'ready', source: `Local voice (downloads on first use${fact.downloadMb ? `, ${fact.downloadMb} MB` : ''})`, ...(fact.id ? { action: download(fact.id) } : {}) };

@@ -63,7 +63,7 @@ function makeFact(s: Services, kind: GenerationKind, offers: readonly LocalSpeec
     const shown = nameOf(s, first.target.modelId, first.target.account.id) ?? { model: first.target.modelId, via: first.target.account.label };
     return { via: 'model', named: shown };
   }
-  if (first?.via === 'plan') return { via: 'plan' };
+  if (first?.via === 'plan') return { via: 'plan', title: first.login.title };
   if (first?.via === 'local') {
     const voices = offers.filter((offer) => offer.purpose === 'tts');
     const installed = voices.find((offer) => offer.installed);

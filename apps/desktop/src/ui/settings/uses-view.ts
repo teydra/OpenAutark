@@ -20,7 +20,7 @@
 import { accountCharge } from '../../shared/model/charge.ts';
 import { FIT_WORDS, type LocalSpeechOffer, type LocalSpeechPull } from '../../shared/model/local-speech-models.ts';
 import {
-  FREE_ROUTE_CHOICE, OFFABLE_USES, PLAN_DICTATION, PLAN_DICTATION_NAME, USE_ABOUT, USE_AUTO, USE_LABELS, USE_LOCAL, USE_OFF, WORK_PLAN_PROVIDERS,
+  loginChoice, LOGIN_CHOICES, OFFABLE_USES, PLAN_DICTATION, PLAN_DICTATION_NAME, USE_ABOUT, USE_AUTO, USE_LABELS, USE_LOCAL, USE_OFF, WORK_PLAN_PROVIDERS,
   modelsFor, speechAsTts, useWrite, voiceDefault, type ModelUse, type UseNow, type UseWrite,
 } from '../../shared/model/models-uses.ts';
 import { modelOwner, type ProviderEntries } from '../../shared/model/provider-entries.ts';
@@ -55,8 +55,6 @@ const SET_UP_WITH_AI = 'Set up with AI';
 const BEST_EACH_TURN = 'Best for each turn';
 /** B-083: Work holding one model – where agents without a start model of their own begin (router.ts), not one they keep to. */
 export const START_MODEL_HINT = 'The start model of agents without their own: they start their turns on it and switch when the work needs another';
-/** The ChatGPT plan's images: Codex's image tool, which runs OpenAI's GPT Image (media/codex-image.ts). */
-const PLAN_IMAGES: UseOption = { value: FREE_ROUTE_CHOICE.image, label: 'GPT Image', hint: 'On the ChatGPT plan' };
 
 /** What "Set up with AI" types into the Manager's chat. */
 /**
@@ -99,7 +97,7 @@ export function servingAccounts(use: ModelUse, models: readonly ModelInfo[], acc
   return accounts.filter((account) => serving.has(account.id) || takesName(use, account, entries)
     || (use === 'voice' && talksByDefault(account))
     || (use === 'work' && isPlan(account) && WORK_PLAN_PROVIDERS.includes(account.provider))
-    || (use === 'image' && isPlan(account) && account.provider === FREE_ROUTE_CHOICE.image)
+    || (isPlan(account) && loginChoice(use, account.provider) !== undefined) // a plan login that makes it itself
     || (use === 'stt' && isPlan(account) && account.provider === PLAN_DICTATION)); // 21.11.2026: the plan's dictation
 }
 
@@ -162,7 +160,7 @@ export function modelOptions(use: ModelUse, provider: string, now: UseNow | unde
         const current = now?.kind === 'plan' && now.modelId === account.provider && now.accountId === account.id ? now.name : undefined;
         options.push(current ? { value: account.provider, label: `${current} · each turn`, hint: BEST_EACH_TURN } : { value: account.provider, label: BEST_EACH_TURN });
       }
-      if (use === 'image' && account.provider === FREE_ROUTE_CHOICE.image) options.push(PLAN_IMAGES);
+      options.push(...(LOGIN_CHOICES[use] ?? []).filter((login) => login.value === account.provider).map((login) => ({ ...login })));
       if (use === 'stt' && account.provider === PLAN_DICTATION) options.push(DICTATION);
     }
     if (account) {

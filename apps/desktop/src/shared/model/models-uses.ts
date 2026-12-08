@@ -34,8 +34,11 @@ export const USE_AUTO = 'auto';
 export const USE_OFF = 'off';
 /** This PC's own model, as a stored value (embeddings; tts: the local voice). */
 export const USE_LOCAL = 'local';
-/** The stored value that names a kind's free route (media/generate-route.ts). */
-export const FREE_ROUTE_CHOICE = { speech: USE_LOCAL, image: 'codex' } as const;
+/** A plan login that makes a use's media itself, as a value of that use: its provider id (models/functions.ts runs it). */
+export const LOGIN_CHOICES: Readonly<Partial<Record<ModelUse, ReadonlyArray<{ value: string; label: string; hint: string }>>>> = {
+  image: [{ value: 'codex', label: 'GPT Image', hint: 'On the ChatGPT plan' }],
+};
+export const loginChoice = (use: ModelUse, value: string) => LOGIN_CHOICES[use]?.find((choice) => choice.value === value);
 /** routing.stt: the ChatGPT plan's dictation (voice/plan-transcribe.ts) – also what "auto" takes first while a plan login is here. */
 export const PLAN_DICTATION = 'codex';
 export const PLAN_DICTATION_NAME = 'ChatGPT dictation';

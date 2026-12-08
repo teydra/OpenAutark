@@ -15,7 +15,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Ability, AbilityAction, AbilityId } from '../../shared/model/abilities.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { localSpeechModel } from '../../shared/model/local-speech-models.ts';
-import { callsOnThisPc, isProviderChoice, MODEL_USES, PLAN_DICTATION, PLAN_DICTATION_NAME, planHears, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse, type UseNow } from '../../shared/model/models-uses.ts';
+import { callsOnThisPc, isProviderChoice, loginChoice, MODEL_USES, PLAN_DICTATION, PLAN_DICTATION_NAME, planHears, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse, type UseNow } from '../../shared/model/models-uses.ts';
 import { planAccount } from '../voice/plan-transcribe.ts';
 import { useChoices } from './use-choices.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -130,7 +130,7 @@ function madeUse(s: RuntimeServices, use: ModelUse, stored: string, thisPc: bool
     return { kind: 'model', accountId: first.target.account.id, ...shown(s, first.target.modelId), ...pc, ...named };
   }
   const standIn = routes.note ? { gone: stored } : {}; // the chosen model cannot serve, the free route takes over
-  if (first?.via === 'plan') return { kind: 'plan', accountId: first.account.id, modelId: 'codex', name: 'GPT Image', ...pc, ...standIn };
+  if (first?.via === 'plan') return { kind: 'plan', accountId: first.account.id, modelId: first.login.value, name: loginChoice(use, first.login.value)?.label, ...pc, ...standIn };
   if (first?.via === 'local') {
     const voiceId = quiet(() => s.settings.get().voice?.localTts, undefined);
     const offers = quiet(() => s.stt.localModels().models, []).filter((offer) => offer.purpose === 'tts');
