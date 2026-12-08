@@ -11,6 +11,9 @@ import type { RepairState, StartProblem, UpgradeBackupInfo } from '../../shared/
 
 export interface ProblemText { title: string; body: string[] }
 
+/** The small Help link of the keyring screen: the README says how to get an unlocked keyring on Linux. */
+export const KEYRING_HELP_URL = 'https://github.com/teydra/OpenAutark#installing';
+
 export function problemText(problem: StartProblem, backups: readonly UpgradeBackupInfo[]): ProblemText {
   const kept = backups.length > 0;
   if (problem.bridgeVersions?.length) {
@@ -49,9 +52,9 @@ export function problemText(problem: StartProblem, backups: readonly UpgradeBack
       return {
         title: 'Autark needs an unlocked system keyring',
         body: [
-          'Autark did not open your data or enable features that use secrets.',
+          // What happened, from the check itself (host-services storageProblem).
+          `${problem.detail ?? 'No system keyring is available, so secrets cannot be stored safely.'} Your data was not opened.`,
           'If you already use Autark, unlock the same keyring used for this profile. On a new setup, enable GNOME Keyring or KWallet in your desktop session.',
-          'Then quit Autark completely and open it again.',
         ],
       };
     case 'crash_loop':

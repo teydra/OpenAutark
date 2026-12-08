@@ -71,7 +71,10 @@ async function boot(token: string, app: AppInfo, personToken?: string): Promise<
   const outcome = await guardedBoot({
     journal,
     version: app.version,
-    ...(process.platform === 'linux' ? { keyringAvailable: async () => (await bridge.call('storage.ready', {})).available } : {}),
+    ...(process.platform === 'linux' ? { keyringProblem: async () => {
+      const storage = await bridge.call('storage.ready', {});
+      return storage.available ? undefined : storage.reason ?? 'No system keyring is available, so secrets cannot be stored safely.';
+    } } : {}),
     repair: (problem) => startRepairRuntime({ dataDir: app.dataDir, version: app.version, host, journal: journal!, problem, log: new FileLogger({ dir: path.join(app.dataDir, 'logs'), clock: systemClock }) }),
     start: () => createRuntime({
       host,

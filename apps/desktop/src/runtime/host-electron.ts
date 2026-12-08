@@ -111,6 +111,7 @@ export function createElectronHost(bridge: HostBridgeClient, app: AppInfo): Host
     // Main answers first and restarts the utility process afterwards (RuntimeHost).
     restart: async () => { await bridge.call('runtime.restart', {}); },
     repairFresh: async schema => { await bridge.call('repair.fresh', { schema }); },
+    repairRelaunch: async () => { await bridge.call('repair.relaunch', {}); },
     repairDownloads: async () => (await bridge.call('repair.downloads', {})).path,
     // Best effort: an older main without the op keeps its normal boot timeout.
     extendBoot: async (reason) => { await bridge.call('runtime.booting', { reason }).catch(() => undefined); },

@@ -222,11 +222,12 @@ test('storage.ready checks availability without encrypting or reading any value'
     decryptStringAsync: () => assert.fail('the boot probe never decrypts anything'),
   } });
   assert.deepEqual(await h.call('storage.ready', {}), { available: true });
+  const noKeyring = { available: false, reason: 'No system keyring is available, so secrets cannot be stored safely.' };
   backend = 'basic_text';
-  assert.deepEqual(await h.call('storage.ready', {}), { available: false });
+  assert.deepEqual(await h.call('storage.ready', {}), noKeyring);
   backend = 'gnome_libsecret';
   available = false;
-  assert.deepEqual(await h.call('storage.ready', {}), { available: false });
+  assert.deepEqual(await h.call('storage.ready', {}), { available: false, reason: 'Secure storage is not available on this system.' });
 });
 
 // task_e0x770nd (29.11.2026): Linux without a Secret Service (no D-Bus session). Measured with Electron 45.4.1 in the AppImage
@@ -243,7 +244,8 @@ test('Linux without a keyring: the fixed-key fallback of the async encryptor is 
     decryptStringAsync: async (cipher: Buffer) => ({ result: cipher.toString().slice(3) }),
   };
   const linux = harness({ platform: 'linux', safeStorage } as Partial<HostServicesDeps>);
-  assert.deepEqual(await linux.call('storage.ready', {}), { available: false }, 'the boot probe sends the runtime to keyring_unavailable');
+  const noKeyring = { available: false, reason: 'No system keyring is available, so secrets cannot be stored safely.' };
+  assert.deepEqual(await linux.call('storage.ready', {}), noKeyring, 'the boot probe sends the runtime to keyring_unavailable');
   await rejectsWith(linux.call('encrypt', { plain: 'sk-secret' }), 'unavailable');
   await rejectsWith(linux.call('decrypt', { cipher: new Uint8Array(Buffer.from('v10sk-secret')) }), 'unavailable');
   assert.deepEqual(writes, [], 'nothing is encrypted with the fixed key');
@@ -253,7 +255,15 @@ test('Linux without a keyring: the fixed-key fallback of the async encryptor is 
   assert.deepEqual(await linux.call('decrypt', { cipher: new Uint8Array(Buffer.from('v10sk-secret')) }), { plain: 'sk-secret' }, 'a value written with the fixed key stays readable');
 
   delete (safeStorage as { isEncryptionAvailable?: unknown }).isEncryptionAvailable; // an Electron without the synchronous check
-  assert.deepEqual(await linux.call('storage.ready', {}), { available: false }, 'Linux cannot verify the keyring: refused, never assumed');
+  assert.deepEqual(await linux.call('storage.ready', {}), noKeyring, 'Linux cannot verify the keyring: refused, never assumed');
+});
+
+test('repair.relaunch asks the desktop to open the app again; without it the person is told what to do', async () => {
+  let relaunches = 0;
+  const wired = harness({ repairRelaunch: () => { relaunches++; } });
+  assert.deepEqual(await wired.call('repair.relaunch', {}), { ok: true });
+  assert.equal(relaunches, 1);
+  await rejectsWith(harness({}).call('repair.relaunch', {}), 'unavailable');
 });
 
 test('the synchronous keyring check is Linux-only (macOS: no second Keychain read; Windows: DPAPI)', async () => {

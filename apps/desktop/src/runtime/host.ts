@@ -82,6 +82,8 @@ export interface Host {
   restart?(): Promise<void>;
   /** Repair only: a full app relaunch moves the company after Chromium releases its locks. */
   repairFresh?(schema?: number): Promise<void>;
+  /** Repair only: quits and opens the app again, so Chromium asks the OS keyring anew. */
+  repairRelaunch?(): Promise<void>;
   repairDownloads?(): Promise<string>;
   /** MM7: long start work is about to run before the runtime is ready (applying a staged restore); the host waits longer. */
   extendBoot?(reason: 'restore'): Promise<void>;

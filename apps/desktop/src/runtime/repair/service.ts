@@ -40,7 +40,7 @@ const ONLY_REPAIR = 'This works only on the repair screen.';
 export interface RepairDeps {
   dataDir: string;
   version: string;
-  host: Pick<Host, 'restart' | 'openPath' | 'repairFresh' | 'repairDownloads'> & Partial<Pick<Host, 'openExternal'>>;
+  host: Pick<Host, 'restart' | 'openPath' | 'repairFresh' | 'repairDownloads' | 'repairRelaunch'> & Partial<Pick<Host, 'openExternal'>>;
   journal: BootJournal;
   /** The problem of this start: set in repair mode, absent on a normal runtime. */
   problem?: StartProblem;
@@ -105,10 +105,18 @@ export class RepairService {
     };
   }
 
-  /** Start normally again. */
+  /** Start normally again. Without a keyring the whole app starts again (only a new process asks the keyring anew), and
+   *  the boot journal stays untouched: that check runs before it is opened (boot.ts). */
   retry(): Promise<{ ok: true }> {
     return this.once(async () => {
       this.assertActive();
+      if (this.deps.problem?.code === 'keyring_unavailable') {
+        if (!this.deps.host.repairRelaunch) throw new WorkforceError('unavailable', 'Quit Autark completely and open it again.');
+        this.deps.log?.info('repair: retry requested (app relaunch)');
+        await this.deps.host.repairRelaunch();
+        this.relaunching = true;
+        return { ok: true as const };
+      }
       this.deps.journal.clearRepair();
       this.deps.log?.info('repair: retry requested');
       await this.restart();

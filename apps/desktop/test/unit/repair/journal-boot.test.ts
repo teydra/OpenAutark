@@ -102,15 +102,16 @@ test('an unavailable Linux keyring shows setup without opening data or marking a
   let stableTimers = 0;
   const deps = {
     journal, version: '3.0.0',
-    keyringAvailable: async () => keyring,
+    keyringProblem: async () => keyring ? undefined : 'No system keyring is available.',
     start: async () => { starts++; return 'full'; },
-    repair: (problem: { code: string }) => problem.code,
+    repair: (problem: { code: string; detail?: string }) => `${problem.code}: ${problem.detail}`,
     later: () => { stableTimers++; },
   };
   for (let i = 0; i < MAX_ATTEMPTS + 1; i++) {
     const outcome = await guardedBoot(deps);
     assert.equal(outcome.kind, 'repair');
     assert.equal(outcome.kind === 'repair' && outcome.problem.code, 'keyring_unavailable');
+    assert.equal(outcome.kind === 'repair' && outcome.repair, 'keyring_unavailable: No system keyring is available.', 'the screen gets the line');
   }
   assert.equal(starts, 0);
   assert.equal(stableTimers, 0);
