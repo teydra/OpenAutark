@@ -334,7 +334,7 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   await shot('phone-pill-tasks');
   await go('#/calls', '.calls-page');
   await shot('phone-calls-page-running');
-  assert.equal(await pill.count(), 0, 'the Calls page shows the running call itself – no second pill');
+  assert.equal(await pill.count(), 1, 'the global call bar stays on the Calls page');
   await page.locator('.calls-page .calls-entry[data-state="running"] .calls-pill').first().click(); // Open: back to the call
   await layer.waitFor({ timeout: 5_000 });
   await layer.locator('.call-continue').click();
