@@ -47,7 +47,7 @@ import { Card, StatusLine } from './parts.tsx';
 const value = (event: Event) => (event.currentTarget as HTMLInputElement).value;
 
 /** What the person typed and chose outlives a remount (the window switching between desktop and phone shell) until Start. */
-const draft: { name?: string; company?: string; language?: WelcomeLanguage; mode?: SecurityMode; share?: boolean } = {};
+const draft: { name?: string; company?: string; language?: WelcomeLanguage; mode?: SecurityMode; share?: boolean; noted?: boolean } = {};
 
 /** The mode choice's heading (the website's words) and where it can be changed later. */
 export const MODE_QUESTION = 'How far may your team go?';
@@ -77,7 +77,8 @@ export function AboutCard() {
   const [chosenShare, setShareState] = useState<boolean | undefined>(draft.share);
   const share = chosenShare ?? defaults.share;
   const setShare = (next: boolean) => { draft.share = next; setShareState(next); };
-  const [noted, setNoted] = useState(false);
+  const [noted, setNotedState] = useState(draft.noted ?? false); // in the draft too: a resize to the phone layout remounts the card
+  const setNoted = (next: boolean) => { draft.noted = next; setNotedState(next); };
   const firstRun = !ranBefore(settings.value, conversations.value);
   const untouched = untouchedSecure({ firstRun, chosen: chosenMode, mode });
   const secureNote = noted && untouched; // shown once said, until the person picks a row
@@ -147,7 +148,7 @@ export function AboutCard() {
       </div>
       <p class="first-run-note first-run-usage">{USAGE_LINE}</p>
       {secureNote && (
-        <p class="first-run-note first-run-secure-note" role="status">
+        <p class="first-run-note first-run-secure-note" role="status" ref={(line) => line?.scrollIntoView({ block: 'nearest' })}>
           <span>{SECURE_NOTE}</span>
           <Button variant="secondary" disabled={busy !== null} onClick={() => void start('trust')}>{SECURE_SWITCH}</Button>
         </p>
