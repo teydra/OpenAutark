@@ -165,9 +165,12 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   // My task as this turn reads it (its title, the wake's newest note, else its notes): v1 routes a wake with nobody's words on it. A chat
   // wake's ('message') note is a mini-app event or a waiting task's notice, not the work – there the task's own notes stand.
   const taskNote = request.reason === 'message' ? undefined : request.notes.at(-1)?.text;
-  const taskText = task ? [task.title, taskNote ?? task.notes].map((part) => part.trim()).filter(Boolean).join('\n') : undefined;
+  // 08.12.2026 (feedback 23.1.6): the wake's note is the app's own notice ("… ended my wait on them", a reminder), no one's
+  // words – it goes apart, so the subconscious never keeps it as a fact or reads it as an OK (subconscious/grounds.ts).
+  const taskText = task ? [task.title, taskNote ? '' : task.notes].map((part) => part.trim()).filter(Boolean).join('\n') : undefined;
+  const taskEvent = task && taskNote?.trim() ? taskNote.trim() : undefined;
   // The call before the turn stores its hints for this turn's live block (subconscious/hints.ts); the trace is what was kept for the thread.
-  const trace = await subconsciousTrace(services, request.signal, { agent, thread, conversationId, taskId: task?.id, mode: mode.key, said, woke, ...(taskText ? { taskText } : {}), ...(needsVision ? { vision: true } : {}), ...(onCall ? { callId: onCall } : {}), signal: request.signal }); // FIXES-3 D2: a running call's line does not wait for it
+  const trace = await subconsciousTrace(services, request.signal, { agent, thread, conversationId, taskId: task?.id, mode: mode.key, said, woke, ...(taskText ? { taskText } : {}), ...(taskEvent ? { taskEvent } : {}), ...(needsVision ? { vision: true } : {}), ...(onCall ? { callId: onCall } : {}), signal: request.signal }); // FIXES-3 D2: a running call's line does not wait for it
   // 17.11.2026 (the model settles): the one question whether this turn's context starts anew anyway (boundary.ts) – off a
   // boundary the router keeps the model the session is on, whoever asks for another; the model I am on is that session's,
   // else my newest done run's (next-route.ts returnChoice). A request in force – my step's effort over my task's, the model

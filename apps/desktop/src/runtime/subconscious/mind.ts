@@ -33,10 +33,11 @@ import { reachOf } from '../find/service.ts';
 import { fullDateTime, profileZone } from '../context/time.ts';
 import { notesOf, twinOf } from '../tools/builtin/memory.ts';
 import { chatSince } from './exchange.ts';
+import { grounded } from './grounds.ts';
 import { HINT_CHARS, HINTS, type MemoryHint } from './hints.ts';
 import { searchHits } from './look.ts';
 import { ABOUT_CHARS, clip, Mind, MIND_SCHEMA, noteLine, opening, redacted, safe, TITLE_CHARS } from './mind-opening.ts';
-import { BESIDE_LINE, cacheLife, EFFORTS, effortCost, HELD_LINE, turnFacts, WAKE_LABEL } from './route-turn.ts';
+import { BESIDE_LINE, cacheLife, EFFORTS, effortCost, HELD_LINE, NOTICE_LABEL, turnFacts, WAKE_LABEL } from './route-turn.ts';
 import { knownShare } from './text.ts';
 import { keepThought } from './thoughts.ts';
 import { SUBCONSCIOUS_ID } from './tools.ts';
@@ -72,6 +73,8 @@ export interface MindInput {
   /** What wakes the turn and whose it is. */
   said: string;
   from: keyof typeof WAKE_LABEL;
+  /** The app's own notice that wakes the turn on its task ("… ended my wait on them", a reminder) – no one's words, never a note's source. */
+  event?: string;
   mode?: string;
   /** The turn's effort is decided already (route-turn.ts requestHolds). */
   held?: boolean;
@@ -118,7 +121,7 @@ export class Minds {
       const got = await this.mindFor(services, opener, input);
       mind = got.mind;
       if (input.signal?.aborted) return undefined;
-      const line = await this.lineText(services, mind, input);
+      const { line, source, person } = await this.lineText(services, mind, input);
       if (!mind.chat) throw new Error('the mind has no conversation');
       const said = await mind.chat.say({ input: line, ...(input.signal ? { signal: input.signal } : {}) });
       if (input.signal?.aborted) return undefined;
@@ -126,7 +129,7 @@ export class Minds {
       mind.lines += 1;
       mind.by = said.by;
       mind.tokens = said.usage?.inputTokens ?? mind.tokens + Math.ceil(line.length / 4);
-      mind.recent.push(line);
+      mind.recent.push({ source, person });
       if (mind.recent.length > SOURCE_LINES + 1) mind.recent.shift();
       const answer = readAnswer(said);
       if (!answer) throw new Error('the answer was no JSON object');
@@ -261,16 +264,22 @@ export class Minds {
     ];
   }
 
-  /** One line: the time, what is new in the chat, what wakes the turn, memory changes, the word search's hits, how the coming turn runs. */
-  private async lineText(services: RuntimeServices, mind: Mind, input: MindInput): Promise<string> {
+  /**
+   * One line: the time, what is new in the chat, what wakes the turn (with the app's notice on its task marked as no one's
+   * words), memory changes, the word search's hits, how the coming turn runs. With it what a note may draw on – the line
+   * without that notice – and the person's own words in it (08.12.2026, grounds.ts).
+   */
+  private async lineText(services: RuntimeServices, mind: Mind, input: MindInput): Promise<{ line: string; source: string; person: string }> {
     const zone = safe(() => profileZone(services), undefined);
     const now = services.clock.now();
     const out = [`— ${safe(() => fullDateTime(now, zone), new Date(now).toISOString())} —`];
     let chatHas = '';
     let peopleSaid: string[] = [];
+    let person: string[] = [];
     if (input.conversationId) {
       const first = !mind.seen.has(input.conversationId);
-      const read = safe(() => chatSince(services, { agentId: input.agent.id, conversationId: input.conversationId!, ...(first ? {} : { afterSeq: mind.seen.get(input.conversationId!) }) }), { lines: [] as string[] });
+      const read = safe(() => chatSince(services, { agentId: input.agent.id, conversationId: input.conversationId!, ...(first ? {} : { afterSeq: mind.seen.get(input.conversationId!) }) }), { lines: [] as string[], person: [] as string[] });
+      person = read.person;
       if (read.seq !== undefined) mind.seen.set(input.conversationId, read.seq);
       const title = safe(() => services.chats.get(input.conversationId!)?.title?.trim(), undefined);
       const name = title ? `the chat "${clip(title, 80)}"` : 'its chat';
@@ -285,6 +294,9 @@ export class Minds {
     const said = input.said.trim();
     const shown = input.from === 'person' && said && chatHas.includes(said.slice(0, 200));
     out.push('', `${WAKE_LABEL[input.from]} ${shown ? '(the line above)' : clip(said, WAKE_CHARS)}`);
+    const event = input.event?.trim() ? `${NOTICE_LABEL} ${clip(input.event, WAKE_CHARS)}` : '';
+    if (event) out.push(event);
+    if (input.from === 'person' && !input.conversationId) person = [said]; // no chat to tell whose: the wake is the person's line
     if (mind.changes.size) {
       const all = [...mind.changes.values()];
       const told = all.slice(-MAX_CHANGES);
@@ -298,13 +310,18 @@ export class Minds {
     const coming = input.held ? HELD_LINE : input.beside ? BESIDE_LINE : turnFacts(services, input.agent, input.conversationId);
     const cost = input.held || input.beside ? '' : effortCost(services, input.agent, now);
     out.push('', ...(coming ? [coming] : []), ...(cost ? [cost] : []), 'My answer as one JSON object.');
-    return redacted(services, out.join('\n'));
+    return {
+      line: redacted(services, out.join('\n')),
+      source: redacted(services, out.filter((part) => !event || part !== event).join('\n')),
+      person: redacted(services, person.join('\n')),
+    };
   }
 
   /** The answer's notes, at most MAX_KEEP: each drawn from what I read, an update of its entry or of the note it repeats, else new. */
   private async keep(services: RuntimeServices, mind: Mind, input: MindInput, given: unknown): Promise<number> {
     if (!Array.isArray(given)) return 0;
-    const source = mind.recent.join('\n');
+    const source = mind.recent.map((line) => line.source).join('\n');
+    const person = mind.recent.map((line) => line.person).join('\n');
     let kept = 0;
     for (const raw of given.slice(0, MAX_KEEP)) {
       const note = raw as { n?: unknown; folder?: unknown; kind?: unknown; title?: unknown; text?: unknown } | null;
@@ -312,6 +329,7 @@ export class Minds {
       const text = typeof note?.text === 'string' ? note.text.trim() : '';
       if (!title || !text) continue;
       if ((knownShare(source, `${title} ${text}`) ?? 1) < KNOWN_SHARE) continue;
+      if (!grounded(`${title}. ${text}`, person)) continue; // a go-ahead stands on the person's own words, nothing else (grounds.ts)
       try {
         const entry = typeof note?.n === 'number' && note.n > 0 ? mind.entries.get(note.n) : undefined;
         if (entry?.fixed) continue; // a pinned entry or the person's own words: the agent or the person changes them
@@ -372,7 +390,17 @@ function readAnswer(said: ChatSaid): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
-/** The answer's pointers as hints (hints.ts): an entry the mind knows, with its sentence, at most HINTS, each once. */
+/** What a note says – title, description and text – as a hint's ground; '' for no note or one gone. */
+function noteText(services: RuntimeServices, id: string | undefined): string {
+  const item = id ? safe(() => services.knowledge.get(id), undefined) : undefined;
+  return item ? [item.title, item.description ?? '', item.body].join('\n') : '';
+}
+
+/**
+ * The answer's pointers as hints (hints.ts): an entry the mind knows, with its sentence, at most HINTS, each once. A sentence
+ * that states a go-ahead goes unless the note it cites states one too (08.12.2026, grounds.ts: a hint said an OK was passed on,
+ * citing a note that said the opposite); an entry that is no note grounds none.
+ */
 function hintsOf(services: RuntimeServices, mind: Mind, given: unknown): MemoryHint[] {
   if (!Array.isArray(given)) return [];
   const out = new Map<string, MemoryHint>();
@@ -382,6 +410,7 @@ function hintsOf(services: RuntimeServices, mind: Mind, given: unknown): MemoryH
     const entry = typeof pick?.n === 'number' ? mind.entries.get(pick.n) : undefined;
     const line = clip(redacted(services, String(pick?.line ?? '')), HINT_CHARS - 2);
     if (!entry || !line || out.has(entry.key)) continue;
+    if (!grounded(line, noteText(services, entry.note))) continue;
     out.set(entry.key, { id: entry.key, line, open: entry.open });
   }
   return [...out.values()];

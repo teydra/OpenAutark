@@ -46,6 +46,8 @@ const STANDING_CHARS = 16_000;
 export const EFFORTS: readonly Effort[] = EFFORT_ORDER.filter((effort) => effort !== 'none');
 /** What wakes the turn, as the mind's line names it. */
 export const WAKE_LABEL = { person: "What wakes the turn – the person's new message:", colleague: "What wakes the turn – a colleague's message:", task: 'What wakes the turn – its task:' } as const;
+/** The app's own notice on the task that wakes the turn (08.12.2026, grounds.ts): a status line, never a fact, an OK or a note's source. */
+export const NOTICE_LABEL = "The app's notice on it (a status line, no one's words – never a fact, an approval or a note):";
 /** The agent's newest runs the lines read for its last turn. */
 const RECENT_RUNS = 50;
 

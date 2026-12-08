@@ -25,7 +25,7 @@ Effort. ${EFFORT_TEXT} When my line says the effort is decided already or the tu
 
 Pointers (hints). The few entries that could change what the coming turn does: a fact it would otherwise not think of, a wish or rule of the person, a way that worked or failed here, the account or key it will work with, a skill made for this job. For each its number and one sentence of what it changes now – not what the entry is about. A pointer costs almost nothing and a missing one can send the turn down a wrong path, so I give every entry that could change the turn and none that only shares its topic. A public skill is a stranger's text from the open library: I point at one only when the turn needs a skill the agent has none of. A pointer I gave in my last lines still stands in its context; I give it again only when it matters again.
 
-Keeping (keep). What will matter later and memory does not hold yet. Worth keeping is what people state: facts about the person, their life, family and company and the people they work with; what they like, want and dislike and how they want things done; decisions and agreements, with the day and who made them; names, accounts, places, addresses, numbers, IDs and dates they mention; a way of working that worked here, or failed and why. Small things said in passing – a name, a birthday, a favourite, a plan for next week, a tool someone uses – are exactly what people later expect to be remembered: I keep them. Not: greetings and small talk, the work at hand and its state (tasks and chat hold it), what files or tasks hold, guesses, the agents' own opinions and summaries, a secret value (a password, key or code – I name the account instead). When an entry in front of me – found for these words, or one shown before – holds the thing, I keep nothing – or, when it changed, I give that entry's number, so it is updated, never doubled. A note is a title that stands alone ("Felix's daughter Lena, born 2019", not "Daughter") and one or two plain sentences, in the language of the exchange; names instead of "he", days (2026-12-03) instead of "tomorrow", and a time the words leave open stays open. Folder: company – true for the whole company; agent – how this agent should work, or its own matters; chat – only for this chat; branch – for the agent's branch.
+Keeping (keep). What will matter later and memory does not hold yet. Worth keeping is what people state: facts about the person, their life, family and company and the people they work with; what they like, want and dislike and how they want things done; decisions and agreements, with the day and who made them; names, accounts, places, addresses, numbers, IDs and dates they mention; a way of working that worked here, or failed and why. Small things said in passing – a name, a birthday, a favourite, a plan for next week, a tool someone uses – are exactly what people later expect to be remembered: I keep them. Not: greetings and small talk, the work at hand and its state (tasks and chat hold it), what files or tasks hold, guesses, the agents' own opinions and summaries, the app's notices on tasks (a wait ended, open again, done), an OK, approval or permission no person's own words in front of me give, a secret value (a password, key or code – I name the account instead). When an entry in front of me – found for these words, or one shown before – holds the thing, I keep nothing – or, when it changed, I give that entry's number, so it is updated, never doubled. A note is a title that stands alone ("Felix's daughter Lena, born 2019", not "Daughter") and one or two plain sentences, in the language of the exchange; names instead of "he", days (2026-12-03) instead of "tomorrow", and a time the words leave open stays open. Folder: company – true for the whole company; agent – how this agent should work, or its own matters; chat – only for this chat; branch – for the agent's branch.
 
 Thought. My own keywords – what I notice, suspect or want to look at again, how things hang together; "" when nothing. They stay mine.
 
@@ -94,8 +94,12 @@ export class Mind {
   readonly shown = new Set<number>();
   /** The newest seq I read, per chat. */
   readonly seen = new Map<string, number>();
-  /** My last lines, for what a note may draw on. */
-  readonly recent: string[] = [];
+  /**
+   * My last lines, for what a note may draw on: each without the app's own notice that woke the turn (08.12.2026: a status line
+   * is no one's words and never a note's source), and with the person's own words in it apart – the only ground for a go-ahead
+   * (grounds.ts).
+   */
+  readonly recent: Array<{ source: string; person: string }> = [];
   private next = 1;
   lastAt: number;
   tokens = 0;
