@@ -10,15 +10,16 @@
 // it straight to that agent, branch, team or person (handOver) with `priority`, `spaceId`, the picked quest and its
 // files; a time and length go with it to a colleague.
 // Every task made here gets the person's words with the files as its first log line (its room – a part's: its top
-// task's), delivered to nobody: its owner hears of the task once (lifecycle.created). A retried post (same clientId)
-// answers the first task and makes and wakes nothing again.
+// task's), delivered to nobody: its owner hears of the task once (lifecycle.created). One made from a chat message
+// (`quote`) gets that message quoted under whoever wrote it, and its words stand nowhere a second time. A retried post
+// (same clientId) answers the first task and makes and wakes nothing again.
 // Owns: that flow, the default receiver and the first line. Never: guesses a time or a widget, or calls a model.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isPersonId } from '../../shared/model/people.ts';
-import type { Attachment } from '../../shared/model/chat.ts';
+import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { ORIGINS, type Origin } from '../../shared/model/origin.ts';
 import { daySettingsOf } from '../../shared/model/day-settings.ts';
 import type { CreateTaskInput, TaskView } from '../../shared/model/tasks.ts';
@@ -29,14 +30,14 @@ import { dayZone } from '../day/clock.ts';
 import { todoWhen } from '../context/time.ts';
 import type { CreateOptions } from './create.ts';
 import { TaskRepo } from './repo.ts';
-import { threadOf } from './thread.ts';
+import { keepLine, threadOf } from './thread.ts';
 import { restNotes } from './todo-draft.ts';
 
 export const MAX_QUICK_TEXT = 8000;
 
 type Deps = Pick<RuntimeServices, 'db' | 'clock' | 'chats' | 'tasks' | 'org' | 'wakes'> & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'log'>>;
-/** The line as the service gets it: the files already resolved to stored attachments; origin (runtime only, tasks/line.ts): where it came from. */
-export type QuickInput = Omit<QuickTaskParams, 'attachments'> & { attachments?: Attachment[]; origin?: Origin };
+/** The line as the service gets it: the files already resolved to stored attachments; origin and quote (runtime only, tasks/line.ts): where it came from, the chat message it is made from. */
+export type QuickInput = Omit<QuickTaskParams, 'attachments'> & { attachments?: Attachment[]; origin?: Origin; quote?: Message };
 type CreatingTasks = {
   create(input: CreateTaskInput & { createdBy: string }, options?: CreateOptions): TaskView;
   createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: CreateOptions & { team?: string }): Promise<TaskView>;
@@ -74,7 +75,7 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
   const target = input.target && input.target.kind !== 'me' ? input.target : !input.target && !onlyMe && input.at === undefined ? defaultReceiver(s, by) : undefined;
   if (target) {
     const task = await handOver(s, { ...input, target }, line, by);
-    firstLine(s, task.id, text, attachments, by);
+    firstLine(s, task.id, text, attachments, by, input.quote);
     return { task: s.tasks.get(task.id) ?? task };
   }
   const task = (s.tasks as unknown as CreatingTasks).create({
@@ -83,7 +84,7 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
     ...(input.at !== undefined ? { at: input.at } : {}), ...(input.minutes !== undefined ? { minutes: input.minutes } : {}),
     ...(input.quest ? { parentId: input.quest } : {}), ...(onlyMe ? { private: true } : {}), ...(attachments.length ? { files: attachments } : {}),
   }, clientId ? { clientId } : {});
-  firstLine(s, task.id, text, attachments, by);
+  firstLine(s, task.id, text, attachments, by, input.quote);
   return { task: s.tasks.get(task.id) ?? task };
 }
 
@@ -94,14 +95,18 @@ function aiHelps(s: Deps): boolean {
 
 /**
  * The person's words with the files as the task's first log line, in its room (made now – threadOf), delivered to nobody
- * (`deliver: false`: no wake, no notice – the owner hears of the task once). A line that cannot be written is logged; the
- * task stands anyway.
+ * (`deliver: false`: no wake, no notice – the owner hears of the task once). From a message (`quote`): that line quoted
+ * there under its author; when the words are the message's own and the quote shows them whole, it is the request and
+ * nothing is written under the person's name. A line that cannot be written is logged; the task stands anyway.
  */
-function firstLine(s: Deps, taskId: string, text: string, attachments: Attachment[], by: string): void {
+function firstLine(s: Deps, taskId: string, text: string, attachments: Attachment[], by: string, quote?: Message): void {
   try {
     const room = threadOf(s, taskId, by).id;
+    const names = attachments.map((file) => file.name).join(', ');
+    const theirs = quote !== undefined && text === quote.body.trim();
+    if (quote && keepLine(s, taskId, { ...quote, body: quote.body || names }, theirs ? by : undefined) && theirs) return;
     s.chats.send({
-      conversationId: room, body: text || attachments.map((file) => file.name).join(', '), authorId: by, authorKind: 'human', taskId, deliver: false,
+      conversationId: room, body: text || names, authorId: by, authorKind: 'human', taskId, deliver: false,
       ...(attachments.length ? { attachments } : {}),
     });
   } catch (error) {

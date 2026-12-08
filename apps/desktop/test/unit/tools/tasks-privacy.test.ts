@@ -12,6 +12,8 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 import { LINE_ELSEWHERE } from '../../../src/runtime/tasks/thread.ts';
+import { addLine } from '../../../src/runtime/tasks/line.ts';
+import { startOf } from '../../../src/ui/chat/task-start.ts';
 import { myQuestsSection } from '../../../src/runtime/context/quest-text.ts';
 import { peopleRig } from '../people/rig.ts';
 
@@ -85,4 +87,18 @@ test('a colleague who joins a thread later never reads a line quoted there from 
   const seen = await anna.client.call<unknown[]>('messages.list', { conversationId: taskId });
   assert.ok(seen.length > 0, 'she reads the thread');
   assert.ok(!JSON.stringify(seen).includes('PRIVAT'), 'her view holds none of his words');
+});
+
+test('a task made from a message: its quote is the one place of the words – when it gives way to a link, the task\'s start shows them again', async (t) => {
+  const r = rig(t);
+  const anna = await r.join('Anna');
+  const own = r.chats.create({ agentIds: ['ag_research'], createdBy: HUMAN_ID });
+  const line = r.chats.send({ conversationId: own.id, authorId: HUMAN_ID, body: PRIVATE });
+  const [task] = (await addLine(r.services, { text: '', clientId: 'q1', from: { message: line.id }, target: { kind: 'agent', id: 'ag_research' } }, HUMAN_ID)).tasks;
+  const start = () => startOf(r.services.tasks.get(task.id)!, task.id, r.chats.messages(task.id, { limit: 50 }));
+  assert.deepEqual(r.kept(task.id), [PRIVATE]);
+  assert.equal(start(), null);
+  await r.services.tasks.give(task.id, anna.person.id, HUMAN_ID);
+  assert.deepEqual(r.kept(task.id), [LINE_ELSEWHERE]);
+  assert.ok(start()?.body, 'the words stand with the task again');
 });

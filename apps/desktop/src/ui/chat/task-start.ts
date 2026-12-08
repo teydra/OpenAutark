@@ -4,11 +4,13 @@
 // notes with "Done when", the task's files as attachments, the person's own open to-do (and an answered ask with no chat line,
 // whose answer is nowhere else) with its tool under it; none for an
 // ask whose own line stands in the room (the asker's message with its block is the start) and none for a part (it opens
-// its task's chat); none of the maker's words when the room already holds them as their own message (wordsStand).
+// its task's chat); none of the maker's words when the room already holds them as their own message (wordsStand) or as the
+// quoted message the task was made from (quotedRequest – then the task's files stand under that message's writer).
 // Owns: startOf. Never: draws (TaskStart.tsx), or decides where the room's lines come from.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
+import { requestBy } from '../../shared/model/kept-line.ts';
 import { isFinished, type Task } from '../../shared/model/tasks.ts';
 import { lineRoomOf } from '../tasks/ask-strip-model.ts';
 import { madeAsAsk } from '../blocks/ask.ts';
@@ -28,7 +30,13 @@ export interface TaskStartView {
 
 type StartTask = Pick<Task, 'id' | 'parentId' | 'kind' | 'title' | 'notes' | 'doneWhen' | 'files' | 'createdBy' | 'createdAt' | 'messageId' | 'conversationId' | 'assigneeKind' | 'assigneeId' | 'status' | 'widget'>;
 
-type RoomLine = Pick<Message, 'kind' | 'authorKind' | 'authorId' | 'taskId' | 'state' | 'createdAt'>;
+type RoomLine = Pick<Message, 'kind' | 'authorKind' | 'authorId' | 'taskId' | 'state' | 'createdAt'> & Partial<Pick<Message, 'meta'>>;
+
+/** Who wrote the quote that is this task's request ("New task from this message"), when the room shows one. */
+function quotedRequest(task: Pick<Task, 'id'>, lines: readonly RoomLine[]): { authorId: string } | undefined {
+  const line = lines.find((item) => item.taskId === task.id && requestBy(item) !== undefined);
+  return line?.meta?.status?.details?.quote as { authorId: string } | undefined;
+}
 
 /** How long after its task a person's words can be written and still be the request (tasks/quick.ts writes them right after the row). */
 const WITH_THE_TASK_MS = 60_000;
@@ -53,16 +61,13 @@ export function startOf(task: StartTask, roomId: string, lines: readonly RoomLin
   if (task.messageId && lineRoomOf(task) === roomId) return null; // an ask: its asker's line stands here (a tool ask names no chat)
   // An ask with no chat line (e.g. a security request, tasks/approval-todo.ts) is answered here: its tool stays and says the answer.
   const tool = isMine(task) && task.kind !== 'quest' && (!isFinished(task.status) || (madeAsAsk(task) && !task.messageId));
-  const stands = wordsStand(task, lines);
-  if (stands && !tool) return null;
+  const quoted = quotedRequest(task, lines);
+  const stands = quoted !== undefined || wordsStand(task, lines);
+  // A stored message carries its files; a quote holds words only, so they stand here, under who wrote the message.
+  const files = stands && !quoted ? [] : task.files ?? [];
+  if (stands && !tool && !files.length) return null;
   const body = stands ? '' : [task.title.trim(), task.notes.trim(), task.doneWhen?.trim() ? `**Done when:** ${task.doneWhen.trim()}` : '']
     .filter(Boolean).join('\n\n');
-  return {
-    authorId: task.createdBy,
-    own: task.createdBy === HUMAN_ID,
-    at: task.createdAt,
-    body,
-    files: stands ? [] : task.files ?? [],
-    tool,
-  };
+  const authorId = quoted?.authorId ?? task.createdBy;
+  return { authorId, own: authorId === HUMAN_ID, at: task.createdAt, body, files, tool };
 }

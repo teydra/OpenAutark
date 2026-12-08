@@ -11,8 +11,9 @@
 // Einfach-Runde 29.11.2026: one task door (tasks.addLine).
 // Rebuild tasks P6 (30.11.2026): "New task from this message" comes through here too (`from.message`): the message – one
 // the caller reads (the owner reads every chat) – is one task, its words the line (no time phrase read from them), its
-// files on it, its chat the origin; its line stands quoted as the task's first log line (tasks/thread.ts keepLine: whole,
-// or only its link for a room whose people do not all read that chat), once – a retried send quotes nothing again.
+// files on it, its chat the origin; its line stands quoted as the task's first log line (quick.ts firstLine; tasks/thread.ts
+// keepLine: whole, or only its link for a room whose people do not all read that chat), once – a retried send quotes
+// nothing again, and the words are not written again under the sender's name.
 // Rebuild tasks P7: every door names itself (`from`) and gets the same rule – the Android bubble 'phone' and the float bar
 // 'float' as the task's origin, the chat's /todo its chat (`{ chat }`, one the caller reads); a line without one was typed.
 // Who gets the task is the door's own default (quickCreate's), never a second rule here.
@@ -31,7 +32,6 @@ import { chatTitleFor } from '../chat/titles.ts';
 import { dayZone } from '../day/clock.ts';
 import { chatAccess, mayReadMessage } from '../people/access.ts';
 import { quickCreate, type QuickInput } from './quick.ts';
-import { keepLine, roomOf, type KeptQuote } from './thread.ts';
 
 type Deps = Parameters<typeof quickCreate>[0];
 /** The send as the service gets it: the files already resolved to stored attachments. */
@@ -68,14 +68,6 @@ function sourceOf(s: Deps, from: LineFrom | undefined, by: string): { origin?: O
   return { quote, origin: chatOrigin(quote.conversationId, chatTitleFor(s, quote.conversationId, HUMAN_ID)) };
 }
 
-/** Quotes `message` in task `taskId`'s room – unless that room already holds its quote (a retried send). */
-function quoteOnce(s: Deps, taskId: string, message: Message): void {
-  const task = s.tasks.get(taskId);
-  const room = task ? s.chats.get(roomOf(task)) : undefined;
-  const kept = room ? s.chats.messages(room.id, { limit: 200 }).some((line) => (line.meta.status?.details?.quote as KeptQuote | undefined)?.messageId === message.id) : false;
-  if (!kept) keepLine(s, taskId, message);
-}
-
 /** tasks.addLine: the text's to-dos now, each as quickCreate makes it (see the header). `view` shows a task as the caller sees it. */
 export async function addLine(s: Deps, input: LineInput, by: string, view: (task: TaskView) => TaskView = (task) => task): Promise<AddLineResult> {
   const { origin, quote } = sourceOf(s, input.from, by);
@@ -90,11 +82,10 @@ export async function addLine(s: Deps, input: LineInput, by: string, view: (task
       text: todo.title, clientId: `${input.clientId}:${index}`,
       ...(todo.at !== undefined ? { at: todo.at } : {}), ...(todo.minutes !== undefined ? { minutes: todo.minutes } : {}),
       ...(input.quest ? { quest: input.quest } : {}), ...(input.target ? { target: input.target } : {}), ...(input.private !== undefined ? { private: input.private } : {}),
-      ...(index === 0 && files.length ? { attachments: files } : {}), ...(origin ? { origin } : {}),
+      ...(index === 0 && files.length ? { attachments: files } : {}), ...(origin ? { origin } : {}), ...(quote ? { quote } : {}),
     };
     try {
       const made = await quickCreate(s, line, by);
-      if (quote) quoteOnce(s, made.task.id, quote);
       tasks.push(view(made.task));
     } catch (error) {
       first ??= error;

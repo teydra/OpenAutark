@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
+import { addLine } from '../../../src/runtime/tasks/line.ts';
 import { quickCreate } from '../../../src/runtime/tasks/quick.ts';
 import { addressedSeqs } from '../../../src/runtime/chat/addressed.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
@@ -51,6 +52,17 @@ test('the failing case: a Tasks-page task closed quietly – the closing words s
   // the UI draws no second bubble of the same words (TaskStart): the stored line holds them
   assert.equal(startOf(h.tasks.get(task.id)!, task.id, h.chats.messages(task.id, { limit: 50 })), null);
   assert.notEqual(startOf(h.tasks.get(task.id)!, task.id), null, 'a room without that line still starts with the task');
+});
+
+test('a task made from an agent\'s message holds no line of the person – its quote is their request, answered in the room', async () => {
+  const h = rig();
+  const ida = h.org.add(agent('ag_ida', 'Ida'));
+  const chat = h.chats.create({ title: 'Bakery', agentIds: [ida.id], createdBy: HUMAN_ID });
+  const line = h.chats.send({ conversationId: chat.id, authorId: ida.id, body: ASK });
+  const [task] = (await addLine(h.services, { text: '', clientId: 'q1', from: { message: line.id }, target: { kind: 'agent', id: h.tom.id } }, HUMAN_ID)).tasks;
+  assert.deepEqual(h.lines(task.id), [], 'nothing stands under the person\'s name');
+  await h.turn(h.tom.id, task.id, LIST);
+  assert.deepEqual(h.lines(task.id, h.tom.id).map((message) => [message.body, message.silent]), [[LIST, false]]);
 });
 
 test('owner change: after Tom hands the person\'s task to Ida, Ida owes the answer in its room; Tom\'s closing words there stay in his run log', async () => {
