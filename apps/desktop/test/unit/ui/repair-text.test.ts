@@ -82,6 +82,12 @@ test('the keyring screen says what happened in the check’s own line and never 
   assert.doesNotMatch(body.join(' '), /quit/i);
 });
 
+test('a keyring that waits for the person says what to do there and that Autark goes on by itself', () => {
+  const { title, body } = problemText(problem('keyring_locked'), [copy], true);
+  assert.equal(title, 'Autark is waiting for your system keyring');
+  assert.match(body.join(' '), /password window on this PC.*new keyring.*starts by itself.*Try again/);
+});
+
 test('a lost device key on Linux points back to KDE before support; other systems never read it', () => {
   const lost = problem('device_key_unavailable');
   assert.equal(problemText(lost, [], true).body[1], 'Set up under KDE? Start Autark in KDE again.');

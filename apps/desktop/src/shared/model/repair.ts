@@ -13,6 +13,7 @@ export type StartProblemCode =
   | 'data_unreadable' // the database file is damaged or not a database
   | 'device_key_unavailable' // the PC's essential identity key could not be read or created safely
   | 'keyring_unavailable' // Linux has no usable OS keyring
+  | 'keyring_locked' // Linux: the keyring waits for the person (unlock it, or set a new one's password); the start then goes on
   | 'crash_loop'; // several starts in a row ended before the runtime was stable
 
 export interface StartProblem {

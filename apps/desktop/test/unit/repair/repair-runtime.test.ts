@@ -226,12 +226,12 @@ test('version opening is confined to official GitHub pages; browser failure fall
   assert.equal(opened.at(-1), 'https://github.com/teydra/OpenAutark/releases');
 });
 
-test('without a keyring, Try again opens the whole app anew: a runtime restart would get the same cached answer', async (t) => {
+test('while the keyring keeps it waiting, Try again opens the whole app anew: a runtime restart would get the same cached answer', async (t) => {
   const setup = failedUpgrade(t);
   const before = readFileSync(setup.journal.file, 'utf8');
   let relaunches = 0;
   setup.host.repairRelaunch = async () => { relaunches++; };
-  const problem: StartProblem = { code: 'keyring_unavailable', detail: 'No system keyring is available.', version: '0.9.0', at: 1 };
+  const problem: StartProblem = { code: 'keyring_locked', version: '0.9.0', at: 1 };
   const repair = startRepairRuntime({ dataDir: setup.dir, version: '0.9.0', host: setup.host, journal: setup.journal, problem });
   t.after(() => repair.close());
   const call = client((connection) => repair.attach(connection));

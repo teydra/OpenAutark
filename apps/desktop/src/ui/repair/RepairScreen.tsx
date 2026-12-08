@@ -3,8 +3,8 @@
 // start). It says what happened in plain words with the technical line below, and offers Try
 // again, Restore for each copy from before an update this version can open (after a confirmation;
 // the replaced data is kept) and Export diagnostics (a redacted file shown in the file manager).
-// Without a keyring it is one big Try again (the app starts again and checks anew), a small Help
-// link, and everything else behind More….
+// Without a keyring, or while it waits for its password, it is one big Try again (the app starts again and asks
+// anew), a small Help link, and everything else behind More….
 // A retry or restore stays busy only until the restarted runtime answers again (screenStatus): when
 // it lands on the repair screen again, every button works again and the screen says so.
 // Owns: the screen. Never: changes data itself (the runtime does on the person's click), or shows a
@@ -30,7 +30,7 @@ export function RepairScreen(props: { state: RepairState }) {
   const [releases, setReleases] = useState<{ page: number; result: RepairReleases } | null>(null);
   if (!problem) return null;
   const [needed, followUp] = problem.bridgeVersions ?? [];
-  const needsKeyring = problem.code === 'keyring_unavailable';
+  const needsKeyring = problem.code.startsWith('keyring_');
   const canRestore = !needsKeyring && problem.code !== 'device_key_unavailable';
   const copies = state.backups.filter((copy) => restorable(copy, state.appSchema));
   const text = problemText(problem, copies, os === 'linux');
