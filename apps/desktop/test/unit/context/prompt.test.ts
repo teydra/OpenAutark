@@ -203,9 +203,9 @@ test('How I work: {{user_name}} and the lead part only, about 16,000 / 18,700 ch
   // company/people): 19,062 / 22,501.
   // 08.12.2026, Sara's live test (task 3.4.8): other apps' private stores (browser profiles, mail and chat databases) are not
   // where facts are searched, a home-wide search runs through files.search; "I found nothing" only after the photos and scans:
-  // 19,507 / 22,946.
-  assert.ok(HOW.length <= 19_550, `How I work (an agent): ${HOW.length} characters`);
-  assert.ok(LEAD.length <= 23_000, `How I work (one who leads): ${LEAD.length} characters`);
+  // Felix's review: also when a wide search lands in one, not with a shell grep -r: 19,573 / 23,012.
+  assert.ok(HOW.length <= 19_600, `How I work (an agent): ${HOW.length} characters`);
+  assert.ok(LEAD.length <= 23_050, `How I work (one who leads): ${LEAD.length} characters`);
   // 04.12.2026: how every mind of ours works stands before Leading, because its brief bullet builds on it ("the mistakes
   // named above are my colleagues' too"); 06.12.2026: the owner's order – Leading or Doing my part comes after Writing
   assert.deepEqual([...LEAD.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Getting it done', 'How my mind works', 'Working for Alexandra', 'Writing', 'Parts of me', 'Leading', 'Where things are'], 'one who leads: Leading');
