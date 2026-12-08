@@ -1,8 +1,8 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.6–5.7, package P3): wires the Gate (Luna decides which agents come
 // into a call) into today's calls (runtime/calls/wiring.ts createCalls calls wireGate after wireLive; stopCalls calls
 // stopGate). The Gate hears each final sentence of the person through the hub (onUtterance) and asks Luna, effort low,
-// with the answer form GATE_SCHEMA. While Decisions is "auto" and a ChatGPT plan can answer, an ask is one direct request
-// (engines/lean-codex.ts): no thread, nothing but our text. Otherwise – a chosen Decisions model, no plan, a refused
+// with the answer form GATE_SCHEMA. While Decisions is "auto" or names Luna, and a ChatGPT plan can answer, an ask is one
+// direct request (engines/lean-codex.ts leanDecides): no thread, nothing but our text. Otherwise – another chosen Decisions model, no plan, a refused
 // request – it goes on the helper lane, the talker's (decision/engine-runner.ts createChatOpener): one kept conversation
 // per call, opened at the first ask that needs it, anew every GATE_SESSION_ASKS asks (each ask is whole by itself and a
 // kept one grows with every ask), closed with the call. Measured 08.12.2026 on gpt-6-luna, 120 asks each, same moments:
@@ -15,10 +15,9 @@
 // (calls-chat.ts). Without a hub (tests, headless, before P2) nothing is wired and calls behave as before.
 // Owns: that wiring. Never: the Gate's or the ring policy's logic, another package's wiring.
 
-import { USE_AUTO, useValue } from '../../../shared/model/models-uses.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { createChatOpener, type ChatOpener, type KeptChat } from '../../decision/engine-runner.ts';
-import { leanCodex, type LeanDeps } from '../../engines/lean-codex.ts';
+import { LEAN_DECISIONS, leanCodex, leanDecides, type LeanDeps } from '../../engines/lean-codex.ts';
 import { realTimers } from '../../flow/timers.ts';
 import type { CallParts } from '../wiring.ts';
 import { isCallsChat, joinCallsChat, mayJoin } from './calls-chat.ts';
@@ -31,17 +30,20 @@ import { rosterCard } from './roster-cards.ts';
 interface Wired { gate: Gate; off: Array<() => void>; chats: Map<string, KeptChat> }
 const wired = new WeakMap<object, Wired>();
 
+/** The gate's purpose in the decisions and the lean call (engines/lean-codex.ts LEAN_DECISIONS). */
+const GATE_PURPOSE = 'call gate';
+
 /** Sentences one kept Luna session takes before a new one starts. */
 export const GATE_SESSION_ASKS = 20;
 
 /** One ask the direct way: Luna's answer, or undefined when that way cannot give one (the kept conversation then does). */
 export type DirectAsk = (line: string, signal: AbortSignal) => Promise<string | undefined>;
 
-/** The direct way: one request on the ChatGPT plan, only while the person chose no Decisions model of their own. */
+/** The direct way: one request on the ChatGPT plan, when the lean call's own rule lets the gate take it (leanDecides). */
 export function directLuna(services: RuntimeServices, deps: LeanDeps = {}): DirectAsk {
   return async (line, signal) => {
-    if (useValue(services.settings.get().routing, 'decision') !== USE_AUTO) return undefined;
-    const answer = await leanCodex(services, { system: GATE_SYSTEM, input: line, schema: GATE_SCHEMA, tier: 'small', effort: 'low', purpose: 'call gate', signal }, deps);
+    if (!leanDecides(services, GATE_PURPOSE)) return undefined;
+    const answer = await leanCodex(services, { system: GATE_SYSTEM, input: line, schema: GATE_SCHEMA, tier: LEAN_DECISIONS.get(GATE_PURPOSE), effort: 'low', purpose: GATE_PURPOSE, signal }, deps);
     return answer?.text;
   };
 }
@@ -57,7 +59,7 @@ export function lunaAsk(opener: () => ChatOpener, chats: Map<string, KeptChat>, 
     let kept = chats.get(callId);
     if (!kept || asked >= GATE_SESSION_ASKS) {
       kept?.close();
-      kept = opener()({ purpose: 'call gate', system: GATE_SYSTEM, effort: 'low', schema: GATE_SCHEMA, history: { lines: 0, chars: 0 }, label: 'call gate' });
+      kept = opener()({ purpose: GATE_PURPOSE, system: GATE_SYSTEM, effort: 'low', schema: GATE_SCHEMA, history: { lines: 0, chars: 0 }, label: 'call gate' });
       kept.open();
       chats.set(callId, kept);
       asked = 0;

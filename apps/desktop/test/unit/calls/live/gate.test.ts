@@ -285,6 +285,9 @@ test('Gate: a chosen Decisions model, or a refused request, is asked on the kept
   const chosen = planCall(t, { decision: 'claude:claude-haiku-5-5' });
   await chosen.say('Wie läuft es mit den Mails?');
   assert.deepEqual([chosen.requests.length, chosen.kept.length], [0, 1], 'the person\'s choice: nothing goes to the plan directly');
+  const luna = planCall(t, { decision: 'codex:gpt-6-luna' });
+  await luna.say('Wie läuft es mit den Mails?');
+  assert.deepEqual([luna.requests.length, luna.kept.length], [1, 0], 'Luna picked by name: the same model, so the same fast way');
   const refused = planCall(t, { status: 500 });
   await refused.say('Und der Server?');
   assert.deepEqual([refused.requests.length, refused.kept.length], [1, 1]);
