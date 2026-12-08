@@ -108,7 +108,7 @@ test('a sure pick: the owner gets it, the why stands in the handoff line of the 
 
 test('unsure is the router\'s own choice: "Unclear" sends it to the personal manager with what is unclear and the closest target', async () => {
   const h = company((request) => ({ choice: UNCLEAR_OPTION, confidence: 0.9, reason: 'No clear request – only a fragment of a dictation.', second: { choice: h.label('Konrad')(request), reason: 'Konrad – voice input is the app.' } }));
-  const task = await h.route({ title: 'und halten und dann kannst du reinsprechen und diese Task' });
+  const task = await h.route({ title: 'and hold it and then you can speak into this' });
   assert.deepEqual([task.assigneeKind, task.assigneeId], ['agent', 'ag_lukas']);
   assert.deepEqual([task.ledger.routed?.to, task.ledger.routed?.unsure], ['ag_lukas', true]);
   const [line] = h.lines(task.id);
