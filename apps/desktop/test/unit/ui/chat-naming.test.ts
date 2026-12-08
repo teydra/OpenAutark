@@ -14,7 +14,7 @@ import type { Person } from '../../../src/shared/model/people.ts';
 import { UNKNOWN_TASK, UNTITLED_CHAT, chatPartner, chatSubtitle, chatTitle, composerPlaceholder } from '../../../src/ui/lib/chat-naming.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { allAgents } from '../../../src/ui/lib/store.ts';
-import { replaceTasks } from '../../../src/ui/lib/task-map.ts';
+import { dropTask, putTask, replaceTasks } from '../../../src/ui/lib/task-map.ts';
 import { people } from '../../../src/ui/lib/people.ts';
 
 allAgents.value = [
@@ -80,4 +80,20 @@ test('a task\'s own thread is named by its task (a quest\'s to-do too), never "U
     assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena')])), 'Message Lena', 'a chat stays as it was');
     assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena')]), true), 'Scheduled message for Lena');
   } finally { replaceTasks([], false); }
+});
+
+test('a finished task\'s thread keeps its title: done, dropped, and a part of a quest', () => {
+  const row = (id: string, title: string, extra: Partial<TaskView> = {}) => ({ id, title, status: 'open', assigneeKind: 'human', steps: [], rev: 1, ...extra }) as unknown as TaskView;
+  const ids = ['task_apr000000001', 'task_drop00000001', 'task_quest000002', 'task_step0000002'];
+  const thread = (id: string) => chat([member('human'), member('ag_lena')], { id, task: true });
+  replaceTasks([[row(ids[0], 'Lena asks: Run: echo moved'), row(ids[1], 'Book the room'), row(ids[2], 'Move office', { kind: 'quest' }), row(ids[3], 'Pack the boxes', { parentId: ids[2] })]], false);
+  try {
+    // the end arrives as the task's own event: it leaves the open work and the to-dos, the window still holds it
+    putTask(row(ids[0], 'Lena asks: Run: echo moved', { status: 'done', rev: 2 }));
+    putTask(row(ids[1], 'Book the room', { status: 'dropped', rev: 2 }));
+    putTask(row(ids[3], 'Pack the boxes', { parentId: ids[2], status: 'done', rev: 2 }));
+    assert.equal(chatTitle(thread(ids[0])), 'Lena asks: Run: echo moved');
+    assert.equal(chatTitle(thread(ids[1])), 'Book the room');
+    assert.equal(chatTitle(thread(ids[3])), 'Pack the boxes');
+  } finally { for (const id of ids) dropTask(id); }
 });

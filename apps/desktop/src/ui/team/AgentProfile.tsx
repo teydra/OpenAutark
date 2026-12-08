@@ -16,7 +16,7 @@ import { useEffect, useState } from 'preact/hooks';
 import '../../shared/model/agent-core.ts'; // the 'agentCore.changed' event (module augmentation)
 import type { Agent } from '../../shared/model/org.ts';
 import { AgentAvatar, Button, HumanAvatar } from '../lib/ui.tsx';
-import { agentMap, agentName, agents, allAgents, tasks, todos, upsertById } from '../lib/store.ts';
+import { agentMap, agentName, agents, allAgents, upsertById } from '../lib/store.ts';
 import { isPersonSession, peopleMap } from '../lib/people.ts';
 import { go } from '../lib/router.ts';
 import { relative } from '../lib/format.ts';
@@ -26,7 +26,7 @@ import { managerOf } from './people-model.ts';
 import { spaces } from './org-state.ts';
 import { isWorking, ownRun, presenceOfAgent } from '../lib/working.ts';
 import { doingText } from '../chat/live-text.ts';
-import { everyTask } from '../../shared/model/tasks.ts';
+import { taskTitle } from '../lib/chat-naming.ts';
 import { AgentEditor } from './AgentEditor.tsx';
 import { Markdown } from '../blocks/markdown.tsx';
 import { rpc } from '../lib/rpc.ts';
@@ -91,8 +91,8 @@ export function AgentProfile(props: { agent: Agent; readOnly?: boolean }) {
   const reports = agents.value.filter((entry) => entry.managerId === agent.id && !entry.archivedAt);
   const space = agent.spaceId ? spaces.value.find((entry) => entry.id === agent.spaceId) : undefined;
   // B-054: Now = the run's task title, else its origin's label (a chat-free run: a mail, a routine…).
-  const taskTitle = live?.taskId ? everyTask(tasks.value, todos.value).get(live.taskId)?.title : undefined; // a to-do in a quest too
-  const working = live ? taskTitle ?? live.origin?.label : undefined;
+  const onTask = live?.taskId ? taskTitle(live.taskId) : undefined; // a to-do in a quest and a just-ended task too
+  const working = live ? onTask ?? live.origin?.label : undefined;
   const doing = live ? doingText(live) : undefined;
   const note = doing && doing !== working && doing !== AGENT_STATUS_LABELS.working ? doing : undefined;
   const longInstructions = instructions.length > 280;
