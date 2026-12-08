@@ -151,7 +151,7 @@ export class SignIns {
       // The one clock (Vera 08.12.2026): a sign-in that ended without the account working says why – the card waits for it.
       void entry.ended?.then((state) => {
         if (this.disposed || this.running.has(account.id)) return; // shut down, or a newer sign-in or sign-out took its place
-        if (state === undefined || state === 'ok' || state === 'cooling') return; // removed, or signed in
+        if (state !== 'needs_login') return; // never finished = still signed out; Free, off or a check error did finish (Vera)
         this.deps.failed?.(account.id, clocked ? signInStopped(stop) : SIGN_IN_ENDED);
       });
     }

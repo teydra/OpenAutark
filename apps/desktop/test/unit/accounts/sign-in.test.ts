@@ -103,11 +103,17 @@ test('the runtime is the sign-in\'s one clock: a stop or a CLI that quit says wh
   await settle();
   assert.equal(failed.length, 2, 'a sign-in that worked reports nothing');
 
+  state = 'error'; // Claude Free: signed in, the plan just can't run turns – it did finish (Vera 08.12.2026)
+  await service.login(account({ id: 'acc_free' }));
+  calls[3].child.exit(0);
+  await settle();
+  assert.equal(failed.length, 2, 'a finished sign-in in any other state is no "closed before it finished"');
+
   state = 'needs_login';
   await service.login(account({ id: 'acc_far' }), true, true); // from the phone: the device code lives 15 minutes
   mock.timers.tick(LOGIN_MS);
   await settle();
-  assert.equal(calls[3].child.killed, false, 'an away sign-in waits longer');
+  assert.equal(calls[4].child.killed, false, 'an away sign-in waits longer');
   mock.timers.tick(AWAY_MS - LOGIN_MS);
   await settle();
   assert.deepEqual(failed.at(-1), ['acc_far', 'Sign-in stopped after waiting 15 minutes.']);
