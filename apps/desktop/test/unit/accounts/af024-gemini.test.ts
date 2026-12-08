@@ -40,10 +40,10 @@ function service(refusal?: string) {
   const homes: Array<string | undefined> = [];
   const gemini = acpAgent({
     init: { authMethods: METHODS }, session: MODELS,
-    handle: (msg, reply) => {
+    handle: (msg, reply, child) => {
       if (msg.method === 'session/new' && !signedIn.has(home)) { reply.error(-32000, 'Authentication required'); return true; }
       if (msg.method !== 'authenticate') return false;
-      if (refusal) reply.error(-32603, refusal);
+      if (refusal) child.send({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: 'Internal error', data: { details: refusal } } });
       else { signedIn.add(home); reply.result({}); }
       return true;
     },
@@ -113,6 +113,34 @@ test('gemini: Google\'s refusal of a personal account reaches the person in word
   assert.equal(h.accounts.get(added.id)?.state, 'needs_login');
   assert.equal(signInRefusal(ACP_PROVIDERS.antigravity, 'Your  account is\nnot eligible.'), 'Google Antigravity refused the sign-in: Your account is not eligible.');
   await h.close();
+});
+
+test('gemini: the documented Code Assist license refusal gets a distinct next step', async () => {
+  const h = service("You must be a named user on your organization's\nGemini Code Assist Standard edition subscription to use this service.");
+  try {
+    const added = await h.accounts.add({ provider: 'gemini-cli' });
+    await h.settle();
+    assert.equal(h.refused[0]?.id, added.id);
+    assert.match(h.refused[0].message, /Ask your Google Cloud admin.*Code Assist license/);
+    assert.match(h.refused[0].message, /limited Workspace starter quota/);
+    assert.equal(h.accounts.get(added.id)?.state, 'needs_login');
+  } finally { await h.close(); }
+});
+
+test('Gemini CLI: the project requirement is not confused with a missing license', () => {
+  const message = 'This account requires setting the GOOGLE_CLOUD_PROJECT or GOOGLE_CLOUD_PROJECT_ID env var.';
+  const text = signInRefusal(ACP_PROVIDERS['gemini-cli'], message);
+  assert.match(text, /set GOOGLE_CLOUD_PROJECT to its project ID/);
+  assert.doesNotMatch(text, /missing.*license/i);
+});
+
+test('Antigravity: only an explicit age refusal gets age guidance', () => {
+  const spec = ACP_PROVIDERS.antigravity;
+  const text = signInRefusal(spec, 'Why is my age unverified?');
+  assert.match(text, /18 or older.*verify your age with Google/);
+  assert.match(signInRefusal(spec, 'Antigravity is unavailable to users under 18.'), /18 or older/);
+  assert.equal(signInRefusal(spec, 'Your account is not eligible.'), 'Google Antigravity refused the sign-in: Your account is not eligible.');
+  assert.equal(signInRefusal(spec, 'Internal error'), 'Google Antigravity refused the sign-in: Internal error');
 });
 
 test('gemini: homes and login folders – an own home holds .gemini, the login of this PC is one per PC', () => {

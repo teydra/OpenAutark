@@ -318,12 +318,25 @@ export type SignInEnd = { ok: true } | { ok: false; message?: string };
  * individuals …" (UNSUPPORTED_CLIENT). Code Assist Standard/Enterprise and API keys still work.
  */
 const GEMINI_PERSONAL_GONE = /no longer supported for gemini code assist for individuals|unsupported_client/i;
-export const GEMINI_PERSONAL_SIGN_IN_GONE = 'Google no longer lets Gemini CLI sign in with a personal Google account. Use "Google Antigravity" for it, or an API key from Google AI Studio. Gemini CLI still works for Workspace accounts with Gemini Code Assist.';
+export const GEMINI_PERSONAL_SIGN_IN_GONE = 'Gemini CLI no longer accepts personal Google accounts. Use “Google plan” in Settings → Models if you’re eligible for Antigravity, or connect a Gemini API key.';
+
+// Google’s Gemini CLI troubleshooting guide quotes the named-user refusal; setup.ts emits the project requirement.
+const GEMINI_LICENSE_REQUIRED = /must be a named user on your organization['’]s gemini code assist|lack(?:s)? a gemini code assist licen[cs]e/i;
+const GEMINI_PROJECT_REQUIRED = /this account requires setting the google_cloud_project/i;
+// Antigravity’s FAQ documents these age reasons. A bare “ineligible” could instead be location or account type.
+const ANTIGRAVITY_AGE_REFUSAL = /\bage (?:is )?(?:unverified|not verified|could not be verified|cannot be verified)\b|\b(?:under 18|at least 18 years old)\b/i;
 
 /** What the person reads when an agent refused its sign-in: a known refusal explained, else the agent's own words. */
 export function signInRefusal(spec: Pick<AcpProviderSpec, 'provider' | 'name'>, message: string): string {
-  if (spec.provider === 'gemini-cli' && GEMINI_PERSONAL_GONE.test(message)) return GEMINI_PERSONAL_SIGN_IN_GONE;
   const text = message.replace(/\s+/g, ' ').trim();
+  if (spec.provider === 'gemini-cli') {
+    if (GEMINI_PERSONAL_GONE.test(text)) return GEMINI_PERSONAL_SIGN_IN_GONE;
+    if (GEMINI_LICENSE_REQUIRED.test(text)) return 'Ask your Google Cloud admin to assign you a Gemini Code Assist license for Gemini CLI. The Google plan uses Antigravity instead, with a limited Workspace starter quota if your admin allows it.';
+    if (GEMINI_PROJECT_REQUIRED.test(text)) return 'Gemini CLI needs a Google Cloud project for this account. Ask your Google Cloud admin which project to use, then set GOOGLE_CLOUD_PROJECT to its project ID.';
+  }
+  if (spec.provider === 'antigravity' && ANTIGRAVITY_AGE_REFUSAL.test(text)) {
+    return 'Google Antigravity is only for people 18 or older. If you meet that requirement, verify your age with Google and try again.';
+  }
   return `${spec.name} refused the sign-in: ${text.length > 300 ? `${text.slice(0, 299)}…` : text}`;
 }
 
