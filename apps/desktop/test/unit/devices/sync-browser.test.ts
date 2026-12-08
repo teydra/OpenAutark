@@ -1,7 +1,8 @@
 // An agent's browser sign-ins as units of the version-vector sync (devices/sync/kinds/browser.ts, the profile hooks of
 // browser/sessions.ts), on fake devices: a closing profile's state is kept sealed and arrives on the other home, which puts
 // it into the profile before the next page there – on top of what that profile holds, what it changed since staying; the
-// same state does not travel twice; at home on one device nothing is read, kept or sent; a state that cannot be put in is
+// same state does not travel twice; at home on one device nothing is read, kept or sent (a
+// row that names no homes is at home on all own PCs); a state that cannot be put in is
 // dropped after three tries and the profile's own state goes then; a home that was off hears a sign-out; a leave sends the
 // open profile's state; a piece goes only to one of the agent's homes; nothing of it reaches a log or a unit.
 
@@ -82,7 +83,12 @@ test('the same state does not travel twice; a changed one does; at home on one d
   await calm();
   assert.deepEqual(unitCalls(net, 'browser'), ['A>B', 'A>B']);
 
-  const alone = await pair([]);
+  const open = await pair([]); // no list: all of the person's own PCs
+  await hooks(open.a).closing(sessionOf(profile(state(cookie('sid', 'one'))), 1000));
+  await arrived(open.b, 'the state on the other own PC');
+  assert.deepEqual(unitCalls(open.net, 'browser'), ['A>B']);
+
+  const alone = await pair(['A']);
   const only = profile(state(cookie('sid', SECRET)));
   await hooks(alone.a).closing(sessionOf(only, 1000));
   await calm();

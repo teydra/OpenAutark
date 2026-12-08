@@ -2293,13 +2293,16 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     a dropped link or 60 s the turn goes. Then the stale `engine_sessions` here are dropped (after a running turn ends),
     so the next turn rebuilds its session from the record (§5.5), and one line in the next turn says where it runs now.
     A move to an own PC that is offline is refused – tool and app (`moveRefused`). From inside a split part an agent
-    does not move itself.
+    does not move itself. Before this PC stops for the person or the system, what runs here moves to its next home at once
+    (`handOverAtQuit`, from `devices.bye` – main's goodbye at a quit, and at a session's end also where Windows sends no
+    quit; never for an update), waited for at most 5 s; with no other home online the agent stays.
   * **Going on elsewhere – the lease** (owner 21.11.; identity-sync P6c; `devices/sync/takeover.ts`, `home.ts goesOn`;
-    `Agent.homes` – the PCs it is also at home on, set by the agent itself with `agents.update {homes}`; empty = it never
-    switches by itself): the agent's lease is its row's device (`deviceId`; the time of that change is the unit's). When
-    the holder is a CEO PC gone ≥ 2 min (`TAKEOVER_MS`, from the later of its last-seen time and this runtime's start), the
+    `home.ts homesOf` – the PCs it is at home on: those its row names (`Agent.homes`, `agents.update {homes}`), and with
+    none named all of the person's own PCs as the links say now, one linked later too; the stored copies from before went
+    once, `bridge/homes-follow.ts`): the agent's lease is its row's device (`deviceId`; the time of that change is the unit's). When
+    the holder is a CEO PC gone ≥ 1 min (`TAKEOVER_MS`, from the later of its last-seen time and this runtime's start), the
     smallest-id online PC among its homes takes the lease – with a wake due or not – by writing `deviceId` itself (the row
-    travels; the PC it left stays one of its homes); no "settled" gate: what the old holder did meanwhile merges with this
+    travels; the PC it left stays one of the homes a row names); no "settled" gate: what the old holder did meanwhile merges with this
     work by id at their next link-up. A PC that holds a wake but is not that home hands it there; the agent's schedules
     fire where the lease is (`firesHere`). The agent reads "My PC <H> has not been reachable since HH:MM, so I go on on
     <me>; what I did there meanwhile joins my record once it is back …"; when <H> is back the lease stays and it hears it once.
