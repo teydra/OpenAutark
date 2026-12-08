@@ -14,8 +14,9 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { saidThisRun } from '../../../src/runtime/agents/net-repeat.ts';
 import { noteSeen, seenOf } from '../../../src/runtime/agents/pre-send.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
+import { threadNews } from '../../../src/runtime/tasks/thread.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
-import { agent, harness } from '../chat/harness.ts';
+import { agent, harness, tick } from '../chat/harness.ts';
 
 function setup() {
   const h = harness();
@@ -87,6 +88,31 @@ test('chat.send to a task\'s id: its room, quiet by default unless it asks; a pa
   assert.deepEqual([line.taskId, line.silent], [part.id, true], 'progress in a task\'s room is quiet');
   const loud = await h.send({ to: part.id, text: 'Certificate expired', level: 'push' });
   assert.equal(h.chats.message(loud.data.sent![0]!.messageId)!.priority, 'important');
+});
+
+test('the owner\'s line once a person\'s task is done is its answer: unread for them (the task\'s dot), no colleague woken; quiet stays quiet (Sara\'s first setup, 0.3.37)', async () => {
+  const h = setup();
+  const job = h.tasks.create({ title: 'What should the bakery post?', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: HUMAN_ID });
+  const line = async (text: string, level?: string) => {
+    const out = await h.send({ to: job.id, text, ...(level ? { level } : {}) });
+    assert.equal(out.failed, false, out.text);
+    return h.chats.message(out.data.sent![0]!.messageId)!;
+  };
+  assert.equal((await line('Looking at the shop first.')).silent, true, 'progress while it runs stays quiet');
+  h.tasks.finish(job.id, { status: 'done', summary: 'Answered' }, 'ag_ava');
+  h.chats.setMembers(job.id, { add: ['ag_ben'] }, HUMAN_ID); // a colleague in the room: the answer speaks to the person, not to him
+  const before = h.wakeRows().filter((row) => row.agent_id === 'ag_ben').length;
+  const answer = await line('Post the Saturday bread, with a photo.');
+  assert.deepEqual([answer.silent, answer.meta.toAsker], [false, true]);
+  assert.ok(threadNews(h.services as RuntimeServices, HUMAN_ID).includes(job.id), 'the dot on the task');
+  await tick();
+  assert.equal(h.wakeRows().filter((row) => row.agent_id === 'ag_ben').length, before, 'no colleague woken');
+  assert.equal((await line('Filed the notes.', 'quiet')).silent, true);
+
+  const agents = h.tasks.create({ title: 'Check the figures', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: 'ag_ben' });
+  h.tasks.finish(agents.id, { status: 'done', summary: 'Checked' }, 'ag_ava');
+  const out = await h.send({ to: agents.id, text: 'All add up.' });
+  assert.equal(h.chats.message(out.data.sent![0]!.messageId)!.silent, true, 'a task no person asked for: quiet as before');
 });
 
 test('chat.send in a chat with a person: lines others wrote since I last saw it hold it – nothing posted, held: true with them; force: true posts', async () => {

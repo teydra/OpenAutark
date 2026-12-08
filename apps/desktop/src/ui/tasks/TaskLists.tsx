@@ -2,7 +2,8 @@
 // and "At work"): Needs you n – the cards of what waits on the person (WaitingOnYou.tsx: one answer reaches every task on
 // a card) and the person's tasks that need them now (TodoRow.tsx); Yours n – the person's other open tasks, today's first,
 // then "Later"; Working n and Waiting n – everyone else's jobs, one row each (WorkRow.tsx); "Done today (n)", closed by
-// default, the person's own and everyone else's in the order done. ?owner= (an agent's "All tasks") narrows the others'
+// default, the person's own and everyone else's in the order done – closed it still shows the rows that matter now
+// (page-model.ts stillShown: the answer is being written, or waits unread under its dot). ?owner= (an agent's "All tasks") narrows the others'
 // work to that one, with a × to show everyone again; "Other" from the quest column narrows the person's lists to tasks
 // that are no part of another, with its ×. Before anything was ever loaded the heads carry no count and the empty lines
 // say why (shell/connection-line.ts).
@@ -12,7 +13,8 @@ import type { ComponentChildren } from 'preact';
 import type { Task } from '../../shared/model/tasks.ts';
 import { Icon } from '../lib/ui.tsx';
 import { notLoaded } from '../shell/connection-line.ts';
-import type { PageLists, WorkRow as Row } from './page-model.ts';
+import { hasThreadNews } from '../chat/threads.ts';
+import { stillShown, type PageLists, type WorkRow as Row } from './page-model.ts';
 import { clearOwner, doneOpen, otherOnly, toggle } from './page-state.ts';
 import { TodoRow } from './TodoRow.tsx';
 import { WaitingCards } from './WaitingOnYou.tsx';
@@ -41,6 +43,7 @@ export function TaskLists(props: TaskListsProps) {
   };
   const theirs = (row: Row) => <WorkRow key={row.task.id} row={row} index={index} now={now} selected={props.selected === row.task.id} />;
   const yours = lists.yours.now.length + lists.yours.later.length;
+  const done = doneOpen.value ? lists.done : stillShown(lists.done, hasThreadNews, props.selected);
   const other = otherOnly.value && (
     <span class="tasks-sec-filter">· Other<button type="button" class="task-chip-x" aria-label="Show all" title="Show all" onClick={() => { otherOnly.value = false; }}>×</button></span>
   );
@@ -82,7 +85,7 @@ export function TaskLists(props: TaskListsProps) {
       <button type="button" class={`tasks-fold${doneOpen.value ? ' open' : ''}`} aria-expanded={doneOpen.value} onClick={() => toggle(doneOpen)}>
         <Icon name="caret-right" size={14} />Done today{loading === null && ` (${lists.done.length})`}
       </button>
-      {doneOpen.value && <ul class="todo-rows" aria-label="Done today">{lists.done.map((entry) => (entry.row ? theirs(entry.row) : mine(entry.task)))}</ul>}
+      {(doneOpen.value || done.length > 0) && <ul class="todo-rows" aria-label="Done today">{done.map((entry) => (entry.row ? theirs(entry.row) : mine(entry.task)))}</ul>}
     </>
   );
 }

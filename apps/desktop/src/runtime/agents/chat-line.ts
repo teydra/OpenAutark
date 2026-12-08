@@ -2,7 +2,9 @@
 // tool (tools/builtin/chat-send.ts), so both reach the same rooms with the same rules: a task's id is its own thread
 // (tasks/thread.ts – made or joined now; a part's id is its top task's room and the line names the part), anything else
 // must be a chat the agent is a member of. Level: 'push' = priority 'important', 'quiet' = silent; in a task's room a line
-// without a level is quiet unless it asks (an ask block or an app to-do – asks()). Files are workspace paths, file ids or
+// without a level is quiet unless it asks (an ask block or an app to-do – asks()) or answers: the task's owner writing
+// once a task a person asked for is done (answersAsker) – that line is unread for them (the dot on the task), and its
+// meta.toAsker keeps it from waking a colleague in the room (chat/delivery-route.ts). Files are workspace paths, file ids or
 // stored-at paths (media/outputs.ts importFiles); one that cannot be attached is named, the text goes out without it.
 // Ask blocks and ```app todo blocks of the posted line become to-dos (todos()); a failing to-do step is only logged.
 // Owns: where one line lands and how it is posted. Never: holds a line (the pre-send look, agents/pre-send.ts), reads a block's
@@ -10,6 +12,8 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import type { Task } from '../../shared/model/tasks.ts';
+import { isHumanActor } from '../../shared/model/people.ts';
 import { appTodosOf, uiBlocksOf } from '../../shared/blocks/parse.ts';
 import { importFiles } from '../media/outputs.ts';
 import { isTaskRoom, threadOf } from '../tasks/thread.ts';
@@ -37,16 +41,27 @@ export async function postLine(services: RuntimeServices, input: {
 }): Promise<{ message: Message; fileErrors: string[] }> {
   const { conversationId, taskRoom } = input.target;
   const files = input.files.length ? await importFiles(services, input.agentId, input.files, conversationId) : undefined;
-  const quiet = input.level === 'quiet' || (taskRoom && input.level === 'normal' && !asks(input.body)); // a task's room: quiet by default
+  const plain = taskRoom && input.level === 'normal' && !asks(input.body);
+  const answer = plain && answersAsker(services.tasks.get(input.to), input.agentId);
+  const quiet = input.level === 'quiet' || (plain && !answer); // a task's room: quiet by default
   const message = services.chats.send({
     conversationId, body: input.body, authorId: input.agentId, authorKind: 'agent', runId: input.runId,
     priority: input.level === 'push' ? 'important' : 'normal', silent: quiet,
-    ...(taskRoom ? { taskId: input.to } : {}), ...(files?.attachments.length ? { attachments: files.attachments } : {}),
+    ...(taskRoom ? { taskId: input.to } : {}), ...(answer ? { meta: { toAsker: true } } : {}), ...(files?.attachments.length ? { attachments: files.attachments } : {}),
   });
   // The message is out: a failing to-do step is only logged, never told as a line that did not arrive.
   try { todos(services, message); }
   catch (error) { services.log.warn('chat line to-dos failed', { runId: input.runId, messageId: message.id, error: String(error) }); }
   return { message, fileErrors: files?.errors ?? [] };
+}
+
+/**
+ * Whether `agentId`'s line in `task`'s room is the answer a person waits for (08.12.2026, Sara's first setup on 0.3.37: the
+ * task showed "Done", the answer came as a quiet line and nothing said it was there): the task is done, the agent owns
+ * it, and a person made or gave it.
+ */
+function answersAsker(task: Task | undefined, agentId: string): boolean {
+  return task?.status === 'done' && task.assigneeId === agentId && (isHumanActor(task.createdBy) || isHumanActor(task.assignedBy));
 }
 
 /** Whether a text asks the person something: an ask block or an ```app todo block in it (each becomes their to-do – todos()). */
