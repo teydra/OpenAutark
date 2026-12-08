@@ -160,7 +160,7 @@ export class VoiceCalls {
       } catch (error) {
         lastError = error;
         failed ??= candidate.offer.id;
-        try { this.s.log.info('call voice engine failed', { engine: candidate.offer.id, error: (error as Error).message }); } catch { /* no log */ }
+        try { this.s.log.info('call voice engine failed', { callId, engine: candidate.offer.id, error: (error as Error).message }); } catch { /* no log */ }
         if (held.closed || !this.deps.log.running().some((call) => call.callId === callId)) break;
       }
     }
@@ -296,6 +296,7 @@ export class VoiceCalls {
       held.session = personSource(held.source) ? session : guardOutside(session, config.instructions);
       this.attach(held, candidate);
       if (!held.own) this.guard(held, candidate);
+      try { this.s.log.info('call voice engine opened', { callId: held.callId, engine: candidate.offer.id, model: candidate.model, leg: held.leg, source: held.source }); } catch { /* the engine a call really speaks with; no log */ }
       return opened;
     } catch (error) {
       this.remove(held);
