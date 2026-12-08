@@ -38,6 +38,13 @@ test('extra usage view: where the provider has none the switch is impossible and
   }
 });
 
+test('extra usage view: a signed-out plan without extra usage shows no line – there is no reset to wait for', () => {
+  assert.equal(extraUsageView({ ...plan('kimi-cli'), state: 'needs_login' }), undefined);
+  assert.equal(extraUsageView({ ...plan('grok-cli'), state: 'needs_login' }), undefined);
+  assert.equal(extraUsageView({ ...plan('kimi-cli'), state: 'ok' })!.possible, false, 'signed in: the line stays');
+  assert.equal(extraUsageView({ ...plan('claude'), state: 'needs_login' })!.possible, true, 'a plan with the switch keeps it');
+});
+
 test('plan label: the tier as the person knows it; an unknown tier stays as the provider wrote it', () => {
   assert.deepEqual(['max', 'Pro', 'plus', 'free', 'api', 'Ultra', 'Copilot Business', '', undefined].map((plan) => planLabel(plan)), ['Max plan', 'Pro plan', 'Plus plan', 'Free plan', 'API key', 'Ultra plan', 'Copilot Business', undefined, undefined]);
 });
