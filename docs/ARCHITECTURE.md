@@ -69,7 +69,7 @@ tells the AI.
   self-update `updates/mac-self-update.ts`), `keyring-name.ts` (a data folder moved from the old name keeps that name
   for the OS keyring in `<data>/keyring-name` until `ready`; the folder itself is moved by an older release – data still
   in the old folder gets the 0.3.14 advice, §3 Database), `linux-keyring.ts` (outside KDE a start asks the Secret
-  Service also on a desktop Chromium does not know; one line before the first keyring prompt), `launcher*.ts` ("Start with Windows" = keep agents running:
+  Service also on a desktop Chromium does not know), `launcher*.ts` ("Start with Windows" = keep agents running:
   one per-user Task Scheduler task, `run-state.json`, `next-due.json`), `protocols/*` (`app://`, `wf-sandbox://`,
   `wf-file://`), `session-guards.ts` (microphone only for our page while armed), `workspace-*.ts` and `side-driver/`
   (§10), `media-analyzer*.ts` and `media-preview*.ts` (keyframes, audio decode, image prep, video previews – two

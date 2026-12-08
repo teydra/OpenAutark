@@ -25,7 +25,7 @@ import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingC
 import type { Desktop } from './desktop.ts';
 import { copyMacKeyring } from './mac-keyring-copy.ts';
 import { applyKeyringName } from './keyring-name.ts';
-import { addedPasswordStore, keyringNotice } from './linux-keyring.ts';
+import { addedPasswordStore } from './linux-keyring.ts';
 import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
 import { LAUNCHER_PEER_FLAG, launchWindowsCompanies } from './launcher-companies.ts';
 import { applyFreshStart, FRESH_FLAG, moveAsideOldProfile } from './old-profile.ts';
@@ -153,9 +153,6 @@ if (!launch) {
   app.whenReady()
     .then(async () => {
       const { startDesktop } = await composition;
-      // 3.1.81: one line before anything asks the keyring (startDesktop starts the runtime, whose first step does).
-      const keyring = keyringNotice({ platform: process.platform, testData: !!testData, background: flags.background, dataDir: firstData, language: app.getPreferredSystemLanguages()[0] });
-      if (keyring) await dialog.showMessageBox({ type: 'info', title: 'Autark', message: keyring.beforePrompt, buttons: [keyring.proceed] });
       desktop = await startDesktop({ background: flags.background, testData, company, companies });
       if (fresh?.kind === 'failed') {
         void dialog.showMessageBox({ type: 'warning', title: 'Autark', message: 'Could not start fresh', detail: fresh.message });

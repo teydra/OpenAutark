@@ -96,7 +96,6 @@ export class RepairService {
         problem: { ...problem, ...(legacy ? { legacyFolder: true as const } : {}), bridgeVersions: bridgeVersions(problem, !!legacy) },
         ...(legacy ? { legacyDataFolder: legacy } : {}),
         dataFolder: this.deps.dataDir,
-        ...(process.env.AUTARK_SYSTEM_LANGUAGE ? { language: process.env.AUTARK_SYSTEM_LANGUAGE } : {}),
         canStartFresh: !!this.deps.host.repairFresh,
         canExportData: !!this.deps.host.repairDownloads,
         platformAsset: !!downloadName(process.platform, process.arch),
@@ -112,7 +111,7 @@ export class RepairService {
     return this.once(async () => {
       this.assertActive();
       if (this.deps.problem?.code === 'keyring_unavailable') {
-        if (!this.deps.host.repairRelaunch) throw new WorkforceError('unavailable', 'Quit Autark completely and open it again.');
+        if (!this.deps.host.repairRelaunch) throw new WorkforceError('unavailable', 'Opening Autark again is not available here.');
         this.deps.log?.info('repair: retry requested (app relaunch)');
         await this.deps.host.repairRelaunch();
         this.relaunching = true;

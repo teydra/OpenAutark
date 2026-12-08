@@ -57,8 +57,6 @@ export interface RepairState {
   backups: UpgradeBackupInfo[];
   /** Schema this app version migrates to. */
   appSchema: number;
-  /** The system's display language, for the page that speaks it (the keyring page). */
-  language?: string;
   dataFolder?: string;
   legacyDataFolder?: string;
   canStartFresh?: boolean;

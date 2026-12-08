@@ -21,7 +21,6 @@ import { companyWorkspace } from './root/companies.ts';
 import { sideViewOf } from './browser/side-view.ts'; // B-076
 import { FileLogger } from './system/log.ts';
 import { systemClock } from './system/clock.ts';
-import { NO_KEYRING } from '../shared/text/keyring-texts.ts';
 
 interface PortMainLike {
   postMessage(message: unknown): void;
@@ -74,7 +73,7 @@ async function boot(token: string, app: AppInfo, personToken?: string): Promise<
     version: app.version,
     ...(process.platform === 'linux' ? { keyringProblem: async () => {
       const storage = await bridge.call('storage.ready', {});
-      return storage.available ? undefined : storage.reason ?? NO_KEYRING;
+      return storage.available ? undefined : storage.reason;
     } } : {}),
     repair: (problem) => startRepairRuntime({ dataDir: app.dataDir, version: app.version, host, journal: journal!, problem, log: new FileLogger({ dir: path.join(app.dataDir, 'logs'), clock: systemClock }) }),
     start: () => createRuntime({

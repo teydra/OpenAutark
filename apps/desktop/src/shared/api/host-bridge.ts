@@ -32,7 +32,7 @@ export type PowerEvent = 'resume' | 'suspend' | 'lock' | 'unlock' | 'online' | '
 /** Ops the runtime may ask the host for, with argument and result types. */
 export interface HostOps {
   /** Not available: `reason` is one plain line for the repair screen. */
-  'storage.ready': { args: Record<string, never>; result: { available: boolean; reason?: string } };
+  'storage.ready': { args: Record<string, never>; result: { available: true } | { available: false; reason: string } };
   encrypt: { args: { plain: string }; result: { cipher: Uint8Array } };
   decrypt: { args: { cipher: Uint8Array }; result: { plain: string } };
   /** Native notification; result.clicked is true when the user clicked it (false on close/timeout). */

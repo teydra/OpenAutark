@@ -11,7 +11,7 @@ export function wireRepair(dataDir: string, company: string | null, testData: st
   let planned = false;
   const assertFree = () => { if (planned || updating()) throw new WorkforceError('conflict', 'Autark is already restarting.'); };
   const relaunch = (extra: string[]) => {
-    // Preserve the keyring backend the user chose for this launch; do not carry
+    // Pass on this launch's keyring backend (the person's switch, or the one linux-keyring.ts added); do not carry
     // '--launcher', update flags or other one-time commands into the new process.
     const passwordStore = app.commandLine.getSwitchValue('password-store');
     const startup = [

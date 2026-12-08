@@ -235,10 +235,6 @@ test('without a keyring, Try again opens the whole app anew: a runtime restart w
   const repair = startRepairRuntime({ dataDir: setup.dir, version: '0.9.0', host: setup.host, journal: setup.journal, problem });
   t.after(() => repair.close());
   const call = client((connection) => repair.attach(connection));
-  const systemLanguage = process.env.AUTARK_SYSTEM_LANGUAGE;
-  t.after(() => { if (systemLanguage === undefined) delete process.env.AUTARK_SYSTEM_LANGUAGE; else process.env.AUTARK_SYSTEM_LANGUAGE = systemLanguage; });
-  process.env.AUTARK_SYSTEM_LANGUAGE = 'de-DE';
-  assert.equal((await call<RepairState>('repair.state')).language, 'de-DE', 'the page learns the system language');
   assert.deepEqual(await call('repair.retry'), { ok: true });
   assert.equal(relaunches, 1);
   assert.equal(setup.restarts(), 0, 'no runtime-only restart');
