@@ -1,0 +1,32 @@
+// 08.12.2026 (owner: a dictation and a call line that were only "Muster Lernraum." – the Google name of the plan login
+// lernraummuster@…): a transcript whose words only spell an account term counts as no speech (shared/voice/hint.ts
+// isOnlyAccountName), and the calls read it through call-row.ts onlyAccountName.
+// Owns: these assertions. Never: real accounts, recognizers or calls.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { accountTerms, isOnlyAccountName } from '../../../src/shared/voice/hint.ts';
+import { onlyAccountName } from '../../../src/runtime/calls/call-row.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+
+const terms = accountTerms([{ label: 'Codex', email: 'lernraummuster@example.com' }, { label: 'Claude Code', email: 'jo@example.org' }]);
+
+test('a transcript that only spells an account term, in any order and case, is only an account name', () => {
+  for (const text of ['Muster Lernraum.', 'lernraum muster', 'Lernraum-Muster!', 'LernraumMuster', 'Codex.', 'claude code', 'Code Claude?']) {
+    assert.equal(isOnlyAccountName(text, terms), true, text);
+  }
+});
+
+test('real speech, a part of the name or no terms is not', () => {
+  for (const text of ['', '  ', 'Lernraum.', 'Muster', 'Ich war bei Muster Lernraum.', 'Muster Lernraum heute', 'Codex, bitte', 'jo']) {
+    assert.equal(isOnlyAccountName(text, terms), false, text);
+  }
+  assert.equal(isOnlyAccountName('Muster Lernraum.'), false, 'no accounts, nothing to match');
+  assert.equal(isOnlyAccountName('Muster Lernraum.', ['jo']), false, 'a term shorter than 4 letters never matches');
+});
+
+test('the calls read the accounts here; a list that cannot be read drops nothing', () => {
+  const services = (list: () => unknown[]) => ({ accounts: { list } }) as unknown as RuntimeServices;
+  assert.equal(onlyAccountName(services(() => [{ label: 'Codex', email: 'lernraummuster@example.com' }]), 'Muster Lernraum.'), true);
+  assert.equal(onlyAccountName(services(() => { throw new Error('closed'); }), 'Muster Lernraum.'), false);
+});

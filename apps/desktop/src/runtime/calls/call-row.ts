@@ -7,6 +7,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { CALL_LINE_TEXT, callHolder, callRecord, callState, type CallDevice, type CallJoin, type CallLine, type CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
 import { DevicesRepo } from '../devices/repo.ts';
@@ -15,6 +16,10 @@ import { DevicesRepo } from '../devices/repo.ts';
 export interface LineCall { id: string; rowId: string; conversationId: string; seq: number; holder: { device: CallDevice } }
 
 export const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
+
+/** 08.12.2026: a heard line that only spells a login's name ("Muster Lernraum.") – the voice made it up for silence (shared/voice/hint.ts). */
+export const onlyAccountName = (s: Pick<RuntimeServices, 'accounts'>, text: string): boolean =>
+  isOnlyAccountName(text, accountTerms(quiet(() => s.accounts.list(), [])));
 
 /** The record without the devices `out` (callHolder form) among its joined ones; the same record when none of them is in. */
 export function withoutDevices(record: CallRecord, out: readonly string[]): CallRecord {
