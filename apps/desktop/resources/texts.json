@@ -142,9 +142,9 @@
    "minApp": "0.3.27"
   },
   "skills/agent-from-folder/SKILL.md": {
-   "v": 1,
-   "sha256": "02ac64ae052a28bdc9faa65a4ab31bb0d6545bd65a3c294030e77df83b98f617",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "f16b047cb8290553cd6f4fb84bb5c806254eda19ff4801b25f43e8896591d702",
+   "minApp": "0.3.36"
   },
   "skills/agent-portrait/SKILL.md": {
    "v": 1,

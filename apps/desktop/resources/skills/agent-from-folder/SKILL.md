@@ -1,6 +1,6 @@
 ---
 name: agent-from-folder
-description: I read this when the person gives me a folder on this PC - a code project, a folder with CLAUDE.md or AGENTS.md, a set of skills - and wants an agent from it ("Make an agent from this folder", the New agent dialog's "Home folder…"). I hire one agent who works in that folder as its own.
+description: I read this when the person gives me a folder on this PC - a code project, a folder with CLAUDE.md or AGENTS.md, a set of skills - and wants an agent from it ("Make an agent from this folder"). I hire one agent who works in that folder as its own.
 metadata:
   modes:
     - manager
