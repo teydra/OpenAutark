@@ -64,6 +64,19 @@ test('B-084: a secure device (my phone app) may write routing, voice, devices �
   assert.equal((await lan.request('settings.update', { pointer: { pace: 2 } })).error?.code, 'forbidden', 'plain LAN does not set the pointer speed');
 });
 
+test('on a current PC the phone reads the picked call voice and its own pick saves (voice.engine, calls)', async (t) => {
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(f.cleanup);
+  f.services.settings.update({ voice: { engine: 'codex-live' } }); // ChatGPT chosen on the PC
+  const phone = new TestClient(f.server, phoneScope);
+  assert.equal((await phone.call<Settings>('settings.get', {})).voice.engine, 'codex-live', 'the phone shows the PC\'s pick, not Auto');
+  assert.equal((await phone.call<Settings>('settings.update', { voice: { engine: 'talker' } })).voice.engine, 'talker');
+  assert.equal(f.services.settings.get().voice.engine, 'talker', 'the phone\'s pick is the PC\'s');
+  const calls = await phone.call<Settings>('settings.update', { calls: { ringNight: 'phone-sound', stopWords: ['halt'] } });
+  assert.equal(calls.calls?.ringNight, 'phone-sound', 'Settings › Calls rows save from the phone too');
+  assert.equal((await phone.call<Settings>('settings.update', { ai: { language: 'english' } })).ai?.language, 'english', 'and Settings › AI');
+});
+
 test('mobile owner settings: secure settings device edits profile/day, other callers do not acquire owner authority', async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });
   t.after(f.cleanup);
