@@ -10,7 +10,7 @@
 // A call turn's closing text (08.12.2026, free voice): the agent's work runs behind the voice, so once the voice has answered
 // the person's line, that line has its answer – the closing text is the agent's own note (it read one aloud to the caller,
 // about her, in the third person). Where no voice answered (it is off, failed or stayed silent) the closing text is the answer.
-// Owns: that judgement. Never: posts, or touches the outbox rule (out.addressed).
+// Owns: that judgement. Never: posts, or touches the outbox rule (out.addressedChat).
 
 import type { RuntimeServices } from '../contracts.ts';
 import { imitatedCall } from '../engines/rebuild-text.ts';
