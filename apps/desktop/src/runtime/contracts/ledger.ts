@@ -70,7 +70,7 @@ export interface ContextLedger {
   /** The file calls behind kept rows that carry no `fileObservation` (older rows): path and kind from the journal, no version. */
   fileCalls?(agentId: string, conversationId: string): Array<{ itemId: string; observation: FileObservation }>;
   /** Stale-file notices not yet applied to the native session. */
-  pendingStale?(agentId: string, conversationId: string): string[];
+  pendingStale?(agentId: string, conversationId: string, since?: number): string[];
   /** Marks the native session does not hold yet; undefined when it holds what the ledger says. `from` (B-080): only items from this order on – the part the session holds (window.ts). */
   needsRebuild(agentId: string, conversationId: string, from?: number): RebuildNeed | undefined;
   /** A rebuild applied the marks of every item up to order `upTo`. */

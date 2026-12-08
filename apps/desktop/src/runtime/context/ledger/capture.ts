@@ -193,7 +193,10 @@ export class LedgerCapture {
         const save = (obs: FileObservation) => this.deps.db.run("UPDATE run_items SET data = json_set(data, '$.fileObservation', json(?)) WHERE id = ? AND json_valid(data)", [JSON.stringify(obs), item.id]);
         save(current);
         const resultAt = Date.now();
-        if (!provided) void Promise.all([withVersions(current), beforeFile]).then(([after, before]) => {
+        if (!provided || (current.kind === 'write' && beforeFile)) void Promise.all([provided ? Promise.resolve(current) : withVersions(current), beforeFile]).then(([after, before]) => {
+          if (after.kind === 'write' && before?.kind === 'write' && before.path === after.path && before.parentVersion) {
+            after = { ...after, parentBefore: before.parentVersion };
+          }
           if (after.kind !== 'write' && after.version && Math.max(after.version.mtimeMs, after.version.ctimeMs) > resultAt) after.changedDuringRead = true;
           if (before && before.path === after.path && before.version && after.version && after.kind !== 'write' && JSON.stringify(before.version) !== JSON.stringify(after.version)) after.changedDuringRead = true;
           // A folder that changed after the result may hold a name the read never saw: no version, so the row's own time judges it.

@@ -22,19 +22,30 @@ const key = (path: string): string => process.platform === 'win32' ? normalize(p
 const unfinished = new Map<string, string[]>();
 
 /** Checks are bounded by concurrency and wall time; inaccessible or unchecked paths are not called stale. */
-export async function markStaleFileReads(ledger: ContextLedger, agentId: string, thread: string, log?: Pick<Logger, 'warn'>): Promise<number> {
+export async function markStaleFileReads(ledger: ContextLedger, agentId: string, thread: string, log?: Pick<Logger, 'warn'>, timezone?: string): Promise<{ marked: number; unchecked: number }> {
+  const started = Date.now();
   const rows = ledger.items(agentId, thread, { fields: 'versions' });
   const unrecorded = new Map(ledger.fileCalls?.(agentId, thread).map(call => [call.itemId, call.observation]));
-  // Each observation's folder baseline: the folder as my newest later write or listing there left it, else as the
-  // observation saw it. A read of one file shows nothing about the folder's other entries, so it moves no baseline.
-  const baseline = new Map<string, FileVersion | undefined>();
-  const newest = new Map<string, FileVersion>();
+  // Walk backwards through own writes. A write advances the baseline only if
+  // its pre-write folder is exactly the folder the older observation saw.
+  const baseline = new Map<string, { version?: FileVersion; dirty: boolean }>();
+  const writes = new Map<string, { before: FileVersion; after: FileVersion; dirty: boolean }>();
   for (const { itemId, fileObservation: seen } of [...rows].reverse()) {
     if (!seen) continue;
     const folder = key(seen.kind === 'list' ? seen.path : dirname(seen.path));
     const own = seen.kind === 'list' ? seen.version : seen.parentVersion;
-    baseline.set(itemId, newest.get(folder) ?? own);
-    if (own && seen.kind !== 'read') newest.set(folder, own);
+    const later = writes.get(folder);
+    const dirty = !!later && (!own || !same(own, later.before) || later.dirty);
+    baseline.set(itemId, { version: later && !dirty ? later.after : own, dirty });
+    if (seen.kind === 'write') {
+      if (seen.parentBefore && seen.parentVersion) {
+        writes.set(folder, { before: seen.parentBefore, after: later && !dirty ? later.after : seen.parentVersion, dirty });
+      } else if (later && seen.parentVersion) {
+        writes.set(folder, { before: seen.parentVersion, after: later.after, dirty: true });
+      } else {
+        writes.delete(folder); // unknown write cannot advance the baseline
+      }
+    }
   }
   const reads = rows.flatMap(({ itemId, state, nested, createdAt, fileObservation }) => {
     const seen = fileObservation ?? unrecorded.get(itemId);
@@ -54,7 +65,7 @@ export async function markStaleFileReads(ledger: ContextLedger, agentId: string,
   const scope = `${agentId}\n${thread}`;
   const queue = [...new Set([...(unfinished.get(scope) ?? []).filter(k => paths.has(k)), ...paths.keys()])];
   const done = new Set<string>();
-  let next = 0, expired = false;
+  let next = 0, expired = Date.now() - started >= BUDGET_MS;
   async function worker(): Promise<void> {
     while (!expired && next < queue.length) {
       const k = queue[next++];
@@ -69,11 +80,10 @@ export async function markStaleFileReads(ledger: ContextLedger, agentId: string,
       if (found !== undefined) now.set(k, found);
     }
   }
-  const started = Date.now();
   let timer: NodeJS.Timeout | undefined;
   await Promise.race([
     Promise.all(Array.from({ length: WORKERS }, worker)),
-    new Promise<void>(resolve => { timer = setTimeout(() => { expired = true; resolve(); }, BUDGET_MS); }),
+    new Promise<void>(resolve => { timer = setTimeout(() => { expired = true; resolve(); }, Math.max(0, BUDGET_MS - (Date.now() - started))); }),
   ]);
   clearTimeout(timer);
   if (done.size < queue.length) {
@@ -83,29 +93,36 @@ export async function markStaleFileReads(ledger: ContextLedger, agentId: string,
   } else unfinished.delete(scope);
 
   const marks: LedgerMark[] = [];
+  let unchecked = 0;
+  const time = (v: FileVersion | null | undefined): string => {
+    if (!v) return '';
+    try { return ' (' + new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: timezone }).format(new Date(v.mtimeMs)) + ')'; } catch { return ''; }
+  };
   const mark = (itemId: string, reason: string, condensed: string) =>
     marks.push({ itemId, state: 'condensed', by: 'stale', reason, condensed });
   for (const { itemId, readAt, seen } of reads) {
     const current = now.get(key(seen.path));
-    // A listing is a view of the folder itself, so my later writes and listings there move its baseline too.
-    const recorded = seen.kind === 'list' ? seen.version && baseline.get(itemId) : seen.version;
-    if (seen.changedDuringRead || current === null || (current && changed(recorded, current, readAt))) {
+    const folderKey = key(dirname(seen.path));
+    if (expired && !seen.changedDuringRead && (!done.has(key(seen.path)) || (seen.kind === 'read' && !done.has(folderKey)))) unchecked++;
+    // A listing is a view of the folder itself; only proven own writes can advance its baseline.
+    const recorded = seen.kind === 'list' ? seen.version && baseline.get(itemId)?.version : seen.version;
+    if (seen.changedDuringRead || current === null || (seen.kind === 'list' && baseline.get(itemId)?.dirty) || (current && changed(recorded, current, readAt))) {
       mark(itemId, 'file changed since it was read',
-        `The file or folder ${seen.path} has changed or disappeared since this observation. This old copy is out of date; open it again before relying on it.`);
+        `The file or folder ${seen.path} has changed or disappeared${time(current)} since this observation. This old copy is out of date; open it again before relying on it.`);
     } else if (seen.kind === 'read') { // on its own: the folder may have answered in a turn the file did not
       const folderNow = now.get(key(dirname(seen.path)));
-      if (folderNow && changed(seen.parentVersion && baseline.get(itemId), folderNow, readAt)) {
+      if (baseline.get(itemId)?.dirty || (folderNow && changed(seen.parentVersion && baseline.get(itemId)?.version, folderNow, readAt))) {
         mark(itemId, 'folder changed since the file was read',
-          `The folder of ${seen.path} has changed since this observation: something was added, removed or renamed, so this copy may be out of date. List the folder and open the right file again before relying on it.`);
+          `The folder of ${seen.path} has changed${time(folderNow)} since this observation: something was added, removed or renamed, so this copy may be out of date. List the folder and open the right file again before relying on it.`);
       }
     }
   }
   if (marks.length) ledger.mark(agentId, thread, marks);
-  return marks.length;
+  return { marked: marks.length, unchecked };
 }
 
 /** Live fallback while a blocked rebuild still leaves the older copy in the session. */
-export function pendingStaleNotice(ledger: ContextLedger | undefined, agentId: string, thread: string): string | undefined {
-  const stale = ledger?.pendingStale?.(agentId, thread) ?? [];
+export function pendingStaleNotice(ledger: ContextLedger | undefined, agentId: string, thread: string, since?: number): string | undefined {
+  const stale = ledger?.pendingStale?.(agentId, thread, since) ?? [];
   return stale.length ? `## Files changed since I read them\n${[...new Set(stale)].join('\n')}` : undefined;
 }

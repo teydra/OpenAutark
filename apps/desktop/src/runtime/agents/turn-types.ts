@@ -117,6 +117,7 @@ export interface TurnRequest {
 export type TurnRoute = Required<Pick<AgentActivity, 'model' | 'modelName' | 'effort' | 'engine'>> & Pick<AgentActivity, 'temperature' | 'temperatureSent'> & { accountId?: string };
 
 export interface TurnPlan {
+  staleCheck?: Promise<{ marked: number; unchecked: number } | void>;
   agent: Agent;
   mode: ModeInfo;
   task?: TaskView;

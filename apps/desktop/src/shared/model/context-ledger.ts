@@ -45,6 +45,7 @@ export interface FileObservation {
   kind: 'read' | 'write' | 'list';
   version?: FileVersion;
   parentVersion?: FileVersion;
+  parentBefore?: FileVersion;
   changedDuringRead?: boolean;
 }
 

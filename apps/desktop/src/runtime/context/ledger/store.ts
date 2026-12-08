@@ -265,10 +265,10 @@ export class LedgerStore {
   }
 
   /** Stale warnings not yet represented in the rebuilt ledger view. */
-  pendingStale(agentId: string, conversationId: string): string[] {
+  pendingStale(agentId: string, conversationId: string, since?: number): string[] {
     return this.db.all<{ condensed: string }>(
-      `SELECT condensed FROM context_items WHERE ${KEY} AND state = 'condensed' AND state <> applied AND marked_by = 'stale' AND NOT ${NESTED} ORDER BY "order"`,
-      [agentId, conversationId],
+      `SELECT condensed FROM context_items WHERE ${KEY} AND state = 'condensed' AND (state <> applied OR (? IS NOT NULL AND marked_at >= ?)) AND marked_by = 'stale' AND NOT ${NESTED} ORDER BY "order"`,
+      [agentId, conversationId, since ?? null, since ?? null],
     ).map((row) => row.condensed).filter(Boolean);
   }
 

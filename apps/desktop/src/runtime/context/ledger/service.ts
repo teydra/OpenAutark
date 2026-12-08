@@ -247,8 +247,8 @@ export class ContextLedgerService implements ContextLedger {
     });
   }
 
-  pendingStale(agentId: string, conversationId: string): string[] {
-    return this.store.pendingStale(agentId, conversationId).map(this.redact); // goes into the turn as it is; a path may hold a secret
+  pendingStale(agentId: string, conversationId: string, since?: number): string[] {
+    return this.store.pendingStale(agentId, conversationId, since).map(this.redact); // goes into the turn as it is; a path may hold a secret
   }
 
   needsRebuild(agentId: string, conversationId: string, from = 0): RebuildNeed | undefined {

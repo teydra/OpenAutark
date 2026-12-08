@@ -64,3 +64,38 @@ test('relative files.read reports the resolved absolute path and observed versio
     assert.equal(result.fileObservation?.version?.size, statSync(path).size);
   } finally { dir.cleanup(); }
 });
+
+
+test('native write records the parent version from before the matching call', async () => {
+  const h = setup();
+  const dir = tempDir('wf-observation-parent-before-');
+  const files = new Blobs({ db: h.db, blobs: dir.dir, clock: h.clock, log: h.services.log });
+  let ledger: ContextLedgerService | undefined;
+  const journal = new Journal({ db: h.db, bus: h.bus, clock: h.clock, keepOutput: keepFor(files, () => ledger) });
+  Object.assign(h.services, { runs: journal, files, secrets: { redact } });
+  ledger = new ContextLedgerService({ services: () => h.services });
+  h.services.ledger = ledger;
+  const stop = ledger.start();
+  try {
+    const path = join(dir.dir, 'new.txt');
+    const parent = statSync(dir.dir);
+    journal.start({ id: 'run_1', agentId: h.tom.id, conversationId: h.chat.id, trigger: 'message' });
+    const plan = { agent: h.tom, mode: GENERAL_MODE, conversationId: h.chat.id, thread: 'main', memberCursor: 0, focus: '' } as unknown as TurnPlan;
+    h.state.script = async input => {
+      input.onEvent({ type: 'tool_start', callId: 'write1', name: 'Write', args: { file_path: path }, own: true });
+      await delay(50); // Allow the call-time stat to finish before changing the directory.
+      writeFileSync(path, 'new');
+      input.onEvent({ type: 'tool_end', callId: 'write1', ok: true, summary: 'written', output: 'ok' });
+      return { text: 'done', stop: 'done' };
+    };
+    await runAttempt(h.services, plan, h.routed(), h.request(), undefined);
+    await journal.settled();
+    let observation = ledger.items(h.tom.id, 'main').find(row => row.kind === 'tool')?.fileObservation;
+    for (let i = 0; i < 100 && !observation?.parentBefore; i++) {
+      await delay(10);
+      observation = ledger.items(h.tom.id, 'main').find(row => row.kind === 'tool')?.fileObservation;
+    }
+    assert.deepEqual(observation?.parentBefore, { dev: parent.dev, ino: parent.ino, size: parent.size, mtimeMs: parent.mtimeMs, ctimeMs: parent.ctimeMs });
+    assert.deepEqual(journal.items('run_1').find(item => item.kind === 'tool_result')?.data.fileObservation, observation);
+  } finally { stop(); dir.cleanup(); }
+});

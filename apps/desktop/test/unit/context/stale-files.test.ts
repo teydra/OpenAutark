@@ -94,21 +94,21 @@ test('a file under a new name in the folder marks the read of the old one', () =
 test('an own write, then a new file within the same second, is still seen', () => inFolder(async dir => {
   const first = seen(add(dir, 'a.txt'));
   const mine = join(dir, 'mine.txt');
+  const before = version(dir);
   writeFileSync(mine, 'mine');
-  const rows = ledgerOf([first, seen(mine, 'write')]);
+  const rows = ledgerOf([first, { ...seen(mine, 'write'), parentBefore: before }]);
   assert.deepEqual(await rows.run(), []);
   await sleep(20);
   writeFileSync(join(dir, 'external.txt'), 'external');
   assert.deepEqual(await rows.run(), ['r0']);
 }));
 
-test('later own writes and listings of the same folder move its baseline', () => inFolder(async dir => {
+test('a proven own write moves the folder baseline', () => inFolder(async dir => {
   const first = seen(add(dir, 'a.txt'));
-  for (const kind of ['write', 'list'] as const) {
-    const added = add(dir, `${kind}.txt`);
-    const later = seen(kind === 'list' ? dir : added, kind);
-    assert.deepEqual(await ledgerOf([first, later]).run(), [], kind);
-  }
+  const before = version(dir);
+  const added = add(dir, 'write.txt');
+  const later = { ...seen(added, 'write'), parentBefore: before };
+  assert.deepEqual(await ledgerOf([first, later]).run(), []);
 }));
 
 test('a later read of another file in the folder does not hide a new entry', () => inFolder(async dir => {
@@ -119,6 +119,28 @@ test('a later read of another file in the folder does not hide a new entry', () 
   assert.deepEqual(await ledgerOf([scan, seen(notes)]).run(), ['r0']);
   add(dir, 'scan0009.jpg');
   assert.deepEqual(await ledgerOf([listing, seen(notes)]).run(), ['r0']);
+}));
+
+test('outside addition before my write or listing is never absorbed', () => inFolder(async dir => {
+  const first = seen(add(dir, 'a.txt'));
+  add(dir, 'outside.txt');
+  const before = version(dir);
+  const mine = add(dir, 'mine.txt');
+  const write = { ...seen(mine, 'write'), parentBefore: before };
+  assert.deepEqual(await ledgerOf([first, write]).run(), ['r0']);
+  assert.deepEqual(await ledgerOf([first, seen(dir, 'list')]).run(), ['r0']);
+  assert.deepEqual(await ledgerOf([first, seen(mine, 'write')]).run(), ['r0']);
+}));
+
+test('a read already marked stale is not marked a second time', () => inFolder(async dir => {
+  const first = seen(add(dir, 'a.txt'));
+  add(dir, 'outside.txt');
+  const row = { itemId: 'once', state: 'keep', createdAt: Date.now(), fileObservation: first };
+  let count = 0;
+  const ledger = { items: () => [row], fileCalls: () => [], mark: () => { count++; row.state = 'condensed'; } } as unknown as ContextLedger;
+  assert.equal((await markStaleFileReads(ledger, 'once-agent', 'main')).marked, 1);
+  assert.equal((await markStaleFileReads(ledger, 'once-agent', 'main')).marked, 0);
+  assert.equal(count, 1);
 }));
 
 test('an own write before a read is not the read\'s baseline', () => inFolder(async dir => {
@@ -138,7 +160,8 @@ test('observations in another folder do not move the baseline', () => inFolder(a
 test('a hidden or nested own write still moves the baseline; hidden and nested reads are not marked', () => inFolder(async dir => {
   const path = add(dir, 'a.txt');
   const first = seen(path);
-  const write = seen(add(dir, 'mine.txt'), 'write');
+  const before = version(dir);
+  const write = { ...seen(add(dir, 'mine.txt'), 'write'), parentBefore: before };
   assert.deepEqual(await ledgerOf([first, { state: 'hidden', fileObservation: write }]).run(), []);
   assert.deepEqual(await ledgerOf([first, { nested: true, fileObservation: write }]).run(), []);
   writeFileSync(path, 'changed content');
@@ -147,7 +170,8 @@ test('a hidden or nested own write still moves the baseline; hidden and nested r
 
 test('a new folder entry after an own write marks an older listing', () => inFolder(async dir => {
   const listing = seen(dir, 'list');
-  const write = seen(add(dir, 'a.txt'), 'write');
+  const before = version(dir);
+  const write = { ...seen(add(dir, 'a.txt'), 'write'), parentBefore: before };
   assert.deepEqual(await ledgerOf([listing, write]).run(), []);
   add(dir, 'b.jpg');
   assert.deepEqual(await ledgerOf([listing, write]).run(), ['r0']);

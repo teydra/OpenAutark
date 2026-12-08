@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
+import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { buildTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { foldPending } from '../../../src/runtime/agents/rebuild.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
@@ -106,7 +107,7 @@ test('a folder that changed before the late stat landed is not recorded as seen'
     for (let i = 0; i < 100 && !w.tool().fileObservation?.version; i++) await sleep(5);
     assert.ok(w.tool().fileObservation!.version);
     assert.equal(w.tool().fileObservation!.parentVersion, undefined);
-    assert.equal(await markStaleFileReads(w.ledger, w.tom.id, 'main'), 1);
+    assert.equal((await markStaleFileReads(w.ledger, w.tom.id, 'main')).marked, 1);
   } finally { w.cleanup(); }
 });
 
@@ -124,10 +125,10 @@ test('files.read with a relative path records the resolved file and its versions
     await w.journal.settled();
     assert.match(w.tool().fileObservation!.path, /user[\\/]note\.md$/);
     assert.ok(w.tool().fileObservation!.version && w.tool().fileObservation!.parentVersion);
-    assert.equal(await markStaleFileReads(w.ledger, w.tom.id, 'main'), 0);
+    assert.equal((await markStaleFileReads(w.ledger, w.tom.id, 'main')).marked, 0);
     await sleep(20);
     writeFileSync(join(w.folder, 'note-new.md'), 'new');
-    assert.equal(await markStaleFileReads(w.ledger, w.tom.id, 'main'), 1);
+    assert.equal((await markStaleFileReads(w.ledger, w.tom.id, 'main')).marked, 1);
   } finally { w.cleanup(); }
 });
 
@@ -149,10 +150,44 @@ test('a row from before versions were recorded is found through its journaled ca
     legacy('failed', {}, false);
     legacy('remote', { device: 5 });
     assert.deepEqual(w.ledger.fileCalls(w.tom.id, 'main'), [{ itemId: local, observation: { path, kind: 'read' } }]);
-    assert.equal(await markStaleFileReads(w.ledger, w.tom.id, 'main'), 0);
+    assert.equal((await markStaleFileReads(w.ledger, w.tom.id, 'main')).marked, 0);
     await sleep(20);
     writeFileSync(path, 'new image');
-    assert.equal(await markStaleFileReads(w.ledger, w.tom.id, 'main'), 1);
+    assert.equal((await markStaleFileReads(w.ledger, w.tom.id, 'main')).marked, 1);
     assert.equal(w.ledger.items(w.tom.id, 'main').find(item => item.itemId === local)!.state, 'condensed');
+  } finally { w.cleanup(); }
+});
+
+
+test('returning to an older engine session warns about a stale mark applied on another engine', async () => {
+  const w = world();
+  try {
+    const path = join(w.folder, 'source.txt');
+    writeFileSync(path, 'old');
+    await w.nativeRead(path);
+    await w.versioned();
+    w.engine.caps.sessions = true;
+    const sessions = new SessionStore(w.db);
+    const at = w.clock.now();
+    sessions.save({ agentId: w.tom.id, conversationId: 'main', engine: 'claude', accountId: w.account.id, ref: 'engine-a', generation: 1, cursorSeq: 0, updatedAt: at });
+    w.clock.set(at + 10);
+    writeFileSync(path, 'changed externally');
+    assert.equal((await markStaleFileReads(w.ledger, w.tom.id, 'main')).marked, 1);
+    // Engine B rebuilt the ledger, making the mark globally applied, but A still has the old copy.
+    w.ledger.rebuilt(w.tom.id, 'main', Number.MAX_SAFE_INTEGER);
+    sessions.save({ agentId: w.tom.id, conversationId: 'main', engine: 'codex', ref: 'engine-b', generation: 1, cursorSeq: 0, updatedAt: at + 20 });
+    assert.deepEqual(w.ledger.pendingStale(w.tom.id, 'main'), []);
+    const turn = await buildTurn(w.services, w.plan(w.chat.id), w.request({ runId: 'run_resume' }), w.route, []);
+    assert.equal(turn.session?.ref, 'engine-a');
+    assert.match(turn.prompt.volatile, /source\.txt has changed/);
+  } finally { w.cleanup(); }
+});
+
+test('a timed-out file check is visible in the turn live context', async () => {
+  const w = world();
+  try {
+    const plan = { ...w.plan(w.chat.id), staleCheck: Promise.resolve({ marked: 0, unchecked: 3 }) };
+    const turn = await buildTurn(w.services, plan, w.request({ runId: 'run_timeout' }), w.route, []);
+    assert.match(turn.prompt.volatile, /Not checked for changes this turn: 3 earlier file reads/);
   } finally { w.cleanup(); }
 });
