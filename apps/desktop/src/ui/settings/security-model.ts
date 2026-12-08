@@ -96,7 +96,7 @@ export function switchChoices(key: RowKey): readonly Choice[] {
   if (key === 'pcUse') return [{ value: 'shared', label: 'You too' }, { value: 'team', label: 'Only the team' }];
   if (key === 'read' || key === 'write') return [{ value: 'all', label: 'Everywhere' }, { value: 'chosen', label: 'Chosen folders' }];
   if (key === 'computer') return [{ value: 'yes', label: 'All apps' }, { value: 'chosen', label: 'Chosen apps' }, { value: 'ask', label: 'Ask' }];
-  // 25.11.2026: searching stays open; a new site asks once and joins the list
+  // 25.11.2026: searching stays open; a site not on the list asks ("Allow once" is one call), "Always: this site" adds it
   if (key === 'web') return [{ value: 'yes', label: 'All sites' }, { value: 'chosen', label: 'Chosen sites' }, { value: 'ask', label: 'Ask' }];
   return key === 'otherPcs' || key === 'feedback' ? YES_ASK_NO : YES_ASK;
 }
