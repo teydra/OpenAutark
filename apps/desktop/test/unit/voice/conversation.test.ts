@@ -123,6 +123,7 @@ test('a main work\'s answer with Markdown is read as speech: no markup, the link
   t.reply('ch_a', 'Hier ist die fertige Startseitenfassung:\n\n**Gestaltung, Druck und Webauftritt**\n\nWir unterstützen dich bei Gestaltung, Druck und deinem Webauftritt. Kontaktiere uns – wir freuen uns auf dein Projekt.\n\n[Textdatei öffnen](C:/Users/x/work/calls/website/startseite-neu.txt)');
   assert.deepEqual(t.spoken, ['Hier ist die fertige Startseitenfassung: Gestaltung, Druck und Webauftritt. Wir unterstützen dich bei Gestaltung, Druck und deinem Webauftritt. Kontaktiere uns – wir freuen uns auf dein Projekt. Textdatei öffnen']);
   assert.equal(speakable('- Website: 2.000 €\n- Logo: 1.500 €'), 'Website: 2.000 €. Logo: 1.500 €', 'each list line is its own piece');
+  assert.equal(speakable('- [ ] 1 Zwiebel\n- [x] 1 Karotte'), '1 Zwiebel. 1 Karotte', 'a task list\'s boxes are not read');
 });
 
 // KI-Runde 17.11.2026, fix after the review: a take that arrived while the reply was read was dropped without a trace.

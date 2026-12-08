@@ -13,7 +13,8 @@
 // (stop.ts), the work lines (digest.ts), voice engines (P4), the call row's lines (call-log.ts) or the floor's rules.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { callHolder, callState, type CallRecord } from '../../../shared/model/call.ts';
+import { callDevices, callHolder, callState, type CallRecord } from '../../../shared/model/call.ts';
+import { speakable } from '../../../shared/voice/conversation-parts.ts';
 import {
   CALL_CAPTION_LINES, LAST_WORDS_MS, SHARED_VOICE, type VoiceMouth, type AudioSource, type CallAgentState, type CallCaptionLine, type CallDeltaLine, type CallLiveHub, type CallLiveState,
   type CallPersonState, type CallRole, type CallRoleBy, type CallScope, type CallStopState, type CallVoiceState,
@@ -312,7 +313,7 @@ export class CallLive implements CallLiveHub {
     const logged: LoggedLine = { ...line, seq: entry.nextSeq++ };
     entry.lines.push(logged);
     if (entry.lines.length > LINES_KEPT) entry.lines.splice(0, entry.lines.length - LINES_KEPT);
-    this.caption(entry, { at: line.at, from: captionFrom(line), name: line.name, text: line.text, ...(line.source ? { source: line.source } : {}) });
+    this.caption(entry, { at: line.at, from: captionFrom(line), name: line.name, text: line.who === 'agent' || line.who === 'voice' ? speakable(line.text) : line.text, ...(line.source ? { source: line.source } : {}) }); // what is said reads as said, without Markdown
     if (line.who === 'voice' && entry.state.voice) entry.state = { ...entry.state, voice: { ...entry.state.voice, wordsSpoken: entry.state.voice.wordsSpoken + (line.words ?? 0) } };
     this.touch(entry);
     return logged;

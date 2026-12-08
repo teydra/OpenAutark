@@ -177,7 +177,7 @@ export function voiceRunNote(s: RuntimeServices, agentId: string, text: string):
 /** A quiet line of my own work to this chat (decision 8.2): mine to say in my own words when it fits. */
 export function voiceQuietNote(s: RuntimeServices, agentId: string, text: string): string {
   const name = quiet(() => s.org.get(agentId)?.name, undefined) ?? 'my own work';
-  return `My own work (${name}) wrote this quietly into this chat, for me to say in my own words when it fits: "${flat(quiet(() => s.secrets.redact(text), text), 1200).replace(/"/g, "'")}"`;
+  return `My own work (${name}) wrote this quietly into this chat, for me to say in my own words when it fits – a list or a text to read I do not read out, and what the person has heard I do not say again: "${flat(quiet(() => s.secrets.redact(text), text), 1200).replace(/"/g, "'")}"`;
 }
 
 /** A line my own work posted to this chat while the call runs: the device read it aloud, so the person heard it. */
@@ -186,13 +186,19 @@ export function voiceAloudNote(s: RuntimeServices, agentId: string, text: string
   return `My own work (${name}) said this aloud in the call, so the person has heard it: "${flat(quiet(() => s.secrets.redact(text), text), 1200).replace(/"/g, "'")}"`;
 }
 
-/** The end of the call (decision 8.4): per agent of the chat, whether the call holds something it acts on. */
-export function voiceEndAsk(agents: Array<{ id: string; name: string }>): string {
+/**
+ * The end of the call (decision 8.4): per agent of the chat, whether the call holds something it acts on, and the summary –
+ * both from the lines of this call only (08.12.2026: a call with one "Hallo" was summed up with the question of an earlier
+ * one, which the session knew from the chat). The summary is in the profile language; `en` is what every PC starts with
+ * and says nothing about the person, so there it follows what they spoke.
+ */
+export function voiceEndAsk(agents: Array<{ id: string; name: string }>, language?: string): string {
   return [
     'The call has ended. Nothing I write now is spoken.',
     `One line per agent, for each of these: ${agents.map((one) => one.name).join(', ')}.`,
     'Each line reads "<name>: yes – <what it acts on>" or "<name>: no". A "yes" is something the call gave that agent to do which it does not have yet.',
-    'Last, one line "Summary: <what the call was about and what came out>" – at most 25 words, in the language the person spoke.',
+    'Both come from what was said in this call and nothing else: what I know from before it (this chat, my work, earlier calls) is no part of it, and a call that held only a greeting is just that.',
+    `Last, one line "Summary: <what was said in this call and what came out>" – at most 25 words, ${language ? `written in the profile language (${language})` : 'written in the language of the person\'s own lines of this call, not in the language of this ask'}. The word "Summary:" stays as it is.`,
   ].join('\n');
 }
 

@@ -6,8 +6,9 @@
 // the run. Cost (PR9, agents/turn-cost.ts): only a paid account's real charge is the run's costUsd and the agent's spend; a
 // plan turn keeps its notional list-price cost as notionalUsd, a paid turn without a price is 'unpriced'.
 // 13.11.2026 (owner: output only where addressed): the turn's <chat> blocks were posted by its outbox as they came
-// (agents/chat-out.ts; turn.ts hands it the final text before this phase). What posts here: a call turn's answer – the final
-// text outside blocks plus the blocks to the call's chat (the outbox held them, mid-turn ones too) – spoken and posted in the call's chat (a call that ended during the
+// (agents/chat-out.ts; turn.ts hands it the final text before this phase). What posts here: a call turn's answer – the blocks
+// to the call's chat (the outbox held them, mid-turn ones too), else the final text unless the call's voice answered the person
+// already (net-repeat.ts) – spoken and posted in the call's chat (a call that ended during the
 // turn, or a turn that did not end done: those blocks as a normal line there); engine files (generated
 // images) beside it or into the wake's chat; and one safety net – a person's line woke the turn (its input or a line folded
 // in) and the turn addressed nothing at all: its final text outside blocks goes as a normal message into the chat of that
@@ -186,7 +187,8 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     const files = result.files ?? []; // engine outputs (e.g. generated images) reach a chat as attachments
     let awaited: string | undefined; // the chat of the person's line this turn owed an answer, when it addressed none
     services.db.tx(() => {
-      // A call's answer is spoken: the text outside blocks and the blocks to the call's chat (its outbox left those out).
+      // A call's answer is spoken: the blocks to the call's chat (its outbox left those out); without one, the text outside
+      // blocks – unless the call's voice answered the person already (net-repeat.ts): then it stays in the run log and is not sent to the voice.
       // KI-Runde 17.11.2026 (decision 8.3): only while that call still runs – a call that ended during the turn hears nothing more.
       const call = plan.callId && member && conversationId && callRunning(services, conversationId, plan.callId) ? conversationId : undefined;
       const person = call || out?.addressed ? undefined : personChat(services, plan, request, cursor);
@@ -194,7 +196,9 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       // 17.11.2026 (agents/net-repeat.ts): not into a chat this run already answered (wf send), never a rest of replayed-call records
       const net = person && !mimicked && !answeredAlready(services, { runId: request.runId, agentId, chatId: person, body: rest }) ? person : undefined;
       if (person && !net) services.log.info('unaddressed answer kept in the run log', { agentId, runId: request.runId, conversationId: person, mimicked });
-      const body = call ? [rest, toCallChat(blocks, call, out)].filter(Boolean).join('\n\n') : net ? rest : '';
+      const closing = (chatId: string) => (mimicked || answeredAlready(services, { runId: request.runId, agentId, chatId, body: rest, call: { id: plan.callId!, upTo: turn.lastSeq } }) ? '' : rest);
+      const toRead = call ? toCallChat(blocks, call, out, 'quiet') : '';
+      const body = call ? toCallChat(blocks, call, out, 'aloud') || (toRead ? '' : closing(call)) : net ? rest : ''; // a quiet block is for reading: it stands in the chat, unsaid
       const where = call ?? net ?? (files.length && member ? conversationId : undefined);
       // Seen before the post, so the agent's own line moves its cursor along (ChatService advanceReadIfCaughtUp).
       const seen = Math.max(cursor, readTo);
@@ -203,9 +207,11 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
         const seq = hadTo(request.control, chatId, conversationId);
         if (chatId !== conversationId && seq > 0) services.chats.markRead(chatId, agentId, seq);
       }
+      const callMeta = call ? { call: { id: plan.callId!, participant: `agent:${agentId}`, name: plan.agent.name } } : {};
+      if (toRead) { finalMessage = services.chats.postAgentMessage(call!, agentId, request.runId, { body: toRead, meta: { ...meta, ...callMeta }, silent: true }); todos(services, finalMessage); }
       if (where && (body || files.length)) {
         finalMessage = services.chats.postAgentMessage(where, agentId, request.runId, {
-          body, meta: { ...meta, ...(call ? { call: { id: plan.callId!, participant: `agent:${agentId}`, name: plan.agent.name } } : {}) },
+          body, meta: { ...meta, ...callMeta },
           ...(!body ? { silent: true } : {}), ...(files.length ? { files } : {}),
         });
         todos(services, finalMessage);
@@ -416,8 +422,8 @@ function summaryOf(text: string | undefined): string | undefined {
   return line ? (line.length > 140 ? `${line.slice(0, 140)}…` : line) : undefined;
 }
 
-/** The blocks a turn addressed to `chat` – those its outbox held (mid-turn ones too) and those of `blocks` –, each once, as one line ('' when none). */
-function toCallChat(blocks: Array<{ to: string[]; body: string }>, chat: string, out?: ChatOutbox): string {
-  const bodies = [...(out?.held ?? []), ...blocks].filter((block) => block.to.includes(chat)).map((block) => block.body).filter(Boolean);
+/** The blocks a turn addressed to `chat` – those its outbox held (mid-turn ones too) and those of `blocks` –, each once, as one line ('' when none); `only` takes the said or the quiet ones. */
+function toCallChat(blocks: Array<{ to: string[]; body: string; level?: string }>, chat: string, out?: ChatOutbox, only?: 'aloud' | 'quiet'): string {
+  const bodies = [...(out?.held ?? []), ...blocks].filter((block) => block.to.includes(chat) && (!only || (block.level === 'quiet') === (only === 'quiet'))).map((block) => block.body).filter(Boolean);
   return [...new Set(bodies)].join('\n\n');
 }
