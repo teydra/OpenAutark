@@ -24,6 +24,9 @@ test('each device reads with its own pick, else its default; the PC keeps its ea
     shared('Anna'); // picked on the PC
     assert.equal(heard(), undefined, 'a phone without a pick: its default voice, never the PC\'s pick');
     assert.equal(speech.readingVoice(true), 'Anna', 'the PC\'s window keeps its voice after the update');
+    shared('Piet'); // a phone's voice the old shared setting took over – the PC has no such voice
+    assert.equal(speech.readingVoice(true), undefined, 'the PC reads with its own default, never a voice only another device has');
+    shared('Anna');
 
     speech.pickReadingVoice('Tom');
     assert.equal(heard(), 'Tom', 'the pick made here');

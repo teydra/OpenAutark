@@ -324,14 +324,20 @@ const ownVoice = signal<string | null>(storedVoice());
 /**
  * 08.12.2026: the reading voice belongs to the device that speaks it – its own pick, else its default, never another
  * device's. The shared voice.ttsVoice counts in two cases: a speaker number (the PC's voice, which the PC speaks) and, in
- * the PC's own window while nothing was picked there, the name stored before.
+ * the PC's own window while nothing was picked there, the name stored before – only when this PC has that voice (one the
+ * old shared setting took from a phone is another device's pick: the PC's own default reads instead).
  */
 export function readingVoice(desktop = platform === 'desktop'): string | undefined {
   const own = ownVoice.value;
   if (own) return own;
   const shared = settings.value?.voice?.ttsVoice;
-  return !systemVoicePicked(shared) || (own === null && desktop) ? shared : undefined;
+  if (!systemVoicePicked(shared)) return shared;
+  return own === null && desktop && hasSystemVoice(shared!) ? shared : undefined;
 }
+
+const hasSystemVoice = (name: string): boolean => {
+  try { return typeof speechSynthesis !== 'undefined' && speechSynthesis.getVoices().some((entry) => entry.name === name); } catch { return false; }
+};
 
 export function pickReadingVoice(name: string): void {
   ownVoice.value = name;
