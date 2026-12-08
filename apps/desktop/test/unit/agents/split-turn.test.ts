@@ -14,7 +14,11 @@ import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { PART_STANDS, ULTRA_NOTE } from '../../../src/runtime/context/split-section.ts';
 import { NOTHING_BACK, turnEndedEarly } from '../../../src/runtime/agents/split-turn.ts';
-import { TOLD_ITEM } from '../../../src/runtime/splits/results.ts';
+import { DID_LEAD, TOLD_ITEM } from '../../../src/runtime/splits/results.ts';
+import { SplitServiceImpl } from '../../../src/runtime/splits/service.ts';
+import { SplitRepo } from '../../../src/runtime/store/splits.ts';
+import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
+import { ContextLedgerService } from '../../../src/runtime/context/ledger/service.ts';
 import { recordStart, startOf } from '../../../src/runtime/agents/session-key.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import type { RouteRequest, RuntimeServices, SplitService } from '../../../src/runtime/contracts.ts';
@@ -346,6 +350,45 @@ test('B-080: a done part counts as done only when it brought something back – 
     { runId: 'run_quiet', status: 'failed', retryable: true, error: NOTHING_BACK },
     { runId: 'run_told', status: 'done' },
   ]);
+});
+
+test('what a part did reaches its origin: a step its run made stands under its last words in the "Split results" block', async () => {
+  const h = setup();
+  const ledger = new ContextLedgerService({ services: () => h.s });
+  h.s.ledger = ledger; // as composed (compose/services.ts): wired and listening to the journal
+  const stop = ledger.start();
+  h.db.run(`INSERT OR IGNORE INTO agents (id, name, avatar, created_by, created_at, updated_at) VALUES (?, 'Vic', '{}', 'human', 0, 0)`, [h.agentId]);
+  const started: string[] = [];
+  const dispatcher = {
+    startSplit: (input: { splitId: string }) => { started.push(input.splitId); return 'started' as const; },
+    splitLanes: () => [], stopSplit: () => false, onLaneFree: () => () => {}, activity: () => [], accountsUsable: () => true,
+  } as unknown as RuntimeServices['dispatcher'];
+  const splits = new SplitServiceImpl({
+    db: h.db, bus: h.bus, clock: h.clock, log: h.s.log, repo: new SplitRepo(h.db), runs: h.s.runs, wakes: new WakeQueueImpl({ db: h.db, clock: h.clock }),
+    org: h.s.org, dispatcher: () => dispatcher, services: () => h.s,
+    worktrees: { canIsolate: async () => undefined, open: async () => ({ cwd: 'C:/work', branch: 'b' }), finish: async () => ({ stat: 'no changes' }), merge: async () => ({ outcome: 'merged' as const }), sweep: async () => {} },
+  });
+  h.s.splits = splits;
+  h.s.dispatcher = dispatcher;
+  h.s.runs.start({ id: 'run_split', agentId: h.agentId, conversationId: h.chat.id, trigger: 'message' });
+  splits.create({ agentId: h.agentId, runId: 'run_split', conversationId: h.chat.id, thread: 'main', modeKey: 'general', cwd: 'C:/work' },
+    { goal: 'Cut the launch video', parts: [{ title: 'Middle section', brief: 'Cut the middle section.', needs: 'chain' }] });
+  h.s.runs.finish('run_split', { status: 'done', endedAt: h.clock.now() });
+  splits.afterParentTurn('run_split', 'done');
+  await tick();
+  assert.equal(started.length, 1);
+  h.state.onRun = async (input) => {
+    input.onEvent({ type: 'tool_start', callId: 'c1', name: 'Read', args: { file_path: 'cuts.md' }, own: true });
+    input.onEvent({ type: 'tool_end', callId: 'c1', ok: true, summary: '12 lines' });
+  };
+  await h.runSplit('run_part', splits.turnFor(started[0])!);
+  await tick();
+  const block = splits.pendingResults(h.agentId, 'main')?.text ?? '';
+  stop();
+  const step = h.s.runs.items('run_part').find((item) => item.kind === 'tool_call');
+  assert.ok(step, 'the part made a tool call');
+  assert.ok(block.includes(`Part done: three cuts.\n${DID_LEAD}\n- Read: ${step.data.summary}`), block);
+  assert.deepEqual(ledger.items(h.agentId, `split:${started[0]}`), [], 'its run is still not captured into the context ledger');
 });
 
 test('B-080: a first session on a model without a catalog window forks by the window its engine reported elsewhere', async () => {

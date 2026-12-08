@@ -1,16 +1,14 @@
 // Owner 13.11.2026 ("die letzte Nachricht wird automatisch der Main-Sitzung zurückgegeben", "dass es wirklich wieder
 // verschmelzen kann"): each part returns to its origin on its own as soon as it ends – a wake while its sibling still
 // works, a "Split results" block with only what has not reached the origin yet, gathered per part – and carries what it
-// did on the way: its context ledger as its marks left it (splits/digest.ts – condensed text, else the title,
-// hidden steps out, only its own runs).
+// did on the way: the steps of its own runs' journal (splits/digest.ts; a real turn's step: agents/split-turn.test.ts).
 // Owns: these checks. Never: an engine or the real dispatcher.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { LedgerItem } from '../../../src/shared/model/context-ledger.ts';
-import { splitThread } from '../../../src/shared/model/splits.ts';
-import { DID_LEAD } from '../../../src/runtime/splits/results.ts';
-import { CHAT, part, splitAndEnd, world } from './fixture.ts';
+import { DID_LEAD, stepsText } from '../../../src/runtime/splits/results.ts';
+import { DIGEST_CHARS } from '../../../src/runtime/splits/digest.ts';
+import { CHAT, PARENT, part, splitAndEnd, world, type World } from './fixture.ts';
 
 test('a part comes back on its own while its sibling works; the group closes once both reached the origin', () => {
   const w = world();
@@ -43,29 +41,68 @@ test('a part comes back on its own while its sibling works; the group closes onc
   assert.equal(w.wakes.list('ag_ava').length, 0);
 });
 
-test('what a part did comes with its last words: condensed steps as condensed, kept ones by title, hidden and foreign ones out', () => {
+/** A step as the journal keeps it (tools/registry.ts, agents/turn-attempt.ts). */
+function call(w: World, runId: string, callId: string, name: string, summary: string, ok = true): void {
+  w.runs.item(runId, { kind: 'tool_call', name, effectStatus: 'none', data: { callId, summary } });
+  w.runs.item(runId, { kind: 'tool_result', name, effectStatus: 'none', data: { callId, ok } });
+}
+
+test('what a part did comes with its last words: its steps, thoughts and working notes in order; nothing of its origin', () => {
   const w = world();
   splitAndEnd(w, [part('Research')]);
-  const runId = w.lanes.end(w.lanes.started[0], 'done', { answer: 'Found three suppliers.' });
-  const splitId = w.splits.list({ agentId: 'ag_ava' })[0].splits[0].id;
-  const item = (n: number, patch: Partial<LedgerItem>): LedgerItem => ({
-    agentId: 'ag_ava', conversationId: splitThread(splitId), itemId: `i${n}`, kind: 'tool', runId, order: n, createdAt: n,
-    tokens: 10, title: `step ${n}`, state: 'keep', origin: {} as LedgerItem['origin'], ...patch,
-  });
-  const seen: string[] = [];
-  (w.services as unknown as { ledger: unknown }).ledger = {
-    items: (agentId: string, thread: string) => {
-      seen.push(`${agentId}|${thread}`);
-      return [
-        item(1, { runId: 'run_parent_before_split', title: 'my origin\'s step' }),
-        item(2, { title: 'web.search suppliers' }),
-        item(3, { state: 'condensed', condensed: 'Compared 7 suppliers; 3 deliver within a week.' }),
-        item(4, { state: 'hidden', title: 'a dead end' }),
-      ];
-    },
-  };
+  call(w, PARENT, 'p1', 'web.search', 'my origin\'s step');
+  const runId = w.lanes.lanes.get(w.lanes.started[0])!.runId;
+  call(w, runId, 'c1', 'web.search', 'Searched suppliers with hunter2');
+  w.runs.item(runId, { kind: 'reasoning', effectStatus: 'none', data: { summary: 'Compare delivery times\nthe details', live: false } });
+  w.runs.item(runId, { kind: 'reasoning', effectStatus: 'none', data: { summary: 'still thinking', live: true } });
+  w.runs.item(runId, { kind: 'note', name: 'Update', effectStatus: 'none', data: { text: 'Three deliver within a week.', commentary: true } });
+  call(w, runId, 'c2', 'web.fetch', 'Read the price list', false);
+  call(w, runId, 'c3', 'Bash', 'Ran curl with a token');
+  w.lanes.end(w.lanes.started[0], 'done', { answer: 'Found three suppliers.' });
+  (w.services as unknown as { secrets: unknown }).secrets = { redact: (text: string) => text.replaceAll('hunter2', '[secret]') };
+
   const block = w.splits.pendingResults('ag_ava', CHAT)!.text;
-  assert.deepEqual(seen, [`ag_ava|${splitThread(splitId)}`], 'its own thread');
-  assert.ok(block.includes(`Found three suppliers.\n${DID_LEAD}\n- web.search suppliers\n- Compared 7 suppliers; 3 deliver within a week.`), block);
-  assert.doesNotMatch(block, /a dead end|my origin's step/);
+  assert.ok(block.endsWith(`Found three suppliers.\n${DID_LEAD}\n- web.search: Searched suppliers with [secret]\n- Compare delivery times\n`
+    + '- Three deliver within a week.\n- web.fetch: Read the price list (failed)\n- Bash'), block);
+  assert.doesNotMatch(block, /my origin's step|still thinking|curl|the details/);
+});
+
+test('a part with many steps shows its newest and says how many came before', () => {
+  const w = world();
+  splitAndEnd(w, [part('Long job')]);
+  const runId = w.lanes.lanes.get(w.lanes.started[0])!.runId;
+  for (let n = 1; n <= 80; n++) call(w, runId, `c${n}`, 'files.read', `Read file number ${n} of the long list`);
+  w.lanes.end(w.lanes.started[0], 'done', { answer: 'All read.' });
+  const did = w.splits.pendingResults('ag_ava', CHAT)!.text.split(`${DID_LEAD}\n`)[1];
+  assert.match(did, /^- … \d+ earlier steps \(agents\.split_results \{steps\}\)\n/);
+  assert.ok(did.endsWith('- files.read: Read file number 80 of the long list'), did);
+  assert.ok(did.length < DIGEST_CHARS + 80, String(did.length));
+});
+
+test('an engine\'s own shell call shows its name only, the same in the block and in agents.split_results {steps}', () => {
+  const w = world();
+  const groupId = splitAndEnd(w, [part('Shell')]);
+  const runId = w.lanes.lanes.get(w.lanes.started[0])!.runId;
+  call(w, runId, 'c1', 'Bash', 'curl with a token', false);
+  call(w, runId, 'c2', 'exec', 'script with a token');
+  w.runs.item(runId, { kind: 'tool_call', name: 'exec', effectStatus: 'none', data: { callId: 'c3', summary: 'script without a shell', managed: true } });
+  call(w, runId, 'c4', 'shell.exec', 'npm test');
+  const lines = '- Bash (failed)\n- exec\n- exec: script without a shell\n- shell.exec: npm test';
+  const steps = stepsText(w.runs, w.splits.list({ groupId })[0], 10, 1);
+  assert.ok(steps.endsWith(lines), steps);
+  w.lanes.end(w.lanes.started[0], 'done', { answer: 'Ran them.' });
+  const block = w.splits.pendingResults('ag_ava', CHAT)!.text;
+  assert.ok(block.endsWith(`${DID_LEAD}\n${lines}`), block);
+});
+
+test('without the secrets service nothing of what a part did goes out: only its last words', () => {
+  const w = world();
+  splitAndEnd(w, [part('Unmasked')]);
+  const runId = w.lanes.lanes.get(w.lanes.started[0])!.runId;
+  call(w, runId, 'c1', 'web.search', 'Searched with hunter2');
+  w.lanes.end(w.lanes.started[0], 'done', { answer: 'Done.' });
+  (w.services as unknown as { secrets: unknown }).secrets = undefined;
+  const block = w.splits.pendingResults('ag_ava', CHAT)!.text;
+  assert.ok(block.endsWith('\nDone.'), block);
+  assert.doesNotMatch(block, /hunter2|web\.search/);
 });
