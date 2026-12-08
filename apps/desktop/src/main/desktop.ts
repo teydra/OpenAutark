@@ -85,9 +85,7 @@ export interface Desktop {
   show(): void;
 }
 
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : 'error';
-}
+const errorText = (error: unknown): string => (error instanceof Error ? error.message : 'error');
 
 export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const testMode = options.testData !== null;
