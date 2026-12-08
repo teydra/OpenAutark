@@ -25,10 +25,9 @@
 // Owns: the badges and the details card. Never: invents values (unknown or a passed reset → "–"), polls, or names the provider in text.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { UsageSummary } from '../../shared/model/providers.ts';
+import { PROVIDER_NAMES, type UsageSummary } from '../../shared/model/providers.ts';
 import { Popover } from '../lib/ui.tsx';
 import { isMobile, usage } from '../lib/store.ts';
-import { PROVIDER_NAMES } from '../settings/providers.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { countdown, fiveHourOf, leftOf, nextCredit, quotaLabel, resetCount, resetsAvailableText, shortWait, windowLabel } from '../lib/limits.ts';

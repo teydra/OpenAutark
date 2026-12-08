@@ -5,7 +5,7 @@
 import type { Clock, EngineRegistry, Logger, Paths } from '../contracts.ts';
 import type { Bus } from '../bus.ts';
 import type { Db } from '../db/database.ts';
-import { PROVIDER_NAMES, type Account, type ProviderId } from '../../shared/model/providers.ts';
+import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import type { Supervisor } from '../system/supervisor.ts';
 import type { AwaySignIn, ResetOutcome } from '../../shared/api/methods-providers.ts';
 import type { ExecutableFinder } from './executables.ts';
@@ -71,5 +71,3 @@ export interface AccountServiceDeps {
   enginePrompts?: string;
 }
 
-/** The default label of a new account per provider (also: which providers can be added): the shared names. */
-export const PROVIDER_LABELS: Partial<Record<ProviderId, string>> = PROVIDER_NAMES;

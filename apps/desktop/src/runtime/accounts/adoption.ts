@@ -9,7 +9,7 @@
 // own, cli-homes.ts found, as before) or "Not here" (declineFound = the dismissal "Add again" undoes). Accounts that exist stay.
 // Owns: the report cache, the offers and the consent steps. Never: scans itself (detect.ts), signs in or deletes, reads a token.
 
-import { foundHere, type Account, type DetectionReport, type FoundLogin, type ProviderId } from '../../shared/model/providers.ts';
+import { foundHere, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type ProviderId } from '../../shared/model/providers.ts';
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import path from 'node:path';
@@ -18,7 +18,6 @@ import { homeLoginKey, loginKey, serverKey, whoseKey, type DismissedLogins } fro
 import { envKey } from './env-keys.ts';
 import { loginUnknown } from './detect.ts';
 import { homeKey, oneLogin, sameEmail, type SharedLogin } from './cli-homes.ts';
-import { PROVIDER_LABELS } from './service-shape.ts';
 
 /** Providers whose logins live in a CLI home (default or <accounts>/<provider>/<id>; Antigravity and Copilot CLI only one per PC). */
 export const CLI_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>(['codex', 'claude', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'grok-cli']);
@@ -196,7 +195,7 @@ export class Adoption {
     const existing = rows.find((a) => a.id === login.id || (a.home && homeKey(a.home) === homeKey(login.home)));
     if (existing) return existing;
     const same = rows.filter((a) => a.provider === login.provider).length;
-    const label = PROVIDER_LABELS[login.provider]!;
+    const label = PROVIDER_NAMES[login.provider]!;
     const adopted = this.deps.save({ ...this.deps.blank(login.provider, { auth: 'cli', state: 'unknown', home: login.home, label: same ? `${label} ${same + 1}` : label, ...(login.email ? { email: login.email } : {}), ...(thisPcOnly ? { thisPcOnly: true } : {}) }), id: login.id });
     this.deps.checkOnce(adopted.id);
     return adopted;

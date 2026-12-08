@@ -32,7 +32,6 @@ const STUBS: Record<string, string> = {
     export const shortWait = () => ''; export const windowLabel = (name) => name;`,
   'lib/usage-refresh.ts': 'export const USAGE_REFRESH_MS = 60000; export const refreshUsage = () => {};',
   'feedback/popover-state.ts': 'export const openFeedback = () => {};',
-  'settings/providers.ts': 'export const PROVIDER_NAMES = {};',
   'settings/CompaniesGroup.tsx': `export const DeleteDialog = () => null; export const exportCompany = () => {}; export const importCompany = () => {};
     export const leaveCompany = () => {};`,
   'settings/company-actions.ts': `export const companyLine = () => ''; export const companyMenu = () => [];`,

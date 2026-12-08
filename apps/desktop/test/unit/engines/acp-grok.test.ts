@@ -25,7 +25,8 @@ import { Bus } from '../../../src/runtime/bus.ts';
 import { ManualClock } from '../fakes.ts';
 import type { SpawnFn } from '../../../src/runtime/system/supervisor.ts';
 import { INSTALLABLE_CLIS, isAcpPlan } from '../../../src/shared/model/providers.ts';
-import { cliRowView, INSTALLABLE, needsSignIn, PC_CLIS, PROVIDER_NAMES, providerGroup, SIGN_IN, SIGN_OUT, signInHint } from '../../../src/ui/settings/providers.ts';
+import { cliRowView, INSTALLABLE, needsSignIn, PC_CLIS, providerGroup, SIGN_IN, SIGN_OUT, signInHint } from '../../../src/ui/settings/providers.ts';
+import { PROVIDER_NAMES } from '../../../src/shared/model/providers.ts';
 import { account, acpAgent, fakeFinder, fakeSpawn, testSupervisor, tick } from './fakes.ts';
 
 const DATA = path.resolve('fake-data');

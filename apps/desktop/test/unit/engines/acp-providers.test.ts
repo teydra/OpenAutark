@@ -24,7 +24,8 @@ import type { SpawnFn } from '../../../src/runtime/system/supervisor.ts';
 import type { Account, EngineId, ProviderId } from '../../../src/shared/model/providers.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { NO_MODEL_MESSAGE } from '../../../src/runtime/routing/router.ts';
-import { cliRowView, needsSignIn, PROVIDER_NAMES, providerGroup, SIGN_OUT, signInHint } from '../../../src/ui/settings/providers.ts';
+import { cliRowView, needsSignIn, providerGroup, SIGN_OUT, signInHint } from '../../../src/ui/settings/providers.ts';
+import { PROVIDER_NAMES } from '../../../src/shared/model/providers.ts';
 import { account as routedAccount, agent, mode, setup as routing } from '../models/harness.ts';
 import { acpAgent, fakeFinder, fakeSpawn, testSupervisor, tick, turnInput } from './fakes.ts';
 

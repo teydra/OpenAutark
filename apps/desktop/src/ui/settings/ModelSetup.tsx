@@ -16,7 +16,7 @@
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { envKeyProvider, type DetectionReport, type FoundLogin } from '../../shared/model/providers.ts';
+import { envKeyProvider, PROVIDER_NAMES, type DetectionReport, type FoundLogin } from '../../shared/model/providers.ts';
 import { choose } from '../lib/dialog.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, loadModels, settings } from '../lib/store.ts';
@@ -34,7 +34,7 @@ import type { FormStart } from './connection-check.ts';
 import { ConnectionRow } from './ConnectionRow.tsx';
 import { ActionButton, Row, useBusy } from './controls.tsx';
 import { SignInSheet } from './SignInSheet.tsx';
-import { cliRowView, groupAccounts, needsSignIn, PC_CLIS, PROVIDER_NAMES, providerGroup, stateLabel } from './providers.ts';
+import { cliRowView, groupAccounts, needsSignIn, PC_CLIS, providerGroup, stateLabel } from './providers.ts';
 import { foundText } from './extra-usage.ts';
 
 type Cli = DetectionReport['clis'][number];

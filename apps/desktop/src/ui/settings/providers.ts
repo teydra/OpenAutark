@@ -11,7 +11,6 @@ import { accountOrder } from '../../shared/model/account-order.ts';
 import { extraUsageAllowed } from '../../shared/model/plan-quota.ts';
 import { quotaLabel } from '../lib/limits.ts';
 
-export { PROVIDER_NAMES };
 
 export type ProviderGroup = 'plans' | 'api' | 'local';
 
