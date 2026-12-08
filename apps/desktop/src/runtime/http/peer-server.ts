@@ -25,6 +25,7 @@ import { KvRepo } from '../store/kv.ts';
 import { isBusy, listenOn } from './listen.ts';
 import { PeerRoutes, type PeerListenMode, type PhoneAccept } from './peer.ts';
 import { PortKeeper, type PortMap } from './portmap.ts';
+import { loggedPortMap } from './portmap-log.ts';
 import type { MeshAccept, PairingHttp } from './types.ts';
 
 export type PeerMode = PeerListenerState['mode'];
@@ -130,7 +131,7 @@ export class PeerServer {
     this.deps = deps;
     this.routes = new PeerRoutes({ pairing: deps.pairing, mesh: deps.mesh, phones: deps.phones, log: deps.log, interfaces: deps.interfaces, allowedHosts: deps.allowedHosts });
     // The router's outside address joins the addresses when it maps (or leaves them): the linked PCs hear it at once.
-    this.keeper = deps.portmap ? new PortKeeper(deps.portmap, (url) => { this.deps.log().info('peer port mapping', { mapped: Boolean(url) }); this.announce(); }) : undefined;
+    this.keeper = deps.portmap ? new PortKeeper(loggedPortMap(deps.portmap, () => this.deps.log()),(url) => { this.deps.log().info('peer port mapping', { mapped: Boolean(url) }); this.announce(); }) : undefined;
   }
 
   /** Subscribes to device/settings events and opens the listener if it is needed now. */
