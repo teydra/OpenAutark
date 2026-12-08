@@ -353,6 +353,7 @@ final class UseBubble {
         density = service.getResources().getDisplayMetrics().density;
         int dp4 = Math.round(4 * density);
         view = new LinearLayout(service);
+        view.setId(R.id.autark_ai_bar); // phone.ui_tree with bubble knows it by this
         view.setOrientation(LinearLayout.VERTICAL);
         // opaque (task_fcse84jh, S9: the app's text ran through "… is using this phone" and its Pause and ✕)
         LinearLayout pill = new LinearLayout(service);

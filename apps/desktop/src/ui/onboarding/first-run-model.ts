@@ -5,13 +5,15 @@
 // choice) and About you (AboutCard.tsx) –, whether any model can answer (the AI card's Continue, the Tasks page's "No AI" notice),
 // whether the AI card asks for paid use (a key billed per use),
 // the About card's profile write (name, company; its security mode is settings/security-model.ts firstRunSecurity) and
+// what the About card preselects (aboutDefaults) and
 // that the Connect card (ConnectCard.tsx, "Enter a code") ends the layer once joining sets the step 'done' (the runtime does).
 // Owns: these pure checks. Never: reads signals, calls the runtime or renders.
 
 import { welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { MEDIA_ONLY_PROVIDERS, type Account, type AccountState, type ModelInfo } from '../../shared/model/providers.ts';
-import type { OnboardingStep, Settings } from '../../shared/model/system.ts';
+import type { SecurityMode } from '../../shared/model/security-settings.ts';
+import { securityOf, type OnboardingStep, type Settings } from '../../shared/model/system.ts';
 import { isChatModel } from '../lib/model-fit.ts';
 
 /** The cards in order ('done' ends the layer; the choice before them is no numbered card). */
@@ -85,6 +87,20 @@ export function profilePatch(current: Partial<Pick<Settings['profile'], 'name' |
   if (next.company !== (current?.company ?? '')) patch.company = next.company;
   if (language && language !== welcomeLanguage(current?.language)) patch.language = language; // 'de-AT' left as Deutsch stays 'de-AT'
   return Object.keys(patch).length ? patch : undefined;
+}
+
+/**
+ * 08.12.2026 (task 3.1.83): what the About card shows before the person chooses. Only a company in its first ever run
+ * gets Secure and an unticked "Public library". The settings cannot tell: every read is filled with the defaults
+ * (Trust AI, publish on), and those stay as they are, so an update changes no company. A company that ran before – its
+ * first run is completed, or, after "Set up team again" cleared that flag, some chat has a line – sees what is in force.
+ */
+export function aboutDefaults(
+  settings: Pick<Settings, 'onboarding' | 'security' | 'library'> | null | undefined,
+  chats: readonly { lastMessageAt?: number }[],
+): { mode: SecurityMode; share: boolean } {
+  const ranBefore = Boolean(settings?.onboarding?.completed) || chats.some((chat) => chat.lastMessageAt !== undefined);
+  return ranBefore ? { mode: securityOf(settings ?? undefined).mode, share: settings?.library?.publish !== false } : { mode: 'secure', share: false };
 }
 
 /**

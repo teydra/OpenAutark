@@ -31,8 +31,10 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * [x, y, ms, element …]}], clickables: [[l, t, r, b] …], changed}` – ✕ answers 'cancelled', no ✓ in time 'timeout'; 'gesture'
  * (args `{strokes: [{t, d, points: [x, y …]}], expect: {pkg?, locked?, width, height, rotation?}}`) replays strokes once when
  * `expect` still holds, else 'conflict' with nothing touched. An older app answers "Unknown step record."
+ * Autark's own overlays: 'screenshot' and 'ui_tree' with `{bubble: true}` include them and answer `bubble: true` (an older
+ * app ignores the argument); 'bubble_tap' `{x, y}` is a tap the to-do button takes (an older app: "Unknown step bubble_tap.").
  */
-export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'files' | 'record' | 'gesture';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'files' | 'record' | 'gesture';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;

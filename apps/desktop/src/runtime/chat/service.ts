@@ -62,6 +62,7 @@ import { addressedAgents, applyStickyModel, cleanSettings, modelTag, withoutChoi
 import { buildSummaries, isHidden } from './summary.ts';
 import { ChatLive, handedChat } from './live.ts';
 import { isPersonId } from '../../shared/model/people.ts';
+import { heardThroughPort } from '../../shared/model/call.ts';
 import '../contracts/people.ts';
 
 /** The lifecycle's deps plus settings (the human's profile name as an @mention alias, chat/mentions.ts). */
@@ -216,7 +217,8 @@ export class ChatServiceImpl implements ChatService {
         throw new WorkforceError('forbidden', 'Only members can post in this chat.', { details: { conversationId: conversation.id } });
       }
       // B-078 D7: a 1:1 stays two – the owner's line in two agents' 1:1 is posted without joining it.
-      if (authorKind === 'human' && !memberIds.has(input.authorId) && !conversation.settings.direct) {
+      // The Audio Port is another program's microphone: what it heard is no visit, so a room of agents stays theirs.
+      if (authorKind === 'human' && !memberIds.has(input.authorId) && !conversation.settings.direct && !heardThroughPort(message.meta)) {
         this.convs.upsertMember({ conversationId: conversation.id, memberId: input.authorId, kind: 'human', role: 'member', readSeq: conversation.lastSeq, joinedAt: now });
       }
       let chose = authorKind === 'human' && applyStickyModel(conversation, message, input, members); // a person's choice only

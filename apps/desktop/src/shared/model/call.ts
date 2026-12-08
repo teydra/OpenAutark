@@ -148,6 +148,12 @@ export function callState(record: Pick<CallRecord, 'ring' | 'endedAt'>, now: num
   return record.endedAt === undefined ? 'running' : 'ended';
 }
 
+/** The Audio Port's device key: a program on this PC speaks into and hears a call through it (runtime/calls/audio-port). */
+export const AUDIO_PORT_LEG = 'audio-port';
+
+/** A line heard through the Audio Port. Sent as "person" it counts as their words, but they opened no chat to say it. */
+export const heardThroughPort = (meta: Message['meta']): boolean => meta.call?.participant === `device:${AUDIO_PORT_LEG}`;
+
 /** B-081: who holds the call row – its PC and participant (device key 'pc' is the same on every PC). */
 export function callHolder(record: Pick<CallRecord, 'pc' | 'participant'>): string {
   return `${record.pc ?? ''}/${record.participant}`;

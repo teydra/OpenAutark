@@ -321,7 +321,14 @@ public final class TodoTest {
         // The AI's screenshot and the button's both go through capture(), which hides the bubble and the button for the frame.
         // (29.11.2026: a hide that ran late is logged, no longer "no screenshot" – ShotWaitTest pins that.)
         check(service.contains("bubble.hideForShot()") && service.contains("button.hideForShot()") && service.indexOf("button.hideForShot()") < service.indexOf("takeScreenshot("));
-        check(service.contains("full = capture();") && service.split("takeScreenshot\\(", -1).length == 2); // one screenshot path
+        check(service.contains("full = capture(Long.MAX_VALUE, false, asSeen);") && service.split("takeScreenshot\\(", -1).length == 2); // one screenshot path
+        // The overlays stay in a picture only when the AI asks for them: every other capture hides them (the person's Send).
+        check(service.contains("{ return capture(deadline, waitForKeyboard, false); }") && service.contains("{ return capture(Long.MAX_VALUE, false); }")
+                && service.split("capture\\(Long.MAX_VALUE, false, ", -1).length == 2);
+        // bubble_tap lets the to-do button take the AI's finger; the AI's own bubble (Pause, ✕, its answers) never does.
+        check(service.contains("TodoButton button = onTodo ? null : todo;") && service.contains("bubble.passThrough(true);") && !service.contains("if (!onTodo) bubble.passThrough"));
+        check(button.contains("root.setId(R.id.autark_todo);")
+                && source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java").contains("view.setId(R.id.autark_ai_bar);"));
         // Collapsed it never takes key focus or touches outside itself.
         check(button.contains("FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL"));
         check(button.contains("if (next != Look.PANEL) endTyping();"));
@@ -374,6 +381,9 @@ public final class TodoTest {
         // pass through the dot too; a hold ends with its window; dictated words reach the typing field.
         check(service.contains("AccessibilityNodeInfo root = front();") && service.contains("AccessibilityNodeInfo front = front();") && service.split("getRootInActiveWindow", -1).length == 2);
         check(service.contains("if (button != null) button.passThrough(true);") && service.contains("BubbleTyping.aiGesture("));
+        // Review 08.12.2026 (#341): with bubble taps the AI reaches the panel – Send, Call and the dot's end-call stay the person's
+        check(button.contains("\"Send as a task\", () -> { if (!aiTap()) submit(); })") && button.contains("\"Call\", () -> { if (!aiTap()) call(); })")
+                && button.contains("if (calling != null) { if (!aiTap()) endCall(); }") && button.contains("if (!BubbleTyping.aiTouch()) return false;"));
         check(button.contains("dropHold(); // a hold whose window went") && button.contains("if (typing) BubbleTyping.set(text, caret);"));
         // Send while recording: the words first, then it sends
         check(button.contains("sendAfter = picture;") && button.contains("submit(words, picture);"));

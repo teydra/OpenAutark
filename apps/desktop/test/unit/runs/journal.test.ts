@@ -76,11 +76,11 @@ test('item data is truncated', () => {
 test('updateItem merges data: settling an effect keeps the call\'s category and raised category', () => {
   const { journal } = setup();
   journal.start({ id: 'run_1', agentId: 'ag_1', trigger: 'task' });
-  const call = journal.item('run_1', { kind: 'tool_call', name: 'browser.act', data: { callId: 'c1', summary: 'click Pay', category: 'device', raised: 'spend' }, effectStatus: 'pending' });
+  const call = journal.item('run_1', { kind: 'tool_call', name: 'browser.act', data: { callId: 'c1', summary: 'click Pay', category: 'device', raised: 'write_system' }, effectStatus: 'pending' });
   journal.updateItem(call.id, { effectStatus: 'unknown', data: { callId: 'c1', summary: 'click Pay', ms: 12, externalId: undefined } });
   const saved = journal.items('run_1')[0];
   assert.equal(saved.effectStatus, 'unknown');
-  assert.deepEqual(saved.data, { callId: 'c1', summary: 'click Pay', category: 'device', raised: 'spend', ms: 12 });
+  assert.deepEqual(saved.data, { callId: 'c1', summary: 'click Pay', category: 'device', raised: 'write_system', ms: 12 });
   journal.updateItem(call.id, { data: { summary: 'click Pay now' } });
   assert.equal(journal.items('run_1')[0].data.summary, 'click Pay now', 'a field given again wins');
 });

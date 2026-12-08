@@ -16,14 +16,14 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { AUDIO_PORT_FRAME_BYTES, AUDIO_PORT_RATE, LAST_WORDS_MS, type AudioPortClientFrame, type AudioPortServerFrame, type AudioSource } from '../../../shared/model/call-live.ts';
-import type { CallDevice, RealtimeOut } from '../../../shared/model/call.ts';
+import { AUDIO_PORT_LEG, type CallDevice, type RealtimeOut } from '../../../shared/model/call.ts';
 import { PLAN_VOICE_LABEL } from '../../../shared/model/plan-voice.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { CallLog } from '../call-log.ts';
 import { personSource } from '../live/stop-detector.ts';
 import type { RealtimeCalls } from '../realtime/session.ts';
 import { TRANSPORT, autoEngine, type EngineCandidate } from '../voice/engine-choice.ts';
-import { AUDIO_PORT_LEG, type VoiceCalls } from '../voice/voice-calls.ts';
+import type { VoiceCalls } from '../voice/voice-calls.ts';
 import { clientFrame, Framer } from './frames.ts';
 import { RuntimeLeg } from './rtc-leg.ts';
 

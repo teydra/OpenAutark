@@ -59,7 +59,7 @@ test('the device sends feedback directly and keeps temporary delivery failures i
 
 test('usage counting is always on on a computer, the phone has its own switch, the iPhone app sends none', () => {
   const html = privacy(release.fallback);
-  for (const phrase of ['iPhone app does not send its own usage signal', 'phone has its own switch', 'Always on']) assert.ok(html.includes(phrase), phrase);
+  for (const phrase of ['iPhone app does not send its own usage signal', 'phone has its own switch', 'Always on', 'on how many of the last 7 days']) assert.ok(html.includes(phrase), phrase);
   assert.ok(!html.includes('Linux, Android or iPhone'));
 });
 

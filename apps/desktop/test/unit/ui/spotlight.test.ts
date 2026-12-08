@@ -5,7 +5,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SHEET_BELOW, SPOTLIGHT_STEPS, holeOf, isTarget, keyStep, passOver, placeBubble, sameBox } from '../../../src/ui/tour/spotlight-steps.ts';
+import { readFileSync } from 'node:fs';
+import { SHEET_BELOW, SPOTLIGHT_STEPS, holeOf, isTarget, keyStep, passOver, placeBubble, sameBox, visiblePart } from '../../../src/ui/tour/spotlight-steps.ts';
 
 const VIEW = { width: 1280, height: 800 };
 const BUBBLE = { width: 320, height: 120 };
@@ -52,6 +53,44 @@ test('on a phone a hole at the bottom (the composer) gets the sheet at the top, 
   const phone = { width: 375, height: 812 };
   assert.deepEqual(placeBubble({ left: 320, top: 750, width: 44, height: 44 }, { width: 320, height: 130 }, phone), { kind: 'sheet', top: true });
   assert.deepEqual(placeBubble({ left: 320, top: 40, width: 44, height: 44 }, { width: 320, height: 130 }, phone), { kind: 'sheet', top: false });
+});
+
+// 08.12.2026 (Sara's first-setup finding), the boxes measured on a 1280×595 window right after Start.
+test("the bubble leaves the newest message's text free: beside the target or at the window's foot", () => {
+  const view = { width: 1280, height: 595 };
+  const bubble = { width: 320, height: 150 };
+  const greeting = { left: 432, top: 80, width: 760, height: 326 };
+  const covers = (spot: { left: number; top: number }) => spot.left < 1192 && 432 < spot.left + 320 && spot.top < 406 && 80 < spot.top + 150;
+  const at = (target: { left: number; top: number; width: number; height: number }) => placeBubble(holeOf(target, view), bubble, view, greeting);
+  const steps = {
+    feedback: at({ left: 1236, top: 8, width: 32, height: 32 }),
+    talk: at({ left: 739, top: 8, width: 32, height: 32 }),
+    add: at({ left: 446, top: 530, width: 32, height: 32 }),
+    send: at({ left: 1143, top: 528, width: 36, height: 36 }),
+  };
+  assert.deepEqual(steps.feedback, { kind: 'foot', left: 944, top: 429 });
+  assert.deepEqual(steps.talk, { kind: 'foot', left: 595, top: 429 });
+  assert.deepEqual(steps.add, { kind: 'beside', left: 108, top: 429 });
+  assert.deepEqual(steps.send, { kind: 'beside', left: 805, top: 429 });
+  for (const [name, spot] of Object.entries(steps)) assert.ok(spot.kind !== 'sheet' && !covers(spot), `${name} keeps off the greeting`);
+});
+
+test('text to keep free changes nothing where the usual place does not cover it, or no place would be free', () => {
+  const view = { width: 1280, height: 800 };
+  const hole = { left: 1230, top: 2, width: 44, height: 44 };
+  const usual = { kind: 'below', left: 944, top: 58 };
+  assert.deepEqual(placeBubble(hole, BUBBLE, view, { left: 432, top: 300, width: 760, height: 326 }), usual, 'a greeting lower down');
+  assert.deepEqual(placeBubble(hole, BUBBLE, view, { left: 0, top: 0, width: 1280, height: 800 }), usual, 'text everywhere');
+  assert.deepEqual(placeBubble(hole, BUBBLE, { width: SHEET_BELOW - 1, height: 800 }, { left: 0, top: 0, width: 100, height: 100 }), { kind: 'sheet', top: false }, 'a narrow window keeps its sheet');
+});
+
+test('the text to keep free is what shows of the newest message, and the overlay measures it', () => {
+  const frame = { left: 344, top: 48, width: 936, height: 436 };
+  assert.deepEqual(visiblePart({ left: 432, top: -115, width: 760, height: 521 }, frame), { left: 432, top: 48, width: 760, height: 358 });
+  assert.equal(visiblePart({ left: 432, top: -300, width: 760, height: 200 }, frame), undefined, 'scrolled out');
+  const overlay = readFileSync(new URL('../../../src/ui/tour/Spotlight.tsx', import.meta.url), 'utf8');
+  assert.match(overlay, /'\.message-scroller \.message-content'/);
+  assert.match(overlay, /placeBubble\(hole, \{ width: BUBBLE_W, height \}, view, keep \?\? undefined\)/);
 });
 
 test('a gone target is passed over in the direction of the last move; back from the first step turns forwards', () => {

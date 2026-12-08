@@ -11,8 +11,7 @@ import { DecisionHub } from '../decision/service.ts';
 import { LlmDecisionBackend } from '../decision/llm-fallback.ts';
 import { SystemOneBackend } from '../decision/systemone.ts';
 import { createEngineRunner } from '../decision/engine-runner.ts';
-import { leanReady, leanRunner } from '../engines/lean-codex.ts';
-import { USE_AUTO, useValue } from '../../shared/model/models-uses.ts';
+import { leanDecides, leanRunner } from '../engines/lean-codex.ts';
 
 export function createDecisionHub(services: () => RuntimeServices): DecisionHub {
   const s = services;
@@ -30,10 +29,9 @@ export function createDecisionHub(services: () => RuntimeServices): DecisionHub 
   return new DecisionHub({
     backends: [
       new SystemOneBackend({ services: s, now: () => s().clock.now() }), // a connection on the decision protocol, when there is one
-      // The same question and schema as the way below, on another runner. Only the router's picks here, and beside it the
-      // company picture's digest – the two jobs the owner asked the lean call for: its endpoint is undocumented, so it
-      // serves no other decision until the router's replay test shows that it holds.
-      new LlmDecisionBackend(leanRunner(s), (request) => request?.purpose === 'route' && useValue(s().settings.get().routing, 'decision') === USE_AUTO && leanReady(s()), () => s().clock.now(), 'codex-lean'),
+      // The same question and schema as the way below, on another runner – only for the jobs the owner allowed the lean
+      // call (engines/lean-codex.ts leanDecides, the one rule the call gate reads too).
+      new LlmDecisionBackend(leanRunner(s), (request) => leanDecides(s(), request?.purpose), () => s().clock.now(), 'codex-lean'),
       new LlmDecisionBackend(runner, () => s().catalog.list().some((model) => model.available), () => s().clock.now()),
     ],
     redact: (text) => s().secrets.redact(text),

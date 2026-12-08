@@ -484,6 +484,7 @@ final class TodoButton {
                 return super.dispatchTouchEvent(event);
             }
         };
+        root.setId(R.id.autark_todo); // phone.ui_tree with bubble knows it by this
         dot = makeDot();
         tab = makeTab();
         panel = makePanel();
@@ -1217,7 +1218,7 @@ final class TodoButton {
         headLabel.setEllipsize(TextUtils.TruncateAt.END);
         headLabel.setPadding(dp(4), dp(6), dp(4), dp(6));
         head.addView(headLabel, new LinearLayout.LayoutParams(0, -2, 1));
-        callIcon = icon(R.drawable.ic_todo_call, german ? "Anrufen" : "Call", this::call);
+        callIcon = icon(R.drawable.ic_todo_call, german ? "Anrufen" : "Call", () -> { if (!aiTap()) call(); });
         callIcon.setOnLongClickListener((v) -> { if (!busy) togglePick(); return true; });
         head.addView(callIcon);
         head.addView(icon(R.drawable.ic_todo_close, german ? "Zuklappen" : "Collapse", this::collapse));
@@ -1275,7 +1276,7 @@ final class TodoButton {
         input.addView(field, new LinearLayout.LayoutParams(0, -2, 1));
         mic = icon(R.drawable.ic_todo_mic, german ? "Diktieren" : "Dictate", this::dictate);
         input.addView(mic);
-        input.addView(icon(R.drawable.ic_todo_send, german ? "Als Aufgabe senden" : "Send as a task", this::submit));
+        input.addView(icon(R.drawable.ic_todo_send, german ? "Als Aufgabe senden" : "Send as a task", () -> { if (!aiTap()) submit(); }));
         view.addView(input, new LinearLayout.LayoutParams(-1, -2));
         line = new TextView(service);
         line.setTextColor(Color.argb(220, 255, 255, 255));
@@ -2465,6 +2466,13 @@ final class TodoButton {
         if (field != null) setText("");
         if (strip != null) renderStrip();
         refreshHead(); // no draft now: the head follows the phone's call target again
+    }
+
+    /** An AI tap on Send or Call stays the person's. */
+    private boolean aiTap() {
+        if (!BubbleTyping.aiTouch()) return false;
+        say(german ? "Senden und Anrufen bleiben bei dir – die KI tippt das nicht." : "Send and Call stay yours – the AI doesn't tap them.");
+        return true;
     }
 
     /** Open the same page and outgoing-call path as the in-app call. The draft stays in the bubble. */
