@@ -27,12 +27,13 @@ export const RETRY_LABEL = 'Update failed. Click to try again.';
 
 /**
  * What the person reads while the window closes for the install (B-078): the app comes back by itself, so nobody waits
- * at a closed window wondering. Linux only swaps one file; Windows runs the installer, a Mac swaps its bundle.
+ * at a closed window wondering. An AppImage only swaps one file; a .deb is unpacked by apt (needsPassword), Windows
+ * runs the installer, a Mac swaps its bundle.
  */
-export function installingText(state: Pick<UpdateState, 'availableVersion' | 'message'> | null, platform?: string): string {
+export function installingText(state: Pick<UpdateState, 'availableVersion' | 'message' | 'needsPassword'> | null, platform?: string): string {
   if (state?.message) return state.message; // a .deb: the system's password window is open
   const version = state?.availableVersion ? ` ${state.availableVersion}` : ' the update';
-  return `Autark is installing${version} and opens again by itself in ${platform === 'linux' ? 'a few seconds' : 'about a minute'}.`;
+  return `Autark is installing${version} and opens again by itself in ${platform === 'linux' && !state?.needsPassword ? 'a few seconds' : 'about a minute'}.`;
 }
 
 /** The rail/compact control, or null when nothing needs the person. */

@@ -15,6 +15,7 @@ import type { HelperLaunch } from '../../../src/main/updates/install-helper.ts';
 import { InstallRefused, type Updater } from '../../../src/main/updates/update-service.ts';
 import { DesktopUpdates, updateFromElsewhere } from '../../../src/main/updates-wiring.ts';
 import { aboutUpdateAction, installingText, updateControl } from '../../../src/ui/shell/update-control.ts';
+import { awayText, type ConnectionFacts } from '../../../src/ui/shell/connection-line.ts';
 import { desktopDeps, fakeUpdater, settle } from './update-fakes.ts';
 
 const linux = { skip: process.platform !== 'linux' && 'the root script runs in /bin/sh with coreutils' };
@@ -211,6 +212,11 @@ test('.deb: never by itself – not when idle, and not asked from another PC', a
   updates.dispose();
 });
 
-test('.deb: while the system asks, the entry says so', () => {
+test('.deb: while the system asks, the entry says so; while apt unpacks it names the minute and no engine line', () => {
   assert.equal(installingText({ availableVersion: '0.4.0', message: 'Type your password in the system window to install 0.4.0.' }, 'linux'), 'Type your password in the system window to install 0.4.0.');
+  assert.match(installingText({ availableVersion: '0.4.0', needsPassword: true }, 'linux'), /in about a minute/);
+  assert.match(installingText({ availableVersion: '0.4.0' }, 'linux'), /in a few seconds/);
+  const away: ConnectionFacts = { status: 'closed', loaded: true, loadError: null, refused: null, down: true, downSince: 0, cachedAt: null, pc: '', outdated: null, desktop: true, phoneApp: false, chatOpen: false, lostText: '', now: 0 };
+  assert.match(awayText(away)!, /engine is not answering/);
+  assert.equal(awayText({ ...away, installing: true }), null);
 });
