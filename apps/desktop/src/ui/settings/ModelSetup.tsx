@@ -20,7 +20,7 @@ import { rpc } from '../lib/rpc.ts';
 import { accounts, loadModels, settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
-import { PlanButtons, usePlanRescan } from '../onboarding/plan-actions.tsx';
+import { PlanAgain, PlanButtons, reopenPlan, usePlanRescan } from '../onboarding/plan-actions.tsx';
 import { planFlow } from '../onboarding/plan-status.ts';
 import { PLAN_PROVIDERS } from '../onboarding/plan-setup.ts';
 import { SignInLink } from '../onboarding/sign-in-link.tsx';
@@ -169,9 +169,10 @@ export function ModelSetup(props: { children?: ComponentChildren; everyPlan?: bo
         <PlanButtons report={() => report} />
         <Button variant="secondary" class="small" aria-pressed={form === 'api'} onClick={() => toggle('api')}>API key</Button>
         <Button variant="secondary" class="small" aria-pressed={form === 'local'} onClick={() => toggle('local')}>Local server</Button>
-        <SignInLink url={view?.url} />
+        <SignInLink url={view?.url} onOpen={reopenPlan} />
       </div>
       <p class={`model-setup-status${view?.tone ? ` ${view.tone}` : ''}`} role="status" title={view?.text}>{view?.text ?? ''}</p>
+      <PlanAgain />
       {form && <ConnectionForm key={form} kind={form} onDone={() => setForm(null)} {...(form === 'local' && server ? { found: server } : {})} />}
       <SignInSheet />
     </>

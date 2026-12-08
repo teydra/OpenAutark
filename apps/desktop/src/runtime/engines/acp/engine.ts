@@ -24,6 +24,7 @@ import type { Supervisor } from '../../system/supervisor.ts';
 import type { FetchFn } from '../http/common.ts';
 import { AcpProcess, type AcpLaunch, type LiveSession } from './process.ts';
 import { AcpRpcError, METHOD_NOT_FOUND, isAuthError, type AuthMethod } from './protocol.ts';
+import { ACP_SIGN_IN_MS } from './providers.ts';
 import { listing, parseConfig, type SessionConfig } from './config.ts';
 import { McpProxy } from './mcp-proxy.ts';
 import { HUB } from './updates.ts';
@@ -147,21 +148,22 @@ export class AcpEngine implements Engine {
   }
 
   /**
-   * ACP authenticate (the agent runs its own sign-in, e.g. a browser OAuth). True when it succeeded, false when it timed
-   * out or the agent went away; the agent's own error answer is thrown (AF-024: Google's refusal must reach the person).
+   * ACP authenticate (the agent runs its own sign-in, e.g. a browser OAuth). True when it succeeded, 'timeout' after
+   * ACP_SIGN_IN_MS without an answer (08.12.2026: the person hears it), false when the agent went away; the agent's own
+   * error answer is thrown (AF-024: Google's refusal must reach the person).
    */
-  async authenticate(account: Account, methodId?: string): Promise<boolean> {
+  async authenticate(account: Account, methodId?: string): Promise<boolean | 'timeout'> {
     const proc = await this.process(account);
     const id = methodId ?? proc.info.authMethods[0]?.id;
     if (!id || !proc.info.authMethods.some((method) => method.id === id)) return false;
     const end = proc.hold();
     try {
-      await proc.conn.request('authenticate', { methodId: id }, 5 * 60_000);
+      await proc.conn.request('authenticate', { methodId: id }, ACP_SIGN_IN_MS);
       this.offers.delete(account.id);
       return true;
     } catch (error) {
       if (error instanceof AcpRpcError && error.kind === 'remote' && error.message) throw error;
-      return false;
+      return error instanceof AcpRpcError && error.kind === 'timeout' ? 'timeout' : false;
     } finally { end(); }
   }
 
