@@ -126,7 +126,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   // MM4 video keyframes run in a hidden window – never the person's window.
   const hidden = hiddenWindows({ blobsDir: paths.blobs, previewDir: paths.previews, previewScript: () => readFileSync(paths.previewPage, 'utf8') });
   const capture = new Capture({
-    screen,
+    screen, platform: process.platform,
     getSources: sourceOptions => desktopCapturer.getSources(sourceOptions),
     appContents: () => appWindow?.browserWindow?.webContents ?? null,
     // B-055: the feedback shot includes the side browser's native view (capture.ts windowLayers)
