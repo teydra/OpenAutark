@@ -10,7 +10,7 @@ declare module '../api/methods.ts' {
     'notes.get': { params: { conversationId: string }; result: ChatNotes };
     /** The same without the text – whether the chat has notes (version > 0) and who changed them last. */
     'notes.meta': { params: { conversationId: string }; result: NotesMeta };
-    /** Replaces the text (last write wins); `baseVersion` (the version the editor loaded) is accepted and not needed. */
+    /** Replaces the text (last write wins); `baseVersion` is still accepted from older editors and ignored. */
     'notes.save': { params: { conversationId: string; text: string; baseVersion?: number }; result: ChatNotes };
   }
 }

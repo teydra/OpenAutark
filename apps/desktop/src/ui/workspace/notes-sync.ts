@@ -1,10 +1,10 @@
 // A chat's shared notes in the pane's Notes tab, kept in step with the runtime the simple way: load
-// (notes.get); save after a pause in typing and when the tab closes (notes.save on the version it was
-// made on – when someone changed the notes meanwhile, the save is made again on the newer version:
-// the last write wins, and the runtime keeps every version); and when someone else changed them (the
-// notes.updated event, a reconnect, the field getting focus) the newer text is loaded while nothing
-// typed waits, so the line under it says "Updated by <agent>".
-// Owns: that loop. Never: merges texts or shows the history (an agent restores a version on request).
+// (notes.get); save after a pause in typing and when the tab closes (notes.save replaces the whole text:
+// the last write wins, also over a version someone saved meanwhile – the runtime neither refuses it nor
+// keeps the older text, runtime/notes/store.ts); and when someone else changed them (the notes.updated
+// event, a reconnect, the field getting focus) the newer text is loaded while nothing typed waits, so
+// the line under it says "Updated by <agent>".
+// Owns: that loop. Never: merges texts, sends a base version or keeps a history.
 
 import { signal } from '@preact/signals';
 import type { ChatNotes } from '../../shared/model/notes.ts';
@@ -25,9 +25,7 @@ export interface NotesState {
 
 export interface NotesCalls {
   get(): Promise<ChatNotes>;
-  save(text: string, baseVersion: number): Promise<ChatNotes>;
-  /** The runtime refused a save made on an older version. */
-  conflict(error: unknown): boolean;
+  save(text: string): Promise<ChatNotes>;
   errorText(error: unknown): string;
 }
 
@@ -79,25 +77,19 @@ export class NotesSync {
   }
 
   private async send(): Promise<void> {
-    for (let attempt = 0; attempt < 3; attempt++) { // typed on while saving, or a newer version came between
+    for (let attempt = 0; attempt < 3; attempt++) { // typed on while saving: the newer text goes too
       const now = this.state.peek();
       if (!now.dirty || !now.loaded) return;
       this.state.value = { ...now, saving: true };
       try {
-        const saved = await this.calls.save(now.text, now.version);
+        const saved = await this.calls.save(now.text);
         const after = this.state.peek();
         const dirty = after.text !== now.text;
         this.state.value = { ...after, version: saved.version, updatedBy: saved.updatedBy, updatedAt: saved.updatedAt, saving: false, dirty, error: undefined };
         if (!dirty) return;
       } catch (error) {
-        if (!this.calls.conflict(error)) { this.state.value = { ...this.state.peek(), saving: false, error: this.calls.errorText(error) }; return; }
-        try {
-          const latest = await this.calls.get(); // the last write wins: this text goes onto the newer version
-          this.state.value = { ...this.state.peek(), version: latest.version, saving: false };
-        } catch (failed) {
-          this.state.value = { ...this.state.peek(), saving: false, error: this.calls.errorText(failed) };
-          return;
-        }
+        this.state.value = { ...this.state.peek(), saving: false, error: this.calls.errorText(error) };
+        return;
       }
     }
   }
