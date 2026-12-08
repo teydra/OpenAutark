@@ -499,6 +499,21 @@ test('keep: n of an entry the word search found updates that entry\'s file inste
   assert.equal(twin.knowledge.memoryBrowse('agents/ag_ida').files.length, 1, 'not doubled');
 });
 
+test('keep: an update of a person\'s note (company/people) adds a dated line – its title, text and source stay', async () => {
+  const w = world();
+  w.say(LENA_SAID);
+  const person = w.note('company/people', 'Lena', 'Alex hat eine Tochter. Mail: lena@example.com.', { source: 'mail:1' });
+  const c = conversations((line) => ({ ...ANSWER, keep: [keep(nOf(line, 'Lena'), 'company')] }));
+  const look = await w.minds(c.opener).look(w.input(LENA_SAID));
+  assert.equal(look?.kept, 1);
+  const after = w.knowledge.memoryRead(person.path)!;
+  assert.equal(after.title, 'Lena');
+  assert.equal(after.source, 'mail:1');
+  assert.ok(after.text.startsWith('Alex hat eine Tochter. Mail: lena@example.com.\n\n'), after.text);
+  assert.match(after.text, /\n\n[^\n]+, chat:[^\n]+: Lena ist die Tochter von Alex/);
+  assert.equal(w.knowledge.memoryBrowse('company/people').files.length, 1, 'not doubled');
+});
+
 test('keep: a note whose words its lines do not support is not written; a reference or pinned entry\'s number is never an update; at most three notes', async () => {
   const w = world();
   w.say(LENA_SAID);

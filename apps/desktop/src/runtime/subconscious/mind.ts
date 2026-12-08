@@ -31,6 +31,7 @@ import type { ChatOpener, ChatSaid } from '../decision/engine-runner.ts';
 import type { StructuredRunner } from '../decision/types.ts';
 import { reachOf } from '../find/service.ts';
 import { fullDateTime, profileZone } from '../context/time.ts';
+import { dayText } from '../knowledge/age.ts';
 import { notesOf, twinOf } from '../tools/builtin/memory.ts';
 import { chatSince } from './exchange.ts';
 import { grounded } from './grounds.ts';
@@ -333,9 +334,10 @@ export class Minds {
         const folder = path ? undefined : folderOf(input, String(note?.folder ?? ''));
         if (folder) path = twinOf(await notesOf(services, folder), title, text)?.id;
         const kind = typeof note?.kind === 'string' ? note.kind as MemoryKind : undefined;
+        const from = input.conversationId ? `chat:${input.conversationId}` : input.thread || SUBCONSCIOUS_ID;
         const written = services.knowledge.memoryWrite({
-          ...(path ? { path } : { folder: folder! }), title, text, ...(kind ? { kind } : {}),
-          source: input.conversationId ? `chat:${input.conversationId}` : input.thread || SUBCONSCIOUS_ID, by: SUBCONSCIOUS_ID,
+          ...(path ? { path } : { folder: folder! }), title, text, ...(kind ? { kind } : {}), source: from, by: SUBCONSCIOUS_ID,
+          ...(path ? addedToPerson(services, path, text, from) : {}),
         });
         if (written.outcome !== 'unchanged') kept += 1;
       } catch (error) {
@@ -367,6 +369,18 @@ export function runnerOpener(runner: StructuredRunner): ChatOpener {
       close() { closed = true; },
     };
   };
+}
+
+/**
+ * A person's note (company/people, one per person, many facts) of which the mind read only the first words: its title, text
+ * and source stay and what is new comes below as a dated line (08.12.2026, live: a switchboard number replaced the note's
+ * text). Nothing for any other note: the answer rewrites it.
+ */
+function addedToPerson(services: RuntimeServices, path: string, text: string, source: string): { title?: string; text?: string; source?: string } {
+  const old = safe(() => services.knowledge.memoryRead(path), undefined);
+  if (!old?.path.startsWith('company/people/')) return {};
+  const day = dayText(services.clock.now(), profileZone(services));
+  return { title: old.title, text: old.text.includes(text) ? old.text : `${old.text}\n\n${day}, ${source}: ${text}`, source: old.source ?? source };
 }
 
 /** A note's folder as the mind names it: one of four, never a path of its own. */
