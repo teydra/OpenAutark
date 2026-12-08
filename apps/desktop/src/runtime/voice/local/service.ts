@@ -24,7 +24,7 @@
 
 import os from 'node:os';
 import type { RuntimeServices } from '../../contracts.ts';
-import { fitLocalSpeech, LOCAL_SPEECH_MODELS, localSpeechModel, SILERO_VAD, SMART_TURN, ttsSteps, type LocalSpeechModel, type LocalSpeechModels, type LocalSpeechOffer, type LocalSpeechPull, type SpeechHardware, type SpokenAudio, type TtsSteps } from '../../../shared/model/local-speech-models.ts';
+import { fitLocalSpeech, LOCAL_SPEECH_MODELS, localSpeechModel, SILERO_VAD, SMART_TURN, SPEAKER_NUMBER, ttsSteps, type LocalSpeechModel, type LocalSpeechModels, type LocalSpeechOffer, type LocalSpeechPull, type SpeechHardware, type SpokenAudio, type TtsSteps } from '../../../shared/model/local-speech-models.ts';
 import { pcm16Bytes, resample, type MonoAudio } from '../../../shared/voice/wav.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { hearFormat, hostDecodes, pcmOf, WHOLE_BYTES } from '../../media/hear-any.ts';
@@ -311,7 +311,7 @@ export class LocalSpeech {
     if (!text) return { audio: '', sampleRate: 0, durationMs: 0 };
     if (text.length > MAX_SPEAK_CHARS) throw new WorkforceError('bad_request', `One spoken line holds at most ${MAX_SPEAK_CHARS} characters.`);
     if (this.speaking >= MAX_SPEAKING) throw new WorkforceError('conflict', 'The local voice is busy. Try again in a moment.');
-    const sid = /^\d{1,2}$/.test(input.voice ?? '') ? Number(input.voice) : 0;
+    const sid = SPEAKER_NUMBER.test(input.voice ?? '') ? Number(input.voice) : 0;
     this.speaking++;
     try {
       const audio = await this.engine.synthesize(model, text, { sid, language: modelLanguage(model, [input.language, this.profileLanguage()], this.systemLocale()), steps: this.steps(), signal: input.signal });
