@@ -34,7 +34,7 @@ const facts = {
     title: `Download ${site.name} for Linux`,
     h1: `${site.name} for <em>Linux.</em>`,
     lead: 'One AppImage for x64. Free, no account, nothing to install system-wide.',
-    needs: ['Linux x64, a working Chromium sandbox and a running system keyring. Needs libnss3 and libasound2 (Ubuntu 24.04: <code>sudo apt install libnss3 libasound2t64</code>), no libfuse2 needed. glibc 2.32 or newer. Without a keyring, secrets cannot be stored; there is no plain-text fallback.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.', 'Computer control runs over AT-SPI; mouse and keyboard input work on X11 only.'],
+    needs: ['Linux x64, a working Chromium sandbox and a running system keyring. Needs libnss3 and libasound2, no libfuse2 needed. glibc 2.32 or newer. Without a keyring, secrets cannot be stored; there is no plain-text fallback.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.', 'Computer control runs over AT-SPI; mouse and keyboard input work on X11 only.'],
     check: `sha256sum ${files.linux}`,
     update: 'One click on the small update icon replaces the AppImage and starts it again.',
   },
