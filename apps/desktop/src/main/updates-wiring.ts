@@ -25,8 +25,7 @@ import type { SystemInfo, UpdateState } from '../shared/model/system.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { timersOf, type TimerHooks } from './timers.ts';
 import { runCommand, type LauncherDeps } from './launcher-tasks.ts';
-import { installedPackageVersion } from './linux-package.ts';
-import { canInstallDeb, debSelfUpdate } from './updates/deb-self-update.ts';
+import { useDebSelfUpdate } from './updates/deb-self-update.ts';
 import { DEB_BY_HAND } from '../shared/model/autark-releases.ts';
 import { appBundleOf, macSelfUpdater, settleMacUpdate, type FeedFile } from './updates/mac-self-update.ts';
 import { UpdateService } from './updates/update-service.ts';
@@ -81,28 +80,9 @@ export async function loadUpdater(quit: (launch: HelperLaunch) => void, log?: (l
   if (!updater) throw new Error('The updater is not available.');
   if (process.platform === 'win32') allowInstallerRetry(updater);
   if (process.platform === 'darwin') return selfUpdatingMac(updater, log, args);
-  if (process.platform === 'linux' && installedFromDeb()) await passwordInstall(updater, quit, log, args);
+  if (process.platform === 'linux' && installedFromDeb()) useDebSelfUpdate(updater, { logs: path.join((await electronMain()).app.getPath('userData'), 'logs'), args, quit, log }); // pkexec installs it
   else if (process.platform === 'win32' || process.platform === 'linux') await relaunchingHelper(updater, quit, log, args);
   return updater;
-}
-
-/** A .deb install: pkexec installs the package (updates/deb-self-update.ts); where it cannot, the updater only checks. */
-async function passwordInstall(updater: Updater, quit: (launch: HelperLaunch) => void, log: ((line: string) => void) | undefined, args: readonly string[]): Promise<void> {
-  if (!canInstallDeb(process.execPath)) {
-    log?.('this .deb install cannot install packages itself; a new version is offered as a download');
-    return;
-  }
-  const { app } = await electronMain();
-  const logs = path.join(app.getPath('userData'), 'logs');
-  debSelfUpdate(updater, {
-    pid: process.pid,
-    exe: process.execPath,
-    args,
-    installedVersion: () => installedPackageVersion(),
-    spawnHelper: (launch, events) => spawnHelper(launch, logs, events),
-    quit,
-    log,
-  });
 }
 
 /** Windows and Linux: quitAndInstall starts the relaunch helper and quits; without it the library's own way runs. F25: `args` – this company's (it starts again). */

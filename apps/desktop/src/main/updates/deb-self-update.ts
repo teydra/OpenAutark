@@ -18,9 +18,10 @@
 import { createReadStream, closeSync, fstatSync, openSync, readFileSync, statSync } from 'node:fs';
 import { spawn as spawnProcess } from '../../host/child-process.ts';
 import { RELAUNCH_SCRIPT } from '../app-relaunch.ts';
+import { installedPackageVersion } from '../linux-package.ts';
 import { compareAppVersions } from '../../shared/model/devices.ts';
 import { DEB_BY_HAND } from '../../shared/model/autark-releases.ts';
-import { companyArg, type HelperEvents, type HelperLaunch } from './install-helper.ts';
+import { companyArg, spawnHelper, type HelperEvents, type HelperLaunch } from './install-helper.ts';
 import { InstallRefused, type AuthorizedInstall, type Updater } from './update-service.ts';
 
 export const PKEXEC = '/usr/bin/pkexec';
@@ -188,4 +189,21 @@ export function debSelfUpdate(updater: Updater, deps: DebUpdateDeps): void {
     const failed = () => deps.log?.('the restart helper did not start');
     try { deps.spawnHelper(launch, { started: () => deps.quit(launch), failed, ended: () => {} }); } catch { failed(); }
   };
+}
+
+/** The packaged .deb app's own: its process, program and logs folder. Where this PC cannot do it, the updater stays as it is. */
+export function useDebSelfUpdate(updater: Updater, app: { logs: string; args?: readonly string[]; quit(launch: HelperLaunch): void; log?(line: string): void }): void {
+  if (!canInstallDeb(process.execPath)) {
+    app.log?.('this .deb install cannot install packages itself; a new version is offered as a download');
+    return;
+  }
+  debSelfUpdate(updater, {
+    pid: process.pid,
+    exe: process.execPath,
+    args: app.args,
+    installedVersion: () => installedPackageVersion(),
+    spawnHelper: (launch, events) => spawnHelper(launch, app.logs, events),
+    quit: app.quit,
+    log: app.log,
+  });
 }
