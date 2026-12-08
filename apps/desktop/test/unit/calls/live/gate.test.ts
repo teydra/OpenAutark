@@ -3,13 +3,15 @@
 // otherwise one Luna ask per sentence picks at most two listening agents, and Luna slow, failing or answering nonsense
 // leaves the lead speaking alone; live false sets the voice quiet; no Gate in a 1:1, only the name rule without listening
 // agents, nothing but the person's own voice; an agent that may not join stays out; fast talk drops a waiting sentence;
-// Luna's session starts anew after a while; a roster card stays within 240 characters.
+// Luna's session starts anew after a while; on a ChatGPT plan an ask is one direct request, else the kept session; a call
+// that ends while Luna thinks counts no timeout; a roster card stays within 240 characters.
 // Owns: these assertions only. Never: a real model.
 
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { Gate, GATE_TIMEOUT_MS, readListenerAnswer, type GateAsk } from '../../../../src/runtime/calls/live/gate.ts';
-import { GATE_SCHEMA, gateLine, type GateInput } from '../../../../src/runtime/calls/live/gate-prompt.ts';
+import { GATE_SCHEMA, GATE_SYSTEM, gateLine, type GateInput } from '../../../../src/runtime/calls/live/gate-prompt.ts';
+import { LEAN_URL } from '../../../../src/runtime/engines/lean-codex.ts';
 import { GATE_SESSION_ASKS, lunaAsk, stopGate, wireGate } from '../../../../src/runtime/calls/live/gate-wiring.ts';
 import type { CallParts } from '../../../../src/runtime/calls/wiring.ts';
 import { VOICE, fakeSession, liveSetup } from '../live-fixture.ts';
@@ -73,6 +75,7 @@ function gateSetup(options: { answer?: (input: GateInput, index: number) => unkn
   const lead = options.lead ?? team[0].id;
   hub.open({ callId: 'call_1', conversationId: 'ch_calls', lead, agents: team, scope: 'system' });
   const asked: GateInput[] = [];
+  const signals: AbortSignal[] = [];
   const opened: string[] = [];
   const closed: string[] = [];
   const timers: Array<{ fn: () => void; ms: number; id: number }> = [];
@@ -82,7 +85,7 @@ function gateSetup(options: { answer?: (input: GateInput, index: number) => unkn
     hub,
     ask: (callId): GateAsk => {
       opened.push(callId);
-      return async (input) => { asked.push(input); return options.answer ? options.answer(input, asked.length - 1) : { live: true, bids: [] }; };
+      return async (input, signal) => { asked.push(input); signals.push(signal); return options.answer ? options.answer(input, asked.length - 1) : { live: true, bids: [] }; };
     },
     close: (callId) => closed.push(callId),
     mayJoin: (_state, agentId) => (options.closedTo?.includes(agentId) ? 'not in this chat' : undefined),
@@ -91,7 +94,7 @@ function gateSetup(options: { answer?: (input: GateInput, index: number) => unkn
     timers: { set: (fn, ms) => { const id = ++seq; timers.push({ fn, ms, id }); return id; }, clear: (id) => { const at = timers.findIndex((t) => t.id === id); if (at >= 0) timers.splice(at, 1); } },
     log: { info: (message, data) => logs.push({ message, ...(data ? { data } : {}) }) },
   });
-  return { hub, gate, asked, opened, closed, timers, logs, advance: (ms: number) => { now += ms; } };
+  return { hub, gate, asked, signals, opened, closed, timers, logs, advance: (ms: number) => { now += ms; } };
 }
 
 test('Gate: a name said brings that agent in by the gate, addressed, without asking Luna', async () => {
@@ -124,7 +127,7 @@ test('Gate: Luna picks at most two listening agents per sentence – one ask per
   assert.deepEqual(g.closed, ['call_1']);
 });
 
-test('Gate: Luna\'s live false sets the voice quiet; nonsense, an error or 2.5 s of silence leave the lead alone (fallback)', async () => {
+test('Gate: Luna\'s live false sets the voice quiet; nonsense, an error or silence past the limit leave the lead alone (fallback)', async () => {
   const answers: unknown[] = [{ live: false, bids: [] }, 'I think Carla?', new Error('lane down'), 'hang'];
   const g = gateSetup({ answer: (_input, index) => {
     const answer = answers[index];
@@ -233,10 +236,70 @@ test('lunaAsk: one kept Luna conversation per call, started anew after GATE_SESS
     opened.push(own);
     return { open: () => undefined, say: async () => { own.asks += 1; return { text: '{}', by: 'luna', kept: true }; }, close: () => { own.closed = true; } };
   }) as unknown as ChatOpener;
-  const ask = lunaAsk(opener, new Map(), 'call_1');
+  const ask = lunaAsk(() => opener, new Map(), 'call_1');
   const input = { utterance: 'x', lines: [], lead: { agentId: 'ag_oskar', name: 'Oskar' }, cards: [] };
   for (let i = 0; i <= GATE_SESSION_ASKS; i += 1) await ask(input, new AbortController().signal);
   assert.deepEqual(opened, [{ asks: GATE_SESSION_ASKS, closed: true }, { asks: 1, closed: false }]);
+});
+
+/** A call with a real hub and a ChatGPT plan whose requests are scripted; `kept` counts the conversations opened. */
+function planCall(t: TestContext, options: { decision?: string; status?: number } = {}) {
+  const s = liveSetup();
+  const now = s.services.clock.now();
+  const account = { id: 'a', provider: 'codex', auth: 'cli', label: 'a', plan: 'pro', enabled: true, state: 'ok', priority: 0, limits: { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 10, resetsAt: now + 1e8 }], readAt: now } };
+  Object.assign(s.services, {
+    accounts: { candidates: () => [account], list: () => [account], get: () => account, updateLimits: () => {} },
+    catalog: { list: () => [{ id: 'codex:gpt-6-luna', provider: 'codex', model: 'gpt-6-luna', name: 'Luna', engine: 'codex', efforts: ['low'], caps: {}, tier: 'small', strengths: {}, available: true, accounts: [] }] },
+    settings: { get: () => ({ routing: { allowPaidFallback: false, ...(options.decision ? { decision: options.decision } : {}) } }) },
+    secrets: { redact: (text: string) => text },
+  });
+  const requests: Array<{ url: string; model: string; instructions: string; text: string }> = [];
+  const stream = [
+    { type: 'response.output_text.delta', delta: '{"live":true,"bids":[]}' },
+    { type: 'response.completed', response: { usage: { input_tokens: 500, output_tokens: 16 } } },
+  ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join('');
+  const fetch = (async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    requests.push({ url, model: body.model, instructions: body.instructions, text: body.input[0].content[0].text });
+    return new Response(options.status ? 'no' : stream, { status: options.status ?? 200 });
+  }) as unknown as typeof globalThis.fetch;
+  const kept: string[] = [];
+  const opener = (() => ({ open: () => undefined, close: () => undefined, say: async (line: { input: string }) => { kept.push(line.input); return { text: '{"live":true,"bids":[]}', by: 'luna', kept: true }; } })) as unknown as ChatOpener;
+  s.startCall();
+  wireGate(s.services, { log: s.log } as unknown as CallParts, { opener, lean: { fetch, readToken: () => ({ token: 't', accountId: 'x' }), refresh: async () => false } });
+  t.after(() => stopGate(s.services));
+  const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
+  const say = async (text: string) => { sink.heard(text, 'person-mic'); for (let i = 0; i < 20; i += 1) await s.flush(); };
+  return { say, requests, kept };
+}
+
+test('Gate on a ChatGPT plan: Luna is one direct request with our text only – no conversation is opened (its first ask took 4 s)', async (t) => {
+  const call = planCall(t);
+  await call.say('Wie läuft es mit den Mails?');
+  assert.deepEqual(call.requests.map((one) => [one.url, one.model, one.instructions]), [[LEAN_URL, 'gpt-6-luna', GATE_SYSTEM]]);
+  assert.match(call.requests[0].text, /Wie läuft es mit den Mails/);
+  assert.deepEqual(call.kept, []);
+});
+
+test('Gate: a chosen Decisions model, or a refused request, is asked on the kept conversation as before', async (t) => {
+  const chosen = planCall(t, { decision: 'claude:claude-haiku-5-5' });
+  await chosen.say('Wie läuft es mit den Mails?');
+  assert.deepEqual([chosen.requests.length, chosen.kept.length], [0, 1], 'the person\'s choice: nothing goes to the plan directly');
+  const refused = planCall(t, { status: 500 });
+  await refused.say('Und der Server?');
+  assert.deepEqual([refused.requests.length, refused.kept.length], [1, 1]);
+});
+
+test('Gate: an answer slower than the old 2.5 s still counts; a call that ends while Luna thinks is no timeout', async () => {
+  assert.ok(GATE_TIMEOUT_MS >= 4_000, 'above the model\'s slow tail');
+  const g = gateSetup({ answer: () => new Promise(() => {}) });
+  const pending = g.gate.utterance('call_1', 'Und jetzt?', 'person-mic');
+  await new Promise((resolve) => setImmediate(resolve));
+  g.gate.end('call_1');
+  assert.equal(g.signals[0].aborted, true, 'the ask stops with its call');
+  g.timers.at(-1)!.fn(); // the ask's own limit passes after the call is gone
+  assert.equal(await pending, undefined);
+  assert.deepEqual(g.logs.filter((line) => line.message === 'gate'), [], 'not counted as a fallback');
 });
 
 test('Gate: a name said right after Luna picked someone else is logged as a miss (ids and times only)', async () => {
