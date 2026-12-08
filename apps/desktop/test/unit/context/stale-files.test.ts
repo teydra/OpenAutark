@@ -44,3 +44,22 @@ test('blocked rebuild carries the pending stale mark until it is applied', async
     assert.equal(pendingStaleNotice(h.ledger, h.tom.id, 'main'), undefined);
   } finally { h.cleanup(); }
 });
+
+test('unrelated retained entries do not evict an older file read', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'stale-many-'));
+  try {
+    const path = join(dir, 'file.txt');
+    writeFileSync(path, 'changed');
+    const at = Date.now() - 10_000;
+    utimesSync(path, new Date(at + 5000), new Date(at + 5000));
+    const marks: LedgerMark[] = [];
+    const extras = Array.from({ length: 250 }, (_, i) => ({ itemId: `other${i}`, state: 'keep', createdAt: at + i }));
+    const ledger = {
+      items: () => [{ itemId: 'read', state: 'keep', createdAt: at }, ...extras],
+      view: () => [{ itemId: 'read', call: { name: 'files.read', ok: true, args: { path } } }, ...extras.map(x => ({ itemId: x.itemId }))],
+      mark: (_a: string, _t: string, m: LedgerMark[]) => marks.push(...m),
+    } as unknown as ContextLedger;
+    assert.equal(markStaleFileReads(ledger, 'agent', 'main'), 1);
+    assert.equal(marks[0].itemId, 'read');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

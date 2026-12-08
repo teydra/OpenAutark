@@ -23,8 +23,8 @@ export function markStaleFileReads(ledger: ContextLedger, agentId: string, threa
   const rows = new Map(ledger.items(agentId, thread).map(row => [row.itemId, row]));
   const reads = new Map<string, Array<{ id: string; at: number }>>();
   const touched = new Map<string, number>();
-  // Bound filesystem checks to the newest 200 ledger entries.
-  for (const entry of ledger.view(agentId, thread).slice(-200)) {
+  // Inspect all retained observations; unrelated entries must not evict file reads.
+  for (const entry of ledger.view(agentId, thread)) {
     const row = rows.get(entry.itemId), call = entry.call;
     if (!row || row.state !== 'keep' || row.nested || !call || call.ok === false) continue;
     if (!READS.has(call.name) && !WRITES.has(call.name)) continue;
@@ -38,7 +38,11 @@ export function markStaleFileReads(ledger: ContextLedger, agentId: string, threa
     }
   }
   const marks: LedgerMark[] = [];
-  for (const [path, entries] of reads) {
+  // Bound filesystem checks by distinct paths, prioritising the newest reads.
+  const newestReads = [...reads].sort((a, b) =>
+    b[1].reduce((max, read) => Math.max(max, read.at), 0) - a[1].reduce((max, read) => Math.max(max, read.at), 0)
+  ).slice(0, 200);
+  for (const [path, entries] of newestReads) {
     let changed = false;
     let changedAt = '';
     try { const stat = statSync(path); changed = stat.mtimeMs > (touched.get(path) ?? 0) + SLACK_MS; changedAt = new Date(stat.mtimeMs).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }); }
