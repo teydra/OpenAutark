@@ -42,7 +42,7 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const o = input(params);
     const callId = text(o, 'callId', { max: 64 });
-    const sdp = text(o, 'sdp', { max: MAX_SDP });
+    const sdp = text(o, 'sdp', { max: MAX_SDP, multiline: true }); // an SDP is lines by definition
     if (!sdp.startsWith('v=0')) throw new WorkforceError('bad_request', 'Invalid parameter sdp: expected an SDP offer.', { details: { param: 'sdp' } });
     const agentId = optText(o, 'agentId', { max: 128 });
     const answer = await voice(ctx).connect(callId, callDevice(ctx).key, sdp, optBool(o, 'renew') === true ? { renew: true } : agentId ? { agentId } : {});
