@@ -27,6 +27,8 @@ export const IDLE_MS = 10 * 60_000;
  * the one whose last line is oldest and that runs none – its owner's next line hears KEPT_GONE and starts anew.
  */
 export const MAX_KEPT = 4;
+/** Memory relief closes kept processes quiet at least this long (closeIdle). */
+export const RELIEF_QUIET_MS = 60_000;
 
 /** A line for a kept process that is gone: the caller says it again on a new one, with the call so far in front. */
 export const KEPT_GONE: WorkforceErrorData = { code: 'conflict', message: 'The kept Claude Code process of this call has ended.' };
@@ -118,6 +120,18 @@ export class ClaudeKept {
   }
 
   /** Every kept process of an account (its histories are purged) or of the app (shutdown). */
+  /**
+   * 08.12.2026 (memory relief, agents/memory-relief.ts): while turns wait for memory, every kept process that runs no line
+   * and spoke last at least `quietMs` ago is closed (a live call's next line, a second later, keeps its own); its owner's
+   * next line hears KEPT_GONE and starts anew. Returns how many were closed.
+   */
+  closeIdle(quietMs = RELIEF_QUIET_MS): number {
+    const now = this.deps.now();
+    const idle = [...this.procs.values()].filter((proc) => !proc.dead && !proc.line && now - proc.usedAt >= quietMs);
+    for (const proc of idle) this.close(proc.ref);
+    return idle.length;
+  }
+
   closeAll(accountId?: string): void {
     for (const proc of [...this.procs.values()]) if (!accountId || proc.accountId === accountId) this.close(proc.ref);
   }
