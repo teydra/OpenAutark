@@ -10,6 +10,8 @@ import { account, agent, mode, setup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import { buildPool, newestOnly } from '../../../src/runtime/routing/pool.ts';
+import { modelsFactsLine } from '../../../src/runtime/context/setup-facts.ts';
+import { modelList } from '../../../src/runtime/routing/model-list.ts';
 import { effectivePolicy } from '../../../src/runtime/routing/policies.ts';
 import type { Effort, EngineId, ModelInfo } from '../../../src/shared/model/providers.ts';
 
@@ -81,4 +83,24 @@ test('router: the agent naming Fable 5.1 runs on 5.2; the start model the person
   assert.equal(pinned.modelId, F51, pinned.reason);
   const rules = await route({});
   assert.notEqual(rules.modelId, F51, rules.reason);
+});
+
+test('the prompt and models.list show the same latest Fable the split router can use, once, on a plan first', async () => {
+  const h = await world();
+  h.accounts.upsert(account('acc_anthropic', 'anthropic'), false);
+  h.engine('anthropic').lists.set('anthropic', [
+    { model: 'claude-fable-5-2', name: 'Fable API', efforts: ALL },
+  ]);
+  await h.catalog.refresh({ force: true });
+  assert.equal(h.catalog.get('anthropic:claude-fable-5-2')?.available, true);
+  h.db.run("INSERT INTO runs (id, agent_id, trigger, model, status) VALUES ('run_fable', 'agent_test', 'manual', ?, 'done')", [F52]);
+  assert.match(modelsFactsLine(h.services), /when rated\): claude-fable-5-2 · plan or API key/);
+  assert.doesNotMatch(modelsFactsLine(h.services), /Fable API|Fable 5\.1/);
+  const who = agent('ag_1');
+  const writing = mode('writing');
+  const list = modelList({ services: h.services, agent: who, mode: writing });
+  assert.match(list, /^- claude:claude-fable-5-2 · frontier · plan/m);
+  assert.doesNotMatch(list, /claude-fable-5-1|anthropic:claude-fable-5-2/);
+  const choice = await h.router.route({ agent: who, mode: writing, previous: { modelId: F51, effort: 'high', explicit: true, asked: 'model' }, split: { splitId: 'split_test', fresh: true } });
+  assert.equal(choice.modelId, F52);
 });

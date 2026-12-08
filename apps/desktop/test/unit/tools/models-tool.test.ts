@@ -93,6 +93,7 @@ test('model ratings feed (08.12.2026): the AA index and our note of the priors i
   const text = await list(h.services, agent('ag_ada'), 'general', { category: 'coding' });
   assert.match(lineOf(text, OPUS), / · smarts 94 · AA 59 · ours: Good for: leading\. Not for: helper calls\.$/);
   assert.ok(!/ · AA \d/.test(lineOf(text, SOL)) && !lineOf(text, SOL).includes('ours:'), 'GPT-6.1 Sol has neither');
+  assert.match(text, /smarts = our own routing estimate 0…100, not on AA's scale/);
   assert.match(text, /AA = Artificial Analysis intelligence index at the strongest effort \(artificialanalysis\.ai\)/, 'the legend names the source');
   // a model we do not rate yet carries AA's index by its name; our judgement of its predecessor, never the predecessor's note
   assert.equal(priors.aaIndexOf('gpt-6.2-sol'), 57);
@@ -176,12 +177,12 @@ test('models without a usable account are hidden unless includeUnavailable asks 
   assert.ok(all.indexOf(`- ${SOL} `) < all.indexOf(`- ${OPUS} `), 'usable models first');
 });
 
-test('a big catalog stays within 30 lines and 2,500 characters', async () => {
+test('a big catalog stays within the model and character caps', async () => {
   const h = setup();
   h.accounts.upsert(account('acc_codex', 'codex'), false);
   h.engine('codex').lists.set('codex', [
     { model: 'gpt-solo', name: 'gpt-solo', efforts: ['low', 'medium', 'high'] },
-    ...Array.from({ length: 44 }, (_, i) => ({ model: `gpt-test-${String(i).padStart(2, '0')}-preview-long-name`, name: `Test model number ${i} with a long display name`, efforts: ['low', 'high'] as Effort[] })),
+    ...Array.from({ length: 44 }, (_, i) => ({ model: `gpt-test-${String.fromCharCode(97+Math.floor(i/26), 97+i%26)}-preview-long-name`, name: `Test model number ${i} with a long display name`, efforts: ['low', 'high'] as Effort[] })),
   ]);
   await h.catalog.refresh({ force: true });
   const text = modelList({ services: h.services, agent: agent('ag_ada'), mode: MODES.general });
