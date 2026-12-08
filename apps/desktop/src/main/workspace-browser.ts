@@ -3,10 +3,10 @@
 // area above the messages) and one per agent (its area on the agent page) – all in this one session, so a login the person makes in one tab holds in every space. Each
 // space shows one tab on its slot (workspace-shown.ts): the pane and a chat's area show pages at the same time.
 // <data>/side-tabs.json keeps the spaces; main owns it and re-reads it when an AI or an editor changes it (workspace-tabs.ts).
-// Memory: a page hidden 20 min goes (workspace-discard.ts), at most MAX_LIVE stay loaded (least recently used first), a
-// tab not loaded loads when shown or used; a page an agent uses unseen lives on the host (workspace-host.ts), and so does
-// one the person watches from another PC or a phone (B-076) – also when its slot's window is minimized or hidden – until
-// that watch ends (sideRelease). A site's prefers-color-scheme follows the app's theme (workspace-chrome.ts colorScheme).
+// Memory: a page hidden 20 min goes (workspace-discard.ts), at most MAX_LIVE stay loaded and memory relief takes those
+// out of sight (workspace-saver.ts); a tab not loaded loads when shown or used. A page an agent uses unseen lives on the
+// host (workspace-host.ts), and so does one the person watches from another PC or a phone (B-076) – also when its
+// slot's window is minimized or hidden – until that watch ends (sideRelease). A site's prefers-color-scheme follows the app's theme (workspace-chrome.ts colorScheme).
 // Find, sound, zoom, history, DevTools, focus and page shortcuts: workspace-chrome.ts; permissions and downloads:
 // workspace-session.ts; the page menu: workspace-page-menu.ts; closed tabs: workspace-tab-memory.ts. Agents work here
 // through main/side-driver (sideTabs, sideContents, sideOpen, sideKeep, sideClose, sideRelease); a tab an agent opens carries the agent
@@ -26,6 +26,7 @@ import { WorkspaceSession } from './workspace-session.ts';
 import { CHROME_ACTIONS, TabChrome, colorScheme, type ChromeCommand } from './workspace-chrome.ts';
 import { browserCommand, tabId } from './workspace-commands.ts';
 import { DiscardTimer, discardAfter } from './workspace-discard.ts';
+import { LiveTabs } from './workspace-saver.ts';
 import { faviconData } from './workspace-favicon.ts';
 import { attachPageMenu } from './workspace-page-menu.ts';
 import { ClosedTabs } from './workspace-tab-memory.ts';
@@ -34,9 +35,6 @@ import { TabMarks } from './workspace-marks.ts';
 import { TabGuards, type TabGuardHooks } from './workspace-guard.ts';
 
 interface Tab { view: WebContentsView; error?: string; favicon?: string; iconAsk: number; closing?: boolean }
-
-/** Loaded pages across all spaces; the least recently used goes first (it loads again when shown or used). */
-export const MAX_LIVE = 5;
 
 export interface WorkspaceBrowserOptions {
   tabsFile?: string; // <data>/side-tabs.json
@@ -61,8 +59,8 @@ export class WorkspaceBrowser {
   private owner: BrowserWindow | null = null;
   private readonly host = new PageHost((id) => { if (!this.watched?.(id)) this.fromHost(id); }); // a watched page stays until its watch ends (sideRelease)
   private ended = false;
-  /** Live tabs, least recently used first. */
-  private readonly recent = new Set<string>();
+  private readonly live = new LiveTabs({ loaded: () => [...this.tabs.keys()], keep: (id) => this.keepLoaded(id),
+    inUse: (id) => this.slots.isShown(id) || this.host.has(id), discard: (id) => this.discard(id) });
   private getWindow: () => BrowserWindow | null;
   private browserSession = session.fromPartition('persist:workspace-browser');
   private readonly saved: PersonalTabs;
@@ -119,53 +117,33 @@ export class WorkspaceBrowser {
     return this.slots.kept(id) || contents.isCurrentlyAudible() || contents.isAudioMuted() || contents.isDevToolsOpened() || this.rules.busy(id) || Boolean(this.watched?.(id));
   }
 
-  /** The memory saver: the page goes, its address and title stay; it loads when shown. */
-  private discard(id: string): void {
+  /** The memory saver: the page goes, its address and title stay; it loads when shown. True when it went (no time runs for it then). */
+  private discard(id: string): boolean {
     const tab = this.tabs.get(id);
     const contents = livePage(tab);
-    if (!tab || !contents || !/^https?:\/\//i.test(contents.getURL())) return;
+    if (!tab || !contents || !/^https?:\/\//i.test(contents.getURL())) return false;
     this.parked.set(id, contents.getTitle());
     this.saved.discard(id, contents.getURL());
-    this.chrome.closed(id);
+    this.chrome.closed(id); this.discards.shown(id);
     this.drop(id, tab);
     this.publish();
+    return true;
   }
 
-  /**
-   * 08.12.2026 memory relief (host op 'memory.relieve', runtime/agents/memory-relief.ts): while agents' turns wait for memory,
-   * every page out of sight that the memory saver may take goes now instead of after 20 min – its address and title stay and it
-   * loads again when shown. A page shown, kept (keepLoaded) or one an agent works in unseen (on the host) stays. Returns how many went.
-   */
-  relieve(): number {
-    let count = 0;
-    for (const id of [...this.tabs.keys()]) {
-      if (this.slots.isShown(id) || this.host.has(id) || this.keepLoaded(id)) continue;
-      this.discard(id);
-      if (!this.tabs.has(id)) { this.discards.shown(id); count++; }
-    }
-    return count;
-  }
+  /** 08.12.2026 memory relief (host op 'memory.relieve'): the pages out of sight go now (workspace-saver.ts); how many went. */
+  relieve(): number { return this.live.relieve(); }
 
   /** A tab's view leaves its window and its page closes. */
   private drop(id: string, tab: Tab): void {
     try { if (!this.host.has(id)) this.owner?.contentView.removeChildView(tab.view); this.host.forget(id, tab.view); } catch { /* the view left with its page */ }
     tab.closing = true; livePage(tab)?.close(); // closing: the 'destroyed' event (create) must neither close the tab again nor forget the memory saver's address
-    this.tabs.delete(id); this.recent.delete(id);
+    this.tabs.delete(id); this.live.gone(id);
   }
 
   /** The page leaves the host: into the app window when there is one. */
   private fromHost(id: string): void {
     const tab = this.tabs.get(id);
     if (tab) this.host.release(id, tab.view, this.getWindow() ? this.attachWindow() : null);
-  }
-
-  /** This tab was just used; the pages over the cap go, least recently used first. */
-  private used(id: string): void {
-    this.recent.delete(id); this.recent.add(id);
-    for (const old of [...this.recent]) {
-      if (this.tabs.size <= MAX_LIVE) return;
-      if (old !== id && !this.keepLoaded(old)) this.discard(old);
-    }
   }
 
   /** side-tabs.json changed from outside: its tabs and panels are what counts now. */
@@ -296,7 +274,7 @@ export class WorkspaceBrowser {
     });
     contents.on('render-process-gone', () => { tab.error = 'This page stopped responding. Reload to try again.'; view.setVisible(false); this.publish(); });
     if (!this.slots.isShown(id)) this.discards.hidden(id);
-    this.used(id);
+    this.live.used(id);
     return tab;
   }
 
@@ -318,7 +296,7 @@ export class WorkspaceBrowser {
     const [width, height] = this.attachWindow().getContentSize();
     this.slots.show(space, id, fit(bounds, width, height));
     if (this.focusNext === space) this.focusNext = null;
-    this.used(id);
+    this.live.used(id);
     this.fromHost(id); // shown: back in the window
     if (this.marks.shown(id)) this.publish(); // shown: no background tab any more
     const live = [...this.tabs].filter(([key, tab]) => livePage(tab) && !this.host.has(key));
@@ -402,7 +380,7 @@ export class WorkspaceBrowser {
     const page = livePage(tab); if (!tab || !page) return undefined;
     if (!this.slots.painted(id, this.owner)) { this.discards.shown(id); this.discards.hidden(id); this.host.take(id, tab.view); } // place() brings it back
     if (!watcher) this.host.touch(id); // an agent's use; a watcher's page goes back when the watch ends (sideRelease)
-    this.used(id);
+    this.live.used(id);
     return page;
   }
   /** B-076: nobody watches `id` from another PC or a phone any more: off the host, unless an agent used it lately. */
