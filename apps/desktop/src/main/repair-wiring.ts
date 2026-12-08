@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { app } from 'electron';
 import { WorkforceError } from '../shared/errors.ts';
+import { startAfterQuit } from './app-relaunch.ts';
 import { appCommand, companyArgs } from './companies.ts';
 import type { HostServicesDeps } from './host-services.ts';
 import { FRESH_FLAG, stageFreshStart } from './old-profile.ts';
@@ -21,7 +22,7 @@ export function wireRepair(dataDir: string, company: string | null, testData: st
     const [execPath, args] = appCommand([...startup, ...companyArgs(company), ...extra], {
       execPath: process.execPath, appImage: process.env.APPIMAGE, defaultApp: process.defaultApp, argv: process.argv,
     });
-    app.relaunch({ execPath, args });
+    startAfterQuit({ platform: process.platform, pid: process.pid, execPath, args, appImage: process.env.APPIMAGE }, options => app.relaunch(options));
     planned = true;
     // Let the RPC answer reach the window, then use the normal drain and quit.
     setTimeout(() => app.quit(), 150);
