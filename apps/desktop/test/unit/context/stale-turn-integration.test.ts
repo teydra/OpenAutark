@@ -22,6 +22,7 @@ import { keepFor, redact } from './ledger-fixture.ts';
 /** The turn phases over a real journal and ledger; `folder` holds the person's files, apart from the blob store. */
 function world() {
   const h = setup();
+  h.clock.set(Date.now()); // rows and files on one clock, as in the app
   const dir = tempDir('wf-stale-turn-');
   const folder = join(dir.dir, 'user');
   mkdirSync(folder);
@@ -90,6 +91,22 @@ test('a file read in one chat is marked when another chat asks after a new file 
     const shown = w.ledger.view(w.tom.id, 'main').find(item => item.itemId === w.tool().itemId)!;
     assert.match(shown.text, /folder of .*offer\.pdf has changed/);
     assert.match(JSON.stringify(turn), /folder of [^"]*offer\.pdf has changed/, 'the turn in chat B carries the warning');
+  } finally { w.cleanup(); }
+});
+
+test('a folder that changed before the late stat landed is not recorded as seen', async () => {
+  const w = world();
+  try {
+    const path = join(w.folder, 'a.txt');
+    writeFileSync(path, 'a');
+    await sleep(20);
+    const later = new Date(Date.now() + 10000); // stands for an entry arriving between the result and the stat
+    utimesSync(w.folder, later, later);
+    await w.nativeRead(path);
+    for (let i = 0; i < 100 && !w.tool().fileObservation?.version; i++) await sleep(5);
+    assert.ok(w.tool().fileObservation!.version);
+    assert.equal(w.tool().fileObservation!.parentVersion, undefined);
+    assert.equal(await markStaleFileReads(w.ledger, w.tom.id, 'main'), 1);
   } finally { w.cleanup(); }
 });
 

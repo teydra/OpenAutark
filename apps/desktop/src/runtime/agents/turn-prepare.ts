@@ -313,7 +313,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const model = info?.model ?? route.modelId.slice(route.modelId.indexOf(':') + 1);
   const promptInput = { agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, thread: plan.thread, mode: plan.mode, route };
   // Mark changed file reads before deciding whether the native session needs a rebuild.
-  const staleCheck = services.ledger ? markStaleFileReads(services.ledger, plan.agent.id, plan.thread).catch(error => {
+  const staleCheck = services.ledger ? markStaleFileReads(services.ledger, plan.agent.id, plan.thread, services.log).catch(error => {
     services.log.warn('stale file read check failed', { agentId: plan.agent.id, error: String(error) });
   }) : undefined;
   // KI-Texte 02.12.2026: a fold rebuilds the session on the current prompt – the text feed is looked at first (at most 5 s).

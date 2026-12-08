@@ -33,9 +33,14 @@ export interface RebuildNeed {
   saves: number;
 }
 
+/** A row without its words: id, kind, mark state, read time and what the call saw (path and versions). */
+export type LedgerVersionRow = Pick<LedgerItem, 'itemId' | 'kind' | 'state' | 'createdAt' | 'nested' | 'fileObservation'>;
+
 export interface ContextLedger {
   /** Capture: a new item, or – same ref, or an m item's seq again – the existing row (title, tokens and bytes refreshed). */
   record(agentId: string, conversationId: string, item: NewLedgerItem): LedgerItem;
+  /** In order, what the stale check reads of each row: no title, no condensed text, no body. */
+  items(agentId: string, conversationId: string, opts: { fields: 'versions' }): LedgerVersionRow[];
   /** In order; `since`: items whose order is ≥ since (inclusive); `kinds`: only these. */
   items(agentId: string, conversationId: string, opts?: { since?: number; kinds?: LedgerKind[] }): LedgerItem[];
   /** Mark ids named in the rebuild notice, newest first; hidden, unrestorable originals are not named. */

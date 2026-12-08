@@ -5,6 +5,7 @@
 // versions were recorded, or a stat that has not landed), a modification after the row's own time is.
 import { stat } from 'node:fs/promises';
 import { dirname, normalize } from 'node:path';
+import type { Logger } from '../../contracts.ts';
 import type { ContextLedger } from '../../contracts/ledger.ts';
 import type { FileVersion, LedgerMark } from '../../../shared/model/context-ledger.ts';
 
@@ -17,11 +18,12 @@ const changed = (recorded: FileVersion | undefined, current: FileVersion, readAt
   recorded ? !same(recorded, current) : Math.max(current.mtimeMs, current.ctimeMs) > readAt;
 const key = (path: string): string => process.platform === 'win32' ? normalize(path).toLowerCase() : normalize(path);
 
-let scanOffset = 0;
+// Paths a timed-out check did not finish, per agent and thread: they go first next turn.
+const unfinished = new Map<string, string[]>();
 
 /** Checks are bounded by concurrency and wall time; inaccessible or unchecked paths are not called stale. */
-export async function markStaleFileReads(ledger: ContextLedger, agentId: string, thread: string): Promise<number> {
-  const rows = ledger.items(agentId, thread);
+export async function markStaleFileReads(ledger: ContextLedger, agentId: string, thread: string, log?: Pick<Logger, 'warn'>): Promise<number> {
+  const rows = ledger.items(agentId, thread, { fields: 'versions' });
   const unrecorded = new Map(ledger.fileCalls?.(agentId, thread).map(call => [call.itemId, call.observation]));
   // The newest state of each folder I saw myself, in ledger order: listing it, or reading or writing a file in it.
   const folders = new Map<string, FileVersion>();
@@ -45,26 +47,36 @@ export async function markStaleFileReads(ledger: ContextLedger, agentId: string,
 
   // null: gone. No entry: unknown (inaccessible, or the budget ran out).
   const now = new Map<string, FileVersion | null>();
-  const queue = [...paths];
-  const start = queue.length ? scanOffset % queue.length : 0;
+  const scope = `${agentId}\n${thread}`;
+  const queue = [...new Set([...(unfinished.get(scope) ?? []).filter(k => paths.has(k)), ...paths.keys()])];
+  const done = new Set<string>();
   let next = 0, expired = false;
   async function worker(): Promise<void> {
     while (!expired && next < queue.length) {
-      const [k, path] = queue[(start + next++) % queue.length];
+      const k = queue[next++];
+      let found: FileVersion | null | undefined;
       try {
-        now.set(k, await stat(path));
+        found = await stat(paths.get(k)!);
       } catch (error) {
-        if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) now.set(k, null);
+        if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) found = null;
       }
+      if (expired) return; // a late answer changes nothing: the path is asked again next turn
+      done.add(k);
+      if (found !== undefined) now.set(k, found);
     }
   }
+  const started = Date.now();
   let timer: NodeJS.Timeout | undefined;
   await Promise.race([
     Promise.all(Array.from({ length: WORKERS }, worker)),
     new Promise<void>(resolve => { timer = setTimeout(() => { expired = true; resolve(); }, BUDGET_MS); }),
   ]);
   clearTimeout(timer);
-  scanOffset = queue.length ? (start + next) % queue.length : 0;
+  if (done.size < queue.length) {
+    // Go on where this check stopped. Nothing answered at all: hung paths hold every worker, so start behind them.
+    unfinished.set(scope, done.size ? queue.filter(k => !done.has(k)) : queue.slice(next));
+    log?.warn(`stale check timed out after ${Date.now() - started} ms, ${done.size} of ${queue.length} checked`);
+  } else unfinished.delete(scope);
 
   const marks: LedgerMark[] = [];
   const mark = (itemId: string, reason: string, condensed: string) =>
@@ -76,7 +88,7 @@ export async function markStaleFileReads(ledger: ContextLedger, agentId: string,
     if (seen.changedDuringRead || current === null || (current && changed(recorded, current, readAt))) {
       mark(itemId, 'file changed since it was read',
         `The file or folder ${seen.path} has changed or disappeared since this observation. This old copy is out of date; open it again before relying on it.`);
-    } else if (current && seen.kind === 'read') {
+    } else if (seen.kind === 'read') { // on its own: the folder may have answered in a turn the file did not
       const folder = key(dirname(seen.path));
       const folderNow = now.get(folder);
       if (folderNow && changed(seen.parentVersion && folders.get(folder), folderNow, readAt)) {

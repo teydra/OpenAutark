@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdirSync, mkdtempSync, writeFileSync, utimesSync, rmSync, statSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { markStaleFileReads, pendingStaleNotice } from '../../../src/runtime/context/ledger/stale-files.ts';
@@ -41,9 +43,9 @@ function ledgerOf(rows: Array<FileObservation | Partial<LedgerItem> | undefined>
     fileCalls: () => Object.entries(unrecorded).map(([itemId, observation]) => ({ itemId, observation })),
     mark: (_a: string, _t: string, m: LedgerMark[]) => marks.push(...m),
   } as unknown as ContextLedger;
-  const run = async () => {
+  const run = async (log?: { warn(line: string): void }) => {
     marks.length = 0;
-    await markStaleFileReads(ledger, 'agent', 'main');
+    await markStaleFileReads(ledger, 'agent', 'main', log);
     return marks.map(m => m.itemId).sort();
   };
   return { run, marks };
@@ -189,15 +191,115 @@ test('many other rows do not evict an older read', () => inFolder(async dir => {
   assert.deepEqual(await ledgerOf([first, ...Array.from({ length: 250 }, () => undefined)]).run(), ['r0']);
 }));
 
+test('a timed-out check leaves unanswered rows unmarked, logs one line and asks them first next turn', () => inFolder(async dir => {
+  const quick = add(dir, 'quick.txt'), slow = add(dir, 'slow.txt');
+  const rows = ledgerOf([seen(quick), seen(slow)]);
+  writeFileSync(quick, 'quick changed');
+  writeFileSync(slow, 'slow changed');
+  const real = fsPromises.stat;
+  const asked: string[] = [], lines: string[] = [];
+  const log = { warn: (line: string) => { lines.push(line); } };
+  let answer = () => {};
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  const stat = (hang: boolean) => {
+    fsPromises.stat = (async (path: string) => {
+      asked.push(path);
+      if (hang && path === slow) await held;
+      return real(path);
+    }) as typeof real;
+    syncBuiltinESMExports();
+  };
+  try {
+    stat(true);
+    assert.deepEqual(await rows.run(log), ['r0']);
+    answer(); // the late answer arrives after the check returned
+    await sleep(20);
+    assert.deepEqual(rows.marks.map(m => m.itemId), ['r0']);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^stale check timed out after \d+ ms, 2 of 3 checked$/);
+    asked.length = 0;
+    stat(false);
+    assert.deepEqual(await rows.run(log), ['r0', 'r1']);
+    assert.equal(asked[0], slow);
+    assert.equal(lines.length, 1);
+  } finally { fsPromises.stat = real; syncBuiltinESMExports(); }
+}));
+
+/** stat() answers `answers` times, then stays open for the paths `hangs` names; no `answers`: the real one again. */
+function statAnswers(real: typeof fsPromises.stat, answers?: number, hangs: (path: string) => boolean = () => true): void {
+  let asked = 0;
+  fsPromises.stat = answers === undefined ? real : (async (path: string) => {
+    if (hangs(path) && asked++ >= answers) await new Promise(() => {});
+    return real(path);
+  }) as typeof real;
+  syncBuiltinESMExports();
+}
+
+test('checks that time out turn after turn still reach every row: each turn goes on where the last stopped', () => inFolder(async dir => {
+  const paths = Array.from({ length: 20 }, (_, i) => add(dir, `${i}.txt`));
+  const rows = ledgerOf(paths.map(path => seen(path)));
+  for (const path of paths) writeFileSync(path, 'changed content');
+  const real = fsPromises.stat;
+  const marked = new Set<string>();
+  try {
+    for (let turn = 1; turn <= 4; turn++) {
+      statAnswers(real, 6);
+      const found = await rows.run();
+      assert.ok(found.length >= 5, `turn ${turn} applies what it found`);
+      for (const id of found) marked.add(id);
+    }
+    assert.equal(marked.size, 20);
+  } finally { statAnswers(real); }
+}));
+
+test('hung paths that hold every worker do not keep the others from being checked', () => inFolder(async dir => {
+  const healthy = add(dir, 'healthy.txt');
+  const hung = Array.from({ length: 9 }, (_, i) => add(dir, `hung-${i}.txt`)); // newest first: they head the queue
+  const rows = ledgerOf([seen(healthy), ...hung.map(path => seen(path))]);
+  writeFileSync(healthy, 'changed content');
+  const real = fsPromises.stat;
+  const marked = new Set<string>();
+  try {
+    statAnswers(real, 0, path => path.includes('hung-') || path === dir);
+    for (let turn = 1; turn <= 3; turn++) for (const id of await rows.run()) marked.add(id);
+    assert.ok(marked.has('r0'));
+  } finally { statAnswers(real); }
+}));
+
+test('a folder that answered is judged although its file did not', () => inFolder(async dir => {
+  const path = add(dir, 'offer.pdf');
+  const rows = ledgerOf([seen(path)]);
+  add(dir, 'offer-v2.pdf');
+  const real = fsPromises.stat;
+  try {
+    statAnswers(real, 0, asked => asked === path);
+    assert.deepEqual(await rows.run(), ['r0']);
+    assert.equal(rows.marks[0].reason, 'folder changed since the file was read');
+  } finally { statAnswers(real); }
+}));
+
+test('a versions row has no title, condensed text or body to leak', async () => {
+  const { ledgerSetup } = await import('./ledger-fixture.ts');
+  const h = ledgerSetup();
+  try {
+    const row = h.ledger.record(h.tom.id, 'main', { kind: 'tool', title: 'read sk-abcdefgh123', text: 'body sk-abcdefgh123', ref: 'item:read' });
+    h.ledger.mark(h.tom.id, 'main', [{ itemId: row.itemId, state: 'condensed', by: 'stale', reason: 'why sk-abcdefgh123', condensed: 'words sk-abcdefgh123' }]);
+    const [versions] = h.ledger.items(h.tom.id, 'main', { fields: 'versions' });
+    assert.deepEqual(Object.keys(versions).sort(), ['createdAt', 'fileObservation', 'itemId', 'kind', 'nested', 'state']);
+    assert.doesNotMatch(JSON.stringify(versions), /sk-|words|body|read/);
+  } finally { h.cleanup(); }
+});
+
 test('stale notice stops when a rebuild applies the mark', async () => {
   const { ledgerSetup } = await import('./ledger-fixture.ts');
   const h = ledgerSetup();
   try {
     const row = h.ledger.record(h.tom.id, 'main', { kind: 'tool', title: 'read', tokens: 10, ref: 'item:read' });
-    const warning = 'The file /tmp/example changed; open it again.';
+    const warning = 'The file /tmp/sk-abcdefgh123 changed; open it again.';
+    const shown = 'The file /tmp/secret://key changed; open it again.'; // the path of the notice is redacted on the way out
     h.ledger.mark(h.tom.id, 'main', [{ itemId: row.itemId, state: 'condensed', by: 'stale', reason: 'file changed', condensed: warning }]);
     // No rebuilt() call: the rebuild was blocked and the old session remains.
-    assert.equal(pendingStaleNotice(h.ledger, h.tom.id, 'main'), `## Files changed since I read them\n${warning}`);
+    assert.equal(pendingStaleNotice(h.ledger, h.tom.id, 'main'), `## Files changed since I read them\n${shown}`);
     h.ledger.rebuilt(h.tom.id, 'main', row.order);
     assert.equal(pendingStaleNotice(h.ledger, h.tom.id, 'main'), undefined);
   } finally { h.cleanup(); }
