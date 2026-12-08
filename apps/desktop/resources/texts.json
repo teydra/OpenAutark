@@ -212,9 +212,9 @@
    "minApp": "0.3.27"
   },
   "skills/computer-use-windows/SKILL.md": {
-   "v": 2,
-   "sha256": "9f3e359dbfa672d1efebf144ca01319154c37a1202ac679425be7a8fc3161b81",
-   "minApp": "0.3.34"
+   "v": 3,
+   "sha256": "2e210d38b20dd50cafd7472556143db320f60802b1340b920fb08e62efafe636",
+   "minApp": "0.3.38"
   },
   "skills/connect-apps/SKILL.md": {
    "v": 9,
@@ -382,9 +382,9 @@
    "minApp": "0.3.27"
   },
   "skills/web-dev-workflow/SKILL.md": {
-   "v": 1,
-   "sha256": "a13358ce74a09aed90ee95a0c7437e2e803424903b80a286bf03b72225ee31fd",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "fd9239527f99aec36094018efd54581ae8ccd64cb03bdeaf346706b955c77aa9",
+   "minApp": "0.3.38"
   },
   "skills/whatsapp-bridge/SKILL.md": {
    "v": 1,

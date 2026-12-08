@@ -1,22 +1,17 @@
 // browser.wait in a side tab without a polling loop – the condition is checked once, then
 // again only when the page reports something: a navigation or load, a dialog, network activity, or a
 // document change from the isolated world's MutationObserver (switched on only while someone waits).
-// text = the page's visible text contains it; url = the address contains it (or matches a * pattern);
-// change = anything changed since the wait began; idle = no change and no open request for 500 ms.
+// text = the page's visible text contains it; gone = it no longer does; url = the address contains it (or matches a *
+// pattern, shared/text/url-match.ts); change = anything changed since the wait began; idle = no change and no open request
+// for 500 ms.
 // Owns: the wait. Never: waits longer than SIDE_WAIT_MAX_MS.
 
 import { SIDE_WAIT_MAX_MS, type SideBrowserCall } from '../../shared/model/side-browser.ts';
+import { urlMatcher } from '../../shared/text/url-match.ts';
 import type { SideTab } from './tab.ts';
 
 const IDLE_MS = 500;
 const DEFAULT_MS = 10_000;
-
-/** An address pattern: with * a whole-address pattern, otherwise a part of the address (both case-insensitive). */
-export function urlMatcher(pattern: string): (url: string) => boolean {
-  if (!pattern.includes('*')) { const low = pattern.toLowerCase(); return (url) => url.toLowerCase().includes(low); }
-  const re = new RegExp(`^${pattern.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 'i');
-  return (url) => re.test(url);
-}
 
 export interface WaitDeps { now(): number }
 
@@ -24,6 +19,7 @@ export async function waitFor(tab: SideTab, wait: NonNullable<SideBrowserCall['w
   const timeout = Math.min(SIDE_WAIT_MAX_MS, wait.timeoutMs ?? DEFAULT_MS);
   const matchUrl = wait.url ? urlMatcher(wait.url) : undefined;
   const text = wait.text?.toLowerCase();
+  const gone = wait.gone?.toLowerCase();
   const startDoc = tab.doc;
   const startUrl = tab.contents.getURL();
   let changed = false;
@@ -33,20 +29,22 @@ export async function waitFor(tab: SideTab, wait: NonNullable<SideBrowserCall['w
     if (matchUrl && !matchUrl(tab.contents.getURL())) return false;
     if (wait.change && !changed && tab.doc === startDoc && tab.contents.getURL() === startUrl) return false;
     if (wait.idle && (deps.now() - activeAt < IDLE_MS || tab.network.inflight(tab.network.latest()) > 0 || tab.navigating)) return false;
-    if (text) {
+    const sought = text ?? gone;
+    if (sought) {
       if (tab.dialog) return false;
-      const has = await tab.cdp.inWorld<boolean>(`__wfSide.text(4000000).toLowerCase().includes(${JSON.stringify(text)})`).catch(() => false);
-      if (!has) return false;
+      // A failed read is neither "there" nor "gone".
+      const has = await tab.cdp.inWorld<boolean>(`__wfSide.text(4000000).toLowerCase().includes(${JSON.stringify(sought)})`).catch(() => undefined);
+      if (has !== Boolean(text)) return false;
     }
     return true;
   };
   const note = () => [
-    text ? `the text ${JSON.stringify(wait.text)} is on the page` : '', matchUrl ? `the address matches ${JSON.stringify(wait.url)}` : '',
+    text ? `the text ${JSON.stringify(wait.text)} is on the page` : '', gone ? `the text ${JSON.stringify(wait.gone)} is gone` : '', matchUrl ? `the address matches ${JSON.stringify(wait.url)}` : '',
     wait.change ? 'the page changed' : '', wait.idle ? 'the page is quiet' : '',
   ].filter(Boolean).join(', ');
 
   if (!wait.change && !wait.idle && (await met())) return { ok: true, note: `Already true: ${note()}.` };
-  const watched = Boolean(text || wait.change || wait.idle);
+  const watched = Boolean(text || gone || wait.change || wait.idle);
   if (watched) await tab.watch(true);
   return new Promise((resolve) => {
     let done = false;
@@ -79,7 +77,7 @@ export async function waitFor(tab: SideTab, wait: NonNullable<SideBrowserCall['w
       void check();
     });
     const timer = setTimeout(() => {
-      const what = [text ? `the text ${JSON.stringify(wait.text)} did not appear` : '', matchUrl ? `the address did not match ${JSON.stringify(wait.url)}` : '',
+      const what = [text ? `the text ${JSON.stringify(wait.text)} did not appear` : '', gone ? `the text ${JSON.stringify(wait.gone)} did not go` : '', matchUrl ? `the address did not match ${JSON.stringify(wait.url)}` : '',
         wait.change ? 'the page did not change' : '', wait.idle ? 'the page did not get quiet' : ''].filter(Boolean).join(', ');
       finish({ ok: false, error: `Waited ${Math.round(timeout / 100) / 10} s – ${what}.` });
     }, timeout);

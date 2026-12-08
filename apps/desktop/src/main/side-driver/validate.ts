@@ -150,10 +150,11 @@ export function checkCall(raw: unknown): { call: SideBrowserCall } | { error: st
         width: num(r.width, 'region.width', 1, COORD_MAX) ?? fail('region.width is missing.'), height: num(r.height, 'region.height', 1, COORD_MAX) ?? fail('region.height is missing.') };
     }
     if (value.wait !== undefined) {
-      if (!isObject(value.wait)) fail('wait must be an object (text, url, change, idle, timeoutMs).');
+      if (!isObject(value.wait)) fail('wait must be an object (text, gone, url, change, idle, timeoutMs).');
       const w = value.wait as Fields;
       const waitFor: NonNullable<SideBrowserCall['wait']> = {};
       const wText = text(w.text, 'wait.text', 500, { min: 1 }); if (wText !== undefined) waitFor.text = wText;
+      const wGone = text(w.gone, 'wait.gone', 500, { min: 1 }); if (wGone !== undefined) waitFor.gone = wGone;
       const wUrl = text(w.url, 'wait.url', 2048, { min: 1 }); if (wUrl !== undefined) waitFor.url = wUrl;
       const change = bool(w.change, 'wait.change'); if (change !== undefined) waitFor.change = change;
       const idle = bool(w.idle, 'wait.idle'); if (idle !== undefined) waitFor.idle = idle;
@@ -179,7 +180,7 @@ export function checkCall(raw: unknown): { call: SideBrowserCall } | { error: st
     if (action === 'act' && !call.steps?.length) fail('act needs at least one step.');
     if (action === 'describe' && call.steps?.length !== 1) fail('describe needs exactly one step.');
     if (action === 'eval' && !call.expression) fail('eval needs an expression.');
-    if (action === 'wait' && !(call.wait && (call.wait.text || call.wait.url || call.wait.change || call.wait.idle))) fail('wait needs text, url, change or idle.');
+    if (action === 'wait' && !(call.wait && (call.wait.text || call.wait.gone || call.wait.url || call.wait.change || call.wait.idle))) fail('wait needs text, url, change or idle.');
     return { call };
   } catch (error) {
     if (error instanceof Invalid) return { error: error.message };

@@ -35,6 +35,9 @@ precond:  window focused, button enabled, no modal open
 expect:   dialog "Export settings" appears
 ```
 - Before acting, I re-resolve the target; when name or role differ, I re-observe instead of acting.
+- What I expect goes on the step itself – `waitFor: {text: "Export settings"}` (or `gone`, `window`, `file`, `process`),
+  on a phone, browser or shell step too: the answer says met or timed out in the same call. No separate wait call, no
+  `sleep`, no polling.
 - After acting, I check `expect` (a dialog opened, a value changed, a file exists) and record
   verified yes/no.
 - Timeouts or no visible change: **I re-observe before retrying**. External effects (send,

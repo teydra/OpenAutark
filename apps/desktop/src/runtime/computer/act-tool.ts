@@ -60,7 +60,7 @@ export function actTool(computer: ComputerService, refLabels: RefLabels, apps: W
       required: ['action'],
       additionalProperties: false,
     },
-    category: 'device', remote: true, requires: 'device',
+    category: 'device', remote: true, requires: 'device', waitsOn: 'screen',
     needs: { gate: 'computer', app: true },
     describe: (args, ctx) => {
       const step = `${args.action.replace(/_/g, ' ')} ${args.ref ? `element ${args.ref}` : args.name ? `"${args.name}"` : args.window !== undefined ? `window ${args.window}` : 'element'}`;

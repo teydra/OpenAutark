@@ -28,7 +28,7 @@ import { realInside } from '../tools/builtin/files.ts';
 import { PHONE_LINKED } from './linked.ts';
 import type { MaintenancePhone } from './drivers.ts';
 import { maintenanceTools } from './maintenance-tools.ts';
-import { lockLine, validatePhoneWait, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
+import { lockLine, phoneProbe, validatePhoneWait, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 
 type Phone = PhoneDriver & PhoneWireless & MaintenancePhone & { fileStep?: PhoneFileStep };
 
@@ -38,6 +38,14 @@ const WAIT_FIELDS = {
   value: { type: 'string', minLength: 1, maxLength: 200, description: 'App package or name, or ordinary screen text.' },
   timeoutS: { type: 'integer', minimum: 5, maximum: 120, description: 'Default 60.' },
 };
+/** phone.say waits only after ✓, so it has a `waitFor` of its own; the one every step takes (text, gone, timeoutMs) works in it too. */
+type SayWait = PhoneWait & { text?: string; gone?: string; timeoutMs?: number };
+function sayWait(wait: SayWait): PhoneWait {
+  const kind = wait.text !== undefined ? 'text' : wait.gone !== undefined ? 'gone' : undefined;
+  const asked = kind ? { for: kind, value: wait[kind], timeoutS: (wait.timeoutMs ?? 15_000) / 1000 } as const : wait;
+  validatePhoneWait(asked);
+  return asked;
+}
 /** Autark's own bubble and to-do button: left out unless I ask, to check them or to see what the person sees. */
 const BUBBLE = { type: 'boolean', description: 'true: the screen as the person sees it, with Autark’s bubble and to-do button over the app. Default: without them.' };
 const VERIFY = 'Not verified – I read phone.ui_tree before the next step.';
@@ -73,6 +81,8 @@ export function phoneTools(adb: Phone): ToolDef[] {
     needs: { gate: 'phone' },
     describe: (args, ctx) => phone(`Wait on the phone for ${args.for}`, ctx, true),
     run: (args, ctx) => waitOn(args, args.serial, ctx),
+    // `waitFor` text and gone after any phone step.
+    watches: { surface: 'phone', probe: ({ kind, value }, { args }, ctx) => phoneProbe(adb, args.serial as string | undefined, { for: kind as 'text' | 'gone', value }, step(ctx)) },
   });
 
   const devices = defineTool<Record<string, never>>({
@@ -192,7 +202,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
       required: ['x', 'y'], additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'phone' },
+    needs: { gate: 'phone' }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Tap the phone at ${args.x},${args.y}`, ctx, false),
     async run(args, ctx) {
       ctx.status('tapping on the phone');
@@ -211,7 +221,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
       additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'phone' },
+    needs: { gate: 'phone' }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Swipe on the phone from ${args.x1},${args.y1} to ${args.x2},${args.y2}`, ctx, false), // swipe-to-delete, swipe-to-confirm
     async run(args, ctx) {
       await adb.swipe(args.serial, { x: args.x1, y: args.y1 }, { x: args.x2, y: args.y2 }, args.durationMs, step(ctx), args.via);
@@ -224,7 +234,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     description: 'Types text into the focused field on the phone. Over ADB only ASCII, through the Autark app any text.',
     inputSchema: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 2000, description: 'Newlines press Enter.' }, serial: SERIAL }, required: ['text'], additionalProperties: false },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'phone' },
+    needs: { gate: 'phone' }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Type ${args.text.length} characters on the phone`, ctx, false),
     async run(args, ctx) {
       ctx.status('typing on the phone');
@@ -242,7 +252,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     description: 'Presses a phone key such as back, home or notifications, which shows what just arrived. On the phone with the Autark app the keys are wakeup (turns a dark screen on, the lock stays; app 0.3.21+), back, home, recents, notifications (the shade with fresh messages and codes, which phone.ui_tree then reads), quick_settings and enter.',
     inputSchema: { type: 'object', properties: { key: { type: 'string', minLength: 1, maxLength: 40, description: 'Autark app: wakeup, back, home, recents, notifications, quick_settings, enter. Over ADB: back, home, recents, enter, delete, tab, escape, arrows, page_up/page_down or wakeup.' }, serial: SERIAL }, required: ['key'], additionalProperties: false },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'phone' },
+    needs: { gate: 'phone' }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Press ${short(args.key)} on the phone`, ctx, movingKey(args.key)),
     async run(args, ctx) {
       const code = await adb.key(args.serial, args.key, step(ctx));
@@ -264,7 +274,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
       additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'phone' },
+    needs: { gate: 'phone' }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Open ${short(args.url ?? args.package ?? args.app)} on the phone`, ctx, false), // a link can start an action in an app
     async run(args, ctx) {
       if (!args.url && !args.package && !args.app) return failure('Give url, app or package.');
@@ -278,7 +288,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
   });
 
-  const say = defineTool<{ text: string; ask?: boolean; buttons?: string[]; serial?: string; waitFor?: PhoneWait }>({
+  const say = defineTool<{ text: string; ask?: boolean; buttons?: string[]; serial?: string; waitFor?: SayWait }>({
     name: 'phone.say',
     description: "Asks the person on their phone, or shows my line there, in the Autark app's bubble. ask: true asks for ✓ or ✕; buttons adds custom answers (✕ stays). The reply gives their answer, or none after 60 s. ✓ gives me the phone for this task. waitFor waits for a screen condition in the same call, after ✓ when asking.",
     inputSchema: {
@@ -288,7 +298,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
         ask: { type: 'boolean' },
         buttons: { type: 'array', maxItems: PHONE_SAY_BUTTONS_MAX, items: { type: 'string', minLength: 1, maxLength: PHONE_BUTTON_MAX }, description: 'My answers to tap, a word or a few each ("✓", "Later", "Send the invoice first").' },
         serial: SERIAL,
-        waitFor: { type: 'object', properties: WAIT_FIELDS, required: ['for'], additionalProperties: false },
+        waitFor: { type: 'object', properties: { ...WAIT_FIELDS, text: { type: 'string' }, gone: { type: 'string' }, timeoutMs: { type: 'integer', minimum: 100, maximum: 120_000 } }, additionalProperties: false },
       },
       required: ['text'],
       additionalProperties: false,
@@ -298,14 +308,14 @@ export function phoneTools(adb: Phone): ToolDef[] {
     // A line in the bubble changes nothing on the phone; my next line or the job's end replaces it.
     describe: (args, ctx) => phone(asks(args) ? `Ask on the phone: "${short(args.text)}"` : `Show "${short(args.text)}" on the phone`, ctx, true),
     async run(args, ctx) {
-      if (args.waitFor) validatePhoneWait(args.waitFor);
+      const wanted = args.waitFor && sayWait(args.waitFor);
       const question = asks(args);
       ctx.status(question ? 'asking on the phone' : 'writing on the phone');
       const buttons = Array.isArray(args.buttons) ? args.buttons : question ? ['✓'] : undefined;
       const said = await adb.say(args.serial, args.text, buttons, step(ctx));
-      if (!question) return args.waitFor ? waitOn(args.waitFor, said.serial, ctx, 'Showed the line on the phone.')
+      if (!question) return wanted ? waitOn(wanted, said.serial, ctx, 'Showed the line on the phone.')
         : text("The bubble shows my line until my next one or the end of this task's phone use.");
-      if (said.answer === 'yes') return args.waitFor ? waitOn(args.waitFor, said.serial, ctx, 'The person answered ✓.')
+      if (said.answer === 'yes') return wanted ? waitOn(wanted, said.serial, ctx, 'The person answered ✓.')
         : text('The person answered ✓: the phone is mine for this task now. I look at the screen (phone.ui_tree) before my first step.');
       if (said.answer === 'no') return text('The person answered ✕ – not now: they keep the phone for the moment. What I needed from it I ask them for in our chat, and I go on with other work.');
       if (said.answer && said.answer !== 'none') return { ...text(`The person tapped "${said.answer}".`), structured: { answer: said.answer } };

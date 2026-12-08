@@ -28,7 +28,7 @@ import { defaultNeeds, type Need, type NeedContext, type ToolNeeds, type WebReac
 export type { Need, NeedContext } from './needs.ts';
 
 /** Arguments that do not change what a step does (left out of its fingerprint). */
-const FREE_TEXT: readonly string[] = ['reason', 'description', 'title', 'note', 'timeoutSeconds', 'timeoutMs', 'motion'];
+const FREE_TEXT: readonly string[] = ['reason', 'description', 'title', 'note', 'timeoutSeconds', 'timeoutMs', 'motion', 'waitFor'];
 const HANDLE = /secret:\/\/([A-Za-z0-9_-]{1,128})/g;
 
 const str = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.trim() : undefined);

@@ -304,7 +304,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       },
       required: ['command'], additionalProperties: false,
     },
-    category: 'write_system', remote: true,
+    category: 'write_system', remote: true, waitsOn: 'screen',
     // commands, and write for the folder it runs in (as given); the step is its command and folder
     needs: { gate: 'commands', effect: ['command', 'cwd'], more: (args) => (typeof args.cwd === 'string' && args.cwd.trim() ? [{ capability: 'write', path: args.cwd.trim() }] : []) },
     describe: (args, ctx) => commandAction(ctx, { summary: `Run: ${clip(args.command, 200)}`, resource: shellResource(args.command, args.cwd), reversible: false, external: false }, args.env),

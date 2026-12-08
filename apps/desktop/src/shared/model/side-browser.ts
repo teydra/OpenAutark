@@ -80,7 +80,7 @@ export interface SideBrowserCall {
   limit?: number;
   /** network: the response body of this request. */
   requestId?: string;
-  wait?: { text?: string; url?: string; change?: boolean; idle?: boolean; timeoutMs?: number };
+  wait?: { text?: string; gone?: string; url?: string; change?: boolean; idle?: boolean; timeoutMs?: number };
   region?: { x: number; y: number; width: number; height: number };
   maxEdge?: number;
   motion?: MotionStyle;

@@ -2,16 +2,19 @@
 // inspect.ts, in the person's browser through its driver (side.ts); where a call goes is place.ts. find, console,
 // network and wait only read; eval runs a script in the page (a device step like browser.act). Outputs carry the
 // untrusted-content line and pass the vault's redaction; B-080: a page head names its browser (place.ts PLACE_NAMES).
-// Owns: these schemas and outputs. Never: waits by polling.
+// Waiting is the one engine's (waits/engine.ts): browser.wait and a page step's `waitFor` listen through one page probe.
+// Owns: these schemas, outputs and that probe. Never: keeps time or waits by polling.
 
-import type { ToolDef, ToolOutput } from '../tools/types.ts';
+import type { ToolContext, ToolDef, ToolOutput } from '../tools/types.ts';
 import { text } from '../tools/types.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { SIDE_TEXT_MAX, SIDE_WAIT_MAX_MS } from '../../shared/model/side-browser.ts';
 import type { BrowserService } from './service.ts';
 import { consoleOf, evaluate, find, networkOf, wait, WAIT_MAX_MS, type WaitFor } from './inspect.ts';
 import { sideCall, sidePage } from './side.ts';
 import { pageText, PLACE_NAMES, sideOn, TAB_PROP, UNTRUSTED, useOf, WHERE_PROP, type On, type Places } from './place.ts';
+import { seconds, waitLine, waitUntil, type Probe } from '../waits/engine.ts';
 
 const LIMIT = { type: 'integer', minimum: 1, maximum: 200 };
 const ON = { tab: TAB_PROP, where: WHERE_PROP };
@@ -20,6 +23,26 @@ const lines = (head: string, body: readonly string[], empty: string, structured:
 
 export function inspectTools(browser: BrowserService, places: Places): ToolDef[] {
   const device = { remote: true, requires: 'device' as const };
+
+  /** One listen on a page – its own browser's events or the side driver's wait; `look()` is what the last one saw. */
+  const pageProbe = (ctx: ToolContext, on: On & { full?: boolean }, condition: WaitFor) => {
+    const place = places.use(ctx, on);
+    let look: { met: boolean; error?: string; changed?: boolean; page: ReturnType<typeof sidePage>; body: string } | undefined;
+    const probe: Probe = {
+      ...(place === 'own' ? {} : { maxMs: SIDE_WAIT_MAX_MS }),
+      async until(_signal, ms) {
+        if (place === 'own') {
+          const outcome = await wait(browser, ctx.agent.id, { tab: on.tab, for: { ...condition, timeoutMs: ms }, full: on.full, use: useOf(ctx) });
+          look = { met: outcome.met, changed: outcome.changed, page: outcome, body: outcome.changes.text };
+        } else {
+          const result = await sideCall(ctx, { action: 'wait', wait: { ...condition, timeoutMs: ms }, ...sideOn(ctx, place, on) }, 'any');
+          look = { met: result.ok, error: result.error, page: sidePage(result), body: result.changes ?? result.text ?? '' };
+        }
+        return look.met ? `\n${pageText(ctx, place, look.page, look.body)}` : undefined;
+      },
+    };
+    return { probe, place, look: () => look };
+  };
 
   const findTool = defineTool<On & { query: string }>({
     name: 'browser.find',
@@ -81,7 +104,7 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
     name: 'browser.eval',
     description: 'Evaluates a JavaScript expression in the page and returns its JSON result. It is for debugging; I act with browser.act and read with browser.find or snapshot.',
     inputSchema: { type: 'object', properties: { expression: { type: 'string', minLength: 1, maxLength: 4000 }, ...ON }, required: ['expression'], additionalProperties: false },
-    category: 'device', ...device,
+    category: 'device', ...device, waitsOn: 'page',
     needs: { gate: 'web' },
     describe: (args) => ({ summary: `Run a script in the browser page: ${args.expression.replace(/\s+/g, ' ').slice(0, 120)}`, reversible: false, external: false }),
     async run(args, ctx) {
@@ -111,18 +134,24 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
     needs: { gate: 'web', web: 'tab' },
     describe: () => read('Wait for the browser page'),
     async run(args, ctx) {
-      const condition: WaitFor = { text: args.text, url: args.url, change: args.change, idle: args.idle, timeoutMs: args.timeoutMs };
       ctx.status('waiting for the page');
-      const place = places.use(ctx, args);
-      if (place !== 'own') {
-        const result = await sideCall(ctx, { action: 'wait', wait: condition, ...sideOn(ctx, place, args) }, 'any');
-        const page = sidePage(result);
-        const head = result.ok ? 'Waited: it came.' : `Waited: it did not come in time${result.error ? ` (${result.error.slice(0, 200)})` : ''}.`;
-        return { ...text(pageText(ctx, place, page, result.changes ?? result.text ?? '', head)), structured: { url: page.url, tab: page.tab, met: result.ok } };
-      }
-      const outcome = await wait(browser, ctx.agent.id, { tab: args.tab, for: condition, full: args.full, use: useOf(ctx) });
-      const head = `Waited ${Math.round(outcome.waitedMs / 100) / 10} s: ${outcome.met ? 'it came' : 'it did not come in time'} · page ${outcome.changed ? 'changed' : 'did not change'}.`;
-      return { ...text(pageText(ctx, 'own', outcome, outcome.changes.text, head)), structured: { url: outcome.url, tab: outcome.tab, met: outcome.met, changed: outcome.changed } };
+      const { probe, place, look } = pageProbe(ctx, args, { text: args.text, url: args.url, change: args.change, idle: args.idle });
+      const waited = await waitUntil(probe, { timeoutMs: args.timeoutMs ?? 10_000, signal: ctx.signal });
+      const seen = look();
+      if (!seen) return text(waitLine(waited));
+      const { page, met, changed } = seen;
+      const came = `Waited ${seconds(waited.afterMs)} s: ${met ? 'it came' : 'it did not come in time'}`;
+      const rest = place === 'own' ? ` · page ${changed ? 'changed' : 'did not change'}.` : !met && seen.error ? ` (${seen.error.slice(0, 200)}).` : '.';
+      return { ...text(pageText(ctx, place, page, seen.body, came + rest)), structured: { url: page.url, tab: page.tab, met, ...(place === 'own' ? { changed } : {}) } };
+    },
+    // `waitFor` text, gone and url after a page step, on the tab the step answered for.
+    watches: {
+      surface: 'page',
+      probe: ({ kind, value }, { args, output }, ctx) => {
+        if ((args as { where?: string }).where === 'chrome') throw new WorkforceError('unavailable', "The person's own Chrome is read on the screen: waitFor.window, or computer.wait.");
+        const tab = (output.structured as { tab?: string } | undefined)?.tab ?? (args as On).tab;
+        return pageProbe(ctx, { where: (args as On).where, tab }, { [kind]: value }).probe;
+      },
     },
   });
 

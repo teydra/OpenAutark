@@ -160,6 +160,12 @@ test('wait: event-driven on text, address and change; times out with a sentence'
   dbg.emit('Page.navigatedWithinDocument', { frameId: 'main', url: contents.url });
   assert.equal((await url).ok, true);
 
+  const going = driver.call({ action: 'wait', agent, wait: { gone: 'All done', timeoutMs: 5000 } });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  state.text = 'Thank you';
+  dbg.report({ k: 'mut' });
+  assert.equal((await going).text, 'Now the text "All done" is gone.');
+
   const already = await driver.call({ action: 'wait', agent, wait: { url: 'checkout' } });
   assert.equal(already.text, 'Already true: the address matches "checkout".');
   const late = await driver.call({ action: 'wait', agent, wait: { change: true, timeoutMs: 60 } });

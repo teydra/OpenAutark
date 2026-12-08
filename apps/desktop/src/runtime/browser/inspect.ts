@@ -8,6 +8,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { BrowserService, Reviewed } from './service.ts';
 import type { UseContext } from './takeover.ts';
+import { urlMatcher } from '../../shared/text/url-match.ts';
 import { consoleLines, networkLines } from './devtools.ts';
 import type { PageLike } from './page.ts';
 
@@ -67,59 +68,59 @@ export async function evaluate(browser: BrowserService, key: string, input: { ta
   return { tab, url: page.url(), text: text.slice(0, EVAL_MAX), truncated: text.length > EVAL_MAX };
 }
 
-export interface WaitFor { text?: string; url?: string; change?: boolean; idle?: boolean; timeoutMs?: number }
+export interface WaitFor { text?: string; gone?: string; url?: string; change?: boolean; idle?: boolean; timeoutMs?: number }
 
-/** In the page: resolves true when `text` shows (or, without text, at the first DOM change), false after `ms`. A MutationObserver, no polling. */
+/** In the page: resolves true when `text` shows or `gone` no longer does (without either, at the first DOM change), false after `ms`. A MutationObserver, no polling. */
 const OBSERVE = `(function (arg) {
   return new Promise(function (resolve) {
-    var want = arg.text ? arg.text.toLowerCase() : '';
-    var shows = function () { return want && document.body && (document.body.innerText || '').toLowerCase().indexOf(want) >= 0; };
-    if (shows()) { resolve(true); return; }
+    var want = (arg.text || arg.gone || '').toLowerCase();
+    var met = function () { return !!want && !!document.body && ((document.body.innerText || '').toLowerCase().indexOf(want) >= 0) !== !!arg.gone; };
+    if (met()) { resolve(true); return; }
     var done = false;
     var finish = function (value) { if (done) return; done = true; observer.disconnect(); clearTimeout(timer); resolve(value); };
-    var observer = new MutationObserver(function () { if (!want || shows()) finish(true); });
-    observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    var observer = new MutationObserver(function () { if (!want || met()) finish(true); });
+    observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: !!want });
     var timer = setTimeout(function () { finish(false); }, arg.ms);
   });
 })`;
 
 const destroyed = (error: unknown) => /Execution context was destroyed|navigat|Target closed|frame was detached/i.test(String(error));
 
-/** Waits for text in the page or its first change; a navigation counts as a change and re-arms a text wait on the new page. */
-async function observe(page: PageLike, text: string | undefined, deadline: number): Promise<boolean> {
+/** Waits for text in the page, its going or the first change; a navigation counts as a change and re-arms a text or gone wait on the new page. */
+async function observe(page: PageLike, { text, gone }: WaitFor, deadline: number): Promise<boolean> {
   if (!page.evaluate) throw new WorkforceError('unavailable', 'This browser cannot wait for page changes.');
   for (;;) {
     const ms = deadline - Date.now();
     if (ms <= 0) return false;
     try {
-      return (await page.evaluate(`${OBSERVE}(${JSON.stringify({ text: text ?? '', ms })})`)) === true;
+      return (await page.evaluate(`${OBSERVE}(${JSON.stringify({ text: text ?? '', gone, ms })})`)) === true;
     } catch (error) {
       if (!destroyed(error)) throw error;
-      if (!text) return true; // the page navigated: that is a change
+      if (!text && !gone) return true; // the page navigated: that is a change
       await page.waitForLoadState('domcontentloaded', { timeout: Math.max(1, deadline - Date.now()) }).catch(() => undefined);
     }
   }
 }
 
-/** browser.wait: one condition, event-driven, at most WAIT_MAX_MS; answers whether it came and the change list. */
+/** One condition, event-driven, for browser.wait and a page step's `waitFor` (the caller bounds the time); answers whether it came and the change list. */
 export async function wait(browser: BrowserService, key: string, input: { tab?: string; for: WaitFor; full?: boolean; use?: UseContext }): Promise<Reviewed & { met: boolean; waitedMs: number }> {
-  const conditions = [input.for.text, input.for.url, input.for.change, input.for.idle].filter((value) => value !== undefined && value !== false && value !== '');
+  const conditions = [input.for.text, input.for.gone, input.for.url, input.for.change, input.for.idle].filter((value) => value !== undefined && value !== false && value !== '');
   if (conditions.length !== 1) throw new WorkforceError('bad_request', 'Wait for exactly one of text, url, change or idle.');
-  const ms = Math.min(Math.max(input.for.timeoutMs ?? 10_000, 100), WAIT_MAX_MS);
+  const ms = Math.max(input.for.timeoutMs ?? 10_000, 100);
   const { session, page } = await browser.tabOf(key, input.tab, input.use);
   const before = browser.mark(session, page);
   const started = Date.now();
   const deadline = started + ms;
   let met: boolean;
   if (input.for.url) {
-    const part = input.for.url;
-    if (page.url().includes(part)) met = true;
+    const matches = urlMatcher(input.for.url);
+    if (matches(page.url())) met = true;
     else if (!page.waitForURL) throw new WorkforceError('unavailable', 'This browser cannot wait for an address.');
-    else met = await page.waitForURL((url) => url.href.includes(part), { timeout: ms, waitUntil: 'commit' }).then(() => true, () => false);
+    else met = await page.waitForURL((url) => matches(url.href), { timeout: ms, waitUntil: 'commit' }).then(() => true, () => false);
   } else if (input.for.idle) {
     met = await page.waitForLoadState('networkidle', { timeout: ms }).then(() => true, () => false);
   } else {
-    met = await observe(page, input.for.text, deadline);
+    met = await observe(page, input.for, deadline);
   }
   const waitedMs = Date.now() - started;
   return { ...await browser.review(session, page, before, input.full), met, waitedMs };
