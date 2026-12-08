@@ -12,6 +12,7 @@ import { mock, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { SILENT_MS } from '../../../src/shared/api/protocol.ts';
+import { OLDEST_PC } from '../../../src/ui/lib/pc-floor.ts';
 
 interface Frame { id?: number; method?: string; params?: { topics?: string[] } }
 
@@ -26,7 +27,7 @@ class FakeSocket {
   send(data: string) {
     const frame = JSON.parse(data) as Frame;
     // the version ask right behind the Hello (lib/rpc.ts): a fitting PC answers at once
-    if (frame.method === 'system.info') { this.onmessage?.({ data: JSON.stringify({ id: frame.id, result: { version: '0.3.21', deviceName: 'PC' } }) }); return; }
+    if (frame.method === 'system.info') { this.onmessage?.({ data: JSON.stringify({ id: frame.id, result: { version: OLDEST_PC, deviceName: 'PC' } }) }); return; }
     this.sent.push(frame);
   }
   close() { this.closed = true; }
