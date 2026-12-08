@@ -11,10 +11,9 @@
 // F05: each model's source as the person reads it (sourceLabel – the same in buildModel and fromRow).
 // Never: I/O, network or clock access (callers pass everything in).
 
-import { DECISION_PROVIDER, MODEL_FUNCTIONS, type Account, type EngineId, type ModelCaps, type ModelFunction, type ModelInfo, type ModelPrice, type ProviderId } from '../../shared/model/providers.ts';
+import { DECISION_PROVIDER, MODEL_FUNCTIONS, PROVIDER_NAMES, type Account, type EngineId, type ModelCaps, type ModelFunction, type ModelInfo, type ModelPrice, type ProviderId } from '../../shared/model/providers.ts';
 import { speechAsTts, type ModelUse } from '../../shared/model/models-uses.ts';
 import { connectService } from '../../shared/model/providers-connect.ts';
-import { PROVIDER_LABELS } from '../accounts/service-shape.ts';
 import type { EngineModel } from '../engines/types.ts';
 import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
 import { json, toJson } from '../db/database.ts';
@@ -97,7 +96,7 @@ export function isListable(account: Account): boolean {
  * its known service's name, else by that id.
  */
 export function sourceLabel(provider: ProviderId, owner: string): string {
-  if (owner === provider) return PROVIDER_LABELS[provider] ?? provider;
+  if (owner === provider) return PROVIDER_NAMES[provider] ?? provider;
   return connectService(owner)?.name ?? owner;
 }
 

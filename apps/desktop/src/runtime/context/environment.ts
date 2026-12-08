@@ -37,10 +37,9 @@ import { linkedPhones, type LinkedPhone } from '../phone/linked.ts';
 import '../contracts/apps.ts'; // B-052: RuntimeServices.apps (the connected-apps line)
 import { pwshDir } from '../engines/wf-shim.ts'; // B-080 wave 3: the engines' PowerShell 7
 import { bashSentence, posixShell, type PosixShell } from '../engines/posix-shell.ts'; // task_ss5jx8n6
-import { PROVIDER_LABELS } from '../accounts/service-shape.ts';
 import { engineFor } from '../accounts/candidates.ts';
 import { isUsableState } from '../../shared/model/plan-roles.ts';
-import { MEDIA_ONLY_PROVIDERS } from '../../shared/model/providers.ts';
+import { MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES } from '../../shared/model/providers.ts';
 
 export const ENVIRONMENT_HEADER = '## My environment';
 /** Accounts named in the sign-in line (beyond: "+N more"). */
@@ -287,7 +286,7 @@ export function phonesLine(services: RuntimeServices, offered: ReadonlySet<strin
 /** The name an engine goes by for the person: its account's provider ("Claude Code", "Codex", "OpenAI API"), else the engine's. */
 export function engineName(services: RuntimeServices, route: Pick<RouteDecision, 'engine' | 'accountId'>): string {
   const account = safe(() => services.accounts.list(), []).find((entry) => entry.id === route.accountId);
-  return (account && PROVIDER_LABELS[account.provider]) || PROVIDER_LABELS[route.engine as ProviderId] || route.engine; // codex, claude … name a provider too
+  return (account && PROVIDER_NAMES[account.provider]) || PROVIDER_NAMES[route.engine as ProviderId] || route.engine; // codex, claude … name a provider too
 }
 
 /**
@@ -298,7 +297,7 @@ export function enginesLine(services: RuntimeServices): string {
   const counts = new Map<string, number>();
   for (const account of safe(() => services.accounts.list(), [])) {
     if (!isUsableState(account) || !engineFor(account.provider) || MEDIA_ONLY_PROVIDERS.includes(account.provider)) continue;
-    const name = PROVIDER_LABELS[account.provider] ?? account.provider;
+    const name = PROVIDER_NAMES[account.provider] ?? account.provider;
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
   if (!counts.size) return '';

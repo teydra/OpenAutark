@@ -14,14 +14,13 @@
 
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import type { Account, Effort, EngineId, ModelInfo } from '../../shared/model/providers.ts';
+import { PROVIDER_NAMES, type Account, type Effort, type EngineId, type ModelInfo } from '../../shared/model/providers.ts';
 import type { AccountService, Clock, EngineRegistry, ModelCatalog, NotificationService, Paths } from '../contracts.ts';
 import type { EngineEvent, EngineModel, EngineTurnResult } from '../engines/types.ts';
 import type { AccountTry } from '../../shared/api/methods-providers.ts';
 import { accountFailure, recordAccountFailure, recordAccountSuccess } from './failure.ts';
 import { engineFor } from './candidates.ts';
 import { CLAUDE_FREE_PLAN } from './cli.ts';
-import { PROVIDER_LABELS } from './service-shape.ts';
 import { HELPER_DIR } from '../decision/engine-runner.ts';
 import { SYSTEM_ID, newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -106,7 +105,7 @@ export async function tryAccount(deps: TryDeps, id: string): Promise<AccountTry>
   if (!account.enabled || account.state === 'disabled') return fail('error', 'This account is switched off.');
   // B-051 L5: the status check found a Claude Free sign-in – no turn can change that.
   if (account.provider === 'claude' && account.state === 'error' && account.plan?.trim().toLowerCase() === 'free') return fail('plan', CLAUDE_FREE_PLAN);
-  const label = PROVIDER_LABELS[account.provider] ?? account.label;
+  const label = PROVIDER_NAMES[account.provider] ?? account.label;
   const target = await pickTarget(deps, account);
   if (!target) return fail('error', `No model of ${label} is known yet – try again in a moment.`);
   const timeoutMs = deps.timeoutMs ?? TRY_TIMEOUT_MS;
