@@ -1,8 +1,9 @@
 # X11 side of the Linux computer-use helper (linux-helper.py, review fix 23.10.2026): read-only
 # facts about the X11 session through libX11 with ctypes (no extra package): the top-level windows
 # with their map state, rectangle and process id (_NET_WM_PID, on the window or the client window
-# inside a window manager's frame), the window that has the keyboard (_NET_ACTIVE_WINDOW), where
-# the pointer is, and the idle time of the person's input (XScreenSaver, when libXss is there).
+# inside a window manager's frame), the titlebar and borders around a client (_NET_FRAME_EXTENTS),
+# the window that has the keyboard (_NET_ACTIVE_WINDOW), where the pointer is, and the idle time of
+# the person's input (XScreenSaver, when libXss is there).
 # open_display() answers None without a display or libX11 (Wayland, headless, other systems); the
 # protection rules that use these facts live in linux_guard.py.
 # Owns: the ctypes bindings and the X11 reads. Never: sends input, changes a window or a property,
@@ -45,19 +46,26 @@ class X11(object):
         self.root = lib.XDefaultRootWindow(display)
         self.pid_atom = lib.XInternAtom(display, b'_NET_WM_PID', 1)
         self.active_atom = lib.XInternAtom(display, b'_NET_ACTIVE_WINDOW', 1)
+        self.extents_atom = lib.XInternAtom(display, b'_NET_FRAME_EXTENTS', 1)
         self.info = saver.XScreenSaverAllocInfo() if saver is not None else None
 
     def _card(self, window, atom, kind):
+        values = self._cards(window, atom, kind, 1)
+        return values[0] if values else None
+
+    def _cards(self, window, atom, kind, wanted):
+        """The first `wanted` numbers of a format-32 property, or None when it holds fewer."""
         if not atom or not window:
             return None
         actual, fmt, count, after = ctypes.c_ulong(), ctypes.c_int(), ctypes.c_ulong(), ctypes.c_ulong()
         data = ctypes.POINTER(ctypes.c_ubyte)()
-        status = self.lib.XGetWindowProperty(self.display, window, atom, 0, 1, 0, kind, ctypes.byref(actual), ctypes.byref(fmt),
+        status = self.lib.XGetWindowProperty(self.display, window, atom, 0, wanted, 0, kind, ctypes.byref(actual), ctypes.byref(fmt),
                                              ctypes.byref(count), ctypes.byref(after), ctypes.byref(data))
         try:
-            if status != 0 or fmt.value != 32 or count.value < 1 or not data:
+            if status != 0 or fmt.value != 32 or count.value < wanted or not data:
                 return None
-            return int(ctypes.cast(data, ctypes.POINTER(ctypes.c_ulong))[0])  # format 32 comes as C longs
+            longs = ctypes.cast(data, ctypes.POINTER(ctypes.c_ulong))  # format 32 comes as C longs
+            return [int(longs[i]) for i in range(wanted)]
         finally:
             if data:
                 self.lib.XFree(data)
@@ -96,6 +104,10 @@ class X11(object):
             return None
         border = attrs.border_width
         return [x.value - border, y.value - border, attrs.width + 2 * border, attrs.height + 2 * border]
+
+    def frame_extents(self, window):
+        """[left, right, top, bottom] of the window manager's frame around this client, else None."""
+        return self._cards(window, self.extents_atom, ANY_TYPE, 4)
 
     def active(self):
         return self._card(self.root, self.active_atom, XA_WINDOW)

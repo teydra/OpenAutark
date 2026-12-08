@@ -22,14 +22,14 @@
 
 import { legacyNativeShell } from '../../engines/rebuild-text.ts';
 import type { ContextLedger, LedgerRun, RebuildNeed, RuntimeServices } from '../../contracts.ts';
-import '../../contracts/ledger.ts';
+import type { LedgerVersionRow } from '../../contracts/ledger.ts';
 import {
-  estimateTokens, ledgerTitle, liveTokens, PIN_TURNS, type LedgerItem, type LedgerKind, type LedgerMark, type LedgerView, type LedgerViewItem, type NewLedgerItem,
+  estimateTokens, ledgerTitle, liveTokens, PIN_TURNS, type FileObservation, type LedgerItem,type LedgerKind, type LedgerMark, type LedgerView, type LedgerViewItem, type NewLedgerItem,
 } from '../../../shared/model/context-ledger.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import { renderContext } from '../delta.ts';
 import { redactText, renderMessages } from '../render.ts';
-import { LedgerCapture } from './capture.ts';
+import { LedgerCapture, observation } from './capture.ts';
 import { callArgsOf, originalOf, readJournal, withheldTool } from './originals.ts';
 import { forgetChat, prune, pruneAll, type RetentionDeps } from './retention.ts';
 import { forgetInLedger, type LedgerForget } from './forget.ts';
@@ -56,6 +56,8 @@ export interface LedgerOptions {
   /** Tests: a smaller retention budget (bytes). */
   budget?: number;
 }
+
+const versionRow = ({ itemId, kind, state, createdAt, nested, fileObservation }: LedgerItem): LedgerVersionRow => ({ itemId, kind, state, createdAt, nested, fileObservation });
 
 export class ContextLedgerService implements ContextLedger {
   private readonly options: LedgerOptions;
@@ -123,9 +125,14 @@ export class ContextLedgerService implements ContextLedger {
     return item;
   }
 
-  items(agentId: string, conversationId: string, opts: { since?: number; kinds?: LedgerKind[] } = {}): LedgerItem[] {
+  items(agentId: string, conversationId: string, opts: { fields: 'versions' }): LedgerVersionRow[];
+  items(agentId: string, conversationId: string, opts?: { since?: number; kinds?: LedgerKind[] }): LedgerItem[];
+  items(agentId: string, conversationId: string, opts: { since?: number; kinds?: LedgerKind[]; fields?: 'versions' } = {}): LedgerItem[] | LedgerVersionRow[] {
+    const rows = this.store.rows(agentId, conversationId, opts.since, opts.kinds);
+    // 'versions' picks fields that hold none of a row's words; every row that carries text goes through item(), which redacts it.
+    if (opts.fields === 'versions') return rows.map((row) => versionRow(toItem(row, 0)));
     const turns = this.turns(agentId, conversationId);
-    return this.store.rows(agentId, conversationId, opts.since, opts.kinds).map((row) => this.item(row, turns));
+    return rows.map((row) => this.item(row, turns));
   }
 
   /** A notice never reads titles or condensed text. Check provenance only where it can make a hidden row unrestorable. */
@@ -231,6 +238,17 @@ export class ContextLedgerService implements ContextLedger {
   traceView(agentId: string, conversationId: string, limit: number): LedgerView {
     const deps = this.viewDeps();
     return this.store.traceRows(agentId, conversationId, limit).flatMap((row) => viewItem(deps, row) ?? []);
+  }
+
+  fileCalls(agentId: string, conversationId: string): Array<{ itemId: string; observation: FileObservation }> {
+    return this.store.unobservedCalls(agentId, conversationId).flatMap((call) => {
+      const seen = observation(call.name, call.args);
+      return seen ? [{ itemId: call.item_id, observation: seen }] : [];
+    });
+  }
+
+  pendingStale(agentId: string, conversationId: string, since?: number): string[] {
+    return this.store.pendingStale(agentId, conversationId, since).map(this.redact); // goes into the turn as it is; a path may hold a secret
   }
 
   needsRebuild(agentId: string, conversationId: string, from = 0): RebuildNeed | undefined {

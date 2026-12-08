@@ -64,6 +64,7 @@ export interface NotificationSettings {
 
 /** Voice (skill app-settings explains every key). Hearing: this PC's model → a transcription service → the free listening model. */
 export interface VoiceSettings {
+  /** The speaker of the PC's voice ('0' …). A system voice is each device's own pick (ui/chat/composer/device-speech.ts). */
   ttsVoice?: string;
   /** Names and terms the recognizer should know (≤ 1000, each ≤ 120 characters); old {term} objects read as their term. */
   vocabulary: string[];

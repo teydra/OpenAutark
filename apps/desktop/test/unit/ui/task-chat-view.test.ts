@@ -193,16 +193,18 @@ test('the start message: the person\'s words on their side, an agent\'s title, n
   assert.equal(startOf(row({ ...security, status: 'dropped' }), 'tk_1')?.tool, true, 'a declined one too');
   assert.equal(startOf(row({ ...security, status: 'done', messageId: 'm_ask', conversationId: 'ch_other' }), 'tk_1')?.tool, false, 'an answered ask asked in a chat: its line there says the answer');
   assert.equal(startOf(row({ kind: 'quest' }), 'tk_1')?.tool, false, 'a task with parts: no tool');
-  // 07.12.2026: the room's first stored line holds the maker's words (a line typed on the Tasks page) – no second bubble of them.
-  const typed = { kind: 'text' as const, authorId: HUMAN_ID, taskId: 'tk_1' };
-  const stands = startOf(row({ files }), 'tk_1', typed);
+  // 07.12.2026: the room holds the maker's words (a line typed on the Tasks page) – no second bubble of them.
+  const typed = { kind: 'text' as const, authorKind: 'human' as const, authorId: HUMAN_ID, taskId: 'tk_1', state: 'final' as const, createdAt: 1_001 };
+  const handedOn = { ...typed, kind: 'status' as const, createdAt: 1_000 };
+  const stands = startOf(row({ files }), 'tk_1', [typed]);
   assert.deepEqual(stands && { body: stands.body, files: stands.files, tool: stands.tool }, { body: '', files: [], tool: true }, 'only the own to-do\'s tool stays');
-  assert.equal(startOf(row({ status: 'done' }), 'tk_1', typed), null, 'nothing more to draw: the stored line is the start');
-  assert.equal(startOf(row({ status: 'done' }), 'tk_1', { ...typed, authorId: 'ag_tom' })?.body, 'Water the plants', 'another\'s first line: the start stays');
-  assert.equal(startOf(row({ status: 'done' }), 'tk_1', { ...typed, taskId: 'tk_9' })?.body, 'Water the plants', 'a line of another task: the start stays');
+  assert.equal(startOf(row({ status: 'done' }), 'tk_1', [typed]), null, 'nothing more to draw: the stored line is the start');
+  assert.equal(startOf(row({ status: 'done' }), 'tk_1', [handedOn, typed]), null, 'a system line before the words is nobody\'s words');
+  assert.equal(startOf(row({ status: 'done' }), 'tk_1', [{ ...typed, authorKind: 'agent' as const, authorId: 'ag_tom' }])?.body, 'Water the plants', 'another\'s first line: the start stays');
+  assert.equal(startOf(row({ status: 'done' }), 'tk_1', [{ ...typed, taskId: 'tk_9' }])?.body, 'Water the plants', 'a line of another task: the start stays');
   // Drawn as a message of the list (source): first, once the room's first line is loaded; the task's menu on it.
   const list = read('chat/MessageList.tsx');
-  assert.match(list, /\{room && start === 0 && complete && <TaskStart roomId=\{conversationId\} first=\{list\.find\(\(message\) => !isSending\(message\)\)\} \/>\}\n\s+\{nodes\}/);
+  assert.match(list, /\{room && start === 0 && complete && <TaskStart roomId=\{conversationId\} lines=\{list\} \/>\}\n\s+\{nodes\}/);
   const start = read('chat/TaskStart.tsx');
   assert.match(start, /<MessageBody message=\{asMessage\(/, 'the chat\'s own message body');
   assert.match(start, /<AttachmentList attachments=/);

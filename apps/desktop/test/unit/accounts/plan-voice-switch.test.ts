@@ -28,5 +28,5 @@ test('the voice offer without a switched-on plan points to the switch by its lab
   const plan = offers.find((entry) => entry.offer.id === 'codex-live');
   assert.ok(plan, 'ChatGPT Live is offered (not available)');
   assert.equal(plan.offer.available, false);
-  assert.equal(plan.offer.why, `turn on "${PLAN_VOICE_LABEL}" on a Codex account`);
+  assert.equal(plan.offer.why, `turn on "${PLAN_VOICE_LABEL}" on your ChatGPT account`);
 });

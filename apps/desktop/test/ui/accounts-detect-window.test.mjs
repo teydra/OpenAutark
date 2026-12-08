@@ -1,7 +1,7 @@
 // Electron window check of Settings › Models (the model setup – settings/ModelSetup.tsx) for an installed Codex CLI
 // whose sign-in the scan could not tell (runtime accounts/detect.ts loginUnknown: its status command did not answer in
 // time) – "Installed · sign-in unknown" with "Check again", which scans again (force) and then shows what the status
-// command said ("Not signed in" – the fixed "Codex plan" button signs in, the row offers no second button). The plans
+// command said ("Not signed in · use ChatGPT plan below" – the fixed "ChatGPT plan" button signs in, the row offers no second button). The plans
 // Claude Code, Codex and Google Antigravity always keep their rows, and so do Grok Build and Kimi Code, whose row installs them
 // (others only when found), and "Check again" moves no neighbour
 // (expectStable, test/ui/lib/stable.mjs).
@@ -95,7 +95,7 @@ test('Settings › Models: "Installed · sign-in unknown" with "Check again"', {
   assert.equal(await grok.getByRole('button', { name: 'Install', exact: true }).count(), 1, 'its row installs it: it has no button below');
   await group.locator('.cli-row', { hasText: 'Claude Code' }).locator('.set-row-hint', { hasText: /^Not installed$/ }).waitFor({ timeout: 5_000 });
   assert.equal(await codex.getByRole('button', { name: 'Sign in' }).count(), 0, 'no sign-in offered while it is unknown');
-  for (const label of ['Claude plan', 'Codex plan', 'Google plan', 'API key', 'Local server']) assert.equal(await group.locator('.model-setup-buttons').getByRole('button', { name: label, exact: true }).count(), 1, label);
+  for (const label of ['Claude plan', 'ChatGPT plan', 'Google plan', 'API key', 'Local server']) assert.equal(await group.locator('.model-setup-buttons').getByRole('button', { name: label, exact: true }).count(), 1, label);
   assert.ok((await page.evaluate(() => window.__wfDetect.length)) >= 1, 'the window asked the runtime');
   await codex.scrollIntoViewIfNeeded();
   await shot('detect-01-unknown-light');
@@ -116,11 +116,11 @@ test('Settings › Models: "Installed · sign-in unknown" with "Check again"', {
   // "Check again": a forced scan; the status command answered this time – and no row moves.
   await expectStable(page, ['#settings-models .cli-row:nth-of-type(1)', '#settings-models .cli-row:nth-of-type(2)', '#settings-models .model-setup-buttons'], async () => {
     await codex.getByRole('button', { name: 'Check again' }).click();
-    await codex.locator('.set-row-hint', { hasText: /^Not signed in$/ }).waitFor({ timeout: 15_000 });
+    await codex.locator('.set-row-hint', { hasText: /^Not signed in · use ChatGPT plan below$/ }).waitFor({ timeout: 15_000 });
   });
   assert.deepEqual(await page.evaluate(() => window.__wfDetect.at(-1)), { force: true }, '"Check again" scans again');
   assert.equal(await codex.getByRole('button', { name: 'Check again' }).count(), 0);
-  assert.equal(await codex.getByRole('button', { name: 'Sign in' }).count(), 0, 'the fixed Codex plan button signs in – no second button in the row');
+  assert.equal(await codex.getByRole('button', { name: 'Sign in' }).count(), 0, 'the fixed ChatGPT plan button signs in – no second button in the row');
   await shot('detect-05-answered-light');
 
   t.diagnostic(`screenshots: ${shots}`);

@@ -41,7 +41,7 @@
 
 import os from 'node:os';
 import type { AccountService as AccountServiceContract } from '../contracts.ts';
-import { DECISION_PROVIDER, MEDIA_ONLY_PROVIDERS, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
+import { DECISION_PROVIDER, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
 import { AccountRepo } from './repo.ts';
 import { detect as scan } from './detect.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
@@ -66,7 +66,7 @@ import { mediaKeyState } from '../media/providers/key-check.ts'; // B-058 i1
 import { reportSignedOut } from './failure.ts';
 import { KeyPresence } from './key-presence.ts';
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
-import { PROVIDER_LABELS, type AccountServiceDeps, type AddAccountInput } from './service-shape.ts';
+import type { AccountServiceDeps, AddAccountInput } from './service-shape.ts';
 import type { AwaySignIn, ResetOutcome } from '../../shared/api/methods-providers.ts';
 import type { AcpLaunch } from '../engines/acp/process.ts';
 import { engineCwd } from '../system/paths.ts';
@@ -115,7 +115,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.signIns = new SignIns({
       finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), terminal: deps.terminal, cwd,
       agentRoot: temp ?? os.tmpdir(), mkdir: deps.mkdir, urlWaitMs: deps.signInUrlMs, // Copilot CLI's window: a new folder each time, never the engine folder
-      label: (provider) => PROVIDER_LABELS[provider] ?? provider, check: (id) => this.monitor.checkNow(id), state: (id) => this.repo.get(id)?.state, failed, log: deps.log,
+      label: (provider) => PROVIDER_NAMES[provider] ?? provider, check: (id) => this.monitor.checkNow(id), state: (id) => this.repo.get(id)?.state, failed, log: deps.log,
     });
     this.launches = new AcpLaunches({ finder: deps.finder, supervisor: deps.supervisor, cwd, env: deps.env, promptDir: deps.enginePrompts }); // B-049 F3
     const store = {
@@ -218,7 +218,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     const accounts = this.repo.list();
     const samePriority = accounts.filter((a) => a.provider === provider).length;
     return {
-      id: newId('acc', this.now()), provider, label: PROVIDER_LABELS[provider] ?? provider, auth: 'none', state: 'unknown',
+      id: newId('acc', this.now()), provider, label: PROVIDER_NAMES[provider] ?? provider, auth: 'none', state: 'unknown',
       priority: samePriority, enabled: true, detected: false, createdAt: this.now(), ...patch,
     };
   }
@@ -226,10 +226,10 @@ export class AccountServiceImpl implements AccountServiceContract {
   /** `signInUrl` (Codex, Claude Code): the sign-in page the CLI printed within a few seconds – handed back, never stored; `away`: see login(). */
   async add(input: AddAccountInput, options: { away?: boolean } = {}): Promise<Account & { signInUrl?: string } & AwaySignIn> {
     const provider = input.provider;
-    if (!PROVIDER_LABELS[provider]) throw new WorkforceError('bad_request', 'Choose a supported provider.');
-    if (input.detected) return this.adoption.addAgain(provider, PROVIDER_LABELS[provider]!);
+    if (!PROVIDER_NAMES[provider]) throw new WorkforceError('bad_request', 'Choose a supported provider.');
+    if (input.detected) return this.adoption.addAgain(provider, PROVIDER_NAMES[provider]!);
     const same = this.repo.list().filter((a) => a.provider === provider);
-    const label = input.label?.trim().slice(0, 80) || (same.length ? `${PROVIDER_LABELS[provider]} ${same.length + 1}` : PROVIDER_LABELS[provider]!);
+    const label = input.label?.trim().slice(0, 80) || (same.length ? `${PROVIDER_NAMES[provider]} ${same.length + 1}` : PROVIDER_NAMES[provider]!);
     // Kimi Code and Grok Build have a home variable: each added account gets its own home like Codex (cli-homes.ts).
     if (AcpPlans.handles(provider) && !acpProvider(provider)?.home && input.envVar === undefined) {
       if (provider === 'antigravity') await this.installs.ensure(provider); // the Google plan: one click installs it too
@@ -275,7 +275,6 @@ export class AccountServiceImpl implements AccountServiceContract {
   async login(id: string, options: { page?: boolean; away?: boolean } = {}): Promise<{ started: boolean; url?: string } & AwaySignIn> {
     const account = this.require(id);
     const result = AcpPlans.handles(account.provider) ? await this.acp.login(account) : await this.signIns.login(account, options.page === true, options.away === true);
-    this.homes.started(account);
     return result;
   }
 

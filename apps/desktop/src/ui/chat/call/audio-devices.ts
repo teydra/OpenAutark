@@ -16,10 +16,11 @@ export interface AudioChoice { input?: string; output?: string }
 /** The part of localStorage this file uses (tests: a map). */
 export interface ChoiceStore { getItem(key: string): string | null; setItem(key: string, value: string): void }
 
-const storage = (): ChoiceStore | undefined => { try { return typeof localStorage === 'undefined' ? undefined : localStorage; } catch { return undefined; } };
+/** This device's localStorage; undefined where there is none or it is blocked (the reading voice's too: composer/device-speech.ts). */
+export const deviceStore = (): ChoiceStore | undefined => { try { return typeof localStorage === 'undefined' ? undefined : localStorage; } catch { return undefined; } };
 
 /** The remembered choice (empty: the defaults). */
-export function audioChoice(store: ChoiceStore | undefined = storage()): AudioChoice {
+export function audioChoice(store: ChoiceStore | undefined = deviceStore()): AudioChoice {
   try {
     const value = JSON.parse(store?.getItem(AUDIO_KEY) ?? '{}') as unknown;
     if (!value || typeof value !== 'object') return {};
@@ -29,7 +30,7 @@ export function audioChoice(store: ChoiceStore | undefined = storage()): AudioCh
 }
 
 /** Remembers a change (undefined or '' in the patch: back to the default). */
-export function rememberAudio(patch: AudioChoice, store: ChoiceStore | undefined = storage()): AudioChoice {
+export function rememberAudio(patch: AudioChoice, store: ChoiceStore | undefined = deviceStore()): AudioChoice {
   const next: AudioChoice = { ...audioChoice(store) };
   for (const key of ['input', 'output'] as const) {
     if (!(key in patch)) continue;

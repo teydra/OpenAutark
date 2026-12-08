@@ -51,9 +51,9 @@ test('the screen never stays locked: retry or restore are busy only until the ru
   assert.deepEqual(screenStatus({ kind: 'diagnostics', state: first, done: true, note: { text: 'Saved to x' } }, first).busy, null);
 });
 
-test('version bridges name the exact first step, with the old-folder sequence spelled out', () => {
-  const oldData = problem('migration_failed', { bridgeVersions: ['0.3.20'] });
-  const legacy = problem('migration_failed', { legacyFolder: true, bridgeVersions: ['0.3.14', '0.3.20'] });
+test('data this version cannot open names the release to go through, for old data and for the old folder', () => {
+  const oldData = problem('migration_failed', { bridgeVersions: ['0.3.14'] });
+  const legacy = problem('migration_failed', { legacyFolder: true, bridgeVersions: ['0.3.14'] });
   for (const needsBridge of [oldData, legacy]) {
     assert.deepEqual(problemText(needsBridge, []), {
       title: 'This data is from an older Autark',
@@ -80,6 +80,12 @@ test('the keyring screen says what happened in the check’s own line and never 
   assert.equal(body[0], 'Secure storage is not available on this system. Your data was not opened.');
   assert.equal(problemText(problem('keyring_unavailable'), []).body[0], 'Your data was not opened.');
   assert.doesNotMatch(body.join(' '), /quit/i);
+});
+
+test('a keyring that waits for the person says what to do there and that Autark goes on by itself', () => {
+  const { title, body } = problemText(problem('keyring_locked'), [copy], true);
+  assert.equal(title, 'Autark is waiting for your system keyring');
+  assert.match(body.join(' '), /password window on this PC.*new keyring.*starts by itself.*Try again/);
 });
 
 test('a lost device key on Linux points back to KDE before support; other systems never read it', () => {

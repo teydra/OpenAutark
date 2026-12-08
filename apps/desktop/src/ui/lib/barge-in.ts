@@ -54,6 +54,11 @@ export class BargeInDetector {
     return true;
   }
 
+  /** The reading is silent for a moment (its next sentence is being made): what was learned stays, a held voice starts over. */
+  pause(): void {
+    this.loudSince = null;
+  }
+
   /** The reading ended (or was cut): the next one learns its echo anew. */
   stop(): void {
     this.readingSince = null;

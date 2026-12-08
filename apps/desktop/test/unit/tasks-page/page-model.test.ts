@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import type { Schedule, Task } from '../../../src/shared/model/tasks.ts';
 import { waitingCards } from '../../../src/shared/model/waiting-cards.ts';
 import {
-  HUES, doerOf, doneToday, forYou, nextNote, pageLists, questChoices, questHue, questLines, questProgress, type ListsInput,
+  HUES, doerOf, doneToday, forYou, nextNote, pageLists, questChoices, questHue, questLines, questProgress, stillShown, type ListsInput,
 } from '../../../src/ui/tasks/page-model.ts';
 
 const NOW = Date.UTC(2026, 10, 20, 8, 40);
@@ -114,6 +114,16 @@ test('the lists by state (plan §2.5): Needs you by needsYou, Yours today then L
   assert.equal(shown.working[0].running, true);
   assert.deepEqual(ids(shown.waiting), [paused.id, outside.id], 'Paused is a kind of wait; the longest first');
   assert.deepEqual(shown.done.map((entry) => [entry.task.title, Boolean(entry.row)]), [['Pay the rent', false], ['Send the invoices', true]], 'the person\'s own and everyone else\'s, in the order done');
+});
+
+test('closed "Done today" still shows others\' work whose answer is being written or waits unread, and the open one – no ticked to-do of the person\'s', () => {
+  const theirs = (title: string) => task({ title, assigneeKind: 'agent', assigneeId: 'ag_mira', createdBy: 'human', status: 'done', completedAt: NOW - 1_000 });
+  const [writing, unread, read, open] = [theirs('Writing'), theirs('Unread'), theirs('Read'), theirs('Open')];
+  const own = task({ title: 'Mine', createdBy: 'human', status: 'done', completedAt: NOW - 500 });
+  const shown = lists([writing, unread, read, open, own], { running: new Set([writing.id]) });
+  const news = (id: string) => id === unread.id || id === own.id;
+  assert.deepEqual(stillShown(shown.done, news, open.id).map((entry) => entry.task.title).sort(), ['Open', 'Unread', 'Writing']);
+  assert.deepEqual(stillShown(shown.done, () => false, own.id).map((entry) => entry.task.title), ['Writing'], 'all read: only the one still at work');
 });
 
 test('one job in one list: a task with parts is one row; a part of the person that needs them, or a card, stands for its task', () => {

@@ -1,7 +1,9 @@
 // Owner 14.11.2026 ("Warum Fabel Fünf. Eins ist richtig schlecht / 5.2"): the newest version of a model family stands for the
-// older ones that can run now (routing/pool.ts newestOnly, entryFor). The router sees only the newest; a model I name in an older
-// version runs as the newest; a start model the person pinned to the older version still runs it. 17.11.2026 (the model settles):
-// my live session stays on the older version it is on, and where my context starts anew its family's newest replaces it.
+// older ones that can run now (routing/pool.ts newestOnly, entryFor). The router's own picks see only the newest. A model
+// named wins (08.12.2026: a split's `model` ran as another version): a request or a part naming an older version runs it,
+// like a start model pinned to it; only while it cannot run does the newest stand in, and the reason says why.
+// 17.11.2026 (the model settles): my live session stays on the older version it is on, and where my context starts anew
+// without a name or pin its family's newest replaces it.
 // Owns: these assertions only. Never: real engines, accounts or network.
 
 import { test } from 'node:test';
@@ -10,6 +12,8 @@ import { account, agent, mode, setup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import { buildPool, newestOnly } from '../../../src/runtime/routing/pool.ts';
+import { modelsFactsLine } from '../../../src/runtime/context/setup-facts.ts';
+import { modelList, OLDER_TEXT } from '../../../src/runtime/routing/model-list.ts';
 import { effectivePolicy } from '../../../src/runtime/routing/policies.ts';
 import type { Effort, EngineId, ModelInfo } from '../../../src/shared/model/providers.ts';
 
@@ -72,13 +76,44 @@ test('17.11.2026: my session on Fable 5.1 stays there off a boundary; where my c
   assert.match(fresh.reason, /^claude-fable-5-2 replaces Claude Fable 5\.1/);
 });
 
-test('router: the agent naming Fable 5.1 runs on 5.2; the start model the person pinned to 5.1 still runs 5.1', async () => {
+test('router: Fable 5.1 named by a request, a split part or a start model runs 5.1; 5.2 stands in only while 5.1 cannot run', async () => {
   const w = await world();
   const route = (patch: object) => w.router.route({ agent: agent('ag_1'), mode: mode('writing'), conversationId: 'ch_1', ...patch });
-  const asked = await route({ previous: { modelId: F51, effort: 'high', explicit: true, asked: 'model' } });
-  assert.equal(asked.modelId, F52, asked.reason);
+  const named = { modelId: F51, effort: 'high', explicit: true, asked: 'model' };
+  const asked = await route({ previous: named });
+  assert.deepEqual([asked.modelId, asked.by], [F51, 'request'], asked.reason);
+  assert.match(asked.reason, /^requested by the agent/);
+  const part = await route({ split: { splitId: 'sp_1' }, previous: { ...named, modelId: 'Claude Fable 5.1', from: OPUS } });
+  assert.equal(part.modelId, F51, part.reason);
+  const failed = await route({ previous: { ...named, from: OPUS }, exclude: [F51] });
+  assert.equal(failed.modelId, F52, failed.reason);
+  assert.match(failed.reason, /^asked for Claude Fable 5\.1 – it just failed in this turn · claude-fable-5-2 stands in/);
   const pinned = await route({ agent: agent('ag_1', { modelPolicy: { pin: F51 } }) });
   assert.equal(pinned.modelId, F51, pinned.reason);
   const rules = await route({});
   assert.notEqual(rules.modelId, F51, rules.reason);
+});
+
+test('the prompt names the newest Fable once, on a plan first; models.list keeps each of its routes with its own id and efforts, and the older version tagged', async () => {
+  const h = await world();
+  h.accounts.upsert(account('acc_anthropic', 'anthropic'), false);
+  h.engine('anthropic').lists.set('anthropic', [
+    { model: 'claude-fable-5-2', name: 'Fable API', efforts: ['low', 'high'] },
+  ]);
+  await h.catalog.refresh({ force: true });
+  assert.equal(h.catalog.get('anthropic:claude-fable-5-2')?.available, true);
+  h.db.run("INSERT INTO runs (id, agent_id, trigger, model, status) VALUES ('run_fable', 'agent_test', 'manual', ?, 'done')", [F52]);
+  assert.match(modelsFactsLine(h.services), /how a turn is paid\): claude-fable-5-2 · plan or API key/);
+  assert.doesNotMatch(modelsFactsLine(h.services), /Fable API|Fable 5\.1/);
+  const list = modelList({ services: h.services, agent: agent('ag_1'), mode: mode('writing') });
+  assert.match(list, /^- claude:claude-fable-5-2 · frontier · plan · low–max · /m);
+  assert.match(list, /^- anthropic:claude-fable-5-2 \(Fable API\) · frontier · API key · low, high · /m);
+  // Vera 08.12.2026: an older version that runs is listed too – a model named runs as named – tagged, after the newest, never hidden.
+  const lines = list.split('\n').filter((line) => line.startsWith('- '));
+  const older = lines.findIndex((line) => line.startsWith(`- ${F51} `));
+  assert.ok(older > lines.findIndex((line) => line.startsWith(`- ${F52} `)), 'the older Fable stands after the newest');
+  assert.match(lines[older] ?? '', new RegExp(`· ${OLDER_TEXT}$`));
+  assert.equal(lines.filter((line) => line.includes(OLDER_TEXT)).length, 1, 'only the older Fable is tagged');
+  assert.doesNotMatch(list, /more cannot run right now/, 'nothing that runs is counted as hidden');
+  assert.deepEqual(ids(h.pool().entries).filter((id) => id.includes('fable')), ['anthropic:claude-fable-5-2', F52], 'the same routes the router picks from');
 });

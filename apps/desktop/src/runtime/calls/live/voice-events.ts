@@ -187,6 +187,7 @@ function takeRow(hub: CallLive, message: Message): void {
     return;
   }
   entry.seen.add(message.id);
+  if (message.silent) return; // a quiet post is read in the chat: no line of the call
   hub.addLine(entry, { at: hub.nowMs(), who: 'agent', name: hub.nameOf(entry, message.authorId), agentId: message.authorId, text: message.body.trim() });
   tellVoice(hub, entry, message);
 }

@@ -59,7 +59,7 @@ export function AiCard() {
       .catch((error) => toastError(error, which === 'next' ? 'Could not continue' : 'Could not go back')).finally(() => setBusy(null));
   };
   return (
-    <Card id="first-run-ai" title="AI" actions={<>
+    <Card id="first-run-ai" title="AI" status={<StatusLine text={silent ? CONTINUE_WAITS : undefined} />} actions={<>
       <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => move('back')}>Back</Button>
       <Button variant="primary" busy={busy === 'next'} disabled={silent || busy !== null} onClick={() => move('next')}>Continue</Button>
     </>}>
@@ -73,7 +73,6 @@ export function AiCard() {
       </div>
       <p class="first-run-note"><span class="first-run-note-head">{PROVIDER_HEAD}</span> {PROVIDER_TEXT}</p>
       <p class="first-run-note"><span class="first-run-note-head">{VOICE_HEAD}</span> {VOICE_TEXT}</p>
-      <StatusLine text={silent ? CONTINUE_WAITS : undefined} />
     </Card>
   );
 }

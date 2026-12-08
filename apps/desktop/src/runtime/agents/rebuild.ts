@@ -255,6 +255,10 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
   let tokens = historyTokens(items);
   // The lean history – only the tool work of unfinished work stays in full (window.ts leanMarks); sized here, written below
   const fitKeep = keptByFit(ledger, agentId, conversationId, entries, request.runId);
+  // Fit must not replace a stale warning before a rebuild actually succeeds.
+  for (const row of ledger.items(agentId, conversationId)) {
+    if (row.markedBy === 'stale') fitKeep.pinned.add(row.itemId);
+  }
   const lean: LeanMark[] = [...leanMarks(entries, leanKeep(entries, fitKeep, request.runId)), ...chatReach(ledger, agentId, conversationId, entries, fitKeep.pinned)];
   // A cold session that holds the record as the ledger has it, with nothing to set aside: starting it anew would change nothing
   if (why === 'cold' && !need && !lean.length) return undefined;
@@ -288,7 +292,7 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
   }
   const excess = tokens - room;
   if (excess > 0) { // the oldest tool work goes first, as much as needed – the chat lines, the newest turn and pins stay
-    const hidden = fitHides(entries, excess, keptByFit(ledger, agentId, conversationId, entries, request.runId));
+    const hidden = fitHides(entries, excess, fitKeep);
     if (!hidden.length) return fallback('too_large');
     try {
       ledger.mark(agentId, conversationId, hidden.map((itemId) => ({ itemId, state: 'hidden' as const, by: 'window' as const, reason: FIT_REASON })));

@@ -2,13 +2,16 @@
 // – a call's audio through the terminal: raw PCM16 LE mono 24 kHz on stdin goes into the call (the Audio Port,
 // runtime/calls/audio-port/server.ts), the call's audio comes out on stdout, state lines go to stderr. The port's address
 // and token come from the runtime (calls.audioPort, owner scope – the token is never printed); --url / --token reach a
-// port directly (tests, another runtime). After stdin ends it waits until the audio sent has played and the voice has
-// been quiet for --tail seconds (default 4), then ends the call.
+// port directly (tests, another runtime). From an agent's shell the pipe says which agent it is (with its proof, as its
+// Hello does): the port then never takes the audio for the person's, and --source person is refused.
+// After stdin ends it waits until the audio sent has played and the voice has been quiet for --tail seconds (default 4),
+// then ends the call.
 //   ffmpeg -i in.wav -f s16le -ar 24000 -ac 1 - | wf call pipe --chat 4.1.11 | ffplay -f s16le -ar 24000 -ac 1 -
 // wf-cli takes node: builtins only, so the socket is Node's own WebSocket (Node 22+; Electron 45) and the token rides in the URL's
 // ?token= (the port takes it there as well as in a header) – the URL is never printed.
 // Owns: that command's options and its stream loop. Never: prints the token, or writes text to stdout (it is audio).
 
+import { AGENT_PROOF_ENV } from '../../shared/api/protocol.ts';
 import { text, type Parsed } from './args.ts';
 import { CliError } from './errors.ts';
 import type { Ctx } from './commands.ts';
@@ -48,6 +51,7 @@ const processIo: PipeIo = { stdin: process.stdin, stdout: process.stdout, note: 
 
 export async function callPipe(ctx: Ctx, io: PipeIo = processIo): Promise<void> {
   const options = pipeOptions(ctx.parsed);
+  if (ctx.agent && text(ctx.parsed, 'source') === 'person') throw new CliError('forbidden', 'An agent\'s audio is never the person\'s own voice: leave --source out (it is heard as yours) or name what it is with app:<name> or caller:<label>.');
   let { url, token } = options;
   if (!url || !token) {
     const info = await ctx.rpc.call('calls.audioPort', {}) as { on: boolean; url?: string; token?: string };
@@ -58,6 +62,7 @@ export async function callPipe(ctx: Ctx, io: PipeIo = processIo): Promise<void> 
   }
   const address = new URL(url);
   address.searchParams.set('token', token);
+  if (ctx.agent) { address.searchParams.set('agent', ctx.agent); address.searchParams.set('proof', process.env[AGENT_PROOF_ENV]?.trim() ?? ''); }
   const ws = new WebSocket(address.href);
   ws.binaryType = 'arraybuffer';
   await new Promise<void>((resolve, reject) => {

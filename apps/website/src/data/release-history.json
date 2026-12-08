@@ -1,17 +1,17 @@
 [
   {
-    "tag": "v0.3.37",
-    "version": "0.3.37",
+    "tag": "v0.3.38",
+    "version": "0.3.38",
     "date": "2026-12-08",
-    "title": "Version 0.3.37",
-    "summary": "<p>Autark 0.3.37 for Windows, macOS, Linux and Android – steadier phone connections, clearer sign-ins and schedules, and a first .deb package for Linux.</p><p>Phones</p><ul><li>When your phone is connected over the tunnel, it now goes back to the direct line by itself, and tries your home network first. (#307)</li><li>Away from home: your PC now asks your real home router to open the phone port. Before, this only worked when the router's address ended in .1. When it cannot, the log says why. (#311)</li><li>The daily log now counts, for each phone, the minutes connected directly and over the tunnel. (#310)</li></ul><p>Agents and tasks</p><ul><li>When you create an agent on the desktop, you can pick a project folder as its home. Autark suggests the name (and the role, if the folder has an agent.json), and you can change both before hiring. Idea from desquerteur's Autark-Plus, thank you. (#316)</li><li>Agents can install a skill from a public link (GitHub or a direct file), with the usual safety checks; the download never reaches your local network. Inspired by desquerteur's Autark-Plus, thank you. (#319)</li><li>Scheduled tasks and reminders show their next 3 runs and their last 30 results (sent, missed, skipped, failed), with the reason. Idea from desquerteur's Autark-Plus, thank you. (#317)</li><li>A message you send while an agent is just starting to work now reaches that work, not the next one, and counts as read only once the model really got it. (#299)</li><li>A colleague's reply like \"later\" no longer ends a task's wait for them. (#326)</li><li>When Autark cannot tell who should take a task, the manager who gets it now sees why, and who came closest. (#308)</li><li>Memory hints and notes read an OK more exactly: questions, conditions and \"don't\" no longer count as a yes, German phrases are understood, and an OK given in another chat no longer counts. (#325)</li></ul><p>Accounts and setup</p><ul><li>A plan sign-in no longer gives up silently: \"Open sign-in page\" again gives you a fresh 5 minutes, and when the time runs out the card says so and offers \"Start again\". (#297)</li><li>If your only AI is a key that is billed per use, Autark now asks once whether it may use it, in setup and on the Tasks page. Before, you got no reply at all. (#320)</li><li>The last card of setup now says which model your Manager answers with. (#313)</li><li>A Claude or Codex plan that reaches a PC by sync now installs its missing program by itself, and Settings › Models says why an account does not work. (#265)</li><li>When Google refuses a sign-in, Autark now says why and what to do, in plain words. Builds on groundwork from desquerteur's Autark-Plus, thank you. (#318)</li></ul><p>Calls</p><ul><li>In a call with several agents, a name or \"everyone\" decides at once who answers, and the choice always follows your newest sentence, never an old one. Taking turns stays switched off for now. (#267)</li><li>The log now names the voice engine a call really opened. This helps when a voice stays silent. (#327)</li></ul><p>Linux</p><ul><li>New: a .deb package for Ubuntu and Mint is among the files of this release on GitHub. We have not tried it on a real desktop yet, so the download page does not offer it. A .deb install does not update itself: it offers the new version as a download. (#324)</li><li>If you install the .deb over an older terminal install, the menu entry and autostart now open the .deb version. (#328)</li><li>The page about the system keyring now has one \"Try again\" button that restarts Autark with the right password store. (#298)</li><li>Our release check on Linux now proves that the system keyring really saves and reads a secret. Thank you desquerteur (Autark-Plus) for this code. (#255)</li></ul><p>Platforms</p><ul><li>Windows: the installer and program files are code-signed.</li><li>macOS: universal app, Developer ID signed and notarized by Apple. Not yet tested on a real Mac.</li><li>Linux: AppImage for x64, and a .deb that is new and not yet tried on a real desktop (not on the download page).</li><li>Android: full and lite APK (version code 39).</li></ul>",
+    "title": "Version 0.3.38",
+    "summary": "<p>Autark 0.3.38 for Windows, macOS, Linux and Android – more reliable sign-ins, clearer setup and improvements to calls, agents and phones.</p><p>Accounts and setup</p><ul><li>Signed-out plan accounts show their sign-in line; sign-ins are logged. (#329)</li><li>Ending a Grok sign-in, quitting during sign-in, or a sign-in timing out no longer closes your browser. (#331, #366)</li><li>Supported signed-in plans can answer with paid use off instead of being wrongly refused as paid. (#342)</li><li>A model named without its provider uses a plan before a paid API key; a split shows which model each part will actually use. (#333)</li><li>New companies start with Secure mode selected and the public library unticked; existing settings stay. (#271)</li><li>Setup reports unreachable keys or model servers and offers to enter them again or remove them; the tour no longer covers the greeting. (#347)</li><li>Settings explains the money switch and security modes more clearly; the checks have not changed. (#344)</li></ul><p>Agents and tasks</p><ul><li>Split results show the steps each part took. (#332)</li><li>Writing to an agent while it works no longer produces a second “I had already answered” message. (#362)</li><li>Agents promptly save facts they learn about people and say when a fact is not in their memory. (#360)</li><li>A first email or pitch says what it offers the reader; replies stay short. (#354)</li></ul><p>Calls and dictation</p><ul><li>In group calls, each agent uses its own voice; interrupting or pressing Stop stops the speech. Taking turns remains off by default. (#335)</li><li>In a call, the decision who speaks and who joins no longer times out; choosing the model by name in Settings gets the same speed. (#361)</li><li>Calls started from the call button on PC and phone use the live voice again instead of falling back to the free voice. (#387)</li><li>A program connected to a call through the Audio Port is heard at normal speed. (#353)</li><li>Agent-only rooms no longer appear in your chat list after a call. (#359)</li><li>Dictation with no words now says “Nothing heard” on PC and phone. (#340)</li></ul><p>Phones</p><ul><li>Agents can inspect the phone bubble when asked, but cannot press its Send, Call or end-call controls. (#341)</li><li>The phone app requires Autark 0.3.36 or newer on the PC; an older PC is shown an update message. (#343)</li><li>Phone Settings names the PC it changes; the companies page explains that companies are managed on the PC. (#351)</li></ul><p>Linux</p><ul><li>On AppImage, “Try again” and “Start fresh” restart Autark instead of closing it. (#363)</li><li>Known issue on Ubuntu 24.04 (standard Wayland session): the main window often does not appear at start. Click the Autark icon in the top bar, then “Open”.</li><li>Known issue: the .deb does not update itself yet. Download the new file and install it in a terminal with `sudo apt install ./autark-linux-x64.deb` (use the name of the file you downloaded). The AppImage updates itself.</li></ul><p>Platforms</p><ul><li>Windows: the installer and program files are code-signed.</li><li>macOS: universal app, Developer ID signed and notarized by Apple. Not yet tested on a real Mac.</li><li>Linux: AppImage for x64, and a .deb (not on the download page yet).</li><li>Android: full and lite APK (version code 40).</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.37-mac-universal-notarized.dmg · 306 MB",
+        "label": "Autark-0.3.38-mac-universal-notarized.dmg · 306 MB",
         "href": "/get/mac"
       },
       {
@@ -33,6 +33,46 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.38",
+      "link": "https://openautark.com/changelog/#v0.3.38",
+      "published": "2026-12-08T19:01:25+00:00",
+      "description": "Autark 0.3.38 for Windows, macOS, Linux and Android: more reliable sign-ins, clearer setup and improvements to calls, agents and phones. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-08",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.37",
+    "version": "0.3.37",
+    "date": "2026-12-08",
+    "title": "Version 0.3.37",
+    "summary": "<p>Autark 0.3.37 for Windows, macOS, Linux and Android – steadier phone connections, clearer sign-ins and schedules, and a first .deb package for Linux.</p><p>Phones</p><ul><li>When your phone is connected over the tunnel, it now goes back to the direct line by itself, and tries your home network first. (#307)</li><li>Away from home: your PC now asks your real home router to open the phone port. Before, this only worked when the router's address ended in .1. When it cannot, the log says why. (#311)</li><li>The daily log now counts, for each phone, the minutes connected directly and over the tunnel. (#310)</li></ul><p>Agents and tasks</p><ul><li>When you create an agent on the desktop, you can pick a project folder as its home. Autark suggests the name (and the role, if the folder has an agent.json), and you can change both before hiring. Idea from desquerteur's Autark-Plus, thank you. (#316)</li><li>Agents can install a skill from a public link (GitHub or a direct file), with the usual safety checks; the download never reaches your local network. Inspired by desquerteur's Autark-Plus, thank you. (#319)</li><li>Scheduled tasks and reminders show their next 3 runs and their last 30 results (sent, missed, skipped, failed), with the reason. Idea from desquerteur's Autark-Plus, thank you. (#317)</li><li>A message you send while an agent is just starting to work now reaches that work, not the next one, and counts as read only once the model really got it. (#299)</li><li>A colleague's reply like \"later\" no longer ends a task's wait for them. (#326)</li><li>When Autark cannot tell who should take a task, the manager who gets it now sees why, and who came closest. (#308)</li><li>Memory hints and notes read an OK more exactly: questions, conditions and \"don't\" no longer count as a yes, German phrases are understood, and an OK given in another chat no longer counts. (#325)</li></ul><p>Accounts and setup</p><ul><li>A plan sign-in no longer gives up silently: \"Open sign-in page\" again gives you a fresh 5 minutes, and when the time runs out the card says so and offers \"Start again\". (#297)</li><li>If your only AI is a key that is billed per use, Autark now asks once whether it may use it, in setup and on the Tasks page. Before, you got no reply at all. (#320)</li><li>The last card of setup now says which model your Manager answers with. (#313)</li><li>A Claude or Codex plan that reaches a PC by sync now installs its missing program by itself, and Settings › Models says why an account does not work. (#265)</li><li>When Google refuses a sign-in, Autark now says why and what to do, in plain words. Builds on groundwork from desquerteur's Autark-Plus, thank you. (#318)</li></ul><p>Calls</p><ul><li>In a call with several agents, a name or \"everyone\" decides at once who answers, and the choice always follows your newest sentence, never an old one. Taking turns stays switched off for now. (#267)</li><li>The log now names the voice engine a call really opened. This helps when a voice stays silent. (#327)</li></ul><p>Linux</p><ul><li>New: a .deb package for Ubuntu and Mint is among the files of this release on GitHub. We have not tried it on a real desktop yet, so the download page does not offer it. A .deb install does not update itself: it offers the new version as a download. (#324)</li><li>If you install the .deb over an older terminal install, the menu entry and autostart now open the .deb version. (#328)</li><li>The page about the system keyring now has one \"Try again\" button that restarts Autark with the right password store. (#298)</li><li>Our release check on Linux now proves that the system keyring really saves and reads a secret. Thank you desquerteur (Autark-Plus) for this code. (#255)</li></ul><p>Platforms</p><ul><li>Windows: the installer and program files are code-signed.</li><li>macOS: universal app, Developer ID signed and notarized by Apple. Not yet tested on a real Mac.</li><li>Linux: AppImage for x64, and a .deb that is new and not yet tried on a real desktop (not on the download page).</li><li>Android: full and lite APK (version code 39).</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.37-mac-universal-notarized.dmg · 306 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {

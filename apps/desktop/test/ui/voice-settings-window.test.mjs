@@ -1,5 +1,7 @@
 // Electron window check of the voice settings on Settings › Models (B-078 D17: the Voice page is a group of Models) with the
 // demo engine in an isolated test profile:
+//   * a reading voice picked in the window is kept on this device over a reload; the shared voice.ttsVoice takes only a
+//     speaker number and stays as it was;
 //   * #/settings/models: the Voice group (#settings-voice) holds "Reading voice" and "Learned words"; the call voice is the
 //     "Voice conversation" use row in #settings-uses (provider: the keys that talk, or This PC);
 //   * while paid use is off (routing.allowPaidFallback) the OpenAI key billed per use is in the provider list, disabled, with
@@ -79,12 +81,30 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
     assert.fail(`timed out: ${what}`);
   };
 
+  // One system voice with a known name, in every load of the page (a test PC may have none).
+  await page.addInitScript(() => { speechSynthesis.getVoices = () => [{ name: 'Test voice', lang: 'en-US', voiceURI: 'test', default: false, localService: true }]; });
+  await page.reload();
+  await page.waitForSelector('.shell', { timeout: 60_000 });
   await page.evaluate(() => { location.hash = '#/settings/models'; });
   const group = page.locator('#settings-voice');
   await group.waitFor({ timeout: 15_000 });
   const labels = (await group.locator('.set-row-label').allTextContents()).map((text) => text.trim());
   assert.deepEqual(labels.map((label) => label.replace(/ \(\d+\)$/, '')), ['Reading voice', 'Learned words'], 'the Voice group keeps only these two');
 
+  // The reading voice is this device's own (08.12.2026): the shared setting takes only the speaker number of the PC's voice;
+  // a system voice picked here is kept on this device, over a reload.
+  await assert.rejects(rpc.call('settings.update', { voice: { ttsVoice: 'Test voice' } }), /Choose a system voice in Settings › Models on that device/);
+  await rpc.call('settings.update', { voice: { ttsVoice: '3' } });
+  const readingVoice = group.getByRole('combobox', { name: 'Reading voice' });
+  await until(async () => /Default/.test(await readingVoice.textContent()), 'nothing picked on this device: Default');
+  await readingVoice.click();
+  await page.getByRole('option', { name: 'Test voice', exact: true }).click();
+  await until(async () => /Test voice/.test(await readingVoice.textContent()), 'the voice is picked');
+  await page.reload();
+  await group.waitFor({ timeout: 60_000 });
+  await until(async () => /Test voice/.test(await readingVoice.textContent()), 'the pick is still there after a reload');
+  assert.equal(await page.evaluate(() => localStorage.getItem('autark.readingVoice')), 'Test voice', 'kept on this device');
+  assert.equal((await voice()).ttsVoice, '3', 'a pick on this device never writes the shared settings');
   // The call voice: the uses' Voice conversation row, behind "Advanced" (0.3.21, d1e229d8: the uses are chosen automatically).
   const advanced = page.locator('#settings-uses button', { hasText: 'Advanced' });
   await advanced.waitFor({ timeout: 15_000 });

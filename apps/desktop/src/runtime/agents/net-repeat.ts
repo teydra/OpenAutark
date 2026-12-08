@@ -7,7 +7,10 @@
 // text repeats it (word overlap ≥ 0.3) or the run did no real work after it (< 3 tool calls and ≤ 120 s). Measured on
 // workforce.db 13.–17.11. (workspace\laufzeit-fixes-20261117\messung\dupes_rule2.py): 30 of 35 suppressed; the 5 kept
 // each came after 10–49 tool calls with news of their own.
-// Owns: that judgement. Never: posts, or touches the outbox rule (out.addressed).
+// A call turn's closing text (08.12.2026, free voice): the agent's work runs behind the voice, so once the voice has answered
+// the person's line, that line has its answer – the closing text is the agent's own note (it read one aloud to the caller,
+// about her, in the third person). Where no voice answered (it is off, failed or stayed silent) the closing text is the answer.
+// Owns: that judgement. Never: posts, or touches the outbox rule (out.addressedChat).
 
 import type { RuntimeServices } from '../contracts.ts';
 import { imitatedCall } from '../engines/rebuild-text.ts';
@@ -39,8 +42,22 @@ export function saidThisRun(services: Pick<RuntimeServices, 'db'>, input: { runI
   return services.db.get(`SELECT 1 AS n FROM messages WHERE run_id = ? AND author_id = ? AND conversation_id = ? AND kind = 'text'`, [input.runId, input.agentId, input.chatId]) !== undefined;
 }
 
-/** Whether `body`, the run's final text, would repeat what this run already told `chatId` (see the header). */
-export function answeredAlready(services: Pick<RuntimeServices, 'db' | 'clock'>, input: { runId: string; agentId: string; chatId: string; body: string }): boolean {
+/** A call turn: its call and the newest message it started with (the person's line it is about is the newest up to there). */
+export interface TurnCall { id: string; upTo: number }
+
+/** Whether the free voice wrote after that line of the person (its rows: meta.call.voice 'talker', also one still streaming). */
+function voiceAnswered(services: Pick<RuntimeServices, 'db'>, chatId: string, call: TurnCall): boolean {
+  const ofCall = `conversation_id = ? AND kind = 'text' AND json_extract(meta, '$.call.id') = ?`;
+  try {
+    const line = services.db.get<{ seq: number | null }>(`SELECT max(seq) AS seq FROM messages WHERE ${ofCall} AND author_kind = 'human' AND seq <= ?`, [chatId, call.id, call.upTo])?.seq;
+    if (line === undefined || line === null) return false;
+    return services.db.get(`SELECT 1 AS n FROM messages WHERE ${ofCall} AND author_kind = 'agent' AND json_extract(meta, '$.call.voice') = 'talker' AND seq > ?`, [chatId, call.id, line]) !== undefined;
+  } catch { return false; }
+}
+
+/** Whether `body`, the run's final text, would be a second answer in `chatId`: the call's voice or this run answered there already (see the header). */
+export function answeredAlready(services: Pick<RuntimeServices, 'db' | 'clock'>, input: { runId: string; agentId: string; chatId: string; body: string; call?: TurnCall }): boolean {
+  if (input.call && voiceAnswered(services, input.chatId, input.call)) return true;
   let before: Array<{ body: string; created_at: number }>;
   try {
     before = services.db.all<{ body: string; created_at: number }>(

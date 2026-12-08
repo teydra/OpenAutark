@@ -11,11 +11,10 @@
 // no token, no link, and no device ("the PC"): a device is named only where a caller passes its name.
 // Owns: the wording and the cause of an error. Never: reads state, posts anything or decides whether to restart.
 
-import type { Account } from '../../shared/model/providers.ts';
+import { PROVIDER_NAMES, type Account } from '../../shared/model/providers.ts';
 import { isDefaultLabel } from '../../shared/model/plan-names.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
-import { PROVIDER_LABELS } from '../accounts/service-shape.ts';
 import { CRASH_ERROR } from '../store/runs.ts';
 import { CLOSED_ERROR } from '../runs/journal.ts';
 import { STALL_MESSAGE, SWITCHED_OFF_MESSAGE } from './stall-watch.ts';
@@ -75,7 +74,7 @@ export function causeOf(error: ErrorLike | string | undefined): RestartCause {
 
 /** "Codex", or "Claude Code (Main)" when the person named the account – never an e-mail address. */
 export function accountName(account: Pick<Account, 'provider' | 'label'>): string {
-  const base = PROVIDER_LABELS[account.provider] ?? String(account.provider);
+  const base = PROVIDER_NAMES[account.provider] ?? String(account.provider);
   const label = account.label.trim();
   return !label || label.includes('@') || isDefaultLabel(label, base) ? base : `${base} (${excerpt(label, 30)})`;
 }

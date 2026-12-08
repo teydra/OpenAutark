@@ -18,7 +18,7 @@ import { callSay } from '../../../src/runtime/tools/builtin/call-say.ts';
 import { findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
-import { ClockTimers, FakeCallLog, VOICE, fakeSession, liveSetup } from './live-fixture.ts';
+import { ClockTimers, FakeCallLog, VOICE, fakeSession, flush, liveSetup } from './live-fixture.ts';
 
 const states = (s: ReturnType<typeof liveSetup>) => s.events.filter((event) => event.event === 'calls.state').map((event) => event.data as CallLiveState);
 
@@ -139,4 +139,14 @@ test('call.say into a named call follows who may join it: not a member of its ch
   assert.deepEqual([...session.said, ...own.said].filter((line) => line.startsWith('tell')), []);
   assert.ok(!(await say(s, { text: 'Hi.', callId: 'call_d' }, 'ag_ava')).out.isError, 'its own agent may');
   assert.ok(!(await say(s, { text: 'Hi all.', callId: 'call_1' }, 'ag_ben')).out.isError, 'a colleague of the chat may');
+});
+
+test('the call\'s lines show what is said, without Markdown; a quiet post is read in the chat and is no line of the call (08.12.2026)', async () => {
+  const s = liveSetup();
+  const entry = s.startCall();
+  const post = (body: string, silent: boolean) => s.chats.send({ conversationId: s.call, authorId: 'ag_ava', authorKind: 'agent', body, silent, meta: { call: { id: 'call_1', participant: 'agent:ag_ava', name: 'Ava' } } });
+  post('**Suppe für 3**\n\n- [ ] 600 g Kartoffeln\n- [ ] 1 Zwiebel', false);
+  post('**Zum Lesen**\n\n- [ ] 1 Karotte', true);
+  await flush();
+  assert.deepEqual(entry.state.caption.map((line) => line.text), ['Suppe für 3. 600 g Kartoffeln. 1 Zwiebel']);
 });
