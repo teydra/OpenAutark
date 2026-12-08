@@ -1,5 +1,5 @@
-// A Linux start without Chromium's sandbox is never silent, and the command that fixes it writes the same AppArmor line as
-// scripts/install-linux.sh does (task 25.1.56).
+// A Linux start without Chromium's sandbox is never silent (Settings, diagnostics, STATUS.md), and the command that fixes
+// it writes the same AppArmor line as scripts/install-linux.sh does (task 25.1.56).
 import { strict as assert } from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -8,6 +8,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { sandboxFixCommand, sandboxOff, sandboxProfile, usernsRestricted, type SandboxDeps } from '../../../src/host/linux-sandbox.ts';
 import { diagnosticsText } from '../../../src/runtime/repair/diagnostics.ts';
+import { statusFacts, statusLines } from '../../../src/runtime/root/status.ts';
+import type { SandboxOff } from '../../../src/shared/model/system.ts';
 
 const APP = '/home/maria/Applications/Autark.AppImage';
 const deps = (over: Partial<SandboxDeps> = {}): SandboxDeps => ({
@@ -70,13 +72,12 @@ test('the shell reads the command’s text back exactly, whatever the file is ca
 const script = readFileSync(new URL('../../../../../scripts/install-linux.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const part = (name: string) => new RegExp(`^${name}\\(\\) \\{.*\\n(?:[\\s\\S]*?\\n)?\\}\\n`, 'm').exec(script)?.[0] ?? assert.fail(`the installer has no ${name}()`);
 
-test('scripts/install-linux.sh writes the same profile line and shows the same command', unix, () => {
-  const functions = ['sandbox_profile', 'shell_quote', 'sandbox_command'].map(part).join('');
+test('scripts/install-linux.sh writes the same profile line', unix, () => {
+  const functions = part('sandbox_profile');
   for (const name of ['Autark.AppImage', "a b/it's", 'x*?[y]{z}^', 'q"b\\s', '@{HOME}/$x', 'é & ; |', 'a}]b']) {
     const file = `/home/maria/${name}`;
-    const run = (call: string) => execFileSync('bash', ['-c', `set -euo pipefail\n${functions}${call} "$1" 1000`, 'bash', file], { encoding: 'utf8' });
-    assert.equal(run('sandbox_profile'), `${sandboxProfile(file, 1000)}\n`, name);
-    assert.equal(run('sandbox_command'), `${sandboxFixCommand(file, 1000)}\n`, name);
+    const printed = execFileSync('bash', ['-c', `set -euo pipefail\n${functions}sandbox_profile "$1" 1000`, 'bash', file], { encoding: 'utf8' });
+    assert.equal(printed, `${sandboxProfile(file, 1000)}\n`, name);
   }
   assert.notEqual(spawnSync('bash', ['-c', `${functions}sandbox_profile "$1" 1000`, 'bash', '/h/new\nline']).status, 0);
 });
@@ -93,7 +94,7 @@ test('the installer sets the sandbox up once, never fails for it, and leaves oth
     // sudo: notes the call and runs it, or refuses like a wrong password
     tool('sudo', `echo "sudo $*" >>'${calls}'\n[ -z "\${REFUSE:-}" ] || exit 1\nexec "$@"`);
     tool('apparmor_parser', `echo "parser $*" >>'${calls}'\n[ -z "\${BROKEN:-}" ] || [ "$1" != -r ]`);
-    const functions = ['say', 'has_command', 'sandbox_profile', 'shell_quote', 'sandbox_command', 'sandbox_needed', 'setup_sandbox']
+    const functions = ['say', 'has_command', 'sandbox_profile', 'sandbox_needed', 'setup_sandbox']
       .map(name => new RegExp(`^${name}\\(\\) \\{.*\\}\\n`, 'm').exec(script)?.[0] ?? part(name)).join('');
     const app = path.join(dir, 'My Apps', 'Autark.AppImage');
     mkdirSync(path.dirname(app));
@@ -110,7 +111,7 @@ test('the installer sets the sandbox up once, never fails for it, and leaves oth
 
     const refused = run({ REFUSE: '1' });
     assert.match(refused.out, /Skipped the sandbox setup/);
-    assert.ok(refused.out.includes('sudo apparmor_parser -r'), 'the command to run later');
+    assert.match(refused.out, /Run this install line again/, 'how to set it up later');
     assert.throws(() => readFileSync(profile));
 
     const broken = run({ BROKEN: '1' });
@@ -135,11 +136,21 @@ test('the installer sets the sandbox up once, never fails for it, and leaves oth
   }
 });
 
-test('the diagnostics say it, with the command', () => {
+test('STATUS.md says it: needs you where a command fixes it, else a fallback', () => {
+  const said = (sandbox?: SandboxOff) => statusLines({ problems: [], ...(sandbox ? { sandbox } : {}) }).find(line => line.part === 'Browser sandbox');
+  assert.equal(said(), undefined);
+  assert.equal(said({})?.word, 'fallback');
+  assert.equal(said({ fix: 'cmd' })?.word, 'needs you');
+  assert.match(said({ fix: 'cmd' })!.reason, /Settings › General/);
+  const read = statusFacts({ host: { app: { sandboxOff: {} } } } as never, { boot: () => undefined });
+  assert.deepEqual(read.sandbox, {});
+});
+
+test('the diagnostics say it, without the command (its redaction would break it)', () => {
   const base = { dataDir: path.join(os.tmpdir(), 'none'), version: '1.0.0', now: 0, state: { active: false, appSchema: 1, backups: [] } as never };
   assert.doesNotMatch(diagnosticsText(base), /Browser sandbox/);
   assert.match(diagnosticsText({ ...base, sandboxOff: {} }), /^Browser sandbox: OFF/m);
   const text = diagnosticsText({ ...base, sandboxOff: { fix: sandboxFixCommand(APP, 1000)! } });
-  assert.match(text, /sudo apparmor_parser -r \/etc\/apparmor\.d\/autark-appimage-1000/);
-  assert.doesNotMatch(text, /maria/);
+  assert.match(text, /^Browser sandbox: OFF/m);
+  assert.doesNotMatch(text, /apparmor_parser|maria/);
 });

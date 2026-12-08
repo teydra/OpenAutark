@@ -67,9 +67,10 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
 
   **Browser sandbox on Ubuntu 23.10 and newer:** Ubuntu lets only named programs use the user namespaces the sandbox
   needs. The script adds one AppArmor profile for that one file (`/etc/apparmor.d/autark-appimage-<your user id>`); the
-  system-wide setting stays as it is. An AppImage you start by hand needs the same step once, and again after you move or
-  rename it: Autark still starts without it, but **Settings → General** then says "Browser sandbox is off" and shows the
-  command. The profile covers Autark and the programs it starts. To remove it:
+  system-wide setting stays as it is. That AppImage is in your home folder, so any program running as you could replace it
+  and get the same permission. An AppImage you start from a terminal or your own launcher needs the same step once, and
+  again after you move or rename it: Autark still starts without it, but **Settings → General** then says "Browser sandbox
+  is off" and shows the command. The profile covers Autark and the programs it starts. To remove it:
   `sudo apparmor_parser -R /etc/apparmor.d/autark-appimage-$(id -u) && sudo rm /etc/apparmor.d/autark-appimage-$(id -u)`.
 
   By hand instead: `chmod +x autark-linux-x64.AppImage`, then start it (a downloaded file is not executable, so a

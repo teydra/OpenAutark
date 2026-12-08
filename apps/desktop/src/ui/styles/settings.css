@@ -48,7 +48,6 @@
    column's width – "Always asks you" at 640, a secret's line at 1280) */
 .set-row-hint { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.5; overflow-wrap: anywhere; text-wrap: wrap; }
 .set-row-hint a { color: var(--secondary); text-decoration: underline; text-underline-offset: 2px; }
-.set-command { display: block; margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: var(--hover); color: var(--text); font-family: var(--mono); user-select: all; }
 .set-row-hint small { font-size: calc(11px * var(--ui-text, 1)); }
 /* B-044: a hint that loads or changes later keeps exactly one line (Row reserve; full text as tooltip) – or two
    (Row reserve={2}: a hint whose meaning must not be cut, e.g. what a backup leaves out) */
@@ -296,8 +295,9 @@ dialog.dialog.voice-words-dialog { height: min(560px, calc(100vh - 2 * var(--dia
 .own-server p { margin: 0 0 10px; line-height: 1.5; }
 .own-server h4 { margin: 14px 0 6px; font-size: calc(13px * var(--ui-text, 1)); }
 .own-server code { font-family: var(--mono); font-size: calc(12px * var(--ui-text, 1)); }
-.own-server-command { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--hover); }
-.own-server-command code { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: all; }
+/* a terminal line with its copy button (controls.tsx Command): here and in Settings › General */
+.copy-command { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--hover); }
+.copy-command code { flex: 1; min-width: 0; font-family: var(--mono); font-size: calc(12px * var(--ui-text, 1)); overflow-wrap: anywhere; user-select: all; }
 .own-server-file { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); overflow-wrap: anywhere; }
 
 /* Settings › Secrets: an input recording's log (SecretForm InputRecordingLog). */

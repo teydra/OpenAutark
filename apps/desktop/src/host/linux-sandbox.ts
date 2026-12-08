@@ -7,11 +7,7 @@
 // userns switch.
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { installedFromDeb } from './package-format.ts';
-
-/** Present only when the app runs without the sandbox; `fix`: the command for one terminal, where we know one. */
-export interface SandboxOff {
-  fix?: string;
-}
+import type { SandboxOff } from '../shared/model/system.ts';
 
 export interface SandboxDeps {
   platform: string;

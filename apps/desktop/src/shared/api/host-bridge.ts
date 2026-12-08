@@ -19,6 +19,7 @@ import type { PointerPoint } from '../model/pointers.ts'; // B-055 F1
 import type { SideCastUpdate, SideCommand, SidePage } from '../model/side-view.ts'; // B-076
 import type { CompanyStart } from '../model/companies.ts'; // B-078
 import type { VideoPreview } from '../model/video-preview.ts'; // 17.11.2026
+import type { SandboxOff } from '../model/system.ts';
 
 export const HOST_BRIDGE_PROTOCOL = 1;
 
@@ -176,7 +177,7 @@ export interface AppInfo {
   /** B-080: main's process id – every install ends it, so a runtime start under the same one followed no install. */
   pid?: number;
   /** Linux: this start runs without Chromium's sandbox (host/linux-sandbox.ts). */
-  sandboxOff?: { fix?: string };
+  sandboxOff?: SandboxOff;
 }
 
 // ------------------------------------------------------------------ runtime → main

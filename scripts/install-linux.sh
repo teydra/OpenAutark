@@ -79,7 +79,7 @@ exec_quote() {
 
 # Ubuntu 23.10 and newer let only programs named by AppArmor make user namespaces, which Chromium's sandbox needs; without
 # that the AppImage starts with --no-sandbox. The profile names exactly the installed file; the system-wide switch stays.
-# The profile line and the command are the app's own (apps/desktop/src/host/linux-sandbox.ts; a test holds them together).
+# The profile line is the app's own (apps/desktop/src/host/linux-sandbox.ts; a test holds the two together).
 sandbox_profile() { # sandbox_profile <file> <uid>
   local file=$1 literal='' i c
   case $file in /*) ;; *) return 1 ;; esac
@@ -91,16 +91,6 @@ sandbox_profile() { # sandbox_profile <file> <uid>
     literal+=$c
   done
   printf 'abi <abi/4.0>, profile autark-appimage-%s "%s" flags=(unconfined) { userns, }\n' "$2" "$literal"
-}
-
-shell_quote() { # one shell word in single quotes
-  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
-}
-
-sandbox_command() { # sandbox_command <file> <uid>: the one command that sets it up by hand
-  local profile target=/etc/apparmor.d/autark-appimage-$2
-  profile=$(sandbox_profile "$1" "$2") || return 1
-  printf "printf '%%s\\\\n' %s | sudo tee %s >/dev/null && sudo apparmor_parser -r %s\n" "$(shell_quote "$profile")" "$target" "$target"
 }
 
 sandbox_needed() { # only where the switch is on and AppArmor can name a program (Ubuntu and its relatives)
@@ -133,8 +123,8 @@ setup_sandbox() { # setup_sandbox <installed file>; never fails the install
     fi
     sudo rm -f "$target" </dev/null || true
   fi
-  say 'Skipped the sandbox setup. Autark is installed, but it starts without the browser sandbox until you run:'
-  say "  $(sandbox_command "$file" "$uid")"
+  say 'Skipped the sandbox setup. Autark is installed, but it starts without the browser sandbox.'
+  say 'Run this install line again to set it up.'
 }
 
 main() {

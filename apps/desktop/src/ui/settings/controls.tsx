@@ -10,7 +10,7 @@ import { useContextMenu } from '../lib/context-menu.tsx';
 import type { MenuSection } from '../lib/popover.tsx';
 import { errorText } from '../lib/rpc.ts';
 import { Select as ListSelect } from '../lib/select.tsx';
-import { toastError } from '../lib/toasts.ts';
+import { pushToast, toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { can } from '../lib/session.ts';
 import { useLoad, type LiveList } from '../lib/use-load.ts';
@@ -64,7 +64,18 @@ export function ActionButton(props: { label: string; onClick: () => void; busy?:
   );
 }
 
-export function Toggle(props: { checked: boolean; onChange: (value: boolean) => void; label: string; disabled?: boolean }) {
+/** A line for a terminal, shown whole, with its copy button. */
+export function Command(props: { text: string; copyLabel?: string }) {
+  const copy = () => navigator.clipboard.writeText(props.text).then(() => pushToast({ title: 'Copied' }), (cause: unknown) => toastError(cause, 'Could not copy'));
+  return (
+    <div class="copy-command">
+      <code>{props.text}</code>
+      <ActionButton label={props.copyLabel ?? 'Copy'} variant="ghost" onClick={() => void copy()} />
+    </div>
+  );
+}
+
+export function Toggle(props:{ checked: boolean; onChange: (value: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button
       type="button"
